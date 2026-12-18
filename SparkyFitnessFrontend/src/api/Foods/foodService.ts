@@ -49,6 +49,7 @@ interface FoodPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   abv_percent?: number;
   custom_nutrients?: Record<string, string | number>;
 }
@@ -237,7 +238,7 @@ export const searchBarcodeV2 = async (
   if (providerId) params['providerId'] = providerId;
 
   return barcodeLookupResponseSchema.parse(
-    await apiCall(`/v2/foods/barcode/${barcode}`, {
+    await apiCall(`/v2/foods/barcode/${encodeURIComponent(barcode)}`, {
       method: 'GET',
       params,
     })

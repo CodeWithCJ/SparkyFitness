@@ -5,6 +5,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import UnitChip from './UnitChip';
+import type { ExerciseUnitKind } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View, type ViewInstance } from 'react-native';
 import Animated, {
@@ -118,6 +120,13 @@ interface ActiveWorkoutExerciseCardProps {
    */
   entryDate?: string | null;
   distanceUnit?: 'km' | 'miles';
+  /**
+   * Edit forms only (#4049): switches the whole workout between kg/lb or km/mi.
+   * With it the weight and distance column headers are unit chips;
+   * `unitSwitched` says which kinds differ from the account preference.
+   */
+  onSwitchUnit?: (kind: ExerciseUnitKind) => void;
+  unitSwitched?: { weight: boolean; distance: boolean };
   /**
    * False keeps cardio (`duration_distance`) exercises on the duration-style
    * set table. When true (default), a cardio exercise with at most one set
@@ -352,6 +361,8 @@ function ActiveWorkoutExerciseCard({
   weightUnit,
   entryDate,
   distanceUnit = 'km',
+  onSwitchUnit,
+  unitSwitched,
   cardioFormEnabled = true,
   getImageSource,
   mode = 'live',
@@ -431,7 +442,7 @@ function ActiveWorkoutExerciseCard({
   const unitLabel =
     weightUnit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
-      : t('workout.lbs', { defaultValue: 'lbs' });
+      : t('workout.lbs', { defaultValue: 'lb' });
   // Resolved once per exercise; every row and the column header derive from it.
   const modality = resolveSnapshotModality(exercise.exercise_snapshot);
   // Only fetched for a bodyweight exercise; everything else ignores it.
@@ -1736,6 +1747,8 @@ function ActiveWorkoutExerciseCard({
             exerciseName={name}
             mode={mode}
             distanceUnit={distanceUnit}
+            onSwitchUnit={readOnly ? undefined : onSwitchUnit}
+            unitSwitched={unitSwitched?.distance}
             assumed={assumedSetValues?.[0] ?? null}
             state={((): SetRowState => {
               const set = exercise.sets[0];
@@ -1792,18 +1805,41 @@ function ActiveWorkoutExerciseCard({
               </>
             ) : (
               <>
-                {modality !== 'reps_only' && (
+                {modality !== 'reps_only' &&
+                  (onSwitchUnit && !readOnly ? (
+                    <UnitChip
+                      kind="weight"
+                      weightUnit={weightUnit}
+                      distanceUnit={distanceUnit}
+                      carry={weightDistance}
+                      switched={unitSwitched?.weight ?? false}
+                      onPress={() => onSwitchUnit('weight')}
+                      className="flex-1"
+                    />
+                  ) : (
+                    <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
+                      {unitLabel}
+                    </Text>
+                  ))}
+                {weightDistance && onSwitchUnit && !readOnly ? (
+                  <UnitChip
+                    kind="distance"
+                    weightUnit={weightUnit}
+                    distanceUnit={distanceUnit}
+                    carry
+                    switched={unitSwitched?.distance ?? false}
+                    onPress={() => onSwitchUnit('distance')}
+                    className="flex-1"
+                  />
+                ) : (
                   <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
-                    {unitLabel}
+                    {weightDuration
+                      ? t('workout.sec', { defaultValue: 'Sec' })
+                      : weightDistance
+                        ? setDistanceUnitLabel(distanceUnit, modality)
+                        : t('workout.reps', { defaultValue: 'Reps' })}
                   </Text>
                 )}
-                <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
-                  {weightDuration
-                    ? t('workout.sec', { defaultValue: 'Sec' })
-                    : weightDistance
-                      ? setDistanceUnitLabel(distanceUnit, modality)
-                      : t('workout.reps', { defaultValue: 'Reps' })}
-                </Text>
               </>
             )}
             <View

@@ -1,9 +1,19 @@
 import type React from 'react';
+import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
 import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { describeContainerPress } from '@/utils/waterContainerLabels';
+import {
+  describeContainerPress,
+  describeLinkedMeal,
+} from '@/utils/waterContainerLabels';
+import {
+  LinkedMealCard,
+  MealCategorySelect,
+} from '@/components/WaterContainerLinks';
+import MealUnitSelector from '@/pages/Foods/MealUnitSelector';
+import { mealViewOptions } from '@/hooks/Foods/useMeals';
 import { convertMlToSelectedUnit } from '@/utils/nutritionCalculations';
 import {
   Select,
@@ -55,6 +65,9 @@ import { Utensils, X, Edit2, Link2, Plus, Coffee, Beer } from 'lucide-react';
 const toHydrationFactor = (value: number) =>
   Number.isFinite(value) ? value : 1.0;
 
+/** The saved meal a container is linked to (#2898). */
+type LinkedMeal = { id: string; name: string; serving_unit?: string | null };
+
 const WaterContainerManager: React.FC = () => {
   const { user } = useAuth();
   const { t } = useTranslation();
@@ -76,6 +89,7 @@ const WaterContainerManager: React.FC = () => {
   const [linkedVariantId, setLinkedVariantId] = useState<string | null>(null);
   const [linkedMealTypeId, setLinkedMealTypeId] = useState<string | null>(null);
   const [linkedQuantity, setLinkedQuantity] = useState<number | ''>(1);
+  const [linkedMeal, setLinkedMeal] = useState<LinkedMeal | null>(null);
 
   // Edit container dialog state
   const [editingContainer, setEditingContainer] =
@@ -94,6 +108,9 @@ const WaterContainerManager: React.FC = () => {
     string | null
   >(null);
   const [editLinkedQuantity, setEditLinkedQuantity] = useState<number | ''>(1);
+  const [editLinkedMeal, setEditLinkedMeal] = useState<LinkedMeal | null>(null);
+  // The meal whose quantity is being picked.
+  const [mealSelectorMeal, setMealSelectorMeal] = useState<Meal | null>(null);
 
   // Catalog dialog state
   const [catalogDialogOpen, setCatalogDialogOpen] = useState(false);
@@ -144,9 +161,50 @@ const WaterContainerManager: React.FC = () => {
     setSearchDialogOpen(true);
   };
 
+  const openMealQuantity = async (mealId: string, fallback?: Meal) => {
+    try {
+      const meal = await queryClient.fetchQuery(mealViewOptions(mealId));
+      setMealSelectorMeal(meal ?? fallback ?? null);
+    } catch {
+      setMealSelectorMeal(fallback ?? null);
+    }
+  };
+
+  const handleMealSelected = (meal: Meal, quantity: number) => {
+    if (!meal.id) return;
+    const link: LinkedMeal = {
+      id: meal.id,
+      name: meal.name,
+      serving_unit: meal.serving_unit,
+    };
+    if (searchTarget === 'add') {
+      setLinkedMeal(link);
+      setLinkedQuantity(quantity);
+      setLinkedFood(null);
+      setFoodVariants([]);
+      setLinkedVariantId(null);
+    } else {
+      setEditLinkedMeal(link);
+      // A food link's "0 = no override" is not a glass volume.
+      setEditVolume((current) => (Number(current) > 0 ? current : ''));
+      setEditLinkedQuantity(quantity);
+      setEditLinkedFood(null);
+      setEditFoodVariants([]);
+      setEditLinkedVariantId(null);
+    }
+    setMealSelectorMeal(null);
+  };
+
+  const describeMealPress = (meal: LinkedMeal, quantity: number | '') =>
+    formatQuantityUnit(t, quantity, meal.serving_unit || 'serving');
+
   const handleFoodSelect = async (item: Food | Meal, type: 'food' | 'meal') => {
-    if (type !== 'food' || !item.id) return;
+    if (!item.id) return;
     setSearchDialogOpen(false);
+    if (type === 'meal') {
+      await openMealQuantity(item.id, item as Meal);
+      return;
+    }
     try {
       const fullFood = await queryClient.fetchQuery(foodViewOptions(item.id));
       setUnitSelectorFood(fullFood ?? (item as Food));
@@ -234,11 +292,13 @@ const WaterContainerManager: React.FC = () => {
       ? known
       : [...known, variant];
     if (searchTarget === 'add') {
+      setLinkedMeal(null);
       setLinkedFood(food);
       setFoodVariants(variants);
       setLinkedVariantId(variant.id ?? null);
       setLinkedQuantity(quantity);
     } else {
+      setEditLinkedMeal(null);
       setEditLinkedFood(food);
       setEditFoodVariants(variants);
       setEditLinkedVariantId(variant.id ?? null);
@@ -252,19 +312,34 @@ const WaterContainerManager: React.FC = () => {
     // A linked container measures the drink by how much of the food it holds,
     // so volume and servings are optional there; unlinked still needs both.
     if (!name) return;
-    if (addMode === 'food' && !linkedFood) {
+    if (addMode === 'food' && !linkedFood && !linkedMeal) {
       toast({
-        title: t('waterContainerManager.linkFoodRequired', 'Link a food first'),
+        title: t(
+          'waterContainerManager.linkFoodRequired',
+          'Link a food or meal first'
+        ),
         description: t(
           'waterContainerManager.linkFoodRequiredHint',
-          'A drink container logs a food, so pick the one this container holds.'
+          'A drink container logs a food or a meal, so pick the one this container holds.'
         ),
         variant: 'destructive',
       });
       return;
     }
-    if (!linkedFood && (volume === '' || servingsPerContainer === '')) return;
-    if (linkedFood && linkedQuantity === '') return;
+    // A meal-linked drink needs a glass volume; a plain one servings too.
+    if (linkedMeal && !(Number(volume) > 0)) {
+      toast({
+        title: t(
+          'waterContainerManager.mealNeedsVolume',
+          'Enter the glass volume for a meal drink.'
+        ),
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (!linkedFood && volume === '') return;
+    if (!linkedFood && !linkedMeal && servingsPerContainer === '') return;
+    if ((linkedFood || linkedMeal) && linkedQuantity === '') return;
     await createWaterContainer({
       name,
       // 0 on a linked container means "no override": take the volume from the
@@ -272,11 +347,13 @@ const WaterContainerManager: React.FC = () => {
       volume: linkedFood ? Number(volume || 0) : Number(volume),
       unit,
       is_primary: false,
-      servings_per_container: linkedFood ? 1 : Number(servingsPerContainer),
-      linked_quantity: linkedFood ? Number(linkedQuantity) : 1,
+      servings_per_container:
+        linkedFood || linkedMeal ? 1 : Number(servingsPerContainer),
+      linked_quantity: linkedFood || linkedMeal ? Number(linkedQuantity) : 1,
       hydration_factor: toHydrationFactor(Number(hydrationFactor)),
       linked_food_id: linkedFood ? linkedFood.id : null,
       linked_variant_id: linkedVariantId,
+      linked_meal_id: linkedMeal?.id ?? null,
       linked_meal_type_id: linkedMealTypeId,
       is_quick_add: false,
     });
@@ -289,6 +366,7 @@ const WaterContainerManager: React.FC = () => {
     setLinkedVariantId(null);
     setLinkedMealTypeId(null);
     setLinkedQuantity(1);
+    setLinkedMeal(null);
   };
 
   const handleAddModeChange = (value: string) => {
@@ -302,6 +380,7 @@ const WaterContainerManager: React.FC = () => {
       setLinkedVariantId(null);
       setLinkedMealTypeId(null);
       setLinkedQuantity(1);
+      setLinkedMeal(null);
     } else {
       // Volume and servings belong to the water tab; a linked container takes
       // both from the food, and 0 is the server's "no override" sentinel.
@@ -329,6 +408,17 @@ const WaterContainerManager: React.FC = () => {
     setEditHydrationFactor(container.hydration_factor ?? 1.0);
     setEditLinkedMealTypeId(container.linked_meal_type_id || null);
     setEditLinkedQuantity(container.linked_quantity ?? 1);
+    setEditLinkedMeal(
+      container.linked_meal_id
+        ? {
+            id: container.linked_meal_id,
+            name:
+              container.linked_meal_name ||
+              t('waterContainerManager.mealUnavailable', 'Meal unavailable'),
+            serving_unit: container.linked_meal_serving_unit,
+          }
+        : null
+    );
 
     if (container.linked_food_id) {
       try {
@@ -358,8 +448,19 @@ const WaterContainerManager: React.FC = () => {
     // Same rule as the add form: a linked container is measured by how much of
     // the food it holds, so volume and servings are optional there.
     if (!editingContainer || !editName) return;
-    if (!editLinkedFood && (editVolume === '' || editServings === '')) return;
-    if (editLinkedFood && editLinkedQuantity === '') return;
+    if (editLinkedMeal && !(Number(editVolume) > 0)) {
+      toast({
+        title: t(
+          'waterContainerManager.mealNeedsVolume',
+          'Enter the glass volume for a meal drink.'
+        ),
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (!editLinkedFood && editVolume === '') return;
+    if (!editLinkedFood && !editLinkedMeal && editServings === '') return;
+    if ((editLinkedFood || editLinkedMeal) && editLinkedQuantity === '') return;
     await updateWaterContainer({
       id: editingContainer.id,
       containerData: {
@@ -369,11 +470,14 @@ const WaterContainerManager: React.FC = () => {
         // drink by the food it holds, so it never carries its own volume.
         volume: editLinkedFood ? 0 : Number(editVolume),
         unit: editUnit,
-        servings_per_container: editLinkedFood ? 1 : Number(editServings),
-        linked_quantity: editLinkedFood ? Number(editLinkedQuantity) : 1,
+        servings_per_container:
+          editLinkedFood || editLinkedMeal ? 1 : Number(editServings),
+        linked_quantity:
+          editLinkedFood || editLinkedMeal ? Number(editLinkedQuantity) : 1,
         hydration_factor: toHydrationFactor(Number(editHydrationFactor)),
         linked_food_id: editLinkedFood ? editLinkedFood.id : null,
         linked_variant_id: editLinkedVariantId ?? null,
+        linked_meal_id: editLinkedMeal?.id ?? null,
         linked_meal_type_id: editLinkedMealTypeId ?? null,
       },
     });
@@ -521,6 +625,11 @@ const WaterContainerManager: React.FC = () => {
                           </span>
                         </Badge>
                       )}
+                      {c.linked_meal_id && (
+                        <Badge variant="outline" className="font-normal">
+                          {describeLinkedMeal(c, t)}
+                        </Badge>
+                      )}
                       {c.hydration_factor !== undefined && (
                         <Badge variant="outline" className="font-normal">
                           {t(
@@ -580,7 +689,10 @@ const WaterContainerManager: React.FC = () => {
                   {t('waterContainerManager.tabWater', 'Water')}
                 </TabsTrigger>
                 <TabsTrigger value="food">
-                  {t('waterContainerManager.tabDrink', 'Drink (linked food)')}
+                  {t(
+                    'waterContainerManager.tabDrink',
+                    'Drink (linked food or meal)'
+                  )}
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -588,7 +700,7 @@ const WaterContainerManager: React.FC = () => {
               {addMode === 'food'
                 ? t(
                     'waterContainerManager.modeLinked',
-                    'One press logs the food below into your diary and credits its water.'
+                    'One press logs the food or meal below into your diary and credits its water.'
                   )
                 : t(
                     'waterContainerManager.modePlain',
@@ -617,16 +729,20 @@ const WaterContainerManager: React.FC = () => {
                   required
                 />
               </div>
-              {addMode === 'water' && (
+              {(addMode === 'water' || linkedMeal) && (
                 <>
                   <div className="grid gap-1.5">
                     <Label htmlFor="volume">
-                      {t('waterContainerManager.volume', 'Volume')}
+                      {linkedMeal
+                        ? t('waterContainerManager.glassVolume', 'Glass volume')
+                        : t('waterContainerManager.volume', 'Volume')}
                     </Label>
                     <Input
                       id="volume"
                       type="number"
-                      min="0.001"
+                      // A meal drink reports a missing volume with the same
+                      // toast as the edit dialog, not the browser's bubble.
+                      min={linkedMeal ? undefined : '0.001'}
                       step="any"
                       value={volume}
                       onChange={(e) =>
@@ -638,7 +754,8 @@ const WaterContainerManager: React.FC = () => {
                         'waterContainerManager.volumePlaceholder',
                         'e.g., 500'
                       )}
-                      required
+                      required={!linkedMeal}
+                      aria-required={linkedMeal ? true : undefined}
                     />
                   </div>
                   <div className="grid gap-1.5">
@@ -723,7 +840,7 @@ const WaterContainerManager: React.FC = () => {
                   linkedQuantity,
                   addMode === 'food',
                   volume,
-                  servingsPerContainer,
+                  linkedMeal ? 1 : servingsPerContainer,
                   unit
                 )}
               </div>
@@ -731,9 +848,31 @@ const WaterContainerManager: React.FC = () => {
               {addMode === 'food' && (
                 <div className="grid gap-1.5">
                   <Label>
-                    {t('waterContainerManager.linkedFood', 'Linked Food')}
+                    {t(
+                      'waterContainerManager.linkedItem',
+                      'Linked food or meal'
+                    )}
                   </Label>
-                  {linkedFood ? (
+                  {linkedMeal ? (
+                    <LinkedMealCard
+                      name={linkedMeal.name}
+                      press={describeMealPress(linkedMeal, linkedQuantity)}
+                      onUnlink={() => {
+                        setLinkedMeal(null);
+                        setLinkedMealTypeId(null);
+                        setVolume('');
+                      }}
+                      onChangeQuantity={() => {
+                        setSearchTarget('add');
+                        openMealQuantity(linkedMeal.id);
+                      }}
+                      category={{
+                        value: linkedMealTypeId,
+                        onChange: setLinkedMealTypeId,
+                        mealTypes: availableMealTypes,
+                      }}
+                    />
+                  ) : linkedFood ? (
                     <div className="flex flex-col gap-2 p-2 border rounded-md bg-white dark:bg-slate-800">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -793,44 +932,11 @@ const WaterContainerManager: React.FC = () => {
                           )}
                         </Button>
                       </div>
-                      {availableMealTypes.length > 0 && (
-                        <div className="grid gap-1">
-                          <Label className="text-xs">
-                            {t(
-                              'waterContainerManager.selectMealType',
-                              'Meal Category'
-                            )}
-                          </Label>
-                          <Select
-                            value={linkedMealTypeId || 'none'}
-                            onValueChange={(val) =>
-                              setLinkedMealTypeId(val === 'none' ? null : val)
-                            }
-                          >
-                            <SelectTrigger className="h-8 text-xs">
-                              <SelectValue
-                                placeholder={t(
-                                  'waterContainerManager.selectMealTypePlaceholder',
-                                  'Select meal category (optional)'
-                                )}
-                              />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">
-                                {t(
-                                  'waterContainerManager.selectMealTypePlaceholder',
-                                  'Select meal category (optional)'
-                                )}
-                              </SelectItem>
-                              {availableMealTypes.map((mt) => (
-                                <SelectItem key={mt.id} value={mt.id}>
-                                  {mt.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
+                      <MealCategorySelect
+                        value={linkedMealTypeId}
+                        onChange={setLinkedMealTypeId}
+                        mealTypes={availableMealTypes}
+                      />
                     </div>
                   ) : (
                     <Button
@@ -840,7 +946,10 @@ const WaterContainerManager: React.FC = () => {
                       className="flex items-center justify-center gap-1.5 h-10 border-dashed"
                     >
                       <Link2 className="w-4 h-4" />
-                      {t('waterContainerManager.linkFood', 'Link to Food Item')}
+                      {t(
+                        'waterContainerManager.linkFoodOrMeal',
+                        'Link to food or meal'
+                      )}
                     </Button>
                   )}
                 </div>
@@ -867,7 +976,7 @@ const WaterContainerManager: React.FC = () => {
                         : ''}
                       {/* Servings only divide a plain container's volume; a
                           linked one is measured by its food instead. */}
-                      {!c.linked_food_id && (
+                      {!c.linked_food_id && !c.linked_meal_id && (
                         <>
                           {' ('}
                           {t('waterContainerManager.servingsCount', {
@@ -930,6 +1039,11 @@ const WaterContainerManager: React.FC = () => {
                             );
                           })()}
                         </span>
+                      </Badge>
+                    )}
+                    {c.linked_meal_id && (
+                      <Badge variant="outline" className="font-normal">
+                        {describeLinkedMeal(c, t)}
                       </Badge>
                     )}
                     {c.hydration_factor !== undefined &&
@@ -1138,7 +1252,9 @@ const WaterContainerManager: React.FC = () => {
                 <>
                   <div className="grid gap-1.5">
                     <Label htmlFor="edit-volume">
-                      {t('waterContainerManager.volume', 'Volume')}
+                      {editLinkedMeal
+                        ? t('waterContainerManager.glassVolume', 'Glass volume')
+                        : t('waterContainerManager.volume', 'Volume')}
                     </Label>
                     <Input
                       id="edit-volume"
@@ -1178,7 +1294,7 @@ const WaterContainerManager: React.FC = () => {
                   </div>
                 </>
               )}
-              {editLinkedFood ? null : (
+              {editLinkedFood || editLinkedMeal ? null : (
                 <div className="grid gap-1.5">
                   <Label htmlFor="edit-servings">
                     {t(
@@ -1225,7 +1341,7 @@ const WaterContainerManager: React.FC = () => {
                   editLinkedQuantity,
                   !!editLinkedFood,
                   editVolume,
-                  editServings,
+                  editLinkedMeal ? 1 : editServings,
                   editUnit
                 )}
               </div>
@@ -1233,9 +1349,27 @@ const WaterContainerManager: React.FC = () => {
 
             <div className="grid gap-1.5 pt-2 border-t border-gray-200 dark:border-slate-800">
               <Label>
-                {t('waterContainerManager.linkedFood', 'Linked Food')}
+                {t('waterContainerManager.linkedItem', 'Linked food or meal')}
               </Label>
-              {editLinkedFood ? (
+              {editLinkedMeal ? (
+                <LinkedMealCard
+                  name={editLinkedMeal.name}
+                  press={describeMealPress(editLinkedMeal, editLinkedQuantity)}
+                  onUnlink={() => {
+                    setEditLinkedMeal(null);
+                    setEditLinkedMealTypeId(null);
+                  }}
+                  onChangeQuantity={() => {
+                    setSearchTarget('edit');
+                    openMealQuantity(editLinkedMeal.id);
+                  }}
+                  category={{
+                    value: editLinkedMealTypeId,
+                    onChange: setEditLinkedMealTypeId,
+                    mealTypes: availableMealTypes,
+                  }}
+                />
+              ) : editLinkedFood ? (
                 <div className="flex flex-col gap-2 p-2.5 border rounded-md bg-muted/40">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -1295,44 +1429,11 @@ const WaterContainerManager: React.FC = () => {
                       )}
                     </Button>
                   </div>
-                  {availableMealTypes.length > 0 && (
-                    <div className="grid gap-1">
-                      <Label className="text-xs">
-                        {t(
-                          'waterContainerManager.selectMealType',
-                          'Meal Category'
-                        )}
-                      </Label>
-                      <Select
-                        value={editLinkedMealTypeId || 'none'}
-                        onValueChange={(val) =>
-                          setEditLinkedMealTypeId(val === 'none' ? null : val)
-                        }
-                      >
-                        <SelectTrigger className="h-8 text-xs">
-                          <SelectValue
-                            placeholder={t(
-                              'waterContainerManager.selectMealTypePlaceholder',
-                              'Select meal category (optional)'
-                            )}
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">
-                            {t(
-                              'waterContainerManager.selectMealTypePlaceholder',
-                              'Select meal category (optional)'
-                            )}
-                          </SelectItem>
-                          {availableMealTypes.map((mt) => (
-                            <SelectItem key={mt.id} value={mt.id}>
-                              {mt.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
+                  <MealCategorySelect
+                    value={editLinkedMealTypeId}
+                    onChange={setEditLinkedMealTypeId}
+                    mealTypes={availableMealTypes}
+                  />
                 </div>
               ) : (
                 <Button
@@ -1342,7 +1443,10 @@ const WaterContainerManager: React.FC = () => {
                   className="flex items-center justify-center gap-1.5 h-10 border-dashed"
                 >
                   <Link2 className="w-4 h-4" />
-                  {t('waterContainerManager.linkFood', 'Link to Food Item')}
+                  {t(
+                    'waterContainerManager.linkFoodOrMeal',
+                    'Link to food or meal'
+                  )}
                 </Button>
               )}
             </div>
@@ -1386,12 +1490,34 @@ const WaterContainerManager: React.FC = () => {
         />
       )}
 
+      {mealSelectorMeal && (
+        <MealUnitSelector
+          meal={mealSelectorMeal}
+          open={!!mealSelectorMeal}
+          onOpenChange={(open) => {
+            if (!open) setMealSelectorMeal(null);
+          }}
+          onSelect={handleMealSelected}
+          title={t('waterContainerManager.mealQuantityTitle', 'Link {{name}}', {
+            name: mealSelectorMeal.name,
+          })}
+          description={t(
+            'waterContainerManager.mealQuantityHint',
+            'How much of this meal one press logs.'
+          )}
+          confirmLabel={t('waterContainerManager.linkMeal', 'Link meal')}
+        />
+      )}
+
       <FoodSearchDialog
         open={searchDialogOpen}
         onOpenChange={setSearchDialogOpen}
         onFoodSelect={handleFoodSelect}
-        hideMealTab={true}
-        title={t('waterContainerManager.searchFood', 'Search Food to Link')}
+        allowRecipeImport={false}
+        title={t(
+          'waterContainerManager.searchFoodOrMeal',
+          'Search a food or meal to link'
+        )}
       />
     </div>
   );

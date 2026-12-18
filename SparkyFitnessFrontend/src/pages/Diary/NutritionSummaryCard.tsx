@@ -52,6 +52,7 @@ export interface DayTotals {
   calcium?: number;
   caffeine_mg?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   custom_nutrients?: Record<string, number>;
 }
 
@@ -68,6 +69,8 @@ interface NutritionSummaryCardProps {
   ) => number;
   customNutrients?: UserCustomNutrient[];
   foodEntries?: FoodEntry[];
+  /** Grams of each macro goal that came from exercise (#1955). */
+  exerciseMacroAdded?: { protein: number; carbs: number; fat: number };
 }
 
 const BREAKDOWN_NUTRIENTS = [
@@ -77,6 +80,7 @@ const BREAKDOWN_NUTRIENTS = [
   'fat',
   'dietary_fiber',
   'sugars',
+  'added_sugars',
   'saturated_fat',
   'monounsaturated_fat',
   'polyunsaturated_fat',
@@ -101,6 +105,7 @@ const NutritionSummaryCard = ({
   convertEnergy,
   customNutrients = [],
   foodEntries = [],
+  exerciseMacroAdded,
 }: NutritionSummaryCardProps) => {
   const { nutrientDisplayPreferences, showNetCarbs } = usePreferences();
   const { nutrientDisplayMode, setNutrientDisplayMode, carbDisplayBasis } =
@@ -347,6 +352,13 @@ const NutritionSummaryCard = ({
                     : `${formatAmount(-remaining)}${unit} ${t('diary.over', 'over')}`
                   : subLine;
 
+            const fromExercise =
+              nutrient === 'protein' ||
+              nutrient === 'carbs' ||
+              nutrient === 'fat'
+                ? Math.round(exerciseMacroAdded?.[nutrient] ?? 0)
+                : 0;
+
             return (
               <div
                 key={nutrient}
@@ -385,6 +397,13 @@ const NutritionSummaryCard = ({
                 <div className="text-xs text-gray-500 leading-tight">
                   {tileSubLine}
                 </div>
+                {fromExercise > 0 && (
+                  <div className="text-[10px] text-gray-400 leading-tight">
+                    {t('diary.fromExercise', '+{{grams}} g from exercise', {
+                      grams: fromExercise,
+                    })}
+                  </div>
+                )}
                 <div
                   className="text-xs text-gray-500 truncate w-full"
                   title={label}
@@ -469,8 +488,11 @@ const NutritionSummaryCard = ({
                 nutrient === 'calories'
                   ? getEnergyUnitString(energyUnit)
                   : metadata.unit;
-              const displayTotal =
-                nutrient === 'calories'
+              const totalUnknown =
+                nutrient === 'added_sugars' && dayTotals.added_sugars == null;
+              const displayTotal = totalUnknown
+                ? '–'
+                : nutrient === 'calories'
                   ? Math.round(
                       convertEnergy(comparisonTotal, 'kcal', energyUnit)
                     ).toString()
@@ -532,7 +554,7 @@ const NutritionSummaryCard = ({
                       <span className="font-medium">{label}</span>
                       <span className="text-muted-foreground">
                         {displayTotal}
-                        {unit}
+                        {totalUnknown ? '' : unit}
                         {goal > 0 ? ` / ${displayGoal}${unit}` : ''}
                       </span>
                     </div>

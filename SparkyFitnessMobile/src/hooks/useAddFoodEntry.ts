@@ -53,6 +53,22 @@ import {
   queueFoodCreate,
 } from '../offline/foodCreateHandOver';
 import { newUuid } from '../utils/ids';
+import { serverMayBeDown } from '../utils/serverErrors';
+import { ApiError } from '../services/api/errors';
+import { TimeoutError } from '../utils/concurrency';
+
+/**
+ * The server could not be reached (not a 5xx, not a timeout that may have
+ * gone through). A save that cannot be kept on the phone, such as a food with
+ * a new unit, fails this way offline.
+ */
+function isUnreachable(error: unknown): boolean {
+  return (
+    !(error instanceof ApiError) &&
+    !(error instanceof TimeoutError) &&
+    serverMayBeDown(error)
+  );
+}
 
 /** True for an entry that is waiting on the phone, not yet on the server. */
 export function isPendingEntry(entry: Pick<FoodEntry, 'id'>): boolean {
@@ -534,9 +550,14 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
           ? t('foodEntryAdd.errors.chooseDifferentServing', {
               defaultValue: 'Choose a different serving.',
             })
-          : t('foodEntryAdd.errors.tryAgain', {
-              defaultValue: 'Please try again.',
-            });
+          : isUnreachable(error)
+            ? t('foodEntryAdd.errors.needsConnection', {
+                defaultValue:
+                  'This needs a connection to your server. Try again when you are back online.',
+              })
+            : t('foodEntryAdd.errors.tryAgain', {
+                defaultValue: 'Please try again.',
+              });
       Toast.show({
         type: 'error',
         text1: t('foodEntryAdd.errors.failedToAddFood', {

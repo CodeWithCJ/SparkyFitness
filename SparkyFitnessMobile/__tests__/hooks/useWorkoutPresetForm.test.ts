@@ -471,6 +471,22 @@ describe('presetFormReducer', () => {
       expect(next.exercises[0].exerciseEquipment).toEqual(['dumbbell']);
     });
 
+    it('keeps two decimals of a kg weight (61.23 kg is not 61.2) (#4049)', () => {
+      const p = preset();
+      p.exercises[0].sets[0].weight = 61.23;
+      const next = presetFormReducer(
+        { name: '', description: '', exercises: [] },
+        {
+          type: 'POPULATE_FROM_PRESET',
+          preset: p,
+          weightUnit: 'kg',
+          distanceUnit: 'km',
+          clientIds,
+        }
+      );
+      expect(next.exercises[0].sets[0].weight).toBe('61.23');
+    });
+
     it('converts stored kg weights to lbs when the unit is lbs', () => {
       const next = presetFormReducer(
         { name: '', description: '', exercises: [] },

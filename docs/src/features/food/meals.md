@@ -33,6 +33,8 @@ The nutrient line under the servings counts the whole meal, so a meal of four se
 
 A meal can hold another meal: **Add Food or Meal to Meal** also lists your saved meals, so a breakfast meal can sit inside a day plan.
 
+The mobile app does the same: while you build a meal, **Add Food** also lists your saved meals (and family or public ones you can see). A picked meal is linked in its own unit, for example 2 servings, and its row shows a **Linked meal** pill. Press the row to change the amount, or swipe it to remove it. If the linked meal was deleted, the row stays as it was and only **Remove** is offered.
+
 ## Use a meal
 
 In the Diary, press the fork and knife on a meal card and open **Your Meals**. Pick the meal, set the servings, and press **Add to Meal**. The whole group lands in that meal with its nutrients. See [Adding Food](/features/diary/adding-food).

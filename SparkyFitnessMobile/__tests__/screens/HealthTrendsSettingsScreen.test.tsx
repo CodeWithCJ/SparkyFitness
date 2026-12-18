@@ -17,6 +17,11 @@ jest.mock('../../src/hooks/useMobileFeatures', () => ({
   }),
 }));
 
+let mockCustomReports: { id: string; name: string }[] = [];
+jest.mock('../../src/hooks/useCustomReports', () => ({
+  useCustomReportList: () => ({ reports: mockCustomReports }),
+}));
+
 jest.mock('../../src/hooks/useServerConnection', () => ({
   useServerConnection: () => ({ isConnected: true }),
 }));
@@ -67,6 +72,7 @@ describe('HealthTrendsSettingsScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockBloodPressureOn = true;
+    mockCustomReports = [];
     __resetAppPreferencesStoreForTests();
   });
 
@@ -211,5 +217,85 @@ describe('HealthTrendsSettingsScreen', () => {
       'mood',
       'expenditure',
     ]);
+  });
+
+  describe('custom charts', () => {
+    const reports = [
+      { id: 'a', name: 'Weekly steps' },
+      { id: 'b', name: 'Mood vs sleep' },
+      { id: 'c', name: 'Protein' },
+      { id: 'd', name: 'Weight' },
+    ];
+
+    test('lists nothing when there are no saved reports', () => {
+      renderScreen();
+      expect(screen.queryByTestId('custom-report-pin-a')).toBeNull();
+    });
+
+    test('pins and unpins a saved report', () => {
+      mockCustomReports = reports;
+      renderScreen();
+
+      fireEvent(screen.getByTestId('custom-report-pin-a'), 'valueChange', true);
+      expect(useAppPreferencesStore.getState().pinnedCustomReportIds).toEqual([
+        'a',
+      ]);
+
+      fireEvent(
+        screen.getByTestId('custom-report-pin-a'),
+        'valueChange',
+        false
+      );
+      expect(useAppPreferencesStore.getState().pinnedCustomReportIds).toEqual(
+        []
+      );
+    });
+
+    test('turns the other switches off once three are pinned', () => {
+      mockCustomReports = reports;
+      useAppPreferencesStore.setState({
+        pinnedCustomReportIds: ['a', 'b', 'c'],
+      });
+      renderScreen();
+
+      expect(screen.getByTestId('custom-report-pin-d').props.disabled).toBe(
+        true
+      );
+      // A pinned one can still be switched off.
+      expect(screen.getByTestId('custom-report-pin-a').props.disabled).toBe(
+        false
+      );
+    });
+
+    test('moves a pinned report earlier or later', () => {
+      mockCustomReports = reports;
+      useAppPreferencesStore.setState({ pinnedCustomReportIds: ['a', 'b'] });
+      renderScreen();
+
+      fireEvent.press(screen.getByTestId('custom-report-down-a'));
+      expect(useAppPreferencesStore.getState().pinnedCustomReportIds).toEqual([
+        'b',
+        'a',
+      ]);
+      fireEvent.press(screen.getByTestId('custom-report-up-a'));
+      expect(useAppPreferencesStore.getState().pinnedCustomReportIds).toEqual([
+        'a',
+        'b',
+      ]);
+    });
+
+    test('offers no move buttons for a report that is not pinned, or past either end', () => {
+      mockCustomReports = reports;
+      useAppPreferencesStore.setState({ pinnedCustomReportIds: ['a', 'b'] });
+      renderScreen();
+
+      expect(screen.queryByTestId('custom-report-up-c')).toBeNull();
+      expect(
+        screen.getByTestId('custom-report-up-a').props.accessibilityState
+      ).toMatchObject({ disabled: true });
+      expect(
+        screen.getByTestId('custom-report-down-b').props.accessibilityState
+      ).toMatchObject({ disabled: true });
+    });
   });
 });

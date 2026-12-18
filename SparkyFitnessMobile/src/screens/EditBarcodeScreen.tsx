@@ -4,6 +4,7 @@ import { Alert, ScrollView, Text, View } from 'react-native';
 import { CommonActions } from '@react-navigation/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
+import { normalizeBarcodeValue, parseBarcode } from '@workspace/shared';
 import { useCSSVariable } from 'uniwind';
 import FormInput from '../components/FormInput';
 import Button from '../components/ui/Button';
@@ -15,15 +16,6 @@ import type { RootStackScreenProps } from '../types/navigation';
 import { useScreenHeader, SAVE_LABEL } from '../hooks/useScreenHeader';
 
 type EditBarcodeScreenProps = RootStackScreenProps<'EditBarcode'>;
-
-const BARCODE_REGEX = /^\d{8,14}$/;
-
-/** Pad a 12-digit UPC-A to a 13-digit EAN-13 to mirror the server's
- *  normalizeBarcode. Used only for the same-value short-circuit so re-typing
- *  a 12-digit value that's already stored as 13 digits doesn't save. */
-function normalizeBarcodeClient(value: string): string {
-  return value.length === 12 ? `0${value}` : value;
-}
 
 const EditBarcodeScreen: React.FC<EditBarcodeScreenProps> = ({
   navigation,
@@ -86,22 +78,26 @@ const EditBarcodeScreen: React.FC<EditBarcodeScreenProps> = ({
   const isUnchanged = (() => {
     if (trimmed === '' && currentBarcode == null) return true;
     if (trimmed === '' || currentBarcode == null) return false;
-    return normalizeBarcodeClient(trimmed) === currentBarcode;
+    // The server stores the normalised form (12-digit UPC-A padded, letters
+    // uppercased), so compare against that to skip a save that changes nothing.
+    return (
+      normalizeBarcodeValue(trimmed) === normalizeBarcodeValue(currentBarcode)
+    );
   })();
-  const isValidFormat = trimmed === '' || BARCODE_REGEX.test(trimmed);
+  const isValidFormat = trimmed === '' || parseBarcode(trimmed) !== null;
   const saveDisabled =
     mutation.isPending || trimmed === '' || isUnchanged || !isValidFormat;
 
   const handleSave = async () => {
     const barcode = trimmed;
-    if (!BARCODE_REGEX.test(barcode)) {
+    if (!parseBarcode(barcode)) {
       Toast.show({
         type: 'error',
         text1: t('editBarcode.errors.invalid', {
           defaultValue: 'Invalid barcode',
         }),
-        text2: t('editBarcode.errors.invalidFormat', {
-          defaultValue: 'Barcode must be 8-14 digits.',
+        text2: t('editBarcode.errors.formatInvalid', {
+          defaultValue: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
         }),
       });
       return;
@@ -270,10 +266,10 @@ const EditBarcodeScreen: React.FC<EditBarcodeScreenProps> = ({
           </Text>
           <FormInput
             placeholder="012345678905"
-            keyboardType="number-pad"
+            autoCapitalize="characters"
             value={value}
             onChangeText={setValue}
-            maxLength={14}
+            maxLength={48}
             autoCorrect={false}
             returnKeyType="done"
             onSubmitEditing={() => {
@@ -282,14 +278,16 @@ const EditBarcodeScreen: React.FC<EditBarcodeScreenProps> = ({
           />
           {!isValidFormat ? (
             <Text className="text-sm" style={{ color: '#dc2626' }}>
-              {t('editBarcode.errors.invalidFormat', {
-                defaultValue: 'Barcode must be 8-14 digits.',
+              {t('editBarcode.errors.formatInvalid', {
+                defaultValue:
+                  'Use 8 to 14 digits, or 4 to 48 letters and digits.',
               })}
             </Text>
           ) : (
             <Text className="text-xs" style={{ color: textSecondary }}>
-              {t('editBarcode.help.standardFormat', {
-                defaultValue: 'Standard barcodes are 8 to 14 digits.',
+              {t('editBarcode.help.standardFormatLabels', {
+                defaultValue:
+                  'Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.',
               })}
             </Text>
           )}

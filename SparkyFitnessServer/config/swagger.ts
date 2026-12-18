@@ -7,8 +7,11 @@ import {
   CALORIE_CYCLING_MAX_OFFSET,
   CALORIE_CYCLING_MODES,
   CHART_SCALE_MODES,
+  FRONT_OF_PACK_REGIONS,
+  FRONT_OF_PACK_WARNINGS,
   MAX_CALORIE_SAFETY_FLOOR,
   MIN_CALORIE_SAFETY_FLOOR,
+  NUTRI_SCORE_CATEGORIES,
   recipeImportSaveRequestSchema,
   recipeImportSuggestionRequestSchema,
   recipeImportSyncPreviewSchema,
@@ -562,6 +565,61 @@ const options = {
             is_quick_food: {
               type: 'boolean',
               description: 'Indicates if the food is marked for quick access.',
+            },
+            nutri_score_category: {
+              type: 'string',
+              nullable: true,
+              enum: [...NUTRI_SCORE_CATEGORIES],
+              description:
+                'Nutri-Score table used for this food. Null is scored with the general table. Editable by the user; Open Food Facts imports set it from the product categories.',
+            },
+            fruit_veg_legume_percent: {
+              type: 'number',
+              nullable: true,
+              minimum: 0,
+              maximum: 100,
+              description:
+                'Share of fruit, vegetables and legumes used by Nutri-Score. Null is scored as 0.',
+            },
+            provider_nutriscore_grade: {
+              type: 'string',
+              nullable: true,
+              enum: ['a', 'b', 'c', 'd', 'e'],
+              readOnly: true,
+              description:
+                'Nutri-Score grade published by Open Food Facts; preferred over the computed grade. Set only by the Open Food Facts import path: create and update requests never store a client-sent value.',
+            },
+            health_score: {
+              type: 'object',
+              readOnly: true,
+              description:
+                'Computed on read. nutri_score is null when the default serving has no weight/volume basis; warnings lists the front-of-pack "high in" warnings for every supported region.',
+              properties: {
+                nutri_score: {
+                  type: 'object',
+                  nullable: true,
+                  properties: {
+                    grade: { type: 'string', enum: ['a', 'b', 'c', 'd', 'e'] },
+                    score: { type: 'integer', nullable: true },
+                    source: { type: 'string', enum: ['provider', 'computed'] },
+                  },
+                },
+                warnings: {
+                  type: 'object',
+                  properties: Object.fromEntries(
+                    ['brazil', 'chile', 'mexico'].map((region) => [
+                      region,
+                      {
+                        type: 'array',
+                        items: {
+                          type: 'string',
+                          enum: [...FRONT_OF_PACK_WARNINGS],
+                        },
+                      },
+                    ])
+                  ),
+                },
+              },
             },
             created_at: {
               type: 'string',
@@ -1732,11 +1790,52 @@ const options = {
               description:
                 'One raw percentage per weekday, index 0 = Sunday. The server scales the pattern so the week totals the daily goal x 7 while that goal is steady, keeps cycled days at or above the safety floor, and moves carbs (fat only once a low day uses up all of its carbs). When the daily goal is already at or below the safety floor (or the floor is disabled and the pattern is even), every day stays at the daily goal.',
             },
+            exercise_macro_split_mode: {
+              type: 'string',
+              enum: ['goal', 'custom'],
+              description:
+                'How calories earned back from exercise are split across the macros (#1955), used while adjust_macros_with_exercise is on: goal scales percentage macros; custom adds the grams of exercise_macro_split on top of the day’s macros.',
+            },
+            exercise_macro_split: {
+              type: 'array',
+              items: { type: 'integer', minimum: 0, maximum: 100 },
+              minItems: 3,
+              maxItems: 3,
+              description:
+                'Protein, carbs and fat percentages of the earned-back calories. Must add up to 100.',
+            },
+            breastfeeding_mode: {
+              type: 'string',
+              enum: ['off', 'exclusive', 'partial'],
+              description:
+                'Extra calories while breastfeeding (#1929). Owner only.',
+            },
+            breastfeeding_baby_birth_date: {
+              type: 'string',
+              format: 'date',
+              nullable: true,
+              description:
+                'Birth date the extra calories are worked out from. Owner only; never in goal or summary responses.',
+            },
+            breastfeeding_kcal_override: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 1500,
+              nullable: true,
+              description:
+                'Own number of extra kcal per day instead of the calculated one. Owner only.',
+            },
             chart_scale_mode: {
               type: 'string',
               enum: [...CHART_SCALE_MODES],
               description:
                 'Date-axis layout for report charts. Time spaces points by elapsed time so gaps stay visible; point spaces entries evenly.',
+            },
+            front_of_pack_region: {
+              type: 'string',
+              enum: [...FRONT_OF_PACK_REGIONS],
+              description:
+                'Which regional front-of-pack warning set food views show: none, Brazil (ANVISA), Chile or Mexico. Food responses carry every region in health_score.warnings; this only picks the one displayed.',
             },
             food_search_all_providers_default: {
               type: 'boolean',

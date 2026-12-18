@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
+import { getApiErrorMessage } from '../services/api/errors';
 import type { ImageUploadArgs } from '../utils/pickerImages';
 import {
   createMeal,
@@ -16,6 +17,7 @@ import {
 import {
   favoritesQueryKey,
   mealDetailQueryKey,
+  mealDetailQueryKeyRoot,
   mealSearchQueryKeyRoot,
   mealsQueryKey,
   recentMealsQueryKey,
@@ -52,10 +54,7 @@ export function invalidateMealUsageCaches(queryClient: QueryClient) {
   });
 }
 
-export function invalidateMealCaches(
-  queryClient: QueryClient,
-  mealId?: string
-) {
+export function invalidateMealCaches(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: mealsQueryKey });
   invalidateMealUsageCaches(queryClient);
   queryClient.invalidateQueries({ queryKey: mealSearchQueryKeyRoot });
@@ -64,9 +63,9 @@ export function invalidateMealCaches(
   // server-side) would linger and be re-selectable.
   queryClient.invalidateQueries({ queryKey: favoritesQueryKey });
 
-  if (mealId) {
-    queryClient.invalidateQueries({ queryKey: mealDetailQueryKey(mealId) });
-  }
+  // Editing or deleting a meal changes the server-resolved nutrition of every
+  // meal that links it, so the whole detail root is stale, not one id.
+  queryClient.invalidateQueries({ queryKey: mealDetailQueryKeyRoot });
 }
 
 export function useMeals(options?: { enabled?: boolean }) {
@@ -168,15 +167,17 @@ export function useCreateMeal() {
     mutationFn: ({ payload, images }: CreateMealVariables) =>
       createMeal(payload, images),
     onSuccess: (meal) => {
-      invalidateMealCaches(queryClient, meal.id);
+      invalidateMealCaches(queryClient);
     },
-    onError: () => {
+    onError: (error) => {
       Toast.show({
         type: 'error',
         text1: t('mealMutations.createFailed', {
           defaultValue: 'Failed to create meal',
         }),
-        text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+        text2:
+          getApiErrorMessage(error) ??
+          t('common.tryAgain', { defaultValue: 'Please try again.' }),
       });
     },
   });
@@ -208,16 +209,18 @@ export function useUpdateMeal(options?: {
       return updateMeal(mealId, payload, images);
     },
     onSuccess: (meal) => {
-      invalidateMealCaches(queryClient, meal.id);
+      invalidateMealCaches(queryClient);
       onSuccess?.(meal);
     },
-    onError: () => {
+    onError: (error) => {
       Toast.show({
         type: 'error',
         text1: t('mealMutations.updateFailed', {
           defaultValue: 'Failed to update meal',
         }),
-        text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+        text2:
+          getApiErrorMessage(error) ??
+          t('common.tryAgain', { defaultValue: 'Please try again.' }),
       });
     },
   });
@@ -247,7 +250,7 @@ export function useDeleteMeal(options: {
       return deleteMeal(mealId);
     },
     onSuccess: () => {
-      invalidateMealCaches(queryClient, mealId);
+      invalidateMealCaches(queryClient);
       onSuccess?.();
     },
     onError: () => {

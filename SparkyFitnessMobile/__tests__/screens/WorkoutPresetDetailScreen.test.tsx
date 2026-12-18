@@ -52,6 +52,16 @@ jest.mock('../../src/hooks', () => ({
   })),
 }));
 
+const mockSendPresetToGarmin = jest.fn();
+let mockGarminLinked = false;
+jest.mock('../../src/hooks/useGarminWorkoutPush', () => ({
+  useGarminLinked: () => mockGarminLinked,
+  useSendPresetToGarmin: () => ({
+    mutate: mockSendPresetToGarmin,
+    isPending: false,
+  }),
+}));
+
 jest.mock('../../src/hooks/useStartLiveWorkout', () => ({
   useStartLiveWorkout: jest.fn(),
 }));
@@ -156,6 +166,7 @@ describe('WorkoutPresetDetailScreen', () => {
     await initializeI18n('en');
     await i18n.changeLanguage('en');
     jest.clearAllMocks();
+    mockGarminLinked = false;
     __resetAppPreferencesStoreForTests();
     mockUsePreferences.mockReturnValue({
       preferences: { default_weight_unit: 'kg' },
@@ -608,7 +619,7 @@ describe('WorkoutPresetDetailScreen', () => {
     const screen = renderScreen(preset);
 
     // 100kg → ~220.5 lbs
-    expect(screen.getByText('lbs')).toBeTruthy();
+    expect(screen.getByText('lb')).toBeTruthy();
     expect(screen.getByText('220.5')).toBeTruthy();
   });
 
@@ -734,6 +745,30 @@ describe('WorkoutPresetDetailScreen', () => {
     expect(screen.getByText('Sec')).toBeTruthy();
     expect(screen.getByText('45')).toBeTruthy();
     expect(screen.getByText('90')).toBeTruthy();
+  });
+
+  it('sends the preset to Garmin only when Garmin is linked', () => {
+    const preset = buildPreset({
+      exercises: [
+        {
+          id: 'pe-1',
+          exercise_id: 'ex-1',
+          exercise_name: 'Bench Press',
+          image_url: null,
+          sets: [buildSet()],
+        },
+      ],
+    });
+    const hidden = renderScreen(preset);
+    expect(hidden.queryByTestId('preset-send-to-garmin')).toBeNull();
+    hidden.unmount();
+
+    mockGarminLinked = true;
+    const screen = renderScreen(preset);
+    fireEvent.press(screen.getByTestId('preset-send-to-garmin'));
+    expect(mockSendPresetToGarmin).toHaveBeenCalledWith(
+      expect.objectContaining({ presetId: '7' })
+    );
   });
 
   describe('duplicating a preset with a linked machine (#3990)', () => {

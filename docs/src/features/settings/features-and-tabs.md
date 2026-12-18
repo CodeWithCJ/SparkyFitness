@@ -20,6 +20,7 @@ Its tab and its cards then leave the app on this website, and the row says the f
 | Immunizations | The tab |
 | Blood pressure | The Check-In tab |
 | Oral care | The Check-In tab and the brushing reminders |
+| Symptoms | The Check-In and Medications tabs, the report and the symptoms in medication views. The app's own switch also stops the episode reminders |
 | Fasting | The fasting card. The tab keeps mood |
 | Mindfulness | The Check-In tab and the meditation metrics in Compare |
 | AI coaches | The Coaches section and the check-in job |

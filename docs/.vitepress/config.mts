@@ -187,6 +187,7 @@ export default defineConfig({
             { text: 'Food Search', link: '/features/food/food-search' },
             { text: 'Food from Online Sources', link: '/features/food/import-from-online' },
             { text: 'Custom Food Form', link: '/features/food/custom-food-form' },
+            { text: 'Health Score', link: '/features/food/health-score' },
             { text: 'Meals', link: '/features/food/meals' },
             { text: 'Meal Plans', link: '/features/food/meal-plans' },
           ],
@@ -215,6 +216,10 @@ export default defineConfig({
             { text: 'Bike Inventory', link: '/features/exercises/bike-inventory' },
             { text: 'Gym Machines', link: '/features/exercises/gym-machines' },
             { text: 'Plate Calculator', link: '/features/exercises/plate-calculator' },
+            {
+              text: 'Switching Units in a Workout',
+              link: '/features/exercises/switching-units-in-a-workout',
+            },
             { text: 'Route Generation', link: '/features/exercises/route-generation' },
             { text: 'Following a Route on Apple Watch', link: '/features/exercises/route-following-on-watch' },
             { text: 'Progression & Per-Set Ramp', link: '/features/exercises/progression-and-per-set-ramp' },

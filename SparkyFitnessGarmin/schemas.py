@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class GarminLoginRequest(BaseModel):
@@ -7,12 +7,20 @@ class GarminLoginRequest(BaseModel):
     user_id: str
 
 
+class HeartRateZonesRequest(BaseModel):
+    user_id: str
+    tokens: str
+
+
 class HealthAndWellnessRequest(BaseModel):
     user_id: str
     tokens: str
     start_date: str
     end_date: str
     metric_types: list[str] = []
+    # Sent only by a Server that checks check-in access before storing intraday
+    # steps; a Server that does not send it never receives them.
+    include_intraday_steps: bool = False
     data_source: str | None = None
     save_mock_data: bool | None = None
 
@@ -34,3 +42,89 @@ class NutritionDiaryRequest(BaseModel):
     end_date: str
     data_source: str | None = None
     save_mock_data: bool | None = None
+
+
+class CoursePoint(BaseModel):
+    lat: float
+    lon: float
+    alt: float | None = None
+
+
+class PushCourseRequest(BaseModel):
+    user_id: str
+    tokens: str
+    name: str
+    activity: str = "run"
+    # Matches the cap on a stored route; refused before login or thinning.
+    points: list[CoursePoint] = Field(max_length=2000)
+
+
+class RunWorkoutStep(BaseModel):
+    kind: str  # warmup | work | recovery | cooldown
+    seconds: int
+    meters: int | None = None  # ends on distance instead of time
+    pace_min_seconds_per_km: int | None = None
+    pace_max_seconds_per_km: int | None = None
+    heart_rate_min_bpm: int | None = None
+    heart_rate_max_bpm: int | None = None
+
+
+class PushRunWorkoutRequest(BaseModel):
+    user_id: str
+    tokens: str
+    name: str
+    date: str  # YYYY-MM-DD, the day to schedule it on
+    activity: str = "run"  # run | walk
+    indoor: bool = False  # treadmill: heart-rate targets only, no pace bands
+    steps: list[RunWorkoutStep]
+
+
+class RunWorkoutItem(BaseModel):
+    name: str
+    date: str  # YYYY-MM-DD
+    activity: str = "run"
+    indoor: bool = False
+    steps: list[RunWorkoutStep] = Field(max_length=200)
+
+
+class PushRunWeekRequest(BaseModel):
+    user_id: str
+    tokens: str
+    workouts: list[RunWorkoutItem]
+
+
+# Caps so one oversized workout cannot tie up the shared service.
+MAX_EXERCISES = 60
+MAX_SETS = 60
+
+
+class StrengthSet(BaseModel):
+    reps: int | None = None
+    weight_kg: float | None = None
+    duration_seconds: int | None = None
+    rest_seconds: int | None = None
+
+
+class StrengthExercise(BaseModel):
+    name: str = Field(max_length=200)
+    sets: list[StrengthSet] = Field(default=[], max_length=MAX_SETS)
+
+
+class PushStrengthWorkoutRequest(BaseModel):
+    user_id: str
+    tokens: str
+    name: str = Field(max_length=255)
+    date: str  # YYYY-MM-DD, the day to schedule it on
+    exercises: list[StrengthExercise] = Field(max_length=MAX_EXERCISES)
+
+
+class StrengthPlanItem(BaseModel):
+    name: str = Field(max_length=255)
+    dates: list[str] = Field(max_length=120)  # YYYY-MM-DD, every day to schedule it on
+    exercises: list[StrengthExercise] = Field(max_length=MAX_EXERCISES)
+
+
+class PushStrengthPlanRequest(BaseModel):
+    user_id: str
+    tokens: str
+    workouts: list[StrengthPlanItem]

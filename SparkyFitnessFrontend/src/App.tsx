@@ -96,6 +96,9 @@ const TrainingPrograms = lazyWithChunkRecovery(
 const WorkoutSplits = lazyWithChunkRecovery(
   () => import('./pages/Exercises/WorkoutSplits/WorkoutSplits')
 );
+const WorkoutFinder = lazyWithChunkRecovery(
+  () => import('./pages/Exercises/WorkoutSplits/WorkoutFinder')
+);
 const WorkoutPlaybackPage = lazyWithChunkRecovery(
   () => import('./pages/Diary/WorkoutPlaybackPage')
 );
@@ -476,6 +479,11 @@ const router = createBrowserRouter([
             ErrorBoundary: RouteErrorBoundary,
           },
           {
+            path: 'exercises/workout-splits/finder',
+            Component: WorkoutFinder,
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
             path: 'workout-playback',
             Component: WorkoutPlaybackPage,
             ErrorBoundary: RouteErrorBoundary,
@@ -521,7 +529,11 @@ const router = createBrowserRouter([
           },
           {
             path: 'symptoms',
-            Component: Symptoms,
+            element: (
+              <FeatureRoute feature="symptoms">
+                <Symptoms />
+              </FeatureRoute>
+            ),
             ErrorBoundary: RouteErrorBoundary,
           },
           {

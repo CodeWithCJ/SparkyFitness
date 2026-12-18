@@ -20,6 +20,7 @@ import type {
   PresetSessionResponse,
   RaceDistance,
   SharedPregnancy,
+  TrainerOptions,
   WorkoutFormat,
   WorkoutProgramFile,
 } from '@workspace/shared';
@@ -140,9 +141,12 @@ export type RootStackParamList = {
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
   WorkoutSplits: undefined;
-  WorkoutSplitImport: { splitId: string };
+  WorkoutFinder: undefined;
+  WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
   /** A shared workout file, already checked against the shared schema. */
   WorkoutProgramImport: { program: WorkoutProgramFile };
+  /** Every built-in program to look through without changing the current one. */
+  RunProgramBrowse: undefined;
   /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
   RunProgramWorkout: { index: number; programId: string };
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
@@ -257,6 +261,11 @@ export type RootStackParamList = {
         date?: string;
         pickerMode?: FoodPickerMode;
         recipeImportTarget?: RecipeImportPickerTarget;
+        /**
+         * Offer saved meals in the meal-builder picker so they can be linked
+         * as sub-meals. `excludeMealId` is the meal being edited.
+         */
+        subMeals?: { excludeMealId?: string };
         /** Optional canonical meal type id to pre-select when logging. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
@@ -285,6 +294,8 @@ export type RootStackParamList = {
     selectedVariantOverride?: FoodUnitVariant;
     pickerMode?: FoodPickerMode;
     ingredientIndex?: number;
+    /** Quantity to start from when editing a linked meal ingredient. */
+    initialQuantity?: number;
     recipeImportTarget?: RecipeImportPickerTarget;
     returnDepth?: number;
     /** Route to pop back to after a logged food/meal is saved. */
@@ -347,6 +358,8 @@ export type RootStackParamList = {
   MoodReport: undefined;
   HeartRateReport: undefined;
   CompareReport: undefined;
+  CustomReports: undefined;
+  CustomReportEdit: { reportId?: string } | undefined;
   CardioSession: {
     session: ExerciseActivityQueryItem;
     distanceUnit: 'km' | 'miles';

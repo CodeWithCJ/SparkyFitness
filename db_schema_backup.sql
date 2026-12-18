@@ -1053,6 +1053,33 @@ $$;
 
 
 --
+-- Name: is_owner_only_custom_category(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_owner_only_custom_category(category_uuid uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  -- Fail closed (true) if the category row is missing so orphaned measurements
+  -- remain owner-only rather than becoming visible to delegates.
+  SELECT COALESCE(
+    (
+      SELECT c.name IN (
+        'menstruation_flow',
+        'menstruation_period',
+        'ovulation_test',
+        'cervical_mucus',
+        'intermenstrual_bleeding'
+      )
+      FROM public.custom_categories c
+      WHERE c.id = category_uuid
+    ),
+    true
+  );
+$$;
+
+
+--
 -- Name: manage_goal_timeline(uuid, date, numeric, numeric, numeric, numeric, integer, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1430,6 +1457,8 @@ BEGIN
     IF NOT NEW.adjust_macros_with_exercise
        AND NOT NEW.auto_update_macros_with_weigh_in
        AND NEW.calorie_cycling_mode = 'off'
+       AND NEW.exercise_macro_split_mode = 'goal'
+       AND NEW.breastfeeding_mode = 'off'
        AND NOT EXISTS (
          SELECT 1 FROM public.user_calorie_rule_history WHERE user_id = NEW.user_id
        ) THEN
@@ -1440,6 +1469,8 @@ BEGIN
     prior_preferences.auto_update_macros_with_weigh_in := FALSE;
     prior_preferences.calorie_cycling_mode := 'off';
     prior_preferences.calorie_cycling_offsets := '{0,0,0,0,0,0,0}';
+    prior_preferences.exercise_macro_split_mode := 'goal';
+    prior_preferences.breastfeeding_mode := 'off';
   ELSE
     prior_preferences := OLD;
   END IF;
@@ -1453,7 +1484,9 @@ BEGIN
       tdee_allow_negative_adjustment, calorie_safety_floor_mode,
       calorie_safety_floor_value, adaptive_activity_separate, bmr_algorithm,
       activity_level, use_external_bmr, include_bmr_in_net_calories, adjust_macros_with_exercise,
-      auto_update_macros_with_weigh_in, calorie_cycling_mode, calorie_cycling_offsets
+      auto_update_macros_with_weigh_in, calorie_cycling_mode, calorie_cycling_offsets,
+      exercise_macro_split_mode, exercise_macro_split, breastfeeding_mode,
+      breastfeeding_baby_birth_date, breastfeeding_kcal_override
     )
     SELECT
       prior_preferences.user_id, '-infinity',
@@ -1462,7 +1495,9 @@ BEGIN
       prior_preferences.tdee_allow_negative_adjustment, prior_preferences.calorie_safety_floor_mode,
       prior_preferences.calorie_safety_floor_value, prior_preferences.adaptive_activity_separate, prior_preferences.bmr_algorithm,
       prior_preferences.activity_level, prior_preferences.use_external_bmr, prior_preferences.include_bmr_in_net_calories, prior_preferences.adjust_macros_with_exercise,
-      prior_preferences.auto_update_macros_with_weigh_in, prior_preferences.calorie_cycling_mode, prior_preferences.calorie_cycling_offsets
+      prior_preferences.auto_update_macros_with_weigh_in, prior_preferences.calorie_cycling_mode, prior_preferences.calorie_cycling_offsets,
+      prior_preferences.exercise_macro_split_mode, prior_preferences.exercise_macro_split, prior_preferences.breastfeeding_mode,
+      prior_preferences.breastfeeding_baby_birth_date, prior_preferences.breastfeeding_kcal_override
     WHERE NOT EXISTS (
       SELECT 1 FROM public.user_calorie_rule_history WHERE user_id = prior_preferences.user_id
     );
@@ -1484,7 +1519,9 @@ BEGIN
     tdee_allow_negative_adjustment, calorie_safety_floor_mode,
     calorie_safety_floor_value, adaptive_activity_separate, bmr_algorithm,
     activity_level, use_external_bmr, include_bmr_in_net_calories, adjust_macros_with_exercise,
-    auto_update_macros_with_weigh_in, calorie_cycling_mode, calorie_cycling_offsets
+    auto_update_macros_with_weigh_in, calorie_cycling_mode, calorie_cycling_offsets,
+    exercise_macro_split_mode, exercise_macro_split, breastfeeding_mode,
+    breastfeeding_baby_birth_date, breastfeeding_kcal_override
   )
   VALUES (
     NEW.user_id, (now() AT TIME ZONE zone)::date,
@@ -1493,7 +1530,9 @@ BEGIN
     NEW.tdee_allow_negative_adjustment, NEW.calorie_safety_floor_mode,
     NEW.calorie_safety_floor_value, NEW.adaptive_activity_separate, NEW.bmr_algorithm,
     NEW.activity_level, NEW.use_external_bmr, NEW.include_bmr_in_net_calories, NEW.adjust_macros_with_exercise,
-    NEW.auto_update_macros_with_weigh_in, NEW.calorie_cycling_mode, NEW.calorie_cycling_offsets
+    NEW.auto_update_macros_with_weigh_in, NEW.calorie_cycling_mode, NEW.calorie_cycling_offsets,
+    NEW.exercise_macro_split_mode, NEW.exercise_macro_split, NEW.breastfeeding_mode,
+    NEW.breastfeeding_baby_birth_date, NEW.breastfeeding_kcal_override
   )
   ON CONFLICT (user_id, effective_date) DO UPDATE SET
     goal_mode = EXCLUDED.goal_mode,
@@ -1514,6 +1553,11 @@ BEGIN
     auto_update_macros_with_weigh_in = EXCLUDED.auto_update_macros_with_weigh_in,
     calorie_cycling_mode = EXCLUDED.calorie_cycling_mode,
     calorie_cycling_offsets = EXCLUDED.calorie_cycling_offsets,
+    exercise_macro_split_mode = EXCLUDED.exercise_macro_split_mode,
+    exercise_macro_split = EXCLUDED.exercise_macro_split,
+    breastfeeding_mode = EXCLUDED.breastfeeding_mode,
+    breastfeeding_baby_birth_date = EXCLUDED.breastfeeding_baby_birth_date,
+    breastfeeding_kcal_override = EXCLUDED.breastfeeding_kcal_override,
     updated_at = now();
 
   RETURN NULL;
@@ -3400,6 +3444,7 @@ CREATE TABLE public.food_entries (
     alcohol_g numeric,
     cooked_quantity numeric,
     client_id uuid,
+    added_sugars numeric,
     CONSTRAINT chk_food_or_meal_id CHECK (((food_id IS NULL) OR (meal_id IS NULL))),
     CONSTRAINT food_entries_cooked_quantity_positive CHECK (((cooked_quantity IS NULL) OR (cooked_quantity > (0)::numeric))),
     CONSTRAINT food_entries_images_is_array CHECK ((jsonb_typeof(images) = 'array'::text)),
@@ -3468,6 +3513,13 @@ COMMENT ON COLUMN public.food_entries.cooked_quantity IS 'Cooked weight eaten, i
 --
 
 COMMENT ON COLUMN public.food_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
+
+
+--
+-- Name: COLUMN food_entries.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.food_entries.added_sugars IS 'Log-time snapshot of the variant''s added_sugars. NULL on rows predating this column or when the variant did not know it.';
 
 
 --
@@ -3601,7 +3653,9 @@ CREATE TABLE public.food_variants (
     water_ml numeric DEFAULT 0,
     alcohol_g numeric DEFAULT 0,
     abv_percent numeric,
+    added_sugars numeric,
     CONSTRAINT food_variants_abv_percent_range CHECK (((abv_percent IS NULL) OR ((abv_percent >= (0)::numeric) AND (abv_percent <= (100)::numeric)))),
+    CONSTRAINT food_variants_added_sugars_nonnegative CHECK (((added_sugars IS NULL) OR (added_sugars >= (0)::numeric))),
     CONSTRAINT food_variants_ai_confidence_check CHECK (((ai_confidence = ANY (ARRAY['high'::text, 'medium'::text, 'low'::text])) OR (ai_confidence IS NULL))),
     CONSTRAINT food_variants_glycemic_index_check CHECK ((glycemic_index = ANY (ARRAY['None'::text, 'Very Low'::text, 'Low'::text, 'Medium'::text, 'High'::text, 'Very High'::text]))),
     CONSTRAINT food_variants_serving_size_positive CHECK ((serving_size > (0)::numeric)),
@@ -3638,6 +3692,13 @@ COMMENT ON COLUMN public.food_variants.abv_percent IS 'Alcohol by volume, 0-100.
 
 
 --
+-- Name: COLUMN food_variants.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.food_variants.added_sugars IS 'Grams of added sugars per serving_size, like sugars. NULL = unknown, which is not the same as 0: an unknown value must not pass the added-sugar warnings.';
+
+
+--
 -- Name: foods; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3658,7 +3719,13 @@ CREATE TABLE public.foods (
     images jsonb DEFAULT '[]'::jsonb NOT NULL,
     notes text,
     client_id uuid,
-    CONSTRAINT foods_images_is_array CHECK ((jsonb_typeof(images) = 'array'::text))
+    fruit_veg_legume_percent numeric,
+    provider_nutriscore_grade text,
+    nutri_score_category text,
+    CONSTRAINT foods_fruit_veg_legume_percent_check CHECK (((fruit_veg_legume_percent IS NULL) OR ((fruit_veg_legume_percent >= (0)::numeric) AND (fruit_veg_legume_percent <= (100)::numeric)))),
+    CONSTRAINT foods_images_is_array CHECK ((jsonb_typeof(images) = 'array'::text)),
+    CONSTRAINT foods_nutri_score_category_check CHECK (((nutri_score_category IS NULL) OR (nutri_score_category = ANY (ARRAY['general'::text, 'beverage'::text, 'fat_oil_nut'::text, 'cheese'::text, 'red_meat'::text])))),
+    CONSTRAINT foods_provider_nutriscore_grade_check CHECK (((provider_nutriscore_grade IS NULL) OR (provider_nutriscore_grade = ANY (ARRAY['a'::text, 'b'::text, 'c'::text, 'd'::text, 'e'::text]))))
 );
 
 
@@ -3674,6 +3741,27 @@ COMMENT ON COLUMN public.foods.notes IS 'Owner-authored markdown reference note 
 --
 
 COMMENT ON COLUMN public.foods.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for foods not created through a replayable client.';
+
+
+--
+-- Name: COLUMN foods.fruit_veg_legume_percent; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.foods.fruit_veg_legume_percent IS 'Share of fruit, vegetables and legumes (0-100) for the Nutri-Score positive component. NULL = unknown, scored as 0.';
+
+
+--
+-- Name: COLUMN foods.provider_nutriscore_grade; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.foods.provider_nutriscore_grade IS 'Nutri-Score grade as published by Open Food Facts. Set only by the server''s import path, never from a client payload. Preferred over the computed grade when present.';
+
+
+--
+-- Name: COLUMN foods.nutri_score_category; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.foods.nutri_score_category IS 'Which Nutri-Score algorithm applies: general, beverage, fat_oil_nut, cheese or red_meat. NULL = general. A volume serving unit never implies a beverage (soup and nut butters are measured by volume too).';
 
 
 --
@@ -3753,11 +3841,19 @@ CREATE TABLE public.goal_presets (
     caffeine_mg numeric,
     alcohol_g numeric,
     target_steps integer,
+    added_sugars numeric,
     protein_g_per_kg numeric(6,3),
     carbs_g_per_kg numeric(6,3),
     fat_g_per_kg numeric(6,3),
     macro_reference_weight_kg numeric(6,3)
 );
+
+
+--
+-- Name: COLUMN goal_presets.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.goal_presets.added_sugars IS 'Daily added-sugars ceiling in grams. NULL means no limit set.';
 
 
 --
@@ -3815,7 +3911,7 @@ CREATE TABLE public.health_metric_samples (
     samples jsonb DEFAULT '[]'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
-    CONSTRAINT chk_health_metric_samples_metric CHECK ((metric = ANY (ARRAY['heart_rate'::text, 'hrv'::text, 'respiration'::text, 'spo2'::text, 'stress'::text, 'body_battery'::text, 'skin_temperature'::text, 'blood_glucose'::text])))
+    CONSTRAINT chk_health_metric_samples_metric CHECK ((metric = ANY (ARRAY['heart_rate'::text, 'hrv'::text, 'respiration'::text, 'spo2'::text, 'stress'::text, 'body_battery'::text, 'skin_temperature'::text, 'blood_glucose'::text, 'steps'::text])))
 );
 
 
@@ -4103,6 +4199,7 @@ CREATE TABLE public.meal_foods (
     caffeine_mg numeric,
     water_ml numeric,
     alcohol_g numeric,
+    added_sugars numeric,
     CONSTRAINT chk_meal_foods_item_type CHECK (((((item_type)::text = 'food'::text) AND (food_id IS NOT NULL) AND (child_meal_id IS NULL)) OR (((item_type)::text = 'meal'::text) AND (food_id IS NULL))))
 );
 
@@ -4126,6 +4223,13 @@ COMMENT ON COLUMN public.meal_foods.water_ml IS 'Log-time snapshot of the varian
 --
 
 COMMENT ON COLUMN public.meal_foods.alcohol_g IS 'Log-time snapshot of the variant''s alcohol_g. NULL on rows predating this column.';
+
+
+--
+-- Name: COLUMN meal_foods.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.meal_foods.added_sugars IS 'Log-time snapshot of the variant''s added_sugars. NULL on rows predating this column.';
 
 
 --
@@ -5622,7 +5726,17 @@ CREATE TABLE public.user_calorie_rule_history (
     adjust_macros_with_exercise boolean DEFAULT false NOT NULL,
     calorie_cycling_mode text DEFAULT 'off'::text NOT NULL,
     calorie_cycling_offsets smallint[] DEFAULT '{0,0,0,0,0,0,0}'::smallint[] NOT NULL,
-    auto_update_macros_with_weigh_in boolean DEFAULT false CONSTRAINT user_calorie_rule_history_auto_update_macros_with_weig_not_null NOT NULL
+    auto_update_macros_with_weigh_in boolean DEFAULT false CONSTRAINT user_calorie_rule_history_auto_update_macros_with_weig_not_null NOT NULL,
+    exercise_macro_split_mode text DEFAULT 'goal'::text NOT NULL,
+    exercise_macro_split smallint[] DEFAULT '{0,100,0}'::smallint[] NOT NULL,
+    breastfeeding_mode text DEFAULT 'off'::text NOT NULL,
+    breastfeeding_baby_birth_date date,
+    breastfeeding_kcal_override smallint,
+    CONSTRAINT user_calorie_rule_history_breastfeeding_birth_date_check CHECK (((breastfeeding_baby_birth_date IS NULL) OR (breastfeeding_baby_birth_date >= '2000-01-01'::date))),
+    CONSTRAINT user_calorie_rule_history_breastfeeding_kcal_override_check CHECK (((breastfeeding_kcal_override IS NULL) OR ((breastfeeding_kcal_override >= 0) AND (breastfeeding_kcal_override <= 1500)))),
+    CONSTRAINT user_calorie_rule_history_breastfeeding_mode_check CHECK ((breastfeeding_mode = ANY (ARRAY['off'::text, 'exclusive'::text, 'partial'::text]))),
+    CONSTRAINT user_calorie_rule_history_exercise_macro_split_check CHECK (((cardinality(exercise_macro_split) = 3) AND (0 <= ALL (exercise_macro_split)) AND (100 >= ALL (exercise_macro_split)) AND (((exercise_macro_split[1] + exercise_macro_split[2]) + exercise_macro_split[3]) = 100))),
+    CONSTRAINT user_calorie_rule_history_exercise_macro_split_mode_check CHECK ((exercise_macro_split_mode = ANY (ARRAY['goal'::text, 'custom'::text])))
 );
 
 
@@ -5850,6 +5964,7 @@ CREATE TABLE public.user_goals (
     caffeine_mg numeric,
     alcohol_g numeric,
     target_steps integer,
+    added_sugars numeric,
     protein_g_per_kg numeric(6,3),
     carbs_g_per_kg numeric(6,3),
     fat_g_per_kg numeric(6,3),
@@ -5869,6 +5984,13 @@ COMMENT ON COLUMN public.user_goals.caffeine_mg IS 'Daily caffeine ceiling in mg
 --
 
 COMMENT ON COLUMN public.user_goals.alcohol_g IS 'Daily ethanol ceiling in grams. NULL means "use the default" (28 g = 2 US standard drinks, the higher of the two sex-specific US Dietary Guidelines figures -- a default that scolds is worse than one the user raises). Displayed as standard drinks via user_preferences.standard_drink_grams.';
+
+
+--
+-- Name: COLUMN user_goals.added_sugars; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_goals.added_sugars IS 'Daily added-sugars ceiling in grams. NULL means no limit set.';
 
 
 --
@@ -6104,6 +6226,7 @@ CREATE TABLE public.user_preferences (
     bac_display_unit text DEFAULT 'permille'::text NOT NULL,
     chat_mcp_server_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     feature_choices jsonb DEFAULT '{}'::jsonb NOT NULL,
+    front_of_pack_region text DEFAULT 'none'::text NOT NULL,
     weight_trend_smoothing text DEFAULT 'sma'::text NOT NULL,
     weight_trend_ema_alpha double precision DEFAULT 0.25 NOT NULL,
     auto_update_macros_with_weigh_in boolean DEFAULT false NOT NULL,
@@ -6114,6 +6237,11 @@ CREATE TABLE public.user_preferences (
     variation_suggestions_enabled boolean DEFAULT true NOT NULL,
     carb_display_basis text DEFAULT 'total'::text NOT NULL,
     default_food_serving_unit text DEFAULT 'metric'::text NOT NULL,
+    exercise_macro_split_mode text DEFAULT 'goal'::text NOT NULL,
+    exercise_macro_split smallint[] DEFAULT '{0,100,0}'::smallint[] NOT NULL,
+    breastfeeding_mode text DEFAULT 'off'::text NOT NULL,
+    breastfeeding_baby_birth_date date,
+    breastfeeding_kcal_override smallint,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -6122,6 +6250,9 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_bac_display_unit_check CHECK ((bac_display_unit = ANY (ARRAY['permille'::text, 'percent'::text]))),
     CONSTRAINT user_preferences_bac_distribution_formula_check CHECK ((bac_distribution_formula = ANY (ARRAY['widmark'::text, 'watson'::text, 'seidl'::text, 'forrest'::text]))),
     CONSTRAINT user_preferences_bac_elimination_rate_range CHECK (((bac_elimination_rate >= 0.1) AND (bac_elimination_rate <= 0.25))),
+    CONSTRAINT user_preferences_breastfeeding_birth_date_check CHECK (((breastfeeding_baby_birth_date IS NULL) OR (breastfeeding_baby_birth_date >= '2000-01-01'::date))),
+    CONSTRAINT user_preferences_breastfeeding_kcal_override_check CHECK (((breastfeeding_kcal_override IS NULL) OR ((breastfeeding_kcal_override >= 0) AND (breastfeeding_kcal_override <= 1500)))),
+    CONSTRAINT user_preferences_breastfeeding_mode_check CHECK ((breastfeeding_mode = ANY (ARRAY['off'::text, 'exclusive'::text, 'partial'::text]))),
     CONSTRAINT user_preferences_caffeine_half_life_range CHECK (((caffeine_half_life_hours >= 2.0) AND (caffeine_half_life_hours <= 8.0))),
     CONSTRAINT user_preferences_calorie_cycling_mode_check CHECK ((calorie_cycling_mode = ANY (ARRAY['off'::text, 'training_rest'::text, 'custom'::text]))),
     CONSTRAINT user_preferences_calorie_cycling_offsets_check CHECK (((cardinality(calorie_cycling_offsets) = 7) AND ('-40'::integer <= ALL (calorie_cycling_offsets)) AND (40 >= ALL (calorie_cycling_offsets)))),
@@ -6132,8 +6263,11 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_default_food_quantity_mode_check CHECK ((default_food_quantity_mode = ANY (ARRAY['current'::text, 'serving'::text, 'last_used'::text, 'blank'::text]))),
     CONSTRAINT user_preferences_default_food_serving_unit_check CHECK ((default_food_serving_unit = ANY (ARRAY['metric'::text, 'imperial'::text]))),
     CONSTRAINT user_preferences_default_temperature_unit_check CHECK ((default_temperature_unit = ANY (ARRAY['celsius'::text, 'fahrenheit'::text]))),
+    CONSTRAINT user_preferences_exercise_macro_split_check CHECK (((cardinality(exercise_macro_split) = 3) AND (0 <= ALL (exercise_macro_split)) AND (100 >= ALL (exercise_macro_split)) AND (((exercise_macro_split[1] + exercise_macro_split[2]) + exercise_macro_split[3]) = 100))),
+    CONSTRAINT user_preferences_exercise_macro_split_mode_check CHECK ((exercise_macro_split_mode = ANY (ARRAY['goal'::text, 'custom'::text]))),
     CONSTRAINT user_preferences_feature_choices_no_cycle CHECK (((NOT (COALESCE((feature_choices -> 'web'::text), '{}'::jsonb) ? 'cycle'::text)) AND (NOT (COALESCE((feature_choices -> 'mobile'::text), '{}'::jsonb) ? 'cycle'::text)))),
     CONSTRAINT user_preferences_feature_choices_platforms CHECK (((jsonb_typeof(feature_choices) = 'object'::text) AND (((feature_choices - 'web'::text) - 'mobile'::text) = '{}'::jsonb) AND (jsonb_typeof(COALESCE((feature_choices -> 'web'::text), '{}'::jsonb)) = 'object'::text) AND (jsonb_typeof(COALESCE((feature_choices -> 'mobile'::text), '{}'::jsonb)) = 'object'::text))),
+    CONSTRAINT user_preferences_front_of_pack_region_check CHECK ((front_of_pack_region = ANY (ARRAY['none'::text, 'brazil'::text, 'chile'::text, 'mexico'::text]))),
     CONSTRAINT user_preferences_hr_zone_custom_floors_check CHECK (((hr_zone_custom_floors IS NULL) OR (array_length(hr_zone_custom_floors, 1) = 5))),
     CONSTRAINT user_preferences_hr_zone_display_count_check CHECK ((hr_zone_display_count = ANY (ARRAY[4, 5]))),
     CONSTRAINT user_preferences_hr_zone_method_check CHECK ((hr_zone_method = ANY (ARRAY['percent_max'::text, 'heart_rate_reserve'::text, 'custom'::text]))),
@@ -6441,7 +6575,9 @@ CREATE TABLE public.user_water_containers (
     linked_quantity numeric DEFAULT 1 NOT NULL,
     is_quick_add boolean DEFAULT false NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
-    CONSTRAINT user_water_containers_hydration_factor_range CHECK (((hydration_factor >= (0)::numeric) AND (hydration_factor <= (2)::numeric)))
+    linked_meal_id uuid,
+    CONSTRAINT user_water_containers_hydration_factor_range CHECK (((hydration_factor >= (0)::numeric) AND (hydration_factor <= (2)::numeric))),
+    CONSTRAINT user_water_containers_one_link CHECK (((linked_food_id IS NULL) OR (linked_meal_id IS NULL)))
 );
 
 
@@ -6485,6 +6621,13 @@ COMMENT ON COLUMN public.user_water_containers.is_quick_add IS 'True for a quick
 --
 
 COMMENT ON COLUMN public.user_water_containers.sort_order IS 'User-arranged order within its group (presets or containers). Ties fall back to created_at.';
+
+
+--
+-- Name: COLUMN user_water_containers.linked_meal_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_water_containers.linked_meal_id IS 'Saved meal this drink logs on each press (#2898). Never set together with linked_food_id. Cleared when the meal is deleted.';
 
 
 --
@@ -6704,7 +6847,8 @@ CREATE TABLE public.water_intake_entries (
     source_id character varying(255),
     food_entry_id uuid,
     hydration_factor numeric(4,3),
-    client_id uuid
+    client_id uuid,
+    food_entry_meal_id uuid
 );
 
 
@@ -6734,6 +6878,13 @@ COMMENT ON COLUMN public.water_intake_entries.hydration_factor IS 'The factor in
 --
 
 COMMENT ON COLUMN public.water_intake_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
+
+
+--
+-- Name: COLUMN water_intake_entries.food_entry_meal_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.water_intake_entries.food_entry_meal_id IS 'Meal logged by a meal-linked drink (#2898). Deleting the logged meal removes the drink too.';
 
 
 --
@@ -7749,6 +7900,14 @@ ALTER TABLE ONLY public.food_assistant_tasks
 
 
 --
+-- Name: food_entries food_entries_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.food_entries
+    ADD CONSTRAINT food_entries_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)) AND ((quantity >= (0)::numeric) AND (quantity < 'Infinity'::numeric)) AND ((cooked_quantity >= (0)::numeric) AND (cooked_quantity < 'Infinity'::numeric)))) NOT VALID;
+
+
+--
 -- Name: food_entries food_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7786,6 +7945,14 @@ ALTER TABLE ONLY public.food_favorites
 
 ALTER TABLE ONLY public.food_favorites
     ADD CONSTRAINT food_favorites_unique_meal UNIQUE (user_id, meal_id);
+
+
+--
+-- Name: food_variants food_variants_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.food_variants
+    ADD CONSTRAINT food_variants_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)))) NOT VALID;
 
 
 --
@@ -7914,6 +8081,14 @@ ALTER TABLE ONLY public.lab_reports
 
 ALTER TABLE ONLY public.lab_results
     ADD CONSTRAINT lab_results_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: meal_foods meal_foods_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_foods
+    ADD CONSTRAINT meal_foods_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)) AND ((quantity >= (0)::numeric) AND (quantity < 'Infinity'::numeric)))) NOT VALID;
 
 
 --
@@ -10396,6 +10571,13 @@ CREATE INDEX idx_user_webhooks_user_id ON public.user_webhooks USING btree (user
 
 
 --
+-- Name: idx_uwc_linked_meal_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_uwc_linked_meal_id ON public.user_water_containers USING btree (linked_meal_id) WHERE (linked_meal_id IS NOT NULL);
+
+
+--
 -- Name: idx_verification_identifier; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10435,6 +10617,13 @@ CREATE INDEX idx_water_intake_entries_user_date ON public.water_intake_entries U
 --
 
 CREATE UNIQUE INDEX idx_water_intake_entries_user_source_source_id ON public.water_intake_entries USING btree (user_id, source, source_id) WHERE ((source IS NOT NULL) AND (source_id IS NOT NULL));
+
+
+--
+-- Name: idx_wie_food_entry_meal_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_wie_food_entry_meal_id ON public.water_intake_entries USING btree (food_entry_meal_id) WHERE (food_entry_meal_id IS NOT NULL);
 
 
 --
@@ -10686,7 +10875,7 @@ CREATE TRIGGER queue_challenge_scores_update AFTER UPDATE ON public.exercise_ent
 -- Name: user_preferences record_calorie_rule_change; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER record_calorie_rule_change AFTER UPDATE ON public.user_preferences FOR EACH ROW WHEN ((((((((((((((((((((old.goal_mode)::text IS DISTINCT FROM (new.goal_mode)::text) OR ((old.goal_mode_calculation_method)::text IS DISTINCT FROM (new.goal_mode_calculation_method)::text)) OR (old.goal_mode_custom_percentage IS DISTINCT FROM new.goal_mode_custom_percentage)) OR (old.goal_mode_weekly_change_kg IS DISTINCT FROM new.goal_mode_weekly_change_kg)) OR (old.calorie_goal_adjustment_mode IS DISTINCT FROM new.calorie_goal_adjustment_mode)) OR (old.exercise_calorie_percentage IS DISTINCT FROM new.exercise_calorie_percentage)) OR (old.tdee_allow_negative_adjustment IS DISTINCT FROM new.tdee_allow_negative_adjustment)) OR (old.calorie_safety_floor_mode IS DISTINCT FROM new.calorie_safety_floor_mode)) OR (old.calorie_safety_floor_value IS DISTINCT FROM new.calorie_safety_floor_value)) OR (old.adaptive_activity_separate IS DISTINCT FROM new.adaptive_activity_separate)) OR (old.bmr_algorithm IS DISTINCT FROM new.bmr_algorithm)) OR ((old.activity_level)::text IS DISTINCT FROM (new.activity_level)::text)) OR (old.use_external_bmr IS DISTINCT FROM new.use_external_bmr)) OR (old.include_bmr_in_net_calories IS DISTINCT FROM new.include_bmr_in_net_calories)) OR (old.adjust_macros_with_exercise IS DISTINCT FROM new.adjust_macros_with_exercise)) OR (old.auto_update_macros_with_weigh_in IS DISTINCT FROM new.auto_update_macros_with_weigh_in)) OR (old.calorie_cycling_mode IS DISTINCT FROM new.calorie_cycling_mode)) OR (old.calorie_cycling_offsets IS DISTINCT FROM new.calorie_cycling_offsets))) EXECUTE FUNCTION public.record_calorie_rule_change();
+CREATE TRIGGER record_calorie_rule_change AFTER UPDATE ON public.user_preferences FOR EACH ROW WHEN (((((((((((((((((((((((((old.goal_mode)::text IS DISTINCT FROM (new.goal_mode)::text) OR ((old.goal_mode_calculation_method)::text IS DISTINCT FROM (new.goal_mode_calculation_method)::text)) OR (old.goal_mode_custom_percentage IS DISTINCT FROM new.goal_mode_custom_percentage)) OR (old.goal_mode_weekly_change_kg IS DISTINCT FROM new.goal_mode_weekly_change_kg)) OR (old.calorie_goal_adjustment_mode IS DISTINCT FROM new.calorie_goal_adjustment_mode)) OR (old.exercise_calorie_percentage IS DISTINCT FROM new.exercise_calorie_percentage)) OR (old.tdee_allow_negative_adjustment IS DISTINCT FROM new.tdee_allow_negative_adjustment)) OR (old.calorie_safety_floor_mode IS DISTINCT FROM new.calorie_safety_floor_mode)) OR (old.calorie_safety_floor_value IS DISTINCT FROM new.calorie_safety_floor_value)) OR (old.adaptive_activity_separate IS DISTINCT FROM new.adaptive_activity_separate)) OR (old.bmr_algorithm IS DISTINCT FROM new.bmr_algorithm)) OR ((old.activity_level)::text IS DISTINCT FROM (new.activity_level)::text)) OR (old.use_external_bmr IS DISTINCT FROM new.use_external_bmr)) OR (old.include_bmr_in_net_calories IS DISTINCT FROM new.include_bmr_in_net_calories)) OR (old.adjust_macros_with_exercise IS DISTINCT FROM new.adjust_macros_with_exercise)) OR (old.auto_update_macros_with_weigh_in IS DISTINCT FROM new.auto_update_macros_with_weigh_in)) OR (old.calorie_cycling_mode IS DISTINCT FROM new.calorie_cycling_mode)) OR (old.calorie_cycling_offsets IS DISTINCT FROM new.calorie_cycling_offsets)) OR (old.exercise_macro_split_mode IS DISTINCT FROM new.exercise_macro_split_mode)) OR (old.exercise_macro_split IS DISTINCT FROM new.exercise_macro_split)) OR (old.breastfeeding_mode IS DISTINCT FROM new.breastfeeding_mode)) OR (old.breastfeeding_baby_birth_date IS DISTINCT FROM new.breastfeeding_baby_birth_date)) OR (old.breastfeeding_kcal_override IS DISTINCT FROM new.breastfeeding_kcal_override))) EXECUTE FUNCTION public.record_calorie_rule_change();
 
 
 --
@@ -13204,6 +13393,14 @@ ALTER TABLE ONLY public.user_water_containers
 
 
 --
+-- Name: user_water_containers user_water_containers_linked_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_water_containers
+    ADD CONSTRAINT user_water_containers_linked_meal_id_fkey FOREIGN KEY (linked_meal_id) REFERENCES public.meals(id) ON DELETE SET NULL;
+
+
+--
 -- Name: user_water_containers user_water_containers_linked_meal_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13273,6 +13470,14 @@ ALTER TABLE ONLY public.water_intake_entries
 
 ALTER TABLE ONLY public.water_intake_entries
     ADD CONSTRAINT water_intake_entries_food_entry_id_fkey FOREIGN KEY (food_entry_id) REFERENCES public.food_entries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: water_intake_entries water_intake_entries_food_entry_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.water_intake_entries
+    ADD CONSTRAINT water_intake_entries_food_entry_meal_id_fkey FOREIGN KEY (food_entry_meal_id) REFERENCES public.food_entry_meals(id) ON DELETE CASCADE;
 
 
 --
@@ -14133,14 +14338,14 @@ CREATE POLICY modify_policy ON public.check_in_photos USING (((public.authentica
 -- Name: custom_categories modify_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY modify_policy ON public.custom_categories USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+CREATE POLICY modify_policy ON public.custom_categories USING ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id)))) WITH CHECK ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id))));
 
 
 --
 -- Name: custom_measurements modify_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY modify_policy ON public.custom_measurements USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+CREATE POLICY modify_policy ON public.custom_measurements USING ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id))))) WITH CHECK ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id)))));
 
 
 --
@@ -15252,14 +15457,14 @@ CREATE POLICY select_policy ON public.check_in_photos FOR SELECT USING (public.h
 -- Name: custom_categories select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY select_policy ON public.custom_categories FOR SELECT USING (public.has_checkin_read_access(user_id));
+CREATE POLICY select_policy ON public.custom_categories FOR SELECT USING ((public.has_checkin_read_access(user_id) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id))));
 
 
 --
 -- Name: custom_measurements select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY select_policy ON public.custom_measurements FOR SELECT USING (public.has_checkin_read_access(user_id));
+CREATE POLICY select_policy ON public.custom_measurements FOR SELECT USING ((public.has_checkin_read_access(user_id) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id)))));
 
 
 --
@@ -16390,6 +16595,13 @@ GRANT ALL ON FUNCTION public.is_admin() TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.is_challenge_member(p_challenge_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION is_owner_only_custom_category(category_uuid uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.is_owner_only_custom_category(category_uuid uuid) TO sparky_app;
 
 
 --

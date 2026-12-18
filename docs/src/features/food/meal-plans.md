@@ -27,6 +27,8 @@ A meal plan is a weekly template: a set of [meals](/features/food/meals) or sing
 | Add Food or Meal | Adds a whole meal, or one food, to that day and meal |
 | Save Changes | Saves the template |
 
+An active plan fills the Diary for at most a year, counted from today or from its start date, whichever is later. It stops sooner at its end date; a plan with no end date stops a year after its start. A plan that runs longer moves that year forward each time you save it.
+
 **Multiple meal plans can be active at the same time**, and the app says so under the switch. Each active plan fills the diary entries its days cover, so two active plans add both.
 
 Each day shows its own **Daily Total for Sunday** and so on, with calories, protein, carbs and fat. Press a food in the plan to change its quantity or remove it.

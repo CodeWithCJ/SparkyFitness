@@ -42,6 +42,8 @@ import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
+import { useCustomReportList } from '../hooks/useCustomReports';
+import { selectPinnedCustomReports } from '../utils/pinnedCustomReports';
 import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
 import HydrationGauge from '../components/HydrationGauge';
 import CustomWaterAmountSheet, {
@@ -51,6 +53,11 @@ import CaffeineCard from '../components/CaffeineCard';
 import BloodAlcoholCard from '../components/BloodAlcoholCard';
 import { useBackgroundWaterSync } from '../hooks/useBackgroundWaterSync';
 import Icon from '../components/Icon';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import {
+  breastfeedingLabel,
+  fromExerciseNote,
+} from '../utils/breastfeedingLabel';
 import MacroCard from '../components/MacroCard';
 import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
@@ -100,6 +107,9 @@ import {
   trainingLoadRootQueryKey,
   dailyScoresRootQueryKey,
   waterContainersQueryKey,
+  customReportsQueryKey,
+  customReportDataQueryKeyRoot,
+  externalProvidersQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -179,6 +189,7 @@ function renderDashboardCardColumns(
 
 const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const { t, i18n: translationI18n } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const dateLocale = translationI18n.language.startsWith('pl')
     ? 'pl-PL'
     : 'en-US';
@@ -363,6 +374,12 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   // in the linked variant's own unit instead of a millilitre figure it does
   // not have.
   const linkedPressLabel = useMemo(() => {
+    if (activeWaterContainer?.linked_meal_id) {
+      // "1 serving · Morning shake" (#2898).
+      const amount = `${formatLocalizedNumber(Number(activeWaterContainer.linked_quantity ?? 1), { maximumFractionDigits: 2 })} ${activeWaterContainer.linked_meal_serving_unit || 'serving'}`;
+      const meal = activeWaterContainer.linked_meal_name;
+      return meal ? `${amount} \u00b7 ${meal}` : amount;
+    }
     if (!activeWaterContainer?.linked_food_id) return undefined;
     const quantity = Number(activeWaterContainer.linked_quantity ?? 1);
     const unit = activeWaterContainer.linked_variant_serving_unit || '';
@@ -378,10 +395,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     () =>
       waterQuickAddPresets.map((preset) => {
         const quantity = Number(preset.linked_quantity ?? 1);
-        const unit = preset.linked_variant_serving_unit || '';
+        const unit = preset.linked_meal_id
+          ? preset.linked_meal_serving_unit || 'serving'
+          : preset.linked_variant_serving_unit || '';
         return {
           id: preset.id,
-          name: preset.linked_food_name || preset.name,
+          name:
+            preset.linked_food_name || preset.linked_meal_name || preset.name,
           pressLabel:
             unit && Number.isFinite(quantity) && quantity > 0
               ? `${formatLocalizedNumber(quantity, { maximumFractionDigits: 2 })} ${unit}`
@@ -394,6 +414,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const healthTrendOrder = useAppPreferencesStore((s) => s.healthTrendOrder);
   const hiddenHealthTrends = useAppPreferencesStore(
     (s) => s.hiddenHealthTrends
+  );
+  const pinnedCustomReportIds = useAppPreferencesStore(
+    (s) => s.pinnedCustomReportIds
+  );
+  const { reports: savedCustomReports } = useCustomReportList({
+    enabled: isConnected && pinnedCustomReportIds.length > 0,
+  });
+  const pinnedCustomReports = useMemo(
+    () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
+    [savedCustomReports, pinnedCustomReportIds]
   );
   const { isEnabled: isFeatureOn } = useMobileFeatures();
   // A graph of a feature turned off in Settings → Features leaves the pager (and is not
@@ -598,6 +628,12 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       invalidateIntakeKinetics(queryClient),
       // HydrationCard water containers / quick-add drinks can change on web or another device.
       queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
+      // Pinned custom charts read saved reports and their data, which can change on the web.
+      queryClient.invalidateQueries({ queryKey: customReportsQueryKey }),
+      queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot }),
+      // The + sheet's Sync items follow the connected providers, which can be
+      // connected or removed on the website.
+      queryClient.invalidateQueries({ queryKey: externalProvidersQueryKey }),
       queryClient.invalidateQueries({ queryKey: fastingRootQueryKey }),
       // MedicationsCard owns its own queries.
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey }),
@@ -718,6 +754,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
             calorieGoal={eaten + remaining}
             remainingCalories={remaining}
             progressPercent={progress / 100}
+            note={breastfeedingLabel(daySummary.breastfeeding, energyUnit, t)}
           />
         ) : null}
         {hydrationCardVisible ? renderHydrationGauge(daySummary) : null}
@@ -837,6 +874,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     calorieGoal={eaten + remaining}
                     remainingCalories={remaining}
                     progressPercent={progress / 100}
+                    note={breastfeedingLabel(
+                      summary.breastfeeding,
+                      energyUnit,
+                      t
+                    )}
                   />
                 ) : null;
               case 'askSparky':
@@ -1011,6 +1053,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                               color={color}
                               overfillColor={progressTrackOverfillColor}
                               unit={unit}
+                              note={
+                                nutrientKey === 'protein' ||
+                                nutrientKey === 'carbs' ||
+                                nutrientKey === 'fat'
+                                  ? fromExerciseNote(
+                                      summary.exerciseMacroAdded?.[nutrientKey],
+                                      t
+                                    )
+                                  : undefined
+                              }
                             />
                           );
                         })}
@@ -1168,7 +1220,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                         style={{ marginLeft: 2 }}
                       />
                     </Pressable>
-                    {visibleTrends.length > 0 && (
+                    {(visibleTrends.length > 0 ||
+                      pinnedCustomReports.length > 0) && (
                       <SegmentedControl
                         segments={RANGE_SEGMENTS(t)}
                         activeKey={trendsRange}
@@ -1194,6 +1247,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       weightTrendOptions={weightTrendOptions}
                       calorieGoals={trends.calories.calorieGoals}
                       visibleTrends={visibleTrends}
+                      customReports={pinnedCustomReports}
                       activePage={chartPage}
                       onPageSelected={setChartPage}
                     />

@@ -7,7 +7,7 @@ vi.mock('../db/poolManager.js', () => ({
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import * as poolManagerNamed from '../db/poolManager.js';
-import foodRepository from '../models/food.js';
+import foodRepository, { sanitizeNumeric } from '../models/food.js';
 
 const UID = 'user-1';
 
@@ -21,12 +21,17 @@ interface QueryCall {
  * exists with one matching variant, and returns every query it issued.
  */
 async function runOverwriteImport(
-  variant: Record<string, unknown>
+  variant: Record<string, unknown>,
+  gradedSnapshots: unknown[][] = []
 ): Promise<QueryCall[]> {
   const calls: QueryCall[] = [];
+  let snapshot = 0;
   const client = {
     query: vi.fn(async (sql: string, params: unknown[] = []) => {
       calls.push({ sql, params });
+      if (sql.includes('SELECT f.fruit_veg_legume_percent')) {
+        return { rows: gradedSnapshots[snapshot++] ?? [] };
+      }
       if (sql.includes('SELECT id, name, brand FROM foods')) {
         return { rows: [{ id: 'food-1', name: 'Oats', brand: 'Acme' }] };
       }
@@ -107,5 +112,218 @@ describe('createFoodsInBulk — overwrite preserves omitted nutrients', () => {
       'custom_nutrients = COALESCE($21, custom_nutrients)'
     );
     expect(update.params[20]).toBeNull();
+  });
+});
+
+describe('createFoodsInBulk — health score inputs', () => {
+  async function runCreateImport(
+    rows: Record<string, unknown>[]
+  ): Promise<QueryCall[]> {
+    const calls: QueryCall[] = [];
+    const client = {
+      query: vi.fn(async (sql: string, params: unknown[] = []) => {
+        calls.push({ sql, params });
+        if (sql.includes('INSERT INTO foods')) {
+          return { rows: [{ id: 'food-new' }] };
+        }
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    };
+    (poolManagerNamed.getClient as ReturnType<typeof vi.fn>).mockResolvedValue(
+      client
+    );
+    await foodRepository.createFoodsInBulk(
+      UID,
+      rows.map((row) => ({ name: 'Cola', brand: 'Fizz', ...row })) as never,
+      false
+    );
+    return calls;
+  }
+
+  function foodInsert(calls: QueryCall[]): QueryCall {
+    const call = calls.find((c) => c.sql.includes('INSERT INTO foods'));
+    if (!call) throw new Error('no foods INSERT was issued');
+    return call;
+  }
+
+  it('stores the values a row carries', async () => {
+    const insert = foodInsert(
+      await runCreateImport([
+        {
+          serving_size: 100,
+          serving_unit: 'ml',
+          nutri_score_category: 'beverage',
+          fruit_veg_legume_percent: 0,
+        },
+      ])
+    );
+    expect(insert.sql).toContain(
+      'fruit_veg_legume_percent, nutri_score_category'
+    );
+    expect(insert.params.slice(11, 13)).toEqual([0, 'beverage']);
+  });
+
+  it('stores null for a missing or blank column', async () => {
+    const insert = foodInsert(
+      await runCreateImport([
+        { serving_size: 100, serving_unit: 'ml', nutri_score_category: '' },
+      ])
+    );
+    expect(insert.params.slice(11, 13)).toEqual([null, null]);
+  });
+
+  it('takes the first stated value across a food’s variant rows', async () => {
+    const insert = foodInsert(
+      await runCreateImport([
+        { serving_size: 100, serving_unit: 'ml', is_default: true },
+        {
+          serving_size: 350,
+          serving_unit: 'ml',
+          nutri_score_category: 'beverage',
+        },
+      ])
+    );
+    expect(insert.params[12]).toBe('beverage');
+  });
+
+  it('rejects an unknown Nutri-Score category before touching the database', async () => {
+    await expect(
+      runCreateImport([
+        { serving_size: 100, serving_unit: 'g', nutri_score_category: 'water' },
+      ])
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
+  it('stores added sugars on the variant, null when unknown', async () => {
+    const variantInsert = (calls: QueryCall[]) =>
+      calls.find((c) => c.sql.includes('INSERT INTO food_variants'))!;
+    const stated = variantInsert(
+      await runCreateImport([
+        { serving_size: 350, serving_unit: 'ml', added_sugars: '10.6' },
+      ])
+    );
+    const blank = variantInsert(
+      await runCreateImport([
+        { serving_size: 350, serving_unit: 'ml', added_sugars: '' },
+      ])
+    );
+    expect(stated.params.at(-1)).toBe(10.6);
+    expect(blank.params.at(-1)).toBeNull();
+  });
+
+  it('rejects added sugars that overflow to Infinity', async () => {
+    await expect(
+      runCreateImport([
+        { serving_size: 100, serving_unit: 'g', added_sugars: '1e999' },
+      ])
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
+  it.each([
+    ['calories overflowing to Infinity', { calories: '1e999' }],
+    ['negative protein', { protein: '-3' }],
+    ['a negative serving size', { serving_size: -100 }],
+  ])('rejects %s', async (_label, values) => {
+    await expect(
+      runCreateImport([{ serving_size: 100, serving_unit: 'g', ...values }])
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
+  it('keeps zero and unknown nutrients', () => {
+    expect(sanitizeNumeric('0')).toBe(0);
+    expect(sanitizeNumeric('"12.5"')).toBe(12.5);
+    expect(sanitizeNumeric('')).toBeNull();
+    expect(sanitizeNumeric('n/a')).toBeNull();
+  });
+
+  it('never writes a provider grade from an import row', async () => {
+    const insert = foodInsert(
+      await runCreateImport([
+        {
+          serving_size: 100,
+          serving_unit: 'g',
+          provider_nutriscore_grade: 'a',
+        },
+      ])
+    );
+    expect(insert.sql).not.toContain('provider_nutriscore_grade');
+    expect(insert.params).not.toContain('a');
+  });
+
+  it('rejects an out-of-range percentage before touching the database', async () => {
+    await expect(
+      runCreateImport([
+        {
+          serving_size: 100,
+          serving_unit: 'g',
+          fruit_veg_legume_percent: 120,
+        },
+      ])
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(poolManagerNamed.getClient).not.toHaveBeenCalled();
+  });
+
+  it('keeps stored values on overwrite when the import omits them', async () => {
+    const calls = await runOverwriteImport({
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 250,
+    });
+    const update = calls.find((c) => c.sql.includes('UPDATE foods SET'));
+    expect(update?.sql).toContain(
+      'fruit_veg_legume_percent = COALESCE($6, fruit_veg_legume_percent)'
+    );
+    expect(update?.params.slice(5, 7)).toEqual([null, null]);
+  });
+
+  const gradeCleared = (calls: QueryCall[]) =>
+    calls.some((c) => c.sql.includes('SET provider_nutriscore_grade = NULL'));
+  const row = { serving_size: 100, serving_unit: 'g', calories: 250 };
+
+  it('clears the stored provider grade when the overwrite changes a scoring input', async () => {
+    const calls = await runOverwriteImport(row, [
+      [{ calories: '200' }],
+      [{ calories: '250' }],
+    ]);
+    expect(gradeCleared(calls)).toBe(true);
+  });
+
+  it('keeps the stored provider grade when the overwrite changes no scoring input', async () => {
+    const calls = await runOverwriteImport(row, [
+      [{ calories: '250' }],
+      [{ calories: '250' }],
+    ]);
+    expect(gradeCleared(calls)).toBe(false);
+  });
+});
+
+/**
+ * A serving edit locks its serving row and then the food row. An overwrite
+ * that wrote the food first would hold the opposite pair and could deadlock
+ * against that edit, so it must lock the servings before it touches the food.
+ */
+describe('createFoodsInBulk — overwrite lock order', () => {
+  it('locks the servings, then the food, before writing either', async () => {
+    const calls = await runOverwriteImport({
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 250,
+    });
+    const indexOf = (fragment: string) =>
+      calls.findIndex((c) => c.sql.includes(fragment));
+
+    const servingsLock = indexOf(
+      'FROM food_variants WHERE food_id = $1 ORDER BY id FOR UPDATE'
+    );
+    const foodLock = indexOf('FROM foods WHERE id = $1 FOR UPDATE');
+    const foodWrite = indexOf('UPDATE foods SET');
+    const servingWrite = indexOf('UPDATE food_variants SET');
+
+    expect(servingsLock).toBeGreaterThanOrEqual(0);
+    expect(calls[servingsLock].params).toEqual(['food-1']);
+    expect(foodLock).toBeGreaterThan(servingsLock);
+    expect(foodWrite).toBeGreaterThan(foodLock);
+    expect(servingWrite).toBeGreaterThan(foodLock);
   });
 });

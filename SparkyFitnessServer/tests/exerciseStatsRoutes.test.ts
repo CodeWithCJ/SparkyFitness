@@ -5,6 +5,7 @@ import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import exerciseStatsRoutes from '../routes/exerciseStatsRoutes.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
 
 vi.mock('../services/exerciseStatsService.js', () => ({
   default: {
@@ -18,12 +19,13 @@ vi.mock('../services/exerciseStatsService.js', () => ({
 vi.mock('../utils/permissionUtils.js', () => ({
   canAccessUserData: vi.fn().mockResolvedValue(true),
 }));
+const authState = vi.hoisted(() => ({ switched: false }));
 vi.mock('../middleware/authMiddleware.js', () => ({
   // types/express.d.ts augments Request with userId/authenticatedUserId, so
   // this mock needs no `any` casts to stand in for the real middleware.
   authenticate: (req: Request, _res: Response, next: NextFunction) => {
     req.userId = 'user-123';
-    req.authenticatedUserId = 'user-123';
+    req.authenticatedUserId = authState.switched ? 'delegate-456' : 'user-123';
     next();
   },
 }));
@@ -76,6 +78,8 @@ it('passes the mobility group and legacy opt-in to the summary endpoint', async 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authState.switched = false;
+  vi.mocked(canAccessUserData).mockResolvedValue(true);
   (
     exerciseStatsService.getPersonalRecordMatrix as ReturnType<typeof vi.fn>
   ).mockResolvedValue(prMatrix);
@@ -146,4 +150,32 @@ describe('GET /exercise-stats/best-efforts', () => {
       'user-123'
     );
   });
+});
+
+describe('switched-context delegate reports permission enforcement', () => {
+  it.each([
+    ['get', '/exercise-stats/summary', undefined],
+    ['post', '/exercise-stats/query', {}],
+    ['get', '/exercise-stats/query', undefined],
+    ['get', '/exercise-stats/prs', undefined],
+    ['get', '/exercise-stats/best-efforts', undefined],
+    ['get', '/exercise-stats/matched-courses', undefined],
+  ] as const)(
+    '%s %s returns 403 for a switched-context delegate lacking reports permission',
+    async (method, path, body) => {
+      authState.switched = true;
+      vi.mocked(canAccessUserData).mockResolvedValue(false);
+      const req =
+        method === 'post'
+          ? request(app).post(path).send(body)
+          : request(app).get(path);
+      const res = await req;
+      expect(res.status).toBe(403);
+      expect(canAccessUserData).toHaveBeenCalledWith(
+        'user-123',
+        'reports',
+        'delegate-456'
+      );
+    }
+  );
 });

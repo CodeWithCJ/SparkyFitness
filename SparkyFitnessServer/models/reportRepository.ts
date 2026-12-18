@@ -222,6 +222,7 @@ async function getTabularFoodData(
           (COALESCE(fe.caffeine_mg, 0) * fe.quantity / fe.serving_size) AS caffeine_mg,
           (COALESCE(fe.water_ml, 0) * fe.quantity / fe.serving_size) AS water_ml,
           (COALESCE(fe.alcohol_g, 0) * fe.quantity / fe.serving_size) AS alcohol_g,
+          (fe.added_sugars * fe.quantity / fe.serving_size) AS added_sugars,
           fe.serving_size,
           fe.serving_unit,
           fe.food_entry_meal_id${
@@ -265,6 +266,8 @@ async function getTabularFoodData(
         cfe.caffeine_mg,
         cfe.water_ml,
         cfe.alcohol_g,
+        cfe.added_sugars,
+        cfe.added_sugars AS known_added_sugars,
         cfe.serving_size,
         cfe.serving_unit,
         cfe.food_entry_meal_id${
@@ -355,6 +358,9 @@ async function getTabularFoodData(
         SUM(cfe_meal.caffeine_mg) AS caffeine_mg,
         SUM(cfe_meal.water_ml) AS water_ml,
         SUM(cfe_meal.alcohol_g) AS alcohol_g,
+        CASE WHEN COUNT(cfe_meal.added_sugars) = COUNT(*) THEN SUM(cfe_meal.added_sugars) END AS added_sugars,
+        -- The known part, for daily totals, which count unknown as zero.
+        SUM(cfe_meal.added_sugars) AS known_added_sugars,
         1 AS serving_size, -- Treat meal as single serving unit for calculations
         'serving' AS serving_unit,
         fem.id AS food_entry_meal_id${
@@ -505,7 +511,8 @@ async function getMiniNutritionTrends(
          SUM(calcium) AS total_calcium,
          SUM(iron) AS total_iron,
          SUM(caffeine_mg) AS total_caffeine_mg,
-         SUM(alcohol_g) AS total_alcohol_g${
+         SUM(alcohol_g) AS total_alcohol_g,
+         SUM(added_sugars) AS total_added_sugars${
            customNutrientsSelectOuter
              ? ',\n         ' + customNutrientsSelectOuter
              : ''
@@ -531,7 +538,8 @@ async function getMiniNutritionTrends(
            (COALESCE(fe.calcium, 0) * fe.quantity / fe.serving_size) AS calcium,
            (COALESCE(fe.iron, 0) * fe.quantity / fe.serving_size) AS iron,
            (COALESCE(fe.caffeine_mg, 0) * fe.quantity / fe.serving_size) AS caffeine_mg,
-           (COALESCE(fe.alcohol_g, 0) * fe.quantity / fe.serving_size) AS alcohol_g${
+           (COALESCE(fe.alcohol_g, 0) * fe.quantity / fe.serving_size) AS alcohol_g,
+           (COALESCE(fe.added_sugars, 0) * fe.quantity / fe.serving_size) AS added_sugars${
              customNutrientsSelectInner1
                ? ',\n           ' + customNutrientsSelectInner1
                : ''
@@ -561,7 +569,8 @@ async function getMiniNutritionTrends(
            SUM(COALESCE(fe_meal.calcium, 0) * fe_meal.quantity / fe_meal.serving_size) AS calcium,
            SUM(COALESCE(fe_meal.iron, 0) * fe_meal.quantity / fe_meal.serving_size) AS iron,
            SUM(COALESCE(fe_meal.caffeine_mg, 0) * fe_meal.quantity / fe_meal.serving_size) AS caffeine_mg,
-           SUM(COALESCE(fe_meal.alcohol_g, 0) * fe_meal.quantity / fe_meal.serving_size) AS alcohol_g${
+           SUM(COALESCE(fe_meal.alcohol_g, 0) * fe_meal.quantity / fe_meal.serving_size) AS alcohol_g,
+           SUM(COALESCE(fe_meal.added_sugars, 0) * fe_meal.quantity / fe_meal.serving_size) AS added_sugars${
              customNutrientsSelectInner2
                ? ',\n           ' + customNutrientsSelectInner2
                : ''
@@ -1202,9 +1211,19 @@ async function getTrainingLoadSessions(
  * heart rate recorded during a workout out of the all-day strain (the workout
  * already counts it). Same entries and length as the training-load report.
  */
+/** Workout clocks of one day, plus the day before for workouts that cross midnight. */
 async function getDayWorkoutClocks(
   userId: string,
   day: string
+): ReturnType<typeof getWorkoutClocks> {
+  return getWorkoutClocks(userId, addDays(day, -1), day);
+}
+
+/** Start time and duration of every timed workout from `startDay` to `endDay`. */
+async function getWorkoutClocks(
+  userId: string,
+  startDay: string,
+  endDay: string
 ): Promise<
   {
     entry_date: string;
@@ -1216,8 +1235,6 @@ async function getDayWorkoutClocks(
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      // Include the previous day so workouts that cross midnight into `day`
-      // still exclude their post-midnight heart-rate samples from all-day load.
       `SELECT TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
               ee.entry_time,
               ee.record_timezone,
@@ -1227,7 +1244,7 @@ async function getDayWorkoutClocks(
          AND ee.entry_date BETWEEN $2 AND $3
          AND ee.exercise_name != 'Active Calories'
          AND ee.entry_time IS NOT NULL`,
-      [userId, addDays(day, -1), day]
+      [userId, startDay, endDay]
     );
     return result.rows.map(
       (row: {
@@ -1824,6 +1841,7 @@ async function getRunCandidates(
 export { getNutritionData };
 export { getTrainingLoadSessions, mergeLinkedWatchSessions };
 export { getDayWorkoutClocks };
+export { getWorkoutClocks };
 export { getCalendarEntries };
 export { getEntryDays };
 export type { CalendarEntryRow };
@@ -1851,6 +1869,7 @@ export default {
   getExerciseEntries,
   getTrainingLoadSessions,
   getDayWorkoutClocks,
+  getWorkoutClocks,
   getCalendarEntries,
   getEntryDays,
   getReadinessVitals,

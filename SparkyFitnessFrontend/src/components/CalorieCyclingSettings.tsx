@@ -289,6 +289,15 @@ export const CalorieCyclingSettings = ({
         </p>
       </div>
 
+      <p
+        className="text-sm text-muted-foreground"
+        data-testid="calorie-cycling-earn-back-note"
+      >
+        {t(
+          'settings.calorieCycling.pausedByEarnBackNote',
+          'Cycling follows your goal setting, not your workouts. It works with Fixed and Adaptive goals, and with Dynamic or Percentage only when your Adaptive goal already includes activity. With any other Dynamic, Percentage or Device projection goal it is paused on every day, whether or not you log a workout.'
+        )}
+      </p>
       {!available && (
         <p className="text-sm rounded-md border border-border bg-muted/50 p-3">
           {t(

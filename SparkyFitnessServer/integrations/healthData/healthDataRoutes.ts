@@ -95,10 +95,8 @@ router.post('/', checkPermissionMiddleware('diary'), async (req, res, next) => {
       Number(req.header('x-workout-model-version')) || 1;
     const result = await measurementService.processHealthData(
       healthDataArray,
-
       req.userId,
-
-      req.userId,
+      req.authenticatedUserId ?? req.originalUserId ?? req.userId,
       { legacyWorkoutSetMinutes: workoutModelVersion < 2 }
     );
     res.status(200).json(result);

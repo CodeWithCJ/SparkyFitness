@@ -1,4 +1,5 @@
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
+import { useLiveExerciseUnits } from '../hooks/useExerciseDisplayUnit';
 import React, {
   useCallback,
   useEffect,
@@ -253,6 +254,7 @@ interface MemberProps {
   badge: string;
   sessionId: string | null;
   verifiedSourcePresetId: number | undefined;
+  /** The account's unit; each member's own switch wins over it (#4049). */
   weightUnit: 'kg' | 'lbs';
 }
 
@@ -289,7 +291,7 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   onCommitField,
   sessionId,
   verifiedSourcePresetId,
-  weightUnit,
+  weightUnit: preferredWeightUnit,
 }: MemberProps & {
   badgeColor: string;
   done: boolean;
@@ -299,6 +301,11 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
 }) {
   const { t } = useTranslation();
+  // The member's own unit when the lifter switched it (#4049).
+  const { weightUnit } = useLiveExerciseUnits(
+    String(step.exercise.id),
+    preferredWeightUnit
+  );
   const { assumed } = useMemberValues(
     step.exercise,
     sessionId,
@@ -403,7 +410,7 @@ const SupersetStepRow = React.memo(function SupersetStepRow({
             onActivateRpe={onActivateRpe}
             sessionId={sessionId}
             verifiedSourcePresetId={verifiedSourcePresetId}
-            weightUnit={weightUnit}
+            weightUnit={preferredWeightUnit}
             onCommitField={onCommitField}
           />
         </View>
@@ -428,7 +435,7 @@ function StepEditor({
   onActivateRpe,
   sessionId,
   verifiedSourcePresetId,
-  weightUnit,
+  weightUnit: preferredWeightUnit,
   onCommitField,
   omitDuration = false,
   flushRef,
@@ -447,6 +454,10 @@ function StepEditor({
 }) {
   const { t } = useTranslation();
   const { exercise, set } = step;
+  const { weightUnit } = useLiveExerciseUnits(
+    String(exercise.id),
+    preferredWeightUnit
+  );
   // The +/- step is the lifter's own warm-up rounding for this equipment.
   const warmupMethod = useAppPreferencesStore((s) => s.warmupMethod);
   const warmupPlateRounding = useAppPreferencesStore(
@@ -633,7 +644,7 @@ function StepEditor({
   const weightLabel =
     weightUnit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
-      : t('workout.lbs', { defaultValue: 'lbs' });
+      : t('workout.lbs', { defaultValue: 'lb' });
   const repsLabel = t('activeWorkout.focus.preview.reps', {
     defaultValue: 'Reps',
   });
@@ -773,7 +784,7 @@ function FocusSupersetPage({
   onActivateRpe,
   sessionId,
   verifiedSourcePresetId,
-  weightUnit,
+  weightUnit: preferredWeightUnit,
   hold,
   getImageSource,
   onCompleteSet,
@@ -800,6 +811,10 @@ function FocusSupersetPage({
     );
 
   const currentExercise = current?.exercise ?? members[0];
+  const { weightUnit } = useLiveExerciseUnits(
+    String(currentExercise.id),
+    preferredWeightUnit
+  );
   const flushCurrentRef = useRef<(() => void) | null>(null);
   // Next Set from a finished row moves the keyboard to the set to do now.
   const handleAdvance = () => {
@@ -1023,7 +1038,7 @@ function FocusSupersetPage({
                       {...editorWiring}
                       sessionId={sessionId}
                       verifiedSourcePresetId={verifiedSourcePresetId}
-                      weightUnit={weightUnit}
+                      weightUnit={preferredWeightUnit}
                       onCommitField={onCommitField}
                       omitDuration
                       flushRef={flushCurrentRef}
@@ -1042,7 +1057,7 @@ function FocusSupersetPage({
                     {...editorWiring}
                     sessionId={sessionId}
                     verifiedSourcePresetId={verifiedSourcePresetId}
-                    weightUnit={weightUnit}
+                    weightUnit={preferredWeightUnit}
                     onCommitField={onCommitField}
                     flushRef={flushCurrentRef}
                     onLog={() => onCompleteSet(String(s.set.id))}
@@ -1088,7 +1103,7 @@ function FocusSupersetPage({
               onCommitField={onCommitField}
               sessionId={sessionId}
               verifiedSourcePresetId={verifiedSourcePresetId}
-              weightUnit={weightUnit}
+              weightUnit={preferredWeightUnit}
             />
           )
         )}

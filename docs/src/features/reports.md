@@ -186,6 +186,8 @@ The **Medications** tab (*Medications Report* — "Analyze dose correlations, si
 
 While Medications is turned off on the website (**Settings → Features**), the **Medications** button leaves Reports, and a link to this report shows a notice that offers to turn Medications back on instead. Your **Customize Charts** choices are kept. Someone viewing your reports from their own account still sees it, as their permissions allow.
 
+The parts built from your symptom logs (**Reported Side-Effects**, the nausea chart, the symptom & side-effect correlations, the severity columns of the CSV, the *Symptoms* column of the *Medication Log* and the symptoms in the printed report) leave this report once you have turned Symptoms off on the website (**Settings → Features**); your **Customize Charts** choices for them are kept. Someone viewing your reports from their own account still sees them, as their permissions allow.
+
 - - -
 
 ### Symptoms
@@ -204,6 +206,8 @@ The **Symptoms** tab reads the episodes you logged in [Symptom Tracking](/featur
 
 The menstrual-phase row leaves the list while cycle tracking is off in **Settings → Features**.
 
+While Symptoms is turned off on the website (**Settings → Features**), the **Symptoms** button leaves Reports and a link to this report offers to turn it back on. Someone viewing your reports from their own account still sees it, as their permissions allow.
+
 ### Oral care
 
 ![The Oral Care report](/screenshots/reports/oral-care.png)
@@ -219,15 +223,17 @@ While Oral care is turned off on the website (**Settings → Features**), the **
 
 ![A custom report built from a formula](/screenshots/reports/custom.png)
 
-The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added:
+The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added. The mobile app shows the reports you saved here under **Reports → Custom charts**: pick a report and a range to see its chart and summary. Tap **New report** (or **Edit** on a chart) to create, change or delete a report in the app: give it a name, choose whether values are grouped by day, week or month, and add up to six metrics or formulas, each with its own axis, chart type, colour, smoothing and optional trend line. Tab placements and templates are set on the website; editing a report in the app keeps them as they were. Turn on **Show on Dashboard** for a chart (up to three) to add it to the Health Trends on your Dashboard; it follows the 7, 30 or 90 day choice there. You can also pin them in **Dashboard Settings → Health Trends**, where the up and down buttons set their order; pins are kept on that phone only.
 
 - **Pick up to six series.** Each is either a tracked metric or a **formula** over them, for example `calories / steps` or `protein * 4 / calories * 100`. The metrics are the ones [Compare](/features/comparison) uses, plus:
   - estimated **expenditure** and raw scale **weight**,
   - more food nutrients: **fibre, sugars, sodium, saturated fat, cholesterol, potassium, calcium, iron**,
   - **water drunk**, **body fat** and **waist** (as entered in Check-In, waist in cm), and **blood pressure** (top and bottom numbers, the day's average of manual and synced readings).
 
+  Metrics of a feature turned off in **Settings → Features** (fasting hours, medication doses and adherence, oral care, and symptom severity and episodes) leave the metric list while it is off; a saved report that already plots one keeps it.
+
   Estimated expenditure only includes days the app learned from your own weight and food (not the formula baseline), and over a range longer than about six months it has one value a week rather than one a day, so a formula that uses it has values only on those weeks. A nutrient on a day whose foods recorded none of it is left out, not drawn as zero, because a food with no data for a nutrient cannot be told apart from one that has none. A formula can name any of these metrics directly, such as `protein / weight`, whether or not it is also one of the report's series (start typing and matching fields are suggested, or use **Insert a metric** to browse them all), or the name of one of your series. A report can read up to 12 metrics.
-- **Choose how it looks:** line, bar or area per series, the left or right axis, a colour, an optional smoothing (none, a 7-point average or an exponential average; a point is one day, week or month, whichever you group by), an optional **straight trend line** fitted through the series (a dashed line, with the change per day, week or month in the summary), and whether to group days into **days, weeks or months**.
+- **Choose how it looks:** a line, smooth line, step line, bar, area or dots per series, the left or right axis, a colour, an optional smoothing (none, a moving average, an exponential average or a fitted curve; a point is one day, week or month, whichever you group by), an optional **straight trend line** fitted through the series (a dashed line, with the change per day, week or month in the summary), and whether to group days into **days, weeks or months**.
 - **A summary under the chart** gives each series' average, lowest, highest and change from the first group to the last.
 - **A week or month combines its days** like this: minutes and training volume add up; levels, food, body measurements and blood pressure are averaged over the days that have a value, so a week with three food days is the average of those three, not the total divided by seven.
 - **Formulas are worked out per group.** A weekly ratio is computed from the week's totals (or averages for rate-style metrics), never by averaging seven daily ratios, so it is not skewed by days with little data. Formulas support `+ - * / ^`, parentheses and `abs round floor ceil sqrt ln exp pow min max`, and are evaluated in your browser only; they are never run on the server.

@@ -11,6 +11,14 @@ import { log } from '../config/logging.js';
 import moment from 'moment';
 import garminService from '../services/garminService.js';
 import {
+  pushNextRunWorkoutToGarmin,
+  pushRunProgramWeekToGarmin,
+  pushPresetToGarmin,
+  pushWorkoutPlanToGarmin,
+  MAX_PLAN_WEEKS,
+} from '../services/garminWorkoutPushService.js';
+import { isDayString } from '@workspace/shared';
+import {
   getGarminSyncPhaseErrors,
   isGarminServiceUnreachable,
   type GarminSyncResult,
@@ -271,6 +279,8 @@ router.post(
   '/sync/health_and_wellness',
   authenticate,
   checkPermissionMiddleware('diary'),
+  // Replaces the account's stored intraday steps, as the check-in routes do.
+  checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
     try {
       const userId = req.userId;
@@ -496,6 +506,8 @@ router.post(
   '/sync',
   authenticate,
   checkPermissionMiddleware('diary'),
+  // The full sync also replaces the account's stored intraday steps.
+  checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
     try {
       const userId = req.userId;
@@ -703,6 +715,300 @@ router.post(
         startDate,
         endDate
       );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /integrations/garmin/push-run-workout:
+ *   post:
+ *     summary: Send the next run program workout to Garmin Connect
+ *     description: Uploads the due run program workout as a structured Garmin workout and schedules it on `date` (the person's today by default). Garmin Connect then sends it to the paired watch.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               date: { type: 'string', format: 'date' }
+ *               indoor: { type: 'boolean', description: 'Treadmill run: pace bands are left off and heart-rate bands kept.' }
+ *     responses:
+ *       200:
+ *         description: '`{ status: "pushed", workoutId, date, name, steps }` or `{ status: "no_workout" }`.'
+ *       400:
+ *         description: Garmin is not linked or the date is invalid.
+ */
+router.post(
+  '/push-run-workout',
+  authenticate,
+  requireSelfActor,
+  checkPermissionMiddleware('diary'),
+  async (req, res, next) => {
+    try {
+      const date: unknown = req.body?.date;
+      if (
+        date !== undefined &&
+        !(typeof date === 'string' && isDayString(date))
+      ) {
+        return res.status(400).json({ error: 'date must be YYYY-MM-DD.' });
+      }
+      const indoor: unknown = req.body?.indoor;
+      if (indoor !== undefined && typeof indoor !== 'boolean') {
+        return res.status(400).json({ error: 'indoor must be a boolean.' });
+      }
+      const provider =
+        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+          req.userId,
+          'garmin'
+        );
+      if (!provider || provider.user_id !== req.userId) {
+        return res
+          .status(400)
+          .json({ error: 'Garmin Connect account not found for this user.' });
+      }
+      const result = await pushNextRunWorkoutToGarmin(
+        req.userId,
+        req.authenticatedUserId,
+        date,
+        indoor === true
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /integrations/garmin/push-run-week:
+ *   post:
+ *     summary: Send the coming week of run program workouts to Garmin Connect
+ *     description: Uploads each workout the program schedules in the next 7 days as a structured Garmin workout on its day (with no weekdays chosen, only the next workout, for today). A workout already on Garmin under the same name is replaced instead of duplicated.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               indoor: { type: 'boolean', description: 'Treadmill runs: pace bands are left off and heart-rate bands kept.' }
+ *               scope: { type: 'string', enum: [week, program], description: 'week (default) sends the next 7 days; program sends every workout the program has left.' }
+ *     responses:
+ *       200:
+ *         description: '`{ status: "pushed", workouts: [{ date, name, workoutId, replaced }] }` or `{ status: "no_workout" }`.'
+ *       400:
+ *         description: Garmin is not linked or indoor is not a boolean.
+ */
+router.post(
+  '/push-run-week',
+  authenticate,
+  requireSelfActor,
+  checkPermissionMiddleware('diary'),
+  async (req, res, next) => {
+    try {
+      const indoor: unknown = req.body?.indoor;
+      if (indoor !== undefined && typeof indoor !== 'boolean') {
+        return res.status(400).json({ error: 'indoor must be a boolean.' });
+      }
+      const scope: unknown = req.body?.scope;
+      if (scope !== undefined && scope !== 'week' && scope !== 'program') {
+        return res
+          .status(400)
+          .json({ error: 'scope must be "week" or "program".' });
+      }
+      const provider =
+        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+          req.userId,
+          'garmin'
+        );
+      if (!provider || provider.user_id !== req.userId) {
+        return res
+          .status(400)
+          .json({ error: 'Garmin Connect account not found for this user.' });
+      }
+      const result = await pushRunProgramWeekToGarmin(
+        req.userId,
+        req.authenticatedUserId,
+        indoor === true,
+        scope ?? 'week'
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /integrations/garmin/push-strength-workout:
+ *   post:
+ *     summary: Send a saved strength workout to Garmin Connect
+ *     description: Uploads the workout preset as a structured Garmin strength workout (exercises matched to Garmin's catalog by name, sets, reps, weights and rest) and schedules it on `date` (the person's today by default). Garmin Connect then sends it to the paired watch. `unmatched` names exercises Garmin had no match for; they go up as generic steps.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               preset_id: { type: 'string' }
+ *               date: { type: 'string', format: 'date' }
+ *             required: [preset_id]
+ *     responses:
+ *       200:
+ *         description: '`{ status: "pushed", workoutId, date, name, exercises, unmatched }`.'
+ *       400:
+ *         description: Garmin is not linked, the date or preset id is invalid, or the workout has no exercises.
+ *       404:
+ *         description: Workout not found.
+ */
+router.post(
+  '/push-strength-workout',
+  authenticate,
+  requireSelfActor,
+  checkPermissionMiddleware('diary'),
+  async (req, res, next) => {
+    try {
+      const presetId: unknown = req.body?.preset_id;
+      const date: unknown = req.body?.date;
+      if (
+        (typeof presetId !== 'string' && typeof presetId !== 'number') ||
+        !/^\d+$/.test(String(presetId))
+      ) {
+        return res.status(400).json({ error: 'preset_id is required.' });
+      }
+      if (
+        date !== undefined &&
+        !(typeof date === 'string' && isDayString(date))
+      ) {
+        return res.status(400).json({ error: 'date must be YYYY-MM-DD.' });
+      }
+      const provider =
+        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+          req.userId,
+          'garmin'
+        );
+      if (!provider || provider.user_id !== req.userId) {
+        return res
+          .status(400)
+          .json({ error: 'Garmin Connect account not found for this user.' });
+      }
+      const result = await pushPresetToGarmin(req.userId, presetId, date);
+      if (result.status === 'not_found') {
+        return res.status(404).json({ error: 'Workout not found.' });
+      }
+      if (result.status === 'empty') {
+        return res
+          .status(400)
+          .json({ error: 'The workout has no exercises to send.' });
+      }
+      if (result.status === 'unsupported') {
+        return res.status(400).json({
+          error:
+            'This workout cannot be sent: it has distance-based sets or is too large for Garmin.',
+        });
+      }
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /integrations/garmin/push-strength-plan:
+ *   post:
+ *     summary: Send a weekly workout plan to Garmin Connect
+ *     description: Uploads the saved workouts of a weekly workout plan and schedules each on the plan's weekdays for the next few weeks (4 by default, at most 12), never past the plan's end day. With no `plan_id` the weekly plans active today are sent. A workout already on Garmin under the same name is replaced and a day it is already on is not scheduled twice. Sequential plans have no weekdays and are refused.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               plan_id: { type: 'string' }
+ *               weeks: { type: 'integer', minimum: 1, maximum: 12 }
+ *     responses:
+ *       200:
+ *         description: '`{ status: "pushed", from, to, workouts, skipped }` or `{ status: "no_workout" }`.'
+ *       400:
+ *         description: Garmin not linked, a sequential plan, or invalid input.
+ *       404:
+ *         description: Plan not found.
+ */
+router.post(
+  '/push-strength-plan',
+  authenticate,
+  requireSelfActor,
+  checkPermissionMiddleware('diary'),
+  async (req, res, next) => {
+    try {
+      const planId: unknown = req.body?.plan_id;
+      const weeks: unknown = req.body?.weeks;
+      if (
+        planId !== undefined &&
+        ((typeof planId !== 'string' && typeof planId !== 'number') ||
+          !/^\d+$/.test(String(planId)))
+      ) {
+        return res.status(400).json({ error: 'plan_id is not valid.' });
+      }
+      if (
+        weeks !== undefined &&
+        !(
+          typeof weeks === 'number' &&
+          Number.isInteger(weeks) &&
+          weeks >= 1 &&
+          weeks <= MAX_PLAN_WEEKS
+        )
+      ) {
+        return res
+          .status(400)
+          .json({ error: `weeks must be between 1 and ${MAX_PLAN_WEEKS}.` });
+      }
+      const provider =
+        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+          req.userId,
+          'garmin'
+        );
+      if (!provider || provider.user_id !== req.userId) {
+        return res
+          .status(400)
+          .json({ error: 'Garmin Connect account not found for this user.' });
+      }
+      const result = await pushWorkoutPlanToGarmin(
+        req.userId,
+        planId as string | number | undefined,
+        weeks as number | undefined
+      );
+      if (result.status === 'not_found') {
+        return res.status(404).json({ error: 'Workout plan not found.' });
+      }
+      if (result.status === 'unsupported') {
+        return res.status(400).json({
+          error:
+            'Only a weekly plan can be sent: a sequential plan has no weekdays.',
+        });
+      }
+      if (result.status === 'too_large') {
+        return res.status(400).json({
+          error:
+            'This plan has too many workouts or days to send at once. Send a shorter span or remove workouts.',
+        });
+      }
       res.status(200).json(result);
     } catch (error) {
       next(error);
