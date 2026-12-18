@@ -9,6 +9,7 @@ import {
 import { fetchWeatherConditions } from '../services/api/weatherApi';
 import { addLog } from '../services/LogService';
 import { weatherConditionsQueryKey } from './queryKeys';
+import { useRefetchOnForeground } from './useRefetchOnForeground';
 
 export interface HeatConditions {
   temperatureCelsius: number;
@@ -59,8 +60,11 @@ export function useHeatConditions(enabled: boolean): HeatConditions | null {
         : Promise.resolve({ configured: false }),
     enabled: enabled && place !== null,
     staleTime: STALE_MS,
+    // The setup screen can stay open for hours: keep the reading current.
+    refetchInterval: STALE_MS,
     retry: false,
   });
+  useRefetchOnForeground(query.refetch, enabled && place !== null);
   const data = query.data;
   const heat = useMemo((): HeatConditions | null => {
     if (!data || !data.configured) return null;

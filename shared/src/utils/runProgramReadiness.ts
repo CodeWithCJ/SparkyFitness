@@ -1,5 +1,6 @@
 import { hasVitalWarning, type Readiness } from './readiness.ts';
 import type { ProgramWorkout } from './runPrograms.ts';
+import { canEaseWorkout } from './runProgramAdjust.ts';
 import { LOAD_OFFER_COOLDOWN_HOURS } from './runProgramLoad.ts';
 
 /** How much shorter today's workout gets when readiness is low. */
@@ -30,7 +31,8 @@ export function isAllEasyWorkout(workout: ProgramWorkout): boolean {
  *
  * Null unless the next workout is due today, when readiness rests on training
  * form alone (the load offer already speaks for that), for a workout that is
- * all easy running, for a finished or unstarted program, or when the plan was
+ * all easy running, for one with no work step that easing could shorten,
+ * for a finished or unstarted program, or when the plan was
  * changed in the last three days (the same cooldown as the load offer).
  */
 export function suggestFromReadiness(input: {
@@ -66,6 +68,7 @@ export function suggestFromReadiness(input: {
     return null;
   }
   if (isAllEasyWorkout(workout)) return null;
+  if (!canEaseWorkout(workout, -percent)) return null;
   if (lastAdjustedAt) {
     const at = Date.parse(lastAdjustedAt);
     if (

@@ -132,6 +132,21 @@ describe('suggestFromReadiness', () => {
     }
   });
 
+  it('makes no offer when no work step is long enough to shorten', () => {
+    const strides: ProgramWorkout = {
+      week: 2,
+      day: 3,
+      plan: {
+        style: 'fastEasy',
+        steps: [
+          { kind: 'work', seconds: 10, effort: 'tempo' },
+          { kind: 'work', seconds: 15, effort: 'tempo' },
+        ],
+      },
+    };
+    expect(suggestFromReadiness({ ...base, workout: strides })).toBeNull();
+  });
+
   it('works with a computed readiness', () => {
     const readiness = computeReadiness({
       fitnessFatigue: { points: [], today: null, status: 'noData' },

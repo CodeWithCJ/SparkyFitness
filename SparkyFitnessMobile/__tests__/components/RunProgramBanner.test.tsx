@@ -325,7 +325,7 @@ describe('readiness offer', () => {
     );
     expect(
       screen.getByText(
-        "Readiness is low today (41): you slept 5h 10m, under your 8h. Make today's run 20% shorter?"
+        "Readiness is low today (41): your recent sleep averaged 5h 10m, under your 8h. Make today's run 20% shorter?"
       )
     ).toBeTruthy();
     expect(screen.getByText('Keep the plan')).toBeTruthy();

@@ -141,6 +141,8 @@ describe('adjustPlanPaceForHeat', () => {
     expect(hot.steps[0].pace).toBeUndefined();
     expect(hot.steps[1].pace).toBeUndefined();
     expect(hot.steps[1].heartRate).toEqual(plan.steps[1].heartRate);
-    expect(hot.steps[2]).toEqual(plan.steps[2]);
+    expect(hot.steps[2].pace).toBeUndefined();
+    expect(hot.steps[2].heartRate).toEqual(plan.steps[2].heartRate);
+    expect(hot.steps[3]).toEqual(plan.steps[3]);
   });
 });

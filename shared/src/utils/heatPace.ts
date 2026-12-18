@@ -114,7 +114,7 @@ export function adjustPaceBandForHeat(
  * `applyPaceTargets`). Heart-rate ranges are never touched, and neither is a
  * Zone 2 step, which is run by heart rate. A step whose slowed range is no
  * longer usable loses its pace range rather than keep one it cannot hold.
- * `noPaceTargets` drops every step's pace range.
+ * `noPaceTargets` drops every step's pace range, Zone 2 steps' included.
  */
 export function adjustPlanPaceForHeat(
   plan: IntervalPlan,
@@ -124,7 +124,10 @@ export function adjustPlanPaceForHeat(
   return {
     ...plan,
     steps: plan.steps.map((step) => {
-      if (!step.pace || step.effort === 'zone2') return step;
+      if (!step.pace) return step;
+      // A Zone 2 step is run by heart rate, so a percentage slowdown leaves
+      // it alone; too hot for any pace target still drops its pace range.
+      if (adjustment.kind === 'adjust' && step.effort === 'zone2') return step;
       const pace =
         adjustment.kind === 'adjust'
           ? adjustPaceBandForHeat(step.pace, adjustment.percent)

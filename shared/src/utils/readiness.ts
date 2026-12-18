@@ -115,7 +115,7 @@ export interface Readiness {
   level: ReadinessLevel;
   /** Each weighted factor's 0 to 100 sub-score, only for the ones with data. */
   factors: Partial<Record<ReadinessFactor, number>>;
-  /** Sleep and the need it was scored against, when sleep was scored. */
+  /** Recent average sleep and the need it was scored against, when scored. */
   sleep?: ReadinessSleep;
   /** The numbers behind the watch measures. */
   vitals?: Partial<

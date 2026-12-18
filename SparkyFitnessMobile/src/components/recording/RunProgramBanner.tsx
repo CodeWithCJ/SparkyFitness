@@ -58,10 +58,11 @@ function readinessReason(readiness: Readiness, t: TFunction): string {
         ? t('runPrograms.banner.easeReadiness.reason.sleep', {
             slept: sleepHoursLabel(sleep.hours, t),
             need: sleepHoursLabel(sleep.needHours, t),
-            defaultValue: 'you slept {{slept}}, under your {{need}}',
+            defaultValue:
+              'your recent sleep averaged {{slept}}, under your {{need}}',
           })
         : t('runPrograms.banner.easeReadiness.reason.sleepShort', {
-            defaultValue: 'your sleep was short last night',
+            defaultValue: 'your recent sleep was short',
           });
     case 'hrv':
       return vitals?.hrv

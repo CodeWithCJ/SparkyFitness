@@ -1027,6 +1027,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 setTestSplitText('');
                 setInclineText('1');
                 setAdjustForIncline(true);
+                // Turning heat adjustment off holds for one run only.
+                setAdjustForHeat(true);
               },
               t('recordActivity.errors.discard', {
                 defaultValue: 'Could not discard recording',
@@ -1597,7 +1599,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           {/* A phone indoors has no GPS pace to judge by; the watch has its own. */}
           {(!indoor || onWatch) && activity !== 'ride' ? (
             <PaceBandCard
-              enabled={paceAlert}
+              enabled={paceAlert && heatAdjustment?.kind !== 'noPaceTargets'}
               onEnabledChange={(value) => {
                 preferenceEdits.current.paceAlert = true;
                 setPaceAlert(value);

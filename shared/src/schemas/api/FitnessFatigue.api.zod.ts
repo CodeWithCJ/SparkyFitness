@@ -64,7 +64,7 @@ export const readinessSchema = z.object({
       skinTemperature: readinessVitalSchema.optional(),
     })
     .optional(),
-  /** Last night's sleep and the need it was scored against; absent from older servers. */
+  /** Recent average main sleep and the need it was scored against; absent from older servers. */
   sleep: z
     .object({ hours: z.number().min(0), needHours: z.number().positive() })
     .optional(),

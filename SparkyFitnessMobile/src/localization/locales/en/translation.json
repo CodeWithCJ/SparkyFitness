@@ -10441,8 +10441,8 @@
         "action": "Ease today",
         "dismiss": "Keep the plan",
         "reason": {
-          "sleep": "you slept {{slept}}, under your {{need}}",
-          "sleepShort": "your sleep was short last night",
+          "sleep": "your recent sleep averaged {{slept}}, under your {{need}}",
+          "sleepShort": "your recent sleep was short",
           "hrv": "your HRV is {{current}} ms against your usual {{baseline}} ms",
           "hrvLow": "your HRV is below your usual",
           "restingHeartRate": "your resting heart rate is {{current}} bpm against your usual {{baseline}} bpm",
