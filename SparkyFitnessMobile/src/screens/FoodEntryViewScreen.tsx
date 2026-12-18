@@ -72,6 +72,7 @@ import {
 } from '../hooks';
 import { useFoodVariants } from '../hooks/useFoodVariants';
 import { useDeleteFoodEntry } from '../hooks/useDeleteFoodEntry';
+import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useCopyFoodEntry } from '../hooks/useCopyFoodEntry';
 import CopyMealSheet, {
   type CopyMealSheetRef,
@@ -483,11 +484,10 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   });
   const { preferences: displayPreferences, refetch: refetchPrefs } =
     useNutrientDisplayPreferences({ enabled: isConnected });
-  // The shared query stays fresh for 30 minutes; refetch on opening an entry so
-  // a Quick Info list saved on another device applies right away.
-  useEffect(() => {
-    if (isConnected) void refetchPrefs();
-  }, [isConnected, refetchPrefs]);
+  // The shared query stays fresh for 30 minutes; refetch whenever the entry is
+  // focused (opening it, or coming back from the food form) so a Quick Info list
+  // saved on another device applies right away.
+  useRefetchOnFocus(refetchPrefs, isConnected);
   // The Quick Info list the user chose in Nutrient Display (individual food
   // entries); with none saved the full list shows, as before.
   const visibleNutrients = displayPreferences.find(
