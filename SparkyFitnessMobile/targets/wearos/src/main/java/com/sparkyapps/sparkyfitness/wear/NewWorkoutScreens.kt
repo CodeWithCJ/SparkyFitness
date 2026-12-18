@@ -163,6 +163,7 @@ fun NewActiveWorkoutView(
   val stepIndex by workoutStore.stepIndex.collectAsState()
   val phase by workoutStore.phase.collectAsState()
   val watchCtx by checkInStore.watchContext.collectAsState()
+  val weightUnit by checkInStore.unit.collectAsState()
   val completedIds by workoutStore.completedSetIdsFlow.collectAsState()
   val loggedOrder by workoutStore.loggedSetOrder.collectAsState()
   val setValuesMap by workoutStore.setValuesFlow.collectAsState()
@@ -221,6 +222,9 @@ fun NewActiveWorkoutView(
       prevHasDemo = hasDemo
     }
   }
+
+  // A unit switch from the phone closes an open sheet rather than reading its number in the new unit.
+  LaunchedEffect(weightUnit, watchCtx.distanceUnit) { keypadField = null }
 
   LaunchedEffect(currentStep?.plates) {
     if (currentStep?.plates == null && showingPlates) {
@@ -385,6 +389,7 @@ fun NewActiveWorkoutView(
       EditPreviousSetOverlay(
         workoutStore = workoutStore,
         keypadFirst = watchCtx.effectiveSetInputIsKeypad,
+        units = weightUnit to watchCtx.distanceUnit,
         onClose = { editingPrevious = false }
       )
     }
@@ -462,10 +467,10 @@ fun NewActiveWorkoutView(
 
     if (keypadOverlayVisible) {
       val field = keypadField!!
-      val openedSetId = remember(field) { currentStep.setId }
       val vals = workoutStore.valuesFor(currentStep)
       val unit = workoutStore.weightUnit
       val carryFactor = if (workoutStore.usesMiles) 1093.6133 else 1000.0
+      val opened = remember(field) { Triple(currentStep.setId, unit, carryFactor) }
       val carrySuffix = stringResource(
         if (workoutStore.usesMiles) R.string.workout_new_unit_yd else R.string.workout_new_unit_m
       )
@@ -489,7 +494,7 @@ fun NewActiveWorkoutView(
         allowZero = setValueAllowsZero(field, currentStep.bodyweight),
         startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
         onConfirm = { entered ->
-          if (currentStep.setId == openedSetId) when (field) {
+          if (opened == Triple(currentStep.setId, unit, carryFactor)) when (field) {
             "weight" -> workoutStore.setValue(currentStep.setId, weightKg = unit.toKg(entered), notifyPhone = true)
             "distance" -> workoutStore.setValue(currentStep.setId, distanceKm = entered / carryFactor, notifyPhone = true)
             else -> workoutStore.setValue(currentStep.setId, reps = entered, notifyPhone = true)
@@ -2495,6 +2500,7 @@ private fun competitionPlateColor(kg: Double): Color = when {
 private fun EditPreviousSetOverlay(
   workoutStore: WorkoutSessionStore,
   keypadFirst: Boolean,
+  units: Pair<WeightUnit, String?>,
   onClose: () -> Unit
 ) {
   val steps by workoutStore.steps.collectAsState()
@@ -2534,8 +2540,10 @@ private fun EditPreviousSetOverlay(
       editingField = null
     }
   }
+  LaunchedEffect(units) { editingField = null }
 
-  val step = logged.getOrNull(index)
+  // By ID first, so unlogging another set doesn't unmount the open editor for a frame.
+  val step = logged.firstOrNull { it.setId == selectedId } ?: logged.getOrNull(index)
   if (step == null) {
     Box(
       modifier = Modifier.fillMaxSize().background(Color.Black).clickable { onClose() },
@@ -2560,8 +2568,9 @@ private fun EditPreviousSetOverlay(
     if (workoutStore.usesMiles) R.string.workout_new_unit_yd else R.string.workout_new_unit_m
   )
 
-  if (editingField != null) {
+  if (editingField != null && step.setId == selectedId) {
     val field = editingField!!
+    val openedUnits = remember(field) { unit to carryFactor }
     val initialVal = when (field) {
       "weight" -> (curWeightKg ?: 0.0).let { unit.displayedFromKg(it) }
       "distance" -> (curDistKm ?: 0.05) * carryFactor
@@ -2581,6 +2590,10 @@ private fun EditPreviousSetOverlay(
       allowZero = setValueAllowsZero(field, step.bodyweight),
       startWithKeypad = keypadFirst,
       onConfirm = { entered ->
+        if (openedUnits != (unit to carryFactor)) {
+          editingField = null
+          return@WatchNumberSheet
+        }
         if (draftSetId != step.setId) {
           draftWeightKg = null
           draftReps = null
