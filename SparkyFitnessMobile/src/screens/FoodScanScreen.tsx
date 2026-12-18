@@ -1169,11 +1169,24 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             </>
           ) : null}
           {labelProcessing ? (
-            <Text className="text-white text-base mt-3">
-              {t('foodScan.label.analyzing', {
-                defaultValue: 'Analyzing label...',
-              })}
-            </Text>
+            <>
+              <Text className="text-white text-base mt-3">
+                {t('foodScan.label.analyzing', {
+                  defaultValue: 'Analyzing label...',
+                })}
+              </Text>
+              <UIButton
+                variant="outline"
+                className="mt-4 bg-surface rounded-lg"
+                onPress={() => {
+                  // Late results are dropped by the labelScanActive guards.
+                  labelScanActive.current = false;
+                  navigation.goBack();
+                }}
+              >
+                {t('common.cancel', { defaultValue: 'Cancel' })}
+              </UIButton>
+            </>
           ) : null}
         </View>
       ) : null}

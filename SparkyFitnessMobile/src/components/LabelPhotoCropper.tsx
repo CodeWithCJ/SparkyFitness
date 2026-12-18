@@ -154,6 +154,10 @@ function DrawSurface({
   onCropChange,
 }: DrawSurfaceProps) {
   const start = useRef({ x: 0, y: 0 });
+  // Where the finger first touched; the responder is only granted after the
+  // slop, and gesture deltas restart from zero at the grant.
+  const touchDown = useRef<{ x: number; y: number } | null>(null);
+  const grantPoint = useRef({ x: 0, y: 0 });
   const responder = useMemo(
     () =>
       // PanResponder stores these callbacks; ref reads occur only on touch events.
@@ -162,25 +166,30 @@ function DrawSurface({
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_event, gesture) =>
           Math.hypot(gesture.dx, gesture.dy) > DRAW_SLOP,
-        onPanResponderGrant: (event, gesture) => {
-          // The grant arrives after the slop, so step back to where the
-          // finger first touched.
+        onPanResponderGrant: (event) => {
+          // The grant arrives after the slop and its deltas start at zero, so
+          // the box starts at the recorded touch-down and follows from here.
+          grantPoint.current = {
+            x: event.nativeEvent.locationX,
+            y: event.nativeEvent.locationY,
+          };
+          const down = touchDown.current ?? grantPoint.current;
           start.current = {
-            x: (event.nativeEvent.locationX - gesture.dx) / imageWidth,
-            y: (event.nativeEvent.locationY - gesture.dy) / imageHeight,
+            x: down.x / imageWidth,
+            y: down.y / imageHeight,
           };
           onCropChange(
             labelCropFromPoints(start.current, {
-              x: start.current.x + gesture.dx / imageWidth,
-              y: start.current.y + gesture.dy / imageHeight,
+              x: grantPoint.current.x / imageWidth,
+              y: grantPoint.current.y / imageHeight,
             })
           );
         },
         onPanResponderMove: (_event, gesture) => {
           onCropChange(
             labelCropFromPoints(start.current, {
-              x: start.current.x + gesture.dx / imageWidth,
-              y: start.current.y + gesture.dy / imageHeight,
+              x: (grantPoint.current.x + gesture.dx) / imageWidth,
+              y: (grantPoint.current.y + gesture.dy) / imageHeight,
             })
           );
         },
@@ -192,6 +201,12 @@ function DrawSurface({
     <View
       testID="label-crop-draw-surface"
       {...responder.panHandlers}
+      onTouchStart={(event) => {
+        touchDown.current = {
+          x: event.nativeEvent.locationX,
+          y: event.nativeEvent.locationY,
+        };
+      }}
       style={StyleSheet.absoluteFill}
     />
   );

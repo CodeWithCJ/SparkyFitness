@@ -120,6 +120,15 @@ describe('nutrition label crop geometry', () => {
     expect(tiny.height).toBeCloseTo(0.05);
   });
 
+  it('never inverts a minimum-size box when rounding makes the span a hair short', () => {
+    const flat = labelCropFromPoints({ x: 0.5, y: 0.2 }, { x: 0.9, y: 0.2 });
+    expect(flat.y).toBeCloseTo(0.2);
+    expect(flat.height).toBeGreaterThan(0);
+    expect(flat.height).toBeCloseTo(0.05);
+    const up = labelCropFromPoints({ x: 0.5, y: 0.2 }, { x: 0.1, y: 0.1 });
+    expect(up.height).toBeGreaterThan(0);
+  });
+
   it('recognises a selection covering the whole photo', () => {
     expect(isFullLabelCrop({ x: 0, y: 0, width: 1, height: 1 })).toBe(true);
     expect(isFullLabelCrop({ x: 0.1, y: 0, width: 0.9, height: 1 })).toBe(

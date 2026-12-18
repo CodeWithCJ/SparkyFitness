@@ -277,21 +277,26 @@ describe('nutrition label crop review', () => {
         gesture(2, 2)
       )
     ).toBe(false);
-    // Finger went down at 20% / 30% and has moved 40% / 50% when the drag is granted.
-    const dx = image.width * 0.4;
-    const dy = image.height * 0.5;
+    // Finger went down at 20% / 30%, then moved to 60% / 80% where the drag is
+    // granted; React Native reports zero deltas at the grant.
+    fireEvent(surface, 'touchStart', {
+      nativeEvent: {
+        locationX: image.width * 0.2,
+        locationY: image.height * 0.3,
+      },
+    });
     const event = {
       nativeEvent: {
-        locationX: image.width * 0.2 + dx,
-        locationY: image.height * 0.3 + dy,
+        locationX: image.width * 0.6,
+        locationY: image.height * 0.8,
       },
     } as GestureResponderEvent;
-    act(() => pan.onPanResponderGrant?.(event, gesture(dx, dy)));
+    act(() => pan.onPanResponderGrant?.(event, gesture(0, 0)));
     expectCrop(screen, { x: 0.2, y: 0.3, width: 0.4, height: 0.5 });
     act(() =>
       pan.onPanResponderMove?.(
         event,
-        gesture(image.width * 0.6, image.height * 0.6)
+        gesture(image.width * 0.2, image.height * 0.1)
       )
     );
     expectCrop(screen, { x: 0.2, y: 0.3, width: 0.6, height: 0.6 });

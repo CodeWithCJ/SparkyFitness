@@ -81,10 +81,10 @@ export function labelCropFromPoints(
       // Grow away from the starting point, staying inside the image.
       if (b >= a) high = Math.min(1, low + MINIMUM_CROP);
       else low = Math.max(0, high - MINIMUM_CROP);
-      if (high - low < MINIMUM_CROP) {
-        if (low === 0) high = MINIMUM_CROP;
-        else low = 1 - MINIMUM_CROP;
-      }
+      // Grew into an image edge: take the room from the other side. Decide by
+      // which endpoint sits on the edge, never by the rounded size.
+      if (high >= 1) low = Math.max(0, 1 - MINIMUM_CROP);
+      else if (low <= 0) high = Math.min(1, MINIMUM_CROP);
     }
     return [low, high] as const;
   };
