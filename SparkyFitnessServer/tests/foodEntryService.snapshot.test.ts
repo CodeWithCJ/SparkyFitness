@@ -82,7 +82,13 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
 
     const call = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0];
     expect(call?.[3]).toMatchObject({ quantity: 50 });
-    expect(call?.[4]).toBeUndefined();
+    expect(call?.[4]).toMatchObject({
+      food_name: 'Lentils, dry',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 351,
+      protein: 23.6,
+    });
   });
 
   it('refreshes reference nutrition for a native quantity-only update', async () => {
@@ -136,7 +142,7 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
     expect(snapshot).toBeUndefined();
   });
 
-  it('keeps the stored snapshot when the web dialog resends the unchanged quantity and unit', async () => {
+  it('writes the stored snapshot, variant and portion whole when a web note save resends them', async () => {
     vi.mocked(foodRepository.getFoodEntryById).mockResolvedValue(
       historicalEntry
     );
@@ -154,28 +160,16 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
       notes: 'with lemon',
     });
 
-    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
-      .calls[0]?.[4];
-    expect(snapshot).toBeUndefined();
-  });
-
-  it('sends a resent unchanged quantity and syncs hydration on a note save', async () => {
-    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
-      id: OLD_VARIANT_ID,
-      serving_size: 100,
-      serving_unit: 'g',
-      calories: 999,
-    });
-
-    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+    const call = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0];
+    expect(call?.[3]).toMatchObject({
       quantity: 75,
       unit: 'g',
-      notes: 'with lemon',
+      variant_id: OLD_VARIANT_ID,
     });
-
-    const call = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0];
-    expect(call?.[3]).toMatchObject({ quantity: 75, unit: 'g' });
-    expect(call?.[4]).toBeUndefined();
+    expect(call?.[4]).toMatchObject({
+      food_name: 'Lentils, dry',
+      calories: 351,
+    });
     expect(getClient).toHaveBeenCalled();
   });
 

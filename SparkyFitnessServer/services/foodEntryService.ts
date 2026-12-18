@@ -994,6 +994,13 @@ const SNAPSHOT_INPUT_FIELDS = [
   ...NUTRITION_OVERRIDE_FIELDS,
 ] as const satisfies readonly (keyof FoodEntryInput)[];
 
+const NUTRITION_SAVE_FIELDS = [
+  ...SNAPSHOT_INPUT_FIELDS,
+  'entry_date',
+  'variant_id',
+  'cooked_quantity',
+] as const satisfies readonly (keyof FoodEntryInput)[];
+
 interface FoodEntryUpdateOptions {
   // MCP normalizes a quantity/unit edit without choosing a new catalog
   // variant, so it must preserve the historical nutrition reference.
@@ -1061,9 +1068,12 @@ async function updateFoodEntry(
     );
     const shouldRefreshSnapshot =
       variantChanged || (!options.preserveSnapshot && editsSnapshotInputs);
-    const overridesNutrition =
-      entryData.custom_nutrients !== undefined ||
-      NUTRITION_OVERRIDE_FIELDS.some((field) => entryData[field] !== undefined);
+    // A save sending none of these (the image routes, a note) writes no
+    // snapshot or variant and skips the hydration sync, so it cannot revert a
+    // concurrent nutrition edit. Any other save writes them all, as one whole.
+    const untouchedNutrition = !NUTRITION_SAVE_FIELDS.some(
+      (field) => entryData[field] !== undefined
+    );
     let newSnapshotData;
     if (shouldRefreshSnapshot && food && variant) {
       newSnapshotData = {
@@ -1095,10 +1105,7 @@ async function updateFoodEntry(
         glycemic_index: variant.glycemic_index,
         custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
       };
-    } else if (overridesNutrition) {
-      // Otherwise no snapshot is passed and the UPDATE leaves the stored one
-      // alone: writing back the values read above would undo a nutrition edit
-      // committed in between (a photo save racing a quantity edit).
+    } else if (!untouchedNutrition) {
       newSnapshotData = {
         food_name: existingEntry.food_name,
         brand_name: existingEntry.brand_name,
@@ -1161,9 +1168,7 @@ async function updateFoodEntry(
       {
         ...entryData,
         meal_type_id: entryData.meal_type_id ?? existingEntry.meal_type_id,
-        // null keeps the stored variant, so a save that leaves the snapshot
-        // alone cannot revert a concurrent variant change under it.
-        variant_id: newSnapshotData || variantChanged ? variantIdToUse : null,
+        variant_id: untouchedNutrition ? null : variantIdToUse,
         // undefined preserves the stored time; an explicit null clears it
         entry_time:
           entryData.entry_time !== undefined
@@ -1198,15 +1203,7 @@ async function updateFoodEntry(
       );
     }
 
-    // The ledger is derived from the row returned above; a save that sent
-    // none of its inputs could write back water a concurrent edit replaced.
-    const sendsHydrationInputs =
-      newSnapshotData !== undefined ||
-      entryData.quantity !== undefined ||
-      entryData.unit !== undefined ||
-      entryData.entry_date !== undefined ||
-      entryData.variant_id !== undefined;
-    if (!sendsHydrationInputs) {
+    if (untouchedNutrition) {
       return updatedEntry;
     }
 
