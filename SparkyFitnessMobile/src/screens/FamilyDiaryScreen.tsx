@@ -56,6 +56,9 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
   const { data, error, isError, isLoading, refetch } = useFamilyDailySummary({
     familyUserId: familyUser.userId,
     date: selectedDate,
+    // Cached days are re-read when selected, so data the member's sharing no
+    // longer allows (a withheld hydration breakdown) is not shown from cache.
+    refetchOnFocus: true,
   });
   const header = useScreenHeader({
     title: displayName,

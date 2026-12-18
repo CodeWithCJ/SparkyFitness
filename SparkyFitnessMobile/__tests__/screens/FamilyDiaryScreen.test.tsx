@@ -229,6 +229,7 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-26',
+      refetchOnFocus: true,
     });
   });
 
@@ -244,11 +245,13 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-25',
+      refetchOnFocus: true,
     });
     screen.rerender(familyDiaryElement('2026-08-24'));
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-24',
+      refetchOnFocus: true,
     });
   });
 
@@ -277,6 +280,7 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-23',
+      refetchOnFocus: true,
     });
   });
 
@@ -294,12 +298,14 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-22',
+      refetchOnFocus: true,
     });
 
     fireEvent.press(screen.getByLabelText('Next day'));
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-23',
+      refetchOnFocus: true,
     });
 
     fireEvent.press(screen.getByLabelText('Open calendar'));
@@ -307,6 +313,7 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-24',
+      refetchOnFocus: true,
     });
   });
 
