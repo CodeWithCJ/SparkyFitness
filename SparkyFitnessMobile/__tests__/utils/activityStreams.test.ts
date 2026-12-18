@@ -154,6 +154,39 @@ describe('buildActivityStreams', () => {
     expect(points.length).toBeLessThanOrEqual(100);
   });
 
+  it('never derives speed across a stop', () => {
+    const track: ActivityTrackSample[] = [];
+    for (let i = 0; i <= 40; i++) {
+      track.push({ t: at(i), lat: 51 + i * 0.00003, lon: 0 });
+    }
+    // A 61 s stop, then movement resumes.
+    for (let i = 0; i <= 40; i++) {
+      track.push({ t: at(101 + i), lat: 51 + (40 + i) * 0.00003, lon: 0 });
+    }
+    const { points } = buildActivityStreams(track);
+    const resumed = points.filter(
+      (p) => p.elapsedSeconds > 101 && p.elapsedSeconds < 131
+    );
+    expect(resumed.length).toBeGreaterThan(0);
+    expect(resumed.every((p) => p.speed === null)).toBe(true);
+  });
+
+  it('keeps the rows within maxPoints when stops use up the budget', () => {
+    const track: ActivityTrackSample[] = [
+      { t: at(0), hr: 120 },
+      { t: at(61), hr: 121 },
+      { t: at(122), hr: 122 },
+    ];
+    expect(
+      buildActivityStreams(track, { maxPoints: 4 }).points.length
+    ).toBeLessThanOrEqual(4);
+    const sparse = Array.from({ length: 301 }, (_, i) => ({
+      t: at(i * 61),
+      hr: 130,
+    }));
+    expect(buildActivityStreams(sparse).points.length).toBeLessThanOrEqual(600);
+  });
+
   it('leaves out a flat track, all-zero cadence and power', () => {
     const { available } = buildActivityStreams(
       steadyRun(60, { alt: 12, cad: 0, power: 0 })
