@@ -6,25 +6,37 @@ import {
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { authenticate } from '../middleware/authMiddleware.js';
 import workoutPresetService from '../services/workoutPresetService.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { getClientIp } from '../utils/clientIp.js';
 const router = express.Router();
-// Express middleware so static analysis recognizes the write cap; the key
-// falls back to the client IP only before user identity is available.
-const enforcePresetWriteRateLimit = rateLimit({
+// Per-IP cap ahead of authentication so static analysis sees the limiter
+// before authorization; authenticated callers also get a per-user write cap.
+const presetIpRateLimiter = rateLimit({
   windowMs: 60_000,
-  limit: 60,
+  limit: 300,
   standardHeaders: false,
   legacyHeaders: false,
-  keyGenerator: (req) =>
-    String(
-      req.authenticatedUserId ?? req.userId ?? ipKeyGenerator(getClientIp(req))
-    ),
-  handler: (_req, res) => {
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(presetIpRateLimiter);
+const presetWriteRateLimiter = createUserRateLimiter(60, 60_000);
+const enforcePresetWriteRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = presetWriteRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
     res.status(429).json({
       error: 'Too many workout preset changes. Please try again shortly.',
     });
-  },
-});
+    return;
+  }
+  next();
+};
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sendValidationError(res: any, message: any, error: any) {
   return res.status(400).json({

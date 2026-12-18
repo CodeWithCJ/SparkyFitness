@@ -27,8 +27,18 @@ import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
+import { getClientIp } from '../utils/clientIp.js';
 const router = express.Router();
+const garminIpRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(garminIpRateLimiter);
 router.use(express.json());
 
 interface GarminManualSyncResponse extends GarminSyncResult {
