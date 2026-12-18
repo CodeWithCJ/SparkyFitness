@@ -71,6 +71,9 @@ export interface ActivityStreamPoint {
    */
   spanStart?: number;
   spanEnd?: number;
+  /** The same for just the samples in the bucket that have a heart rate. */
+  heartRateSpanStart?: number;
+  heartRateSpanEnd?: number;
 }
 
 export interface ActivityStreams {
@@ -394,6 +397,13 @@ export function buildActivityStreams(
       point.spanStart = ((bucket[0] as ParsedSample).t - start) / 1000;
       point.spanEnd =
         ((bucket[bucket.length - 1] as ParsedSample).t - start) / 1000;
+      const withHeart = bucket.filter((sample) => sample.heartRate != null);
+      if (withHeart.length > 0) {
+        point.heartRateSpanStart =
+          ((withHeart[0] as ParsedSample).t - start) / 1000;
+        point.heartRateSpanEnd =
+          ((withHeart[withHeart.length - 1] as ParsedSample).t - start) / 1000;
+      }
       points.push(point);
     }
   });

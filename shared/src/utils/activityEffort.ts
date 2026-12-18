@@ -150,7 +150,8 @@ function timeWeighted(
 /**
  * Seconds of recording the qualifying points cover: each unbroken stretch of
  * them counts from its first raw sample to its last (a bucket's own span when
- * averaged), so a stop or a point that does not qualify ends a stretch.
+ * averaged, narrowed to its samples with a heart rate), so a stop or a point
+ * that does not qualify ends a stretch.
  */
 function recordedSeconds(
   points: readonly ActivityStreamPoint[],
@@ -165,8 +166,11 @@ function recordedSeconds(
       from = null;
       continue;
     }
-    if (from == null) from = point.spanStart ?? point.elapsedSeconds;
-    to = point.spanEnd ?? point.elapsedSeconds;
+    if (from == null) {
+      from =
+        point.heartRateSpanStart ?? point.spanStart ?? point.elapsedSeconds;
+    }
+    to = point.heartRateSpanEnd ?? point.spanEnd ?? point.elapsedSeconds;
   }
   return from != null ? total + (to - from) : total;
 }
