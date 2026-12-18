@@ -55,6 +55,8 @@ const RunProgramToolsCard: React.FC<{
   onPickWorkout: (index: number) => void;
   onSkip: () => void;
   onRestart: () => void;
+  /** A paused program keeps browsing, the calendar and customizing; the rest changes the plan. */
+  navigationOnly?: boolean;
 }> = ({
   status,
   programId,
@@ -66,6 +68,7 @@ const RunProgramToolsCard: React.FC<{
   onPickWorkout,
   onSkip,
   onRestart,
+  navigationOnly = false,
 }) => {
   const { t } = useTranslation();
   const accent = useCSSVariable('--color-accent-primary') as string;
@@ -133,49 +136,53 @@ const RunProgramToolsCard: React.FC<{
           onPress={onOpenPaces}
           testID="run-program-tools-paces"
         />
-        <BottomSheetPicker<string>
-          value={programId}
-          options={programPickerOptions(t, status)}
-          onSelect={onChooseProgram}
-          title={t('recordActivity.program.chooseTitle', {
-            defaultValue: 'Choose a program',
-          })}
-          renderTrigger={({ onPress }) => (
-            <ToolRow
-              icon="swap-horizontal"
-              iconColor={textSecondary}
-              label={t('recordActivity.program.change', {
-                defaultValue: 'Change program',
-              })}
-              hint={t('runPrograms.tools.changeHint', {
-                defaultValue: 'Pick another built-in program',
-              })}
-              onPress={onPress}
-            />
-          )}
-        />
-        <BottomSheetPicker<number>
-          value={Math.min(status.done, status.total - 1)}
-          sections={workoutPickerSections(t, status)}
-          onSelect={onPickWorkout}
-          title={t('recordActivity.program.pickTitle', {
-            defaultValue: 'Choose a workout',
-          })}
-          renderTrigger={({ onPress }) => (
-            <ToolRow
-              icon="list"
-              iconColor={textSecondary}
-              label={t('recordActivity.program.pick', {
-                defaultValue: 'Choose a different workout',
-              })}
-              hint={t('runPrograms.tools.pickHint', {
-                defaultValue: 'Jump ahead or go back in the program',
-              })}
-              onPress={onPress}
-            />
-          )}
-        />
-        {status.finished && status.done === 0 ? null : (
+        {navigationOnly ? null : (
+          <BottomSheetPicker<string>
+            value={programId}
+            options={programPickerOptions(t, status)}
+            onSelect={onChooseProgram}
+            title={t('recordActivity.program.chooseTitle', {
+              defaultValue: 'Choose a program',
+            })}
+            renderTrigger={({ onPress }) => (
+              <ToolRow
+                icon="swap-horizontal"
+                iconColor={textSecondary}
+                label={t('recordActivity.program.change', {
+                  defaultValue: 'Change program',
+                })}
+                hint={t('runPrograms.tools.changeHint', {
+                  defaultValue: 'Pick another built-in program',
+                })}
+                onPress={onPress}
+              />
+            )}
+          />
+        )}
+        {navigationOnly ? null : (
+          <BottomSheetPicker<number>
+            value={Math.min(status.done, status.total - 1)}
+            sections={workoutPickerSections(t, status)}
+            onSelect={onPickWorkout}
+            title={t('recordActivity.program.pickTitle', {
+              defaultValue: 'Choose a workout',
+            })}
+            renderTrigger={({ onPress }) => (
+              <ToolRow
+                icon="list"
+                iconColor={textSecondary}
+                label={t('recordActivity.program.pick', {
+                  defaultValue: 'Choose a different workout',
+                })}
+                hint={t('runPrograms.tools.pickHint', {
+                  defaultValue: 'Jump ahead or go back in the program',
+                })}
+                onPress={onPress}
+              />
+            )}
+          />
+        )}
+        {navigationOnly || (status.finished && status.done === 0) ? null : (
           <View className="flex-row items-center justify-between px-4 py-3 bg-raised/30">
             {status.finished ? (
               <View />

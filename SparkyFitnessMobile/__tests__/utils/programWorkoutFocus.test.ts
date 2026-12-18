@@ -44,6 +44,20 @@ describe('workoutFocus', () => {
     ).toBe('easy');
   });
 
+  it('keeps run/walk structure when the runs carry an easy effort', () => {
+    expect(
+      workoutFocus({
+        style: 'runWalk',
+        steps: [
+          step('warmup', 300),
+          step('work', 60, 'easy'),
+          step('recovery', 90),
+          step('work', 60, 'easy'),
+        ],
+      }).focus
+    ).toBe('runWalk');
+  });
+
   it('puts strides in zone 5', () => {
     expect(
       workoutFocus({

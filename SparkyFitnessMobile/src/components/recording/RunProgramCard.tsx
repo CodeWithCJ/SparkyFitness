@@ -32,6 +32,7 @@ import {
   type ProgramWorkout,
   type RunProgram,
   type RunProgramAdjustment,
+  programRunForDate,
 } from '@workspace/shared';
 
 /** A program's name: the person's own for a custom one, else the built-in's. */
@@ -416,6 +417,8 @@ interface Props {
   loaded: boolean;
   /** Whether today's program workout is the plan chosen for this recording. */
   selected: boolean;
+  /** The local day a program workout was last completed, for the Diary rule. */
+  doneDay?: string | null;
   /** Whether the person is using the program. */
   enabled: boolean;
   onToggle: (enabled: boolean) => void;
@@ -457,6 +460,7 @@ const RunProgramCard: React.FC<Props> = ({
   status,
   loaded,
   selected,
+  doneDay = null,
   enabled,
   onToggle,
   onSelect,
@@ -574,12 +578,22 @@ const RunProgramCard: React.FC<Props> = ({
     ? workoutMinutes(status.program, workout.plan)
     : 0;
   const focus = workout ? workoutFocus(workout.plan) : null;
-  // Today is a workout day when the Diary offers one today: every day with no
-  // days picked, else on the picked weekdays, and never before the first day.
+  // Today is a workout day when the Diary offers one today (the shared rule:
+  // picked weekdays, the first and goal days, and nothing once one is done).
   const todayIsWorkoutDay =
-    !futureStart &&
-    (schedule.days.length === 0 ||
-      schedule.days.includes(new Date(now).getDay()));
+    programRunForDate({
+      enabled,
+      total: status.total,
+      next: status.done,
+      schedule: {
+        runDays: schedule.days,
+        startDay: schedule.startDay,
+        endDay: schedule.endDay,
+      },
+      doneDay,
+      today,
+      date: today,
+    }) !== null;
 
   if (status.finished) {
     return (

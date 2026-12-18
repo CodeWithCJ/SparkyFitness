@@ -72,7 +72,7 @@ export function workoutFocus(plan: IntervalPlan): {
           ? 'intervals'
           : efforts.has('stride')
             ? 'strides'
-            : efforts.has('run')
+            : efforts.has('run') || (plan.style === 'runWalk' && hasRecovery)
               ? 'runWalk'
               : efforts.has('briskWalk')
                 ? 'briskWalk'
