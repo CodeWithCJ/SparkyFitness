@@ -292,18 +292,23 @@ RACE_PREDICTION_LIST_TYPES = {
 def _positive_seconds(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not math.isfinite(value) or value <= 0:
+    if not math.isfinite(value):
         return None
-    return value
+    # The server stores whole seconds.
+    seconds = int(round(value))
+    return seconds if seconds > 0 else None
 
 
-def project_race_predictions(race_predictions_data, current_date):
+def project_race_predictions(race_predictions_data, observed_date):
     """Build a race_predictions record from Garmin get_race_predictions().
 
     The latest-predictions endpoint returns one time per distance as flat
     fields (time5K, time10K, timeHalfMarathon, timeMarathon, in seconds); the
-    older racePredictionList shape is still accepted. Returns None unless at
-    least one time is a positive number.
+    older racePredictionList shape is still accepted. The response describes the
+    latest estimate, not a requested day, so it is dated by the response's own
+    calendarDate when it has one, else by observed_date (the day it was
+    fetched). Times are rounded to whole seconds. Returns None unless at least
+    one time is positive.
     """
     if not isinstance(race_predictions_data, dict):
         return None
@@ -326,7 +331,12 @@ def project_race_predictions(race_predictions_data, current_date):
 
     if not entry:
         return None
-    return {"date": current_date, **entry}
+    calendar_date = race_predictions_data.get("calendarDate")
+    if isinstance(calendar_date, str) and re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}", calendar_date
+    ):
+        observed_date = calendar_date
+    return {"date": observed_date, **entry}
 
 
 def safe_convert(value, conversion_func):

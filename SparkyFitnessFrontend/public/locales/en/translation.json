@@ -399,7 +399,8 @@
     "raceMarathon": "Marathon",
     "enduranceScore": "Endurance",
     "hillScore": "Hill",
-    "lactateThreshold": "Lactate threshold"
+    "lactateThreshold": "Lactate threshold",
+    "bpmUnit": "bpm"
   },
   "foodCsvImport": {
     "title": "Import Food Data",

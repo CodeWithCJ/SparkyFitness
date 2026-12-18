@@ -314,8 +314,11 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
 
         if "race_predictions" in metric_types_to_fetch:
             try:
+                # The no-argument call returns the latest estimate, so it is dated
+                # by when it was observed, never by the requested range.
                 race_entry = project_race_predictions(
-                    garmin.get_race_predictions(), start_date
+                    garmin.get_race_predictions(),
+                    datetime.now(timezone.utc).date().isoformat(),
                 )
                 if race_entry:
                     health_data["race_predictions"].append(race_entry)

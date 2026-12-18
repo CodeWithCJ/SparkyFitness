@@ -74,6 +74,27 @@ class ProjectRacePredictionsTests(unittest.TestCase):
             project_race_predictions({"racePredictionList": [None, {}]}, "2026-12-17")
         )
 
+    def test_dates_by_calendar_date_when_present_else_observed_date(self):
+        self.assertEqual(
+            project_race_predictions(
+                {"time5K": 1500, "calendarDate": "2026-12-16"}, "2026-12-17"
+            )["date"],
+            "2026-12-16",
+        )
+        self.assertEqual(
+            project_race_predictions(
+                {"time5K": 1500, "calendarDate": "bad"}, "2026-12-17"
+            )["date"],
+            "2026-12-17",
+        )
+
+    def test_rounds_to_whole_seconds_and_drops_sub_second_values(self):
+        result = project_race_predictions(
+            {"time5K": 1500.6, "time10K": 0.4}, "2026-12-17"
+        )
+        self.assertEqual(
+            result, {"date": "2026-12-17", "race_prediction_5k": 1501}
+        )
 
 if __name__ == "__main__":
     unittest.main()

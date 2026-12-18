@@ -148,7 +148,7 @@ export const DailyHealthMetricsCard: React.FC<DailyHealthMetricsCardProps> = ({
       key: 'lactate',
       label: t('dailyHealthMetrics.lactateThreshold', 'Lactate threshold'),
       value: metrics.lactate_threshold_bpm,
-      unit: 'bpm',
+      unit: t('dailyHealthMetrics.bpmUnit', 'bpm'),
     },
   ].filter((score) => score.value != null);
   const showRunning = racePredictions.length > 0 || runningScores.length > 0;
