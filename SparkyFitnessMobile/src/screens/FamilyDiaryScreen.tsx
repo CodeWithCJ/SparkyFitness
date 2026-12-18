@@ -66,8 +66,14 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
   useEffect(() => {
     if (isError && error instanceof ApiError && error.statusCode === 403) {
       void queryClient.invalidateQueries({ queryKey: familyUsersQueryKey });
+      // A denial holds for every day of this member, so drop the other cached
+      // days instead of letting date navigation show them.
+      queryClient.removeQueries({
+        queryKey: ['familyDailySummary', familyUser.userId],
+        predicate: (query) => query.state.status !== 'pending',
+      });
     }
-  }, [error, isError, queryClient]);
+  }, [error, isError, queryClient, familyUser.userId]);
 
   const groups = groupFamilyFoodEntries(data?.foodEntries ?? []);
 
