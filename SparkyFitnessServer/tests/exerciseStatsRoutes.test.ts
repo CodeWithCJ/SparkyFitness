@@ -14,6 +14,7 @@ vi.mock('../services/exerciseStatsService.js', () => ({
     getMatchedCourses: vi.fn(),
     getBestEfforts: vi.fn(),
     queryExerciseActivities: vi.fn(),
+    getPowerCurve: vi.fn(),
   },
 }));
 vi.mock('../utils/permissionUtils.js', () => ({
@@ -152,6 +153,63 @@ describe('GET /exercise-stats/best-efforts', () => {
   });
 });
 
+describe('GET /exercise-stats/power-curve', () => {
+  const curve = {
+    durations: [5],
+    days: 90,
+    recent: [null],
+    allTime: [null],
+    recentRides: 0,
+    totalRides: 0,
+  };
+  beforeEach(() => {
+    (
+      exerciseStatsService.getPowerCurve as ReturnType<typeof vi.fn>
+    ).mockResolvedValue(curve);
+  });
+
+  it('reads the last 90 days by default', async () => {
+    const res = await request(app).get('/exercise-stats/power-curve');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(curve);
+    expect(exerciseStatsService.getPowerCurve).toHaveBeenCalledWith(
+      'user-123',
+      90
+    );
+  });
+
+  it('takes a window of 7 to 365 days', async () => {
+    await request(app).get('/exercise-stats/power-curve?days=30');
+    expect(exerciseStatsService.getPowerCurve).toHaveBeenCalledWith(
+      'user-123',
+      30
+    );
+    for (const days of ['3', '400', 'soon', '30.5']) {
+      const res = await request(app).get(
+        `/exercise-stats/power-curve?days=${days}`
+      );
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("needs reports permission for someone else's curve", async () => {
+    const other = '00000000-0000-4000-8000-000000000001';
+    (canAccessUserData as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      false
+    );
+    const res = await request(app).get(
+      `/exercise-stats/power-curve?userId=${other}`
+    );
+    expect(res.status).toBe(403);
+    expect(exerciseStatsService.getPowerCurve).not.toHaveBeenCalled();
+    expect(canAccessUserData).toHaveBeenCalledWith(
+      other,
+      'reports',
+      'user-123'
+    );
+  });
+});
+
 describe('switched-context delegate reports permission enforcement', () => {
   it.each([
     ['get', '/exercise-stats/summary', undefined],
@@ -160,6 +218,7 @@ describe('switched-context delegate reports permission enforcement', () => {
     ['get', '/exercise-stats/prs', undefined],
     ['get', '/exercise-stats/best-efforts', undefined],
     ['get', '/exercise-stats/matched-courses', undefined],
+    ['get', '/exercise-stats/power-curve', undefined],
   ] as const)(
     '%s %s returns 403 for a switched-context delegate lacking reports permission',
     async (method, path, body) => {

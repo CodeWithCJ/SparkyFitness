@@ -16,6 +16,9 @@ import {
   activitySportLabel,
   isExerciseModality,
   PR_SPORT_GROUPS,
+  POWER_CURVE_DURATIONS,
+  powerCurve,
+  todayInZone,
 } from '@workspace/shared';
 import type {
   ActivitySport,
@@ -38,6 +41,8 @@ import type {
   BestEffortBoardItem,
   BestEffortsResponse,
   ExerciseEntryGpsPoints,
+  PowerCurveBest,
+  PowerCurveResponse,
 } from '@workspace/shared';
 import {
   bodyWeightJoinSql,
@@ -49,6 +54,7 @@ import {
   mobilityPredicateSql,
   syncedMobilityPredicateSql,
 } from '../utils/mobilityActivities.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
 interface SqlRow {
   [key: string]: unknown;
@@ -101,6 +107,28 @@ function rememberSplits(
   }
   splitCache.set(key, splits);
 }
+
+/**
+ * Power curve per ride, remembered the same way as the splits: keyed by the
+ * ride and its track revision, null for a track with no power. Bounded, oldest
+ * evicted first.
+ */
+const POWER_CURVE_CACHE_MAX_ENTRIES = 20000;
+const powerCurveCache = new Map<string, (number | null)[] | null>();
+
+function rememberPowerCurve(
+  key: string,
+  curve: (number | null)[] | null
+): void {
+  if (powerCurveCache.size >= POWER_CURVE_CACHE_MAX_ENTRIES) {
+    const oldest = powerCurveCache.keys().next().value;
+    if (oldest !== undefined) powerCurveCache.delete(oldest);
+  }
+  powerCurveCache.set(key, curve);
+}
+
+/** Most rides one power-curve request reads, newest first. */
+const POWER_CURVE_MAX_RIDES = 2000;
 
 /**
  * Upper bound on the stored size of an empty jsonb array. `pg_column_size` reads
@@ -1564,10 +1592,147 @@ async function getBestEfforts(
   }
 }
 
+/**
+ * Best average power for each power-curve duration, over the person's rides
+ * with power in their stored track: within the last `days` days and over every
+ * ride read. Rides are recognised by sport (`classifyActivitySport`), not a
+ * column. Each ride's curve is worked out once per track revision and cached.
+ */
+async function getPowerCurve(
+  targetUserId: string,
+  days = 90
+): Promise<PowerCurveResponse> {
+  const timezone = await loadUserTimezone(targetUserId);
+  const today = todayInZone(timezone);
+  const recentStart = addDays(today, -(days - 1));
+  const durations = [...POWER_CURVE_DURATIONS];
+  const client = await getClient(targetUserId);
+  try {
+    const result = await client.query(
+      `SELECT ee.id, ee.exercise_name, ee.category, ee.notes, ee.entry_date,
+              d.provider_name, d.detail_data,
+              x.source_id AS exercise_source_id,
+              g.updated_at::text || ':' || pg_column_size(g.points) AS track_version
+       FROM public.exercise_entries ee
+       JOIN public.exercise_entry_gps_points g ON g.exercise_entry_id = ee.id
+       LEFT JOIN public.exercises x ON x.id = ee.exercise_id
+       LEFT JOIN LATERAL (
+         SELECT provider_name, detail_data
+         FROM public.exercise_entry_activity_details
+         WHERE exercise_entry_id = ee.id
+         ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
+         LIMIT 1
+       ) d ON TRUE
+       WHERE ee.user_id = $1
+         AND pg_column_size(g.points) > ${EMPTY_JSONB_ARRAY_MAX_BYTES}
+       ORDER BY ee.entry_date DESC
+       LIMIT ${POWER_CURVE_MAX_RIDES}`,
+      [targetUserId]
+    );
+
+    const rides = (result.rows as PrCandidateRow[]).filter(
+      (row) =>
+        classifyActivitySport({
+          exerciseName: row.exercise_name,
+          category: row.category,
+          notes: row.notes,
+          providerName: row.provider_name,
+          detailData: row.detail_data,
+          exerciseSourceId: row.exercise_source_id,
+        }).sport === 'cycling'
+    );
+
+    const curves = new Map<string, (number | null)[] | null>();
+    const misses: PrCandidateRow[] = [];
+    for (const row of rides) {
+      const key = `${row.id}:${row.track_version ?? ''}`;
+      const cached = row.track_version ? powerCurveCache.get(key) : undefined;
+      if (cached !== undefined) curves.set(String(row.id), cached);
+      else misses.push(row);
+    }
+    for (let i = 0; i < misses.length; i += TRACK_BATCH_SIZE) {
+      const batch = misses.slice(i, i + TRACK_BATCH_SIZE);
+      const tracks = await client.query(
+        `SELECT exercise_entry_id, points,
+                updated_at::text || ':' || pg_column_size(points) AS track_version
+         FROM public.exercise_entry_gps_points
+         WHERE exercise_entry_id = ANY($1::uuid[])`,
+        [batch.map((row) => String(row.id))]
+      );
+      // The revision is read in the same statement as the points, so a curve
+      // is only ever cached under the revision it was worked out from.
+      const tracksById = new Map(
+        (tracks.rows as SqlRow[]).map((track) => [
+          String(track.exercise_entry_id),
+          {
+            points: Array.isArray(track.points)
+              ? (track.points as GpsTrackPoint[])
+              : [],
+            version: track.track_version ? String(track.track_version) : null,
+          },
+        ])
+      );
+      for (const row of batch) {
+        const id = String(row.id);
+        const track = tracksById.get(id);
+        const curve = powerCurve(track?.points ?? [], durations);
+        const value = curve.some((watts) => watts !== null) ? curve : null;
+        curves.set(id, value);
+        if (track?.version) {
+          rememberPowerCurve(`${id}:${track.version}`, value);
+        }
+      }
+    }
+
+    const recent: (PowerCurveBest | null)[] = durations.map(() => null);
+    const allTime: (PowerCurveBest | null)[] = durations.map(() => null);
+    let recentRides = 0;
+    let totalRides = 0;
+    for (const row of rides) {
+      const curve = curves.get(String(row.id));
+      if (!curve) continue;
+      const entryDate =
+        row.entry_date instanceof Date
+          ? toDayString(row.entry_date)
+          : String(row.entry_date).slice(0, 10);
+      // The recent window ends today: a ride stored with a later date does not
+      // count toward it (or set a best) before that day arrives.
+      const isRecent = entryDate >= recentStart && entryDate <= today;
+      totalRides++;
+      if (isRecent) recentRides++;
+      curve.forEach((watts, i) => {
+        if (watts === null) return;
+        const best: PowerCurveBest = {
+          watts,
+          activityId: String(row.id),
+          activityName: String(
+            row.exercise_name || activitySportLabel('cycling')
+          ),
+          entryDate,
+        };
+        if (!allTime[i] || watts > (allTime[i] as PowerCurveBest).watts) {
+          allTime[i] = best;
+        }
+        if (
+          isRecent &&
+          (!recent[i] || watts > (recent[i] as PowerCurveBest).watts)
+        ) {
+          recent[i] = best;
+        }
+      });
+    }
+
+    return { durations, days, recent, allTime, recentRides, totalRides };
+  } finally {
+    client.release();
+  }
+}
+
 export default {
   getBestEfforts,
   getExerciseStatsSummary,
   queryExerciseActivities,
   getPersonalRecordMatrix,
   getMatchedCourses,
+  getPowerCurve,
 };

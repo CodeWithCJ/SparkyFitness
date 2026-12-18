@@ -1,5 +1,10 @@
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
 import type { ExerciseActivityQueryItem } from '@workspace/shared';
 
@@ -62,6 +67,14 @@ jest.mock('../../src/hooks/useBestEfforts', () => ({
 const mockTemperatureUnit = jest.fn(() => 'celsius');
 jest.mock('../../src/hooks/useTemperatureUnit', () => ({
   useTemperatureUnit: () => mockTemperatureUnit(),
+}));
+const mockPowerCurve = jest.fn((_enabled: boolean) => ({
+  data: undefined as unknown,
+  isLoading: false,
+  isError: false,
+}));
+jest.mock('../../src/hooks/usePowerCurve', () => ({
+  usePowerCurve: (enabled: boolean) => mockPowerCurve(enabled),
 }));
 jest.mock('../../src/hooks/useCardioSessionDetail', () => ({
   useCardioSessionDetail: jest.fn(),
@@ -186,6 +199,74 @@ const props = (session = SESSION) =>
 describe('CardioSessionScreen', () => {
   beforeAll(async () => {
     await initializeI18n('en');
+  });
+
+  describe('power curve', () => {
+    // Two minutes of riding: 600 W for 10 s, then 200 W.
+    const powerRoute = Array.from({ length: 121 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i)).toISOString(),
+      lat: 51.5 + i / 20_000,
+      lon: -0.1,
+      power: i < 10 ? 600 : 200,
+    }));
+    const RIDE = { ...SESSION, id: 'ride-1', exerciseName: 'Evening Ride' };
+    const best = (watts: number, activityId: string) => ({
+      watts,
+      activityId,
+      activityName: 'A ride',
+      entryDate: '2026-09-01',
+    });
+
+    it("sets a ride's power against the recent bests", () => {
+      mockPowerCurve.mockReturnValue({
+        data: {
+          durations: [5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600],
+          days: 90,
+          recent: [
+            best(600, 'ride-1'),
+            null,
+            null,
+            best(320, 'ride-0'),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+          allTime: [],
+          recentRides: 3,
+          totalRides: 3,
+        },
+        isLoading: false,
+        isError: false,
+      });
+      mockDetail.mockReturnValue(detail({ route: powerRoute }));
+      const screen = render(<CardioSessionScreen {...props(RIDE)} />);
+      expect(mockPowerCurve).toHaveBeenLastCalledWith(true);
+      const sprint = within(screen.getByTestId('ride-power-row-5'));
+      expect(sprint.getByText('600 W')).toBeTruthy();
+      expect(sprint.getByText('Best in 90 days')).toBeTruthy();
+      const minute = within(screen.getByTestId('ride-power-row-60'));
+      // 50 s at 200 W after the 10 s sprint.
+      expect(minute.getByText('267 W')).toBeTruthy();
+      expect(minute.getByText('Best 320 W')).toBeTruthy();
+      // The ride is two minutes long: no 5 or 20 minute row.
+      expect(screen.queryByTestId('ride-power-row-300')).toBeNull();
+    });
+
+    it('leaves a run, or a ride without power, without one', () => {
+      mockDetail.mockReturnValue(detail({ route: powerRoute }));
+      const run = render(<CardioSessionScreen {...props()} />);
+      expect(run.queryByTestId('ride-power-curve')).toBeNull();
+      expect(mockPowerCurve).toHaveBeenLastCalledWith(false);
+
+      mockDetail.mockReturnValue(
+        detail({ route: powerRoute.map(({ power: _power, ...p }) => p) })
+      );
+      const ride = render(<CardioSessionScreen {...props(RIDE)} />);
+      expect(ride.queryByTestId('ride-power-curve')).toBeNull();
+    });
   });
 
   it('draws pace over distance for a route with enough movement', () => {

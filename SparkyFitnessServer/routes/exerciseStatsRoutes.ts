@@ -8,6 +8,7 @@ import exerciseStatsService from '../services/exerciseStatsService.js';
 import {
   exerciseStatsSummaryQuerySchema,
   exerciseActivityQueryRequestSchema,
+  powerCurveQuerySchema,
 } from '@workspace/shared';
 
 const router = express.Router();
@@ -290,6 +291,54 @@ router.get('/best-efforts', authenticate, async (req, res, next) => {
 
     const bestEfforts = await exerciseStatsService.getBestEfforts(targetUserId);
     res.status(200).json(bestEfforts);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /exercise-stats/power-curve:
+ *   get:
+ *     summary: Get the best average power for each duration (5 s to 60 min) over rides with power
+ *     tags: [Exercise Stats]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: userId
+ *         schema: { type: string, format: uuid }
+ *         description: Target user; defaults to the account the session is currently acting in (the signed-in person, or the family member after a profile switch). Requires reports permission for anyone else.
+ *       - in: query
+ *         name: days
+ *         schema: { type: integer, minimum: 7, maximum: 365, default: 90 }
+ *         description: Length of the recent window, ending today.
+ *     responses:
+ *       200:
+ *         description: Best power per duration in the recent window and over every ride read, each with the ride it came from.
+ *       400:
+ *         description: Target User ID is required, or days is out of range.
+ *       403:
+ *         description: Forbidden — no reports permission for the requested user.
+ */
+router.get('/power-curve', authenticate, async (req, res, next) => {
+  try {
+    const parsed = powerCurveQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Invalid query. days must be a whole number from 7 to 365.',
+      });
+    }
+    const { userId, days } = parsed.data;
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      userId,
+      'Forbidden: You do not have permission to view the power curve for this user.'
+    );
+    if (!targetUserId) return;
+    const curve = await exerciseStatsService.getPowerCurve(targetUserId, days);
+    res.status(200).json(curve);
   } catch (error) {
     next(error);
   }
