@@ -171,7 +171,7 @@ describe('foodRepository snapshot functions', () => {
       );
     const updateCall = () => sqlCalls()[1];
 
-    it('should execute UPDATE with all 34 params in correct order and return rowCount', async () => {
+    it('should execute UPDATE with all 36 params in correct order and return rowCount', async () => {
       const snapshot = makeSnapshotData();
       mockSelectThenUpdate(3);
       const result = await foodRepository.updateFoodEntriesSnapshot(
@@ -218,7 +218,9 @@ describe('foodRepository snapshot functions', () => {
         [],
         // The ids the locking SELECT returned (none here).
         [],
-        // Images ride along as the 34th param whenever they are being synced.
+        null,
+        null,
+        // Images ride along as the 36th param whenever they are being synced.
         JSON.stringify([]),
       ]);
     });
@@ -238,9 +240,9 @@ describe('foodRepository snapshot functions', () => {
       );
 
       const [sql, params] = updateCall();
-      expect(sql).toContain('images = $34::jsonb');
+      expect(sql).toContain('images = $36::jsonb');
       expect(sql).not.toContain('NOT EXISTS');
-      expect(params[33]).toBe(JSON.stringify(['/uploads/foods/f1/new.jpg']));
+      expect(params[35]).toBe(JSON.stringify(['/uploads/foods/f1/new.jpg']));
     });
 
     it('reads and overwrites in one transaction, locking the rows', async () => {
@@ -361,8 +363,26 @@ describe('foodRepository snapshot functions', () => {
       expect(sqlCalls()).toHaveLength(2);
       const [sql, params] = sqlCalls()[1];
       expect(sql).not.toContain('images =');
-      expect(params).toHaveLength(33);
+      expect(params).toHaveLength(35);
       expect(result.replacedEntryImages).toEqual([]);
+    });
+
+    it('refreshes allergens and traces with the rest of the snapshot', async () => {
+      mockSelectThenUpdate(1);
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ allergens: ['en:milk'], traces: null }),
+        false
+      );
+
+      const [sql, params] = updateCall();
+      expect(sql).toContain('allergens = $34::text[]');
+      expect(sql).toContain('traces = $35::text[]');
+      expect(params[33]).toEqual(['en:milk']);
+      expect(params[34]).toBeNull();
     });
 
     it('converts logged quantities when the serving unit changes', async () => {
