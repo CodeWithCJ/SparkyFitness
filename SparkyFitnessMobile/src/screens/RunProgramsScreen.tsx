@@ -23,7 +23,6 @@ import RunProgramRealignCard, {
 } from '../components/recording/RunProgramRealignCard';
 import RunProgramGuide from '../components/recording/RunProgramGuide';
 import Button from '../components/ui/Button';
-import SegmentedControl from '../components/SegmentedControl';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
@@ -415,7 +414,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
           <RunProgramToolsCard
             status={status}
             programId={storedId ?? chosenId}
-            onOpenCalendar={() => navigation.navigate('RunProgramCalendar')}
+            onOpenCalendar={() => navigation.navigate('TrainingCalendar')}
             onBrowse={() => navigation.navigate('RunProgramBrowse')}
             onCustomize={
               status.program.custom

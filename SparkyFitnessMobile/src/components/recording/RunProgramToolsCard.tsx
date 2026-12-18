@@ -100,10 +100,10 @@ const RunProgramToolsCard: React.FC<{
           icon="calendar"
           iconColor={accent}
           label={t('runPrograms.openCalendar', {
-            defaultValue: 'Open the program calendar',
+            defaultValue: 'Open the training calendar',
           })}
           hint={t('runPrograms.openCalendarHint', {
-            defaultValue: 'Every workout on a month view',
+            defaultValue: 'Program and plan workouts, done and to come',
           })}
           onPress={onOpenCalendar}
         />
