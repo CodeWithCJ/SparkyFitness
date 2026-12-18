@@ -159,6 +159,26 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
     expect(snapshot).toBeUndefined();
   });
 
+  it('sends a resent unchanged quantity and syncs hydration on a note save', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      quantity: 75,
+      unit: 'g',
+      notes: 'with lemon',
+    });
+
+    const call = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0];
+    expect(call?.[3]).toMatchObject({ quantity: 75, unit: 'g' });
+    expect(call?.[4]).toBeUndefined();
+    expect(getClient).toHaveBeenCalled();
+  });
+
   it('passes no snapshot for a photo-only save, so a concurrent quantity edit is not overwritten', async () => {
     vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
       id: OLD_VARIANT_ID,

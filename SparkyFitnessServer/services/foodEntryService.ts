@@ -1198,15 +1198,15 @@ async function updateFoodEntry(
       );
     }
 
-    // The ledger is derived from the row returned above; a save that changed
+    // The ledger is derived from the row returned above; a save that sent
     // none of its inputs could write back water a concurrent edit replaced.
-    const changesHydrationInputs =
+    const sendsHydrationInputs =
       newSnapshotData !== undefined ||
-      editsSnapshotInputs ||
-      variantChanged ||
-      (entryData.entry_date !== undefined &&
-        entryData.entry_date !== existingEntry.entry_date);
-    if (!changesHydrationInputs) {
+      entryData.quantity !== undefined ||
+      entryData.unit !== undefined ||
+      entryData.entry_date !== undefined ||
+      entryData.variant_id !== undefined;
+    if (!sendsHydrationInputs) {
       return updatedEntry;
     }
 
