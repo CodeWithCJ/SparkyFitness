@@ -391,7 +391,16 @@
     "empty": "No wearable data synced for this day.",
     "skinTemp": "Skin Temperature",
     "weekly": "weekly",
-    "low2": "(low: {{val}})"
+    "low2": "(low: {{val}})",
+    "runningFitness": "Running fitness",
+    "race5k": "5K",
+    "race10k": "10K",
+    "raceHalf": "Half",
+    "raceMarathon": "Marathon",
+    "enduranceScore": "Endurance",
+    "hillScore": "Hill",
+    "lactateThreshold": "Lactate threshold",
+    "bpmUnit": "bpm"
   },
   "foodCsvImport": {
     "title": "Import Food Data",
