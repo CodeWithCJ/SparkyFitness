@@ -1,4 +1,5 @@
 import express, { RequestHandler } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { z } from 'zod/v4';
 import {
   CreateJournalEntryRequestSchema,
@@ -14,10 +15,22 @@ import checkInPhotoUpload, {
   getImageExtension,
 } from '../../middleware/checkInPhotoUpload.js';
 import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
+import { getClientIp } from '../../utils/clientIp.js';
 import { log } from '../../config/logging.js';
 import journalService from '../../services/journalService.js';
 
 const router = express.Router();
+// Global per-IP cap in front of authentication so unauthenticated traffic
+// cannot hammer auth lookups; keyed by getClientIp so multi-proxy deployments
+// still get a real per-client budget. The per-user limiter below remains the
+// real cap for authenticated callers.
+const journalIpRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 const journalRateLimiter = createUserRateLimiter(120, 60_000);
 const requireSelfJournal = createRequireSelfActor({
   action: 'accessing the private journal',
@@ -40,8 +53,9 @@ const enforceJournalRateLimit: express.RequestHandler = (req, res, next) => {
 
 // Journal is personal and owner-only. A switched or delegated context is
 // refused outright; it does not follow diary or report permissions.
-// Per-user limiter below bounds requests; CodeQL only models express-rate-limit.
-// codeql[js/missing-rate-limiting] enforceJournalRateLimit below bounds requests; CodeQL only models express-rate-limit.
+// The Express limiter above guards authentication; enforceJournalRateLimit
+// below bounds per-user requests.
+router.use(journalIpRateLimiter);
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 router.use(requireSelfJournal);
@@ -242,7 +256,6 @@ router.post('/photos', handlePhotoUpload, async (req, res, next) => {
  *     security:
  *       - cookieAuth: []
  */
-// codeql[js/missing-rate-limiting] enforceJournalRateLimit above bounds requests; CodeQL only models express-rate-limit.
 router.get('/photos/file/:id', async (req, res, next) => {
   try {
     const parsed = parseEntryParam(req.params);

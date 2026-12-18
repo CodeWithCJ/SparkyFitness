@@ -131,6 +131,7 @@ describe('public uploads static mounts', () => {
     'denies trailing-dot and trailing-space journal paths via %s',
     async (url) => {
       await seed('journal/user-1/photo.png');
+      await seed(decodeURIComponent(url).replace(/^\/(api\/)?uploads\//, ''));
       const res = await request(buildApp()).get(url);
       expect(res.status).toBe(404);
     }

@@ -808,6 +808,9 @@ importers:
       express:
         specifier: ^5.3.0
         version: 5.3.0
+      express-rate-limit:
+        specifier: ^8.7.5
+        version: 8.7.5(express@5.3.0)
       express-validator:
         specifier: ^7.3.2
         version: 7.3.2

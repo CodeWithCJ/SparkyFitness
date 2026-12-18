@@ -594,7 +594,7 @@ app.use(['/uploads', '/api/uploads'], (req, res, next) => {
   }
   const normalized = path.posix.normalize(decodedPath.replace(/\\/g, '/'));
   // Win32 / NTFS drops trailing dots and spaces from every path component, so
-  // 'journal.' and 'journal ' open the real 'journal' directory. Trim each
+  // 'journal.' and 'journal ' open the real 'journal' directory. Trim the first
   // segment before matching, and lowercase because Express routing and
   // macOS/Windows filesystems are case-insensitive.
   const firstSegment = normalized
