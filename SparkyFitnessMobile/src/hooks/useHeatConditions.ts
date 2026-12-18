@@ -52,6 +52,13 @@ const samePlace = (a: Place, b: Place) =>
  */
 function useLastKnownPlace(enabled: boolean) {
   const [place, setPlace] = useState<Place | null>(null);
+  // A place kept from before a disable is not today's: drop it as the flag
+  // flips, so it is unknown until the fresh read lands.
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (wasEnabled !== enabled) {
+    setWasEnabled(enabled);
+    if (!enabled) setPlace(null);
+  }
   const accept = useCallback((next: Place | null | undefined) => {
     if (next === undefined) return;
     // No place to read (access revoked): drop the old one and its forecast.
@@ -73,12 +80,13 @@ function useLastKnownPlace(enabled: boolean) {
   }, [accept]);
   useEffect(() => {
     if (!enabled) return;
-    const id = ++generation.current;
+    const counter = generation;
+    const id = ++counter.current;
     void readLastKnownPlace().then((next) => {
-      if (id === generation.current) accept(next);
+      if (id === counter.current) accept(next);
     });
     return () => {
-      generation.current++;
+      counter.current++;
     };
   }, [enabled, accept]);
   return { place: enabled ? place : null, refresh };
