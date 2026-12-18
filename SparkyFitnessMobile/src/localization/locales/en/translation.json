@@ -7947,7 +7947,9 @@
   "workoutPresetLibrary": {},
   "time": {
     "hoursShort": "h",
-    "minutesShort": "m"
+    "minutesShort": "m",
+    "am": "AM",
+    "pm": "PM"
   },
   "exerciseImage": {
     "playAnimation": "Play exercise animation",
