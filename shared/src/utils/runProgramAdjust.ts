@@ -58,17 +58,19 @@ function scaleDistanceStep(
   }
   if (factor < 1 && step.meters) meters = Math.min(meters, step.meters);
   if (meters === step.meters) return step;
+  const seconds = Math.max(
+    5,
+    Math.round(
+      step.meters
+        ? (step.seconds * meters) / step.meters
+        : meters * EXPECTED_SECONDS_PER_METER
+    )
+  );
   return {
     ...step,
     meters,
-    seconds: Math.max(
-      5,
-      Math.round(
-        step.meters
-          ? (step.seconds * meters) / step.meters
-          : meters * EXPECTED_SECONDS_PER_METER
-      )
-    ),
+    // Easing never lengthens the expected time, even for a very short one.
+    seconds: factor < 1 ? Math.min(seconds, step.seconds) : seconds,
   };
 }
 

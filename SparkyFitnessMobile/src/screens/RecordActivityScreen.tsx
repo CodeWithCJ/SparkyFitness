@@ -876,6 +876,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 : undefined,
               ...(chosenRoute ? { route: chosenRoute } : {}),
             });
+            // A heat override holds for one run only.
+            setAdjustForHeat(true);
             navigation.navigate('WatchRunLive');
             return;
           }

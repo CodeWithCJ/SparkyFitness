@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import * as Location from 'expo-location';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -26,23 +26,30 @@ const STALE_MS = 15 * 60 * 1000;
  */
 function useLastKnownPlace(enabled: boolean) {
   const [place, setPlace] = useState<{ lat: number; lon: number } | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    void (async () => {
+  const refresh = useCallback(async () => {
+    try {
       const permission = await Location.getForegroundPermissionsAsync();
       if (!permission.granted) return;
       const last = await Location.getLastKnownPositionAsync();
-      if (!last || !active) return;
-      setPlace({ lat: last.coords.latitude, lon: last.coords.longitude });
-    })().catch((error: unknown) => {
+      if (!last) return;
+      const lat = last.coords.latitude;
+      const lon = last.coords.longitude;
+      // The forecast is rounded to two decimals, so only a real move counts.
+      setPlace((current) =>
+        current &&
+        current.lat.toFixed(2) === lat.toFixed(2) &&
+        current.lon.toFixed(2) === lon.toFixed(2)
+          ? current
+          : { lat, lon }
+      );
+    } catch (error) {
       addLog(`[Heat] Could not read the last known place: ${error}`, 'DEBUG');
-    });
-    return () => {
-      active = false;
-    };
-  }, [enabled]);
-  return enabled ? place : null;
+    }
+  }, []);
+  useEffect(() => {
+    if (enabled) void refresh();
+  }, [enabled, refresh]);
+  return { place: enabled ? place : null, refresh };
 }
 
 /**
@@ -51,7 +58,7 @@ function useLastKnownPlace(enabled: boolean) {
  * weather provider, or when the hour lacks a temperature or a dew point.
  */
 export function useHeatConditions(enabled: boolean): HeatConditions | null {
-  const place = useLastKnownPlace(enabled);
+  const { place, refresh } = useLastKnownPlace(enabled);
   const query = useQuery({
     queryKey: weatherConditionsQueryKey(place?.lat ?? 0, place?.lon ?? 0),
     queryFn: (): Promise<WeatherConditionsResponse> =>
@@ -64,8 +71,21 @@ export function useHeatConditions(enabled: boolean): HeatConditions | null {
     refetchInterval: STALE_MS,
     retry: false,
   });
-  useRefetchOnForeground(query.refetch, enabled && place !== null);
-  const data = query.data;
+  const { refetch } = query;
+  // The phone may have moved while setup stayed open: read the place again,
+  // then the forecast for it.
+  const refreshAll = useCallback(() => {
+    void refresh();
+    void refetch();
+  }, [refresh, refetch]);
+  useRefetchOnForeground(refreshAll, enabled && place !== null);
+  useEffect(() => {
+    if (!enabled) return;
+    const timer = setInterval(() => void refresh(), STALE_MS);
+    return () => clearInterval(timer);
+  }, [enabled, refresh]);
+  // A failed refresh keeps the last good reading; it must not keep steering Start.
+  const data = query.isError ? undefined : query.data;
   const heat = useMemo((): HeatConditions | null => {
     if (!data || !data.configured) return null;
     const hour = data.hours[0];
