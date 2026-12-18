@@ -20,6 +20,7 @@ vi.mock('../services/externalProviderService.js', () => ({
   default: {
     getExternalDataProviderDetails: vi.fn(),
     getActiveOpenFoodFactsProviderId: vi.fn(),
+    assertActiveGlobalCustomProvider: vi.fn(),
   },
 }));
 vi.mock('../services/preferenceService.js', () => ({
@@ -56,6 +57,7 @@ import {
   searchProviderFoods,
   resolveProviderCredentials,
 } from '../services/externalFoodSearchService.js';
+import externalProviderService from '../services/externalProviderService.js';
 import { fetchProviderFoodDetails } from '../services/foodProviderDetailService.js';
 
 const mockSearchLivsmedelsverketFoods = vi.mocked(searchLivsmedelsverketFoods);
@@ -76,6 +78,33 @@ describe('externalFoodSearchService - livsmedelsverket', () => {
         'livsmedelsverket'
       );
       expect(creds).toEqual({});
+    });
+
+    it('refuses custom search when the global custom provider is inactive', async () => {
+      vi.mocked(
+        externalProviderService.assertActiveGlobalCustomProvider
+      ).mockRejectedValue(
+        Object.assign(new Error('Provider not found or is inactive'), {
+          status: 400,
+        })
+      );
+
+      await expect(
+        resolveProviderCredentials('user-1', undefined, 'custom')
+      ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('requires an explicit custom providerId to identify the active global provider', async () => {
+      vi.mocked(
+        externalProviderService.assertActiveGlobalCustomProvider
+      ).mockResolvedValue({ id: 'global-custom' } as never);
+
+      await expect(
+        resolveProviderCredentials('user-1', 'personal-custom', 'custom')
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        resolveProviderCredentials('user-1', 'global-custom', 'custom')
+      ).resolves.toEqual({});
     });
   });
 

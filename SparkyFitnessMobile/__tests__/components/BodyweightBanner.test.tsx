@@ -27,7 +27,7 @@ describe('BodyweightBanner', () => {
     const { getByText } = render(
       <BodyweightBanner bodyWeightKg={80} weightUnit="lbs" />
     );
-    expect(getByText(/\(176\.4 lbs\)/)).toBeTruthy();
+    expect(getByText(/\(176\.4 lb\)/)).toBeTruthy();
   });
 
   it('asks for a body weight when none is logged', () => {

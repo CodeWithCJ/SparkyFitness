@@ -10,6 +10,13 @@ const mockCreateVariant = jest.fn();
 let mockVariantsData: unknown[] = [];
 let mockFoodData: unknown;
 
+jest.mock('@/components/UnitCombobox', () =>
+  jest.requireActual('@/tests/mocks/unitCombobox')
+);
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'user-1', activeUserId: 'user-1' } }),
+}));
+
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     loggingLevel: 'DEBUG',
@@ -69,7 +76,9 @@ jest.mock('@/hooks/Diary/useFoodEntries', () => ({
 }));
 
 jest.mock('@/pages/Diary/NutrientsGrid', () => ({
-  NutrientGrid: () => <div data-testid="nutrient-grid" />,
+  NutrientGrid: ({ nutrition }: { nutrition: { calories: number } }) => (
+    <div data-testid="nutrient-grid">{nutrition.calories}</div>
+  ),
 }));
 
 jest.mock('@/components/ui/dialog', () => ({
@@ -210,6 +219,53 @@ describe('EditFoodEntryDialog', () => {
         data: expect.objectContaining({ quantity: 60 }),
       })
     );
+  });
+
+  it('previews the logged nutrition until the portion changes, then the food variant with the refresh notice', async () => {
+    mockFoodData = {
+      id: 'food-1',
+      name: 'Cornstarch',
+      is_custom: true,
+      default_variant: {
+        id: 'default-variant',
+        serving_size: 1,
+        serving_unit: 'g',
+        calories: 500,
+        protein: 1,
+        carbs: 1,
+        fat: 1,
+      },
+    };
+    render(
+      <EditFoodEntryDialog
+        entry={{ ...entry, serving_size: 1, calories: 200 }}
+        open
+        onOpenChange={jest.fn()}
+        availableMealTypes={mealTypes}
+      />
+    );
+    const refreshNotice = /saving refreshes this entry's nutrition/i;
+
+    expect(await screen.findByTestId('nutrient-grid')).toHaveTextContent('200');
+    expect(screen.queryByText(refreshNotice)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+    await waitFor(() =>
+      expect(mockUpdateFoodEntry).toHaveBeenCalledWith({
+        id: 'entry-1',
+        data: expect.objectContaining({
+          quantity: 1,
+          unit: 'g',
+          variant_id: 'default-variant',
+        }),
+      })
+    );
+
+    fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+      target: { value: '2' },
+    });
+    expect(screen.getByTestId('nutrient-grid')).toHaveTextContent('1000');
+    expect(screen.getByText(refreshNotice)).toBeInTheDocument();
   });
 
   it('shows the manual warning, hides preview, and disables save for unresolved incompatible units', async () => {
@@ -358,7 +414,7 @@ describe('EditFoodEntryDialog', () => {
     ).toBeInTheDocument();
     expect(
       screen.queryByText(
-        /Note: Updating this entry will use the latest available variant details/i
+        /saving refreshes this entry's nutrition from the food's current details/i
       )
     ).not.toBeInTheDocument();
 

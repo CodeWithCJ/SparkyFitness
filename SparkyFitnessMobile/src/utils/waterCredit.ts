@@ -13,14 +13,16 @@ import type { WaterContainer } from '../types/measurements';
 export function waterCreditMl(container: WaterContainer): number | null {
   const servings = Math.max(1, Number(container.servings_per_container) || 1);
   const perServing = Number(container.volume) / servings;
-  if (!container.linked_food_id) {
-    return Number.isFinite(perServing) ? perServing : null;
-  }
   const factor =
     container.hydration_factor !== undefined &&
     container.hydration_factor !== null
       ? Number(container.hydration_factor)
       : 1;
+  if (!container.linked_food_id) {
+    // A meal-linked drink (#2898) counts its glass volume by the factor.
+    const credit = container.linked_meal_id ? perServing * factor : perServing;
+    return Number.isFinite(credit) ? credit : null;
+  }
   const quantity =
     Number(container.linked_quantity) > 0
       ? Number(container.linked_quantity)

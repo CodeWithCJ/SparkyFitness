@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import { localizedWeekdayLabels } from '../../utils/medicationScheduleLocalization';
 import Icon from '../Icon';
@@ -15,6 +15,7 @@ import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  SheetScrollBody,
 } from '../ui/sheetChrome';
 
 export interface WeekdaySheetRef {
@@ -69,7 +70,7 @@ const WeekdaySheet = forwardRef<WeekdaySheetRef, WeekdaySheetProps>(
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
       >
-        <BottomSheetView className="pb-safe-or-5">
+        <SheetScrollBody className="pb-safe-or-5">
           <View className="px-4 py-4 border-b border-border-subtle">
             <Text className="text-lg font-semibold text-center text-text-primary">
               {t('medications.weekdays.title', {
@@ -111,7 +112,7 @@ const WeekdaySheet = forwardRef<WeekdaySheetRef, WeekdaySheetProps>(
               </TouchableOpacity>
             );
           })}
-        </BottomSheetView>
+        </SheetScrollBody>
       </BottomSheetModal>
     );
   }

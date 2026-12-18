@@ -9,8 +9,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   buildNamedFoodPortion,
   getFoodPortionUnit,
+  parseBarcode,
   parseNamedFoodPortion,
   prefillEntryTime,
+  toStoredTotalCarbs,
   userHourMinute,
 } from '@workspace/shared';
 import Icon from '../../components/Icon';
@@ -34,7 +36,11 @@ import {
 } from '../../services/mealPlanSelection';
 import { useMealTypes, usePreferences } from '../../hooks';
 import { useSaveFood } from '../../hooks/useSaveFood';
-import { isPendingFoodId } from '../../offline/foodCreateHandOver';
+import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
+import {
+  isPendingFoodId,
+  sharingNeedsServer,
+} from '../../offline/foodCreateHandOver';
 import {
   resolveSelectedVariant,
   useAddFoodEntry,
@@ -49,6 +55,7 @@ import {
 import { formatTimeLabel } from '../../utils/entryTimeDisplay';
 import { parseOptional } from '../../types/foodInfo';
 import {
+  applyExplicitSharing,
   createFoodVariant,
   deleteFoodVariant,
   fetchFoodVariants,
@@ -82,7 +89,7 @@ import { useScreenHeader } from '../../hooks/useScreenHeader';
 import { setPendingActionTagSelection } from '../../services/actionTagSelection';
 import { setPendingContainerLinkSelection } from '../../services/waterContainerLinkSelection';
 import { isFoodSelectionMode } from '../../utils/foodPickerMode';
-import { BarcodeField, BARCODE_REGEX } from './BarcodeField';
+import { BarcodeField } from './BarcodeField';
 import {
   FOOD_VARIANT_FIELDS,
   hasFoodFormChanges,
@@ -107,6 +114,7 @@ interface FoodSaveSnapshot {
   images: string;
   barcode: string | null;
   isQuickFood: boolean;
+  sharedWithPublic: boolean;
 }
 
 export function CreateFoodMode({
@@ -286,18 +294,54 @@ export function CreateFoodMode({
       : mealType.name;
 
   const [saveToDatabase, setSaveToDatabase] = useState(true);
+  // Sharing (#2435): starts from the account's default and follows it until the
+  // person touches the switch. A food that is only logged (not saved) stays private.
+  const { shareFoodsPublic, carbDisplayBasis, foodServingUnit } =
+    useFoodLoggingPreferences();
+  const [shareChoice, setShareChoice] = useState<boolean | undefined>();
+  const savesFood = !isLogEntryMode || saveToDatabase;
+  const sharePublic = savesFood && (shareChoice ?? shareFoodsPublic);
+  // Only a choice the person made counts when the server matches an existing food of theirs
+  // (same barcode) instead of creating one: that food keeps its sharing unless they asked.
+  const explicitShare = savesFood ? shareChoice : undefined;
+  const defaultNewFoodInitialValues = useMemo(
+    () =>
+      initialFood ??
+      (foodServingUnit === 'imperial'
+        ? { servingSize: '1', servingUnit: 'oz' }
+        : undefined),
+    [initialFood, foodServingUnit]
+  );
   const initialServingSize =
-    parseDecimalInput(initialFood?.servingSize ?? '') || 100;
+    parseDecimalInput(initialFood?.servingSize ?? '') ||
+    (foodServingUnit === 'imperial' ? 1 : 100);
   const [formServingSize, setFormServingSize] = useState(initialServingSize);
   const [formServingUnit, setFormServingUnit] = useState(
-    initialFood?.servingUnit ?? 'g'
+    initialFood?.servingUnit ?? (foodServingUnit === 'imperial' ? 'oz' : 'g')
   );
+  const [servingTouched, setServingTouched] = useState(false);
+  const [syncedFoodServingUnit, setSyncedFoodServingUnit] =
+    useState(foodServingUnit);
   const [quantityText, setQuantityText] = useState(String(initialServingSize));
   const [quantityTouched, setQuantityTouched] = useState(false);
   const quantity = parseDecimalInput(quantityText) || 0;
   const servings = formServingSize > 0 ? quantity / formServingSize : 0;
 
+  if (syncedFoodServingUnit !== foodServingUnit) {
+    setSyncedFoodServingUnit(foodServingUnit);
+    if (!initialFood && !servingTouched) {
+      const nextSize = foodServingUnit === 'imperial' ? 1 : 100;
+      const nextUnit = foodServingUnit === 'imperial' ? 'oz' : 'g';
+      setFormServingSize(nextSize);
+      setFormServingUnit(nextUnit);
+      if (!quantityTouched) {
+        setQuantityText(String(nextSize));
+      }
+    }
+  }
+
   const handleServingChange = (sizeStr: string, unit: string) => {
+    setServingTouched(true);
     const size = parseDecimalInput(sizeStr) || 0;
     setFormServingSize(size);
     setFormServingUnit(unit);
@@ -404,6 +448,24 @@ export function CreateFoodMode({
   });
 
   const isSubmitting = isAddPending || isSavePending || isPortionSaving;
+  // Locked while saving: the request carries the value it was sent with.
+  const shareRow = (
+    <View className="flex-row items-center justify-between">
+      <Text className="text-text-secondary text-base flex-shrink">
+        {t('createFood.shareFoodPublicly', {
+          defaultValue: 'Share this food publicly',
+        })}
+      </Text>
+      <Switch
+        accessibilityLabel={t('createFood.shareFoodPublicly', {
+          defaultValue: 'Share this food publicly',
+        })}
+        value={sharePublic}
+        onValueChange={setShareChoice}
+        disabled={isSubmitting}
+      />
+    </View>
+  );
 
   const handleSubmit = async (data: FoodFormData) => {
     if (!data.name.trim()) {
@@ -447,15 +509,15 @@ export function CreateFoodMode({
     if (
       showBarcodeField &&
       trimmedBarcode !== '' &&
-      !BARCODE_REGEX.test(trimmedBarcode)
+      !parseBarcode(trimmedBarcode)
     ) {
       Toast.show({
         type: 'error',
         text1: t('createFood.errors.invalidBarcode', {
           defaultValue: 'Invalid barcode',
         }),
-        text2: t('createFood.errors.barcodeRequired', {
-          defaultValue: 'Barcode must be 8-14 digits.',
+        text2: t('createFood.errors.barcodeFormat', {
+          defaultValue: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
         }),
       });
       return;
@@ -463,15 +525,25 @@ export function CreateFoodMode({
     const resolvedBarcode = showBarcodeField
       ? trimmedBarcode || null
       : (params.barcode ?? null);
+    const storedTotalCarbs = toStoredTotalCarbs(
+      parseDecimalInput(data.carbs) || 0,
+      parseOptional(data.fiber) ?? 0,
+      carbDisplayBasis
+    );
+    const normalizedData: FoodFormData =
+      carbDisplayBasis === 'excluding_fiber'
+        ? { ...data, carbs: String(storedTotalCarbs) }
+        : data;
     const saveFoodPayload = {
       name: data.name,
       brand: data.brand || null,
       notes: (data.notes ?? '').trim() || null,
+      nutri_score_category: data.nutriScoreCategory || null,
       serving_size: parseDecimalInput(data.servingSize) || 0,
       serving_unit: data.servingUnit || 'serving',
       calories: parseDecimalInput(data.calories) || 0,
       protein: parseDecimalInput(data.protein) || 0,
-      carbs: parseDecimalInput(data.carbs) || 0,
+      carbs: storedTotalCarbs,
       fat: parseDecimalInput(data.fat) || 0,
       dietary_fiber: parseOptional(data.fiber),
       saturated_fat: parseOptional(data.saturatedFat),
@@ -487,8 +559,10 @@ export function CreateFoodMode({
       caffeine_mg: parseOptional(data.caffeineMg),
       water_ml: parseOptional(data.waterMl),
       alcohol_g: parseOptional(data.alcoholG),
+      added_sugars: parseOptional(data.addedSugars) ?? null,
       is_custom: true,
       is_quick_food: isLogEntryMode ? !saveToDatabase : false,
+      shared_with_public: sharePublic,
       is_default: true,
       barcode: resolvedBarcode,
       provider_type: providerType ?? null,
@@ -507,28 +581,72 @@ export function CreateFoodMode({
       images: JSON.stringify(imageArgs ?? null),
       barcode: resolvedBarcode,
       isQuickFood: saveFoodPayload.is_quick_food,
+      sharedWithPublic: saveFoodPayload.shared_with_public,
+    };
+
+    // The food is saved, but a share choice that could not be applied is told to the person,
+    // and the form stays open for a retry: this request is outside the save hook's error toast.
+    const shareAfterSave = async (saved: FoodItem) => {
+      try {
+        const aligned = await applyExplicitSharing(saved, explicitShare);
+        // The sharing of a matched food changed: search rows and the library show it.
+        if (aligned !== saved) invalidateFoodCaches(queryClient, aligned.id);
+        return aligned;
+      } catch (error) {
+        Toast.show({
+          type: 'error',
+          text1: t('createFood.errors.sharingFailed', {
+            defaultValue: 'Could not update sharing',
+          }),
+          text2: t('createFood.errors.sharingFailedMessage', {
+            defaultValue:
+              'The food was saved. Try again to change who can see it.',
+          }),
+        });
+        throw error;
+      }
     };
 
     const saveFoodForForm = async () => {
       if (portionDraft.length === 0 && !savedFoodRef.current) {
-        // A food made only for the library can wait on the phone, unless it
-        // carries equivalent servings: those are saved after the food and
-        // would be lost, so that food needs the server.
-        return saveFoodAsync(
-          saveFoodPayload,
-          imageArgs,
-          undefined,
-          isLibraryMode && cleanEquivalents.length === 0
-        );
+        // Held locked until the sharing request settles too, not only the save.
+        setIsPortionSaving(true);
+        try {
+          // A food made only for the library can wait on the phone, unless it
+          // carries equivalent servings (saved after the food, so they would be
+          // lost) or a share choice only the server can apply to a food it matches
+          // by barcode: those need the server.
+          return await shareAfterSave(
+            await saveFoodAsync(
+              saveFoodPayload,
+              imageArgs,
+              undefined,
+              isLibraryMode &&
+                cleanEquivalents.length === 0 &&
+                !sharingNeedsServer(saveFoodPayload, explicitShare)
+            )
+          );
+        } finally {
+          setIsPortionSaving(false);
+        }
       }
       setIsPortionSaving(true);
       try {
         let saved = savedFoodRef.current;
         let source: FoodItem['default_variant'];
         if (!saved) {
-          saved = await saveFoodAsync(saveFoodPayload, imageArgs);
+          saved = await shareAfterSave(
+            await saveFoodAsync(saveFoodPayload, imageArgs)
+          );
           savedFoodRef.current = saved;
-          savedRequestRef.current = requestSnapshot;
+          // What the server holds, not what was asked: a matched food may keep its own.
+          savedRequestRef.current = {
+            ...requestSnapshot,
+            sharedWithPublic:
+              typeof saved.shared_with_public === 'boolean'
+                ? saved.shared_with_public
+                : requestSnapshot.sharedWithPublic,
+          };
           source = saved.default_variant;
           savedReferenceVariantIdRef.current = source.id ?? null;
         } else {
@@ -566,6 +684,14 @@ export function CreateFoodMode({
             metadata.brand = data.brand;
           if (metadataChanged('notes', data.notes !== previous?.data.notes))
             metadata.notes = saveFoodPayload.notes;
+          if (
+            metadataChanged(
+              'nutri_score_category',
+              data.nutriScoreCategory !== previous?.data.nutriScoreCategory
+            )
+          )
+            metadata.nutri_score_category =
+              saveFoodPayload.nutri_score_category;
           if (metadataChanged('barcode', resolvedBarcode !== previous?.barcode))
             metadata.barcode = resolvedBarcode;
           if (
@@ -575,6 +701,14 @@ export function CreateFoodMode({
             )
           )
             metadata.is_quick_food = requestSnapshot.isQuickFood;
+          if (
+            explicitShare !== undefined &&
+            metadataChanged(
+              'shared_with_public',
+              requestSnapshot.sharedWithPublic !== previous?.sharedWithPublic
+            )
+          )
+            metadata.shared_with_public = requestSnapshot.sharedWithPublic;
           const imagesChanged =
             pendingMetadataImagesRef.current ||
             previous?.images !== requestSnapshot.images;
@@ -604,6 +738,7 @@ export function CreateFoodMode({
                 name: data.name,
                 brand: data.brand,
                 notes: data.notes,
+                nutriScoreCategory: data.nutriScoreCategory,
               },
               custom: previous?.custom ?? requestSnapshot.custom,
             };
@@ -623,7 +758,7 @@ export function CreateFoodMode({
           ) {
             const payload = buildCreateFoodVariantPayload(saved.id, {
               ...source,
-              ...buildVariantFromFormData(data, pendingUnitSelection),
+              ...buildVariantFromFormData(normalizedData, pendingUnitSelection),
               custom_nutrients:
                 customChanged || pendingCustomWriteRef.current
                   ? customNutrientValues
@@ -756,42 +891,62 @@ export function CreateFoodMode({
     // and forgets — navigation has already occurred. Any failures are shown
     // via toast; missing equivalents can be added later via the food detail
     // edit screen (same recovery path as EditFoodMode).
-    const saveEquivalentsAsync = (foodId: string) => {
+    const saveEquivalentsAsync = (
+      foodId: string,
+      sourceData: FoodFormData = data
+    ) => {
       if (cleanEquivalents.length === 0) return;
-      const groupNutrition = buildVariantFromFormData(data);
-      void Promise.all(
-        cleanEquivalents.map((eq) =>
-          createFoodVariant({
-            food_id: foodId,
-            serving_size: eq.serving_size,
-            serving_unit: eq.serving_unit,
-            calories: groupNutrition.calories,
-            protein: groupNutrition.protein,
-            carbs: groupNutrition.carbs,
-            fat: groupNutrition.fat,
-            dietary_fiber: groupNutrition.dietary_fiber,
-            saturated_fat: groupNutrition.saturated_fat,
-            sodium: groupNutrition.sodium,
-            sugars: groupNutrition.sugars,
-            trans_fat: groupNutrition.trans_fat,
-            potassium: groupNutrition.potassium,
-            calcium: groupNutrition.calcium,
-            iron: groupNutrition.iron,
-            cholesterol: groupNutrition.cholesterol,
-            vitamin_a: groupNutrition.vitamin_a,
-            vitamin_c: groupNutrition.vitamin_c,
-            caffeine_mg: groupNutrition.caffeine_mg,
-            water_ml: groupNutrition.water_ml,
-            alcohol_g: groupNutrition.alcohol_g,
-          })
-        )
-      ).catch(() => {
+      const groupNutrition = buildVariantFromFormData(sourceData);
+      // allSettled, not all: one failed equivalent must not hide the units
+      // that did save. Each save also reports its own failure, so a sibling
+      // whose response body stalls cannot hold the toast back.
+      let failureReported = false;
+      const reportFailure = () => {
+        if (failureReported) return;
+        failureReported = true;
         Toast.show({
           type: 'error',
           text1: t('createFood.errors.equivalentsSaveFailed', {
             defaultValue: 'Some equivalent units could not be saved',
           }),
         });
+      };
+      const saves = cleanEquivalents.map((eq) =>
+        createFoodVariant({
+          food_id: foodId,
+          serving_size: eq.serving_size,
+          serving_unit: eq.serving_unit,
+          calories: groupNutrition.calories,
+          protein: groupNutrition.protein,
+          carbs: groupNutrition.carbs,
+          fat: groupNutrition.fat,
+          dietary_fiber: groupNutrition.dietary_fiber,
+          saturated_fat: groupNutrition.saturated_fat,
+          sodium: groupNutrition.sodium,
+          sugars: groupNutrition.sugars,
+          trans_fat: groupNutrition.trans_fat,
+          potassium: groupNutrition.potassium,
+          calcium: groupNutrition.calcium,
+          iron: groupNutrition.iron,
+          cholesterol: groupNutrition.cholesterol,
+          vitamin_a: groupNutrition.vitamin_a,
+          vitamin_c: groupNutrition.vitamin_c,
+          caffeine_mg: groupNutrition.caffeine_mg,
+          water_ml: groupNutrition.water_ml,
+          alcohol_g: groupNutrition.alcohol_g,
+          added_sugars: groupNutrition.added_sugars,
+        })
+      );
+      for (const save of saves) {
+        void save.catch(reportFailure);
+      }
+      void Promise.allSettled(saves).then((results) => {
+        // A food row may have read this food's units before its equivalents
+        // were stored, leaving only the default serving cached; refresh them
+        // so the list shows the units that were just saved.
+        if (results.some((result) => result.status === 'fulfilled')) {
+          invalidateFoodCaches(queryClient, foodId);
+        }
       });
     };
 
@@ -810,7 +965,7 @@ export function CreateFoodMode({
         const savedFood = await saveFoodForForm();
         isSavingRef.current = true;
         if (portionDraft.length === 0 && !savedFoodRef.current)
-          saveEquivalentsAsync(savedFood.id);
+          saveEquivalentsAsync(savedFood.id, normalizedData);
         const ingredient = buildMealIngredientDraftFromSavedFood(
           savedFood,
           parseDecimalInput(data.servingSize) || 0,
@@ -830,6 +985,7 @@ export function CreateFoodMode({
         } else if (pickerMode === 'container-link') {
           if (ingredient.food_id && ingredient.variant_id) {
             setPendingContainerLinkSelection({
+              kind: 'food',
               foodId: ingredient.food_id,
               variantId: ingredient.variant_id,
               foodName: ingredient.food_name ?? savedFood.name,
@@ -863,7 +1019,7 @@ export function CreateFoodMode({
         isSavingRef.current = true;
         const waitsOnPhone = isPendingFoodId(savedFood.id);
         if (portionDraft.length === 0 && !savedFoodRef.current && !waitsOnPhone)
-          saveEquivalentsAsync(savedFood.id);
+          saveEquivalentsAsync(savedFood.id, normalizedData);
         // A food kept on the phone is announced by the save itself.
         if (!waitsOnPhone) {
           Toast.show({
@@ -959,6 +1115,7 @@ export function CreateFoodMode({
     // isSavingRef is set in onSuccess so it stays false if addEntry fails.
     addEntry({
       saveFoodPayload,
+      explicitSharing: explicitShare,
       saveFoodImages: imageArgs,
       hasEquivalentServings: cleanEquivalents.length > 0,
       createEntryPayload: {
@@ -1015,7 +1172,7 @@ export function CreateFoodMode({
         onServingChange={handleServingChange}
         submitRequestRef={submitRequestRef}
         isSubmitting={isSubmitting}
-        initialValues={initialFood}
+        initialValues={defaultNewFoodInitialValues}
         showNotes
         noteImages={savedNoteImages}
         submitLabel={primaryLabel}
@@ -1200,8 +1357,13 @@ export function CreateFoodMode({
                 onValueChange={setSaveToDatabase}
               />
             </View>
+            {saveToDatabase ? shareRow : null}
           </View>
-        ) : null}
+        ) : (
+          <View className="bg-surface rounded-xl p-4 shadow-sm">
+            {shareRow}
+          </View>
+        )}
         {showBarcodeField ? (
           <BarcodeField
             value={barcodeInput}

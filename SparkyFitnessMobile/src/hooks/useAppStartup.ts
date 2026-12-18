@@ -25,6 +25,7 @@ import { initChallengeNotificationResponses } from '../services/challengeNotific
 import { initCoachNotificationResponses } from '../services/coachNotificationHandler';
 import { initMedicationNotificationActions } from '../services/medicationNotificationHandler';
 import { initSymptomNotificationActions } from '../services/symptomNotificationHandler';
+import { initQuickActionNotificationHandler } from '../services/quickActionNotificationHandler';
 import { initWorkoutLiveActivity } from '../services/workoutLiveActivity';
 import { initRunLiveActivity } from '../services/runLiveActivity';
 import { ensureTimezoneBootstrapped } from '../services/api/preferencesApi';
@@ -85,6 +86,7 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
     const stopSymptomActions = initSymptomNotificationActions();
     const stopChallengeResponses = initChallengeNotificationResponses();
     const stopCoachResponses = initCoachNotificationResponses();
+    const stopQuickActions = initQuickActionNotificationHandler();
 
     // Keeps the iOS Live Activity or Android ongoing notification in sync
     // with the active-workout store.
@@ -188,6 +190,7 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
       stopSymptomActions();
       stopChallengeResponses();
       stopCoachResponses();
+      stopQuickActions();
       if (Platform.OS === 'ios') {
         stopObservers();
       }

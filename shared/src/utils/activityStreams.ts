@@ -192,6 +192,9 @@ function fillSpeed(samples: ParsedSample[]): void {
   let anchor = 0;
   for (let i = 1; i < samples.length; i++) {
     const sample = samples[i] as ParsedSample;
+    // The window never reaches back across a stop.
+    const gap = sample.t - (samples[i - 1] as ParsedSample).t;
+    if (gap > PAUSE_GAP_SECONDS * 1000) anchor = i;
     if (sample.speed != null || sample.meters == null) continue;
     while (
       anchor + 1 < i &&
@@ -202,7 +205,8 @@ function fillSpeed(samples: ParsedSample[]): void {
     }
     const from = samples[anchor] as ParsedSample;
     const seconds = (sample.t - from.t) / 1000;
-    if (from.meters == null || seconds <= 0) continue;
+    // Too short a window turns a GPS jitter into a sprint.
+    if (from.meters == null || seconds < SPEED_WINDOW_SECONDS) continue;
     // Across a stop the window would average moving and standing time.
     if (seconds > PAUSE_GAP_SECONDS + SPEED_WINDOW_SECONDS) continue;
     const meters = sample.meters - from.meters;
@@ -293,6 +297,8 @@ function availableMetrics(
  * than a minute between samples adds a point with no readings so every line
  * breaks across the stop. Tracks longer than `maxPoints` are averaged into
  * equal time buckets, which also smooths GPS noise; empty buckets are skipped.
+ * The stop points count against `maxPoints`, and a track with more stops than
+ * fit keeps its longest runs.
  */
 export function buildActivityStreams(
   track: readonly ActivityTrackSample[],
@@ -315,40 +321,69 @@ export function buildActivityStreams(
 
   const start = first.t;
   const durationSeconds = (lastSample.t - start) / 1000;
-  const bucketMs =
-    samples.length > maxPoints ? (lastSample.t - start) / maxPoints : 0;
+  // A run is a stretch recorded without a gap of more than a minute; a break
+  // point separates one from the next.
+  let runs: ParsedSample[][] = [[]];
+  samples.forEach((sample, i) => {
+    const before = samples[i - 1];
+    if (before && sample.t - before.t > PAUSE_GAP_SECONDS * 1000) {
+      runs.push([]);
+    }
+    (runs[runs.length - 1] as ParsedSample[]).push(sample);
+  });
+  // Each run needs a row and a separator, so a track with more stops than the
+  // budget holds keeps its longest runs.
+  const maxRuns = Math.floor((maxPoints + 1) / 2);
+  if (runs.length > maxRuns) {
+    const kept = new Set(
+      [...runs].sort((a, b) => b.length - a.length).slice(0, maxRuns)
+    );
+    runs = runs.filter((run) => kept.has(run));
+  }
+  const budget = maxPoints - (runs.length - 1);
+  const total = runs.reduce((sum, run) => sum + run.length, 0);
+  const rowsPerRun = runs.map((run) =>
+    total <= budget
+      ? run.length
+      : Math.max(1, Math.floor((budget * run.length) / total))
+  );
+  let over = rowsPerRun.reduce((sum, rows) => sum + rows, 0) - budget;
+  while (over > 0) {
+    const widest = rowsPerRun.indexOf(Math.max(...rowsPerRun));
+    if ((rowsPerRun[widest] as number) <= 1) break;
+    rowsPerRun[widest] = (rowsPerRun[widest] as number) - 1;
+    over--;
+  }
 
   const points: ActivityStreamPoint[] = [];
-  let bucket: ParsedSample[] = [];
-  let bucketIndex = -1;
-  let previous: ParsedSample | null = null;
-  const flush = () => {
-    if (bucket.length > 0) points.push(averageBucket(bucket, start));
-    bucket = [];
-  };
-
-  for (const sample of samples) {
-    if (previous && sample.t - previous.t > PAUSE_GAP_SECONDS * 1000) {
-      flush();
+  runs.forEach((run, r) => {
+    const head = run[0] as ParsedSample;
+    if (r > 0) {
+      const earlier = runs[r - 1] as ParsedSample[];
+      const before = earlier[earlier.length - 1] as ParsedSample;
       points.push(
-        breakPoint(
-          (previous.t + sample.t) / 2000 - start / 1000,
-          previous.meters
-        )
+        breakPoint((before.t + head.t) / 2000 - start / 1000, before.meters)
       );
     }
-    const index =
-      bucketMs > 0
-        ? Math.min(maxPoints - 1, Math.floor((sample.t - start) / bucketMs))
-        : -2;
-    if (index !== bucketIndex || bucketMs === 0) {
-      flush();
-      bucketIndex = index;
+    const rows = rowsPerRun[r] as number;
+    if (rows >= run.length) {
+      for (const sample of run) points.push(averageBucket([sample], start));
+      return;
     }
-    bucket.push(sample);
-    previous = sample;
-  }
-  flush();
+    // Averaged into equal time buckets, which also smooths GPS noise.
+    const bucketMs = ((run[run.length - 1] as ParsedSample).t - head.t) / rows;
+    const buckets: ParsedSample[][] = Array.from({ length: rows }, () => []);
+    for (const sample of run) {
+      const index = Math.min(
+        rows - 1,
+        Math.floor((sample.t - head.t) / bucketMs)
+      );
+      (buckets[index] as ParsedSample[]).push(sample);
+    }
+    for (const bucket of buckets) {
+      if (bucket.length > 0) points.push(averageBucket(bucket, start));
+    }
+  });
 
   if (options.gradeAdjust) {
     gradeAdjustedSpeeds(points).forEach((speed, i) => {

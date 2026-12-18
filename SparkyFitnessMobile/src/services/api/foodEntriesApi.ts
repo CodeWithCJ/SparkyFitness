@@ -47,6 +47,7 @@ export interface CreateFoodEntryPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   cholesterol?: number;
   vitamin_a?: number;
   vitamin_c?: number;
@@ -130,6 +131,7 @@ export interface UpdateFoodEntryPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   cholesterol?: number;
   vitamin_a?: number;
   vitamin_c?: number;
@@ -153,6 +155,34 @@ export const fetchLastCookedFoodEntry = async (
       operation: 'fetch last cooked food entry',
     });
     return response?.entry ?? null;
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 404) return null;
+    throw error;
+  }
+};
+
+/** The amount and unit last logged for a food on its own (#3929). */
+export interface LastLoggedPortion {
+  quantity: number;
+  unit: string;
+  variant_id: string | null;
+}
+
+/**
+ * What the person last logged for a food, for the "last used" starting
+ * quantity. Null when the food was never logged on its own, and on a server
+ * that predates the endpoint.
+ */
+export const fetchLastLoggedPortion = async (
+  foodId: string
+): Promise<LastLoggedPortion | null> => {
+  try {
+    const response = await apiFetch<LastLoggedPortion | null>({
+      endpoint: `/api/food-entries/last-portion/${encodeURIComponent(foodId)}`,
+      serviceName: 'Food Entries API',
+      operation: 'fetch last logged portion',
+    });
+    return response ?? null;
   } catch (error) {
     if (error instanceof ApiError && error.statusCode === 404) return null;
     throw error;
@@ -220,7 +250,9 @@ export interface CopyFoodEntriesPayload {
  * entries are left untouched.
  */
 export const copyFoodEntries = async (
-  payload: CopyFoodEntriesPayload
+  payload: CopyFoodEntriesPayload,
+  /** Pins the account a multi-day copy started for (#2920). */
+  serverConfig?: ServerConfig
 ): Promise<void> => {
   await apiFetch<unknown>({
     endpoint: '/api/food-entries/copy',
@@ -228,6 +260,7 @@ export const copyFoodEntries = async (
     operation: 'copy food entries',
     method: 'POST',
     body: payload,
+    serverConfig,
   });
 };
 

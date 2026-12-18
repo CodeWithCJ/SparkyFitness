@@ -1,5 +1,17 @@
 import { z } from 'zod';
+import { isDayString } from '@workspace/shared';
 import { VALID_PROVIDER_TYPES } from '../../../constants/foodProviders.js';
+
+// Models fill unused fields with null, '' or ' '. z.coerce.number() would turn
+// those into 0, which stores a 0 goal or a known 0 g nutrient, so they mean
+// "not given". An explicit 0 is still a 0; booleans and arrays are refused.
+export const blankAsUndefined = (v: unknown) =>
+  v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v;
+export const goalNumber = () =>
+  z.preprocess((v) => {
+    const value = blankAsUndefined(v);
+    return typeof value === 'boolean' || Array.isArray(value) ? NaN : value;
+  }, z.coerce.number().min(0).optional());
 
 // Models send flags as strings, and z.coerce.boolean() reads "false" as
 // true. Accepted: booleans, the numbers 1/0, and the strings true/false/1/0
@@ -143,3 +155,66 @@ export const optionalDateSchema = z
   .describe(
     `Date in YYYY-MM-DD format (defaults to today). ${DAY_TIMEZONE_NOTE}`
   );
+
+/** Maximum inclusive calendar-day span accepted by ranged tool inputs. */
+export const MAX_TOOL_DATE_RANGE_DAYS = 366;
+
+/** Inclusive day count for two YYYY-MM-DD strings, or Infinity if invalid. */
+export function toolDateRangeSpanDays(
+  startDate: string,
+  endDate: string
+): number {
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return Math.floor((end - start) / 86_400_000) + 1;
+}
+
+/** Returns a validation message when a date range is invalid or too wide. */
+export function toolDateRangeError(
+  startDate: string,
+  endDate: string,
+  maxDays: number = MAX_TOOL_DATE_RANGE_DAYS,
+  options: { allowDeferred?: boolean } = {}
+): string | null {
+  const { allowDeferred = true } = options;
+  // Keywords and timestamps are normalized against the user's timezone in
+  // execute(); leave their bounds for the handler instead of rejecting a
+  // valid request at the published-schema layer. Execution-time validation
+  // passes allowDeferred: false so any non-canonical value left after
+  // normalization is rejected before a service sees it.
+  if (!isDayString(startDate) || !isDayString(endDate)) {
+    return allowDeferred ? null : 'Dates must be in YYYY-MM-DD format.';
+  }
+  if (startDate > endDate) {
+    return 'start_date must be on or before end_date.';
+  }
+  if (toolDateRangeSpanDays(startDate, endDate) > maxDays) {
+    return `Date range too large (maximum ${maxDays} days).`;
+  }
+  return null;
+}
+
+// Models often send a list of ids as one comma-separated string, or a
+// single id where a list is expected.
+export function splitIdList(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  if (text.startsWith('[')) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      // A cut-off list is left as a string so the ID check refuses it,
+      // rather than acting on the IDs that made it through. A closed one
+      // without quotes ([id, id]) is split below.
+      if (!text.endsWith(']')) return text;
+    }
+  }
+  return text
+    .replace(/^\[|\]$/g, '')
+    .split(/[\s,;]+/)
+    .map((id) => id.trim().replace(/^["']|["']$/g, ''))
+    .filter((id) => id.length > 0);
+}

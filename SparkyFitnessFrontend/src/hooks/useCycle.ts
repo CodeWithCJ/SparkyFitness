@@ -7,6 +7,7 @@ import {
 import { startedOn } from '@/utils/queryOwner';
 import * as cycleService from '@/api/Cycle/cycleService';
 import type {
+  CycleImportRequest,
   SharedCycleSettings,
   SharedCycleDailyLog,
   SharedCycle,
@@ -14,6 +15,7 @@ import type {
 } from '@workspace/shared';
 
 import i18n from 'i18next';
+import { moodKeys } from '@/api/keys/checkin';
 export const cycleKeys = {
   settings: () => ['cycle-settings'] as const,
   overview: (date?: string) => ['cycle-overview', date ?? 'today'] as const,
@@ -426,3 +428,36 @@ export type {
   FertilityDetails,
   DisplayPreferences,
 } from '@/api/Cycle/cycleService';
+
+/**
+ * Imports period history (#1819). Everything an import can touch is read
+ * again: the cycle screens, the symptoms and moods it may have added.
+ */
+export const useImportCycleHistoryMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CycleImportRequest) =>
+      cycleService.importCycleHistory(body),
+    // Also after a failure: the days are saved before cycles are worked out
+    // again, so a request can fail with them already in.
+    onSettled: () => {
+      for (const key of [
+        'cycle-overview',
+        'cycle-logs',
+        'cycle-log',
+        'cycle-tests',
+        'cycle-fertility',
+        'cycle-correlations',
+        'symptom-entries',
+        'symptom-free-days',
+        // Holds the cycle phase of saved episodes, worked out from periods.
+        'symptom-context',
+      ]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+      queryClient.invalidateQueries({ queryKey: cycleKeys.cycles() });
+      queryClient.invalidateQueries({ queryKey: cycleKeys.insights() });
+      queryClient.invalidateQueries({ queryKey: moodKeys.all });
+    },
+  });
+};

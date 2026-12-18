@@ -872,6 +872,25 @@ describe('chatService', () => {
       );
     });
 
+    it('excludes owner-only reproductive custom categories from switched-context chat prompts', async () => {
+      vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
+        { id: 'c1', name: 'glp1_dose', frequency: 'Daily' },
+        { id: 'c2', name: 'menstruation_flow', frequency: 'Daily' },
+      ] as never);
+      const model = scriptModel([textStep('Hi there!')]);
+
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'hello' }],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const promptJson = JSON.stringify(model.doGenerateCalls[0].prompt);
+      expect(promptJson).toContain('glp1_dose');
+      expect(promptJson).not.toContain('menstruation_flow');
+    });
+
     it('leaves the family account section out of a chat in your own account', async () => {
       const model = scriptModel([textStep('Hi there!')]);
 
@@ -929,7 +948,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 34\/60 active tools for chatbot \(profile=core/
+          /Loaded 35\/62 active tools for chatbot \(profile=core/
         )
       );
       // The core profile is the mitigation, so no context-window warning.
@@ -1011,7 +1030,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 57\/60 active tools for chatbot \(profile=full/
+          /Loaded 59\/62 active tools for chatbot \(profile=full/
         )
       );
       // Ollama + full profile is the risky combo, so warn about the 4096 default.
@@ -1044,7 +1063,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 57\/60 active tools for chatbot \(profile=full/
+          /Loaded 59\/62 active tools for chatbot \(profile=full/
         )
       );
     });
@@ -1072,7 +1091,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 57\/60 active tools for chatbot \(profile=full/
+          /Loaded 59\/62 active tools for chatbot \(profile=full/
         )
       );
       // The context-window warning is Ollama-only; cloud providers never see it.

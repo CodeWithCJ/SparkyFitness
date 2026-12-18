@@ -2,12 +2,12 @@ import { useTranslation } from 'react-i18next';
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { View, Text } from 'react-native';
 import Button from './ui/Button';
-import { useSheetBackdrop, useSheetEdgeInsets } from './ui/sheetChrome';
 import {
-  BottomSheetModal,
-  BottomSheetView,
-  BottomSheetTextInput,
-} from '@gorhom/bottom-sheet';
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+  SheetScrollBody,
+} from './ui/sheetChrome';
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import StepperInput from './StepperInput';
 import { useUpdateFoodEntry } from '../hooks/useUpdateFoodEntry';
@@ -124,7 +124,7 @@ const ServingAdjustSheet = forwardRef<
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
     >
-      <BottomSheetView className="px-6 pb-safe-or-8">
+      <SheetScrollBody className="px-6 pb-safe-or-8">
         {entry && (
           <>
             {/* Header */}
@@ -194,7 +194,7 @@ const ServingAdjustSheet = forwardRef<
             </Button>
           </>
         )}
-      </BottomSheetView>
+      </SheetScrollBody>
     </BottomSheetModal>
   );
 });

@@ -1,6 +1,60 @@
-# Exercise Tracking
+# Exercise Diary
 
-SparkyFitness allows you to easily track your exercise routines, including details like duration, intensity, sets, reps, weight, and calories burned. You can also import and sync your exercise routines from Health Connect (Android) or Apple Health using the [Mobile App](/mobile-app/mobile-app).
+The workouts you did on the day, and the calories they burned.
 
-For high-intensity conditioning, interval timers, and CrossFit-style WOD scoring, check out the dedicated [Interval, Circuit & WOD Workouts](/features/exercises/interval-wod-workouts) guide.
+![The Exercise card on the Diary](/screenshots/diary/cards/exercise.png)
 
+<img src="/videos/adding-exercise.webp" alt="Press the dumbbell, search for an exercise, press Select, set the weight and the duration, and save the entry" style="display:block;margin:0 auto;width:793px;max-width:100%">
+
+*Press the dumbbell on the Exercise card, search for an exercise, press **Select**, set the weight and the duration, then press **Save Entry**.*
+
+## The two buttons
+
+| Button | What it does |
+| --- | --- |
+| <img src="/icons/play.svg" width="20" height="20" alt="Play"> | Opens the add dialog on the preset tab, then plays the workout you pick |
+| <img src="/icons/dumbbell.svg" width="20" height="20" alt="Dumbbell"> | Opens the add dialog on your exercises, then logs the one you pick |
+
+**Play** is the way to follow a plan. Pick a preset, and the [guided player](/features/exercises/guided-workouts) shows each set, counts the rest and writes the result.
+
+**Dumbbell** is the way to log a workout you already did. It opens **Add Exercise** on **My Exercises**: search, press **Select** on the exercise, then fill **Log Exercise** with the sets, the reps, the weight, the distance or the time, and press **Save Entry**. See [Exercise Search](/features/exercises/exercise-search) for the other tabs.
+
+## On the card
+
+![One workout entry](/screenshots/diary/cards/exercise-entry.png)
+
+**A planned workout** sits above the entries. The badge reads **Plan Up Next** for a sequence or **Scheduled Today** for a weekly plan. When the plan has several sessions, the session name opens **Switch / Pick Session**, which marks the next one **Suggested**. **Start Workout** plays the session.
+
+**Each entry** shows the name, the time, the sets, the weight and the reps, or the distance and time for cardio. A badge names the source: **Wger**, **Free DB**, **Nutritionix** or **Custom**. Muscles, equipment and notes sit under the numbers, and a workout read from a watch can carry a **Linked** badge.
+
+**The row buttons** show on hover:
+
+| Button | What it does |
+| --- | --- |
+| <img src="/icons/play.svg" width="18" height="18" alt="Play"> | Plays the exercise's instructions |
+| <img src="/icons/link.svg" width="18" height="18" alt="Link"> | Links this row to a synced workout |
+| <img src="/icons/pencil.svg" width="18" height="18" alt="Pencil"> | Edits the entry |
+| <img src="/icons/settings-2.svg" width="18" height="18" alt="Gear"> | Edits the exercise in your library |
+| <img src="/icons/trash-2.svg" width="18" height="18" alt="Bin"> | Deletes the entry |
+
+The row buttons appear only when they apply: Play needs instructions, Gear needs an exercise of your own, Link needs a workout from a device. The picture on a row opens a larger view.
+
+**The total row** adds the sets, the time, the average heart rate and the calories. When a device also reports its own active calories, the total takes the larger figure, because the device already counted the logged workouts.
+
+**No entries** shows **No exercise entries for this day.**
+
+Calories feed the energy goal and the adaptive target; see [Calculation Settings](/features/settings/calculation-settings). Interval and circuit formats have their own guide: [Interval & WOD Workouts](/features/exercises/interval-wod-workouts).
+
+## Try it first
+
+1. Press the dumbbell on the Exercise card.
+2. Search for the exercise and press **Select**.
+3. Fill the sets, the reps, the weight or the time in **Log Exercise**.
+4. Press **Save Entry**.
+
+You see the entry on the card with its sets and its calories, and the total row adds them.
+
+If it does not work, the exercise may be missing from the list: search again with the **All** tab, or add it in [Exercise Search](/features/exercises/exercise-search). A day with nothing logged says **No exercise entries for this day.**
+
+
+Next step: [Exercise Search](/features/exercises/exercise-search) when the exercise you want is not in the list.

@@ -243,7 +243,7 @@ const SeriesCard: React.FC<SeriesCardProps> = ({
             }
           />
           {problem ? (
-            <Text className="text-xs text-text-danger mt-1">{problem}</Text>
+            <Text className="text-xs text-icon-danger mt-1">{problem}</Text>
           ) : (
             <Text className="text-xs text-text-muted mt-1">
               {t('customReports.edit.formulaHint', {
@@ -315,7 +315,19 @@ const SeriesCard: React.FC<SeriesCardProps> = ({
       <BottomSheetPicker
         value={series.smoothing}
         options={smoothingOptions}
-        onSelect={(smoothing) => onChange({ ...series, smoothing })}
+        onSelect={(smoothing) =>
+          onChange({
+            ...series,
+            smoothing,
+            smoothingWindow:
+              smoothing !== 'sma' &&
+              series.smoothingWindow !== undefined &&
+              (series.smoothingWindow < CUSTOM_REPORT_MIN_SMA_WINDOW ||
+                series.smoothingWindow > CUSTOM_REPORT_MAX_SMA_WINDOW)
+                ? undefined
+                : series.smoothingWindow,
+          })
+        }
         title={t('customReports.edit.smoothing', {
           defaultValue: 'Smoothing',
         })}

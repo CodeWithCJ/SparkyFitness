@@ -725,12 +725,14 @@ async function processPolarSleep(
         for (let i = 0; i < sortedStages.length; i++) {
           const current = sortedStages[i];
           const stageCode = current.value;
-          let stageType = 'light';
+          // 5 (unrecognised) and any other code is sleep nobody staged, never
+          // light (#4126).
+          let stageType = 'asleep';
           if (stageCode === 0) stageType = 'awake';
           else if (stageCode === 1) stageType = 'rem';
+          else if (stageCode === 2 || stageCode === 3) stageType = 'light';
           else if (stageCode === 4) stageType = 'deep';
           else if (stageCode === 6) stageType = 'awake'; // 6 is short interruption
-          // Note: Stage 5 (Unknown) falls through to "light" sleep per review suggestion
           // Keys carry minute precision while bedtime carries seconds, so the
           // first stage may read a few seconds early; the session starts at
           // bedtime.

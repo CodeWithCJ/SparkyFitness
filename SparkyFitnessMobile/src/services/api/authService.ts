@@ -4,7 +4,11 @@ import { createAuthClient } from 'better-auth/client';
 import { expoClient } from '@better-auth/expo/client';
 import { ssoClient } from '@better-auth/sso/client';
 import * as WebBrowser from 'expo-web-browser';
-import { ServerConfig } from '../storage';
+import {
+  ServerConfig,
+  proxyHeadersToRecord,
+  saveSessionToken,
+} from '../storage';
 import { addLog } from '../LogService';
 import { normalizeUrl } from '../../utils/serverUrl';
 import { getErrorMessage } from '../../utils/errors';
@@ -194,7 +198,8 @@ const getFallbackAuthOrigin = (serverUrl: string): string | undefined => {
 };
 
 const getTrustedAuthOrigin = async (
-  serverUrl: string
+  serverUrl: string,
+  proxyHeaders: Record<string, string> = pendingProxyHeaders
 ): Promise<string | undefined> => {
   const baseUrl = normalizeUrl(serverUrl);
 
@@ -203,6 +208,9 @@ const getTrustedAuthOrigin = async (
   }
 
   let trustedOrigin: string | undefined;
+  // Only a lookup that reached the server is cached; after a failure the next
+  // request asks again instead of reusing the fallback origin.
+  let lookupSucceeded = false;
 
   try {
     const response = await fetchWithTimeout(
@@ -211,7 +219,7 @@ const getTrustedAuthOrigin = async (
         method: 'GET',
         credentials: 'omit',
         cache: 'no-store', // skip native HTTP cache to avoid 304 empty bodies (#1353)
-        headers: { ...pendingProxyHeaders },
+        headers: { ...proxyHeaders },
       },
       CONNECTION_CHECK_TIMEOUT_MS
     );
@@ -219,6 +227,7 @@ const getTrustedAuthOrigin = async (
     if (response.ok) {
       const body = (await response.json()) as AuthSettingsResponse;
       trustedOrigin = normalizeOrigin(body.trusted_origin);
+      lookupSucceeded = true;
     }
   } catch (error) {
     addLog(
@@ -231,7 +240,9 @@ const getTrustedAuthOrigin = async (
     trustedOrigin = getFallbackAuthOrigin(baseUrl);
   }
 
-  trustedOriginCache.set(baseUrl, trustedOrigin ?? null);
+  if (lookupSucceeded) {
+    trustedOriginCache.set(baseUrl, trustedOrigin ?? null);
+  }
   return trustedOrigin;
 };
 
@@ -383,6 +394,140 @@ export const login = async (
       role: body.user?.role,
     },
   };
+};
+
+/**
+ * Asks the server to email a password reset link. The link opens the web
+ * app's reset page (`<trusted origin>/reset-password`), where the new password
+ * is set. The server answers the same way whether or not the address has an
+ * account, so a successful call does not mean an email was sent.
+ */
+export const requestPasswordReset = async (
+  serverUrl: string,
+  email: string,
+  proxyHeaders: Record<string, string>
+): Promise<void> => {
+  const baseUrl = normalizeUrl(serverUrl);
+
+  if (!__DEV__ && !baseUrl.startsWith('https://')) {
+    throw new LoginError(
+      'A secure (HTTPS) server URL is required to reset a password.'
+    );
+  }
+
+  // The proxy headers come from the caller (the form or the saved config),
+  // not from the pending sign-in state, which may belong to another server.
+  const origin = await getTrustedAuthOrigin(baseUrl, proxyHeaders);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...proxyHeaders,
+    ...(origin ? { Origin: origin } : {}),
+  };
+
+  const response = await fetchWithTimeout(
+    `${baseUrl}/api/auth/request-password-reset`,
+    {
+      method: 'POST',
+      credentials: 'omit',
+      headers,
+      body: JSON.stringify({
+        email,
+        ...(origin ? { redirectTo: `${origin}/reset-password` } : {}),
+      }),
+    },
+    DEFAULT_API_TIMEOUT_MS
+  );
+
+  if (!response.ok) {
+    const errorText = parseAuthErrorText(await response.text());
+    throw new LoginError(
+      `Password reset request failed: ${response.status} - ${errorText}`,
+      response.status
+    );
+  }
+};
+
+/**
+ * The server changed the password and ended the old sessions, but this device
+ * could not store the new session token. Signing in again is the only way on.
+ */
+export class PasswordChangedSessionNotSavedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PasswordChangedSessionNotSavedError';
+  }
+}
+
+/**
+ * Changes the signed-in user's password. Only session sign-ins can do this:
+ * the server refuses account-level actions from API keys. As on the web, the
+ * account's other sessions are ended; the server then issues a new session for
+ * this device, which replaces the stored token.
+ */
+export const changePassword = async (
+  config: ServerConfig,
+  currentPassword: string,
+  newPassword: string
+): Promise<void> => {
+  if (config.authType !== 'session' || !config.sessionToken) {
+    throw new LoginError(
+      'Sign in with your email and password to change your password.'
+    );
+  }
+
+  const baseUrl = normalizeUrl(config.url);
+  // Plain fetch with the Bearer token, as in deletePasskey: the server's
+  // /api/auth interceptor turns it into the session cookie, and Better Auth
+  // needs a trusted Origin on state-changing requests.
+  const response = await fetchWithTimeout(
+    `${baseUrl}/api/auth/change-password`,
+    {
+      method: 'POST',
+      cache: 'no-store',
+      headers: {
+        ...proxyHeadersToRecord(config.proxyHeaders),
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.sessionToken}`,
+        Origin: 'sparkyfitnessmobile://',
+      },
+      body: JSON.stringify({
+        currentPassword,
+        newPassword,
+        revokeOtherSessions: true,
+      }),
+    },
+    DEFAULT_API_TIMEOUT_MS
+  );
+
+  if (!response.ok) {
+    const errorText = parseAuthErrorText(await response.text());
+    addLog(
+      `[AuthService] Failed to change password: ${response.status} - ${errorText}`,
+      'ERROR'
+    );
+    throw new LoginError(
+      errorText || 'Failed to change password',
+      response.status
+    );
+  }
+
+  // Revoking the other sessions also ends this one; keep the new token the
+  // server returns, or the next request would be signed out.
+  const body = (await response.json().catch(() => null)) as {
+    token?: string | null;
+  } | null;
+  if (body?.token) {
+    try {
+      await saveSessionToken(config.id, body.token);
+    } catch (e) {
+      throw new PasswordChangedSessionNotSavedError(getErrorMessage(e));
+    }
+  } else {
+    addLog(
+      '[AuthService] Password changed, but the server returned no new session token.',
+      'WARNING'
+    );
+  }
 };
 
 /**

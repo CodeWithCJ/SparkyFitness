@@ -49,9 +49,37 @@ jest.mock('../../src/components/recording/ProgramWorkoutBadge', () => ({
   __esModule: true,
   default: () => null,
 }));
+jest.mock('../../src/hooks/useBestEfforts', () => ({
+  useBestEfforts: () => ({
+    efforts: [
+      {
+        id: '1k',
+        distanceMeters: 1000,
+        seconds: 250,
+        activityId: 'run-1',
+        activityName: 'Morning Run',
+        achievedAt: '2026-09-26',
+        startMeters: 0,
+        endMeters: 1000,
+      },
+    ],
+    runsAnalyzed: 1,
+    truncated: false,
+    isLoading: false,
+    isError: false,
+  }),
+}));
 const mockTemperatureUnit = jest.fn(() => 'celsius');
 jest.mock('../../src/hooks/useTemperatureUnit', () => ({
   useTemperatureUnit: () => mockTemperatureUnit(),
+}));
+const mockPowerCurve = jest.fn((_enabled: boolean) => ({
+  data: undefined as unknown,
+  isLoading: false,
+  isError: false,
+}));
+jest.mock('../../src/hooks/usePowerCurve', () => ({
+  usePowerCurve: (enabled: boolean) => mockPowerCurve(enabled),
 }));
 jest.mock('../../src/hooks/useCardioSessionDetail', () => ({
   useCardioSessionDetail: jest.fn(),
@@ -233,6 +261,74 @@ describe('CardioSessionScreen', () => {
     await initializeI18n('en');
   });
 
+  describe('power curve', () => {
+    // Two minutes of riding: 600 W for 10 s, then 200 W.
+    const powerRoute = Array.from({ length: 121 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i)).toISOString(),
+      lat: 51.5 + i / 20_000,
+      lon: -0.1,
+      power: i < 10 ? 600 : 200,
+    }));
+    const RIDE = { ...SESSION, id: 'ride-1', exerciseName: 'Evening Ride' };
+    const best = (watts: number, activityId: string) => ({
+      watts,
+      activityId,
+      activityName: 'A ride',
+      entryDate: '2026-09-01',
+    });
+
+    it("sets a ride's power against the recent bests", () => {
+      mockPowerCurve.mockReturnValue({
+        data: {
+          durations: [5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600],
+          days: 90,
+          recent: [
+            best(600, 'ride-1'),
+            null,
+            null,
+            best(320, 'ride-0'),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+          allTime: [],
+          recentRides: 3,
+          totalRides: 3,
+        },
+        isLoading: false,
+        isError: false,
+      });
+      mockDetail.mockReturnValue(detail({ route: powerRoute }));
+      const screen = render(<CardioSessionScreen {...props(RIDE)} />);
+      expect(mockPowerCurve).toHaveBeenLastCalledWith(true);
+      const sprint = within(screen.getByTestId('ride-power-row-5'));
+      expect(sprint.getByText('600 W')).toBeTruthy();
+      expect(sprint.getByText('Best in 90 days')).toBeTruthy();
+      const minute = within(screen.getByTestId('ride-power-row-60'));
+      // 50 s at 200 W after the 10 s sprint.
+      expect(minute.getByText('267 W')).toBeTruthy();
+      expect(minute.getByText('Best 320 W')).toBeTruthy();
+      // The ride is two minutes long: no 5 or 20 minute row.
+      expect(screen.queryByTestId('ride-power-row-300')).toBeNull();
+    });
+
+    it('leaves a run, or a ride without power, without one', () => {
+      mockDetail.mockReturnValue(detail({ route: powerRoute }));
+      const run = render(<CardioSessionScreen {...props()} />);
+      expect(run.queryByTestId('ride-power-curve')).toBeNull();
+      expect(mockPowerCurve).toHaveBeenLastCalledWith(false);
+
+      mockDetail.mockReturnValue(
+        detail({ route: powerRoute.map(({ power: _power, ...p }) => p) })
+      );
+      const ride = render(<CardioSessionScreen {...props(RIDE)} />);
+      expect(ride.queryByTestId('ride-power-curve')).toBeNull();
+    });
+  });
+
   it('draws pace over distance for a route with enough movement', () => {
     // 4 m/s for 5 minutes, a fix every 10 s.
     const route = Array.from({ length: 31 }, (_, i) => ({
@@ -247,6 +343,50 @@ describe('CardioSessionScreen', () => {
     expect(screen.getByTestId('metric-chart-Pace')).toBeTruthy();
     expect(screen.queryByTestId('pace-chart')).toBeNull();
     expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
+  });
+
+  it('shows the fastest kilometre of a run and marks it as the best ever', () => {
+    // 4 m/s for 20 minutes, a fix every 10 s: 4800 m.
+    const route = Array.from({ length: 121 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i * 10)).toISOString(),
+      lat: 51.5 + (i * 40) / 111_194.9,
+      lon: -0.1,
+    }));
+    mockDetail.mockReturnValue(detail({ route }));
+    const screen = render(<CardioSessionScreen {...props()} />);
+    expect(screen.getByText('Fastest stretches in this run')).toBeTruthy();
+    expect(screen.getByText('Fastest 1 km')).toBeTruthy();
+    expect(screen.getByText('Your best ever')).toBeTruthy();
+  });
+
+  it('leaves the best efforts out for an indoor run, whose distance is a pedometer estimate', () => {
+    // 2.2 m/s for 30 minutes, a row every 10 s, and no route.
+    const distanceSeries = Array.from({ length: 181 }, (_, i) => [
+      i * 10,
+      i * 10 * 2.2,
+    ]);
+    mockDetail.mockReturnValue(detail({ route: [], distanceSeries }));
+    const screen = render(<CardioSessionScreen {...props()} />);
+    expect(screen.queryByTestId('run-best-efforts')).toBeNull();
+    expect(screen.queryByText('Your best ever')).toBeNull();
+    expect(screen.getByTestId('pace-chart')).toBeTruthy();
+  });
+
+  it('leaves the best efforts out for a ride', () => {
+    const route = Array.from({ length: 121 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i * 10)).toISOString(),
+      lat: 51.5 + (i * 40) / 111_194.9,
+      lon: -0.1,
+    }));
+    mockDetail.mockReturnValue(detail({ route }));
+    const ride = {
+      ...SESSION,
+      id: 'ride-1',
+      exerciseName: 'Bike Ride',
+      category: 'cycling',
+    } as ExerciseActivityQueryItem;
+    const screen = render(<CardioSessionScreen {...props(ride)} />);
+    expect(screen.queryByTestId('run-best-efforts')).toBeNull();
   });
 
   it('shows the notes card for the entry, synced workouts included (#3467)', () => {

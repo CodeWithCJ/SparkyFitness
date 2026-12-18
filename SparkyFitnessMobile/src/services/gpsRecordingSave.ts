@@ -100,10 +100,10 @@ export async function resolveRecordingExercise(
 /**
  * Calories per hour the server will apply to a recording of `activity`: a
  * saved entry with no calories of its own is worth the logged exercise's
- * `calories_per_hour` times its minutes. That holds for a cardio exercise
- * with a rate; for any other the server works from body weight, age and
- * sex, which the phone does not have, so this returns null. With no
- * exercise yet, the one created at save carries the fallback rate.
+ * `calories_per_hour` times its minutes for a cardio exercise with a rate.
+ * Older servers do not trim the category before applying that rate, so omit
+ * the estimate for padded categories as well as non-cardio exercises.
+ * With no exercise yet, the one created at save carries the fallback rate.
  */
 export async function recordingCaloriesPerHour(
   activity: DiaryActivity
@@ -369,6 +369,7 @@ async function attachWatchHeartRate(
               t: new Date(sample.t).toISOString(),
               bpm: sample.bpm,
             })),
+            hrSource: 'watch' as const,
           }
         : {}),
       ...(appleZones ? { appleZones } : {}),

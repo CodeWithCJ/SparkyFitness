@@ -1,8 +1,10 @@
 import { z } from 'zod';
-import { NOTES_MAX_LENGTH } from '@workspace/shared';
+import { NOTES_MAX_LENGTH, barcodeValueSchema } from '@workspace/shared';
 import {
   dateSchema,
   flagSchema,
+  toolDateRangeError,
+  goalNumber,
   optionalDateSchema,
   optionalEntryTimeSchema,
   uuidSchema,
@@ -12,6 +14,7 @@ import {
   entryTypeEnum,
   giIndexEnum,
   paginationSchema,
+  splitIdList,
   withDayNote,
 } from './common.js';
 
@@ -22,10 +25,7 @@ const notesSchema = z.string().max(NOTES_MAX_LENGTH).optional();
 
 // Keep barcode as a string so leading zeroes survive. This matches the existing
 // barcode lookup contract rather than assuming a single barcode standard.
-const foodBarcodeSchema = z
-  .string()
-  .trim()
-  .regex(/^\d{8,14}$/, 'Barcode must be 8-14 digits');
+const foodBarcodeSchema = barcodeValueSchema;
 
 // Mirrors the web/mobile "Quick Add" checkbox (foods.is_quick_food). Shared by
 // the strict create_food union member and the flat published input schema so
@@ -97,25 +97,6 @@ const findDuplicateFoodsSchema = z
       ),
   })
   .strict();
-
-// Models often send a list of ids as one comma-separated string, or a
-// single id where a list is expected.
-export function splitIdList(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  const text = value.trim();
-  if (text.startsWith('[')) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      // Not JSON: split it like any other list below.
-    }
-  }
-  return text
-    .replace(/^\[|\]$/g, '')
-    .split(/[\s,;]+/)
-    .map((id) => id.trim().replace(/^["']|["']$/g, ''))
-    .filter((id) => id.length > 0);
-}
 
 const mergeFoodsSchema = z
   .object({
@@ -383,6 +364,9 @@ const createFoodSchema = z
       .describe(
         'Alcohol / pure ethanol (g) per serving_size. Include only when supported by the source; omit when unknown.'
       ),
+    added_sugars: goalNumber().describe(
+      'Added sugars (g) per serving_size, a part of sugar. Include only when the source states it; omit when unknown, never 0 for unknown.'
+    ),
     water_ml: z.coerce
       .number()
       .min(0)
@@ -575,6 +559,7 @@ const updateEntrySchema = z
     meal_type_id: uuidSchema
       .optional()
       .describe('New meal type UUID, including custom meal types'),
+    entry_time: optionalEntryTimeSchema,
   })
   .strict()
   .refine((v) => v.entry_id || v.food_name, {
@@ -737,6 +722,9 @@ const updateFoodVariantSchema = z
       .describe(
         'Updated alcohol / pure ethanol (g) per serving_size. Informational only — never added to calories.'
       ),
+    added_sugars: goalNumber().describe(
+      'Updated added sugars (g) per serving_size'
+    ),
     water_ml: z.coerce
       .number()
       .min(0)
@@ -864,7 +852,13 @@ const getNutritionalSummarySchema = z
       withDayNote('End date for the summary range')
     ),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    const error = toolDateRangeError(value.start_date, value.end_date);
+    if (error) {
+      ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+    }
+  });
 
 const getWaterHistorySchema = z
   .object({
@@ -876,7 +870,14 @@ const getWaterHistorySchema = z
       .optional()
       .describe(withDayNote('End date for the history range')),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.start_date || !value.end_date) return;
+    const error = toolDateRangeError(value.start_date, value.end_date);
+    if (error) {
+      ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+    }
+  });
 
 export const manageFoodSchema = z.discriminatedUnion('action', [
   searchFoodSchema,
@@ -1134,6 +1135,9 @@ export const manageFoodInput = z.object({
     .describe(
       'Alcohol / pure ethanol (g) — for create_food/update_food_variant, per serving_size. Informational only, never added to calories.'
     ),
+  added_sugars: goalNumber().describe(
+    'Added sugars (g) — for create_food/update_food_variant, per serving_size. Omit when unknown.'
+  ),
   water_ml: z.coerce
     .number()
     .min(0)

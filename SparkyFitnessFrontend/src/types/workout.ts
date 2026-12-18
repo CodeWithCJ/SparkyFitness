@@ -3,6 +3,7 @@ import {
   ExerciseEntrySetRequest,
   ExerciseEntrySetResponse,
   ExerciseModality,
+  PresetExerciseMachine,
   PresetSessionResponse,
   WorkoutFormat,
 } from '@workspace/shared';
@@ -28,6 +29,7 @@ export interface WorkoutPresetExercise {
   sets: WorkoutPresetSet[];
   category?: string;
   modality?: ExerciseModality | null; // Populated from backend join
+  load_convention?: string | null; // Populated from backend join
   /** Library equipment, sent on the preset exercise itself by the presets API. */
   equipment?: string[];
   superset_group?: number | null;
@@ -38,6 +40,10 @@ export interface WorkoutPresetExercise {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  /** Gym machine this exercise is done on (#3990). Null = none. */
+  machine_id?: string | null;
+  /** The linked machine as the presets API returns it. */
+  machine?: PresetExerciseMachine | null;
   workout_plan_assignment_id?: string | number | null;
 }
 

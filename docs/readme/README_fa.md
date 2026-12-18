@@ -36,6 +36,8 @@ SparkyFitness یک پلتفرم خودمیزبان برای پیگیری تنا�
 
 داده‌های سلامت را روی زیرساختی که خودتان کنترل می‌کنید ذخیره و مدیریت می‌کند، بدون وابستگی به سرویس‌های شخص ثالث.
 
+**دموی زنده:** SparkyFitness را بدون نصب چیزی در [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) امتحان کنید.
+
 ## Home Assistant
 
 کالری، درشت‌مغذی‌ها، تمرین‌ها و موارد دیگر امروز را در [Home Assistant](https://www.home-assistant.io/) نمایش دهید و از اتوماسیون‌های خود آب، دارو، مسواک و وزن را ثبت کنید. به یک سرور SparkyFitness در حال اجرا و یک کلید API نیاز دارد. [راهنمای راه‌اندازی](https://codewithcj.github.io/SparkyFitness/features/home-assistant) را ببینید.

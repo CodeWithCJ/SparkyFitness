@@ -1,6 +1,10 @@
-# Manual Backup and Restore for SparkyFitness
+# Manual Backup and Restore
 
-This document provides instructions for performing manual backup and restore operations for SparkyFitness, primarily for disaster recovery scenarios where the in-app restore might not be feasible.
+![The Admin tab, where backups are managed](/screenshots/settings/admin.png)
+
+Back up the database and the uploads by hand, and put them back on the host when the app cannot do it for you.
+
+Use this page when the server will not start, or when you move to a new machine. The owner's normal path is **Admin → Backup Settings**, where **Run Manual Backup Now** makes an archive and **Available Backups** lists them with a **Restore** button. The steps below work on the host instead.
 
 ## 1. Manual Backup
 
@@ -152,4 +156,8 @@ This process is for situations where the SparkyFitness application or its Docker
     docker compose up -d
     ```
 
-Your SparkyFitness instance should now be restored to the state of your chosen backup.
+Your SparkyFitness instance should now be restored to the state of your chosen backup. Open the app and check that your diary shows the expected day.
+
+If the app starts but shows a database error, check three things: the dump file you extracted is the one you meant to use, the database was created with the same name as `DB_NAME`, and the uploads volume is the one the server mounts.
+
+Next step: [Admin Settings](/features/settings/admin) to carry on from here.

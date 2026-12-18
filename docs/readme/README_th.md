@@ -36,6 +36,8 @@ SparkyFitness คือแพลตฟอร์มติดตามฟิตเ
 
 ระบบจัดเก็บและจัดการข้อมูลสุขภาพบนโครงสร้างพื้นฐานที่คุณควบคุมเอง โดยไม่ต้องพึ่งพาบริการของบุคคลที่สาม
 
+**เดโมสด:** ลองใช้ SparkyFitness ได้ที่ [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) โดยไม่ต้องติดตั้งอะไรเลย
+
 ## Home Assistant
 
 แสดงแคลอรี สารอาหารหลัก การออกกำลังกาย และอื่น ๆ ของวันนี้ใน [Home Assistant](https://www.home-assistant.io/) และบันทึกน้ำ ยา การแปรงฟัน และน้ำหนักจากระบบอัตโนมัติของคุณ ต้องมีเซิร์ฟเวอร์ SparkyFitness ที่ทำงานอยู่และ API key ดู[คู่มือการตั้งค่า](https://codewithcj.github.io/SparkyFitness/features/home-assistant)

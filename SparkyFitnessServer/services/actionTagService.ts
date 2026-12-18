@@ -10,7 +10,7 @@ import mealTypeRepository from '../models/mealType.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import { buildFoodEntrySnapshot } from '../utils/foodEntrySnapshot.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import foodEntryService from './foodEntryService.js';
+import { logSavedMeal } from './savedMealLogger.js';
 import measurementService from './measurementService.js';
 import {
   ACTION_TAG_DEBOUNCE_SECONDS,
@@ -189,10 +189,12 @@ const RUNNERS: {
     );
     if (!container) return null;
 
-    const linkedFoodId = (container as { linked_food_id?: unknown })
-      .linked_food_id;
+    // A food or a saved meal behind the drink (#2115, #2898).
+    const linked = Boolean(
+      container.linked_food_id || container.linked_meal_id
+    );
 
-    if (context.waterMlOverride !== undefined && !linkedFoodId) {
+    if (context.waterMlOverride !== undefined && !linked) {
       const mlToLog = Math.min(
         10000,
         Math.max(1, Number(context.waterMlOverride.toFixed(2)))
@@ -217,7 +219,7 @@ const RUNNERS: {
     }
 
     let effectiveDrinks = action.drinks;
-    if (context.waterMlOverride !== undefined && linkedFoodId) {
+    if (context.waterMlOverride !== undefined && linked) {
       const servingsPerContainer = Math.max(
         1,
         Number(
@@ -296,19 +298,17 @@ const RUNNERS: {
       context.mealTypeIdOverride,
       context.entryTime
     );
-    const logged = await foodEntryService.createFoodEntryMeal(
+    const logged = await logSavedMeal(
       context.userId,
       context.authenticatedUserId,
       {
-        user_id: context.userId,
-        meal_template_id: meal.id,
-        meal_type_id: mealTypeId,
-        entry_date: context.entryDate,
-        entry_time: normalizeTime(context.entryTime, tz),
+        userId: context.userId,
+        mealId: meal.id,
+        mealTypeId,
+        entryDate: context.entryDate,
+        entryTime: normalizeTime(context.entryTime, tz),
         quantity: action.quantity,
         unit: action.unit,
-        // The serving model current clients use (issue #1023).
-        _clientMealModelVersion: 2,
       }
     );
     return {

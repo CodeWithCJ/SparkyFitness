@@ -2,6 +2,7 @@ import express from 'express';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'multer'
 import multer from 'multer';
 import { authenticate, isAdmin } from '../middleware/authMiddleware.js';
+import { makeIpRateLimit } from '../middleware/ipRateLimit.js';
 import preferenceService from '../services/preferenceService.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import foodService from '../services/foodService.js';
@@ -27,6 +28,12 @@ import {
   getCnfImportStatus,
   deleteCnfLibraryFoods,
 } from '../services/cnfBulkImportService.js';
+import {
+  startOpenNutritionImport,
+  getOpenNutritionImportStatus,
+  deleteOpenNutritionLibraryFoods,
+  OFFICIAL_OPENNUTRITION_ARCHIVE_URL,
+} from '../services/openNutritionBulkImportService.js';
 import {
   cnfBulkImportRequestSchema,
   livsmedelsverketBulkImportRequestSchema,
@@ -1068,7 +1075,8 @@ router.get('/usda/details', authenticate, async (req, res, next) => {
  *     summary: Bulk import Canadian Nutrient File foods and nutrients
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     requestBody:
  *       content:
  *         multipart/form-data:
@@ -1201,7 +1209,8 @@ router.post(
  *     summary: Get status of Canadian Nutrient File bulk import
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Current bulk import status
@@ -1222,7 +1231,8 @@ router.get(
  *     summary: Delete Canadian Nutrient File library items
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Items deleted successfully
@@ -1251,7 +1261,8 @@ router.delete(
  *     summary: Bulk import Livsmedelsverket foods and nutrients
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     requestBody:
  *       required: false
  *       content:
@@ -1313,7 +1324,8 @@ router.post(
  *     summary: Get status of Livsmedelsverket bulk import
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Current bulk import status
@@ -1334,7 +1346,8 @@ router.get(
  *     summary: Delete Livsmedelsverket library items
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Items deleted successfully
@@ -1348,6 +1361,161 @@ router.delete(
       const result = await deleteLivsmedelsverketLibraryFoods(req.userId);
       res.json({
         message: `Deleted ${result.deletedCount} Swedish Food Agency library items.`,
+        ...result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+const openNutritionRateLimit = makeIpRateLimit('opennutrition', 60, 60_000);
+
+/**
+ * @swagger
+ * /foods/opennutrition/sync:
+ *   post:
+ *     summary: Start OpenNutrition bulk food import
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *               archiveUrl:
+ *                 type: string
+ *               maxFoods:
+ *                 type: integer
+ *     responses:
+ *       200:
+ *         description: Import completed synchronously (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: An OpenNutrition import is already running
+ */
+router.post(
+  '/opennutrition/sync',
+  openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
+  authenticate,
+  isAdmin,
+  cnfUpload.single('file'),
+  async (req, res, next) => {
+    try {
+      const userId = req.userId!;
+      const rawUrl = req.body?.archiveUrl;
+      const archiveUrl =
+        typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : undefined;
+      const maxFoods =
+        req.body?.maxFoods !== undefined
+          ? Math.max(1, Number(req.body.maxFoods) || 0) || undefined
+          : undefined;
+      const uploadedFile = (
+        req as unknown as { file?: { buffer: Buffer; originalname?: string } }
+      ).file;
+
+      const input = uploadedFile?.buffer
+        ? uploadedFile.originalname?.toLowerCase().endsWith('.tsv')
+          ? { tsv: uploadedFile.buffer }
+          : { zip: uploadedFile.buffer }
+        : { url: archiveUrl || OFFICIAL_OPENNUTRITION_ARCHIVE_URL };
+
+      const started = await startOpenNutritionImport(userId, input, {
+        maxFoods,
+      });
+      if (!started) {
+        return res
+          .status(409)
+          .json({ error: 'An OpenNutrition import is already running.' });
+      }
+      if (req.query.wait === 'true') {
+        const result = await started.done;
+        if (result.interrupted) {
+          return res.status(503).json({
+            error: 'OpenNutrition import interrupted by server shutdown.',
+          });
+        }
+        return res.json({
+          message: 'OpenNutrition import completed successfully',
+          ...result,
+        });
+      }
+      trackBackgroundWork(started.done).catch((err) => {
+        log('error', 'Background OpenNutrition import failed:', err);
+      });
+      return res.status(202).json({
+        message: 'OpenNutrition import started',
+        status: await getOpenNutritionImportStatus(userId),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /foods/opennutrition/status:
+ *   get:
+ *     summary: Get status of OpenNutrition bulk import
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Current OpenNutrition bulk import status
+ */
+router.get(
+  '/opennutrition/status',
+  openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
+  authenticate,
+  isAdmin,
+  async (req, res) => {
+    res.json(await getOpenNutritionImportStatus(req.userId!));
+  }
+);
+
+/**
+ * @swagger
+ * /foods/opennutrition:
+ *   delete:
+ *     summary: Delete OpenNutrition library items
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Items deleted successfully
+ */
+router.delete(
+  '/opennutrition',
+  openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
+  authenticate,
+  isAdmin,
+  async (_req, res, next) => {
+    try {
+      const result = await deleteOpenNutritionLibraryFoods();
+      res.json({
+        message: `Deleted ${result.deletedCount} OpenNutrition library items.`,
         ...result,
       });
     } catch (error) {

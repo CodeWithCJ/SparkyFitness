@@ -5239,7 +5239,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Comida vinculada",
-    "linkedMealWebEdit": "Edita este ingrediente de subcomida en la app web.",
     "editTitle": "Editar comida",
     "createTitle": "Crear comida",
     "loading": "Cargando comida...",
@@ -7176,7 +7175,6 @@
     "hydrationFactorApplies": "Se aplica a las bebidas registradas a partir de ahora; los registros anteriores conservan el factor con el que se registraron.",
     "hydrationFactorExample": "Con {{factor}}, una pulsación añade {{credited}} {{unit}} a tu anillo de agua de los {{total}} {{unit}} de la bebida. Las calorías, la cafeína y el alcohol siempre cuentan por completo.",
     "hydrationFactorHint": "Escala solo el crédito de agua: 1 para el agua, unos 0,9 para el café o el té, y 0 para una bebida que no deba contar como agua en absoluto. Las calorías, la cafeína y el alcohol siempre cuentan por completo.",
-    "linkedFood": "Alimento vinculado",
     "linkedMealType": "Tipo de comida",
     "loading": "Cargando el recipiente...",
     "name": "Nombre",
@@ -7186,7 +7184,6 @@
     "quantity": "Cantidad",
     "saveFailed": "No se pudo guardar el recipiente de agua",
     "saveSuccess": "Recipiente de agua guardado",
-    "selectFood": "Selecciona un alimento (opcional)",
     "servingsPerContainer": "Raciones por recipiente",
     "tabDrink": "Bebida (alimento vinculado)",
     "tabWater": "Agua",
@@ -7196,7 +7193,6 @@
       "ml": "ml",
       "oz": "oz"
     },
-    "unlinkFood": "Desvincular alimento",
     "volume": "Volumen"
   },
   "waterContainers": {
@@ -7623,7 +7619,6 @@
       "caloriesLabel": "Calorías",
       "route": "Ruta",
       "routeA11y": "Ruta de este entrenamiento, desde el punto verde hasta el círculo rojo",
-      "noRoute": "No hay ruta GPS guardada. Los entrenamientos en interiores no tienen ruta. Una caminata al aire libre solo tiene ruta si Apple Health la compartió al sincronizar el entrenamiento.",
       "heartRate": "Frecuencia cardíaca",
       "average": "Media {{value}}",
       "peak": "Máx. {{value}}",
@@ -7800,8 +7795,7 @@
       "level": {
         "high": "Listo para una sesión intensa.",
         "moderate": "Bien para una sesión normal, pero no para tu máximo esfuerzo.",
-        "low": "No recuperado. Un día suave o de descanso es la mejor opción.",
-        "noData": "No hay suficientes datos aún. Registra entrenamientos y sueño para ver tu preparación."
+        "low": "No recuperado. Un día suave o de descanso es la mejor opción."
       },
       "form": {
         "fresh": "Fresco: el entrenamiento reciente es ligero en relación con tu nivel.",
@@ -7815,19 +7809,12 @@
         "restingHeartRate": "Frecuencia cardíaca en reposo",
         "hrv": "VFC"
       },
-      "vital": {
-        "hrv": "{{current}} ms frente a tu habitual {{baseline}} ms",
-        "hrvNights": "{{current}} ms frente a tu habitual {{baseline}} ms (mediana de {{count}} noches)",
-        "restingHeartRate": "{{current}} ppm frente a tu habitual {{baseline}} ppm",
-        "restingHeartRateNights": "{{current}} ppm frente a tu habitual {{baseline}} ppm (mediana de {{count}} noches)"
-      },
       "loadFailed": "No se pudo cargar tu estado de preparación.",
       "outOf": "preparación sobre 100",
       "fitness": "Aptitud física",
       "fatigue": "Fatiga",
       "formLabel": "Forma",
-      "title": "Preparación y Forma",
-      "subtitle": "Qué tan preparado estás hoy, según tu forma de entrenamiento, sueño y frecuencia cardíaca en reposo."
+      "title": "Preparación y Forma"
     }
   },
   "aiSettings": {
@@ -10937,7 +10924,7 @@
     },
     "reviewIngredients": "Revisar ingredientes",
     "noDeclaredNutrition": "Sin nutrición declarada",
-    "missingNutritionHint": "Esta receta de Mealie no tiene nutrición declarada. Calcúlala a partir de los ingredientes coincidentes.",
+    "missingNutritionHint": "Esta receta no tiene nutrición declarada. Calcúlala a partir de los ingredientes coincidentes.",
     "importAsMeal": "Importar ingredientes como una comida",
     "searchMacros": "Proteínas {{protein}} g · Carbohidratos {{carbs}} g · Grasas {{fat}} g",
     "sourceWarning": "Revisa la receta de origen antes de sincronizar la nutrición.",
@@ -10975,7 +10962,19 @@
     "missingServings": "La fuente no tiene porciones de receta. Introduce las porciones para guardar para el seguimiento; la sincronización nutricional seguirá no disponible.",
     "recipeYield_one": "Esta receta produce {{servings}} porción",
     "recipeYield_many": "Esta receta produce {{servings}} porciones",
-    "recipeYield_other": "Esta receta produce {{servings}} porciones"
+    "recipeYield_other": "Esta receta produce {{servings}} porciones",
+    "removeIngredient": "Quitar {{name}}",
+    "confirmAllSuggested": "Confirmar todas las sugerencias",
+    "perServingPreview": "Por ración",
+    "macroProteinShort": "P {{value}} g",
+    "macroCarbsShort": "C {{value}} g",
+    "macroFatShort": "G {{value}} g",
+    "macroProteinVerbose": "{{value}} g proteina",
+    "macroCarbsVerbose": "{{value}} g carbohidratos",
+    "macroFatVerbose": "{{value}} g grasa",
+    "perServingSuffix": "per ración",
+    "matchingProgress": "Coincidente {{done}}/{{total}}…",
+    "suggestingProgress": "Sugerido {{done}}/{{total}}…"
   },
   "toolfallback": {
     "used": "Herramienta usada",

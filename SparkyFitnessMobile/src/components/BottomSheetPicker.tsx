@@ -16,7 +16,6 @@ import {
 } from 'react-native';
 import {
   BottomSheetModal,
-  BottomSheetView,
   BottomSheetScrollView,
   BottomSheetTextInput,
 } from '@gorhom/bottom-sheet';
@@ -26,6 +25,7 @@ import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  SheetScrollBody,
 } from './ui/sheetChrome';
 
 export interface PickerOption<T> {
@@ -98,6 +98,11 @@ interface BottomSheetPickerProps<T extends string | number> {
    */
   searchable?: boolean;
   searchPlaceholder?: string;
+  /**
+   * Turns the search field into "pick or type": returns the row that adds what
+   * was typed, or null when it cannot be added. Implies `searchable`.
+   */
+  createOption?: (query: string) => PickerOption<T> | null;
 }
 
 /** Case- and accent-insensitive form of a label, for search. */
@@ -119,7 +124,9 @@ function BottomSheetPicker<T extends string | number>({
   renderTrigger,
   searchable = false,
   searchPlaceholder,
+  createOption,
 }: BottomSheetPickerProps<T>) {
+  const isSearchable = searchable || !!createOption;
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
   const { sheetStyle } = useSheetEdgeInsets();
@@ -144,7 +151,7 @@ function BottomSheetPicker<T extends string | number>({
   const [query, setQuery] = useState('');
   const visibleSections = useMemo<PickerSection<T>[]>(() => {
     const needle = searchForm(query.trim());
-    if (!searchable || !needle) return normalizedSections;
+    if (!isSearchable || !needle) return normalizedSections;
     // While searching, an option shown in two sections (e.g. "Common" and
     // the full list) is listed once, without section headers.
     const seen = new Set<T>();
@@ -154,7 +161,8 @@ function BottomSheetPicker<T extends string | number>({
       return searchForm(option.label).includes(needle);
     });
     return [{ options: matches }];
-  }, [searchable, query, normalizedSections, flatOptions]);
+  }, [isSearchable, query, normalizedSections, flatOptions]);
+  const typedOption = createOption && query.trim() ? createOption(query) : null;
 
   const selectedOption = flatOptions.find((opt) => opt.value === value);
   const displayText =
@@ -166,7 +174,7 @@ function BottomSheetPicker<T extends string | number>({
   // For short lists, use dynamic sizing to fit content exactly
   // A searchable list keeps a fixed height so the sheet does not jump while
   // the results shrink.
-  const enableDynamic = !searchable && flatOptions.length <= 8;
+  const enableDynamic = !isSearchable && flatOptions.length <= 8;
   const snapPoints = useMemo(() => {
     return enableDynamic ? undefined : [500];
   }, [enableDynamic]);
@@ -235,7 +243,7 @@ function BottomSheetPicker<T extends string | number>({
   };
 
   const renderSearch = () =>
-    searchable ? (
+    isSearchable ? (
       <View className="px-4 py-2 border-b border-border-subtle">
         <BottomSheetTextInput
           value={query}
@@ -256,7 +264,9 @@ function BottomSheetPicker<T extends string | number>({
     ) : null;
 
   const renderEmpty = () =>
-    searchable && visibleSections.every((s) => s.options.length === 0) ? (
+    isSearchable &&
+    !typedOption &&
+    visibleSections.every((s) => s.options.length === 0) ? (
       <Text className="px-4 py-6 text-center text-text-muted">
         {t('common.noMatches', { defaultValue: 'No matches' })}
       </Text>
@@ -297,11 +307,11 @@ function BottomSheetPicker<T extends string | number>({
         containerComponent={sheetContainer}
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
-        onDismiss={searchable ? () => setQuery('') : undefined}
-        keyboardBlurBehavior={searchable ? 'restore' : undefined}
+        onDismiss={isSearchable ? () => setQuery('') : undefined}
+        keyboardBlurBehavior={isSearchable ? 'restore' : undefined}
       >
         {enableDynamic ? (
-          <BottomSheetView className="pb-safe-or-5">
+          <SheetScrollBody className="pb-safe-or-5">
             {title && (
               <View className="px-4 py-4 border-b border-border-subtle">
                 <Text className="text-lg font-semibold text-center text-text-primary">
@@ -310,7 +320,7 @@ function BottomSheetPicker<T extends string | number>({
               </View>
             )}
             {renderSections()}
-          </BottomSheetView>
+          </SheetScrollBody>
         ) : (
           <BottomSheetScrollView
             contentContainerClassName="pb-safe-or-5"
@@ -325,6 +335,7 @@ function BottomSheetPicker<T extends string | number>({
             )}
             {renderSearch()}
             {renderSections()}
+            {typedOption ? renderOption(typedOption) : null}
             {renderEmpty()}
           </BottomSheetScrollView>
         )}

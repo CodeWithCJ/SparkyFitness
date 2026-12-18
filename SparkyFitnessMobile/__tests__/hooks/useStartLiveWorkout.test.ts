@@ -21,7 +21,14 @@ import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache
 import { ensureNotificationPermission } from '../../src/services/notifications';
 import { flushActiveWorkoutBeforeClear } from '../../src/hooks/useActiveWorkoutAutosave';
 import { getActiveServerConfig } from '../../src/services/storage';
-import { serverConnectionQueryKey } from '../../src/hooks/queryKeys';
+import {
+  plateInventoryQueryKey,
+  preferencesQueryKey,
+  serverConnectionQueryKey,
+} from '../../src/hooks/queryKeys';
+import { queryClient as appQueryClient } from '../../src/hooks/queryClient';
+import { fetchPlateInventory } from '../../src/services/api/plateInventoryApi';
+import { fetchPreferences } from '../../src/services/api/preferencesApi';
 import { defaultWorkoutName } from '../../src/hooks/useWorkoutForm';
 import { getTodayDate } from '../../src/utils/dateUtils';
 import { buildSingleExerciseStartPayload } from '../../src/utils/workoutSession';
@@ -39,6 +46,15 @@ import { createQueryWrapper, createTestQueryClient } from './queryTestUtils';
 
 jest.mock('../../src/services/api/exerciseApi', () => ({
   createWorkout: jest.fn(),
+}));
+
+jest.mock('../../src/services/api/plateInventoryApi', () => ({
+  fetchPlateInventory: jest.fn(async () => ({ inventory: null })),
+}));
+
+jest.mock('../../src/services/api/preferencesApi', () => ({
+  ...jest.requireActual('../../src/services/api/preferencesApi'),
+  fetchPreferences: jest.fn(async () => ({ default_weight_unit: 'kg' })),
 }));
 
 jest.mock('../../src/hooks/invalidateExerciseCache', () => ({
@@ -63,21 +79,43 @@ jest.mock('../../src/services/storage', () => ({
   getActiveServerConfigId: jest.fn(async () => 's1'),
 }));
 
+const mockWatchReachabilityListeners = new Set<() => void>();
+
 jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     startWorkout: jest.fn(),
+    stopWorkout: jest.fn(),
     updateIntervalTiming: jest.fn(),
+    addListener: jest.fn((event: string, listener: () => void) => {
+      if (event === 'onReachabilityChange') {
+        mockWatchReachabilityListeners.add(listener);
+      }
+      return {
+        remove: jest.fn(() => {
+          mockWatchReachabilityListeners.delete(listener);
+        }),
+      };
+    }),
   },
 }));
 
 const mockWatch = (
   jest.requireMock('../../modules/watch-connectivity') as {
-    default: { startWorkout: jest.Mock; updateIntervalTiming: jest.Mock };
+    default: {
+      isSupported: jest.Mock;
+      isPaired: jest.Mock;
+      startWorkout: jest.Mock;
+      stopWorkout: jest.Mock;
+      updateIntervalTiming: jest.Mock;
+      addListener: jest.Mock;
+    };
   }
 ).default;
 const mockStartWorkout = mockWatch.startWorkout;
+const mockStopWorkout = mockWatch.stopWorkout;
 const mockUpdateIntervalTiming = mockWatch.updateIntervalTiming;
 
 const mockCreateWorkout = createWorkout as jest.MockedFunction<
@@ -173,13 +211,21 @@ describe('useStartLiveWorkout', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWatchReachabilityListeners.clear();
+    mockWatch.isSupported.mockReturnValue(true);
+    mockWatch.isPaired.mockReturnValue(true);
     __resetActiveWorkoutStoreForTests();
     __resetLiveWorkoutStartForTests();
+    // The start reads the plate inventory through the app's query client.
+    appQueryClient.removeQueries({ queryKey: plateInventoryQueryKey });
+    appQueryClient.removeQueries({ queryKey: preferencesQueryKey });
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     mockCreateWorkout.mockResolvedValue(makeSession());
   });
 
   afterEach(() => {
+    __resetLiveWorkoutStartForTests();
+    jest.useRealTimers();
     alertSpy.mockRestore();
   });
 
@@ -478,6 +524,91 @@ describe('useStartLiveWorkout', () => {
       expect.not.objectContaining({ workout_preset_id: expect.anything() }),
       { timeoutMs: 5_000 }
     );
+  });
+
+  it("fixes the person's own bar into the live config on a cold cache (#3835)", async () => {
+    // Nothing cached yet: the start reads the saved inventory (a 15 kg bar)
+    // before it builds the configs, rather than taking the standard 20 kg.
+    jest.mocked(fetchPlateInventory).mockResolvedValueOnce({
+      inventory: {
+        id: 'inv-1',
+        user_id: 'user-1',
+        weight_unit: 'kg',
+        bars: [{ id: 'b1', name: null, kind: 'barbell', weight: 15 }],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+        created_at: '2026-11-01T00:00:00Z',
+        updated_at: '2026-11-01T00:00:00Z',
+      },
+    });
+    const session = makeSession();
+    session.exercises[0]!.exercise_snapshot = {
+      ...session.exercises[0]!.exercise_snapshot!,
+      equipment: ['Barbell'],
+    } as never;
+    mockCreateWorkout.mockResolvedValueOnce(session);
+    const { result } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({
+        exercises: EXERCISES,
+        exerciseConfigs: [{}],
+      });
+    });
+
+    expect(fetchPlateInventory).toHaveBeenCalledTimes(1);
+    expect(
+      useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+    ).toMatchObject({ warmup_bar_kg: 15 });
+  });
+
+  it('fixes the warm-up step in pounds on a cold cache (#3835)', async () => {
+    // Nothing cached yet (a start from the watch before any screen loaded
+    // preferences): the start reads the account's unit before it builds the
+    // configs, so a lifter in pounds gets the 5 lb step and the 45 lb bar,
+    // not the kg step of 2.5.
+    jest
+      .mocked(fetchPreferences)
+      .mockResolvedValueOnce({ default_weight_unit: 'lbs' } as never);
+    const session = makeSession();
+    session.exercises[0]!.exercise_snapshot = {
+      ...session.exercises[0]!.exercise_snapshot!,
+      equipment: ['Barbell'],
+    } as never;
+    mockCreateWorkout.mockResolvedValueOnce(session);
+    const { result } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({
+        exercises: EXERCISES,
+        exerciseConfigs: [{}],
+      });
+    });
+
+    expect(fetchPreferences).toHaveBeenCalledTimes(1);
+    const config =
+      useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1'];
+    expect(config?.warmup_increment).toBe(5);
+    expect(config?.warmup_bar_kg).toBeCloseTo(45 * 0.45359237, 4);
+  });
+
+  it('keeps the kg step when preferences cannot be read at a start', async () => {
+    jest
+      .mocked(fetchPreferences)
+      .mockRejectedValueOnce(new Error('offline, nothing saved'));
+    const { result } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({
+        exercises: EXERCISES,
+        exerciseConfigs: [{}],
+      });
+    });
+
+    expect(
+      useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+    ).toMatchObject({ warmup_increment: 2.5 });
   });
 
   it('defaults the name to the dated workout name when omitted', async () => {
@@ -848,5 +979,517 @@ describe('useStartLiveWorkout', () => {
     expect(bench.plates).toMatchObject({ unit: 'kg', barWeight: 20 });
     expect(curl.equipment).toBe('Dumbbell');
     expect(curl.plates).toBeUndefined();
+  });
+
+  it('skips arming and interval timing sends when no watch is paired while retaining local pause accounting', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+    syncWatchIntervalTiming({ paused: true, pausedAtMs: Date.now() });
+    syncWatchIntervalTiming({ paused: false, pauseDurationMs: 30_000 });
+
+    expect(mockStartWorkout).not.toHaveBeenCalled();
+    expect(mockUpdateIntervalTiming).not.toHaveBeenCalled();
+    expect(useActiveWorkoutStore.getState().watchExcludedPauseMs).toBe(30_000);
+  });
+
+  it('retries arming once pending pairing discovery completes for the active workout', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+
+    expect(mockStartWorkout).not.toHaveBeenCalled();
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toBeNull();
+
+    mockWatch.isPaired.mockReturnValue(true);
+    act(() => {
+      for (const listener of Array.from(mockWatchReachabilityListeners)) {
+        listener();
+      }
+    });
+
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toEqual(
+      expect.any(Number)
+    );
+    expect(mockWatchReachabilityListeners.size).toBe(0);
+  });
+
+  it('cancels a pending arm if the workout ends before pairing discovery completes', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+    expect(mockWatchReachabilityListeners.size).toBe(1);
+
+    act(() => {
+      useActiveWorkoutStore.getState().clearWorkout();
+    });
+    expect(mockWatchReachabilityListeners.size).toBe(0);
+
+    mockWatch.isPaired.mockReturnValue(true);
+    act(() => {
+      for (const listener of Array.from(mockWatchReachabilityListeners)) {
+        listener();
+      }
+    });
+
+    expect(mockStartWorkout).not.toHaveBeenCalled();
+  });
+
+  it('retains the pending arm when native startWorkout returns false and retries on reachability', async () => {
+    mockStartWorkout.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+
+    await waitFor(() => {
+      expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+    });
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toBeNull();
+    expect(mockWatchReachabilityListeners.size).toBe(1);
+
+    await act(async () => {
+      for (const listener of Array.from(mockWatchReachabilityListeners)) {
+        listener();
+      }
+      await Promise.resolve();
+    });
+
+    expect(mockStartWorkout).toHaveBeenCalledTimes(2);
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toEqual(
+      expect.any(Number)
+    );
+    expect(mockWatchReachabilityListeners.size).toBe(0);
+  });
+
+  it('carries paused interval state when a deferred arm succeeds after pausing while unpaired', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession(), {
+        workoutFormat: 'amrap',
+        timeCapSeconds: 600,
+      });
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+
+    act(() => {
+      useActiveWorkoutStore.getState().pauseInterval();
+    });
+    const pausedAt = useActiveWorkoutStore.getState().intervalPauseStartedAt;
+    expect(pausedAt).toEqual(expect.any(Number));
+    expect(mockUpdateIntervalTiming).not.toHaveBeenCalled();
+
+    mockWatch.isPaired.mockReturnValue(true);
+    act(() => {
+      for (const listener of Array.from(mockWatchReachabilityListeners)) {
+        listener();
+      }
+    });
+
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+    expect(mockStartWorkout.mock.calls[0][0]).toMatchObject({
+      pausedAt: new Date(pausedAt!).toISOString(),
+    });
+    expect(mockUpdateIntervalTiming).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 'session-1',
+        paused: true,
+        pausedAt: new Date(pausedAt!).toISOString(),
+      })
+    );
+  });
+
+  it('respects the bounded backoff budget on store edits and resets on reachability or deliberate re-arm', async () => {
+    jest.useFakeTimers();
+    mockStartWorkout.mockResolvedValue(false);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession(), {
+        workoutFormat: 'amrap',
+        timeCapSeconds: 600,
+      });
+    });
+
+    const t = ((key: string, options?: { defaultValue?: string }) =>
+      options?.defaultValue ?? key) as never;
+    armWatchForActiveSession(t);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+
+    // Unrelated workout edits must not bypass a scheduled backoff or send immediately.
+    await act(async () => {
+      useActiveWorkoutStore.getState().pauseInterval();
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+
+    // Verify the 4 initial backoff intervals (1.5s, 4s, 10s, 20s) at exact deadlines.
+    let expectedAttempts = 1;
+    for (const delayMs of [1_500, 4_000, 10_000, 20_000]) {
+      await act(async () => {
+        jest.advanceTimersByTime(delayMs - 1);
+        await Promise.resolve();
+      });
+      expect(mockStartWorkout).toHaveBeenCalledTimes(expectedAttempts);
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+        await Promise.resolve();
+      });
+      expectedAttempts += 1;
+      expect(mockStartWorkout).toHaveBeenCalledTimes(expectedAttempts);
+    }
+
+    // Subsequent retries continue at the capped 20s interval while paired, and
+    // unrelated store edits still do not bypass the scheduled timer.
+    await act(async () => {
+      jest.advanceTimersByTime(19_999);
+      useActiveWorkoutStore.getState().resumeInterval();
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(5);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(6);
+
+    // A connectivity change resets the retry delay and retries immediately.
+    mockStartWorkout.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await act(async () => {
+      for (const listener of Array.from(mockWatchReachabilityListeners)) {
+        listener();
+      }
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(7);
+
+    // Deliberate re-arm also retries immediately and completes when accepted.
+    await act(async () => {
+      armWatchForActiveSession(t);
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(8);
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toEqual(
+      expect.any(Number)
+    );
+  });
+
+  it('does not double-count a resumed pause when a pending arm retries after resumeInterval', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-14T08:00:00.000Z'));
+    mockStartWorkout
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession(), {
+        workoutFormat: 'amrap',
+        timeCapSeconds: 600,
+      });
+    });
+
+    const t = ((key: string, options?: { defaultValue?: string }) =>
+      options?.defaultValue ?? key) as never;
+    armWatchForActiveSession(t);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+    const initialCapEndsAtMs = Date.parse(
+      mockStartWorkout.mock.calls[0][0].capEndsAt as string
+    );
+
+    // Pause for 10s while backoff retries at 1.5s and 5.5s still fail, then resume at 10s.
+    act(() => {
+      useActiveWorkoutStore.getState().pauseInterval();
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(1_500);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(4_000);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(4_500);
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(3);
+
+    act(() => {
+      useActiveWorkoutStore.getState().resumeInterval();
+    });
+    mockUpdateIntervalTiming.mockClear();
+
+    // The 10s backoff retry (due at t = 15.5s) runs after resumeInterval completed.
+    await act(async () => {
+      jest.advanceTimersByTime(5_500);
+      await Promise.resolve();
+    });
+
+    expect(mockStartWorkout).toHaveBeenCalledTimes(4);
+    // Start payload carries the shifted +10s cap directly; because resumeInterval
+    // already emitted a pre-arm timing update with excludedPauseMs: 10000 while
+    // paired, finalization pushes a newer revision resetting excludedPauseMs to 0
+    // so neither watch double-counts the 10s pause.
+    expect(mockStartWorkout.mock.calls[3][0].capEndsAt).toBe(
+      new Date(initialCapEndsAtMs + 10_000).toISOString()
+    );
+    expect(useActiveWorkoutStore.getState().watchExcludedPauseMs).toBe(0);
+    expect(mockUpdateIntervalTiming).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 'session-1',
+        paused: false,
+        excludedPauseMs: 0,
+      })
+    );
+  });
+
+  it('keeps retrying a blocking compensating stop at capped delay after the initial backoff budget', async () => {
+    jest.useFakeTimers();
+    let resolveRunAStart!: (accepted: boolean) => void;
+    const runAStartPromise = new Promise<boolean>((resolve) => {
+      resolveRunAStart = resolve;
+    });
+    mockStartWorkout
+      .mockReturnValueOnce(runAStartPromise)
+      .mockResolvedValueOnce(true);
+    mockStopWorkout
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    const t = ((key: string, options?: { defaultValue?: string }) =>
+      options?.defaultValue ?? key) as never;
+
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+    armWatchForActiveSession(t);
+
+    act(() => {
+      useActiveWorkoutStore.getState().clearWorkout({ discarded: true });
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+    armWatchForActiveSession(t);
+
+    await act(async () => {
+      resolveRunAStart(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockStopWorkout).toHaveBeenCalledTimes(1);
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+
+    // Exhaust the 4 initial backoff intervals (1.5s, 4s, 10s, 20s) — all return false.
+    let expectedStops = 1;
+    for (const delayMs of [1_500, 4_000, 10_000, 20_000]) {
+      await act(async () => {
+        jest.advanceTimersByTime(delayMs - 1);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mockStopWorkout).toHaveBeenCalledTimes(expectedStops);
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expectedStops += 1;
+      expect(mockStopWorkout).toHaveBeenCalledTimes(expectedStops);
+    }
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+
+    // Because Run B is still actively waiting on this stop, one more capped 20s retry
+    // fires without needing a reachability change, accepts the stop, and arms Run B.
+    await act(async () => {
+      jest.advanceTimersByTime(19_999);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockStopWorkout).toHaveBeenCalledTimes(5);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockStopWorkout).toHaveBeenCalledTimes(6);
+    expect(mockStartWorkout).toHaveBeenCalledTimes(2);
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toEqual(
+      expect.any(Number)
+    );
+  });
+
+  it('orders a discarded runs compensating stop before arming a restarted run of the same session', async () => {
+    let resolveRunAStart!: (accepted: boolean) => void;
+    const runAStartPromise = new Promise<boolean>((resolve) => {
+      resolveRunAStart = resolve;
+    });
+    let resolveStop!: (accepted: boolean) => void;
+    const stopPromise = new Promise<boolean>((resolve) => {
+      resolveStop = resolve;
+    });
+
+    mockStartWorkout
+      .mockReturnValueOnce(runAStartPromise)
+      .mockResolvedValueOnce(true);
+    mockStopWorkout.mockReturnValueOnce(stopPromise);
+
+    const t = ((key: string, options?: { defaultValue?: string }) =>
+      options?.defaultValue ?? key) as never;
+
+    // Run A starts arming session-1, then user discards Run A and restarts session-1 as Run B.
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+    armWatchForActiveSession(t);
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      useActiveWorkoutStore.getState().clearWorkout({ discarded: true });
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+    armWatchForActiveSession(t);
+    // Run B waits until Run A settles and its compensating stop is accepted.
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+
+    // Run A's late start resolves true -> must dispatch compensating stop with discarded: true.
+    await act(async () => {
+      resolveRunAStart(true);
+      await Promise.resolve();
+    });
+    expect(mockStopWorkout).toHaveBeenCalledTimes(1);
+    expect(mockStopWorkout).toHaveBeenCalledWith(
+      'session-1',
+      expect.any(String),
+      true
+    );
+    const stopIso = mockStopWorkout.mock.calls[0][1] as string;
+    // Still waiting for stop acceptance before arming Run B.
+    expect(mockStartWorkout).toHaveBeenCalledTimes(1);
+
+    // Once native accepts Run A's stop, Run B arms with armedAt strictly after stoppedAt.
+    await act(async () => {
+      resolveStop(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockStartWorkout).toHaveBeenCalledTimes(2);
+    const runBArmedAt = mockStartWorkout.mock.calls[1][0].armedAt as string;
+    expect(Date.parse(runBArmedAt)).toBeGreaterThan(Date.parse(stopIso));
+    expect(useActiveWorkoutStore.getState().watchArmedAt).toEqual(
+      expect.any(Number)
+    );
+  });
+
+  it('retains a failed compensating stop until native accepts it on reconnect and preserves discarded outcome across runs', async () => {
+    let resolveRunAStart!: (accepted: boolean) => void;
+    const runAStartPromise = new Promise<boolean>((resolve) => {
+      resolveRunAStart = resolve;
+    });
+    mockStartWorkout.mockReturnValueOnce(runAStartPromise);
+    mockStopWorkout.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+    const t = ((key: string, options?: { defaultValue?: string }) =>
+      options?.defaultValue ?? key) as never;
+
+    // Run A starts arming, is discarded, then Run B starts and finishes before Run A resolves.
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+    armWatchForActiveSession(t);
+    act(() => {
+      useActiveWorkoutStore.getState().clearWorkout({ discarded: true });
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.getState().clearWorkout({ discarded: false });
+    });
+
+    await act(async () => {
+      resolveRunAStart(true);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // First compensating stop returned false -> retained for retry with discarded: true (Run A's outcome).
+    expect(mockStopWorkout).toHaveBeenCalledTimes(1);
+    expect(mockStopWorkout).toHaveBeenCalledWith(
+      'session-1',
+      expect.any(String),
+      true
+    );
+    expect(mockWatchReachabilityListeners.size).toBe(1);
+
+    // Reconnect retries the retained stop and clears it once native returns true.
+    await act(async () => {
+      for (const listener of Array.from(mockWatchReachabilityListeners)) {
+        listener();
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockStopWorkout).toHaveBeenCalledTimes(2);
+    expect(mockStopWorkout).toHaveBeenLastCalledWith(
+      'session-1',
+      expect.any(String),
+      true
+    );
+    expect(mockWatchReachabilityListeners.size).toBe(0);
+  });
+
+  it('sanitizes non-finite interval timing numbers before sending to the watch', () => {
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.setState({
+        watchIntervalRevision: NaN,
+        watchExcludedPauseMs: Infinity,
+      });
+    });
+
+    syncWatchIntervalTiming({
+      paused: false,
+      pauseDurationMs: NaN,
+      pausedAtMs: NaN,
+    });
+
+    expect(mockUpdateIntervalTiming).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      revision: 1,
+      paused: false,
+      excludedPauseMs: 0,
+    });
   });
 });

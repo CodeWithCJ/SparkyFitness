@@ -23,6 +23,7 @@ export const FOOD_PROVIDER_TYPES = [
   'cooktool',
   'nutrientgraph',
   'food-info',
+  'custom',
 ] as const;
 
 export type FoodProviderType = (typeof FOOD_PROVIDER_TYPES)[number];
@@ -255,6 +256,18 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     apiKeyUrl: 'https://food-info.org/developer',
     termsUrl: 'https://food-info.org/terms',
     portalUrl: 'https://food-info.org/developer',
+  },
+  // Instance-wide HTTP/JSON source configured by an admin (#2455). Credentials
+  // live in the admin config, not on each user's provider row.
+  custom: {
+    id: 'custom',
+    displayName: 'Custom Food Source',
+    shortName: 'Custom',
+    isPublic: false,
+    credentials: 'custom',
+    needsDetailFetch: false,
+    supportsBarcode: false,
+    supportsBulkImport: false,
   },
 };
 

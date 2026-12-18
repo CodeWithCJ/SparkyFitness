@@ -142,7 +142,8 @@ describe('LiveDailyTotalsStrip', () => {
 
     expect(await findByText('Net Carbs')).toBeTruthy();
     // 100 + 20 carbs = 120; 12 + 5 fiber = 17 => 103g net carbs
-    expect(getByText('103/220g')).toBeTruthy();
+    // 220 carbs goal - 30 fiber goal = 190g net carbs goal
+    expect(getByText('103/190g')).toBeTruthy();
   });
 
   it('returns null when disabled via prop or store preference', async () => {

@@ -7,6 +7,7 @@ import {
 } from '@shopify/react-native-skia';
 import { Line } from 'victory-native';
 import {
+  HEART_RATE_ZONE_COLORS,
   zoneEdgeLines,
   zoneGradientStops,
   type HeartRateDisplayBand,
@@ -68,7 +69,8 @@ const HeartRateZoneLine: React.FC<HeartRateZoneLineProps> = ({
       );
   }, [bands, showZoneLines, yScale, chartBounds.top, chartBounds.bottom]);
 
-  const firstColor = stops[0]?.color ?? bands[0]?.color ?? '#94a3b8';
+  const firstColor =
+    stops[0]?.color ?? bands[0]?.color ?? HEART_RATE_ZONE_COLORS[0];
   const isSolid = stops.every((stop) => stop.color === firstColor);
 
   return (

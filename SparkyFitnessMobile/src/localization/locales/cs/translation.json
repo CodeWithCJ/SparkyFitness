@@ -2744,7 +2744,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Dílčí jídlo",
-    "linkedMealWebEdit": "Tuto ingredienci vnořeného jídla upravte ve webové aplikaci.",
     "editTitle": "Upravit jídlo",
     "createTitle": "Vytvořit jídlo",
     "loading": "Načítání jídla...",
@@ -6342,9 +6341,6 @@
     "primary": "Hlavní nádoba",
     "hydrationFactor": "Hydratační faktor",
     "hydrationFactorHint": "Upravuje pouze započítanou vodu: 1 pro vodu, asi 0,9 pro kávu nebo čaj, 0 pro nápoj, který se vůbec nemá počítat jako voda. Kalorie, kofein a alkohol se vždy počítají celé.",
-    "linkedFood": "Propojená potravina",
-    "selectFood": "Vyberte potravinu (volitelné)",
-    "unlinkFood": "Odpojit potravinu",
     "linkedMealType": "Typ jídla",
     "noMealType": "Žádný (podle denní doby)",
     "delete": "Smazat nádobu",
@@ -7255,7 +7251,6 @@
       "caloriesLabel": "Kalorie",
       "route": "Trasa",
       "routeA11y": "Trasa tohoto tréninku, od zelené tečky po červený kroužek",
-      "noRoute": "Není uložena žádná trasa GPS. Tréninky v interiéru ji nemají. Venkovní procházka má trasu jen tehdy, pokud ji Apple Health sdílelo při synchronizaci tréninku.",
       "heartRate": "Srdeční frekvence",
       "average": "Prům. {{value}}",
       "peak": "Max. {{value}}",
@@ -7382,8 +7377,7 @@
       "level": {
         "high": "Připraveni na náročný trénink.",
         "moderate": "Vhodné pro běžný trénink, ale ne pro ten nejtěžší.",
-        "low": "Nejste zregenerovaní. Lepší je lehký den nebo odpočinek.",
-        "noData": "Zatím není dost údajů. Zaznamenejte tréninky a spánek a uvidíte svou připravenost."
+        "low": "Nejste zregenerovaní. Lepší je lehký den nebo odpočinek."
       },
       "form": {
         "fresh": "Svěží: nedávný trénink je lehký ve srovnání s tím, co jste si vybudovali.",
@@ -7397,19 +7391,12 @@
         "restingHeartRate": "Klidová tepová frekvence",
         "hrv": "HRV"
       },
-      "vital": {
-        "hrv": "{{current}} ms oproti vašemu obvyklému {{baseline}} ms",
-        "hrvNights": "{{current}} ms oproti vašemu obvyklému {{baseline}} ms (medián z {{count}} nocí)",
-        "restingHeartRate": "{{current}} tep/min oproti vašemu obvyklému {{baseline}} tep/min",
-        "restingHeartRateNights": "{{current}} tep/min oproti vašemu obvyklému {{baseline}} tep/min (medián z {{count}} nocí)"
-      },
       "loadFailed": "Vaši připravenost se nepodařilo načíst.",
       "outOf": "připravenost ze 100",
       "fitness": "Kondice",
       "fatigue": "Únava",
       "formLabel": "Forma",
-      "title": "Připravenost a forma",
-      "subtitle": "Jak jste dnes připraveni, podle tréninkové formy, spánku a klidové tepové frekvence."
+      "title": "Připravenost a forma"
     },
     "paceZones": {
       "title": "Tempové zóny",

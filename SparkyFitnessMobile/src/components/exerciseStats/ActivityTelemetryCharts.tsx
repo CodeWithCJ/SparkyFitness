@@ -41,7 +41,7 @@ interface ActivityTelemetryChartsProps {
   distanceUnit: 'km' | 'miles';
   /** Metres in one display unit of distance. */
   unitMeters: number;
-  /** Charts to draw, in order; each must be in `streams.available`. */
+  /** Charts to draw, in order; each must be in `streams.available`; overlays are offered from the same list. */
   metrics: readonly ActivityStreamMetric[];
   /** Best pace in seconds per unit, from the pace windows the splits use. */
   bestPaceSeconds: number | null;
@@ -488,15 +488,8 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
       ) : null}
       {metrics.map((metric) => {
         const descriptor = descriptors[metric];
-        const overlay = activityChartOverlay(
-          overlays,
-          sport,
-          metric,
-          streams.available
-        );
-        const choices = streams.available.filter(
-          (candidate) => candidate !== metric
-        );
+        const overlay = activityChartOverlay(overlays, sport, metric, metrics);
+        const choices = metrics.filter((candidate) => candidate !== metric);
         return (
           <View
             key={metric}

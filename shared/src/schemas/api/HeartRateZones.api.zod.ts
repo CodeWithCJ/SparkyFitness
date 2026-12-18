@@ -131,6 +131,22 @@ export type UpdateHeartRateZonesBody = z.infer<
   typeof updateHeartRateZonesBodySchema
 >;
 
+/**
+ * The heart rate zones set on the person's Garmin account, ready to apply with
+ * the PUT above (method `custom`). Nothing is saved by reading them.
+ */
+export const garminHeartRateZonesResponseSchema = z.object({
+  /** The Garmin sport profile the zones came from, e.g. RUNNING or DEFAULT. */
+  sport: z.string(),
+  max_heart_rate: z.number().int().nullable(),
+  resting_heart_rate: z.number().int().nullable(),
+  /** Five zone floors in bpm, lowest first. */
+  custom_floors: z.array(z.number().int()).length(HR_ZONE_COUNT),
+});
+export type GarminHeartRateZonesResponse = z.infer<
+  typeof garminHeartRateZonesResponseSchema
+>;
+
 /** How a stored time-in-zone breakdown was worked out. */
 export const storedZoneMethodSchema = z.enum([...HR_ZONE_METHODS, 'device']);
 export type StoredZoneMethod = z.infer<typeof storedZoneMethodSchema>;

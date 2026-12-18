@@ -8,6 +8,22 @@ log_water:
           min: 1
           max: 5000
           unit_of_measurement: mL
+log_drink:
+  fields:
+    container:
+      required: true
+      example: "Coffee"
+      selector:
+        text:
+    drinks:
+      default: 1
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 20
+          step: 1
+          mode: box
 log_medication:
   fields:
     medication:

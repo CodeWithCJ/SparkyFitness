@@ -6,6 +6,7 @@ import {
   __resetAppPreferencesStoreForTests,
   useAppPreferencesStore,
 } from '../../src/stores/appPreferencesStore';
+import { catalogText } from '../helpers/catalogText';
 
 const mockBottomSheetControls = {
   openCount: 0,
@@ -50,6 +51,8 @@ jest.mock('@gorhom/bottom-sheet', () => {
     ),
     BottomSheetView: ({ children }: any) =>
       React.createElement(View, null, children),
+    BottomSheetScrollView: ({ children }: any) =>
+      React.createElement(View, null, children),
     BottomSheetBackdrop: () => null,
   };
 });
@@ -59,6 +62,23 @@ let mockUnavailableItems = new Set<string>();
 jest.mock('../../src/hooks/useAddMenuItemAvailable', () => ({
   useAddMenuItemAvailable: () => (key: string) =>
     !mockUnavailableItems.has(key),
+}));
+
+// The sync items' state and what a tap does.
+const mockSyncItem = jest.fn();
+let mockSyncStates: Record<
+  string,
+  {
+    status: 'idle' | 'running' | 'ok' | 'partial' | 'failed';
+    syncedAt: number | null;
+  }
+> = {};
+jest.mock('../../src/hooks/useManualSyncItems', () => ({
+  useManualSyncItems: () => ({
+    stateOf: (key: string) =>
+      mockSyncStates[key] ?? { status: 'idle', syncedAt: null },
+    syncItem: (key: string) => mockSyncItem(key),
+  }),
 }));
 
 function renderAddSheet(
@@ -76,6 +96,7 @@ function renderAddSheet(
     onAddProgressPhotos: jest.fn(),
     onAddSymptoms: jest.fn(),
     onAskSparky: jest.fn(),
+    onAddJournal: jest.fn(),
     ...overrides,
   };
   const utils = render(<AddSheet ref={ref} {...props} />);
@@ -92,6 +113,7 @@ describe('AddSheet', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUnavailableItems = new Set();
+    mockSyncStates = {};
     mockBottomSheetControls.openCount = 0;
     mockBottomSheetControls.isPresentBlocked = false;
     mockBottomSheetControls.onDismiss = undefined;
@@ -255,6 +277,28 @@ describe('AddSheet', () => {
 
     expect(onAddProgressPhotos).toHaveBeenCalledTimes(1);
     expect(onDismissWithoutAction).not.toHaveBeenCalled();
+  });
+
+  it('invokes onAddJournal when the Journal row is pressed', () => {
+    const onAddJournal = jest.fn();
+    const onDismissWithoutAction = jest.fn();
+    const { ref, getByText } = renderAddSheet({
+      onAddJournal,
+      onDismissWithoutAction,
+    });
+
+    act(() => ref.current?.present());
+    fireEvent.press(getByText('Journal'));
+    act(() => mockBottomSheetControls.onDismiss?.());
+
+    expect(onAddJournal).toHaveBeenCalledTimes(1);
+    expect(onDismissWithoutAction).not.toHaveBeenCalled();
+  });
+
+  it('leaves the Journal row out when it has no handler', () => {
+    const { queryByText } = renderAddSheet({ onAddJournal: undefined });
+
+    expect(queryByText('Journal')).toBeNull();
   });
 
   it('invokes onSyncHealthData when the Sync Health button is pressed', () => {
@@ -469,9 +513,9 @@ describe('AddSheet', () => {
     const { ref, getByText } = renderAddSheet();
     await i18n.changeLanguage('pl');
     act(() => ref.current?.present({ initialMenu: 'exercise' }));
-    expect(getByText('Trening')).toBeTruthy();
-    expect(getByText('Serie i powtórzenia na żywo')).toBeTruthy();
-    expect(getByText('Wstecz')).toBeTruthy();
+    expect(getByText(catalogText('pl', 'addSheet.workout'))).toBeTruthy();
+    expect(getByText(catalogText('pl', 'addSheet.liveSets'))).toBeTruthy();
+    expect(getByText(catalogText('pl', 'common.back'))).toBeTruthy();
     await i18n.changeLanguage('en');
   });
 
@@ -605,6 +649,109 @@ describe('AddSheet', () => {
 
       expect(getByText('Live sets & reps')).toBeTruthy();
       expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('sync items (#3621)', () => {
+    const turnOn = (...keys: string[]) => {
+      __resetAppPreferencesStoreForTests();
+      useAppPreferencesStore.setState({
+        shownOptInAddMenuItems: keys as never,
+      });
+    };
+    afterEach(() => __resetAppPreferencesStoreForTests());
+
+    it('leaves a sync item out until it is turned on', () => {
+      const { queryByText } = renderAddSheet();
+      expect(queryByText('Sync Garmin')).toBeNull();
+      expect(queryByText('Sync all')).toBeNull();
+    });
+
+    it('shows a turned-on sync item as a button with its last sync under the label', () => {
+      turnOn('sync:garmin');
+      mockSyncStates['sync:garmin'] = {
+        status: 'ok',
+        syncedAt: Date.now() - 2 * 60 * 1000,
+      };
+      const { getByText, getByTestId } = renderAddSheet();
+
+      expect(getByText('Sync Garmin')).toBeTruthy();
+      expect(getByText('Synced 2m ago')).toBeTruthy();
+      expect(getByTestId('add-menu-status-ok')).toBeTruthy();
+    });
+
+    it('says a partial sync was partial, not plainly synced', () => {
+      turnOn('sync:garmin');
+      mockSyncStates['sync:garmin'] = {
+        status: 'partial',
+        syncedAt: Date.now() - 5 * 1000,
+      };
+      const { getByText, queryByText, getByTestId } = renderAddSheet();
+      expect(getByText('Partly synced just now')).toBeTruthy();
+      expect(queryByText(/^Synced/)).toBeNull();
+      expect(getByTestId('add-menu-status-partial')).toBeTruthy();
+    });
+
+    it('says the last attempt failed beside the warning, even with no earlier sync', () => {
+      turnOn('sync:hevy');
+      mockSyncStates['sync:hevy'] = { status: 'failed', syncedAt: null };
+      const { getByText, queryByText, getByTestId } = renderAddSheet();
+      expect(getByText('Last attempt failed')).toBeTruthy();
+      expect(queryByText('Not synced yet')).toBeNull();
+      expect(getByTestId('add-menu-status-failed')).toBeTruthy();
+    });
+
+    it('says when it never synced', () => {
+      turnOn('sync:hevy');
+      const { getByText } = renderAddSheet();
+      expect(getByText('Sync Hevy')).toBeTruthy();
+      expect(getByText('Not synced yet')).toBeTruthy();
+    });
+
+    it('syncs on a tap and keeps the sheet open', () => {
+      turnOn('sync:garmin');
+      const { ref, getByText } = renderAddSheet();
+      act(() => ref.current?.present());
+
+      fireEvent.press(getByText('Sync Garmin'));
+
+      expect(mockSyncItem).toHaveBeenCalledWith('sync:garmin');
+      expect(mockBottomSheetControls.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('shows a spinner and ignores taps while it runs', () => {
+      turnOn('sync:garmin');
+      mockSyncStates['sync:garmin'] = { status: 'running', syncedAt: null };
+      const { getByText, getByTestId } = renderAddSheet();
+
+      expect(getByText('Syncing…')).toBeTruthy();
+      expect(getByTestId('add-menu-status-running')).toBeTruthy();
+      fireEvent.press(getByText('Sync Garmin'));
+      expect(mockSyncItem).not.toHaveBeenCalled();
+    });
+
+    it('shows a warning badge for a sync that finished with a problem', () => {
+      turnOn('sync:garmin');
+      mockSyncStates['sync:garmin'] = {
+        status: 'partial',
+        syncedAt: Date.now(),
+      };
+      const { getByTestId } = renderAddSheet();
+      expect(getByTestId('add-menu-status-partial')).toBeTruthy();
+    });
+
+    it('offers Sync all when it is turned on', () => {
+      turnOn('syncAll');
+      const { getByText } = renderAddSheet();
+      fireEvent.press(getByText('Sync all'));
+      expect(mockSyncItem).toHaveBeenCalledWith('syncAll');
+    });
+
+    it('leaves out a sync item whose service is not connected', () => {
+      turnOn('sync:garmin');
+      mockUnavailableItems = new Set(['sync:garmin']);
+      const { queryByText } = renderAddSheet();
+      expect(queryByText('Sync Garmin')).toBeNull();
     });
   });
 });

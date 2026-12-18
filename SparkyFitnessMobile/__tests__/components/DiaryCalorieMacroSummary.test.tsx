@@ -114,6 +114,40 @@ describe('DiaryCalorieMacroSummary', () => {
     expect(off.queryByTestId('calorie-cycling-label')).toBeNull();
   });
 
+  it('shows the breastfeeding extra or that it is already counted (#1929)', () => {
+    useAppPreferencesStore.setState({ diarySummaryVisible: true });
+    const added = renderWidget({
+      summary: buildSummary({
+        breastfeeding: {
+          status: 'added',
+          calculatedKcal: 500,
+          addedKcal: 500,
+          source: 'calculated',
+          stage: 'months0to6',
+        },
+      }),
+    });
+    expect(added.getByTestId('breastfeeding-label')).toHaveTextContent(
+      '+500 kcal breastfeeding'
+    );
+    added.unmount();
+
+    const measured = renderWidget({
+      summary: buildSummary({
+        breastfeeding: {
+          status: 'included_in_measured',
+          calculatedKcal: 500,
+          addedKcal: 0,
+          source: 'calculated',
+          stage: 'months0to6',
+        },
+      }),
+    });
+    expect(measured.getByTestId('breastfeeding-label')).toHaveTextContent(
+      /included in measured expenditure/
+    );
+  });
+
   it('renders nothing when diarySummaryVisible is off', () => {
     useAppPreferencesStore.setState({ diarySummaryVisible: false });
     const { toJSON } = renderWidget();

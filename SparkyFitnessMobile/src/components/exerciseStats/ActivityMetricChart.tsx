@@ -91,6 +91,24 @@ function axisScale(
     : undefined;
 }
 
+type SeriesPoints = Parameters<typeof Area>[0]['points'];
+
+/** The contiguous stretches of a series that have a reading. */
+function readingRuns(points: SeriesPoints): SeriesPoints[] {
+  const runs: SeriesPoints[] = [];
+  let current: SeriesPoints = [];
+  for (const point of points) {
+    if (point.y == null) {
+      if (current.length > 0) runs.push(current);
+      current = [];
+    } else {
+      current.push(point);
+    }
+  }
+  if (current.length > 0) runs.push(current);
+  return runs;
+}
+
 const LegendItem: React.FC<{ series: ActivityMetricSeries }> = ({ series }) => (
   <View className="flex-row items-center mr-4">
     <View
@@ -212,7 +230,10 @@ const ActivityMetricChart: React.FC<ActivityMetricChartProps> = ({
       ...(overlay ? [{ series: overlay, key: 'overlay' as const }] : []),
       { series: primary, key: 'primary' as const },
     ]
-      .sort((a, b) => Number(b.series.filled) - Number(a.series.filled))
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.series.filled)) - Number(Boolean(a.series.filled))
+      )
       .map(({ series, key }) => (
         <React.Fragment key={key}>
           {series.filled ? (
@@ -237,12 +258,17 @@ const ActivityMetricChart: React.FC<ActivityMetricChartProps> = ({
               curveType="linear"
             />
           ) : (
-            <LineSeriesMark
-              points={points[key]}
-              color={series.color}
-              strokeWidth={2}
-              curveType="linear"
-            />
+            // One mark per run of readings: a lone reading between two gaps is
+            // a dot, not a line the chart would drop.
+            readingRuns(points[key]).map((run, index) => (
+              <LineSeriesMark
+                key={index}
+                points={run}
+                color={series.color}
+                strokeWidth={2}
+                curveType="linear"
+              />
+            ))
           )}
         </React.Fragment>
       ));
