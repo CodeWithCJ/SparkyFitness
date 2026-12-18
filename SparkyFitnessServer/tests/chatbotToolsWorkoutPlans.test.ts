@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  MAX_PLAN_ASSIGNMENTS,
+} from '@workspace/shared';
 
 vi.mock('../services/workoutPlanTemplateService.js', () => ({
   default: {
@@ -327,6 +331,40 @@ describe('sparky_manage_workout_plans', () => {
   });
 
   describe('create_workout_plan', () => {
+    it('rejects oversized sessions and sets before calling the service', async () => {
+      const tooManySessions = await getTool().execute!(
+        {
+          action: 'create_workout_plan',
+          plan_name: 'Big Plan',
+          sessions: JSON.stringify(
+            Array.from({ length: MAX_PLAN_ASSIGNMENTS + 1 }, () => ({
+              preset_name: 'Push Day',
+            }))
+          ),
+        },
+        opts
+      );
+      expect(tooManySessions).toContain('Error [VALIDATION]');
+
+      const tooManySets = await getTool().execute!(
+        {
+          action: 'create_workout_plan',
+          plan_name: 'Big Plan',
+          sessions: JSON.stringify([
+            {
+              exercise_name: 'Bench Press',
+              sets: Array.from({ length: EXERCISE_ENTRY_MAX_SETS + 1 }, () => ({
+                reps: 1,
+              })),
+            },
+          ]),
+        },
+        opts
+      );
+      expect(tooManySets).toContain('Error [VALIDATION]');
+      expect(svc.createWorkoutPlanTemplate).not.toHaveBeenCalled();
+    });
+
     it('creates sequential plan by default with preset_name and exercise_name resolution', async () => {
       presetRepo.getWorkoutPresetByName.mockResolvedValue({
         id: 101,

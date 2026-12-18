@@ -11,6 +11,7 @@ import type {
   ExerciseRecentSessionSet,
   FoodPhotoEstimateResponse,
   FoodPhotoLogItem,
+  FoodPhotoScaleContext,
   ImmunizationResponse,
   IndividualSessionResponse,
   MedicationEntry,
@@ -101,6 +102,7 @@ export type TabParamList = {
 export type RootStackParamList = {
   Onboarding: undefined;
   Tabs: NavigatorScreenParams<TabParamList>;
+  Journal: undefined;
   FamilyMembers: { copySource: FamilyCopySource } | undefined;
   FamilyDiary: { familyUser: FamilyDiaryUser; date?: string };
   FamilyMealDetail: {
@@ -675,6 +677,8 @@ export type FoodPhotoFlowParamList = {
     initialDescription?: string;
     initialTotalWeight?: string;
     initialWeightUnit?: 'g' | 'oz';
+    /** ARKit table-plane scale measured when the photo was captured (#3131). */
+    scaleContext?: FoodPhotoScaleContext;
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;
   };
@@ -687,6 +691,7 @@ export type FoodPhotoFlowParamList = {
       description?: string;
       totalWeight?: number;
       weightUnit?: 'g' | 'oz';
+      scaleContext?: FoodPhotoScaleContext;
     };
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;

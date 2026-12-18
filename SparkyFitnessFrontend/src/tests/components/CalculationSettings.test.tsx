@@ -32,6 +32,8 @@ let mockAdaptiveFallback = false;
 let mockMethod = 'adaptive';
 let mockSeparate = false;
 let mockExerciseMacros = false;
+let mockCalorieBurnDedupMode: 'off' | 'prefer_wearable' | 'prefer_sparky' =
+  'off';
 const mockSplit = [0, 100, 0];
 let mockBreastfeedingMode = 'off';
 let mockBabyBirthDate: string | null = null;
@@ -71,6 +73,7 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     adjustMacrosWithExercise: mockExerciseMacros,
     exerciseMacroSplitMode: 'goal',
     exerciseMacroSplit: mockSplit,
+    calorieBurnDedupMode: mockCalorieBurnDedupMode,
     breastfeedingMode: mockBreastfeedingMode,
     breastfeedingBabyBirthDate: mockBabyBirthDate,
     breastfeedingKcalOverride: null,
@@ -170,6 +173,7 @@ beforeEach(() => {
   mockSeparate = false;
   mockCalorieInputs = defaultCalorieInputs;
   mockExerciseMacros = false;
+  mockCalorieBurnDedupMode = 'off';
   mockBreastfeedingMode = 'off';
   mockBabyBirthDate = null;
   mockCyclingMode = 'off';
@@ -572,6 +576,28 @@ it('loads and allows disabling saved exercise macro adjustment', async () => {
   await waitFor(() =>
     expect(mockSave).toHaveBeenCalledWith(
       expect.objectContaining({ adjustMacrosWithExercise: false })
+    )
+  );
+});
+
+it('shows calorie burn deduplication off by default and saves it (#2613)', async () => {
+  render(<CalculationSettings />);
+  expect(screen.getByText('Calorie burn deduplication')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Save Preferences/ }));
+  await waitFor(() =>
+    expect(mockSave).toHaveBeenCalledWith(
+      expect.objectContaining({ calorieBurnDedupMode: 'off' })
+    )
+  );
+});
+
+it('saves a previously chosen calorie burn deduplication mode (#2613)', async () => {
+  mockCalorieBurnDedupMode = 'prefer_wearable';
+  render(<CalculationSettings />);
+  fireEvent.click(screen.getByRole('button', { name: /Save Preferences/ }));
+  await waitFor(() =>
+    expect(mockSave).toHaveBeenCalledWith(
+      expect.objectContaining({ calorieBurnDedupMode: 'prefer_wearable' })
     )
   );
 });

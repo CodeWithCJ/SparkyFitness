@@ -53,6 +53,7 @@ const rules: CalorieRules = {
   breastfeeding_mode: 'off',
   breastfeeding_baby_birth_date: null,
   breastfeeding_kcal_override: null,
+  calorie_burn_dedup_mode: 'off',
 };
 
 const row = (
