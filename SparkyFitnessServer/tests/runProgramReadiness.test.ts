@@ -135,6 +135,13 @@ describe('suggestFromReadiness', () => {
   it('works with a computed readiness', () => {
     const readiness = computeReadiness({
       fitnessFatigue: { points: [], today: null, status: 'noData' },
+      restingHeartRate: {
+        current: 80,
+        recentNights: 7,
+        baseline: 55,
+        spread: 2,
+        nights: 14,
+      },
       sleepHours: 3,
       sleepNeedHours: 8,
     });
