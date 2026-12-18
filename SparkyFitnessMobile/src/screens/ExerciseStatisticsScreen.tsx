@@ -648,7 +648,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
                     {muscleLabel(t, pickedMuscle)}
                   </Text>
                   <Text className="text-text-secondary">
-                    {' Â· '}
+                    {' · '}
                     {setsLabel(setsForMuscleKey(pickedMuscle, setsByMuscle))}
                   </Text>
                 </Text>

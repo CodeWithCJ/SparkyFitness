@@ -353,7 +353,7 @@ describe('ExerciseStatisticsScreen', () => {
 
     fireEvent.press(screen.getAllByTestId('muscle-figure-abdominals')[0]);
     expect(screen.queryByText('Tap a muscle')).toBeNull();
-    expect(screen.getByText(' Â· 5 sets')).toBeTruthy();
+    expect(screen.getByText(' · 5 sets')).toBeTruthy();
 
     fireEvent.press(screen.getAllByTestId('muscle-figure-abdominals')[0]);
     expect(screen.getByText('Tap a muscle')).toBeTruthy();
@@ -366,7 +366,7 @@ describe('ExerciseStatisticsScreen', () => {
     expect(row.props.accessibilityState).toMatchObject({ selected: false });
 
     fireEvent.press(row);
-    expect(screen.getByText(' Â· 5 sets')).toBeTruthy();
+    expect(screen.getByText(' · 5 sets')).toBeTruthy();
     expect(
       screen.getByTestId('muscle-row-abdominals').props.accessibilityState
     ).toMatchObject({ selected: true });
@@ -395,14 +395,14 @@ describe('ExerciseStatisticsScreen', () => {
     expect(screen.getByTestId('muscle-figure-male-body')).toBeTruthy();
 
     fireEvent.press(screen.getAllByTestId('muscle-figure-abdominals')[0]);
-    expect(screen.getByText(' Â· 5 sets')).toBeTruthy();
+    expect(screen.getByText(' · 5 sets')).toBeTruthy();
 
     fireEvent.press(screen.getByText('Female'));
     expect(screen.getByTestId('muscle-figure-female-body')).toBeTruthy();
     // The pick belongs to the figure it was made on.
     expect(screen.getByText('Tap a muscle')).toBeTruthy();
     fireEvent.press(screen.getAllByTestId('muscle-figure-abdominals')[0]);
-    expect(screen.getByText(' Â· 5 sets')).toBeTruthy();
+    expect(screen.getByText(' · 5 sets')).toBeTruthy();
   });
 
   it('opens one extra analysis section at a time', () => {
@@ -581,7 +581,7 @@ describe('ExerciseStatisticsScreen', () => {
     fireEvent.press(screen.getByText('Cardio'));
     expect(mockUsePaceZones).toHaveBeenLastCalledWith(true);
     expect(screen.getByText('Pace zones')).toBeTruthy();
-    expect(screen.getByText('5:45 â€“ 6:45 /km')).toBeTruthy();
+    expect(screen.getByText('5:45 – 6:45 /km')).toBeTruthy();
   });
 
   it('shows running form across the runs that have it', () => {
