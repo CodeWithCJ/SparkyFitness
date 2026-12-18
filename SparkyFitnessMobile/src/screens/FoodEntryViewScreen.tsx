@@ -487,7 +487,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   // The shared query stays fresh for 30 minutes; refetch whenever the entry is
   // focused (opening it, or coming back from the food form) so a Quick Info list
   // saved on another device applies right away.
-  useRefetchOnFocus(refetchPrefs, isConnected);
+  useRefetchOnFocus(refetchPrefs, isConnected, 0);
   // The Quick Info list the user chose in Nutrient Display (individual food
   // entries); with none saved the full list shows, as before.
   const visibleNutrients = displayPreferences.find(
