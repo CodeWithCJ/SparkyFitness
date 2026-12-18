@@ -478,6 +478,41 @@ describe('foodRepository snapshot functions', () => {
       expect(params[32]).toEqual(['e2']);
     });
 
+    it('still refreshes allergens and traces on entries it cannot convert', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '3',
+              serving_size: null,
+              serving_unit: 'piece',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValue({ rowCount: 1 });
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({
+          serving_size: 1,
+          serving_unit: 'oz',
+          allergens: ['en:milk'],
+          traces: ['en:nuts'],
+        }),
+        false
+      );
+
+      const [sql, params] = sqlCalls()[2];
+      expect(sql).toContain('SET allergens = $1::text[], traces = $2::text[]');
+      expect(sql).not.toContain('calories');
+      expect(params).toEqual([['en:milk'], ['en:nuts'], userId, ['e1']]);
+    });
+
     it('should default custom_nutrients to {} when null or undefined', async () => {
       for (const falsy of [null, undefined]) {
         mockSelectThenUpdate(1);

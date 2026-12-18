@@ -689,6 +689,24 @@ async function updateFoodEntriesSnapshot(
         ...(syncImages ? [JSON.stringify(newSnapshotData.images ?? [])] : []),
       ]
     );
+    // Entries left out above keep their serving and nutrition, but allergen
+    // warnings do not depend on the serving, so they still get the new ones.
+    const skippedIds = rows
+      .map((row) => String(row.id))
+      .filter((id) => !updatableIds.includes(id));
+    if (skippedIds.length > 0) {
+      await client.query(
+        `UPDATE food_entries
+            SET allergens = $1::text[], traces = $2::text[]
+          WHERE user_id = $3 AND id::text = ANY($4::text[])`,
+        [
+          newSnapshotData.allergens ?? null,
+          newSnapshotData.traces ?? null,
+          userId,
+          skippedIds,
+        ]
+      );
+    }
     // Committed before the caller unlinks anything: a file deleted for a
     // transaction that then rolled back would be gone with its row intact.
     await client.query('COMMIT');
