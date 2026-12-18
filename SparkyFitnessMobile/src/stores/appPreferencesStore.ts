@@ -6,6 +6,8 @@ import {
   normalizeOralCareReminderTimes,
 } from '../utils/checkinReminderTimes';
 import {
+  type ActivitySport,
+  type ActivityStreamMetric,
   clampGuidedCountdownSec,
   clampGuidedSpeechRate,
   type CompareQuestion,
@@ -73,6 +75,11 @@ import {
   movePinnedCustomReport,
   withCustomReportPinned,
 } from '../utils/pinnedCustomReports';
+import {
+  withActivityChartOverlay,
+  type ActivityChartOverlays,
+  type ActivityChartXAxis,
+} from '../utils/activityChartOverlays';
 
 const STORE_KEY = '@SparkyFitness/app-preferences';
 const STORE_VERSION = 2;
@@ -193,6 +200,8 @@ export const PREFERENCE_DEFAULTS = {
   healthTrendOrder: [...HEALTH_TREND_KEYS] as HealthTrendKey[],
   hiddenHealthTrends: [] as HealthTrendKey[],
   pinnedCustomReportIds: [] as string[],
+  activityChartOverlays: {} as ActivityChartOverlays,
+  activityChartXAxis: 'time' as ActivityChartXAxis,
   addMenuCards: [...DEFAULT_ADD_MENU_CARDS] as AddMenuItemKey[],
   addMenuOrder: [...ADD_MENU_ITEM_KEYS] as AddMenuItemKey[],
   hiddenAddMenuItems: [] as AddMenuItemKey[],
@@ -360,6 +369,10 @@ export type AppPreferencesData = {
   hiddenHealthTrends: HealthTrendKey[];
   /** Saved custom reports shown as pages after the built-in graphs, in the order pinned. */
   pinnedCustomReportIds: string[];
+  /** The metric laid over each workout chart, per sport. */
+  activityChartOverlays: ActivityChartOverlays;
+  /** Whether the workout charts run along time or distance. */
+  activityChartXAxis: ActivityChartXAxis;
   /** The four items in the + sheet's big card slots, in order. */
   addMenuCards: AddMenuItemKey[];
   /** Order of the rows under the cards in the + sheet. */
@@ -535,6 +548,13 @@ export interface AppPreferencesState extends AppPreferencesData {
   ) => void;
   /** Moves a pinned custom report one place earlier or later among the pinned pages. */
   moveCustomReportPin: (id: string, delta: -1 | 1) => void;
+  /** Sets or clears (null) the overlay on one workout chart for one sport. */
+  setActivityChartOverlay: (
+    sport: ActivitySport,
+    primary: ActivityStreamMetric,
+    overlay: ActivityStreamMetric | null
+  ) => void;
+  setActivityChartXAxis: (value: ActivityChartXAxis) => void;
   setAddMenuCards: (cards: AddMenuItemKey[]) => void;
   setAddMenuOrder: (order: AddMenuItemKey[]) => void;
   setAddMenuItemHidden: (key: AddMenuItemKey, isHidden: boolean) => void;
@@ -796,6 +816,16 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             delta
           ),
         })),
+      setActivityChartOverlay: (sport, primary, overlay) =>
+        set((state) => ({
+          activityChartOverlays: withActivityChartOverlay(
+            state.activityChartOverlays,
+            sport,
+            primary,
+            overlay
+          ),
+        })),
+      setActivityChartXAxis: (value) => set({ activityChartXAxis: value }),
       setHealthTrendHidden: (key, isHidden) =>
         set((state) => ({
           hiddenHealthTrends: withMembership(
@@ -1049,6 +1079,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         healthTrendOrder: state.healthTrendOrder,
         hiddenHealthTrends: state.hiddenHealthTrends,
         pinnedCustomReportIds: state.pinnedCustomReportIds,
+        activityChartOverlays: state.activityChartOverlays,
+        activityChartXAxis: state.activityChartXAxis,
         addMenuCards: state.addMenuCards,
         addMenuOrder: state.addMenuOrder,
         hiddenAddMenuItems: state.hiddenAddMenuItems,

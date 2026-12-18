@@ -6,6 +6,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import {
   POWER_CURVE_DURATIONS,
+  activityStreamPace,
+  buildActivityStreams,
   classifyActivitySport,
   powerCurve,
   trackHasPower,
@@ -36,6 +38,7 @@ import { saveActivityAsRoute } from '../services/routeService';
 import RouteMap from '../components/exerciseStats/RouteMap';
 import HeartRateChart from '../components/exerciseStats/HeartRateChart';
 import PaceChart from '../components/exerciseStats/PaceChart';
+import ActivityTelemetryCharts from '../components/exerciseStats/ActivityTelemetryCharts';
 import SplitsTable from '../components/recording/SplitsTable';
 import RunBestEfforts from '../components/exerciseStats/RunBestEfforts';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
@@ -210,6 +213,37 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
       ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
       : t('exerciseStatistics.cardio.perKm', { defaultValue: '/km' });
 
+  const streams = React.useMemo(
+    () => buildActivityStreams(detail.route),
+    [detail.route]
+  );
+  // The session item carries no sport; its name and category decide, as on
+  // the other cardio screens. Overlays are remembered per sport.
+  const sport = classifyActivitySport({
+    exerciseName: session.exerciseName,
+    category: session.category,
+    notes: session.notes,
+  }).sport;
+  // Pace and heart rate fall back to the older charts when the track lacks
+  // them: an indoor session's distance series, or the day's stored samples.
+  // Pace counts only when a reading survives the display unit's cutoff.
+  const streamPace =
+    streams.available.includes('pace') &&
+    streams.points.some(
+      (point) => activityStreamPace(point.speed, unitMeters) != null
+    );
+  const streamMetrics = streams.available.filter(
+    (metric) => metric !== 'pace' || streamPace
+  );
+  const streamHeartRate = streams.available.includes('heartRate');
+  // "Best" on the telemetry pace chart comes from the points it plots.
+  const bestPaceSeconds = streams.points.reduce<number | null>(
+    (best, point) => {
+      const pace = activityStreamPace(point.speed, unitMeters);
+      return pace != null && (best == null || pace < best) ? pace : best;
+    },
+    null
+  );
   const peak = detail.heartRate.reduce((max, p) => Math.max(max, p.bpm), 0);
   const average =
     detail.heartRate.length > 0
@@ -314,6 +348,17 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
+        {streamMetrics.length > 0 ? (
+          <ActivityTelemetryCharts
+            streams={streams}
+            sport={sport}
+            distanceUnit={distanceUnit}
+            unitMeters={unitMeters}
+            metrics={streamMetrics}
+            bestPaceSeconds={bestPaceSeconds}
+          />
+        ) : null}
+
         {runEfforts.length > 0 ? (
           <RunBestEfforts
             efforts={runEfforts}
@@ -323,7 +368,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           />
         ) : null}
 
-        {paceSeries.length >= 2 ? (
+        {!streamPace && paceSeries.length >= 2 ? (
           <Card
             title={t('exerciseStatistics.cardio.pace', {
               defaultValue: 'Pace',
@@ -379,52 +424,54 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
-        <Card
-          title={t('exerciseStatistics.cardio.heartRate', {
-            defaultValue: 'Heart Rate',
-          })}
-        >
-          {detail.isHeartRateLoading ? (
-            <ActivityIndicator />
-          ) : detail.heartRate.length > 0 ? (
-            <>
-              <View className="flex-row mb-2">
-                <Text className="text-text-secondary text-sm mr-4">
-                  {t('exerciseStatistics.cardio.average', {
-                    defaultValue: 'Avg {{value}}',
-                    value: bpmText(t, average),
+        {!streamHeartRate ? (
+          <Card
+            title={t('exerciseStatistics.cardio.heartRate', {
+              defaultValue: 'Heart Rate',
+            })}
+          >
+            {detail.isHeartRateLoading ? (
+              <ActivityIndicator />
+            ) : detail.heartRate.length > 0 ? (
+              <>
+                <View className="flex-row mb-2">
+                  <Text className="text-text-secondary text-sm mr-4">
+                    {t('exerciseStatistics.cardio.average', {
+                      defaultValue: 'Avg {{value}}',
+                      value: bpmText(t, average),
+                    })}
+                  </Text>
+                  <Text className="text-text-secondary text-sm">
+                    {t('exerciseStatistics.cardio.peak', {
+                      defaultValue: 'Max {{value}}',
+                      value: bpmText(t, peak),
+                    })}
+                  </Text>
+                </View>
+                <HeartRateChart
+                  data={detail.heartRate}
+                  xAxisCaption={t('exerciseStatistics.cardio.minutesAxis', {
+                    defaultValue: 'Minutes from start',
                   })}
-                </Text>
-                <Text className="text-text-secondary text-sm">
-                  {t('exerciseStatistics.cardio.peak', {
-                    defaultValue: 'Max {{value}}',
-                    value: bpmText(t, peak),
-                  })}
-                </Text>
-              </View>
-              <HeartRateChart
-                data={detail.heartRate}
-                xAxisCaption={t('exerciseStatistics.cardio.minutesAxis', {
-                  defaultValue: 'Minutes from start',
+                />
+              </>
+            ) : session.avgHeartRate != null && session.avgHeartRate > 0 ? (
+              <Text className="text-text-secondary text-sm">
+                {t('exerciseStatistics.cardio.onlyAverage', {
+                  defaultValue:
+                    'Average heart rate {{value}}. Beat-by-beat samples were not stored.',
+                  value: bpmText(t, session.avgHeartRate),
                 })}
-              />
-            </>
-          ) : session.avgHeartRate != null && session.avgHeartRate > 0 ? (
-            <Text className="text-text-secondary text-sm">
-              {t('exerciseStatistics.cardio.onlyAverage', {
-                defaultValue:
-                  'Average heart rate {{value}}. Beat-by-beat samples were not stored.',
-                value: bpmText(t, session.avgHeartRate),
-              })}
-            </Text>
-          ) : (
-            <Text className="text-text-secondary text-sm">
-              {t('exerciseStatistics.cardio.noHeartRate', {
-                defaultValue: 'No heart-rate samples for this workout.',
-              })}
-            </Text>
-          )}
-        </Card>
+              </Text>
+            ) : (
+              <Text className="text-text-secondary text-sm">
+                {t('exerciseStatistics.cardio.noHeartRate', {
+                  defaultValue: 'No heart-rate samples for this workout.',
+                })}
+              </Text>
+            )}
+          </Card>
+        ) : null}
 
         {detail.zones.length > 0 ? (
           <Card
