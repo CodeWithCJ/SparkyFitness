@@ -115,6 +115,9 @@ export const CUSTOM_REPORT_EXTRA_METRIC_FEATURES: Partial<
   medicationDoses: 'medications',
   medicationAdherence: 'medications',
   glp1DoseMg: 'medications',
+  symptomSeverity: 'symptoms',
+  peakSymptomSeverity: 'symptoms',
+  symptomCount: 'symptoms',
   oralCareSessions: 'oralCare',
   brushingMinutes: 'oralCare',
 };

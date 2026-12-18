@@ -86,6 +86,14 @@ const mockUpdateWorkout = updateWorkout as jest.MockedFunction<
   typeof updateWorkout
 >;
 
+const mockQueueActiveWorkoutForUpload = jest.fn(
+  async (_args: { finishedAt: string | null }): Promise<string | null> => null
+);
+jest.mock('../../src/offline/workoutHandOver', () => ({
+  queueActiveWorkoutForUpload: (args: { finishedAt: string | null }) =>
+    mockQueueActiveWorkoutForUpload(args),
+}));
+
 jest.mock('../../src/hooks/useSelectedExercise', () => ({
   useSelectedExercise: jest.fn(),
 }));
@@ -1360,6 +1368,21 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
     expect(navigation.goBack).toHaveBeenCalled();
   });
 
+  it('keeps the workout on this phone for the upload queue when chosen (#4070)', async () => {
+    const { getByText } = renderScreen();
+    await endWorkoutIntoFailedSaveAlert(getByText);
+    mockQueueActiveWorkoutForUpload.mockResolvedValueOnce('row-1');
+
+    await act(async () => {
+      lastAlertButton('Keep on this phone').onPress?.();
+    });
+
+    expect(mockQueueActiveWorkoutForUpload).toHaveBeenLastCalledWith({
+      finishedAt: expect.any(String),
+    });
+    expect(useActiveWorkoutStore.getState().session).toBeNull();
+  });
+
   it('keeps the workout when the second confirmation is cancelled', async () => {
     const { getByText } = renderScreen();
     await endWorkoutIntoFailedSaveAlert(getByText);
@@ -2002,6 +2025,22 @@ describe('ActiveWorkoutScreen focus view', () => {
       expect(mockPrCard.props.exerciseName).toBe('Deadlift');
       act(() => mockPrCard.props.onClose());
     });
+
+    it('keeps the record but skips the PR card when Celebrate records is off', () => {
+      useAppPreferencesStore.setState({ focusCelebrateRecords: false });
+      useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rpe');
+      useActiveWorkoutStore
+        .getState()
+        .capturePrBaseline('x-ex-c', { weight: 50, reps: 8 });
+      const { getByTestId } = renderScreen();
+      logLast(getByTestId);
+      expect(useActiveWorkoutStore.getState().prSetIds).toEqual({
+        '301': true,
+      });
+      act(() => mockEffortSheet.props.onSave(9));
+      expect(mockPrCard.props).toBeNull();
+      useAppPreferencesStore.setState({ focusCelebrateRecords: true });
+    });
   });
 
   it('opens the Exercises sheet from the header list button', () => {
@@ -2305,6 +2344,56 @@ describe('ActiveWorkoutScreen focus view', () => {
       expect(queryByTestId('plate-sheet')).toBeNull();
       fireEvent.press(getByText('Calculator'));
       expect(getByTestId('plate-sheet')).toBeTruthy();
+    });
+
+    it('offers left and right sides on a reps-per-side exercise', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      (session.exercises[0].exercise_snapshot as any).load_convention =
+        'per_side';
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId, getByText } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-set-type'));
+      expect(getByText('Left side')).toBeTruthy();
+      expect(getByText('Right side')).toBeTruthy();
+      expect(getByText('Add other side')).toBeTruthy();
+    });
+
+    it('offers no sides on a weight-per-hand exercise', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      (session.exercises[0].exercise_snapshot as any).load_convention =
+        'per_hand';
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId, getByText, queryByText } = renderScreen();
+
+      fireEvent.press(getByTestId('focus-set-type'));
+      expect(getByText('Warm-up')).toBeTruthy();
+      expect(queryByText('Left side')).toBeNull();
+      expect(queryByText('Add other side')).toBeNull();
+    });
+
+    it('offers sides once the running workout learns the exercise is per side', () => {
+      __resetActiveWorkoutStoreForTests();
+      const session = makeSession();
+      (session.exercises[0].exercise_snapshot as any).load_convention =
+        'per_hand';
+      useActiveWorkoutStore.getState().startWorkout(session);
+      const { getByTestId, getByText, queryByText } = renderScreen();
+
+      // Edited to Reps per side from the library while the workout runs.
+      act(() => {
+        useActiveWorkoutStore.getState().refreshExerciseSettings({
+          id: session.exercises[0].exercise_snapshot!.id as string,
+          load_convention: 'per_side',
+        });
+      });
+
+      fireEvent.press(getByTestId('focus-set-type'));
+      expect(getByText('Left side')).toBeTruthy();
+      expect(getByText('Add other side')).toBeTruthy();
+      expect(queryByText('Weight per hand')).toBeNull();
     });
 
     it('offers the plate calculator from the set-type menu on a barbell exercise', () => {

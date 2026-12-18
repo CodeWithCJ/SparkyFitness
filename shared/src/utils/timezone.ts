@@ -54,6 +54,21 @@ export function addDays(day: string, n: number): string {
   return formatUtcDate(d);
 }
 
+/**
+ * Add `n` calendar months to a YYYY-MM-DD string. A day the target month does
+ * not have becomes its last day (31 January + 1 month is 28 or 29 February).
+ */
+export function addMonths(day: string, n: number): string {
+  const m = DAY_RE.exec(day);
+  if (!m) throw new Error(`Invalid day string: ${day}`);
+  const year = Number(m[1]);
+  const monthIndex = Number(m[2]) - 1 + n;
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return formatUtcDate(
+    new Date(Date.UTC(year, monthIndex, Math.min(Number(m[3]), lastDay)))
+  );
+}
+
 /** Lexicographic comparison of two YYYY-MM-DD strings. Returns -1, 0, or 1. */
 export function compareDays(a: string, b: string): -1 | 0 | 1 {
   if (a < b) return -1;

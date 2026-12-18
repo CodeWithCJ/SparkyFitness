@@ -13,6 +13,7 @@ export const healthMetricSchema = z.enum([
   'body_battery',
   'skin_temperature',
   'blood_glucose',
+  'steps',
 ]);
 export type HealthMetric = z.infer<typeof healthMetricSchema>;
 
@@ -83,6 +84,26 @@ export const skinTemperatureSampleSchema = baseSampleSchema.extend({
   deviation_celsius: z.number().optional(),
 });
 
+/**
+ * The longest step interval stored, and the longest Strain reads. Garmin's
+ * blocks are 15 minutes and the phone's one minute, so a longer one is not
+ * walking cadence data; storing nothing Strain would drop keeps what is stored
+ * and what can count the same.
+ */
+export const MAX_STEP_INTERVAL_SECONDS = 3600;
+
+/**
+ * Steps counted over one interval that starts at `t` and lasts `seconds`
+ * (60 from the phone's per-minute totals, 900 from Garmin's 15-minute blocks).
+ * Totals per interval come from the platform's own deduplicated statistics, so
+ * a phone and a watch walking together are not counted twice.
+ */
+export const stepsSampleSchema = baseSampleSchema.extend({
+  steps: z.number().int().nonnegative().max(100_000),
+  seconds: z.number().int().positive().max(MAX_STEP_INTERVAL_SECONDS),
+});
+
+export type StepsSample = z.infer<typeof stepsSampleSchema>;
 export type HeartRateSample = z.infer<typeof heartRateSampleSchema>;
 export type HrvSample = z.infer<typeof hrvSampleSchema>;
 export type RespirationSample = z.infer<typeof respirationSampleSchema>;
@@ -145,6 +166,11 @@ export const healthMetricSamplesSchema = z.discriminatedUnion('metric', [
     metric: z.literal('skin_temperature'),
     samples: z.array(skinTemperatureSampleSchema),
   }),
+  z.object({
+    ...rowBase,
+    metric: z.literal('steps'),
+    samples: z.array(stepsSampleSchema),
+  }),
 ]);
 export type HealthMetricSamples = z.infer<typeof healthMetricSamplesSchema>;
 
@@ -200,6 +226,11 @@ export const healthMetricSamplesInitializerSchema = z.discriminatedUnion(
       ...rowBaseInitializer,
       metric: z.literal('skin_temperature'),
       samples: z.array(skinTemperatureSampleSchema),
+    }),
+    z.object({
+      ...rowBaseInitializer,
+      metric: z.literal('steps'),
+      samples: z.array(stepsSampleSchema),
     }),
   ]
 );

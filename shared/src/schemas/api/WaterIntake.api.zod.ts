@@ -50,6 +50,8 @@ export type WaterIntakeDayTotals = z.infer<typeof waterIntakeDayTotalsSchema>;
 export const upsertWaterIntakeResponseSchema = waterIntakeDayTotalsSchema
   .extend({
     removedFoodEntryIds: z.array(z.string()).optional(),
+    // #2898: meals removed with a meal-linked drink.
+    removedFoodEntryMealIds: z.array(z.string()).optional(),
   })
   .or(z.array(z.unknown())); // legacy per-source array shape, still tolerated
 export type UpsertWaterIntakeResponse = z.infer<
@@ -68,6 +70,8 @@ export const waterIntakeLogEntrySchema = z.object({
   logged_at: z.string(),
   // #2115: set when this drink was logged by a linked container.
   food_entry_id: z.string().nullable().optional(),
+  // #2898: set when this drink was logged by a meal-linked container.
+  food_entry_meal_id: z.string().nullable().optional(),
   hydration_factor: z.number().nullable().optional(),
   client_id: z.string().nullable().optional(),
 });

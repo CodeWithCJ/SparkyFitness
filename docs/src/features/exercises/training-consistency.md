@@ -1,11 +1,15 @@
 # Training Consistency
 
+![The Reports page](/screenshots/reports/reports.png)
+
 A view of how regularly you train, built from the workouts you have already logged. There is nothing to set up.
 
 ## Where to find it
 
-- **Mobile:** Exercise Statistics, under the muscle heat map. Reach it from the Dashboard's exercise progress card or from the Library.
-- **Web:** Reports → Exercise, in the left column under your key stats.
+1. On the web, open **Reports → Exercise Progress**.
+2. In the app, open **Exercise Statistics**, or the Dashboard's exercise progress card, or the Library.
+
+You see the consistency card under the muscle heat map in the app, and under your key stats on the web.
 
 ## What it shows
 
@@ -27,3 +31,9 @@ A view of how regularly you train, built from the workouts you have already logg
 - The window is fixed at the last 26 weeks and does not follow the 7/30/90-day range control.
 - Weeks and days use your profile timezone.
 - Calorie summaries synced from a device (for example Apple Health "Active Calories") are not workouts and are left out.
+
+## If it does not work
+
+The streak sits at zero after a week you trained. Check the view: on **Strength** only lifting days count, so walks and runs do not keep it going.
+
+Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

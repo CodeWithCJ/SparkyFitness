@@ -32,6 +32,9 @@ export const strainScoreSchema = z.object({
   }),
   /** True when a lifting session's effort was assumed (no RPE or RIR logged). */
   effortAssumed: z.boolean(),
+  /** Minutes walked at 100 steps a minute or faster outside workouts (absent from older servers). */
+  briskWalkingMinutes: z.number().int().min(0).optional(),
+  lightWalkingMinutes: z.number().int().min(0).optional(),
 });
 
 export const sleepScorePartSchema = z.object({
@@ -67,3 +70,38 @@ export type DailyScoresResponse = z.infer<typeof dailyScoresResponseSchema>;
 export type RecoveryScore = z.infer<typeof recoveryScoreSchema>;
 export type StrainScore = z.infer<typeof strainScoreSchema>;
 export type SleepDayScore = z.infer<typeof sleepDayScoreSchema>;
+
+/**
+ * GET /api/reports/daily-scores/range?start=&end= (#3776): the three headline
+ * scores for each day of a range, for the 7 and 30 day trends. Only the
+ * headline of each score, never its breakdown: a day is opened for that.
+ */
+export const DAILY_SCORES_RANGE_MAX_DAYS = 31;
+
+export const dailyScoresDayPointSchema = z.object({
+  date: z.string(),
+  recovery: z.object({
+    score: z.number().min(0).max(100).nullable(),
+    status: dailyScoreStatusSchema,
+  }),
+  strain: z.object({
+    score: z.number().min(0).max(100).nullable(),
+    status: dailyScoreStatusSchema,
+  }),
+  sleep: z.object({
+    score: z.number().min(0).max(100).nullable(),
+    scoreSource: z.enum(['device', 'sparky']).nullable(),
+  }),
+});
+
+export const dailyScoresRangeResponseSchema = z.object({
+  start: z.string(),
+  end: z.string(),
+  /** One point per day from `start` to `end`, oldest first. */
+  days: z.array(dailyScoresDayPointSchema),
+});
+
+export type DailyScoresDayPoint = z.infer<typeof dailyScoresDayPointSchema>;
+export type DailyScoresRangeResponse = z.infer<
+  typeof dailyScoresRangeResponseSchema
+>;

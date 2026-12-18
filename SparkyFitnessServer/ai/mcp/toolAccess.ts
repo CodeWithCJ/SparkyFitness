@@ -18,6 +18,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   // exercise
   sparky_manage_exercise: [
     'search_exercises',
+    'search_free_exercise_db',
     'list_exercise_diary',
     'get_workout_presets',
     'get_workout_preset',
@@ -42,6 +43,11 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'propose_plan_changes',
   ],
   sparky_manage_run_program: ['get_run_program', 'get_fitness_tests'],
+  sparky_manage_workout_splits: [
+    'list_workout_splits',
+    'get_workout_split',
+    'recommend_workout_split',
+  ],
   // food
   sparky_manage_food: [
     'search_food',
@@ -166,9 +172,22 @@ export function isToolCallAllowedReadOnly(
   if (!Object.hasOwn(MCP_TOOL_READ_ACCESS, toolName)) return false;
   const access = MCP_TOOL_READ_ACCESS[toolName];
   if (access === 'read') return true;
-  const action =
-    args && typeof args === 'object'
-      ? (args as { action?: unknown }).action
-      : undefined;
-  return typeof action === 'string' && access.includes(action);
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  const obj = args as Record<string, unknown>;
+  if (typeof obj.action !== 'string' || !access.includes(obj.action)) {
+    return false;
+  }
+  // normalizeActionArgs lifts any plain-object key matching a valid action,
+  // and lets a nested `action` override the outer one. Reject any nested
+  // wrapper object whose key or own `action` is not an allowed read action.
+  for (const [key, value] of Object.entries(obj)) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (!access.includes(key)) return false;
+      const nestedAction = (value as Record<string, unknown>).action;
+      if (typeof nestedAction === 'string' && !access.includes(nestedAction)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }

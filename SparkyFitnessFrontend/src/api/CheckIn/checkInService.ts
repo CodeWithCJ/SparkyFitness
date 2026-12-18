@@ -2,6 +2,7 @@ import { apiCall } from '@/api/api';
 import {
   CheckInMeasurementsResponse,
   checkInMeasurementsResponseSchema,
+  firstMeasurementDayResponseSchema,
   UpdateCheckInMeasurementsRequest,
   CustomCategoriesResponse,
   customCategoriesResponseSchema,
@@ -34,6 +35,14 @@ export const fetchRecentCustomMeasurements = async (): Promise<
     params: { limit: 20, orderBy: 'entry_timestamp.desc' },
   });
   return z.array(customMeasurementsResponseSchema).parse(response);
+};
+
+/** The earliest day with a check-in or custom measurement, or null. */
+export const fetchFirstMeasurementDay = async (): Promise<string | null> => {
+  const response = await apiCall('/measurements/first-measurement-day', {
+    method: 'GET',
+  });
+  return firstMeasurementDayResponseSchema.parse(response).day;
 };
 
 export const fetchRecentStandardMeasurements = async (

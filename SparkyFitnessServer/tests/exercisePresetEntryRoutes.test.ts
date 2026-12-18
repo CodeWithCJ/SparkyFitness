@@ -474,6 +474,48 @@ describe('exercisePresetEntryRoutes', () => {
       '99999999-9999-4999-8999-999999999999'
     );
   });
+
+  it('forwards guarded delete preconditions on /guarded-delete and returns 409 on conflict', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    exercisePresetEntryRepository.deleteExercisePresetEntry.mockResolvedValue(
+      'conflict'
+    );
+    const response = await request(app)
+      .post(
+        `/exercise-preset-entries/${groupedSessionFixture.id}/guarded-delete`
+      )
+      .send({ expected_revision: 2, only_if_unfinished: true });
+    expect(response.statusCode).toBe(409);
+    expect(response.body).toMatchObject({ code: 'CONFLICT' });
+    expect(
+      exercisePresetEntryRepository.deleteExercisePresetEntry
+    ).toHaveBeenCalledWith(
+      groupedSessionFixture.id,
+      '99999999-9999-4999-8999-999999999999',
+      { expectedRevision: 2, onlyIfUnfinished: true }
+    );
+  });
+
+  it('rejects /guarded-delete when no guard parameter is provided and returns SESSION_NOT_FOUND on 404', async () => {
+    const badReq = await request(app)
+      .post(
+        `/exercise-preset-entries/${groupedSessionFixture.id}/guarded-delete`
+      )
+      .send({});
+    expect(badReq.statusCode).toBe(400);
+
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    exercisePresetEntryRepository.deleteExercisePresetEntry.mockResolvedValue(
+      false
+    );
+    const notFound = await request(app)
+      .post(
+        `/exercise-preset-entries/${groupedSessionFixture.id}/guarded-delete`
+      )
+      .send({ expected_revision: 1, only_if_unfinished: true });
+    expect(notFound.statusCode).toBe(404);
+    expect(notFound.body).toMatchObject({ code: 'SESSION_NOT_FOUND' });
+  });
 });
 
 const app = express();

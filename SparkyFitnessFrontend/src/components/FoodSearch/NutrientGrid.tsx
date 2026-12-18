@@ -2,6 +2,7 @@ import { EnergyUnit } from '@/contexts/PreferencesContext';
 import { UserCustomNutrient } from '@/types/customNutrient';
 import { FoodVariant } from '@/types/food';
 import { getGridClass } from '@/utils/layout';
+import { toDisplayCarbs } from '@workspace/shared';
 
 import { useTranslation } from 'react-i18next';
 interface NutrientGridProps {
@@ -11,6 +12,7 @@ interface NutrientGridProps {
   convertEnergy: (value: number, from: EnergyUnit, to: EnergyUnit) => number;
   getEnergyUnitString: (unit: EnergyUnit) => string;
   customNutrients?: UserCustomNutrient[];
+  showNetCarbs?: boolean;
 }
 
 export const NutrientGrid = ({
@@ -20,6 +22,7 @@ export const NutrientGrid = ({
   convertEnergy,
   getEnergyUnitString,
   customNutrients = [],
+  showNetCarbs = false,
 }: NutrientGridProps) => {
   const { t } = useTranslation();
   const nutrientDetails: {
@@ -37,7 +40,9 @@ export const NutrientGrid = ({
     },
     carbs: {
       color: 'text-orange-600',
-      label: t('foodSearch.nutrientGrid.carbs', 'carbs'),
+      label: showNetCarbs
+        ? t('foodSearch.nutrientGrid.netCarbs', 'net carbs')
+        : t('foodSearch.nutrientGrid.carbs', 'carbs'),
       unit: 'g',
     },
     fat: {
@@ -148,7 +153,16 @@ export const NutrientGrid = ({
             }
           }
 
-          displayValue = (value || 0).toFixed(digits);
+          const effectiveValue =
+            nutrient === 'carbs' && showNetCarbs
+              ? toDisplayCarbs(
+                  value || 0,
+                  food?.dietary_fiber ?? 0,
+                  'excluding_fiber'
+                )
+              : value || 0;
+
+          displayValue = effectiveValue.toFixed(digits);
         }
 
         return (

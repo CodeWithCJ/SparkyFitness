@@ -75,6 +75,29 @@ function parseWithingsTokenResponse(
   return { ...data.body, access_token, refresh_token };
 }
 
+// The statuses Withings documents as "Unauthorized: You are not allowed to
+// call this service". Its documentation does not say which status a scope the
+// user deselected returns; this family is the nearest it names.
+const WITHINGS_UNAUTHORIZED_STATUSES = new Set([214, 277, 2553, 2555]);
+
+// A data request that failed is still answered with HTTP 200, the failure in
+// the status and usually an empty body, so unchecked it reads as "no data".
+// An "Unauthorized" status is thrown in the shape isPermissionRejection
+// recognises, as an HTTP 403 would be, because it repeats on every run.
+function assertWithingsDataResponse(
+  data: Pick<WithingsTokenEnvelope, 'status' | 'error'> | undefined,
+  context: string
+): void {
+  if (data?.status === undefined || Number(data.status) === 0) return;
+  const error: Error & { response?: { status: number } } = new Error(
+    `Withings ${context} failed with ${describeWithingsFailure(data)}.`
+  );
+  if (WITHINGS_UNAUTHORIZED_STATUSES.has(Number(data.status))) {
+    error.response = { status: 403 };
+  }
+  throw error;
+}
+
 // Withings expects token requests as form-encoded POST bodies on the v2/oauth2 endpoint.
 async function requestWithingsToken(params: Record<string, string>) {
   return axios.post(
@@ -398,6 +421,7 @@ async function fetchMeasuresData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'measures request');
       if (response.data && response.data.body) {
         if (response.data.body.measuregrps) {
           allGroups = allGroups.concat(response.data.body.measuregrps);
@@ -472,6 +496,7 @@ async function fetchHeartData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'heart request');
       if (response.data && response.data.body) {
         if (response.data.body.series) {
           const series = response.data.body.series;
@@ -535,6 +560,8 @@ async function fetchSleepData(
     let currentStart = startDate;
     const SECONDS_IN_DAY = 24 * 60 * 60;
     // Withings limit: only 24h of high-frequency data per call
+    // The status is not asserted here: one failed day would drop every day's
+    // stages, and the sleep processor rewrites the whole range from summaries.
     while (currentStart < endDate) {
       const currentEnd = Math.min(currentStart + SECONDS_IN_DAY, endDate);
       const response = await axios.post(
@@ -626,6 +653,7 @@ async function fetchSleepSummaryData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'sleep summary request');
       if (response.data && response.data.body) {
         if (response.data.body.series) {
           const series = response.data.body.series;
@@ -690,6 +718,7 @@ async function fetchActivityData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'activity request');
       if (response.data && response.data.body) {
         if (response.data.body.activities) {
           allActivities = allActivities.concat(response.data.body.activities);
@@ -751,6 +780,7 @@ async function fetchWorkoutsData(
           },
         }
       );
+      assertWithingsDataResponse(response.data, 'workouts request');
       if (response.data && response.data.body) {
         if (response.data.body.series) {
           const series = response.data.body.series;

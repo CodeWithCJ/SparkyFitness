@@ -2,7 +2,9 @@ import type { ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
+  Apple,
   Gauge,
+  HeartPulse,
   Sparkles,
   Timer,
   ToggleRight,
@@ -260,6 +262,21 @@ function OralCareFeatureRow() {
   );
 }
 
+function SymptomsFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="symptoms"
+      icon={HeartPulse}
+      label={choiceFeatureLabel(t, 'symptoms')}
+      description={t(
+        'settings.features.symptoms.description',
+        'Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports.'
+      )}
+    />
+  );
+}
+
 function FastingFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -306,6 +323,21 @@ function AiCoachesFeatureRow() {
   );
 }
 
+function NutriScoreFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="nutriScore"
+      icon={Apple}
+      label={choiceFeatureLabel(t, 'nutriScore')}
+      description={t(
+        'settings.features.nutriScore.description',
+        'Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default.'
+      )}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own row here. */
 function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
   switch (feature) {
@@ -321,12 +353,16 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRow />;
     case 'oralCare':
       return <OralCareFeatureRow />;
+    case 'symptoms':
+      return <SymptomsFeatureRow />;
     case 'fasting':
       return <FastingFeatureRow />;
     case 'mindfulness':
       return <MindfulnessFeatureRow />;
     case 'aiCoaches':
       return <AiCoachesFeatureRow />;
+    case 'nutriScore':
+      return <NutriScoreFeatureRow />;
   }
 }
 

@@ -36,6 +36,8 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 
 تخزّن البيانات الصحية وتديرها على بنية تحتية تتحكّم بها أنت، دون الاعتماد على خدمات أطراف ثالثة.
 
+**عرض تجريبي مباشر:** جرّب SparkyFitness على [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) دون تثبيت أي شيء.
+
 ## Home Assistant
 
 اعرض سعرات اليوم والعناصر الغذائية الكبرى والتمارين وغيرها في [Home Assistant](https://www.home-assistant.io/)، وسجّل الماء والدواء وتنظيف الأسنان والوزن من أتمتتك. يتطلب خادم SparkyFitness قيد التشغيل ومفتاح API. راجع [دليل الإعداد](https://codewithcj.github.io/SparkyFitness/features/home-assistant).

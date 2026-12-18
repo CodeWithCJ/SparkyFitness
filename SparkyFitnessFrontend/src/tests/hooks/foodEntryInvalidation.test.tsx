@@ -5,6 +5,7 @@ import { useFoodEntryInvalidation } from '@/hooks/useInvalidateKeys';
 import {
   bloodAlcoholKeys,
   caffeineKeys,
+  dailyCompletenessKeys,
   waterIntakeKeys,
 } from '@/api/keys/diary';
 import { checkInKeys } from '@/api/keys/checkin';
@@ -67,6 +68,25 @@ describe('useFoodEntryInvalidation (#2115)', () => {
 
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: bloodAlcoholKeys.all,
+    });
+  });
+
+  // Day completeness derives its Food pill from food_entries, so logging,
+  // editing or deleting a food must refresh the bar without a page reload.
+  it('refreshes the Day completeness bar when foods change', () => {
+    const queryClient = new QueryClient();
+    const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useFoodEntryInvalidation(), {
+      wrapper,
+    });
+    result.current();
+
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: dailyCompletenessKeys.all,
     });
   });
 

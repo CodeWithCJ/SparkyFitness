@@ -1,4 +1,5 @@
 import { beginAccountChange } from '../offline/accountGeneration';
+import { useManualSyncStatusStore } from '../stores/manualSyncStatusStore';
 import { notifyAccountChanged, notifyDiaryDaySaved } from '../offline/events';
 import { clearAllOfflineImages } from '../offline/offlineImages';
 import { useState, useEffect, useCallback } from 'react';
@@ -23,6 +24,7 @@ import { clearBackgroundWater } from '../services/backgroundWater';
 import { refreshClientCertificateHosts } from '../services/clientCertificate';
 import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncService';
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
+import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import {
   cancelChallengeWeekNotifications,
@@ -63,7 +65,10 @@ export function useAuth() {
     });
     // A deleted config's saved watch telemetry and queued batches can never
     // be posted again.
-    setOnServerConfigDeleted(deleteWatchTelemetryForConfig);
+    setOnServerConfigDeleted(async (id) => {
+      await deleteWatchTelemetryForConfig(id);
+      useManualSyncStatusStore.getState().clearServer(id);
+    });
     // The TLS client certificate is only ever shown to the saved servers, so
     // the native side is told whenever that list changes, and once at start.
     const syncClientCertificateHosts = () => {
@@ -81,6 +86,7 @@ export function useAuth() {
       // before the switch, and the active one. The reader is retried until it
       // succeeds; restore waits until the ids are read and purged.
       notifyWatchTelemetryAccountSwitch(takeIdentityChangeServerConfigIds);
+      useManualSyncStatusStore.getState().clearAll();
       queryClient.clear();
       // The challenge week notices carry the previous account's challenge
       // names, members and totals, and no account to tell them apart. With
@@ -110,6 +116,16 @@ export function useAuth() {
           addLog(`Failed to cancel the vaccine reminders: ${err}`, 'WARNING');
         }
       );
+      // The ongoing symptom episode nudges name the previous account's
+      // symptoms and carry only the server, so they go here too, with the
+      // lists the Symptoms switch held back, in their own queue before any
+      // await.
+      void cancelSymptomNudgesForAccountChange().catch((err: unknown) => {
+        addLog(
+          `Failed to cancel the symptom episode nudges: ${err}`,
+          'WARNING'
+        );
+      });
       // Data saved for offline use belongs to the previous account too; the
       // next refresh downloads the new one's. Waiting uploads are kept and
       // stay with the account that made them.

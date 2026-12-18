@@ -5,16 +5,17 @@ import { dailyScoresQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 /**
- * Today's Recovery, Strain and Sleep scores, worked out on the server. A fixed
- * day (today), refreshed on focus because a workout or a night synced
- * elsewhere changes them. `enabled` lets a hidden Dashboard card skip the
- * request.
+ * Recovery, Strain and Sleep scores for one day (today when `date` is left
+ * out), worked out on the server. Refreshed on focus because a workout or a
+ * night synced elsewhere changes them. `enabled` lets a hidden Dashboard card
+ * skip the request.
  */
-export function useDailyScores(enabled = true) {
+export function useDailyScores(date?: string, enabled = true) {
   const today = useToday();
+  const day = date ?? today;
   const query = useQuery({
-    queryKey: dailyScoresQueryKey(today),
-    queryFn: () => fetchDailyScores(today),
+    queryKey: dailyScoresQueryKey(day),
+    queryFn: () => fetchDailyScores(day),
     enabled,
   });
   useRefetchOnFocus(query.refetch, enabled);

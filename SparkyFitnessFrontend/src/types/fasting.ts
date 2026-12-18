@@ -35,4 +35,6 @@ export interface UserFastingPreferences {
   calorie_threshold: number;
   pre_end_alert_minutes: number;
   eating_window_alert: boolean;
+  /** Minutes after a meal before an automatic fast starts (#4046); missing on older servers. */
+  meal_duration_minutes?: number;
 }

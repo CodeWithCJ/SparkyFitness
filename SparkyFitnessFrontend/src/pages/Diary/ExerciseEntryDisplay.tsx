@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Edit, Trash2, Settings, Play, Link2 } from 'lucide-react';
+import { Edit, Trash2, Settings, Play, Link2, Info } from 'lucide-react';
 import { formatWeight } from '@/utils/numberFormatting';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
@@ -37,8 +37,8 @@ import { useTranslation } from 'react-i18next';
 import {
   entryCaloriesCounted,
   resolveExerciseModality,
-  setsDurationMinutes,
 } from '@workspace/shared';
+import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import { exerciseDisplayLabel } from '@/utils/exerciseDisplayLabels';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
@@ -133,12 +133,8 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
   // A bodyweight set's weight is added (+) or assisting (−).
   const isBodyweight = entryModality === 'bodyweight_reps';
 
-  const setsDuration = setsDurationMinutes(exerciseEntry.sets);
-  // Sets carry their own timers (planks, holds, rest). When those sum to 0
-  // (e.g. pure rep-based sets synced from Hevy), fall back to the entry-level
-  // duration_minutes so the workout's session time still surfaces.
   const durationDisplay = formatMinutesToHHMM(
-    setsDuration > 0 ? setsDuration : exerciseEntry.duration_minutes || 0
+    entryDurationMinutes(exerciseEntry)
   );
 
   const caloriesDisplay = `${Math.round(convertEnergy(entryCaloriesCounted(exerciseEntry), 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`;
@@ -284,6 +280,33 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
               <span className="text-orange-600 dark:text-orange-400 font-medium">
                 {caloriesDisplay}
               </span>
+              {exerciseEntry.calorie_counted === false && (
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-gray-500 dark:text-gray-400 cursor-help"
+                        aria-label={t(
+                          'exerciseCard.calorieBurnExcluded.tooltip',
+                          'Excluded from daily burn because it overlaps with another workout.'
+                        )}
+                      >
+                        <Info className="w-3 h-3" />
+                        {t(
+                          'exerciseCard.calorieBurnExcluded.badge',
+                          'Not counted'
+                        )}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {t(
+                        'exerciseCard.calorieBurnExcluded.tooltip',
+                        'Excluded from daily burn (overlaps with wearable workout)'
+                      )}
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              )}
               {hasSets && (
                 <>
                   <span className="text-gray-300 dark:text-gray-600">·</span>
@@ -336,6 +359,12 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
                 parts.push(formatSetDistance(set.distance));
               if (Number.isFinite(set.rpe)) parts.push(`RPE ${set.rpe}`);
               if (Number.isFinite(set.rir)) parts.push(`RIR ${set.rir}`);
+              if (set.side)
+                parts.push(
+                  set.side === 'left'
+                    ? t('workout.side.leftShort', 'L')
+                    : t('workout.side.rightShort', 'R')
+                );
               if (parts.length === 0) return null;
               return (
                 <span

@@ -1,5 +1,10 @@
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
 import type { ExerciseActivityQueryItem } from '@workspace/shared';
 
@@ -8,6 +13,10 @@ import { useCardioSessionDetail } from '../../src/hooks/useCardioSessionDetail';
 import { shareRouteAsGpx } from '../../src/services/gpxExport';
 import { saveActivityAsRoute } from '../../src/services/routeService';
 import { initializeI18n } from '../../src/localization/i18n';
+import {
+  __resetAppPreferencesStoreForTests,
+  useAppPreferencesStore,
+} from '../../src/stores/appPreferencesStore';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
 const mockGetQueryData = jest.fn();
@@ -39,9 +48,37 @@ jest.mock('../../src/components/recording/ProgramWorkoutBadge', () => ({
   __esModule: true,
   default: () => null,
 }));
+jest.mock('../../src/hooks/useBestEfforts', () => ({
+  useBestEfforts: () => ({
+    efforts: [
+      {
+        id: '1k',
+        distanceMeters: 1000,
+        seconds: 250,
+        activityId: 'run-1',
+        activityName: 'Morning Run',
+        achievedAt: '2026-09-26',
+        startMeters: 0,
+        endMeters: 1000,
+      },
+    ],
+    runsAnalyzed: 1,
+    truncated: false,
+    isLoading: false,
+    isError: false,
+  }),
+}));
 const mockTemperatureUnit = jest.fn(() => 'celsius');
 jest.mock('../../src/hooks/useTemperatureUnit', () => ({
   useTemperatureUnit: () => mockTemperatureUnit(),
+}));
+const mockPowerCurve = jest.fn((_enabled: boolean) => ({
+  data: undefined as unknown,
+  isLoading: false,
+  isError: false,
+}));
+jest.mock('../../src/hooks/usePowerCurve', () => ({
+  usePowerCurve: (enabled: boolean) => mockPowerCurve(enabled),
 }));
 jest.mock('../../src/hooks/useCardioSessionDetail', () => ({
   useCardioSessionDetail: jest.fn(),
@@ -59,9 +96,9 @@ jest.mock('../../src/components/ActiveWorkoutBar', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+// Each variable resolves to its own name, so a test can tell the charts apart.
 jest.mock('uniwind', () => ({
-  useCSSVariable: (keys: string | string[]) =>
-    Array.isArray(keys) ? keys.map(() => '#111827') : '#111827',
+  useCSSVariable: (keys: string | string[]) => keys,
   useUniwind: () => ({ theme: 'light' }),
 }));
 // The shoe picker reads the shoe list and the entry; it has its own tests.
@@ -111,6 +148,33 @@ jest.mock('../../src/components/exerciseStats/PaceChart', () => {
     __esModule: true,
     default: ({ data }: { data: unknown[] }) => (
       <View testID="pace-chart" accessibilityHint={String(data.length)} />
+    ),
+  };
+});
+
+jest.mock('../../src/components/exerciseStats/ActivityMetricChart', () => {
+  const { View, Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({
+      primary,
+      overlay,
+      x,
+      xAxisCaption,
+    }: {
+      primary: { label: string; values: (number | null)[] };
+      overlay?: { label: string } | null;
+      x: number[];
+      xAxisCaption: string;
+    }) => (
+      <View
+        testID={`metric-chart-${primary.label}`}
+        accessibilityHint={primary.values.join(',')}
+        accessibilityLabel={overlay ? `overlay ${overlay.label}` : 'no overlay'}
+        accessibilityValue={{ text: x.join(',') }}
+      >
+        <Text>{xAxisCaption}</Text>
+      </View>
     ),
   };
 });
@@ -168,6 +232,74 @@ describe('CardioSessionScreen', () => {
     await initializeI18n('en');
   });
 
+  describe('power curve', () => {
+    // Two minutes of riding: 600 W for 10 s, then 200 W.
+    const powerRoute = Array.from({ length: 121 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i)).toISOString(),
+      lat: 51.5 + i / 20_000,
+      lon: -0.1,
+      power: i < 10 ? 600 : 200,
+    }));
+    const RIDE = { ...SESSION, id: 'ride-1', exerciseName: 'Evening Ride' };
+    const best = (watts: number, activityId: string) => ({
+      watts,
+      activityId,
+      activityName: 'A ride',
+      entryDate: '2026-09-01',
+    });
+
+    it("sets a ride's power against the recent bests", () => {
+      mockPowerCurve.mockReturnValue({
+        data: {
+          durations: [5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600],
+          days: 90,
+          recent: [
+            best(600, 'ride-1'),
+            null,
+            null,
+            best(320, 'ride-0'),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+          ],
+          allTime: [],
+          recentRides: 3,
+          totalRides: 3,
+        },
+        isLoading: false,
+        isError: false,
+      });
+      mockDetail.mockReturnValue(detail({ route: powerRoute }));
+      const screen = render(<CardioSessionScreen {...props(RIDE)} />);
+      expect(mockPowerCurve).toHaveBeenLastCalledWith(true);
+      const sprint = within(screen.getByTestId('ride-power-row-5'));
+      expect(sprint.getByText('600 W')).toBeTruthy();
+      expect(sprint.getByText('Best in 90 days')).toBeTruthy();
+      const minute = within(screen.getByTestId('ride-power-row-60'));
+      // 50 s at 200 W after the 10 s sprint.
+      expect(minute.getByText('267 W')).toBeTruthy();
+      expect(minute.getByText('Best 320 W')).toBeTruthy();
+      // The ride is two minutes long: no 5 or 20 minute row.
+      expect(screen.queryByTestId('ride-power-row-300')).toBeNull();
+    });
+
+    it('leaves a run, or a ride without power, without one', () => {
+      mockDetail.mockReturnValue(detail({ route: powerRoute }));
+      const run = render(<CardioSessionScreen {...props()} />);
+      expect(run.queryByTestId('ride-power-curve')).toBeNull();
+      expect(mockPowerCurve).toHaveBeenLastCalledWith(false);
+
+      mockDetail.mockReturnValue(
+        detail({ route: powerRoute.map(({ power: _power, ...p }) => p) })
+      );
+      const ride = render(<CardioSessionScreen {...props(RIDE)} />);
+      expect(ride.queryByTestId('ride-power-curve')).toBeNull();
+    });
+  });
+
   it('draws pace over distance for a route with enough movement', () => {
     // 4 m/s for 5 minutes, a fix every 10 s.
     const route = Array.from({ length: 31 }, (_, i) => ({
@@ -178,8 +310,54 @@ describe('CardioSessionScreen', () => {
     mockDetail.mockReturnValue(detail({ route }));
     const screen = render(<CardioSessionScreen {...props()} />);
     expect(screen.getAllByText('Pace').length).toBeGreaterThan(1);
-    expect(screen.getByTestId('pace-chart')).toBeTruthy();
+    // The track has pace, so it draws on the shared axis, not the old chart.
+    expect(screen.getByTestId('metric-chart-Pace')).toBeTruthy();
+    expect(screen.queryByTestId('pace-chart')).toBeNull();
     expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
+  });
+
+  it('shows the fastest kilometre of a run and marks it as the best ever', () => {
+    // 4 m/s for 20 minutes, a fix every 10 s: 4800 m.
+    const route = Array.from({ length: 121 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i * 10)).toISOString(),
+      lat: 51.5 + (i * 40) / 111_194.9,
+      lon: -0.1,
+    }));
+    mockDetail.mockReturnValue(detail({ route }));
+    const screen = render(<CardioSessionScreen {...props()} />);
+    expect(screen.getByText('Fastest stretches in this run')).toBeTruthy();
+    expect(screen.getByText('Fastest 1 km')).toBeTruthy();
+    expect(screen.getByText('Your best ever')).toBeTruthy();
+  });
+
+  it('leaves the best efforts out for an indoor run, whose distance is a pedometer estimate', () => {
+    // 2.2 m/s for 30 minutes, a row every 10 s, and no route.
+    const distanceSeries = Array.from({ length: 181 }, (_, i) => [
+      i * 10,
+      i * 10 * 2.2,
+    ]);
+    mockDetail.mockReturnValue(detail({ route: [], distanceSeries }));
+    const screen = render(<CardioSessionScreen {...props()} />);
+    expect(screen.queryByTestId('run-best-efforts')).toBeNull();
+    expect(screen.queryByText('Your best ever')).toBeNull();
+    expect(screen.getByTestId('pace-chart')).toBeTruthy();
+  });
+
+  it('leaves the best efforts out for a ride', () => {
+    const route = Array.from({ length: 121 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i * 10)).toISOString(),
+      lat: 51.5 + (i * 40) / 111_194.9,
+      lon: -0.1,
+    }));
+    mockDetail.mockReturnValue(detail({ route }));
+    const ride = {
+      ...SESSION,
+      id: 'ride-1',
+      exerciseName: 'Bike Ride',
+      category: 'cycling',
+    } as ExerciseActivityQueryItem;
+    const screen = render(<CardioSessionScreen {...props(ride)} />);
+    expect(screen.queryByTestId('run-best-efforts')).toBeNull();
   });
 
   it('shows the notes card for the entry, synced workouts included (#3467)', () => {
@@ -378,6 +556,185 @@ describe('CardioSessionScreen', () => {
       const screen = render(<CardioSessionScreen {...props(STAIRS)} />);
 
       expect(screen.queryByText('Weather')).toBeNull();
+    });
+  });
+
+  describe('telemetry charts', () => {
+    beforeEach(() => {
+      __resetAppPreferencesStoreForTests();
+    });
+
+    // A minute of running with a reading every 10 s: climbing 2 m a step,
+    // cadence 170-175 and power 240-290.
+    const telemetryRoute = Array.from({ length: 7 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i * 10)).toISOString(),
+      lat: 51.5 + (i * 40) / 111_194.9,
+      lon: -0.1,
+      alt: 100 + i * 2,
+      cad: 170 + (i % 2) * 5,
+      power: 240 + (i * 50) / 6,
+    }));
+    const RIDE = { ...SESSION, id: 'ride-1', exerciseName: 'Evening Ride' };
+
+    it('draws elevation, cadence and power from the track', () => {
+      mockDetail.mockReturnValue(detail({ route: telemetryRoute }));
+      const screen = render(<CardioSessionScreen {...props()} />);
+
+      expect(screen.getByText('Low 100 m')).toBeTruthy();
+      expect(screen.getByText('High 112 m')).toBeTruthy();
+      expect(
+        screen.getByTestId('metric-chart-Elevation').props.accessibilityHint
+      ).toBe('100,102,104,106,108,110,112');
+      expect(screen.getByText('Avg 172 spm')).toBeTruthy();
+      expect(screen.getByText('Max 175 spm')).toBeTruthy();
+      expect(screen.getByTestId('metric-chart-Cadence')).toBeTruthy();
+      expect(screen.getByText('Avg 265 W')).toBeTruthy();
+      expect(screen.getByText('Max 290 W')).toBeTruthy();
+      expect(screen.getByTestId('metric-chart-Power')).toBeTruthy();
+      // No heart rate on the track: the stored-sample chart stays.
+      expect(screen.getByTestId('heart-rate-chart')).toBeTruthy();
+    });
+
+    it('shows elevation in feet with the miles setting', () => {
+      mockDetail.mockReturnValue(detail({ route: telemetryRoute }));
+      const base = props();
+      const screen = render(
+        <CardioSessionScreen
+          {...base}
+          route={{
+            ...base.route,
+            params: { ...base.route.params, distanceUnit: 'miles' },
+          }}
+        />
+      );
+      expect(screen.getByText('Low 328 ft')).toBeTruthy();
+      expect(screen.getByText('High 367 ft')).toBeTruthy();
+    });
+
+    it('leaves the charts out when the track has no such readings', () => {
+      mockDetail.mockReturnValue(detail());
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(screen.queryByText('Elevation')).toBeNull();
+      expect(screen.queryByText('Cadence')).toBeNull();
+      expect(screen.queryByText('Power')).toBeNull();
+      expect(screen.queryByTestId(/^metric-chart/)).toBeNull();
+      expect(screen.queryByTestId('activity-chart-x-axis')).toBeNull();
+    });
+
+    it('lays a chosen metric over a chart and remembers it for the sport', () => {
+      mockDetail.mockReturnValue(detail({ route: telemetryRoute }));
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(
+        screen.getByTestId('metric-chart-Elevation').props.accessibilityLabel
+      ).toBe('no overlay');
+
+      fireEvent.press(screen.getByTestId('overlay-button-elevation'));
+      // Only the other metrics this session has are offered.
+      expect(screen.getByTestId('overlay-choice-elevation-none')).toBeTruthy();
+      expect(screen.getByTestId('overlay-choice-elevation-pace')).toBeTruthy();
+      expect(
+        screen.queryByTestId('overlay-choice-elevation-elevation')
+      ).toBeNull();
+      expect(
+        screen.queryByTestId('overlay-choice-elevation-heartRate')
+      ).toBeNull();
+      fireEvent.press(screen.getByTestId('overlay-choice-elevation-cadence'));
+
+      expect(
+        screen.getByTestId('metric-chart-Elevation').props.accessibilityLabel
+      ).toBe('overlay Cadence');
+      expect(screen.getByText('Overlay: Cadence')).toBeTruthy();
+      expect(screen.queryByTestId('overlay-choice-elevation-none')).toBeNull();
+      expect(useAppPreferencesStore.getState().activityChartOverlays).toEqual({
+        running: { elevation: 'cadence' },
+      });
+
+      // Another run opens with the same overlay; a ride does not.
+      screen.unmount();
+      const run = render(<CardioSessionScreen {...props()} />);
+      expect(
+        run.getByTestId('metric-chart-Elevation').props.accessibilityLabel
+      ).toBe('overlay Cadence');
+      run.unmount();
+      const ride = render(<CardioSessionScreen {...props(RIDE)} />);
+      expect(
+        ride.getByTestId('metric-chart-Elevation').props.accessibilityLabel
+      ).toBe('no overlay');
+    });
+
+    it('clears an overlay with None', () => {
+      useAppPreferencesStore
+        .getState()
+        .setActivityChartOverlay('running', 'power', 'elevation');
+      mockDetail.mockReturnValue(detail({ route: telemetryRoute }));
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(
+        screen.getByTestId('metric-chart-Power').props.accessibilityLabel
+      ).toBe('overlay Elevation');
+
+      fireEvent.press(screen.getByTestId('overlay-button-power'));
+      fireEvent.press(screen.getByTestId('overlay-choice-power-none'));
+      expect(
+        screen.getByTestId('metric-chart-Power').props.accessibilityLabel
+      ).toBe('no overlay');
+      expect(useAppPreferencesStore.getState().activityChartOverlays).toEqual(
+        {}
+      );
+    });
+
+    it('ignores a remembered overlay this session has no data for', () => {
+      useAppPreferencesStore
+        .getState()
+        .setActivityChartOverlay('running', 'power', 'heartRate');
+      mockDetail.mockReturnValue(detail({ route: telemetryRoute }));
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(
+        screen.getByTestId('metric-chart-Power').props.accessibilityLabel
+      ).toBe('no overlay');
+      expect(screen.getAllByText('Add overlay').length).toBeGreaterThan(0);
+    });
+
+    it('switches every chart between time and distance and remembers it', () => {
+      mockDetail.mockReturnValue(detail({ route: telemetryRoute }));
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(screen.getAllByText('Minutes from start').length).toBeGreaterThan(
+        2
+      );
+      expect(
+        screen.getByTestId('metric-chart-Power').props.accessibilityValue.text
+      ).toBe([0, 10, 20, 30, 40, 50, 60].map((sec) => sec / 60).join(','));
+
+      fireEvent.press(
+        within(screen.getByTestId('activity-chart-x-axis')).getByText(
+          'Distance'
+        )
+      );
+      expect(screen.queryByText('Minutes from start')).toBeNull();
+      expect(
+        screen.getAllByText('Kilometers from start').length
+      ).toBeGreaterThan(2);
+      const x = screen
+        .getByTestId('metric-chart-Power')
+        .props.accessibilityValue.text.split(',')
+        .map(Number);
+      expect(x[0]).toBe(0);
+      expect(x[6]).toBeCloseTo(0.24, 2);
+      expect(useAppPreferencesStore.getState().activityChartXAxis).toBe(
+        'distance'
+      );
+    });
+
+    it('offers no distance axis when the track has no distance', () => {
+      const indoor = telemetryRoute.map(({ lat: _lat, lon: _lon, ...p }) => p);
+      useAppPreferencesStore.getState().setActivityChartXAxis('distance');
+      mockDetail.mockReturnValue(
+        detail({ route: indoor as unknown as Detail['route'] })
+      );
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(screen.queryByTestId('activity-chart-x-axis')).toBeNull();
+      expect(screen.getAllByText('Minutes from start').length).toBeGreaterThan(
+        1
+      );
     });
   });
 

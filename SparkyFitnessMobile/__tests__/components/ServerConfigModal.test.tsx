@@ -34,6 +34,7 @@ jest.mock('../../src/services/api/authService', () => ({
   loginWithOidc: jest.fn(),
   loginWithPasskey: jest.fn(),
   notifyIdentityChanged: jest.fn(),
+  requestPasswordReset: jest.fn(),
 }));
 
 jest.mock('../../src/services/storage', () => ({
@@ -195,6 +196,30 @@ describe('ServerConfigModal', () => {
       expect(result.getByText('API Key')).toBeTruthy();
       expect(result.getByText('Connect')).toBeTruthy();
       expect(result.getByLabelText('Close')).toBeTruthy();
+    });
+
+    it('shows Forgot password? under the password when email sign-in is enabled', async () => {
+      const result = renderModal();
+      await waitForForm(result);
+      await enterUrl(result);
+
+      expect(result.getByText('Forgot password?')).toBeTruthy();
+    });
+
+    it('leaves out Forgot password? when email sign-in is disabled', async () => {
+      mockFetchAuthSettings.mockResolvedValue({
+        ...emailAuthSettings,
+        email: { enabled: false },
+      });
+      const result = renderModal();
+      await waitForForm(result);
+      fireEvent.changeText(
+        result.getByPlaceholderText(URL_PLACEHOLDER),
+        'https://my-server.com'
+      );
+      await flushDebounce();
+
+      expect(result.queryByText('Forgot password?')).toBeNull();
     });
 
     it('echoes the unfocused URL value as plain text', async () => {

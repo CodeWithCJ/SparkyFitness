@@ -20,6 +20,21 @@ import { isIgnoredEquipment, normalizeEquipment } from './exerciseTaxonomy.ts';
  *   entries with at most one set and fall back to a duration-style set
  *   table for multi-set entries
  */
+/** Sets one exercise entry request may carry. */
+export const EXERCISE_ENTRY_MAX_SETS = 200;
+/** Activity detail rows one exercise entry request may carry. */
+export const EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS = 100;
+/** Exercises one grouped workout session request may carry. */
+export const EXERCISE_SESSION_MAX_EXERCISES = 100;
+/** Sets one grouped workout session request may carry across all exercises. */
+export const WORKOUT_SESSION_MAX_TOTAL_SETS = 2000;
+/** Planned sets one workout-plan request may carry in all. */
+export const WORKOUT_PLAN_MAX_TOTAL_SETS = 2000;
+/** Planned sets one workout-preset request may carry in all. */
+export const WORKOUT_PRESET_MAX_TOTAL_SETS = 2000;
+/** Sets a prefill workout plan may generate across its date range. */
+export const WORKOUT_PLAN_MAX_GENERATED_SETS = 20000;
+
 export const EXERCISE_MODALITIES = [
   'weight_reps',
   'reps_only',
@@ -36,6 +51,37 @@ export function isExerciseModality(value: unknown): value is ExerciseModality {
   return (
     typeof value === 'string' &&
     (EXERCISE_MODALITIES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * How an exercise's logged weight and reps turn into volume (issue #3157).
+ * Only volume is affected: the weight stays as logged, and estimated 1RM and
+ * weight PRs keep the logging convention.
+ * - total: the logged weight is the whole external load and the reps are the
+ *   total (a barbell, one dumbbell for a goblet squat). The default.
+ * - per_hand: the logged weight is one of two dumbbells, so the set moved
+ *   twice that.
+ * - per_side: reps are for each side. A set logged once with no side did both
+ *   sides, so its reps count twice; a set marked left or right counts once,
+ *   so logging the two sides separately is not double counted.
+ */
+export const EXERCISE_LOAD_CONVENTIONS = [
+  'total',
+  'per_hand',
+  'per_side',
+] as const;
+
+export type ExerciseLoadConvention = (typeof EXERCISE_LOAD_CONVENTIONS)[number];
+
+export const DEFAULT_EXERCISE_LOAD_CONVENTION: ExerciseLoadConvention = 'total';
+
+export function isExerciseLoadConvention(
+  value: unknown
+): value is ExerciseLoadConvention {
+  return (
+    typeof value === 'string' &&
+    (EXERCISE_LOAD_CONVENTIONS as readonly string[]).includes(value)
   );
 }
 
@@ -88,14 +134,50 @@ export function isBodyweightModality(modality: ExerciseModality): boolean {
  * anything. An unrecognised name is not blank, so it keeps the exercise on
  * ordinary weight. A bench is an ignored accessory and does not.
  */
+const DURATION_HOLD_NAME_RE =
+  /\b(planks?|wall sit|hollow(?:\s+body)?\s+hold|superman\s+hold|dead\s+hang|l-sit|bridge\s+hold|isometric)\b/i;
+const DYNAMIC_PLANK_RE =
+  /\b(plank\s+(?:jack|jacks|row|rows|tap|taps|shoulder|push|to|walk|hop|hops|twist|up|ups|reach))\b/i;
+
+export function isDurationHoldExerciseName(
+  name: string | null | undefined
+): boolean {
+  if (!name) return false;
+  if (DYNAMIC_PLANK_RE.test(name)) return false;
+  return DURATION_HOLD_NAME_RE.test(name);
+}
+
+export const MOBILITY_EXERCISE_CATEGORIES = [
+  'mobility',
+  'stretching',
+  'flexibility',
+  'yoga',
+  'pilates',
+  'cooldown',
+] as const;
+
+export function isMobilityExerciseCategory(
+  category: string | null | undefined
+): boolean {
+  const normalized = category?.trim().toLowerCase();
+  return MOBILITY_EXERCISE_CATEGORIES.some((value) => value === normalized);
+}
+
 export function deriveExerciseModality(
   category: string | null | undefined,
-  equipment?: readonly (string | null | undefined)[] | string | null
+  equipment?: readonly (string | null | undefined)[] | string | null,
+  name?: string | null
 ): ExerciseModality {
   const normalized = category?.trim().toLowerCase();
   if (normalized === 'cardio') return 'duration_distance';
-  if (normalized === 'isometric' || normalized === 'isometrics')
+  if (
+    isMobilityExerciseCategory(normalized) ||
+    normalized === 'isometric' ||
+    normalized === 'isometrics' ||
+    isDurationHoldExerciseName(name)
+  ) {
     return 'duration';
+  }
   if (isBodyweightOnlyEquipment(equipment)) return 'bodyweight_reps';
   return 'weight_reps';
 }
@@ -126,11 +208,12 @@ function isBodyweightOnlyEquipment(
 export function resolveExerciseModality(
   modality: string | null | undefined,
   category: string | null | undefined,
-  equipment?: readonly (string | null | undefined)[] | string | null
+  equipment?: readonly (string | null | undefined)[] | string | null,
+  name?: string | null
 ): ExerciseModality {
   return isExerciseModality(modality)
     ? modality
-    : deriveExerciseModality(category, equipment);
+    : deriveExerciseModality(category, equipment, name);
 }
 
 // Workout sources that support nested exercise editing after creation.

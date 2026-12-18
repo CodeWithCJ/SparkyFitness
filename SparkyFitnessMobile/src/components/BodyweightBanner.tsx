@@ -23,7 +23,7 @@ function BodyweightBanner({ bodyWeightKg, weightUnit }: BodyweightBannerProps) {
   const unitLabel =
     weightUnit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
-      : t('workout.lbs', { defaultValue: 'lbs' });
+      : t('workout.lbs', { defaultValue: 'lb' });
   return (
     <View
       className="mx-1 mb-1 flex-row items-start gap-2 rounded-lg bg-surface-secondary px-3 py-2"

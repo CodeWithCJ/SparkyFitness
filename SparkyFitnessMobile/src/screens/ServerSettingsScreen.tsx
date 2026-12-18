@@ -446,6 +446,20 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
           />
         )}
 
+        {/* Shown whether or not email & password login is enabled: the server
+            accepts a password change from a session either way, but refuses
+            account-level actions from API keys. */}
+        {isConnected && activeConfig?.authType === 'session' && (
+          <SettingsRow
+            icon="lock-closed"
+            title={t('changePassword.title', {
+              defaultValue: 'Change password',
+            })}
+            onPress={() => navigation.navigate('ChangePassword')}
+            iconColor={accentPrimary}
+          />
+        )}
+
         {otherConfigs.length > 0 && (
           <>
             <Text className="text-text-secondary text-xs font-semibold uppercase px-2 mb-2">

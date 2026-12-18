@@ -11,6 +11,8 @@ import { CHART_SCALE_MODES } from '../../constants/chartConstants.ts';
 import { MAX_GOAL_MODE_WEEKLY_CHANGE_KG } from '../../utils/calorieCalculations.ts';
 import { HR_ZONE_METHODS } from '../../utils/heartRateZones.ts';
 import { GLUCOSE_UNITS } from '../../constants/bloodGlucose.ts';
+import { CARB_DISPLAY_BASES } from '../../utils/carbBasis.ts';
+import { FOOD_SERVING_UNITS } from '../../utils/foodServingUnit.ts';
 import { TEMPERATURE_UNITS } from '../../utils/temperatureUnit.ts';
 import {
   BAC_DISPLAY_UNITS,
@@ -18,6 +20,7 @@ import {
   BAC_ELIMINATION_RATE_RANGE,
 } from '../../nutrients/alcoholKinetics.ts';
 import { featureChoicesSchema } from '../../features/optionalFeatures.ts';
+import { FRONT_OF_PACK_REGIONS } from '../../nutrients/foodHealthScore.ts';
 import {
   MAX_WEIGHT_TREND_EMA_ALPHA,
   MIN_WEIGHT_TREND_EMA_ALPHA,
@@ -27,6 +30,15 @@ import {
   FOOD_QUANTITY_MODES,
   NUTRIENT_DISPLAY_MODES,
 } from '../../constants/foodLoggingPreferences.ts';
+import {
+  EXERCISE_MACRO_SPLIT_MODES,
+  isValidExerciseMacroSplit,
+} from '../../utils/exerciseMacroSplit.ts';
+import {
+  BREASTFEEDING_KCAL_OVERRIDE_MAX,
+  BREASTFEEDING_MODES,
+} from '../../utils/lactationEnergy.ts';
+import { CALORIE_BURN_DEDUP_MODES } from '../../utils/calorieBurnDeduplication.ts';
 
 export const SUPPORTED_TIME_FORMATS = ['HH:mm', 'h:mm A', 'h:mm a'] as const;
 export const SUPPORTED_DATE_FORMATS = [
@@ -51,6 +63,21 @@ const calorieCyclingOffsetsSchema = z
       .max(CALORIE_CYCLING_MAX_OFFSET)
   )
   .length(7);
+
+/** Exercise calorie split (#1955): protein, carbs, fat percentages. */
+const exerciseMacroSplitSchema = z
+  .array(z.number().int().min(0).max(100))
+  .length(3)
+  .refine(isValidExerciseMacroSplit, 'The split must add up to 100.');
+
+/** Breastfeeding (#1929). The birth date is a YYYY-MM-DD calendar day. */
+const breastfeedingBirthDateSchema = z.iso.date().nullable();
+const breastfeedingKcalOverrideSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(BREASTFEEDING_KCAL_OVERRIDE_MAX)
+  .nullable();
 
 const weeklyWeightChangeSchema = z
   .number()
@@ -83,6 +110,8 @@ export const userPreferencesSchema = z.object({
   body_fat_algorithm: z.string(),
   include_bmr_in_net_calories: z.boolean(),
   show_net_carbs: z.boolean(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean(),
   default_distance_unit: z.string(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
@@ -121,12 +150,20 @@ export const userPreferencesSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema,
+  exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES),
+  exercise_macro_split: exerciseMacroSplitSchema,
+  // Off by default (#2613): only explicit opt-in suppresses overlapping burns.
+  calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES),
+  breastfeeding_mode: z.enum(BREASTFEEDING_MODES),
+  breastfeeding_baby_birth_date: breastfeedingBirthDateSchema,
+  breastfeeding_kcal_override: breastfeedingKcalOverrideSchema,
   calorie_safety_floor_value: z
     .number()
     .int()
     .min(MIN_CALORIE_SAFETY_FLOOR)
     .max(MAX_CALORIE_SAFETY_FLOOR),
   chart_scale_mode: z.enum(CHART_SCALE_MODES),
+  front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS),
   // Manually added (#1560; ts-to-zod precedent: UserWaterContainers.zod.ts).
   adaptive_workout_suggestions: z.boolean(),
   intervals_push_nutrition: z.boolean(),
@@ -206,6 +243,8 @@ export const userPreferencesInitializerSchema = z.object({
   body_fat_algorithm: z.string().optional(),
   include_bmr_in_net_calories: z.boolean().optional(),
   show_net_carbs: z.boolean().optional(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean().optional(),
   default_distance_unit: z.string().optional(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
@@ -251,6 +290,12 @@ export const userPreferencesInitializerSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES).optional(),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES).optional(),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema.optional(),
+  exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES).optional(),
+  exercise_macro_split: exerciseMacroSplitSchema.optional(),
+  calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES).optional(),
+  breastfeeding_mode: z.enum(BREASTFEEDING_MODES).optional(),
+  breastfeeding_baby_birth_date: breastfeedingBirthDateSchema.optional(),
+  breastfeeding_kcal_override: breastfeedingKcalOverrideSchema.optional(),
   calorie_safety_floor_value: z
     .number()
     .int()
@@ -260,6 +305,7 @@ export const userPreferencesInitializerSchema = z.object({
   chart_scale_mode: z.enum(CHART_SCALE_MODES).optional(),
   adaptive_workout_suggestions: z.boolean().optional(),
   intervals_push_nutrition: z.boolean().optional(),
+  front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS).optional(),
   measurement_decimal_places: z.number().int().min(0).optional(),
   use_external_bmr: z.boolean().optional(),
   use_move_ring_active_calories: z.boolean().optional(),
@@ -329,6 +375,8 @@ export const userPreferencesMutatorSchema = z.object({
   body_fat_algorithm: z.string().optional(),
   include_bmr_in_net_calories: z.boolean().optional(),
   show_net_carbs: z.boolean().optional(),
+  carb_display_basis: z.enum(CARB_DISPLAY_BASES).optional(),
+  default_food_serving_unit: z.enum(FOOD_SERVING_UNITS).optional(),
   food_search_all_providers_default: z.boolean().optional(),
   default_distance_unit: z.string().optional(),
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
@@ -374,6 +422,12 @@ export const userPreferencesMutatorSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES).optional(),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES).optional(),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema.optional(),
+  exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES).optional(),
+  exercise_macro_split: exerciseMacroSplitSchema.optional(),
+  calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES).optional(),
+  breastfeeding_mode: z.enum(BREASTFEEDING_MODES).optional(),
+  breastfeeding_baby_birth_date: breastfeedingBirthDateSchema.optional(),
+  breastfeeding_kcal_override: breastfeedingKcalOverrideSchema.optional(),
   calorie_safety_floor_value: z
     .number()
     .int()
@@ -383,6 +437,7 @@ export const userPreferencesMutatorSchema = z.object({
   chart_scale_mode: z.enum(CHART_SCALE_MODES).optional(),
   adaptive_workout_suggestions: z.boolean().optional(),
   intervals_push_nutrition: z.boolean().optional(),
+  front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS).optional(),
   measurement_decimal_places: z.number().int().min(0).optional(),
   use_external_bmr: z.boolean().optional(),
   use_move_ring_active_calories: z.boolean().optional(),

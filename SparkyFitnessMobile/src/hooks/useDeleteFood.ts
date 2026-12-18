@@ -9,6 +9,7 @@ import {
   type FoodDeletionImpact,
 } from '../services/api/foodsApi';
 import {
+  customReportDataQueryKeyRoot,
   dailySummaryRootQueryKey,
   favoritesQueryKey,
   foodVariantsQueryKey,
@@ -56,6 +57,8 @@ export function useDeleteFood({ foodId, onSuccess }: UseDeleteFoodOptions) {
     queryClient.invalidateQueries({ queryKey: mealsQueryKey });
     queryClient.invalidateQueries({ queryKey: mealPlansQueryKey });
     queryClient.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
+    // A delete that purges history changes what pinned custom charts plot.
+    queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot });
     void invalidateIntakeKinetics(queryClient);
   };
 

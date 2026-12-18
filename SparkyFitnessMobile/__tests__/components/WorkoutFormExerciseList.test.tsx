@@ -82,6 +82,10 @@ jest.mock('../../src/components/ActiveWorkoutExerciseCard', () => {
               hasLongPressSet: !!props.onLongPressSet,
               hasCommitExerciseNote: !!props.onCommitExerciseNote,
               hasRegisterAccessoryHandle: !!props.onRegisterAccessoryHandle,
+              weightUnit: props.weightUnit,
+              distanceUnit: props.distanceUnit,
+              unitSwitched: props.unitSwitched ?? null,
+              canSwitchUnit: !!props.onSwitchUnit,
             })}
           </Text>
           <Pressable
@@ -141,6 +145,10 @@ jest.mock('../../src/components/ActiveWorkoutExerciseCard', () => {
             onPress={() =>
               props.onEditFieldChange?.(firstSetId, 'weight', '105.5')
             }
+          />
+          <Pressable
+            testID={`card-${id}-switch-weight`}
+            onPress={() => props.onSwitchUnit?.('weight')}
           />
           <Pressable
             testID={`card-${id}-delete-set`}
@@ -965,6 +973,75 @@ describe('WorkoutFormExerciseList', () => {
     // When superset member rest is applied, use setExerciseRest regardless of matching sets
     mockRestSheet.onApply?.([{ setId: 'b-s1', seconds: 120 }]);
     expect(utils.callbacks.setExerciseRest).toHaveBeenCalledWith('b', 120);
+  });
+
+  describe('workout-wide unit switch (#4049)', () => {
+    const info = (utils: ReturnType<typeof renderList>, id: string) =>
+      JSON.parse(utils.getByTestId(`card-${id}-info`).props.children as string);
+
+    it('shows each exercise in the unit its draft carries', () => {
+      const utils = renderList(
+        [makeExercise('a', { weightUnit: 'lbs' }), makeExercise('b')],
+        { switchExerciseUnit: jest.fn() }
+      );
+      expect(info(utils, 'a')).toMatchObject({
+        weightUnit: 'lbs',
+        unitSwitched: { weight: true, distance: false },
+      });
+      expect(info(utils, 'b')).toMatchObject({
+        weightUnit: 'kg',
+        unitSwitched: { weight: false, distance: false },
+      });
+    });
+
+    it('asks to switch one exercise with the account preference', () => {
+      const switchExerciseUnit = jest.fn();
+      const utils = renderList([makeExercise('a'), makeExercise('b')], {
+        switchExerciseUnit,
+        distanceUnit: 'miles',
+      });
+      fireEvent.press(utils.getByTestId('card-b-switch-weight'));
+      expect(switchExerciseUnit).toHaveBeenCalledWith('b', 'weight', {
+        weight: 'kg',
+        distance: 'miles',
+      });
+    });
+
+    it('offers no switch without a handler', () => {
+      const utils = renderList([makeExercise('a')]);
+      expect(info(utils, 'a').canSwitchUnit).toBe(false);
+    });
+
+    it('writes a prefill commit in the switched unit, not the preference', () => {
+      const utils = renderList(
+        [makeExercise('a', { weightUnit: 'lbs' }), makeExercise('b')],
+        { switchExerciseUnit: jest.fn() }
+      );
+      fireEvent.press(utils.getByTestId('card-a-commit-prefill'));
+      fireEvent.press(utils.getByTestId('card-b-commit-prefill'));
+      expect(utils.callbacks.updateSetField).toHaveBeenCalledWith(
+        'a',
+        'a-s1',
+        'weight',
+        '220.5'
+      );
+      expect(utils.callbacks.updateSetField).toHaveBeenCalledWith(
+        'b',
+        'b-s1',
+        'weight',
+        '100'
+      );
+    });
+
+    it('saves a switched exercise as kg from its lb text', () => {
+      const utils = renderList([
+        makeExercise('a', {
+          weightUnit: 'lbs',
+          sets: [{ clientId: 'a-s1', weight: '135', reps: '5' }],
+        }),
+      ]);
+      expect(info(utils, 'a').weightKg0).toBeCloseTo(61.23, 2);
+    });
   });
 
   describe('commit-field conversion', () => {

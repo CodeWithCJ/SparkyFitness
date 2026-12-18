@@ -4,6 +4,8 @@ import {
   getWaterIntakeLog,
   deleteWaterIntakeLogEntry,
   updateWaterIntakeLogTime,
+  LogWaterIntakeAmountBody,
+  logCustomWaterAmount,
   UpdateWaterPayload,
   updateWaterIntake,
   WaterIntakeLogEntry,
@@ -157,6 +159,60 @@ export const useUpdateWaterIntakeMutation = () => {
           ),
         });
       }
+      if (
+        data &&
+        !Array.isArray(data) &&
+        'removedFoodEntryMealIds' in data &&
+        Array.isArray(data.removedFoodEntryMealIds) &&
+        data.removedFoodEntryMealIds.length > 0
+      ) {
+        toast({
+          title: t(
+            'foodDiary.waterIntake.linkedMealRemovedTitle',
+            'Meal Removed'
+          ),
+          description: t(
+            'foodDiary.waterIntake.linkedMealRemoved',
+            'The linked meal was also removed from your food diary.'
+          ),
+        });
+      }
+    },
+    meta: {
+      successMessage: t(
+        'foodDiary.waterIntake.updated',
+        'Water intake updated'
+      ),
+      errorMessage: t(
+        'foodDiary.waterIntake.updateError',
+        'Failed to save water intake'
+      ),
+    },
+  });
+};
+
+export const useLogCustomWaterAmountMutation = () => {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+  const invalidate = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: ({
+      entry_date,
+      water_ml,
+    }: LogWaterIntakeAmountBody & { user_id: string }) =>
+      logCustomWaterAmount({ entry_date, water_ml }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: waterIntakeKeys.daily(
+          variables.entry_date,
+          variables.user_id
+        ),
+      });
+      queryClient.invalidateQueries({
+        queryKey: waterIntakeKeys.log(variables.entry_date, variables.user_id),
+      });
+      invalidate();
     },
     meta: {
       successMessage: t(

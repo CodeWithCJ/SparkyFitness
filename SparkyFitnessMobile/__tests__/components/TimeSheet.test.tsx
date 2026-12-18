@@ -1,21 +1,45 @@
 import React from 'react';
+import { BackHandler, Platform } from 'react-native';
 import { render, act, fireEvent } from '@testing-library/react-native';
 import TimeSheet, { type TimeSheetRef } from '../../src/components/TimeSheet';
 import { usePreferences } from '../../src/hooks/usePreferences';
 
+const mockModal: {
+  present: jest.Mock;
+  dismiss: jest.Mock;
+  props: {
+    onAnimate?: (from: number, to: number) => void;
+    onChange?: (index: number) => void;
+    onDismiss?: () => void;
+  } | null;
+} = { present: jest.fn(), dismiss: jest.fn(), props: null };
+
 jest.mock('@gorhom/bottom-sheet', () => {
-  const React = require('react');
-  const { View } = require('react-native');
+  const ReactModule: typeof import('react') = require('react');
+  const { View }: typeof import('react-native') = require('react-native');
+  type MockModalProps = React.PropsWithChildren<
+    NonNullable<typeof mockModal.props>
+  >;
   return {
-    BottomSheetModal: React.forwardRef((props: any, ref: any) => {
-      React.useImperativeHandle(ref, () => ({
-        present: jest.fn(),
-        dismiss: jest.fn(),
+    BottomSheetModal: ReactModule.forwardRef<
+      { present: () => void; dismiss: () => void },
+      MockModalProps
+    >((props, ref) => {
+      ReactModule.useEffect(() => {
+        mockModal.props = props;
+      });
+      ReactModule.useImperativeHandle(ref, () => ({
+        present: mockModal.present,
+        dismiss: mockModal.dismiss,
       }));
       return <View testID="bottom-sheet-modal">{props.children}</View>;
     }),
-    BottomSheetView: ({ children }: any) => <View>{children}</View>,
-    BottomSheetScrollView: ({ children }: any) => <View>{children}</View>,
+    BottomSheetView: ({ children }: React.PropsWithChildren) => (
+      <View>{children}</View>
+    ),
+    BottomSheetScrollView: ({ children }: React.PropsWithChildren) => (
+      <View>{children}</View>
+    ),
   };
 });
 
@@ -32,6 +56,7 @@ describe('TimeSheet', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockModal.props = null;
   });
 
   it('uses 24-hour presentation (use12Hours=false) when preferences set time_format to HH:mm', () => {
@@ -152,5 +177,83 @@ describe('TimeSheet', () => {
 
     expect(onSelectTime).toHaveBeenCalledTimes(1);
     expect(onSelectTime).toHaveBeenCalledWith('14:45');
+  });
+
+  it('swallows Android hardware back while open by dismissing the sheet', () => {
+    const osSpy = jest.replaceProperty(Platform, 'OS', 'android');
+    const listeners: (() => boolean)[] = [];
+    const remove = jest.fn();
+    const backSpy = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation(((_event: string, handler: () => boolean) => {
+        listeners.push(handler);
+        return { remove };
+      }) as typeof BackHandler.addEventListener);
+
+    mockedUsePreferences.mockReturnValue({
+      preferences: { time_format: 'HH:mm' },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+
+    const ref = React.createRef<TimeSheetRef>();
+    render(<TimeSheet ref={ref} value="13:30" onSelectTime={jest.fn()} />);
+
+    act(() => {
+      ref.current?.present();
+    });
+    expect(listeners).toHaveLength(0);
+
+    act(() => mockModal.props?.onAnimate?.(-1, 0));
+    expect(listeners).toHaveLength(1);
+
+    expect(listeners[0]()).toBe(true);
+    expect(mockModal.dismiss).toHaveBeenCalledTimes(1);
+
+    // Mid-close transition keeps the sheet open state until terminal onDismiss.
+    act(() => mockModal.props?.onAnimate?.(0, -1));
+    expect(remove).not.toHaveBeenCalled();
+
+    act(() => mockModal.props?.onDismiss?.());
+    expect(remove).toHaveBeenCalled();
+
+    backSpy.mockRestore();
+    osSpy.restore();
+  });
+
+  it('takes Android hardware back when the open reports only onChange', () => {
+    const osSpy = jest.replaceProperty(Platform, 'OS', 'android');
+    const listeners: (() => boolean)[] = [];
+    const backSpy = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation(((_event: string, handler: () => boolean) => {
+        listeners.push(handler);
+        return { remove: jest.fn() };
+      }) as typeof BackHandler.addEventListener);
+
+    mockedUsePreferences.mockReturnValue({
+      preferences: { time_format: 'HH:mm' },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+
+    const ref = React.createRef<TimeSheetRef>();
+    render(<TimeSheet ref={ref} value="13:30" onSelectTime={jest.fn()} />);
+
+    act(() => {
+      ref.current?.present();
+    });
+    act(() => mockModal.props?.onChange?.(0));
+    expect(listeners).toHaveLength(1);
+
+    expect(listeners[0]()).toBe(true);
+    expect(mockModal.dismiss).toHaveBeenCalledTimes(1);
+
+    backSpy.mockRestore();
+    osSpy.restore();
   });
 });

@@ -6,6 +6,7 @@ import {
   CalendarHeart,
   Dumbbell,
   FlaskConical,
+  NotebookPen,
   Pill,
   Syringe,
   Target,
@@ -36,6 +37,7 @@ interface ModuleTabDefinition {
 }
 
 const MODULE_TABS: readonly ModuleTabDefinition[] = [
+  { id: 'journal', path: '/journal', inPlusMenu: true },
   { id: 'checkin', path: '/checkin', inPlusMenu: true },
   { id: 'cycle', path: '/cycle', inPlusMenu: true, feature: 'cycle' },
   {
@@ -59,6 +61,7 @@ const MODULE_TABS: readonly ModuleTabDefinition[] = [
 ];
 
 const TAB_ICONS: Record<WebHideableTabId, LucideIcon> = {
+  journal: NotebookPen,
   checkin: Activity,
   medications: Pill,
   labs: FlaskConical,
@@ -74,6 +77,8 @@ type CycleTabSettings = Pick<SharedCycleSettings, 'mode' | 'discreet_mode'>;
 
 export function webTabLabel(t: TFunction, id: WebHideableTabId): string {
   switch (id) {
+    case 'journal':
+      return t('nav.journal', 'Journal');
     case 'checkin':
       return t('nav.checkin', 'Check-In');
     case 'medications':
@@ -119,11 +124,16 @@ export function choiceFeatureLabel(
     case 'fasting':
       // Its Check-In tab is shared with mood, so it is named like its report.
       return t('reports.fasting.insightsTab', 'Fasting');
+    case 'symptoms':
+      // No module tab: named like its Check-In tab and its Reports pill.
+      return t('checkIn.tabs.symptoms', 'Symptoms');
     case 'mindfulness':
       // No module tab: named like its Check-In tab, its only place.
       return t('checkIn.tabs.mindfulness', 'Mindfulness');
     case 'aiCoaches':
       return t('coaches.settings.title', 'Coaches');
+    case 'nutriScore':
+      return t('settings.features.nutriScore.title', 'Nutri-Score');
   }
 }
 

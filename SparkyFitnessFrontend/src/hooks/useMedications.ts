@@ -6,7 +6,11 @@ import {
 } from '@tanstack/react-query';
 import * as medicationService from '@/api/Medications/medicationService';
 import { reportKeys } from '@/api/keys/reports';
-import { dailyProgressKeys, diaryReportKeys } from '@/api/keys/diary';
+import {
+  dailyCompletenessKeys,
+  dailyProgressKeys,
+  diaryReportKeys,
+} from '@/api/keys/diary';
 import type {
   Medication,
   ListMedicationsOptions,
@@ -49,10 +53,12 @@ const invalidateReports = (queryClient: QueryClient) => {
 
 // A supplement dose contributes its nutrient payload to the day's totals, so logging,
 // editing or undoing one moves the Diary's calories/macros and goal progress just as a
-// food entry does. Medication mutations historically touched only medication + report
-// keys, which left a cached Diary summary showing pre-dose numbers until it went stale.
-// Scoped to the diary summary keys rather than the blanket diary invalidation, since
-// nothing here can affect exercise, water or check-in data.
+// food entry does. Medication and supplement entries also feed the Day completeness
+// pills, so those must refresh too. Medication mutations historically touched only
+// medication + report keys, which left a cached Diary summary showing pre-dose numbers
+// and stale completeness until the 5-minute staleTime elapsed. Scoped to those diary
+// keys rather than the blanket diary invalidation, since nothing here can affect
+// exercise, water or check-in data.
 const invalidateDiaryTotals = (queryClient: QueryClient) => {
   queryClient.invalidateQueries({
     queryKey: dailyProgressKeys.all,
@@ -60,6 +66,10 @@ const invalidateDiaryTotals = (queryClient: QueryClient) => {
   });
   queryClient.invalidateQueries({
     queryKey: diaryReportKeys.nutritionTrends(),
+    refetchType: 'all',
+  });
+  queryClient.invalidateQueries({
+    queryKey: dailyCompletenessKeys.all,
     refetchType: 'all',
   });
 };
@@ -519,10 +529,14 @@ export const useDeletePenMutation = (medId: string) => {
 
 // --- Entries & Adherence Queries & Mutations ------------------------------
 
-export const useMedicationEntries = (opts?: ListMedicationEntriesOptions) =>
+export const useMedicationEntries = (
+  opts?: ListMedicationEntriesOptions,
+  options?: { enabled?: boolean }
+) =>
   useQuery({
     queryKey: medKeys.entries(opts),
     queryFn: () => medicationService.listMedicationEntries(opts),
+    enabled: options?.enabled ?? true,
     meta: {
       errorMessage: i18n.t(
         'hooks.useMedications.failedToLoadLoggedDoses',

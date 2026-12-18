@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NumericInput } from '@/components/NumericInput';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 import { Plus, Camera, RefreshCw, Loader2 } from 'lucide-react';
@@ -26,12 +27,32 @@ import { useActiveAIService } from '@/hooks/AI/useAIServiceSettings';
 import { useUserAiConfigAllowed } from '@/hooks/AI/useUserAiConfigAllowed';
 import { UNIT_GROUPS } from '@/constants/foodForm';
 import { deriveSavedAiUnits } from '@/utils/foodAiUnits';
-import { getConversionFactor, parseNamedFoodPortion } from '@workspace/shared';
+import {
+  canAddFoodUnit,
+  getConversionFactor,
+  NUTRI_SCORE_CATEGORIES,
+  parseNamedFoodPortion,
+  type FoodPortionDefinition,
+} from '@workspace/shared';
+import { useAuth } from '@/hooks/useAuth';
+import { toast } from '@/hooks/use-toast';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { FoodImagePicker } from './FoodImagePicker';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { useOpenFoodFactsContributionAvailability } from '@/hooks/Foods/useOpenFoodFactsContribution';
-import { isOpenFoodFactsContributionCandidate } from '@/utils/openFoodFactsContribution';
+import {
+  hasContributableBarcode,
+  isOpenFoodFactsContributionCandidate,
+} from '@/utils/openFoodFactsContribution';
 import OpenFoodFactsContributionDialog from '@/pages/Foods/OpenFoodFactsContributionDialog';
+import { useNutriScoreCategoryLabels } from '@/hooks/Foods/useNutriScoreCategoryLabels';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 
 interface CustomFoodFormProps {
   onSave: (foodData: Food) => void;
@@ -47,6 +68,34 @@ const CustomFoodForm = ({
   visibleNutrients: passedVisibleNutrients,
 }: CustomFoodFormProps) => {
   const { t } = useTranslation();
+  const nutriScoreCategoryLabels = useNutriScoreCategoryLabels();
+  const { isShown: isFeatureShown } = useWebFeatures();
+
+  // A portion typed into a unit picker is added to the Named portions card,
+  // not to the row being edited, so say where it went and bring it into view.
+  const addPortionAndShow = (definition: FoodPortionDefinition): boolean => {
+    const added = addNamedPortion(definition);
+    if (!added) return false;
+    const label = `${definition.name} (${definition.amount} ${definition.unit})`;
+    toast({
+      title: t('customFoodForm.portionAdded', 'Added "{{label}}"', { label }),
+      description: t(
+        'customFoodForm.portionAddedHint',
+        'It is in the Named portions section. Save the food to keep it.'
+      ),
+    });
+    window.setTimeout(() => {
+      const card = document.getElementById('named-portions-card');
+      if (!card) return;
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('ring-2', 'ring-primary');
+      window.setTimeout(
+        () => card.classList.remove('ring-2', 'ring-primary'),
+        2000
+      );
+    }, 200);
+    return true;
+  };
   const {
     nutrientDisplayPreferences,
     energyUnit,
@@ -60,9 +109,6 @@ const CustomFoodForm = ({
     useOpenFoodFactsContributionAvailability();
   const [contributionFood, setContributionFood] = useState<Food | null>(null);
   const previewAfterSave = useRef(false);
-  const canOfferContribution =
-    contributionsAvailable &&
-    (!food || isOpenFoodFactsContributionCandidate(food, contributionUserId));
 
   // AI gate for the per-row Convert-with-AI button: admin allows user AI
   // config + active AI service exists + per-user preference is on. Re-checked
@@ -92,6 +138,8 @@ const CustomFoodForm = ({
     applyProviderRefresh,
     addVariant,
     addNamedPortion,
+    applyTypedUnit,
+    foodUnits,
     portionUnit,
     duplicateVariant,
     removeVariant,
@@ -123,6 +171,15 @@ const CustomFoodForm = ({
     },
     aiEstimatesAvailable,
   });
+  // A store label code is never contributed: Open Food Facts takes GTINs only.
+  const canOfferContribution =
+    contributionsAvailable &&
+    (!food ||
+      isOpenFoodFactsContributionCandidate(
+        { ...food, barcode: formData.barcode },
+        contributionUserId
+      )) &&
+    hasContributableBarcode(formData.barcode);
 
   const {
     mutateAsync: refreshFoodFromSource,
@@ -156,6 +213,15 @@ const CustomFoodForm = ({
   );
 
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
+
+  // Typed units go on your own food, or a new one (#4161, #1940).
+  const { user } = useAuth();
+  const canAddUnit = canAddFoodUnit({
+    saved: !!food?.id,
+    ownerId: food?.user_id,
+    viewerId: user?.id,
+    actingOnBehalf: !!user?.activeUserId && user.activeUserId !== user.id,
+  });
 
   // The food's default variant is the AI estimation source. Lookup by flag
   // rather than by position — submit-time validation guarantees exactly one.
@@ -296,6 +362,16 @@ const CustomFoodForm = ({
         compatibleUnits={compatibleUnitsByIndex[index] ?? []}
         onApplyAiEstimate={applyAiEstimate}
         onUpdate={updateVariant}
+        typedUnit={
+          canAddUnit
+            ? {
+                existingUnits: foodUnits,
+                portionUnit,
+                onAddPortion: addPortionAndShow,
+                onUseUnit: applyTypedUnit,
+              }
+            : undefined
+        }
         onDuplicate={duplicateVariant}
         onRemove={removeVariant}
       />
@@ -367,7 +443,7 @@ const CustomFoodForm = ({
                     )}
                     value={formData.barcode}
                     onChange={(e) => updateField('barcode', e.target.value)}
-                    maxLength={14}
+                    maxLength={48}
                   />
                   <Button
                     type="button"
@@ -381,8 +457,8 @@ const CustomFoodForm = ({
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
                   {t(
-                    'customFoodForm.barcodeHelp',
-                    'Standard barcodes are 8 to 14 digits.'
+                    'customFoodForm.barcodeHelpLabels',
+                    'Optional. Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.'
                   )}
                 </p>
               </div>
@@ -472,7 +548,12 @@ const CustomFoodForm = ({
               onApplyMatch={applyProviderNutrientMatch}
             />
 
-            <NamedPortionEditor unit={portionUnit} onAdd={addNamedPortion}>
+            <NamedPortionEditor
+              id="named-portions-card"
+              unit={portionUnit}
+              onAdd={addNamedPortion}
+              existingUnits={foodUnits}
+            >
               {variants.map((variant, index) =>
                 parseNamedFoodPortion(variant.serving_unit) ? (
                   <NamedPortionSummary
@@ -512,6 +593,62 @@ const CustomFoodForm = ({
                 )}
               </div>
             </div>
+
+            {isFeatureShown('nutriScore') && (
+              <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="food-nutri-score-category">
+                    {t(
+                      'customFoodForm.nutriScoreCategoryLabel',
+                      'Nutri-Score category'
+                    )}
+                  </Label>
+                  <Select
+                    value={formData.nutri_score_category ?? 'general'}
+                    onValueChange={(value) =>
+                      updateField('nutri_score_category', value)
+                    }
+                  >
+                    <SelectTrigger id="food-nutri-score-category">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {NUTRI_SCORE_CATEGORIES.map((category) => (
+                        <SelectItem key={category} value={category}>
+                          {nutriScoreCategoryLabels[category]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="food-fvl-percent">
+                    {t(
+                      'customFoodForm.fruitVegLegumePercentLabel',
+                      'Fruit, vegetables & legumes (%)'
+                    )}
+                  </Label>
+                  <NumericInput
+                    id="food-fvl-percent"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    decimals={2}
+                    value={formData.fruit_veg_legume_percent}
+                    onValueChange={(value) =>
+                      updateField('fruit_veg_legume_percent', value)
+                    }
+                    placeholder={t('customFoodForm.unknown', 'Unknown')}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground sm:col-span-2">
+                  {t(
+                    'customFoodForm.healthScoreHelp',
+                    'Used for the Nutri-Score and front-of-pack warnings. The category picks the scoring table: a drink in ml is only scored as a beverage when you choose Beverage. Added sugars is a nutrient of each serving size above; leave it empty if the label does not state it.'
+                  )}
+                </p>
+              </div>
+            )}
 
             {/*
               Last before the save button: the nutrition rows above are the

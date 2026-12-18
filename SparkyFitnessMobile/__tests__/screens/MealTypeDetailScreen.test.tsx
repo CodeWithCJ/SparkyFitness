@@ -149,13 +149,22 @@ jest.mock('../../src/components/FoodNutritionSummary', () => {
   };
 });
 
+const mockSwipeableFoodRow = jest.fn();
+
 jest.mock('../../src/components/SwipeableFoodRow', () => {
   const { Pressable } = require('react-native');
   return {
     __esModule: true,
-    default: ({ selection }: { selection?: FoodRowSelection }) => (
-      <Pressable testID="food-row" onLongPress={selection?.onToggle} />
-    ),
+    default: (props: {
+      entry?: FoodEntry;
+      selection?: FoodRowSelection;
+      reserveThumbnailSpace?: boolean;
+    }) => {
+      mockSwipeableFoodRow(props);
+      return (
+        <Pressable testID="food-row" onLongPress={props.selection?.onToggle} />
+      );
+    },
   };
 });
 
@@ -298,6 +307,7 @@ describe('MealTypeDetailScreen', () => {
         nativeTitle: '1 selected',
         left: { kind: 'dismiss', accessibilityLabel: 'Cancel' },
         right: [
+          { kind: 'icon', accessibilityLabel: 'Time' },
           { kind: 'icon', accessibilityLabel: 'Move' },
           { kind: 'icon', accessibilityLabel: 'Delete' },
         ],
@@ -470,5 +480,58 @@ describe('MealTypeDetailScreen', () => {
       mealType: 'breakfast',
     });
     expect(view.getByText('/ 500')).toBeTruthy();
+  });
+
+  it('reserves thumbnail space when at least one entry in the meal has an image', () => {
+    setSummary([
+      {
+        ...entry('b1', 'sys-b', 'breakfast'),
+        food_images: ['/uploads/foods/1/a.jpg'],
+      },
+      entry('b2', 'sys-b', 'breakfast'),
+    ]);
+
+    renderScreen({
+      date: '2026-01-01',
+      mealTypeId: 'sys-b',
+      mealType: 'breakfast',
+      mealLabel: 'Breakfast',
+    });
+
+    const byId = new Map(
+      mockSwipeableFoodRow.mock.calls.map(([props]) => [
+        (props.entry as FoodEntry).id,
+        props.reserveThumbnailSpace,
+      ])
+    );
+    expect(byId.get('b1')).toBe(true);
+    expect(byId.get('b2')).toBe(true);
+  });
+
+  it('does not reserve thumbnail space when no entries in the meal have an image', () => {
+    setSummary([
+      entry('b1', 'sys-b', 'breakfast'),
+      entry('b2', 'sys-b', 'breakfast'),
+      {
+        ...entry('pw1', 'custom-pw', 'Pre-Workout'),
+        food_images: ['/uploads/foods/2/other.jpg'],
+      },
+    ]);
+
+    renderScreen({
+      date: '2026-01-01',
+      mealTypeId: 'sys-b',
+      mealType: 'breakfast',
+      mealLabel: 'Breakfast',
+    });
+
+    const byId = new Map(
+      mockSwipeableFoodRow.mock.calls.map(([props]) => [
+        (props.entry as FoodEntry).id,
+        props.reserveThumbnailSpace,
+      ])
+    );
+    expect(byId.get('b1')).toBe(false);
+    expect(byId.get('b2')).toBe(false);
   });
 });

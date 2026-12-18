@@ -10,6 +10,7 @@ import dailyScoresService from '../services/dailyScoresService.js';
 import trainingCalendarService from '../services/trainingCalendarService.js';
 import { CalendarEntryLimitError } from '../utils/errors.js';
 import {
+  DAILY_SCORES_RANGE_MAX_DAYS,
   daysBetween,
   isDayString,
   MAX_TRAINING_CALENDAR_DAYS,
@@ -19,7 +20,36 @@ import {
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 const router = express.Router();
+
+/**
+ * Verifies that the real signed-in actor (`req.authenticatedUserId`) has
+ * `reports` permission whenever `targetUserId` differs from the actor.
+ */
+async function ensureReportsPermission(
+  req: Request,
+  res: Response,
+  targetUserId: string
+): Promise<boolean> {
+  const actorId = req.authenticatedUserId || req.userId;
+  if (actorId && targetUserId !== actorId) {
+    const hasPermission = await canAccessUserData(
+      targetUserId,
+      'reports',
+      actorId
+    );
+    if (!hasPermission) {
+      res.status(403).json({
+        error:
+          'Forbidden: You do not have permission to view reports for this user.',
+      });
+      return false;
+    }
+  }
+  return true;
+}
 const dailyScoresRateLimiter = createUserRateLimiter(60, 60_000);
+// A range scores up to a month of days, so it gets a smaller budget.
+const dailyScoresRangeRateLimiter = createUserRateLimiter(20, 60_000);
 /**
  * @swagger
  * /reports:
@@ -55,25 +85,12 @@ router.get('/', authenticate, async (req, res, next) => {
         'Target User ID (explicit or context), start date, and end date are required.',
     });
   }
-  // Permission check only if explicit userId is provided that is different from req.userId
-
-  if (userId && userId !== req.userId) {
-    const hasPermission = await { canAccessUserData }.canAccessUserData(
-      userId,
-      'reports',
-
-      req.authenticatedUserId || req.userId
-    );
-    if (!hasPermission) {
-      return res.status(403).json({
-        error:
-          'Forbidden: You do not have permission to view reports for this user.',
-      });
-    }
+  if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+    return;
   }
   try {
     const reportData = await reportService.getReportsData(
-      req.userId,
+      req.authenticatedUserId || req.userId,
       targetUserId,
       startDate,
       endDate
@@ -122,21 +139,8 @@ router.get('/mini-nutrition-trends', authenticate, async (req, res, next) => {
       error: 'Target User ID, start date, and end date are required.',
     });
   }
-  // Permission check if explicit userId provided
-
-  if (userId && userId !== req.userId) {
-    const hasPermission = await { canAccessUserData }.canAccessUserData(
-      userId,
-      'reports',
-
-      req.authenticatedUserId || req.userId
-    );
-    if (!hasPermission) {
-      return res.status(403).json({
-        error:
-          'Forbidden: You do not have permission to view reports for this user.',
-      });
-    }
+  if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+    return;
   }
   try {
     const formattedResults = await reportService.getMiniNutritionTrends(
@@ -192,21 +196,8 @@ router.get(
         error: 'Target User ID, start date, and end date are required.',
       });
     }
-    // Permission check if explicit userId provided
-
-    if (userId && userId !== req.userId) {
-      const hasPermission = await { canAccessUserData }.canAccessUserData(
-        userId,
-        'reports',
-
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to view reports for this user.',
-        });
-      }
+    if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+      return;
     }
     try {
       const formattedResults = await reportService.getNutritionTrendsWithGoals(
@@ -269,21 +260,8 @@ router.get('/exercise-dashboard', authenticate, async (req, res, next) => {
       error: 'Target User ID, start date, and end date are required.',
     });
   }
-  // Permission check if explicit userId provided
-
-  if (userId && userId !== req.userId) {
-    const hasPermission = await { canAccessUserData }.canAccessUserData(
-      userId,
-      'reports',
-
-      req.authenticatedUserId || req.userId
-    );
-    if (!hasPermission) {
-      return res.status(403).json({
-        error:
-          'Forbidden: You do not have permission to view reports for this user.',
-      });
-    }
+  if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+    return;
   }
   try {
     const dashboardData = await reportService.getExerciseDashboardData(
@@ -341,18 +319,8 @@ router.get('/training-consistency', authenticate, async (req, res, next) => {
   if (!targetUserId) {
     return res.status(400).json({ error: 'Target User ID is required.' });
   }
-  if (userId && userId !== req.userId) {
-    const hasPermission = await canAccessUserData(
-      userId,
-      'reports',
-      req.authenticatedUserId || req.userId
-    );
-    if (!hasPermission) {
-      return res.status(403).json({
-        error:
-          'Forbidden: You do not have permission to view reports for this user.',
-      });
-    }
+  if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+    return;
   }
   try {
     const data = await reportService.getTrainingConsistency(
@@ -432,18 +400,8 @@ const ownReportHandler =
     if (!targetUserId) {
       return res.status(400).json({ error: 'Target User ID is required.' });
     }
-    if (userId && userId !== req.userId) {
-      const hasPermission = await canAccessUserData(
-        userId,
-        'reports',
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to view reports for this user.',
-        });
-      }
+    if (!(await ensureReportsPermission(req, res, String(targetUserId)))) {
+      return;
     }
     try {
       res.status(200).json(await load(req.userId, String(targetUserId)));
@@ -493,6 +451,66 @@ router.get(
   authenticate,
   ownReportHandler(reportService.getFitnessFatigue)
 );
+/**
+ * @swagger
+ * /reports/daily-scores/range:
+ *   get:
+ *     summary: Get the headline Recovery, Strain and Sleep scores for each day of a range (at most 31 days)
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: start
+ *         required: true
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: end
+ *         required: true
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: One point per day from start to end, oldest first, each with the three headline scores and their status (no breakdowns).
+ *       400:
+ *         description: start or end is not a valid day, start is after end, or the range is longer than 31 days.
+ */
+// codeql[js/missing-rate-limiting] dailyScoresRangeRateLimiter (createUserRateLimiter)
+// is this repo's in-house rate limiter; CodeQL's query only recognizes a fixed
+// set of third-party libraries such as express-rate-limit.
+router.get('/daily-scores/range', authenticate, (req, res, next) => {
+  const actorId = req.authenticatedUserId ?? req.userId;
+  if (actorId) {
+    const retryAfter = dailyScoresRangeRateLimiter.hit(actorId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res
+        .status(429)
+        .json({ error: 'Too many requests. Please try again later.' });
+    }
+  }
+  const { start, end } = req.query;
+  if (
+    typeof start !== 'string' ||
+    typeof end !== 'string' ||
+    !isDayString(start) ||
+    !isDayString(end)
+  ) {
+    return res
+      .status(400)
+      .json({ error: 'start and end must be valid days (YYYY-MM-DD).' });
+  }
+  if (start > end || daysBetween(start, end) >= DAILY_SCORES_RANGE_MAX_DAYS) {
+    return res.status(400).json({
+      error: `start must be on or before end, at most ${DAILY_SCORES_RANGE_MAX_DAYS} days apart.`,
+    });
+  }
+  return ownReportHandler((_authenticatedUserId, targetUserId) =>
+    dailyScoresService.getDailyScoresRange(targetUserId, start, end)
+  )(req, res, next);
+});
 /**
  * @swagger
  * /reports/daily-scores:

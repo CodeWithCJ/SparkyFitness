@@ -1,6 +1,12 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { act, render, fireEvent, screen } from '@testing-library/react-native';
+import {
+  act,
+  render,
+  fireEvent,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import ActiveWorkoutFocusSets from '../../src/components/ActiveWorkoutFocusSets';
 import { FocusLogLockContext } from '../../src/components/focusLogLock';
 import {
@@ -54,7 +60,8 @@ function makeSet(overrides?: Partial<WorkoutCardSet>): WorkoutCardSet {
 function makeExercise(
   sets: WorkoutCardSet[],
   modality = 'weight_reps',
-  equipment?: string[]
+  equipment?: string[],
+  loadConvention?: string
 ): WorkoutCardExercise {
   return {
     id: 'entry-1',
@@ -63,6 +70,7 @@ function makeExercise(
       name: 'Bench Press',
       modality,
       equipment,
+      load_convention: loadConvention,
     } as never,
     sets,
   } as WorkoutCardExercise;
@@ -72,6 +80,7 @@ interface RenderOptions {
   sets?: WorkoutCardSet[];
   modality?: string;
   equipment?: string[];
+  loadConvention?: string;
   completedSetIds?: Record<string, number>;
   activeSetId?: string | null;
   weightUnit?: 'kg' | 'lbs';
@@ -87,6 +96,9 @@ interface RenderOptions {
   tail?: boolean;
   /** A standard rest runs: logging a new set is locked. */
   logLocked?: boolean;
+  /** Unit switching (#4049): the chip handler and which kinds differ. */
+  onSwitchUnit?: (kind: 'weight' | 'distance') => void;
+  unitSwitched?: { weight: boolean; distance: boolean };
 }
 
 // The card opens on the first set to do unless the cursor says otherwise, so a
@@ -126,7 +138,8 @@ function renderSets(rawOptions: RenderOptions = {}) {
         exercise={makeExercise(
           options.sets ?? [makeSet()],
           options.modality,
-          options.equipment
+          options.equipment,
+          options.loadConvention
         )}
         completedSetIds={options.completedSetIds ?? {}}
         activeSetId={options.activeSetId ?? null}
@@ -134,6 +147,8 @@ function renderSets(rawOptions: RenderOptions = {}) {
         metricColumn={options.metricColumn ?? 'rpe'}
         weightUnit={options.weightUnit ?? 'kg'}
         distanceUnit={options.distanceUnit ?? 'km'}
+        onSwitchUnit={options.onSwitchUnit}
+        unitSwitched={options.unitSwitched}
         assumedSetValues={options.assumed}
         previousSets={options.previousSets}
         focusedSetKey={options.focusedSetKey ?? null}
@@ -155,6 +170,79 @@ function renderSets(rawOptions: RenderOptions = {}) {
 describe('ActiveWorkoutFocusSets', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
+  });
+
+  it('marks a set done on one side with L or R after its number', () => {
+    const { getByText } = renderSets({
+      tail: true,
+      sets: [
+        makeSet({ side: 'left' }),
+        makeSet({ id: 102, set_number: 2, side: 'right' }),
+        makeSet({ id: 103, set_number: 3 }),
+      ],
+    });
+    expect(getByText('1L')).toBeTruthy();
+    expect(getByText('2R')).toBeTruthy();
+    expect(getByText('3')).toBeTruthy();
+  });
+
+  it("counts volume by the exercise's load convention", () => {
+    const { getByText } = renderSets({
+      tail: true,
+      metricColumn: 'volume',
+      loadConvention: 'per_side',
+      sets: [
+        makeSet({ weight: 20, reps: 10 }),
+        makeSet({ id: 102, set_number: 2, weight: 20, reps: 10, side: 'left' }),
+      ],
+    });
+    // A set with no side did both sides; a left set counts once.
+    expect(getByText('400')).toBeTruthy();
+    expect(getByText('200')).toBeTruthy();
+  });
+
+  describe('unit switch chip (#4049)', () => {
+    it('shows the kg header as a chip that asks to switch', () => {
+      const onSwitchUnit = jest.fn();
+      const { getByLabelText } = renderSets({ tail: true, onSwitchUnit });
+      fireEvent.press(
+        getByLabelText('Weight unit: kg. Double-tap to use lb for this workout')
+      );
+      expect(onSwitchUnit).toHaveBeenCalledWith('weight');
+    });
+
+    it('shows a switched exercise in lb with its values and previous column', () => {
+      const { getByLabelText, getAllByText } = renderSets({
+        tail: true,
+        weightUnit: 'lbs',
+        onSwitchUnit: jest.fn(),
+        unitSwitched: { weight: true, distance: false },
+        sets: [makeSet({ weight: 61.23 })],
+        previousSets: [
+          { setNumber: 1, setType: 'normal', weight: 50, reps: 8 },
+        ],
+      });
+      expect(getByLabelText('Weight for set 1').props.value).toBe('135');
+      expect(getAllByText('lb').length).toBeGreaterThan(0);
+      expect(getAllByText(/110\.2/).length).toBeGreaterThan(0);
+    });
+
+    it('keeps a plain header without a switch handler', () => {
+      const { queryByLabelText } = renderSets({ tail: true });
+      expect(queryByLabelText(/Weight unit:/)).toBeNull();
+    });
+
+    it('puts a chip on both columns of a carry', () => {
+      const onSwitchUnit = jest.fn();
+      const { getByLabelText } = renderSets({
+        modality: 'weight_distance',
+        onSwitchUnit,
+        sets: [makeSet({ weight: 20, reps: null, distance: 0.05 } as never)],
+      });
+      fireEvent.press(getByLabelText(/Distance unit: m\./));
+      expect(onSwitchUnit).toHaveBeenCalledWith('distance');
+      expect(getByLabelText(/Weight unit: kg\./)).toBeTruthy();
+    });
   });
 
   it('renders a row per set with weight, reps and the headers', () => {
@@ -476,6 +564,34 @@ describe('ActiveWorkoutFocusSets', () => {
       expect(queryByText('step 2.5 kg')).toBeNull();
       expect(queryByLabelText('Increase RPE for set 1')).toBeNull();
       expect(queryByLabelText('Decrease RPE for set 1')).toBeNull();
+    });
+
+    it('takes the RPE on the card and saves it before Log set', () => {
+      const { getByTestId, callbacks } = renderSets({
+        activeSetId: '101',
+        sets: [makeSet({ rpe: null })],
+      });
+      const card = within(getByTestId('focus-active-set-card'));
+      const rpe = card.getByLabelText('RPE for set 1');
+      fireEvent(rpe, 'focus');
+      expect(callbacks.onActivateRpe).toHaveBeenCalled();
+      fireEvent.changeText(rpe, '8.5');
+      fireEvent.press(card.getByLabelText('Log set'));
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { rpe: 8.5 });
+      expect(callbacks.onCompleteSet).toHaveBeenCalledWith('101');
+    });
+
+    it('leaves the RPE cell off the card when the column shows volume', () => {
+      const { getByTestId } = renderSets({
+        activeSetId: '101',
+        metricColumn: 'volume',
+        sets: [makeSet()],
+      });
+      expect(
+        within(getByTestId('focus-active-set-card')).queryByLabelText(
+          'RPE for set 1'
+        )
+      ).toBeNull();
     });
 
     it('logs the set from the card and shows the planned reps', () => {
@@ -1258,7 +1374,7 @@ describe('ActiveWorkoutFocusSets', () => {
         weightUnit: 'lbs',
         sets: [makeSet({ weight: null })],
       });
-      expect(getByText(/\(176\.4 lbs\)/)).toBeTruthy();
+      expect(getByText(/\(176\.4 lb\)/)).toBeTruthy();
     });
 
     it('is not shown for weighted or reps-only exercises', () => {

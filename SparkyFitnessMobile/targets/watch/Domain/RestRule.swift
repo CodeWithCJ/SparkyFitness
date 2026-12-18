@@ -11,11 +11,15 @@ struct RestStepFacts: Equatable {
     let ownRestSeconds: Int?
     /// The phone's rest before this set (`PlannedSet.restSeconds`).
     let restBeforeSeconds: Int
+    let setId: String
+    /// The other side of this set's pair, when it is the first side.
+    let sideSwitchSetId: String?
 }
 
 /// The rest the phone runs after a set is logged: a mirror of
 /// `restSecBeforeNextSet` in activeWorkoutStore.ts.
 ///
+/// - the set that comes next is the other side of this set's pair: 0;
 /// - the set that comes next is a drop set: 0;
 /// - it is another member of the same superset run in the same round: 0;
 /// - otherwise the completed set's own rest, so the timer after an exercise's
@@ -26,6 +30,7 @@ struct RestStepFacts: Equatable {
 enum RestRule {
     static func restAfter(completed: RestStepFacts, next: RestStepFacts) -> Int {
         guard let own = completed.ownRestSeconds else { return next.restBeforeSeconds }
+        if let partner = completed.sideSwitchSetId, partner == next.setId { return 0 }
         if next.isDrop { return 0 }
         if let run = next.supersetRun,
            completed.supersetRun == run,

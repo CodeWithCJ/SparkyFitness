@@ -4,6 +4,8 @@ import waterContainerRepository, {
 } from '../models/waterContainerRepository.js';
 import foodRepository from '../models/food.js';
 import foodVariantRepository from '../models/foodVariant.js';
+import mealRepository from '../models/mealRepository.js';
+import mealTypeRepository from '../models/mealType.js';
 import { log } from '../config/logging.js';
 import { WATER_CONTAINER_UNITS } from '../schemas/waterContainerSchemas.js';
 import {
@@ -70,6 +72,42 @@ async function resolveLinkedVariantId<
   return resolved;
 }
 
+/**
+ * A drink links to a food or to a saved meal (#2898). Only a meal the user can
+ * see (their own, public or shared) can be linked, and setting one link clears
+ * the other.
+ */
+async function resolveLinkedMeal<
+  T extends CreateWaterContainerData | UpdateWaterContainerData,
+>(userId: string, containerData: T): Promise<T> {
+  if (containerData.linked_meal_type_id) {
+    const mealType = await mealTypeRepository.getMealTypeById(
+      containerData.linked_meal_type_id,
+      userId
+    );
+    if (!mealType) {
+      throw statusError('Linked meal type not found.', 404);
+    }
+  }
+  if (containerData.linked_meal_id) {
+    if (containerData.linked_food_id) {
+      throw statusError('A drink links to a food or a meal, not both.', 400);
+    }
+    const meal = await mealRepository.getMealById(
+      containerData.linked_meal_id,
+      userId
+    );
+    if (!meal) {
+      throw statusError('Linked meal not found.', 404);
+    }
+    return { ...containerData, linked_food_id: null, linked_variant_id: null };
+  }
+  if (containerData.linked_food_id) {
+    return { ...containerData, linked_meal_id: null };
+  }
+  return containerData;
+}
+
 function convertToMl(volume: number, unit: string): number {
   if (!VALID_UNITS.includes(unit as (typeof VALID_UNITS)[number])) {
     throw statusError('Invalid unit for conversion.', 400);
@@ -98,7 +136,7 @@ async function createWaterContainer(
     const volumeInMl = convertToMl(containerData.volume, containerData.unit);
     const withResolvedLink = await resolveLinkedVariantId(
       userId,
-      containerData
+      await resolveLinkedMeal(userId, containerData)
     );
     const dataToSave = { ...withResolvedLink, volume: volumeInMl };
     return await waterContainerRepository.createWaterContainer(
@@ -134,7 +172,10 @@ async function updateWaterContainer(
     throw statusError('Invalid unit provided.', 400);
   }
   try {
-    const dataToSave = await resolveLinkedVariantId(userId, updateData);
+    const dataToSave = await resolveLinkedVariantId(
+      userId,
+      await resolveLinkedMeal(userId, updateData)
+    );
     if (updateData.volume !== undefined && updateData.unit !== undefined) {
       dataToSave.volume = convertToMl(updateData.volume, updateData.unit);
     } else if (

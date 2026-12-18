@@ -305,12 +305,23 @@ async function finalizeUploadedImages(
     return [];
   }
 
+  const resolvedBaseDir = path.resolve(baseUploadsDir);
   const targetDir = entityDirFor(domain, entityId);
-  await fsp.mkdir(targetDir, { recursive: true });
+  const resolvedTargetDir = path.resolve(targetDir);
+  if (!resolvedTargetDir.startsWith(resolvedBaseDir + path.sep)) {
+    throw new ValidationError('Invalid upload target directory.');
+  }
+  await fsp.mkdir(resolvedTargetDir, { recursive: true });
 
   const webPaths: string[] = [];
   for (const file of uploaded) {
-    const target = path.join(targetDir, file.filename);
+    if (!isSafePathSegment(file.filename)) {
+      throw new ValidationError('Invalid upload filename.');
+    }
+    const target = path.resolve(resolvedTargetDir, file.filename);
+    if (!target.startsWith(resolvedTargetDir + path.sep)) {
+      throw new ValidationError('Invalid upload file path.');
+    }
     try {
       await fsp.rename(file.path, target);
     } catch {

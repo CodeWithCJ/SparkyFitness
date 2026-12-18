@@ -27,6 +27,8 @@ interface ReportsControlsProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
   showDateRange: boolean;
+  /** First day on record; offers the "All time" range when set. */
+  allTimeStart?: string | null;
 }
 
 const ReportsControls = ({
@@ -37,6 +39,7 @@ const ReportsControls = ({
   activeTab,
   onTabChange,
   showDateRange,
+  allTimeStart,
 }: ReportsControlsProps) => {
   const { t } = useTranslation();
   const { isShown } = useWebFeatures();
@@ -101,6 +104,7 @@ const ReportsControls = ({
       id: 'symptoms-reports',
       label: t('reports.symptomsTab', 'Symptoms'),
       icon: HeartPulse,
+      feature: 'symptoms',
     },
     {
       id: 'table',
@@ -157,6 +161,7 @@ const ReportsControls = ({
               endDate={endDate}
               onStartDateChange={onStartDateChange}
               onEndDateChange={onEndDateChange}
+              allTimeStart={allTimeStart}
             />
           </div>
         </>

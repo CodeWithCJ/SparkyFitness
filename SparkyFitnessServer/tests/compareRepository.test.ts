@@ -16,6 +16,7 @@ import {
 import type { z } from 'zod';
 import { cardioPredicateSql } from '../utils/exerciseLoadSql.js';
 import compareRepository from '../models/compareRepository.js';
+import { MAIN_SLEEP_ORDER_SQL } from '../utils/mainSleepOrderSql.js';
 import { getClient } from '../db/poolManager.js';
 
 vi.mock('../db/poolManager', () => ({
@@ -200,7 +201,7 @@ describe('compareRepository', () => {
     expect(release).toHaveBeenCalled();
   });
 
-  it('sleep: longest sleep per day, mapped', async () => {
+  it('sleep: the main sleep per day, mapped', async () => {
     const out = await run(
       [
         {
@@ -218,9 +219,7 @@ describe('compareRepository', () => {
     );
     expect(sqlOf()).toContain('user_id = $1');
     expect(sqlOf()).toContain('DISTINCT ON (entry_date)');
-    expect(sqlOf()).toContain(
-      'ORDER BY entry_date, duration_in_seconds DESC, bedtime ASC, id'
-    );
+    expect(sqlOf()).toContain(`ORDER BY ${MAIN_SLEEP_ORDER_SQL}`);
     // Null stays null, as the mobile sleep analytics shows it.
     expect(sqlOf()).not.toContain('COALESCE(time_asleep_in_seconds');
     expect(sqlOf()).toContain("TO_CHAR(entry_date, 'YYYY-MM-DD')");

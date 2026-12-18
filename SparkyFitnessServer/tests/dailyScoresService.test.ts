@@ -1,10 +1,10 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
-import { percentMaxFloors } from '@workspace/shared';
+import { addDays, percentMaxFloors } from '@workspace/shared';
 
 const m = vi.hoisted(() => ({
   buildFitnessFatigue: vi.fn(),
   getTrainingLoadSessions: vi.fn(),
-  getDayWorkoutClocks: vi.fn(),
+  getWorkoutClocks: vi.fn(),
   resolveZonesForUser: vi.fn(),
   getSleepEntries: vi.fn(),
   explainSleepScore: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock('../services/reportService.js', () => ({
 vi.mock('../models/reportRepository.js', () => ({
   default: {
     getTrainingLoadSessions: m.getTrainingLoadSessions,
-    getDayWorkoutClocks: m.getDayWorkoutClocks,
+    getWorkoutClocks: m.getWorkoutClocks,
   },
 }));
 vi.mock('../services/heartRateZoneService.js', () => ({
@@ -37,7 +37,10 @@ vi.mock('../models/genericHealthRepository.js', () => ({
   getHealthMetricSamples: m.getHealthMetricSamples,
 }));
 
-import { getDailyScores } from '../services/dailyScoresService.js';
+import {
+  getDailyScores,
+  getDailyScoresRange,
+} from '../services/dailyScoresService.js';
 
 const DAY = '2026-11-02';
 
@@ -55,7 +58,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.buildFitnessFatigue.mockResolvedValue(readiness(72));
   m.getTrainingLoadSessions.mockResolvedValue([]);
-  m.getDayWorkoutClocks.mockResolvedValue([]);
+  m.getWorkoutClocks.mockResolvedValue([]);
   m.resolveZonesForUser.mockResolvedValue({ floors: percentMaxFloors(190) });
   m.getHealthMetricSamples.mockResolvedValue([]);
   m.getSleepEntries.mockResolvedValue([]);
@@ -99,10 +102,11 @@ describe('getDailyScores', () => {
     m.getHealthMetricSamples.mockResolvedValue([
       {
         metric: 'heart_rate',
+        entry_date: DAY,
         samples: [0, 5, 10, 15, 20].map((minute) => at(minute, 125)),
       },
     ]);
-    m.getDayWorkoutClocks.mockResolvedValue([
+    m.getWorkoutClocks.mockResolvedValue([
       {
         entry_date: DAY,
         entry_time: '09:59:00',
@@ -113,9 +117,69 @@ describe('getDailyScores', () => {
     const { strain } = await getDailyScores('u1', DAY);
     expect(strain.components.allDay).toBe(0);
 
-    m.getDayWorkoutClocks.mockResolvedValue([]);
+    m.getWorkoutClocks.mockResolvedValue([]);
     const outside = await getDailyScores('u1', DAY);
     expect(outside.strain.components.allDay).toBeGreaterThan(0);
+  });
+
+  it('credits brisk walking from steps, taking the provider with the most steps', async () => {
+    const at = (minute: number) =>
+      new Date(Date.UTC(2026, 10, 2, 12, minute)).toISOString();
+    m.getHealthMetricSamples.mockImplementation(
+      async (_u: string, _a: string, metric: string) =>
+        metric === 'steps'
+          ? [
+              {
+                metric: 'steps',
+                entry_date: DAY,
+                source_provider: 'garmin',
+                samples: [{ t: at(0), steps: 1650, seconds: 900 }],
+              },
+              {
+                metric: 'steps',
+                entry_date: DAY,
+                source_provider: 'SparkyFitness Mobile',
+                samples: Array.from({ length: 20 }, (_, minute) => ({
+                  t: at(minute),
+                  steps: 115,
+                  seconds: 60,
+                })),
+              },
+            ]
+          : []
+    );
+    const { strain } = await getDailyScores('u1', DAY);
+    expect(strain.briskWalkingMinutes).toBe(20);
+    // 20 minutes x zone 2 = 40; walking is not capped.
+    expect(strain.components.allDay).toBe(40);
+    expect(strain.level).not.toBe('noData');
+    expect(strain.score).toBeGreaterThan(0);
+  });
+
+  it('counts past walking days toward the hardest-day reference', async () => {
+    // 30 past days of 300 minutes at 120 steps a minute (600 points a day).
+    const walkingDay = (day: string) => ({
+      metric: 'steps',
+      entry_date: day,
+      source_provider: 'garmin',
+      samples: Array.from({ length: 20 }, (_, block) => ({
+        t: `${day}T${String(8 + Math.floor(block / 4)).padStart(2, '0')}:${String((block % 4) * 15).padStart(2, '0')}:00.000Z`,
+        steps: 1800,
+        seconds: 900,
+      })),
+    });
+    const past = Array.from({ length: 30 }, (_, i) =>
+      walkingDay(addDays(DAY, -(i + 1)))
+    );
+    m.getHealthMetricSamples.mockImplementation(
+      async (_u: string, _a: string, metric: string) =>
+        metric === 'steps' ? [...past, walkingDay(DAY)] : []
+    );
+    const { strain } = await getDailyScores('u1', DAY);
+    expect(strain.anchor).toBe(600);
+    expect(strain.components.allDay).toBe(600);
+    expect(strain.score).toBe(100);
+    expect(strain.status).toBe('ok');
   });
 
   it("headlines the device's own sleep score and keeps Sparky's beside it", async () => {
@@ -215,5 +279,67 @@ describe('getDailyScores', () => {
     });
     const { recovery } = await getDailyScores('u1', DAY);
     expect(recovery.status).toBe('learning');
+  });
+
+  describe('getDailyScoresRange', () => {
+    it('scores every day of the range, each against its own history', async () => {
+      const start = addDays(DAY, -2);
+      // A brisk 30-minute walk on the first day only.
+      m.getHealthMetricSamples.mockImplementation(
+        async (_u: string, _a: string, metric: string) =>
+          metric === 'steps'
+            ? [
+                {
+                  metric: 'steps',
+                  entry_date: start,
+                  source_provider: 'garmin',
+                  samples: [
+                    { t: `${start}T12:00:00.000Z`, steps: 1800, seconds: 900 },
+                    { t: `${start}T12:15:00.000Z`, steps: 1800, seconds: 900 },
+                  ],
+                },
+              ]
+            : []
+      );
+      m.getSleepEntries.mockResolvedValue([
+        {
+          id: 's1',
+          entry_date: DAY,
+          bedtime: '2026-11-01T23:00:00Z',
+          duration_in_seconds: 8 * 3600,
+          sleep_score: null,
+          sparky_sleep_score: 77,
+          source: 'healthkit',
+        },
+      ]);
+      const result = await getDailyScoresRange('u1', start, DAY);
+      expect(result.days.map((d) => d.date)).toEqual([
+        start,
+        addDays(DAY, -1),
+        DAY,
+      ]);
+      expect(result.days[0].strain.score).toBeGreaterThan(0);
+      // A day with nothing is "no data", never 0.
+      expect(result.days[1].strain).toEqual({ score: null, status: 'noData' });
+      expect(result.days[2].sleep).toEqual({
+        score: 77,
+        scoreSource: 'sparky',
+      });
+      expect(result.days[0].sleep).toEqual({ score: null, scoreSource: null });
+      expect(result.days[2].recovery).toEqual({ score: 72, status: 'ok' });
+      // Recovery is worked out once per day; Strain and Sleep read the range once.
+      expect(m.buildFitnessFatigue).toHaveBeenCalledTimes(3);
+      expect(m.getTrainingLoadSessions).toHaveBeenCalledTimes(1);
+      expect(m.getSleepEntries).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a failed part empty instead of failing the range', async () => {
+      m.buildFitnessFatigue.mockRejectedValue(new Error('boom'));
+      const result = await getDailyScoresRange('u1', DAY, DAY);
+      expect(result.days[0].recovery).toEqual({
+        score: null,
+        status: 'noData',
+      });
+    });
   });
 });

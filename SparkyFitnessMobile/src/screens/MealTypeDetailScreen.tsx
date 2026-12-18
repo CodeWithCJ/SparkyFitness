@@ -16,6 +16,7 @@ import ServingAdjustSheet, {
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../components/CopyMealSheet';
+import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import SwipeableFoodRow from '../components/SwipeableFoodRow';
 import { createDiaryEntrySelectionHeader } from '../components/DiaryEntrySelectionBar';
 import { useDiaryEntrySelection } from '../hooks/useDiaryEntrySelection';
@@ -27,6 +28,7 @@ import { useCopyFoodEntries } from '../hooks/useCopyFoodEntries';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatDateLabel } from '../utils/dateUtils';
+import { diaryEntryImage } from '../utils/foodImages';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import {
@@ -55,6 +57,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const servingSheetRef = useRef<ServingAdjustSheetRef>(null);
   const copySheetRef = useRef<CopyMealSheetRef>(null);
+  const timeSheetRef = useRef<TimeSheetRef>(null);
   const accentColor = useCSSVariable('--color-accent-primary') as string;
 
   const { isConnected } = useServerConnection();
@@ -63,7 +66,9 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     enabled: isConnected,
   });
   const { preferences } = usePreferences({ enabled: isConnected });
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const { mealTypes } = useMealTypes();
 
@@ -108,6 +113,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     entries,
     enabled: isConnected,
     moveSheetRef,
+    timeSheetRef,
   });
   const { cancelSelection } = diarySelection;
   useEffect(
@@ -116,6 +122,10 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
   );
 
   const nutrition = useMemo(() => calculateMealNutrition(entries), [entries]);
+  const mealHasImages = useMemo(
+    () => entries.some((entry) => diaryEntryImage(entry) !== null),
+    [entries]
+  );
   const isSystemMealType = resolvedType ? resolvedType.user_id === null : false;
   const targetCalories = useMemo(
     () =>
@@ -128,8 +138,13 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     [isSystemMealType, summary, mealTypeName]
   );
 
-  const { copyMeal, isPending: isCopying } = useCopyFoodEntries({
+  const {
+    copyMeal,
+    copyMealToDays,
+    isPending: isCopying,
+  } = useCopyFoodEntries({
     onSuccess: () => copySheetRef.current?.dismiss(),
+    onManySuccess: () => copySheetRef.current?.dismiss(),
   });
   // "other" is a synthetic bucket that aggregates every non-standard meal type,
   // so it has no single real meal type to copy from (the server would match
@@ -245,6 +260,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
               entry={entry}
               nutrition={calculateEntryNutrition(entry)}
               selection={diarySelection.rowSelection(entry)}
+              reserveThumbnailSpace={mealHasImages}
               onAdjustServing={(foodEntry) =>
                 servingSheetRef.current?.present(foodEntry)
               }
@@ -361,11 +377,18 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
         ref={copySheetRef}
         isPending={isCopying}
         onCopy={(payload) => copyMeal(payload)}
+        onCopyMany={(payloads) => void copyMealToDays(payloads)}
       />
       <CopyMealSheet
         ref={moveSheetRef}
         isPending={diarySelection.isPending}
         move={diarySelection.move}
+      />
+      <TimeSheet
+        ref={timeSheetRef}
+        value=""
+        commitOn="done"
+        onSelectTime={(time) => diarySelection.applyTime(time || null)}
       />
     </View>
   );

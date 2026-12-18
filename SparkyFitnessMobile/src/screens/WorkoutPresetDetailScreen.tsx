@@ -19,8 +19,13 @@ import {
   useUpdateWorkoutPreset,
 } from '../hooks';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
+import {
+  useGarminLinked,
+  useSendPresetToGarmin,
+} from '../hooks/useGarminWorkoutPush';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
 import { useStartLiveWorkout } from '../hooks/useStartLiveWorkout';
+import { useShareWorkoutProgram } from '../hooks/useWorkoutProgramSharing';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
@@ -30,6 +35,7 @@ import {
   presetExerciseToCardExercise,
 } from '../utils/workoutSession';
 import { useSupersetBorders } from '../components/ActiveWorkoutRail';
+import { getTodayDate } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type WorkoutPresetDetailScreenProps =
@@ -46,6 +52,8 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
   const { preferences } = usePreferences();
   const { profile } = useProfile();
   const { isConnected } = useServerConnection();
+  const garminLinked = useGarminLinked();
+  const sendToGarmin = useSendPresetToGarmin();
   // Workout screens only know how to display kg or lbs. Coerce st_lbs to lbs so
   // we never quietly hand an unsupported unit to weightFromKg.
   const weightUnit: 'kg' | 'lbs' =
@@ -346,8 +354,24 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     }
   }, [createPresetAsync, preset, navigation, t, isOtherPersonsPreset]);
 
+  const { shareProgram, isSharing } = useShareWorkoutProgram();
+  const shareFileItem: HeaderItem = {
+    kind: 'icon',
+    sfSymbol: 'doc.text',
+    ionicon: 'document-text-outline',
+    role: 'secondary',
+    disabled: isSharing,
+    onPress: () =>
+      shareProgram({ kind: 'preset', id: preset.id, name: preset.name }),
+    accessibilityLabel: t('workoutPrograms.share.action', {
+      defaultValue: 'Share as file',
+    }),
+    identifier: 'workout-preset-detail-share-file',
+  };
+
   const rightItems: HeaderItem[] = canManagePreset
     ? [
+        shareFileItem,
         {
           kind: 'icon',
           sfSymbol: isPublic ? 'lock.fill' : 'square.and.arrow.up',
@@ -376,14 +400,14 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           identifier: 'workout-preset-detail-edit',
         } as const,
       ]
-    : [];
+    : [shareFileItem];
 
   const header = useScreenHeader({
     title: preset.name,
     nativeTitle: preset.name,
     borderless: true,
     left: { kind: 'back' },
-    right: rightItems.length > 0 ? rightItems : null,
+    right: rightItems,
   });
 
   return (
@@ -490,6 +514,26 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
             defaultValue: 'Log past workout',
           })}
         </Button>
+
+        {garminLinked && exerciseCount > 0 && (
+          <Button
+            variant="ghost"
+            onPress={() =>
+              sendToGarmin.mutate({
+                presetId: String(preset.id),
+                date: getTodayDate(),
+              })
+            }
+            disabled={sendToGarmin.isPending || !isConnected}
+            className="mt-3"
+            textClassName="text-text-secondary font-medium"
+            testID="preset-send-to-garmin"
+          >
+            {sendToGarmin.isPending
+              ? t('garminPush.sending', { defaultValue: 'Sending…' })
+              : t('garminPush.send', { defaultValue: 'Send to Garmin' })}
+          </Button>
+        )}
 
         <Button
           variant="ghost"

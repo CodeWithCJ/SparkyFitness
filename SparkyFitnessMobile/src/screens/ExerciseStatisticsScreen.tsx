@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  computeTrainingStatus,
   defaultBodyFigure,
   setsForMuscleKey,
   unmappedMuscleSets,
@@ -11,11 +12,14 @@ import {
 } from '@workspace/shared';
 
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useToday } from '../hooks/useDeviceClock';
 import { useExerciseDashboard } from '../hooks/useExerciseDashboard';
 import { useTrainingConsistency } from '../hooks/useTrainingConsistency';
 import { useStrengthVolume } from '../hooks/useStrengthVolume';
 import { useCardioSessions } from '../hooks/useCardioSessions';
+import { useMobilitySessions } from '../hooks/useMobilitySessions';
 import { useRunningTrends } from '../hooks/useRunningTrends';
+import { useBestEfforts } from '../hooks/useBestEfforts';
 import { usePaceByZone } from '../hooks/usePaceByZone';
 import { usePaceZones } from '../hooks/usePaceZones';
 import { usePreferences } from '../hooks/usePreferences';
@@ -30,8 +34,9 @@ import type { ReportSectionKey } from '../constants/reports';
 import StatusView from '../components/StatusView';
 import CollapsibleSection from '../components/CollapsibleSection';
 import RunningFormCard from '../components/exerciseStats/RunningFormCard';
-import CardioSessionList from '../components/exerciseStats/CardioSessionList';
+import ExerciseSessionList from '../components/exerciseStats/ExerciseSessionList';
 import RunningTrendsCard from '../components/exerciseStats/RunningTrendsCard';
+import BestEffortsCard from '../components/exerciseStats/BestEffortsCard';
 import PaceByZoneCard from '../components/exerciseStats/PaceByZoneCard';
 import TrainingConsistencyCard from '../components/exerciseStats/TrainingConsistencyCard';
 import StrengthVolumeCard from '../components/exerciseStats/StrengthVolumeCard';
@@ -40,10 +45,16 @@ import TrainingLoadCard from '../components/exerciseStats/TrainingLoadCard';
 import RunEstimatesCard from '../components/exerciseStats/RunEstimatesCard';
 import FitnessFatigueCard from '../components/exerciseStats/FitnessFatigueCard';
 import SportLoadCard from '../components/exerciseStats/SportLoadCard';
+import PowerCurveCard from '../components/exerciseStats/PowerCurveCard';
+import TrainingStatusCard from '../components/exerciseStats/TrainingStatusCard';
+import WatchTrainingCard from '../components/exerciseStats/WatchTrainingCard';
 import { useTrainingCalendar } from '../hooks/useTrainingCalendar';
 import { sportLoadRange } from '../utils/trainingCalendar';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useRunEstimates } from '../hooks/useRunEstimates';
+import { usePowerCurve } from '../hooks/usePowerCurve';
+import { useVo2MaxRange } from '../hooks/useVo2MaxRange';
+import { useWatchTraining } from '../hooks/useWatchTraining';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
 import MuscleFigure, {
   MUSCLE_HEAT_COLORS,
@@ -62,7 +73,7 @@ import type { RootStackScreenProps } from '../types/navigation';
 type ExerciseStatisticsScreenProps = RootStackScreenProps<'ExerciseStatistics'>;
 
 type AnalysisSection = 'recovery' | 'variety' | 'volume';
-type StatisticsView = 'strength' | 'cardio';
+type StatisticsView = 'strength' | 'cardio' | 'mobility';
 
 const muscleLabel = (t: TFunction, name: string) =>
   localizeExerciseTaxonomyValue(t, 'muscle', name);
@@ -120,6 +131,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   navigation,
 }) => {
   const { t } = useTranslation();
+  const today = useToday();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const defaultRange = useAppPreferencesStore((s) => s.reportDefaultRange);
@@ -153,12 +165,34 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   const trainingLoad = useTrainingLoad();
   const runEstimates = useRunEstimates();
   const fitnessFatigue = useFitnessFatigue();
+  const vo2Max = useVo2MaxRange({
+    range: '30d',
+    enabled: isSectionShown('exercise.load'),
+  });
+  const trainingStatus = useMemo(
+    () =>
+      fitnessFatigue.data
+        ? computeTrainingStatus(
+            fitnessFatigue.data.fitnessFatigue.points,
+            fitnessFatigue.data.fitnessFatigue.status,
+            vo2Max.vo2MaxData.map((point) => ({
+              day: point.day,
+              value: point.vo2max,
+            }))
+          )
+        : null,
+    [fitnessFatigue.data, vo2Max.vo2MaxData]
+  );
+  const watchTraining = useWatchTraining(isSectionShown('exercise.load'));
   const sportRange = sportLoadRange(getTodayDate());
   const sportLoad = useTrainingCalendar(sportRange.start, sportRange.end);
   const cardio = useCardioSessions(range, view === 'cardio', customRange);
+  const mobility = useMobilitySessions(range, view === 'mobility', customRange);
   const running = useRunningTrends(view === 'cardio');
+  const bestEfforts = useBestEfforts(view === 'cardio');
   const paceByZone = usePaceByZone(view === 'cardio');
   const paceZones = usePaceZones(view === 'cardio');
+  const powerCurve = usePowerCurve(view === 'cardio');
   const formTrend = useMemo(
     () => runFormTrend(cardio.sessions),
     [cardio.sessions]
@@ -218,11 +252,16 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
         isLoading={trainingLoad.isLoading}
         isError={trainingLoad.isError}
       />
+      <TrainingStatusCard
+        result={trainingStatus}
+        vo2MaxIsEstimate={vo2Max.isEstimate}
+      />
       <FitnessFatigueCard
         data={fitnessFatigue.data}
         isLoading={fitnessFatigue.isLoading}
         isError={fitnessFatigue.isError}
       />
+      <WatchTrainingCard summary={watchTraining.summary} />
       <SportLoadCard
         data={sportLoad.data}
         isLoading={sportLoad.isLoading}
@@ -303,6 +342,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
       return (
         <>
           {paceBlock}
+          <PowerCurveCard data={powerCurve.data} />
           {sessionListState}
         </>
       );
@@ -316,7 +356,30 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             distanceUnit={cardio.distanceUnit}
           />
         ) : null}
+        {bestEfforts.efforts.length > 0 ? (
+          <BestEffortsCard
+            efforts={bestEfforts.efforts}
+            distanceUnit={cardio.distanceUnit}
+            runsAnalyzed={bestEfforts.runsAnalyzed}
+            truncated={bestEfforts.truncated}
+          />
+        ) : bestEfforts.isLoading ? (
+          <StatusView inline loading />
+        ) : bestEfforts.isError ? (
+          <StatusView
+            inline
+            icon="alert-circle"
+            iconTone="danger"
+            title={t('exerciseStatistics.cardio.bestEfforts.loadFailed', {
+              defaultValue: 'Failed to load best efforts',
+            })}
+            subtitle={t('common.connectionRetry', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
+          />
+        ) : null}
         {paceBlock}
+        <PowerCurveCard data={powerCurve.data} />
         {paceZones.result ? (
           <PaceZonesCard
             result={paceZones.result}
@@ -329,10 +392,11 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             defaultValue: 'Tap a workout for its route and heart rate.',
           })}
         </Text>
-        <CardioSessionList
+        <ExerciseSessionList
+          kind="cardio"
           sessions={cardio.sessions}
           distanceUnit={cardio.distanceUnit}
-          today={getTodayDate()}
+          today={today}
           hasMore={cardio.hasNextPage}
           isLoadingMore={cardio.isFetchingNextPage}
           onLoadMore={() => void cardio.fetchNextPage()}
@@ -343,6 +407,49 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             })
           }
         />
+      </>
+    );
+  };
+
+  const renderMobility = () => {
+    if (mobility.isLoading) return <StatusView inline loading />;
+
+    return (
+      <>
+        {mobility.isError ? (
+          <StatusView
+            inline
+            icon="alert-circle"
+            iconTone="danger"
+            title={t('exerciseStatistics.mobility.loadFailed', {
+              defaultValue: 'Failed to load mobility sessions',
+            })}
+            action={{
+              label: t('common.retry', { defaultValue: 'Retry' }),
+              onPress: () =>
+                void (mobility.isFetchNextPageError
+                  ? mobility.fetchNextPage()
+                  : mobility.refetch()),
+            }}
+          />
+        ) : null}
+        {mobility.sessions.length > 0 ? (
+          <ExerciseSessionList
+            kind="mobility"
+            sessions={mobility.sessions}
+            today={today}
+            hasMore={mobility.hasNextPage}
+            isLoadingMore={mobility.isFetchingNextPage}
+            onLoadMore={() => void mobility.fetchNextPage()}
+          />
+        ) : !mobility.isError ? (
+          <StatusView
+            inline
+            title={t('exerciseStatistics.mobility.empty', {
+              defaultValue: 'No mobility sessions in this range',
+            })}
+          />
+        ) : null}
       </>
     );
   };
@@ -708,12 +815,20 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
                   defaultValue: 'Cardio',
                 }),
               },
+              {
+                key: 'mobility',
+                label: t('exerciseStatistics.views.mobility', {
+                  defaultValue: 'Mobility',
+                }),
+              },
             ]}
             activeKey={view}
             onSelect={setView}
           />
         </View>
-        {view === 'strength' ? renderBody() : renderCardio()}
+        {view === 'strength' && renderBody()}
+        {view === 'cardio' && renderCardio()}
+        {view === 'mobility' && renderMobility()}
       </ScrollView>
     </View>
   );

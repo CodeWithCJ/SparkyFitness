@@ -37,6 +37,7 @@ ALL_HEALTH_METRICS = [
     "total_calories",
     # Health metrics
     "heart_rates",
+    "steps_intraday",
     "sleep",
     "stress",
     "respiration",
@@ -181,6 +182,52 @@ def _is_valid_body_battery_value(value):
     )
 
 
+def _parse_garmin_gmt(value):
+    """Garmin's `startGMT`/`endGMT` ("2026-11-03T05:00:00.0") as a UTC datetime, or None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", ""))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=timezone.utc)
+
+
+def project_intraday_steps(steps_data, current_date):
+    """Garmin's per-block steps (`get_steps_data`, usually 15-minute blocks)
+    as {"date", "Steps": [{"time", "seconds", "steps"}]}, or None when no block
+    holds steps. Each block keeps its own length, so a short block at a clock
+    change is not read as a full one."""
+    if not isinstance(steps_data, list):
+        return None
+    blocks = []
+    for block in steps_data:
+        if not isinstance(block, dict):
+            continue
+        steps = block.get("steps")
+        if not isinstance(steps, (int, float)) or isinstance(steps, bool):
+            continue
+        if steps <= 0:
+            continue
+        start = _parse_garmin_gmt(block.get("startGMT"))
+        end = _parse_garmin_gmt(block.get("endGMT"))
+        if start is None or end is None:
+            continue
+        seconds = int(round((end - start).total_seconds()))
+        if seconds <= 0 or seconds > 86400:
+            continue
+        blocks.append(
+            {
+                "time": start.isoformat(),
+                "seconds": seconds,
+                "steps": int(round(steps)),
+            }
+        )
+    if not blocks:
+        return None
+    return {"date": current_date, "Steps": blocks}
+
+
 def project_body_battery_fallback(body_battery_data, current_date):
     """Build valid body_battery records from Garmin get_body_battery() fallback responses."""
     if not isinstance(body_battery_data, list):
@@ -225,6 +272,71 @@ def project_body_battery_fallback(body_battery_data, current_date):
             )
 
     return records
+
+
+RACE_PREDICTION_FLAT_FIELDS = {
+    "time5K": "race_prediction_5k",
+    "time10K": "race_prediction_10k",
+    "timeHalfMarathon": "race_prediction_half_marathon",
+    "timeMarathon": "race_prediction_marathon",
+}
+
+RACE_PREDICTION_LIST_TYPES = {
+    "FIVE_K": "race_prediction_5k",
+    "TEN_K": "race_prediction_10k",
+    "HALF_MARATHON": "race_prediction_half_marathon",
+    "MARATHON": "race_prediction_marathon",
+}
+
+
+def _positive_seconds(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value):
+        return None
+    # The server stores whole seconds.
+    seconds = int(round(value))
+    return seconds if seconds > 0 else None
+
+
+def project_race_predictions(race_predictions_data, observed_date):
+    """Build a race_predictions record from Garmin get_race_predictions().
+
+    The latest-predictions endpoint returns one time per distance as flat
+    fields (time5K, time10K, timeHalfMarathon, timeMarathon, in seconds); the
+    older racePredictionList shape is still accepted. The response describes the
+    latest estimate, not a requested day, so it is dated by the response's own
+    calendarDate when it has one, else by observed_date (the day it was
+    fetched). Times are rounded to whole seconds. Returns None unless at least
+    one time is positive.
+    """
+    if not isinstance(race_predictions_data, dict):
+        return None
+
+    entry = {}
+    for source_key, field in RACE_PREDICTION_FLAT_FIELDS.items():
+        seconds = _positive_seconds(race_predictions_data.get(source_key))
+        if seconds is not None:
+            entry[field] = seconds
+
+    legacy_list = race_predictions_data.get("racePredictionList")
+    if isinstance(legacy_list, list):
+        for prediction in legacy_list:
+            if not isinstance(prediction, dict):
+                continue
+            field = RACE_PREDICTION_LIST_TYPES.get(prediction.get("raceType"))
+            seconds = _positive_seconds(prediction.get("predictedTime"))
+            if field and seconds is not None and field not in entry:
+                entry[field] = seconds
+
+    if not entry:
+        return None
+    calendar_date = race_predictions_data.get("calendarDate")
+    if isinstance(calendar_date, str) and re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}", calendar_date
+    ):
+        observed_date = calendar_date
+    return {"date": observed_date, **entry}
 
 
 def safe_convert(value, conversion_func):

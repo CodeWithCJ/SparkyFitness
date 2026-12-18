@@ -11,6 +11,7 @@ import {
 import { z } from 'zod';
 
 import { log } from '../../config/logging.js';
+import { annotateUserExerciseSessions } from '../../services/exerciseCalorieSplitService.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import { canAccessUserData } from '../../utils/permissionUtils.js';
 
@@ -197,7 +198,14 @@ const byDateHandler: RequestHandler = async (req, res, next) => {
       targetUserId,
       selectedDate
     );
-    const response = z.array(exerciseSessionResponseSchema).parse(sessions);
+    const annotatedSessions = await annotateUserExerciseSessions(
+      targetUserId,
+      sessions,
+      selectedDate
+    );
+    const response = z
+      .array(exerciseSessionResponseSchema)
+      .parse(annotatedSessions);
     res.status(200).json(response);
   } catch (error: unknown) {
     if (error instanceof Error && error.name === 'ZodError') {

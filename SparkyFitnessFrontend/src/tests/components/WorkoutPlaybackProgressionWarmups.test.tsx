@@ -136,6 +136,36 @@ describe('WorkoutPlaybackPage progression with warm-ups', () => {
     );
   });
 
+  it('reads the history of this preset only, as mobile does (#4172)', async () => {
+    mockLocationState = {
+      draft: createWorkoutPlaybackDraftFromPreset(
+        { ...squatPreset, id: 12 } as unknown as WorkoutPreset,
+        '2026-09-25'
+      ),
+    };
+    render(<WorkoutPlaybackPage />);
+    await waitFor(() =>
+      expect(weights()).toEqual(['20', '40', '102.5', '102.5', '102.5'])
+    );
+    expect(fetchExerciseProgressionStats).toHaveBeenCalledWith('squat', 12);
+  });
+
+  it('leaves a resumed session as it was saved', async () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      squatPreset,
+      '2026-09-25'
+    );
+    jest.mocked(fetchExerciseProgressionStats).mockClear();
+    mockLocationState = { draft: { ...draft, session_id: 'session-1' } };
+    render(<WorkoutPlaybackPage />);
+    // Give the async load pass time to commit.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(weights()).toEqual(['20', '40', '100', '100', '100']);
+    expect(fetchExerciseProgressionStats).not.toHaveBeenCalled();
+  });
+
   it('still progresses an exercise whose set was tapped while the stats loaded', async () => {
     let resolveStats: (stats: typeof mockStats) => void = () => undefined;
     jest.mocked(fetchExerciseProgressionStats).mockImplementationOnce(

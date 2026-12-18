@@ -4,6 +4,7 @@ import {
   classifyProtocol,
   syncCompletedAutoFasts,
   getCurrentAutoFast,
+  applyMealDuration,
   type RawFoodMealPoint,
 } from '../services/fastingAutoCalculationService.js';
 import fastingRepository from '../models/fastingRepository.js';
@@ -157,6 +158,7 @@ describe('fastingAutoCalculationService', () => {
         calorie_threshold: 10,
         pre_end_alert_minutes: 30,
         eating_window_alert: false,
+        meal_duration_minutes: 0,
         created_at: new Date(),
         updated_at: new Date(),
       });
@@ -213,6 +215,7 @@ describe('fastingAutoCalculationService', () => {
         calorie_threshold: 10,
         pre_end_alert_minutes: 30,
         eating_window_alert: false,
+        meal_duration_minutes: 0,
         created_at: new Date(),
         updated_at: new Date(),
       });
@@ -279,6 +282,7 @@ describe('fastingAutoCalculationService', () => {
         calorie_threshold: 10,
         pre_end_alert_minutes: 30,
         eating_window_alert: false,
+        meal_duration_minutes: 0,
         created_at: new Date(),
         updated_at: new Date(),
       });
@@ -341,6 +345,7 @@ describe('fastingAutoCalculationService', () => {
         calorie_threshold: 10,
         pre_end_alert_minutes: 30,
         eating_window_alert: false,
+        meal_duration_minutes: 0,
         created_at: new Date(),
         updated_at: new Date(),
       });
@@ -402,6 +407,7 @@ describe('fastingAutoCalculationService', () => {
         calorie_threshold: 10,
         pre_end_alert_minutes: 30,
         eating_window_alert: false,
+        meal_duration_minutes: 0,
         created_at: new Date(),
         updated_at: new Date(),
       });
@@ -470,6 +476,7 @@ describe('fastingAutoCalculationService', () => {
         calorie_threshold: 10,
         pre_end_alert_minutes: 30,
         eating_window_alert: false,
+        meal_duration_minutes: 0,
         created_at: new Date(),
         updated_at: new Date(),
       });
@@ -529,6 +536,7 @@ describe('fastingAutoCalculationService', () => {
           calorie_threshold: 10,
           pre_end_alert_minutes: 30,
           eating_window_alert: false,
+          meal_duration_minutes: 0,
           created_at: new Date(),
           updated_at: new Date(),
         });
@@ -591,6 +599,7 @@ describe('fastingAutoCalculationService', () => {
           calorie_threshold: 10,
           pre_end_alert_minutes: 30,
           eating_window_alert: false,
+          meal_duration_minutes: 0,
           created_at: new Date(),
           updated_at: new Date(),
         });
@@ -643,6 +652,7 @@ describe('fastingAutoCalculationService', () => {
           calorie_threshold: 10,
           pre_end_alert_minutes: 30,
           eating_window_alert: false,
+          meal_duration_minutes: 0,
           created_at: new Date(),
           updated_at: new Date(),
         });
@@ -706,6 +716,7 @@ describe('fastingAutoCalculationService', () => {
           calorie_threshold: 10,
           pre_end_alert_minutes: 30,
           eating_window_alert: false,
+          meal_duration_minutes: 0,
           created_at: new Date(),
           updated_at: new Date(),
         });
@@ -766,6 +777,7 @@ describe('fastingAutoCalculationService', () => {
           calorie_threshold: 10,
           pre_end_alert_minutes: 30,
           eating_window_alert: false,
+          meal_duration_minutes: 0,
           created_at: new Date(),
           updated_at: new Date(),
         });
@@ -838,6 +850,7 @@ describe('fastingAutoCalculationService', () => {
           calorie_threshold: 10,
           pre_end_alert_minutes: 30,
           eating_window_alert: false,
+          meal_duration_minutes: 0,
           created_at: new Date(),
           updated_at: new Date(),
         });
@@ -849,6 +862,394 @@ describe('fastingAutoCalculationService', () => {
         // Skewed start is clamped to server now, so elapsed minutes is 0 and full eating window remains
         expect(fast?.duration_minutes).toBe(0);
         expect(fast?.eating_window_remaining_minutes).toBe(480);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('meal duration (#4046)', () => {
+    const prefs = (mealDurationMinutes: number) => ({
+      id: 'pref-1',
+      user_id: 'user-123',
+      auto_calculate: true,
+      default_protocol: '16-8',
+      target_fasting_hours: 16.0,
+      target_eating_hours: 8.0,
+      calorie_threshold: 10,
+      pre_end_alert_minutes: 30,
+      eating_window_alert: false,
+      meal_duration_minutes: mealDurationMinutes,
+      created_at: new Date(),
+      updated_at: new Date(),
+    });
+
+    const food = (id: string, iso: string, mealType = 'Dinner') => ({
+      id,
+      entry_date: iso.slice(0, 10),
+      entry_time: iso.slice(11, 16),
+      meal_default_time: null,
+      meal_timestamp: new Date(iso),
+      calories: 600,
+      food_name: `${mealType} food`,
+      meal_type_name: mealType,
+    });
+
+    const useRows = (rows: ReturnType<typeof food>[]) => {
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows }),
+        release: vi.fn(),
+      };
+      vi.mocked(getClient).mockResolvedValue(
+        mockClient as unknown as Awaited<ReturnType<typeof getClient>>
+      );
+    };
+
+    const event = (start: string, end: string) => ({
+      start: new Date(start),
+      end: new Date(end),
+      calories: 500,
+      description: 'Meal',
+    });
+
+    it('leaves sessions unchanged when the duration is 0 or missing', () => {
+      const events = [event('2026-10-03T19:00:00Z', '2026-10-03T19:20:00Z')];
+      expect(applyMealDuration(events, 0)).toBe(events);
+      expect(applyMealDuration(events, undefined)).toBe(events);
+      expect(applyMealDuration(events, null)).toBe(events);
+    });
+
+    it('moves the end of each session later by the duration', () => {
+      const [moved] = applyMealDuration(
+        [event('2026-10-03T19:00:00Z', '2026-10-03T19:20:00Z')],
+        30
+      );
+      expect(moved.start.toISOString()).toBe('2026-10-03T19:00:00.000Z');
+      expect(moved.end.toISOString()).toBe('2026-10-03T19:50:00.000Z');
+    });
+
+    it('never runs a session into the next one', () => {
+      const [first, second] = applyMealDuration(
+        [
+          event('2026-10-03T12:00:00Z', '2026-10-03T12:00:00Z'),
+          event('2026-10-03T12:50:00Z', '2026-10-03T12:50:00Z'),
+        ],
+        60
+      );
+      expect(first.end.toISOString()).toBe('2026-10-03T12:50:00.000Z');
+      expect(second.end.toISOString()).toBe('2026-10-03T13:50:00.000Z');
+    });
+
+    it('does not report a fast while the meal is still going on', async () => {
+      vi.useFakeTimers();
+      // Eating window (8h from 08:00) closed at 16:00; dinner logged at 19:00.
+      vi.setSystemTime(new Date('2026-10-04T19:10:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-04T08:00:00.000Z', 'Breakfast'),
+          food('food-2', '2026-10-04T19:00:00.000Z'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue(
+          null
+        );
+
+        const fast = await getCurrentAutoFast('user-123', 'UTC', prefs(30));
+        expect(fast).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('starts the fast once the meal duration has passed, keeping the meal time', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T20:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-04T08:00:00.000Z', 'Breakfast'),
+          food('food-2', '2026-10-04T19:00:00.000Z'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue(
+          null
+        );
+
+        const fast = await getCurrentAutoFast('user-123', 'UTC', prefs(30));
+        expect(fast?.start_time).toBe('2026-10-04T19:30:00.000Z');
+        expect(fast?.duration_minutes).toBe(30);
+        expect(fast?.target_end_time).toBe('2026-10-05T11:30:00.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('starts the fast at the food time when the duration is 0 (unchanged behaviour)', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T20:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-04T08:00:00.000Z', 'Breakfast'),
+          food('food-2', '2026-10-04T19:00:00.000Z'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue(
+          null
+        );
+
+        const fast = await getCurrentAutoFast('user-123', 'UTC', prefs(0));
+        expect(fast?.start_time).toBe('2026-10-04T19:00:00.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('moves the start later when more food is logged during the meal', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T21:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-04T08:00:00.000Z', 'Breakfast'),
+          food('food-2', '2026-10-04T19:00:00.000Z'),
+          food('food-3', '2026-10-04T19:25:00.000Z'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue(
+          null
+        );
+
+        const fast = await getCurrentAutoFast('user-123', 'UTC', prefs(30));
+        expect(fast?.start_time).toBe('2026-10-04T19:55:00.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps a fast started by hand its own length when the meal ends it', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T15:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-03T19:00:00.000Z'),
+          food('food-2', '2026-10-04T13:00:00.000Z', 'Lunch'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue({
+          id: 'active-fast-1',
+          status: 'ACTIVE',
+          start_time: '2026-10-03T19:00:00.000Z',
+          end_time: null,
+        });
+
+        await syncCompletedAutoFasts('user-123', 'UTC', prefs(30));
+        expect(fastingRepository.endFast).toHaveBeenLastCalledWith(
+          'active-fast-1',
+          'user-123',
+          '2026-10-04T13:00:00.000Z',
+          18 * 60,
+          '2026-10-03T19:00:00.000Z',
+          expect.anything()
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      // Saved at 18:30: within an hour of the food, not of 20:00.
+      [
+        '2026-10-03T19:00:00.000Z',
+        '2026-10-03T18:30:00.000Z',
+        '2026-10-04T08:00:00.000Z',
+      ],
+      // The meal duration leaves under 12 hours, the logged gap is 12.5.
+      [
+        '2026-10-03T19:30:00.000Z',
+        '2026-10-03T20:00:00.000Z',
+        '2026-10-04T08:00:00.000Z',
+      ],
+    ])(
+      'completes a started fast the same way whatever the duration (dinner %s)',
+      async (dinner, started, breakfast) => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-10-04T23:00:00Z'));
+        try {
+          useRows([
+            food('food-1', dinner),
+            food('food-2', breakfast, 'Breakfast'),
+            food('food-3', '2026-10-04T19:00:00.000Z'),
+          ]);
+          vi.mocked(fastingRepository.findFastNearStartTime).mockImplementation(
+            async (_userId, anchor) =>
+              Math.abs(
+                new Date(anchor).getTime() - new Date(started).getTime()
+              ) <=
+              60 * 60 * 1000
+                ? {
+                    id: 'active-fast-1',
+                    status: 'ACTIVE',
+                    start_time: started,
+                    end_time: null,
+                  }
+                : null
+          );
+          vi.mocked(fastingRepository.getCurrentFast).mockResolvedValue(null);
+          vi.mocked(fastingRepository.endFast).mockClear();
+
+          await syncCompletedAutoFasts('user-123', 'UTC', prefs(60));
+          expect(vi.mocked(fastingRepository.endFast).mock.calls[0]).toEqual([
+            'active-fast-1',
+            'user-123',
+            breakfast,
+            (new Date(breakfast).getTime() - new Date(started).getTime()) /
+              60000,
+            started,
+            expect.anything(),
+          ]);
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+    );
+
+    it('completes the running fast when a cancelled one is nearer the adjusted start', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T23:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-03T19:00:00.000Z'),
+          food('food-2', '2026-10-04T08:00:00.000Z', 'Breakfast'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockImplementation(
+          async (_userId, anchor) =>
+            new Date(anchor).toISOString() === '2026-10-03T20:00:00.000Z'
+              ? {
+                  id: 'cancelled',
+                  status: 'CANCELLED',
+                  start_time: '2026-10-03T20:00:00.000Z',
+                  end_time: null,
+                }
+              : {
+                  id: 'running',
+                  status: 'ACTIVE',
+                  start_time: '2026-10-03T18:30:00.000Z',
+                  end_time: null,
+                }
+        );
+        vi.mocked(fastingRepository.getCurrentFast).mockResolvedValue(null);
+        vi.mocked(fastingRepository.endFast).mockClear();
+
+        await syncCompletedAutoFasts('user-123', 'UTC', prefs(60));
+        expect(vi.mocked(fastingRepository.endFast).mock.calls[0]?.[0]).toBe(
+          'running'
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('still finds the finished fast of a meal after the duration changes', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T13:00:00Z'));
+      try {
+        useRows([food('food-1', '2026-10-03T19:00:00.000Z')]);
+        // Saved with a start of 18:30: within an hour of the food, not of 20:00.
+        vi.mocked(fastingRepository.findFastNearStartTime).mockImplementation(
+          async (_userId, startTime) =>
+            new Date(startTime).toISOString() === '2026-10-03T19:00:00.000Z'
+              ? {
+                  id: 'done',
+                  status: 'COMPLETED',
+                  start_time: '2026-10-03T18:30:00.000Z',
+                  end_time: '2026-10-04T12:00:00.000Z',
+                }
+              : null
+        );
+
+        const fast = await getCurrentAutoFast('user-123', 'UTC', prefs(60));
+        expect(fast?.is_eating_window).toBe(true);
+        expect(fast?.start_time).toBe('2026-10-04T12:00:00.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('saves completed fasts from the end of the meal', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T15:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-03T19:00:00.000Z'),
+          food('food-2', '2026-10-04T13:00:00.000Z', 'Lunch'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue(
+          null
+        );
+        vi.mocked(fastingRepository.getCurrentFast).mockResolvedValue(null);
+
+        const count = await syncCompletedAutoFasts(
+          'user-123',
+          'UTC',
+          prefs(45)
+        );
+        expect(count).toBe(1);
+        expect(fastingRepository.createCompletedFast).toHaveBeenCalledWith(
+          'user-123',
+          '2026-10-03T19:45:00.000Z',
+          '2026-10-04T13:00:00.000Z',
+          expect.any(String),
+          17 * 60 + 15,
+          '16:8 Leangains',
+          expect.anything()
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('handles a meal that runs past midnight', async () => {
+      vi.useFakeTimers();
+      try {
+        useRows([food('food-1', '2026-10-03T23:50:00.000Z')]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue(
+          null
+        );
+        vi.setSystemTime(new Date('2026-10-04T00:05:00Z'));
+        expect(
+          await getCurrentAutoFast('user-123', 'UTC', prefs(30))
+        ).toBeNull();
+        vi.setSystemTime(new Date('2026-10-04T01:00:00Z'));
+        const fast = await getCurrentAutoFast('user-123', 'UTC', prefs(30));
+        expect(fast?.start_time).toBe('2026-10-04T00:20:00.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps a fast saved before the setting changed (matched within 60 minutes)', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T15:00:00Z'));
+      try {
+        useRows([
+          food('food-1', '2026-10-03T19:00:00.000Z'),
+          food('food-2', '2026-10-04T13:00:00.000Z', 'Lunch'),
+        ]);
+        vi.mocked(fastingRepository.findFastNearStartTime).mockResolvedValue({
+          id: 'fast-old',
+          status: 'COMPLETED',
+          start_time: '2026-10-03T19:00:00.000Z',
+          end_time: '2026-10-04T13:00:00.000Z',
+        });
+        vi.mocked(fastingRepository.getCurrentFast).mockResolvedValue(null);
+
+        const count = await syncCompletedAutoFasts(
+          'user-123',
+          'UTC',
+          prefs(60)
+        );
+        expect(count).toBe(0);
+        expect(fastingRepository.findFastNearStartTime).toHaveBeenCalledWith(
+          'user-123',
+          new Date('2026-10-03T20:00:00.000Z'),
+          60,
+          expect.anything(),
+          true
+        );
+        expect(fastingRepository.createCompletedFast).not.toHaveBeenCalled();
       } finally {
         vi.useRealTimers();
       }

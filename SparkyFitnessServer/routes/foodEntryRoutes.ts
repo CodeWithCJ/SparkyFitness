@@ -12,11 +12,13 @@ import {
   CopyReviewedFoodEntriesToUserBodySchema,
   CopySelectedFoodEntriesToUserBodySchema,
   clientRequestIdSchema,
+  isDayString,
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
   moveDiaryEntriesBodySchema,
   type LastCookedFoodEntryResponse,
+  FOOD_DIARY_IMPORT_MAX_ROWS,
 } from '@workspace/shared';
 import {
   uploadImages,
@@ -162,8 +164,18 @@ router.get(
  *             properties:
  *               entries:
  *                 type: array
+ *                 maxItems: 5000
  *                 items:
  *                   type: object
+ *               row_indexes:
+ *                 type: array
+ *                 description: >
+ *                   Optional. Each entry's place in the whole file when a
+ *                   large file is sent in several requests; one whole number
+ *                   per entry.
+ *                 items:
+ *                   type: integer
+ *                   minimum: 0
  *               scope:
  *                 type: object
  *                 properties:
@@ -175,22 +187,52 @@ router.get(
  *       200:
  *         description: Per-row import results (processed/errors/skipped).
  *       400:
- *         description: Entries are required.
+ *         description: Entries are required, more than 5000 were sent, or row_indexes does not match them.
  */
 router.post('/import-from-csv', authenticate, async (req, res, next) => {
   // req.body is undefined for a non-JSON content-type; default to {} so a
   // malformed request hits the 400 below instead of a raw destructure 500.
-  const { entries, scope, overrideNutrition } = req.body ?? {};
+  const { entries, scope, overrideNutrition, nutritionBasis, row_indexes } =
+    req.body ?? {};
   if (!entries || !Array.isArray(entries)) {
     return res.status(400).json({ error: 'Entries are required.' });
   }
+  if (entries.length > FOOD_DIARY_IMPORT_MAX_ROWS) {
+    return res.status(400).json({
+      error: `Too many entries in one request (maximum ${FOOD_DIARY_IMPORT_MAX_ROWS}).`,
+    });
+  }
+  // A file sent in several requests passes each row's place in the whole
+  // file, so a row is saved under the same identity as in one request.
+  let rowIndexes: number[] | undefined;
+  if (row_indexes !== undefined) {
+    if (
+      !Array.isArray(row_indexes) ||
+      row_indexes.length !== entries.length ||
+      !row_indexes.every(
+        (value: unknown) =>
+          typeof value === 'number' && Number.isInteger(value) && value >= 0
+      ) ||
+      new Set(row_indexes).size !== row_indexes.length
+    ) {
+      return res.status(400).json({
+        error:
+          'row_indexes must list one different whole number (0 or more) per entry.',
+      });
+    }
+    rowIndexes = row_indexes;
+  }
+  const normalizedBasis =
+    nutritionBasis === 'per_serving' ? 'per_serving' : 'per_portion';
   try {
     const result = await foodEntryService.importFoodDiaryEntriesInBulk(
       req.userId,
       req.authenticatedUserId || req.userId,
       entries,
       scope || {},
-      overrideNutrition === true
+      overrideNutrition === true,
+      normalizedBasis,
+      rowIndexes
     );
     res.status(200).json(result);
   } catch (error) {
@@ -1057,6 +1099,15 @@ router.put(
       return res.status(400).json({ error: 'Food entry ID is required.' });
     }
     if (
+      req.body.entry_date !== undefined &&
+      (typeof req.body.entry_date !== 'string' ||
+        !isDayString(req.body.entry_date))
+    ) {
+      return res.status(400).json({
+        error: 'entry_date must be a valid YYYY-MM-DD date.',
+      });
+    }
+    if (
       req.body.entry_time !== null &&
       req.body.entry_time !== undefined &&
       !isEntryTimeString(req.body.entry_time)
@@ -1073,13 +1124,26 @@ router.put(
         error: 'cooked_quantity must be a positive number or null.',
       });
     }
+    const snapshotSensitiveKeys = [
+      'quantity',
+      'unit',
+      'variant_id',
+      'food_id',
+      'meal_type_id',
+      'entry_date',
+      'cooked_quantity',
+    ];
+    const hasSnapshotEdit = snapshotSensitiveKeys.some(
+      (k) => req.body[k] !== undefined
+    );
     try {
       const updatedEntry = await foodEntryService.updateFoodEntry(
         req.userId,
 
         req.originalUserId || req.userId,
         id,
-        req.body
+        req.body,
+        hasSnapshotEdit ? undefined : { preserveSnapshot: true }
       );
       clearUserTdeeCache(req.userId);
       res.status(200).json(updatedEntry);
