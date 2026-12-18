@@ -14,6 +14,7 @@ import { plateInventoryKeys } from '@/api/keys/plateInventory';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useInvalidateExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
+import { OPTIONAL_READ_WAIT_MS, withDeadline } from '@/utils/withDeadline';
 
 // The inventory is the signed-in person's own; the server refuses anyone acting
 // on their behalf, so skip the request (and its error toast) and let callers
@@ -43,8 +44,11 @@ export const usePlateMachines = (): readonly GymMachineResponse[] | undefined =>
 
 /**
  * Reads the inventory once, for code that runs outside render (the workout
- * player's load pass). Null while acting on someone's behalf, when nothing is
- * saved, or when the read fails, so callers fall back to the standard set.
+ * player's load pass), fresh when it was marked stale, like the exercise
+ * links it is used with, so a bar saved and remembered since the last read is
+ * there. Null while acting on someone's behalf, when nothing is saved, or
+ * when the read fails or takes longer than `OPTIONAL_READ_WAIT_MS`, so
+ * callers fall back to the standard set.
  */
 export const useLoadPlateInventory = () => {
   const queryClient = useQueryClient();
@@ -52,10 +56,13 @@ export const useLoadPlateInventory = () => {
   return useCallback(async () => {
     if (isActingOnBehalf) return null;
     try {
-      const response = await queryClient.ensureQueryData({
-        queryKey: plateInventoryKeys.all,
-        queryFn: fetchPlateInventory,
-      });
+      const response = await withDeadline(
+        queryClient.fetchQuery({
+          queryKey: plateInventoryKeys.all,
+          queryFn: fetchPlateInventory,
+        }),
+        OPTIONAL_READ_WAIT_MS
+      );
       return response.inventory;
     } catch {
       return null;

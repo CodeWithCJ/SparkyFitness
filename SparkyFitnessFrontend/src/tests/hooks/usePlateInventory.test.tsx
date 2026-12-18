@@ -2,9 +2,12 @@ import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
+  useLoadPlateInventory,
   usePlateInventory,
   useSavePlateInventoryMutation,
 } from '@/hooks/PlateInventory/usePlateInventory';
+import { plateInventoryKeys } from '@/api/keys/plateInventory';
+import { OPTIONAL_READ_WAIT_MS } from '@/utils/withDeadline';
 import {
   fetchPlateInventory,
   savePlateInventory,
@@ -71,5 +74,51 @@ describe('useSavePlateInventoryMutation', () => {
       })
     );
     expect(mockInvalidateLinks).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useLoadPlateInventory', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockActingOnBehalf = false;
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const inventoryWithBar = (id: string) => ({
+    weight_unit: 'kg',
+    bars: [{ id, name: null, kind: 'barbell', weight: 20 }],
+    plates: [],
+    collars_enabled: false,
+    collar_weight: 0,
+  });
+
+  it('reads again once the cached inventory is marked stale', async () => {
+    const client = new QueryClient();
+    client.setQueryData(plateInventoryKeys.all, {
+      inventory: inventoryWithBar('old'),
+    });
+    await client.invalidateQueries({ queryKey: plateInventoryKeys.all });
+    (fetchPlateInventory as jest.Mock).mockResolvedValue({
+      inventory: inventoryWithBar('new'),
+    });
+    const { result } = renderHook(() => useLoadPlateInventory(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    const inventory = await result.current();
+    expect(fetchPlateInventory).toHaveBeenCalledTimes(1);
+    expect(inventory?.bars[0]?.id).toBe('new');
+  });
+
+  it('gives up on an inventory that does not arrive in time', async () => {
+    jest.useFakeTimers();
+    (fetchPlateInventory as jest.Mock).mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useLoadPlateInventory(), { wrapper });
+    const loaded = result.current();
+    await act(async () => {
+      jest.advanceTimersByTime(OPTIONAL_READ_WAIT_MS);
+    });
+    await expect(loaded).resolves.toBeNull();
   });
 });

@@ -14,6 +14,7 @@ import { exerciseEquipmentLinkKeys } from '@/api/keys/exerciseEquipmentLinks';
 import { exerciseKeys, exerciseSearchKeys } from '@/api/keys/exercises';
 import { plateInventoryKeys } from '@/api/keys/plateInventory';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { OPTIONAL_READ_WAIT_MS, withDeadline } from '@/utils/withDeadline';
 
 /**
  * The bar or plate-loaded machine the person chose for each exercise, by
@@ -39,40 +40,29 @@ export const useExerciseEquipmentLinks = () => {
   });
 };
 
-/** How long the workout player waits for the links, as the app's start does. */
-export const EQUIPMENT_LINKS_LOAD_WAIT_MS = 2_000;
-
 /**
  * Reads the links for a one-time pass (the workout player's warm-ups), fresh
  * when they were marked stale. None while acting on someone's behalf, when
- * they cannot be read, or when they take longer than
- * `EQUIPMENT_LINKS_LOAD_WAIT_MS`, so the warm-ups use the automatic bar
- * rather than holding up the rest of the pass.
+ * they cannot be read, or when they take longer than `OPTIONAL_READ_WAIT_MS`,
+ * so the warm-ups use the automatic bar rather than holding up the rest of
+ * the pass.
  */
 export const useLoadExerciseEquipmentLinks = () => {
   const queryClient = useQueryClient();
   const { isActingOnBehalf } = useActiveUser();
   return useCallback(async (): Promise<ExerciseEquipmentLink[]> => {
     if (isActingOnBehalf) return [];
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const data = await Promise.race([
+      const data = await withDeadline(
         queryClient.fetchQuery({
           queryKey: exerciseEquipmentLinkKeys.all,
           queryFn: fetchExerciseEquipmentLinks,
         }),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error('Equipment links took too long')),
-            EQUIPMENT_LINKS_LOAD_WAIT_MS
-          );
-        }),
-      ]);
+        OPTIONAL_READ_WAIT_MS
+      );
       return data.links;
     } catch {
       return [];
-    } finally {
-      clearTimeout(timer);
     }
   }, [queryClient, isActingOnBehalf]);
 };

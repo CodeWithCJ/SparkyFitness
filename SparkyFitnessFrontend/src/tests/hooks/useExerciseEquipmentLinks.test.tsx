@@ -2,10 +2,10 @@ import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  EQUIPMENT_LINKS_LOAD_WAIT_MS,
   useExerciseEquipmentLinkChoice,
   useLoadExerciseEquipmentLinks,
 } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import { OPTIONAL_READ_WAIT_MS } from '@/utils/withDeadline';
 import {
   clearExerciseEquipmentLink,
   fetchExerciseEquipmentLinks,
@@ -165,7 +165,7 @@ describe('useLoadExerciseEquipmentLinks', () => {
     });
     const loaded = result.current();
     await act(async () => {
-      jest.advanceTimersByTime(EQUIPMENT_LINKS_LOAD_WAIT_MS);
+      jest.advanceTimersByTime(OPTIONAL_READ_WAIT_MS);
     });
     await expect(loaded).resolves.toEqual([]);
   });

@@ -540,14 +540,18 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
 
       // Saved warm-ups follow the first working set (#3835); a barbell's
       // empty bar comes from the plate inventory (the standard set when none
-      // is saved or it cannot be read).
+      // is saved or it cannot be read), or is the bar remembered for the
+      // exercise. Both are read together, each fresh when marked stale.
+      const [savedInventory, links] = await Promise.all([
+        loadPlateInventory(),
+        loadEquipmentLinks(),
+      ]);
       const plateInventory = inventoryConfigFrom(
-        await loadPlateInventory(),
+        savedInventory,
         weightUnit === 'kg' ? 'kg' : 'lbs'
       );
-      // The bar remembered for an exercise is its warm-ups' empty bar.
       const linkByExercise = new Map(
-        (await loadEquipmentLinks()).map((link) => [link.exercise_id, link])
+        links.map((link) => [link.exercise_id, link])
       );
 
       // The per-set ramp steps from each exercise's first working set as it
