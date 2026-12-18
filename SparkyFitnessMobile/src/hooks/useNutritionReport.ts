@@ -2,13 +2,18 @@ import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { fetchNutritionTrends } from '../services/api/reportsApi';
 import { fetchGoalsRange } from '../services/api/goalsApi';
+import { fetchDailySummaryRange } from '../services/api/dailySummaryApi';
 import { addDays } from '../utils/dateUtils';
 import {
   buildNutritionInsights,
   toCaloriesSeries,
 } from '../utils/nutritionReport';
 import type { ReportWindow } from '../utils/trendRange';
-import { goalsRangeQueryKey, nutritionTrendsQueryKey } from './queryKeys';
+import {
+  dailySummaryRangeQueryKey,
+  goalsRangeQueryKey,
+  nutritionTrendsQueryKey,
+} from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 const emptyPoint = {
@@ -37,16 +42,16 @@ const emptyPoint = {
 };
 
 /**
- * The Nutrition report: this window, the one before it (for the change figure) and the
- * resolved calorie goal for each day. The current window and goals share cache keys with
- * the Dashboard's calories page, so they are not refetched when both are open.
+ * The Nutrition report: this window, the one before it (for the change figure) and each
+ * day's calorie budget. The current window and goals share cache keys with the
+ * Dashboard's calories page, so they are not refetched when both are open.
  */
 export function useNutritionReport({ window }: { window: ReportWindow }) {
   const { startDate, endDate, days } = window;
   const previousEnd = addDays(startDate, -1);
   const previousStart = addDays(previousEnd, -(days - 1));
 
-  const [current, previous, goals] = useQueries({
+  const [current, previous, goals, balances] = useQueries({
     queries: [
       {
         queryKey: nutritionTrendsQueryKey(startDate, endDate),
@@ -60,20 +65,40 @@ export function useNutritionReport({ window }: { window: ReportWindow }) {
         queryKey: goalsRangeQueryKey(startDate, endDate, true),
         queryFn: () => fetchGoalsRange(startDate, endDate, true),
       },
+      {
+        queryKey: dailySummaryRangeQueryKey(startDate, endDate),
+        queryFn: () => fetchDailySummaryRange(startDate, endDate),
+      },
     ],
   });
 
   useRefetchOnFocus(current.refetch);
+  // Logging food or a workout refreshes only that day's summary, not this range.
+  useRefetchOnFocus(balances.refetch);
+
+  // Held while the goals or budgets are loading, so the goal line and counts are not
+  // drawn without them first and then jump. A failed or paused (offline) request does
+  // not hold it; the goal alone is used below.
+  const goalsLoading = goals.isLoading || balances.isLoading;
 
   const report = useMemo(() => {
-    if (!current.data) return null;
+    if (!current.data || goalsLoading) return null;
     const byDay = new Map(current.data.map((point) => [point.date, point]));
     const points = Array.from({ length: days }, (_, index) => {
       const day = addDays(startDate, index);
       return byDay.get(day) ?? { ...emptyPoint, date: day };
     });
     const goalByDay = goals.data ?? {};
+    const balanceByDay = new Map(
+      (balances.data?.days ?? []).map((row) => [row.date, row])
+    );
+    // The row's own eaten + remaining is the day's budget with whatever the calorie
+    // settings add back (burned calories in Dynamic Goal); the goal alone leaves that
+    // out. Both come from one response, so the sum holds even if the row is stale.
     const dayGoals = points.map((point) => {
+      const balance = balanceByDay.get(point.date);
+      if (balance) return balance.eaten + balance.remaining;
+      // No row: the request failed, or the server predates the range endpoint.
       const dailyGoals = goalByDay[point.date];
       return dailyGoals ? dailyGoals.calories : null;
     });
@@ -95,11 +120,19 @@ export function useNutritionReport({ window }: { window: ReportWindow }) {
         macroGoals
       ),
     };
-  }, [current.data, previous.data, goals.data, days, startDate]);
+  }, [
+    current.data,
+    previous.data,
+    goals.data,
+    balances.data,
+    goalsLoading,
+    days,
+    startDate,
+  ]);
 
   return {
     report,
-    isLoading: current.isLoading,
+    isLoading: current.isLoading || goalsLoading,
     isError: current.isError,
   };
 }
