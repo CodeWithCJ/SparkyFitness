@@ -1045,9 +1045,15 @@ async function updateFoodEntry(
         entryData.variant_id !== existingEntry.variant_id);
     let newSnapshotData: FoodEntrySnapshot;
     if (shouldRefreshSnapshot && food && variant) {
-      newSnapshotData = buildFoodEntrySnapshot(food, variant);
+      newSnapshotData = {
+        ...buildFoodEntrySnapshot(food, variant),
+        allergens: variant.allergens ?? null,
+        traces: variant.traces ?? null,
+      };
     } else {
-      // No linked food, or food/variant deleted — preserve existing entry's snapshot
+      // No linked food, or food/variant deleted — preserve existing entry's snapshot.
+      // allergens and traces stay out on purpose: the model keeps the stored
+      // values when they are absent, so a concurrent refresh is not overwritten.
       newSnapshotData = {
         food_name: existingEntry.food_name,
         brand_name: existingEntry.brand_name,
@@ -1078,8 +1084,6 @@ async function updateFoodEntry(
         custom_nutrients: sanitizeCustomNutrients(
           existingEntry.custom_nutrients
         ),
-        allergens: existingEntry.allergens,
-        traces: existingEntry.traces,
       };
     }
     // Apply inline nutrition overrides if provided by the client

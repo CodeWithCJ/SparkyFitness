@@ -118,7 +118,7 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
     });
   });
 
-  it('keeps the entry allergens and traces when an MCP update preserves the snapshot', async () => {
+  it('sends no allergens or traces when an MCP update preserves the snapshot', async () => {
     vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
       id: OLD_VARIANT_ID,
       serving_size: 100,
@@ -137,10 +137,8 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
 
     const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
       .calls[0]?.[4];
-    expect(snapshot).toMatchObject({
-      allergens: ['en:gluten'],
-      traces: ['en:soybeans'],
-    });
+    expect(snapshot).not.toHaveProperty('allergens');
+    expect(snapshot).not.toHaveProperty('traces');
   });
 
   it('refreshes allergens and traces from the variant on a native update', async () => {
@@ -163,6 +161,23 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
       allergens: ['en:milk'],
       traces: ['en:nuts'],
     });
+  });
+
+  it('clears allergens and traces on refresh when the variant has none', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      quantity: 50,
+      unit: 'g',
+    });
+
+    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
+      .calls[0]?.[4];
+    expect(snapshot).toMatchObject({ allergens: null, traces: null });
   });
 
   it('uses the selected variant nutrition when the variant changes', async () => {

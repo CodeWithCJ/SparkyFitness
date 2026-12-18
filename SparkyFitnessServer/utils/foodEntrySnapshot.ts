@@ -41,8 +41,6 @@ export interface VariantNutritionSource {
   added_sugars?: number | string | null;
   glycemic_index?: string | null;
   custom_nutrients?: Record<string, unknown> | null;
-  allergens?: string[] | null;
-  traces?: string[] | null;
 }
 
 export interface FoodNameSource {
@@ -82,7 +80,5 @@ export function buildFoodEntrySnapshot(
     added_sugars: variant.added_sugars,
     glycemic_index: variant.glycemic_index,
     custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
-    allergens: variant.allergens,
-    traces: variant.traces,
   } as FoodEntrySnapshot;
 }

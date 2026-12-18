@@ -692,8 +692,10 @@ async function updateFoodEntry(
         iron = $27,
         glycemic_index = $28,
         custom_nutrients = $29,
-        allergens = $32,
-        traces = $33,
+        -- Written only when the snapshot carries them ($42); a preserved
+        -- snapshot keeps the stored badges instead of a stale read.
+        allergens = CASE WHEN $42::boolean THEN $32::text[] ELSE allergens END,
+        traces = CASE WHEN $42::boolean THEN $33::text[] ELSE traces END,
         entry_time = $34,
         -- NULL means "key omitted": keep whatever override is already stored.
         -- Clearing the override is done by sending an empty array.
@@ -754,6 +756,8 @@ async function updateFoodEntry(
         snapshotData.alcohol_g,
         snapshotData.added_sugars ?? null,
         entryData.cooked_quantity ?? null,
+        snapshotData.allergens !== undefined ||
+          snapshotData.traces !== undefined,
       ]
     );
     const updatedRow = result.rows[0];

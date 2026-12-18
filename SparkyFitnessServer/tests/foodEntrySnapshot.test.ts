@@ -29,18 +29,15 @@ describe('buildFoodEntrySnapshot', () => {
     expect(snapshot.caffeine_mg).toBeUndefined();
   });
 
-  it('carries allergens and traces through from the variant', () => {
-    const snapshot = buildFoodEntrySnapshot(
-      { name: 'Muesli', brand: null },
-      {
-        serving_size: 50,
-        serving_unit: 'g',
-        allergens: ['en:gluten'],
-        traces: ['en:nuts'],
-      }
-    );
-    expect(snapshot.allergens).toEqual(['en:gluten']);
-    expect(snapshot.traces).toEqual(['en:nuts']);
+  it('leaves allergens and traces to the insert repository', () => {
+    const snapshot = buildFoodEntrySnapshot({ name: 'Muesli', brand: null }, {
+      serving_size: 50,
+      serving_unit: 'g',
+      allergens: ['en:gluten'],
+      traces: ['en:nuts'],
+    } as Parameters<typeof buildFoodEntrySnapshot>[1]);
+    expect(snapshot).not.toHaveProperty('allergens');
+    expect(snapshot).not.toHaveProperty('traces');
   });
 
   it('carries water_ml through from the variant', () => {
@@ -77,6 +74,37 @@ describe('foodRepository snapshot functions', () => {
   });
   afterEach(() => {
     vi.clearAllMocks();
+  });
+  describe('updateFoodEntry allergens and traces', () => {
+    const entryId = uuidv4();
+    const callUpdate = async (snapshot: Record<string, unknown>) => {
+      mockClient.query.mockResolvedValue({ rows: [{ id: entryId }] });
+      await foodRepository.updateFoodEntry(
+        entryId,
+        'user-1',
+        'user-1',
+        { meal_type_id: uuidv4() },
+        snapshot
+      );
+      return mockClient.query.mock.calls[0];
+    };
+
+    it('keeps the stored allergens and traces when the snapshot has none', async () => {
+      const [sql, params] = await callUpdate({ food_name: 'Lentils' });
+      expect(sql).toContain('ELSE allergens END');
+      expect(sql).toContain('ELSE traces END');
+      expect(params[41]).toBe(false);
+    });
+
+    it('writes the allergens and traces the snapshot carries, null included', async () => {
+      const [, withValues] = await callUpdate({
+        allergens: ['en:milk'],
+        traces: null,
+      });
+      expect(withValues[41]).toBe(true);
+      expect(withValues[31]).toEqual(['en:milk']);
+      expect(withValues[32]).toBeNull();
+    });
   });
   // --- updateFoodEntriesSnapshot (from foodMisc.js) ---
   describe('updateFoodEntriesSnapshot', () => {
