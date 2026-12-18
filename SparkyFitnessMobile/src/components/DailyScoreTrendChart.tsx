@@ -81,7 +81,7 @@ const DailyScoreTrendChart: React.FC<DailyScoreTrendChartProps> = ({
           : formatLocalizedNumber(Math.round(selected.score))
       }`
     : t('dailyScores.trend.tapHint', {
-        defaultValue: 'Tap a day to see its score',
+        defaultValue: 'Hold a day to see its score',
       });
 
   const handleTouchLayoutChange = useCallback((next: ChartTouchLayout) => {

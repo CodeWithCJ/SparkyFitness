@@ -10829,7 +10829,7 @@
     },
     "trend": {
       "title": "History",
-      "tapHint": "Tap a day to see its score",
+      "tapHint": "Hold a day to see its score",
       "loadFailed": "Could not load your score history.",
       "empty": "No scores for this period yet."
     }
