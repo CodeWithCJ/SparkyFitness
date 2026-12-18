@@ -152,6 +152,7 @@ export function buildNutrientDisplayList(
         : 'Total Carbs',
       value: options.carbs,
       unit: 'g',
+      preferenceKey: 'carbs',
     });
   }
 

@@ -521,7 +521,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             ? rawValue
             : parseFloat(String(rawValue));
         if (isNaN(value)) continue;
-        rows.push({ label: name, value, unit: '' });
+        rows.push({ label: name, value, unit: '', preferenceKey: name });
       }
     }
     return applyNutrientDisplayPreference(rows, visibleNutrients);
@@ -1593,7 +1593,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             layout={LinearTransition.duration(300)}
             className="my-2 gap-2"
           >
-            {(primaryNutrients.length > 0 || customNutrientRows.length > 0) && (
+            {(primaryNutrients.length > 0 || hasAdditional) && (
               <View className="rounded-xl">
                 {primaryNutrients.map((nutrient, index) => {
                   const isLastVisible =
