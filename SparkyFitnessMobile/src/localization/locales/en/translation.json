@@ -8688,6 +8688,23 @@
       "noSets": "No sets logged this week or last.",
       "loadFailed": "Could not load your training consistency."
     },
+    "watch": {
+      "title": "From your watch",
+      "subtitle": "Worked out by your Garmin watch and saved when it syncs. Vigorous minutes count twice towards intensity minutes.",
+      "recovery": "Recovery time",
+      "hours": "{{value}} h",
+      "recovered": "Recovered",
+      "recoveryDetail": "Until fully recovered, as of the last sync",
+      "recoveredDetail": "Ready for a hard session",
+      "endurance": "Endurance score",
+      "hill": "Hill score",
+      "intensity": "Intensity minutes",
+      "intensityDetail": "Last 7 days, goal {{goal}}",
+      "noChange": "No change in 4 weeks",
+      "noComparison": "Not enough history to compare",
+      "up": "Up {{value}} in 4 weeks",
+      "down": "Down {{value}} in 4 weeks"
+    },
     "fitness": {
       "level": {
         "high": "Ready for a hard session.",
