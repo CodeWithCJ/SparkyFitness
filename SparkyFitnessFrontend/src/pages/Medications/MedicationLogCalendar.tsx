@@ -11,10 +11,12 @@ import {
   tallySymptomsByDay,
   type DayLogStatus,
   type MedSubtype,
+  type SymptomEntryResponse,
 } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useMedicationEntries } from '@/hooks/useMedications';
 import { useSymptomEntries } from '@/hooks/useSymptoms';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
@@ -40,6 +42,8 @@ const GENERAL_SYMPTOM_COLOR = '#8b5cf6'; // violet-500
 
 /** Sentinel dropdown value meaning "aggregate across every medication". */
 const ALL_MEDS = '__all__';
+
+const NO_SYMPTOM_ENTRIES: SymptomEntryResponse[] = [];
 
 const DAY_STATUS_COLOR: Record<DayLogStatus, string> = {
   all_taken: COLOR_ALL_TAKEN,
@@ -166,10 +170,18 @@ export default function MedicationLogCalendar({
     toDate: fetchTo,
     medicationId: activeMedId,
   });
-  const { data: symptomEntries = [] } = useSymptomEntries({
-    fromDate: fetchFrom,
-    toDate: fetchTo,
-  });
+  // The symptom dots belong to Symptoms: they leave only while it is turned
+  // off on purpose (Settings > Features), never while the choices load or for
+  // someone acting on the owner's behalf. A disabled read still returns what
+  // was cached, so the tally is emptied too.
+  const symptomsHidden = useWebFeatures().isExplicitlyOff('symptoms');
+  const { data: symptomEntries = [] } = useSymptomEntries(
+    { fromDate: fetchFrom, toDate: fetchTo },
+    { enabled: !symptomsHidden }
+  );
+  const shownSymptomEntries = symptomsHidden
+    ? NO_SYMPTOM_ENTRIES
+    : symptomEntries;
 
   const entriesByDay = useMemo(
     () =>
@@ -185,11 +197,11 @@ export default function MedicationLogCalendar({
   // Symptoms with no medication at all are genuinely general and always stay.
   const symptomsByDay = useMemo(
     () =>
-      tallySymptomsByDay(symptomEntries, {
+      tallySymptomsByDay(shownSymptomEntries, {
         medicationId: activeMedId,
         include: entryIsVisible,
       }),
-    [symptomEntries, activeMedId, entryIsVisible]
+    [shownSymptomEntries, activeMedId, entryIsVisible]
   );
 
   const monthTotal = useMemo(
@@ -261,14 +273,18 @@ export default function MedicationLogCalendar({
       label: t('medications.calendar.snoozedOnly', 'Snoozed only'),
       color: COLOR_SNOOZED_ONLY,
     },
-    {
-      label: t('medications.calendar.sideEffect', 'Side-effect symptom'),
-      color: SIDE_EFFECT_COLOR,
-    },
-    {
-      label: t('medications.calendar.generalSymptom', 'General symptom'),
-      color: GENERAL_SYMPTOM_COLOR,
-    },
+    ...(symptomsHidden
+      ? []
+      : [
+          {
+            label: t('medications.calendar.sideEffect', 'Side-effect symptom'),
+            color: SIDE_EFFECT_COLOR,
+          },
+          {
+            label: t('medications.calendar.generalSymptom', 'General symptom'),
+            color: GENERAL_SYMPTOM_COLOR,
+          },
+        ]),
   ];
 
   return (

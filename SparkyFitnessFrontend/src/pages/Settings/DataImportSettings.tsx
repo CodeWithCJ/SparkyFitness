@@ -16,6 +16,7 @@ import {
   Upload,
   Activity,
   FileSpreadsheet,
+  CalendarHeart,
   type LucideIcon,
 } from 'lucide-react';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
@@ -30,6 +31,8 @@ import ExerciseImportCSV, {
 } from '@/pages/Exercises/ExerciseImportCSV';
 import ExerciseEntryHistoryImportCSV from '@/pages/Exercises/ExerciseEntryHistoryImportCSV';
 import ExerciseImportFit from '@/pages/Exercises/ExerciseImportFit';
+import CycleHistoryImport from '@/pages/Cycle/CycleHistoryImport';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useImportCsvMutation } from '@/hooks/Foods/useFoods';
 import { useImportFoodDiaryCsvMutation } from '@/hooks/Diary/useFoodEntries';
 import { useImportExercisesJsonMutation } from '@/hooks/Exercises/useExercises';
@@ -104,7 +107,11 @@ const ImportLauncher = ({
 
 export const DataImportSettings = () => {
   const { t } = useTranslation();
-  const { isShown } = useWebFeatures();
+  const { isShown, isEnabled } = useWebFeatures();
+  const { isActingOnBehalf } = useActiveUser();
+  // Cycle data is the owner's alone (#1819), so the import is offered only
+  // to the owner, and only while cycle tracking is on.
+  const showCycleImport = !isActingOnBehalf && isEnabled('cycle');
   const queryClient = useQueryClient();
   const showLabs = isShown('labResults');
   const [clinicalImportOpen, setClinicalImportOpen] = useState(false);
@@ -276,6 +283,24 @@ export const DataImportSettings = () => {
             <ExerciseImportFit onDirtyChange={onDirtyChange} />
           )}
         </ImportLauncher>
+
+        {showCycleImport && (
+          <ImportLauncher
+            icon={CalendarHeart}
+            title={t(
+              'settings.dataImport.cycle.title',
+              'Period History (Flo or CSV)'
+            )}
+            description={t(
+              'settings.dataImport.cycle.description',
+              "Bring your periods, symptoms, moods and tests from Flo's data export or a CSV file."
+            )}
+          >
+            {(_, onDirtyChange) => (
+              <CycleHistoryImport onDirtyChange={onDirtyChange} />
+            )}
+          </ImportLauncher>
+        )}
 
         <div className="flex items-start justify-between gap-4 rounded-md border p-3">
           <div className="flex items-start gap-3">

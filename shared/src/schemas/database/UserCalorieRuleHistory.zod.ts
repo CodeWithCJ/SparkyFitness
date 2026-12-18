@@ -26,6 +26,12 @@ export const calorieRulesSchema = userPreferencesSchema.pick({
   auto_update_macros_with_weigh_in: true,
   calorie_cycling_mode: true,
   calorie_cycling_offsets: true,
+  exercise_macro_split_mode: true,
+  exercise_macro_split: true,
+  breastfeeding_mode: true,
+  breastfeeding_baby_birth_date: true,
+  breastfeeding_kcal_override: true,
+  calorie_burn_dedup_mode: true,
 });
 
 export const CALORIE_RULE_FIELDS = calorieRulesSchema.keyof().options;

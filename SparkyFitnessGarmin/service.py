@@ -37,6 +37,7 @@ ALL_HEALTH_METRICS = [
     "total_calories",
     # Health metrics
     "heart_rates",
+    "steps_intraday",
     "sleep",
     "stress",
     "respiration",
@@ -179,6 +180,52 @@ def _is_valid_body_battery_value(value):
         and isinstance(value, (int, float))
         and math.isfinite(value)
     )
+
+
+def _parse_garmin_gmt(value):
+    """Garmin's `startGMT`/`endGMT` ("2026-11-03T05:00:00.0") as a UTC datetime, or None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", ""))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=timezone.utc)
+
+
+def project_intraday_steps(steps_data, current_date):
+    """Garmin's per-block steps (`get_steps_data`, usually 15-minute blocks)
+    as {"date", "Steps": [{"time", "seconds", "steps"}]}, or None when no block
+    holds steps. Each block keeps its own length, so a short block at a clock
+    change is not read as a full one."""
+    if not isinstance(steps_data, list):
+        return None
+    blocks = []
+    for block in steps_data:
+        if not isinstance(block, dict):
+            continue
+        steps = block.get("steps")
+        if not isinstance(steps, (int, float)) or isinstance(steps, bool):
+            continue
+        if steps <= 0:
+            continue
+        start = _parse_garmin_gmt(block.get("startGMT"))
+        end = _parse_garmin_gmt(block.get("endGMT"))
+        if start is None or end is None:
+            continue
+        seconds = int(round((end - start).total_seconds()))
+        if seconds <= 0 or seconds > 86400:
+            continue
+        blocks.append(
+            {
+                "time": start.isoformat(),
+                "seconds": seconds,
+                "steps": int(round(steps)),
+            }
+        )
+    if not blocks:
+        return None
+    return {"date": current_date, "Steps": blocks}
 
 
 def project_body_battery_fallback(body_battery_data, current_date):

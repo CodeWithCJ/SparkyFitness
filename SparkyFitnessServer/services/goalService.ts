@@ -34,7 +34,11 @@ import {
   hasAnyGPerKgMacro,
   macroModeOf,
   MACRO_KEYS,
-  resolveDayMacroTargets,
+  exerciseMacroCreditApplies,
+  resolveExerciseMacroTargets,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
+  lactationEnergy,
+  isMeasuredExpenditureGoal,
   resolveMacroGrams,
   type CalorieCyclingDay,
   type CalorieTargetResult,
@@ -45,7 +49,10 @@ import { Goals } from '../types/goals.js';
 import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import {
+  attachProjectionExtraKcal,
   computeExerciseMacroCredit,
+  projectionExtraKcal,
+  resolveCalorieBurnDedupMode,
   resolveDeviceProjectionSnapshot,
   type DeviceProjectionTotal,
 } from './calorieBalanceService.js';
@@ -124,8 +131,20 @@ async function getUserGoalsForRange(
 
   let currentFallback = (fallback ?? DEFAULT_GOALS) as Record<string, unknown>;
   const result: Record<string, unknown> = {};
-  let cursor = parseISO(startDate);
-  const end = parseISO(endDate);
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const MAX_GOAL_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
+  let cursor = DATE_RE.test(startDate) ? parseISO(startDate) : new Date(NaN);
+  const end = DATE_RE.test(endDate) ? parseISO(endDate) : new Date(NaN);
+  if (
+    Number.isNaN(+cursor) ||
+    Number.isNaN(+end) ||
+    +end < +cursor ||
+    +end - +cursor > MAX_GOAL_RANGE_MS
+  ) {
+    throw Object.assign(new Error('Invalid or overly large goal date range.'), {
+      statusCode: 400,
+    });
+  }
 
   let userProfile = null;
   let userPreferences = null;
@@ -156,9 +175,9 @@ async function getUserGoalsForRange(
     );
   }
 
-  const preferencesOn = adjust
+  const { preferencesOn, candidateDays } = adjust
     ? await loadPreferencesByDay(userId, userPreferences, startDate, endDate)
-    : () => null;
+    : { preferencesOn: () => null, candidateDays: [startDate] };
 
   let waterEstimatedMap: Record<string, number> = {};
   let adaptiveTdeeMap: Record<string, AdaptiveTdeeResult> = {};
@@ -197,7 +216,12 @@ async function getUserGoalsForRange(
         startDate,
         endDate,
         allMeasurements,
-        includeMacroCheckin
+        includeMacroCheckin,
+        (day) =>
+          resolveCalorieBurnDedupMode(
+            preferencesOn(day)?.calorie_burn_dedup_mode
+          ),
+        candidateDays
       );
       if (includeMacroCheckin && anyDeviceProjectionDay) {
         const totals =
@@ -489,6 +513,32 @@ async function getUserGoalsForRange(
         goalCalories = targetResult.finalTarget;
       }
 
+      // Extra calories while breastfeeding (#1929). After the safety floor, so
+      // a clamped target does not swallow it, and before cycling, so the
+      // week's high and low days include it.
+      const lactation = lactationEnergy({
+        day: dateStr,
+        mode: dayPreferences?.breastfeeding_mode,
+        babyBirthDate: dayPreferences?.breastfeeding_baby_birth_date,
+        overrideKcal: dayPreferences?.breastfeeding_kcal_override,
+        expenditureMeasured:
+          bmr > 0 &&
+          isMeasuredExpenditureGoal({
+            adjustmentMode,
+            calculationMethod: goalModeCalculationMethod,
+            tdee: adaptiveTdeeData?.tdee,
+            isFallback: adaptiveTdeeData?.isFallback,
+            daysOfData: adaptiveTdeeData?.daysOfData,
+          }),
+      });
+      goalCalories += lactation.addedKcal;
+      attachProjectionExtraKcal(processedGoals, lactation.calculatedKcal);
+      if (lactation.status !== 'off' && actorUserId === userId) {
+        // The amounts encode the mode, the age band and any override, so only
+        // the owner receives the breastfeeding breakdown.
+        processedGoals.breastfeeding = lactation;
+      }
+
       // Calorie cycling (#2327): spread the weekly budget over the weekdays.
       const cyclingPattern = dayPreferences
         ? calorieCyclingPattern(dayPreferences)
@@ -544,14 +594,20 @@ async function getUserGoalsForRange(
       (m) => macroModeOf(processedGoals, m) === 'percentage'
     );
     const hasGPerKgMacro = hasAnyGPerKgMacro(processedGoals);
-    if (hasPercentageMacro || hasGPerKgMacro) {
+    const dayPreferences = adjust ? preferencesOn(dateStr) : null;
+    // A custom split (#1955) also moves gram goals.
+    const creditApplies = exerciseMacroCreditApplies(
+      processedGoals,
+      dayPreferences ?? {}
+    );
+    if (hasPercentageMacro || hasGPerKgMacro || creditApplies) {
       // Grams follow the day's target before cycling; cycling then moves only carbs.
-      let macroCalories = Number(processedGoals.calories) - cyclingDeltaKcal;
-      const dayPreferences = adjust ? preferencesOn(dateStr) : null;
-      if (hasPercentageMacro && dayPreferences?.adjust_macros_with_exercise) {
+      const macroCalories = Number(processedGoals.calories) - cyclingDeltaKcal;
+      let exerciseCredit = 0;
+      if (creditApplies && dayPreferences) {
         // Use the same budget policy as the diary, including adaptive suppression
         // and Device Projection. Resting BMR is not exercise earn-back.
-        const credit = computeExerciseMacroCredit({
+        exerciseCredit = computeExerciseMacroCredit({
           date: dateStr,
           eatenCalories: 0,
           adjustedGoalCalories: macroCalories,
@@ -566,6 +622,7 @@ async function getUserGoalsForRange(
             ...dayPreferences,
             include_bmr_in_net_calories: false,
           },
+          extraGoalKcal: projectionExtraKcal(processedGoals),
           measurements: includeMacroCheckin
             ? {
                 weight: getMeasurementFieldForDate(dateStr, 'weight'),
@@ -583,7 +640,6 @@ async function getUserGoalsForRange(
             deviceTotal: deviceTotalsByDate.get(dateStr),
           }),
         });
-        macroCalories += credit;
       }
       const rawDayWeight =
         adjust &&
@@ -595,7 +651,11 @@ async function getUserGoalsForRange(
         rawDayWeight !== null && rawDayWeight !== undefined
           ? Number(rawDayWeight)
           : null;
-      const resolvedMacros = resolveDayMacroTargets({
+      const resolvedMacros = resolveExerciseMacroTargets({
+        creditKcal: exerciseCredit,
+        splitMode: dayPreferences?.exercise_macro_split_mode ?? 'goal',
+        split:
+          dayPreferences?.exercise_macro_split ?? DEFAULT_EXERCISE_MACRO_SPLIT,
         goal: processedGoals,
         macroCalories,
         dietaryFiber: Number(processedGoals.dietary_fiber) || 0,
@@ -609,6 +669,10 @@ async function getUserGoalsForRange(
         carbs: resolvedMacros.carbs,
         fat: resolvedMacros.fat,
       };
+      const { added } = resolvedMacros;
+      if (added.protein > 0 || added.carbs > 0 || added.fat > 0) {
+        processedGoals.exercise_macro_added = added;
+      }
     }
     if (
       cyclingDeltaKcal !== 0 &&
@@ -725,6 +789,7 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       p_iron,
       p_caffeine_mg,
       p_alcohol_g,
+      p_added_sugars,
       p_target_exercise_calories_burned,
       p_target_exercise_duration_minutes,
       p_target_steps,
@@ -988,6 +1053,11 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
       // not a limit of 0 (both are tracked as maximums).
       caffeine_mg: cleanNumber(blankToNull(p_caffeine_mg), true),
       alcohol_g: cleanNumber(blankToNull(p_alcohol_g), true),
+      // Omitted (older client) leaves the stored ceiling alone, like steps.
+      added_sugars:
+        p_added_sugars === undefined
+          ? undefined
+          : cleanNumber(blankToNull(p_added_sugars), true),
       target_exercise_calories_burned: cleanNumber(
         p_target_exercise_calories_burned
       ),
@@ -1031,6 +1101,26 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
         'info',
         `manageGoalTimeline - Updating goal for today or future date: ${p_start_date}. Applying 6-month cascade. Final payload before upsert: ${JSON.stringify(goalPayload)}`
       );
+      // An omitted field keeps the stored value only on conflict, and the
+      // delete below removes the row it would conflict with: carry the value
+      // in force on the start day into the replacement.
+      const omittedFields = (['added_sugars', 'target_steps'] as const).filter(
+        (field) => goalPayload[field] === undefined
+      );
+      if (omittedFields.length > 0) {
+        const goalInForce =
+          (await goalRepository.getGoalByDate(
+            authenticatedUserId,
+            p_start_date
+          )) ??
+          (await goalRepository.getMostRecentGoalBeforeDate(
+            authenticatedUserId,
+            p_start_date
+          ));
+        for (const field of omittedFields) {
+          goalPayload[field] = goalInForce?.[field] ?? null;
+        }
+      }
       const startDate = new Date(p_start_date);
       const endDate = new Date(startDate);
       endDate.setMonth(endDate.getMonth() + 6);

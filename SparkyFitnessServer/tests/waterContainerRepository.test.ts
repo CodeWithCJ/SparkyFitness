@@ -269,3 +269,29 @@ describe('waterContainerRepository volume/link coherence on update', () => {
     ).resolves.not.toThrow();
   });
 });
+
+describe('waterContainerRepository meal link (#2898)', () => {
+  it('writes linked_meal_id on update only when it is given', async () => {
+    const query = vi.fn().mockResolvedValue({
+      rows: [{ volume: 400, linked_food_id: null, linked_meal_id: null }],
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    await waterContainerRepository.updateWaterContainer(1, 'user-1', {
+      linked_meal_id: 'meal-1',
+    });
+    await waterContainerRepository.updateWaterContainer(1, 'user-1', {
+      name: 'x',
+    });
+
+    const updates = query.mock.calls.filter((call) =>
+      String(call[0]).includes('UPDATE user_water_containers SET')
+    );
+    expect(updates[0]![0]).toContain('linked_meal_id = CASE WHEN $18 THEN $19');
+    expect(updates[0]![1].slice(17)).toEqual([true, 'meal-1']);
+    expect(updates[1]![1].slice(17)).toEqual([false, null]);
+  });
+});

@@ -24,6 +24,7 @@ const ids = (
 describe('visibleModuleTabs', () => {
   it('shows every module tab when nothing is hidden and every feature is on', () => {
     expect(ids(none)).toEqual([
+      'journal',
       'checkin',
       'cycle',
       'medications',
@@ -76,6 +77,7 @@ describe('visibleModuleTabs', () => {
 
   it('leaves out the tabs the person hid', () => {
     expect(ids(new Set<WebHideableTabId>(['labs', 'reports']))).toEqual([
+      'journal',
       'checkin',
       'cycle',
       'medications',
@@ -154,6 +156,12 @@ describe('choiceFeatureLabel', () => {
     expect(choiceFeatureLabel(keyOf, 'mindfulness')).toBe(
       'checkIn.tabs.mindfulness'
     );
+  });
+
+  it('names symptoms like its Check-In tab, as it has no module tab', () => {
+    expect(choiceFeatureLabel(t, 'symptoms')).toBe('Symptoms');
+    const keyOf = ((key: string) => key) as unknown as TFunction;
+    expect(choiceFeatureLabel(keyOf, 'symptoms')).toBe('checkIn.tabs.symptoms');
   });
 });
 

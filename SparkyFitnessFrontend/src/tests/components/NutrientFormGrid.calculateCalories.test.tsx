@@ -10,6 +10,10 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({ carbDisplayBasis: 'total' }),
+}));
+
 const renderGrid = (
   variant: Partial<FormFoodVariant>,
   options: {

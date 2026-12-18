@@ -26,14 +26,33 @@ export class HttpApiError extends Error {
   // The parsed error body, for callers that need more than the message
   // (such as the duplicate list of a 409 from an import).
   readonly data?: unknown;
+  // Seconds the server asked the caller to wait before retrying, from the
+  // Retry-After response header when present and valid.
+  readonly retryAfter?: number;
 
-  constructor(message: string, status: number, code?: string, data?: unknown) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    data?: unknown,
+    retryAfter?: number
+  ) {
     super(message);
     this.name = 'HttpApiError';
     this.status = status;
     this.code = code;
     this.data = data;
+    this.retryAfter = retryAfter;
   }
+}
+
+function parseRetryAfterHeader(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const retryAt = Date.parse(trimmed);
+  if (!Number.isFinite(retryAt)) return undefined;
+  return Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
 }
 
 export const API_BASE_URL = '/api';
@@ -325,7 +344,8 @@ export async function apiCall<T = any>(
           errorMessage,
           response.status,
           errorCode,
-          errorData
+          errorData,
+          parseRetryAfterHeader(response.headers.get('retry-after'))
         );
       }
     }

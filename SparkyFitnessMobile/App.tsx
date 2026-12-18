@@ -20,7 +20,7 @@ import { FoodImageSourceProvider } from './src/components/FoodImageSourceProvide
 import { LightboxProvider } from './src/components/LightboxProvider';
 import { Uniwind, useUniwind, useCSSVariable } from 'uniwind';
 
-import { queryClient, serverConnectionQueryKey, serverConfigsQueryKey, useSyncHealthData, useServerConnection, drainQuickActionNavigation, useControlRouteHandoff, useQuickActions, useWatchCheckInBridge, useWatchFastingBridge, useWatchComplicationSync, useWatchPlanSync, useWatchRecordingBridge, useWatchSetTargetsSync, useWatchWorkoutBridge, useWatchWorkoutEdit, useWatchRunBridge, useWatchRouteBridge, usePreferences } from './src/hooks';
+import { queryClient, serverConnectionQueryKey, serverConfigsQueryKey, useSyncHealthData, useServerConnection, drainQuickActionNavigation, useControlRouteHandoff, useQuickActions, useWatchCheckInBridge, useWatchFastingBridge, useWatchComplicationSync, useWatchPlanSync, useWatchRecordingBridge, useWatchSetTargetsSync, useWatchWorkoutBridge, usePhoneHeartRate, useWatchWorkoutEdit, useWatchRunBridge, useWatchRouteBridge, usePreferences } from './src/hooks';
 import { useCycleSheetLabel } from './src/hooks/useAddMenuItemLabel';
 import { configureRunLiveActivity } from './src/services/runLiveActivity';
 import { useWatchWorkoutStart } from './src/hooks/useWatchWorkoutStart';
@@ -29,7 +29,7 @@ import {
   useStartLiveWorkout,
   type StartLiveWorkoutNavigation,
 } from './src/hooks/useStartLiveWorkout';
-import WatchConnectivity from './modules/watch-connectivity';
+import { useWatchConnectivity } from './src/hooks/useWatchConnectivity';
 import { useAppStartup } from './src/hooks/useAppStartup';
 import { useScreenOrientationPreference } from './src/hooks/useScreenOrientationPreference';
 import { useOfflineUploads } from './src/hooks/useOfflineUploads';
@@ -69,6 +69,7 @@ import {
   SafeWatchRunLive,
   SafeRunPrograms,
   SafeWorkoutSplits,
+  SafeWorkoutFinder,
   SafeWorkoutSplitImport,
   SafeWorkoutProgramImport,
   SafeRunProgramEdit,
@@ -77,6 +78,7 @@ import {
   SafeRouteDraw,
   SafeRouteGenerate,
   SafeRunProgramRace,
+  SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
   SafeRunProgramWorkout,
@@ -134,6 +136,7 @@ import {
   SafeProgressPhotoTimelapse,
   SafeChat,
   SafeChatSettings,
+  SafeJournal,
   SafeCalorieSettings,
   SafeGoals,
   SafeWeeklyGoalPlanEdit,
@@ -171,6 +174,7 @@ import {
   SafeHeartRateZonesSettings,
   SafeServerSettings,
   SafePasskeySettings,
+  SafeChangePassword,
   SafeAppSettings,
   SafeNotificationSettings,
   SafeAbout,
@@ -185,6 +189,8 @@ import {
   SafeMoodReport,
   SafeHeartRateReport,
   SafeCompareReport,
+  SafeCustomReports,
+  SafeCustomReportEdit,
   SafeHydrationReport,
   SafeOralCareReport,
   SafeSubstancesReport,
@@ -250,6 +256,7 @@ import MoodCheckinReminderReconciler from './src/components/MoodCheckinReminderR
 import ImmunizationReminderReconciler from './src/components/ImmunizationReminderReconciler';
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
+import SymptomNudgeReconciler from './src/components/SymptomNudgeReconciler';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
 import { useNativeIOSTabsActive, useNativeIOSHeadersActive } from './src/services/nativeTabBarPreference';
 import { useWidgetLanguageRefresh } from './src/hooks/useWidgetLanguageRefresh';
@@ -278,11 +285,14 @@ const androidModalAnimation =
  */
 function WatchCheckInGate() {
   const { isConnected: isServerConnected } = useServerConnection();
-  useWatchCheckInBridge(isServerConnected);
+  const { isSupported: watchSupported, isPaired: watchPaired } =
+    useWatchConnectivity();
+  const watchActive = watchSupported && watchPaired;
+  useWatchCheckInBridge(isServerConnected, watchActive);
   useWatchFastingBridge(isServerConnected);
   // Custom complications live on the phone and need no server, so they are
-  // sent whether or not it is reachable.
-  useWatchComplicationSync(true);
+  // sent whether or not it is reachable once a watch is paired.
+  useWatchComplicationSync(watchActive);
   return null;
 }
 
@@ -351,7 +361,9 @@ function WatchWorkoutGate() {
   useEffect(() => {
     configureRunLiveActivity({ t, distanceUnit });
   }, [t, distanceUnit]);
-  const watchSupported = WatchConnectivity?.isSupported() === true;
+  const { isSupported: watchSupported, isPaired: watchPaired } =
+    useWatchConnectivity();
+  const watchActive = watchSupported && watchPaired;
   const [telemetryPending, setTelemetryPending] = useState(false);
   const { isConnected: isServerConnected, status: serverConnectionStatus } =
     useServerConnection({
@@ -372,7 +384,7 @@ function WatchWorkoutGate() {
     []
   );
   const { startLiveWorkout } = useStartLiveWorkout(watchStartNavigation);
-  useWatchWorkoutBridge(
+  const { ingestPhoneHeartRate } = useWatchWorkoutBridge(
     watchSupported,
     isServerConnected,
     setTelemetryPending,
@@ -384,8 +396,8 @@ function WatchWorkoutGate() {
   useLiveWorkoutInputsCapture(
     isServerConnected || serverConnectionStatus === 'unreachable'
   );
-  useWatchSetTargetsSync(watchSupported);
-  useWatchRecordingBridge(watchSupported);
+  useWatchSetTargetsSync(watchActive);
+  useWatchRecordingBridge(watchSupported, watchActive);
   useWatchRunBridge(watchSupported, isServerConnected);
   useWatchRouteBridge(watchSupported);
   // A start from the wrist goes ahead with the server away too: the workout
@@ -395,8 +407,11 @@ function WatchWorkoutGate() {
     isServerConnected || serverConnectionStatus === 'unreachable',
     startLiveWorkout
   );
-  useWatchPlanSync(watchSupported);
+  useWatchPlanSync(watchSupported, watchActive);
   useWatchWorkoutEdit(watchSupported);
+  // Headphone heart rate (AirPods Pro 3) comes through a workout session on
+  // the phone. With a watch paired it only steps in when the watch is silent.
+  usePhoneHeartRate(watchPaired, ingestPhoneHeartRate);
   return null;
 }
 
@@ -464,6 +479,7 @@ function AppContent() {
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
+    handleAddJournal,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,
@@ -737,6 +753,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.workoutSplits', { defaultValue: 'Workout programs' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="WorkoutFinder"
+            component={SafeWorkoutFinder}
+            options={createStackScreenOptions(t('workoutSplits.finder.title', { defaultValue: 'Find my program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
+          />
+          <Stack.Screen
             name="WorkoutSplitImport"
             component={SafeWorkoutSplitImport}
             options={createStackScreenOptions(t('workoutSplits.import.screenTitle', { defaultValue: 'Add program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
@@ -745,6 +766,11 @@ function AppContent() {
             name="WorkoutProgramImport"
             component={SafeWorkoutProgramImport}
             options={createStackScreenOptions(t('workoutPrograms.import.screenTitle', { defaultValue: 'Add workouts' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RunProgramBrowse"
+            component={SafeRunProgramBrowse}
+            options={createStackScreenOptions(t('screens.runProgramBrowse', { defaultValue: 'All programs' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
           />
           <Stack.Screen
             name="RunProgramRace"
@@ -1077,6 +1103,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.sparky', { defaultValue: 'Sparky' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="Journal"
+            component={SafeJournal}
+            options={createStackScreenOptions(t('navigation.journal', { defaultValue: 'Journal' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="MealAdd"
             component={SafeMealAdd}
             options={({ route }) => createStackScreenOptions(
@@ -1155,6 +1186,16 @@ function AppContent() {
             name="CompareReport"
             component={SafeCompareReport}
             options={createStackScreenOptions(t('screens.compareReport', { defaultValue: 'Compare' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="CustomReports"
+            component={SafeCustomReports}
+            options={createStackScreenOptions(t('screens.customReports', { defaultValue: 'Custom charts' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="CustomReportEdit"
+            component={SafeCustomReportEdit}
+            options={createStackScreenOptions(t('customReports.edit.editTitle', { defaultValue: 'Edit report' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="HydrationReport"
@@ -1546,6 +1587,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.passkeys', { defaultValue: 'Passkeys' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
           />
           <Stack.Screen
+            name="ChangePassword"
+            component={SafeChangePassword}
+            options={createStackScreenOptions(t('changePassword.title', { defaultValue: 'Change password' }), { headerBackTitle: t('screens.serverSettings', { defaultValue: 'Server Settings' }) })}
+          />
+          <Stack.Screen
             name="AppSettings"
             component={SafeAppSettings}
             options={createStackScreenOptions(t('settings.app', { defaultValue: 'App Settings' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
@@ -1752,6 +1798,7 @@ function AppContent() {
           onCopyFromYesterday={handleCopyFromYesterday}
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}
+          onAddJournal={handleAddJournal}
           onStartCheckIn={handleStartCheckIn}
           onOpenCycle={handleOpenCycle}
           cycleLabel={cycleSheetLabel}
@@ -1801,6 +1848,7 @@ function AppContent() {
         <OralCareReminderReconciler />
         <ImmunizationReminderReconciler />
         <FastingGoalReconciler />
+        <SymptomNudgeReconciler />
         <ChallengeWeekNotificationReconciler />
         <SafeAreaToast />
         </LightboxProvider>

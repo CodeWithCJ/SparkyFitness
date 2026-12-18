@@ -1,9 +1,8 @@
 import { View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { parseBarcode } from '@workspace/shared';
 import FormInput from '../../components/FormInput';
 import Button from '../../components/ui/Button';
-
-export const BARCODE_REGEX = /^\d{8,14}$/;
 
 export function BarcodeField({
   value,
@@ -18,7 +17,7 @@ export function BarcodeField({
 }) {
   const { t } = useTranslation();
   const trimmed = value.trim();
-  const isInvalid = trimmed !== '' && !BARCODE_REGEX.test(trimmed);
+  const isInvalid = trimmed !== '' && !parseBarcode(trimmed);
   return (
     <View className="bg-surface rounded-xl p-4 gap-2 shadow-sm">
       <Text className="text-text-secondary text-sm font-medium">
@@ -26,23 +25,24 @@ export function BarcodeField({
       </Text>
       <FormInput
         placeholder="012345678905"
-        keyboardType="number-pad"
+        autoCapitalize="characters"
         value={value}
         onChangeText={onChange}
-        maxLength={14}
+        maxLength={48}
         autoCorrect={false}
         returnKeyType="done"
       />
       {isInvalid ? (
         <Text className="text-text-danger-subtle text-sm">
-          {t('barcode.invalid', {
-            defaultValue: 'Barcode must be 8-14 digits.',
+          {t('barcode.formatInvalid', {
+            defaultValue: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
           })}
         </Text>
       ) : (
         <Text className="text-xs" style={{ color: textSecondary }}>
-          {t('barcode.help', {
-            defaultValue: 'Optional. Standard barcodes are 8 to 14 digits.',
+          {t('barcode.helpLabels', {
+            defaultValue:
+              'Optional. Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.',
           })}
         </Text>
       )}

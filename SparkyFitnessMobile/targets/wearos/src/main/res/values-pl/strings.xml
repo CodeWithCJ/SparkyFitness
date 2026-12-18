@@ -513,4 +513,11 @@
     <string name="workout_saving_finish">Zapisywanie treningu…</string>
     <string name="workout_save_failed_title">Nie udało się zapisać treningu</string>
     <string name="workout_save_failed_msg">Zapis do pamięci nie powiódł się. Ponów zapis lub odrzuć.</string>
+    <string name="complication_custom_off">Wył.</string>
+    <string name="complication_fasting_off_short">Wył.</string>
+    <string name="complication_fasting_long_off">Post · Wyłączony</string>
+    <string name="complication_fasting_turned_off_description">Post wyłączony</string>
+    <string name="workout_new_set_side">%1$s · %2$s</string>
+    <string name="workout_new_side_left">Lewa</string>
+    <string name="workout_new_side_right">Prawa</string>
 </resources>

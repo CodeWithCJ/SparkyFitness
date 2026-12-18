@@ -26,6 +26,7 @@ import {
   distributeProgressionReps,
   evaluateProgression,
   inventoryConfigFrom,
+  progressOnMachineStackKg,
   type CompletedSetHistory,
   type ExerciseProgressionConfig,
   type LastExercisePerformance,
@@ -42,6 +43,7 @@ import {
   type WorkoutPlaybackExerciseDraft,
   applyWeightRampToDraftExercise,
   scaleDraftWarmups,
+  snapDraftExerciseToMachineStack,
   mergeLoadAdjustments,
   decrementRoundFromWorkoutDraft,
   addWorkoutSetToExercise,
@@ -418,6 +420,9 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                 amrapBonusReps: exercise.amrap_bonus_reps ?? null,
                 amrapBonusMultiplier: exercise.amrap_bonus_multiplier ?? null,
                 weightUnit: progressionUnit,
+                // A linked machine's weight stack (#3990): suggestions land
+                // on weights the machine has.
+                machineStack: exercise.machine?.weight_stack ?? null,
               };
 
               const progression = evaluateProgression(config, lastPerf);
@@ -448,7 +453,8 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                       weight: applyDeloadFactorKg(
                         previousKg,
                         loadFactor,
-                        progressionUnit
+                        progressionUnit,
+                        config.machineStack
                       ),
                     };
                   }),
@@ -482,7 +488,13 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                             (progression.incrementMultiplier ?? 1),
                         weightUnit
                       );
-                      return { ...s, weight: targetKg };
+                      // On a machine, up to the next weight it has (#3990).
+                      const onStack = progressOnMachineStackKg(
+                        config.machineStack,
+                        targetKg,
+                        weightToKgLocal(previousWeightInDisplayUnit, weightUnit)
+                      );
+                      return { ...s, weight: onStack ?? targetKg };
                     }),
                   };
                 }
@@ -541,9 +553,13 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         saved: WorkoutPlaybackExerciseDraft | undefined
       ) => {
         if (exercise.sets.some((s) => s.completed)) return exercise;
+        // On a machine with a weight stack, weights planned before the stack
+        // was entered (or last time's) go to the nearest one it has (#3990),
+        // before the ramp steps from the first working set.
+        const onStack = snapDraftExerciseToMachineStack(exercise);
         const ramped = isStandard
-          ? applyWeightRampToDraftExercise(exercise, weightUnit)
-          : exercise;
+          ? applyWeightRampToDraftExercise(onStack, weightUnit)
+          : onStack;
         return saved
           ? scaleDraftWarmups(ramped, saved, weightUnit, plateInventory)
           : ramped;

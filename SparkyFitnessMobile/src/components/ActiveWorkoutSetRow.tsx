@@ -115,23 +115,33 @@ export function weightMetricText(
   modality: ExerciseModality,
   bodyWeightKg: number | null,
   weightUnit: 'kg' | 'lbs',
-  loadConvention?: string | null
+  loadConvention?: string | null,
+  bodyweightPercentage?: number | null
 ): string {
   switch (column) {
     case 'volume':
       return formatMetricWeight(
-        setVolumeKg(set, modality, bodyWeightKg, loadConvention),
+        setVolumeKg(
+          set,
+          modality,
+          bodyWeightKg,
+          loadConvention,
+          bodyweightPercentage
+        ),
         weightUnit
       );
     case 'e1rm':
       return formatMetricWeight(
-        epley1RmKg(setLoadKg(set.weight, modality, bodyWeightKg), set.reps),
+        epley1RmKg(
+          setLoadKg(set.weight, modality, bodyWeightKg, bodyweightPercentage),
+          set.reps
+        ),
         weightUnit
       );
     case 'tenrm':
       return formatMetricWeight(
         estimateRepMaxKg(
-          setLoadKg(set.weight, modality, bodyWeightKg),
+          setLoadKg(set.weight, modality, bodyWeightKg, bodyweightPercentage),
           set.reps,
           10
         ),
@@ -180,6 +190,8 @@ interface ActiveWorkoutSetRowProps {
   modality?: ExerciseModality;
   /** The owning exercise's volume counting (`total`, `per_hand`, `per_side`); absent counts once. */
   loadConvention?: string | null;
+  /** Percentage of bodyweight lifted for bodyweight exercises (1–200, default 100). */
+  bodyweightPercentage?: number | null;
   /**
    * The lifter's body weight (kg), for a bodyweight exercise's volume and
    * estimated maxes. Null when unknown: only the added weight counts then.
@@ -331,6 +343,7 @@ function ActiveWorkoutSetRow({
   reLogAllowed = false,
   modality = 'weight_reps',
   loadConvention,
+  bodyweightPercentage,
   bodyWeightKg = null,
   distanceUnit = 'km',
   renderKey,
@@ -1020,7 +1033,8 @@ function ActiveWorkoutSetRow({
             modality,
             bodyWeightKg,
             weightUnit,
-            loadConvention
+            loadConvention,
+            bodyweightPercentage
           ),
         };
     }

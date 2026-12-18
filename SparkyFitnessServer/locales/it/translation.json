@@ -1,1 +1,24 @@
-{}
+{
+  "email": {
+    "passwordReset": {
+      "subject": "Reimpostazione Password SparkyFitness",
+      "intro": "Hai richiesto di reimpostare la tua password del tuo account SparkyFitness.",
+      "actionPrompt": "Clicca sul seguente link per reimpostare la tua password:",
+      "expiry": "Questo link scadrà tra {{expiresInHours}} ore.",
+      "ignoreNotice": "Se non hai richiesto di reimpostare la tua password, ignora questa mail."
+    },
+    "mfaCode": {
+      "subject": "Il tuo codice MFA SparkyFitness",
+      "intro": "Il tuo codice per l'autenticazione a due fattori è:",
+      "expiry": "Questo codice è valido per {{expiresInMinutes}} minuti.",
+      "ignoreNotice": "Se non hai richiesto questo codice, ignora la mail."
+    },
+    "magicLink": {
+      "subject": "Il tuo link per accedere a SparkyFitness",
+      "intro": "Hai richiesto di accedere in questo account a SparkyFitness senza password.",
+      "actionPrompt": "Clicca sul seguente link per accedere:",
+      "expiry": "Questo link scadrà in {{expiresInMinutes}} minuti e può essere utilizzato una volta sola.",
+      "ignoreNotice": "Se non lo hai richiesto, ignora la mail."
+    }
+  }
+}

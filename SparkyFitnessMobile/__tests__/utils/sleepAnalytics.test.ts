@@ -171,3 +171,58 @@ describe('buildSleepAnalytics extras', () => {
     ).toBe(0);
   });
 });
+
+describe('buildSleepAnalytics with unstaged nights (#4126)', () => {
+  const staged = night('2026-10-01', {
+    deep_sleep_seconds: 3600,
+    light_sleep_seconds: 3600,
+    rem_sleep_seconds: 3600,
+    awake_sleep_seconds: 3600,
+  });
+  const unstaged = night('2026-10-02', {
+    deep_sleep_seconds: 0,
+    light_sleep_seconds: 0,
+    rem_sleep_seconds: 0,
+    awake_sleep_seconds: 1800,
+  });
+
+  it('leaves an unstaged night out of the stage averages and shares', () => {
+    const analytics = buildSleepAnalytics([staged, unstaged], '2026-10-01', 2);
+    expect(analytics.stages.deepSeconds).toBe(3600);
+    expect(analytics.stages.awakeSeconds).toBe(3600);
+    expect(analytics.stagePct.awake).toBeCloseTo(25);
+    expect(analytics.nightsWithData).toBe(2);
+  });
+
+  it('shows no stage data, not 100% awake, when no night was staged', () => {
+    const analytics = buildSleepAnalytics([unstaged], '2026-10-02', 1);
+    expect(analytics.stages.deepSeconds).toBeNull();
+    expect(analytics.stages.awakeSeconds).toBeNull();
+    expect(analytics.stagePct.awake).toBeNull();
+  });
+
+  it('counts unstaged sleep in a staged night, so shares are of the whole night', () => {
+    const mixed = night('2026-10-03', {
+      deep_sleep_seconds: 5400,
+      light_sleep_seconds: 0,
+      rem_sleep_seconds: 0,
+      awake_sleep_seconds: 1800,
+      // Deep plus unstaged, as the server stores it.
+      time_asleep_in_seconds: 27000,
+      stage_events: [
+        {
+          id: 'u',
+          entry_id: '2026-10-03',
+          stage_type: 'asleep',
+          start_time: '2026-10-02T22:00:00Z',
+          end_time: '2026-10-03T04:00:00Z',
+          duration_in_seconds: 21600,
+        },
+      ],
+    });
+    const analytics = buildSleepAnalytics([mixed], '2026-10-03', 1);
+    expect(analytics.stages.asleepSeconds).toBe(21600);
+    expect(analytics.stagePct.deep).toBeCloseTo(18.75);
+    expect(analytics.stagePct.asleep).toBeCloseTo(75);
+  });
+});

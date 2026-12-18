@@ -19,6 +19,10 @@ import {
   useUpdateWorkoutPreset,
 } from '../hooks';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
+import {
+  useGarminLinked,
+  useSendPresetToGarmin,
+} from '../hooks/useGarminWorkoutPush';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
 import { useStartLiveWorkout } from '../hooks/useStartLiveWorkout';
 import { useShareWorkoutProgram } from '../hooks/useWorkoutProgramSharing';
@@ -31,6 +35,7 @@ import {
   presetExerciseToCardExercise,
 } from '../utils/workoutSession';
 import { useSupersetBorders } from '../components/ActiveWorkoutRail';
+import { getTodayDate } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type WorkoutPresetDetailScreenProps =
@@ -47,6 +52,8 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
   const { preferences } = usePreferences();
   const { profile } = useProfile();
   const { isConnected } = useServerConnection();
+  const garminLinked = useGarminLinked();
+  const sendToGarmin = useSendPresetToGarmin();
   // Workout screens only know how to display kg or lbs. Coerce st_lbs to lbs so
   // we never quietly hand an unsupported unit to weightFromKg.
   const weightUnit: 'kg' | 'lbs' =
@@ -507,6 +514,26 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
             defaultValue: 'Log past workout',
           })}
         </Button>
+
+        {garminLinked && exerciseCount > 0 && (
+          <Button
+            variant="ghost"
+            onPress={() =>
+              sendToGarmin.mutate({
+                presetId: String(preset.id),
+                date: getTodayDate(),
+              })
+            }
+            disabled={sendToGarmin.isPending || !isConnected}
+            className="mt-3"
+            textClassName="text-text-secondary font-medium"
+            testID="preset-send-to-garmin"
+          >
+            {sendToGarmin.isPending
+              ? t('garminPush.sending', { defaultValue: 'Sending…' })
+              : t('garminPush.send', { defaultValue: 'Send to Garmin' })}
+          </Button>
+        )}
 
         <Button
           variant="ghost"

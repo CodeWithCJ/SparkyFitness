@@ -1,1 +1,24 @@
-{}
+{
+  "email": {
+    "passwordReset": {
+      "subject": "SparkyFitness 비밀번호 재설정",
+      "intro": "SparkyFitness 계정의 비밀번호 재설정을 요청하셨어요.",
+      "actionPrompt": "아래 링크를 클릭해서 비밀번호를 재설정하세요.",
+      "expiry": "이 링크는 {{expiresInHours}}시간 후에 만료돼요.",
+      "ignoreNotice": "비밀번호 재설정을 요청하지 않으셨다면 이 이메일을 무시해 주세요."
+    },
+    "mfaCode": {
+      "subject": "SparkyFitness MFA 코드",
+      "intro": "다단계 인증(MFA) 코드는 다음과 같아요.",
+      "expiry": "이 코드는 {{expiresInMinutes}}분 동안 유효해요.",
+      "ignoreNotice": "이 코드를 요청하지 않으셨다면 이 이메일을 무시해 주세요."
+    },
+    "magicLink": {
+      "subject": "SparkyFitness 로그인 링크",
+      "intro": "SparkyFitness 계정에 비밀번호 없이 로그인하도록 요청하셨어요.",
+      "actionPrompt": "아래 링크를 클릭해서 로그인하세요.",
+      "expiry": "이 링크는 {{expiresInMinutes}}분 후에 만료되며 한 번만 사용할 수 있어요.",
+      "ignoreNotice": "요청하지 않으셨다면 이 이메일을 무시해 주세요."
+    }
+  }
+}

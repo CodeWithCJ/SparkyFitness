@@ -10,12 +10,19 @@ import preferenceRepository from '../models/preferenceRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { v4 as uuidv4 } from 'uuid';
 import { log } from '../config/logging.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
+import { noteExerciseAdopted } from '../utils/exerciseImportOwnership.js';
 import wgerService from '../integrations/wger/wgerService.js';
 import nutritionixService from '../integrations/nutritionix/nutritionixService.js';
 import { downloadImage } from '../utils/imageDownloader.js';
 import calorieCalculationService, {
   type PreparedCalorieEstimator,
 } from './CalorieCalculationService.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import fs from 'fs';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
 import { normalizeToStringArray } from '../utils/exerciseJsonFields.js';
@@ -52,11 +59,64 @@ import { ExternalProviderType } from '../types/externalProvider.js';
 import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
 import { ValidationError } from '../utils/errors.js';
 import {
+  EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
+  EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_IMPORT_MAX_IMAGES,
   EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
   EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_MAX_TOTAL_SETS,
   exerciseImportImageUrls,
 } from '@workspace/shared';
+
+function assertExerciseWriteBounds(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any,
+  label = 'Exercise write'
+): void {
+  if (!data || typeof data !== 'object') return;
+  const checkSets = (sets: unknown, where: string) => {
+    if (sets === undefined || sets === null) return;
+    if (!Array.isArray(sets) || sets.length > EXERCISE_ENTRY_MAX_SETS) {
+      throw new ValidationError(
+        `${where}: sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
+  };
+  checkSets(data.sets, label);
+  if (
+    data.activity_details !== undefined &&
+    (!Array.isArray(data.activity_details) ||
+      data.activity_details.length > EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+  ) {
+    throw new ValidationError(
+      `${label}: activity_details must be an array of at most ${EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS} items.`
+    );
+  }
+  if (data.exercises !== undefined) {
+    if (
+      !Array.isArray(data.exercises) ||
+      data.exercises.length > EXERCISE_SESSION_MAX_EXERCISES
+    ) {
+      throw new ValidationError(
+        `${label}: exercises must be an array of at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
+      );
+    }
+    let totalSets = 0;
+    data.exercises.forEach((exercise: unknown, index: number) => {
+      if (exercise && typeof exercise === 'object') {
+        const sets = (exercise as { sets?: unknown }).sets;
+        checkSets(sets, `${label} exercise ${index + 1}`);
+        if (Array.isArray(sets)) totalSets += sets.length;
+      }
+    });
+    if (totalSets > WORKOUT_SESSION_MAX_TOTAL_SETS) {
+      throw new ValidationError(
+        `${label}: exercises may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`
+      );
+    }
+  }
+}
 
 /**
  * Refuses an import whose rows list more images than one request may fetch,
@@ -501,6 +561,7 @@ async function createExerciseEntry(
   options: { skipDuplicateCheck?: boolean; entrySource?: string } = {}
 ) {
   try {
+    assertExerciseWriteBounds(entryData, 'Exercise entry');
     const { entrySource = 'Manual', ...createOptions } = options;
     const snapshotEntryData = await prepareExerciseEntryForCreate(
       authenticatedUserId,
@@ -530,6 +591,22 @@ async function createExerciseEntry(
           }
         );
       }
+    }
+    if (isUserInitiatedWebhookSource(newEntry?.source ?? entryData?.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'exercise.logged',
+        {
+          id: newEntry?.id,
+          entry_date: newEntry?.entry_date ?? entryData?.entry_date,
+          exercise_name: newEntry?.exercise_name ?? entryData?.exercise_name,
+          duration_minutes:
+            newEntry?.duration_minutes ?? entryData?.duration_minutes,
+          calories_burned:
+            newEntry?.calories_burned ?? entryData?.calories_burned,
+        },
+        resolveWebhookInterface(newEntry?.source ?? entryData?.source)
+      );
     }
     return newEntry;
   } catch (error) {
@@ -595,6 +672,7 @@ async function updateExerciseEntry(
     Partial<Pick<PresetSessionExerciseRequest, 'sort_order' | 'superset_group'>>
 ) {
   try {
+    assertExerciseWriteBounds(updateData, 'Exercise entry update');
     const existingEntry = await exerciseEntryDb.getExerciseEntryById(
       id,
       authenticatedUserId
@@ -1488,6 +1566,9 @@ async function addNutritionixExerciseToUserExercises(
     throw error;
   }
 }
+/** The (user_id, source, source_id) index a concurrent import can lose on. */
+const EXERCISE_SOURCE_UNIQUE_INDEX =
+  'idx_exercises_user_source_source_id_unique';
 async function addFreeExerciseDBExerciseToUserExercises(
   authenticatedUserId: string,
   freeExerciseDBId: string,
@@ -1507,6 +1588,10 @@ async function addFreeExerciseDBExerciseToUserExercises(
       authenticatedUserId
     );
     if (existingExercise) {
+      // A built-in program import may have inserted this row a moment ago and
+      // still hold it in its rollback list: note that this request now counts
+      // on it, so that rollback leaves it in place.
+      noteExerciseAdopted(existingExercise.id);
       return existingExercise;
     }
     const exerciseDetails =
@@ -1605,6 +1690,23 @@ async function addFreeExerciseDBExerciseToUserExercises(
     onCreated?.(newExercise.id);
     return newExercise;
   } catch (error) {
+    // Two imports of the same sheet at once both miss the lookup above and
+    // race for the (user_id, source, source_id) unique index: the one that
+    // loses reads back the row the winner wrote, so both callers get the same
+    // exercise, exactly as two sequential imports would.
+    if (isUniqueViolationOn(error, EXERCISE_SOURCE_UNIQUE_INDEX)) {
+      const saved = await exerciseDb.getExerciseBySourceAndSourceId(
+        'free-exercise-db',
+        freeExerciseDBId,
+        authenticatedUserId
+      );
+      if (saved) {
+        // Same as the lookup above: the winner may be an import that could
+        // still take this row back, and this request reports it as saved.
+        noteExerciseAdopted(saved.id);
+        return saved;
+      }
+    }
     log(
       'error',
       `Error adding Free-Exercise-DB exercise ${freeExerciseDBId} for user ${authenticatedUserId}:`,
@@ -1770,11 +1872,18 @@ async function getExerciseHistory(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
+async function importExercisesFromCSV(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  authenticatedUserId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  filePath: any,
+  options: { signal?: AbortSignal } = {}
+) {
   let createdCount = 0;
   let updatedCount = 0;
   let failedCount = 0;
   const failedRows = [];
+  const imageDeadlineAt = Date.now() + 120_000;
   try {
     const fileContent = fs.readFileSync(filePath, 'utf8');
     // parseCsv (shared, not a raw papa.parse call) so delimiter detection
@@ -1813,6 +1922,7 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
       }
     }
     for (let i = 0; i < data.length; i++) {
+      if (options.signal?.aborted) break;
       if (warningRowIndices.has(i)) continue;
       const row = data[i];
       try {
@@ -1870,10 +1980,13 @@ async function importExercisesFromCSV(authenticatedUserId: any, filePath: any) {
           const localImagePaths = [];
           const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
           for (const imageUrl of imageUrls) {
+            if (options.signal?.aborted || Date.now() >= imageDeadlineAt) break;
             try {
               const localPath = await downloadImage(
                 imageUrl,
-                exerciseFolderName
+                exerciseFolderName,
+                'exercises',
+                { deadlineAt: imageDeadlineAt, signal: options.signal }
               );
               localImagePaths.push(localPath);
             } catch (imgError) {
@@ -2097,6 +2210,7 @@ async function createOrReplayGroupedWorkoutSession(
   actingUserId: string,
   sessionData: CreatePresetSessionRequest
 ): Promise<{ session: PresetSessionResponse; replayed: boolean }> {
+  assertExerciseWriteBounds(sessionData, 'Workout session');
   const clientSessionId = sessionData.id ?? null;
   if (clientSessionId !== null) {
     const existing = await getGroupedExerciseSessionById(
@@ -2194,6 +2308,7 @@ async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sessionData: any
 ) {
+  assertExerciseWriteBounds(sessionData, 'Workout session');
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
@@ -2250,6 +2365,10 @@ async function createGroupedWorkoutSession(
       // (source 'Workout Preset', not in EDITABLE_SOURCES).
       exerciseDefinitions =
         exercises !== undefined ? exercises : workoutPreset.exercises || [];
+      assertExerciseWriteBounds(
+        { exercises: exerciseDefinitions },
+        'Workout session'
+      );
 
       if (exercises === undefined) {
         childEntrySource = 'Workout Preset';
@@ -2377,6 +2496,7 @@ async function updateGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   updateData: any
 ) {
+  assertExerciseWriteBounds(updateData, 'Workout session update');
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
@@ -2855,15 +2975,18 @@ async function importExercisesFromJson(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  exercisesArray: any
+  exercisesArray: any,
+  options: { signal?: AbortSignal } = {}
 ) {
   let createdCount = 0;
   let updatedCount = 0;
   let failedCount = 0;
   const failedRows = [];
   const duplicates = [];
+  const imageDeadlineAt = Date.now() + 120_000;
   assertImportImageLimits(exercisesArray);
   for (const exerciseData of exercisesArray) {
+    if (options.signal?.aborted) break;
     try {
       const exerciseName = exerciseData.name ? exerciseData.name.trim() : null;
       if (!exerciseName) {
@@ -2928,8 +3051,14 @@ async function importExercisesFromJson(
         const localImagePaths = [];
         const exerciseFolderName = exerciseName.replace(/[^a-zA-Z0-9]/g, '_');
         for (const imageUrl of imageUrls) {
+          if (options.signal?.aborted || Date.now() >= imageDeadlineAt) break;
           try {
-            const localPath = await downloadImage(imageUrl, exerciseFolderName);
+            const localPath = await downloadImage(
+              imageUrl,
+              exerciseFolderName,
+              'exercises',
+              { deadlineAt: imageDeadlineAt, signal: options.signal }
+            );
             localImagePaths.push(localPath);
           } catch (imgError) {
             log(

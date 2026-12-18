@@ -262,6 +262,28 @@ describe('useWebFeatures', () => {
     }
   );
 
+  it.each([
+    ['no choice', {}, true],
+    ['turned off on the website', { web: { symptoms: false } }, false],
+    [
+      'turned off in the mobile app only',
+      { mobile: { symptoms: false } },
+      true,
+    ],
+  ] as const)('symptoms with %s', async (_label, feature_choices, expected) => {
+    getMock.mockResolvedValue(null);
+    getChoicesMock.mockResolvedValue({ feature_choices });
+    const { result, client } = setup();
+    await waitFor(() =>
+      expect(client.getQueryState(['featureChoices'])?.status).toBe('success')
+    );
+    const { isEnabled, isShown, isExplicitlyOff } = result.current.features;
+    expect(isEnabled('symptoms')).toBe(expected);
+    expect(isShown('symptoms')).toBe(expected);
+    // The symptoms shown on Medications hide only while it is off on purpose.
+    expect(isExplicitlyOff('symptoms')).toBe(!expected);
+  });
+
   it('shows medications while the choices load', () => {
     getMock.mockResolvedValue(null);
     getChoicesMock.mockReturnValue(new Promise(() => {}));
@@ -274,20 +296,27 @@ describe('useWebFeatures', () => {
     mockActingOnBehalf = true;
     getMock.mockResolvedValue(cycleRow({ enabled: false }));
     getChoicesMock.mockResolvedValue({
-      feature_choices: { web: { medications: false, labResults: false } },
+      feature_choices: {
+        web: { medications: false, labResults: false, symptoms: false },
+      },
     });
     const { result, client } = setup();
     await waitFor(() =>
       expect(client.getQueryState(['featureChoices'])?.status).toBe('success')
     );
     await waitFor(() => expect(getMock).toHaveBeenCalled());
-    const { isEnabled, isShown, hiddenCustomCategories } =
+    const { isEnabled, isShown, isExplicitlyOff, hiddenCustomCategories } =
       result.current.features;
     // The owner's own switch is unchanged; what the delegate sees is not.
     expect(isEnabled('medications')).toBe(false);
     expect(isShown('medications')).toBe(true);
     expect(isShown('labResults')).toBe(true);
     expect(hiddenCustomCategories.size).toBe(0);
+    // Nothing is off on purpose for the delegate, so the owner's symptoms
+    // still show on Medications.
+    expect(isEnabled('symptoms')).toBe(false);
+    expect(isShown('symptoms')).toBe(true);
+    expect(isExplicitlyOff('symptoms')).toBe(false);
   });
 
   it('hides nothing while cycle settings load', () => {

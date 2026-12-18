@@ -6,11 +6,14 @@ import {
   useManualWaterIntakeQuery,
   useFoodWaterIntakeQuery,
   useLogCustomWaterAmountMutation,
+  useUpdateWaterIntakeMutation,
 } from '@/hooks/Diary/useWaterIntake';
+import { toast } from '@/hooks/use-toast';
 import { waterIntakeKeys } from '@/api/keys/diary';
 import * as waterIntakeService from '@/api/Diary/waterIntakteService';
 
 jest.mock('@/api/Diary/waterIntakteService');
+jest.mock('@/hooks/use-toast', () => ({ toast: jest.fn() }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (_key: string, fallback: string) => fallback }),
 }));
@@ -145,5 +148,30 @@ describe('useWaterIntake day-totals selectors (#1557, #1629)', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: waterIntakeKeys.log('2026-09-05', 'user-1'),
     });
+  });
+});
+
+describe('meal-linked drink removal (#2898)', () => {
+  it('says the linked meal left the diary', async () => {
+    jest
+      .mocked(waterIntakeService.updateWaterIntake)
+      .mockResolvedValue({ water_ml: 0, removedFoodEntryMealIds: ['meal-1'] });
+    const { Wrapper } = createWrapper();
+    const { result } = renderHook(() => useUpdateWaterIntakeMutation(), {
+      wrapper: Wrapper,
+    });
+
+    result.current.mutate({
+      entry_date: '2026-12-14',
+      change_drinks: -1,
+      container_id: 1,
+      user_id: 'user-1',
+    });
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Meal Removed' })
+      )
+    );
   });
 });

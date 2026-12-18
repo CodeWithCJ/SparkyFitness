@@ -61,6 +61,8 @@ What the medicine does to you, with nothing about doses.
 
 There is no **All**, **Meds** or **Supplements** filter on this tab, because it holds no medicines.
 
+While Symptoms is turned off on the website (**Settings → Features**), this tab leaves the page.
+
 ## Doses
 
 A **scheduled** medication carries a schedule: daily, weekly, every N days, monthly, cyclic or a taper. Its dose appears in the day's checklist, where you **take**, **skip** or **undo** it.
@@ -87,7 +89,7 @@ An **All**, **Meds** or **Supplements** filter narrows every view.
 
 Each day is coloured by how complete it was: every dose taken, partly taken, mostly skipped, all skipped, or snoozed only. A badge counts the doses on a busy day.
 
-A dot marks a day with a side-effect symptom or a general symptom. Symptom dots appear only when you may see symptoms, and cycle and pregnancy symptoms never show here.
+A dot marks a day with a side-effect symptom or a general symptom. Symptom dots appear only when you may see symptoms, and cycle and pregnancy symptoms never show here. While Symptoms is turned off in **Settings → Features**, the dots leave the calendar there; each platform has its own switch, and someone acting for you on the website still sees them as their permissions allow.
 
 A filter narrows the month to all medications or one of them, and the header counts the doses logged that month. Pick a day and the checklist, the adherence window and the day log follow it.
 

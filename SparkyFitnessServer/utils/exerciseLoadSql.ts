@@ -32,7 +32,7 @@ export function bodyWeightJoinSql(entryAlias: string): string {
 /** The load one set moved, given `bw` from `bodyWeightJoinSql`. */
 export function setLoadSql(entryAlias: string, setAlias: string): string {
   return `CASE WHEN ${entryAlias}.modality = 'bodyweight_reps'
-          THEN GREATEST(0, COALESCE(bw.weight, 0) + COALESCE(${setAlias}.weight, 0))
+          THEN GREATEST(0, (COALESCE(bw.weight, 0) * (COALESCE(${entryAlias}.bodyweight_percentage, 100) / 100.0)) + COALESCE(${setAlias}.weight, 0))
           ELSE ${setAlias}.weight END`;
 }
 

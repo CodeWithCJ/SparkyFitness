@@ -17,7 +17,9 @@ import {
   macroCalorieMismatch,
   saltGramsToSodiumMg,
   sodiumMgToSaltGrams,
+  toStoredTotalCarbs,
 } from '@workspace/shared';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from 'react-i18next';
 import { NumericInput } from '../NumericInput';
@@ -154,6 +156,8 @@ export function NutrientGrid({
   const update = (field: string) => (val: number | undefined) =>
     onUpdate(variantIndex, field, val);
 
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
+
   const renderField = (key: string) => {
     // --- Glycemic Index ---
     if (key === 'glycemic_index') {
@@ -198,16 +202,24 @@ export function NutrientGrid({
     if (key === 'calories') {
       // 4 kcal per gram of protein and carbs, 9 per gram of fat (#2365). Only
       // offered once a macro has a value, and never changes anything unasked.
+      const storedTotalCarbs =
+        variant.carbs !== undefined
+          ? toStoredTotalCarbs(
+              variant.carbs,
+              variant.dietary_fiber,
+              carbDisplayBasis
+            )
+          : undefined;
       const macroKcal = caloriesFromMacros({
         protein: variant.protein,
-        carbs: variant.carbs,
+        carbs: storedTotalCarbs,
         fat: variant.fat,
         alcohol: variant.alcohol_g,
       });
       const mismatch = macroCalorieMismatch({
         calories: variant.calories,
         protein: variant.protein,
-        carbs: variant.carbs,
+        carbs: storedTotalCarbs,
         fat: variant.fat,
         alcohol: variant.alcohol_g,
       });

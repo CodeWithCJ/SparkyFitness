@@ -1,4 +1,11 @@
-import { macroCalorieMismatch } from '@workspace/shared';
+import {
+  buildFoodUnitVariant,
+  checkFoodUnitName,
+  getFoodPortionUnit,
+  macroCalorieMismatch,
+  parseNamedFoodPortion,
+  toStoredTotalCarbs,
+} from '@workspace/shared';
 import React, {
   useEffect,
   useLayoutEffect,
@@ -27,8 +34,12 @@ import NamedFoodPortionsSection from './NamedFoodPortionsSection';
 import type { EditableFoodPortion } from '../utils/namedFoodPortions';
 import FormInput from './FormInput';
 import MarkdownNotesField from './MarkdownNotesField';
+import NutriScoreCategoryField from './NutriScoreCategoryField';
 import Icon from './Icon';
 import FoodUnitSelectorSheet from './FoodUnitSelectorSheet';
+import FoodUnitAmountSheet from './FoodUnitAmountSheet';
+import { typedUnitDraft } from '../hooks/useAddFoodUnit';
+import { buildVariantFromFormData } from '../screens/foodForm/persistence';
 import Switch from './ui/Switch';
 import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
@@ -98,9 +109,10 @@ export interface FoodFormProps {
   isSubmitting?: boolean;
   hideSubmitButton?: boolean;
   /**
-   * Show the markdown notes field. Only the food create/edit modes own the
-   * food's note; the adjust-entry-nutrition mode edits one diary entry's
-   * numbers and must not present the food's note as if it were editable there.
+   * Show the food-level fields: the markdown notes and the Nutri-Score
+   * category. Only the food create/edit modes own them; the
+   * adjust-entry-nutrition mode edits one diary entry's numbers and must not
+   * present the food's note or category as if they were editable there.
    */
   showNotes?: boolean;
   showAutoScaleNutrition?: boolean;
@@ -154,6 +166,9 @@ type SodiumEntryUnit = 'sodium_mg' | 'salt_g';
 // font size) the picker moves under the input, giving it the full column.
 const SODIUM_PICKER_INLINE_MIN_WINDOW_WIDTH = 390;
 
+// Picker value of the "Use typed name" row.
+const NEW_UNIT_PREFIX = '__new-unit__:';
+
 const androidSparkleStyle =
   Platform.OS === 'android'
     ? ({ transform: [{ scaleX: 0.86 }, { scaleY: 0.9 }] } as const)
@@ -183,7 +198,8 @@ type FieldRefName =
   | 'vitaminC'
   | 'caffeineMg'
   | 'waterMl'
-  | 'alcoholG';
+  | 'alcoholG'
+  | 'addedSugars';
 
 /**
  * Scales a compatible-unit draft variant to the current serving size. Pure: it
@@ -265,6 +281,25 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const [form, setForm] = useState<FoodFormData>(() =>
     buildDisplayFormState(initialValues)
   );
+  const nextServingKey = `${initialValues?.servingSize ?? ''}|${initialValues?.servingUnit ?? ''}`;
+  const [syncedServingKey, setSyncedServingKey] = useState(nextServingKey);
+  if (syncedServingKey !== nextServingKey) {
+    setSyncedServingKey(nextServingKey);
+    const nextUnit = initialValues?.servingUnit;
+    const nextSize = initialValues?.servingSize;
+    if (nextUnit && nextSize) {
+      setForm((prev) => {
+        const isUntouchedDefault =
+          (prev.servingUnit === 'g' && prev.servingSize === '100') ||
+          (prev.servingUnit === 'oz' && prev.servingSize === '1');
+        if (!isUntouchedDefault) return prev;
+        if (prev.servingUnit === nextUnit && prev.servingSize === nextSize) {
+          return prev;
+        }
+        return { ...prev, servingSize: nextSize, servingUnit: nextUnit };
+      });
+    }
+  }
   const [showMoreNutrients, setShowMoreNutrients] = useState(false);
 
   const { isConnected } = useServerConnection();
@@ -340,6 +375,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
     enabled: userAiConfigAllowed === true,
   });
   const { preferences: userPreferences } = usePreferences();
+  const useNetCarbs =
+    userPreferences?.show_net_carbs === true ||
+    userPreferences?.carb_display_basis === 'excluding_fiber';
   const aiEstimatesAvailable =
     userAiConfigAllowed === true &&
     !!activeAiServiceSetting &&
@@ -359,6 +397,15 @@ const FoodForm: React.FC<FoodFormProps> = ({
       initial?.kind === 'draft' && initial.requiresNutritionUpdate
     );
   });
+  // A typed unit added with Skip starts with empty nutrients to type in, so
+  // the "can't convert between units" warning does not apply to it.
+  const [blankTypedUnit, setBlankTypedUnit] = useState<string | null>(null);
+  const needsManualUpdate =
+    showManualUpdateBanner &&
+    !(
+      blankTypedUnit !== null &&
+      selectedUnitSelection?.variant.serving_unit === blankTypedUnit
+    );
   const [selectedSavedVariantId, setSelectedSavedVariantId] = useState<
     string | undefined
   >(
@@ -500,7 +547,8 @@ const FoodForm: React.FC<FoodFormProps> = ({
     // re-entry, and AI-then-auto-scale stays semantically "AI-sourced at the
     // original quantity". serving_unit changes route through the sheet, which
     // emits a fresh draft selection. Matches web's immediate-clear behavior.
-    const isNutritionField = NUTRITION_FIELDS.includes(field);
+    const isNutritionField =
+      field !== 'nutriScoreCategory' && NUTRITION_FIELDS.includes(field);
     if (
       isNutritionField &&
       selectedUnitSelection &&
@@ -610,9 +658,18 @@ const FoodForm: React.FC<FoodFormProps> = ({
   );
   // 4 kcal per gram of protein and carbs, 9 per gram of fat, 7 per gram of alcohol
   // (#2365). Offered once a macro has a value, and never changes anything unasked.
+  const rawCarbsForKcal = macroGrams(form.carbs);
+  const effectiveCarbsForKcal =
+    useNetCarbs && rawCarbsForKcal != null
+      ? toStoredTotalCarbs(
+          rawCarbsForKcal,
+          macroGrams(form.fiber) ?? 0,
+          'excluding_fiber'
+        )
+      : rawCarbsForKcal;
   const macroKcal = caloriesFromMacros({
     protein: macroGrams(form.protein),
-    carbs: macroGrams(form.carbs),
+    carbs: effectiveCarbsForKcal,
     fat: macroGrams(form.fat),
     alcohol: macroGrams(form.alcoholG),
   });
@@ -721,10 +778,18 @@ const FoodForm: React.FC<FoodFormProps> = ({
   useLayoutEffect(() => {
     const current = latestSelectionRef.current;
     if (!current || current.kind === 'draft') return;
-    preciseNumericValuesRef.current = {
+    const nextPrecise = {
       ...preciseNumericValuesRef.current,
       ...buildPreciseNumericValuesFromVariant(current.variant),
     };
+    // An unknown value on the new variant must not keep the previous one.
+    if (
+      current.variant.added_sugars === null ||
+      current.variant.added_sugars === undefined
+    ) {
+      delete nextPrecise.addedSugars;
+    }
+    preciseNumericValuesRef.current = nextPrecise;
     lastServingSizeRef.current = current.variant.serving_size;
   }, [selectionKey]);
 
@@ -805,10 +870,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
       setSelectedSavedVariantId(nextSelection.variant.id);
     }
     if (nextSelection.kind === 'existing') {
-      preciseNumericValuesRef.current = {
-        ...preciseNumericValuesRef.current,
-        ...buildPreciseNumericValuesFromVariant(nextSelection.variant),
-      };
+      preciseNumericValuesRef.current = buildPreciseNumericValuesFromVariant(
+        nextSelection.variant
+      );
       lastServingSizeRef.current = nextSelection.variant.serving_size;
     }
     if (nextSelection.kind === 'draft') {
@@ -839,6 +903,153 @@ const FoodForm: React.FC<FoodFormProps> = ({
     setForm((previous) =>
       applyVariantToFormState(previous, nextSelection.variant)
     );
+  };
+
+  // "Pick or type" (#4161, #1940): a typed name is a new unit of this food.
+  const [newUnitName, setNewUnitName] = useState<string | null>(null);
+  const existingUnits = [
+    form.servingUnit,
+    ...(unitSelector?.variants.map((variant) => variant.serving_unit) ?? []),
+    ...(portions?.items.map((portion) => portion.name) ?? []),
+    ...(equivalents?.items.map((equivalent) => equivalent.serving_unit) ?? []),
+  ];
+  const createUnitOption = (query: string) => {
+    const check = checkFoodUnitName(query, existingUnits);
+    return check.ok
+      ? {
+          label: t('foodUnit.useTyped', {
+            defaultValue: 'Use "{{name}}"',
+            name: check.name,
+          }),
+          value: `${NEW_UNIT_PREFIX}${check.name}`,
+        }
+      : null;
+  };
+
+  const aiEstimateRequestIdRef = useRef(0);
+
+  /** Skip: the serving becomes one of the typed unit, its nutrients typed here. */
+  const applyBlankTypedUnit = (name: string) => {
+    aiEstimateRequestIdRef.current += 1;
+    setNewUnitName(null);
+    setBlankTypedUnit(name);
+    setSwapContext(null);
+    setAutoScaleNutrition(false);
+    setHasTouchedAutoScale(true);
+    preciseNumericValuesRef.current = { servingSize: 1 };
+    lastServingSizeRef.current = 1;
+    setForm((previous) => {
+      const next = { ...previous, servingSize: '1', servingUnit: name };
+      for (const field of NUTRITION_FIELDS) next[field] = '';
+      return next;
+    });
+    setCustomNutrientForm({});
+    onCustomNutrientsChange?.({});
+    if (!unitSelector) return;
+    const built = buildFoodUnitVariant({ name });
+    if (!built) return;
+    const draft: FoodUnitSelectionResult = {
+      kind: 'draft',
+      variant: { ...typedUnitDraft(built), custom_nutrients: {} },
+      requiresNutritionUpdate: true,
+    };
+    setSelectedUnitSelection(draft);
+    setSelectedSavedVariantId(undefined);
+    void unitSelector.onUnitSelectionChange?.(draft);
+  };
+
+  const createUnit = (name: string) => {
+    // Without a gram or milliliter serving there is nothing to measure against.
+    if (
+      getFoodPortionUnit(form.servingUnit) &&
+      isPositiveNumber(parseDecimalInput(form.servingSize))
+    ) {
+      setNewUnitName(name);
+    } else {
+      applyBlankTypedUnit(name);
+    }
+  };
+
+  const formWithPreciseValues = (): FoodFormData => ({
+    ...form,
+    ...Object.fromEntries(
+      NUMERIC_FOOD_FORM_FIELDS.map((field) => [
+        field,
+        preciseNumericValuesRef.current[field] != null
+          ? toPreciseFormString(preciseNumericValuesRef.current[field])
+          : form[field],
+      ])
+    ),
+  });
+
+  const saveTypedUnit = (amount: number) => {
+    const unit = getFoodPortionUnit(form.servingUnit);
+    if (newUnitName === null || !unit) return;
+    aiEstimateRequestIdRef.current += 1;
+    // With a Named portions list it is one more row there.
+    if (portions) {
+      portions.onChange([
+        ...portions.items,
+        { name: newUnitName, amount, unit },
+      ]);
+      setNewUnitName(null);
+      return;
+    }
+    const built = buildFoodUnitVariant({
+      name: newUnitName,
+      amount,
+      reference: buildVariantFromFormData(
+        formWithPreciseValues(),
+        selectedUnitSelection,
+        onCustomNutrientsChange
+          ? Object.fromEntries(
+              Object.entries(customNutrientForm).map(([key, value]) => [
+                key,
+                parseDecimalInput(value) || 0,
+              ])
+            )
+          : undefined
+      ),
+    });
+    if (!built) throw new Error('No serving to measure the unit against');
+    const variant = typedUnitDraft(built);
+    const draft: FoodUnitSelectionResult = { kind: 'draft', variant };
+    preciseNumericValuesRef.current =
+      buildPreciseNumericValuesFromVariant(variant);
+    lastServingSizeRef.current = 1;
+    setForm((previous) => ({
+      ...applyCompatibleDraftToFormState(previous, variant, variant),
+      servingSize: '1',
+    }));
+    if (variant.custom_nutrients) {
+      const numericCustom = Object.fromEntries(
+        Object.entries(variant.custom_nutrients).flatMap(([key, value]) => {
+          const parsed = typeof value === 'number' ? value : Number(value);
+          return Number.isFinite(parsed) ? [[key, parsed]] : [];
+        })
+      );
+      setCustomNutrientForm(
+        Object.fromEntries(
+          Object.entries(numericCustom).map(([key, value]) => [
+            key,
+            formatScaledInput(value),
+          ])
+        )
+      );
+      onCustomNutrientsChange?.(numericCustom);
+    }
+    setSelectedUnitSelection(draft);
+    setShowManualUpdateBanner(false);
+    setNewUnitName(null);
+    void unitSelector?.onUnitSelectionChange?.(draft);
+  };
+
+  const selectServingUnit = (value: string) => {
+    if (value.startsWith(NEW_UNIT_PREFIX)) {
+      createUnit(value.slice(NEW_UNIT_PREFIX.length));
+    } else {
+      update('servingUnit', value);
+    }
   };
 
   /**
@@ -884,6 +1095,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
       return;
     }
 
+    const requestId = ++aiEstimateRequestIdRef.current;
     setIsEstimatingAi(true);
     try {
       const result = await requestAiUnitConversion({
@@ -898,6 +1110,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
           unit: v.serving_unit,
         })),
       });
+      if (aiEstimateRequestIdRef.current !== requestId) return;
 
       // AI tells us: `fromAmount {fromUnit}` ≡ `estimatedAmount {anchor.unit}`.
       // The trusted anchor defines nutrition for `anchor.serving_size
@@ -932,6 +1145,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
         caffeineMg: anchor.caffeine_mg,
         waterMl: anchor.water_ml,
         alcoholG: anchor.alcohol_g,
+        addedSugars: anchor.added_sugars ?? undefined,
       };
       NUTRITION_FIELDS.forEach((field) => {
         const anchorValue =
@@ -942,12 +1156,20 @@ const FoodForm: React.FC<FoodFormProps> = ({
         scaledPreciseUpdates[field as NumericFoodFormField] = next;
       });
 
-      // Apply scaled nutrition + clear banner. We don't change servingSize or
-      // servingUnit — the row already has the user's chosen new unit.
-      preciseNumericValuesRef.current = {
+      // Unknown added sugars on the anchor means unknown here too, not the
+      // value typed for the previous unit.
+      const nextPreciseValues = {
         ...preciseNumericValuesRef.current,
         ...scaledPreciseUpdates,
       };
+      if (!Number.isFinite(anchor.added_sugars)) {
+        scaledNutrition.addedSugars = '';
+        delete nextPreciseValues.addedSugars;
+      }
+
+      // Apply scaled nutrition + clear banner. We don't change servingSize or
+      // servingUnit — the row already has the user's chosen new unit.
+      preciseNumericValuesRef.current = nextPreciseValues;
       setForm((prev) => ({ ...prev, ...scaledNutrition }));
       setShowManualUpdateBanner(false);
 
@@ -980,6 +1202,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
         caffeine_mg: scaledPreciseUpdates.caffeineMg,
         water_ml: scaledPreciseUpdates.waterMl,
         alcohol_g: scaledPreciseUpdates.alcoholG,
+        added_sugars: scaledPreciseUpdates.addedSugars ?? null,
         // Same anchor and ratio as above, so the screen keeps the food's
         // custom nutrients instead of clearing them for this draft.
         custom_nutrients: scaleCompatibleDraftVariant(
@@ -1180,18 +1403,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     );
   };
 
-  const submitForm = () =>
-    onSubmit({
-      ...form,
-      ...Object.fromEntries(
-        NUMERIC_FOOD_FORM_FIELDS.map((field) => [
-          field,
-          preciseNumericValuesRef.current[field] != null
-            ? toPreciseFormString(preciseNumericValuesRef.current[field])
-            : form[field],
-        ])
-      ),
-    });
+  const submitForm = () => onSubmit(formWithPreciseValues());
 
   const [appliedLabelScan, setAppliedLabelScan] =
     useState<typeof nutritionLabelScan>(undefined);
@@ -1201,7 +1413,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
       const patch = labelScanToNutritionPatch(nutritionLabelScan.result);
       const displayValues = buildDisplayFormState(patch);
       const displayPatch: Partial<FoodFormData> = {};
-      for (const field of Object.keys(patch) as (keyof FoodFormData)[]) {
+      for (const field of Object.keys(patch) as Exclude<
+        keyof FoodFormData,
+        'nutriScoreCategory'
+      >[]) {
         displayPatch[field] = displayValues[field];
       }
       // Update both representations without triggering serving-size auto-scaling
@@ -1223,7 +1438,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   }, [nutritionLabelScan]);
 
   const handleSubmitPress = () => {
-    if (!showManualUpdateBanner) {
+    if (!needsManualUpdate) {
       submitForm();
       return;
     }
@@ -1310,6 +1525,8 @@ const FoodForm: React.FC<FoodFormProps> = ({
                     defaultValue: 'Select Unit',
                   })}
                   onSelect={handleUnitSelectorSelection}
+                  onCreateUnit={createUnit}
+                  existingUnits={existingUnits}
                   renderTrigger={({ onPress }) => (
                     <TouchableOpacity
                       onPress={onPress}
@@ -1339,7 +1556,11 @@ const FoodForm: React.FC<FoodFormProps> = ({
                 <BottomSheetPicker
                   value={form.servingUnit}
                   sections={makeServingUnitSections(t)}
-                  onSelect={(v) => update('servingUnit', v)}
+                  onSelect={selectServingUnit}
+                  createOption={createUnitOption}
+                  searchPlaceholder={t('foodUnit.pickOrType', {
+                    defaultValue: 'Pick or type a unit',
+                  })}
                   title={t('foodForm.selectUnit', {
                     defaultValue: 'Select Unit',
                   })}
@@ -1353,14 +1574,16 @@ const FoodForm: React.FC<FoodFormProps> = ({
                     >
                       <Text
                         className={
-                          selectedOption
+                          form.servingUnit
                             ? 'text-text-primary'
                             : 'text-text-muted'
                         }
                         style={{ fontSize: 16 }}
+                        numberOfLines={1}
                       >
                         {selectedOption?.label ??
-                          t('foodForm.unit', { defaultValue: 'unit' })}
+                          (form.servingUnit ||
+                            t('foodForm.unit', { defaultValue: 'unit' }))}
                       </Text>
                       <Icon
                         name="chevron-down"
@@ -1380,6 +1603,15 @@ const FoodForm: React.FC<FoodFormProps> = ({
               items={portions.items}
               onChange={portions.onChange}
               servingUnit={form.servingUnit}
+              otherUnits={[
+                form.servingUnit,
+                ...(unitSelector?.variants ?? [])
+                  .map((variant) => variant.serving_unit)
+                  .filter((unit) => !parseNamedFoodPortion(unit)),
+                ...(equivalents?.items.map(
+                  (equivalent) => equivalent.serving_unit
+                ) ?? []),
+              ]}
               disabled={isSubmitting}
             />
           ) : null}
@@ -1414,7 +1646,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
             </View>
           ) : null}
 
-          {showManualUpdateBanner
+          {needsManualUpdate
             ? (() => {
                 // AI eligibility for this swap. When true, the Convert with AI
                 // button appears below the banner. The banner text itself is
@@ -1552,15 +1784,24 @@ const FoodForm: React.FC<FoodFormProps> = ({
               </TouchableOpacity>
             ) : null}
             {(() => {
-              const cal = parseFloat(form.calories || '');
-              const p = parseFloat(form.protein || '');
-              const c = parseFloat(form.carbs || '');
-              const f = parseFloat(form.fat || '');
-              const a = parseFloat(form.alcoholG || '');
+              const cal = parseDecimalInput(form.calories || '');
+              const p = parseDecimalInput(form.protein || '');
+              const c = parseDecimalInput(form.carbs || '');
+              const fib = parseDecimalInput(form.fiber || '');
+              const effectiveC =
+                useNetCarbs && Number.isFinite(c)
+                  ? toStoredTotalCarbs(
+                      c,
+                      Number.isFinite(fib) ? fib : 0,
+                      'excluding_fiber'
+                    )
+                  : c;
+              const f = parseDecimalInput(form.fat || '');
+              const a = parseDecimalInput(form.alcoholG || '');
               const mismatch = macroCalorieMismatch({
                 calories: Number.isFinite(cal) ? cal : null,
                 protein: Number.isFinite(p) ? p : null,
-                carbs: Number.isFinite(c) ? c : null,
+                carbs: Number.isFinite(effectiveC) ? effectiveC : null,
                 fat: Number.isFinite(f) ? f : null,
                 alcohol: Number.isFinite(a) ? a : null,
               });
@@ -1590,7 +1831,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
               'carbs'
             )}
             {renderNumericField(
-              t('nutrients.carbs', { defaultValue: 'Carbs' }),
+              useNetCarbs
+                ? t('nutrients.netCarbs', { defaultValue: 'Net Carbs' })
+                : t('nutrients.carbs', { defaultValue: 'Carbs' }),
               'carbs',
               'g',
               false,
@@ -1734,6 +1977,13 @@ const FoodForm: React.FC<FoodFormProps> = ({
                 {renderNumericField(
                   t('nutrients.alcohol', { defaultValue: 'Alcohol' }),
                   'alcoholG',
+                  'g',
+                  false,
+                  'addedSugars'
+                )}
+                {renderNumericField(
+                  t('nutrients.addedSugars', { defaultValue: 'Added Sugars' }),
+                  'addedSugars',
                   'g'
                 )}
               </View>
@@ -1790,6 +2040,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
         */}
         {showNotes ? (
           <View className="mt-4">
+            <NutriScoreCategoryField
+              value={form.nutriScoreCategory}
+              onSelect={(value) => update('nutriScoreCategory', value)}
+            />
             <MarkdownNotesField
               images={noteImages}
               value={form.notes}
@@ -1817,6 +2071,16 @@ const FoodForm: React.FC<FoodFormProps> = ({
           </Button>
         )}
       </ScrollView>
+      <FoodUnitAmountSheet
+        name={newUnitName}
+        unitLabel={getFoodPortionUnit(form.servingUnit) ?? ''}
+        allowSkip
+        onSave={saveTypedUnit}
+        onSkip={() => {
+          if (newUnitName !== null) applyBlankTypedUnit(newUnitName);
+        }}
+        onClose={() => setNewUnitName(null)}
+      />
     </KeyboardAvoidingView>
   );
 };

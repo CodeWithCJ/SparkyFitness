@@ -66,6 +66,13 @@ jest.mock('../../src/hooks/usePreferences', () => ({
   })),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+jest.mock('../../src/hooks/useGarminWorkoutPush', () => ({
+  useGarminLinked: () => false,
+  useSendRunWeekToGarmin: () => ({ mutate: jest.fn(), isPending: false }),
+}));
+jest.mock('../../src/hooks/useGarminProgramSent', () => ({
+  useGarminProgramSentThrough: () => null,
+}));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));

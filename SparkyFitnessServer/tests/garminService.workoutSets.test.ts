@@ -16,6 +16,7 @@ vi.mock('../models/exercise.js', () => ({
 vi.mock('../models/exerciseEntry.js', () => ({
   default: {
     _createExerciseEntryWithClient: vi.fn(),
+    _updateExerciseEntryTelemetryOnlyWithClient: vi.fn(),
   },
 }));
 vi.mock('../models/activityDetailsRepository.js', () => ({
@@ -137,5 +138,56 @@ describe('processGarminWorkoutSession set durations', () => {
       [expect.objectContaining({ duration: 90 })],
       0
     );
+  });
+  it('stores the session summary (max heart rate, training effect and load) on the first entry only', async () => {
+    // Raw Garmin summary keys the typed DTO does not list.
+    const summaryFields = {
+      maxHR: 162,
+      aerobicTrainingEffect: 2.4,
+      anaerobicTrainingEffect: 1.1,
+      activityTrainingLoad: 87.5,
+    };
+    await processGarminWorkoutSession(
+      UID,
+      {
+        activity: {
+          activityName: 'Strength',
+          startTimeLocal: '2026-07-15T10:00:00.0',
+          activityId: 556,
+          active_calories: 100,
+          ...summaryFields,
+        },
+        exercise_sets: {
+          exerciseSets: [
+            {
+              setType: 'ACTIVE',
+              duration: 60,
+              weight: 10000,
+              repetitionCount: 5,
+              startTime: '2026-07-15T10:00:00.000Z',
+              exercises: [{ name: 'BENCH_PRESS', category: 'BENCH_PRESS' }],
+            },
+          ],
+        },
+      },
+      stubClient
+    );
+
+    const update = vi.mocked(
+      exerciseEntryRepository._updateExerciseEntryTelemetryOnlyWithClient
+    );
+    expect(update).toHaveBeenCalledTimes(1);
+    const [, entryId, userId, fields] = update.mock.calls[0];
+    expect(entryId).toBe('entry-1');
+    expect(userId).toBe(UID);
+    expect(fields).toMatchObject({
+      max_heart_rate: 162,
+      aerobic_training_effect: 2.4,
+      anaerobic_training_effect: 1.1,
+      training_load: 87.5,
+    });
+    // Calories stay per exercise: the session totals are never stored.
+    expect(fields).not.toHaveProperty('active_calories');
+    expect(fields).not.toHaveProperty('resting_calories');
   });
 });

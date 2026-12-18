@@ -2,7 +2,7 @@
 
 ![The seven Data Import tools, each with an Import button](/screenshots/settings/data-import.png)
 
-Bring history in from another app. Seven tools sit in **Settings → Data Import**, each a row with an **Import** button.
+Bring history in from another app. Seven tools sit in **Settings → Data Import**, eight while cycle tracking is on, each a row with an **Import** button.
 
 1. Open **Settings → Data Management** and find the **Data Import** section.
 2. Press **Import** on the tool that matches your file.
@@ -24,6 +24,7 @@ If the import ends and nothing appears, the file's dates may be older than the d
 | Workout History (CSV) | Past workouts, sets, reps and weights |
 | Workout Activities (FIT) | Activity files from a watch |
 | C-CDA Health Records | Vitals, labs and vaccines from a patient record |
+| Period History (Flo or CSV) | Periods, symptoms, moods and tests from Flo or a CSV. Shown only while cycle tracking is on |
 
 The importers parse the file in your browser and let you map its columns to the fields they expect, so one importer serves many apps. They are one-time migration tools, which is why they sit in Settings and not on the daily screens.
 
@@ -117,6 +118,41 @@ Each category has its own template and its own list of accepted values.
 
 The same import is on the Immunizations page as **From C-CDA**.
 
+## Period History
+
+Choose the JSON file Flo sends when you ask it for your data (**Profile → Help → Contact us**), or a CSV. Flo may send it as a password-protected ZIP: unzip it and choose the `.json` inside. Days after today are left out. The preview lists the days, periods, symptoms, moods and tests it found, what Flo logged that SparkyFitness does not track, and anything it could not read. **Download the CSV template** gives the CSV's columns: `date`, `flow`, `symptoms`, `moods`, `ovulation_test`, `pregnancy_test`, `intercourse`, `notes`, with several symptoms or moods split by `;`.
+
+| Control | What it does |
+| --- | --- |
+| **File** | A Flo `.json` export or a `.csv`. A file that is neither says so |
+| **Date format** | CSV only. Worked out from the file; change it if the preview shows the wrong days |
+| **Delimiter** | CSV only. Under **Change** above the row preview |
+| **Choose columns** | CSV only. Pairs your columns with the fields below |
+| **Other columns** | CSV only. Columns with no field, such as a temperature. Each ticked one (all are, at first) goes into the day's note as `Temperature: 36.5`. A note already logged is kept as it is |
+| **Keep these in each day's note** | On by default: what has no place in SparkyFitness, such as `Symptom: Abdominal pain`, is added to that day's note as `Flo: Symptom: Abdominal pain` |
+| **Import N days** | Saves the days. Nothing already logged changes: a day's flow, note or sex keeps its value, and a symptom, mood or test already there is not added again, so importing the same file twice adds nothing |
+
+### CSV files
+
+Your headers don't need to match these names. Common ones are recognised, and **Choose columns** lets you pair any of the others yourself; it opens by itself when the date column can't be told. The delimiter is detected. The **Date format** is your own when it reads the file, otherwise the one that does; when two could be right (`03/06` as March or June) the screen says so. `YYYY-MM-DD` is always read. Both can be changed, with a preview of the first rows.
+
+Capitals, spaces and underscores don't matter in values, so `Mood Swings` and `mood_swings` are the same.
+
+| Column | Accepted values |
+| --- | --- |
+| `date` (required) | Today or earlier, in the chosen date format. A row without a valid date is left out |
+| `flow` | `spotting`, `light`, `medium`, `heavy`. Also `moderate`, `very heavy`, and `yes` or `x` for a period day (**Medium**). `none` or empty logs no flow |
+| `symptoms` | Split by `;`: cramps, headache, migraine, backache, ovulation pain, tender breasts, nausea, bloating, diarrhea, constipation, cravings, acne, oily skin, fatigue, insomnia, dizziness, mood swings, anxiety, hot flashes, spotting, body aches, joint pain, muscle soreness, pelvic pain, cervical pain, stiff neck, digestive cramps, acid reflux, indigestion, increased appetite, decreased appetite, fatigue morning, brain fog, irritability, sadness, oversleeping, restless sleep, dry skin, skin breakouts, chills, night sweats, swollen feet, breast swelling |
+| `moods` | Split by `;`: sad, angry, worried, neutral, thoughtful, calm, confident, happy, excited, energetic, sensitive, tired, low, anxious, irritable |
+| `ovulation_test` | `negative`, `low`, `high`, `peak` (`positive` counts as `peak`) |
+| `pregnancy_test` | `negative`, `faint`, `positive` |
+| `intercourse` | `protected`, `unprotected`, or `yes` when you don't know which |
+| `notes` | Any text, up to 2,000 characters |
+
+The names are English, but any other value, in any language, is not dropped silently: the preview lists it, and it goes into the day's note while **Keep these in each day's note** is on.
+
+Each period day gets the flow Flo logged, or **Medium**. Flo's symptoms, moods, discharge, sex drive and your own Flo notes go into the matching fields of the cycle log. A period longer than 15 days is cut to 15, and Flo's predictions are never imported. Symptoms have no severity, and moods arrive as one check-in on days that had none.
+
 ## Migrating from MyFitnessPal
 
 The export is a **Premium** feature: a free account cannot download it. Request it in the app or on the website, pick a date range and confirm your email; MyFitnessPal sends a ZIP to your account address. Their menus move, so follow [MyFitnessPal's export guide](https://support.myfitnesspal.com/hc/en-us/articles/360032273352-Export-your-nutrition-progress-and-exercise-data).
@@ -133,6 +169,6 @@ A custom nutrient column is read by its header name, so rename it to the nutrien
 
 A parser for one vendor is a poor trade for a one-time migration. Vendor formats change, headers follow the account language, and a parser built for one app breaks and needs upkeep. The generic importers are maintained in one place, and the mapping dialog is the way through: when a column has no match, you assign it by hand.
 
-For any app, the steps are the same: export, then import through the generic importer.
+For any app, the steps are the same: export, then import through the generic importer. Period History is the exception: Flo's export is JSON, not a table, so it has its own reader, and its CSV template covers any other period tracker.
 
 Next step: [Reports](/features/reports) to carry on from here.

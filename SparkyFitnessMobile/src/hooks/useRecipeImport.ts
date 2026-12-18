@@ -599,7 +599,7 @@ export function useRecipeImport(
     const retained = () => owner.isCurrent() && session.scope === scope;
     const refresh = (mealId?: string) => {
       if (!retained()) return;
-      invalidateMealCaches(client, mealId);
+      invalidateMealCaches(client);
       invalidateFoodCache(client);
       for (const root of [
         'mealPlans',

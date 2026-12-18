@@ -10,7 +10,7 @@ import {
 } from '@/utils/nutrientUtils';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
 import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
-import { NUTRIENT_DISPLAY_MODES } from '@workspace/shared';
+import { NUTRIENT_DISPLAY_MODES, toDisplayCarbs } from '@workspace/shared';
 import type { UserCustomNutrient } from '@/types/customNutrient';
 import EditGoalsForToday from '@/pages/Goals/EditGoalsForToday';
 import { useMemo, useState } from 'react';
@@ -52,6 +52,7 @@ export interface DayTotals {
   calcium?: number;
   caffeine_mg?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   custom_nutrients?: Record<string, number>;
 }
 
@@ -68,6 +69,8 @@ interface NutritionSummaryCardProps {
   ) => number;
   customNutrients?: UserCustomNutrient[];
   foodEntries?: FoodEntry[];
+  /** Grams of each macro goal that came from exercise (#1955). */
+  exerciseMacroAdded?: { protein: number; carbs: number; fat: number };
 }
 
 const BREAKDOWN_NUTRIENTS = [
@@ -77,6 +80,7 @@ const BREAKDOWN_NUTRIENTS = [
   'fat',
   'dietary_fiber',
   'sugars',
+  'added_sugars',
   'saturated_fat',
   'monounsaturated_fat',
   'polyunsaturated_fat',
@@ -101,10 +105,13 @@ const NutritionSummaryCard = ({
   convertEnergy,
   customNutrients = [],
   foodEntries = [],
+  exerciseMacroAdded,
 }: NutritionSummaryCardProps) => {
   const { nutrientDisplayPreferences, showNetCarbs } = usePreferences();
-  const { nutrientDisplayMode, setNutrientDisplayMode } =
+  const { nutrientDisplayMode, setNutrientDisplayMode, carbDisplayBasis } =
     useFoodLoggingPreferences();
+  const effectiveNetCarbs =
+    showNetCarbs || carbDisplayBasis === 'excluding_fiber';
   // Eaten -> left -> both -> eaten (#2792), saved on the account.
   const cycleDisplayMode = () => {
     const next =
@@ -209,19 +216,29 @@ const NutritionSummaryCard = ({
               dayTotals.custom_nutrients?.[nutrient] ??
               0;
             const displayNutrient =
-              nutrient === 'carbs' && showNetCarbs ? 'net_carbs' : nutrient;
+              nutrient === 'carbs' && effectiveNetCarbs
+                ? 'net_carbs'
+                : nutrient;
             const comparisonTotal =
-              nutrient === 'carbs' && showNetCarbs
+              nutrient === 'carbs' && effectiveNetCarbs
                 ? getNetCarbsValue(dayTotals.carbs, dayTotals.dietary_fiber)
                 : total;
             const rawGoal =
               nutrient === 'calories' && calorieBudget !== undefined
                 ? calorieBudget
                 : goals[nutrient as keyof ExpandedGoals];
-            const goal =
+            const baseGoal =
               typeof rawGoal === 'number'
                 ? rawGoal
                 : (goals.custom_nutrients?.[nutrient] ?? 0);
+            const goal =
+              nutrient === 'carbs' && effectiveNetCarbs
+                ? toDisplayCarbs(
+                    baseGoal,
+                    goals.dietary_fiber ?? 0,
+                    'excluding_fiber'
+                  )
+                : baseGoal;
 
             const displayTotal =
               nutrient === 'calories'
@@ -335,6 +352,13 @@ const NutritionSummaryCard = ({
                     : `${formatAmount(-remaining)}${unit} ${t('diary.over', 'over')}`
                   : subLine;
 
+            const fromExercise =
+              nutrient === 'protein' ||
+              nutrient === 'carbs' ||
+              nutrient === 'fat'
+                ? Math.round(exerciseMacroAdded?.[nutrient] ?? 0)
+                : 0;
+
             return (
               <div
                 key={nutrient}
@@ -373,6 +397,13 @@ const NutritionSummaryCard = ({
                 <div className="text-xs text-gray-500 leading-tight">
                   {tileSubLine}
                 </div>
+                {fromExercise > 0 && (
+                  <div className="text-[10px] text-gray-400 leading-tight">
+                    {t('diary.fromExercise', '+{{grams}} g from exercise', {
+                      grams: fromExercise,
+                    })}
+                  </div>
+                )}
                 <div
                   className="text-xs text-gray-500 truncate w-full"
                   title={label}
@@ -434,23 +465,34 @@ const NutritionSummaryCard = ({
                 dayTotals.custom_nutrients?.[nutrient] ??
                 0;
               const comparisonTotal =
-                nutrient === 'carbs' && showNetCarbs
+                nutrient === 'carbs' && effectiveNetCarbs
                   ? getNetCarbsValue(dayTotals.carbs, dayTotals.dietary_fiber)
                   : rawTotal;
               const rawGoal =
                 nutrient === 'calories' && calorieBudget !== undefined
                   ? calorieBudget
                   : goals[nutrient as keyof ExpandedGoals];
-              const goal =
+              const baseGoal =
                 typeof rawGoal === 'number'
                   ? rawGoal
                   : (goals.custom_nutrients?.[nutrient] ?? 0);
+              const goal =
+                nutrient === 'carbs' && effectiveNetCarbs
+                  ? toDisplayCarbs(
+                      baseGoal,
+                      goals.dietary_fiber ?? 0,
+                      'excluding_fiber'
+                    )
+                  : baseGoal;
               const unit =
                 nutrient === 'calories'
                   ? getEnergyUnitString(energyUnit)
                   : metadata.unit;
-              const displayTotal =
-                nutrient === 'calories'
+              const totalUnknown =
+                nutrient === 'added_sugars' && dayTotals.added_sugars == null;
+              const displayTotal = totalUnknown
+                ? '–'
+                : nutrient === 'calories'
                   ? Math.round(
                       convertEnergy(comparisonTotal, 'kcal', energyUnit)
                     ).toString()
@@ -468,7 +510,7 @@ const NutritionSummaryCard = ({
               const percentage =
                 goal > 0 ? Math.min((comparisonTotal / goal) * 100, 100) : 0;
               const label =
-                nutrient === 'carbs' && showNetCarbs
+                nutrient === 'carbs' && effectiveNetCarbs
                   ? t('nutrition.netCarbs', 'Net Carbs')
                   : t(metadata.label, metadata.defaultLabel);
               const isExpanded = selectedBreakdownNutrient === nutrient;
@@ -512,7 +554,7 @@ const NutritionSummaryCard = ({
                       <span className="font-medium">{label}</span>
                       <span className="text-muted-foreground">
                         {displayTotal}
-                        {unit}
+                        {totalUnknown ? '' : unit}
                         {goal > 0 ? ` / ${displayGoal}${unit}` : ''}
                       </span>
                     </div>

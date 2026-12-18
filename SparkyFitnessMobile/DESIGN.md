@@ -112,6 +112,18 @@ The Complications preview draws the watch's own face, so these do not change wit
 | Watch Face Chip  | `bg-watch-face-chip`                                   | white at 14%        | The disc and card behind a previewed complication                        |
 | Watch Face Track | `bg-watch-face-track`, `--color-watch-face-track` (JS) | white at 25%        | The empty part of a previewed ring or bar                                |
 
+### Nutri-Score grades
+
+The five-letter strip on the food detail screen (`NutriScoreBadge`) colours the active grade with the official Nutri-Score palette. It is a regulated mark, so each token has the same value in Light, Dark and AMOLED. Grades B, C and D take dark text (`text-neutral-900`), because white on them falls under 3:1; A and E take white.
+
+| Role          | Token class                      | Light hex | Dark hex | Usage                   |
+| ------------- | -------------------------------- | --------- | -------- | ----------------------- |
+| Nutri-Score A | `--color-nutriscore-a` (JS only) | #038141   | #038141  | Active grade A on strip |
+| Nutri-Score B | `--color-nutriscore-b` (JS only) | #85BB2F   | #85BB2F  | Active grade B on strip |
+| Nutri-Score C | `--color-nutriscore-c` (JS only) | #FECB02   | #FECB02  | Active grade C on strip |
+| Nutri-Score D | `--color-nutriscore-d` (JS only) | #EE8100   | #EE8100  | Active grade D on strip |
+| Nutri-Score E | `--color-nutriscore-e` (JS only) | #E63E11   | #E63E11  | Active grade E on strip |
+
 ### Category palette
 
 Eight balanced hues for things that need a distinct color but no fixed meaning. Seven of them (all but amber) tint Settings row icons, and all eight color workout superset rails and the workout-complete confetti.
@@ -187,7 +199,7 @@ The training calendar and the Load by Sport card colour each sport group with it
 
 ### AMOLED differences
 
-AMOLED uses the Dark values for 63 of the 76 color tokens. Only these 13 change:
+AMOLED uses the Dark values for 68 of the 81 color tokens. Only these 13 change:
 
 | Token                    | AMOLED hex             | Dark hex |
 | ------------------------ | ---------------------- | -------- |

@@ -559,7 +559,9 @@ const ExerciseCard = ({
         // Calories — keep the device-wide "Active Calories" summary separate
         // from logged workouts so the total can be deduped, not summed (the
         // summary already includes the workouts it overlaps with).
-        const cal = entryCaloriesCounted(entry);
+        // A suppressed overlapping workout adds nothing to the daily total (#2613).
+        const cal =
+          entry.calorie_counted === false ? 0 : entryCaloriesCounted(entry);
         if (cal && !isNaN(cal)) {
           if (entry.exercise_snapshot?.name === 'Active Calories') {
             activeCalories += cal;

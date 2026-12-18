@@ -3,9 +3,14 @@ import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-format'
 import format from 'pg-format';
 import type { PoolClient } from 'pg';
-import type {
-  WorkoutPresetCreateRequest,
-  WorkoutPresetSetRequest,
+import { acquireWorkoutPresetTransactionLock } from '../utils/workoutPresetLocks.js';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_PRESET_MAX_TOTAL_SETS,
+  parseMachineWeightStack,
+  type WorkoutPresetCreateRequest,
+  type WorkoutPresetSetRequest,
 } from '@workspace/shared';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
 import { ValidationError } from '../utils/errors.js';
@@ -15,17 +20,62 @@ import {
 } from '../utils/dbSearchHelper.js';
 import { parseJsonArrayField } from '../utils/exerciseJsonFields.js';
 
-/** exercises.equipment is JSON text. Warm-up rounding needs a string array. */
+/**
+ * exercises.equipment is JSON text. Warm-up rounding needs a string array.
+ * The linked machine's weight stack (#3990) is read back through the shared
+ * schema, as the machine reads do, so a stored value that no longer parses
+ * reaches the apps as no stack instead of an unchecked object.
+ */
 function parsePresetExerciseEquipment<
-  T extends { exercises?: { equipment?: unknown }[] },
+  T extends {
+    exercises?: {
+      equipment?: unknown;
+      machine?: { weight_stack?: unknown } | null;
+    }[];
+  },
 >(row: T | undefined): T | undefined {
   if (!row?.exercises) return row;
   for (const exercise of row.exercises) {
     exercise.equipment = parseJsonArrayField(
       typeof exercise.equipment === 'string' ? exercise.equipment : null
     ).filter((item: unknown): item is string => typeof item === 'string');
+    if (exercise.machine) {
+      exercise.machine.weight_stack = parseMachineWeightStack(
+        exercise.machine.weight_stack
+      );
+    }
   }
   return row;
+}
+
+function assertPresetExerciseBounds(exercises: unknown): void {
+  if (!Array.isArray(exercises)) {
+    throw new ValidationError('exercises must be an array.');
+  }
+  if (exercises.length > EXERCISE_SESSION_MAX_EXERCISES) {
+    throw new ValidationError(
+      `exercises must contain at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
+    );
+  }
+  let totalSets = 0;
+  exercises.forEach((exercise: unknown, index: number) => {
+    if (!exercise || typeof exercise !== 'object') return;
+    const sets = (exercise as { sets?: unknown }).sets;
+    if (
+      sets !== undefined &&
+      (!Array.isArray(sets) || sets.length > EXERCISE_ENTRY_MAX_SETS)
+    ) {
+      throw new ValidationError(
+        `Exercise ${index + 1}: sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
+    totalSets += Array.isArray(sets) ? sets.length : 0;
+  });
+  if (totalSets > WORKOUT_PRESET_MAX_TOTAL_SETS) {
+    throw new ValidationError(
+      `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`
+    );
+  }
 }
 
 async function assertPresetExerciseSetWeights(
@@ -127,6 +177,9 @@ async function createWorkoutPreset(
   presetData: CreateWorkoutPresetData,
   existingClient?: PoolClient
 ) {
+  if (presetData.exercises !== undefined) {
+    assertPresetExerciseBounds(presetData.exercises);
+  }
   const client: PoolClient =
     existingClient ?? (await getClient(presetData.user_id));
   try {
@@ -280,7 +333,7 @@ async function getWorkoutPresetByName(
                -- Machine columns go through gym_machines' RLS, so a reader who
                -- can't see the machine (someone else's public preset) gets nulls.
                (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
-               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url)
+               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url, 'weight_stack', gm.weight_stack)
                   FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                e.name as exercise_name,
                e.category as category,
@@ -359,7 +412,7 @@ async function getWorkoutPresets(userId: any, page = 1, limit = 10) {
                 -- Machine columns go through gym_machines' RLS, so a reader who
                 -- can't see the machine (someone else's public preset) gets nulls.
                 (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
-                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url)
+                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url, 'weight_stack', gm.weight_stack)
                    FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                 e.name as exercise_name,
                 e.category as category,
@@ -431,7 +484,7 @@ async function getWorkoutPresetById(
                 -- Machine columns go through gym_machines' RLS, so a reader who
                 -- can't see the machine (someone else's public preset) gets nulls.
                 (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
-                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url)
+                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url, 'weight_stack', gm.weight_stack)
                    FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                 e.name as exercise_name,
                 e.category as category,
@@ -474,9 +527,16 @@ async function updateWorkoutPreset(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   updateData: any
 ) {
+  if (updateData.exercises !== undefined) {
+    assertPresetExerciseBounds(updateData.exercises);
+  }
   const client = await getClient(userId); // User-specific operation
   try {
     await client.query('BEGIN');
+    // Serialize full-preset saves with prefill expansion, which holds this
+    // lock while it recounts and reads a preset for one assignment-day. Fail
+    // fast instead of pinning this connection for the whole generation run.
+    await acquireWorkoutPresetTransactionLock(client, presetId);
     const result = await client.query(
       `UPDATE workout_presets SET
         name = COALESCE($1, name),
@@ -596,6 +656,9 @@ async function deleteWorkoutPreset(presetId: any, userId: any) {
   const client = await getClient(userId); // User-specific operation
   try {
     await client.query('BEGIN');
+    // Serialize deletion with prefill expansion so a preset cannot disappear
+    // between its set-budget snapshot and the generated session writes.
+    await acquireWorkoutPresetTransactionLock(client, presetId);
     const result = await client.query(
       'DELETE FROM workout_presets WHERE id = $1 RETURNING id',
       [presetId]
@@ -606,6 +669,24 @@ async function deleteWorkoutPreset(presetId: any, userId: any) {
     await client.query('ROLLBACK');
     log('error', `Error deleting workout preset ${presetId}:`, error);
     throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function getAccessibleWorkoutPresetIds(
+  presetIds: ReadonlyArray<number | string>,
+  userId: string
+): Promise<string[]> {
+  const ids = [...new Set(presetIds.map((id) => String(id)))];
+  if (ids.length === 0) return [];
+  const client = await getClient(userId); // RLS scopes visibility to the caller
+  try {
+    const result = await client.query(
+      'SELECT id FROM workout_presets WHERE id = ANY($1::int[])',
+      [ids]
+    );
+    return result.rows.map((row: { id: number | string }) => String(row.id));
   } finally {
     client.release();
   }
@@ -639,11 +720,19 @@ async function addExerciseToWorkoutPreset(
   equipmentBrand: string | null = null,
   existingClient?: PoolClient
 ): Promise<number | string> {
+  if (sets.length > EXERCISE_ENTRY_MAX_SETS) {
+    throw new ValidationError(
+      `sets must contain at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+    );
+  }
   const client: PoolClient = existingClient ?? (await getClient(userId));
   try {
     await client.query(
       existingClient ? 'SAVEPOINT add_preset_exercise' : 'BEGIN'
     );
+    // Serialize concurrent additions to the same preset so the exercise and
+    // total-set limits cannot be exceeded by racing transactions.
+    await acquireWorkoutPresetTransactionLock(client, workoutPresetId);
     const existingExerciseResult = await client.query<{ id: number }>(
       `SELECT id
        FROM workout_preset_exercises
@@ -669,6 +758,18 @@ async function addExerciseToWorkoutPreset(
       }
       // If no sets, proceed to add them below
     } else {
+      const exerciseCountResult = await client.query<{ count: string }>(
+        'SELECT COUNT(*) FROM workout_preset_exercises WHERE workout_preset_id = $1',
+        [workoutPresetId]
+      );
+      if (
+        parseInt(exerciseCountResult.rows[0]?.count ?? '0', 10) >=
+        EXERCISE_SESSION_MAX_EXERCISES
+      ) {
+        throw new ValidationError(
+          `exercises must contain at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
+        );
+      }
       const exerciseResult = await client.query<{ id: number }>(
         `INSERT INTO workout_preset_exercises (
           workout_preset_id,
@@ -698,6 +799,22 @@ async function addExerciseToWorkoutPreset(
     }
 
     if (sets && sets.length > 0) {
+      const totalSetsResult = await client.query<{ count: string }>(
+        `SELECT COUNT(*)
+         FROM workout_preset_exercise_sets wpes
+         JOIN workout_preset_exercises wpe
+           ON wpe.id = wpes.workout_preset_exercise_id
+         WHERE wpe.workout_preset_id = $1`,
+        [workoutPresetId]
+      );
+      if (
+        parseInt(totalSetsResult.rows[0]?.count ?? '0', 10) + sets.length >
+        WORKOUT_PRESET_MAX_TOTAL_SETS
+      ) {
+        throw new ValidationError(
+          `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`
+        );
+      }
       await assertPresetExerciseSetWeights(client, exerciseId, sets);
       const setsValues = sets.map((set) => [
         exercisePresetId,
@@ -795,7 +912,7 @@ async function searchWorkoutPresets(
                -- Machine columns go through gym_machines' RLS, so a reader who
                -- can't see the machine (someone else's public preset) gets nulls.
                (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
-               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url)
+               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes, 'image_url', gm.image_url, 'weight_stack', gm.weight_stack)
                   FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                e.name as exercise_name,
                e.category as category,
@@ -842,6 +959,7 @@ export { getWorkoutPresetById };
 export { updateWorkoutPreset };
 export { deleteWorkoutPreset };
 export { getWorkoutPresetOwnerId };
+export { getAccessibleWorkoutPresetIds };
 export { searchWorkoutPresets };
 export { getWorkoutPresetByName };
 export { addExerciseToWorkoutPreset };
@@ -852,6 +970,7 @@ export default {
   updateWorkoutPreset,
   deleteWorkoutPreset,
   getWorkoutPresetOwnerId,
+  getAccessibleWorkoutPresetIds,
   searchWorkoutPresets,
   getWorkoutPresetByName,
   addExerciseToWorkoutPreset,

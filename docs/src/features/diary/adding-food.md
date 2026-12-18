@@ -34,7 +34,8 @@ The provider names in the second menu come from your server, so another install 
 | --- | --- |
 | Star | Marks the food as a favorite |
 | **Quantity** | The amount, in the unit beside it |
-| **Unit** | Grams, millilitres, a named portion, or the serving |
+| **Unit** | Grams, millilitres, a named portion, or the serving. Type to narrow the list |
+| **Use "Jar"** (type a unit) | Type a name the food does not have and pick **Use**, then say how much 1 Jar weighs. On your own food it is saved to the food |
 | **Weighed it cooked** | The weight is the cooked weight, not the raw one |
 | **Time (optional)** | **Clear** removes it, **Now** fills the current time |
 | Nutrition box | The totals for the amount you entered |
@@ -55,6 +56,8 @@ To log the same meal again later, save it with the plus circle on the meal card.
 4. Press **Add to Meal**.
 
 You see the entry under that meal with its time, and the meal total goes up.
+
+On the phone you can also type a unit on a scanned or online food that is not saved yet: it is saved with the food when you add it. A food with no gram or millilitre serving asks how many of its current unit make one, such as **1 Sleeve = 3 piece**. You cannot add units to someone else's food, or while you act for another person.
 
 If it does not work, no result appears in the list: set the second menu to **All Providers** and type the name again. If the search stays slow, press **Scan Barcode or Label** and scan the pack.
 

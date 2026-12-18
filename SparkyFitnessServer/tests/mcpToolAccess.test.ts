@@ -97,6 +97,17 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
         action: 'get_run_program',
       })
     ).toBe(true);
+    // Searching the Free Exercise DB catalog only reads; importing writes.
+    expect(
+      isToolCallAllowedReadOnly('sparky_manage_exercise', {
+        action: 'search_free_exercise_db',
+      })
+    ).toBe(true);
+    expect(
+      isToolCallAllowedReadOnly('sparky_manage_exercise', {
+        action: 'import_free_exercise_db',
+      })
+    ).toBe(false);
     for (const action of [
       'realign_run_program',
       'adjust_run_program_running',

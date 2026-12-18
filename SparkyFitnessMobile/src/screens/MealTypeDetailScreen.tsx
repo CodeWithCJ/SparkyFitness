@@ -66,7 +66,9 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     enabled: isConnected,
   });
   const { preferences } = usePreferences({ enabled: isConnected });
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const { mealTypes } = useMealTypes();
 

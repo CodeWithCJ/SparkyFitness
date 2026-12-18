@@ -31,6 +31,7 @@ function create(entryDate: string | null): WatchTelemetrySessionState {
     durations: new Map(),
     durationFromTimeline: false,
     handledBatchClientIds: new Set(),
+    hrSources: new Map(),
     entryDate,
     unposted: false,
     endedAt: null,
@@ -61,6 +62,11 @@ describe('watchTelemetryPersistence', () => {
           ]),
           energy: new Map([['ex-1', 12.5]]),
           handledBatchClientIds: new Set(['batch-1']),
+          hrSources: new Map<string, 'watch' | 'headphones' | null>([
+            ['ex-1', 'headphones'],
+            ['ex-2', 'watch'],
+            ['ex-3', null],
+          ]),
           unposted: true,
           endedAt: 1000,
         }),
@@ -83,6 +89,11 @@ describe('watchTelemetryPersistence', () => {
       restored.get('session-1')?.handledBatchClientIds.has('batch-1')
     ).toBe(true);
     expect(restored.get('session-1')?.unposted).toBe(true);
+    expect([...(restored.get('session-1')?.hrSources ?? [])]).toEqual([
+      ['ex-1', 'headphones'],
+      ['ex-2', 'watch'],
+      ['ex-3', null],
+    ]);
   });
 
   it('fills an empty live session from storage and asks for a flush', () => {
@@ -103,6 +114,7 @@ describe('watchTelemetryPersistence', () => {
             ],
           ]),
           handledBatchClientIds: new Set(['batch-1']),
+          hrSources: new Map(),
           unposted: true,
         }),
       ],
@@ -204,6 +216,7 @@ describe('watchTelemetryPersistence', () => {
         session({
           energy: new Map([['ex-1', 4]]),
           handledBatchClientIds: new Set(['batch-new']),
+          hrSources: new Map(),
         }),
       ],
     ]);
@@ -213,6 +226,7 @@ describe('watchTelemetryPersistence', () => {
         session({
           energy: new Map([['ex-1', 9]]),
           handledBatchClientIds: new Set(['batch-old']),
+          hrSources: new Map(),
           unposted: true,
         }),
       ],
@@ -229,6 +243,7 @@ describe('watchTelemetryPersistence', () => {
         session({
           energy: new Map([['ex-1', 4]]),
           handledBatchClientIds: new Set(['batch-shared']),
+          hrSources: new Map(),
         }),
       ],
     ]);
@@ -238,6 +253,7 @@ describe('watchTelemetryPersistence', () => {
         session({
           energy: new Map([['ex-1', 9]]),
           handledBatchClientIds: new Set(['batch-old', 'batch-shared']),
+          hrSources: new Map(),
         }),
       ],
     ]);

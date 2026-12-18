@@ -37,6 +37,7 @@ import {
   getNutrientMetadata,
   formatNutrientValue,
 } from '@/utils/nutrientUtils';
+import { toDisplayCarbs } from '@workspace/shared';
 import {
   useUpdateFoodEntryMutation,
   useUpdateFoodEntryMealMutation,
@@ -64,6 +65,7 @@ interface MealTotals {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   calcium?: number;
   glycemic_index?: GlycemicIndex;
   custom_nutrients?: Record<string, number>;
@@ -287,6 +289,7 @@ const MealCard = ({
     nutrientDisplayPreferences,
     getDateRelationToToday,
     timeFormat,
+    showNetCarbs,
   } = usePreferences();
   const isMobile = useIsMobile();
   const platform = isMobile ? 'mobile' : 'desktop';
@@ -422,6 +425,7 @@ const MealCard = ({
     // ring still owns the day total, which is computed from its own arm.
     'water_ml',
     'alcohol_g',
+    'added_sugars',
   ];
 
   // Add custom nutrient names to summable nutrients list if they exist
@@ -694,24 +698,42 @@ const MealCard = ({
                     nutrient,
                     customNutrients
                   );
-                  const value =
+                  const rawValue =
                     (entryNutrition[nutrient as keyof MealTotals] as number) ??
                     entryNutrition.custom_nutrients?.[nutrient] ??
                     0;
+                  // Unknown is not 0 g: other nutrients still fall back to 0.
+                  const isUnknown =
+                    nutrient === 'added_sugars' &&
+                    entryNutrition.added_sugars == null;
+                  const value =
+                    nutrient === 'carbs' && showNetCarbs
+                      ? toDisplayCarbs(
+                          rawValue,
+                          entryNutrition.dietary_fiber ?? 0,
+                          'excluding_fiber'
+                        )
+                      : rawValue;
+                  const label =
+                    nutrient === 'carbs' && showNetCarbs
+                      ? t('nutrition.netCarbs', 'Net Carbs')
+                      : t(metadata.label, metadata.defaultLabel);
 
-                  const displayValue =
-                    nutrient === 'calories'
+                  const displayValue = isUnknown
+                    ? '–'
+                    : nutrient === 'calories'
                       ? Math.round(
                           convertEnergy(value, 'kcal', energyUnit)
                         ).toString()
                       : formatNutrientValue(nutrient, value, customNutrients);
 
-                  const unitDisplay =
-                    nutrient === 'calories'
+                  const unitDisplay = isUnknown
+                    ? ''
+                    : nutrient === 'calories'
                       ? getEnergyUnitString(energyUnit)
                       : metadata.unit;
 
-                  return { metadata, displayValue, unitDisplay };
+                  return { metadata, displayValue, unitDisplay, label };
                 };
 
                 const mobileCalories = visibleNutrientsForGrid.includes(
@@ -818,8 +840,12 @@ const MealCard = ({
                           }}
                         >
                           {mobileNutrients.map((nutrient) => {
-                            const { metadata, displayValue, unitDisplay } =
-                              getNutrientDisplay(nutrient);
+                            const {
+                              metadata,
+                              displayValue,
+                              unitDisplay,
+                              label,
+                            } = getNutrientDisplay(nutrient);
                             const labelOverride =
                               MOBILE_NUTRIENT_LABEL_OVERRIDES[nutrient];
 
@@ -835,12 +861,14 @@ const MealCard = ({
                                   {unitDisplay}
                                 </div>
                                 <div className="mt-1 truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                                  {labelOverride
-                                    ? t(
-                                        labelOverride.label,
-                                        labelOverride.defaultLabel
-                                      )
-                                    : t(metadata.label, metadata.defaultLabel)}
+                                  {nutrient === 'carbs' && showNetCarbs
+                                    ? label
+                                    : labelOverride
+                                      ? t(
+                                          labelOverride.label,
+                                          labelOverride.defaultLabel
+                                        )
+                                      : label}
                                 </div>
                               </div>
                             );
@@ -969,7 +997,7 @@ const MealCard = ({
                         }}
                       >
                         {visibleNutrientsForGrid.map((nutrient) => {
-                          const { metadata, displayValue, unitDisplay } =
+                          const { metadata, displayValue, unitDisplay, label } =
                             getNutrientDisplay(nutrient);
 
                           return (
@@ -981,7 +1009,7 @@ const MealCard = ({
                                 {displayValue} {unitDisplay}
                               </div>
                               <div className="text-[10px] sm:text-xs text-gray-500">
-                                {t(metadata.label, metadata.defaultLabel)}
+                                {label}
                               </div>
                             </div>
                           );
@@ -1076,10 +1104,22 @@ const MealCard = ({
                       customNutrients
                     );
                     const val = totals[nutrient as keyof MealTotals];
-                    const value =
+                    const rawValue =
                       (typeof val === 'number' || typeof val === 'string'
                         ? val
                         : totals.custom_nutrients?.[nutrient]) ?? 0;
+                    const value =
+                      nutrient === 'carbs' && showNetCarbs
+                        ? toDisplayCarbs(
+                            Number(rawValue),
+                            Number(totals.dietary_fiber ?? 0),
+                            'excluding_fiber'
+                          )
+                        : rawValue;
+                    const label =
+                      nutrient === 'carbs' && showNetCarbs
+                        ? t('nutrition.netCarbs', 'Net Carbs')
+                        : t(metadata.label, metadata.defaultLabel);
 
                     const displayValue =
                       nutrient === 'calories'
@@ -1101,9 +1141,7 @@ const MealCard = ({
                         <div className={`font-bold ${metadata.color}`}>
                           {displayValue} {unitDisplay}
                         </div>
-                        <div className="text-xs text-gray-500">
-                          {t(metadata.label, metadata.defaultLabel)}
-                        </div>
+                        <div className="text-xs text-gray-500">{label}</div>
                       </div>
                     );
                   })}

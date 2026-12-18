@@ -1,4 +1,5 @@
 import { log } from '../config/logging.js';
+import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
 import measurementRepository from '../models/measurementRepository.js';
 import exerciseDb from '../models/exercise.js';
@@ -30,9 +31,14 @@ import {
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
   observedMaxBpm,
+  FEATURE_CUSTOM_CATEGORIES,
   type HrSample,
   type HrZoneBucket,
 } from '@workspace/shared';
+
+const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
+  FEATURE_CUSTOM_CATEGORIES.cycle ?? []
+);
 import heartRateZoneService from './heartRateZoneService.js';
 import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
 import {
@@ -258,6 +264,8 @@ const VALID_SLEEP_STAGE_TYPES = new Set([
   'rem',
   'light',
   'deep',
+  // Asleep, stage unspecified (#4126).
+  'asleep',
   'in_bed',
   'unknown',
 ]);
@@ -566,6 +574,18 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
     dataType = 'numeric',
     measurementType = 'N/A'
   ) => {
+    const effectiveActorId =
+      dbContextStorage.getStore()?.authenticatedUserId || actingUserId;
+    if (
+      effectiveActorId &&
+      userId &&
+      effectiveActorId !== userId &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to access this custom category.'
+      );
+    }
     const byName = await loadCategories(userId);
     const displayName = HEALTH_TYPE_DISPLAY_NAMES[categoryName as string];
     const category = byName.get(categoryName);
@@ -2547,13 +2567,22 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
         DEFAULT_UNITS_BY_HEALTH_TYPE[type] || 'N/A';
     }
-    const category = await ctx.resolveCategory(
-      ctx.userId,
-      ctx.actingUserId,
-      type,
-      dataType,
-      resolvedMeasurementType
-    );
+    let category;
+    try {
+      category = await ctx.resolveCategory(
+        ctx.userId,
+        ctx.actingUserId,
+        type,
+        dataType,
+        resolvedMeasurementType
+      );
+    } catch (error) {
+      outcomes[i] = {
+        status: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      };
+      continue;
+    }
     if (!category || !category.id) {
       outcomes[i] = {
         status: 'error',

@@ -2,7 +2,10 @@ import { clockInZone, isValidTimeZone } from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
-import { moveDiaryEntries } from '../models/foodEntryMove.js';
+import {
+  moveDiaryEntries,
+  moveMealWaterEntries,
+} from '../models/foodEntryMove.js';
 import foodEntryMealRepository, {
   type MealEntryMoveResult,
 } from '../models/foodEntryMealRepository.js';
@@ -18,6 +21,12 @@ import type {
 } from '../types/nutrition.js';
 import mealTypeRepository from '../models/mealType.js';
 import goalRepository from '../models/goalRepository.js';
+import goalService from './goalService.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import { getClient } from '../db/poolManager.js';
@@ -29,7 +38,7 @@ import {
   type CopyReviewedFoodEntriesToUserBody,
   type CopySelectedFoodEntriesFromUserBody,
   type CopySelectedFoodEntriesToUserBody,
-  copyFingerprintFor,
+  acceptedCopyFingerprints,
   type FoodEntryCopyFingerprintVersion,
   hasExactReviewedFoodEntrySnapshot,
   isDayString,
@@ -124,6 +133,7 @@ interface LoggedComponentEntry {
   caffeine_mg?: number | null;
   water_ml?: number | null;
   alcohol_g?: number | null;
+  added_sugars?: number | null;
   glycemic_index?: string | null;
   custom_nutrients?: Record<string, unknown> | null;
   [column: string]: unknown;
@@ -310,6 +320,7 @@ const DIARY_IMPORT_NUTRIENT_FIELDS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
 ] as const;
 
 const isBlankCell = (value: unknown): boolean =>
@@ -922,6 +933,23 @@ async function createFoodEntry(
       entryWithUser,
       actingUserId
     );
+    if (isUserInitiatedWebhookSource(entryWithUser.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'food.logged',
+        {
+          id: newEntry?.id,
+          entry_date: newEntry?.entry_date ?? entryWithUser.entry_date,
+          meal_type: newEntry?.meal_type ?? entryWithUser.meal_type,
+          food_name: newEntry?.food_name ?? entryWithUser.food_name,
+          calories: newEntry?.calories ?? entryWithUser.calories,
+          protein: newEntry?.protein ?? entryWithUser.protein,
+          carbs: newEntry?.carbs ?? entryWithUser.carbs,
+          fat: newEntry?.fat ?? entryWithUser.fat,
+        },
+        resolveWebhookInterface(entryWithUser.source)
+      );
+    }
     return newEntry;
   } catch (error) {
     log(
@@ -932,6 +960,35 @@ async function createFoodEntry(
     throw error;
   }
 }
+const NUTRITION_OVERRIDE_FIELDS = [
+  'food_name',
+  'brand_name',
+  'serving_size',
+  'serving_unit',
+  'calories',
+  'protein',
+  'carbs',
+  'fat',
+  'saturated_fat',
+  'polyunsaturated_fat',
+  'monounsaturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'dietary_fiber',
+  'sugars',
+  'vitamin_a',
+  'vitamin_c',
+  'calcium',
+  'iron',
+  'caffeine_mg',
+  'water_ml',
+  'alcohol_g',
+  'added_sugars',
+  'glycemic_index',
+] as const satisfies readonly (keyof FoodEntryInput)[];
+
 interface FoodEntryUpdateOptions {
   // MCP normalizes a quantity/unit edit without choosing a new catalog
   // variant, so it must preserve the historical nutrition reference.
@@ -1014,6 +1071,7 @@ async function updateFoodEntry(
         caffeine_mg: variant.caffeine_mg,
         water_ml: variant.water_ml,
         alcohol_g: variant.alcohol_g,
+        added_sugars: variant.added_sugars,
         glycemic_index: variant.glycemic_index,
         custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
       };
@@ -1044,6 +1102,7 @@ async function updateFoodEntry(
         caffeine_mg: existingEntry.caffeine_mg,
         water_ml: existingEntry.water_ml,
         alcohol_g: existingEntry.alcohol_g,
+        added_sugars: existingEntry.added_sugars,
         glycemic_index: existingEntry.glycemic_index,
         custom_nutrients: sanitizeCustomNutrients(
           existingEntry.custom_nutrients
@@ -1051,34 +1110,7 @@ async function updateFoodEntry(
       };
     }
     // Apply inline nutrition overrides if provided by the client
-    const nutritionOverrideFields = [
-      'food_name',
-      'brand_name',
-      'serving_size',
-      'serving_unit',
-      'calories',
-      'protein',
-      'carbs',
-      'fat',
-      'saturated_fat',
-      'polyunsaturated_fat',
-      'monounsaturated_fat',
-      'trans_fat',
-      'cholesterol',
-      'sodium',
-      'potassium',
-      'dietary_fiber',
-      'sugars',
-      'vitamin_a',
-      'vitamin_c',
-      'calcium',
-      'iron',
-      'caffeine_mg',
-      'water_ml',
-      'alcohol_g',
-      'glycemic_index',
-    ];
-    for (const field of nutritionOverrideFields as (keyof FoodEntryInput)[]) {
+    for (const field of NUTRITION_OVERRIDE_FIELDS) {
       if (entryData[field] !== undefined) {
         (newSnapshotData as Record<string, unknown>)[field] = entryData[field];
       }
@@ -1636,6 +1668,7 @@ async function copyFoodEntries(
           caffeine_mg: entry.caffeine_mg,
           water_ml: entry.water_ml,
           alcohol_g: entry.alcohol_g,
+          added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
           // The note travels with the entry it describes.
@@ -1808,6 +1841,7 @@ async function copyFoodEntriesFromUser(
           caffeine_mg: entry.caffeine_mg,
           water_ml: entry.water_ml,
           alcohol_g: entry.alcohol_g,
+          added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
           // The note travels with the entry it describes.
@@ -1870,7 +1904,7 @@ async function copySelectedFoodEntries(
     throw copyStatusError('Invalid target meal type.', 400);
   }
 
-  const fingerprint = copyFingerprintFor(fingerprintVersion);
+  const fingerprints = acceptedCopyFingerprints(fingerprintVersion);
   // Re-fetch every source row using the server-derived owner. The repository
   // repeats this check under the same transaction as the destination writes.
   const selectedEntries = await Promise.all(
@@ -1888,7 +1922,7 @@ async function copySelectedFoodEntries(
       entry.id !== selection.entryId ||
       entry.user_id !== sourceUserId ||
       entry.entry_date !== sourceDate ||
-      fingerprint(entry) !== selection.sourceFingerprint ||
+      !fingerprints(entry).includes(selection.sourceFingerprint) ||
       !Number.isFinite(Number(entry.serving_size)) ||
       Number(entry.serving_size) <= 0
     ) {
@@ -1985,7 +2019,7 @@ async function copyReviewedFoodEntries(
     !hasExactReviewedFoodEntrySnapshot(
       currentSourceEntries,
       reviewedEntries,
-      copyFingerprintFor(fingerprintVersion)
+      acceptedCopyFingerprints(fingerprintVersion)
     )
   ) {
     throw copyStatusError(
@@ -2183,6 +2217,7 @@ async function copyFoodEntriesToUser(
           caffeine_mg: entry.caffeine_mg,
           water_ml: entry.water_ml,
           alcohol_g: entry.alcohol_g,
+          added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
           // The note travels with the entry it describes.
@@ -2383,6 +2418,14 @@ async function getDailyNutritionSummary(userId: string, date: string) {
 // nesting at <= MAX_MEAL_NESTING_DEPTH (5) at write time; this slightly higher
 // cap protects the diary expansion against unexpectedly deep/legacy structures.
 const MAX_MEAL_FLATTEN_DEPTH = 6;
+const MAX_MEAL_LEAF_ENTRIES = 500;
+
+type FlattenMealRecord = {
+  foods?: MealFoodInput[];
+  serving_size?: number | null;
+  serving_unit?: string | null;
+  total_servings?: number | null;
+} | null;
 
 interface FlattenContext {
   authenticatedUserId: string;
@@ -2392,6 +2435,8 @@ interface FlattenContext {
   entryDate: string;
   entryTime?: string | null;
   foodEntryMealId: string;
+  mealCache?: Map<string, FlattenMealRecord>;
+  leafCount?: { count: number };
 }
 
 // Recursively flattens a meal's ingredient list (foods and linked sub-meals)
@@ -2404,6 +2449,19 @@ async function buildLeafFoodEntries(
   ctx: FlattenContext,
   depth = 0
 ) {
+  const mealCache = (ctx.mealCache ??= new Map<string, FlattenMealRecord>());
+  const leafCount = (ctx.leafCount ??= { count: 0 });
+  const countLeaf = () => {
+    leafCount.count += 1;
+    if (leafCount.count > MAX_MEAL_LEAF_ENTRIES) {
+      throw Object.assign(
+        new Error(
+          `Expanded meal exceeds the maximum of ${MAX_MEAL_LEAF_ENTRIES} food entries.`
+        ),
+        { status: 400 }
+      );
+    }
+  };
   const entries: FoodEntryInput[] = [];
   if (depth > MAX_MEAL_FLATTEN_DEPTH) {
     log(
@@ -2417,24 +2475,22 @@ async function buildLeafFoodEntries(
     if (isMeal) {
       const childMealId = component.child_meal_id;
       if (childMealId) {
-        let child:
-          | {
-              foods?: MealFoodInput[];
-              serving_size?: number | null;
-              serving_unit?: string | null;
-              total_servings?: number | null;
-            }
-          | undefined;
-        try {
-          child = await mealRepository.getMealById(
-            childMealId,
-            ctx.authenticatedUserId
-          );
-        } catch {
-          log(
-            'warn',
-            `Linked meal ${childMealId} not found/accessible while flattening; falling back to snapshot.`
-          );
+        let child: FlattenMealRecord | undefined = mealCache.get(childMealId);
+        if (child === undefined && !mealCache.has(childMealId)) {
+          try {
+            child =
+              (await mealRepository.getMealById(
+                childMealId,
+                ctx.authenticatedUserId
+              )) ?? null;
+          } catch {
+            child = null;
+            log(
+              'warn',
+              `Linked meal ${childMealId} not found/accessible while flattening; falling back to snapshot.`
+            );
+          }
+          mealCache.set(childMealId, child ?? null);
         }
         if (child) {
           const servingSize = Number(child.serving_size) || 1.0;
@@ -2461,10 +2517,17 @@ async function buildLeafFoodEntries(
 
       // Fallback for deleted sub-meals (where child_meal_id is null or not found):
       // Treat as a static custom food entry using its snapshot nutrients
+      countLeaf();
+      const fallbackQuantity = (Number(component.quantity) || 0) * multiplier;
+      const fallbackUnit = component.unit || 'serving';
       entries.push({
         food_name: component.food_name || 'Deleted Sub-Meal',
-        quantity: (Number(component.quantity) || 0) * multiplier,
-        unit: component.unit || 'serving',
+        quantity: fallbackQuantity,
+        unit: fallbackUnit,
+        // The nutrients below are already for the whole quantity; readers
+        // scale by quantity / serving_size, so a null size dropped the row.
+        serving_size: fallbackQuantity > 0 ? fallbackQuantity : 1,
+        serving_unit: fallbackUnit,
         calories: (Number(component.calories) || 0) * multiplier,
         protein: (Number(component.protein) || 0) * multiplier,
         carbs: (Number(component.carbs) || 0) * multiplier,
@@ -2487,11 +2550,17 @@ async function buildLeafFoodEntries(
         caffeine_mg: (Number(component.caffeine_mg) || 0) * multiplier,
         water_ml: (Number(component.water_ml) || 0) * multiplier,
         alcohol_g: (Number(component.alcohol_g) || 0) * multiplier,
+        added_sugars:
+          component.added_sugars === null ||
+          component.added_sugars === undefined
+            ? null
+            : Number(component.added_sugars) * multiplier,
         glycemic_index: component.glycemic_index || null,
         custom_nutrients: component.custom_nutrients || null,
       });
       continue;
     }
+    countLeaf();
     const food = await foodRepository.getFoodById(
       String(component.food_id),
       ctx.authenticatedUserId
@@ -2909,11 +2978,51 @@ async function updateFoodEntryMeal(
   foodEntryMealId: string,
   updatedMealData: LoggedMealInput
 ) {
+  const updated = await writeFoodEntryMeal(
+    authenticatedUserId,
+    actingUserId,
+    foodEntryMealId,
+    updatedMealData
+  );
+  // A meal-linked drink (#2898) follows its meal to another day.
+  if (updatedMealData.entry_date) {
+    await moveMealWaterEntries(
+      authenticatedUserId,
+      actingUserId,
+      foodEntryMealId,
+      updatedMealData.entry_date
+    ).catch((error: unknown) => {
+      log(
+        'warn',
+        `Could not move the water of food entry meal ${foodEntryMealId}:`,
+        error
+      );
+    });
+  }
+  return updated;
+}
+async function writeFoodEntryMeal(
+  authenticatedUserId: string,
+  actingUserId: string,
+  foodEntryMealId: string,
+  updatedMealData: LoggedMealInput
+) {
   log(
     'info',
     `updateFoodEntryMeal in foodEntryService: foodEntryMealId: ${foodEntryMealId}, updatedMealData: ${JSON.stringify(updatedMealData)}, authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}`
   );
   try {
+    if (
+      Array.isArray(updatedMealData.foods) &&
+      updatedMealData.foods.length > MAX_MEAL_LEAF_ENTRIES
+    ) {
+      throw Object.assign(
+        new Error(
+          `Logged meal exceeds the maximum of ${MAX_MEAL_LEAF_ENTRIES} food entries.`
+        ),
+        { status: 400 }
+      );
+    }
     // Validate and normalize every numeric field before updating the parent or
     // deleting components. Request bodies can contain malformed snapshot data.
     const numericFoodFields = [
@@ -2939,6 +3048,7 @@ async function updateFoodEntryMeal(
       'caffeine_mg',
       'water_ml',
       'alcohol_g',
+      'added_sugars',
     ] as const;
     const validatedFoods = updatedMealData.foods?.map((foodItem) => {
       const validatedFood = { ...foodItem };
@@ -3261,6 +3371,10 @@ async function getFoodEntryMealWithComponents(
     let totalCaffeineMg = 0;
     let totalWaterMl = 0;
     let totalAlcoholG = 0;
+    // One component with unknown added sugars makes the meal's total unknown,
+    // as the web recipe totals do: unknown is not zero.
+    let totalAddedSugars: number | null = null;
+    let addedSugarsUnknown = false;
     // Custom nutrient totals, keyed by the user's nutrient name.
     const totalCustomNutrients: Record<string, number> = {};
     let totalCarbsForGI = 0;
@@ -3288,6 +3402,12 @@ async function getFoodEntryMealWithComponents(
       totalCaffeineMg += (entry.caffeine_mg || 0) * ratio;
       totalWaterMl += (entry.water_ml || 0) * ratio;
       totalAlcoholG += (entry.alcohol_g || 0) * ratio;
+      if (entry.added_sugars === null || entry.added_sugars === undefined) {
+        addedSugarsUnknown = true;
+      } else {
+        totalAddedSugars =
+          (totalAddedSugars ?? 0) + Number(entry.added_sugars) * ratio;
+      }
       // Aggregate custom nutrients
       if (
         entry.custom_nutrients &&
@@ -3356,6 +3476,7 @@ async function getFoodEntryMealWithComponents(
           caffeine_mg: entry.caffeine_mg,
           water_ml: entry.water_ml,
           alcohol_g: entry.alcohol_g,
+          added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: entry.custom_nutrients,
           serving_size: Number(entry.serving_size ?? 0),
@@ -3383,6 +3504,7 @@ async function getFoodEntryMealWithComponents(
       caffeine_mg: totalCaffeineMg,
       water_ml: totalWaterMl,
       alcohol_g: totalAlcoholG,
+      added_sugars: addedSugarsUnknown ? null : totalAddedSugars,
       custom_nutrients: totalCustomNutrients,
       glycemic_index: getGlycemicIndexCategory(aggregatedGlycemicIndex),
     };
@@ -3434,6 +3556,9 @@ async function getFoodEntryMealsByDate(
       let totalCaffeineMg = 0;
       let totalWaterMl = 0;
       let totalAlcoholG = 0;
+      // One unknown component makes the total unknown, as above.
+      let totalAddedSugars: number | null = null;
+      let addedSugarsUnknown = false;
       // Custom nutrient totals, keyed by the user's nutrient name.
       const totalCustomNutrients: Record<string, number> = {};
       let totalProtein = 0;
@@ -3463,6 +3588,12 @@ async function getFoodEntryMealsByDate(
         totalCaffeineMg += (entry.caffeine_mg || 0) * ratio;
         totalWaterMl += (entry.water_ml || 0) * ratio;
         totalAlcoholG += (entry.alcohol_g || 0) * ratio;
+        if (entry.added_sugars === null || entry.added_sugars === undefined) {
+          addedSugarsUnknown = true;
+        } else {
+          totalAddedSugars =
+            (totalAddedSugars ?? 0) + Number(entry.added_sugars) * ratio;
+        }
         // Aggregate custom nutrients
         if (
           entry.custom_nutrients &&
@@ -3576,6 +3707,11 @@ async function getFoodEntryMealsByDate(
           alcohol_g:
             (Number(entry.alcohol_g ?? 0) * Number(entry.quantity ?? 0)) /
             Number(entry.serving_size ?? 0),
+          added_sugars:
+            entry.added_sugars === null || entry.added_sugars === undefined
+              ? null
+              : (Number(entry.added_sugars) * Number(entry.quantity ?? 0)) /
+                Number(entry.serving_size ?? 0),
           glycemic_index: entry.glycemic_index,
           custom_nutrients: entry.custom_nutrients,
           serving_size: Number(entry.serving_size ?? 0),
@@ -3601,6 +3737,7 @@ async function getFoodEntryMealsByDate(
         caffeine_mg: totalCaffeineMg,
         water_ml: totalWaterMl,
         alcohol_g: totalAlcoholG,
+        added_sugars: addedSugarsUnknown ? null : totalAddedSugars,
         custom_nutrients: totalCustomNutrients,
         glycemic_index: getGlycemicIndexCategory(aggregatedGlycemicIndex),
       });
@@ -3616,6 +3753,35 @@ async function getFoodEntryMealsByDate(
   }
 }
 
+/** The days with a water row of this logged meal; empty when unreadable. */
+async function readMealWaterDays(
+  userId: string,
+  foodEntryMealId: string
+): Promise<Pick<LinkedWaterEntryRow, 'entry_date' | 'source'>[]> {
+  try {
+    const client = await getClient(userId);
+    try {
+      const result = await client.query(
+        `SELECT DISTINCT entry_date, source
+         FROM water_intake_entries
+         WHERE food_entry_meal_id = $1 AND user_id = $2`,
+        [foodEntryMealId, userId]
+      );
+      return result.rows;
+    } finally {
+      client.release();
+    }
+  } catch (error) {
+    // A failed read only leaves the day's total to the next recompute.
+    log(
+      'warn',
+      `Could not read linked water rows for food entry meal ${foodEntryMealId}:`,
+      error
+    );
+    return [];
+  }
+}
+
 async function deleteFoodEntryMeal(
   authenticatedUserId: string,
   foodEntryMealId: string
@@ -3625,6 +3791,12 @@ async function deleteFoodEntryMeal(
     `deleteFoodEntryMeal in foodEntryService: authenticatedUserId: ${authenticatedUserId}, foodEntryMealId: ${foodEntryMealId}`
   );
   try {
+    // A meal-linked drink (#2898) goes with its meal through the CASCADE, so
+    // its day's water total is rebuilt afterwards.
+    const linkedDays = await readMealWaterDays(
+      authenticatedUserId,
+      foodEntryMealId
+    );
     // foodRepository.deleteFoodEntryComponentsByFoodEntryMealId will be called due to ON DELETE CASCADE
     // on the food_entries.food_entry_meal_id foreign key.
     const success = await foodEntryMealRepository.deleteFoodEntryMeal(
@@ -3633,6 +3805,22 @@ async function deleteFoodEntryMeal(
     );
     if (!success) {
       throw new Error('Food entry meal not found or not authorized to delete.');
+    }
+    for (const { entry_date, source } of linkedDays) {
+      await measurementRepository
+        .recomputeWaterAggregateForUser(
+          authenticatedUserId,
+          authenticatedUserId,
+          String(entry_date).substring(0, 10),
+          source || 'manual'
+        )
+        .catch((error: unknown) => {
+          log(
+            'warn',
+            `Could not recompute the water aggregate after deleting food entry meal ${foodEntryMealId}:`,
+            error
+          );
+        });
     }
     return { message: 'Food entry meal deleted successfully.' };
   } catch (error) {
@@ -3843,6 +4031,7 @@ async function exportAllDiaryEntriesToCSVStream(
         waterEntries,
         exerciseEntries,
         waterIntakeLogs,
+        resolvedGoalsByDate,
       ] = await Promise.all([
         foodRepository.getDailyNutritionSummariesByDates(userId, uniqueDates),
         measurementRepository.getWaterIntakesByDates(userId, uniqueDates),
@@ -3855,6 +4044,9 @@ async function exportAllDiaryEntriesToCSVStream(
           null
         ),
         measurementRepository.getWaterIntakeLogsByDates(userId, uniqueDates),
+        goalService
+          .getUserGoalsForRange(userId, minDate, maxDate, true)
+          .catch(() => ({}) as Record<string, unknown>),
       ]);
 
       const summariesCache = new Map();
@@ -3885,7 +4077,9 @@ async function exportAllDiaryEntriesToCSVStream(
 
         summariesCache.set(dateStr, {
           nutrition,
-          goal: getGoalForDate(dateStr),
+          goal:
+            (resolvedGoalsByDate as Record<string, unknown>)[dateStr] ??
+            getGoalForDate(dateStr),
           waterTotal,
           caloriesBurned,
           drinkLogs,
@@ -4220,9 +4414,21 @@ async function exportAllDiaryEntriesToCSVStream(
           currentDateProcessed,
         ]);
 
+      const resolvedLastGoalMap = await goalService
+        .getUserGoalsForRange(
+          userId,
+          currentDateProcessed,
+          currentDateProcessed,
+          true
+        )
+        .catch(() => ({}) as Record<string, unknown>);
+
       const sumData = {
         nutrition: lastSummary,
-        goal: getGoalForDate(currentDateProcessed),
+        goal:
+          (resolvedLastGoalMap as Record<string, unknown>)[
+            currentDateProcessed
+          ] ?? getGoalForDate(currentDateProcessed),
         waterTotal: parseFloat(String(water?.water_ml)) || 0,
         caloriesBurned: caloriesBurned,
         drinkLogs: lastDateDrinkLogs,

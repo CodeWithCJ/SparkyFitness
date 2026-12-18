@@ -1,12 +1,15 @@
 import type {
+  BreastfeedingMode,
   CalorieCyclingMode,
   CalorieSafetyFloorMode,
+  ExerciseMacroSplitMode,
   FoodQuantityMode,
   GoalMode,
   GoalModeCalculationMethod,
   NutrientDisplayMode,
   TemperatureUnit,
   GlucoseUnit,
+  FrontOfPackRegion,
   WeightTrendMethod,
 } from '@workspace/shared';
 
@@ -29,6 +32,9 @@ export interface UserPreferences {
   /** Unit temperatures are shown in; stored temperatures stay in °C. Absent
    *  from servers older than the setting. */
   default_glucose_unit?: GlucoseUnit;
+  /** Regional front-of-pack warning style shown on foods; 'none' hides them. */
+  front_of_pack_region?: FrontOfPackRegion;
+  /** Regional label, off unless the user turns it on. */
   default_temperature_unit?: TemperatureUnit;
   /** How the weight trend on charts is smoothed. Display only; absent from servers older
    *  than the setting, which read as the long-standing 7-day average. */
@@ -67,12 +73,22 @@ export interface UserPreferences {
    *  Apple Health Active Energy total (mobile-only toggle). */
   use_move_ring_active_calories?: boolean;
   show_net_carbs?: boolean;
+  carb_display_basis?: 'total' | 'excluding_fiber';
+  default_food_serving_unit?: 'metric' | 'imperial';
   calorie_goal_adjustment_mode?: string;
   goal_mode?: GoalMode;
   goal_mode_calculation_method?: GoalModeCalculationMethod;
   adaptive_activity_separate?: boolean;
   adjust_macros_with_exercise?: boolean;
   auto_update_macros_with_weigh_in?: boolean;
+  /** How exercise calories are split across the macros (#1955). */
+  exercise_macro_split_mode?: ExerciseMacroSplitMode;
+  /** Protein, carbs and fat percentages of the custom split. */
+  exercise_macro_split?: number[];
+  /** Extra calories while breastfeeding (#1929). */
+  breastfeeding_mode?: BreastfeedingMode;
+  breastfeeding_baby_birth_date?: string | null;
+  breastfeeding_kcal_override?: number | null;
   /** Calorie cycling (#2327): off, training vs rest, or a custom weekday pattern. */
   calorie_cycling_mode?: CalorieCyclingMode;
   /** One whole percentage per weekday, index 0 = Sunday, -40 to 40. */

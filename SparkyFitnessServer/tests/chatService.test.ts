@@ -872,6 +872,25 @@ describe('chatService', () => {
       );
     });
 
+    it('excludes owner-only reproductive custom categories from switched-context chat prompts', async () => {
+      vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
+        { id: 'c1', name: 'glp1_dose', frequency: 'Daily' },
+        { id: 'c2', name: 'menstruation_flow', frequency: 'Daily' },
+      ] as never);
+      const model = scriptModel([textStep('Hi there!')]);
+
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'hello' }],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const promptJson = JSON.stringify(model.doGenerateCalls[0].prompt);
+      expect(promptJson).toContain('glp1_dose');
+      expect(promptJson).not.toContain('menstruation_flow');
+    });
+
     it('leaves the family account section out of a chat in your own account', async () => {
       const model = scriptModel([textStep('Hi there!')]);
 

@@ -5779,7 +5779,6 @@
       "caloriesLabel": "Kalori",
       "route": "Rota",
       "routeA11y": "Bu antrenmanın rotası, yeşil noktadan kırmızı halkaya",
-      "noRoute": "Kayıtlı GPS rotası yok. Kapalı alan antrenmanlarında rota bulunmaz. Dış mekân yürüyüşünde rota yalnızca antrenman senkronize edilirken Apple Health paylaştıysa bulunur.",
       "heartRate": "Kalp Atış Hızı",
       "average": "Ort. {{value}}",
       "peak": "Maks. {{value}}",

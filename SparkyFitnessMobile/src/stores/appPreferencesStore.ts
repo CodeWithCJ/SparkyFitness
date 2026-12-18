@@ -25,6 +25,7 @@ import {
   ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_ROW_STYLES,
   DEFAULT_ADD_MENU_CARDS,
+  isAddMenuOptInItem,
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
@@ -68,6 +69,10 @@ import {
 } from '../utils/treadmillCorrection';
 import type { ScreenOrientationPreference } from '../utils/screenOrientation';
 import { newUuid } from '../utils/ids';
+import {
+  movePinnedCustomReport,
+  withCustomReportPinned,
+} from '../utils/pinnedCustomReports';
 
 const STORE_KEY = '@SparkyFitness/app-preferences';
 const STORE_VERSION = 2;
@@ -171,6 +176,7 @@ export const PREFERENCE_DEFAULTS = {
   restTimerSoundEnabled: true,
   restChimeThroughSilent: false,
   duckMusicDuringCues: false,
+  phoneHeartRateEnabled: false,
   workoutKeepAwakeEnabled: false,
   focusNextSetOnRestEnd: true,
   plannedValuesAsPlaceholders: false,
@@ -186,9 +192,11 @@ export const PREFERENCE_DEFAULTS = {
   languagePreference: 'system' as LanguagePreference,
   healthTrendOrder: [...HEALTH_TREND_KEYS] as HealthTrendKey[],
   hiddenHealthTrends: [] as HealthTrendKey[],
+  pinnedCustomReportIds: [] as string[],
   addMenuCards: [...DEFAULT_ADD_MENU_CARDS] as AddMenuItemKey[],
   addMenuOrder: [...ADD_MENU_ITEM_KEYS] as AddMenuItemKey[],
   hiddenAddMenuItems: [] as AddMenuItemKey[],
+  shownOptInAddMenuItems: [] as AddMenuItemKey[],
   addMenuRowStyles: {} as AddMenuRowStyleOverrides,
   watchPageOrder: [...WATCH_PAGE_KEYS] as WatchPageKey[],
   hiddenWatchPages: [] as WatchPageKey[],
@@ -310,6 +318,13 @@ export type AppPreferencesData = {
    * (#1560). Off by default: cues normally mix over music untouched.
    */
   duckMusicDuringCues: boolean;
+  /**
+   * Read heart rate from headphones with a sensor (AirPods Pro 3) through a
+   * workout session on the iPhone during a live strength workout. Off by
+   * default: it opens a HealthKit workout session, so it is the person's
+   * choice (Settings > Workout Settings).
+   */
+  phoneHeartRateEnabled: boolean;
   workoutKeepAwakeEnabled: boolean;
   /**
    * When a rest runs out on its own, put the cursor in the next set's first
@@ -343,12 +358,19 @@ export type AppPreferencesData = {
   languagePreference: LanguagePreference;
   healthTrendOrder: HealthTrendKey[];
   hiddenHealthTrends: HealthTrendKey[];
+  /** Saved custom reports shown as pages after the built-in graphs, in the order pinned. */
+  pinnedCustomReportIds: string[];
   /** The four items in the + sheet's big card slots, in order. */
   addMenuCards: AddMenuItemKey[];
   /** Order of the rows under the cards in the + sheet. */
   addMenuOrder: AddMenuItemKey[];
   /** + sheet rows turned off in Settings → Quick Actions. */
   hiddenAddMenuItems: AddMenuItemKey[];
+  /**
+   * The opt-in items (the sync items) the person turned on. They start off, so
+   * this is the list of what shows rather than what is hidden.
+   */
+  shownOptInAddMenuItems: AddMenuItemKey[];
   /** Items shown as another style than their default (list, pair or button). */
   addMenuRowStyles: AddMenuRowStyleOverrides;
   /** Swipe order of the Apple Watch app's pages; sent to the watch. */
@@ -489,6 +511,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setRestTimerSoundEnabled: (value: boolean) => void;
   setRestChimeThroughSilent: (value: boolean) => void;
   setDuckMusicDuringCues: (value: boolean) => void;
+  setPhoneHeartRateEnabled: (value: boolean) => void;
   setWorkoutKeepAwakeEnabled: (value: boolean) => void;
   setFocusNextSetOnRestEnd: (value: boolean) => void;
   setPlannedValuesAsPlaceholders: (value: boolean) => void;
@@ -504,6 +527,14 @@ export interface AppPreferencesState extends AppPreferencesData {
   setLanguagePreference: (value: LanguagePreference) => void;
   setHealthTrendOrder: (order: HealthTrendKey[]) => void;
   setHealthTrendHidden: (key: HealthTrendKey, isHidden: boolean) => void;
+  /** Pins or unpins a saved custom report on the Dashboard (at most `MAX_PINNED_CUSTOM_REPORTS`). */
+  setCustomReportPinned: (
+    id: string,
+    pinned: boolean,
+    knownIds?: readonly string[]
+  ) => void;
+  /** Moves a pinned custom report one place earlier or later among the pinned pages. */
+  moveCustomReportPin: (id: string, delta: -1 | 1) => void;
   setAddMenuCards: (cards: AddMenuItemKey[]) => void;
   setAddMenuOrder: (order: AddMenuItemKey[]) => void;
   setAddMenuItemHidden: (key: AddMenuItemKey, isHidden: boolean) => void;
@@ -715,6 +746,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setRestChimeThroughSilent: (value) =>
         set({ restChimeThroughSilent: value }),
       setDuckMusicDuringCues: (value) => set({ duckMusicDuringCues: value }),
+      setPhoneHeartRateEnabled: (value) =>
+        set({ phoneHeartRateEnabled: value }),
       setWorkoutKeepAwakeEnabled: (value) =>
         set({ workoutKeepAwakeEnabled: value }),
       setFocusNextSetOnRestEnd: (value) =>
@@ -746,6 +779,23 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ guidedCountdownSec: clampGuidedCountdownSec(value) }),
       setLanguagePreference: (value) => set({ languagePreference: value }),
       setHealthTrendOrder: (order) => set({ healthTrendOrder: order }),
+      setCustomReportPinned: (id, pinned, knownIds) =>
+        set((state) => ({
+          pinnedCustomReportIds: withCustomReportPinned(
+            state.pinnedCustomReportIds,
+            id,
+            pinned,
+            knownIds
+          ),
+        })),
+      moveCustomReportPin: (id, delta) =>
+        set((state) => ({
+          pinnedCustomReportIds: movePinnedCustomReport(
+            state.pinnedCustomReportIds,
+            id,
+            delta
+          ),
+        })),
       setHealthTrendHidden: (key, isHidden) =>
         set((state) => ({
           hiddenHealthTrends: withMembership(
@@ -763,17 +813,36 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             hiddenAddMenuItems: state.hiddenAddMenuItems.filter(
               (key) => !resolved.includes(key)
             ),
+            // An opt-in item given a card is turned on.
+            shownOptInAddMenuItems: [
+              ...state.shownOptInAddMenuItems,
+              ...resolved.filter(
+                (key) =>
+                  isAddMenuOptInItem(key) &&
+                  !state.shownOptInAddMenuItems.includes(key)
+              ),
+            ],
           };
         }),
       setAddMenuOrder: (order) => set({ addMenuOrder: order }),
       setAddMenuItemHidden: (key, isHidden) =>
-        set((state) => ({
-          hiddenAddMenuItems: withMembership(
-            state.hiddenAddMenuItems,
-            key,
-            isHidden
-          ),
-        })),
+        set((state) =>
+          isAddMenuOptInItem(key)
+            ? {
+                shownOptInAddMenuItems: withMembership(
+                  state.shownOptInAddMenuItems,
+                  key,
+                  !isHidden
+                ),
+              }
+            : {
+                hiddenAddMenuItems: withMembership(
+                  state.hiddenAddMenuItems,
+                  key,
+                  isHidden
+                ),
+              }
+        ),
       setAddMenuRowStyle: (key, style) =>
         set((state) => {
           const { [key]: _previous, ...rest } = state.addMenuRowStyles;
@@ -789,6 +858,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           addMenuCards: [...DEFAULT_ADD_MENU_CARDS],
           addMenuOrder: [...ADD_MENU_ITEM_KEYS],
           hiddenAddMenuItems: [],
+          shownOptInAddMenuItems: [],
           addMenuRowStyles: {},
         }),
       setWatchPageOrder: (order) => set({ watchPageOrder: order }),
@@ -962,6 +1032,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         restTimerSoundEnabled: state.restTimerSoundEnabled,
         restChimeThroughSilent: state.restChimeThroughSilent,
         duckMusicDuringCues: state.duckMusicDuringCues,
+        phoneHeartRateEnabled: state.phoneHeartRateEnabled,
         workoutKeepAwakeEnabled: state.workoutKeepAwakeEnabled,
         focusNextSetOnRestEnd: state.focusNextSetOnRestEnd,
         plannedValuesAsPlaceholders: state.plannedValuesAsPlaceholders,
@@ -977,9 +1048,11 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         languagePreference: state.languagePreference,
         healthTrendOrder: state.healthTrendOrder,
         hiddenHealthTrends: state.hiddenHealthTrends,
+        pinnedCustomReportIds: state.pinnedCustomReportIds,
         addMenuCards: state.addMenuCards,
         addMenuOrder: state.addMenuOrder,
         hiddenAddMenuItems: state.hiddenAddMenuItems,
+        shownOptInAddMenuItems: state.shownOptInAddMenuItems,
         addMenuRowStyles: state.addMenuRowStyles,
         watchPageOrder: state.watchPageOrder,
         hiddenWatchPages: state.hiddenWatchPages,

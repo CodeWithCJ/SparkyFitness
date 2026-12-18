@@ -262,6 +262,18 @@ it('always cards deletes, preserves ordinary writes, and denies unknown tools', 
     'user-approval'
   );
 });
+it('cards merge_exercises but not update_exercise', () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_exercise', {
+      action: 'merge_exercises',
+    })
+  ).toBe(true);
+  expect(
+    isDestructiveToolCall('sparky_manage_exercise', {
+      action: 'update_exercise',
+    })
+  ).toBe(false);
+});
 it('cards merge_foods but not the read-only duplicate and frequency lists', () => {
   expect(
     isDestructiveToolCall('sparky_manage_food', { action: 'merge_foods' })
@@ -509,5 +521,30 @@ describe('update_food wrappers', () => {
         },
       ])
     ).toBe(true);
+  });
+
+  it('asks before a goal direction reset, not before other direction edits', () => {
+    const reset = {
+      action: 'set_goals',
+      goal_directions: { calories: 'default', protein: 'minimum' },
+    };
+    expect(isDestructiveToolCall('sparky_manage_goals', reset)).toBe(true);
+    // A wrapper the handler lifts still gets the card.
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', { set_goals: reset })
+    ).toBe(true);
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', {
+        action: 'set_goals',
+        calories: 1900,
+        goal_directions: {
+          calories: 'maximum',
+          carbs: { direction: 'target', min: 180, max: 220 },
+        },
+      })
+    ).toBe(false);
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', { action: 'get_goals' })
+    ).toBe(false);
   });
 });

@@ -48,6 +48,12 @@ const rules: CalorieRules = {
   auto_update_macros_with_weigh_in: false,
   calorie_cycling_mode: 'off',
   calorie_cycling_offsets: [0, 0, 0, 0, 0, 0, 0],
+  exercise_macro_split_mode: 'goal',
+  exercise_macro_split: [0, 100, 0],
+  breastfeeding_mode: 'off',
+  breastfeeding_baby_birth_date: null,
+  breastfeeding_kcal_override: null,
+  calorie_burn_dedup_mode: 'off',
 };
 
 const row = (

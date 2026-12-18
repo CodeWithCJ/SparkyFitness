@@ -3,7 +3,7 @@ import { useOnChange } from '@/hooks/useOnChange';
 import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { useLastLoggedPortion } from '@/hooks/Foods/useLastLoggedPortion';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Check, Sparkles, Clock, CalendarDays, X } from 'lucide-react';
+import { Sparkles, Clock, CalendarDays, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -20,7 +20,6 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -32,10 +31,7 @@ import {
   foodVariantsOptions,
   useCreateFoodVariantMutation,
 } from '@/hooks/Foods/useFoodVariants';
-import {
-  canAutoConvertToUnit,
-  useUnitConversion,
-} from '@/hooks/Foods/useUnitConversion';
+import { useUnitConversion } from '@/hooks/Foods/useUnitConversion';
 import { useActiveAIService } from '@/hooks/AI/useAIServiceSettings';
 import { useUserAiConfigAllowed } from '@/hooks/AI/useUserAiConfigAllowed';
 import {
@@ -49,20 +45,19 @@ import {
   recipeImportInitialQuantity,
   recipeImportNutritionGaps,
   toHourMinute,
+  convertMetricServingForPreference,
   isCookedWeightUnit,
+  toDisplayCarbs,
   type AiConfidence,
   type ConfidenceTone,
 } from '@workspace/shared';
-import {
-  formatQuantityServingLabel,
-  formatServingLabel,
-} from '@/utils/foodServing';
+import { formatQuantityServingLabel } from '@/utils/foodServing';
 import {
   getAiConfidenceLabel,
   getAiEstimateLabel,
 } from '@/utils/aiConfidenceLabels';
 
-// Confidence tone classes for the saved-AI-variant indicator in the picker dropdown.
+// Confidence tone classes for the saved-AI-variant indicator beside the unit.
 const AI_PICKER_ICON_TONE_CLASSES: Record<ConfidenceTone, string> = {
   success: 'text-emerald-600 dark:text-emerald-400',
   warning: 'text-amber-600 dark:text-amber-400',
@@ -84,6 +79,7 @@ const getValidAiConfidence = (
 };
 
 import { AiEstimateSection } from '@/components/FoodUnitSelector/AiEstimateSection';
+import { FoodUnitCombobox } from '@/components/FoodUnitSelector/FoodUnitCombobox';
 import {
   CookedWeightSection,
   type CookedWeightResult,
@@ -168,7 +164,8 @@ const FoodUnitSelector = ({
     !!activeAiServiceQuery.data;
 
   // Where the quantity starts (#3929). Editing an entry keeps its own amount.
-  const { quantityMode } = useFoodLoggingPreferences();
+  const { quantityMode, foodServingUnit, carbDisplayBasis } =
+    useFoodLoggingPreferences();
   // A temporary (not yet saved) food has no history to read.
   const lastPortionEnabled =
     open &&
@@ -270,8 +267,6 @@ const FoodUnitSelector = ({
   );
   const {
     pendingUnit,
-    setPendingUnit,
-    pendingUnitIsCustom,
     conversionFactor,
     setConversionFactor,
     autoConversionFactor,
@@ -312,6 +307,56 @@ const FoodUnitSelector = ({
   useEffect(() => {
     quantityEdited.current = false;
   }, [open, food?.id]);
+
+  // #3745: Default raw metric mass/volume servings to oz / fl oz when user prefers imperial.
+  const imperialDefaultApplied = useRef(false);
+  useOnChange(
+    [
+      open,
+      selectedVariant,
+      foodServingUnit,
+      convertibleUnits,
+      lastPortionQuery.isPending,
+      lastPortionQuery.data,
+    ],
+    () => {
+      if (!open) {
+        imperialDefaultApplied.current = false;
+        return;
+      }
+      const hasLastPortion =
+        lastPortionEnabled &&
+        (lastPortionQuery.isPending || Boolean(lastPortionQuery.data));
+      if (
+        imperialDefaultApplied.current ||
+        foodServingUnit !== 'imperial' ||
+        initialUnit ||
+        preserveInitialAmountUnit ||
+        quantityEdited.current ||
+        hasLastPortion ||
+        !selectedVariant
+      ) {
+        return;
+      }
+      const baseUnit = selectedVariant.serving_unit;
+      const converted = convertMetricServingForPreference(
+        selectedVariant.serving_size,
+        baseUnit,
+        foodServingUnit
+      );
+      if (
+        converted.unit !== baseUnit &&
+        convertibleUnits.includes(converted.unit)
+      ) {
+        imperialDefaultApplied.current = true;
+        handleUnitChange(converted.unit);
+        if (quantityMode !== 'blank' && initialQuantity === undefined) {
+          setQuantity(converted.quantity);
+        }
+      }
+    }
+  );
+
   // "Last used" (#3929): once the last logged amount arrives, start from it.
   useOnChange([lastPortionQuery.data, variants], () => {
     const last = lastPortionQuery.data;
@@ -329,7 +374,7 @@ const FoodUnitSelector = ({
   );
 
   const optionalNutrient = useCallback(
-    (value: number | undefined) =>
+    (value: number | null | undefined) =>
       preserveInitialAmountUnit ? (value ?? undefined) : value || 0,
     [preserveInitialAmountUnit]
   );
@@ -375,7 +420,7 @@ const FoodUnitSelector = ({
           fat: preserveInitialAmountUnit
             ? (food.default_variant?.fat ?? Number.NaN)
             : food.default_variant?.fat || 0,
-          saturated_fat: optionalNutrient(food.default_variant?.saturated_fat),
+          saturated_fat: food.default_variant?.saturated_fat ?? null,
           polyunsaturated_fat: optionalNutrient(
             food.default_variant?.polyunsaturated_fat
           ),
@@ -384,10 +429,10 @@ const FoodUnitSelector = ({
           ),
           trans_fat: optionalNutrient(food.default_variant?.trans_fat),
           cholesterol: optionalNutrient(food.default_variant?.cholesterol),
-          sodium: optionalNutrient(food.default_variant?.sodium),
+          sodium: food.default_variant?.sodium ?? null,
           potassium: optionalNutrient(food.default_variant?.potassium),
           dietary_fiber: optionalNutrient(food.default_variant?.dietary_fiber),
-          sugars: optionalNutrient(food.default_variant?.sugars),
+          sugars: food.default_variant?.sugars ?? null,
           vitamin_a: optionalNutrient(food.default_variant?.vitamin_a),
           vitamin_c: optionalNutrient(food.default_variant?.vitamin_c),
           calcium: optionalNutrient(food.default_variant?.calcium),
@@ -395,6 +440,7 @@ const FoodUnitSelector = ({
           caffeine_mg: optionalNutrient(food.default_variant?.caffeine_mg),
           water_ml: optionalNutrient(food.default_variant?.water_ml),
           alcohol_g: optionalNutrient(food.default_variant?.alcohol_g),
+          added_sugars: food.default_variant?.added_sugars ?? null,
           abv_percent: food.default_variant?.abv_percent,
           custom_nutrients: food.default_variant?.custom_nutrients,
           source: food.default_variant?.source,
@@ -420,15 +466,15 @@ const FoodUnitSelector = ({
               ? variant.carbs
               : variant.carbs || 0,
             fat: preserveInitialAmountUnit ? variant.fat : variant.fat || 0,
-            saturated_fat: optionalNutrient(variant.saturated_fat),
+            saturated_fat: variant.saturated_fat ?? null,
             polyunsaturated_fat: optionalNutrient(variant.polyunsaturated_fat),
             monounsaturated_fat: optionalNutrient(variant.monounsaturated_fat),
             trans_fat: optionalNutrient(variant.trans_fat),
             cholesterol: optionalNutrient(variant.cholesterol),
-            sodium: optionalNutrient(variant.sodium),
+            sodium: variant.sodium ?? null,
             potassium: optionalNutrient(variant.potassium),
             dietary_fiber: optionalNutrient(variant.dietary_fiber),
-            sugars: optionalNutrient(variant.sugars),
+            sugars: variant.sugars ?? null,
             vitamin_a: optionalNutrient(variant.vitamin_a),
             vitamin_c: optionalNutrient(variant.vitamin_c),
             calcium: optionalNutrient(variant.calcium),
@@ -436,6 +482,7 @@ const FoodUnitSelector = ({
             caffeine_mg: optionalNutrient(variant.caffeine_mg),
             water_ml: optionalNutrient(variant.water_ml),
             alcohol_g: optionalNutrient(variant.alcohol_g),
+            added_sugars: variant.added_sugars ?? null,
             abv_percent: variant.abv_percent,
             custom_nutrients: variant.custom_nutrients,
             // Preserve AI provenance so the dropdown can badge AI-source variants.
@@ -498,7 +545,7 @@ const FoodUnitSelector = ({
           fat: preserveInitialAmountUnit
             ? (food.default_variant?.fat ?? Number.NaN)
             : food.default_variant?.fat || 0,
-          saturated_fat: optionalNutrient(food.default_variant?.saturated_fat),
+          saturated_fat: food.default_variant?.saturated_fat ?? null,
           polyunsaturated_fat: optionalNutrient(
             food.default_variant?.polyunsaturated_fat
           ),
@@ -507,10 +554,10 @@ const FoodUnitSelector = ({
           ),
           trans_fat: optionalNutrient(food.default_variant?.trans_fat),
           cholesterol: optionalNutrient(food.default_variant?.cholesterol),
-          sodium: optionalNutrient(food.default_variant?.sodium),
+          sodium: food.default_variant?.sodium ?? null,
           potassium: optionalNutrient(food.default_variant?.potassium),
           dietary_fiber: optionalNutrient(food.default_variant?.dietary_fiber),
-          sugars: optionalNutrient(food.default_variant?.sugars),
+          sugars: food.default_variant?.sugars ?? null,
           vitamin_a: optionalNutrient(food.default_variant?.vitamin_a),
           vitamin_c: optionalNutrient(food.default_variant?.vitamin_c),
           calcium: optionalNutrient(food.default_variant?.calcium),
@@ -518,6 +565,7 @@ const FoodUnitSelector = ({
           caffeine_mg: optionalNutrient(food.default_variant?.caffeine_mg),
           water_ml: optionalNutrient(food.default_variant?.water_ml),
           alcohol_g: optionalNutrient(food.default_variant?.alcohol_g),
+          added_sugars: food.default_variant?.added_sugars ?? null,
           abv_percent: food.default_variant?.abv_percent,
           custom_nutrients: food.default_variant?.custom_nutrients,
           source: food.default_variant?.source,
@@ -577,9 +625,7 @@ const FoodUnitSelector = ({
             fat: preserveInitialAmountUnit
               ? (food.default_variant?.fat ?? Number.NaN)
               : food.default_variant?.fat || 0,
-            saturated_fat: optionalNutrient(
-              food.default_variant?.saturated_fat
-            ),
+            saturated_fat: food.default_variant?.saturated_fat ?? null,
             polyunsaturated_fat: optionalNutrient(
               food.default_variant?.polyunsaturated_fat
             ),
@@ -588,12 +634,12 @@ const FoodUnitSelector = ({
             ),
             trans_fat: optionalNutrient(food.default_variant?.trans_fat),
             cholesterol: optionalNutrient(food.default_variant?.cholesterol),
-            sodium: optionalNutrient(food.default_variant?.sodium),
+            sodium: food.default_variant?.sodium ?? null,
             potassium: optionalNutrient(food.default_variant?.potassium),
             dietary_fiber: optionalNutrient(
               food.default_variant?.dietary_fiber
             ),
-            sugars: optionalNutrient(food.default_variant?.sugars),
+            sugars: food.default_variant?.sugars ?? null,
             vitamin_a: optionalNutrient(food.default_variant?.vitamin_a),
             vitamin_c: optionalNutrient(food.default_variant?.vitamin_c),
             calcium: optionalNutrient(food.default_variant?.calcium),
@@ -601,6 +647,7 @@ const FoodUnitSelector = ({
             caffeine_mg: optionalNutrient(food.default_variant?.caffeine_mg),
             water_ml: optionalNutrient(food.default_variant?.water_ml),
             alcohol_g: optionalNutrient(food.default_variant?.alcohol_g),
+            added_sugars: food.default_variant?.added_sugars ?? null,
             abv_percent: food.default_variant?.abv_percent,
             custom_nutrients: food.default_variant?.custom_nutrients,
             source: food.default_variant?.source,
@@ -783,7 +830,14 @@ const FoodUnitSelector = ({
     return {
       calories: amount('calories'),
       protein: amount('protein'),
-      carbs: amount('carbs'),
+      carbs:
+        amount('carbs') === null
+          ? null
+          : toDisplayCarbs(
+              amount('carbs'),
+              (activeVariant.dietary_fiber || 0) * ratio,
+              carbDisplayBasis
+            ),
       fat: amount('fat'),
     };
   })();
@@ -799,6 +853,15 @@ const FoodUnitSelector = ({
       return () => clearTimeout(timeoutId);
     }
   }, [open, loading]);
+
+  // A typed unit saved just now: selected, with one of it.
+  const handleUnitAdded = (variant: FoodVariant) => {
+    setVariants((current) => [...current, variant]);
+    resetConversionState();
+    quantityEdited.current = true;
+    setSelectedVariant(variant);
+    setQuantity(1);
+  };
 
   const displayUnit = isConverting
     ? pendingUnit.trim() || '?'
@@ -974,68 +1037,17 @@ const FoodUnitSelector = ({
                     {t('foodUnitSelector.unit', 'Unit')}
                   </Label>
                   <div className="flex items-center gap-2">
-                    <Select
+                    <FoodUnitCombobox
+                      id="unit"
+                      food={food.id?.startsWith('temp-') ? null : food}
+                      variants={unitOptions}
+                      selectedVariant={selectedVariant}
+                      convertibleUnits={convertibleUnits}
                       value={dropdownValue}
-                      onValueChange={handleUnitChange}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {unitOptions.map((variant) => {
-                          const aiConfidence = getValidAiConfidence(
-                            variant.ai_confidence
-                          );
-
-                          return (
-                            variant.id && (
-                              <SelectItem key={variant.id} value={variant.id}>
-                                <span className="flex items-center gap-1.5">
-                                  {formatServingLabel(variant)}
-                                  {variant.source === 'ai_estimate' &&
-                                    aiConfidence && (
-                                      <Sparkles
-                                        className={`h-3 w-3 ${AI_PICKER_ICON_TONE_CLASSES[CONFIDENCE_TONES[aiConfidence]]}`}
-                                        aria-label={getAiEstimateLabel(
-                                          t,
-                                          'foodUnitSelector',
-                                          aiConfidence
-                                        )}
-                                      />
-                                    )}
-                                </span>
-                              </SelectItem>
-                            )
-                          );
-                        })}
-                        {convertibleUnits.length > 0 && (
-                          <>
-                            <SelectSeparator />
-                            {convertibleUnits.map((u) => {
-                              const compatible = canAutoConvertToUnit(
-                                variants,
-                                selectedVariant,
-                                u
-                              );
-                              return (
-                                <SelectItem key={u} value={u}>
-                                  <span className="flex items-center gap-1.5">
-                                    {u}
-                                    {compatible && (
-                                      <Check className="h-3 w-3 text-green-500" />
-                                    )}
-                                  </span>
-                                </SelectItem>
-                              );
-                            })}
-                          </>
-                        )}
-                        <SelectSeparator />
-                        <SelectItem value="__custom__">
-                          {t('foodUnitSelector.customUnit', 'Custom unit...')}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
+                      onSelect={handleUnitChange}
+                      onUnitAdded={handleUnitAdded}
+                      labelPrefix="foodUnitSelector"
+                    />
                     {selectedVariant?.source === 'ai_estimate' &&
                       selectedAiConfidence && (
                         <Sparkles
@@ -1147,60 +1159,100 @@ const FoodUnitSelector = ({
                 </div>
               )}
 
-              {/* Custom unit name input */}
-              {pendingUnitIsCustom && (
+              {/* Manual factor needed for incompatible standard units */}
+              {pendingUnit && autoConversionFactor === null && (
                 <div className="border rounded-lg p-3 space-y-3 bg-muted/50">
+                  <p className="text-sm text-muted-foreground">
+                    {t('foodUnitSelector.manualConversion', {
+                      defaultValue:
+                        "These units can't be converted automatically — enter how many {{baseUnit}} are in 1 {{unit}}.",
+                      baseUnit: conversionBaseVariant?.serving_unit,
+                      unit: pendingUnit,
+                    })}
+                  </p>
+
+                  {/* AI estimate path: shown only when both units are
+                        standard weight/volume AND AI is configured AND
+                        preference is on AND no estimate has been auto-applied
+                        yet. Auto-apply mode fires onAccept immediately, so
+                        after success this whole block hides — the badge below
+                        the label takes over as the AI indicator. */}
+                  {aiEstimatesAvailable &&
+                    conversionBaseVariant?.serving_unit &&
+                    shouldOfferAiConversion(
+                      conversionBaseVariant.serving_unit,
+                      pendingUnit
+                    ) &&
+                    aiEstimateData === null && (
+                      <AiEstimateSection
+                        food={{
+                          id: food.id,
+                          name: food.name,
+                          brand: food.brand,
+                        }}
+                        fromUnit={pendingUnit}
+                        toUnit={conversionBaseVariant.serving_unit}
+                        knownVariants={variants.map((v) => ({
+                          amount: v.serving_size,
+                          unit: v.serving_unit,
+                        }))}
+                        mode="auto-apply"
+                        onAccept={setAiEstimateData}
+                        onEdit={() => setAiEstimateData(null)}
+                      />
+                    )}
+
                   <div>
-                    <Label htmlFor="customUnitName">
-                      {t('foodUnitSelector.unitName', 'Unit name')}
+                    <Label
+                      htmlFor="conversionFactor"
+                      className="flex items-center gap-2"
+                    >
+                      <span>
+                        1 {pendingUnit} = ?{' '}
+                        <span>{conversionBaseVariant?.serving_unit}</span>
+                      </span>
+                      {aiEstimateData !== null && (
+                        <span
+                          className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-semibold ${AI_ESTIMATE_BADGE_TONE_CLASSES[CONFIDENCE_TONES[aiEstimateData.confidence]]}`}
+                          aria-label={getAiEstimateLabel(
+                            t,
+                            'foodUnitSelector',
+                            aiEstimateData.confidence
+                          )}
+                        >
+                          {t('foodUnitSelector.confidenceEstimate', {
+                            defaultValue: '{{confidence}} estimate',
+                            confidence: getAiConfidenceLabel(
+                              t,
+                              'foodUnitSelector',
+                              aiEstimateData.confidence
+                            ),
+                          })}
+                        </span>
+                      )}
                     </Label>
                     <Input
-                      id="customUnitName"
-                      type="text"
+                      id="conversionFactor"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
                       placeholder={t(
-                        'foodUnitSelector.unitNamePlaceholder',
-                        'e.g. slice, bar, scoop'
+                        'foodUnitSelector.numberPlaceholder',
+                        'e.g. 1'
                       )}
-                      value={pendingUnit}
+                      value={conversionFactor}
                       onChange={(e) => {
-                        if (
-                          preserveInitialAmountUnit &&
-                          recipeAmount.current?.unit === displayUnit
-                        ) {
-                          recipeAmount.current = {
-                            ...recipeAmount.current,
-                            unit: e.target.value.trim() || '?',
-                          };
-                        }
-                        setPendingUnit(e.target.value);
+                        const val = e.target.value;
+                        setConversionFactor(val === '' ? '' : Number(val));
                         setConversionError('');
+                        // Editing the factor manually invalidates the AI
+                        // provenance tag — the user is overriding the AI.
+                        if (aiEstimateData !== null) {
+                          setAiEstimateData(null);
+                        }
                       }}
                     />
                   </div>
-                  {pendingUnit.trim() && (
-                    <div>
-                      <Label htmlFor="conversionFactor">
-                        1 {pendingUnit.trim()} ={' '}
-                        <span>{conversionBaseVariant?.serving_unit}</span>
-                      </Label>
-                      <Input
-                        id="conversionFactor"
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        placeholder={t(
-                          'foodUnitSelector.numberPlaceholder',
-                          'e.g. 1'
-                        )}
-                        value={conversionFactor}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setConversionFactor(val === '' ? '' : Number(val));
-                          setConversionError('');
-                        }}
-                      />
-                    </div>
-                  )}
                   {conversionError && (
                     <p className="text-sm text-destructive">
                       {conversionError}
@@ -1216,118 +1268,6 @@ const FoodUnitSelector = ({
                   </Button>
                 </div>
               )}
-
-              {/* Manual factor needed for incompatible standard units */}
-              {pendingUnit &&
-                !pendingUnitIsCustom &&
-                autoConversionFactor === null && (
-                  <div className="border rounded-lg p-3 space-y-3 bg-muted/50">
-                    <p className="text-sm text-muted-foreground">
-                      {t('foodUnitSelector.manualConversion', {
-                        defaultValue:
-                          "These units can't be converted automatically — enter how many {{baseUnit}} are in 1 {{unit}}.",
-                        baseUnit: conversionBaseVariant?.serving_unit,
-                        unit: pendingUnit,
-                      })}
-                    </p>
-
-                    {/* AI estimate path: shown only when both units are
-                        standard weight/volume AND AI is configured AND
-                        preference is on AND no estimate has been auto-applied
-                        yet. Auto-apply mode fires onAccept immediately, so
-                        after success this whole block hides — the badge below
-                        the label takes over as the AI indicator. */}
-                    {aiEstimatesAvailable &&
-                      conversionBaseVariant?.serving_unit &&
-                      shouldOfferAiConversion(
-                        conversionBaseVariant.serving_unit,
-                        pendingUnit
-                      ) &&
-                      aiEstimateData === null && (
-                        <AiEstimateSection
-                          food={{
-                            id: food.id,
-                            name: food.name,
-                            brand: food.brand,
-                          }}
-                          fromUnit={pendingUnit}
-                          toUnit={conversionBaseVariant.serving_unit}
-                          knownVariants={variants.map((v) => ({
-                            amount: v.serving_size,
-                            unit: v.serving_unit,
-                          }))}
-                          mode="auto-apply"
-                          onAccept={setAiEstimateData}
-                          onEdit={() => setAiEstimateData(null)}
-                        />
-                      )}
-
-                    <div>
-                      <Label
-                        htmlFor="conversionFactor"
-                        className="flex items-center gap-2"
-                      >
-                        <span>
-                          1 {pendingUnit} = ?{' '}
-                          <span>{conversionBaseVariant?.serving_unit}</span>
-                        </span>
-                        {aiEstimateData !== null && (
-                          <span
-                            className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-semibold ${AI_ESTIMATE_BADGE_TONE_CLASSES[CONFIDENCE_TONES[aiEstimateData.confidence]]}`}
-                            aria-label={getAiEstimateLabel(
-                              t,
-                              'foodUnitSelector',
-                              aiEstimateData.confidence
-                            )}
-                          >
-                            {t('foodUnitSelector.confidenceEstimate', {
-                              defaultValue: '{{confidence}} estimate',
-                              confidence: getAiConfidenceLabel(
-                                t,
-                                'foodUnitSelector',
-                                aiEstimateData.confidence
-                              ),
-                            })}
-                          </span>
-                        )}
-                      </Label>
-                      <Input
-                        id="conversionFactor"
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        placeholder={t(
-                          'foodUnitSelector.numberPlaceholder',
-                          'e.g. 1'
-                        )}
-                        value={conversionFactor}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setConversionFactor(val === '' ? '' : Number(val));
-                          setConversionError('');
-                          // Editing the factor manually invalidates the AI
-                          // provenance tag — the user is overriding the AI.
-                          if (aiEstimateData !== null) {
-                            setAiEstimateData(null);
-                          }
-                        }}
-                      />
-                    </div>
-                    {conversionError && (
-                      <p className="text-sm text-destructive">
-                        {conversionError}
-                      </p>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={cancelConversion}
-                    >
-                      {t('common.cancel', 'Cancel')}
-                    </Button>
-                  </div>
-                )}
 
               {nutrition && (
                 <div className="bg-muted p-3 rounded-lg">

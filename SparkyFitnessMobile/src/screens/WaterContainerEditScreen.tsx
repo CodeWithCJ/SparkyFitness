@@ -56,6 +56,10 @@ interface FormState {
   linkedMealTypeId: string | null;
   /** In the linked variant's own unit, exactly as the diary asks for it. */
   linkedQuantity: string;
+  /** A saved meal instead of a food (#2898). */
+  linkedMealId: string | null;
+  linkedMealName: string | null;
+  linkedMealUnit: string | null;
 }
 
 const EMPTY_FORM: FormState = {
@@ -70,6 +74,9 @@ const EMPTY_FORM: FormState = {
   linkedFoodName: null,
   linkedMealTypeId: null,
   linkedQuantity: '1',
+  linkedMealId: null,
+  linkedMealName: null,
+  linkedMealUnit: null,
 };
 
 function formStateFromContainer(
@@ -97,6 +104,9 @@ function formStateFromContainer(
     linkedFoodName: container.linked_food_name ?? null,
     linkedMealTypeId: container.linked_meal_type_id ?? null,
     linkedQuantity: String(container.linked_quantity ?? 1),
+    linkedMealId: container.linked_meal_id ?? null,
+    linkedMealName: container.linked_meal_name ?? null,
+    linkedMealUnit: container.linked_meal_serving_unit ?? null,
   };
 }
 
@@ -135,7 +145,9 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
   );
 
   const [mode, setMode] = useState<ContainerMode>(() =>
-    existingContainer?.linked_food_id ? 'food' : 'water'
+    existingContainer?.linked_food_id || existingContainer?.linked_meal_id
+      ? 'food'
+      : 'water'
   );
 
   // useState initialisers run once, on the first render -- which happens before
@@ -150,25 +162,45 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
   if (existingContainer && seededContainerId !== existingContainer.id) {
     setSeededContainerId(existingContainer.id);
     setForm(formStateFromContainer(existingContainer));
-    setMode(existingContainer.linked_food_id ? 'food' : 'water');
+    setMode(
+      existingContainer.linked_food_id || existingContainer.linked_meal_id
+        ? 'food'
+        : 'water'
+    );
   }
 
   const { variants } = useFoodVariants(form.linkedFoodId ?? '', {
     enabled: !!form.linkedFoodId,
   });
 
-  // Consume a food picked via FoodSearchScreen's 'container-link' mode.
+  // Consume a food or meal picked via FoodSearchScreen's 'container-link' mode.
   useFocusEffect(
     useCallback(() => {
       const selection = consumePendingContainerLinkSelection();
       if (!selection) return;
-      setForm((current) => ({
-        ...current,
-        linkedFoodId: selection.foodId,
-        linkedVariantId: selection.variantId,
-        linkedFoodName: selection.foodName,
-        linkedQuantity: String(selection.quantity || 1),
-      }));
+      setForm((current) =>
+        selection.kind === 'meal'
+          ? {
+              ...current,
+              linkedFoodId: null,
+              linkedVariantId: null,
+              linkedFoodName: null,
+              linkedMealId: selection.mealId,
+              linkedMealName: selection.name,
+              linkedMealUnit: selection.unit,
+              linkedQuantity: String(selection.quantity || 1),
+            }
+          : {
+              ...current,
+              linkedFoodId: selection.foodId,
+              linkedVariantId: selection.variantId,
+              linkedFoodName: selection.foodName,
+              linkedMealId: null,
+              linkedMealName: null,
+              linkedMealUnit: null,
+              linkedQuantity: String(selection.quantity || 1),
+            }
+      );
     }, [])
   );
 
@@ -192,9 +224,15 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
       });
     }
     if (mode === 'food') {
-      if (!form.linkedFoodId) {
+      if (!form.linkedFoodId && !form.linkedMealId) {
         return t('waterContainerEdit.errors.foodRequired', {
-          defaultValue: 'Pick the food this container holds.',
+          defaultValue: 'Pick the food or meal this container holds.',
+        });
+      }
+      const glass = parseDecimalInput(form.volume);
+      if (form.linkedMealId && !(Number.isFinite(glass) && glass > 0)) {
+        return t('waterContainerEdit.errors.mealVolumeRequired', {
+          defaultValue: 'Enter the glass volume for a meal drink.',
         });
       }
       const quantity = parseDecimalInput(form.linkedQuantity);
@@ -240,19 +278,21 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
     }
 
     const isLinked = mode === 'food';
+    const mealId = isLinked ? form.linkedMealId : null;
     const body = {
       name: form.name.trim(),
-      // 0 is the server's "no override": a linked container measures the drink
-      // by the food it holds rather than repeating a volume here.
-      volume: isLinked ? 0 : parseDecimalInput(form.volume),
+      // 0 is the server's "no override": a food-linked container measures the
+      // drink by the food it holds; a meal drink keeps its glass volume.
+      volume: isLinked && !mealId ? 0 : parseDecimalInput(form.volume),
       unit: form.unit,
       is_primary: form.isPrimary,
       servings_per_container: isLinked
         ? 1
         : parseInt(form.servingsPerContainer, 10),
       hydration_factor: parseDecimalInput(form.hydrationFactor),
-      linked_food_id: isLinked ? form.linkedFoodId : null,
-      linked_variant_id: isLinked ? form.linkedVariantId : null,
+      linked_food_id: isLinked && !mealId ? form.linkedFoodId : null,
+      linked_variant_id: isLinked && !mealId ? form.linkedVariantId : null,
+      linked_meal_id: mealId,
       linked_meal_type_id: isLinked ? form.linkedMealTypeId : null,
       linked_quantity: isLinked ? parseDecimalInput(form.linkedQuantity) : 1,
     };
@@ -377,7 +417,7 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
     (variant) => variant.id === form.linkedVariantId
   );
   const hydrationExample =
-    mode === 'food'
+    mode === 'food' && !form.linkedMealId
       ? linkedHydrationExample(factor, {
           waterMl: linkedVariant?.water_ml,
           servingSize: linkedVariant?.serving_size,
@@ -385,7 +425,9 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
         })
       : plainHydrationExample(factor, {
           volume: parseDecimalInput(form.volume),
-          servings: parseInt(form.servingsPerContainer, 10),
+          servings: form.linkedMealId
+            ? 1
+            : parseInt(form.servingsPerContainer, 10),
           unit: form.unit,
         });
 
@@ -393,6 +435,40 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
     label: `${variant.serving_size} ${variant.serving_unit}`,
     value: variant.id,
   }));
+
+  const volumeFields = (
+    <View className="flex-row gap-3 mt-4">
+      <View className="flex-1">
+        <Text className="text-sm font-semibold text-text-secondary mb-1.5">
+          {form.linkedMealId
+            ? t('waterContainerEdit.glassVolume', {
+                defaultValue: 'Glass volume',
+              })
+            : t('waterContainerEdit.volume', { defaultValue: 'Volume' })}
+        </Text>
+        <FormInput
+          value={form.volume}
+          keyboardType="decimal-pad"
+          accessibilityLabel={t('waterContainerEdit.volume', {
+            defaultValue: 'Volume',
+          })}
+          placeholder="500"
+          onChangeText={(value) => updateField('volume', value)}
+        />
+      </View>
+      <View className="w-24">
+        <Text className="text-sm font-semibold text-text-secondary mb-1.5">
+          {t('waterContainerEdit.unit', { defaultValue: 'Unit' })}
+        </Text>
+        <BottomSheetPicker
+          value={form.unit}
+          options={unitOptions}
+          onSelect={(value) => updateField('unit', value as FormState['unit'])}
+          title={t('waterContainerEdit.unit', { defaultValue: 'Unit' })}
+        />
+      </View>
+    </View>
+  );
 
   const selectMode = (next: ContainerMode) => {
     setMode(next);
@@ -407,6 +483,9 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
             linkedFoodName: null,
             linkedMealTypeId: null,
             linkedQuantity: '1',
+            linkedMealId: null,
+            linkedMealName: null,
+            linkedMealUnit: null,
           }
         : // Volume and servings belong to the water tab; a linked container
           // takes both from the food.
@@ -457,7 +536,7 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
                 {option === 'water'
                   ? t('waterContainerEdit.tabWater', { defaultValue: 'Water' })
                   : t('waterContainerEdit.tabDrink', {
-                      defaultValue: 'Drink (linked food)',
+                      defaultValue: 'Drink (linked food or meal)',
                     })}
               </Text>
             </Pressable>
@@ -477,32 +556,7 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
 
         {mode === 'water' ? (
           <>
-            <View className="flex-row gap-3 mt-4">
-              <View className="flex-1">
-                <Text className="text-sm font-semibold text-text-secondary mb-1.5">
-                  {t('waterContainerEdit.volume', { defaultValue: 'Volume' })}
-                </Text>
-                <FormInput
-                  value={form.volume}
-                  keyboardType="decimal-pad"
-                  placeholder="500"
-                  onChangeText={(value) => updateField('volume', value)}
-                />
-              </View>
-              <View className="w-24">
-                <Text className="text-sm font-semibold text-text-secondary mb-1.5">
-                  {t('waterContainerEdit.unit', { defaultValue: 'Unit' })}
-                </Text>
-                <BottomSheetPicker
-                  value={form.unit}
-                  options={unitOptions}
-                  onSelect={(value) =>
-                    updateField('unit', value as FormState['unit'])
-                  }
-                  title={t('waterContainerEdit.unit', { defaultValue: 'Unit' })}
-                />
-              </View>
-            </View>
+            {volumeFields}
 
             <Text className="text-sm font-semibold text-text-secondary mb-1.5 mt-4">
               {t('waterContainerEdit.servingsPerContainer', {
@@ -568,8 +622,8 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
         {mode === 'food' ? (
           <>
             <Text className="text-sm font-semibold text-text-secondary mb-1.5 mt-5">
-              {t('waterContainerEdit.linkedFood', {
-                defaultValue: 'Linked food',
+              {t('waterContainerEdit.linkedItem', {
+                defaultValue: 'Linked food or meal',
               })}
             </Text>
             <View className="bg-surface rounded-xl overflow-hidden shadow-sm">
@@ -585,22 +639,37 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
                   style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
                 >
                   <Text className="text-base text-text-primary">
-                    {form.linkedFoodName ??
-                      t('waterContainerEdit.selectFood', {
-                        defaultValue: 'Select a food (optional)',
-                      })}
+                    {form.linkedMealId
+                      ? (form.linkedMealName ??
+                        t('waterContainerEdit.mealUnavailable', {
+                          defaultValue: 'Meal unavailable',
+                        }))
+                      : (form.linkedFoodName ??
+                        t('waterContainerEdit.selectFoodOrMeal', {
+                          defaultValue: 'Select a food or meal (optional)',
+                        }))}
                   </Text>
+                  {form.linkedMealId ? (
+                    <Text className="text-xs font-semibold text-accent-primary mt-0.5">
+                      {t('waterContainerEdit.mealBadge', {
+                        defaultValue: 'Meal',
+                      })}
+                    </Text>
+                  ) : null}
                 </Pressable>
-                {form.linkedFoodId ? (
+                {form.linkedFoodId || form.linkedMealId ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={t('waterContainerEdit.unlinkFood', {
-                      defaultValue: 'Unlink food',
+                    accessibilityLabel={t('waterContainerEdit.unlinkItem', {
+                      defaultValue: 'Unlink',
                     })}
                     onPress={() => {
                       updateField('linkedFoodId', null);
                       updateField('linkedVariantId', null);
                       updateField('linkedFoodName', null);
+                      updateField('linkedMealId', null);
+                      updateField('linkedMealName', null);
+                      updateField('linkedMealUnit', null);
                     }}
                     style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
                   >
@@ -612,7 +681,9 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
               </View>
             </View>
 
-            {form.linkedFoodId ? (
+            {form.linkedMealId ? volumeFields : null}
+
+            {form.linkedFoodId || form.linkedMealId ? (
               <>
                 <View className="flex-row gap-3 mt-4">
                   <View className="flex-1">
@@ -630,7 +701,19 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
                       }
                     />
                   </View>
-                  {variantOptions.length > 0 ? (
+                  {form.linkedMealId ? (
+                    <View className="flex-1">
+                      <Text className="text-sm font-semibold text-text-secondary mb-1.5">
+                        {t('waterContainerEdit.unit', { defaultValue: 'Unit' })}
+                      </Text>
+                      <Text className="text-base text-text-primary py-2">
+                        {form.linkedMealUnit ||
+                          t('waterContainerEdit.servingUnit', {
+                            defaultValue: 'serving',
+                          })}
+                      </Text>
+                    </View>
+                  ) : variantOptions.length > 0 ? (
                     <View className="flex-1">
                       <Text className="text-sm font-semibold text-text-secondary mb-1.5">
                         {t('waterContainerEdit.unit', { defaultValue: 'Unit' })}

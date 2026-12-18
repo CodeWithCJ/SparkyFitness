@@ -280,7 +280,9 @@ describe('POST /admin/backup/restore-existing', () => {
     fs.writeFileSync(storedPath, contents);
     const otherDirectory = path.join(env.root, 'other-directory');
     fs.mkdirSync(otherDirectory);
-    fs.symlinkSync(otherDirectory, env.workspace, 'dir');
+    // 'junction' is ignored off Windows, where a plain directory symlink
+    // needs elevated rights.
+    fs.symlinkSync(otherDirectory, env.workspace, 'junction');
 
     await restoreStored().expect(500);
 

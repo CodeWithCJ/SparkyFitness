@@ -1715,6 +1715,24 @@ async function getCustomMeasurementOwnerId(id: any, userId: any) {
     client.release();
   }
 }
+async function getCustomMeasurementCategoryName(
+  id: string,
+  userId: string
+): Promise<string | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT cc.name
+       FROM custom_measurements cm
+       LEFT JOIN custom_categories cc ON cc.id = cm.category_id
+       WHERE cm.id = $1 AND cm.user_id = $2`,
+      [id, userId]
+    );
+    return result.rows[0]?.name ?? null;
+  } finally {
+    client.release();
+  }
+}
 async function getMostRecentMeasurement(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -1774,6 +1792,7 @@ export { upsertCustomMeasurement };
 export { lockCustomMeasurementDaysWithClient };
 export { deleteCustomMeasurement };
 export { getCustomMeasurementOwnerId };
+export { getCustomMeasurementCategoryName };
 export { getLatestMeasurement };
 export { getLatestCheckInMeasurementsOnOrBeforeDate };
 export { getExternalBmrForDate };
@@ -1817,15 +1836,17 @@ async function insertWaterIntakeLog(
   hydrationFactor: number | null = null,
   client?: PoolClient,
   // Mobile offline-queue idempotency key (water_intake_entries.client_id).
-  clientId: string | null = null
+  clientId: string | null = null,
+  // #2898: the meal a meal-linked drink logged.
+  foodEntryMealId: string | null = null
 ) {
   const ownClient = !client;
   const activeClient = client ?? (await getClient(actingUserId));
   try {
     const result = await activeClient.query(
       `INSERT INTO water_intake_entries
-        (user_id, entry_date, water_ml, container_id, container_name, source, created_at, created_by_user_id, logged_at, food_entry_id, hydration_factor, client_id)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, COALESCE($8, NOW()), $9, $10, $11)
+        (user_id, entry_date, water_ml, container_id, container_name, source, created_at, created_by_user_id, logged_at, food_entry_id, hydration_factor, client_id, food_entry_meal_id)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, COALESCE($8, NOW()), $9, $10, $11, $12)
        RETURNING *`,
       [
         userId,
@@ -1839,6 +1860,7 @@ async function insertWaterIntakeLog(
         foodEntryId,
         hydrationFactor,
         clientId,
+        foodEntryMealId,
       ]
     );
     return result.rows[0];
@@ -2267,11 +2289,11 @@ async function getWaterIntakeLogByDate(
   try {
     const result = await client.query(
       source
-        ? `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, hydration_factor, client_id
+        ? `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, food_entry_meal_id, hydration_factor, client_id
            FROM water_intake_entries
            WHERE user_id = $1 AND entry_date = $2 AND source = $3
            ORDER BY logged_at DESC`
-        : `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, hydration_factor, client_id
+        : `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, food_entry_meal_id, hydration_factor, client_id
            FROM water_intake_entries
            WHERE user_id = $1 AND entry_date = $2
            ORDER BY logged_at DESC`,
@@ -2294,7 +2316,7 @@ async function deleteWaterIntakeLog(
   const activeClient = client ?? (await getClient(userId));
   try {
     const result = await activeClient.query(
-      'DELETE FROM water_intake_entries WHERE id = $1 AND user_id = $2 RETURNING id, water_ml, entry_date, source, food_entry_id',
+      'DELETE FROM water_intake_entries WHERE id = $1 AND user_id = $2 RETURNING id, water_ml, entry_date, source, food_entry_id, food_entry_meal_id',
       [id, userId]
     );
     return result.rows[0] || null;
@@ -2514,6 +2536,7 @@ export default {
   bulkUpsertCustomMeasurements,
   deleteCustomMeasurement,
   getCustomMeasurementOwnerId,
+  getCustomMeasurementCategoryName,
   getLatestMeasurement,
   getLatestCheckInMeasurementsOnOrBeforeDate,
   getExternalBmrForDate,

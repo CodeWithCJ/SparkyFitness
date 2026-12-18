@@ -14,9 +14,14 @@ import type { RootStackParamList } from '../types/navigation';
 import { useCSSVariable } from 'uniwind';
 
 import Icon from './Icon';
+import {
+  breastfeedingLabel,
+  fromExerciseNote,
+} from '../utils/breastfeedingLabel';
 import NutrientPill from './NutrientPill';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
+import { toDisplayCarbs } from '@workspace/shared';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import type { DailySummary } from '../types/dailySummary';
 import type { UserCustomNutrient } from '../hooks/useCustomNutrients';
@@ -271,6 +276,12 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
           unit: cyclingUnit,
         });
 
+  const lactationLabel = breastfeedingLabel(
+    summary.breastfeeding,
+    energyUnit,
+    t
+  );
+
   const handleToggleExpanded = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setDiarySummaryExpanded(!diarySummaryExpanded);
@@ -293,7 +304,16 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
           ? t('nutrients.netCarbs', { defaultValue: 'Net Carbs' })
           : t('nutrients.carbs', { defaultValue: 'Carbs' }),
         consumed,
-        goal: summary.carbs.goal || undefined,
+        goal:
+          summary.carbs.goal > 0
+            ? showNetCarbs
+              ? toDisplayCarbs(
+                  summary.carbs.goal,
+                  summary.fiber.goal ?? 0,
+                  'excluding_fiber'
+                )
+              : summary.carbs.goal
+            : undefined,
       };
     }
     if (key === 'fat') {
@@ -349,6 +369,14 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
           remaining={remaining}
           progressPercent={progress / 100}
         />
+        {lactationLabel && (
+          <Text
+            className="text-xs text-text-muted mt-1"
+            testID="breastfeeding-label"
+          >
+            {lactationLabel}
+          </Text>
+        )}
       </TouchableOpacity>
       {projection && (
         <View className="mt-2 rounded-lg bg-surface px-3 py-2">
@@ -414,6 +442,11 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                     goal={macroGoal}
                     accentColor={nutrientColorMap[key]}
                     fullWidth
+                    note={
+                      key === 'dietary_fiber'
+                        ? undefined
+                        : fromExerciseNote(summary.exerciseMacroAdded?.[key], t)
+                    }
                   />
                 </TouchableOpacity>
               );

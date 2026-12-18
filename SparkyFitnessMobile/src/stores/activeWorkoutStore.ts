@@ -23,8 +23,10 @@ import {
   calculateWarmupSets,
   type WarmupOptions,
   isWarmupSetType,
+  keyLiveStartInputs,
   WARMUP_REST_SEC,
   shiftPhasesForPause,
+  workoutWeightUnit,
 } from '@workspace/shared';
 import type { Exercise } from '../types/exercise';
 import {
@@ -58,6 +60,11 @@ import type {
   PrBaselineEntry,
 } from '../utils/workoutSession';
 import { newUuid } from '../utils/ids';
+import {
+  toggleWorkoutUnits,
+  type ExerciseUnitKind,
+  type ExerciseUnits,
+} from '../utils/exerciseUnits';
 import { buildExerciseReorderItems } from '../utils/workoutSupersets';
 import {
   addNotificationResponseListener,
@@ -72,6 +79,7 @@ import { setRestKeepAlive } from '../services/sounds';
 import { useAppPreferencesStore } from './appPreferencesStore';
 import { addLog } from '../services/LogService';
 import WatchConnectivity from '../../modules/watch-connectivity';
+import { finiteNumberOr, isWatchPairedForSend } from '../utils/watchPayload';
 
 const STORAGE_KEY = '@SparkyFitness/active-workout';
 
@@ -137,14 +145,22 @@ export function syncWatchIntervalTiming(timing: {
   pausedAtMs?: number;
   pauseDurationMs?: number;
 }): void {
-  if (!WatchConnectivity?.isSupported()) return;
   const state = useActiveWorkoutStore.getState();
   if (state.sessionId == null) return;
-  const revision = state.watchIntervalRevision + 1;
   const addedPauseMs = timing.paused
     ? 0
-    : Math.max(0, timing.pauseDurationMs ?? 0);
-  const excludedPauseMs = state.watchExcludedPauseMs + addedPauseMs;
+    : Math.max(0, finiteNumberOr(timing.pauseDurationMs, 0));
+  const currentExcludedPauseMs = finiteNumberOr(state.watchExcludedPauseMs, 0);
+  const excludedPauseMs = currentExcludedPauseMs + addedPauseMs;
+  if (!WatchConnectivity || !isWatchPairedForSend()) {
+    // Retain cumulative pause accounting locally even if the watch is not yet
+    // paired/activated so a later timing sync cannot undercount earlier pauses.
+    if (excludedPauseMs !== state.watchExcludedPauseMs) {
+      useActiveWorkoutStore.setState({ watchExcludedPauseMs: excludedPauseMs });
+    }
+    return;
+  }
+  const revision = finiteNumberOr(state.watchIntervalRevision, 0) + 1;
   useActiveWorkoutStore.setState({
     watchIntervalRevision: revision,
     watchExcludedPauseMs: excludedPauseMs,
@@ -154,7 +170,9 @@ export function syncWatchIntervalTiming(timing: {
     revision,
     paused: timing.paused,
     excludedPauseMs,
-    ...(timing.paused && timing.pausedAtMs != null
+    ...(timing.paused &&
+    timing.pausedAtMs != null &&
+    Number.isFinite(timing.pausedAtMs)
       ? { pausedAt: new Date(timing.pausedAtMs).toISOString() }
       : {}),
   });
@@ -187,6 +205,48 @@ function nextWorkoutRunId(startedMs: number): string {
 
 /** Sessions the user threw away, until the watch bridge has been told. */
 const discardedWorkoutIds = new Set<string>();
+const ENDED_WORKOUT_RUN_OUTCOMES_LIMIT = 50;
+const endedWorkoutRunOutcomes = new Map<
+  ActiveWorkoutRunKey,
+  { discarded: boolean }
+>();
+const pinnedWorkoutRunOutcomeCounts = new Map<ActiveWorkoutRunKey, number>();
+
+function trimEndedWorkoutRunOutcomes(): void {
+  if (endedWorkoutRunOutcomes.size <= ENDED_WORKOUT_RUN_OUTCOMES_LIMIT) return;
+  for (const key of Array.from(endedWorkoutRunOutcomes.keys())) {
+    if (endedWorkoutRunOutcomes.size <= ENDED_WORKOUT_RUN_OUTCOMES_LIMIT) break;
+    if (pinnedWorkoutRunOutcomeCounts.has(key)) continue;
+    endedWorkoutRunOutcomes.delete(key);
+  }
+}
+
+/**
+ * Pins a run's outcome against eviction while an asynchronous native start for
+ * that run is still in flight.
+ */
+export function pinWorkoutRunOutcome(runKey: ActiveWorkoutRunKey): void {
+  if (runKey == null) return;
+  pinnedWorkoutRunOutcomeCounts.set(
+    runKey,
+    (pinnedWorkoutRunOutcomeCounts.get(runKey) ?? 0) + 1
+  );
+}
+
+/**
+ * Releases one pin on a run's outcome once its native start has settled and
+ * trims any excess unpinned outcomes back to the bounded cache cap.
+ */
+export function unpinWorkoutRunOutcome(runKey: ActiveWorkoutRunKey): void {
+  if (runKey == null) return;
+  const next = (pinnedWorkoutRunOutcomeCounts.get(runKey) ?? 0) - 1;
+  if (next <= 0) {
+    pinnedWorkoutRunOutcomeCounts.delete(runKey);
+    trimEndedWorkoutRunOutcomes();
+  } else {
+    pinnedWorkoutRunOutcomeCounts.set(runKey, next);
+  }
+}
 
 /**
  * True once if `sessionId` was cleared as a discard rather than a finish. The
@@ -194,6 +254,16 @@ const discardedWorkoutIds = new Set<string>();
  */
 export function consumeWorkoutDiscarded(sessionId: string): boolean {
   return discardedWorkoutIds.delete(sessionId);
+}
+
+/**
+ * Non-destructive check for whether a specific live workout run (`runId` /
+ * `activeWorkoutRunKey`) ended via discard, preserved even if the same diary
+ * session is later started again under a new run id.
+ */
+export function wasWorkoutRunDiscarded(runKey: ActiveWorkoutRunKey): boolean {
+  if (runKey == null) return false;
+  return endedWorkoutRunOutcomes.get(runKey)?.discarded === true;
 }
 
 export interface WorkoutStep {
@@ -674,6 +744,15 @@ export interface ActiveWorkoutState {
    */
   weightUnit: 'kg' | 'lbs';
   /**
+   * Workout-wide unit switch (#4049) under `WORKOUT_UNITS_KEY`, applied to
+   * every exercise, including ones added later. An entry keyed by a session
+   * exercise id is a per-exercise override kept only from older persisted
+   * workouts. A key exists only while the unit differs from the preference
+   * (`weightUnit` here, the distance preference at the call site). Lasts until
+   * the workout ends; never written to the preference.
+   */
+  exerciseUnits: ExerciseUnits;
+  /**
    * Preset this live workout was started from, plus the server config it
    * lives on — preset ids are numeric and collide across configured servers,
    * and switching the active server doesn't clear this store. Both feed the
@@ -769,6 +848,16 @@ export interface ActiveWorkoutState {
   setAdaptiveDeclined: (entryId: string, declined: boolean) => void;
   /** Keep ramp rounding in step with a mid-workout unit preference change. */
   setWeightUnit: (unit: 'kg' | 'lbs') => void;
+  /**
+   * Switch the whole workout to the other unit of this exercise: kg/lb
+   * (`weight`) or km/mi (`distance`). A carry flips both together. `preferredDistance` is the account preference; the
+   * store only holds the weight preference.
+   */
+  switchExerciseUnit: (
+    entryId: string,
+    kind: ExerciseUnitKind,
+    preferredDistance: 'km' | 'miles'
+  ) => void;
   /**
    * Ends the live workout. `discarded` marks it as thrown away rather than
    * finished, which the watch bridge reads (`consumeWorkoutDiscarded`) so the
@@ -1097,6 +1186,7 @@ const initialData: Pick<
   | 'coachingSignals'
   | 'declinedAdaptive'
   | 'weightUnit'
+  | 'exerciseUnits'
   | 'sourcePresetId'
   | 'sourceServerConfigId'
   | 'workoutFormat'
@@ -1152,6 +1242,7 @@ const initialData: Pick<
   coachingSignals: {},
   declinedAdaptive: {},
   weightUnit: 'kg',
+  exerciseUnits: {},
   sourcePresetId: null,
   sourceServerConfigId: null,
   workoutFormat: 'standard',
@@ -1471,6 +1562,7 @@ function adoptAssumedSetValues(
     | 'coachingSignals'
     | 'declinedAdaptive'
     | 'weightUnit'
+    | 'exerciseUnits'
     | 'workoutFormat'
   >,
   setId: string
@@ -1981,30 +2073,14 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // the first uncompleted step (null = every step already done). The
         // store stays clean — the server already knows these completions.
         const completedSetIds = seedCompletionFromSession(session);
-        // Key the live-start plan (positional, from the stripped create
-        // payload) to the created session's set ids — same exercise and set
-        // order by construction.
-        const plannedSetValues: Record<string, PlannedSetValues> = {};
-        opts?.plannedSetValues?.forEach((plannedSets, exerciseIndex) => {
-          session.exercises[exerciseIndex]?.sets.forEach((s, setIndex) => {
-            const planned = plannedSets[setIndex];
-            if (
-              planned != null &&
-              (planned.weight != null ||
-                planned.reps != null ||
-                planned.duration != null ||
-                planned.distance != null)
-            ) {
-              plannedSetValues[String(s.id)] = planned;
-            }
-          });
-        });
-
-        const exerciseConfigs: Record<string, LiveExerciseConfig> = {};
-        opts?.exerciseConfigs?.forEach((config, exerciseIndex) => {
-          const exercise = session.exercises[exerciseIndex];
-          if (exercise != null) exerciseConfigs[String(exercise.id)] = config;
-        });
+        // Key the live-start plan and configs (positional, from the stripped
+        // create payload) to the created session's ids — same exercise and
+        // set order by construction.
+        const { plannedSetValues, exerciseConfigs } = keyLiveStartInputs(
+          session.exercises,
+          opts?.plannedSetValues,
+          opts?.exerciseConfigs
+        );
 
         const workoutFormat = opts?.workoutFormat ?? 'standard';
         const timeCapSeconds = opts?.timeCapSeconds ?? null;
@@ -2124,6 +2200,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           previousSessionSets: {},
           earlierSessionSets: {},
           exerciseConfigs,
+          exerciseUnits: {},
           // Adaptive signals are fetched after start, like the history.
           coachingSignals: {},
           declinedAdaptive: {},
@@ -2213,6 +2290,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           earlierSessionSets: {},
           // Nor its preset progression/ramp settings — same as the plan.
           exerciseConfigs: {},
+          exerciseUnits: {},
           coachingSignals: {},
           declinedAdaptive: {},
           // Nor was it started from a preset this session — no update-preset
@@ -2471,8 +2549,38 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (get().weightUnit !== unit) set({ weightUnit: unit });
       },
 
+      switchExerciseUnit: (entryId, kind, preferredDistance) => {
+        const state = get();
+        const entry = state.session?.exercises.find((e) => e.id === entryId);
+        if (!entry) return;
+        // A carry marks weight and distance as one pair: kg + m or lb + yd.
+        const kinds: ExerciseUnitKind[] = isWeightDistanceModality(
+          resolveSnapshotModality(entry.exercise_snapshot)
+        )
+          ? ['weight', 'distance']
+          : [kind];
+        set({
+          exerciseUnits: toggleWorkoutUnits(
+            state.exerciseUnits,
+            entryId,
+            kinds,
+            state.weightUnit,
+            preferredDistance
+          ),
+        });
+      },
+
       clearWorkout: (options) => {
-        const endingSessionId = get().sessionId;
+        const current = get();
+        const endingSessionId = current.sessionId;
+        const endingRunKey = activeWorkoutRunKey(current);
+        if (endingRunKey != null) {
+          endedWorkoutRunOutcomes.delete(endingRunKey);
+          endedWorkoutRunOutcomes.set(endingRunKey, {
+            discarded: Boolean(options?.discarded),
+          });
+          trimEndedWorkoutRunOutcomes();
+        }
         if (options?.discarded && endingSessionId != null) {
           discardedWorkoutIds.add(endingSessionId);
         }
@@ -3486,7 +3594,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ...session,
           exercises: session.exercises.filter((e) => e.id !== entryId),
         };
-        set(buildSessionEditState(state, next));
+        const { [entryId]: _removedUnits, ...exerciseUnits } =
+          state.exerciseUnits;
+        set({ ...buildSessionEditState(state, next), exerciseUnits });
       },
 
       replaceExercise: (entryId, exercise) => {
@@ -4362,6 +4472,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         coachingSignals: state.coachingSignals,
         declinedAdaptive: state.declinedAdaptive,
         weightUnit: state.weightUnit,
+        exerciseUnits: state.exerciseUnits,
         // The preset link feeds the finish prompt; survives a cold start.
         sourcePresetId: state.sourcePresetId,
         sourceServerConfigId: state.sourceServerConfigId,
@@ -4398,6 +4509,9 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           ...current,
           ...(persisted as Partial<ActiveWorkoutState>),
         };
+        // Normalize persisted weightUnit so an older stored value (e.g. "lb"
+        // from before #4069) never produces NaN in weight-ramp / warm-up math.
+        merged.weightUnit = workoutWeightUnit(merged.weightUnit);
         // If rehydration brings back a running rest whose deadline has
         // already passed, snap it to 'ready'. The OS notification either
         // already fired or will never fire — no haptic here because the merge
@@ -4717,6 +4831,9 @@ export async function persistActiveWorkoutStoreNow(options?: {
 export function __resetActiveWorkoutStoreForTests(): void {
   restInstanceCounter = 0;
   workoutRunCounter = 0;
+  discardedWorkoutIds.clear();
+  endedWorkoutRunOutcomes.clear();
+  pinnedWorkoutRunOutcomeCounts.clear();
   lastActiveWorkoutPersistSucceeded = true;
   activeWorkoutPersistDirty = false;
   notificationActionsSubscription?.remove();

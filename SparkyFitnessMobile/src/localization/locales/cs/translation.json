@@ -7255,7 +7255,6 @@
       "caloriesLabel": "Kalorie",
       "route": "Trasa",
       "routeA11y": "Trasa tohoto tréninku, od zelené tečky po červený kroužek",
-      "noRoute": "Není uložena žádná trasa GPS. Tréninky v interiéru ji nemají. Venkovní procházka má trasu jen tehdy, pokud ji Apple Health sdílelo při synchronizaci tréninku.",
       "heartRate": "Srdeční frekvence",
       "average": "Prům. {{value}}",
       "peak": "Max. {{value}}",

@@ -34,7 +34,11 @@ export const DESTRUCTIVE_ACTIONS: Readonly<Record<string, readonly string[]>> =
   {
     sparky_manage_allergens: ['remove_allergen'],
     sparky_manage_custom_nutrients: ['delete_custom_nutrient'],
-    sparky_manage_exercise: ['delete_exercise_entry', 'delete_workout_preset'],
+    sparky_manage_exercise: [
+      'delete_exercise_entry',
+      'delete_workout_preset',
+      'merge_exercises',
+    ],
     sparky_manage_favorites: ['remove_favorite'],
     sparky_manage_food: ['delete_entry', 'delete_food', 'merge_foods'],
     sparky_food_assistant_state: ['forget_preference', 'cancel_task'],
@@ -52,6 +56,7 @@ export const DESTRUCTIVE_ACTIONS: Readonly<Record<string, readonly string[]>> =
   };
 
 export function isDestructiveToolCall(name: string, input: unknown): boolean {
+  if (resetsGoalDirection(name, input)) return true;
   if (!Object.hasOwn(DESTRUCTIVE_ACTIONS, name)) return false;
   if (!input || typeof input !== 'object') return false;
   const args: Record<string, unknown> = { ...input };
@@ -103,6 +108,38 @@ export function isDestructiveToolCall(name: string, input: unknown): boolean {
       args.end_date === null) ||
     isEntryRewrite(name, args)
   );
+}
+
+// "default" in set_goals' goal_directions deletes the user's chosen direction,
+// a saved target range included. Other direction edits are ordinary writes.
+// Wrappers are searched like rewritesEntries does, so a lifted one still counts.
+function resetsGoalDirection(name: string, input: unknown): boolean {
+  if (name !== 'sparky_manage_goals') return false;
+  let found = false;
+  let tooDeep = false;
+  const seen = new Set<object>();
+  const walk = (value: unknown, depth = 0): void => {
+    if (found || !value || typeof value !== 'object' || seen.has(value)) return;
+    if (depth > 32) {
+      tooDeep = true;
+      return;
+    }
+    seen.add(value);
+    if (Array.isArray(value)) return value.forEach((v) => walk(v, depth + 1));
+    const obj = value as Record<string, unknown>;
+    const directions = obj.goal_directions;
+    if (
+      directions &&
+      typeof directions === 'object' &&
+      Object.values(directions).includes('default')
+    ) {
+      found = true;
+      return;
+    }
+    Object.values(obj).forEach((v) => walk(v, depth + 1));
+  };
+  walk(input);
+  return found || tooDeep;
 }
 
 // The executor lifts wrappers, wrappers inside wrappers and a wrapper's own

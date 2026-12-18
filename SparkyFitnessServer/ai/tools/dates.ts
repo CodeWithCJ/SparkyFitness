@@ -4,8 +4,9 @@ import {
   utcToLocalDateTimeInput,
 } from '@workspace/shared';
 
-// Matches an ISO timestamp so "2026-07-10T18:00:00Z" can be trimmed to its day.
-const ISO_TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}[T ]/;
+// Matches an ISO timestamp so "2026-07-10T18:00:00Z" (or a lowercase "t")
+// can be trimmed to its day.
+const ISO_TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}[Tt ]/;
 
 /** Turns one day keyword or ISO timestamp into the user's YYYY-MM-DD. */
 export function normalizeDayValue(value: unknown, tz: string): unknown {

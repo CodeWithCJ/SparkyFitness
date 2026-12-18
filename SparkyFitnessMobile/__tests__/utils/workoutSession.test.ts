@@ -8,6 +8,7 @@ import {
   formatDuration,
   getFirstImage,
   getSessionCalories,
+  isSessionCalorieExcluded,
   getWorkoutSummary as getWorkoutSummaryWithTranslation,
   buildSessionSubtitle as buildSessionSubtitleWithTranslation,
   exerciseOffersSides,
@@ -94,7 +95,10 @@ import {
   workoutPresetExerciseRequestSchema,
   presetInventory,
 } from '@workspace/shared';
-import { weightFromKg } from '../../src/utils/unitConversions';
+import {
+  storedWeightInUnit,
+  weightFromKg,
+} from '../../src/utils/unitConversions';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import type { WorkoutDraftExercise } from '../../src/types/drafts';
 import type {
@@ -633,6 +637,71 @@ describe('workoutSession', () => {
     it('returns 0 for preset sessions with no exercises', () => {
       const session = makePreset({ exercises: [] });
       expect(getSessionCalories(session)).toBe(0);
+    });
+  });
+
+  describe('calorie burn deduplication', () => {
+    it('excludes sessions the server marked as not counted from exercise stats', () => {
+      const sessions: ExerciseSessionResponse[] = [
+        makeIndividual({ calories_burned: 300, duration_minutes: 30 }),
+        makeIndividual({
+          calories_burned: 250,
+          duration_minutes: 25,
+          calorie_counted: false,
+          deduplicated_by: 'garmin-1',
+        } as Partial<ExerciseSessionResponse>),
+      ];
+      const stats = calculateExerciseStats(sessions);
+      expect(stats.caloriesBurned).toBe(300);
+      expect(stats.otherExerciseCalories).toBe(300);
+      expect(stats.durationMinutes).toBe(55);
+    });
+
+    it('excludes suppressed preset exercises from exercise stats', () => {
+      const sessions: ExerciseSessionResponse[] = [
+        makePreset({
+          total_duration_minutes: 40,
+          exercises: [
+            presetExercise({
+              exercise_id: 'ex-1',
+              calories_burned: 200,
+            }),
+            presetExercise({
+              id: 'entry-2',
+              exercise_id: 'ex-2',
+              calories_burned: 150,
+              calorie_counted: false,
+            } as Partial<ReturnType<typeof presetExercise>>),
+          ],
+        }),
+      ];
+      const stats = calculateExerciseStats(sessions);
+      expect(stats.caloriesBurned).toBe(200);
+      expect(stats.otherExerciseCalories).toBe(200);
+      expect(stats.durationMinutes).toBe(40);
+      expect(isSessionCalorieExcluded(sessions[0]!)).toBe(false);
+    });
+
+    it('marks a session as excluded when the server marked it not counted', () => {
+      const individual = makeIndividual({
+        calories_burned: 300,
+        calorie_counted: false,
+      } as Partial<ExerciseSessionResponse>);
+      const preset = makePreset({
+        exercises: [
+          presetExercise({
+            exercise_id: 'ex-1',
+            calories_burned: 200,
+            calorie_counted: false,
+          } as Partial<ReturnType<typeof presetExercise>>),
+        ],
+      });
+
+      expect(isSessionCalorieExcluded(individual)).toBe(true);
+      expect(isSessionCalorieExcluded(preset)).toBe(true);
+      expect(
+        isSessionCalorieExcluded(makeIndividual({ calories_burned: 300 }))
+      ).toBe(false);
     });
   });
 
@@ -1407,6 +1476,47 @@ describe('workoutSession', () => {
       expect(buildExercisesPayload([plain], 'kg', 'km')[0].sets[0].weight).toBe(
         null
       );
+    });
+
+    it('reads a switched exercise in its own unit and the rest in the preference (#4049)', () => {
+      const lbs = makeDraftExercise({
+        clientId: 'c1',
+        weightUnit: 'lbs',
+        sets: [{ clientId: 's1', weight: '135', reps: '5' }],
+      });
+      const kg = makeDraftExercise({
+        clientId: 'c2',
+        sets: [{ clientId: 's2', weight: '60', reps: '5' }],
+      });
+      const payload = buildExercisesPayload([lbs, kg], 'kg', 'km');
+      expect(payload[0].sets[0].weight).toBeCloseTo(61.23, 2);
+      expect(payload[1].sets[0].weight).toBe(60);
+    });
+
+    it('reads a switched bodyweight sign in lb (-10 lb is -4.54 kg, +10 lb is 4.54)', () => {
+      const exercise = (weight: string) =>
+        makeDraftExercise({
+          exerciseModality: 'bodyweight_reps',
+          weightUnit: 'lbs',
+          sets: [{ clientId: 's1', weight, reps: '8' }],
+        });
+      expect(
+        buildExercisesPayload([exercise('-10')], 'kg', 'km')[0].sets[0].weight
+      ).toBeCloseTo(-4.54, 2);
+      expect(
+        buildExercisesPayload([exercise('10')], 'kg', 'km')[0].sets[0].weight
+      ).toBeCloseTo(4.54, 2);
+    });
+
+    it('reads a switched exercise distance in miles', () => {
+      const run = makeDraftExercise({
+        exerciseModality: 'duration_distance',
+        distanceUnit: 'miles',
+        sets: [{ clientId: 's1', weight: '', reps: '', distance: '2' }],
+      });
+      expect(
+        buildExercisesPayload([run], 'kg', 'km')[0].sets[0].distance
+      ).toBeCloseTo(3.22, 2);
     });
 
     it('maps exercises with sort_order from array index', () => {
@@ -4589,6 +4699,7 @@ describe('workoutSession', () => {
 
       it('finds the set across exercises and returns its structured fields', () => {
         expect(describeActiveSet(sessionWithSets, '102')).toEqual({
+          entryId: 'entry-1',
           exerciseName: 'Bench Press',
           setNumber: 2,
           setCount: 2,
@@ -4600,6 +4711,7 @@ describe('workoutSession', () => {
 
       it('returns a null exerciseName when the exercise has no snapshot', () => {
         expect(describeActiveSet(sessionWithSets, '201')).toEqual({
+          entryId: 'entry-2',
           exerciseName: null,
           setNumber: 1,
           setCount: 1,
@@ -4637,6 +4749,7 @@ describe('workoutSession', () => {
           ] as PresetSession['exercises'],
         });
         expect(describeActiveSet(durationSession, '301')).toEqual({
+          entryId: 'entry-1',
           exerciseName: 'Bench Press',
           setNumber: 1,
           setCount: 1,
@@ -4660,6 +4773,7 @@ describe('workoutSession', () => {
               plannedSetValues: {},
             })
           ).toEqual({
+            entryId: 'entry-2',
             exerciseName: null,
             setNumber: 1,
             setCount: 1,
@@ -5264,6 +5378,258 @@ describe('workoutSession', () => {
             }
           );
           expect(result.map((r) => r.weight)).toEqual([102.5, 102.5]);
+        });
+
+        describe('per-exercise unit switch (#4049)', () => {
+          const config = {
+            progression_mode: 'rep_goal' as const,
+            rep_goal: 16,
+            increment_type: 'weight' as const,
+            increment_value: 2.5,
+          };
+          const base = {
+            plannedSetValues: {},
+            exerciseConfigs: { 'ex-1': config },
+            weightUnit: 'kg' as const,
+          };
+          const history = [prev(100, 8), prev(100, 8)];
+
+          it('rounds the progression in the exercise unit, not the preference', () => {
+            const kg = resolveLiveAssumedSetValues(exercise, history, base);
+            const switched = resolveLiveAssumedSetValues(exercise, history, {
+              ...base,
+              exerciseUnits: { 'ex-1': { weight: 'lbs' as const } },
+            });
+            const lbsPreference = resolveLiveAssumedSetValues(
+              exercise,
+              history,
+              { ...base, weightUnit: 'lbs' as const }
+            );
+            expect(kg.map((r) => r.weight)).toEqual([102.5, 102.5]);
+            // The same answer as an lb preference for the switched exercise.
+            expect(switched.map((r) => r.weight)).toEqual(
+              lbsPreference.map((r) => r.weight)
+            );
+          });
+
+          it('leaves other exercises on the preference', () => {
+            const other = { id: 'ex-2', sets: [makeSet(1), makeSet(2)] };
+            const result = resolveLiveAssumedSetValues(other, history, {
+              ...base,
+              exerciseConfigs: { 'ex-2': config },
+              exerciseUnits: { 'ex-1': { weight: 'lbs' as const } },
+            });
+            expect(result.map((r) => r.weight)).toEqual([102.5, 102.5]);
+          });
+
+          it('rounds the set ramp to the exercise unit', () => {
+            const ramp = {
+              plannedSetValues,
+              exerciseConfigs: { 'ex-1': { ramp_increment: 5 } },
+              weightUnit: 'kg' as const,
+            };
+            const kg = resolveLiveAssumedSetValues(exercise, undefined, ramp);
+            const switched = resolveLiveAssumedSetValues(exercise, undefined, {
+              ...ramp,
+              exerciseUnits: { 'ex-1': { weight: 'lbs' as const } },
+            });
+            const lbsPreference = resolveLiveAssumedSetValues(
+              exercise,
+              undefined,
+              { ...ramp, weightUnit: 'lbs' as const }
+            );
+            expect(kg.map((r) => r.weight)).toEqual([100, 105]);
+            expect(switched.map((r) => r.weight)).toEqual(
+              lbsPreference.map((r) => r.weight)
+            );
+          });
+        });
+
+        describe('on a machine with a weight stack (#3990)', () => {
+          // 4 kg steps from 4 to 24, then 5 kg steps up to 109.
+          const machine = (add_ons: number[] = []) => ({
+            id: 'machine-1',
+            name: 'Lat pulldown',
+            label: null,
+            brand: null,
+            notes: null,
+            weight_stack: {
+              unit: 'kg' as const,
+              ranges: [
+                { from: 4, step: 4, to: 24 },
+                { from: 29, step: 5, to: 109 },
+              ],
+              add_ons,
+            },
+          });
+          const progression = {
+            progression_mode: 'rep_goal' as const,
+            rep_goal: 16,
+            increment_type: 'weight' as const,
+            increment_value: 2.5,
+          };
+
+          it('raises the progression to the next weight the machine has', () => {
+            const sources = (add_ons?: number[]) => ({
+              plannedSetValues: {},
+              exerciseConfigs: {
+                'ex-1': { ...progression, machine: machine(add_ons) },
+              },
+              weightUnit: 'kg' as const,
+            });
+            const history = [prev(44, 8), prev(44, 8)];
+            expect(
+              resolveLiveAssumedSetValues(exercise, history, sources()).map(
+                (r) => r.weight
+              )
+            ).toEqual([49, 49]);
+            // The 2.5 kg add-on makes 46.5 a weight the machine has.
+            expect(
+              resolveLiveAssumedSetValues(
+                exercise,
+                history,
+                sources([2.5])
+              ).map((r) => r.weight)
+            ).toEqual([46.5, 46.5]);
+          });
+
+          it('lowers a deload to a weight the machine has', () => {
+            const config = {
+              ...progression,
+              failures_allowed: 0,
+              deload_percent: 10,
+            };
+            const history = [prev(49, 5), prev(49, 5)];
+            const weights = (withMachine: boolean) =>
+              resolveLiveAssumedSetValues(exercise, history, {
+                plannedSetValues: {},
+                exerciseConfigs: {
+                  'ex-1': withMachine
+                    ? { ...config, machine: machine() }
+                    : config,
+                },
+                weightUnit: 'kg',
+              }).map((r) => r.weight);
+            // 49 less 10% is 44.1: the machine's 44, not the plate step 42.5.
+            expect(weights(true)).toEqual([44, 44]);
+            expect(weights(false)).toEqual([42.5, 42.5]);
+          });
+
+          it('puts a planned weight the machine lacks on the nearest one', () => {
+            const result = resolveLiveAssumedSetValues(exercise, undefined, {
+              plannedSetValues: {
+                '1': { weight: 32, reps: 8 },
+                '2': { weight: 31, reps: 8 },
+              },
+              exerciseConfigs: { 'ex-1': { machine: machine() } },
+              weightUnit: 'kg',
+            });
+            // 32 lies between 29 and 34 (nearer 34); 31 is nearer 29.
+            expect(result.map((r) => r.weight)).toEqual([34, 29]);
+          });
+
+          it('only lowers a planned warm-up or drop set onto the stack', () => {
+            const sets = [
+              makeSet(1, { set_type: 'warmup' }),
+              makeSet(2),
+              makeSet(3, { set_type: 'drop' }),
+            ];
+            const result = resolveLiveAssumedSetValues(
+              { id: 'ex-1', sets },
+              undefined,
+              {
+                plannedSetValues: {
+                  '1': { weight: 32, reps: 8 },
+                  '2': { weight: 32, reps: 8 },
+                  '3': { weight: 32, reps: 8 },
+                },
+                exerciseConfigs: { 'ex-1': { machine: machine() } },
+                weightUnit: 'kg',
+              }
+            );
+            // The working set takes the nearer 34; the others go down to 29.
+            expect(result.map((r) => r.weight)).toEqual([29, 34, 29]);
+          });
+
+          it('ramps from the snapped first working set', () => {
+            const sets = [makeSet(1), makeSet(2), makeSet(3)];
+            const result = resolveLiveAssumedSetValues(
+              { id: 'ex-1', sets },
+              undefined,
+              {
+                plannedSetValues: {
+                  '1': { weight: 32, reps: 8 },
+                  '2': { weight: 32, reps: 8 },
+                  '3': { weight: 32, reps: 8 },
+                },
+                exerciseConfigs: {
+                  'ex-1': { ramp_increment: 2.5, machine: machine() },
+                },
+                weightUnit: 'kg',
+              }
+            );
+            expect(result.map((r) => r.weight)).toEqual([34, 39, 44]);
+          });
+
+          it('puts each ramp step on the stack', () => {
+            const sets = [makeSet(1), makeSet(2), makeSet(3)];
+            const result = resolveLiveAssumedSetValues(
+              { id: 'ex-1', sets },
+              undefined,
+              {
+                plannedSetValues: {
+                  '1': { weight: 44, reps: 8 },
+                  '2': { weight: 44, reps: 8 },
+                  '3': { weight: 44, reps: 8 },
+                },
+                exerciseConfigs: {
+                  'ex-1': { ramp_increment: 2.5, machine: machine() },
+                },
+                weightUnit: 'kg',
+              }
+            );
+            // 44, then 46.5 up to 49, then one position past it: 54.
+            expect(result.map((r) => r.weight)).toEqual([44, 49, 54]);
+          });
+
+          it('adds pound weights as typed before raising them onto a pound stack', () => {
+            // 10 lb stored as 4.54 kg plus a 5 lb increment (2.27 kg) times an
+            // AMRAP bonus of 5: the stored kg add up to 35.03 lb, which must
+            // still read as the stack's 35 lb rather than the next 40 lb.
+            const result = resolveAssumedSetValues(
+              [makeSet(1)],
+              [prev(4.54, 8)],
+              undefined,
+              {
+                progressionIncrementKg: 2.27 * 5,
+                weightUnit: 'lbs',
+                machineStack: {
+                  unit: 'lbs',
+                  ranges: [{ from: 5, step: 5, to: 100 }],
+                  add_ons: [],
+                },
+              }
+            );
+            expect(storedWeightInUnit(result[0].weight!, 'lbs')).toBe(35);
+          });
+
+          it('keeps plate steps for a machine without a stack', () => {
+            const result = resolveLiveAssumedSetValues(
+              exercise,
+              [prev(44, 8), prev(44, 8)],
+              {
+                plannedSetValues: {},
+                exerciseConfigs: {
+                  'ex-1': {
+                    ...progression,
+                    machine: { ...machine(), weight_stack: null },
+                  },
+                },
+                weightUnit: 'kg',
+              }
+            );
+            expect(result.map((r) => r.weight)).toEqual([46.5, 46.5]);
+          });
         });
 
         it('shows a preferred plan instead of the progression bump (#3417)', () => {
@@ -7742,6 +8108,39 @@ describe('summarizeWorkoutHeartRate', () => {
     ]);
     expect(summary?.avgBpm).toBeCloseTo(120);
     expect(summary?.maxBpm).toBeNull();
+  });
+});
+
+describe('summarizeWorkoutHeartRate sources', () => {
+  it('lists what measured the heart rate, watch first, once each', () => {
+    const summary = summarizeWorkoutHeartRate([
+      { avg_heart_rate: 120, duration_minutes: 10, hr_source: 'headphones' },
+      { avg_heart_rate: 130, duration_minutes: 10, hr_source: 'watch' },
+      { avg_heart_rate: 125, duration_minutes: 10, hr_source: 'headphones' },
+    ]);
+    expect(summary?.sources).toEqual(['watch', 'headphones']);
+  });
+
+  it('names no source when an averaged exercise has none', () => {
+    expect(
+      summarizeWorkoutHeartRate([
+        { avg_heart_rate: 120, duration_minutes: 10, hr_source: 'watch' },
+        { avg_heart_rate: 130, duration_minutes: 10, hr_source: null },
+      ])?.sources
+    ).toEqual([]);
+  });
+
+  it('is empty when the source is unknown, and ignores exercises with no heart rate', () => {
+    expect(
+      summarizeWorkoutHeartRate([{ avg_heart_rate: 120, duration_minutes: 10 }])
+        ?.sources
+    ).toEqual([]);
+    expect(
+      summarizeWorkoutHeartRate([
+        { avg_heart_rate: 120, duration_minutes: 10 },
+        { avg_heart_rate: null, duration_minutes: 10, hr_source: 'watch' },
+      ])?.sources
+    ).toEqual([]);
   });
 });
 

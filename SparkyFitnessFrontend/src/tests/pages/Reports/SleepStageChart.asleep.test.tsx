@@ -1,0 +1,93 @@
+import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+import SleepStageChart from '@/pages/Reports/SleepStageChart';
+import type { SleepChartData } from '@/types';
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: string | { defaultValue?: string }) =>
+      typeof options === 'string' ? options : (options?.defaultValue ?? key),
+  }),
+}));
+
+jest.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({
+    formatDateInUserTimezone: (date: string) => date,
+    dateFormat: 'yyyy-MM-dd',
+    timeFormat: '24h',
+    timezone: 'UTC',
+  }),
+}));
+
+jest.mock('@/contexts/ThemeContext', () => ({
+  useTheme: () => ({ resolvedTheme: 'light' }),
+}));
+
+jest.mock('@/hooks/useIsMounted', () => ({ useIsMounted: () => true }));
+
+jest.mock('@/components/ZoomableChart', () => ({
+  __esModule: true,
+  default: ({ children }: { children: (max: boolean) => React.ReactNode }) =>
+    children(false),
+}));
+
+const segment = (stage_type: string, start: string, end: string) => ({
+  id: `${stage_type}-${start}`,
+  entry_id: 'night',
+  stage_type,
+  start_time: start,
+  end_time: end,
+  duration_in_seconds:
+    (new Date(end).getTime() - new Date(start).getTime()) / 1000,
+});
+
+const chart = (segments: ReturnType<typeof segment>[]) =>
+  ({ date: '2026-10-24', segments }) as unknown as SleepChartData;
+
+describe('SleepStageChart, asleep stage unspecified (#4126)', () => {
+  it('adds an Asleep (unspecified) row for a night that has unstaged sleep', () => {
+    render(
+      <SleepStageChart
+        sleepChartData={chart([
+          segment('asleep', '2026-10-23T23:00:00Z', '2026-10-24T05:00:00Z'),
+          segment('deep', '2026-10-24T05:00:00Z', '2026-10-24T06:00:00Z'),
+        ])}
+      />
+    );
+    // Row label in the chart, and the legend entry with its time.
+    expect(screen.getAllByText(/Asleep \(unspecified\)/).length).toBe(2);
+    expect(screen.getByText('6h 0m')).toBeInTheDocument();
+  });
+
+  it('widens the room left of the chart so the long row name fits', () => {
+    const { container } = render(
+      <SleepStageChart
+        sleepChartData={chart([
+          segment('asleep', '2026-10-23T23:00:00Z', '2026-10-24T07:00:00Z'),
+        ])}
+      />
+    );
+    const left = Number(
+      container.querySelector('svg')?.getAttribute('viewBox')?.split(' ')[0]
+    );
+    expect(left).toBeLessThanOrEqual(-140);
+  });
+
+  it('keeps the four usual rows for a staged night', () => {
+    const { container } = render(
+      <SleepStageChart
+        sleepChartData={chart([
+          segment('light', '2026-10-23T23:00:00Z', '2026-10-24T05:00:00Z'),
+          segment('deep', '2026-10-24T05:00:00Z', '2026-10-24T06:00:00Z'),
+        ])}
+      />
+    );
+    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe(
+      '-60 0 880 240'
+    );
+    expect(screen.queryByText(/Asleep \(unspecified\)/)).toBeNull();
+    for (const label of ['Awake', 'REM', 'Deep']) {
+      expect(screen.getAllByText(new RegExp(label)).length).toBeGreaterThan(0);
+    }
+  });
+});

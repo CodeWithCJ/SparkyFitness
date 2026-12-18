@@ -206,7 +206,7 @@ describe('FeatureSettingsScreen', () => {
     ).toBeTruthy();
   });
 
-  it('lists the features in the registry order', () => {
+  it('lists the features by group, in the registry order', () => {
     renderScreen();
     const rows = screen
       .queryAllByTestId(/^feature-row-/)
@@ -218,7 +218,9 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-immunizations',
       'feature-row-bloodPressure',
       'feature-row-oralCare',
+      'feature-row-symptoms',
       'feature-row-fasting',
+      'feature-row-nutriScore',
       'feature-row-mindfulness',
       'feature-row-aiCoaches',
     ]);
@@ -340,6 +342,49 @@ describe('FeatureSettingsScreen', () => {
     expect(toggle.props.value).toBe(false);
     fireEvent(toggle, 'valueChange', true);
     expect(mockSetFeatureOn).toHaveBeenLastCalledWith('oralCare', true);
+  });
+
+  it('lists symptoms, on by default, and says episode reminders follow it', () => {
+    renderScreen();
+    const toggle = screen.getByLabelText('Symptoms');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.disabled).toBe(false);
+    const row = featureRow('symptoms');
+    expect(
+      row.getByText(
+        /^Log symptoms and episodes with their severity, triggers and what helped, and see them over time\./
+      )
+    ).toBeTruthy();
+    expect(
+      row.getByText(
+        /While it is off, reminders about ongoing episodes stop and come back when you turn it on\./
+      )
+    ).toBeTruthy();
+    expect(
+      row.getByText(/Only this app\. The website has its own switch\./)
+    ).toBeTruthy();
+  });
+
+  it('turns symptoms off in this app, and back on', () => {
+    const { unmount } = renderScreen();
+    fireEvent(
+      screen.getByTestId('feature-switch-symptoms'),
+      'valueChange',
+      false
+    );
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('symptoms', false);
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['symptoms']);
+    renderScreen();
+    const toggle = screen.getByTestId('feature-switch-symptoms');
+    expect(toggle.props.value).toBe(false);
+    // Only symptoms is off.
+    expect(screen.getByTestId('feature-switch-oralCare').props.value).toBe(
+      true
+    );
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenLastCalledWith('symptoms', true);
   });
 
   it('turns coaches on in this app', () => {

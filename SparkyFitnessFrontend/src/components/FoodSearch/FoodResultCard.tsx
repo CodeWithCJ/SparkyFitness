@@ -6,6 +6,7 @@ import { Edit, Share2, Sparkles, Star } from 'lucide-react';
 import { NutrientGrid } from './NutrientGrid';
 import ProviderVerifiedBadge from './ProviderVerifiedBadge';
 import AllergenBadges from '@/components/AllergenBadges';
+import FoodHealthBadges from '@/components/FoodHealthBadges';
 import type { Food } from '@/types/food';
 import type { Meal } from '@/types/meal';
 import type { UserCustomNutrient } from '@/types/customNutrient';
@@ -36,6 +37,7 @@ interface NutrientGridConfig {
   convertEnergy: (val: number, from: EnergyUnit, to: EnergyUnit) => number;
   getEnergyUnitString: (unit: EnergyUnit) => string;
   customNutrients: UserCustomNutrient[];
+  showNetCarbs?: boolean;
 }
 
 interface FoodResultCardProps {
@@ -308,6 +310,7 @@ const FoodResultCard = ({
                     convertEnergy={nutrientConfig.convertEnergy}
                     getEnergyUnitString={nutrientConfig.getEnergyUnitString}
                     customNutrients={nutrientConfig.customNutrients}
+                    showNetCarbs={nutrientConfig.showNetCarbs}
                   />
                 )}
                 <p className="text-xs text-gray-500 mt-1">
@@ -319,6 +322,10 @@ const FoodResultCard = ({
                 <AllergenBadges
                   allergens={foodItem.default_variant.allergens}
                   traces={foodItem.default_variant.traces}
+                />
+                <FoodHealthBadges
+                  healthScore={foodItem.health_score}
+                  className="mt-1"
                 />
               </>
             )}

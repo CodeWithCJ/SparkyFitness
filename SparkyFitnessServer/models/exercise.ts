@@ -5,8 +5,10 @@ import {
   isExerciseLoadConvention,
   isExerciseModality,
   isHealthActivityType,
+  normalizeBodyweightPercentage,
   resolveExerciseModality,
 } from '@workspace/shared';
+import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import type { PoolClient } from 'pg';
 
 import { getClient, getSystemClient } from '../db/poolManager.js';
@@ -24,6 +26,20 @@ import {
   normalizeToStringArray,
 } from '../utils/exerciseJsonFields.js';
 import { emptyMuscleColumnSql } from '../utils/muscleColumnSql.js';
+
+const MAX_EQUIPMENT_FILTER_VALUES = 20;
+
+function normalizeEquipmentFilter(
+  filter: string[] | null | undefined
+): string[] {
+  if (!Array.isArray(filter) || filter.length === 0) return [];
+  // Equipment names are stored verbatim on custom exercises; keep the bound
+  // values unchanged so filtering by the same name still matches them.
+  return filter
+    .slice(0, MAX_EQUIPMENT_FILTER_VALUES)
+    .filter((value): value is string => typeof value === 'string')
+    .filter((value) => value.length > 0);
+}
 /**
  * How a request's `health_activity_type` (#1750) is written. Omitted keeps the
  * stored value; null, '' or 'automatic' clears it back to Automatic; a known
@@ -180,9 +196,7 @@ async function getExercisesWithPagination(
       nextParamIndex,
     } = buildSqlSearch('name', searchTerm, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: (string | number | null | undefined)[] = [
-      ...searchParams,
-    ];
+    const queryParams: unknown[] = [...searchParams];
     let paramIndex = nextParamIndex;
 
     if (categoryFilter && categoryFilter !== 'all') {
@@ -208,12 +222,11 @@ async function getExercisesWithPagination(
     } else if (ownershipFilter === 'system') {
       whereClauses.push('user_id IS NULL');
     }
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_, i) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
-      paramIndex += equipmentFilter.length;
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      whereClauses.push(`equipment::jsonb ?| $${paramIndex}::text[]`);
+      queryParams.push(normalizedEquipment);
+      paramIndex++;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       whereClauses.push(
@@ -281,9 +294,7 @@ async function countExercises(
       nextParamIndex,
     } = buildSqlSearch('name', searchTerm, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: (string | number | null | undefined)[] = [
-      ...searchParams,
-    ];
+    const queryParams: unknown[] = [...searchParams];
     let paramIndex = nextParamIndex;
     if (categoryFilter && categoryFilter !== 'all') {
       whereClauses.push(
@@ -308,12 +319,11 @@ async function countExercises(
     } else if (ownershipFilter === 'system') {
       whereClauses.push('user_id IS NULL');
     }
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_, i) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
-      paramIndex += equipmentFilter.length;
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      whereClauses.push(`equipment::jsonb ?| $${paramIndex}::text[]`);
+      queryParams.push(normalizedEquipment);
+      paramIndex++;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       whereClauses.push(
@@ -422,13 +432,11 @@ async function searchExercises(
     whereClauses.push(...searchClauses);
     const queryParams: any[] = [...searchParams];
     let paramIndex = nextParamIndex;
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
-      paramIndex += equipmentFilter.length;
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      whereClauses.push(`equipment::jsonb ?| $${paramIndex}::text[]`);
+      queryParams.push(normalizedEquipment);
+      paramIndex++;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       const primaryMusclesPlaceholders = muscleGroupFilter
@@ -520,13 +528,11 @@ async function searchExercisesPaginated(
     whereClauses.push(...searchClauses);
     const queryParams: any[] = [...searchParams];
     let paramIndex = nextParamIndex;
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
-      paramIndex += equipmentFilter.length;
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      whereClauses.push(`equipment::jsonb ?| $${paramIndex}::text[]`);
+      queryParams.push(normalizedEquipment);
+      paramIndex++;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       const primaryMusclesPlaceholders = muscleGroupFilter
@@ -641,6 +647,8 @@ interface ExerciseWriteData {
   health_activity_type?: unknown;
   /** Validated with `isExerciseLoadConvention`; anything else keeps the default. */
   load_convention?: unknown;
+  /** Percentage of body weight moved for bodyweight_reps exercises (default 100). */
+  bodyweight_percentage?: unknown;
 }
 
 async function createExercise(
@@ -659,9 +667,9 @@ async function createExercise(
         source, source_id, name, force, level, mechanic, equipment,
         primary_muscles, secondary_muscles, instructions, category, images,
         calories_per_hour, description, is_custom, user_id, shared_with_public,
-        modality, health_activity_type, load_convention, created_at, updated_at
+        modality, health_activity_type, load_convention, bodyweight_percentage, created_at, updated_at
       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, now(), now())
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, now(), now())
        RETURNING *`,
       [
         exerciseData.source,
@@ -709,6 +717,10 @@ async function createExercise(
         isExerciseLoadConvention(exerciseData.load_convention)
           ? exerciseData.load_convention
           : DEFAULT_EXERCISE_LOAD_CONVENTION,
+        normalizeBodyweightPercentage(
+          exerciseData.bodyweight_percentage as
+            string | number | null | undefined
+        ),
       ]
     );
     return result.rows[0];
@@ -768,9 +780,21 @@ async function updateExercise(
   const loadConvention = isExerciseLoadConvention(updateData.load_convention)
     ? updateData.load_convention
     : null;
+  const rawPct = updateData.bodyweight_percentage;
+  const bodyweightPercentage =
+    rawPct !== undefined &&
+    rawPct !== null &&
+    Number.isFinite(Number(rawPct)) &&
+    Number(rawPct) > 0 &&
+    Number(rawPct) <= 200
+      ? normalizeBodyweightPercentage(rawPct as number)
+      : null;
+  const needsEntrySync = Boolean(
+    loadConvention || bodyweightPercentage !== null
+  );
   try {
     // The exercise and its entries' copy of the setting change together.
-    if (loadConvention) {
+    if (needsEntrySync) {
       await client.query('BEGIN');
       // Exclusive against the shared lock entry creation takes, so an entry
       // being logged for this exercise either sees the new setting or is
@@ -778,7 +802,7 @@ async function updateExercise(
       // person logging a shared exercise can read it but not update it.
       await client.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))',
-        [`exercise-load-convention:${id}`]
+        [exerciseLockKey(id)]
       );
     }
     const result = await client.query(
@@ -802,8 +826,9 @@ async function updateExercise(
         source_id = COALESCE($17, source_id),
         health_activity_type = CASE WHEN $18::boolean THEN $19::text ELSE health_activity_type END,
         load_convention = COALESCE($20, load_convention),
+        bodyweight_percentage = COALESCE($21, bodyweight_percentage),
         updated_at = now()
-      WHERE id = $21
+      WHERE id = $22
       RETURNING *`,
       [
         updateData.name,
@@ -843,6 +868,7 @@ async function updateExercise(
         healthActivityTypeUpdate.value,
         // Like modality, an omitted or unrecognized value preserves the stored one.
         loadConvention,
+        bodyweightPercentage,
         id,
       ]
     );
@@ -856,10 +882,16 @@ async function updateExercise(
         [loadConvention, id, userId]
       );
     }
-    if (loadConvention) await client.query('COMMIT');
+    if (bodyweightPercentage !== null && result.rows[0]) {
+      await client.query(
+        'UPDATE exercise_entries SET bodyweight_percentage = $1 WHERE exercise_id = $2 AND user_id = $3 AND bodyweight_percentage IS DISTINCT FROM $1',
+        [bodyweightPercentage, id, userId]
+      );
+    }
+    if (needsEntrySync) await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {
-    if (loadConvention) await client.query('ROLLBACK');
+    if (needsEntrySync) await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
@@ -987,7 +1019,9 @@ async function getExerciseBySourceAndSourceId(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any
 ) {
-  const client = await getSystemClient();
+  // The user's own client: the row is theirs, and a system client would read
+  // it with row-level security switched off for no reason.
+  const client = await getClient(userId);
   try {
     const result = await client.query(
       `SELECT id, source, source_id, name, force, level, mechanic, equipment,

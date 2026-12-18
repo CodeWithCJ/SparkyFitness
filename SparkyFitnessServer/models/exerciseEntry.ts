@@ -1,4 +1,6 @@
 import {
+  CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY,
+  EXERCISE_ENTRY_MAX_SETS,
   compareByEntryTime,
   deriveWorkoutSessionStatus,
   DEFAULT_EXERCISE_LOAD_CONVENTION,
@@ -6,9 +8,11 @@ import {
   isAppLoggedWorkoutSource,
   type ExerciseEntryHrZonesInitializer,
   type ExercisePresetEntries,
+  type HeartRateSource,
   type WorkoutSessionStatusSet,
   classifyActivitySport,
 } from '@workspace/shared';
+import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type { PoolClient } from 'pg';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
@@ -24,6 +28,7 @@ import {
   workoutEntryPredicateSql,
 } from '../utils/exerciseLoadSql.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
+import { ValidationError } from '../utils/errors.js';
 import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
@@ -496,6 +501,8 @@ export interface WatchTelemetryFields {
   stride_length_cm?: number | null;
   /** Average cadence in steps per minute; null clears it. */
   avg_cadence?: number | null;
+  /** What measured the heart rate: 'watch' or 'headphones'. */
+  hr_source?: HeartRateSource | null;
 }
 
 /**
@@ -576,6 +583,9 @@ export function filterStaleWatchTelemetryFields(
     delete next.avg_heart_rate;
     delete next.max_heart_rate;
     delete next.watch_telemetry_observed_at;
+    // The label says what measured the stored heart rate. A snapshot that
+    // was not stored must not relabel the one that was.
+    delete next.hr_source;
   }
   const storedCalories = Number(entry.active_calories);
   if (
@@ -661,8 +671,15 @@ async function applyWatchTelemetryAtomically(
    * Drop the other exercises of the same session so a combined chart does
    * not count that time again.
    */
-  sessionZones = false
-): Promise<void> {
+  sessionZones = false,
+  /**
+   * Write nothing when the entry's workout session already has heart rate,
+   * checked under the row lock. The imported-workout fill reads its candidates
+   * before this lock, and a hand-entered average saved since must not be
+   * overwritten.
+   */
+  onlyIfSessionHasNoHeartRate = false
+): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
@@ -689,6 +706,20 @@ async function applyWatchTelemetryAtomically(
         // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
         error.status = 404;
         throw error;
+      }
+      if (onlyIfSessionHasNoHeartRate) {
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_entries
+           WHERE user_id = $1
+             AND (id = $2 OR exercise_preset_entry_id = $3)
+             AND avg_heart_rate IS NOT NULL
+           LIMIT 1`,
+          [userId, id, entry.exercise_preset_entry_id ?? null]
+        );
+        if (rows.length > 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
       }
       const { fields, skipHr } = filterStaleWatchTelemetryFields(
         entry,
@@ -743,6 +774,7 @@ async function applyWatchTelemetryAtomically(
         );
       }
       await client.query('COMMIT');
+      return !skipHr && proposed.avg_heart_rate !== undefined;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -1015,6 +1047,12 @@ async function _updateExerciseEntryWithClient(
       image_url = $7,
       distance = $8,
       avg_heart_rate = $9,
+      -- The label says what measured the stored heart rate; a different
+      -- number typed in by hand is not that measurement.
+      hr_source = CASE
+        WHEN avg_heart_rate IS DISTINCT FROM $9 THEN NULL
+        ELSE hr_source
+      END,
       updated_by_user_id = $10,
       exercise_name = $11,
       calories_per_hour = $12,
@@ -1313,6 +1351,16 @@ async function _createExerciseEntryWithClient(
   } = {}
 ) {
   try {
+    if (
+      entryData.sets !== undefined &&
+      entryData.sets !== null &&
+      (!Array.isArray(entryData.sets) ||
+        entryData.sets.length > EXERCISE_ENTRY_MAX_SETS)
+    ) {
+      throw new ValidationError(
+        `Exercise entry sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
     // Check for existing entry
     // treat entries without a preset ID as unique if their exercise_id, entry_date, and source match.
     // For entries within a preset, we always allow duplicates (no uniqueness check).
@@ -1443,10 +1491,10 @@ async function _createExerciseEntryWithClient(
       // family-shared exercise only needs SELECT access to it.
       await client.query(
         'SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))',
-        [`exercise-load-convention:${entryData.exercise_id}`]
+        [exerciseLockKey(String(entryData.exercise_id))]
       );
       const exerciseSnapshotQuery = await client.query(
-        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention
+        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention, bodyweight_percentage
          FROM exercises WHERE id = $1`,
         [entryData.exercise_id]
       );
@@ -1500,6 +1548,7 @@ async function _createExerciseEntryWithClient(
         snapshot.health_activity_type ?? null,
         await shoeForNewEntryWithClient(client, userId, entryData, snapshot),
         await bikeForNewEntryWithClient(client, userId, entryData, snapshot),
+        snapshot.bodyweight_percentage ?? 100,
       ];
       const hasClientId = entryData.id !== undefined && entryData.id !== null;
       const idColumn = hasClientId ? ', id' : '';
@@ -1511,7 +1560,7 @@ async function _createExerciseEntryWithClient(
         'equipment, primary_muscles, secondary_muscles, instructions, images, ' +
         'distance, avg_heart_rate, exercise_preset_entry_id, sort_order, steps, water_estimated, ' +
         'superset_group, entry_time, modality, load_convention';
-      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id${idColumn}`;
+      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id, bodyweight_percentage${idColumn}`;
       const placeholders = entryValues
         .map((_, index) => `$${index + 1}`)
         .join(', ');
@@ -2068,6 +2117,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
           category,
           modality,
           load_convention,
+          bodyweight_percentage,
           calories_per_hour,
           source,
           source_id,
@@ -2093,6 +2143,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
             category: category,
             modality: modality,
             load_convention: load_convention,
+            bodyweight_percentage: bodyweight_percentage,
             calories_per_hour: calories_per_hour,
             source: source,
             source_id: source_id,
@@ -2231,6 +2282,7 @@ async function getExerciseProgressData(
          e.category,
          COALESCE(ee.modality, e.modality) AS modality,
          ee.load_convention,
+         ee.bodyweight_percentage::float8 AS bodyweight_percentage,
          -- Body weight that day, for a bodyweight exercise's load
          -- (effectiveLoadKg in @workspace/shared).
          bw.weight::float8 AS body_weight_kg,
@@ -2780,6 +2832,83 @@ async function getDailyExerciseCalorieSplitRange(
   }
 }
 
+/** One exercise entry row per logged workout, used to deduplicate ranged burns. */
+export interface ExerciseCalorieEntryRow {
+  id: string;
+  entry_date: string;
+  entry_time: string | null;
+  duration_minutes: number | null;
+  calories_burned: number;
+  calories_applied: number | null;
+  source: string | null;
+  exercise_name: string | null;
+  category: string | null;
+  exercise_preset_entry_id: string | null;
+  steps: number;
+}
+
+/**
+ * Raw rows behind `getDailyExerciseCalorieSplitRange`, for the opt-in
+ * calorie-burn deduplication modes (#2613). Kept separate so the default
+ * `off` path stays a single grouped query.
+ */
+async function getExerciseCalorieEntryRowsRange(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<ExerciseCalorieEntryRow[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `WITH ranked AS (
+         SELECT id,
+                TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date,
+                entry_time::text AS entry_time,
+                duration_minutes::float8 AS duration_minutes,
+                COALESCE(calories_burned, 0)::float8 AS calories_burned,
+                calories_applied::float8 AS calories_applied,
+                source,
+                exercise_name,
+                category,
+                exercise_preset_entry_id,
+                COALESCE(steps, 0)::int AS steps,
+                ROW_NUMBER() OVER (
+                  PARTITION BY entry_date ORDER BY created_at ASC, id ASC
+                ) AS rn,
+                COUNT(*) OVER (PARTITION BY entry_date) AS day_entry_count
+         FROM exercise_entries
+         WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+       )
+       SELECT id, entry_date, entry_time, duration_minutes, calories_burned,
+              calories_applied, source, exercise_name, category,
+              exercise_preset_entry_id, steps, day_entry_count
+       FROM ranked
+       WHERE rn <= $4
+       ORDER BY entry_date ASC, rn ASC`,
+      [userId, startDate, endDate, CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY]
+    );
+    const rows = result.rows as Array<
+      ExerciseCalorieEntryRow & { day_entry_count?: number | string }
+    >;
+    const overflow = rows.find(
+      (row) =>
+        Number(row.day_entry_count ?? 0) >
+        CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY
+    );
+    if (overflow) {
+      throw Object.assign(
+        new Error(
+          `Calorie-burn deduplication supports at most ${CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY} exercise entries per day; ${overflow.entry_date} has ${overflow.day_entry_count}.`
+        ),
+        { status: 400 }
+      );
+    }
+    return rows.map(({ day_entry_count: _dayEntryCount, ...row }) => row);
+  } finally {
+    client.release();
+  }
+}
+
 // Entry-level diary rows for a date range, plus all their sets, with catalog
 // name/category. Backs the chatbot sparky_get_exercise_diary tool.
 async function getExerciseDiaryRange(
@@ -3031,6 +3160,7 @@ export { deleteExerciseEntriesByEntrySourceAndDateWithClient };
 export { getDailyExerciseTotalsRange };
 export { getWorkoutDayCounts };
 export { getDailyExerciseCalorieSplitRange };
+export { getExerciseCalorieEntryRowsRange };
 export { getExerciseDiaryRange };
 export { getExerciseDiaryPage };
 export { getRecentExerciseEntries };
@@ -3040,6 +3170,7 @@ export { getWaterEstimatedSumForDateRange };
 export { getExistingSourceIds };
 export default {
   getDailyExerciseCalorieSplitRange,
+  getExerciseCalorieEntryRowsRange,
   upsertExerciseEntryData,
   _createExerciseEntryWithClient,
   _updateExerciseEntryWithClient,

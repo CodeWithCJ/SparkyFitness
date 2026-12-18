@@ -28,6 +28,24 @@ export interface LoadSession {
   muscularLoad?: number | null;
 }
 
+/**
+ * Load of one day that is not a logged session: walking outside workouts, from
+ * `dayWalkingLoad` in `dailyStrain.ts`. Each day appears at most once.
+ */
+export interface DayLoad {
+  /** The person's local day, YYYY-MM-DD. */
+  day: string;
+  load: number;
+}
+
+/**
+ * A day with at least this much walking load is not a rest day: about 30
+ * minutes of brisk walking (2 points a minute) or 6,000 steps of slower
+ * walking. An app convention, so an ordinary day of moving about the house
+ * still counts as rest.
+ */
+export const ACTIVE_WALKING_DAY_LOAD = 60;
+
 /** Sessions longer than this are treated as this long (a forgotten stop). */
 const MAX_SESSION_MINUTES = 600;
 /** Load points per minute for a session with no heart rate. */
@@ -142,14 +160,19 @@ export function sessionLoad(
 export interface TrainingLoad {
   /** Load of each of the last four 7-day windows, oldest first; the last ends today. */
   weeks: { start: string; load: number }[];
-  /** The last seven days. */
+  /** The last seven days, walking included. */
   acute: number;
+  /** The part of `acute` that came from walking outside workouts; absent from older servers. */
+  acuteWalking?: number;
   /** The average week over the last four. */
   chronic: number;
   /** acute / chronic; null while either is missing. */
   ratio: number | null;
   status: LoadStatus;
-  /** Whole days since the last session; null with none in the window. */
+  /**
+   * Whole days since the last session or active walking day
+   * (`ACTIVE_WALKING_DAY_LOAD`); null with neither in the window.
+   */
   restDays: number | null;
   recovery: RecoveryHint;
 }
@@ -160,12 +183,15 @@ export interface TrainingLoad {
  * about their usual, above 1.5 is well above it). The acute:chronic ratio is a
  * descriptive number, not an injury predictor: its published injury link is
  * disputed (Lolli 2019, Impellizzeri 2020), so no wording or colour says
- * "danger". Pure; `today` and the days are local YYYY-MM-DD.
+ * "danger". Pure; `today` and the days are local YYYY-MM-DD. `walking` is the
+ * walking load of each day outside workouts (`dayWalkingLoad`), added to that
+ * day's load, so a big walking week shows up even with no workout logged.
  */
 export function computeTrainingLoad(
   sessions: readonly LoadSession[],
   today: string,
-  zoneFloors: readonly number[] = percentMaxFloors(FALLBACK_MAX_HR)
+  zoneFloors: readonly number[] = percentMaxFloors(FALLBACK_MAX_HR),
+  walking: readonly DayLoad[] = []
 ): TrainingLoad {
   const windowDays = LOAD_WEEKS * 7;
   const oldest = addDays(today, -(windowDays - 1));
@@ -183,6 +209,20 @@ export function computeTrainingLoad(
     week.load += sessionLoad(session, zoneFloors);
     if (earliest === null || session.day < earliest) earliest = session.day;
     if (latest === null || session.day > latest) latest = session.day;
+  }
+  let acuteWalking = 0;
+  for (const walk of walking) {
+    if (walk.day < oldest || walk.day > today) continue;
+    if (!Number.isFinite(walk.load) || walk.load <= 0) continue;
+    const slot = Math.floor(daysBetween(oldest, walk.day) / 7);
+    const week = weeks[slot];
+    if (!week) continue;
+    week.load += walk.load;
+    if (slot === LOAD_WEEKS - 1) acuteWalking += walk.load;
+    if (earliest === null || walk.day < earliest) earliest = walk.day;
+    if (walk.load >= ACTIVE_WALKING_DAY_LOAD) {
+      if (latest === null || walk.day > latest) latest = walk.day;
+    }
   }
   for (const week of weeks) week.load = Math.round(week.load);
 
@@ -209,6 +249,7 @@ export function computeTrainingLoad(
   return {
     weeks,
     acute,
+    acuteWalking: Math.round(acuteWalking),
     chronic: Math.round(chronic),
     ratio: ratio === null ? null : Math.round(ratio * 100) / 100,
     status,
