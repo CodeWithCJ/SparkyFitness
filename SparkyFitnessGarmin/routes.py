@@ -42,6 +42,7 @@ from service import (
     _save_to_local_file,
     clean_garmin_data,
     convert_activities_units,
+    extract_sleep_details,
     get_dates_in_range,
     grams_to_kg,
     map_garmin_stress_to_mood,
@@ -830,6 +831,19 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 ),
                                 "stage_events": [],  # This will be populated below
                             }
+                            # Score breakdown, sleep need, naps, breathing,
+                            # skin temperature and the overnight series.
+                            garmin_details = extract_sleep_details(sleep_data_raw)
+                            if garmin_details:
+                                sleep_entry_data["device_details"] = garmin_details[
+                                    "details"
+                                ]
+                                sleep_entry_data["overnight_series"] = garmin_details[
+                                    "series"
+                                ]
+                            logger.info(
+                                f"[GARMIN_SYNC] sleep {current_date} top-level keys: {sorted(sleep_data_raw.keys())}"
+                            )
                             if record_utc_offset_minutes is not None:
                                 sleep_entry_data["record_utc_offset_minutes"] = (
                                     record_utc_offset_minutes

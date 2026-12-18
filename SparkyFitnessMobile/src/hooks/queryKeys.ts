@@ -222,6 +222,9 @@ export const skinTemperatureQueryKey = (startDate: string, endDate: string) =>
 export const sleepDayQueryKeyRoot = ['sleep'] as const;
 export const sleepDayQueryKey = (day: string) =>
   [...sleepDayQueryKeyRoot, 'day', day] as const;
+/** One night's device details and overnight series, by sleep entry id. */
+export const sleepNightQueryKey = (entryId: string) =>
+  [...sleepDayQueryKeyRoot, 'night', entryId] as const;
 
 // --- Check-in progress photos ---
 /** Root, so an upload/delete can invalidate the gallery and every per-day list. */

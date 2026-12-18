@@ -2,6 +2,7 @@ import { log } from '../../config/logging.js';
 import measurementService from '../measurementService.js';
 import moodRepository from '../../models/moodRepository.js';
 import sleepRepository from '../../models/sleepRepository.js';
+import { storeSleepDeviceDetails } from '../sleepNightService.js';
 import type { SleepEntryInput } from '../../models/sleepRepository.js';
 import foodRepository from '../../models/food.js';
 import foodEntryRepository from '../../models/foodEntry.js';
@@ -1116,13 +1117,45 @@ export async function processGarminSleepData(
           'Garmin sleep entry is missing a valid bedtime or wake_time.'
         );
       }
+      // The device details go in their own columns after the night exists,
+      // not through the upsert.
+      const {
+        device_details: deviceDetails,
+        overnight_series: overnightSeries,
+        ...entry
+      } = sleepEntry;
       const result = await measurementService.processSleepEntry(
         userId,
         actingUserId,
         // The rest is shaped by the Garmin service's sleep mapper, which
         // isn't typed yet.
-        sleepEntry as SleepEntryInput
+        entry as SleepEntryInput
       );
+      // Score breakdown, sleep need, naps, breathing, skin temperature and
+      // the overnight series; the night was just re-created, so this is
+      // always a fresh write.
+      if (
+        (deviceDetails !== null && deviceDetails !== undefined) ||
+        (overnightSeries !== null && overnightSeries !== undefined)
+      ) {
+        // Optional enrichment: the night is saved, so a failed detail write
+        // is logged and retried by the next sync, not counted as a failure.
+        try {
+          await storeSleepDeviceDetails(
+            userId,
+            actingUserId,
+            result.id,
+            deviceDetails,
+            overnightSeries
+          );
+        } catch (detailsError: unknown) {
+          log(
+            'error',
+            `Error storing Garmin sleep device details for user ${userId}:`,
+            detailsError
+          );
+        }
+      }
       processedResults.push({ status: 'success', data: result });
     } catch (error: unknown) {
       log(

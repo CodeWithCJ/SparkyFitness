@@ -505,3 +505,227 @@ def map_garmin_stress_to_mood(stress_level):
         return 15, "Sad/Tired"  # 10-20
     else:
         return 50, "Neutral"  # Default or unhandled range
+
+
+# ---------------------------------------------------------------------------
+# Sleep details beyond the nightly totals: Garmin's score breakdown and
+# feedback, its sleep need, naps, breathing disruption, skin temperature, and
+# the overnight series that no other metric carries (movement, restless
+# moments, breathing rate, SpO2, breathing disruptions). Heart rate, stress,
+# Body Battery and HRV through the night already arrive as all-day samples.
+# ---------------------------------------------------------------------------
+
+SLEEP_SUB_SCORE_KEYS = (
+    "overall",
+    "totalDuration",
+    "stress",
+    "awakeCount",
+    "restlessness",
+    "remPercentage",
+    "lightPercentage",
+    "deepPercentage",
+)
+
+SLEEP_NEED_KEYS = (
+    "baseline",
+    "actual",
+    "feedback",
+    "trainingFeedback",
+    "sleepHistoryAdjustment",
+    "hrvAdjustment",
+    "napAdjustment",
+)
+
+
+def _finite_number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def _short_text(value, limit=80):
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value[:limit] if value else None
+
+
+def _first_present(sources, keys):
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        for key in keys:
+            if source.get(key) is not None:
+                return source.get(key)
+    return None
+
+
+def _gmt_iso(value):
+    """Garmin's GMT instants as ISO 8601 UTC: epoch milliseconds or a naive string."""
+    number = _finite_number(value)
+    if number is not None:
+        try:
+            return (
+                datetime.fromtimestamp(number / 1000, tz=timezone.utc)
+                .isoformat()
+                .replace("+00:00", "Z")
+            )
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str) and value:
+        text = value.replace("Z", "")
+        for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S"):
+            try:
+                parsed = datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
+                return parsed.isoformat().replace("+00:00", "Z")
+            except ValueError:
+                continue
+    return None
+
+
+def _series(rows, time_keys, value_keys, end_keys=()):
+    """[{t, v, (end)}] from a Garmin list, dropping rows without a time or value."""
+    out = []
+    if not isinstance(rows, list):
+        return out
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        t = _gmt_iso(_first_present([row], time_keys))
+        if t is None:
+            continue
+        value = _finite_number(_first_present([row], value_keys)) if value_keys else None
+        if value_keys and value is None:
+            continue
+        point = {"t": t}
+        if value_keys:
+            point["v"] = value
+        if end_keys:
+            end = _gmt_iso(_first_present([row], end_keys))
+            if end is not None:
+                point["end"] = end
+        out.append(point)
+    out.sort(key=lambda p: p["t"])
+    return out
+
+
+def extract_sleep_details(sleep_data_raw):
+    """
+    Garmin's extra sleep details for one night, as plain JSON for the server:
+    `details` (small, shown as text) and `series` (overnight readings).
+    Fields Garmin leaves out are left out; returns None when there is nothing.
+    """
+    if not isinstance(sleep_data_raw, dict):
+        return None
+    summary = sleep_data_raw.get("dailySleepDTO") or {}
+    if not isinstance(summary, dict):
+        summary = {}
+    sources = [summary, sleep_data_raw]
+    details = {}
+
+    scores = summary.get("sleepScores")
+    if isinstance(scores, dict):
+        breakdown = {}
+        for key in SLEEP_SUB_SCORE_KEYS:
+            part = scores.get(key)
+            if not isinstance(part, dict):
+                continue
+            item = {}
+            value = _finite_number(part.get("value"))
+            if value is not None:
+                item["value"] = value
+            qualifier = _short_text(part.get("qualifierKey"))
+            if qualifier:
+                item["qualifier"] = qualifier
+            for src, dst in (
+                ("optimalStart", "optimal_start"),
+                ("optimalEnd", "optimal_end"),
+            ):
+                bound = _finite_number(part.get(src))
+                if bound is not None:
+                    item[dst] = bound
+            if item:
+                breakdown[key] = item
+        if breakdown:
+            details["score_breakdown"] = breakdown
+
+    for src, dst in (
+        ("sleepScoreFeedback", "score_feedback"),
+        ("sleepScoreInsight", "score_insight"),
+        ("sleepScorePersonalizedInsight", "score_personalized_insight"),
+    ):
+        text = _short_text(summary.get(src))
+        if text:
+            details[dst] = text
+
+    need = summary.get("sleepNeed")
+    if isinstance(need, dict):
+        need_out = {}
+        for key in SLEEP_NEED_KEYS:
+            value = need.get(key)
+            number = _finite_number(value)
+            if number is not None:
+                need_out[key] = number
+            elif _short_text(value):
+                need_out[key] = _short_text(value)
+        if need_out:
+            details["sleep_need"] = need_out
+
+    nap = _finite_number(_first_present(sources, ["napTimeSeconds"]))
+    if nap is not None and nap > 0:
+        details["nap_seconds"] = nap
+
+    severity = _short_text(
+        _first_present(sources, ["breathingDisruptionSeverity"])
+    )
+    if severity:
+        details["breathing_disruption_severity"] = severity
+
+    skin = _finite_number(
+        _first_present(
+            sources,
+            ["avgSkinTempDeviationC", "skinTempDeviationC", "avgSkinTemperatureDeviationC"],
+        )
+    )
+    if skin is not None:
+        details["skin_temp_deviation_c"] = round(skin, 2)
+
+    series = {}
+    movement = _series(
+        sleep_data_raw.get("sleepMovement"), ["startGMT"], ["activityLevel"], ["endGMT"]
+    )
+    if movement:
+        series["movement"] = movement
+    restless = _series(
+        sleep_data_raw.get("sleepRestlessMoments"), ["startGMT"], ["value"]
+    )
+    if restless:
+        series["restless"] = restless
+    respiration = _series(
+        sleep_data_raw.get("wellnessEpochRespirationDataDTOList"),
+        ["startTimeGMT", "startGMT"],
+        ["respirationValue"],
+    )
+    if respiration:
+        series["respiration"] = respiration
+    spo2 = _series(
+        sleep_data_raw.get("wellnessEpochSPO2DataDTOList"),
+        ["epochTimestamp", "startGMT"],
+        ["spo2Reading", "spo2Value"],
+    )
+    if spo2:
+        series["spo2"] = spo2
+    disruptions = _series(
+        sleep_data_raw.get("breathingDisruptionData"),
+        ["startGMT"],
+        ["value"],
+        ["endGMT"],
+    )
+    if disruptions:
+        series["breathing_disruption"] = disruptions
+
+    if not details and not series:
+        return None
+    return {"details": details, "series": series}

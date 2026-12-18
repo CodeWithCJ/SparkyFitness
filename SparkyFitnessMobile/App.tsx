@@ -1332,7 +1332,13 @@ function AppContent() {
           <Stack.Screen
             name="SleepDetail"
             component={SafeSleepDetail}
-            options={createStackScreenOptions(t('screens.sleep', { defaultValue: 'Sleep' }), { headerBackTitle: t('navigation.diary', { defaultValue: 'Diary' }) })}
+            options={createStackScreenOptions(t('screens.sleep', { defaultValue: 'Sleep' }), {
+              headerBackTitle: t('navigation.diary', { defaultValue: 'Diary' }),
+              // iOS 26 defaults the pop gesture to full-screen swipes; keep it
+              // edge-only so press-and-hold scrubbing on the overnight charts
+              // doesn't start going back.
+              fullScreenGestureEnabled: false,
+            })}
           />
           <Stack.Screen
             name="Logs"
