@@ -107,6 +107,9 @@ export interface BuildNutrientDisplayListOptions {
   // so users can still see the unsubtracted total without losing the row.
   showNetCarbs?: boolean;
   carbs?: number;
+  // Preference key given to the Total Carbs row, so a saved list can filter it.
+  // Left unset by callers whose list must keep the row.
+  totalCarbsPreferenceKey?: string;
 }
 
 /** Build primary + additional display lists from a camelCase nutrient source. */
@@ -152,7 +155,7 @@ export function buildNutrientDisplayList(
         : 'Total Carbs',
       value: options.carbs,
       unit: 'g',
-      preferenceKey: 'carbs',
+      preferenceKey: options.totalCarbsPreferenceKey,
     });
   }
 

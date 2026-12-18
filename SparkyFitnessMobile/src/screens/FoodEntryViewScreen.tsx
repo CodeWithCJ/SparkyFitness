@@ -481,9 +481,13 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const { customNutrients: customNutrientDefs } = useCustomNutrients({
     enabled: isConnected,
   });
-  const { preferences: displayPreferences } = useNutrientDisplayPreferences({
-    enabled: isConnected,
-  });
+  const { preferences: displayPreferences, refetch: refetchPrefs } =
+    useNutrientDisplayPreferences({ enabled: isConnected });
+  // The shared query stays fresh for 30 minutes; refetch on opening an entry so
+  // a Quick Info list saved on another device applies right away.
+  useEffect(() => {
+    if (isConnected) void refetchPrefs();
+  }, [isConnected, refetchPrefs]);
   // The Quick Info list the user chose in Nutrient Display (individual food
   // entries); with none saved the full list shows, as before.
   const visibleNutrients = displayPreferences.find(
@@ -1153,6 +1157,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const nutrientList = buildNutrientDisplayList(displayValues, {
     showNetCarbs: useNetCarbsInList,
     carbs: useNetCarbsInList ? displayValues.carbs : undefined,
+    totalCarbsPreferenceKey: 'carbs',
     t,
   });
   const primaryNutrients = applyNutrientDisplayPreference(
