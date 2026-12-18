@@ -22,8 +22,12 @@ const STALE_MS = 15 * 60 * 1000;
 
 type Place = { lat: number; lon: number };
 
-/** The phone's last known place when location access was already given. */
-async function readLastKnownPlace(): Promise<Place | null> {
+/**
+ * The phone's last known place when location access was already given. Null
+ * when there is none to read (access off, or no position); undefined when the
+ * read itself failed, which says nothing about the place.
+ */
+async function readLastKnownPlace(): Promise<Place | null | undefined> {
   try {
     const permission = await Location.getForegroundPermissionsAsync();
     if (!permission.granted) return null;
@@ -33,7 +37,7 @@ async function readLastKnownPlace(): Promise<Place | null> {
       : null;
   } catch (error) {
     addLog(`[Heat] Could not read the last known place: ${error}`, 'DEBUG');
-    return null;
+    return undefined;
   }
 }
 
@@ -48,8 +52,13 @@ const samePlace = (a: Place, b: Place) =>
  */
 function useLastKnownPlace(enabled: boolean) {
   const [place, setPlace] = useState<Place | null>(null);
-  const accept = useCallback((next: Place | null) => {
-    if (!next) return;
+  const accept = useCallback((next: Place | null | undefined) => {
+    if (next === undefined) return;
+    // No place to read (access revoked): drop the old one and its forecast.
+    if (next === null) {
+      setPlace(null);
+      return;
+    }
     setPlace((current) =>
       current && samePlace(current, next) ? current : next
     );
