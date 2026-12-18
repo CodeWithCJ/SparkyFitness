@@ -23,6 +23,12 @@ const withWorkoutNotification: ConfigPlugin = (config) => {
         path.join(platform, 'app/src/main/java'),
         { recursive: true }
       );
+      const raw = path.join(platform, 'app/src/main/res/raw');
+      await fs.promises.mkdir(raw, { recursive: true });
+      await fs.promises.copyFile(
+        path.join(project, 'assets/sounds/rest-chime.wav'),
+        path.join(raw, 'workout_rest_chime.wav')
+      );
       return config;
     },
   ]);

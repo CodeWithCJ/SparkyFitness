@@ -17,11 +17,25 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
 
-/** Display-only notification; the workout store remains the source of truth. */
+/** The workout store supplies the live countdown and the optional wake-up chime. */
 class WorkoutNotificationModule(reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
 
+    init {
+        RestChime.attach(reactContext)
+    }
+
     override fun getName(): String = "WorkoutNotification"
+
+    @ReactMethod
+    fun finishRestChime(endsAt: Double, foreground: Boolean, promise: Promise) {
+        val context = reactApplicationContext
+        val owner = RestChime.claim(context, endsAt.toLong(), fromJs = true, jsActive = foreground)
+        if (owner == RestChime.Owner.NATIVE) {
+            RestChime.play(context.applicationContext) {}
+        }
+        promise.resolve(owner == RestChime.Owner.JAVASCRIPT)
+    }
 
     @ReactMethod
     fun show(payload: ReadableMap, promise: Promise) {
@@ -41,8 +55,10 @@ class WorkoutNotificationModule(reactContext: ReactApplicationContext) :
                 context, 0, openWorkout,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            manager.notify(NOTIFICATION_ID, buildNotification(context, payload, pendingOpen))
-            scheduleRestDeadline(context, payload)
+            synchronized(RestChime) {
+                scheduleRestDeadline(context, payload)
+                manager.notify(NOTIFICATION_ID, buildNotification(context, payload, pendingOpen))
+            }
             promise.resolve(null)
         } catch (error: Exception) {
             promise.reject("E_WORKOUT_NOTIFICATION_SHOW", error)
@@ -111,8 +127,10 @@ class WorkoutNotificationModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun clear(promise: Promise) {
         try {
-            NotificationManagerCompat.from(reactApplicationContext).cancel(NOTIFICATION_ID)
-            cancelRestDeadline(reactApplicationContext)
+            synchronized(RestChime) {
+                cancelRestDeadline(reactApplicationContext)
+                NotificationManagerCompat.from(reactApplicationContext).cancel(NOTIFICATION_ID)
+            }
             promise.resolve(null)
         } catch (error: Exception) {
             promise.reject("E_WORKOUT_NOTIFICATION_CLEAR", error)
@@ -129,35 +147,32 @@ class WorkoutNotificationModule(reactContext: ReactApplicationContext) :
         manager.createNotificationChannel(channel)
     }
 
-    private fun restDeadlineIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+    private fun restDeadlineIntent(context: Context, endsAt: Long = 0L): PendingIntent = PendingIntent.getBroadcast(
         context,
         1,
-        Intent(context, RestDeadlineReceiver::class.java),
+        Intent(context, RestDeadlineReceiver::class.java).putExtra("restEndsAt", endsAt),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
     private fun cancelRestDeadline(context: Context) {
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarm.cancel(restDeadlineIntent(context))
-        context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
-            .edit().remove("restEndsAt").remove("startedAt").apply()
+        restDeadlinePreferences(context).clearRestDeadline()
     }
 
     private fun scheduleRestDeadline(context: Context, payload: ReadableMap) {
         cancelRestDeadline(context)
         if (payload.getString("phase") != "resting" || payload.isNull("restEndsAt")) return
         val endsAt = payload.getDouble("restEndsAt").toLong()
-        context.getSharedPreferences("workout-notification", Context.MODE_PRIVATE)
+        if (endsAt <= System.currentTimeMillis()) return
+        restDeadlinePreferences(context)
             .edit()
             .putLong("restEndsAt", endsAt)
             .putLong("startedAt", payload.getDouble("startedAt").toLong())
+            .putBoolean("playChime", payload.hasKey("playRestChime") && payload.getBoolean("playRestChime"))
             .apply()
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pending = PendingIntent.getBroadcast(
-            context, 1,
-            Intent(context, RestDeadlineReceiver::class.java).putExtra("restEndsAt", endsAt),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val pending = restDeadlineIntent(context, endsAt)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarm.canScheduleExactAlarms()) {
                 alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endsAt, pending)

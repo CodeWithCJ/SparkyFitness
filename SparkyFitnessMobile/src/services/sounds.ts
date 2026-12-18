@@ -38,7 +38,7 @@ export function isRestChimeThroughSilentEnabled(): boolean {
  * Whether the chime also sounds with the app in the background. iOS only: a
  * silent keep-alive track holds the audio session open for the rest, so the
  * JS timer that plays the chime keeps running while the screen is locked.
- * Android keeps the notification ping as its background cue.
+ * On Android the native rest deadline receiver owns the opt-in background cue.
  */
 export function isBackgroundRestChimeEnabled(): boolean {
   return Platform.OS === 'ios' && isRestChimeThroughSilentEnabled();

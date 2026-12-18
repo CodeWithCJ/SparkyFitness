@@ -24,6 +24,7 @@ export interface AndroidWorkoutNotification {
   phase: 'active' | 'resting' | 'paused' | 'complete';
   exerciseLine: string;
   restEndsAt: number | null;
+  playRestChime: boolean;
   restText: string;
   elapsedText: string;
   progressText: string;
@@ -90,6 +91,7 @@ export function computeAndroidWorkoutNotification(
     (step) => completedSetIds[step.setId] != null
   ).length;
   const nextSet = activeSetIndex >= 0 ? activeSetIndex + 1 : completedSets + 1;
+  const prefs = useAppPreferencesStore.getState();
 
   return {
     name: session.name ?? labels.workout,
@@ -101,6 +103,12 @@ export function computeAndroidWorkoutNotification(
         ? labels.workout
         : `${description.exerciseName ?? labels.exercise} · ${labels.set} ${description.setNumber} ${labels.setOf} ${description.setCount}`,
     restEndsAt: phase === 'resting' ? rest.endsAt : null,
+    playRestChime:
+      phase === 'resting' &&
+      prefs.notificationsEnabled &&
+      prefs.restTimerNotificationsEnabled &&
+      prefs.restTimerSoundEnabled &&
+      prefs.restChimeThroughSilent,
     restText:
       phase === 'resting'
         ? labels.rest
@@ -179,7 +187,11 @@ export async function initWorkoutLiveActivity(): Promise<void> {
     (state, previous) => {
       if (
         ready &&
-        state.notificationsEnabled !== previous.notificationsEnabled
+        (state.notificationsEnabled !== previous.notificationsEnabled ||
+          state.restTimerNotificationsEnabled !==
+            previous.restTimerNotificationsEnabled ||
+          state.restTimerSoundEnabled !== previous.restTimerSoundEnabled ||
+          state.restChimeThroughSilent !== previous.restChimeThroughSilent)
       ) {
         sync();
       }
