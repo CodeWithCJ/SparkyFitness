@@ -47,6 +47,7 @@ const navigation = {
 };
 
 const mockInvalidateQueries = jest.fn();
+const mockRemoveQueries = jest.fn();
 
 jest.mock('../../src/hooks', () => ({
   useFamilyDailySummary: jest.fn(),
@@ -143,7 +144,10 @@ jest.mock('../../src/components/CalendarSheet', () => {
 });
 
 jest.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
+  useQueryClient: () => ({
+    invalidateQueries: mockInvalidateQueries,
+    removeQueries: mockRemoveQueries,
+  }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -355,6 +359,11 @@ describe('FamilyDiaryScreen', () => {
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ['familyDiaryUsers'],
     });
+    expect(mockRemoveQueries).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: ['familyDailySummary', expect.any(String)],
+      })
+    );
     fireEvent.press(screen.getByText('Retry'));
     fireEvent.press(screen.getByText('Back'));
     expect(refetch).toHaveBeenCalledTimes(1);
