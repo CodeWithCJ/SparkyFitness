@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   adaptiveTdeeRangeQueryKeyRoot,
   bloodAlcoholRootQueryKey,
+  customReportDataQueryKeyRoot,
   exerciseHistoryResetQueryKey,
   exerciseStatsQueryKeyRoot,
   glucoseSamplesQueryKeyRoot,
@@ -57,6 +58,10 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   // The server links synced runs to the default pair of shoes, so the pairs'
   // mileage changes with the workouts this sync uploaded.
   void queryClient.invalidateQueries({ queryKey: shoesQueryKey });
+  // A custom report's daily values come from the same synced data.
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   // The expenditure estimate is worked out from the weights this sync brought in.
   void queryClient.invalidateQueries({
     queryKey: adaptiveTdeeRangeQueryKeyRoot,
