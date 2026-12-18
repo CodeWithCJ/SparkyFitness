@@ -309,6 +309,26 @@ async function getCalorieLinkSuggestions(
     );
 
     const linkedSynced = linkedGroups[0]?.[0];
+    // A custom total is counted on the link's manual side. Seen from a synced
+    // entry that opened the link as the secondary, that side is its partner,
+    // so sum the link's own rows rather than only the opened entry.
+    let customCalories = 0;
+    if (linkId && workout.some((r) => r.calorie_link_resolution === 'custom')) {
+      const linkRows = await client.query<{
+        source: string | null;
+        calorie_link_role: string | null;
+        calories_applied: number | null;
+      }>(
+        `SELECT source, calorie_link_role,
+                calories_applied::float8 AS calories_applied
+         FROM exercise_entries
+         WHERE user_id = $1 AND calorie_link_id = $2::uuid`,
+        [userId, linkId]
+      );
+      customCalories = linkRows.rows
+        .filter((row) => calorieLinkSideOf(row) === 'manual')
+        .reduce((sum, row) => sum + (row.calories_applied ?? 0), 0);
+    }
     return {
       anchor_synced: anchorSynced,
       manual_total_calories: workout.reduce(
@@ -325,10 +345,7 @@ async function getCalorieLinkSuggestions(
             synced_entry_id: linkedSynced?.id ?? null,
             ...(workout.some((row) => row.calorie_link_resolution === 'custom')
               ? {
-                  custom_calories: workout.reduce(
-                    (sum, row) => sum + (row.calories_applied ?? 0),
-                    0
-                  ),
+                  custom_calories: customCalories,
                 }
               : {}),
           }
