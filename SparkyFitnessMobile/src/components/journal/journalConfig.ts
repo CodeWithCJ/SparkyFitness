@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { getAppLocale } from '../../localization';
 import {
   DEFAULT_JOURNAL_CATEGORY,
   JOURNAL_CATEGORIES as SHARED_JOURNAL_CATEGORIES,
@@ -164,14 +165,14 @@ export function addDaysToDay(day: string, count: number): string {
 }
 
 export function monthLabel(day: string): string {
-  return dayToDate(day).toLocaleDateString(undefined, {
+  return dayToDate(day).toLocaleDateString(getAppLocale(), {
     month: 'long',
     year: 'numeric',
   });
 }
 
 export function longDateLabel(day: string): string {
-  return dayToDate(day).toLocaleDateString(undefined, {
+  return dayToDate(day).toLocaleDateString(getAppLocale(), {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
@@ -180,7 +181,9 @@ export function longDateLabel(day: string): string {
 }
 
 export function weekdayLabel(day: string): string {
-  return dayToDate(day).toLocaleDateString(undefined, { weekday: 'short' });
+  return dayToDate(day).toLocaleDateString(getAppLocale(), {
+    weekday: 'short',
+  });
 }
 
 export function formatTime12(time: string): string {
