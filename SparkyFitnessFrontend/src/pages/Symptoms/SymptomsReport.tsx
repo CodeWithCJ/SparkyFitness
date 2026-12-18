@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Papa from 'papaparse';
+import {
+  SPREADSHEET_FORMULA,
+  escapeSpreadsheetFormula,
+} from '@workspace/shared';
 import { Download, Printer } from 'lucide-react';
 import {
   Bar,
@@ -18,6 +22,7 @@ import {
   computeSymptomMetrics,
   type FactorKey,
   type SymptomEntryResponse,
+  type SymptomImpact,
   formatDuration,
   minutesBetween,
 } from '@workspace/shared';
@@ -39,12 +44,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import {
   useSymptomContext,
   useSymptomEntries,
   useSymptomFreeDays,
 } from '@/hooks/useSymptoms';
 import { cn } from '@/lib/utils';
+import { impactTimelineText, peakImpact } from './impactSummary';
 
 interface SymptomsReportProps {
   startDate: string;
@@ -56,6 +63,10 @@ const EPISODE_TABLE_SIZES = [5, 10, 20] as const;
 const CONTEXT_EPISODE_LIMIT = 50;
 
 const litres = (ml: number) => `${(ml / 1000).toFixed(1)} L`;
+
+/** A list in one CSV cell, each item written as text if it looks like a formula. */
+const listCell = (items: readonly string[]) =>
+  items.map(escapeSpreadsheetFormula).join('; ');
 
 const EFFECT_CLASS = {
   full: 'text-green-700 dark:text-green-400',
@@ -85,6 +96,7 @@ export default function SymptomsReport({
 }: SymptomsReportProps) {
   const { t } = useTranslation();
   const { timezone, formatTime, formatDateInUserTimezone } = usePreferences();
+  const cycleOff = useWebFeatures().isExplicitlyOff('cycle');
   const [symptom, setSymptom] = useState('all');
   const [tableSize, setTableSize] = useState<number>(10);
 
@@ -175,6 +187,9 @@ export default function SymptomsReport({
     count,
   }));
 
+  const impactLabel = (impact: SymptomImpact | null) =>
+    impact ? t(`symptoms.impact.${impact}`, impact) : '';
+
   const reliefText = (e: SymptomEntryResponse) =>
     e.treatments.map((tr) => tr.name_snapshot).join(', ');
 
@@ -191,20 +206,34 @@ export default function SymptomsReport({
           ? minutesBetween(e.started_at as string, e.ended_at)
           : '',
         peak_severity: e.peak_severity ?? e.severity ?? '',
-        where: e.body_locations.join('; '),
-        triggers: e.triggers.join('; '),
-        treatments: e.treatments
-          .map((tr) => `${tr.name_snapshot} (${tr.effectiveness ?? 'unrated'})`)
-          .join('; '),
+        peak_impact: peakImpact(e) ?? '',
+        impact_timeline: impactTimelineText(e),
+        // Lists joined into one cell: each item is checked on its own, since
+        // the export's formula guard only sees the start of the cell.
+        where: listCell(e.body_locations),
+        triggers: listCell(e.triggers),
+        treatments: listCell(
+          e.treatments.map(
+            (tr) => `${tr.name_snapshot} (${tr.effectiveness ?? 'unrated'})`
+          )
+        ),
         sleep_minutes: ctx?.sleep?.minutes ?? '',
-        foods_day_before: before?.foods.join('; ') ?? '',
-        foods_day_of: same?.foods.join('; ') ?? '',
+        foods_day_before: before ? listCell(before.foods) : '',
+        foods_day_of: same ? listCell(same.foods) : '',
         water_ml_day_before: before?.water_ml ?? '',
         steps_day_before: before?.steps ?? '',
-        cycle_phase: ctx?.cycle?.phase ?? '',
+        // No cycle column while cycle is turned off (Settings > Features).
+        ...(cycleOff ? {} : { cycle_phase: ctx?.cycle?.phase ?? '' }),
       };
     });
-    const blob = new Blob([Papa.unparse(rows)], {
+    // Symptom names, triggers and food names are free text, and a food can
+    // come from someone else, so a cell a spreadsheet would run as a formula
+    // is written as text (CWE-1236).
+    const csv = Papa.unparse(rows, {
+      quotes: true,
+      escapeFormulae: SPREADSHEET_FORMULA,
+    });
+    const blob = new Blob([csv], {
       type: 'text/csv;charset=utf-8;',
     });
     const url = URL.createObjectURL(blob);
@@ -380,6 +409,7 @@ export default function SymptomsReport({
                     t('symptoms.report.col.started', 'Started'),
                     t('symptoms.report.col.duration', 'Duration'),
                     t('symptoms.report.col.peak', 'Peak'),
+                    t('symptoms.report.col.impact', 'Effect on the day'),
                     t('symptoms.report.col.where', 'Where'),
                     t('symptoms.report.col.triggers', 'Triggers'),
                     t('symptoms.report.col.relief', 'Relief'),
@@ -415,6 +445,9 @@ export default function SymptomsReport({
                       </td>
                       <td className="px-3 py-2 tabular-nums">
                         {e.peak_severity ?? e.severity ?? '–'}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {impactLabel(peakImpact(e)) || '–'}
                       </td>
                       <td className="px-3 py-2">
                         {e.body_locations.join(', ') || '–'}
@@ -640,6 +673,7 @@ export default function SymptomsReport({
                 <td className="py-1 pr-2">
                   {e.peak_severity ?? e.severity ?? ''}
                 </td>
+                <td className="py-1 pr-2">{impactLabel(peakImpact(e))}</td>
                 <td className="py-1 pr-2">{e.body_locations.join(', ')}</td>
                 <td className="py-1 pr-2">{e.triggers.join(', ')}</td>
                 <td className="py-1">{reliefText(e)}</td>

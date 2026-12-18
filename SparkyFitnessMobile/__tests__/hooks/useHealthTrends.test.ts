@@ -11,6 +11,8 @@ import {
 import { fetchSleepEntries } from '../../src/services/api/sleepApi';
 import { fetchNutritionTrends } from '../../src/services/api/reportsApi';
 import { fetchGoalsRange } from '../../src/services/api/goalsApi';
+import { fetchMoodEntries } from '../../src/services/api/moodApi';
+import { fetchVitals } from '../../src/services/api/bloodPressureApi';
 import { ApiError } from '../../src/services/api/errors';
 import { getTodayDate } from '../../src/utils/dateUtils';
 import { buildSleepEntry } from '../helpers/sleepFixtures';
@@ -41,6 +43,14 @@ jest.mock('../../src/services/api/goalsApi', () => ({
   fetchGoalsRange: jest.fn(),
 }));
 
+jest.mock('../../src/services/api/moodApi', () => ({
+  fetchMoodEntries: jest.fn(),
+}));
+
+jest.mock('../../src/services/api/bloodPressureApi', () => ({
+  fetchVitals: jest.fn(),
+}));
+
 // `useSleepRange` reads the profile timezone to decide which day the window ends on. With
 // none configured it falls back to device-local, which is what the sibling measurements
 // request uses, so both endpoints ask for the same window.
@@ -66,6 +76,10 @@ const mockFetchNutritionTrends = fetchNutritionTrends as jest.MockedFunction<
 const mockFetchGoalsRange = fetchGoalsRange as jest.MockedFunction<
   typeof fetchGoalsRange
 >;
+const mockFetchMoodEntries = fetchMoodEntries as jest.MockedFunction<
+  typeof fetchMoodEntries
+>;
+const mockFetchVitals = fetchVitals as jest.MockedFunction<typeof fetchVitals>;
 
 const today = getTodayDate();
 
@@ -108,6 +122,8 @@ beforeEach(() => {
   mockFetchWaterIntakeRange.mockResolvedValue([]);
   mockFetchNutritionTrends.mockResolvedValue([]);
   mockFetchGoalsRange.mockResolvedValue({});
+  mockFetchMoodEntries.mockResolvedValue([]);
+  mockFetchVitals.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -268,6 +284,7 @@ describe('useHealthTrends', () => {
     expect(mockFetchSleepEntries).not.toHaveBeenCalled();
     expect(mockFetchWaterIntakeRange).not.toHaveBeenCalled();
     expect(mockFetchNutritionTrends).not.toHaveBeenCalled();
+    expect(mockFetchMoodEntries).not.toHaveBeenCalled();
   });
 
   test('returns a hydration series for the window', async () => {
@@ -451,5 +468,128 @@ describe('useHealthTrends', () => {
     });
 
     expect(result.current.hydration.hydrationGoals.at(-1)).toBe(2200);
+  });
+
+  test('returns a mood series for the window', async () => {
+    mockFetchMoodEntries.mockResolvedValue([
+      {
+        id: 'a',
+        entry_date: today,
+        entry_timestamp: `${today}T12:00:00Z`,
+        source: 'manual',
+        mood_value: 60,
+        mood_tags: [],
+        notes: null,
+      },
+    ]);
+
+    const { result } = renderTrends();
+
+    await waitFor(() => {
+      expect(result.current.mood.isLoading).toBe(false);
+    });
+
+    // Sparse, not zero-filled: only the logged day is a point.
+    expect(result.current.mood.data).toEqual([{ day: today, mood: 60 }]);
+  });
+
+  test('issues no mood request when mood is not active', async () => {
+    renderTrends('7d', true, ['steps', 'weight', 'sleep', 'hydration']);
+
+    await waitFor(() => {
+      expect(mockFetchMeasurementsRange).toHaveBeenCalled();
+    });
+
+    expect(mockFetchMoodEntries).not.toHaveBeenCalled();
+  });
+
+  test('refetch refreshes mood only when mood is active', async () => {
+    const { result } = renderTrends('7d', true, ['mood']);
+
+    await waitFor(() => {
+      expect(mockFetchMoodEntries).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      await result.current.refetch();
+    });
+
+    expect(mockFetchMoodEntries).toHaveBeenCalledTimes(2);
+    expect(mockFetchMeasurementsRange).not.toHaveBeenCalled();
+  });
+
+  describe('blood pressure', () => {
+    const noonToday = () => {
+      const at = new Date();
+      at.setHours(12, 0, 0, 0);
+      return at;
+    };
+    const vital = (
+      id: string,
+      at: Date,
+      systolic: number | null,
+      diastolic: number | null
+    ) =>
+      ({
+        id,
+        user_id: 'user-1',
+        entry_date: today,
+        timestamp: at.toISOString(),
+        systolic_mmhg: systolic,
+        diastolic_mmhg: diastolic,
+        pulse_bpm: null,
+        arm: null,
+        body_position: null,
+        note: null,
+        source_provider: 'manual',
+      }) as unknown as Awaited<ReturnType<typeof fetchVitals>>[number];
+
+    test('returns one averaged point per day that holds a reading', async () => {
+      const at = noonToday();
+      mockFetchVitals.mockResolvedValue([
+        vital('a', new Date(at.getTime() - 3600_000), 140, 90),
+        vital('b', at, 130, 80),
+        // A glucose-only row is not a blood pressure reading.
+        vital('c', at, null, null),
+      ]);
+
+      const { result } = renderTrends('7d', true, ['bloodPressure']);
+
+      await waitFor(() => {
+        expect(result.current.bloodPressure.isLoading).toBe(false);
+      });
+
+      // Sparse and averaged by the shared helper: one point for the day.
+      expect(result.current.bloodPressure.data).toEqual([
+        { day: today, systolic: 135, diastolic: 85, readings: 2 },
+      ]);
+    });
+
+    test('issues no request when blood pressure is not active', async () => {
+      const { result } = renderTrends('7d', true, ['steps', 'weight']);
+
+      await waitFor(() => {
+        expect(mockFetchMeasurementsRange).toHaveBeenCalled();
+      });
+
+      expect(mockFetchVitals).not.toHaveBeenCalled();
+      // A graph that was never asked for must not read as loading.
+      expect(result.current.bloodPressure.isLoading).toBe(false);
+    });
+
+    test('refetch refreshes blood pressure only when it is active', async () => {
+      const { result } = renderTrends('7d', true, ['bloodPressure']);
+
+      await waitFor(() => {
+        expect(mockFetchVitals).toHaveBeenCalledTimes(1);
+      });
+
+      await act(async () => {
+        await result.current.refetch();
+      });
+
+      expect(mockFetchVitals).toHaveBeenCalledTimes(2);
+      expect(mockFetchMeasurementsRange).not.toHaveBeenCalled();
+    });
   });
 });

@@ -32,7 +32,9 @@ import {
   useOutletContext,
 } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import { useInviteAcrossSignIn } from '@/hooks/Challenges/useInviteAcrossSignIn';
 import OidcCallback from '@/components/OidcCallback';
+import { FeatureRoute } from '@/components/FeatureRoute';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import {
   useCurrentVersionQuery,
@@ -56,6 +58,9 @@ const ForgotPassword = lazyWithChunkRecovery(
 const ResetPassword = lazyWithChunkRecovery(
   () => import('@/pages/Auth/ResetPassword')
 );
+const VerifyEmail = lazyWithChunkRecovery(
+  () => import('@/pages/Auth/VerifyEmail')
+);
 const Index = lazyWithChunkRecovery(() => import('@/pages/Index'));
 const Diary = lazyWithChunkRecovery(() => import('@/pages/Diary/Diary'));
 const CheckIn = lazyWithChunkRecovery(() => import('./pages/CheckIn/CheckIn'));
@@ -64,6 +69,15 @@ const FoodDatabaseManager = lazyWithChunkRecovery(
 );
 const Reports = lazyWithChunkRecovery(() => import('./pages/Reports/Reports'));
 const Labs = lazyWithChunkRecovery(() => import('./pages/Labs/Labs'));
+const Immunizations = lazyWithChunkRecovery(
+  () => import('./pages/Immunizations/Immunizations')
+);
+const Challenges = lazyWithChunkRecovery(
+  () => import('./pages/Challenges/Challenges')
+);
+const ChallengeJoinLink = lazyWithChunkRecovery(
+  () => import('./pages/Challenges/ChallengeJoinLink')
+);
 const Symptoms = lazyWithChunkRecovery(
   () => import('./pages/Symptoms/Symptoms')
 );
@@ -78,6 +92,12 @@ const ExerciseDatabaseManager = lazyWithChunkRecovery(
 );
 const TrainingPrograms = lazyWithChunkRecovery(
   () => import('./pages/Exercises/TrainingPrograms/TrainingPrograms')
+);
+const WorkoutSplits = lazyWithChunkRecovery(
+  () => import('./pages/Exercises/WorkoutSplits/WorkoutSplits')
+);
+const WorkoutFinder = lazyWithChunkRecovery(
+  () => import('./pages/Exercises/WorkoutSplits/WorkoutFinder')
 );
 const WorkoutPlaybackPage = lazyWithChunkRecovery(
   () => import('./pages/Diary/WorkoutPlaybackPage')
@@ -121,6 +141,8 @@ const StravaCallback = lazyWithChunkRecovery(
 const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
   const { t } = useTranslation();
   const { user, loading } = useAuth();
+  // A signed-out invite link resumes its join after sign-in.
+  useInviteAcrossSignIn(!!user, loading);
 
   if (loading) {
     return (
@@ -357,6 +379,11 @@ const router = createBrowserRouter([
         ErrorBoundary: RootErrorBoundary,
       },
       {
+        path: '/verify-email',
+        Component: VerifyEmail,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
         path: '/login/magic-link',
         Component: Auth,
         ErrorBoundary: RootErrorBoundary,
@@ -447,6 +474,16 @@ const router = createBrowserRouter([
             ErrorBoundary: RouteErrorBoundary,
           },
           {
+            path: 'exercises/workout-splits',
+            Component: WorkoutSplits,
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'exercises/workout-splits/finder',
+            Component: WorkoutFinder,
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
             path: 'workout-playback',
             Component: WorkoutPlaybackPage,
             ErrorBoundary: RouteErrorBoundary,
@@ -458,17 +495,54 @@ const router = createBrowserRouter([
           },
           {
             path: 'labs',
-            Component: Labs,
+            element: (
+              <FeatureRoute feature="labResults">
+                <Labs />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'immunizations',
+            element: (
+              <FeatureRoute feature="immunizations">
+                <Immunizations />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'challenges',
+            Component: Challenges,
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            // An invite link; the code is in the fragment.
+            path: 'challenges/join',
+            Component: ChallengeJoinLink,
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'challenges/:challengeId',
+            Component: Challenges,
             ErrorBoundary: RouteErrorBoundary,
           },
           {
             path: 'symptoms',
-            Component: Symptoms,
+            element: (
+              <FeatureRoute feature="symptoms">
+                <Symptoms />
+              </FeatureRoute>
+            ),
             ErrorBoundary: RouteErrorBoundary,
           },
           {
             path: 'medications',
-            Component: Medications,
+            element: (
+              <FeatureRoute feature="medications">
+                <Medications />
+              </FeatureRoute>
+            ),
             ErrorBoundary: RouteErrorBoundary,
           },
           {

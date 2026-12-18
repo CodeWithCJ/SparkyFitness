@@ -11,10 +11,13 @@ import { syncUserGroups } from './utils/oidcGroupSync.js';
 import userRepository from './models/userRepository.js';
 import { resolveTwoFactorDisableUserUpdate } from './utils/twoFactorState.js';
 import {
+  isSmtpConfigured,
   sendPasswordResetEmail,
   sendMagicLinkEmail,
   sendEmailMfaCode,
+  sendVerificationEmail,
 } from './services/emailService.js';
+import { resolveEmailLanguage } from './services/emailTranslations.js';
 import { createDefaultNutrientPreferencesForUser } from './services/nutrientDisplayPreferenceService.js';
 import { isPrivateNetworkAddress } from './utils/corsHelper.js';
 import { apiKey } from '@better-auth/api-key';
@@ -208,6 +211,17 @@ async function syncTrustedProviders() {
       '[AUTH] Synced trusted SSO provider origins:',
       dynamicTrustedSsoOrigins
     );
+    if (
+      providers.length > 0 &&
+      process.env.SPARKY_FITNESS_DISABLE_SIGNUP !== 'true'
+    ) {
+      log(
+        'warn',
+        '[SECURITY WARN] SSO/OIDC providers are active while public signup is open (SPARKY_FITNESS_DISABLE_SIGNUP is not true). ' +
+          'Without local email verification, an attacker could pre-register an account with a victim email and capture their SSO identity upon first login. ' +
+          'It is strongly recommended to set SPARKY_FITNESS_DISABLE_SIGNUP=true when SSO is configured.'
+      );
+    }
     // @ts-expect-error
     return dynamicTrustedProviders;
   } catch (error) {
@@ -362,8 +376,20 @@ const mcpOAuthPlugins = installMcpOAuthPlugins
 const auth = betterAuth({
   database: authPool,
   // The JWT plugin's generic /token endpoint overlaps the OAuth provider's
-  // standards-compliant /oauth2/token endpoint and must not be exposed.
-  disabledPaths: ['/token'],
+  // standards-compliant /oauth2/token endpoint, and the SSO registration and
+  // management paths are unused because providers are managed through
+  // /api/admin/oidc-settings.
+  disabledPaths: [
+    '/token',
+    '/sso/callback',
+    '/sso/register',
+    '/sso/update-provider',
+    '/sso/delete-provider',
+    '/sso/get-provider',
+    '/sso/providers',
+    '/sso/request-domain-verification',
+    '/sso/verify-domain',
+  ],
   // @ts-expect-error
   secret: Buffer.from(process.env.BETTER_AUTH_SECRET, 'base64'),
   secrets: [
@@ -431,10 +457,14 @@ const auth = betterAuth({
     // /api/auth/sign-in/email and /sign-up/email with the identical response
     // Better Auth would have sent, so nothing outside can tell the difference.
     enabled: isDemoMode() || !isEmailLoginDisabled(),
-    requireEmailVerification: false,
+    requireEmailVerification: isSmtpConfigured(),
     minPasswordLength: 8,
     sendResetPassword: async ({ user, url }) => {
-      await sendPasswordResetEmail(user.email, url);
+      await sendPasswordResetEmail(
+        user.email,
+        url,
+        await resolveEmailLanguage({ userId: user.id })
+      );
     },
     password: {
       // Use bcrypt for compatibility with existing hashes
@@ -542,6 +572,8 @@ const auth = betterAuth({
         required: false,
         defaultValue: false,
         returned: true,
+        // Written only by the server; never accepted from update-user.
+        input: false,
       },
       mfaEmailEnabled: {
         type: 'boolean',
@@ -549,39 +581,36 @@ const auth = betterAuth({
         required: false,
         defaultValue: false,
         returned: true,
+        // Written only by the server; never accepted from update-user.
+        input: false,
       },
       lastLoginAt: {
         type: 'date',
         fieldName: 'last_login_at',
         required: false,
         returned: true,
+        // Written only by the server; never accepted from update-user.
+        input: false,
       },
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: isSmtpConfigured(),
+    sendOnSignIn: isSmtpConfigured(),
+    autoSignInAfterVerification: true,
+    expiresIn: 900, // 15 minutes, matching magicLink.expiresIn
+    sendVerificationEmail: async ({ user, url }) => {
+      const lang = await resolveEmailLanguage({
+        userId: user.id,
+        email: user.email,
+      });
+      await sendVerificationEmail(user.email, url, lang);
     },
   },
   account: {
     accountLinking: {
       enabled: true,
-      // Better Auth 1.7 refuses to link an SSO identity to an existing user
-      // unless that user's email is already verified locally (it guards against
-      // an attacker pre-registering an unverified account at a victim's address
-      // and capturing their first SSO sign-in).
-      //
-      // SparkyFitness has no email-verification flow to satisfy that gate:
-      // `requireEmailVerification` is false, no verification email is ever sent,
-      // and there is no verify route -- so nothing sets email_verified except
-      // an incidental magic-link sign-in, which itself needs SMTP that many
-      // self-hosted instances never configure. Leaving the gate on therefore
-      // breaks SSO permanently for every existing account rather than prompting
-      // anyone to verify anything.
-      //
-      // The residual risk needs signup to be open on this instance AND the
-      // attacker to register the victim's address before the victim's first SSO
-      // login; SPARKY_FITNESS_DISABLE_SIGNUP closes that off entirely.
-      //
-      // NOTE: deprecated upstream -- the gate becomes unconditional in the next
-      // minor, so real email verification (or auto-verifying on a trusted IdP
-      // assertion) has to land before that upgrade.
-      requireLocalEmailVerified: false,
+      requireLocalEmailVerified: isSmtpConfigured(),
       // Use a getter to ensure Better Auth always checks the current state of our dynamic list
       get trustedProviders() {
         log(
@@ -757,6 +786,9 @@ const auth = betterAuth({
                     'New account registration is disabled for this login provider.',
                 });
               }
+              if (provider && provider.trust_email_verified === true) {
+                user = { ...user, emailVerified: true };
+              }
             } catch (error) {
               // Re-throw APIErrors, log others
               if (error instanceof APIError) throw error;
@@ -921,7 +953,11 @@ const auth = betterAuth({
     magicLink({
       expiresIn: 900, // 15 minutes (matches email template)
       sendMagicLink: async ({ email, url }) => {
-        await sendMagicLinkEmail(email, url);
+        await sendMagicLinkEmail(
+          email,
+          url,
+          await resolveEmailLanguage({ email })
+        );
       },
     }),
     // The admin plugin contributes its own user/session columns, and those are
@@ -975,13 +1011,19 @@ const auth = betterAuth({
       },
       otpOptions: {
         async sendOTP({ user, otp }) {
-          await sendEmailMfaCode(user.email, otp);
+          await sendEmailMfaCode(
+            user.email,
+            otp,
+            await resolveEmailLanguage({ userId: user.id })
+          );
         },
       },
     }),
     sso({
       modelName: 'sso_provider', // Map to my snake_case table
-      trustEmailVerified: true, // Trust that OIDC provider emails are verified
+      providersLimit: 0, // Providers are managed via /api/admin/oidc-settings
+      // Providers are configured by administrators; their email_verified claim is trusted.
+      trustEmailVerified: true,
       disableImplicitSignUp: false, // Allow implicit sign-up for OIDC users
       fields: {
         id: 'id',

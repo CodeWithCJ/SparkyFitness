@@ -54,6 +54,7 @@ const baseNutrients = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
 ];
 
 const viewGroups = [
@@ -77,11 +78,6 @@ const viewGroups = [
     id: 'report_tabular',
     key: 'settings.nutrientDisplay.groups.reportTabular',
     name: 'Report (Tabular)',
-  },
-  {
-    id: 'report_chart',
-    key: 'settings.nutrientDisplay.groups.reportChart',
-    name: 'Report (Chart)',
   },
 ];
 

@@ -28,6 +28,7 @@ interface DashboardStatsView {
     goalType: string;
     targetMin?: number | null;
     targetMax?: number | null;
+    isDefault?: boolean;
   };
 }
 
@@ -35,7 +36,7 @@ export function buildDashboardTools(userId: string, tz: string) {
   return {
     sparky_get_dashboard: tool({
       description:
-        'Read the daily dashboard calorie-balance summary for a date (daily_summary): calories eaten, burned, remaining, goal, net, progress, steps, step calories, and BMR. Defaults to today. Read-only.',
+        'Read the daily dashboard calorie-balance summary for a date (daily_summary): calories eaten, burned, remaining, goal, net, progress, steps, step calories, and BMR. When the user chose a direction for the calorie goal, the goal line says so (a minimum floor, a limit, or a target range) with a status line; with no choice it is a plain goal. Defaults to today. Read-only.',
       inputSchema: dashboardInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -60,7 +61,12 @@ export function buildDashboardTools(userId: string, tz: string) {
                 date
               )) as unknown as DashboardStatsView;
               const unit = stats.unit;
-              const goalTypeInfo = stats.calorieGoalType;
+              // The built-in default direction is 'minimum' for calories too;
+              // only a direction the user chose gets floor/limit wording.
+              // Otherwise show the plain goal and remaining, like the app.
+              const goalTypeInfo = stats.calorieGoalType?.isDefault
+                ? undefined
+                : stats.calorieGoalType;
               let goalLine = `- Goal: ${stats.goal} ${unit}`;
               let remainingLine = `- Remaining: ${stats.remaining} ${unit}`;
               const extraLines: string[] = [];
@@ -98,7 +104,19 @@ export function buildDashboardTools(userId: string, tz: string) {
                   }`
                 );
               } else if (goalTypeInfo?.goalType === 'maximum') {
-                goalLine = `- Goal: Maximum Limit ${stats.goal} ${unit}`;
+                // Judged on remaining, the number the app shows, so burned
+                // calories count the way the user's settings say.
+                goalLine = `- Goal: Limit ${stats.goal} ${unit}`;
+                const left = Math.round(stats.remaining);
+                if (Number.isFinite(left)) {
+                  extraLines.push(
+                    `- Target Status: ${
+                      left >= 0
+                        ? `${left} ${unit} left under the limit`
+                        : `over the limit by ${-left} ${unit}`
+                    }`
+                  );
+                }
               }
 
               return [

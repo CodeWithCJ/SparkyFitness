@@ -1,7 +1,22 @@
-import { addDays, todayInZone } from '@workspace/shared';
+import {
+  addDays,
+  todayInZone,
+  utcToLocalDateTimeInput,
+} from '@workspace/shared';
 
 // Matches an ISO timestamp so "2026-07-10T18:00:00Z" can be trimmed to its day.
 const ISO_TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}[T ]/;
+
+/** Turns one day keyword or ISO timestamp into the user's YYYY-MM-DD. */
+export function normalizeDayValue(value: unknown, tz: string): unknown {
+  if (typeof value !== 'string') return value;
+  const keyword = value.trim().toLowerCase();
+  if (keyword === 'today' || keyword === 'now') return todayInZone(tz);
+  if (keyword === 'yesterday') return addDays(todayInZone(tz), -1);
+  if (keyword === 'tomorrow') return addDays(todayInZone(tz), 1);
+  if (ISO_TIMESTAMP_PREFIX.test(value)) return value.slice(0, 10);
+  return value;
+}
 
 /**
  * Normalizes forgiving date inputs on a raw tool-arguments object before the
@@ -29,18 +44,8 @@ export function normalizeDayKeywords(rawArgs: unknown, tz: string): unknown {
     ...(rawArgs as Record<string, unknown>),
   };
   for (const [key, value] of Object.entries(out)) {
-    if (typeof value !== 'string' || !key.toLowerCase().includes('date')) {
-      continue;
-    }
-    const keyword = value.trim().toLowerCase();
-    if (keyword === 'today' || keyword === 'now') {
-      out[key] = todayInZone(tz);
-    } else if (keyword === 'yesterday') {
-      out[key] = addDays(todayInZone(tz), -1);
-    } else if (keyword === 'tomorrow') {
-      out[key] = addDays(todayInZone(tz), 1);
-    } else if (ISO_TIMESTAMP_PREFIX.test(value)) {
-      out[key] = value.slice(0, 10);
+    if (key.toLowerCase().includes('date')) {
+      out[key] = normalizeDayValue(value, tz);
     }
   }
   return out;
@@ -86,4 +91,18 @@ export function normalizeActionArgs(
 
   // 3. Normalize day keywords
   return normalizeDayKeywords(out, tz);
+}
+
+/**
+ * Replaces an item's UTC instant `at` with the user's local `date` and `time`.
+ * A model is not told the offset and gets UTC arithmetic in prose wrong, so
+ * every instant a tool returns is shown as the web UI shows it.
+ */
+export function withLocalDateTime<T extends { at: string }>(
+  item: T,
+  tz: string
+): Omit<T, 'at'> & { date: string; time: string } {
+  const { at, ...rest } = item;
+  const [date, time] = utcToLocalDateTimeInput(at, tz).split('T');
+  return { ...rest, date: date ?? '', time: time ?? '' };
 }

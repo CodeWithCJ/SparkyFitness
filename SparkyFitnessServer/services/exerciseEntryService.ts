@@ -15,8 +15,10 @@ import {
   type AttachExerciseEntryLapsRequest,
   type AttachExerciseEntryDistanceSeriesRequest,
   type HeartRateSampleRequest,
+  type HeartRateSource,
   type SetExerciseEntryDistanceRequest,
   type SetExerciseEntryEffortRequest,
+  type SetExerciseEntryVo2EstimateRequest,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -286,7 +288,9 @@ async function attachWatchTelemetryToExerciseEntry(
   durationMinutes?: number,
   appleZones?: unknown,
   strideLengthCm?: number | null,
-  seriesSource = 'SparkyFitness Watch'
+  avgCadence?: number | null,
+  seriesSource = 'SparkyFitness Watch',
+  hrSource?: HeartRateSource
 ): Promise<void> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
   // entry via RLS, but this route must not 204 after an UPDATE that
@@ -315,6 +319,9 @@ async function attachWatchTelemetryToExerciseEntry(
     fields.max_heart_rate = Math.round(
       bpmValues.reduce((max, bpm) => (bpm > max ? bpm : max), -Infinity)
     );
+    // A snapshot with no source clears the old label, which described the
+    // samples it replaces.
+    fields.hr_source = hrSource ?? null;
     const observedMs = hrSamples
       .map((sample) => Date.parse(sample.t))
       .filter((ms) => Number.isFinite(ms))
@@ -337,6 +344,9 @@ async function attachWatchTelemetryToExerciseEntry(
   }
   if (strideLengthCm !== undefined) {
     fields.stride_length_cm = strideLengthCm;
+  }
+  if (avgCadence !== undefined) {
+    fields.avg_cadence = avgCadence;
   }
 
   // Apple's finished-workout zones win over a fresh bucketing of the series.
@@ -886,6 +896,40 @@ async function setExerciseEntryEffort(
   }
 }
 
+/**
+ * Leaves one run out of the estimated VO2 max, or puts it back. Owner only: a
+ * delegate gets 404. Only this entry changes. The column is not a telemetry
+ * column, so a later sync or edit of the entry keeps the choice.
+ */
+async function setExerciseEntryVo2Estimate(
+  userId: string,
+  actingUserId: string,
+  exerciseEntryId: string,
+  body: SetExerciseEntryVo2EstimateRequest
+): Promise<void> {
+  const notFound = () =>
+    Object.assign(new Error('Exercise entry not found.'), { status: 404 });
+  // Owner-only: someone acting on the owner's behalf gets the same 404.
+  if (actingUserId !== userId) throw notFound();
+  const ownerId = await exerciseEntryRepository.getExerciseEntryOwnerId(
+    exerciseEntryId,
+    userId
+  );
+  if (!ownerId || ownerId !== userId) throw notFound();
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query(
+      `UPDATE exercise_entries
+          SET exclude_from_vo2_estimate = NULLIF($2::boolean, false),
+              updated_at = NOW()
+        WHERE id = $1 AND user_id = $3`,
+      [exerciseEntryId, body.excluded, userId]
+    );
+  } finally {
+    client.release();
+  }
+}
+
 export {
   importExerciseEntriesFromCsv,
   attachWatchTelemetryToExerciseEntry,
@@ -895,6 +939,7 @@ export {
   getExerciseEntryDistanceSeries,
   setExerciseEntryDistance,
   setExerciseEntryEffort,
+  setExerciseEntryVo2Estimate,
 };
 export default {
   importExerciseEntriesFromCsv,
@@ -905,4 +950,5 @@ export default {
   getExerciseEntryDistanceSeries,
   setExerciseEntryDistance,
   setExerciseEntryEffort,
+  setExerciseEntryVo2Estimate,
 };

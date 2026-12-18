@@ -22,8 +22,15 @@ jest.mock('react-i18next', () => ({
 
 const mockUseHeartRateZones = jest.fn();
 const mockMutate = jest.fn();
+const mockGarminLinked = jest.fn(() => false);
+const mockReadGarmin = jest.fn();
 jest.mock('@/hooks/Settings/useHeartRateZones', () => ({
   useHeartRateZones: () => mockUseHeartRateZones(),
+  useGarminLinkedForZones: () => mockGarminLinked(),
+  useGarminHeartRateZonesMutation: () => ({
+    mutate: mockReadGarmin,
+    isPending: false,
+  }),
   useUpdateHeartRateZonesMutation: () => ({
     mutate: mockMutate,
     isPending: false,
@@ -71,6 +78,35 @@ const renderSection = () =>
 describe('HeartRateZoneSettings', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGarminLinked.mockReturnValue(false);
+  });
+
+  it('hides Import from Garmin when no Garmin account is linked', () => {
+    mockUseHeartRateZones.mockReturnValue({ data: response() });
+    renderSection();
+
+    expect(
+      screen.queryByRole('button', { name: 'Import from Garmin' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('fills the form from Garmin without saving', () => {
+    mockGarminLinked.mockReturnValue(true);
+    mockUseHeartRateZones.mockReturnValue({ data: response() });
+    mockReadGarmin.mockImplementation((_v, opts) =>
+      opts.onSuccess({
+        sport: 'RUNNING',
+        max_heart_rate: 190,
+        resting_heart_rate: 52,
+        custom_floors: [100, 120, 140, 160, 175],
+      })
+    );
+    renderSection();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import from Garmin' }));
+
+    expect(screen.getByLabelText('Max heart rate (bpm)')).toHaveValue(190);
+    expect(mockMutate).not.toHaveBeenCalled();
   });
 
   it('shows the five zones with bpm ranges and where the max came from', () => {

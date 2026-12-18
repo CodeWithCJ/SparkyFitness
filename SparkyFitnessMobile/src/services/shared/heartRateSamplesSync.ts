@@ -1,3 +1,4 @@
+import { BLOOD_GLUCOSE_MG_DL_PER_MMOL_L } from '@workspace/shared';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { HealthMetricSamplesWriteBody } from '@workspace/shared';
@@ -99,6 +100,51 @@ export function heartRateReadingsFromRecords(
   return readings;
 }
 
+/** Normalizes HealthKit/Health Connect glucose while retaining each instant and source app. */
+export function glucoseReadingsFromRecords(records: readonly unknown[]) {
+  const readings: {
+    t: string;
+    mmol_l: number;
+    source_bundle_id?: string;
+  }[] = [];
+  for (const record of records) {
+    if (!record || typeof record !== 'object') continue;
+    const rec = record as {
+      time?: unknown;
+      startTime?: unknown;
+      level?: {
+        inMilligramsPerDeciliter?: unknown;
+        inMillimolesPerLiter?: unknown;
+      };
+      sourceBundleId?: unknown;
+      metadata?: { dataOrigin?: unknown };
+    };
+    const ms = toMs(rec.time) ?? toMs(rec.startTime);
+    const level = rec.level;
+    const value =
+      typeof level?.inMillimolesPerLiter === 'number'
+        ? level.inMillimolesPerLiter
+        : typeof level?.inMilligramsPerDeciliter === 'number'
+          ? level.inMilligramsPerDeciliter / BLOOD_GLUCOSE_MG_DL_PER_MMOL_L
+          : NaN;
+    if (ms === null || !Number.isFinite(value) || value <= 0 || value > 100)
+      continue;
+    const source =
+      typeof rec.sourceBundleId === 'string'
+        ? rec.sourceBundleId
+        : rec.metadata?.dataOrigin;
+    readings.push({
+      t: new Date(ms).toISOString(),
+      mmol_l: value,
+      ...(typeof source === 'string'
+        ? { source_bundle_id: source.slice(0, 256) }
+        : {}),
+    });
+  }
+  // Native reads are newest first; retain exact times (no glucose averaging).
+  return readings.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+}
+
 /**
  * Mean of each minute's readings, in time order, stamped at the minute's start.
  * With `notBefore`, a minute that starts earlier (the first, partial minute of
@@ -123,6 +169,31 @@ export function downsampleHeartRate(
       t: new Date(Math.max(bucket * BUCKET_MS, floorMs)).toISOString(),
       bpm: Math.round((acc.sum / acc.count) * 10) / 10,
     }));
+}
+
+/**
+ * Per-minute step totals as `steps` samples (each covers 60 seconds from `t`).
+ * Anything without a believable time or count is dropped.
+ */
+export function stepsSamplesFromMinutes(
+  records: readonly unknown[]
+): { t: string; steps: number; seconds: number }[] {
+  const samples: { t: string; steps: number; seconds: number }[] = [];
+  for (const record of records) {
+    const rec = record as { t?: unknown; steps?: unknown };
+    const ms = toMs(rec?.t);
+    const steps = rec?.steps;
+    if (ms === null || typeof steps !== 'number' || !Number.isFinite(steps))
+      continue;
+    // More than 400 steps in a minute is not a person walking or running.
+    if (steps <= 0 || steps > 400) continue;
+    samples.push({
+      t: new Date(ms).toISOString(),
+      steps: Math.round(steps),
+      seconds: STEPS_SAMPLE_SECONDS,
+    });
+  }
+  return samples.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
 }
 
 /** Back-to-back windows of at most `CHUNK_DAYS`, oldest first, limited to `MAX_DAYS` before `end`. */
@@ -210,13 +281,14 @@ const readCoverage = async (key: string): Promise<HeartRateCoverage | null> => {
 const writeCoverage = async (
   config: ServerConfig,
   key: string,
-  coverage: HeartRateCoverage
+  coverage: HeartRateCoverage,
+  cursorPrefix = CURSOR_KEY_PREFIX
 ): Promise<void> => {
   try {
     await AsyncStorage.setItem(key, JSON.stringify(coverage));
     // One record per server config: drop those of the config's earlier
     // accounts (another sign-in, a renewed session) so they do not pile up.
-    const configPrefix = `${CURSOR_KEY_PREFIX}:${config.id}`;
+    const configPrefix = `${cursorPrefix}:${config.id}`;
     const stale = (await AsyncStorage.getAllKeys()).filter(
       (k) =>
         k !== key && (k === configPrefix || k.startsWith(`${configPrefix}:`))
@@ -267,7 +339,26 @@ export interface HeartRateSamplesReader {
     endDate: Date,
     telemetry?: TelemetryRunContext
   ): Promise<ReadResult>;
+  /**
+   * Steps per minute, totalled by the platform across sources (so a phone and
+   * a watch are not counted twice). Absent where the platform has no such read.
+   */
+  readStepsPerMinute?(
+    startDate: Date,
+    endDate: Date
+  ): Promise<ReadResult<{ t: string; steps: number }>>;
 }
+
+type AllDayMetric = 'heart_rate' | 'blood_glucose' | 'steps';
+
+const READING_NAMES: Record<AllDayMetric, string> = {
+  heart_rate: 'heart rate',
+  blood_glucose: 'glucose',
+  steps: 'steps',
+};
+
+/** Seconds each per-minute step sample covers. */
+const STEPS_SAMPLE_SECONDS = 60;
 
 export interface HeartRateSamplesResult {
   samplesUploaded: number;
@@ -295,7 +386,7 @@ export interface HeartRateSamplesResult {
  * different account is active. So no reading ever goes to another account,
  * however an account change lines up with the run.
  */
-export async function syncAllDayHeartRate(
+async function syncAllDaySamples(
   reader: HeartRateSamplesReader,
   account: ServerConfig,
   start: Date,
@@ -303,9 +394,12 @@ export async function syncAllDayHeartRate(
   telemetry: TelemetryRunContext,
   logTag: string,
   stepTimeoutMs: number = STEP_TIMEOUT_MS,
-  clearEmptyWindows: boolean = CLEARS_EMPTY_WINDOWS
+  clearEmptyWindows: boolean = CLEARS_EMPTY_WINDOWS,
+  metric: AllDayMetric = 'heart_rate'
 ): Promise<HeartRateSamplesResult> {
+  const readingName = READING_NAMES[metric];
   let samplesUploaded = 0;
+  let skippedEmptyWindow = false;
   let error: string | undefined;
   const accountId = heartRateAccountId(account);
   const accountChanged = async (): Promise<boolean> => {
@@ -318,26 +412,50 @@ export async function syncAllDayHeartRate(
     }
   };
   const stopForAccountChange = () => {
-    error = 'Account changed; all-day heart rate upload stopped';
+    error = `Account changed; all-day ${readingName} upload stopped`;
     addLog(`${logTag} ${error}`, 'INFO');
   };
-  const key = coverageKey(accountId);
+  const cursorPrefix =
+    metric === 'heart_rate'
+      ? CURSOR_KEY_PREFIX
+      : `${CURSOR_KEY_PREFIX}:${metric}`;
+  const key =
+    metric === 'heart_rate'
+      ? coverageKey(accountId)
+      : `${cursorPrefix}:${accountId}`;
   const plan = heartRateSyncPlan(start, end, await readCoverage(key));
-  for (const window of heartRateWindows(plan.start, end)) {
+  for (const planned of heartRateWindows(plan.start, end)) {
+    // Steps arrive in whole minutes, so their window starts on a minute mark:
+    // no minute straddles the start, and a resent minute keeps its timestamp.
+    // Never earlier than the readable history, which the plan already limits to.
+    const flooredStart = Math.floor(planned.start.getTime() / 60_000) * 60_000;
+    const window =
+      metric === 'steps' && flooredStart >= end.getTime() - MAX_DAYS * DAY_MS
+        ? { start: new Date(flooredStart), end: planned.end }
+        : planned;
     if (await accountChanged()) {
       stopForAccountChange();
       break;
     }
     try {
-      const read = await withTimeout(
-        reader.readRaw('HeartRate', window.start, window.end, telemetry),
+      const readStepsPerMinute = reader.readStepsPerMinute?.bind(reader);
+      if (metric === 'steps' && !readStepsPerMinute) break;
+      const read: ReadResult = await withTimeout(
+        metric === 'steps' && readStepsPerMinute
+          ? readStepsPerMinute(window.start, window.end)
+          : reader.readRaw(
+              metric === 'heart_rate' ? 'HeartRate' : 'BloodGlucose',
+              window.start,
+              window.end,
+              telemetry
+            ),
         stepTimeoutMs,
-        'All-day heart rate read'
+        `All-day ${readingName} read`
       );
       if (read.error) {
         error = read.error;
         addLog(
-          `${logTag} All-day heart rate read failed, window not uploaded: ${read.error}`,
+          `${logTag} All-day ${readingName} read failed, window not uploaded: ${read.error}`,
           'WARNING'
         );
         continue;
@@ -346,26 +464,51 @@ export async function syncAllDayHeartRate(
       // and the server rejects the whole write for one such sample.
       const startMs = window.start.getTime();
       const endMs = window.end.getTime();
-      const samples = downsampleHeartRate(
-        heartRateReadingsFromRecords(read.records).filter(({ t }) => {
-          const ms = new Date(t).getTime();
-          return ms >= startMs && ms <= endMs;
-        }),
-        window.start
-      );
-      const clearing = samples.length === 0;
-      if (clearing && !clearEmptyWindows) continue;
-      const body: HealthMetricSamplesWriteBody = {
-        metric: 'heart_rate',
+      const inWindow = ({ t }: { t: string }) => {
+        const ms = Date.parse(t);
+        return ms >= startMs && ms <= endMs;
+      };
+      const common = {
         source: PASSIVE_HEART_RATE_SOURCE,
         device_name: Platform.OS === 'ios' ? 'Apple Health' : 'Health Connect',
-        mode: 'merge',
+        mode: 'merge' as const,
         window: {
           start: window.start.toISOString(),
           end: window.end.toISOString(),
         },
-        samples: samples.map(({ t, bpm }) => ({ t, bpm })),
       };
+      const body: HealthMetricSamplesWriteBody =
+        metric === 'steps'
+          ? {
+              ...common,
+              metric,
+              samples: stepsSamplesFromMinutes(read.records).filter(inWindow),
+            }
+          : metric === 'blood_glucose'
+            ? {
+                ...common,
+                metric,
+                samples: glucoseReadingsFromRecords(read.records).filter(
+                  inWindow
+                ),
+              }
+            : {
+                ...common,
+                metric,
+                samples: downsampleHeartRate(
+                  heartRateReadingsFromRecords(read.records).filter(inWindow),
+                  window.start
+                ),
+              };
+      const clearing = body.samples.length === 0;
+      if (clearing && !clearEmptyWindows) {
+        // HealthKit hides denied access as an empty read. Do not certify this
+        // glucose or steps window as imported: granting access later must retry
+        // history.
+        if (metric === 'blood_glucose' || metric === 'steps')
+          skippedEmptyWindow = true;
+        continue;
+      }
       // apiFetch's own timeout stops at the response headers; this bounds the
       // body read too, and aborts the request when it fires, so a stalled
       // response neither holds the phase open nor keeps its connection.
@@ -379,7 +522,7 @@ export async function syncAllDayHeartRate(
         await withTimeout(
           postHealthMetricSamples(body, upload.signal, account),
           stepTimeoutMs,
-          'All-day heart rate upload'
+          `All-day ${readingName} upload`
         );
       } catch (e) {
         upload.abort();
@@ -388,14 +531,14 @@ export async function syncAllDayHeartRate(
         // should hold back coverage and make every sync read the whole range.
         if (clearing && e instanceof ApiError && e.statusCode === 400) {
           addLog(
-            `${logTag} Server cannot clear an emptied heart rate week; skipped`,
+            `${logTag} Server cannot clear an emptied ${readingName} week; skipped`,
             'DEBUG'
           );
           continue;
         }
         throw e;
       }
-      samplesUploaded += samples.length;
+      samplesUploaded += body.samples.length;
     } catch (e) {
       // An ApiError's message quotes the response body, which can echo the
       // readings, and the app log can be shared in a diagnostic report.
@@ -405,9 +548,86 @@ export async function syncAllDayHeartRate(
           : e instanceof Error
             ? e.message
             : String(e);
-      addLog(`${logTag} All-day heart rate upload failed: ${error}`, 'WARNING');
+      addLog(
+        `${logTag} All-day ${readingName} upload failed: ${error}`,
+        'WARNING'
+      );
     }
   }
-  if (!error) await writeCoverage(account, key, plan.coverage);
+  if (!error && !skippedEmptyWindow)
+    await writeCoverage(account, key, plan.coverage, cursorPrefix);
   return { samplesUploaded, error };
+}
+
+/** Retains the existing heart-rate sync contract and cursor. */
+export function syncAllDayHeartRate(
+  reader: HeartRateSamplesReader,
+  account: ServerConfig,
+  start: Date,
+  end: Date,
+  telemetry: TelemetryRunContext,
+  logTag: string,
+  stepTimeoutMs: number = STEP_TIMEOUT_MS,
+  clearEmptyWindows: boolean = CLEARS_EMPTY_WINDOWS
+): Promise<HeartRateSamplesResult> {
+  return syncAllDaySamples(
+    reader,
+    account,
+    start,
+    end,
+    telemetry,
+    logTag,
+    stepTimeoutMs,
+    clearEmptyWindows
+  );
+}
+
+/**
+ * Per-minute step totals for Strain's brisk walking credit, through the same
+ * bounded, account-scoped pipeline as heart rate with its own cursor. Follows
+ * the Steps toggle. A platform without a per-minute read sends nothing.
+ */
+export function syncAllDaySteps(
+  reader: HeartRateSamplesReader,
+  account: ServerConfig,
+  start: Date,
+  end: Date,
+  telemetry: TelemetryRunContext,
+  logTag: string,
+  stepTimeoutMs: number = STEP_TIMEOUT_MS,
+  clearEmptyWindows: boolean = CLEARS_EMPTY_WINDOWS
+): Promise<HeartRateSamplesResult> {
+  return syncAllDaySamples(
+    reader,
+    account,
+    start,
+    end,
+    telemetry,
+    logTag,
+    stepTimeoutMs,
+    clearEmptyWindows,
+    'steps'
+  );
+}
+
+/** Both platforms share bounded, account-scoped glucose retries and non-destructive empty reads. */
+export function syncAllDayGlucose(
+  reader: HeartRateSamplesReader,
+  account: ServerConfig,
+  start: Date,
+  end: Date,
+  telemetry: TelemetryRunContext,
+  logTag: string
+): Promise<HeartRateSamplesResult> {
+  return syncAllDaySamples(
+    reader,
+    account,
+    start,
+    end,
+    telemetry,
+    logTag,
+    STEP_TIMEOUT_MS,
+    false,
+    'blood_glucose'
+  );
 }

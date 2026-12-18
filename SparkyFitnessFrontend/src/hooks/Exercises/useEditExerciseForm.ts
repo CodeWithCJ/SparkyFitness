@@ -1,5 +1,10 @@
 // hooks/Exercises/useEditExerciseForm.ts
+import {
+  AUTOMATIC_HEALTH_ACTIVITY_TYPE,
+  healthActivityTypeSelectValue,
+} from '@/utils/healthActivityType';
 import { useState } from 'react';
+import { exerciseCategorySelectValue } from '@/constants/exercises';
 import { error } from '@/utils/logging';
 import type { Exercise as ExerciseInterface } from '@/types/exercises';
 import {
@@ -10,7 +15,10 @@ import {
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useAuth } from '@/hooks/useAuth';
 import {
+  isExerciseLoadConvention,
+  loadConventionForModality,
   resolveExerciseModality,
+  type ExerciseLoadConvention,
   type ExerciseModality,
 } from '@workspace/shared';
 
@@ -39,6 +47,15 @@ export function useEditExerciseForm() {
   const [editExerciseCategory, setEditExerciseCategory] = useState('general');
   const [editExerciseModality, setEditExerciseModality] =
     useState<ExerciseModality>('weight_reps');
+  // 'automatic' (no override) or a health activity type key (#1750).
+  const [editExerciseHealthActivityType, setEditExerciseHealthActivityType] =
+    useState(AUTOMATIC_HEALTH_ACTIVITY_TYPE);
+  const [editExerciseLoadConvention, setEditExerciseLoadConvention] =
+    useState<ExerciseLoadConvention>('total');
+  const [
+    editExerciseBodyweightPercentage,
+    setEditExerciseBodyweightPercentage,
+  ] = useState<number>(100);
   const [editExerciseCalories, setEditExerciseCalories] = useState(300);
   const [editExerciseDescription, setEditExerciseDescription] = useState('');
   const [editExerciseLevel, setEditExerciseLevel] = useState('');
@@ -75,6 +92,20 @@ export function useEditExerciseForm() {
     // silently retrack an exercise the user already logged against.
     setEditExerciseModality(
       resolveExerciseModality(exercise.modality, exercise.category)
+    );
+    setEditExerciseHealthActivityType(
+      healthActivityTypeSelectValue(exercise.health_activity_type)
+    );
+    setEditExerciseLoadConvention(
+      isExerciseLoadConvention(exercise.load_convention)
+        ? exercise.load_convention
+        : 'total'
+    );
+    setEditExerciseBodyweightPercentage(
+      typeof exercise.bodyweight_percentage === 'number' &&
+        exercise.bodyweight_percentage > 0
+        ? exercise.bodyweight_percentage
+        : 100
     );
     setEditExerciseCalories(
       Math.round(
@@ -126,8 +157,15 @@ export function useEditExerciseForm() {
       const formData = new FormData();
       const updatedExerciseData: Partial<ExerciseInterface> = {
         name: editExerciseName,
-        category: editExerciseCategory,
+        category: exerciseCategorySelectValue(editExerciseCategory),
         modality: editExerciseModality,
+        // 'automatic' clears the override server-side.
+        health_activity_type: editExerciseHealthActivityType,
+        load_convention: loadConventionForModality(
+          editExerciseLoadConvention,
+          editExerciseModality
+        ),
+        bodyweight_percentage: editExerciseBodyweightPercentage,
         calories_per_hour: convertEnergy(
           editExerciseCalories,
           energyUnit,
@@ -261,6 +299,12 @@ export function useEditExerciseForm() {
     setEditExerciseCategory,
     editExerciseModality,
     setEditExerciseModality,
+    editExerciseHealthActivityType,
+    setEditExerciseHealthActivityType,
+    editExerciseLoadConvention,
+    setEditExerciseLoadConvention,
+    editExerciseBodyweightPercentage,
+    setEditExerciseBodyweightPercentage,
     editExerciseCalories,
     setEditExerciseCalories,
     editExerciseDescription,

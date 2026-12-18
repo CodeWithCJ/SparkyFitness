@@ -63,6 +63,7 @@ const BASE_NUTRIENTS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
 ];
 
 /** Visible nutrients first, in saved order, then the hidden ones. */
@@ -371,10 +372,7 @@ const NutrientDisplaySettingsScreen: React.FC<
   }
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {body}
     </View>

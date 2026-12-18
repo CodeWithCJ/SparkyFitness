@@ -5,6 +5,7 @@ import {
   loadCustomCategories,
   fetchRecentCustomMeasurements,
   fetchRecentStandardMeasurements,
+  fetchFirstMeasurementDay,
   deleteCustomMeasurement,
   updateCheckInMeasurementField,
   loadLatestCheckInMeasurements,
@@ -46,6 +47,23 @@ export const useRecentCustomMeasurements = () => {
     },
   });
 };
+
+/** First day with a check-in or custom measurement, for the Reports "All time" range. */
+export const useFirstMeasurementDay = (
+  userId: string | undefined,
+  enabled: boolean
+) =>
+  useQuery({
+    queryKey: checkInKeys.firstMeasurementDay(userId),
+    queryFn: fetchFirstMeasurementDay,
+    enabled: enabled && !!userId,
+    meta: {
+      errorMessage: i18n.t(
+        'reports.firstMeasurementDayError',
+        'Could not find your first measurement.'
+      ),
+    },
+  });
 
 export const useRecentStandardMeasurements = (
   startDate: string,
@@ -142,6 +160,7 @@ export const useDeleteCustomMeasurementMutation = () => {
   return useMutation({
     mutationFn: (id: string) => deleteCustomMeasurement(id),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     },
@@ -210,6 +229,7 @@ export const useSaveCustomMeasurementMutation = () => {
   return useMutation({
     mutationFn: saveCustomMeasurement,
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
       return queryClient.invalidateQueries({ queryKey: checkInKeys.all });
     },
     meta: {

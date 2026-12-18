@@ -15,8 +15,10 @@ vi.mock('../services/measurementService.js', () => ({
     getCheckInMeasurements: vi.fn(),
     getLatestCheckInMeasurementsOnOrBeforeDate: vi.fn(),
     getCustomMeasurementEntriesByDate: vi.fn(),
+    getCustomMeasurementTimelineEntries: vi.fn(),
     getLatestManualCustomEntriesOnOrBeforeDate: vi.fn(),
     getCheckInMeasurementsByDateRange: vi.fn(),
+    getFirstMeasurementDay: vi.fn(),
     getCustomMeasurementsByDateRange: vi.fn(),
     createCustomCategory: vi.fn(),
   },
@@ -424,6 +426,32 @@ describe('Measurement Routes - GET /api/measurements/custom-entries/:date', () =
     expect(res.body).toEqual([]);
   });
 
+  it('opts into timestamp-day reads without changing the legacy route', async () => {
+    vi.mocked(
+      measurementService.getCustomMeasurementTimelineEntries
+    ).mockResolvedValue([]);
+    const res = await request(app).get(
+      '/api/measurements/custom-entries/2026-11-03?byTimestamp=true'
+    );
+    expect(res.statusCode).toBe(200);
+    expect(
+      measurementService.getCustomMeasurementTimelineEntries
+    ).toHaveBeenCalledWith('test-user-id', 'test-user-id', '2026-11-03');
+    expect(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid timestamp-day modes before reaching either service', async () => {
+    const res = await request(app).get(
+      '/api/measurements/custom-entries/2026-11-03?byTimestamp=invalid'
+    );
+    expect(res.statusCode).toBe(400);
+    expect(
+      measurementService.getCustomMeasurementTimelineEntries
+    ).not.toHaveBeenCalled();
+  });
+
   it('rejects a malformed date with 400 before reaching the service', async () => {
     const res = await request(app).get(
       '/api/measurements/custom-entries/not-a-date'
@@ -433,6 +461,41 @@ describe('Measurement Routes - GET /api/measurements/custom-entries/:date', () =
     expect(
       measurementService.getCustomMeasurementEntriesByDate
     ).not.toHaveBeenCalled();
+  });
+});
+
+describe('Measurement Routes - GET /api/measurements/first-measurement-day', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns the first day for the user the request acts for', async () => {
+    vi.mocked(measurementService.getFirstMeasurementDay).mockResolvedValue(
+      '2019-04-02'
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/first-measurement-day'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ day: '2019-04-02' });
+    expect(measurementService.getFirstMeasurementDay).toHaveBeenCalledWith(
+      'test-user-id'
+    );
+  });
+
+  it('returns null when nothing is recorded', async () => {
+    vi.mocked(measurementService.getFirstMeasurementDay).mockResolvedValue(
+      null
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/first-measurement-day'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ day: null });
   });
 });
 
@@ -618,5 +681,42 @@ describe('Measurement Routes - POST /api/measurements/custom-categories', () => 
     expect(res.body).toEqual({
       error: 'A category named "Waist" already exists.',
     });
+  });
+
+  it('answers 400 with the allowed values for an unknown frequency', async () => {
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Bad', frequency: 'Unlimited', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('All, Daily, Hourly');
+    expect(measurementService.createCustomCategory).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for an unknown frequency on update', async () => {
+    const res = await request(app)
+      .put(
+        '/api/measurements/custom-categories/3fa85f64-5717-4562-b3fc-2c963f66afa6'
+      )
+      .send({ frequency: 'Weekly' });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('still accepts a frequency padded with spaces', async () => {
+    vi.mocked(measurementService.createCustomCategory).mockResolvedValue({
+      id: 'c1',
+    } as never);
+
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Pad', frequency: ' All ', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(201);
+    expect(measurementService.createCustomCategory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ frequency: 'All' })
+    );
   });
 });

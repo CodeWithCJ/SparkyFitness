@@ -1,5 +1,6 @@
 import { apiCall } from '@/api/api';
 import { Profile } from '@/types/settings';
+import type { MenstruationStatus } from '@workspace/shared';
 
 export interface UpdateProfilePayload {
   full_name: string;
@@ -7,6 +8,7 @@ export interface UpdateProfilePayload {
   date_of_birth: string | null;
   bio: string;
   gender: string | null;
+  menstruation_status: MenstruationStatus | null;
 }
 
 export const updateProfileData = async (
@@ -32,9 +34,15 @@ export const getProfileData = async (): Promise<Profile> => {
   });
 };
 
-export const toggleEmailMfa = async (enabled: boolean): Promise<void> => {
+export const toggleEmailMfa = async ({
+  enabled,
+  currentPassword,
+}: {
+  enabled: boolean;
+  currentPassword?: string;
+}): Promise<void> => {
   return apiCall('/identity/mfa/email-toggle', {
     method: 'POST',
-    body: { enabled },
+    body: { enabled, currentPassword },
   });
 };

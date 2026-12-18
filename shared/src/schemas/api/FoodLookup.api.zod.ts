@@ -1,4 +1,9 @@
 import { z } from 'zod/v4';
+import {
+  FRONT_OF_PACK_WARNINGS,
+  NUTRI_SCORE_CATEGORIES,
+  NUTRI_SCORE_GRADES,
+} from '../../nutrients/foodHealthScore.ts';
 
 export const FoodVariantSchema = z.object({
   id: z.string().optional(),
@@ -29,6 +34,7 @@ export const FoodVariantSchema = z.object({
   caffeine_mg: z.number().optional(),
   water_ml: z.number().optional(),
   alcohol_g: z.number().optional(),
+  added_sugars: z.number().nullable().optional(),
   abv_percent: z.number().optional(),
   is_default: z.boolean(),
   glycemic_index: z.string().optional(),
@@ -44,6 +50,12 @@ export const FoodVariantSchema = z.object({
   // providers that report units (USDA, OFF). Used to prefill a custom
   // nutrient's unit. Import-only; never persisted.
   provider_nutrient_units: z.record(z.string(), z.string()).optional(),
+  // Standard nutrient id per provider field (same label keys as
+  // provider_nutrients), for providers that map fields by nutrient code.
+  // Labels can come back in the user's language, so this lets the client flag
+  // a field as already captured by a standard column without matching its
+  // text. Import-only; never persisted.
+  provider_nutrient_standard: z.record(z.string(), z.string()).optional(),
   source: z.enum(['manual', 'ai_estimate', 'imported']).optional(),
   ai_confidence: z.enum(['high', 'medium', 'low']).nullable().optional(),
   allergens: z.array(z.string()).nullable().optional(),
@@ -51,6 +63,23 @@ export const FoodVariantSchema = z.object({
 });
 
 export type FoodVariant = z.infer<typeof FoodVariantSchema>;
+
+const FrontOfPackWarningsSchema = z.array(z.enum(FRONT_OF_PACK_WARNINGS));
+
+export const FoodHealthScoreSchema = z.object({
+  nutri_score: z
+    .object({
+      grade: z.enum(NUTRI_SCORE_GRADES),
+      score: z.number().nullable(),
+      source: z.enum(['provider', 'computed']),
+    })
+    .nullable(),
+  warnings: z.object({
+    brazil: FrontOfPackWarningsSchema,
+    chile: FrontOfPackWarningsSchema,
+    mexico: FrontOfPackWarningsSchema,
+  }),
+});
 
 export const NormalizedFoodSchema = z.object({
   id: z.string().optional(),
@@ -60,6 +89,11 @@ export const NormalizedFoodSchema = z.object({
   provider_external_id: z.string().optional(),
   provider_type: z.string().optional(),
   provider_verified: z.boolean().optional(),
+  has_core_nutrition: z.boolean().optional(),
+  has_calories: z.boolean().optional(),
+  // Transient Mealie recipe context, never persisted on a library food.
+  recipe_has_nutrition: z.boolean().optional(),
+  recipe_servings: z.number().finite().positive().nullable().optional(),
   is_custom: z.boolean(),
   // Upstream provider photo on a not-yet-imported result. Hotlinked by the
   // search UI; localized into `images` on import (see models/food.ts). Without
@@ -73,6 +107,10 @@ export const NormalizedFoodSchema = z.object({
   // Owner-authored markdown note. Only local foods have one; provider results
   // arrive without the key, hence optional as well as nullable.
   notes: z.string().nullable().optional(),
+  fruit_veg_legume_percent: z.number().nullable().optional(),
+  provider_nutriscore_grade: z.string().nullable().optional(),
+  nutri_score_category: z.enum(NUTRI_SCORE_CATEGORIES).nullable().optional(),
+  health_score: FoodHealthScoreSchema.optional(),
   default_variant: FoodVariantSchema,
   variants: z.array(FoodVariantSchema).optional(),
 });

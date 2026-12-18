@@ -18,7 +18,11 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/contexts/PreferencesContext', () => ({
-  usePreferences: () => ({ distanceUnit: 'km' }),
+  usePreferences: () => ({
+    distanceUnit: 'km',
+    energyUnit: 'kcal',
+    getEnergyUnitString: (unit: string) => unit,
+  }),
 }));
 
 // Only rendered for non-cardio exercises, and its import chain initializes i18n.
@@ -300,6 +304,76 @@ describe('SortableExerciseItem replace/duplicate exercise actions', () => {
       ).not.toBeInTheDocument();
       expect(
         screen.queryByPlaceholderText(/Seat setting 4/)
+      ).not.toBeInTheDocument();
+    });
+
+    it('stores failure handling and AMRAP bonus settings (#3834)', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        {
+          progression_mode: 'fixed',
+          increment_type: 'weight',
+          amrap_bonus_reps: 10,
+        },
+        'kg'
+      );
+      const failures = screen.getByLabelText('Misses before deload');
+      const percent = screen.getByLabelText('Deload %');
+      // The percentage only applies once failures are allowed.
+      expect(percent).toBeDisabled();
+
+      fireEvent.change(failures, { target: { value: '1' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'failures_allowed',
+        1
+      );
+      expect(percent).toBeEnabled();
+      fireEvent.change(percent, { target: { value: '15' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'deload_percent',
+        15
+      );
+      // Held within what the server takes; empty switches it off.
+      fireEvent.change(failures, { target: { value: '9' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'failures_allowed',
+        5
+      );
+      fireEvent.change(failures, { target: { value: '' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'failures_allowed',
+        null
+      );
+
+      // On leaving the field it shows the value that will be saved.
+      fireEvent.change(failures, { target: { value: '9' } });
+      fireEvent.blur(failures);
+      expect(failures).toHaveValue(5);
+
+      expect(screen.getByLabelText('AMRAP bonus at reps')).toHaveValue(10);
+      fireEvent.change(screen.getByLabelText('Increment multiple'), {
+        target: { value: '3' },
+      });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'amrap_bonus_multiplier',
+        3
+      );
+    });
+
+    it('offers failure handling for weight progression only', () => {
+      renderPresetItem(
+        { progression_mode: 'step_load', increment_type: 'reps' },
+        'kg'
+      );
+      expect(
+        screen.queryByLabelText('Misses before deload')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('AMRAP bonus at reps')
       ).not.toBeInTheDocument();
     });
 

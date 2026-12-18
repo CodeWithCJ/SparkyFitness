@@ -16,9 +16,11 @@ const at = (time: string): string => `${DAY}T${time}.000Z`;
 
 interface StoredSample {
   t: string;
-  bpm: number;
+  bpm?: number;
   ex?: string;
   sl?: string;
+  site?: string;
+  celsius?: number;
 }
 
 const incoming = (time: string, bpm: number): FlatHealthSample => ({
@@ -106,6 +108,83 @@ describe('upsertSamplesByDay', () => {
       { t: at('09:00:00'), bpm: 105 },
       { t: at('09:01:00'), bpm: 130 },
       { t: at('12:00:00'), bpm: 70 },
+    ]);
+  });
+
+  it("keeps another site's samples inside the window and replaces its own", async () => {
+    // Fields are checked against the metric's schema, so this uses celsius.
+    // Wrist and body temperature share the provider's day row. Syncing only the
+    // wrist must not delete the body readings in the same span; a stored sample
+    // with no site predates the field and is replaced.
+    stored = [
+      { t: at('06:00:00'), celsius: 34, site: 'wrist' },
+      { t: at('06:30:00'), celsius: 36, site: 'body' },
+      { t: at('06:45:00'), celsius: 33 },
+    ];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'skin_temperature',
+      'healthkit',
+      [
+        {
+          entry_date: DAY,
+          timestamp: new Date(at('06:15:00')),
+          celsius: 35,
+          site: 'wrist',
+        },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('06:00:00')),
+          endMs: Date.parse(at('07:00:00')),
+        },
+        site: 'wrist',
+      }
+    );
+
+    expect(writtenSamples()).toEqual([
+      { t: at('06:15:00'), celsius: 35, site: 'wrist' },
+      { t: at('06:30:00'), celsius: 36, site: 'body' },
+    ]);
+  });
+
+  it('a write with no site replaces only untagged samples', async () => {
+    // An older app sends skin temperature without a site; it must not delete
+    // the wrist and body readings a newer one stored in the same span.
+    stored = [
+      { t: at('06:00:00'), celsius: 34, site: 'wrist' },
+      { t: at('06:30:00'), celsius: 36, site: 'body' },
+      { t: at('06:45:00'), celsius: 33 },
+    ];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'skin_temperature',
+      'healthkit',
+      [
+        {
+          entry_date: DAY,
+          timestamp: new Date(at('06:15:00')),
+          celsius: 35,
+        },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('06:00:00')),
+          endMs: Date.parse(at('07:00:00')),
+        },
+      }
+    );
+
+    expect(writtenSamples()).toEqual([
+      { t: at('06:00:00'), celsius: 34, site: 'wrist' },
+      { t: at('06:15:00'), celsius: 35 },
+      { t: at('06:30:00'), celsius: 36, site: 'body' },
     ]);
   });
 
@@ -234,6 +313,70 @@ describe('upsertSamplesByDay', () => {
         { t: at('09:00:20'), bpm: 150, ex: 'workout-1' },
         { t: at('10:00:00'), bpm: 72 },
         { t: at('23:30:00'), bpm: 52, sl: 'night-1' },
+      ]);
+    });
+
+    it('skips incoming samples at the instants of kept linked samples', async () => {
+      // A workout's copy of the readings shares the all-day source, so the
+      // all-day re-sync must not add a second, unlinked copy of each one.
+      stored = [
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:10'), bpm: 145, ex: 'workout-1' },
+        { t: at('08:00:00'), bpm: 61 },
+      ];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'heart_rate',
+        'Google Health',
+        [
+          incoming('08:00:00', 62),
+          incoming('09:00:00', 140),
+          incoming('09:00:10', 145),
+          incoming('09:00:20', 130),
+        ],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(at('00:00:00')),
+            endMs: Date.parse(at('23:59:59')),
+          },
+          keepLinked: true,
+          skipLinkedDuplicates: true,
+        }
+      );
+
+      expect(writtenSamples()).toEqual([
+        { t: at('08:00:00'), bpm: 62 },
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:10'), bpm: 145, ex: 'workout-1' },
+        { t: at('09:00:20'), bpm: 130 },
+      ]);
+    });
+
+    it('keeps incoming duplicates of linked samples without skipLinkedDuplicates', async () => {
+      stored = [{ t: at('09:00:00'), bpm: 140, ex: 'workout-1' }];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'heart_rate',
+        'Google Health',
+        [incoming('09:00:00', 140)],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(at('00:00:00')),
+            endMs: Date.parse(at('23:59:59')),
+          },
+          keepLinked: true,
+        }
+      );
+
+      expect(writtenSamples()).toEqual([
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:00'), bpm: 140 },
       ]);
     });
   });

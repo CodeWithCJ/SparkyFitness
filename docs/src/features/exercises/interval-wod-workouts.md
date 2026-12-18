@@ -1,6 +1,12 @@
 # Interval, Circuit & WOD Workouts
 
-SparkyFitness provides a comprehensive workout engine designed for both traditional strength training and high-intensity interval conditioning. Whether you are running a classic weightlifting split, a high-cadence **Tabata** cycle, an **EMOM** challenge, or a competitive **CrossFit-style WOD** (AMRAP / For Time), SparkyFitness keeps you on pace with real-time HUD clocks, audio countdowns, and automated set logging.
+![The Exercises library](/screenshots/exercises/exercises.png)
+
+Interval workouts run on a clock instead of you counting. Pick **Tabata**, **EMOM**, **AMRAP**, **For Time** or a custom interval, and the player keeps work and rest on time, counts you in and marks each set when its interval ends.
+
+When the workout runs, the top of the screen shows the phase, the round and the time left. Each set is marked **Completed** when its interval ends.
+
+If the clock does not run, check that the workout is open in the live player: the interval clock starts only after you start the workout.
 
 ---
 
@@ -21,7 +27,7 @@ When creating a workout preset or starting an active session, you can choose fro
 
 ## Straight Sets vs. Circuit & Multi-Round Training
 
-Understanding the difference between **Straight Sets** and **Circuit / Multi-Round Training** helps ensure your workout presets and active HUD track exactly as intended:
+**Straight sets** and **circuit or multi-round** workouts behave differently in the player. Pick the one that matches the way you train:
 
 ```
 STRAIGHT SETS (Standard Strength)
@@ -48,7 +54,7 @@ In straight sets, you perform all assigned sets for a single movement before mov
 ### 2. Circuit & Multi-Round (Tabata, EMOM & HIIT)
 In a circuit, you perform one set of each exercise in succession to complete a "Round", then repeat the entire cycle for the prescribed number of rounds.
 * Best suited for: **Tabata**, **EMOM**, **AMRAP**, **For Time**, and **Custom Interval / HIIT**.
-* Logging behavior: The interval HUD steps through each exercise in Round 1 (e.g. Pull-ups $\rightarrow$ Push-ups $\rightarrow$ Squats), then seamlessly transitions to Round 2 (Pull-ups $\rightarrow$ Push-ups $\rightarrow$ Squats) until all rounds are finished.
+* Logging behavior: The interval HUD steps through each exercise in Round 1 (e.g. Pull-ups $\rightarrow$ Push-ups $\rightarrow$ Squats), then moves on to Round 2 (Pull-ups $\rightarrow$ Push-ups $\rightarrow$ Squats) until all rounds are finished.
 
 ---
 
@@ -149,3 +155,5 @@ To create an interval workout preset:
    - **Time Cap (minutes)**: Global time limit (for AMRAP and For Time).
 5. Add your exercises and target reps / weights.
 6. Save the preset. You can now launch it directly from the preset menu or schedule it into your sequential or weekly **Workout Plan**. The AI assistant and MCP tools can also create format presets, inspect timers, and record WOD scores directly.
+
+Next step: [Guided Workouts](/features/exercises/guided-workouts) to carry on from here.

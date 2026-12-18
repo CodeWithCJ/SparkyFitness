@@ -154,6 +154,13 @@ enum OutboundPayloads {
             payload["action"] = "setSetType"
             payload["setId"] = setId
             payload["setType"] = type
+        case .setSetSide(let setId, let side):
+            payload["action"] = "setSetSide"
+            payload["setId"] = setId
+            payload["side"] = side
+        case .addOtherSide(let setId):
+            payload["action"] = "addOtherSide"
+            payload["setId"] = setId
         case .addExercise(let exerciseId):
             payload["action"] = "addExercise"
             payload["exerciseId"] = exerciseId
@@ -203,11 +210,12 @@ enum OutboundPayloads {
     /// The wearer's answer to "update this workout?" on the summary. The phone
     /// owns the server write, so it applies (or drops) the change. `sessionId`
     /// pairs the answer with the workout the question was about.
-    static func presetUpdateAnswer(sessionId: String, update: Bool) -> [String: Any] {
+    static func presetUpdateAnswer(sessionId: String, update: Bool, waiting: Bool = false) -> [String: Any] {
         [
             "type": Kind.presetUpdateAnswer,
             "sessionId": sessionId,
             "update": update,
+            "waiting": waiting,
         ]
     }
 

@@ -1,12 +1,13 @@
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Platform, Text } from 'react-native';
+import { View, Text } from 'react-native';
+import { toDisplayCarbs, toStoredTotalCarbs } from '@workspace/shared';
 import Toast from 'react-native-toast-message';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import FoodForm, { type FoodFormData } from '../../components/FoodForm';
 import Switch from '../../components/ui/Switch';
+import { ScanNutritionLabelButton } from './ScanNutritionLabelButton';
 import { usePreferences } from '../../hooks';
 import {
   useCreateFoodVariant,
@@ -28,9 +29,11 @@ import type {
 } from '../../types/foodUnitVariants';
 import {
   buildCreateFoodVariantPayload,
+  customNutrientsMatch,
   diffSiblingRows,
   formatServingSizeForDisplay,
   groupEquivalentVariants,
+  servingVariantKey,
   toEquivalentUnit,
 } from '../../utils/foodDetails';
 import { localizeFoodUnit } from '../../utils/foodUnitLocalization';
@@ -49,24 +52,27 @@ import {
   confirmVariantOverwrite,
   equivalentsDiffer,
   hasFoodFormChanges,
-  invalidateFoodCaches,
   isBlankEquivalent,
   persistFoodEdits,
   persistFoodMetadataEdits,
   validateFoodForm,
 } from './persistence';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 
 type AdjustNutritionParams = Extract<
   FoodFormScreenProps['route']['params'],
   { mode: 'adjust-entry-nutrition' }
 >;
 
+/** Food form mode that adjusts a diary entry's nutrition and can save it back to the food. */
 export function AdjustNutritionMode({
   params,
   navigation,
+  routeKey,
 }: {
   params: AdjustNutritionParams;
   navigation: FoodFormScreenProps['navigation'];
+  routeKey: string;
 }) {
   const {
     initialValues,
@@ -78,7 +84,6 @@ export function AdjustNutritionMode({
     selectedUnitSelection,
   } = params;
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -86,10 +91,20 @@ export function AdjustNutritionMode({
   const { preferences } = usePreferences();
   const initialAutoScaleNutritionEnabled =
     preferences?.auto_scale_online_imports ?? false;
+  const carbDisplayBasis =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber'
+      ? ('excluding_fiber' as const)
+      : ('total' as const);
 
   const [pendingUnitSelection, setPendingUnitSelection] =
     useState<FoodUnitSelectionResult | null>(selectedUnitSelection ?? null);
-  const [currentVariantId, setCurrentVariantId] = useState(variantId);
+  const [currentVariantId, setCurrentVariantId] = useState(
+    variantId ??
+      (!foodId && selectedUnitSelection?.kind === 'existing'
+        ? selectedUnitSelection.variant.id
+        : undefined)
+  );
   // Allow saving a new variant even when no currentVariantId exists yet —
   // the user may be creating a variant for the first time from an unsaved entry.
   const canUpdateVariant = !!(foodId && customNutrients !== undefined);
@@ -121,10 +136,13 @@ export function AdjustNutritionMode({
     return all.filter((eq) => eq.id !== currentVariantId);
   }, [activeGroup, currentVariantId]);
 
-  const [equivalentDraft, setEquivalentDraft] = useState<EquivalentUnit[]>([]);
+  const initialEquivalents = !foodId ? params.initialEquivalents : undefined;
+  const [equivalentDraft, setEquivalentDraft] = useState<EquivalentUnit[]>(
+    () => initialEquivalents ?? []
+  );
   const [equivalentBaseline, setEquivalentBaseline] = useState<
     EquivalentUnit[]
-  >([]);
+  >(() => initialEquivalents ?? []);
 
   // Seed the editable equivalents from the current variant's siblings whenever
   // the source signature changes. Done during render (instead of in an effect)
@@ -132,7 +150,9 @@ export function AdjustNutritionMode({
   const seedKey = `${currentVariantId}|${otherSiblings
     .map((eq) => `${eq.id ?? ''}:${eq.serving_size}:${eq.serving_unit}`)
     .join(',')}`;
-  const [seededKey, setSeededKey] = useState<string | null>(null);
+  const [seededKey, setSeededKey] = useState<string | null>(
+    initialEquivalents ? seedKey : null
+  );
   if (seededKey !== seedKey) {
     setSeededKey(seedKey);
     setEquivalentDraft(otherSiblings);
@@ -157,47 +177,87 @@ export function AdjustNutritionMode({
     (
       data: FoodFormData,
       snapshot: FoodVariantDetail | undefined
-    ): Partial<FoodVariantDetail> => ({
-      calories: parseDecimalInput(data.calories) || 0,
-      protein: parseDecimalInput(data.protein) || 0,
-      carbs: parseDecimalInput(data.carbs) || 0,
-      fat: parseDecimalInput(data.fat) || 0,
-      dietary_fiber: parseOptional(data.fiber),
-      saturated_fat: parseOptional(data.saturatedFat),
-      sodium: parseOptional(data.sodium),
-      sugars: parseOptional(data.sugars),
-      trans_fat: parseOptional(data.transFat),
-      potassium: parseOptional(data.potassium),
-      calcium: parseOptional(data.calcium),
-      iron: parseOptional(data.iron),
-      cholesterol: parseOptional(data.cholesterol),
-      vitamin_a: parseOptional(data.vitaminA),
-      vitamin_c: parseOptional(data.vitaminC),
-      caffeine_mg: parseOptional(data.caffeineMg),
-      water_ml: parseOptional(data.waterMl),
-      alcohol_g: parseOptional(data.alcoholG),
-      polyunsaturated_fat: snapshot?.polyunsaturated_fat,
-      monounsaturated_fat: snapshot?.monounsaturated_fat,
-      glycemic_index: snapshot?.glycemic_index,
-      custom_nutrients:
-        currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
-    }),
-    [currentCustomNutrients]
+    ): Partial<FoodVariantDetail> => {
+      const fiber = parseOptional(data.fiber);
+      const enteredCarbs = parseDecimalInput(data.carbs) || 0;
+      const carbsUnchanged =
+        snapshot != null &&
+        enteredCarbs ===
+          toDisplayCarbs(
+            snapshot.carbs,
+            snapshot.dietary_fiber ?? 0,
+            carbDisplayBasis
+          ) &&
+        (fiber ?? undefined) === (snapshot.dietary_fiber ?? undefined);
+      return {
+        calories: parseDecimalInput(data.calories) || 0,
+        protein: parseDecimalInput(data.protein) || 0,
+        carbs: carbsUnchanged
+          ? snapshot.carbs
+          : toStoredTotalCarbs(enteredCarbs, fiber ?? 0, carbDisplayBasis),
+        fat: parseDecimalInput(data.fat) || 0,
+        dietary_fiber: fiber,
+        saturated_fat: parseOptional(data.saturatedFat),
+        sodium: parseOptional(data.sodium),
+        sugars: parseOptional(data.sugars),
+        trans_fat: parseOptional(data.transFat),
+        potassium: parseOptional(data.potassium),
+        calcium: parseOptional(data.calcium),
+        iron: parseOptional(data.iron),
+        cholesterol: parseOptional(data.cholesterol),
+        vitamin_a: parseOptional(data.vitaminA),
+        vitamin_c: parseOptional(data.vitaminC),
+        caffeine_mg: parseOptional(data.caffeineMg),
+        water_ml: parseOptional(data.waterMl),
+        alcohol_g: parseOptional(data.alcoholG),
+        added_sugars: parseOptional(data.addedSugars) ?? null,
+        polyunsaturated_fat: snapshot?.polyunsaturated_fat,
+        monounsaturated_fat: snapshot?.monounsaturated_fat,
+        glycemic_index: snapshot?.glycemic_index,
+        custom_nutrients:
+          currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
+      };
+    },
+    [carbDisplayBasis, currentCustomNutrients]
   );
 
   const handleUnitSelectionChange = useCallback(
     async (
       selection: FoodUnitSelectionResult
     ): Promise<FoodUnitSelectionResult> => {
+      if (
+        !foodId &&
+        (!pendingUnitSelection ||
+          selection.kind !== pendingUnitSelection.kind ||
+          selection.variant.id !== pendingUnitSelection.variant.id ||
+          servingVariantKey(selection.variant) !==
+            servingVariantKey(pendingUnitSelection.variant))
+      ) {
+        // A newly selected serving replaces the unsaved equivalent draft.
+        setEquivalentDraft([]);
+        setEquivalentBaseline([]);
+      }
       if (selection.kind === 'existing') {
         setPendingUnitSelection(selection);
-        setCurrentVariantId(selection.variant.id ?? variantId);
+        const nextId = selection.variant.id ?? variantId;
+        // Switching to another saved variant loads its custom nutrients, so the
+        // overwrite check and save compare against that variant, not the
+        // previous one.
+        if (nextId !== currentVariantId) {
+          setCurrentCustomNutrients(selection.variant.custom_nutrients ?? null);
+        }
+        setCurrentVariantId(nextId);
         return selection;
       }
       setPendingUnitSelection(selection);
+      // The draft carries the custom nutrients of the variant it was built
+      // from, scaled to its serving. Take them even when empty: a conversion
+      // can start from a variant with none, and keeping the previous values
+      // would save them next to nutrients scaled from another variant.
+      setCurrentCustomNutrients(selection.variant.custom_nutrients ?? {});
       return selection;
     },
-    [variantId]
+    [foodId, pendingUnitSelection, variantId, currentVariantId]
   );
 
   const isDraftSelection = pendingUnitSelection?.kind === 'draft';
@@ -247,11 +307,24 @@ export function AdjustNutritionMode({
       // this gate, every cross-unit estimate (AI or manual) would pollute the
       // user's saved-unit picker even when they didn't ask for it.
       if (draftSelection && foodId && updateFoodToggle) {
+        const storedCarbs = toStoredTotalCarbs(
+          parseDecimalInput(data.carbs) || 0,
+          parseOptional(data.fiber) ?? 0,
+          carbDisplayBasis
+        );
+        const persistenceData =
+          carbDisplayBasis === 'excluding_fiber'
+            ? { ...data, carbs: String(storedCarbs) }
+            : data;
         try {
           const createdVariant = await createVariant(
             buildCreateFoodVariantPayload(
               foodId,
-              buildVariantFromFormData(data, draftSelection)
+              buildVariantFromFormData(
+                persistenceData,
+                draftSelection,
+                currentCustomNutrients
+              )
             )
           );
           nextUnitSelection = {
@@ -278,9 +351,22 @@ export function AdjustNutritionMode({
       // "Save as new" creates but stays undefined when the variant was brand-new.
       const variantIdBeforeToggle = nextVariantId;
       let equivDiffVariantId = nextVariantId;
+      // Set when the user overwrites the selected variant's nutrition. Its
+      // equivalents must take the same values, or groupEquivalentVariants
+      // would split them from it.
+      let overwroteVariantNutrition = false;
 
       if (updateFoodToggle && canUpdateVariant) {
         try {
+          const storedCarbsForSave = toStoredTotalCarbs(
+            parseDecimalInput(data.carbs) || 0,
+            parseOptional(data.fiber) ?? 0,
+            carbDisplayBasis
+          );
+          const persistenceData =
+            carbDisplayBasis === 'excluding_fiber'
+              ? { ...data, carbs: String(storedCarbsForSave) }
+              : data;
           if (!nextVariantId && foodId) {
             // No saved variant exists for this food yet (e.g. entry was created
             // from an external search that stored nutrition inline). Create a new
@@ -288,7 +374,11 @@ export function AdjustNutritionMode({
             const createdVariant = await createVariant(
               buildCreateFoodVariantPayload(
                 foodId,
-                buildVariantFromFormData(data)
+                buildVariantFromFormData(
+                  persistenceData,
+                  null,
+                  currentCustomNutrients
+                )
               )
             );
             nextUnitSelection = { kind: 'existing', variant: createdVariant };
@@ -342,7 +432,10 @@ export function AdjustNutritionMode({
                 customNutrients: currentCustomNutrients,
                 data,
                 variantInitialValues: initialValues,
+                // The variant was just created with these values.
+                variantInitialCustomNutrients: currentCustomNutrients,
                 foodInitialValues: initialValues,
+                carbDisplayBasis,
               });
             }
           } else if (nextVariantId) {
@@ -354,24 +447,40 @@ export function AdjustNutritionMode({
                 ? pendingUnitSelection
                 : null;
             const variantValues = existingSelection
-              ? buildFormValuesFromVariant(existingSelection.variant)
+              ? buildFormValuesFromVariant(
+                  existingSelection.variant,
+                  carbDisplayBasis
+                )
               : null;
+            // Custom nutrients sit outside the form fields; a change to them
+            // alone still differs from the stored variant.
             const nutritionChanged = variantValues
-              ? hasFoodFormChanges(variantValues, data, FOOD_VARIANT_FIELDS)
+              ? hasFoodFormChanges(variantValues, data, FOOD_VARIANT_FIELDS) ||
+                (currentCustomNutrients != null &&
+                  !customNutrientsMatch(
+                    currentCustomNutrients,
+                    existingSelection?.variant.custom_nutrients
+                  ))
               : false;
 
             let saveVariantId = nextVariantId;
+            let savedAsNew = false;
             if (existingSelection && nutritionChanged && foodId) {
               const choice = await confirmVariantOverwrite(
                 `${formatServingSizeForDisplay(existingSelection.variant.serving_size)} ${localizeFoodUnit(existingSelection.variant.serving_unit, t)}`
               );
               if (choice === 'cancel') return;
+              overwroteVariantNutrition = choice === 'overwrite';
               if (choice === 'new') {
                 try {
                   const createdVariant = await createVariant(
                     buildCreateFoodVariantPayload(
                       foodId,
-                      buildVariantFromFormData(data, existingSelection)
+                      buildVariantFromFormData(
+                        persistenceData,
+                        existingSelection,
+                        currentCustomNutrients
+                      )
                     )
                   );
                   nextUnitSelection = {
@@ -380,8 +489,18 @@ export function AdjustNutritionMode({
                   };
                   saveVariantId = createdVariant.id;
                   equivDiffVariantId = createdVariant.id;
+                  savedAsNew = true;
                   setPendingUnitSelection(nextUnitSelection);
                   setCurrentVariantId(createdVariant.id);
+                  // The matching-row update below is skipped, so save name and
+                  // brand edits here.
+                  await persistFoodMetadataEdits({
+                    queryClient,
+                    foodId,
+                    data,
+                    initialValues,
+                  });
+                  invalidateFoodCaches(queryClient, foodId);
                   // New variant has no existing siblings — create draft equivalents
                   // directly rather than diffing against a stale snapshot.
                   const cleanEq = equivalentDraft.filter(
@@ -422,29 +541,40 @@ export function AdjustNutritionMode({
                   });
                   return;
                 }
-                // Fall through to persistFoodEdits with the new variant ID so the
-                // cache is populated with the correct nutrition values.
+                // The new variant already holds the edits. Skip the matching-row
+                // update below: the stale variants list still holds the original
+                // row with the same serving, which the user chose not to change.
               }
             }
 
             // Check whether the form's serving size/unit matches an existing DB
             // variant. If not, save as new directly — no dialog needed since the
             // user explicitly toggled save ON and the variant doesn't exist yet.
-            if (saveVariantId && foodId) {
+            if (saveVariantId && foodId && !savedAsNew) {
               const formServingSize = parseDecimalInput(data.servingSize) || 0;
               const formServingUnit = data.servingUnit || 'serving';
-              const matchingDbVariant = (variants ?? []).find(
+              const servingMatches = (variants ?? []).filter(
                 (v) =>
                   Number(v.serving_size) === formServingSize &&
                   v.serving_unit === formServingUnit
               );
+              // Prefer the selected variant when it matches, so another variant
+              // with the same serving is never updated in its place.
+              const matchingDbVariant =
+                servingMatches.find(
+                  (v) => v.id === existingSelection?.variant.id
+                ) ?? servingMatches[0];
 
               if (!matchingDbVariant) {
                 // No DB variant matches these serving values — create a new one.
                 const createdVariant = await createVariant(
                   buildCreateFoodVariantPayload(
                     foodId,
-                    buildVariantFromFormData(data, existingSelection)
+                    buildVariantFromFormData(
+                      persistenceData,
+                      existingSelection,
+                      currentCustomNutrients
+                    )
                   )
                 );
                 nextUnitSelection = {
@@ -458,8 +588,10 @@ export function AdjustNutritionMode({
                 invalidateFoodCaches(queryClient, foodId);
               } else {
                 // Matching variant exists — update it if nutrition changed.
-                const dbVariantValues =
-                  buildFormValuesFromVariant(matchingDbVariant);
+                const dbVariantValues = buildFormValuesFromVariant(
+                  matchingDbVariant,
+                  carbDisplayBasis
+                );
                 const saved = await persistFoodEdits({
                   queryClient,
                   foodId,
@@ -467,7 +599,10 @@ export function AdjustNutritionMode({
                   customNutrients: currentCustomNutrients,
                   data,
                   variantInitialValues: dbVariantValues,
+                  variantInitialCustomNutrients:
+                    matchingDbVariant.custom_nutrients,
                   foodInitialValues: initialValues,
+                  carbDisplayBasis,
                 });
                 if (!saved) {
                   invalidateFoodCaches(queryClient, foodId);
@@ -489,7 +624,8 @@ export function AdjustNutritionMode({
             equivDiffVariantId &&
             equivDiffVariantId === variantIdBeforeToggle &&
             variants &&
-            equivalentsDiffer(equivalentDraft, equivalentBaseline)
+            (overwroteVariantNutrition ||
+              equivalentsDiffer(equivalentDraft, equivalentBaseline))
           ) {
             const activeSnapshot = variants.find(
               (v) => v.id === equivDiffVariantId
@@ -593,6 +729,7 @@ export function AdjustNutritionMode({
   const submitRequestRef = useRef<(() => void) | null>(null);
 
   const header = useScreenHeader({
+    topInset: 'android-only',
     title: t('foodFormPersistence.adjustNutritionTitle', {
       defaultValue: 'Adjust Nutrition',
     }),
@@ -615,19 +752,24 @@ export function AdjustNutritionMode({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <FoodForm
         onSubmit={handleSubmit}
         submitRequestRef={submitRequestRef}
         initialValues={initialValues}
+        nutritionLabelScan={params.pendingNutritionLabelScan}
         submitLabel={SAVE_LABEL}
         isSubmitting={isSubmitting}
         hideSubmitButton={usesNativeHeader}
+        headerChildren={
+          <ScanNutritionLabelButton
+            navigation={navigation}
+            returnKey={routeKey}
+            disabled={isSubmitting}
+          />
+        }
         showAutoScaleNutrition
         initialAutoScaleNutritionEnabled={initialAutoScaleNutritionEnabled}
         unitSelector={

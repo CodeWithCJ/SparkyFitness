@@ -16,7 +16,11 @@ import reportRepository from '../models/reportRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import userRepository from '../models/userRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import { getCompare, loadMetricDays } from '../services/compareService.js';
+import {
+  getCompare,
+  loadFoodNutrientDays,
+  loadMetricDays,
+} from '../services/compareService.js';
 
 vi.mock('../models/compareRepository.js');
 vi.mock('../models/reportRepository.js');
@@ -450,6 +454,49 @@ describe('loadMetricDays: food, mood and body', () => {
     expect(
       await loadMetricDays(USER, 'steps', '2026-06-01', '2026-06-02', CTX)
     ).toEqual({ '2026-06-01': 9000 });
+  });
+});
+
+describe('loadFoodNutrientDays', () => {
+  it('reads the aliased fibre and sugar totals, and leaves out a day with no food logged', async () => {
+    vi.mocked(compareRepository.getFoodLoggedDays).mockResolvedValue([
+      '2026-06-01',
+    ]);
+    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
+      { entry_date: '2026-06-01', fiber: 28, sugar: 40, sodium: 2100 },
+      { entry_date: '2026-06-02', fiber: 12, sugar: 10, sodium: 900 },
+    ]);
+    const range = ['2026-06-01', '2026-06-02'] as const;
+
+    // The range query names these two `fiber` and `sugar`, not by their column.
+    expect(await loadFoodNutrientDays(USER, 'dietary_fiber', ...range)).toEqual(
+      { '2026-06-01': 28 }
+    );
+    expect(await loadFoodNutrientDays(USER, 'sugars', ...range)).toEqual({
+      '2026-06-01': 40,
+    });
+    expect(await loadFoodNutrientDays(USER, 'sodium', ...range)).toEqual({
+      '2026-06-01': 2100,
+    });
+  });
+});
+
+describe('loadMetricDays vo2Max', () => {
+  it('keeps days with a real reading and leaves the rest missing', async () => {
+    vi.mocked(compareRepository.getVo2MaxDays).mockResolvedValue([
+      { day: '2026-06-01', vo2Max: 46.5 },
+      { day: '2026-06-02', vo2Max: null },
+      { day: '2026-06-05', vo2Max: 47 },
+    ]);
+
+    expect(
+      await loadMetricDays(USER, 'vo2Max', '2026-06-01', '2026-06-05', CTX)
+    ).toEqual({ '2026-06-01': 46.5, '2026-06-05': 47 });
+    expect(compareRepository.getVo2MaxDays).toHaveBeenCalledWith(
+      USER,
+      '2026-06-01',
+      '2026-06-05'
+    );
   });
 });
 

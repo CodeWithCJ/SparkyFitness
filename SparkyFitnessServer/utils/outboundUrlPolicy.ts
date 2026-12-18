@@ -371,8 +371,10 @@ export function forNativeFetch(dispatcher: Dispatcher): Dispatcher {
   return new Dispatcher1Wrapper(dispatcher);
 }
 
-export function createGuardedFetch(policy: AiNetworkPolicy): typeof fetch {
-  const dispatcher = forNativeFetch(sharedGuardedDispatcher(policy));
+function guardedFetchOver(
+  policy: AiNetworkPolicy,
+  dispatcher: Dispatcher
+): typeof fetch {
   return ((input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       input instanceof Request
@@ -390,6 +392,35 @@ export function createGuardedFetch(policy: AiNetworkPolicy): typeof fetch {
       dispatcher,
     } as RequestInit & { dispatcher: unknown });
   }) as typeof fetch;
+}
+
+export function createGuardedFetch(policy: AiNetworkPolicy): typeof fetch {
+  return guardedFetchOver(
+    policy,
+    forNativeFetch(sharedGuardedDispatcher(policy))
+  );
+}
+
+/**
+ * A guarded fetch whose response-header and body waits last `waitMs` instead
+ * of undici's 300 s default, for a request a person allowed more time. It
+ * needs its own dispatcher, so connections are not reused across requests;
+ * call `close` when the request is done.
+ */
+export function createGuardedFetchWithWait(
+  policy: AiNetworkPolicy,
+  waitMs: number
+): { fetch: typeof fetch; close: () => void } {
+  const agent = createGuardedDispatcher(policy, {
+    headersTimeout: waitMs,
+    bodyTimeout: waitMs,
+  });
+  return {
+    fetch: guardedFetchOver(policy, forNativeFetch(agent)),
+    close: () => {
+      void agent.destroy();
+    },
+  };
 }
 
 export function isOutboundUrlBlockedError(error: unknown): boolean {

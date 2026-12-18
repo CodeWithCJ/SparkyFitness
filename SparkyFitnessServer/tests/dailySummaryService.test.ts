@@ -204,6 +204,14 @@ describe('dailySummaryService', () => {
       use_external_bmr: false,
       include_bmr_in_net_calories: false,
       adjust_macros_with_exercise: false,
+      auto_update_macros_with_weigh_in: false,
+      calorie_cycling_mode: 'off',
+      calorie_cycling_offsets: [0, 0, 0, 0, 0, 0, 0],
+      exercise_macro_split_mode: 'goal',
+      exercise_macro_split: [0, 100, 0],
+      breastfeeding_mode: 'off',
+      breastfeeding_baby_birth_date: null,
+      breastfeeding_kcal_override: null,
     };
     vi.mocked(
       calorieRuleHistoryRepository.getCalorieRuleHistory
@@ -245,6 +253,41 @@ describe('dailySummaryService', () => {
       'male',
       18.5
     );
+  });
+
+  test('keeps the breastfeeding settings from someone else (#1929)', async () => {
+    vi.mocked(
+      calorieRuleHistoryRepository.getCalorieRuleHistory
+    ).mockResolvedValue([
+      {
+        ...CALORIE_RULE_DEFAULTS,
+        effective_date: '-infinity',
+        breastfeeding_mode: 'exclusive',
+        breastfeeding_baby_birth_date: '2024-05-01',
+      },
+    ]);
+
+    const other = await getDailySummary({
+      actorUserId,
+      targetUserId,
+      date,
+      includeCheckin: true,
+    });
+    expect(JSON.stringify(other)).not.toContain('2024-05-01');
+    expect(other.calorieInputs.rules.breastfeeding_mode).toBe('off');
+
+    const own = await getDailySummary({
+      actorUserId: targetUserId,
+      targetUserId,
+      date,
+      includeCheckin: true,
+    });
+    expect(own.calorieInputs.rules.breastfeeding_baby_birth_date).toBe(
+      '2024-05-01'
+    );
+    vi.mocked(
+      calorieRuleHistoryRepository.getCalorieRuleHistory
+    ).mockResolvedValue([]);
   });
 
   test('reports the defaults when there are no preferences or check-ins', async () => {
@@ -674,6 +717,57 @@ describe('dailySummaryService', () => {
         fat: 67,
         water_goal_ml: 2800,
       });
+    });
+  });
+
+  describe('calorieCycling', () => {
+    test('passes the day of calorie cycling through, and leaves it out when off', async () => {
+      const cycling = {
+        status: 'active',
+        baseTarget: 2000,
+        target: 2161,
+        delta: 161,
+        dayType: 'high',
+        floor: 1500,
+        clampedToFloor: false,
+      };
+      vi.mocked(goalService.getUserGoals).mockImplementation(
+        (_userId, _date, _endDate, adjust) =>
+          Promise.resolve(
+            adjust
+              ? {
+                  calories: 2161,
+                  protein: 150,
+                  carbs: 240,
+                  fat: 67,
+                  calorie_cycling: cycling,
+                }
+              : { calories: 2000, protein: 150, carbs: 200, fat: 67 }
+          )
+      );
+
+      const result = await getDailySummary({
+        actorUserId,
+        targetUserId,
+        date,
+        includeCheckin: true,
+      });
+      expect(result.calorieCycling).toEqual(cycling);
+      expect(result.adjustedGoals?.calories).toBe(2161);
+
+      vi.mocked(goalService.getUserGoals).mockResolvedValue({
+        calories: 2000,
+        protein: 150,
+        carbs: 200,
+        fat: 67,
+      });
+      const off = await getDailySummary({
+        actorUserId,
+        targetUserId,
+        date,
+        includeCheckin: true,
+      });
+      expect(off).not.toHaveProperty('calorieCycling');
     });
   });
 });

@@ -1,6 +1,8 @@
 // pages/Exercises/AddCustomExerciseForm.tsx
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import ExerciseLoadConventionField from './ExerciseLoadConventionField';
+import BodyweightPercentageField from './BodyweightPercentageField';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -26,8 +28,11 @@ import {
   resolveCanonicalOrCustomMuscle,
   resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
+import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
 import { TagInput } from '@/components/ui/TagInput';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
 
 interface AddCustomExerciseFormProps {
   form: ReturnType<typeof useAddCustomExerciseForm>;
@@ -37,6 +42,7 @@ export default function AddCustomExerciseForm({
   form,
 }: AddCustomExerciseFormProps) {
   const { t } = useTranslation();
+  const { energyUnit, getEnergyUnitString } = usePreferences();
   const {
     newExerciseName,
     setNewExerciseName,
@@ -44,6 +50,12 @@ export default function AddCustomExerciseForm({
     setNewExerciseCategory,
     newExerciseModality,
     setNewExerciseModality,
+    newExerciseHealthActivityType,
+    setNewExerciseHealthActivityType,
+    newExerciseLoadConvention,
+    setNewExerciseLoadConvention,
+    newExerciseBodyweightPercentage,
+    setNewExerciseBodyweightPercentage,
     newExerciseCalories,
     manualCaloriesPerHour,
     setManualCaloriesPerHour,
@@ -142,23 +154,73 @@ export default function AddCustomExerciseForm({
         </Select>
       </div>
 
+      {/* Health activity type (#1750) */}
+      <div className="grid grid-cols-4 items-start gap-4">
+        <Label htmlFor="health-activity-type" className="text-right pt-2">
+          {t(
+            'exercise.addExerciseDialog.healthActivityTypeLabel',
+            'Health activity type'
+          )}
+        </Label>
+        <div className="col-span-3 space-y-1">
+          <HealthActivityTypeSelect
+            id="health-activity-type"
+            value={newExerciseHealthActivityType}
+            onChange={setNewExerciseHealthActivityType}
+            exercise={{
+              name: newExerciseName,
+              category: newExerciseCategory,
+              modality: newExerciseModality,
+            }}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'exercise.addExerciseDialog.healthActivityTypeHint',
+              'Used when the mobile app writes your workouts to Apple Health or Health Connect.'
+            )}
+          </p>
+        </div>
+      </div>
+      <ExerciseLoadConventionField
+        id="load-convention"
+        modality={newExerciseModality}
+        value={newExerciseLoadConvention}
+        onChange={setNewExerciseLoadConvention}
+      />
+      <BodyweightPercentageField
+        id="bodyweight-percentage"
+        modality={newExerciseModality}
+        value={newExerciseBodyweightPercentage}
+        onChange={setNewExerciseBodyweightPercentage}
+        layout="row"
+      />
+
       {/* Calories */}
       <div className="grid grid-cols-4 items-center gap-4">
         <Label htmlFor="calories" className="text-right">
           {t(
-            'exercise.addExerciseDialog.caloriesPerHourLabel',
-            'Calories/Hour'
+            'exercise.addExerciseDialog.caloriesPerHourWithUnit',
+            'Calories/Hour ({{unit}})',
+            { unit: getEnergyUnitString(energyUnit) }
           )}
         </Label>
         <Input
           id="calories"
           type="number"
-          value={
+          value={shownEnergyInput(
             manualCaloriesPerHour !== undefined
-              ? manualCaloriesPerHour.toString()
-              : newExerciseCalories.toString()
-          }
-          onChange={(e) => setManualCaloriesPerHour(Number(e.target.value))}
+              ? manualCaloriesPerHour
+              : newExerciseCalories,
+            energyUnit
+          ).toString()}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setManualCaloriesPerHour(
+              raw === ''
+                ? undefined
+                : Number(kcalFromEnergyInput(Number(raw), energyUnit))
+            );
+          }}
           placeholder={t(
             'exercises.addCustomExerciseForm.calculated300',
             'Calculated: 300'
@@ -167,9 +229,15 @@ export default function AddCustomExerciseForm({
         />
         <p className="col-span-4 text-xs text-muted-foreground">
           {t(
-            'exercise.addExerciseDialog.caloriesPerHourHint',
-            'Leave blank to use system calculated calories per hour ({{newExerciseCalories}} cal/hour).',
-            { newExerciseCalories }
+            'exercise.addExerciseDialog.caloriesPerHourHintWithUnit',
+            'Leave blank to use system calculated calories per hour ({{newExerciseCalories}} {{unit}}/hour).',
+            {
+              newExerciseCalories: shownEnergyInput(
+                newExerciseCalories,
+                energyUnit
+              ),
+              unit: getEnergyUnitString(energyUnit),
+            }
           )}
         </p>
       </div>

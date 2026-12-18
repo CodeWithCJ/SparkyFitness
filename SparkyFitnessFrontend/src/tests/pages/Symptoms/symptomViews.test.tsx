@@ -373,6 +373,25 @@ describe('SymptomHistoryList', () => {
     expect(screen.getByText('Cycle')).toBeInTheDocument();
   });
 
+  it('shows the Bristol type when one was recorded, and nothing when not (#3799)', () => {
+    render(
+      <SymptomHistoryList
+        loading={false}
+        onOpen={jest.fn()}
+        entries={[
+          makeEntry({
+            id: 'with',
+            symptom_name_snapshot: 'Bowel movement',
+            bristol_type: 4,
+          }),
+          makeEntry({ id: 'without', symptom_name_snapshot: 'Nausea' }),
+        ]}
+      />
+    );
+    expect(screen.getByText('Bristol T4')).toBeInTheDocument();
+    expect(screen.getAllByText(/Bristol T/)).toHaveLength(1);
+  });
+
   it('lists places and up to two triggers, and opens an entry on click', () => {
     const onOpen = jest.fn();
     const entry = makeEntry({
@@ -624,6 +643,18 @@ describe('EpisodeDetailDialog', () => {
       />
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('shows the Bristol type in the entry detail without opening edit (#3799)', () => {
+    render(
+      <EpisodeDetailDialog
+        entry={{ ...timelineEntry, bristol_type: 6 }}
+        meds={[]}
+        onClose={jest.fn()}
+        onEdit={jest.fn()}
+      />
+    );
+    expect(screen.getByText('Bristol T6')).toBeInTheDocument();
   });
 
   it('shows the effect on the day as a band below the chart', () => {

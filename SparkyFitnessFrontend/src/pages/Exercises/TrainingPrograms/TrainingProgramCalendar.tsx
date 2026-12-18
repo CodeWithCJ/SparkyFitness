@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Watch } from 'lucide-react';
 import {
   catchUpFor,
   daysBetween,
@@ -18,6 +19,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import {
+  useGarminLinked,
+  usePushRunWeekToGarminMutation,
+} from '@/hooks/Integrations/useGarminWorkoutPush';
+import { useGarminProgramSentThrough } from '@/hooks/Integrations/useGarminProgramSent';
 import {
   formatDayLabel,
   weekdayLabel,
@@ -61,6 +67,9 @@ const TrainingProgramCalendar = ({
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(today);
   const [showAll, setShowAll] = useState(false);
+  const garminLinked = useGarminLinked(true);
+  const sendProgram = usePushRunWeekToGarminMutation('program');
+  const sentThrough = useGarminProgramSentThrough();
 
   const schedule = useMemo(
     () => ({
@@ -287,6 +296,52 @@ const TrainingProgramCalendar = ({
                 'A workout you miss is not skipped: the dates after it move along.'
               )}
             </p>
+            {garminLinked ? (
+              <div
+                className="flex flex-wrap items-center gap-2 pt-1"
+                data-testid="training-program-send-garmin"
+              >
+                {sentThrough ? (
+                  <p
+                    className="w-full text-xs text-muted-foreground"
+                    data-testid="training-program-sent-through"
+                  >
+                    {t(
+                      'trainingPrograms.calendar.sentThrough',
+                      'Sent to Garmin through {{date}}. Sending again replaces them.',
+                      { date: dayText(sentThrough, 'short') }
+                    )}
+                  </p>
+                ) : null}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={sendProgram.isPending}
+                  onClick={() => sendProgram.mutate(false)}
+                >
+                  <Watch className="mr-1.5 h-3.5 w-3.5" />
+                  {t(
+                    'trainingPrograms.calendar.sendAllToGarmin',
+                    'Send all to Garmin'
+                  )}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={sendProgram.isPending}
+                  title={t(
+                    'trainingPrograms.banner.sendTreadmillHint',
+                    'Leaves pace targets off and keeps heart-rate targets. Indoors the watch estimates pace from its accelerometer, which is rough until it has calibrated on a few outdoor runs, and less accurate if you hold the handrails.'
+                  )}
+                  onClick={() => sendProgram.mutate(true)}
+                >
+                  {t(
+                    'trainingPrograms.calendar.sendAllToGarminTreadmill',
+                    'Send all indoor runs to Garmin'
+                  )}
+                </Button>
+              </div>
+            ) : null}
           </div>
         )}
 

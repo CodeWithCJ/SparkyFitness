@@ -20,6 +20,87 @@ jest.mock('../../../src/services/LogService', () => ({
 }));
 
 describe('transformHealthRecords', () => {
+  describe('Apple Health medications', () => {
+    const config = {
+      recordType: 'MedicationSync',
+      unit: 'dose',
+      type: 'medication',
+    };
+
+    test('maps a medication and a dose into two payloads', () => {
+      const result = transformHealthRecords(
+        [
+          {
+            kind: 'medication',
+            source_id: 'concept-1',
+            name: 'Metformin 500 MG Oral Tablet',
+            nickname: 'Metformin',
+            general_form: 'tablet',
+            rxnorm_rxcui: '861007',
+            has_schedule: true,
+            is_archived: false,
+          },
+          {
+            kind: 'dose',
+            source_id: 'dose-1',
+            medication_source_id: 'concept-1',
+            medication_name: 'Metformin',
+            log_status: 'taken',
+            schedule_type: 'scheduled',
+            scheduled_for: '2026-12-13T08:00:00.000Z',
+            taken_at: '2026-12-13T08:03:00.000Z',
+            dose_quantity: 1,
+            dose_unit: 'tablet',
+            timestamp: '2026-12-13T08:00:00.000Z',
+            record_timezone: 'Europe/Berlin',
+          },
+        ],
+        config
+      );
+
+      expect(result).toHaveLength(2);
+      expect(result[0]).toMatchObject({
+        type: 'Medication',
+        source: 'apple_health',
+        source_id: 'concept-1',
+        name: 'Metformin 500 MG Oral Tablet',
+        nickname: 'Metformin',
+        general_form: 'tablet',
+        rxnorm_rxcui: '861007',
+        has_schedule: true,
+        is_archived: false,
+      });
+      expect(result[1]).toEqual({
+        type: 'MedicationDose',
+        source: 'apple_health',
+        source_id: 'dose-1',
+        medication_source_id: 'concept-1',
+        medication_name: 'Metformin',
+        log_status: 'taken',
+        schedule_type: 'scheduled',
+        scheduled_for: '2026-12-13T08:00:00.000Z',
+        taken_at: '2026-12-13T08:03:00.000Z',
+        dose_quantity: 1,
+        dose_unit: 'tablet',
+        timestamp: '2026-12-13T08:00:00.000Z',
+        record_timezone: 'Europe/Berlin',
+      });
+    });
+
+    test('drops a dose without a taken time', () => {
+      const result = transformHealthRecords(
+        [
+          {
+            kind: 'dose',
+            source_id: 'dose-1',
+            medication_source_id: 'concept-1',
+          },
+        ],
+        config
+      );
+      expect(result).toEqual([]);
+    });
+  });
   describe('basic validation', () => {
     test('returns empty array for empty array input', () => {
       expect(
@@ -377,6 +458,79 @@ describe('transformHealthRecords', () => {
     });
   });
 
+  describe('SleepingWristTemperature records', () => {
+    const config = {
+      recordType: 'SleepingWristTemperature',
+      unit: 'celsius',
+      type: 'skin_temperature',
+    };
+
+    test('keys the reading to the sample end, the wake day', () => {
+      const result = transformHealthRecords(
+        [
+          {
+            time: atLocalTime('2024-01-14', '23:30'),
+            endTime: atLocalTime('2024-01-15', '07:00'),
+            temperature: { inCelsius: 35.2 },
+          },
+        ],
+        config
+      ) as TransformedRecord[];
+
+      expect(result).toHaveLength(1);
+      expect(result[0].value).toBe(35.2);
+      expect(result[0].date).toBe('2024-01-15');
+      expect(result[0].type).toBe('skin_temperature');
+      expect(result[0].timestamp).toBe(
+        new Date(atLocalTime('2024-01-15', '07:00')).toISOString()
+      );
+    });
+
+    test('tags the reading as wrist and dates it on the recorded clock', () => {
+      const result = transformHealthRecords(
+        [
+          {
+            // 05:30 UTC is still the 14th in Los Angeles.
+            time: '2024-01-14T22:00:00.000Z',
+            endTime: '2024-01-15T05:30:00.000Z',
+            temperature: { inCelsius: 35.2 },
+            metadata: { HKTimeZone: 'America/Los_Angeles' },
+          },
+        ],
+        config
+      ) as TransformedRecord[];
+
+      expect(result).toHaveLength(1);
+      expect(result[0].site).toBe('wrist');
+      expect(result[0].date).toBe('2024-01-14');
+      expect(result[0].record_timezone).toBe('America/Los_Angeles');
+    });
+
+    test('falls back to the start time when there is no end', () => {
+      const result = transformHealthRecords(
+        [
+          {
+            time: atLocalTime('2024-01-15', '03:00'),
+            temperature: { inCelsius: 35.2 },
+          },
+        ],
+        config
+      ) as TransformedRecord[];
+
+      expect(result).toHaveLength(1);
+      expect(result[0].date).toBe('2024-01-15');
+    });
+
+    test('skips a record with no temperature', () => {
+      expect(
+        transformHealthRecords(
+          [{ time: atLocalTime('2024-01-15', '03:00') }],
+          config
+        )
+      ).toHaveLength(0);
+    });
+  });
+
   describe('percentage conversions (decimal to percentage)', () => {
     test('BloodAlcoholContent multiplies decimal by 100', () => {
       const records = [{ startTime: '2024-01-15T08:00:00Z', value: 0.08 }];
@@ -502,6 +656,28 @@ describe('transformHealthRecords', () => {
           activityType: 37,
           duration: 3600,
           metadata: { SparkyFitnessSessionId: 'session-abc' },
+        },
+      ];
+      const result = transformHealthRecords(records, {
+        recordType: 'Workout',
+        unit: '',
+        type: 'workout',
+      });
+
+      expect(result).toHaveLength(0);
+    });
+
+    test('skips a workout exercise write-back saved from the diary', () => {
+      // #1750: the diary session it came from is already in Sparky.
+      const records = [
+        {
+          startTime: '2024-01-15T08:00:00Z',
+          endTime: '2024-01-15T08:30:00Z',
+          activityType: 52,
+          duration: 1800,
+          metadata: {
+            SparkyExerciseWriteback: 'sparky-exercise-individual-e1',
+          },
         },
       ];
       const result = transformHealthRecords(records, {
@@ -1235,6 +1411,27 @@ describe('own-app exclusion (writeback feedback-loop guard)', () => {
     });
     expect(result).toHaveLength(1);
   });
+
+  test('transforms deleted Hydration records to deletion entries', () => {
+    const records = [
+      {
+        deleted: true,
+        uuid: 'sample-deleted-uuid-1',
+      },
+    ];
+    const result = transformHealthRecords(records, {
+      recordType: 'Hydration',
+      unit: 'ml',
+      type: 'water',
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual({
+      type: 'water',
+      deleted: true,
+      source_id: 'sample-deleted-uuid-1',
+      source: 'HealthKit',
+    });
+  });
 });
 
 describe('mapDietarySample (dietary reverse mapper)', () => {
@@ -1593,6 +1790,71 @@ describe('MindfulnessSession records', () => {
         metric
       );
       expect(result).toHaveLength(0);
+    } finally {
+      setOwnBundleId(null);
+    }
+  });
+});
+
+describe('Toothbrushing records', () => {
+  const metric = {
+    recordType: 'Toothbrushing',
+    unit: 'min',
+    type: 'toothbrushing',
+  };
+  const base = {
+    uuid: 'hk-brush-1',
+    startTime: '2024-01-15T08:00:00Z',
+    endTime: '2024-01-15T08:02:10Z',
+    metadata: { HKTimeZone: 'America/New_York' },
+  };
+
+  test('maps a brush to Toothbrushing keyed by its uuid, with the duration from its times', () => {
+    const [brush] = transformHealthRecords([base], metric) as unknown as {
+      type: string;
+      source_id: string;
+      duration_seconds: number;
+      startTime: string;
+      endTime: string;
+    }[];
+    expect(brush).toMatchObject({
+      type: 'Toothbrushing',
+      source: 'HealthKit',
+      source_id: 'hk-brush-1',
+      startTime: '2024-01-15T08:00:00.000Z',
+      endTime: '2024-01-15T08:02:10.000Z',
+      duration_seconds: 130,
+    });
+  });
+
+  test('synthesizes a deterministic source_id when uuid is missing and skips when end is before start', () => {
+    expect(
+      transformHealthRecords([{ ...base, uuid: undefined }], metric)
+    ).toMatchObject([
+      {
+        type: 'Toothbrushing',
+        source: 'HealthKit',
+        source_id: 'hk-toothbrushing-2024-01-15T08:00:00.000Z',
+        duration_seconds: 130,
+      },
+    ]);
+    expect(
+      transformHealthRecords(
+        [{ ...base, endTime: '2024-01-15T07:59:00Z' }],
+        metric
+      )
+    ).toEqual([]);
+  });
+
+  test('skips brushes this app wrote to Apple Health', () => {
+    setOwnBundleId('com.sparky.app');
+    try {
+      expect(
+        transformHealthRecords(
+          [{ ...base, sourceBundleId: 'com.sparky.app' }],
+          metric
+        )
+      ).toEqual([]);
     } finally {
       setOwnBundleId(null);
     }

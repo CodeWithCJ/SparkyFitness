@@ -5,10 +5,18 @@ import { describeError, isInternalError } from '../utils/errors.js';
 
 const unavailableRetryAfterSeconds = 5;
 
-const labConstraintMessages: Record<string, string> = {
+const amountsMessage =
+  'Nutrients, serving sizes and quantities must be finite and non-negative';
+
+const checkConstraintMessages: Record<string, string> = {
   lab_markers_ref_range_check: 'ref_range_low must not exceed ref_range_high',
   lab_results_ref_range_check: 'ref_range_low must not exceed ref_range_high',
   lab_results_value_check: 'Provide value_numeric or value_text',
+  immunizations_due_after_given_check:
+    'next_due_on must not be before administered_on',
+  food_variants_amounts_finite_nonnegative: amountsMessage,
+  food_entries_amounts_finite_nonnegative: amountsMessage,
+  meal_foods_amounts_finite_nonnegative: amountsMessage,
 };
 
 interface ErrorFields {
@@ -90,13 +98,14 @@ const errorHandler = (
         } else if (
           error.code === '23514' &&
           typeof error.constraint === 'string' &&
-          error.constraint in labConstraintMessages
+          error.constraint in checkConstraintMessages
         ) {
           // A partial update can leave a lab value or reference bound in a
           // state only the database sees, such as a new bound on the wrong
-          // side of the stored one.
+          // side of the stored one; diary and sync writers store nutrients
+          // without the food sanitizers.
           statusCode = 400;
-          message = labConstraintMessages[error.constraint];
+          message = checkConstraintMessages[error.constraint];
         } else if (
           statusCode >= 500 &&
           process.env.NODE_ENV !== 'development' &&

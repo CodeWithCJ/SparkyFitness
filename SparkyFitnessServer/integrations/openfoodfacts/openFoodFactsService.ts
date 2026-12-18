@@ -9,6 +9,9 @@ import { log } from '../../config/logging.js';
 import {
   normalizeNutrientUnit,
   alcoholGramsForServing,
+  isUkEuOpenFoodFactsProduct,
+  toStoredTotalCarbs,
+  type NutriScoreCategory,
 } from '@workspace/shared';
 import package$0 from '../../package.json' with { type: 'json' };
 import { PARTIAL_SERVING_DATA } from '../../utils/foodRanking.js';
@@ -84,8 +87,11 @@ const OFF_FIELDS = [
   'serving_quantity_unit',
   'product_quantity_unit',
   'nutriments',
+  'countries_tags',
   'allergens_tags',
   'traces_tags',
+  'nutriscore_grade',
+  'categories_tags',
   // Product photos: front image preferred, plain image_url as fallback.
   'image_front_url',
   'image_url',
@@ -107,13 +113,9 @@ const OFF_CORE_NUTRIENT_SERVING_KEYS = [
   'carbohydrates_serving',
   'fat_serving',
 ] as const;
-const OFF_CORE_NUTRIENT_100G_SEARCH_CLAUSE = `(${OFF_CORE_NUTRIENT_100G_KEYS.map(
-  (key) => `nutriments.${key}:*`
-).join(' OR ')})`;
-const OFF_CORE_NUTRIENT_SERVING_SEARCH_CLAUSE = `(${OFF_CORE_NUTRIENT_SERVING_KEYS.map(
-  (key) => `nutriments.${key}:*`
-).join(' OR ')})`;
-const OFF_CORE_NUTRITION_SEARCH_CLAUSE = `(${OFF_CORE_NUTRIENT_100G_SEARCH_CLAUSE} OR (serving_quantity:[0.000001 TO *] AND ${OFF_CORE_NUTRIENT_SERVING_SEARCH_CLAUSE}))`;
+// Search-a-licious rejects the whole query when it names a field missing from
+// its index; the exact per-document rule runs in hasUsableOffCoreNutrition
+// after hydration (#3905).
 const LEGACY_SEARCH_BATCH_SIZE = 100;
 const LEGACY_SEARCH_MAX_BATCHES = 10;
 
@@ -124,7 +126,8 @@ interface OffProduct {
   brands?: string;
   code?: string;
   serving_size?: string;
-  serving_quantity?: number;
+  // OFF sometimes sends it as text ("28"); read it with parseOffNumber.
+  serving_quantity?: number | string;
   serving_quantity_unit?: string;
   product_quantity_unit?: string;
   nutriments?: Record<string, unknown>;
@@ -132,6 +135,8 @@ interface OffProduct {
   traces_tags?: string[];
   image_front_url?: string;
   image_url?: string;
+  nutriscore_grade?: string;
+  categories_tags?: string[];
   [key: string]: unknown;
 }
 
@@ -228,13 +233,16 @@ function hitSearchTokens(hit: SearchALiciousHit, language: string): string[] {
     ? hit.brands.join(' ')
     : hit.brands || '';
   const localizedName = hit[`product_name_${language}`];
+  // Decoded like the imported name, so "&amp;" doesn't add an "amp" token.
   return normalizeSearchText(
-    [
-      brand,
-      typeof localizedName === 'string' ? localizedName : '',
-      hit.product_name || '',
-      hit.product_name_en || '',
-    ].join(' ')
+    decodeHtmlEntities(
+      [
+        brand,
+        typeof localizedName === 'string' ? localizedName : '',
+        hit.product_name || '',
+        hit.product_name_en || '',
+      ].join(' ')
+    )
   )
     .split(' ')
     .filter(Boolean);
@@ -401,8 +409,20 @@ function offCodeAliases(code: string): string[] {
 
 /** Converts a Search-a-licious hit into the Product Opener product shape. */
 function productFromSearchHit(hit: SearchALiciousHit): OffProduct {
+  const rawCountries = (hit as { countries?: unknown }).countries;
+  const countriesTags =
+    hit.countries_tags ??
+    (Array.isArray(rawCountries)
+      ? rawCountries.filter((c): c is string => typeof c === 'string')
+      : typeof rawCountries === 'string'
+        ? rawCountries
+            .split(',')
+            .map((c) => c.trim())
+            .filter(Boolean)
+        : undefined);
   return {
     ...hit,
+    ...(countriesTags ? { countries_tags: countriesTags } : {}),
     brands: Array.isArray(hit.brands) ? hit.brands.join(', ') : hit.brands,
   };
 }
@@ -465,7 +485,10 @@ async function hydrateSearchHits(
     // Search-a-licious already returned complete product records. Hydration is
     // only a freshness improvement, so a separate Product Opener outage must
     // not turn a successful search into an error or a rate-limited fan-out.
-    log('warn', 'OpenFoodFacts bulk hydration unavailable:', error);
+    log(
+      'warn',
+      `OpenFoodFacts bulk hydration unavailable: ${error instanceof Error ? error.message : String(error)}`
+    );
   }
 
   const productsByCode = new Map(
@@ -548,10 +571,11 @@ async function requestSearchALicious(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        // Search-a-licious treats adjacent free-text and field clauses as
-        // required terms. Grouping the free text itself (or inserting AND
-        // after a multi-word phrase) currently yields an empty result set.
-        q: `${text} ${OFF_CORE_NUTRITION_SEARCH_CLAUSE}`,
+        // Do not pre-filter by index nutriments (#3905): many valid products
+        // (especially non-US catalogues) lack nutriments in Search-a-licious
+        // but carry complete nutrition on Product Opener. Post-hydration
+        // hasUsableOffCoreNutrition enforces the nutrition requirement.
+        q: text,
         page,
         page_size: pageSize,
         boost_phrase: true,
@@ -628,6 +652,30 @@ async function searchBrandHits(
   return [];
 }
 
+/**
+ * True for Open Food Facts' own sites: the default world site and the country
+ * and language ones (au., fr., uk. ...). They share one database, and their
+ * legacy /cgi/search.pl full-text search now answers HTTP 503, so they must use
+ * Search-a-licious like the default does. Barcode and product reads still go to
+ * the chosen site. Anything else is treated as a self-hosted Product Opener.
+ */
+function isPublicOpenFoodFactsHost(baseUrl: string): boolean {
+  if (
+    baseUrl.replace(/\/+$/, '') === DEFAULT_OFF_BASE_URL.replace(/\/+$/, '')
+  ) {
+    return true;
+  }
+  try {
+    const { hostname } = new URL(baseUrl);
+    return (
+      hostname === 'openfoodfacts.org' ||
+      hostname.endsWith('.openfoodfacts.org')
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function searchOpenFoodFacts(
   query: string,
   page = 1,
@@ -660,9 +708,7 @@ async function searchOpenFoodFacts(
     // Search-a-licious is Open Food Facts' relevance-ranked full-text search
     // API. Custom/self-hosted Product Opener instances do not necessarily run
     // it, so preserve their legacy local search endpoint.
-    const isPublicOpenFoodFacts =
-      baseUrl.replace(/\/+$/, '') === DEFAULT_OFF_BASE_URL.replace(/\/+$/, '');
-    if (!isPublicOpenFoodFacts) {
+    if (!isPublicOpenFoodFactsHost(baseUrl)) {
       // Legacy Product Opener combines multiple nutriment filters with AND, so
       // it cannot express the same energy-or-macro rule as
       // hasUsableOffCoreNutrition. Scan provider pages in larger batches and
@@ -743,16 +789,24 @@ async function searchOpenFoodFacts(
       );
     }
 
+    const searchALiciousFields = fields.map((f) =>
+      f === 'countries_tags' ? 'countries' : f
+    );
     const data = await requestSearchALicious(
       query,
       page,
       pageSize,
       language,
-      fields
+      searchALiciousFields
     );
     const brandHits =
       page === 1
-        ? await searchBrandHits(data.hits, query, language, fields)
+        ? await searchBrandHits(
+            data.hits,
+            query,
+            language,
+            searchALiciousFields
+          )
         : [];
     // Brand hits are added to page 1 on top of its own hits, so no plain hit is
     // pushed off the page: page 2 starts at the plain offset as usual. A brand
@@ -960,9 +1014,42 @@ function isOffLiquid(product: OffProduct): boolean {
 // duplicate the metric default (e.g. "28 g (28 g)").
 const METRIC_SERVING_UNITS = new Set(['g', 'ml', 'kg', 'l', 'oz']);
 
+interface StatedWeight {
+  amount: number;
+  unit: 'g' | 'ml';
+}
+
 interface HouseholdServing {
   size: number | null;
   unit: string | null;
+  // The weight its parentheses state, in g or ml; null when they state none
+  // or state it in another unit ("16.9 fl oz").
+  weight: StatedWeight | null;
+}
+
+const STATED_WEIGHT_UNITS: Record<
+  string,
+  { unit: 'g' | 'ml'; factor: number }
+> = {
+  mg: { unit: 'g', factor: 0.001 },
+  g: { unit: 'g', factor: 1 },
+  gr: { unit: 'g', factor: 1 },
+  kg: { unit: 'g', factor: 1000 },
+  ml: { unit: 'ml', factor: 1 },
+  cl: { unit: 'ml', factor: 10 },
+  dl: { unit: 'ml', factor: 100 },
+  l: { unit: 'ml', factor: 1000 },
+};
+
+function parseOffStatedWeight(text: string): StatedWeight | null {
+  const match = text.match(/^\s*(\d+(?:[.,]\d+)?)\s*([a-z]+)\s*$/i);
+  if (!match) return null;
+  const metric = STATED_WEIGHT_UNITS[normalizeServingUnit(match[2])];
+  if (!metric) return null;
+  return {
+    amount: parseFloat(match[1].replace(',', '.')) * metric.factor,
+    unit: metric.unit,
+  };
 }
 
 // Extracts a household serving (e.g. "2 cookies") from OFF's free-text
@@ -972,11 +1059,12 @@ interface HouseholdServing {
 function parseOffHouseholdServing(
   servingSize: string | undefined
 ): HouseholdServing {
-  if (typeof servingSize !== 'string') return { size: null, unit: null };
+  const none = { size: null, unit: null, weight: null };
+  if (typeof servingSize !== 'string') return none;
   const match = servingSize.match(
-    /^\s*([\d.,]+)\s+([^\d(][^(]*?)\s*\([^)]*\)\s*$/
+    /^\s*([\d.,]+)\s+([^\d(][^(]*?)\s*\(([^)]*)\)\s*$/
   );
-  if (!match) return { size: null, unit: null };
+  if (!match) return none;
   const size = parseFloat(match[1].replace(',', '.'));
   const unit = normalizeServingUnit(match[2]);
   if (
@@ -985,9 +1073,28 @@ function parseOffHouseholdServing(
     !unit ||
     METRIC_SERVING_UNITS.has(unit)
   ) {
-    return { size: null, unit: null };
+    return none;
   }
-  return { size, unit };
+  return { size, unit, weight: parseOffStatedWeight(match[3]) };
+}
+
+// The household serving reuses the values of serving_quantity, so a weight in
+// its own parentheses that is more than 5% away from it ("2 cookies (28 g)"
+// with serving_quantity 100) leaves no way to tell which is right; the margin
+// allows for a label rounding the weight it states. Grams are not compared
+// with millilitres (a tablespoon of honey is 15 ml and weighs 21 g), and a
+// weight the parser does not read, such as fl oz, is not compared either:
+// serving_quantity, which OFF derives from this same text, stands.
+function contradictsDeclaredServing(
+  weight: StatedWeight | null,
+  declaredServingQuantity: number,
+  servingUnit: string
+): boolean {
+  if (!weight || weight.unit !== servingUnit) return false;
+  return (
+    Math.abs(weight.amount - declaredServingQuantity) >
+    declaredServingQuantity * 0.05
+  );
 }
 
 // OpenFoodFacts stores every nutrient's `*_100g` value in grams but exposes the
@@ -1000,6 +1107,8 @@ const GRAMS_TO_UNIT: Record<string, number> = {
   µg: 1000000,
   mcg: 1000000,
   ug: 1000000,
+  ng: 1000000000,
+  kg: 0.001,
 };
 
 // OFF ships several `*_100g` fields that are scores/estimates, not nutrients.
@@ -1090,6 +1199,143 @@ function getOffNutrient100g(
   return 0;
 }
 
+// OFF stores some names HTML-escaped ("Chocolate &amp; Topping"). Decoded in
+// one pass, so "&amp;lt;" becomes "&lt;" and not "<". A Map, so a name like
+// "&constructor;" cannot reach Object.prototype.
+const HTML_ENTITIES = new Map([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+  ['nbsp', ' '],
+]);
+
+// A numeric reference to a control, format (bidi override, zero-width),
+// private-use or line/paragraph separator character, a lone surrogate or a
+// noncharacter is left as written rather than put into a food name.
+const NOT_NAME_CHAR = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u;
+const isNameChar = (code: number) =>
+  code <= 0x10ffff &&
+  !(code >= 0xd800 && code <= 0xdfff) &&
+  !(code >= 0xfdd0 && code <= 0xfdef) &&
+  (code & 0xfffe) !== 0xfffe &&
+  !NOT_NAME_CHAR.test(String.fromCodePoint(code));
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(
+      /&(?:([a-z]+)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi,
+      (match, named?: string, decimal?: string, hex?: string) => {
+        if (named !== undefined)
+          return HTML_ENTITIES.get(named.toLowerCase()) ?? match;
+        const code =
+          decimal !== undefined ? Number(decimal) : parseInt(hex as string, 16);
+        return isNameChar(code) ? String.fromCodePoint(code) : match;
+      }
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// OFF's own factor: salt = sodium x 2.5.
+const SALT_PER_SODIUM = 2.5;
+
+// Sodium per 100 g can be at most pure salt: 100 g / SALT_PER_SODIUM = 40 g. More is a data-entry error on OFF, usually
+// milligrams typed into a gram field, and such a value would dominate every
+// day's sodium total, so it is treated like a missing one.
+const MAX_SODIUM_G_PER_100G = 40;
+
+// Sodium per 100 g in grams: OFF's sodium, or, when that is missing or
+// impossible, derived from salt. A declared 0 is kept.
+function getOffSodium100g(
+  nutriments: Record<string, unknown>,
+  declaredServingQuantity: number | null
+): number {
+  const sodium = getOffNutrient100g(
+    nutriments,
+    'sodium',
+    declaredServingQuantity
+  );
+  if (sodium >= 0 && sodium <= MAX_SODIUM_G_PER_100G) {
+    // A 0 counts as declared only when OFF states 0 itself, not when a
+    // per-serving value can't be scaled for lack of a serving size.
+    const declaredZero =
+      parseOffNumber(nutriments['sodium_100g']) === 0 ||
+      parseOffNumber(nutriments['sodium_serving']) === 0;
+    if (sodium > 0 || declaredZero) return sodium;
+  }
+  const fromSalt =
+    getOffNutrient100g(nutriments, 'salt', declaredServingQuantity) /
+    SALT_PER_SODIUM;
+  return fromSalt > 0 && fromSalt <= MAX_SODIUM_G_PER_100G ? fromSalt : 0;
+}
+
+function hasOffNutrient(
+  nutriments: Record<string, unknown>,
+  baseKey: string,
+  declaredServingQuantity: number | null
+): boolean {
+  return (
+    parseOffNumber(nutriments[`${baseKey}_100g`]) !== null ||
+    (declaredServingQuantity !== null &&
+      declaredServingQuantity > 0 &&
+      parseOffNumber(nutriments[`${baseKey}_serving`]) !== null)
+  );
+}
+
+// Nutri-Score inputs stay undefined when OFF omits them, so the scorer returns
+// null instead of grading invented zeros; a declared 0 is kept.
+function optionalOffNutrient(
+  nutriments: Record<string, unknown>,
+  baseKey: string,
+  declaredServingQuantity: number | null,
+  toServing: (per100g: number) => number
+): number | undefined {
+  return hasOffNutrient(nutriments, baseKey, declaredServingQuantity)
+    ? toServing(
+        getOffNutrient100g(nutriments, baseKey, declaredServingQuantity)
+      )
+    : undefined;
+}
+
+// Mirrors the category tests in ProductOpener::Food
+// (is_fat_oil_nuts_seeds_for_nutrition_score: en:fats, en:creams, en:seeds, or
+// an HS heading of nuts/peanuts/oilseeds; beverages: en:beverages). OFF reads
+// the HS heading from the category taxonomy, where raw nuts, peanuts and almonds
+// descend from en:nuts (taxonomies/food/categories.txt, wco_hs_heading 08.01,
+// 08.02, 12.02), so en:nuts stands in for it. Processed nuts matched by HS code
+// 2008.11/2008.19 and milk-heavy dairy drinks are not modelled; they score as
+// "general" and the provider grade still wins when OFF supplies one.
+// Cheese is en:cheeses minus fr:fromages-blancs (is_cheese_for_nutrition_score).
+// Red meat is the HS 02.01-02.06 categories; OFF also counts products with more
+// than 10% red-meat ingredients, which needs an ingredient list and is not
+// modelled.
+const OFF_FAT_OIL_NUT_TAGS = ['en:fats', 'en:creams', 'en:seeds', 'en:nuts'];
+const OFF_RED_MEAT_TAGS = [
+  'en:beef',
+  'en:veal-meat',
+  'en:pork',
+  'en:lamb-meat',
+  'en:sheep-meat',
+  'en:goat-meat',
+  'en:horse-fresh-meat',
+];
+
+function offNutriScoreCategory(
+  tags: unknown
+): Exclude<NutriScoreCategory, 'general'> | undefined {
+  if (!Array.isArray(tags)) return undefined;
+  if (tags.includes('en:cheeses') && !tags.includes('fr:fromages-blancs')) {
+    return 'cheese';
+  }
+  if (tags.some((tag) => OFF_FAT_OIL_NUT_TAGS.includes(tag))) {
+    return 'fat_oil_nut';
+  }
+  if (tags.some((tag) => OFF_RED_MEAT_TAGS.includes(tag))) return 'red_meat';
+  return tags.includes('en:beverages') ? 'beverage' : undefined;
+}
+
 function getOffEnergyKcal100g(
   nutriments: Record<string, unknown>,
   declaredServingQuantity: number | null
@@ -1164,13 +1410,19 @@ function extractOffProviderNutrients(
 
     processedBases.add(base);
 
-    const unit = String(nutriments[`${base}_unit`] || '').toLowerCase();
-    const factor = GRAMS_TO_UNIT[unit] ?? 1;
+    const unit = normalizeNutrientUnit(
+      String(nutriments[`${base}_unit`] || '')
+    );
+    const unitKey = unit.toLowerCase();
+    const factor = Object.hasOwn(GRAMS_TO_UNIT, unitKey)
+      ? (GRAMS_TO_UNIT[unitKey] ?? 1)
+      : 1;
     const name = base.replace(/-/g, ' ').trim();
     if (!name) continue;
 
-    values[name] = Math.round(value * factor * scale * 1000) / 1000;
-    if (unit) units[name] = normalizeNutrientUnit(unit);
+    // Reduce floating-point noise while preserving trace nutrient amounts.
+    values[name] = Number((value * factor * scale).toPrecision(15));
+    if (unit) units[name] = unit;
   }
   return { values, units };
 }
@@ -1180,9 +1432,10 @@ function mapOpenFoodFactsProduct(
   { autoScale = true, language = 'en' } = {}
 ) {
   const nutriments = product.nutriments || {};
+  const statedServingQuantity = parseOffNumber(product.serving_quantity);
   const declaredServingQuantity =
-    product.serving_quantity && product.serving_quantity > 0
-      ? product.serving_quantity
+    statedServingQuantity !== null && statedServingQuantity > 0
+      ? statedServingQuantity
       : null;
   const servingQuantity = declaredServingQuantity ?? 100;
   const servingSize = autoScale ? servingQuantity : 100;
@@ -1192,6 +1445,24 @@ function mapOpenFoodFactsProduct(
     parseOffNumber(nutriments['alcohol_100g']) ??
     parseOffNumber(nutriments['alcohol_serving']) ??
     parseOffNumber(nutriments['alcohol']);
+  const isUkEu = isUkEuOpenFoodFactsProduct(
+    (product as { countries_tags?: string[] }).countries_tags
+  );
+  const rawCarbs =
+    Math.round(
+      getOffNutrient100g(nutriments, 'carbohydrates', declaredServingQuantity) *
+        scale *
+        10
+    ) / 10;
+  const dietaryFiber =
+    Math.round(
+      getOffNutrient100g(nutriments, 'fiber', declaredServingQuantity) *
+        scale *
+        10
+    ) / 10;
+  const normalizedCarbs = isUkEu
+    ? toStoredTotalCarbs(rawCarbs, dietaryFiber, 'net')
+    : rawCarbs;
   const defaultVariant = {
     serving_size: servingSize,
     serving_unit: servingUnit,
@@ -1204,49 +1475,55 @@ function mapOpenFoodFactsProduct(
           scale *
           10
       ) / 10,
-    carbs:
-      Math.round(
-        getOffNutrient100g(
-          nutriments,
-          'carbohydrates',
-          declaredServingQuantity
-        ) *
-          scale *
-          10
-      ) / 10,
+    carbs: normalizedCarbs,
     fat:
       Math.round(
         getOffNutrient100g(nutriments, 'fat', declaredServingQuantity) *
           scale *
           10
       ) / 10,
-    saturated_fat:
-      Math.round(
-        getOffNutrient100g(
-          nutriments,
-          'saturated-fat',
-          declaredServingQuantity
-        ) *
-          scale *
-          10
-      ) / 10,
-    sodium: Math.round(
-      getOffNutrient100g(nutriments, 'sodium', declaredServingQuantity) *
-        1000 *
-        scale
+    saturated_fat: optionalOffNutrient(
+      nutriments,
+      'saturated-fat',
+      declaredServingQuantity,
+      (v) => Math.round(v * scale * 10) / 10
     ),
+    // Unknown when OFF states neither sodium nor salt; otherwise salt fills in.
+    sodium:
+      hasOffNutrient(nutriments, 'sodium', declaredServingQuantity) ||
+      hasOffNutrient(nutriments, 'salt', declaredServingQuantity)
+        ? Math.round(
+            getOffSodium100g(nutriments, declaredServingQuantity) * 1000 * scale
+          )
+        : undefined,
     dietary_fiber:
       Math.round(
         getOffNutrient100g(nutriments, 'fiber', declaredServingQuantity) *
           scale *
           10
       ) / 10,
-    sugars:
-      Math.round(
-        getOffNutrient100g(nutriments, 'sugars', declaredServingQuantity) *
-          scale *
-          10
-      ) / 10,
+    sugars: optionalOffNutrient(
+      nutriments,
+      'sugars',
+      declaredServingQuantity,
+      (v) => Math.round(v * scale * 10) / 10
+    ),
+    // Left undefined when OFF has no added-sugars figure: unknown, not 0.
+    added_sugars: hasOffNutrient(
+      nutriments,
+      'added-sugars',
+      declaredServingQuantity
+    )
+      ? Math.round(
+          getOffNutrient100g(
+            nutriments,
+            'added-sugars',
+            declaredServingQuantity
+          ) *
+            scale *
+            10
+        ) / 10
+      : undefined,
     polyunsaturated_fat:
       Math.round(
         getOffNutrient100g(
@@ -1351,10 +1628,19 @@ function mapOpenFoodFactsProduct(
   // 1. product_name_${language}
   // 2. product_name_en
   // 3. product_name (default/original)
+  // Each candidate is decoded first, so one that is only entities or spaces
+  // (e.g. "&nbsp;") falls through to the next. If none has text, the first
+  // one keeps its raw form, as before.
+  const nameCandidates = [
+    product[`product_name_${language}`],
+    product.product_name_en,
+    product.product_name,
+  ];
+  const rawName = nameCandidates.find(Boolean);
   const name =
-    product[`product_name_${language}`] ||
-    product.product_name_en ||
-    product.product_name;
+    nameCandidates
+      .map((n) => (typeof n === 'string' ? decodeHtmlEntities(n) : ''))
+      .find(Boolean) || rawName;
   // The metric serving (e.g. 28 g) stays the default; nothing downstream that
   // keys off is_default changes.
   const metricVariant = {
@@ -1365,14 +1651,22 @@ function mapOpenFoodFactsProduct(
   // If OFF states an equivalent household serving (e.g. "2 cookies (28 g)"),
   // surface it as a second, non-default variant so users can log by piece,
   // reusing the metric variant's values (same physical serving, no rescaling).
-  // Only valid when declaredServingQuantity was actually declared — otherwise
-  // metricVariant is still on the unscaled 100g basis, and reusing it would
-  // mislabel those numbers under the household unit. Skip it in that case.
+  // Only valid when metricVariant is that declared serving — with no
+  // serving_quantity, or with auto-scale off, it stays on the 100g basis, and
+  // reusing it would mislabel those numbers under the household unit (100 g
+  // logged as "2 cookies"). Skip it in that case, and when its own stated
+  // weight is not that serving.
   const household = parseOffHouseholdServing(product.serving_size);
   const householdVariant =
     declaredServingQuantity !== null &&
+    metricVariant.serving_size === declaredServingQuantity &&
     household.size !== null &&
     household.unit !== null &&
+    !contradictsDeclaredServing(
+      household.weight,
+      declaredServingQuantity,
+      metricVariant.serving_unit
+    ) &&
     !(
       household.size === metricVariant.serving_size &&
       household.unit === metricVariant.serving_unit
@@ -1386,13 +1680,15 @@ function mapOpenFoodFactsProduct(
       : null;
   return {
     name,
-    brand: product.brands?.split(',')[0]?.trim() || '',
+    brand: decodeHtmlEntities(product.brands?.split(',')[0] || ''),
     barcode: normalizeBarcode(product.code),
     provider_external_id: product.code,
     provider_type: 'openfoodfacts',
     is_custom: false,
     // Hotlinked in search results; localized on import (see models/food.ts).
     image_url: product.image_front_url || product.image_url || null,
+    provider_nutriscore_grade: product.nutriscore_grade ?? null,
+    nutri_score_category: offNutriScoreCategory(product.categories_tags),
     default_variant: metricVariant,
     ...(product[PARTIAL_SERVING_DATA]
       ? { [PARTIAL_SERVING_DATA]: true as const }
@@ -1402,7 +1698,7 @@ function mapOpenFoodFactsProduct(
       : {}),
   };
 }
-export { searchOpenFoodFacts };
+export { searchOpenFoodFacts, isPublicOpenFoodFactsHost };
 export { searchOpenFoodFactsByBarcodeFields };
 export { mapOpenFoodFactsProduct };
 export { hasUsableOffCoreNutrition, hasCompleteOffCoreNutrition };

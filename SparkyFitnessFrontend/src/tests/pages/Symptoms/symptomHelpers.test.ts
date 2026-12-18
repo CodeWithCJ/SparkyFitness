@@ -5,6 +5,7 @@ import {
 import { makeDefinition, makeEntry, makeOption } from './symptomTestKit';
 import {
   buildSymptomChoices,
+  definitionBodyFromChoice,
   formatDuration,
   minutesAgo,
   minutesBetween,
@@ -14,7 +15,34 @@ import {
   scaleMax,
   severityBand,
   slugifySymptomName,
+  sortSymptomChoices,
 } from '@workspace/shared';
+
+describe('sortSymptomChoices', () => {
+  it('puts pinned symptoms first, then sorts by display name', () => {
+    const sorted = sortSymptomChoices(
+      buildSymptomChoices([makeDefinition({ name: 'rash', is_pinned: true })])
+    );
+    expect(sorted[0]?.name).toBe('rash');
+    const rest = sorted.slice(1).map((c) => c.displayName);
+    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
+  });
+});
+
+describe('definitionBodyFromChoice', () => {
+  it('turns a built-in into a definition body and applies extras', () => {
+    const rash = buildSymptomChoices([]).find((c) => c.name === 'rash')!;
+    expect(definitionBodyFromChoice(rash, { is_archived: true })).toMatchObject(
+      {
+        name: 'rash',
+        display_name: rash.displayName,
+        template: rash.template,
+        scale_type: rash.scaleType,
+        is_archived: true,
+      }
+    );
+  });
+});
 
 describe('buildSymptomChoices', () => {
   it('offers the built-in symptoms with no saved definitions', () => {

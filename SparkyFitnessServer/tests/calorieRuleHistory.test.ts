@@ -45,6 +45,14 @@ const rules: CalorieRules = {
   use_external_bmr: false,
   include_bmr_in_net_calories: false,
   adjust_macros_with_exercise: false,
+  auto_update_macros_with_weigh_in: false,
+  calorie_cycling_mode: 'off',
+  calorie_cycling_offsets: [0, 0, 0, 0, 0, 0, 0],
+  exercise_macro_split_mode: 'goal',
+  exercise_macro_split: [0, 100, 0],
+  breastfeeding_mode: 'off',
+  breastfeeding_baby_birth_date: null,
+  breastfeeding_kcal_override: null,
 };
 
 const row = (

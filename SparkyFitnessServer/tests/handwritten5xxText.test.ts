@@ -14,6 +14,11 @@ const SCANNED_DIRS = ['routes', 'integrations'];
 // Responses that send their own error text on purpose, with how many each
 // file has. Adding one means adding it here, where review can see it.
 const ALLOWED: Record<string, { count: number; reason: string }> = {
+  'routes/adminRoutes.ts': {
+    count: 1,
+    reason:
+      'admin only; the 502 says why an MCP tool server did not list its tools, in this app’s words only (McpServerListError)',
+  },
   'routes/aiUnitConversionRoutes.ts': {
     count: 1,
     reason:
@@ -26,6 +31,16 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   'routes/oidcSettingsRoutes.ts': {
     count: 2,
     reason: 'admin only; a rejected OIDC provider has to say why',
+  },
+  'routes/v2/workoutProgramRoutes.ts': {
+    count: 1,
+    reason:
+      'the 502 lists the exercise ids from the uploaded file that could not be added, never database or system text',
+  },
+  'routes/v2/workoutSplitRoutes.ts': {
+    count: 1,
+    reason:
+      'the 502 lists the built-in catalog exercise ids that could not be added, never database or system text',
   },
 };
 

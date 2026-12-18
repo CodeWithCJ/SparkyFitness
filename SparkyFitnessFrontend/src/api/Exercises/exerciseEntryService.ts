@@ -9,6 +9,7 @@ import {
   CreateExerciseEntryRequest,
   CreatePresetSessionRequest,
   UpdateExerciseEntryRequest,
+  UpdatePresetSessionRequest,
   exerciseProgressResponseSchema,
   ExerciseProgressResponse,
   PresetSessionResponse,
@@ -39,6 +40,21 @@ export const setCalorieLink = async (
     {
       method: 'PUT',
       body,
+      headers: { 'Content-Type': 'application/json' },
+    }
+  );
+};
+
+/** Leaves one run out of the estimated VO2 max, or puts it back. */
+export const setExerciseEntryVo2Estimate = async (
+  entryId: string,
+  excluded: boolean
+): Promise<void> => {
+  await apiCall(
+    `/exercise-entries/${encodeURIComponent(entryId)}/vo2-estimate`,
+    {
+      method: 'POST',
+      body: { excluded },
       headers: { 'Content-Type': 'application/json' },
     }
   );
@@ -146,6 +162,26 @@ export const createPresetSession = async (
     body: JSON.stringify(payload),
     headers: { 'Content-Type': 'application/json' },
   });
+};
+
+/**
+ * Updates a grouped workout session (#1995 phase 1). Carries the lifecycle
+ * writes: a finished_at timestamp ends the session, null reopens a partial
+ * one. Pass the revision the client last saw; a mismatch is answered with
+ * 409 instead of silently overwriting edits made from another device.
+ */
+export const updatePresetSession = async (
+  presetEntryId: string,
+  payload: UpdatePresetSessionRequest
+): Promise<PresetSessionResponse> => {
+  return apiCall(
+    `/exercise-preset-entries/${encodeURIComponent(presetEntryId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'application/json' },
+    }
+  );
 };
 
 /**

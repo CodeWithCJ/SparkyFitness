@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import fastingRepository from '../models/fastingRepository.js';
 import fastingPreferencesRepository, {
@@ -35,11 +36,14 @@ export interface RawFoodMealPoint {
 interface EatingEvent {
   start: Date;
   end: Date;
+  /** The last logged food, when `end` was moved later by the meal duration. */
+  loggedEnd?: Date;
   calories: number;
   description: string;
 }
 
 const MIN_FAST_DURATION_MINUTES = 600; // 10 hours minimum to classify as an intermittent fast
+const CLOCK_SKEW_TOLERANCE_MS = 15 * 60 * 1000; // 15-minute tolerance for client-server clock drift and minute rounding
 
 export function classifyProtocol(durationMinutes: number): string {
   const hours = durationMinutes / 60;
@@ -105,6 +109,49 @@ function summarizeCluster(items: RawFoodMealPoint[]): EatingEvent {
 }
 
 /**
+ * Moves each eating session's end later by the person's meal duration (#4046),
+ * so an automatic fast starts once the meal is over rather than at the time
+ * the food was logged. A session never runs into the next one: its end stops
+ * at the next session's start. The logged food times are left alone.
+ */
+export function applyMealDuration(
+  events: EatingEvent[],
+  mealDurationMinutes: number | null | undefined
+): EatingEvent[] {
+  const minutes = Number(mealDurationMinutes) || 0;
+  if (minutes <= 0) return events;
+  const offsetMs = minutes * 60 * 1000;
+  return events.map((event, index) => {
+    const next = events[index + 1];
+    let endMs = event.end.getTime() + offsetMs;
+    if (next && endMs > next.start.getTime()) {
+      endMs = Math.max(event.end.getTime(), next.start.getTime());
+    }
+    return { ...event, end: new Date(endMs), loggedEnd: event.end };
+  });
+}
+
+/**
+ * The saved fast of the meal a fast starts after. A fast saved before the meal
+ * duration was set (or changed) may sit near the logged food rather than near
+ * the adjusted start, so both are tried.
+ */
+async function findFastForMeal(
+  userId: string,
+  meal: EatingEvent,
+  client?: PoolClient
+) {
+  // A cancelled fast never stands in front of a running or finished one.
+  const near = (start: Date) =>
+    fastingRepository.findFastNearStartTime(userId, start, 60, client, true);
+  const byStart = await near(meal.end);
+  if (!meal.loggedEnd || (byStart && byStart.status !== 'CANCELLED')) {
+    return byStart;
+  }
+  return (await near(meal.loggedEnd)) ?? byStart;
+}
+
+/**
  * Fetch raw caloric food entries within date range.
  */
 async function fetchFoodPoints(
@@ -122,7 +169,11 @@ async function fetchFoodPoints(
         fe.entry_date::text AS entry_date,
         fe.entry_time::text AS entry_time,
         COALESCE(umv.default_time, mt.default_time)::text AS meal_default_time,
-        ((fe.entry_date + COALESCE(fe.entry_time, umv.default_time, mt.default_time, '12:00'::time)) AT TIME ZONE $2) AS meal_timestamp,
+        ((fe.entry_date + CASE 
+          WHEN fe.entry_time IS NOT NULL THEN fe.entry_time 
+          WHEN fe.created_at IS NOT NULL AND fe.entry_date = (fe.created_at AT TIME ZONE $2)::date THEN (fe.created_at AT TIME ZONE $2)::time 
+          ELSE COALESCE(umv.default_time, mt.default_time, '12:00'::time) 
+        END) AT TIME ZONE $2) AS meal_timestamp,
         fe.calories,
         fe.food_name,
         COALESCE(mt.name, 'Meal') AS meal_type_name
@@ -195,8 +246,20 @@ export async function getCurrentAutoFast(
 
   const now = new Date();
   const nowMs = now.getTime();
-  const eatingEvents = clusterEatingEvents(points).filter(
-    (e) => e.start.getTime() <= nowMs
+  const eatingEvents = applyMealDuration(
+    clusterEatingEvents(points)
+      .filter((e) => e.start.getTime() <= nowMs + CLOCK_SKEW_TOLERANCE_MS)
+      .map((e) => {
+        if (e.start.getTime() > nowMs) {
+          return {
+            ...e,
+            start: new Date(nowMs),
+            end: e.end.getTime() > nowMs ? new Date(nowMs) : e.end,
+          };
+        }
+        return e;
+      }),
+    prefs.meal_duration_minutes
   );
   if (eatingEvents.length === 0) {
     return null;
@@ -252,6 +315,48 @@ export async function getCurrentAutoFast(
       return null;
     }
 
+    const existingFast = await findFastForMeal(userId, lastMealToday);
+    if (
+      existingFast &&
+      existingFast.status === 'COMPLETED' &&
+      existingFast.end_time
+    ) {
+      const fastEndTime = new Date(existingFast.end_time);
+      const eatingWindowEnd = new Date(
+        fastEndTime.getTime() + targetEatingHours * 60 * 60 * 1000
+      );
+      if (
+        now.getTime() >= fastEndTime.getTime() - CLOCK_SKEW_TOLERANCE_MS &&
+        now.getTime() < eatingWindowEnd.getTime()
+      ) {
+        const remainingMinutes = Math.max(
+          0,
+          Math.floor((eatingWindowEnd.getTime() - now.getTime()) / 60000)
+        );
+        const elapsedMinutes = Math.max(
+          0,
+          Math.floor((now.getTime() - fastEndTime.getTime()) / 60000)
+        );
+
+        return {
+          id: `auto-eating-window-${fastEndTime.toISOString()}`,
+          user_id: userId,
+          start_time: fastEndTime.toISOString(),
+          end_time: null,
+          target_end_time: eatingWindowEnd.toISOString(),
+          duration_minutes: elapsedMinutes,
+          fasting_type: `${prefs.target_fasting_hours || 16}:${prefs.target_eating_hours || 8}`,
+          status: 'ACTIVE',
+          is_auto_calculated: true,
+          is_eating_window: true,
+          start_meal_name: lastMealToday.description,
+          eating_window_remaining_minutes: remainingMinutes,
+        };
+      }
+      // The fast from fastStartTime was already completed; do not resurrect it as active.
+      return null;
+    }
+
     const elapsedMinutes = Math.floor(
       (now.getTime() - fastStartTime.getTime()) / (60 * 1000)
     );
@@ -279,6 +384,49 @@ export async function getCurrentAutoFast(
 
   // If the last meal was logged in the future (or clock skew), no active fast yet
   if (now.getTime() <= fastStartTime.getTime()) {
+    return null;
+  }
+
+  const existingFast = await findFastForMeal(userId, lastEvent);
+  if (
+    existingFast &&
+    existingFast.status === 'COMPLETED' &&
+    existingFast.end_time
+  ) {
+    const fastEndTime = new Date(existingFast.end_time);
+    const eatingWindowEnd = new Date(
+      fastEndTime.getTime() + targetEatingHours * 60 * 60 * 1000
+    );
+
+    if (
+      now.getTime() >= fastEndTime.getTime() - CLOCK_SKEW_TOLERANCE_MS &&
+      now.getTime() < eatingWindowEnd.getTime()
+    ) {
+      const remainingMinutes = Math.max(
+        0,
+        Math.floor((eatingWindowEnd.getTime() - now.getTime()) / 60000)
+      );
+      const elapsedMinutes = Math.max(
+        0,
+        Math.floor((now.getTime() - fastEndTime.getTime()) / 60000)
+      );
+
+      return {
+        id: `auto-eating-window-${fastEndTime.toISOString()}`,
+        user_id: userId,
+        start_time: fastEndTime.toISOString(),
+        end_time: null,
+        target_end_time: eatingWindowEnd.toISOString(),
+        duration_minutes: elapsedMinutes,
+        fasting_type: `${prefs.target_fasting_hours || 16}:${prefs.target_eating_hours || 8}`,
+        status: 'ACTIVE',
+        is_auto_calculated: true,
+        is_eating_window: true,
+        start_meal_name: lastEvent.description,
+        eating_window_remaining_minutes: remainingMinutes,
+      };
+    }
+    // The fast from fastStartTime was already completed; do not resurrect it as active.
     return null;
   }
 
@@ -328,8 +476,20 @@ async function getCalculatedFastingHistory(
   );
 
   const nowMs = Date.now();
-  const eatingEvents = clusterEatingEvents(points).filter(
-    (e) => e.start.getTime() <= nowMs
+  const eatingEvents = applyMealDuration(
+    clusterEatingEvents(points)
+      .filter((e) => e.start.getTime() <= nowMs + CLOCK_SKEW_TOLERANCE_MS)
+      .map((e) => {
+        if (e.start.getTime() > nowMs) {
+          return {
+            ...e,
+            start: new Date(nowMs),
+            end: e.end.getTime() > nowMs ? new Date(nowMs) : e.end,
+          };
+        }
+        return e;
+      }),
+    prefs.meal_duration_minutes
   );
   const results: CalculatedFast[] = [];
   const targetHours = prefs.target_fasting_hours || 16.0;
@@ -438,8 +598,20 @@ export async function syncCompletedAutoFasts(
   );
 
   const syncNowMs = Date.now();
-  const eatingEvents = clusterEatingEvents(points).filter(
-    (e) => e.start.getTime() <= syncNowMs
+  const eatingEvents = applyMealDuration(
+    clusterEatingEvents(points)
+      .filter((e) => e.start.getTime() <= syncNowMs + CLOCK_SKEW_TOLERANCE_MS)
+      .map((e) => {
+        if (e.start.getTime() > syncNowMs) {
+          return {
+            ...e,
+            start: new Date(syncNowMs),
+            end: e.end.getTime() > syncNowMs ? new Date(syncNowMs) : e.end,
+          };
+        }
+        return e;
+      }),
+    prefs.meal_duration_minutes
   );
   if (eatingEvents.length === 0) {
     return 0;
@@ -466,35 +638,40 @@ export async function syncCompletedAutoFasts(
         const durationMinutes = Math.floor(
           (fastEnd.getTime() - fastStart.getTime()) / (60 * 1000)
         );
+        // Whether a gap from `start` counts as a fast: at least 12 hours, and
+        // overnight or as long as the target.
+        const isFastGap = (start: Date) => {
+          const minutes = Math.floor(
+            (fastEnd.getTime() - start.getTime()) / (60 * 1000)
+          );
+          return (
+            minutes >= 720 &&
+            (instantToDay(start, timezone) !==
+              instantToDay(fastEnd, timezone) ||
+              minutes >= targetMinutes)
+          );
+        };
 
-        // Minimum clinical fasting threshold: 12 hours (720 minutes)
-        if (durationMinutes < 720) {
+        // A fast already started is completed by the logged gap: the meal
+        // duration must not decide whether it ends.
+        if (!isFastGap(prev.loggedEnd ?? prev.end)) {
           continue;
         }
 
-        const startDayInTz = instantToDay(fastStart, timezone);
-        const endDayInTz = instantToDay(fastEnd, timezone);
-        const crossesDays = startDayInTz !== endDayInTz;
-
-        // Overnight rule: Must cross days (overnight bridge) OR achieve target fasting hours
-        if (!crossesDays && durationMinutes < targetMinutes) {
-          continue;
-        }
-
-        const existing = await fastingRepository.findFastNearStartTime(
-          userId,
-          fastStart,
-          60,
-          client
-        );
+        const existing = await findFastForMeal(userId, prev, client);
 
         if (existing) {
           if (existing.status === 'ACTIVE') {
+            // The fast keeps its own start, so its length is counted from
+            // there and not from the meal's.
             await fastingRepository.endFast(
               existing.id,
               userId,
               fastEnd.toISOString(),
-              durationMinutes,
+              Math.floor(
+                (fastEnd.getTime() - new Date(existing.start_time).getTime()) /
+                  (60 * 1000)
+              ),
               existing.start_time,
               client
             );
@@ -502,6 +679,24 @@ export async function syncCompletedAutoFasts(
           }
           // If a completed fast already exists near this time (whether manually logged,
           // user-edited, or previously synced), leave it untouched to preserve user edits.
+          continue;
+        }
+
+        // A new fast is measured from the end of the meal.
+        if (!isFastGap(fastStart)) {
+          continue;
+        }
+
+        // A fast already covering part of this period (one added by hand, say)
+        // keeps it: a second row would count the same hours twice.
+        if (
+          await fastingRepository.hasOverlappingFast(
+            userId,
+            fastStart.toISOString(),
+            fastEnd.toISOString(),
+            client
+          )
+        ) {
           continue;
         }
 
@@ -565,6 +760,7 @@ export async function syncCompletedAutoFasts(
 }
 
 export default {
+  applyMealDuration,
   getCurrentAutoFast,
   getCalculatedFastingHistory,
   clusterEatingEvents,

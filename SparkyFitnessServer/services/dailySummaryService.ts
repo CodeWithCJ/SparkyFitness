@@ -13,11 +13,17 @@ import { log } from '../config/logging.js';
 import {
   computeCalorieBalance,
   extractExerciseStats,
+  projectionExtraKcal,
   resolveBmrInputs,
   resolveDeviceProjectionSnapshot,
   sumFoodEntryCalories,
 } from './calorieBalanceService.js';
-import type { ExerciseSessionResponse } from '@workspace/shared';
+import type {
+  CalorieCyclingDay,
+  ExerciseSessionResponse,
+  LactationEnergy,
+  MacroGrams,
+} from '@workspace/shared';
 import {
   resolveSupplementTotals,
   withCalorieRuleDefaults,
@@ -28,6 +34,25 @@ interface DailySummaryOptions {
   targetUserId: string;
   date: string;
   includeCheckin: boolean;
+}
+
+/**
+ * The day's calorie settings as the caller may see them: the breastfeeding
+ * settings, the baby's birth date among them, are only for the person (#1929).
+ */
+function rulesFor(
+  actorUserId: string,
+  targetUserId: string,
+  dayPreferences: Parameters<typeof withCalorieRuleDefaults>[0]
+) {
+  const rules = withCalorieRuleDefaults(dayPreferences);
+  if (actorUserId === targetUserId) return rules;
+  return {
+    ...rules,
+    breastfeeding_mode: 'off' as const,
+    breastfeeding_baby_birth_date: null,
+    breastfeeding_kcal_override: null,
+  };
 }
 
 export async function getDailySummary({
@@ -174,6 +199,7 @@ export async function getDailySummary({
     userProfile,
     userPreferences: dayPreferences,
     measurements,
+    extraGoalKcal: projectionExtraKcal(adjustedGoals),
     ...deviceProjectionSnapshot,
   });
   const bmrInputs = resolveBmrInputs(userProfile, measurements, date);
@@ -235,7 +261,7 @@ export async function getDailySummary({
     stepCalories,
     calorieBalance,
     calorieInputs: {
-      rules: withCalorieRuleDefaults(dayPreferences),
+      rules: rulesFor(actorUserId, targetUserId, dayPreferences),
       age: bmrInputs.age,
       gender: bmrInputs.gender,
       weightKg: bmrInputs.weightKg,
@@ -246,6 +272,23 @@ export async function getDailySummary({
       hipsCm: measured(measurements?.hips),
     },
     adjustedGoals: computedAdjustedGoals,
+    // Calorie cycling on this day (#2327), when the user has it switched on.
+    ...(adjustedGoalData?.calorie_cycling
+      ? {
+          calorieCycling: adjustedGoalData.calorie_cycling as CalorieCyclingDay,
+        }
+      : {}),
+    // Extra calories while breastfeeding (#1929); no birth date in it.
+    ...(adjustedGoalData?.breastfeeding
+      ? { breastfeeding: adjustedGoalData.breastfeeding as LactationEnergy }
+      : {}),
+    // Grams of each macro goal that came from exercise (#1955).
+    ...(adjustedGoalData?.exercise_macro_added
+      ? {
+          exerciseMacroAdded:
+            adjustedGoalData.exercise_macro_added as MacroGrams,
+        }
+      : {}),
     // Exposed separately as well as folded into `calorieBalance.eaten`, so the Diary can
     // show what supplements contributed instead of leaving a gap between the headline
     // total and the food rows underneath it.

@@ -62,8 +62,8 @@ import {
   isCardioModality,
   resolveExerciseCalories,
   resolveExerciseModality,
-  setsDurationMinutes,
 } from '@workspace/shared';
+import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { defaultSetForModality } from '@/constants/exercises';
 import { generateClientId } from '@/utils/generateClientId';
 import { useQueryClient } from '@tanstack/react-query';
@@ -283,6 +283,7 @@ const ExerciseCard = ({
     const routeState = createWorkoutPlaybackRouteState(
       sessionPreset,
       selectedDate,
+      activeUserId,
       `${window.location.pathname}${window.location.search}`
     );
 
@@ -392,6 +393,7 @@ const ExerciseCard = ({
       const routeState = createWorkoutPlaybackRouteStateFromExercise(
         exercise,
         selectedDate,
+        activeUserId,
         `${window.location.pathname}${window.location.search}`
       );
 
@@ -427,6 +429,7 @@ const ExerciseCard = ({
     const routeState = createWorkoutPlaybackRouteState(
       preset,
       selectedDate,
+      activeUserId,
       `${window.location.pathname}${window.location.search}`
     );
 
@@ -568,14 +571,8 @@ const ExerciseCard = ({
         // Duration & Sets
         if (entry.sets && entry.sets.length > 0) {
           setsCount += entry.sets.length;
-          const setsDuration = setsDurationMinutes(entry.sets);
-          // Fall back to the entry-level duration when the sets carry no
-          // per-set timers (e.g. rep-based sets synced from Hevy).
-          duration +=
-            setsDuration > 0 ? setsDuration : entry.duration_minutes || 0;
-        } else if (entry.duration_minutes) {
-          duration += entry.duration_minutes;
         }
+        duration += entryDurationMinutes(entry);
 
         // Heart Rate
         if (entry.avg_heart_rate) {
@@ -1045,7 +1042,6 @@ const ExerciseCard = ({
           onSaveSuccess={handleLogSuccess} // Use the new handler
           initialSets={currentExerciseToLog?.sets || []}
           energyUnit={energyUnit}
-          convertEnergy={convertEnergy}
           getEnergyUnitString={getEnergyUnitString}
         />
       </CardContent>

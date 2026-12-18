@@ -9,6 +9,12 @@ import garminRoutes, {
 import garminConnectService from '../integrations/garminconnect/garminConnectService.js';
 import garminService from '../services/garminService.js';
 import externalProviderRepository from '../models/externalProviderRepository.js';
+import {
+  pushNextRunWorkoutToGarmin,
+  pushRunProgramWeekToGarmin,
+  pushPresetToGarmin,
+  pushWorkoutPlanToGarmin,
+} from '../services/garminWorkoutPushService.js';
 
 // Toggle used by the mocked permission middleware so a test can assert the 403
 // path (a switched-context delegate lacking diary access). The real middleware
@@ -43,7 +49,16 @@ vi.mock('../integrations/garminconnect/garminConnectService.js', () => ({
     syncGarminHealthAndWellness: vi.fn(),
     fetchGarminActivitiesAndWorkouts: vi.fn(),
     fetchGarminNutritionDiary: vi.fn(),
+    checkGarminMicroserviceHealth: vi.fn(),
   },
+}));
+
+vi.mock('../services/garminWorkoutPushService.js', () => ({
+  pushNextRunWorkoutToGarmin: vi.fn(),
+  pushRunProgramWeekToGarmin: vi.fn(),
+  pushPresetToGarmin: vi.fn(),
+  pushWorkoutPlanToGarmin: vi.fn(),
+  MAX_PLAN_WEEKS: 12,
 }));
 
 vi.mock('../models/externalProviderRepository.js', () => ({
@@ -102,7 +117,7 @@ beforeEach(() => {
   permissionState.allow = true;
   (
     externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
-  ).mockResolvedValue({ id: 'provider-1' });
+  ).mockResolvedValue({ id: 'provider-1', user_id: 'user-123' });
   (externalProviderRepository.updateProviderLastSync as any).mockResolvedValue(
     true
   );
@@ -185,7 +200,11 @@ describe('POST /integrations/garmin/sync', () => {
       .send({ startDate: '2026-06-01', endDate: '2026-06-07' });
 
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual(result);
+    expect(res.body).toEqual({
+      ...result,
+      failedPhases: [],
+      serviceUnreachable: false,
+    });
     expect(garminService.syncGarminData).toHaveBeenCalledWith(
       'user-123',
       'manual',
@@ -212,9 +231,315 @@ describe('POST /integrations/garmin/sync', () => {
       .send({ startDate: '2026-06-01', endDate: '2026-06-07' });
 
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual(result);
+    expect(res.body).toEqual({
+      ...result,
+      failedPhases: ['health'],
+      serviceUnreachable: false,
+    });
     expect(
       externalProviderRepository.updateProviderLastSync
     ).not.toHaveBeenCalled();
+  });
+
+  it('flags an unreachable Garmin microservice and still answers 200', async () => {
+    (garminService.syncGarminData as any).mockResolvedValue({
+      health: {
+        error:
+          '[2026-06-01..2026-06-07]: Failed to fetch Garmin health and wellness chunk (2026-06-01 to 2026-06-07): connect ECONNREFUSED 127.0.0.1:8000',
+      },
+      activities: {
+        processedEntries: 0,
+        partialErrors: ['[2026-06-01..2026-06-07]: ENOTFOUND'],
+      },
+      nutrition: { processedEntries: 3 },
+    });
+
+    const res = await request(app)
+      .post('/integrations/garmin/sync')
+      .send({ startDate: '2026-06-01', endDate: '2026-06-07' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.failedPhases).toEqual(['health', 'activities']);
+    expect(res.body.serviceUnreachable).toBe(true);
+  });
+});
+
+describe('GET /integrations/garmin/status', () => {
+  const provider = {
+    id: 'provider-1',
+    updated_at: '2026-06-08T10:00:00.000Z',
+    last_sync_at: '2026-06-07T09:00:00.000Z',
+    token_expires_at: '2026-06-09T10:00:00.000Z',
+  };
+
+  it.each([true, false])(
+    'returns lastSyncAt and serviceReachable=%s for a linked account',
+    async (reachable) => {
+      (
+        externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+      ).mockResolvedValue(provider);
+      vi.mocked(
+        garminConnectService.checkGarminMicroserviceHealth
+      ).mockResolvedValue(reachable);
+
+      const res = await request(app).get('/integrations/garmin/status');
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual({
+        isLinked: true,
+        lastUpdated: provider.updated_at,
+        lastSyncAt: provider.last_sync_at,
+        tokenExpiresAt: provider.token_expires_at,
+        serviceReachable: reachable,
+        message: 'Garmin Connect is linked.',
+      });
+    }
+  );
+
+  it('returns lastSyncAt null when the account never synced', async () => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue({ ...provider, last_sync_at: null });
+    vi.mocked(
+      garminConnectService.checkGarminMicroserviceHealth
+    ).mockResolvedValue(true);
+
+    const res = await request(app).get('/integrations/garmin/status');
+
+    expect(res.body.lastSyncAt).toBeNull();
+  });
+
+  it('does not check the microservice without a linked account', async () => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue(null);
+
+    const res = await request(app).get('/integrations/garmin/status');
+
+    expect(res.body).toEqual({
+      isLinked: false,
+      message: 'Garmin Connect is not linked.',
+    });
+    expect(
+      garminConnectService.checkGarminMicroserviceHealth
+    ).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /integrations/garmin/push-run-workout', () => {
+  it('sends the next run workout and answers with what Garmin stored', async () => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue({ id: 'provider-1', user_id: 'user-123' });
+    const pushed = {
+      status: 'pushed' as const,
+      workoutId: 7,
+      date: '2026-12-05',
+      name: 'Sparky run W1D1',
+      steps: 3,
+    };
+    vi.mocked(pushNextRunWorkoutToGarmin).mockResolvedValue(pushed);
+
+    const res = await request(app)
+      .post('/integrations/garmin/push-run-workout')
+      .send({ date: '2026-12-05' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(pushed);
+    expect(pushNextRunWorkoutToGarmin).toHaveBeenCalledWith(
+      'user-123',
+      undefined,
+      '2026-12-05',
+      false
+    );
+  });
+
+  it('passes the treadmill option through and refuses a non-boolean', async () => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue({ id: 'provider-1', user_id: 'user-123' });
+    vi.mocked(pushNextRunWorkoutToGarmin).mockResolvedValue({
+      status: 'no_workout',
+    });
+    await request(app)
+      .post('/integrations/garmin/push-run-workout')
+      .send({ indoor: true })
+      .expect(200);
+    expect(pushNextRunWorkoutToGarmin).toHaveBeenLastCalledWith(
+      'user-123',
+      undefined,
+      undefined,
+      true
+    );
+    await request(app)
+      .post('/integrations/garmin/push-run-workout')
+      .send({ indoor: 'yes' })
+      .expect(400);
+  });
+
+  it('refuses a bad date and an unlinked account', async () => {
+    const bad = await request(app)
+      .post('/integrations/garmin/push-run-workout')
+      .send({ date: '2026-02-31' });
+    expect(bad.statusCode).toBe(400);
+
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue(null);
+    const unlinked = await request(app)
+      .post('/integrations/garmin/push-run-workout')
+      .send({});
+    expect(unlinked.statusCode).toBe(400);
+  });
+});
+
+describe('POST /integrations/garmin/push-run-week', () => {
+  it('sends the week and passes the treadmill option through', async () => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue({ id: 'provider-1', user_id: 'user-123' });
+    vi.mocked(pushRunProgramWeekToGarmin).mockResolvedValue({
+      status: 'no_workout',
+    });
+    await request(app)
+      .post('/integrations/garmin/push-run-week')
+      .send({ indoor: true })
+      .expect(200);
+    expect(pushRunProgramWeekToGarmin).toHaveBeenLastCalledWith(
+      'user-123',
+      undefined,
+      true,
+      'week'
+    );
+    await request(app)
+      .post('/integrations/garmin/push-run-week')
+      .send({ scope: 'program' })
+      .expect(200);
+    expect(pushRunProgramWeekToGarmin).toHaveBeenLastCalledWith(
+      'user-123',
+      undefined,
+      false,
+      'program'
+    );
+    await request(app)
+      .post('/integrations/garmin/push-run-week')
+      .send({ scope: 'year' })
+      .expect(400);
+    await request(app)
+      .post('/integrations/garmin/push-run-week')
+      .send({ indoor: 1 })
+      .expect(400);
+  });
+
+  it('refuses an unlinked account', async () => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue(null);
+    await request(app)
+      .post('/integrations/garmin/push-run-week')
+      .send({})
+      .expect(400);
+  });
+});
+
+describe('POST /integrations/garmin/push-strength-workout', () => {
+  beforeEach(() => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue({ id: 'provider-1', user_id: 'user-123' });
+  });
+
+  it('sends the saved workout and reports unmatched exercises', async () => {
+    const pushed = {
+      status: 'pushed' as const,
+      workoutId: 3,
+      date: '2026-12-05',
+      name: 'Push A',
+      exercises: 2,
+      unmatched: ['Mystery lift'],
+    };
+    vi.mocked(pushPresetToGarmin).mockResolvedValue(pushed);
+    const res = await request(app)
+      .post('/integrations/garmin/push-strength-workout')
+      .send({ preset_id: '12', date: '2026-12-05' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(pushed);
+    expect(pushPresetToGarmin).toHaveBeenCalledWith(
+      'user-123',
+      '12',
+      '2026-12-05'
+    );
+  });
+
+  it('refuses a bad preset id or date, and answers 404 and 400 for missing and empty workouts', async () => {
+    const send = (body: object) =>
+      request(app)
+        .post('/integrations/garmin/push-strength-workout')
+        .send(body);
+    expect((await send({})).statusCode).toBe(400);
+    expect((await send({ preset_id: 'abc' })).statusCode).toBe(400);
+    expect(
+      (await send({ preset_id: '1', date: '2026-02-31' })).statusCode
+    ).toBe(400);
+    vi.mocked(pushPresetToGarmin).mockResolvedValue({ status: 'not_found' });
+    expect((await send({ preset_id: '1' })).statusCode).toBe(404);
+    vi.mocked(pushPresetToGarmin).mockResolvedValue({ status: 'empty' });
+    expect((await send({ preset_id: '1' })).statusCode).toBe(400);
+  });
+});
+
+describe('POST /integrations/garmin/push-strength-plan', () => {
+  beforeEach(() => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue({ id: 'provider-1', user_id: 'user-123' });
+  });
+  const send = (body: object) =>
+    request(app).post('/integrations/garmin/push-strength-plan').send(body);
+
+  it('sends the active weekly plans, or the named plan for the asked weeks', async () => {
+    const pushed = {
+      status: 'pushed' as const,
+      from: '2026-12-05',
+      to: '2026-12-31',
+      workouts: [],
+      skipped: [],
+    };
+    vi.mocked(pushWorkoutPlanToGarmin).mockResolvedValue(pushed);
+    const res = await send({});
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(pushed);
+    expect(pushWorkoutPlanToGarmin).toHaveBeenCalledWith(
+      'user-123',
+      undefined,
+      undefined
+    );
+    await send({ plan_id: '7', weeks: 8 });
+    expect(pushWorkoutPlanToGarmin).toHaveBeenLastCalledWith(
+      'user-123',
+      '7',
+      8
+    );
+  });
+
+  it('refuses bad input, a sequential plan and a missing plan', async () => {
+    expect((await send({ plan_id: 'abc' })).statusCode).toBe(400);
+    expect((await send({ weeks: 0 })).statusCode).toBe(400);
+    expect((await send({ weeks: 13 })).statusCode).toBe(400);
+    vi.mocked(pushWorkoutPlanToGarmin).mockResolvedValue({
+      status: 'unsupported',
+    });
+    expect((await send({ plan_id: '1' })).statusCode).toBe(400);
+    vi.mocked(pushWorkoutPlanToGarmin).mockResolvedValue({
+      status: 'not_found',
+    });
+    expect((await send({ plan_id: '1' })).statusCode).toBe(404);
+  });
+
+  it('says so when Garmin is not linked', async () => {
+    (
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+    ).mockResolvedValue(null);
+    expect((await send({})).statusCode).toBe(400);
   });
 });

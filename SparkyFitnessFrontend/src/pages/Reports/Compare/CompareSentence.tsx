@@ -8,10 +8,12 @@ import {
   type CompareQuestion,
   type CompareTimingChoice,
   isAskable,
+  isCompareMetricShown,
   offeredInMode,
   questionForMode,
   timingOf,
 } from '@workspace/shared';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import {
   Select,
   SelectContent,
@@ -45,6 +47,9 @@ const GROUP_ORDER: readonly CompareMetricDef['group'][] = [
 
 export function CompareSentence({ question, onChange }: CompareSentenceProps) {
   const { t } = useTranslation();
+  // The metrics of a feature turned off here (meditation while mindfulness is
+  // off) leave the pickers; a question already picked keeps its label.
+  const { isShown } = useWebFeatures();
   const mode: CompareMode = question.choice
     ? timingOf(question.choice).mode
     : 'day';
@@ -95,7 +100,10 @@ export function CompareSentence({ question, onChange }: CompareSentenceProps) {
             const keys = COMPARE_METRIC_KEYS.filter((k) => {
               const def = COMPARE_METRICS[k];
               return (
-                def.group === group && k !== exclude && offeredInMode(k, mode)
+                def.group === group &&
+                k !== exclude &&
+                offeredInMode(k, mode) &&
+                isCompareMetricShown(k, isShown)
               );
             });
             if (keys.length === 0) return null;

@@ -55,17 +55,19 @@ describe('adaptive activity separation', () => {
     expect(result.averageActivityCalories).toBe(900);
     expect(result.rawActivityAdjustedTdee).toBe(2000);
     expect(result.activityAdjustedTdee).toBe(2000);
-    expect(result.activityDaysOfData).toBe(28);
+    expect(result.activityDaysOfData).toBe(27);
   });
 
   it('uses the same qualifying food days for the activity average', () => {
     const inputs = data();
-    // The last day of the window is the day before the calculation date.
-    inputs.nutritionData[89].calories = 199;
-    inputs.activityCaloriesByDate.set(days[89], 10000);
+    // Food on the last completed weigh-in day does not explain that weight.
+    // Change the preceding supported food day, so this still exercises the
+    // qualifying-food mask rather than accidentally changing an excluded day.
+    inputs.nutritionData[88].calories = 199;
+    inputs.activityCaloriesByDate.set(days[88], 10000);
     const result = computeAdaptiveTdeeFromData(inputs, date);
     expect(result.averageActivityCalories).toBe(900);
-    expect(result.activityDaysOfData).toBe(27);
+    expect(result.activityDaysOfData).toBe(26);
     expect(result.activityAdjustedTdee).toBe(2000);
   });
 
@@ -115,10 +117,10 @@ describe('adaptive activity separation', () => {
         measurements: { weight: 80, height: 180 },
         dayFraction: 1,
       });
-      // Resolved activity = max(device 800, workout 700 + steps 200) = 900.
-      expect(balance.remaining).toBe(400);
-      expect(balance.eaten + balance.remaining).toBe(2900);
-      expect(balance.burned).toBe(includeBmr ? 2600 : 900);
+      // Background step fallback is capped at device active (800), never 700 + 200 (#3612).
+      expect(balance.remaining).toBe(300);
+      expect(balance.eaten + balance.remaining).toBe(2800);
+      expect(balance.burned).toBe(includeBmr ? 2500 : 800);
     }
   );
 

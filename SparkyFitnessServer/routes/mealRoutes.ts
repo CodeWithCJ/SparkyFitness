@@ -1,5 +1,9 @@
 import express from 'express';
+import { promises as fsp } from 'fs';
+import path from 'path';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import mealService from '../services/mealService.js';
 import { log } from '../config/logging.js';
 import {
@@ -12,6 +16,21 @@ import {
   removeOrphanedImages,
 } from '../middleware/imageUpload.js';
 const router = express.Router();
+const mealUpdateRateLimiter = createUserRateLimiter(60, 60_000);
+
+const enforceMealUpdateRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = mealUpdateRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res
+      .status(429)
+      .json({ error: 'Too many meal updates. Please try again shortly.' });
+    return;
+  }
+  next();
+};
 
 /** Reads a meal payload from either a JSON body or a multipart form. */
 function parseMealBody(req: unknown) {
@@ -630,58 +649,97 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *       404:
  *         description: Meal not found.
  */
-router.put('/:id', authenticate, uploadImages, async (req, res, next) => {
-  try {
-    const mealData = parseMealBody(req);
+// codeql[js/missing-rate-limiting] enforceMealUpdateRateLimit (createUserRateLimiter) bounds per-user updates; CodeQL only recognizes express-rate-limit.
+router.put(
+  '/:id',
+  // codeql[js/missing-rate-limiting] enforceMealUpdateRateLimit below bounds per-user updates.
+  authenticate,
+  enforceMealUpdateRateLimit,
+  uploadImages,
+  // codeql[js/missing-rate-limiting] enforceMealUpdateRateLimit above bounds per-user updates.
+  async (req, res, next) => {
+    const mealId = Array.isArray(req.params.id)
+      ? req.params.id[0]
+      : req.params.id;
+    let uploadedPaths: string[] = [];
+    let mealCommitted = false;
+    try {
+      const mealData = parseMealBody(req);
 
-    // `images` is the client's desired order, with __new__<n> placeholders
-    // marking where each uploaded file belongs. A client that sends `images`
-    // without any files is performing a removal and/or a reorder.
-    const uploadedPaths = await finalizeUploadedImages(
-      stagedFilesFrom(req),
-      'meals',
-      req.params.id
-    );
-    if (mealData.images !== undefined || uploadedPaths.length > 0) {
-      mealData.images = applyImageOrder(mealData.images, uploadedPaths);
-    }
+      const stagedFiles = stagedFilesFrom(req);
+      let existingMeal: Awaited<
+        ReturnType<typeof mealService.getMealById>
+      > | null = null;
+      if (stagedFiles.length > 0 || mealData.images !== undefined) {
+        existingMeal = await mealService.getMealById(req.userId, mealId);
+        if (
+          existingMeal?.user_id !== undefined &&
+          existingMeal.user_id !== req.userId
+        ) {
+          return res.status(403).json({
+            error: 'Forbidden: You do not own this meal.',
+          });
+        }
+      }
 
-    const previousImages =
-      mealData.images === undefined
-        ? null
-        : ((await mealService.getMealById(req.userId, req.params.id))?.images ??
-          []);
-
-    const { confirmationMessage, ...updatedMeal } =
-      await mealService.updateMeal(req.userId, req.params.id, mealData);
-
-    // Drop upload files the user removed. Best-effort: the database already
-    // reflects the new list, so a failed unlink must not fail the update.
-    if (previousImages) {
-      await removeOrphanedImages(previousImages, updatedMeal.images).catch(
-        (unlinkError) =>
-          log('warn', 'Error removing orphaned meal images:', unlinkError)
+      // `images` is the client's desired order, with __new__<n> placeholders
+      // marking where each uploaded file belongs. A client that sends `images`
+      // without any files is performing a removal and/or a reorder.
+      uploadedPaths = await finalizeUploadedImages(
+        stagedFiles,
+        'meals',
+        mealId
       );
-    }
+      if (mealData.images !== undefined || uploadedPaths.length > 0) {
+        mealData.images = applyImageOrder(mealData.images, uploadedPaths);
+      }
 
-    res.status(200).json({ ...updatedMeal, confirmationMessage });
-  } catch (error) {
-    log('error', `Error updating meal ${req.params.id}:`, error);
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message === 'Meal not found.') {
+      const previousImages =
+        mealData.images === undefined ? null : (existingMeal?.images ?? []);
+
+      const { confirmationMessage, ...updatedMeal } =
+        await mealService.updateMeal(req.userId, mealId, mealData);
+      mealCommitted = true;
+
+      // Drop upload files the user removed. Best-effort: the database already
+      // reflects the new list, so a failed unlink must not fail the update.
+      if (previousImages && Array.isArray(updatedMeal.images)) {
+        await removeOrphanedImages(previousImages, updatedMeal.images, {
+          domain: 'meals',
+          entityId: mealId,
+        }).catch((unlinkError) =>
+          log('warn', 'Error removing orphaned meal images:', unlinkError)
+        );
+      }
+
+      res.status(200).json({ ...updatedMeal, confirmationMessage });
+    } catch (error) {
+      if (!mealCommitted) {
+        for (const webPath of uploadedPaths) {
+          const resolved = resolveUploadPathWithinRoot(webPath);
+          if (resolved) {
+            await fsp.unlink(resolved).catch(() => {});
+            await fsp.rmdir(path.dirname(resolved)).catch(() => {});
+          }
+        }
+      }
+      log('error', `Error updating meal ${req.params.id}:`, error);
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
-    }
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
+      if (error.message === 'Meal not found.') {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(404).json({ error: error.message });
+      }
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
+      if (error.message.startsWith('Forbidden')) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(403).json({ error: error.message });
+      }
+      next(error);
+    } finally {
+      await cleanupStagedImages(req);
     }
-    next(error);
-  } finally {
-    await cleanupStagedImages(req);
   }
-});
+);
 /**
  * @swagger
  * /meals/{id}:

@@ -24,10 +24,12 @@ export const exerciseEntrySetsSchema = z.object({
   updated_at: z.date().nullable(),
   rpe: z.number().nullable(),
   completed_at: z.date().nullable(),
+  started_at: z.date().nullable(),
   // Km; only meaningful on duration_distance sets.
   distance: z.number().nullable(),
   is_pr: z.boolean().nullable().optional(),
   rir: z.number().nullable().optional(),
+  side: z.enum(['left', 'right']).nullable().optional(),
 });
 
 export const exerciseEntrySetsInitializerSchema = z.object({
@@ -45,10 +47,12 @@ export const exerciseEntrySetsInitializerSchema = z.object({
   updated_at: z.date().optional().nullable(),
   rpe: z.number().optional().nullable(),
   completed_at: z.date().optional().nullable(),
+  started_at: z.date().optional().nullable(),
   // Km; only meaningful on duration_distance sets.
   distance: z.number().optional().nullable(),
   is_pr: z.boolean().optional().nullable(),
   rir: z.number().optional().nullable(),
+  side: z.enum(['left', 'right']).optional().nullable(),
 });
 
 export const exerciseEntrySetsMutatorSchema = z.object({
@@ -66,10 +70,12 @@ export const exerciseEntrySetsMutatorSchema = z.object({
   updated_at: z.date().optional().nullable(),
   rpe: z.number().optional().nullable(),
   completed_at: z.date().optional().nullable(),
+  started_at: z.date().optional().nullable(),
   // Km; only meaningful on duration_distance sets.
   distance: z.number().optional().nullable(),
   is_pr: z.boolean().optional().nullable(),
   rir: z.number().optional().nullable(),
+  side: z.enum(['left', 'right']).optional().nullable(),
 });
 
 export type ExerciseEntrySets = z.infer<typeof exerciseEntrySetsSchema>;

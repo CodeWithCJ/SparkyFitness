@@ -6,7 +6,7 @@ import exerciseEntryDb from '../../models/exerciseEntry.js';
 import measurementRepository from '../../models/measurementRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeDayKeywords } from './dates.js';
-import { dayString, formatJsonResult } from './formatting.js';
+import { dayString, formatJsonResult, roundEnergy } from './formatting.js';
 import { getResolvedExerciseCaloriesRange } from '../../services/exerciseCalorieRangeService.js';
 import { getNutritionalSummaryRows, getWaterHistoryRows } from './foodTools.js';
 import { getBiometricsHistoryRows } from './checkinTools.js';
@@ -17,6 +17,7 @@ import {
   dailyReportSchema,
   type ManageReportInput,
 } from './schemas/report.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 
 async function getWeeklyReport(
   userId: string,
@@ -29,7 +30,10 @@ async function getWeeklyReport(
   const nutrition = await getNutritionalSummaryRows(userId, start, end);
   const water = await getWaterHistoryRows(userId, start, end);
   const bio = await getBiometricsHistoryRows(userId, start, end);
-  const prefs = await preferenceService.getUserPreferences(userId, userId);
+  const prefs = await preferenceService.getUserPreferences(
+    actorUserIdFor(userId),
+    userId
+  );
   const energyUnit = (prefs?.energy_unit as string) || 'kcal';
 
   let report = `# Weekly Performance Report (${start} to ${end})\n\n`;
@@ -110,7 +114,7 @@ async function getDailyReport(
     endDate
   );
   const preferences = await preferenceService.getUserPreferences(
-    userId,
+    actorUserIdFor(userId),
     userId
   );
   const energyUnit =
@@ -158,10 +162,11 @@ async function getDailyReport(
         r.calories_burned;
       return {
         entry_date: dayString(r.entry_date),
-        exercise_calories:
+        exercise_calories: roundEnergy(
           energyUnit === 'kJ' && typeof exerciseCalories === 'number'
             ? convertEnergy(exerciseCalories, 'kcal', 'kJ')
-            : exerciseCalories,
+            : exerciseCalories
+        ),
         exercise_minutes: r.duration_minutes,
         steps: r.steps,
       };
@@ -208,7 +213,7 @@ export function buildReportTools(userId: string, tz: string) {
 
     sparky_get_daily_report: tool({
       description:
-        'Returns daily report data across nutrition, exercise, and water for a specific date or range.',
+        'Returns daily report data across nutrition, exercise, and water for a specific date or range. exercise_minutes is the same per-day duration as sparky_get_daily_exercise_totals: a logged workout linked to a synced one on the same day counts once.',
       inputSchema: dailyReportSchema,
       execute: async (rawArgs) => {
         const parsed = dailyReportSchema.safeParse(
