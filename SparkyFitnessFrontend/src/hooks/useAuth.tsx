@@ -13,6 +13,7 @@ import { authClient } from '../lib/auth-client';
 import { fetchIdentityUser, switchUserContext } from '@/api/Auth/auth';
 import { apiCall, clearDemoRestrictions } from '@/api/api';
 import { clearPendingInvite } from '@/pages/Challenges/challengeLinks';
+import { clearPendingShare } from '@/pages/Foods/mealShareLinks';
 
 export interface User {
   id: string;
@@ -333,6 +334,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     identityLookupRef.current = null;
     clearDemoRestrictions();
     clearPendingInvite();
+    clearPendingShare();
     clearBirthPrepLocalStorage(signingOutUserId);
     queryClient.clear();
     window.location.href = '/';

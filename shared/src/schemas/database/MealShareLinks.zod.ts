@@ -1,0 +1,119 @@
+import { z } from 'zod';
+
+const nullableNumber = z.number().finite().nullable();
+
+/** One serving of a copied food, as stored in a share snapshot. */
+export const mealShareSnapshotVariantSchema = z.object({
+  ref: z.string(),
+  /** Set when the food is linked (public), so the copy reuses this variant. */
+  public_variant_id: z.string().nullable(),
+  is_default: z.boolean(),
+  serving_size: z.number().positive(),
+  serving_unit: z.string(),
+  calories: nullableNumber,
+  protein: nullableNumber,
+  carbs: nullableNumber,
+  fat: nullableNumber,
+  saturated_fat: nullableNumber,
+  polyunsaturated_fat: nullableNumber,
+  monounsaturated_fat: nullableNumber,
+  trans_fat: nullableNumber,
+  cholesterol: nullableNumber,
+  sodium: nullableNumber,
+  potassium: nullableNumber,
+  dietary_fiber: nullableNumber,
+  sugars: nullableNumber,
+  vitamin_a: nullableNumber,
+  vitamin_c: nullableNumber,
+  calcium: nullableNumber,
+  iron: nullableNumber,
+  caffeine_mg: nullableNumber,
+  water_ml: nullableNumber,
+  alcohol_g: nullableNumber,
+  abv_percent: nullableNumber,
+  added_sugars: nullableNumber,
+  glycemic_index: z.string().nullable(),
+  custom_nutrients: z.record(z.string(), z.unknown()).nullable(),
+  source: z.string().nullable(),
+  ai_confidence: z.string().nullable(),
+  allergens: z.array(z.string()).nullable(),
+  traces: z.array(z.string()).nullable(),
+});
+
+export const mealShareSnapshotFoodSchema = z.object({
+  ref: z.string(),
+  /** A public food someone else owns: linked, not copied, while still public. */
+  public_food_id: z.string().nullable(),
+  name: z.string().min(1),
+  brand: z.string().nullable(),
+  barcode: z.string().nullable(),
+  notes: z.string().nullable(),
+  is_custom: z.boolean(),
+  provider_type: z.string().nullable(),
+  provider_external_id: z.string().nullable(),
+  fruit_veg_legume_percent: nullableNumber,
+  variants: z.array(mealShareSnapshotVariantSchema).min(1),
+});
+
+/** One ingredient row (a food or a linked meal) with its saved nutrition. */
+export const mealShareSnapshotItemSchema = z.object({
+  kind: z.enum(['food', 'meal']),
+  food_ref: z.string().nullable(),
+  variant_ref: z.string().nullable(),
+  /** Null for a linked meal the owner could no longer read: kept as a static row. */
+  meal_ref: z.string().nullable(),
+  quantity: z.number().finite(),
+  unit: z.string(),
+  values: z.record(z.string(), z.unknown()),
+});
+
+export const mealShareSnapshotMealSchema = z.object({
+  ref: z.string(),
+  name: z.string().min(1),
+  description: z.string().nullable(),
+  notes: z.string().nullable(),
+  serving_size: z.number().positive(),
+  serving_unit: z.string(),
+  total_servings: z.number().positive(),
+  /**
+   * The meal's photos: its own uploads (`/uploads/meals/<meal id>/<file>`),
+   * copied into the new meal's folder on redeem, and remote URLs. Links made
+   * before photos were shared have none.
+   */
+  images: z.array(z.string()).max(10).default([]),
+  items: z.array(mealShareSnapshotItemSchema),
+});
+
+/**
+ * What a link hands over, frozen when the link is made. Meals are listed so
+ * that every linked meal comes before the meals that use it; the shared meal
+ * is `root`.
+ */
+export const mealShareSnapshotSchema = z.object({
+  v: z.literal(1),
+  root: z.string(),
+  meals: z.array(mealShareSnapshotMealSchema).min(1),
+  foods: z.array(mealShareSnapshotFoodSchema),
+});
+export type MealShareSnapshot = z.infer<typeof mealShareSnapshotSchema>;
+export type MealShareSnapshotFood = z.infer<typeof mealShareSnapshotFoodSchema>;
+export type MealShareSnapshotVariant = z.infer<
+  typeof mealShareSnapshotVariantSchema
+>;
+export type MealShareSnapshotMeal = z.infer<typeof mealShareSnapshotMealSchema>;
+export type MealShareSnapshotItem = z.infer<typeof mealShareSnapshotItemSchema>;
+
+/** `meal_share_links`: one live link per meal, owner-only. */
+export const mealShareLinksSchema = z.object({
+  meal_id: z.string(),
+  user_id: z.string(),
+  code_hash: z.string(),
+  /** The code, AES-256-GCM with the server's API encryption key; null before codes were kept. */
+  encrypted_code: z.string().nullable(),
+  code_iv: z.string().nullable(),
+  code_tag: z.string().nullable(),
+  snapshot: mealShareSnapshotSchema,
+  expires_at: z.coerce.date(),
+  created_at: z.coerce.date(),
+});
+export type MealShareLinks = z.infer<typeof mealShareLinksSchema>;

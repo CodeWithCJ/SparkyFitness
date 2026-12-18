@@ -71,6 +71,7 @@ BEGIN
     'lab_report_scan_jobs',
     'action_tags',
     'shopping_list_items',
+    'meal_share_links',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -956,6 +957,10 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+-- Meal share links: owner-only. Opening a link is done by the server, which
+-- reads the one row whose code hash matches and copies its snapshot into the
+-- opener's own library under their own context.
+SELECT create_owner_policy('meal_share_links');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (

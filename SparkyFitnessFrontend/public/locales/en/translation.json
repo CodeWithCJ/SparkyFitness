@@ -14331,5 +14331,43 @@
       "update_failed": "Could not save the refreshed food",
       "worker_timeout": "Processing timed out"
     }
+  },
+  "mealShare": {
+    "menu": "Share a copy…",
+    "title": "Share a copy of {{name}}",
+    "description": "Anyone you send the link to can add their own copy of this meal, with copies of the foods you made. They can change their copy freely; yours stays as it is. Later changes to your meal are not included.",
+    "active": "A link works until {{when}}.",
+    "none": "No link is active.",
+    "notShown": "This link was made before links could be shown again. Make a new link to get one you can copy.",
+    "replaces": "Making a new link stops this one, so anyone who has not used it yet needs the new link.",
+    "link": "Share link",
+    "copyLink": "Copy link",
+    "copied": "Link copied",
+    "copyFailed": "Could not copy",
+    "stop": "Stop the link",
+    "stopped": "The link no longer works.",
+    "newLink": "Make a new link",
+    "create": "Make a link ({{days}} days)",
+    "errors": {
+      "invalid": "This link is not valid any more. Ask for a new one.",
+      "rateLimited": "Too many tries. Wait a few minutes and try again.",
+      "tooLarge": "This meal uses too many foods or meals to share.",
+      "notFound": "This meal was not found.",
+      "generic": "Something went wrong. Try again."
+    },
+    "open": {
+      "button": "Add a shared meal",
+      "title": "Add a shared meal",
+      "description": "You get your own copy, including the foods it uses, so you can change amounts, ingredients and nutrition without affecting the original.",
+      "linkLabel": "Link or code",
+      "placeholder": "Paste the link you were sent",
+      "loading": "Opening the meal…",
+      "servings": "Makes {{count}} servings",
+      "mealItem": "meal",
+      "kcal": "{{value}} kcal",
+      "copies": "Adds {{foods}} foods and {{meals}} meals used as ingredients to your library.",
+      "add": "Add to my meals",
+      "added": "{{name}} added to your meals"
+    }
   }
 }

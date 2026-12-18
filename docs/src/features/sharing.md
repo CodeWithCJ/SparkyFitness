@@ -10,6 +10,8 @@ Three ways to share: with people, with apps, and as a file you keep.
 
 **Challenges** share your display name, your scores and the workouts behind them, and nothing else. See [Challenges](/features/challenges).
 
+**A copy of a meal** goes to anyone you send its link: they add their own copy, foods included, and can change it without touching yours. See [Meals](/features/food/meals#share-a-copy-with-someone).
+
 **Public foods and exercises** are visible to everyone using the server.
 
 | Where | The control |

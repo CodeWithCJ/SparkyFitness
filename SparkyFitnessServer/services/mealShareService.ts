@@ -1,0 +1,560 @@
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  mealShareCodeSchema,
+  mealShareSnapshotSchema,
+  type MealShareLinkResponse,
+  type MealSharePreviewItem,
+  type MealSharePreviewResponse,
+  type MealShareRedeemResponse,
+  type MealShareSnapshot,
+  type MealShareSnapshotFood,
+  type MealShareSnapshotItem,
+  type MealShareSnapshotMeal,
+  type MealShareStatusResponse,
+} from '@workspace/shared';
+import mealRepository from '../models/mealRepository.js';
+import mealShareRepository, {
+  type EncryptedShareCode,
+  type ShareFoodRow,
+} from '../models/mealShareRepository.js';
+import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
+import {
+  copySharedMealImages,
+  shareableMealImages,
+} from './mealShareImages.js';
+import { log } from '../config/logging.js';
+import { decrypt, encrypt, ENCRYPTION_KEY } from '../security/encryption.js';
+
+/** An error the routes answer with its own status and code. */
+export class MealShareError extends Error {
+  status: number;
+  code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'MealShareError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const mealNotFound = () =>
+  new MealShareError(404, 'MEAL_NOT_FOUND', 'Meal not found');
+const linkInvalid = () =>
+  new MealShareError(
+    404,
+    'MEAL_SHARE_INVALID',
+    'This share link is not valid or has expired'
+  );
+
+/** Links made per person in a window. */
+export const LINKS_PER_WINDOW = 30;
+export const LINK_WINDOW_MS = 60 * 60 * 1000;
+/** Previews and copies tried per person (a wrong code included) in a window. */
+export const OPEN_ATTEMPTS_PER_WINDOW = 20;
+export const OPEN_WINDOW_MS = 15 * 60 * 1000;
+/** Linked-meal levels followed below the shared meal (the meal builder allows 5). */
+const MAX_DEPTH = 6;
+/** Keeps a single link's copy bounded. */
+export const MAX_SHARED_FOODS = 300;
+export const MAX_SHARED_MEALS = 50;
+
+/** Columns of a meal_foods row handed over as the ingredient's saved values. */
+const ITEM_VALUE_COLUMNS = [
+  'serving_size',
+  'serving_unit',
+  'calories',
+  'protein',
+  'carbs',
+  'fat',
+  'saturated_fat',
+  'polyunsaturated_fat',
+  'monounsaturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'dietary_fiber',
+  'sugars',
+  'vitamin_a',
+  'vitamin_c',
+  'calcium',
+  'iron',
+  'caffeine_mg',
+  'water_ml',
+  'alcohol_g',
+  'added_sugars',
+  'glycemic_index',
+  'custom_nutrients',
+] as const;
+
+const VARIANT_NUMBER_COLUMNS = [
+  'calories',
+  'protein',
+  'carbs',
+  'fat',
+  'saturated_fat',
+  'polyunsaturated_fat',
+  'monounsaturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'dietary_fiber',
+  'sugars',
+  'vitamin_a',
+  'vitamin_c',
+  'calcium',
+  'iron',
+  'caffeine_mg',
+  'water_ml',
+  'alcohol_g',
+  'abv_percent',
+  'added_sugars',
+] as const;
+
+export function hashShareCode(code: string): string {
+  return createHash('sha256').update(code, 'utf8').digest('hex');
+}
+
+/** A 128-bit random code, base64url (22 characters). */
+export function newShareCode(): string {
+  return randomBytes(16).toString('base64url');
+}
+
+async function rateLimit(
+  key: string,
+  max: number,
+  windowMs: number
+): Promise<void> {
+  const { count, resetInMs } = await rateLimitWindowRepository.hit(
+    key,
+    windowMs
+  );
+  if (count > max) {
+    throw new MealShareError(
+      429,
+      'MEAL_SHARE_RATE_LIMITED',
+      `Too many attempts. Try again in ${Math.max(1, Math.ceil(resetInMs / 1000))} seconds.`
+    );
+  }
+}
+
+function num(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function stringList(value: unknown): string[] | null {
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === 'string')
+    : null;
+}
+
+type MealRow = Record<string, unknown> & {
+  id: string;
+  user_id: string;
+  foods?: Array<Record<string, unknown>>;
+};
+
+/**
+ * Builds what a link hands over: the meal, every meal it links (depth first,
+ * so each linked meal is listed before the meals that use it) and the foods
+ * they use. Everything is read under the owner's own context. Ids are replaced
+ * by short references; the one place a meal id remains is the path of a photo
+ * uploaded to it, which is served to any signed-in person anyway.
+ */
+export async function buildSnapshot(
+  userId: string,
+  mealId: string
+): Promise<MealShareSnapshot> {
+  const root = (await mealRepository.getMealById(mealId, userId, undefined, {
+    snapshotOnly: true,
+  })) as MealRow | undefined;
+  if (!root || root.user_id !== userId) throw mealNotFound();
+
+  const mealRefs = new Map<string, string>();
+  const meals: MealShareSnapshotMeal[] = [];
+  const foodIds = new Set<string>();
+
+  const ref = (prefix: string, n: number) => `${prefix}${n}`;
+  const foodRefs = new Map<string, string>();
+  const variantRefs = new Map<string, string>();
+  const foodRef = (id: string) => {
+    let r = foodRefs.get(id);
+    if (!r) {
+      r = ref('f', foodRefs.size + 1);
+      foodRefs.set(id, r);
+    }
+    return r;
+  };
+  const variantRef = (id: string) => {
+    let r = variantRefs.get(id);
+    if (!r) {
+      r = ref('v', variantRefs.size + 1);
+      variantRefs.set(id, r);
+    }
+    return r;
+  };
+
+  const visiting = new Set<string>();
+  async function visit(meal: MealRow, depth: number): Promise<string> {
+    const known = mealRefs.get(meal.id);
+    if (known) return known;
+    if (meals.length + visiting.size >= MAX_SHARED_MEALS) {
+      throw new MealShareError(
+        422,
+        'MEAL_SHARE_TOO_LARGE',
+        `A shared meal can use at most ${MAX_SHARED_MEALS} meals`
+      );
+    }
+    visiting.add(meal.id);
+    const items: MealShareSnapshotItem[] = [];
+    for (const row of meal.foods ?? []) {
+      const values: Record<string, unknown> = {};
+      for (const column of ITEM_VALUE_COLUMNS) values[column] = row[column];
+      const quantity = num(row.quantity) ?? 0;
+      const unit = String(row.unit ?? '');
+      if (row.item_type === 'meal') {
+        let mealRefValue: string | null = null;
+        const childId = text(row.child_meal_id);
+        if (childId && !visiting.has(childId) && depth < MAX_DEPTH) {
+          const child = (await mealRepository.getMealById(
+            childId,
+            userId,
+            undefined,
+            { snapshotOnly: true }
+          )) as MealRow | undefined;
+          // A linked meal the owner can no longer read stays a static row.
+          if (child) mealRefValue = await visit(child, depth + 1);
+        }
+        items.push({
+          kind: 'meal',
+          food_ref: null,
+          variant_ref: null,
+          meal_ref: mealRefValue,
+          quantity,
+          unit,
+          values: { ...values, food_name: row.child_meal_name ?? null },
+        });
+        continue;
+      }
+      const foodId = text(row.food_id);
+      if (!foodId) continue;
+      foodIds.add(foodId);
+      const variantId = text(row.variant_id);
+      items.push({
+        kind: 'food',
+        food_ref: foodRef(foodId),
+        variant_ref: variantId ? variantRef(variantId) : null,
+        meal_ref: null,
+        quantity,
+        unit,
+        values,
+      });
+    }
+    visiting.delete(meal.id);
+    const mealRef = ref('m', meals.length + 1);
+    mealRefs.set(meal.id, mealRef);
+    meals.push({
+      ref: mealRef,
+      name: String(meal.name),
+      description: text(meal.description),
+      notes: text(meal.notes),
+      serving_size: num(meal.serving_size) ?? 1,
+      serving_unit: text(meal.serving_unit) ?? 'serving',
+      total_servings: num(meal.total_servings) ?? 1,
+      images: shareableMealImages(meal.images, meal.id),
+      items,
+    });
+    return mealRef;
+  }
+
+  const rootRef = await visit(root, 0);
+  if (foodIds.size > MAX_SHARED_FOODS) {
+    throw new MealShareError(
+      422,
+      'MEAL_SHARE_TOO_LARGE',
+      `A shared meal can use at most ${MAX_SHARED_FOODS} foods`
+    );
+  }
+
+  const rows = await mealShareRepository.getFoodsWithVariants(userId, [
+    ...foodIds,
+  ]);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const foods: MealShareSnapshotFood[] = [];
+  for (const [id, fRef] of foodRefs) {
+    const row = byId.get(id);
+    if (!row || row.variants.length === 0) {
+      // Cannot be read any more: drop its rows rather than hand over a dangling id.
+      for (const meal of meals) {
+        meal.items = meal.items.filter((i) => i.food_ref !== fRef);
+      }
+      continue;
+    }
+    foods.push(snapshotFood(userId, row, fRef, variantRef));
+  }
+  // Ingredient rows pointing at a serving the food no longer has fall back to its default.
+  const knownVariants = new Set(
+    foods.flatMap((f) => f.variants.map((v) => v.ref))
+  );
+  for (const meal of meals) {
+    for (const item of meal.items) {
+      if (item.variant_ref && !knownVariants.has(item.variant_ref)) {
+        item.variant_ref = null;
+      }
+    }
+  }
+  return { v: 1, root: rootRef, meals, foods };
+}
+
+function snapshotFood(
+  userId: string,
+  row: ShareFoodRow,
+  fRef: string,
+  variantRef: (id: string) => string
+): MealShareSnapshotFood {
+  // Someone else's public food is linked, so the copy keeps pointing at the shared original.
+  const linkPublic = !!row.shared_with_public && row.user_id !== userId;
+  return {
+    ref: fRef,
+    public_food_id: linkPublic ? row.id : null,
+    name: row.name,
+    brand: text(row.brand),
+    barcode: text(row.barcode),
+    notes: text(row.notes),
+    is_custom: row.is_custom ?? true,
+    provider_type: text(row.provider_type),
+    provider_external_id: text(row.provider_external_id),
+    fruit_veg_legume_percent: num(row.fruit_veg_legume_percent),
+    variants: row.variants.map((v) => {
+      const variant = {
+        ref: variantRef(v.id),
+        public_variant_id: linkPublic ? v.id : null,
+        is_default: !!v.is_default,
+        serving_size: num(v.serving_size) ?? 1,
+        serving_unit: text(v.serving_unit) ?? 'g',
+        glycemic_index: text(v.glycemic_index),
+        custom_nutrients:
+          v.custom_nutrients && typeof v.custom_nutrients === 'object'
+            ? (v.custom_nutrients as Record<string, unknown>)
+            : null,
+        source: text(v.source),
+        ai_confidence: text(v.ai_confidence),
+        allergens: stringList(v.allergens),
+        traces: stringList(v.traces),
+      } as MealShareSnapshotFood['variants'][number];
+      for (const column of VARIANT_NUMBER_COLUMNS) {
+        variant[column] = num(v[column]);
+      }
+      return variant;
+    }),
+  };
+}
+
+export async function createLink(
+  userId: string,
+  mealId: string,
+  expiresInDays: number
+): Promise<MealShareLinkResponse> {
+  await rateLimit(`meal-share:${userId}`, LINKS_PER_WINDOW, LINK_WINDOW_MS);
+  const snapshot = await buildSnapshot(userId, mealId);
+  const code = newShareCode();
+  const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
+  await mealShareRepository.saveLink(
+    userId,
+    mealId,
+    hashShareCode(code),
+    await encrypt(code, ENCRYPTION_KEY),
+    snapshot,
+    expiresAt
+  );
+  log(
+    'info',
+    `[meal-share] Link made for meal ${mealId} (${snapshot.meals.length} meals, ${snapshot.foods.length} foods)`
+  );
+  return { code, expires_at: expiresAt.toISOString() };
+}
+
+/**
+ * The live link's code, or null when it cannot be shown again: a link made
+ * before codes were kept, a key that changed, or a code that no longer
+ * matches its format.
+ */
+async function readStoredCode(
+  stored: EncryptedShareCode
+): Promise<string | null> {
+  try {
+    const code = await decrypt(
+      stored.encryptedText,
+      stored.iv,
+      stored.tag,
+      ENCRYPTION_KEY
+    );
+    return code && mealShareCodeSchema.safeParse(code).success ? code : null;
+  } catch (error) {
+    log('warn', '[meal-share] A stored link code could not be read', error);
+    return null;
+  }
+}
+
+async function requireOwnMeal(userId: string, mealId: string): Promise<void> {
+  const owner = await mealRepository.getMealOwnerId(mealId, userId);
+  if (owner !== userId) throw mealNotFound();
+}
+
+export async function getStatus(
+  userId: string,
+  mealId: string
+): Promise<MealShareStatusResponse> {
+  await requireOwnMeal(userId, mealId);
+  const link = await mealShareRepository.getLiveLink(userId, mealId);
+  if (!link) return { active: false, expires_at: null, code: null };
+  return {
+    active: true,
+    expires_at: new Date(link.expires_at).toISOString(),
+    code: await readStoredCode(link.code),
+  };
+}
+
+export async function revokeLink(
+  userId: string,
+  mealId: string
+): Promise<void> {
+  await requireOwnMeal(userId, mealId);
+  await mealShareRepository.deleteLink(userId, mealId);
+}
+
+async function openLink(
+  userId: string,
+  code: string
+): Promise<{ snapshot: MealShareSnapshot; expiresAt: Date }> {
+  // Counted before the lookup, so wrong codes count too.
+  await rateLimit(
+    `meal-share-open:${userId}`,
+    OPEN_ATTEMPTS_PER_WINDOW,
+    OPEN_WINDOW_MS
+  );
+  const link = await mealShareRepository.findLiveLinkByHash(
+    hashShareCode(code.trim())
+  );
+  if (!link) throw linkInvalid();
+  const parsed = mealShareSnapshotSchema.safeParse(link.snapshot);
+  if (!parsed.success) {
+    log('warn', `[meal-share] Stored snapshot for ${link.meal_id} is invalid`);
+    throw linkInvalid();
+  }
+  return { snapshot: parsed.data, expiresAt: new Date(link.expires_at) };
+}
+
+function itemCalories(
+  item: MealShareSnapshotItem,
+  foods: Map<string, MealShareSnapshotFood>
+): number | null {
+  let calories = num(item.values.calories);
+  let servingSize = num(item.values.serving_size);
+  let servingUnit = text(item.values.serving_unit);
+  if (item.kind === 'food' && (calories === null || servingSize === null)) {
+    const food = item.food_ref ? foods.get(item.food_ref) : undefined;
+    const variant =
+      food?.variants.find((v) => v.ref === item.variant_ref) ??
+      food?.variants.find((v) => v.is_default) ??
+      food?.variants[0];
+    if (variant) {
+      calories = calories ?? variant.calories;
+      servingSize = servingSize ?? variant.serving_size;
+      servingUnit = servingUnit ?? variant.serving_unit;
+    }
+  }
+  // Only when the amount is in the serving's own unit; other units need the
+  // app's unit conversion, so they are left out rather than guessed.
+  if (
+    calories === null ||
+    !servingSize ||
+    servingSize <= 0 ||
+    servingUnit !== item.unit
+  ) {
+    return null;
+  }
+  return Math.round((calories * item.quantity) / servingSize);
+}
+
+export async function preview(
+  userId: string,
+  code: string
+): Promise<MealSharePreviewResponse> {
+  const { snapshot, expiresAt } = await openLink(userId, code);
+  const root = snapshot.meals.find((m) => m.ref === snapshot.root)!;
+  const foods = new Map(snapshot.foods.map((f) => [f.ref, f]));
+  const mealNames = new Map(snapshot.meals.map((m) => [m.ref, m.name]));
+  const items: MealSharePreviewItem[] = root.items.map((item) => {
+    const food = item.food_ref ? foods.get(item.food_ref) : undefined;
+    const name =
+      item.kind === 'meal'
+        ? ((item.meal_ref && mealNames.get(item.meal_ref)) ??
+          text(item.values.food_name) ??
+          '')
+        : (food?.name ?? '');
+    return {
+      kind: item.kind,
+      name,
+      brand: food?.brand ?? null,
+      quantity: item.quantity,
+      unit: item.unit,
+      calories: itemCalories(item, foods),
+    };
+  });
+  return {
+    name: root.name,
+    description: root.description,
+    notes: root.notes,
+    serving_size: root.serving_size,
+    serving_unit: root.serving_unit,
+    total_servings: root.total_servings,
+    image: root.images[0] ?? null,
+    items,
+    foods_to_copy: snapshot.foods.filter((f) => !f.public_food_id).length,
+    linked_meals: snapshot.meals.length - 1,
+    expires_at: expiresAt.toISOString(),
+  };
+}
+
+export async function redeem(
+  userId: string,
+  code: string
+): Promise<MealShareRedeemResponse> {
+  const { snapshot } = await openLink(userId, code);
+  const created = await mealShareRepository.importSnapshot(userId, snapshot);
+  // Photos are copied after the copy is saved: files are not part of the
+  // transaction, and a photo that fails leaves the meal without it.
+  for (const meal of created.meals) {
+    if (meal.images.length === 0) continue;
+    try {
+      const images = await copySharedMealImages(meal.images, meal.id);
+      if (images.length > 0) {
+        await mealShareRepository.setMealImages(userId, meal.id, images);
+      }
+    } catch (error) {
+      log('warn', `[meal-share] Photos not added to meal ${meal.id}`, error);
+    }
+  }
+  log(
+    'info',
+    `[meal-share] Copy added as meal ${created.id} (${snapshot.meals.length} meals, ${snapshot.foods.length} foods)`
+  );
+  return { meal_id: created.id, name: created.name };
+}
+
+export default {
+  buildSnapshot,
+  createLink,
+  getStatus,
+  revokeLink,
+  preview,
+  redeem,
+};

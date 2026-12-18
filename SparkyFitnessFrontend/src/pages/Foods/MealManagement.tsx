@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,6 +29,8 @@ import {
   ChefHat,
   Download,
   ShoppingCart,
+  Send,
+  Inbox,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -101,6 +103,8 @@ import { useActiveUser } from '@/contexts/ActiveUserContext';
 import RecipeImportSourcePanel from './RecipeImportSourcePanel';
 
 const RecipeImportDialog = React.lazy(() => import('./RecipeImportDialog'));
+const ShareMealCopyDialog = React.lazy(() => import('./ShareMealCopyDialog'));
+const OpenSharedMealDialog = React.lazy(() => import('./OpenSharedMealDialog'));
 
 // This component is now a standalone library for managing meal templates.
 // Interactions with the meal plan calendar are handled by the calendar itself.
@@ -125,6 +129,26 @@ const MealManagement: React.FC = () => {
   const { t } = useTranslation();
   const { isActingOnBehalf, activeUserId } = useActiveUser();
   const [showRecipeImport, setShowRecipeImport] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  // A share link hands its code over in route state (SharedMealLink).
+  const sharedMealCode = (location.state as { sharedMealCode?: string } | null)
+    ?.sharedMealCode;
+  const [openSharedMeal, setOpenSharedMeal] = useState(false);
+  const [sharingMeal, setSharingMeal] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const closeSharedMeal = () => {
+    setOpenSharedMeal(false);
+    // Replace the entry holding the code, so Back does not open it again.
+    if (sharedMealCode !== undefined) {
+      navigate(location.pathname + location.search, {
+        replace: true,
+        state: null,
+      });
+    }
+  };
   const [searchParams, setSearchParams] = useSearchParams();
   const parsedRecipe = recipeImportPreviewRequestSchema.safeParse({
     providerId:
@@ -707,6 +731,18 @@ const MealManagement: React.FC = () => {
                     </>
                   )}
                 </DropdownMenuItem>
+                {!isActingOnBehalf &&
+                  meal.id &&
+                  meal.user_id === activeUserId && (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        setSharingMeal({ id: meal.id!, name: meal.name })
+                      }
+                    >
+                      <Send className="mr-2 h-4 w-4" />
+                      {t('mealShare.menu', 'Share a copy…')}
+                    </DropdownMenuItem>
+                  )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
@@ -737,6 +773,8 @@ const MealManagement: React.FC = () => {
       customNutrients,
       favoriteMealIds,
       toggleFavorite,
+      isActingOnBehalf,
+      activeUserId,
     ]
   );
 
@@ -748,6 +786,12 @@ const MealManagement: React.FC = () => {
             {t('mealManagement.manageMeals', 'Meal Management')}
           </CardTitle>
           <div className="flex flex-wrap justify-end gap-2">
+            {!isActingOnBehalf && activeUserId && (
+              <Button variant="outline" onClick={() => setOpenSharedMeal(true)}>
+                <Inbox className="mr-2 h-4 w-4" />
+                {t('mealShare.open.button', 'Add a shared meal')}
+              </Button>
+            )}
             {!isActingOnBehalf && activeUserId && (
               <Button
                 variant="outline"
@@ -912,6 +956,33 @@ const MealManagement: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      {!isActingOnBehalf && activeUserId && (
+        <React.Suspense fallback={null}>
+          {sharingMeal && (
+            <ShareMealCopyDialog
+              meal={sharingMeal}
+              onOpenChange={(open) => {
+                if (!open) setSharingMeal(null);
+              }}
+            />
+          )}
+          {(openSharedMeal || sharedMealCode !== undefined) && (
+            <OpenSharedMealDialog
+              key={activeUserId}
+              open
+              initialCode={sharedMealCode ?? ''}
+              onOpenChange={(open) => {
+                if (!open) closeSharedMeal();
+              }}
+              onAdded={(mealId) => {
+                closeSharedMeal();
+                handleEditMeal(mealId);
+              }}
+            />
+          )}
+        </React.Suspense>
+      )}
 
       {(showRecipeImport || initialRecipe) &&
         !isActingOnBehalf &&
