@@ -54,16 +54,17 @@ class Link {
     }
 
     // One request waiting in the line is enough: the phone answers each one
-    // with its whole snapshot.
-    function requestContext() as Void {
+    // with its whole snapshot. Answers whether a request is now waiting to go
+    // out (false when the line was full and it was dropped).
+    function requestContext() as Boolean {
         for (var i = 0; i < _queue.size(); i++) {
             var queuedType = _queue[i].get(Protocol.KEY_TYPE);
             if (queuedType instanceof Lang.String && queuedType.equals(Protocol.TYPE_REQUEST_CONTEXT)) {
-                return;
+                return true;
             }
         }
         SyncRequest.markRequested();
-        send({
+        return send({
             Protocol.KEY_TYPE => Protocol.TYPE_REQUEST_CONTEXT,
             Protocol.KEY_VERSION => Protocol.VERSION
         } as OutboundMessage);
@@ -87,19 +88,21 @@ class Link {
             // The phone counts the message as delivered and does not resend
             // a topic it thinks the watch has, so the watch asks for
             // everything again; once until something is stored, so a store
-            // that stays full does not answer each resend with a request.
-            _askedAfterFailure = true;
-            requestContext();
+            // that stays full does not answer each resend with a request. Only
+            // a request that is waiting to go out counts (onTransmitDone).
+            _askedAfterFailure = requestContext();
         }
     }
 
-    private function send(message as OutboundMessage) as Void {
+    // Answers whether the message joined the line.
+    private function send(message as OutboundMessage) as Boolean {
         if (_queue.size() >= MAX_QUEUED) {
             System.println("Link: send queue full, dropping a message");
-            return;
+            return false;
         }
         _queue.add(message);
         transmitNext();
+        return true;
     }
 
     private function transmitNext() as Void {
@@ -121,6 +124,9 @@ class Link {
             if (type instanceof Lang.String && type.equals(Protocol.TYPE_REQUEST_CONTEXT)) {
                 SyncRequest.clear();
                 WatchUi.requestUpdate();
+                // Whichever failure it answered, the phone never heard it, so
+                // the next one may ask again.
+                _askedAfterFailure = false;
             }
         }
         _queue = _queue.slice(1, null) as Array<OutboundMessage>;

@@ -30,6 +30,15 @@ module SnapshotStore {
     const META_SEQ = "seq";
     const META_ORIGIN = "origin";
 
+    // The `seq` and `origin` of an accountCleared whose watermark could not
+    // be stored (clearAll). The previous `meta` then stays, so this process
+    // also holds the clear's own pair: until it ends, a copy sent before the
+    // clear is still late (isLate). Memory is all that is left when the store
+    // refuses writes, so a later process (the next background run) only has
+    // the stored `meta`.
+    var unstoredClearSeq as Double? = null;
+    var unstoredClearOrigin as String? = null;
+
     // Only the pages and the glance read the goals; the background service
     // only writes, so Goals stays out of its 64 KB.
     (:typecheck(disableBackgroundCheck))
@@ -64,8 +73,16 @@ module SnapshotStore {
     function isLate(message as Dictionary<String, Object?>) as Boolean {
         var incoming = Wire.number(message.get(META_SEQ));
         var origin = Wire.string(message.get(META_ORIGIN));
+        if (incoming == null || origin == null) {
+            return false;
+        }
+        var clearSeq = unstoredClearSeq;
+        var clearOrigin = unstoredClearOrigin;
+        if (clearSeq != null && clearOrigin != null && origin.equals(clearOrigin) && incoming <= clearSeq) {
+            return true;
+        }
         var meta = Wire.dictionary(readValue(KEY_META));
-        if (incoming == null || origin == null || meta == null) {
+        if (meta == null) {
             return false;
         }
         var stored = Wire.number(meta.get(META_SEQ));
@@ -156,7 +173,8 @@ module SnapshotStore {
     // is no account, see ownerChanged), so a late copy of the signed-out
     // account's snapshot is still dropped (isLate). Answers whether that
     // `meta` was stored: the figures are gone either way, and when it was not,
-    // the previous `meta` stays, so a copy older than it is still dropped.
+    // the previous `meta` stays, so a copy older than it is still dropped, and
+    // this process remembers the clear's own pair (rememberUnstoredClear).
     function clearAll(message as Dictionary<String, Object?>) as Boolean {
         deleteTopics();
         var newMeta = {} as Dictionary<Storage.KeyType, Storage.ValueType>;
@@ -165,7 +183,24 @@ module SnapshotStore {
             Storage.deleteValue(KEY_META);
             return true;
         }
-        return writeValue(KEY_META, newMeta);
+        if (writeValue(KEY_META, newMeta)) {
+            forgetUnstoredClear();
+            return true;
+        }
+        rememberUnstoredClear(newMeta);
+        return false;
+    }
+
+    // Holds a clear's `seq` and `origin` in memory when its watermark could
+    // not be stored (see unstoredClearSeq).
+    function rememberUnstoredClear(meta as Dictionary<Storage.KeyType, Storage.ValueType>) as Void {
+        unstoredClearSeq = Wire.number(meta.get(META_SEQ));
+        unstoredClearOrigin = Wire.string(meta.get(META_ORIGIN));
+    }
+
+    function forgetUnstoredClear() as Void {
+        unstoredClearSeq = null;
+        unstoredClearOrigin = null;
     }
 
     // The message's `seq` and `origin` replace the stored pair (it was not

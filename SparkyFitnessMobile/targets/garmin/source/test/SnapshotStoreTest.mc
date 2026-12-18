@@ -72,9 +72,11 @@ module SnapshotFixtures {
         return seq != null ? sent(message, seq) : message;
     }
 
-    // Empties the app's object store, `meta` included, which clearAll keeps.
+    // Empties the app's object store, `meta` included, which clearAll keeps,
+    // and what the store holds in memory.
     function reset() as Void {
         Storage.clearValues();
+        SnapshotStore.forgetUnstoredClear();
     }
 
     function storedRemaining() as Double? {
@@ -208,6 +210,33 @@ function snapshotStoreKnowsALateMessage(logger as Logger) as Boolean {
     // A message without a number is never held back.
     Test.assert(!SnapshotStore.isLate(SnapshotFixtures.snapshotMessage("server-a", topics)));
     Test.assert(!SnapshotStore.isLate(SnapshotFixtures.accountCleared(null)));
+    SnapshotFixtures.reset();
+    return true;
+}
+
+(:test)
+function snapshotStoreDropsCopiesOlderThanAClearItCouldNotStore(logger as Logger) as Boolean {
+    SnapshotFixtures.reset();
+    var topics = {"goals" => SnapshotFixtures.goalsTopic(1900)} as Dictionary<String, Object>;
+    Test.assert(SnapshotStore.applySnapshot(SnapshotFixtures.sent(SnapshotFixtures.snapshotMessage("server-a", topics), 10l)));
+    // The clear for 12 deleted the figures but could not write its `meta`
+    // (the simulator's store cannot be made to refuse, so this is what
+    // clearAll does then): `meta` still says 10.
+    SnapshotStore.deleteTopics();
+    SnapshotStore.rememberUnstoredClear({"seq" => 12l, "origin" => "phone-1"} as Dictionary<Storage.KeyType, Storage.ValueType>);
+    Test.assertEqual(10.0d, SnapshotStore.seq());
+
+    // A copy sent before the clear stays out; what follows it is applied.
+    Test.assert(SnapshotStore.isLate(SnapshotFixtures.sent(SnapshotFixtures.snapshotMessage("server-a", topics), 11l)));
+    Test.assert(SnapshotStore.isLate(SnapshotFixtures.accountCleared(12l)));
+    Test.assert(!SnapshotStore.isLate(SnapshotFixtures.sent(SnapshotFixtures.snapshotMessage("server-a", topics), 13l)));
+    // Another install's numbers are its own.
+    Test.assert(!SnapshotStore.isLate(SnapshotFixtures.sentFrom(SnapshotFixtures.snapshotMessage("server-a", topics), 11l, "phone-2")));
+
+    // A clear that is stored takes over from the one held in memory.
+    Test.assert(SnapshotStore.clearAll(SnapshotFixtures.accountCleared(14l)));
+    Test.assert(SnapshotStore.unstoredClearSeq == null);
+    Test.assert(SnapshotStore.isLate(SnapshotFixtures.sent(SnapshotFixtures.snapshotMessage("server-a", topics), 13l)));
     SnapshotFixtures.reset();
     return true;
 }
