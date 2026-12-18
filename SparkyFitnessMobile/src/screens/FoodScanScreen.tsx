@@ -1183,6 +1183,8 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
                 className="mt-4 bg-surface rounded-lg"
                 onPress={() => {
                   // Late results are dropped by the labelScanActive guards.
+                  if (!labelScanActive.current || !navigation.isFocused())
+                    return;
                   labelScanActive.current = false;
                   navigation.goBack();
                 }}
