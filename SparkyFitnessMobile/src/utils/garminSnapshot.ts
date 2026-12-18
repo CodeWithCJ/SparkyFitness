@@ -63,8 +63,10 @@ function goalsTopic(context: WatchContextPayload): GarminGoalsTopic {
 
 /**
  * A row missing its key, label or amount is skipped rather than drawn as a
- * zero, as the Apple Watch does. A goal of 0 is no goal, and so is one that
- * rounds to 0: the watch would otherwise draw a bar against nothing.
+ * zero, as the Apple Watch does. A goal of 0 or less is no goal. The amount
+ * and the goal go as the phone has them, and the watch rounds them only to
+ * show them, as the Apple Watch does: a goal under 1 (0.4 g) still has its
+ * bar.
  */
 function goalNutrient(
   row: WatchGoalNutrientPayload
@@ -76,15 +78,14 @@ function goalNutrient(
   ) {
     return null;
   }
-  const goal = isFiniteNumber(row.goal) ? wholeNumber(row.goal) : 0;
   const base = {
     key: row.key,
     label: row.label,
     unit: typeof row.unit === 'string' ? row.unit : '',
-    consumed: wholeNumber(row.consumed),
+    consumed: row.consumed,
   };
-  return goal > 0
-    ? { ...base, goal, progress: fraction(row.progress) }
+  return isFiniteNumber(row.goal) && row.goal > 0
+    ? { ...base, goal: row.goal, progress: fraction(row.progress) }
     : { ...base, progress: 0 };
 }
 

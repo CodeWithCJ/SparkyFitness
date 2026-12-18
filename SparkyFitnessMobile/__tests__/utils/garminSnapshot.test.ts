@@ -72,7 +72,8 @@ describe('buildGarminSnapshot', () => {
           key: 'protein',
           label: 'Protein',
           unit: 'g',
-          consumed: 82,
+          // Not rounded: the watch rounds it to show it.
+          consumed: 82.4,
           goal: 140,
           progress: 82.4 / 140,
         },
@@ -168,7 +169,7 @@ describe('buildGarminSnapshot', () => {
     ).toBe(0);
   });
 
-  test('nutrients keep the phone order and round amount and goal', () => {
+  test('nutrients keep the phone order, amount and goal as the phone has them', () => {
     const goals = buildGarminSnapshot(
       context({
         goalNutrients: [
@@ -186,11 +187,36 @@ describe('buildGarminSnapshot', () => {
     ).topics.goals;
 
     expect(goals.nutrients?.map((row) => row.key)).toEqual(['fat', 'Creatine']);
-    expect(goals.nutrients?.[0]).toMatchObject({ consumed: 41, goal: 71 });
+    // The watch rounds them to show them, as the Apple Watch does.
+    expect(goals.nutrients?.[0]).toMatchObject({ consumed: 40.5, goal: 70.5 });
     expect(goals.nutrients?.[1]).toMatchObject({
-      consumed: 5,
+      consumed: 4.6,
       goal: 5,
       progress: 0.92,
+    });
+  });
+
+  test('a goal under 1 is still a goal, with its bar', () => {
+    const nutrients =
+      buildGarminSnapshot(
+        context({
+          goalNutrients: [
+            {
+              ...protein,
+              key: 'iron',
+              consumed: 0.3,
+              goal: 0.4,
+              progress: 0.75,
+            },
+          ],
+        })
+      ).topics.goals.nutrients ?? [];
+
+    expect(nutrients[0]).toMatchObject({
+      key: 'iron',
+      consumed: 0.3,
+      goal: 0.4,
+      progress: 0.75,
     });
   });
 
@@ -198,14 +224,13 @@ describe('buildGarminSnapshot', () => {
     const rows: WatchGoalNutrientPayload[] = [
       { ...protein, key: 'sodium', goal: null, progress: 0 },
       { ...protein, key: 'sugars', goal: 0, progress: 0.5 },
-      { ...protein, key: 'iron', goal: 0.4, progress: 0.8 },
       { ...protein, key: 'fiber', goal: -10, progress: 0.3 },
     ];
     const nutrients =
       buildGarminSnapshot(context({ goalNutrients: rows })).topics.goals
         .nutrients ?? [];
 
-    expect(nutrients).toHaveLength(4);
+    expect(nutrients).toHaveLength(3);
     for (const row of nutrients) {
       expect('goal' in row).toBe(false);
       expect(row.progress).toBe(0);
