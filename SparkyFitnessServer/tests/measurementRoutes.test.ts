@@ -18,6 +18,7 @@ vi.mock('../services/measurementService.js', () => ({
     getCustomMeasurementTimelineEntries: vi.fn(),
     getLatestManualCustomEntriesOnOrBeforeDate: vi.fn(),
     getCheckInMeasurementsByDateRange: vi.fn(),
+    getFirstMeasurementDay: vi.fn(),
     getCustomMeasurementsByDateRange: vi.fn(),
     createCustomCategory: vi.fn(),
   },
@@ -463,6 +464,41 @@ describe('Measurement Routes - GET /api/measurements/custom-entries/:date', () =
   });
 });
 
+describe('Measurement Routes - GET /api/measurements/first-measurement-day', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns the first day for the user the request acts for', async () => {
+    vi.mocked(measurementService.getFirstMeasurementDay).mockResolvedValue(
+      '2019-04-02'
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/first-measurement-day'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ day: '2019-04-02' });
+    expect(measurementService.getFirstMeasurementDay).toHaveBeenCalledWith(
+      'test-user-id'
+    );
+  });
+
+  it('returns null when nothing is recorded', async () => {
+    vi.mocked(measurementService.getFirstMeasurementDay).mockResolvedValue(
+      null
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/first-measurement-day'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ day: null });
+  });
+});
+
 describe('Measurement Routes - GET /api/measurements/check-in-measurements-range/:startDate/:endDate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -645,5 +681,42 @@ describe('Measurement Routes - POST /api/measurements/custom-categories', () => 
     expect(res.body).toEqual({
       error: 'A category named "Waist" already exists.',
     });
+  });
+
+  it('answers 400 with the allowed values for an unknown frequency', async () => {
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Bad', frequency: 'Unlimited', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('All, Daily, Hourly');
+    expect(measurementService.createCustomCategory).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for an unknown frequency on update', async () => {
+    const res = await request(app)
+      .put(
+        '/api/measurements/custom-categories/3fa85f64-5717-4562-b3fc-2c963f66afa6'
+      )
+      .send({ frequency: 'Weekly' });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('still accepts a frequency padded with spaces', async () => {
+    vi.mocked(measurementService.createCustomCategory).mockResolvedValue({
+      id: 'c1',
+    } as never);
+
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Pad', frequency: ' All ', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(201);
+    expect(measurementService.createCustomCategory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ frequency: 'All' })
+    );
   });
 });

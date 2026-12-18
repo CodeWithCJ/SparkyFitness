@@ -1,0 +1,423 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  garminWorkoutName,
+  pushNextRunWorkoutToGarmin,
+  pushPresetToGarmin,
+  pushRunProgramWeekToGarmin,
+  pushWorkoutPlanToGarmin,
+  toGarminRunSteps,
+} from '../services/garminWorkoutPushService.js';
+import { getRunProgram } from '../models/runProgramRepository.js';
+import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
+import {
+  getActiveWorkoutPlanForDate,
+  getWorkoutPlanTemplateById,
+} from '../models/workoutPlanTemplateRepository.js';
+import garminConnectService from '../integrations/garminconnect/garminConnectService.js';
+
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
+}));
+vi.mock('../models/runProgramRepository.js', () => ({
+  getRunProgram: vi.fn(),
+}));
+vi.mock('../integrations/garminconnect/garminConnectService.js', () => ({
+  default: {
+    pushRunWorkout: vi.fn(),
+    pushRunWeek: vi.fn(),
+    pushStrengthWorkout: vi.fn(),
+    pushStrengthPlan: vi.fn(),
+  },
+}));
+vi.mock('../models/workoutPlanTemplateRepository.js', () => ({
+  getActiveWorkoutPlanForDate: vi.fn(),
+  getWorkoutPlanTemplateById: vi.fn(),
+}));
+vi.mock('../models/workoutPresetRepository.js', () => ({
+  getWorkoutPresetById: vi.fn(),
+}));
+
+const steps = [
+  { kind: 'warmup' as const, seconds: 300 },
+  {
+    kind: 'work' as const,
+    seconds: 600,
+    pace: { minSecondsPerKm: 300, maxSecondsPerKm: 330 },
+  },
+  {
+    kind: 'recovery' as const,
+    seconds: 90,
+    heartRate: { minBpm: 100, maxBpm: 130 },
+  },
+];
+
+const program = {
+  id: 'p1',
+  program_id: 'custom:abc',
+  name: '10K build',
+  activity: 'run' as const,
+  enabled: true,
+  next_index: 1,
+  workouts: [
+    { week: 0, day: 1, plan: { style: 'fastEasy' as const, steps } },
+    {
+      week: 0,
+      day: 3,
+      title: 'Tempo',
+      plan: { style: 'fastEasy' as const, steps },
+    },
+  ],
+  adjustment_log: [],
+  effort_log: [],
+  completion_log: [],
+  run_days: [],
+  start_date: null,
+  end_date: null,
+  last_done_date: null,
+  updated_at: '2026-12-01T00:00:00.000Z',
+};
+
+beforeEach(() => vi.clearAllMocks());
+
+describe('garmin workout push', () => {
+  it('maps paces and heart-rate bands to watch targets, effort-only steps to time', () => {
+    expect(toGarminRunSteps(steps)).toEqual([
+      { kind: 'warmup', seconds: 300 },
+      {
+        kind: 'work',
+        seconds: 600,
+        pace_min_seconds_per_km: 300,
+        pace_max_seconds_per_km: 330,
+      },
+      {
+        kind: 'recovery',
+        seconds: 90,
+        heart_rate_min_bpm: 100,
+        heart_rate_max_bpm: 130,
+      },
+    ]);
+  });
+
+  it('names the workout after the program, week and day', () => {
+    expect(garminWorkoutName('10K build', 0, 3, 'Tempo')).toBe(
+      '10K build W1D4: Tempo'
+    );
+    expect(garminWorkoutName(null, 2, 0, null)).toBe('Sparky run W3D1');
+  });
+
+  it('uploads the due workout on the given day', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(program);
+    vi.mocked(garminConnectService.pushRunWorkout).mockResolvedValue(555);
+    const result = await pushNextRunWorkoutToGarmin('u', 'u', '2026-12-05');
+    expect(result).toEqual({
+      status: 'pushed',
+      workoutId: 555,
+      date: '2026-12-05',
+      name: '10K build W1D4: Tempo',
+      steps: 3,
+    });
+    expect(garminConnectService.pushRunWorkout).toHaveBeenCalledWith(
+      'u',
+      expect.objectContaining({
+        date: '2026-12-05',
+        activity: 'run',
+        indoor: false,
+      })
+    );
+  });
+
+  it('marks the workout as a treadmill run when asked', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(program);
+    vi.mocked(garminConnectService.pushRunWorkout).mockResolvedValue(556);
+    await pushNextRunWorkoutToGarmin('u', 'u', '2026-12-05', true);
+    expect(garminConnectService.pushRunWorkout).toHaveBeenCalledWith(
+      'u',
+      expect.objectContaining({ indoor: true })
+    );
+  });
+
+  it('sends a distance step with its metres', () => {
+    expect(
+      toGarminRunSteps([{ kind: 'work', seconds: 90, meters: 400 }])
+    ).toEqual([{ kind: 'work', seconds: 90, meters: 400 }]);
+  });
+
+  it('puts a week of workouts on the days the program schedules them', async () => {
+    // 2026-12-05 is a Saturday (6); the plan runs Sunday (0) and Wednesday (3).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+    try {
+      vi.mocked(getRunProgram).mockResolvedValue({
+        ...program,
+        next_index: 0,
+        run_days: [0, 3],
+      });
+      vi.mocked(garminConnectService.pushRunWeek).mockResolvedValue([
+        { date: '2026-12-06', name: 'a', workoutId: 1, replaced: false },
+      ]);
+      const result = await pushRunProgramWeekToGarmin('u', 'u', true);
+      expect(result.status).toBe('pushed');
+      const sent = vi.mocked(garminConnectService.pushRunWeek).mock.calls[0][1];
+      expect(sent.map((w) => w.date)).toEqual(['2026-12-06', '2026-12-09']);
+      expect(sent.every((w) => w.indoor)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends every workout the program has left, in batches, when asked for the whole program', async () => {
+    // 2026-12-05 is a Saturday; the plan runs every day, so each workout gets its own day.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+    try {
+      const many = Array.from({ length: 20 }, (_, i) => ({
+        week: Math.floor(i / 7),
+        day: (i % 7) + 1,
+        plan: { style: 'fastEasy' as const, steps },
+      }));
+      vi.mocked(getRunProgram).mockResolvedValue({
+        ...program,
+        next_index: 0,
+        workouts: many,
+        run_days: [0, 1, 2, 3, 4, 5, 6],
+      });
+      vi.mocked(garminConnectService.pushRunWeek).mockImplementation(
+        async (_user, batch) =>
+          batch.map((w) => ({
+            date: w.date,
+            name: w.name,
+            workoutId: 1,
+            replaced: false,
+          }))
+      );
+      const result = await pushRunProgramWeekToGarmin(
+        'u',
+        'u',
+        false,
+        'program'
+      );
+      const calls = vi.mocked(garminConnectService.pushRunWeek).mock.calls;
+      expect(calls.map((c) => c[1].length)).toEqual([14, 6]);
+      expect(result.status === 'pushed' && result.workouts).toHaveLength(20);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends only the next workout for today when no weekdays are chosen', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(program);
+    vi.mocked(garminConnectService.pushRunWeek).mockResolvedValue([]);
+    await pushRunProgramWeekToGarmin('u', 'u');
+    const sent = vi.mocked(garminConnectService.pushRunWeek).mock.calls[0][1];
+    expect(sent).toHaveLength(1);
+    expect(sent[0].name).toBe('10K build W1D4: Tempo');
+  });
+
+  it('says there is no workout for the week when the program is off', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue({ ...program, enabled: false });
+    expect(await pushRunProgramWeekToGarmin('u', 'u')).toEqual({
+      status: 'no_workout',
+    });
+  });
+
+  it('says there is no workout when the program is off or finished', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue({ ...program, enabled: false });
+    expect(await pushNextRunWorkoutToGarmin('u', 'u')).toEqual({
+      status: 'no_workout',
+    });
+    vi.mocked(getRunProgram).mockResolvedValue({ ...program, next_index: 2 });
+    expect(await pushNextRunWorkoutToGarmin('u', 'u')).toEqual({
+      status: 'no_workout',
+    });
+    expect(garminConnectService.pushRunWorkout).not.toHaveBeenCalled();
+  });
+});
+
+describe('garmin strength push', () => {
+  const preset = {
+    name: 'Push A',
+    exercises: [
+      {
+        exercise_name: 'Bench Press',
+        // pg returns numeric columns as strings
+        sets: [
+          { reps: 8, weight: '60.00', duration: null, rest_time: 120 },
+          { reps: 8, weight: '60.00', duration: null, rest_time: null },
+        ],
+      },
+    ],
+  };
+
+  it('sends the preset with kilogram weights and Garmin-ready sets', async () => {
+    vi.mocked(getWorkoutPresetById).mockResolvedValue(preset);
+    vi.mocked(garminConnectService.pushStrengthWorkout).mockResolvedValue({
+      workoutId: 9,
+      unmatched: ['Mystery lift'],
+    });
+    const result = await pushPresetToGarmin('u', 12, '2026-12-05');
+    expect(result).toEqual({
+      status: 'pushed',
+      workoutId: 9,
+      date: '2026-12-05',
+      name: 'Push A',
+      exercises: 1,
+      unmatched: ['Mystery lift'],
+    });
+    expect(garminConnectService.pushStrengthWorkout).toHaveBeenCalledWith('u', {
+      name: 'Push A',
+      date: '2026-12-05',
+      exercises: [
+        {
+          name: 'Bench Press',
+          sets: [
+            {
+              reps: 8,
+              weight_kg: 60,
+              duration_seconds: null,
+              rest_seconds: 120,
+            },
+            {
+              reps: 8,
+              weight_kg: 60,
+              duration_seconds: null,
+              rest_seconds: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('reports a missing or empty workout without calling Garmin', async () => {
+    vi.mocked(getWorkoutPresetById).mockResolvedValue(undefined);
+    expect(await pushPresetToGarmin('u', 1)).toEqual({ status: 'not_found' });
+    vi.mocked(getWorkoutPresetById).mockResolvedValue({
+      name: 'Empty',
+      exercises: [],
+    });
+    expect(await pushPresetToGarmin('u', 1)).toEqual({ status: 'empty' });
+    expect(garminConnectService.pushStrengthWorkout).not.toHaveBeenCalled();
+  });
+});
+
+describe('garmin strength plan push', () => {
+  const preset = (
+    name: string,
+    exercises: unknown[] = [
+      {
+        exercise_name: 'Squat',
+        sets: [{ reps: 5, weight: '100.00', duration: null, rest_time: 180 }],
+      },
+    ]
+  ) => ({ name, exercises });
+
+  // 2026-12-05 is a Saturday. The plan trains Monday (1) and Thursday (4).
+  const plan = {
+    id: 3,
+    schedule_type: 'weekly' as const,
+    start_date: '2026-11-01',
+    end_date: null,
+    assignments: [
+      { id: 1, day_of_week: 1, workout_preset_id: 10 },
+      { id: 2, day_of_week: 4, workout_preset_id: 10 },
+      { id: 3, day_of_week: 4, workout_preset_id: 11 },
+      { id: 4, day_of_week: 2, workout_preset_id: null },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+    vi.mocked(getWorkoutPresetById).mockImplementation(async (id) =>
+      String(id) === '10' ? preset('Lower A') : preset('Upper B')
+    );
+    vi.mocked(garminConnectService.pushStrengthPlan).mockImplementation(
+      async (_user, batch) =>
+        batch.map((w) => ({
+          name: w.name,
+          workoutId: w.name,
+          replaced: false,
+          scheduled: w.dates,
+          unmatched: [],
+        }))
+    );
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('schedules each workout once, on its weekdays for four weeks', async () => {
+    vi.mocked(getActiveWorkoutPlanForDate).mockResolvedValue([plan]);
+    const result = await pushWorkoutPlanToGarmin('u');
+    const sent = vi.mocked(garminConnectService.pushStrengthPlan).mock
+      .calls[0][1];
+    expect(sent.map((w) => w.name)).toEqual(['Lower A', 'Upper B']);
+    expect(sent[0].dates).toEqual([
+      '2026-12-07',
+      '2026-12-10',
+      '2026-12-14',
+      '2026-12-17',
+      '2026-12-21',
+      '2026-12-24',
+      '2026-12-28',
+      '2026-12-31',
+    ]);
+    expect(sent[1].dates).toEqual([
+      '2026-12-10',
+      '2026-12-17',
+      '2026-12-24',
+      '2026-12-31',
+    ]);
+    expect(sent[0].exercises[0].sets[0]).toEqual({
+      reps: 5,
+      weight_kg: 100,
+      duration_seconds: null,
+      rest_seconds: 180,
+    });
+    expect(result.status === 'pushed' && result.from).toBe('2026-12-07');
+    expect(result.status === 'pushed' && result.to).toBe('2026-12-31');
+  });
+
+  it('stops at the plan end day and waits for its start day', async () => {
+    vi.mocked(getWorkoutPlanTemplateById).mockResolvedValue({
+      ...plan,
+      start_date: '2026-12-08',
+      end_date: '2026-12-15',
+    });
+    await pushWorkoutPlanToGarmin('u', 3, 12);
+    const sent = vi.mocked(garminConnectService.pushStrengthPlan).mock
+      .calls[0][1];
+    expect(sent[0].dates).toEqual(['2026-12-10', '2026-12-14']);
+  });
+
+  it('refuses a sequential plan and reports a missing one', async () => {
+    vi.mocked(getWorkoutPlanTemplateById).mockResolvedValue({
+      ...plan,
+      schedule_type: 'sequential',
+    });
+    expect(await pushWorkoutPlanToGarmin('u', 3)).toEqual({
+      status: 'unsupported',
+    });
+    vi.mocked(getWorkoutPlanTemplateById).mockResolvedValue(null);
+    expect(await pushWorkoutPlanToGarmin('u', 99)).toEqual({
+      status: 'not_found',
+    });
+    expect(garminConnectService.pushStrengthPlan).not.toHaveBeenCalled();
+  });
+
+  it('leaves out a workout with no exercises and says which', async () => {
+    vi.mocked(getActiveWorkoutPlanForDate).mockResolvedValue([plan]);
+    vi.mocked(getWorkoutPresetById).mockImplementation(async (id) =>
+      String(id) === '10' ? preset('Lower A') : preset('Empty day', [])
+    );
+    const result = await pushWorkoutPlanToGarmin('u');
+    expect(result.status === 'pushed' && result.skipped).toEqual(['Empty day']);
+  });
+
+  it('says there is no workout when no weekly plan is active', async () => {
+    vi.mocked(getActiveWorkoutPlanForDate).mockResolvedValue([
+      { ...plan, schedule_type: 'sequential' },
+    ]);
+    expect(await pushWorkoutPlanToGarmin('u')).toEqual({
+      status: 'no_workout',
+    });
+  });
+});

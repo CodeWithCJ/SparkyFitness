@@ -6,7 +6,8 @@ import exerciseEntryDb from '../../models/exerciseEntry.js';
 import measurementRepository from '../../models/measurementRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeDayKeywords } from './dates.js';
-import { dayString, formatJsonResult } from './formatting.js';
+import { toolDateRangeError } from './schemas/common.js';
+import { dayString, formatJsonResult, roundEnergy } from './formatting.js';
 import { getResolvedExerciseCaloriesRange } from '../../services/exerciseCalorieRangeService.js';
 import { getNutritionalSummaryRows, getWaterHistoryRows } from './foodTools.js';
 import { getBiometricsHistoryRows } from './checkinTools.js';
@@ -162,10 +163,11 @@ async function getDailyReport(
         r.calories_burned;
       return {
         entry_date: dayString(r.entry_date),
-        exercise_calories:
+        exercise_calories: roundEnergy(
           energyUnit === 'kJ' && typeof exerciseCalories === 'number'
             ? convertEnergy(exerciseCalories, 'kcal', 'kJ')
-            : exerciseCalories,
+            : exerciseCalories
+        ),
         exercise_minutes: r.duration_minutes,
         steps: r.steps,
       };
@@ -212,7 +214,7 @@ export function buildReportTools(userId: string, tz: string) {
 
     sparky_get_daily_report: tool({
       description:
-        'Returns daily report data across nutrition, exercise, and water for a specific date or range.',
+        'Returns daily report data across nutrition, exercise, and water for a specific date or range. exercise_minutes is the same per-day duration as sparky_get_daily_exercise_totals: a logged workout linked to a synced one on the same day counts once.',
       inputSchema: dailyReportSchema,
       execute: async (rawArgs) => {
         const parsed = dailyReportSchema.safeParse(
@@ -221,6 +223,14 @@ export function buildReportTools(userId: string, tz: string) {
         if (!parsed.success) {
           return formatZodError(parsed.error);
         }
+        const range = reportDateRange(parsed.data, tz);
+        const rangeError = toolDateRangeError(
+          range.startDate,
+          range.endDate,
+          undefined,
+          { allowDeferred: false }
+        );
+        if (rangeError) return ERRORS.VALIDATION(rangeError);
         try {
           const data = await getDailyReport(userId, tz, parsed.data);
           return formatJsonResult(data);

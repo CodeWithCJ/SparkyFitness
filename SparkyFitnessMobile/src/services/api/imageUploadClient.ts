@@ -27,22 +27,28 @@ export async function postImageMultipart<T>(params: {
   operation: string;
   method?: 'POST' | 'PUT';
   /** Ordered `images` array with `__new__<n>` placeholders for uploads. */
-  order: string[];
+  order?: string[];
   /** Local URIs to upload, in placeholder order. */
   newUris: string[];
   /** Optional JSON payload, sent under `wrapperField` (e.g. `foodData`). */
   payload?: unknown;
   wrapperField?: string;
+  /**
+   * Name of the multipart file field. Set it for a route that takes one
+   * image under its own field (a machine photo); `order` is then not sent.
+   */
+  fileField?: string;
 }): Promise<T> {
   const {
     endpoint,
     serviceName,
     operation,
     method = 'POST',
-    order,
+    order = [],
     newUris,
     payload,
     wrapperField,
+    fileField,
   } = params;
 
   const config = await getActiveServerConfig();
@@ -71,7 +77,9 @@ export async function postImageMultipart<T>(params: {
   //
   // Text fields must precede the file parts either way: multer only reliably
   // exposes fields that arrive before the files in the multipart stream.
-  if (payload !== undefined && wrapperField) {
+  if (fileField) {
+    // A single-image route: just the file, no order.
+  } else if (payload !== undefined && wrapperField) {
     form.append(
       wrapperField,
       JSON.stringify({ ...(payload as object), images: order })
@@ -81,7 +89,7 @@ export async function postImageMultipart<T>(params: {
   }
 
   for (const uri of newUris) {
-    form.append('images', new File(uri));
+    form.append(fileField ?? 'images', new File(uri));
   }
 
   let response: Response;

@@ -54,8 +54,9 @@ const toTimedStage = (stage: SleepStageEvent): TimedStage | null => {
   return { startMs, endMs, stageType: stage.stage_type };
 };
 
+/** Lanes every hypnogram draws; Asleep (unspecified) and Other only when used. */
 const NAMED_HYPNOGRAM_LANES = SLEEP_STAGE_LANES.filter(
-  (lane) => lane !== 'other'
+  (lane) => lane !== 'other' && lane !== 'asleep'
 );
 
 /**
@@ -119,17 +120,25 @@ export const buildHypnogramSegments = (
 
 /**
  * Lanes drawn next to the chart. Named stages stay so an empty Deep lane still reads as
- * "no deep sleep"; Other only appears when a plotted event actually uses it.
+ * "no deep sleep"; Asleep (unspecified) and Other only appear when a plotted event
+ * actually uses them.
  */
 export const hypnogramLanesToShow = (
   stages: SleepStageEvent[]
 ): readonly HypnogramLane[] => {
-  const showOther = stages.some(
-    (stage) =>
-      isPlottedSleepStage(stage.stage_type) &&
-      laneForStageType(stage.stage_type) === 'other'
+  const used = (lane: HypnogramLane) =>
+    stages.some(
+      (stage) =>
+        isPlottedSleepStage(stage.stage_type) &&
+        laneForStageType(stage.stage_type) === lane
+    );
+  const showAsleep = used('asleep');
+  const showOther = used('other');
+  if (!showAsleep && !showOther) return NAMED_HYPNOGRAM_LANES;
+  return SLEEP_STAGE_LANES.filter(
+    (lane) =>
+      (lane !== 'asleep' || showAsleep) && (lane !== 'other' || showOther)
   );
-  return showOther ? SLEEP_STAGE_LANES : NAMED_HYPNOGRAM_LANES;
 };
 
 /**
@@ -163,6 +172,7 @@ const SEGMENT_RADIUS = 3;
  */
 const LANE_COLOR_VARIABLES: Record<HypnogramLane, string> = {
   awake: '--color-cat-orange',
+  asleep: '--color-cat-slate',
   rem: '--color-cat-violet',
   light: '--color-cat-blue',
   deep: '--color-cat-teal',

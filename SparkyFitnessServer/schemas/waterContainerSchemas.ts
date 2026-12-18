@@ -23,12 +23,14 @@ const hydrationFactorSchema = z.number().min(0).max(2);
 // container from its food, following preferenceRepository's
 // default_barcode_provider_id explicit-null-clears precedent.
 const linkedFoodIdSchema = z.string().nullable();
+const linkedMealIdSchema = z.string().uuid().nullable();
 const linkedVariantIdSchema = z.string().nullable();
 const linkedMealTypeIdSchema = z.string().nullable();
 
 /**
  * volume 0 means "no override -- take the volume from the linked food", so it
- * is only meaningful on a linked container. An unlinked one has nothing else to
+ * is only meaningful on a food-linked container (a meal-linked drink needs a
+ * real glass volume, #2898). An unlinked one has nothing else to
  * measure a drink with, and 0 would silently credit no water at all.
  *
  * The precision rule is separate: numeric(10,3) cannot store anything between 0
@@ -36,9 +38,21 @@ const linkedMealTypeIdSchema = z.string().nullable();
  * become "no override".
  */
 function checkVolumeAgainstLink(
-  data: { volume?: number; linked_food_id?: string | null },
+  data: {
+    volume?: number;
+    linked_food_id?: string | null;
+    linked_meal_id?: string | null;
+  },
   ctx: z.RefinementCtx
 ) {
+  if (data.linked_food_id && data.linked_meal_id) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['linked_meal_id'],
+      message: 'A drink links to a food or a meal, not both.',
+    });
+    return;
+  }
   if (data.volume === undefined) return;
   if (data.volume > 0 && data.volume < 0.001) {
     ctx.addIssue({
@@ -70,6 +84,7 @@ export const CreateWaterContainerBodySchema = z
     linked_food_id: linkedFoodIdSchema.optional(),
     linked_variant_id: linkedVariantIdSchema.optional(),
     linked_meal_type_id: linkedMealTypeIdSchema.optional(),
+    linked_meal_id: linkedMealIdSchema.optional(),
     is_quick_add: z.boolean().default(false),
     sort_order: z.number().int().default(0),
   })
@@ -87,6 +102,7 @@ export const UpdateWaterContainerBodySchema = z
     linked_food_id: linkedFoodIdSchema.optional(),
     linked_variant_id: linkedVariantIdSchema.optional(),
     linked_meal_type_id: linkedMealTypeIdSchema.optional(),
+    linked_meal_id: linkedMealIdSchema.optional(),
     is_quick_add: z.boolean().optional(),
     sort_order: z.number().int().optional(),
   })

@@ -29,7 +29,7 @@ const response = (
   readiness: {
     score: 82,
     level: 'high',
-    factors: { form: 90, sleep: 75 },
+    factors: { hrv: 90, sleep: 75 },
     weakest: null,
     ...readiness,
   },
@@ -45,8 +45,9 @@ test('shows the score, its verdict, the factors and the last four weeks of form'
   );
   expect(screen.getByText('82')).toBeTruthy();
   expect(screen.getByText(/Ready for a hard session/)).toBeTruthy();
-  expect(screen.getByText('Training form')).toBeTruthy();
+  expect(screen.getByText('HRV')).toBeTruthy();
   expect(screen.getByText('Sleep')).toBeTruthy();
+  expect(screen.getByText(/not a medical measurement/)).toBeTruthy();
   expect(screen.getAllByTestId('form-bar')).toHaveLength(28);
   expect(screen.getByText(/Fresh:/)).toBeTruthy();
 });
@@ -66,11 +67,11 @@ test('points to an easy day when readiness is low', () => {
   expect(screen.getByText(/Tired:/)).toBeTruthy();
 });
 
-test('explains there is nothing to go on yet', () => {
+test('asks for a watch or ring when there is no HRV or resting heart rate', () => {
   render(
     <FitnessFatigueCard
       data={response(
-        { score: null, level: 'noData', factors: {} },
+        { score: null, level: 'noData', factors: { sleep: 90 } },
         { points: [], today: null, status: 'noData' }
       )}
       isLoading={false}
@@ -78,8 +79,50 @@ test('explains there is nothing to go on yet', () => {
     />
   );
   expect(screen.getByText('–')).toBeTruthy();
-  expect(screen.getByText(/Not enough to go on yet/)).toBeTruthy();
+  expect(screen.getByText(/needs overnight HRV/)).toBeTruthy();
   expect(screen.queryAllByTestId('form-bar')).toHaveLength(0);
+});
+
+test('says it is learning the usual range and lists the learning measure', () => {
+  render(
+    <FitnessFatigueCard
+      data={response({
+        score: null,
+        level: 'noData',
+        factors: {},
+        learning: ['hrv'],
+        vitals: {
+          hrv: { current: 52, baseline: 60, nights: 9, recentNights: 4 },
+        },
+      })}
+      isLoading={false}
+      isError={false}
+    />
+  );
+  expect(screen.getByText(/Learning your usual range/)).toBeTruthy();
+  expect(screen.getByText('Learning')).toBeTruthy();
+  expect(
+    screen.getByText(
+      '52 ms over the last 4 nights; your usual so far is 60 ms (from 9 nights)'
+    )
+  ).toBeTruthy();
+});
+
+test('explains a warning cap and the overreaching pattern', () => {
+  render(
+    <FitnessFatigueCard
+      data={response({
+        score: 69,
+        level: 'moderate',
+        warnings: ['skinTemperature'],
+        overreachingPattern: true,
+      })}
+      isLoading={false}
+      isError={false}
+    />
+  );
+  expect(screen.getByText(/two nights running/)).toBeTruthy();
+  expect(screen.getByText(/sign of overreaching/)).toBeTruthy();
 });
 
 test('reports a failed load', () => {
@@ -89,27 +132,50 @@ test('reports a failed load', () => {
   expect(screen.getByText('Could not load your readiness.')).toBeTruthy();
 });
 
-test('shows the HRV reading against the usual one and omits it from older servers', () => {
+test('shows the 7-night HRV against the usual range and last night, and nothing without it', () => {
   const { rerender } = render(
     <FitnessFatigueCard
       data={response({
-        factors: { form: 90, hrv: 0 },
-        vitals: { hrv: { current: 41, baseline: 68, nights: 9 } },
+        factors: { hrv: 0 },
+        vitals: {
+          hrv: {
+            current: 41,
+            baseline: 68,
+            nights: 40,
+            recentNights: 6,
+            lastNight: 38,
+            usualLow: 64.7,
+            usualHigh: 71.5,
+          },
+        },
       })}
       isLoading={false}
       isError={false}
     />
   );
   expect(
-    screen.getByText('41 ms against your usual 68 ms (median of 9 nights)')
+    screen.getByText(
+      '41 ms over the last 6 nights; your usual is 64.7 to 71.5 ms (from 40 nights) · last night 38 ms'
+    )
   ).toBeTruthy();
 
   rerender(
     <FitnessFatigueCard
-      data={response({ factors: { form: 90, hrv: 0 } })}
+      data={response({ factors: { hrv: 0 } })}
       isLoading={false}
       isError={false}
     />
   );
-  expect(screen.queryByText(/against your usual/)).toBeNull();
+  expect(screen.queryByText(/ms over the last/)).toBeNull();
+});
+
+test('still lists training form from an older server that scores it', () => {
+  render(
+    <FitnessFatigueCard
+      data={response({ factors: { form: 90, sleep: 75 } })}
+      isLoading={false}
+      isError={false}
+    />
+  );
+  expect(screen.getByText('Training form')).toBeTruthy();
 });

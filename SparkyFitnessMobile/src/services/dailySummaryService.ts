@@ -26,6 +26,8 @@ import type {
   WaterIntakeBreakdown,
   AdjustedGoals,
   CalorieCyclingDay,
+  LactationEnergy,
+  MacroGrams,
 } from '@workspace/shared';
 import {
   resolveSupplementTotals,
@@ -46,6 +48,8 @@ export interface DailySummaryRawData {
   adjustedGoals?: AdjustedGoals | null;
   /** How calorie cycling set the day's goal; absent from older servers. */
   calorieCycling?: CalorieCyclingDay;
+  breastfeeding?: LactationEnergy;
+  exerciseMacroAdded?: MacroGrams;
 }
 
 /**
@@ -132,6 +136,8 @@ export async function loadDailySummaryRawData(
     supplementTotals: data.supplementTotals,
     adjustedGoals: data.adjustedGoals ?? null,
     calorieCycling: data.calorieCycling,
+    breastfeeding: data.breastfeeding,
+    exerciseMacroAdded: data.exerciseMacroAdded,
   };
   return applyWaitingToRawData(raw, await readWaitingForDay(date));
 }
@@ -151,6 +157,8 @@ export function buildDailySummary(
     supplementTotals,
     adjustedGoals,
     calorieCycling,
+    breastfeeding,
+    exerciseMacroAdded,
   } = raw;
 
   const calorieGoal = adjustedGoals?.calories ?? goals.calories ?? 0;
@@ -190,6 +198,8 @@ export function buildDailySummary(
     date,
     calorieGoal,
     calorieCycling,
+    breastfeeding,
+    exerciseMacroAdded,
     caloriesConsumed,
     caloriesBurned,
     activeCalories,

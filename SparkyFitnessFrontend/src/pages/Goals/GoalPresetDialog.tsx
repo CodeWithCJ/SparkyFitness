@@ -9,12 +9,10 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import MealPercentageManager from '@/components/MealPercentageManager';
 import { Separator } from '@/components/ui/separator';
 
 import { DEFAULT_GOALS, NUTRIENT_CONFIG } from '@/constants/goals';
-import { CENTRAL_NUTRIENT_CONFIG } from '@/constants/nutrients';
 import { WaterAndExerciseFields } from './WaterAndExerciseFields';
 import { NutrientInput } from './NutrientInput';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -27,11 +25,18 @@ import {
 import { useMemo, useState } from 'react';
 import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { GoalPreset } from '@/types/goals';
-import { getMealPercentage, buildGoalsPayload } from '@/utils/goals';
+import {
+  getMealPercentage,
+  buildGoalsPayload,
+  finalizeMacrosForSave,
+  isMacroDistributionValid,
+} from '@/utils/goals';
 import { useMealTypes } from '@/hooks/Diary/useMealTypes';
 import { useNutrientAutoCalculate } from '@/hooks/Goals/useNutrientAutoCalculate';
 import { NutrientAutoCalculate } from './NutrientAutoCalculate';
 import { AutoCalculateToolbar } from './AutoCalculateToolbar';
+import { MacroTargetsSection } from './MacroTargetsSection';
+import { useMostRecentWeightQuery } from '@/hooks/Diary/useDailyProgress';
 
 interface GoalPresetDialogProps {
   open: boolean;
@@ -39,17 +44,6 @@ interface GoalPresetDialogProps {
   preset: GoalPreset | null;
   visibleNutrients: string[];
 }
-
-const calculateGrams = (
-  calories: number,
-  percentage: number,
-  nutrient: 'protein' | 'carbs' | 'fat',
-  dietaryFiber: number = 0
-) => {
-  const factor = nutrient === 'fat' ? 9 : 4;
-  const adjustedCalories = Math.max(0, calories - dietaryFiber * 2);
-  return Math.round((adjustedCalories * (percentage / 100)) / factor);
-};
 
 export const GoalPresetDialog = ({
   open,
@@ -63,19 +57,14 @@ export const GoalPresetDialog = ({
   const { data: customNutrients } = useCustomNutrients();
   const { data: mealTypes = [] } = useMealTypes();
 
+  const { data: weightData } = useMostRecentWeightQuery();
+  const latestWeightKg = weightData?.weight ? Number(weightData.weight) : null;
   const [formData, setFormData] = useState<GoalPreset | null>(() => {
     if (!preset) {
       return { ...DEFAULT_GOALS, preset_name: '', id: undefined } as GoalPreset;
     }
     return { ...preset };
   });
-
-  const [macroInputType, setMacroInputType] = useState<'grams' | 'percentages'>(
-    preset?.protein_percentage !== null &&
-      preset?.protein_percentage !== undefined
-      ? 'percentages'
-      : 'grams'
-  );
 
   const {
     algorithms,
@@ -126,26 +115,7 @@ export const GoalPresetDialog = ({
   const handleSave = async () => {
     if (!formData || !user) return;
 
-    const toSave = { ...formData };
-
-    if (macroInputType === 'percentages') {
-      const cal = toSave.calories;
-      const fiber = toSave.dietary_fiber || 0;
-      const adjustedCal = Math.max(0, cal - fiber * 2);
-      toSave.protein = Math.round(
-        (adjustedCal * (toSave.protein_percentage || 0)) / 100 / 4
-      );
-      toSave.carbs = Math.round(
-        (adjustedCal * (toSave.carbs_percentage || 0)) / 100 / 4
-      );
-      toSave.fat = Math.round(
-        (adjustedCal * (toSave.fat_percentage || 0)) / 100 / 9
-      );
-    } else {
-      toSave.protein_percentage = null;
-      toSave.carbs_percentage = null;
-      toSave.fat_percentage = null;
-    }
+    const toSave = finalizeMacrosForSave(formData, latestWeightKg);
 
     try {
       if (toSave.id) {
@@ -159,14 +129,11 @@ export const GoalPresetDialog = ({
     }
   };
 
-  const currentMacroTotal = useMemo(() => {
-    if (!formData || macroInputType === 'grams') return 0;
-    return (
-      (formData.protein_percentage || 0) +
-      (formData.carbs_percentage || 0) +
-      (formData.fat_percentage || 0)
-    );
-  }, [formData, macroInputType]);
+  const isMacroValid = useMemo(
+    () =>
+      formData ? isMacroDistributionValid(formData, latestWeightKg) : false,
+    [formData, latestWeightKg]
+  );
 
   const isTotalPercentageValid = useMemo(() => {
     if (!formData) return false;
@@ -200,140 +167,34 @@ export const GoalPresetDialog = ({
                   }
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>{t('goals.goalsSettings.macrosBy', 'Macros By')}</Label>
-                <RadioGroup
-                  className="flex h-10 items-center gap-4 border rounded-md px-3"
-                  value={macroInputType}
-                  onValueChange={(v: 'grams' | 'percentages') =>
-                    setMacroInputType(v)
-                  }
-                >
-                  <div className="flex items-center gap-1.5">
-                    <RadioGroupItem value="grams" id="p-g" />
-                    <Label htmlFor="p-g" className="text-xs">
-                      {t('goalPresetDialog.grams', 'Grams')}
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <RadioGroupItem value="percentages" id="p-p" />
-                    <Label htmlFor="p-p" className="text-xs">
-                      {t('goalPresetDialog.percentages', 'Percentages')}
-                    </Label>
-                  </div>
-                </RadioGroup>
-              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs">
-                  {t('nutrition.calories')} ({getEnergyUnitString(energyUnit)})
-                </Label>
-                <NumericInput
-                  step={1}
-                  value={Math.round(
-                    convertEnergy(formData.calories, 'kcal', energyUnit)
-                  )}
-                  onValueChange={(val) =>
-                    setFormData({
-                      ...formData,
-                      calories: convertEnergy(val ?? 0, energyUnit, 'kcal'),
-                    })
-                  }
-                />
-              </div>
-              {(['protein', 'carbs', 'fat'] as const).map((m) => (
-                <div key={m} className="space-y-1.5">
-                  <Label className="text-xs capitalize">
-                    {t(
-                      CENTRAL_NUTRIENT_CONFIG[m]?.label ?? String(m),
-                      String(m)
-                    )}{' '}
-                    {macroInputType === 'grams' ? '(g)' : '(%)'}
-                  </Label>
-                  <NumericInput
-                    max={macroInputType === 'percentages' ? 100 : undefined}
-                    min={0}
-                    step={0.1}
-                    decimals={1}
-                    value={
-                      macroInputType === 'grams'
-                        ? ((formData[m] as number) ?? 0)
-                        : ((formData[
-                            `${m}_percentage` as keyof GoalPreset
-                          ] as number) ?? 0)
-                    }
-                    onValueChange={(val) =>
-                      setFormData({
-                        ...formData,
-                        [macroInputType === 'grams' ? m : `${m}_percentage`]:
-                          val ?? 0,
-                      })
-                    }
-                  />
-                </div>
-              ))}
+            <div className="space-y-1.5">
+              <Label className="text-xs">
+                {t('nutrition.calories')} ({getEnergyUnitString(energyUnit)})
+              </Label>
+              <NumericInput
+                step={1}
+                value={Math.round(
+                  convertEnergy(formData.calories, 'kcal', energyUnit)
+                )}
+                onValueChange={(val) =>
+                  setFormData({
+                    ...formData,
+                    calories: convertEnergy(val ?? 0, energyUnit, 'kcal'),
+                  })
+                }
+              />
             </div>
-            {macroInputType === 'percentages' && (
-              <>
-                {/* Die Total-Anzeige auf der rechten Seite */}
-                <div
-                  className={`mt-2 text-sm font-medium text-right ${currentMacroTotal === 100 ? 'text-green-600' : 'text-destructive'}`}
-                >
-                  {t(
-                    'goals.goalsSettings.total',
-                    'Total: {{currentMacroTotal}}%',
-                    { currentMacroTotal }
-                  )}{' '}
-                  {currentMacroTotal !== 100 && (
-                    <span>{`(${t('goals.mealDistribution.mustBe100', 'Must be 100% to save')})`}</span>
-                  )}
-                </div>
 
-                <div className="mt-3 p-3 bg-muted/50 rounded-md text-sm text-muted-foreground grid grid-cols-1 sm:grid-cols-3 gap-2 text-center sm:text-left">
-                  <div>
-                    <span className="font-semibold">
-                      {t('goals.goalsSettings.protein2', 'Protein:')}
-                    </span>{' '}
-                    ≈{' '}
-                    {calculateGrams(
-                      formData.calories,
-                      formData.protein_percentage || 0,
-                      'protein',
-                      formData.dietary_fiber
-                    )}
-                    g
-                  </div>
-                  <div>
-                    <span className="font-semibold">
-                      {t('goals.goalsSettings.carbs', 'Carbs:')}
-                    </span>{' '}
-                    ≈{' '}
-                    {calculateGrams(
-                      formData.calories,
-                      formData.carbs_percentage || 0,
-                      'carbs',
-                      formData.dietary_fiber
-                    )}
-                    g
-                  </div>
-                  <div>
-                    <span className="font-semibold">
-                      {t('goals.goalsSettings.fat2', 'Fat:')}
-                    </span>{' '}
-                    ≈{' '}
-                    {calculateGrams(
-                      formData.calories,
-                      formData.fat_percentage || 0,
-                      'fat',
-                      formData.dietary_fiber
-                    )}
-                    g
-                  </div>
-                </div>
-              </>
-            )}
+            <MacroTargetsSection
+              goals={formData}
+              onUpdate={(updater) =>
+                setFormData((prev) => (prev ? updater(prev) : prev))
+              }
+              latestWeightKg={latestWeightKg}
+              idPrefix="preset-dialog"
+            />
             <AutoCalculateToolbar
               eligibleCount={eligibleAutoCalcIds.length}
               selectedCount={selectedForAutoCalc.size}
@@ -430,7 +291,9 @@ export const GoalPresetDialog = ({
           <DialogFooter>
             <Button
               onClick={handleSave}
-              disabled={presetSaving || !isTotalPercentageValid}
+              disabled={
+                presetSaving || !isMacroValid || !isTotalPercentageValid
+              }
               className="w-full sm:w-auto"
             >
               {t('common.saveChanges')}

@@ -30,8 +30,8 @@ const STATUS_COLOR: Record<LoadStatus, string> = {
   learning: 'text-text-secondary',
   low: 'text-text-secondary',
   steady: 'text-text-success',
-  high: 'text-text-warning',
-  spike: 'text-text-danger-subtle',
+  high: 'text-text-secondary',
+  spike: 'text-text-secondary',
 };
 
 /**
@@ -91,7 +91,7 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
         });
       default:
         return t('trainingLoadCard.spike', {
-          defaultValue: 'A big jump: ease off',
+          defaultValue: 'Well above your usual',
         });
     }
   })();

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,7 @@ import {
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { toDisplayCarbs } from '@workspace/shared';
 import { error } from '@/utils/logging';
 import type { Meal, MealFilter, MealFood, MealPayload } from '@/types/meal';
 import type { MealDeletionImpact } from '@/types/meal';
@@ -96,17 +98,23 @@ const MealManagement: React.FC = () => {
   const [showRecipeImport, setShowRecipeImport] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const parsedRecipe = recipeImportPreviewRequestSchema.safeParse({
-    providerId: searchParams.get('mealieProvider'),
-    recipeSlug: searchParams.get('mealieRecipe'),
+    providerId:
+      searchParams.get('recipeProvider') ?? searchParams.get('mealieProvider'),
+    recipeSlug:
+      searchParams.get('recipeSlug') ?? searchParams.get('mealieRecipe'),
   });
   const initialRecipe = parsedRecipe.success ? parsedRecipe.data : undefined;
   function closeRecipeImport() {
     setShowRecipeImport(false);
     if (
+      searchParams.has('recipeProvider') ||
+      searchParams.has('recipeSlug') ||
       searchParams.has('mealieProvider') ||
       searchParams.has('mealieRecipe')
     ) {
       const next = new URLSearchParams(searchParams);
+      next.delete('recipeProvider');
+      next.delete('recipeSlug');
       next.delete('mealieProvider');
       next.delete('mealieRecipe');
       setSearchParams(next, { replace: true });
@@ -133,8 +141,12 @@ const MealManagement: React.FC = () => {
   const [mealToDelete, setMealToDelete] = useState<string | null>(null);
   const isMobile = useIsMobile();
   const platform = isMobile ? 'mobile' : 'desktop';
-  const { nutrientDisplayPreferences, energyUnit, convertEnergy } =
-    usePreferences();
+  const {
+    nutrientDisplayPreferences,
+    energyUnit,
+    convertEnergy,
+    showNetCarbs,
+  } = usePreferences();
   const { data: customNutrients = [] } = useCustomNutrients();
 
   // Favorites: a star INDICATOR on favorited rows (a dedicated column on desktop,
@@ -470,9 +482,13 @@ const MealManagement: React.FC = () => {
         id: nutrient,
         header: () => {
           const meta = getNutrientMetadata(nutrient, customNutrients);
+          const label =
+            nutrient === 'carbs' && showNetCarbs
+              ? t('nutrition.netCarbs', 'Net Carbs')
+              : t(meta.label, meta.defaultLabel);
           return (
             <div className="flex flex-col">
-              <span>{t(meta.label, meta.defaultLabel)}</span>
+              <span>{label}</span>
               <span className="text-[10px] font-normal text-muted-foreground">
                 (
                 {nutrient === 'calories'
@@ -485,6 +501,7 @@ const MealManagement: React.FC = () => {
         },
         accessorFn: (meal: Meal) => {
           let total = 0;
+          let totalFiber = 0;
           meal.foods?.forEach((f) => {
             const scale = f.quantity / (f.serving_size || 1);
             let val = 0;
@@ -497,10 +514,17 @@ const MealManagement: React.FC = () => {
               val = Number(f.custom_nutrients[nutrient]) || 0;
             }
             total += val * scale;
+            if (nutrient === 'carbs' && showNetCarbs) {
+              totalFiber += (Number(f.dietary_fiber) || 0) * scale;
+            }
           });
-          return nutrient === 'calories'
-            ? Math.round(convertEnergy(total, 'kcal', energyUnit))
-            : total;
+          if (nutrient === 'calories') {
+            return Math.round(convertEnergy(total, 'kcal', energyUnit));
+          }
+          if (nutrient === 'carbs' && showNetCarbs) {
+            return toDisplayCarbs(total, totalFiber, 'excluding_fiber');
+          }
+          return total;
         },
         cell: (info: CellContext<DataTableFeatures, Meal, unknown>) => {
           const meta = getNutrientMetadata(nutrient, customNutrients);
@@ -615,6 +639,7 @@ const MealManagement: React.FC = () => {
       visibleNutrients,
       energyUnit,
       convertEnergy,
+      showNetCarbs,
       handleEditMeal,
       handleDuplicateMeal,
       openDeleteConfirmation,
@@ -907,7 +932,8 @@ const MealManagement: React.FC = () => {
               <ul className="list-disc pl-5 space-y-1">
                 {viewingMeal.foods.map((food, index) => (
                   <li key={index}>
-                    {food.quantity} {food.unit} - <span>{food.food_name}</span>
+                    {formatQuantityUnit(t, food.quantity, food.unit)} -{' '}
+                    <span>{food.food_name}</span>
                   </li>
                 ))}
               </ul>

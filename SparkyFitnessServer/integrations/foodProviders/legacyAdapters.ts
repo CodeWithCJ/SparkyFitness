@@ -233,25 +233,27 @@ export const legacyMealieAdapter: FoodProviderAdapter = {
 export const legacyTandoorAdapter: FoodProviderAdapter = {
   async search(
     ctx: ProviderCallContext,
-    query: string
+    query: string,
+    page: number
   ): Promise<ProviderSearchResult> {
-    const results = await searchTandoorFoods(
+    const result = await searchTandoorFoods(
       query,
       ctx.credentials.base_url,
       ctx.credentials.app_key,
       ctx.userId,
-      ctx.providerId
+      ctx.providerId,
+      page
     );
-    const foods = results || [];
-    return {
-      foods,
-      pagination: {
-        page: 1,
-        pageSize: foods.length,
-        totalCount: foods.length,
-        hasMore: false,
-      },
-    };
+    const foods = Array.isArray(result) ? result : result?.items || [];
+    const pagination = Array.isArray(result)
+      ? {
+          page: 1,
+          pageSize: foods.length,
+          totalCount: foods.length,
+          hasMore: false,
+        }
+      : result.pagination;
+    return { foods, pagination };
   },
 
   async getDetails(
@@ -280,25 +282,27 @@ export const legacyTandoorAdapter: FoodProviderAdapter = {
 export const legacyNorishAdapter: FoodProviderAdapter = {
   async search(
     ctx: ProviderCallContext,
-    query: string
+    query: string,
+    page: number
   ): Promise<ProviderSearchResult> {
-    const results = await searchNorishFoods(
+    const result = await searchNorishFoods(
       query,
       ctx.credentials.base_url,
       ctx.credentials.app_key,
       ctx.userId,
-      ctx.providerId
+      ctx.providerId,
+      page
     );
-    const foods = results || [];
-    return {
-      foods,
-      pagination: {
-        page: 1,
-        pageSize: foods.length,
-        totalCount: foods.length,
-        hasMore: false,
-      },
-    };
+    const foods = Array.isArray(result) ? result : result?.items || [];
+    const pagination = Array.isArray(result)
+      ? {
+          page: 1,
+          pageSize: foods.length,
+          totalCount: foods.length,
+          hasMore: false,
+        }
+      : result.pagination;
+    return { foods, pagination };
   },
 
   async getDetails(

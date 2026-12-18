@@ -2,7 +2,7 @@
   "nav": {
     "diary": "Napló",
     "reports": "Jelentések",
-    "foods": "Ételek",
+    "foods": "Élelmiszerek",
     "goals": "Célok",
     "settings": "Beállítások",
     "admin": "Administrátor",
@@ -1487,7 +1487,7 @@
   },
   "enhancedFoodSearch": {
     "editAndAdd": "Módosít & Hozzáad",
-    "meal": "Étkezés",
+    "meal": "Étel",
     "openFoodFacts": "OpenFoodFacts",
     "nutritionix": "Nutritionix",
     "fatSecret": "FatSecret",
@@ -1678,5 +1678,8 @@
     "loading": "Egyéb források ellenőrzése…",
     "alternativesFailed": "Az egyéb forrásokat nem lehetett betölteni.",
     "noAlternatives": "Nincs egyéb elérhető forrás."
+  },
+  "foodSearchDialog": {
+    "title": "Élelmiszerek keresése és hozzáadása"
   }
 }

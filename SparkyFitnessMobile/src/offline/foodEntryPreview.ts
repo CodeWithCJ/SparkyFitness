@@ -47,11 +47,13 @@ const NUTRIENT_FIELDS = [
 ] as const;
 
 type Nutrients = Partial<Record<(typeof NUTRIENT_FIELDS)[number], number>> & {
+  added_sugars?: number | null;
   custom_nutrients?: Record<string, string | number>;
 };
 
 function nutrientsOf(
   source: Partial<Record<(typeof NUTRIENT_FIELDS)[number], number>> & {
+    added_sugars?: number | null;
     custom_nutrients?: Record<string, string | number> | null;
   }
 ): Nutrients {
@@ -60,6 +62,9 @@ function nutrientsOf(
     const value = source[field];
     if (typeof value === 'number') picked[field] = value;
   }
+  // Unknown added sugars stay null, never 0.
+  if (source.added_sugars !== undefined)
+    picked.added_sugars = source.added_sugars;
   // The person's own nutrients ride along, so the Diary's totals and the
   // entry's detail count them while the entry waits.
   if (source.custom_nutrients)
@@ -204,6 +209,10 @@ export async function previewFromQueuedMeal(
     caffeine_mg: scaled(perServing.caffeineMg),
     water_ml: scaled(perServing.waterMl),
     alcohol_g: scaled(perServing.alcoholG),
+    added_sugars:
+      perServing.addedSugars == null
+        ? perServing.addedSugars
+        : perServing.addedSugars * quantity,
     cholesterol: scaled(perServing.cholesterol),
   };
 }

@@ -378,19 +378,34 @@ private struct MedicationReminderData {
     }
 }
 
-/// Mirrors `entryMatchesDose` / `isDoseLogged` in utils/medications.ts.
-private func isDoseLogged(_ entries: [[String: Any]], _ dose: MedicationDose) -> Bool {
-    entries.contains { entry in
+/// What the day's entries say about one dose.
+private enum DoseCoverage {
+    /// A taken or skipped entry for this slot (or, for a reminder with no slot, for the medication).
+    case logged
+    /// Nothing that could cover it: log it.
+    case notLogged
+    /// Only an entry logged without a slot could cover it. Which slot such an entry fills depends
+    /// on the slot times and the device time zone, which `doseEntryLookup` in utils/medications.ts
+    /// works out and native code does not know, so the dose is handed to the JavaScript side.
+    case undecided
+}
+
+/// Mirrors `isDoseLogged` in utils/medications.ts for what native code can tell for certain.
+private func doseCoverage(_ entries: [[String: Any]], _ dose: MedicationDose) -> DoseCoverage {
+    var slotlessTerminal = false
+    for entry in entries {
         let status = entry["status"] as? String
-        guard status == "taken" || status == "skipped" else { return false }
+        guard status == "taken" || status == "skipped" else { continue }
+        guard entry["medication_id"] as? String == dose.medicationId else { continue }
         let scheduleId = entry["schedule_id"] as? String
         if let wanted = dose.scheduleId {
-            if scheduleId == wanted { return true }
-            return entry["medication_id"] as? String == dose.medicationId
-                && scheduleId == nil && status != "prn_taken"
+            if scheduleId == wanted { return .logged }
+            if scheduleId == nil { slotlessTerminal = true }
+        } else if scheduleId == nil {
+            return .logged
         }
-        return entry["medication_id"] as? String == dose.medicationId && scheduleId == nil
     }
+    return slotlessTerminal ? .undecided : .notLogged
 }
 
 /// Runs the native dose writes one after another, so a second press waits for
@@ -531,7 +546,17 @@ public final class MedicationNotificationActions: NSObject, NotificationDelegate
             guard let existing = try JSONSerialization.jsonObject(with: listed) as? [[String: Any]] else {
                 throw MedicationApi.Failure()
             }
-            for dose in data.doses where !isDoseLogged(existing, dose) {
+            for dose in data.doses {
+                switch doseCoverage(existing, dose) {
+                case .logged:
+                    continue
+                case .undecided:
+                    // Queued for the JavaScript retry, which matches it to its slot.
+                    failed.append(dose)
+                    continue
+                case .notLogged:
+                    break
+                }
                 var body: [String: Any] = [
                     "medication_id": dose.medicationId,
                     "schedule_id": dose.scheduleId ?? NSNull(),

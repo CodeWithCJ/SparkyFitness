@@ -141,6 +141,16 @@ export default function SymptomEpisodeDetailScreen({
                 </Text>
               </View>
             )}
+            {entry.bristol_type != null && (
+              <View className="px-2 py-0.5 rounded-md border border-border">
+                <Text className="text-xs text-text-muted">
+                  {t('symptoms.bristol.label', {
+                    defaultValue: 'Bristol T{{n}}',
+                    n: entry.bristol_type,
+                  })}
+                </Text>
+              </View>
+            )}
           </View>
 
           {isEpisode && chartMax > 0 && (

@@ -8,9 +8,9 @@ import {
   useMedications,
   useMedicationEntries,
 } from '../../src/hooks/useMedications';
-import { useMedicationsFeatureState } from '../../src/hooks/useMedicationsFeatureState';
+import { useFeatureOnState } from '../../src/hooks/useFeatureOnState';
 import { useServerConfigs } from '../../src/hooks/useServerConfigs';
-import type { MedicationsFeatureState } from '../../src/utils/medicationsFeatureState';
+import type { FeatureOnState } from '../../src/utils/featureOnState';
 import {
   cancelMedicationRemindersOfOtherServers,
   reconcileMedicationReminders,
@@ -34,8 +34,8 @@ jest.mock('../../src/hooks/useMedications', () => ({
   useMedicationEntries: jest.fn(),
 }));
 
-jest.mock('../../src/hooks/useMedicationsFeatureState', () => ({
-  useMedicationsFeatureState: jest.fn(),
+jest.mock('../../src/hooks/useFeatureOnState', () => ({
+  useFeatureOnState: jest.fn(),
 }));
 
 jest.mock('../../src/hooks/useServerConfigs', () => ({
@@ -62,7 +62,7 @@ const mockUseMedications = useMedications as jest.MockedFunction<
 const mockUseMedicationEntries = useMedicationEntries as jest.MockedFunction<
   typeof useMedicationEntries
 >;
-const mockUseFeatureState = jest.mocked(useMedicationsFeatureState);
+const mockUseFeatureState = jest.mocked(useFeatureOnState);
 const mockUseServerConfigs = jest.mocked(useServerConfigs);
 const mockReconcile = reconcileMedicationReminders as jest.MockedFunction<
   typeof reconcileMedicationReminders
@@ -103,7 +103,7 @@ function mockQueries({
   return { refetchMeds, refetchEntries };
 }
 
-function mockFeatureState(state: MedicationsFeatureState) {
+function mockFeatureState(state: FeatureOnState) {
   const refetch = jest.fn();
   mockUseFeatureState.mockReturnValue({ state, refetch } as never);
   return refetch;
@@ -286,8 +286,9 @@ describe('MedicationReminderReconciler', () => {
       expect(mockUseMedicationEntries).toHaveBeenCalledWith(
         expect.objectContaining({ enabled: false })
       );
-      // Only the feature choices listener; the clock poll stays off.
-      expect(appStateSpy).toHaveBeenCalledTimes(1);
+      // The shared clock and the feature choices listeners; no foreground
+      // refetch listener while the reminders are off.
+      expect(appStateSpy).toHaveBeenCalledTimes(2);
     }
   );
 
@@ -356,11 +357,10 @@ describe('MedicationReminderReconciler', () => {
 
     render(<MedicationReminderReconciler />);
 
-    const handler = appStateSpy.mock.calls[0][1] as (state: string) => void;
-    act(() => handler('background'));
+    act(() => emitAppState('background'));
     expect(refetchMeds).not.toHaveBeenCalled();
 
-    act(() => handler('active'));
+    act(() => emitAppState('active'));
     expect(refetchMeds).toHaveBeenCalledTimes(1);
     expect(refetchEntries).toHaveBeenCalledTimes(1);
   });
@@ -404,6 +404,33 @@ describe('MedicationReminderReconciler', () => {
         firstWeekday: 1,
       },
     ]);
+  });
+
+  it('re-runs reconciliation for the new day when midnight passes while the app stays open', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-11-30T23:59:40'));
+    try {
+      mockQueries({
+        meds: medications,
+        medEntries: entries,
+      });
+      render(<MedicationReminderReconciler />);
+      expect(mockReconcile).toHaveBeenCalledTimes(1);
+      expect(mockUseMedicationEntries).toHaveBeenLastCalledWith(
+        expect.objectContaining({ fromDate: '2026-11-30' })
+      );
+
+      act(() => {
+        jest.advanceTimersByTime(30_000);
+      });
+
+      expect(mockUseMedicationEntries).toHaveBeenLastCalledWith(
+        expect.objectContaining({ fromDate: '2026-12-01' })
+      );
+      expect(mockReconcile).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('re-runs reconciliation while staying open in the foreground when the device timezone changes without a calendar event', () => {
@@ -535,7 +562,7 @@ describe('MedicationReminderReconciler', () => {
       expect(mockReconcile).not.toHaveBeenCalled();
     });
 
-    it.each<MedicationsFeatureState>(['on', 'off'])(
+    it.each<FeatureOnState>(['on', 'off'])(
       "does not cancel other servers' reminders or replay presses itself once the state is known (%s)",
       (state) => {
         mockFeatureState(state);
@@ -621,7 +648,7 @@ describe('MedicationReminderReconciler', () => {
       expect(mockReconcile).toHaveBeenCalledTimes(1);
     });
 
-    it.each<MedicationsFeatureState>(['on', 'off', 'unknown'])(
+    it.each<FeatureOnState>(['on', 'off', 'unknown'])(
       'reads the feature choices again when the app returns to the foreground (%s)',
       (state) => {
         const refetchChoices = mockFeatureState(state);
@@ -650,7 +677,8 @@ describe('MedicationReminderReconciler', () => {
       expect(refetchEntries).not.toHaveBeenCalled();
 
       unmount();
-      expect(removeSubscription).toHaveBeenCalledTimes(1);
+      // The shared clock's and the feature choices' listeners.
+      expect(removeSubscription).toHaveBeenCalledTimes(2);
     });
   });
 });

@@ -132,6 +132,21 @@ describe('DailyHealthMetricsCard section visibility', () => {
     expect(screen.getByText(/Rec: 0h/)).toBeInTheDocument();
   });
 
+  it('ignores negative sentinel values on Training Load', () => {
+    render(
+      <DailyHealthMetricsCard
+        metrics={metrics({
+          acute_training_load: 0,
+          chronic_training_load: -1,
+          acwr_ratio: -1,
+        })}
+      />
+    );
+
+    expect(screen.queryByText('Training Load')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ratio: -1')).not.toBeInTheDocument();
+  });
+
   it('reports an empty day rather than collapsing the tile', () => {
     // The Diary grid is user-arranged and persistent: the card stays put and
     // says the day has no sync, instead of vanishing and reflowing the layout.

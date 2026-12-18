@@ -26,6 +26,7 @@ import type {
 import type {
   CustomCategory,
   CustomMeasurementEntry,
+  CustomMeasurementRangeRow,
   LatestManualCustomEntry,
   SaveCustomCategoryPayload,
   SaveCustomMeasurementPayload,
@@ -444,8 +445,8 @@ export const fetchCustomMeasurementsRange = async (
   categoryId: string,
   startDate: string,
   endDate: string
-): Promise<CustomMeasurementEntry[]> => {
-  return apiFetch<CustomMeasurementEntry[]>({
+): Promise<CustomMeasurementRangeRow[]> => {
+  return apiFetch<CustomMeasurementRangeRow[]>({
     endpoint: `/api/measurements/custom-measurements-range/${encodeURIComponent(categoryId)}/${startDate}/${endDate}`,
     serviceName: 'Measurements API',
     operation: 'fetch custom measurements range',
@@ -460,9 +461,15 @@ export const fetchCustomMeasurementsRange = async (
 export const fetchDailyVo2Max = async (
   startDate: string,
   endDate: string
-): Promise<{ entry_date: string; vo2_max: number | null }[]> => {
+): Promise<
+  { entry_date: string; vo2_max: number | null; source_provider?: string }[]
+> => {
   const response = await apiFetch<{
-    data: { entry_date: string; vo2_max: number | null }[];
+    data: {
+      entry_date: string;
+      vo2_max: number | null;
+      source_provider?: string;
+    }[];
   }>({
     endpoint: `/api/generic-health/metrics?startDate=${startDate}&endDate=${endDate}`,
     serviceName: 'Measurements API',
@@ -494,6 +501,35 @@ export const fetchDailyHeartRateMetrics = async (
     endpoint: `/api/generic-health/metrics?startDate=${startDate}&endDate=${endDate}`,
     serviceName: 'Measurements API',
     operation: 'fetch daily heart rate metrics',
+  });
+  return response?.data ?? [];
+};
+
+/** The watch training figures in one day's health metrics row. */
+export interface DailyWatchMetricsRow {
+  entry_date: string;
+  source_provider?: string;
+  recovery_time_hours?: number | null;
+  endurance_score?: number | null;
+  hill_score?: number | null;
+  /** Garmin's intensity minutes for the day (vigorous minutes count twice). */
+  exercise_minutes?: number | null;
+}
+
+/**
+ * Recovery time, endurance score, hill score and intensity minutes from the
+ * daily health metrics, which Garmin fills on each sync. The server carries
+ * the latest earlier endurance and hill score onto a day that has a row but
+ * no reading of its own.
+ */
+export const fetchDailyWatchMetrics = async (
+  startDate: string,
+  endDate: string
+): Promise<DailyWatchMetricsRow[]> => {
+  const response = await apiFetch<{ data: DailyWatchMetricsRow[] }>({
+    endpoint: `/api/generic-health/metrics?startDate=${startDate}&endDate=${endDate}`,
+    serviceName: 'Measurements API',
+    operation: 'fetch daily watch training metrics',
   });
   return response?.data ?? [];
 };
@@ -612,6 +648,29 @@ export const changeWaterIntake = async (params: {
   });
 };
 
+/** Logs a one-off amount with no container (#3734). */
+export const logCustomWaterAmount = async (params: {
+  entryDate: string;
+  waterMl: number;
+  /** Replay key from the mobile offline queue. */
+  clientId?: string;
+  /** Send to this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig;
+}): Promise<WaterIntakeResponse> => {
+  return apiFetch<WaterIntakeResponse>({
+    endpoint: '/api/v2/measurements/water-intake/custom',
+    serviceName: 'Measurements API',
+    operation: 'log custom water amount',
+    method: 'POST',
+    serverConfig: params.serverConfig,
+    body: {
+      entry_date: params.entryDate,
+      water_ml: params.waterMl,
+      ...(params.clientId ? { client_id: params.clientId } : {}),
+    },
+  });
+};
+
 /**
  * Deletes one logged drink. The server also decrements the day's total, so
  * callers only need to refresh — no separate total adjustment.
@@ -625,6 +684,25 @@ export const deleteWaterIntakeLogEntry = async (
     serviceName: 'Measurements API',
     operation: 'delete water intake log entry',
     method: 'DELETE',
+    serverConfig,
+  });
+};
+
+/**
+ * Updates the logged timestamp of one drink. The server also moves any linked
+ * food entry's `entry_time` inside the same transaction.
+ */
+export const updateWaterIntakeLogTime = async (
+  id: string,
+  loggedAt: string,
+  serverConfig?: ServerConfig
+): Promise<WaterIntakeLogEntry> => {
+  return apiFetch<WaterIntakeLogEntry>({
+    endpoint: `/api/v2/measurements/water-intake/log/${encodeURIComponent(id)}`,
+    serviceName: 'Measurements API',
+    operation: 'update water intake log time',
+    method: 'PATCH',
+    body: { loggedAt },
     serverConfig,
   });
 };

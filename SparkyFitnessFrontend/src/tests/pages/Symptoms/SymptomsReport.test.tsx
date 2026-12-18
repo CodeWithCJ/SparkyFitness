@@ -9,6 +9,7 @@ import {
   makeEntry,
   resetSymptomHooks,
 } from './symptomTestKit';
+import { SPREADSHEET_FORMULA } from '@workspace/shared';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -36,7 +37,7 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 
-const unparse = jest.fn((_rows: unknown[]) => 'csv');
+const unparse = jest.fn((_rows: unknown[], _config?: unknown) => 'csv');
 let mockCycleOff = false;
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({ isExplicitlyOff: () => mockCycleOff }),
@@ -44,7 +45,9 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
 
 jest.mock('papaparse', () => ({
   __esModule: true,
-  default: { unparse: (rows: unknown[]) => unparse(rows) },
+  default: {
+    unparse: (rows: unknown[], config?: unknown) => unparse(rows, config),
+  },
 }));
 
 // Recharts needs a laid-out container; the chart itself is not what is tested.
@@ -421,6 +424,28 @@ describe('SymptomsReport', () => {
       }),
     ]);
     expect(unparse.mock.calls[0]?.[0][0]).toHaveProperty('cycle_phase');
+    // Free text (symptom, trigger and food names) is never written as a live
+    // spreadsheet formula (CWE-1236).
+    expect(unparse.mock.calls[0]?.[1]).toEqual({
+      quotes: true,
+      escapeFormulae: SPREADSHEET_FORMULA,
+    });
+  });
+
+  // The export's formula guard only sees the start of a cell, so a list the
+  // report joins into one cell checks each item itself.
+  it('writes a list item that looks like a formula as text', () => {
+    URL.createObjectURL = jest.fn(() => 'blob:x');
+    URL.revokeObjectURL = jest.fn();
+    hookState.entries = [
+      episode('a', '2026-09-29', { triggers: ['Stress', '=1+1'] }),
+    ];
+    hookState.contexts = { a: contextFor('a') };
+    renderReport();
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(unparse.mock.calls[0]?.[0][0]).toMatchObject({
+      triggers: "Stress; '=1+1",
+    });
   });
 
   it('leaves the cycle column out while cycle is turned off', () => {

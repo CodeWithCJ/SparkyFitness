@@ -138,7 +138,7 @@ router.get('/search', searchHandler);
  *     tags: [Exercise & Workouts]
  *     description: |
  *       Returns the caller's all-time best set (heaviest weight; tie-broken by reps DESC, entry_date DESC, created_at DESC),
- *       most recent set (entry_date + created_at DESC, then highest set_number), and up to 3 most recent sessions
+ *       most recent set (entry_date + created_at DESC, then highest set_number), and up to 6 most recent sessions
  *       (entry date + full set list, newest first) for a single exercise. Recent sessions include warmup sets;
  *       entries with no weight/reps-bearing sets (e.g. cardio) are skipped. Both set fields are null and
  *       recentSessions is empty when the user has no qualifying history. Scoped to req.userId.

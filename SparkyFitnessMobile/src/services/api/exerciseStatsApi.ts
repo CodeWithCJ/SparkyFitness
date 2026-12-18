@@ -1,4 +1,6 @@
 import type {
+  BestEffortsResponse,
+  ExerciseActivityQueryItem,
   ExerciseActivityQueryResponse,
   ExercisePRMatrixResponse,
   ExerciseEntryGpsPoints,
@@ -10,23 +12,25 @@ import { apiFetch } from './apiClient';
 
 const SERVICE = 'Exercise Stats API';
 
-/**
- * Cardio sessions in a date range, newest first. The server leaves strength
- * sessions out when no category is given.
- */
-export const fetchCardioSessionsPage = ({
-  startDate,
-  endDate,
-  page,
-  pageSize,
-  unitSystem,
-}: {
+interface ActivitySessionsPageRequest {
   startDate: string;
   endDate: string;
   page: number;
   pageSize: number;
-  unitSystem: 'metric' | 'imperial';
-}): Promise<ExerciseActivityQueryResponse> => {
+  unitSystem?: 'metric' | 'imperial';
+  activityGroup?: 'mobility';
+  signal?: AbortSignal;
+}
+
+const fetchActivitySessionsPage = ({
+  startDate,
+  endDate,
+  page,
+  pageSize,
+  unitSystem = 'metric',
+  activityGroup,
+  signal,
+}: ActivitySessionsPageRequest): Promise<ExerciseActivityQueryResponse> => {
   const params = new URLSearchParams({
     startDate,
     endDate,
@@ -36,12 +40,30 @@ export const fetchCardioSessionsPage = ({
     sortBy: 'entry_date',
     sortOrder: 'desc',
   });
+  if (activityGroup === 'mobility') {
+    // Older servers ignore activityGroup, so retain their exact category filter.
+    params.set('category', 'mobility');
+    params.set('activityGroup', activityGroup);
+    params.set('includeSyncedMobility', 'true');
+  }
   return apiFetch<ExerciseActivityQueryResponse>({
     endpoint: `/api/exercise-stats/query?${params.toString()}`,
     serviceName: SERVICE,
-    operation: 'fetch cardio sessions',
+    operation: activityGroup
+      ? 'fetch mobility sessions'
+      : 'fetch cardio sessions',
+    signal,
   });
 };
+
+/** Without a category filter, the server applies its default Cardio filter. */
+export const fetchCardioSessionsPage = (
+  request: Omit<ActivitySessionsPageRequest, 'activityGroup'>
+) => fetchActivitySessionsPage(request);
+
+export const fetchMobilitySessionsPage = (
+  request: Omit<ActivitySessionsPageRequest, 'activityGroup'>
+) => fetchActivitySessionsPage({ ...request, activityGroup: 'mobility' });
 
 export const fetchExerciseEntry = (
   id: string
@@ -113,3 +135,37 @@ export const fetchPersonalRecords = (
     serviceName: SERVICE,
     operation: 'fetch personal records',
   });
+
+/** The fastest 1 km, mile, 5 km, 10 km and half marathon found inside any run. */
+export const fetchBestEfforts = (): Promise<BestEffortsResponse> =>
+  apiFetch<BestEffortsResponse>({
+    endpoint: '/api/exercise-stats/best-efforts',
+    serviceName: SERVICE,
+    operation: 'fetch best efforts',
+  });
+const WINDOW_PAGE_SIZE = 100;
+/** A safety stop; a few months of workouts is a few pages at most. */
+const WINDOW_MAX_PAGES = 50;
+
+/** Every cardio session between two days (YYYY-MM-DD), newest first, in metric units. */
+export async function fetchCardioSessionsWindow(
+  startDate: string,
+  endDate: string
+): Promise<ExerciseActivityQueryItem[]> {
+  const items: ExerciseActivityQueryItem[] = [];
+  for (let page = 1; page <= WINDOW_MAX_PAGES; page++) {
+    const result = await fetchCardioSessionsPage({
+      startDate,
+      endDate,
+      page,
+      pageSize: WINDOW_PAGE_SIZE,
+      unitSystem: 'metric',
+    });
+    items.push(...result.items);
+    if (page >= result.totalPages) return items;
+  }
+  // A truncated window would feed averages and trend baselines as if complete.
+  throw new Error(
+    `Cardio session window exceeds ${WINDOW_MAX_PAGES * WINDOW_PAGE_SIZE} entries`
+  );
+}

@@ -12,11 +12,17 @@ import {
   TooltipValueType,
 } from 'recharts';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import {
+  labeledDateAxisPoints,
+  withoutYearSuffix,
+} from '@/utils/yearBoundaryLines';
 import { formatWeight } from '@/utils/numberFormatting';
 
 interface Estimated1RMTrendChartProps {
   data: {
     date: string;
+    bucketDate: string;
     estimated1RM: number;
     comparisonEstimated1RM: number;
   }[];
@@ -61,7 +67,16 @@ export const Estimated1RMTrendChart = ({
                 margin={{ top: 20, right: 30, bottom: 20, left: 20 }}
               >
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="date" />
+                <YearBoundaryLines
+                  points={labeledDateAxisPoints(
+                    data.map((row) => ({
+                      date: row.bucketDate,
+                      label: row.date,
+                    }))
+                  )}
+                  mode="point"
+                />
+                <XAxis dataKey="date" tickFormatter={withoutYearSuffix} />
                 <YAxis
                   tickFormatter={(value) => formatWeight(value, weightUnit)}
                   label={{

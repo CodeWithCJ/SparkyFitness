@@ -46,7 +46,12 @@ import {
   activityDetailsOptions as fetchActivityDetailsOptions,
   useActivityDetailsQuery,
 } from '@/hooks/Exercises/useExercises';
-import { useUpdateExerciseEntryMutation } from '@/hooks/Exercises/useExerciseEntries';
+import {
+  useSetVo2EstimateMutation,
+  useUpdateExerciseEntryMutation,
+} from '@/hooks/Exercises/useExerciseEntries';
+import { exerciseEntrySport } from '@workspace/shared';
+import { Switch } from '@/components/ui/switch';
 import {
   DndContext,
   closestCenter,
@@ -79,7 +84,9 @@ import {
   toSetTableModality,
 } from '@/constants/exercises';
 import { CardioLog } from '../Exercises/CardioLog';
+import { BikeSelect } from '@/components/Bikes/BikeSelect';
 import { ShoeSelect } from '@/components/Shoes/ShoeSelect';
+import { useAssignBikeMutation } from '@/hooks/Bikes/useBikes';
 import { useAssignShoeMutation } from '@/hooks/Shoes/useShoes';
 import { cn } from '@/lib/utils';
 import { v4 as uuidv4 } from 'uuid';
@@ -90,6 +97,7 @@ import {
   userHourMinute,
 } from '@workspace/shared';
 import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
+import { shouldRederiveDurationFromSets } from '@/utils/exerciseDuration';
 interface EditExerciseEntryDialogProps {
   entry: ExerciseEntry;
   open: boolean;
@@ -300,6 +308,15 @@ const EditExerciseEntryDialog = ({
     entry.exercise_snapshot?.category
   );
   const isCardio = modality === 'duration_distance';
+  // A ride is given a bike instead of a pair of shoes.
+  // An entry already linked to a bike keeps the bike control, even if its
+  // name or notes no longer read as cycling.
+  const isRide = !!entry.bike_id || exerciseEntrySport(entry) === 'cycling';
+  // A ride keeps the shoe control only to change or clear a shoe it already has.
+  const showShoeControl = isCardio && (!isRide || !!entry.shoe_id);
+  // The server's reading of the sport, from the same provider data as the
+  // VO2 max report; the diary's own copy of that data is stripped.
+  const isRun = exerciseEntrySport(entry) === 'running';
 
   // Laps/GPS only exist for cardio (duration_distance) entries; skip the request
   // entirely for strength-set edits instead of firing two calls that always come back
@@ -348,6 +365,7 @@ const EditExerciseEntryDialog = ({
     seedDistanceInput(entry, (km) => convertDistance(km, 'km', distanceUnit))
   );
   const [shoeId, setShoeId] = useState<string | null>(entry.shoe_id ?? null);
+  const [bikeId, setBikeId] = useState<string | null>(entry.bike_id ?? null);
   // Only the fields the calorie estimate and the duration are derived from;
   // notes, RPE and the like must not count as a change to the sets.
   const setsSignature = (rows: readonly SortableSet[]) =>
@@ -609,9 +627,16 @@ const EditExerciseEntryDialog = ({
     }
   );
 
-  const { mutateAsync: updateExerciseEntry, isPending: loading } =
-    useUpdateExerciseEntryMutation();
+  const { mutateAsync: updateExerciseEntry } = useUpdateExerciseEntryMutation();
+  // Covers the entry update and the shoe/bike assignment that follows it.
+  const [loading, setLoading] = useState(false);
   const { mutateAsync: assignShoe } = useAssignShoeMutation();
+  const { mutateAsync: assignBike } = useAssignBikeMutation();
+  const { mutate: setVo2Estimate, isPending: vo2EstimatePending } =
+    useSetVo2EstimateMutation();
+  const [excludeFromVo2, setExcludeFromVo2] = useState(
+    entry.exclude_from_vo2_estimate === true
+  );
   const queryClient = useQueryClient();
 
   const handleCopyRawData = async () => {
@@ -731,6 +756,8 @@ const EditExerciseEntryDialog = ({
   };
 
   const handleSave = async () => {
+    if (loading) return;
+    setLoading(true);
     info(loggingLevel, 'EditExerciseEntryDialog: saving entry:', entry.id);
     try {
       // Adding or changing sets makes the stored duration and calorie figures
@@ -741,12 +768,17 @@ const EditExerciseEntryDialog = ({
       const durationEdited =
         durationInput !== '' && durationInput !== seedDurationInput(entry);
 
-      // Untimed strength sets derive 0 minutes; that is no information, so
-      // keep the stored duration unless every set was removed.
-      const usesDerivedDuration =
-        setsChanged &&
-        !durationEdited &&
-        (derivedSetsDuration > 0 || sets.length === 0);
+      // Keep an independently recorded workout duration (e.g. elapsed session
+      // time or external synced workout) when editing rep-based sets that only
+      // carry rest timers.
+      const usesDerivedDuration = shouldRederiveDurationFromSets({
+        initialDurationMinutes: entry.duration_minutes,
+        initialSets: entry.sets,
+        nextSets: sets,
+        setsChanged,
+        durationEdited,
+        source: entry.source,
+      });
 
       const totalDuration = usesDerivedDuration
         ? derivedSetsDuration
@@ -935,8 +967,11 @@ const EditExerciseEntryDialog = ({
         },
       });
 
-      if (isCardio && shoeId !== (entry.shoe_id ?? null)) {
+      if (showShoeControl && shoeId !== (entry.shoe_id ?? null)) {
         await assignShoe({ exerciseEntryId: entry.id, shoeId });
+      }
+      if (isRide && bikeId !== (entry.bike_id ?? null)) {
+        await assignBike({ exerciseEntryId: entry.id, bikeId });
       }
 
       info(
@@ -948,6 +983,8 @@ const EditExerciseEntryDialog = ({
       onSave();
     } catch (err) {
       error(loggingLevel, 'EditExerciseEntryDialog: error saving:', err);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -1012,7 +1049,19 @@ const EditExerciseEntryDialog = ({
             />
           </div>
 
-          {isCardio && (
+          {isRide && (
+            <div className="space-y-2">
+              <Label htmlFor="exercise-entry-bike">
+                {t('bikes.bike', 'Bike')}
+              </Label>
+              <BikeSelect
+                id="exercise-entry-bike"
+                value={bikeId}
+                onChange={setBikeId}
+              />
+            </div>
+          )}
+          {showShoeControl && (
             <div className="space-y-2">
               <Label htmlFor="exercise-entry-shoe">
                 {t('shoes.shoe', 'Shoe')}
@@ -1021,6 +1070,34 @@ const EditExerciseEntryDialog = ({
                 id="exercise-entry-shoe"
                 value={shoeId}
                 onChange={setShoeId}
+              />
+            </div>
+          )}
+
+          {isCardio && isRun && (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 p-3">
+              <div className="space-y-0.5">
+                <Label htmlFor="exercise-entry-vo2-estimate">
+                  {t('exercise.vo2Estimate.include', 'Use in VO₂ max estimate')}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'exercise.vo2Estimate.hint',
+                    'Turn off for a race, a trail run or a run with a bad heart rate reading. It still counts as a run everywhere else.'
+                  )}
+                </p>
+              </div>
+              <Switch
+                id="exercise-entry-vo2-estimate"
+                checked={!excludeFromVo2}
+                disabled={vo2EstimatePending}
+                onCheckedChange={(include) => {
+                  setExcludeFromVo2(!include);
+                  setVo2Estimate(
+                    { entryId: entry.id, excluded: !include },
+                    { onError: () => setExcludeFromVo2(include) }
+                  );
+                }}
               />
             </div>
           )}
@@ -1062,6 +1139,7 @@ const EditExerciseEntryDialog = ({
                     {sets.map((set, setIndex) => (
                       <SortableSetItem
                         showRir
+                        showSide
                         id={set._dndId}
                         key={set._dndId}
                         set={set}

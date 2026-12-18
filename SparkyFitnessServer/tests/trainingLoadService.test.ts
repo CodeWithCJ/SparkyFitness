@@ -2,8 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import reportService from '../services/reportService.js';
 import reportRepository from '../models/reportRepository.js';
 import userRepository from '../models/userRepository.js';
+import { getDailyWalkingLoads } from '../services/walkingLoadService.js';
 
 vi.mock('../models/reportRepository.js');
+vi.mock('../services/walkingLoadService.js', () => ({
+  getDailyWalkingLoads: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('../models/userRepository.js');
 vi.mock('../models/heartRateZoneRepository.js', () => ({
   getHeartRateZoneSettings: vi.fn().mockResolvedValue({
@@ -62,5 +66,32 @@ describe('reportService.getTrainingLoad', () => {
 
     // Max 190: zone 3 runs 133-151, so 150 bpm is weight 3.
     expect(result.acute).toBe(90);
+  });
+
+  it('adds walking outside workouts, read for the same 28 days in the profile zone', async () => {
+    vi.mocked(reportRepository.getTrainingLoadSessions).mockResolvedValue([]);
+    vi.mocked(userRepository.getUserProfile).mockResolvedValue(
+      undefined as never
+    );
+    // A 20,000-step day and a 12,000-step day, no workouts.
+    vi.mocked(getDailyWalkingLoads).mockResolvedValue([
+      { day: '2026-10-12', load: 220 },
+      { day: '2026-10-13', load: 130 },
+      { day: '2026-09-20', load: 50 },
+    ]);
+
+    const result = await reportService.getTrainingLoad(USER, USER);
+
+    expect(getDailyWalkingLoads).toHaveBeenCalledWith(
+      USER,
+      '2026-09-16',
+      '2026-10-13',
+      'UTC'
+    );
+    expect(result.acute).toBe(350);
+    expect(result.acuteWalking).toBe(350);
+    expect(result.weeks[0]?.load).toBe(50);
+    expect(result.restDays).toBe(0);
+    expect(result.status).not.toBe('noData');
   });
 });

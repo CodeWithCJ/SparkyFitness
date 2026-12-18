@@ -5,7 +5,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWaitingWaterSummary } from '../hooks/useWaitingWaterSummary';
-import { hasSupplementNutrition, isShownByFeature } from '@workspace/shared';
+import {
+  hasSupplementNutrition,
+  isShownByFeature,
+  toDisplayCarbs,
+} from '@workspace/shared';
 import React, {
   useCallback,
   useEffect,
@@ -36,14 +40,24 @@ import CycleCard from '../components/CycleCard';
 import DateNavigator from '../components/DateNavigator';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
-import FastingGoalReconciler from '../components/FastingGoalReconciler';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
+import { useCustomReportList } from '../hooks/useCustomReports';
+import { selectPinnedCustomReports } from '../utils/pinnedCustomReports';
+import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
 import HydrationGauge from '../components/HydrationGauge';
+import CustomWaterAmountSheet, {
+  type CustomWaterAmountSheetRef,
+} from '../components/CustomWaterAmountSheet';
 import CaffeineCard from '../components/CaffeineCard';
 import BloodAlcoholCard from '../components/BloodAlcoholCard';
 import { useBackgroundWaterSync } from '../hooks/useBackgroundWaterSync';
 import Icon from '../components/Icon';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import {
+  breastfeedingLabel,
+  fromExerciseNote,
+} from '../utils/breastfeedingLabel';
 import MacroCard from '../components/MacroCard';
 import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
@@ -56,6 +70,7 @@ import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
 import TrainingLoadDashboardCard from '../components/TrainingLoadDashboardCard';
+import DailyScoresDashboardCard from '../components/DailyScoresDashboardCard';
 import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayout';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -82,11 +97,21 @@ import {
 import { useCheckInPhotoDates } from '../hooks/useCheckInPhotos';
 import { invalidateIntakeKinetics } from '../hooks/invalidateIntakeKinetics';
 import {
+  cyclesQueryKey,
+  fastingCurrentQueryKey,
   moodEntriesRootQueryKey,
   labLatestQueryKey,
   labMarkersQueryKey,
+  pregnancyCurrentQueryKey,
+  pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
+  dailyScoresRootQueryKey,
+  waterContainersQueryKey,
+  customReportsQueryKey,
+  customReportDataQueryKeyRoot,
+  externalProvidersQueryKey,
 } from '../hooks/queryKeys';
+import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
 import { crossfadeHeaderColumn } from '../../modules/side-bar-metrics';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
@@ -101,6 +126,7 @@ import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { HealthTrendDateRange } from '../types/healthTrends';
 import {
   resolveHealthTrendOrder,
+  selectTrendsShownByFeature,
   selectVisibleHealthTrends,
 } from '../utils/healthTrendPreferences';
 import { resolveDashboardCardOrder } from '../utils/dashboardCardPreferences';
@@ -108,10 +134,8 @@ import { DASHBOARD_CARD_FEATURES } from '../constants/dashboardCards';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
 import { formatDateLabel, getDateRelationToToday } from '../utils/dateUtils';
-import {
-  setNativeHeaderDatePickerOptions,
-  type NativeHeaderDatePickerNavigation,
-} from '../utils/nativeHeaderDatePicker';
+import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
+import type { NativeHeaderNavigation } from '../utils/nativeHeaderItems';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
 import { weightFromKg } from '../utils/unitConversions';
 import { resolveWeightGoal } from '../utils/healthTrendGoals';
@@ -165,6 +189,7 @@ function renderDashboardCardColumns(
 
 const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const { t, i18n: translationI18n } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const dateLocale = translationI18n.language.startsWith('pl')
     ? 'pl-PL'
     : 'en-US';
@@ -178,6 +203,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const [trendsRange, setTrendsRange] = useState<HealthTrendDateRange>('7d');
   const scrollViewRef = useRef<ScrollViewInstance>(null);
   const calendarRef = useRef<CalendarSheetRef>(null);
+  const customAmountSheetRef = useRef<CustomWaterAmountSheetRef>(null);
 
   // Only reset to today when the calendar day has actually changed (midnight rollover)
   useFocusEffect(
@@ -253,7 +279,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           : nativeHeaderActionColor;
 
     setNativeHeaderDatePickerOptions(
-      navigation as unknown as NativeHeaderDatePickerNavigation,
+      navigation as unknown as NativeHeaderNavigation,
       {
         selectedDate,
         onPreviousDate: goToPreviousDay,
@@ -336,6 +362,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     containers: waterContainers,
     quickAddPresets: waterQuickAddPresets,
     logPreset: logWaterPreset,
+    logCustomAmount: logCustomWaterAmount,
     activeContainer: activeWaterContainer,
     selectContainer: selectWaterContainer,
   } = useWaterIntakeMutation({
@@ -347,6 +374,12 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   // in the linked variant's own unit instead of a millilitre figure it does
   // not have.
   const linkedPressLabel = useMemo(() => {
+    if (activeWaterContainer?.linked_meal_id) {
+      // "1 serving · Morning shake" (#2898).
+      const amount = `${formatLocalizedNumber(Number(activeWaterContainer.linked_quantity ?? 1), { maximumFractionDigits: 2 })} ${activeWaterContainer.linked_meal_serving_unit || 'serving'}`;
+      const meal = activeWaterContainer.linked_meal_name;
+      return meal ? `${amount} \u00b7 ${meal}` : amount;
+    }
     if (!activeWaterContainer?.linked_food_id) return undefined;
     const quantity = Number(activeWaterContainer.linked_quantity ?? 1);
     const unit = activeWaterContainer.linked_variant_serving_unit || '';
@@ -362,10 +395,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     () =>
       waterQuickAddPresets.map((preset) => {
         const quantity = Number(preset.linked_quantity ?? 1);
-        const unit = preset.linked_variant_serving_unit || '';
+        const unit = preset.linked_meal_id
+          ? preset.linked_meal_serving_unit || 'serving'
+          : preset.linked_variant_serving_unit || '';
         return {
           id: preset.id,
-          name: preset.linked_food_name || preset.name,
+          name:
+            preset.linked_food_name || preset.linked_meal_name || preset.name,
           pressLabel:
             unit && Number.isFinite(quantity) && quantity > 0
               ? `${formatLocalizedNumber(quantity, { maximumFractionDigits: 2 })} ${unit}`
@@ -379,13 +415,29 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const hiddenHealthTrends = useAppPreferencesStore(
     (s) => s.hiddenHealthTrends
   );
+  const pinnedCustomReportIds = useAppPreferencesStore(
+    (s) => s.pinnedCustomReportIds
+  );
+  const { reports: savedCustomReports } = useCustomReportList({
+    enabled: isConnected && pinnedCustomReportIds.length > 0,
+  });
+  const pinnedCustomReports = useMemo(
+    () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
+    [savedCustomReports, pinnedCustomReportIds]
+  );
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // A graph of a feature turned off in Settings → Features leaves the pager (and is not
+  // fetched); its place and switch are kept for when the feature comes back.
   const visibleTrends = useMemo(
     () =>
-      selectVisibleHealthTrends(
-        resolveHealthTrendOrder(healthTrendOrder),
-        hiddenHealthTrends
+      selectTrendsShownByFeature(
+        selectVisibleHealthTrends(
+          resolveHealthTrendOrder(healthTrendOrder),
+          hiddenHealthTrends
+        ),
+        isFeatureOn
       ),
-    [healthTrendOrder, hiddenHealthTrends]
+    [healthTrendOrder, hiddenHealthTrends, isFeatureOn]
   );
 
   const { refetch: refetchTrends, ...trends } = useHealthTrends({
@@ -423,6 +475,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     };
   }, [trends.weight, weightUnit]);
   const weightGoal = resolveWeightGoal(profile?.target_weight, weightUnit);
+  const weightTrendOptions = useWeightTrendOptions();
 
   // CSS variable macro colors are theme-aware (lower saturation than hardcoded hex)
   const [
@@ -514,15 +567,21 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const trainingLoadCardVisible = useAppPreferencesStore(
     (s) => s.trainingLoadCardVisible
   );
+  const dailyScoresCardVisible = useAppPreferencesStore(
+    (s) => s.dailyScoresCardVisible
+  );
 
-  const { sessions: mindfulSessions, totalMindfulMinutes } =
-    useMindfulnessDay(selectedDate);
+  // The card's day is fetched only while the card can show.
+  const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
+    selectedDate,
+    undefined,
+    { enabled: mindfulnessCardVisible && isFeatureOn('mindfulness') }
+  );
   const {
     saveSession: saveMindfulSession,
     deleteSession: deleteMindfulSession,
   } = useMindfulnessMutations(selectedDate);
 
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
   const orderedDashboardCards = useMemo(
     () =>
       resolveDashboardCardOrder(dashboardCardOrder).filter((cardKey) =>
@@ -541,6 +600,20 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }, [syncNativeHeaderDatePicker])
   );
 
+  // The running fast is read again each time the Dashboard is shown, as when
+  // the goal alert reconciler was mounted here: with the Fasting card hidden
+  // nothing else re-reads it, and a fast ended or changed elsewhere moves its
+  // alert. Only reads that are on are repeated (none while Fasting is off), and
+  // one already running is reused.
+  useFocusEffect(
+    useCallback(() => {
+      void queryClient.refetchQueries(
+        { queryKey: fastingCurrentQueryKey, type: 'active' },
+        { cancelRefetch: false }
+      );
+    }, [queryClient])
+  );
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([
@@ -553,6 +626,14 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       refetchCaffeine(),
       // The intake curve cards and FastingCard own their own queries; nudge them on pull-to-refresh.
       invalidateIntakeKinetics(queryClient),
+      // HydrationCard water containers / quick-add drinks can change on web or another device.
+      queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
+      // Pinned custom charts read saved reports and their data, which can change on the web.
+      queryClient.invalidateQueries({ queryKey: customReportsQueryKey }),
+      queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot }),
+      // The + sheet's Sync items follow the connected providers, which can be
+      // connected or removed on the website.
+      queryClient.invalidateQueries({ queryKey: externalProvidersQueryKey }),
       queryClient.invalidateQueries({ queryKey: fastingRootQueryKey }),
       // MedicationsCard owns its own queries.
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey }),
@@ -563,6 +644,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       queryClient.invalidateQueries({ queryKey: labMarkersQueryKey }),
       queryClient.invalidateQueries({ queryKey: labLatestQueryKey }),
       queryClient.invalidateQueries({ queryKey: oralCareQueryKeyRoot }),
+      // Cycle is one switch for the whole account, which the website or
+      // another phone can turn on or off (#3864); CycleCard also owns its
+      // cycles and pregnancy queries.
+      refreshCycleSettings(queryClient),
+      queryClient.invalidateQueries({ queryKey: cyclesQueryKey }),
+      queryClient.invalidateQueries({ queryKey: pregnancyCurrentQueryKey }),
+      queryClient.invalidateQueries({ queryKey: pregnancyOverviewQueryKey }),
       // ChallengesCard owns its queries.
       challengesCardVisible
         ? queryClient.invalidateQueries({ queryKey: challengesQueryKeyRoot })
@@ -570,6 +658,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       // TrainingLoadDashboardCard owns its query, and a pull is not a focus.
       trainingLoadCardVisible
         ? queryClient.invalidateQueries({ queryKey: trainingLoadRootQueryKey })
+        : Promise.resolve(),
+      // DailyScoresDashboardCard owns its query too.
+      dailyScoresCardVisible
+        ? queryClient.invalidateQueries({ queryKey: dailyScoresRootQueryKey })
         : Promise.resolve(),
     ]);
     setRefreshing(false);
@@ -582,6 +674,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     refetchNutrientPrefs,
     refetchCaffeine,
     trainingLoadCardVisible,
+    dailyScoresCardVisible,
     challengesCardVisible,
     queryClient,
   ]);
@@ -621,6 +714,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       onQuickAdd={
         isContainersLoaded ? (id: number) => logWaterPreset(id) : undefined
       }
+      onCustomAmount={() => customAmountSheetRef.current?.present()}
     />
   );
 
@@ -660,6 +754,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
             calorieGoal={eaten + remaining}
             remainingCalories={remaining}
             progressPercent={progress / 100}
+            note={breastfeedingLabel(daySummary.breastfeeding, energyUnit, t)}
           />
         ) : null}
         {hydrationCardVisible ? renderHydrationGauge(daySummary) : null}
@@ -736,7 +831,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }
 
     const { eaten, burned, remaining, goal, progress } = summary.calorieBalance;
-    const showNetCarbs = preferences.show_net_carbs === true;
+    const showNetCarbs =
+      preferences.show_net_carbs === true ||
+      preferences.carb_display_basis === 'excluding_fiber';
 
     return (
       <ScrollView
@@ -761,13 +858,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         }
       >
-        {/* Goal-notification reconciliation is owned here (headless, always
-            mounted) so it survives the card being hidden. Fasting is "now"-based,
-            so the card is deliberately date-independent — it always reflects the
-            current/active fast regardless of the date navigator. Do not wire it
-            to `selectedDate`. Visibility is a local app setting toggled from
-            Dashboard Settings. */}
-        <FastingGoalReconciler />
         {renderDashboardCardColumns(
           orderedDashboardCards.map((cardKey) => {
             switch (cardKey) {
@@ -784,6 +874,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     calorieGoal={eaten + remaining}
                     remainingCalories={remaining}
                     progressPercent={progress / 100}
+                    note={breastfeedingLabel(
+                      summary.breastfeeding,
+                      energyUnit,
+                      t
+                    )}
                   />
                 ) : null;
               case 'askSparky':
@@ -923,7 +1018,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                           if (nutrientKey === 'protein')
                             goal = summary.protein.goal || undefined;
                           else if (nutrientKey === 'carbs')
-                            goal = summary.carbs.goal || undefined;
+                            goal =
+                              summary.carbs.goal > 0
+                                ? showNetCarbs
+                                  ? toDisplayCarbs(
+                                      summary.carbs.goal,
+                                      summary.fiber.goal ?? 0,
+                                      'excluding_fiber'
+                                    )
+                                  : summary.carbs.goal
+                                : undefined;
                           else if (nutrientKey === 'fat')
                             goal = summary.fat.goal || undefined;
                           else if (nutrientKey === 'dietary_fiber')
@@ -949,6 +1053,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                               color={color}
                               overfillColor={progressTrackOverfillColor}
                               unit={unit}
+                              note={
+                                nutrientKey === 'protein' ||
+                                nutrientKey === 'carbs' ||
+                                nutrientKey === 'fat'
+                                  ? fromExerciseNote(
+                                      summary.exerciseMacroAdded?.[nutrientKey],
+                                      t
+                                    )
+                                  : undefined
+                              }
                             />
                           );
                         })}
@@ -1033,6 +1147,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     isLoading={isBloodAlcoholLoading}
                   />
                 ) : null;
+              // Fasting is "now"-based, so the card is deliberately
+              // date-independent: it always reflects the current/active fast
+              // regardless of the date navigator. Do not wire it to
+              // `selectedDate`. Visibility is a local app setting toggled from
+              // Dashboard Settings; the goal alerts are reconciled by the
+              // headless `FastingGoalReconciler` in `App.tsx`, so hiding the
+              // card does not stop them.
               case 'fasting':
                 return fastingCardVisible ? (
                   <FastingCard key="fasting" navigation={navigation} />
@@ -1099,7 +1220,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                         style={{ marginLeft: 2 }}
                       />
                     </Pressable>
-                    {visibleTrends.length > 0 && (
+                    {(visibleTrends.length > 0 ||
+                      pinnedCustomReports.length > 0) && (
                       <SegmentedControl
                         segments={RANGE_SEGMENTS(t)}
                         activeKey={trendsRange}
@@ -1115,13 +1237,17 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       heartRate={trends.heartRate}
                       vo2max={trends.vo2max}
                       mood={trends.mood}
+                      bloodPressure={trends.bloodPressure}
+                      expenditure={trends.expenditure}
                       range={trendsRange}
                       weightUnit={weightUnit}
                       waterUnit={waterDisplayUnit}
                       hydrationGoals={trends.hydration.hydrationGoals}
                       weightGoal={weightGoal}
+                      weightTrendOptions={weightTrendOptions}
                       calorieGoals={trends.calories.calorieGoals}
                       visibleTrends={visibleTrends}
+                      customReports={pinnedCustomReports}
                       activePage={chartPage}
                       onPageSelected={setChartPage}
                     />
@@ -1131,6 +1257,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                 return trainingLoadCardVisible ? (
                   <TrainingLoadDashboardCard
                     key="trainingLoad"
+                    navigation={navigation}
+                  />
+                ) : null;
+              case 'dailyScores':
+                return dailyScoresCardVisible ? (
+                  <DailyScoresDashboardCard
+                    key="dailyScores"
                     navigation={navigation}
                   />
                 ) : null;
@@ -1191,6 +1324,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           onSelectDate={handleCalendarSelect}
           markedDates={photoDates}
         />
+        <CustomWaterAmountSheet
+          ref={customAmountSheetRef}
+          unit={waterDisplayUnit}
+          onSubmit={(waterMl) => logCustomWaterAmount(waterMl)}
+        />
       </>
     );
   }
@@ -1214,6 +1352,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         selectedDate={selectedDate}
         onSelectDate={handleCalendarSelect}
         markedDates={photoDates}
+      />
+      <CustomWaterAmountSheet
+        ref={customAmountSheetRef}
+        unit={waterDisplayUnit}
+        onSubmit={(waterMl) => logCustomWaterAmount(waterMl)}
       />
     </View>
   );

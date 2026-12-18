@@ -25,7 +25,8 @@ import {
 } from '../hooks/useSymptoms';
 import { usePreferences } from '../hooks/usePreferences';
 import SymptomCalendar from '../components/symptoms/SymptomCalendar';
-import { addDays, getDeviceTimezone, getTodayDate } from '../utils/dateUtils';
+import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
+import { addDays } from '../utils/dateUtils';
 import { monthGrid } from '../utils/symptomReport';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -34,7 +35,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'SymptomHistory'>;
 
 export default function SymptomHistoryScreen({ navigation }: Props) {
   const { t } = useTranslation();
-  const today = getTodayDate();
+  const today = useToday();
+  const deviceTimezone = useDeviceTimezone();
   const thirtyDaysAgo = addDays(today, -29);
   // Episode days are read in the profile timezone, the one the server files a
   // symptom's day in. Until one is saved (the app saves the device's at
@@ -43,7 +45,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
   const timezone =
     preferences?.timezone && isValidTimeZone(preferences.timezone)
       ? preferences.timezone
-      : getDeviceTimezone();
+      : deviceTimezone;
   // The clock is kept in state and read again on each tap of a day: the React
   // Compiler caches what render works out, so a today read there would stay on
   // the old day after midnight.
@@ -489,6 +491,16 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
 
               {/* Tags summary */}
               <View className="flex-row flex-wrap gap-1 pt-1">
+                {item.bristol_type != null && (
+                  <View className="bg-raised px-2 py-0.5 rounded-md">
+                    <Text className="text-[11px] text-text-muted">
+                      {t('symptoms.bristol.label', {
+                        defaultValue: 'Bristol T{{n}}',
+                        n: item.bristol_type,
+                      })}
+                    </Text>
+                  </View>
+                )}
                 {item.body_locations?.map((loc) => (
                   <View key={loc} className="bg-raised px-2 py-0.5 rounded-md">
                     <Text className="text-[11px] text-text-muted">{loc}</Text>

@@ -81,6 +81,17 @@ export const deleteRoute = (id: string): Promise<void> =>
     method: 'DELETE',
   });
 
+/** Sends a saved route to the linked Garmin account as a course. */
+export const sendRouteToGarmin = (
+  id: string
+): Promise<{ garminCourseId: number | null }> =>
+  apiFetch<{ garminCourseId: number | null }>({
+    endpoint: `/api/v2/routes/${id}/garmin`,
+    serviceName: SERVICE,
+    operation: 'send route to Garmin',
+    method: 'POST',
+  });
+
 /**
  * What the server offers for generating routes. Older
  * servers send only `available`; read the answer with

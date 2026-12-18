@@ -99,7 +99,9 @@
       "addCustomTag": "Добавить «{{tag}}»",
       "replaceTitle": "Заменить упражнение",
       "replaceSuccess": "Упражнение заменено",
-      "suggestedTab": "Рекомендуемые"
+      "suggestedTab": "Рекомендуемые",
+      "categoryMobility": "Подвижность",
+      "healthActivityTypeCommon": "Общие"
     },
     "editExerciseEntryDialog": {
       "distanceLabel": "Расстояние",
@@ -758,7 +760,20 @@
     "equipment2": "Оборудование:",
     "effort": "Усилие",
     "effortOutOf": "{{rating}}/10",
-    "effortValue": "Усилие {{rating}}/10"
+    "effortValue": "Усилие {{rating}}/10",
+    "workoutText": {
+      "set": "Подход {{number}}",
+      "warmup": "Разминка",
+      "reps_one": "{{count}} повторение",
+      "reps_other": "{{count}} reps",
+      "reps_few": "{{count}} повторения",
+      "reps_many": "{{count}} повторений"
+    },
+    "sessionStatus": {
+      "planned": "Запланировано",
+      "in_progress": "В процессе",
+      "completed": "Завершено"
+    }
   },
   "enhancedFoodSearch": {
     "editFoodDetails": "Редактировать сведения о продукте",
@@ -851,7 +866,8 @@
       "uploading": "Загрузка...",
       "pleaseSelectAnImageFile": "Выберите файл изображения",
       "imageMustBeLessThan": "Размер изображения должен быть меньше 5 МБ",
-      "user": "Пользователь"
+      "user": "Пользователь",
+      "menstruationNotSet": "Не задано"
     },
     "preferences": {
       "title": "Предпочтения",
@@ -1016,7 +1032,7 @@
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ Неофициальный API — используйте на свой страх и риск",
-        "unofficialApiWarning": "Интеграция с YAZIO использует неофициальный, не задокументированный API, который не предоставляется и не поддерживается компанией YAZIO. Использование этого API может привести к блокировке вашей учетной записи YAZIO. Кроме того, API может в любой момент перестать работать без предварительного уведомления, если компания YAZIO изменит свой бэкенд.",
+        "unofficialApiWarning": "Интеграция с YAZIO использует <1>неофициальный, недокументированный API</1>, который не предоставляется и не поддерживается компанией YAZIO. Использование этого API может <3>привести к блокировке вашей учётной записи YAZIO</3>. Кроме того, API может <5>перестать работать в любой момент</5> без предупреждения, если YAZIO изменит свой бэкенд.",
         "moreInfoLink": "Для получения дополнительной информации и данных для доступа к приложению перейдите по ссылке <1>saganos/yazio_public_api</1>.",
         "emailUsernameLabel": "Адрес электронной почты YAZIO / имя пользователя",
         "emailUsernamePlaceholder": "Введите адрес электронной почты или имя пользователя YAZIO",
@@ -1303,6 +1319,9 @@
         "xhigh": "Очень высокая",
         "max": "Максимальная",
         "description": "Чем выше глубина, тем больше времени модель тратит на рассуждения в сложных задачах с продуктами и приёмами пищи. Это может увеличить время ответа и стоимость."
+      },
+      "requestTimeout": {
+        "placeholder": "По умолчанию"
       }
     },
     "apiKeyManagement": {
@@ -1527,7 +1546,10 @@
       "tdeeGoalDescription": "Использует общие данные о калориях из Health Connect, если они доступны, прогнозирует текущие затраты калорий до полуночи и применяет режим достижения цели непосредственно к этому значению TDEE. Если данные с устройства недоступны, переключается на BMR плюс количество сожженных калорий.",
       "title": "Настройка суточной цели калорий",
       "tdeeActivityHint": "Уровень активности используется только в качестве резервного варианта для расчёта BMR и активных калорий, когда общие данные с устройства недоступны.",
-      "adaptiveEarnBack": "Адаптивные цели уже учитывают активность. Остаток калорий равен цели минус потреблённые калории. Компенсация расхода на упражнения применяется только к целям, заданным вручную."
+      "adaptiveEarnBack": "Адаптивные цели уже учитывают активность. Остаток калорий равен цели минус потреблённые калории. Компенсация расхода на упражнения применяется только к целям, заданным вручную.",
+      "cardAdaptive": "Адаптивный",
+      "cardFixed": "Фиксированный",
+      "cardDevice": "Проецирование данных с устройства"
     },
     "dataImport": {
       "checkin": {
@@ -1556,7 +1578,11 @@
         "title": "Активности тренировок (формат FIT)"
       },
       "importButton": "Импорт",
-      "title": "Импорт данных"
+      "title": "Импорт данных",
+      "clinical": {
+        "dose": "Доза",
+        "vitalsTab": "Основные показатели"
+      }
     },
     "developerResources": {
       "description": "Получите доступ к документации и ресурсам API",
@@ -1725,7 +1751,11 @@
       "title": "Ключи доступа",
       "unnamed": "Ключ доступа без названия",
       "yourPasskeys": "Ваши зарегистрированные ключи доступа",
-      "addedOn2": "Добавлен {{format}}"
+      "addedOn2": "Добавлен {{format}}",
+      "reauth": {
+        "password": "Пароль",
+        "continue": "Продолжить"
+      }
     },
     "tabs": {
       "developerIntegrations": "Разработчики и интеграции",
@@ -1740,7 +1770,7 @@
       "surplus": "Превышение",
       "deficit": "Дефицит",
       "adaptiveFormula": "Формула: Среднесуточное количество калорий − (Суточные изменения веса в {{massUnit}} × {{kcalPerUnit}} ккал/{{massUnit}})",
-      "adaptiveFormulaExplainer": "{{kcalPerUnit}} ккал/{{massUnit}} — это количество энергии, которое содержится в {{unitName}} массы тела, поэтому динамику вашего веса можно перевести в калории. Потеря или набор массы тела — это смесь жиров (~{{fatPerUnit}} ккал/{{massUnit}}) и нежирной ткани и воды (~{{leanPerUnit}} ккал/{{massUnit}}), а {{kcalPerUnit}} отражает типичное соотношение.",
+      "adaptiveFormulaExplainer": "Расчёт предполагает {{kcalPerUnit}} ккал/{{massUnit}} для устойчивого изменения тканей. Один {{unitName}} веса на весах может также включать воду, гликоген и содержимое ЖКТ — эта оценка не измеряет их энергетическую ценность или состав тела. Жировая (~{{fatPerUnit}} ккал/{{massUnit}}) и безжировая ткань (~{{leanPerUnit}} ккал/{{massUnit}}) имеют разную энергетическую плотность.",
       "adjustment": "Настройка",
       "goalAdjustmentLabel": "Корректировка цели:"
     },
@@ -1935,9 +1965,6 @@
       "openFoodFactsPasswordOptional": "Пароль Open Food Facts (необязательно)",
       "leaveBlankToKeepExisting2": "•••••••• (оставьте пустым, чтобы сохранить текущий)",
       "appURL": "URL приложения",
-      "eGHttpsNorishYour": "Например, https://norish.your-domain.com",
-      "eGHttpYourTandoor": "Например, http://your-tandoor-instance.com",
-      "eGHttpYourMealie": "Например, http://your-mealie-instance.com",
       "apiKey": "Ключ API",
       "enterNorishAPIKey": "Введите ключ API Norish",
       "enterTandoorAPIKey": "Введите ключ API Tandoor",
@@ -2106,7 +2133,11 @@
       "urlLabel": "URL:",
       "appIdLabel": "App ID:",
       "appKeyLabel": "App Key:",
-      "syncLabel": "Синхронизация:"
+      "syncLabel": "Синхронизация:",
+      "mcpServerToolCount_one": "Чат может использовать {{count}} инструмент",
+      "mcpServerToolCount_other": "Chat may use {{count}} tools",
+      "mcpServerToolCount_few": "Чат может использовать {{count}} инструмента",
+      "mcpServerToolCount_many": "Чат может использовать {{count}} инструментов"
     },
     "routingProvider": {
       "baseUrlLabel": "URL сервера Valhalla",
@@ -2126,7 +2157,6 @@
     },
     "providerSpecificFields": {
       "appURL": "URL приложения",
-      "eGHttpYourInstance": "Например, http://your-{{provider_type}}-instance.com",
       "clientID": "Client ID",
       "yazioEmailUsername": "Почта / имя пользователя YAZIO",
       "appID": "App ID",
@@ -2221,6 +2251,37 @@
         "restingRange": "Пульс в покое должен быть целым числом от {{min}} до {{max}} уд/мин.",
         "needsResting": "Для зон по резерву пульса нужно указать пульс в покое.",
         "customFloors": "Нижняя граница каждой зоны должна быть выше предыдущей и находиться в пределах от 30 до 250 уд/мин."
+      }
+    },
+    "chatMcp": {
+      "retry": "Попробовать снова"
+    },
+    "mcpServer": {
+      "details": "Подробности",
+      "changedSummary_one": "{{count}} инструмент изменился после сохранения и был снят с выбора. Проверьте ниже.",
+      "changedSummary_other": "{{count}} tools changed since you saved and were unticked. Review them below.",
+      "changedSummary_few": "{{count}} инструмента изменились после сохранения и были сняты с выбора. Проверьте ниже.",
+      "changedSummary_many": "{{count}} инструментов изменились после сохранения и были сняты с выбора. Проверьте ниже.",
+      "goneSummary_one": "{{count}} инструмент больше недоступен на сервере.",
+      "goneSummary_other": "{{count}} tools are no longer on the server.",
+      "goneSummary_few": "{{count}} инструмента больше недоступны на сервере.",
+      "goneSummary_many": "{{count}} инструментов больше недоступны на сервере."
+    },
+    "calorieCycling": {
+      "trainingDay": "Тренировки",
+      "restDay": "Отдых",
+      "today": "Сегодня",
+      "modeOffShort": "Выкл",
+      "modeCustomShort": "Пользовательский"
+    },
+    "webTabs": {
+      "manageFeatures": "Управление"
+    },
+    "features": {
+      "title": "Функции",
+      "groups": {
+        "nutrition": "Питание",
+        "training": "Тренировки"
       }
     }
   },
@@ -2320,7 +2381,8 @@
       "saveWarningSchedulerFailed": "Настройки сохранены, но не удалось обновить планировщик в реальном времени. Изменения вступят в силу при следующем перезапуске сервера.",
       "failedToLoadSettings": "Не удалось загрузить настройки.",
       "importantNoteThisBackupFunctionality": "<strong>Важно:</strong> эта функция резервного копирования новая, используйте её с осторожностью. Настоятельно рекомендуем делать дополнительные резервные копии независимо от приложения. Следуйте правилу 3-2-1: 3 копии данных, 2 разных носителя, 1 копия вне основного места хранения. В некоторых случаях восстановление может работать некорректно, поэтому не полагайтесь только на копии из приложения.",
-      "warningRestoringABackupWill": "ВНИМАНИЕ: восстановление из резервной копии удалит все текущие данные и заменит их содержимым копии. Действуйте крайне осторожно. После восстановления перезапустите сервер вручную."
+      "warningRestoringABackupWill": "ВНИМАНИЕ: восстановление из резервной копии удалит все текущие данные и заменит их содержимым копии. Действуйте крайне осторожно. После восстановления перезапустите сервер вручную.",
+      "restore": "Восстановить"
     },
     "oidcSettings": {
       "title": "Поставщики служб аутентификации OIDC",
@@ -2416,7 +2478,12 @@
       "resetMfaSuccess": "Многофакторная аутентификация успешно сброшена для пользователя {{userName}}.",
       "resetPassword": "Сбросить пароль",
       "resetMfaConfirm": "Сбросить настройки многофакторной аутентификации для пользователя {{userName}}?",
-      "emailMFA": "Дополнительная проверка по почте"
+      "emailMFA": "Дополнительная проверка по почте",
+      "selectAll": "Выбрать всё",
+      "clearSelection": "Очистить",
+      "disable": "Отключить",
+      "enable": "Включить",
+      "unknownUser": "Пользователь"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Общие источники данных",
@@ -2569,7 +2636,10 @@
       "protein2": "Белки:",
       "carbs": "Углеводы:",
       "fat2": "Жиры:",
-      "startDateToEndDate": "С {{start_date}} по {{end_date}}"
+      "startDateToEndDate": "С {{start_date}} по {{end_date}}",
+      "unit": "единица",
+      "unitGramsShort": "г",
+      "unitPercentShort": "%"
     },
     "mealDistribution": {
       "selectTemplate": "Выберите шаблон дистрибутива",
@@ -2694,7 +2764,13 @@
     "max": "Макс",
     "average": "Среднее",
     "range": "Диапазон",
-    "pickDateTime": "Выберите дату и время"
+    "pickDateTime": "Выберите дату и время",
+    "retry": "Повторить",
+    "importing": "Импорт...",
+    "type": "Тип",
+    "unit": "Единица",
+    "value": "Значение",
+    "apply": "Применить"
   },
   "diary": {
     "nutritionSummary": "Питание",
@@ -2783,25 +2859,25 @@
       "navyMaleMath": "Формула (мужской пол): 86,01 × log10(обхват талии - обхват шеи) - 70,041 × log10(рост) + 36,76 (в дюймах)\nВычисление: 86,01 × log10({{waist}} дюйм - {{neck}} дюйм) - 70,041 × log10({{height}} дюйм) + 36,76\nРезультат: {{result}}%",
       "navyFemaleMath": "Формула (для женщин): 163,205 × log10(обхват талии + обхват бёдер - обхват шеи) - 97,684 × log10(рост) - 78,387 (в дюймах)\nРасчёт: 163,205 × log10({{waist}} дюйм + {{hips}} дюйм - {{neck}} дюйм) - 97,684 × log10({{height}} дюйм) - 78,387\nРезультат: {{result}}%",
       "fallbackInsufficient": "В связи с недостатком данных для достижения цели будет использоваться стандартное значение BMR ({{value}} {{unit}}).",
-      "fallbackWeight": "Целевое значение будет использовать запасное значение BMR ({{value}} {{unit}}), так как отсутствуют записи о весе (требуется не менее 2 записей о весе за период в 7+ дней).",
-      "fallbackCalories": "Целевое значение будет использовать запасное значение BMR ({{value}} {{unit}}), поскольку отсутствуют данные о потреблении калорий (требуется не менее 7 дней с потреблением ≥200 ккал).",
+      "fallbackWeight": "Целевой показатель будет использовать базовую формулу BMR ({{value}} {{unit}}), так как недостаточно данных о весе (требуется не менее {{readings}} дней с замерами за период от {{span}}+ дней).",
+      "fallbackCalories": "Целевой показатель будет использовать базовую формулу BMR ({{value}} {{unit}}), так как недостаточно данных о калориях (требуется не менее {{required}} дней с потреблением ≥200 ккал).",
       "fallbackUnknown": "Целевое значение будет использовать резервный показатель BMR ({{value}} {{unit}}) в связи с: {{reason}}",
       "fallbackRequiredDays": "Целевое значение будет использовать резервный показатель BMR ({{value}} {{unit}}) до тех пор, пока не будет достигнуто {{required}} дней записи данных о калориях (в настоящее время {{days}}/{{required}} дней).",
       "adaptiveTitle": "3. Адаптивный показатель суточной энергетической потребности (расход)",
       "fallbackEstimate": "Резервная оценка",
       "adaptiveTdee": "Адаптивный показатель суточной энергетической потребности",
-      "adaptiveFormula": "Формула: Среднее количество калорий в день - (Ежедневное изменение веса в кг × 7700 ккал)",
+      "adaptiveFormula": "Формула: средние калории в день − (суточное изменение веса в {{massUnit}} × {{kcalPerUnit}} ккал/{{massUnit}})",
       "adaptiveBypassedStatus": "Статус: Пропущено прямое вычисление ({{value}} {{unit}}) из-за недостаточного количества данных в истории.",
       "adaptiveChecklist": "Список для настройки адаптивного показателя суточной энергетической потребности, чтобы перейти от использования значений по умолчанию:",
-      "weightLogRequirement": "• Записи веса (2 и более записи за период в 7 и более дней)",
+      "weightLogRequirement": "• Записи веса (от {{readings}}+ дней с замерами за период от {{span}}+ дней)",
       "weightLogsMissing": "❌ Отсутствуют (данные о весе в отметках)",
       "requirementMet": "✓ Выполнено",
-      "calorieLogRequirement": "• Записи о потреблении калорий для расчета суточной нормы (7+ дней ≥ 200 ккал)",
+      "calorieLogRequirement": "• Записи о калориях для расчёта TDEE и автоматических целей (от {{required}}+ дней ≥ 200 ккал)",
       "daysMissing": "❌ Не хватает данных (записано {{days}} из {{required}} дней)",
       "daysMet": "✓ Выполнено ({{days}}/{{required}} дней)",
       "daysWarning": "⚠️ Не хватает данных (записано {{days}} из {{required}} дней)",
       "usingFallbackBmr": "Использование резервного значения BMR × коэффициент активности:",
-      "fallbackMath": "Математика: BMR ({{bmr}} ккал) × коэффициент активности ({{multiplier}}) = {{result}} {{unit}}",
+      "fallbackMath": "Расчёт: BMR ({{bmr}} {{unit}}) × коэффициент активности ({{multiplier}}) = {{result}} {{unit}}",
       "adaptiveActiveStatus": "Статус: Активен (базовый уровень рассчитан на основе данных).",
       "averageDailyIntake": "Среднее суточное потребление калорий:",
       "calculatedExpenditure": "Рассчитанные общие суточные энергозатраты (TDEE):",
@@ -3037,7 +3113,24 @@
       "toggleNotesForSet": "Показать или скрыть заметки к подходу {{setNumber}}",
       "removeSetFor": "Удалить подход {{setNumber}} для {{exerciseName}}",
       "setNotes": "Заметки к подходу {{setNumber}}"
-    }
+    },
+    "bloodAlcohol": {
+      "estimatedTimes": "Приблизительное время",
+      "inputs": {
+        "weight": "вес"
+      },
+      "legendNow": "Сейчас",
+      "legendEstimated": "Предполагаемое время"
+    },
+    "left": "осталось",
+    "weight": {
+      "title": "Вес",
+      "change7": "7 дней",
+      "change30": "30 дней",
+      "goal": "Цель",
+      "trend": "Тенденция"
+    },
+    "details": "Подробности"
   },
   "foodDiary": {
     "title": "Дневник питания",
@@ -3078,7 +3171,8 @@
       "noWaterCreditHint": "Этот напиток не будет учитываться при подсчете потребления воды",
       "logTime": "Время приёма напитка",
       "todaySDrinks": "Напитки за сегодня ({{logEntriesCount}})",
-      "zeroPercentWater": "0% воды"
+      "zeroPercentWater": "0% воды",
+      "logAmount": "Журнал"
     },
     "copyFoodEntryDialog": {
       "title": "Скопировать записи о продуктах",
@@ -3235,7 +3329,9 @@
       "photos": "Фотографии",
       "sleep": "Сон",
       "symptoms": "Симптомы",
-      "mindfulness": "Осознанность"
+      "mindfulness": "Осознанность",
+      "mood": "Настроение",
+      "bloodPressure": "Артериальное давление"
     },
     "bmr": "BMR (ккал)",
     "noRecentActivity": "Не найдено недавних действий.",
@@ -3853,7 +3949,7 @@
       "caloriesBurned": "Сожженные калории",
       "sets": "Подходы",
       "reps": "Повторения",
-      "weight": "Вес",
+      "weight": "Вес ({{unit}})",
       "notes": "Заметки",
       "category": "Категория",
       "equipment": "Оборудование",
@@ -4183,7 +4279,81 @@
     "weightTrendRateAndForecast": "Тренд: {{weight}} · {{rate}} в неделю · Цель по прогнозу: {{date}}",
     "weightTrendWithRate": "Тренд: {{weight}} · {{rate}} в неделю",
     "weightTrendWithForecast": "Тренд: {{weight}} · Цель по прогнозу: {{date}}",
-    "heartRateTab": "Анализ пульса"
+    "heartRateTab": "Анализ пульса",
+    "nutritionPeriodSummary": "Питание",
+    "customTab": "Пользовательский",
+    "custom": {
+      "metrics": {
+        "weight": "Вес",
+        "sugars": "Сахара",
+        "sodium": "Натрий",
+        "saturatedFat": "Насыщенные жиры",
+        "cholesterol": "Холестерин",
+        "potassium": "Калий",
+        "calcium": "Кальций",
+        "iron": "Железо",
+        "bodyFat": "Доля жира",
+        "waist": "Обхват талии",
+        "neck": "Шея",
+        "hips": "Бёдра",
+        "bmr": "BMR",
+        "floorsAscended": "Поднято этажей",
+        "workoutCount": "Тренировки",
+        "elevationGain": "Набор высоты",
+        "sleepEfficiency": "Эффективность сна",
+        "sleepStress": "Стресс во сне",
+        "lowestSpo2": "Минимальное значение SpO2"
+      },
+      "daysUnit": "дней",
+      "summary": {
+        "title": "Сводка",
+        "average": "Среднее",
+        "lowest": "Минимальный",
+        "highest": "Максимальное",
+        "change": "Изменить",
+        "trend": "Тенденция"
+      },
+      "bucket": {
+        "day": "День",
+        "month": "Месяц"
+      },
+      "byDay": "день",
+      "byWeek": "неделя",
+      "byMonth": "месяц",
+      "groupDay": "День",
+      "groupWeek": "Неделя",
+      "groupMonth": "Месяц",
+      "seriesName": "Название",
+      "category": "Категория",
+      "chartBar": "Грифы",
+      "markersHide": "Скрыть",
+      "templates": {
+        "labels": {
+          "protein": "Белок",
+          "weight": "Вес"
+        }
+      }
+    },
+    "expenditure": {
+      "title": "Расход",
+      "weightTrend": "Динамика веса"
+    },
+    "glucose": {
+      "unit": "Единица",
+      "source": "Источник",
+      "layerMeal": "Продукт",
+      "layerExercise": "Упражнение",
+      "layerSleep": "Сон",
+      "layerMedication": "Лекарства",
+      "layerStress": "Стресс",
+      "layerCaffeine": "Кофеин",
+      "layerAlcohol": "Алкоголь",
+      "layerHydration": "Уровень гидратации",
+      "carbs": "Углеводы",
+      "day": "День",
+      "dailyAverage": "Среднее за день",
+      "later": "Позже"
+    }
   },
   "exerciseReportsDashboard": {
     "loadingExerciseData": "Загрузка данных об упражнениях...",
@@ -4324,7 +4494,8 @@
     "muscleMass2": "Мышечная масса ({{weightUnit}})",
     "boneMass2": "Костная масса ({{weightUnit}})",
     "bmr2": "Базовый обмен ({{energyUnitString}})",
-    "value": "Значение ({{value}})"
+    "value": "Значение ({{value}})",
+    "rawSeriesValue": "Значение"
   },
   "moodReports": {
     "title": "Отчёты о настроении",
@@ -4963,7 +5134,9 @@
     "baselineError": "Не удалось рассчитать базовый уровень необходимой продолжительности сна",
     "method2": "Метод: {{method}}",
     "workdays2": "Рабочие дни: {{workdaysAvailable}}/{{workdaysNeeded}}",
-    "freeDays": "Выходные дни: {{freedaysAvailable}}/{{freedaysNeeded}}"
+    "freeDays": "Выходные дни: {{freedaysAvailable}}/{{freedaysNeeded}}",
+    "debtSurplus": "Превышение",
+    "trainingLoad": "Тренировочная нагрузка"
   },
   "calculationSettings": {
     "showNetCarbs": "Показывать чистые углеводы (углеводы минус клетчатка)",
@@ -5027,7 +5200,8 @@
       "reset": "Сбросить",
       "custom": "Пользовательский",
       "clear": "Очистить",
-      "inactive": "Неактивен"
+      "inactive": "Неактивен",
+      "appleHealth": "Apple Health"
     },
     "today": {
       "noIntake": "Ничего не внесено в журнал сегодня.",
@@ -5040,7 +5214,7 @@
       "scheduled": "Запланировано",
       "undo": "Отменить",
       "snooze": "Удержание",
-      "snoozed": "Удержано",
+      "snoozed": "Отложено",
       "skip": "Пропустить",
       "take": "Принять",
       "adherence14": "Соблюдение режима в течение 14 дней",
@@ -5145,7 +5319,7 @@
       "noSupplements": "Добавьте добавку, чтобы увидеть её журнал в календаре здесь.",
       "selectSupplement": "Выберите добавку",
       "allSupplements": "Все добавки",
-      "titleAll": "Календарь тренировок",
+      "titleAll": "Календарь приёма",
       "noEntries": "Добавьте лекарство или добавку, чтобы просмотреть календарь с информацией о приеме здесь.",
       "selectEntry": "Выберите элемент",
       "allEntries": "Все",
@@ -5582,7 +5756,11 @@
     },
     "addMedicationDialog": {
       "weekly": "Еженедельно",
-      "daily": "Ежедневно"
+      "daily": "Ежедневно",
+      "rateStars_one": "Оценить на {{count}} звезду",
+      "rateStars_other": "Rate {{count}} stars",
+      "rateStars_few": "Оценить на {{count}} звезды",
+      "rateStars_many": "Оценить на {{count}} звёзд"
     },
     "glp1InventoryManager": {
       "notes2": "Заметки",
@@ -5592,6 +5770,13 @@
       "dose": "Доза",
       "startDate": "Дата начала",
       "status": "Статус"
+    },
+    "form": {
+      "doseOverride": "Доза"
+    },
+    "frequency": {
+      "prn": "По мере необходимости",
+      "custom": "Пользовательский"
     }
   },
   "onboarding": {
@@ -6268,6 +6453,31 @@
     "sparkyChatInterface": {
       "chatError": "Ошибка чата",
       "failedToProcessMessagePlease": "Не удалось обработать сообщение. Проверьте настройки ИИ-сервиса."
+    },
+    "approval": {
+      "details": "Подробности",
+      "allow": "Разрешить",
+      "deny": "Отклонить",
+      "done": "Завершено"
+    },
+    "outsideSource": {
+      "clear": "Очистить чат",
+      "cancel": "Отменить",
+      "confirmDelete": "Удалить",
+      "deleting": "Удаление…"
+    },
+    "tools": {
+      "runProgram": "Беговая программа",
+      "food": "Продукт",
+      "exercise": "Упражнение",
+      "checkin": "Отметки",
+      "goals": "Цели",
+      "lookedUp": "Просмотрен {{name}}"
+    },
+    "clearConfirm": {
+      "body": "Это безвозвратно удалит историю ваших чатов в Sparky. Отменить это действие невозможно.",
+      "cancel": "Отменить",
+      "clear": "Очистить"
     }
   },
   "foodCsvImport": {
@@ -6480,7 +6690,8 @@
     "scopePublic": "Публичный",
     "title": "Импорт данных из дневника (CSV)",
     "uploadCsv": "Загрузить CSV",
-    "validationErrorTitle": "Ошибка валидации"
+    "validationErrorTitle": "Ошибка валидации",
+    "unit": "Единица"
   },
   "csvImport": {
     "changeFormat": "Изменить",
@@ -6702,7 +6913,8 @@
       "aVerificationCodeHasBeen": "Код подтверждения отправлен на вашу электронную почту.",
       "failedToSendCode": "Не удалось отправить код.",
       "invalidEmailCode": "Неверный код из письма."
-    }
+    },
+    "signInWithPasskey": "Войдите, используя ключ доступа"
   },
   "copied": "Скопировано!",
   "copyFoodEntryDialog": {
@@ -6713,7 +6925,12 @@
     "selectMealTypePlaceholder": "Выберите приём пищи",
     "targetDate": "На дату",
     "title": "Копировать записи",
-    "titleAll": "Копировать весь день"
+    "titleAll": "Копировать весь день",
+    "quick": {
+      "now": "Сейчас",
+      "today": "Сегодня",
+      "tomorrow": "Завтра"
+    }
   },
   "customNutrients": {
     "failedToAddNutrient": "Не удалось добавить питательное вещество.",
@@ -6833,6 +7050,15 @@
     "fastingZoneBar": {
       "metabolicState": "Метаболическое состояние",
       "hours": "{{start}}-{{end}} ч"
+    },
+    "outcomeSection": {
+      "easy": "Просто",
+      "notes": "Примечание"
+    },
+    "reasons": {
+      "hunger": "Голод",
+      "cravings": "Тяга к еде",
+      "other": "Другой"
     }
   },
   "i18n": {
@@ -6912,7 +7138,8 @@
     "withingsCallback": {
       "withingsOAuthError": "Ошибка OAuth Withings",
       "missingOAuthCodeOrState": "В ответе Withings отсутствует код OAuth или параметр state."
-    }
+    },
+    "garminSyncPhaseNutrition": "Питание"
   },
   "mealCreation": {
     "convertToMeal": "Создать приём пищи из дневника",
@@ -6967,7 +7194,11 @@
     "errorLoadingBodyFat": "Не удалось загрузить последние данные об уровне жира в организме.",
     "errorLoadingHeight": "Не удалось загрузить последние данные о росте.",
     "errorLoadingWeight": "Не удалось загрузить последние данные о весе.",
-    "errorLoadingBmr": "Не удалось загрузить последние данные о BMR."
+    "errorLoadingBmr": "Не удалось загрузить последние данные о BMR.",
+    "rawSeriesReadings_one": "Ряд данных, {{count}} измерение",
+    "rawSeriesReadings_other": "Data series, {{count}} readings",
+    "rawSeriesReadings_few": "Ряд данных, {{count}} измерения",
+    "rawSeriesReadings_many": "Ряд данных, {{count}} измерений"
   },
   "mfaChallenge": {
     "challengeTitle": "Запрос многофакторной аутентификации",
@@ -7531,7 +7762,8 @@
     },
     "aboutThisFood": "О данном продукте",
     "entryNotes": "Примечание к этой записи (необязательно)",
-    "deletedFoodNote": "Этот продукт больше не содержится в вашей базе данных продуктов. Отображаются данные, сохраненные в этой записи дневника."
+    "deletedFoodNote": "Этот продукт больше не содержится в вашей базе данных продуктов. Отображаются данные, сохраненные в этой записи дневника.",
+    "date": "Дата"
   },
   "release": {
     "whatsNew": "Что нового"
@@ -7665,7 +7897,9 @@
       "strength": "Концентрация и сопротивление",
       "cardio": "Кардио и GPS",
       "allShort": "Все",
-      "cardioShort": "Кардио"
+      "cardioShort": "Кардио",
+      "strengthShort": "Сила",
+      "mobility": "Подвижность"
     },
     "interval": "Интервал:",
     "intervals": {
@@ -7682,14 +7916,61 @@
     },
     "cardio": {
       "trends": {
-        "efficiency": "Эффективность"
+        "efficiency": "Эффективность",
+        "title": "Бег за последние 12 недель",
+        "thisWeek": "Эта неделя",
+        "thisWeekAbove": "На этой неделе на {{percent}}% выше среднего за последнее время",
+        "thisWeekBelow": "На этой неделе на {{percent}}% ниже среднего за последнее время",
+        "longestRun": "Самая длинная пробежка",
+        "efficiencyHint": "Эффективность — расстояние на один удар сердца на пробежках от 20 минут. Сравниваются ранние и последние недели. Чем выше значение, тем лучше форма при тех же усилиях.",
+        "raceTimes": "Прогноз времени забега",
+        "race5k": "5 км",
+        "race10k": "10 км",
+        "raceHalf": "Полумарафон",
+        "raceMarathon": "Марафон",
+        "basis1k": "1 км",
+        "basis1mi": "миля",
+        "basis15k": "15 км",
+        "yourRecord": "ваш рекорд",
+        "fromBest": "по вашему результату на {{distance}}",
+        "raceTimesHint": "Прогноз пересчитывает ваши лучшие результаты для каждой дистанции. Для дистанций, к которым вы не готовились, он может быть слишком оптимистичным."
       },
       "fitnessTests": {
         "zone": {
-          "interval": "Интервал"
-        }
-      }
-    }
+          "interval": "Интервал",
+          "easy": "Просто",
+          "steady": "Равномерный",
+          "threshold": "Пороговый",
+          "repetition": "Повторный"
+        },
+        "title": "Фитнес-тесты"
+      },
+      "bestEfforts": {
+        "d1k": "1 км",
+        "d1mi": "1 миля",
+        "d5k": "5 км",
+        "d10k": "10 км",
+        "dHalf": "Полумарафон",
+        "perKm": "/км",
+        "perMile": "/милю",
+        "hint_one": "Проанализирована {{count}} пробежка с маршрутом. Отрезок не включает паузы и разрывы записи длиннее 30 секунд.",
+        "hint_other": "Searched {{count}} runs with a route. A stretch never spans a pause or a gap in the recording longer than 30 seconds.",
+        "hint_few": "Проанализированы {{count}} пробежки с маршрутом. Отрезок не включает паузы и разрывы записи длиннее 30 секунд.",
+        "hint_many": "Проанализировано {{count}} пробежек с маршрутом. Отрезок не включает паузы и разрывы записи длиннее 30 секунд.",
+        "truncated_one": "Проанализирована {{count}} последняя пробежка с маршрутом.",
+        "truncated_other": "Searched your {{count}} most recent runs with a route.",
+        "truncated_few": "Проанализированы {{count}} последние пробежки с маршрутом.",
+        "truncated_many": "Проанализировано {{count}} последних пробежек с маршрутом."
+      },
+      "sessionsTitle": "Практики",
+      "sessionsHint": "Нажмите на тренировку, чтобы посмотреть маршрут и пульс.",
+      "moreSessions": "Более ранние тренировки",
+      "noHeartRate": "Для этой тренировки нет данных о пульсе."
+    },
+    "mobility": {
+      "duration": "{{value}} мин"
+    },
+    "moreAnalysis": "Дополнительный анализ"
   },
   "exerciseDisplayNames": {
     "mixedCardio": "Смешанные кардиотренировки",
@@ -7862,6 +8143,13 @@
       "addAsAlias": "Добавить как псевдоним",
       "addTo": "Добавить «{{label}}» к",
       "newCustomNutrient": "Новый нутриент"
+    },
+    "nutritionLabelImage": {
+      "title": "Сканировать информацию о пищевой ценности"
+    },
+    "scanModes": {
+      "barcode": "Штрих-код",
+      "label": "Этикетка с информацией о питательной ценности"
     }
   },
   "guidedWorkout": {
@@ -8036,7 +8324,11 @@
     "title": "Осознанность",
     "stats": {
       "totalMinutes": "Минуты практики сегодня",
-      "sessionCount": "Практики"
+      "sessionCount": "Практики",
+      "recorded_one": "сессия записана",
+      "recorded_other": "sessions recorded",
+      "recorded_few": "сессии записаны",
+      "recorded_many": "сессий записано"
     },
     "history": {
       "title": "Сегодняшние практики",
@@ -8136,7 +8428,9 @@
       "section": {
         "notes": "Заметки",
         "photos": "Фотографии"
-      }
+      },
+      "edit": "Редактировать {{name}}",
+      "fieldLabel": "Этикетка"
     },
     "chips": {
       "remove": "Удалить {{name}}",
@@ -8144,13 +8438,16 @@
       "save": "Сохранить"
     },
     "detail": {
-      "delete": "Удалить"
+      "delete": "Удалить",
+      "edit": "Редактировать"
     },
     "map": {
-      "front": "Передняя часть"
+      "front": "Передняя часть",
+      "back": "Назад"
     },
     "severity": {
-      "label": "Степень"
+      "label": "Степень",
+      "moderate": "Умеренный"
     },
     "form": {
       "started": "Начато",
@@ -8161,7 +8458,9 @@
       "noMedication": "Нет связанных лекарств",
       "saving": "Сохранение…",
       "update": "Обновить",
-      "save": "Сохранить"
+      "save": "Сохранить",
+      "cancel": "Отменить",
+      "when": "Когда"
     },
     "sections": {
       "notes": "Заметки",
@@ -8182,22 +8481,26 @@
       "title": "Симптомы",
       "manage": "Управление",
       "today": "сегодня",
-      "undo": "Отменить"
+      "undo": "Отменить",
+      "markedFree": "День отмечен как день без симптомов."
     },
     "triggerGroups": {
       "sleep": "Сон",
       "environment": "Окружение",
-      "mine": "Мои"
+      "mine": "Мои",
+      "other": "Другой"
     },
     "impact": {
-      "none": "Нет"
+      "none": "Нет",
+      "moderate": "Умеренный"
     },
     "templates": {
       "generic": "Общее"
     },
     "categories": {
       "general": "Общее",
-      "head": "Голова"
+      "head": "Голова",
+      "other": "Другой"
     },
     "fieldTypes": {
       "text": "Текст"
@@ -8208,7 +8511,8 @@
         "started": "Начато",
         "duration": "Продолжительность",
         "slept": "Спал",
-        "water": "Вода"
+        "water": "Вода",
+        "peak": "Пик"
       }
     },
     "builtIn": {
@@ -8241,7 +8545,12 @@
       "jointPain": "Боль в суставах",
       "bloating": "Вздутие живота",
       "anxiety": "Тревожность",
-      "brainFog": "Туман в голове"
+      "brainFog": "Туман в голове",
+      "hips": "Бёдра",
+      "meditation": "Медитация",
+      "visual": "Наглядно",
+      "drained": "Упадок сил",
+      "other": "Другой"
     }
   },
   "trainingConsistency": {
@@ -8704,7 +9013,8 @@
       "last7Days": "Последние 7 дней",
       "last90Days": "Последние 90 дней",
       "n6Months": "6 месяцев",
-      "n1Year": "1 год"
+      "n1Year": "1 год",
+      "allTime": "За всё время"
     },
     "dataTable": {
       "search": "Поиск…"
@@ -8764,7 +9074,6 @@
       "hrv": "Вариабельность пульса"
     },
     "title": "Готовность и форма",
-    "subtitle": "Ваша готовность сегодня на основе тренировочной формы, сна и пульса в покое.",
     "loadFailed": "Не удалось загрузить данные о готовности и форме.",
     "outOf": "готовность из 100",
     "fitness": "Тренированность",
@@ -8772,20 +9081,13 @@
     "level": {
       "high": "Вы готовы к тяжёлой тренировке.",
       "moderate": "Можно провести обычную тренировку, но не самую тяжёлую.",
-      "low": "Восстановление не завершено. Лучше выбрать лёгкую нагрузку или отдых.",
-      "noData": "Пока недостаточно данных. Записывайте тренировки и сон, чтобы увидеть готовность."
+      "low": "Восстановление не завершено. Лучше выбрать лёгкую нагрузку или отдых."
     },
     "status": {
       "fresh": "Свежесть: недавняя нагрузка невелика относительно накопленной тренированности.",
       "tired": "Усталость: недавняя нагрузка высока относительно накопленной тренированности.",
       "neutral": "Баланс: недавняя нагрузка соответствует накопленной тренированности.",
       "learning": "Ещё изучаем вашу норму. Продолжайте вести записи."
-    },
-    "vital": {
-      "hrv": "{{current}} мс при обычных {{baseline}} мс",
-      "hrvNights": "{{current}} мс при обычных {{baseline}} мс (медиана; ночей: {{count}})",
-      "restingHeartRate": "{{current}} уд/мин при обычных {{baseline}} уд/мин",
-      "restingHeartRateNights": "{{current}} уд/мин при обычных {{baseline}} уд/мин (медиана; ночей: {{count}})"
     }
   },
   "shoes": {
@@ -9080,7 +9382,8 @@
       "cardioMinutes": "Минуты кардио",
       "strengthVolume": "Объём силовых тренировок",
       "trainingLoad": "Тренировочная нагрузка",
-      "weightTrend": "Динамика веса"
+      "weightTrend": "Динамика веса",
+      "vo2Max": "VO2 max"
     },
     "timing": {
       "loadFailed": "Не удалось загрузить",
@@ -9589,7 +9892,8 @@
     "reasoning": "Рассуждения{{durationText}}"
   },
   "toolfallback": {
-    "result": "Результат:"
+    "result": "Результат:",
+    "error": "Ошибка:"
   },
   "mainLayout": {
     "sparkyFitnessLogo": "Логотип SparkyFitness"
@@ -9624,6 +9928,422 @@
     "syncSavedValues": "Это сохранённые значения ингредиентов. Чтобы применить исправление из базы продуктов, замените затронутый ингредиент на его исправленный вариант, проверьте показатели и затем сохраните блюдо.",
     "syncSavedAt": "Последнее сохранение: {{date}}",
     "syncSavedAtUnknown": "Последнее сохраненное время недоступно.",
-    "syncSkippedUnknown": "Пропущено: не известное значение ингредиента."
+    "syncSkippedUnknown": "Пропущено: не известное значение ингредиента.",
+    "weightHelpLabel": "Примерный вес готового",
+    "removeIngredient": "Удалить {{name}}",
+    "columnActions": "Действия",
+    "columnIngredient": "Ингредиенты",
+    "columnMatched": "Совместимая еда и количество",
+    "confirmAllSuggested": "Подтвердить все предложения",
+    "hideAlternatives": "Скрыть остальные предложения",
+    "ingredientCount_one": "{{count}} ингредиент",
+    "ingredientCount_other": "{{count}} ingredients",
+    "ingredientCount_few": "{{count}} ингредиента",
+    "ingredientCount_many": "{{count}} ингредиентов",
+    "matchingProgress": "Совпадений {{done}}/{{total}}",
+    "noFoodMatchedYet": "Еда не найдена – поиск вариантов.",
+    "perServingPreview": "На порцию",
+    "macroProteinShort": "Б {{value}}г",
+    "macroCarbsShort": "У {{value}}г",
+    "macroFatShort": "Ж {{value}}г",
+    "macroProteinVerbose": "{{value}}г белков",
+    "macroCarbsVerbose": "{{value}}г углеводов",
+    "macroFatVerbose": "{{value}}г жиров",
+    "perServingSuffix": "на порцию",
+    "syncPartial": "Частично: {{known}}/{{total}} значений известны",
+    "syncCoverageHelp": "Частичная сумма включает только известные значения ингредиентов. Пропущенные значения останутся неизменными в Mealie.",
+    "syncSkippedUnsupported": "{{nutrient}} — не поддерживается в Mealie.",
+    "search": "Поиск",
+    "mealName": "Название приёма пищи",
+    "save": "Сохранить приём пищи",
+    "otherMatches_one": "Ещё {{count}} вариант",
+    "otherMatches_other": "{{count}} other matches",
+    "otherMatches_few": "Ещё {{count}} варианта",
+    "otherMatches_many": "Ещё {{count}} вариантов",
+    "recipeYield_one": "Выход рецепта: {{servings}} порция",
+    "recipeYield_other": "Recipe makes {{servings}} servings",
+    "recipeYield_few": "Выход рецепта: {{servings}} порции",
+    "recipeYield_many": "Выход рецепта: {{servings}} порций"
+  },
+  "strengthVolume": {
+    "thisWeek": "Эта неделя",
+    "lastWeek": "Прошлая неделя",
+    "status": {
+      "over": "Над"
+    }
+  },
+  "dailyScores": {
+    "strain": "Нагрузка",
+    "sleep": "Сон",
+    "noData": "Нет данных",
+    "sleepPart": {
+      "duration": "Продолжительность сна"
+    },
+    "restingHeartRate": "Пульс в состоянии покоя",
+    "chip": {
+      "noData": "Нет данных",
+      "ready": "Готово",
+      "steady": "Равномерный",
+      "rest": "Отдых",
+      "light": "Лёгкий",
+      "moderate": "Умеренный",
+      "hard": "Интенсивно",
+      "sparky": "Sparky"
+    },
+    "recoveryWords": {
+      "moderate": "Равномерный"
+    },
+    "loadPoints_one": "{{count}} балл нагрузки",
+    "loadPoints_other": "{{count}} load points",
+    "loadPoints_few": "{{count}} балла нагрузки",
+    "loadPoints_many": "{{count}} баллов нагрузки"
+  },
+  "runEstimates": {
+    "title": "Расчётные показатели бега",
+    "subtitle": "Рассчитываются по темпу, пульсу, весу и набору высоты. Это оценка, поэтому возможна погрешность в несколько процентов.",
+    "vo2Unit": "VO₂ max (мл/кг/мин)",
+    "powerUnit": "Мощность бега ({{perKg}} Вт/кг)",
+    "vo2Basis_one": "По данным {{count}} пробежки за последние 6 недель",
+    "vo2Basis_other": "From {{count}} runs in the last 6 weeks",
+    "vo2Basis_few": "По данным {{count}} пробежек за последние 6 недель",
+    "vo2Basis_many": "По данным {{count}} пробежек за последние 6 недель",
+    "powerBasis_one": "Среднее по {{count}} пробежке за последние 4 недели",
+    "powerBasis_other": "Average of {{count}} runs in the last 4 weeks",
+    "powerBasis_few": "Среднее по {{count}} пробежкам за последние 4 недели",
+    "powerBasis_many": "Среднее по {{count}} пробежкам за последние 4 недели"
+  },
+  "vo2MaxTrend": {
+    "rating": {
+      "fair": "Приемлемо",
+      "good": "Хорошо",
+      "excellent": "Отлично"
+    }
+  },
+  "bikes": {
+    "name": "Название",
+    "brand": "Бренд",
+    "model": "Модель",
+    "rideCount_one": "{{count}} заезд",
+    "rideCount_other": "{{count}} rides",
+    "rideCount_few": "{{count}} заезда",
+    "rideCount_many": "{{count}} заездов",
+    "componentsDueNow_one": "{{count}} деталь требует замены",
+    "componentsDueNow_other": "{{count}} parts due now",
+    "componentsDueNow_few": "{{count}} детали требуют замены",
+    "componentsDueNow_many": "{{count}} деталей требуют замены",
+    "componentsDueSoon_one": "{{count}} деталь скоро потребует замены",
+    "componentsDueSoon_other": "{{count}} parts due soon",
+    "componentsDueSoon_few": "{{count}} детали скоро потребуют замены",
+    "componentsDueSoon_many": "{{count}} деталей скоро потребуют замены"
+  },
+  "machines": {
+    "machine": "Тренажёр",
+    "name": "Название",
+    "brand": "Бренд",
+    "presets": "Предустановки",
+    "openMenu": "Открыть меню",
+    "photo": "Фото"
+  },
+  "immunizations": {
+    "notes": "Заметки",
+    "import": {
+      "save_one": "Сохранить {{count}} прививку",
+      "save_other": "Save {{count}} immunizations",
+      "save_few": "Сохранить {{count}} прививки",
+      "save_many": "Сохранить {{count}} прививок",
+      "saved_one": "Сохранена {{count}} прививка",
+      "saved_other": "Saved {{count}} immunizations",
+      "saved_few": "Сохранены {{count}} прививки",
+      "saved_many": "Сохранено {{count}} прививок"
+    }
+  },
+  "labs": {
+    "changeMarker": "Изменить",
+    "latest": "Последняя практика",
+    "noResults": "Нет результатов",
+    "rangeHigh": "Высокий",
+    "rangeLow": "Низкий",
+    "status": {
+      "high": "Высокий",
+      "low": "Низкий"
+    },
+    "unit": "Единица",
+    "markers": {
+      "sodium": "Натрий",
+      "potassium": "Калий",
+      "calcium": "Кальций",
+      "iron": "Железо",
+      "vitamin_a": "Витамин А",
+      "fsh": "ФСГ",
+      "lh": "ЛГ",
+      "progesterone": "Прогестерон"
+    },
+    "notes": "Заметки",
+    "chartOtherUnits_one": "{{count}} результат в других единицах не отображён на графике.",
+    "chartOtherUnits_other": "{{count}} results in other units are not plotted.",
+    "chartOtherUnits_few": "{{count}} результата в других единицах не отображены на графике.",
+    "chartOtherUnits_many": "{{count}} результатов в других единицах не отображены на графике.",
+    "import": {
+      "saveCount_one": "Сохранить {{count}} результат",
+      "saveCount_other": "Save {{count}} results",
+      "saveCount_few": "Сохранить {{count}} результата",
+      "saveCount_many": "Сохранить {{count}} результатов",
+      "saved_one": "Сохранён {{count}} результат",
+      "saved_other": "Saved {{count}} results",
+      "saved_few": "Сохранены {{count}} результата",
+      "saved_many": "Сохранено {{count}} результатов",
+      "deleted_one": "Удалён {{count}} импортированный результат",
+      "deleted_other": "Deleted {{count}} imported results",
+      "deleted_few": "Удалены {{count}} импортированных результата",
+      "deleted_many": "Удалено {{count}} импортированных результатов"
+    }
+  },
+  "oralCare": {
+    "types": {
+      "other": "Другой"
+    },
+    "goal": {
+      "edit": "Цель",
+      "description": "Цель: чистить зубы 1 раз в день, длительность — {{time}}"
+    },
+    "stats": {
+      "days": "{{count}} дней",
+      "best": "Рекорд: {{count}} день"
+    },
+    "history": {
+      "title": "Практики"
+    },
+    "source": {
+      "timer": "Таймер",
+      "health": "Apple Health"
+    },
+    "actions": {
+      "edit": "Редактировать",
+      "delete": "Удалить"
+    },
+    "dialog": {
+      "editTitle": "Изменить практику",
+      "type": "Тип",
+      "customLabel": "Название",
+      "time": "Время",
+      "minutes": "Минуты",
+      "minutesShort": "мин",
+      "seconds": "Секунды",
+      "notes": "Заметки"
+    },
+    "report": {
+      "goalDaysValue": "Дней: {{met}} из {{total}}",
+      "streak": "Текущая серия",
+      "goalLine": "Цель",
+      "minutes": "Минуты"
+    },
+    "timer": {
+      "startButton": "Запустить таймер",
+      "ready": "Готово",
+      "start": "Начать",
+      "pause": "Пауза",
+      "resume": "Продолжить"
+    }
+  },
+  "healthActivityTypes": {
+    "cycling": "Велосипедные тренировки",
+    "play": "Воспроизвести",
+    "running": "Бег",
+    "walking": "Ходьба",
+    "yoga": "Йога",
+    "stretching": "Растяжка",
+    "mixed_cardio": "Смешанные кардиотренировки",
+    "other": "Другой"
+  },
+  "challenges": {
+    "dates": "С {{start}} по {{end}}",
+    "state": {
+      "active": "Активен",
+      "startsIn_one": "Начало через {{count}} день",
+      "startsIn_other": "Starts in {{count}} days",
+      "startsIn_few": "Начало через {{count}} дня",
+      "startsIn_many": "Начало через {{count}} дней",
+      "daysLeft_one": "Остался {{count}} день",
+      "daysLeft_other": "{{count}} days left",
+      "daysLeft_few": "Осталось {{count}} дня",
+      "daysLeft_many": "Осталось {{count}} дней"
+    },
+    "ended": "Завершено",
+    "rules": {
+      "everyDay": "Каждый день"
+    },
+    "leaderboard": {
+      "live": "Выполняется",
+      "current": "Текущий",
+      "next": "Следующий период",
+      "total": "Всего",
+      "progress": "Прогресс"
+    },
+    "invite": {
+      "copied": "Скопировано"
+    },
+    "editor": {
+      "format": "Формат",
+      "zoneN": "Зона {{zone}}"
+    },
+    "create": {
+      "presets": "Предустановки",
+      "name": "Название",
+      "descriptionLabel": "Описание (необязательно)"
+    },
+    "metrics": {
+      "steps": "Шаги",
+      "distance": "Расстояние",
+      "elevation": "Набор высоты"
+    },
+    "periods": {
+      "day": "Ежедневно",
+      "week": "Еженедельно",
+      "month": "Ежемесячно"
+    },
+    "sports": {
+      "running": "Бег",
+      "cycling": "Велосипедные тренировки",
+      "walking": "Ходьба",
+      "swimming": "Плавание",
+      "strength": "Сила",
+      "other": "Другой"
+    },
+    "weekdays": {
+      "mon": "Пн",
+      "tue": "Вт",
+      "wed": "Ср",
+      "thu": "Чт",
+      "fri": "Пт",
+      "sat": "Сб",
+      "sun": "Вс"
+    },
+    "values": {
+      "minutes": "{{value}} мин",
+      "km": "{{value}} км",
+      "metres": "{{value}} м",
+      "feet": "{{value}} фут",
+      "days_one": "{{count}} день",
+      "days_other": "{{count}} days",
+      "days_few": "{{count}} дня",
+      "days_many": "{{count}} дней"
+    },
+    "units": {
+      "km": "км",
+      "days": "дней"
+    },
+    "periodRange": "{{start}} – {{end}}",
+    "retry": "Попробовать снова",
+    "memberCount_one": "{{count}} участник",
+    "memberCount_other": "{{count}} members",
+    "memberCount_few": "{{count}} участника",
+    "memberCount_many": "{{count}} участников",
+    "how": {
+      "bestDays_one": "Учитывается только лучший день каждой недели.",
+      "bestDays_other": "Only your best {{count}} days of each week count.",
+      "bestDays_few": "Учитываются только {{count}} лучших дня каждой недели.",
+      "bestDays_many": "Учитываются только {{count}} лучших дней каждой недели."
+    }
+  },
+  "coaches": {
+    "aboutMe": {
+      "notSet": "Не задано",
+      "clear": "Очистить всё"
+    },
+    "diets": {
+      "other": "Другой"
+    },
+    "tones": {
+      "neutral": "Нейтрально"
+    },
+    "pause": {
+      "reason": "Причина",
+      "pause": "Пауза",
+      "reasons": {
+        "other": "Другой"
+      }
+    },
+    "thread": {
+      "sparky": "Sparky"
+    },
+    "names": {
+      "nutrition": "Питание",
+      "training": "Тренировки",
+      "habits": "Привычки"
+    },
+    "units": {
+      "percent": "%",
+      "hours": "ч",
+      "minutes": "мин",
+      "days": "дней"
+    },
+    "signals": {
+      "weight_trend_direction": "Динамика веса",
+      "cycle_phase": "Фаза цикла"
+    },
+    "weekdays": {
+      "0": "Воскресенье",
+      "1": "Понедельник",
+      "2": "Вторник",
+      "3": "Среда",
+      "4": "Четверг",
+      "5": "Пятница",
+      "6": "Суббота"
+    },
+    "editor": {
+      "name": "Название",
+      "whenLabel": "Когда",
+      "valueLabel": "Значение"
+    },
+    "suggestion": {
+      "apply": "Применить"
+    },
+    "questions": {
+      "low": "Низкий",
+      "high": "Высокий",
+      "yes": "Да",
+      "notYetButton": "Пока нет"
+    },
+    "checkInNow": {
+      "sent_one": "{{count}} новое сообщение. Откройте чат, чтобы прочитать его.",
+      "sent_other": "{{count}} new messages. Open the chat to read them.",
+      "sent_few": "{{count}} новых сообщения. Откройте чат, чтобы прочитать их.",
+      "sent_many": "{{count}} новых сообщений. Откройте чат, чтобы прочитать их."
+    }
+  },
+  "bloodPressure": {
+    "pulseValue": "{{value}} уд./мин",
+    "time": "Время",
+    "note": "Примечание",
+    "notSet": "Не задано",
+    "trendTitle": "Тенденция",
+    "average": "Среднее",
+    "history": "История",
+    "categories": {
+      "normal": "Нормальный",
+      "elevated": "Повышенный"
+    }
+  },
+  "workoutSplits": {
+    "filters": {
+      "goal": "Цель",
+      "level": "Уровень"
+    },
+    "import": {
+      "planName": "Название плана"
+    },
+    "level": {
+      "beginner": "Начинающий",
+      "intermediate": "Промежуточный"
+    },
+    "page": {
+      "back": "Упражнения"
+    },
+    "sessions": {
+      "back": "Назад",
+      "chest": "Грудь",
+      "legs": "Ноги",
+      "shoulders": "Плечи"
+    }
   }
 }

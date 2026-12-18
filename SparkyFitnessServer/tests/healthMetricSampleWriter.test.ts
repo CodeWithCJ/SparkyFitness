@@ -35,10 +35,13 @@ describe('upsertSamplesByDay', () => {
 
   /** What the mocked `SELECT ... FOR UPDATE` reports as already stored. */
   let stored: StoredSample[] | null;
+  /** Exercise entry ids the transaction finds (lowercase, as Postgres returns). */
+  let liveEntries: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
     stored = null;
+    liveEntries = [];
     (getClient as ReturnType<typeof vi.fn>).mockResolvedValue(mockClient);
     mockQuery.mockImplementation((sql: string) => {
       if (sql.includes('FOR UPDATE')) {
@@ -58,9 +61,19 @@ describe('upsertSamplesByDay', () => {
             : [],
         });
       }
+      if (sql.includes('FROM exercise_entries')) {
+        return Promise.resolve({
+          rows: liveEntries.map((id) => ({ id })),
+        });
+      }
       return Promise.resolve({ rows: [] });
     });
   });
+
+  const entryLookups = () =>
+    mockQuery.mock.calls.filter((call) =>
+      String(call[0]).includes('FROM exercise_entries')
+    );
 
   const wasReadForUpdate = (): boolean =>
     mockQuery.mock.calls.some((call) => String(call[0]).includes('FOR UPDATE'));
@@ -227,6 +240,124 @@ describe('upsertSamplesByDay', () => {
     ]);
   });
 
+  it('replaces samples of a deleted entry inside the window, keeping a live one', async () => {
+    const live = '11111111-1111-4111-8111-111111111111';
+    const deleted = '22222222-2222-4222-8222-222222222222';
+    const current = '33333333-3333-4333-8333-333333333333';
+    stored = [
+      { t: at('09:00:10'), bpm: 120, ex: deleted },
+      { t: at('09:00:20'), bpm: 180, ex: live },
+      { t: at('10:00:00'), bpm: 90, ex: deleted },
+    ];
+    liveEntries = [live];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'heart_rate',
+      'SparkyFitness Mobile',
+      [
+        {
+          entry_date: DAY,
+          timestamp: new Date(at('09:00:10')),
+          ex: current,
+          bpm: 120,
+        },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('09:00:00')),
+          endMs: Date.parse(at('09:01:00')),
+        },
+        ex: current,
+      }
+    );
+
+    // Only the in-window tags were looked up, in the write's transaction.
+    expect(entryLookups()).toHaveLength(1);
+    expect(entryLookups()[0]![1]).toEqual(['user-1', [deleted, live]]);
+    expect(writtenSamples()).toEqual([
+      { t: at('09:00:10'), bpm: 120, ex: current },
+      { t: at('09:00:20'), bpm: 180, ex: live },
+      // Outside the window: left alone.
+      { t: at('10:00:00'), bpm: 90, ex: deleted },
+    ]);
+  });
+
+  it('keeps samples of a live entry tagged in uppercase', async () => {
+    const live = 'AAAAAAAA-1111-4111-8111-111111111111';
+    const current = '33333333-3333-4333-8333-333333333333';
+    stored = [{ t: at('09:00:20'), bpm: 180, ex: live }];
+    // The database returns the id in lowercase.
+    liveEntries = [live.toLowerCase()];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'heart_rate',
+      'SparkyFitness Mobile',
+      [
+        {
+          entry_date: DAY,
+          timestamp: new Date(at('09:00:10')),
+          ex: current,
+          bpm: 120,
+        },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('09:00:00')),
+          endMs: Date.parse(at('09:01:00')),
+        },
+        ex: current,
+      }
+    );
+
+    expect(entryLookups()[0]![1]).toEqual(['user-1', [live.toLowerCase()]]);
+    expect(writtenSamples()).toEqual([
+      { t: at('09:00:10'), bpm: 120, ex: current },
+      { t: at('09:00:20'), bpm: 180, ex: live },
+    ]);
+  });
+
+  it("keeps every tagged sample in a delegate's write", async () => {
+    const deleted = '22222222-2222-4222-8222-222222222222';
+    const current = '33333333-3333-4333-8333-333333333333';
+    stored = [{ t: at('09:00:20'), bpm: 120, ex: deleted }];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'delegate-1',
+      'heart_rate',
+      'SparkyFitness Mobile',
+      [
+        {
+          entry_date: DAY,
+          timestamp: new Date(at('09:00:10')),
+          ex: current,
+          bpm: 120,
+        },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('09:00:00')),
+          endMs: Date.parse(at('09:01:00')),
+        },
+        ex: current,
+      }
+    );
+
+    // Its RLS view cannot prove the entry is gone, so nothing is looked up.
+    expect(entryLookups()).toHaveLength(0);
+    expect(writtenSamples()).toEqual([
+      { t: at('09:00:10'), bpm: 120, ex: current },
+      { t: at('09:00:20'), bpm: 120, ex: deleted },
+    ]);
+  });
+
   it('is purely additive when merging without a window', async () => {
     stored = [{ t: at('08:00:00'), bpm: 60 }];
 
@@ -313,6 +444,70 @@ describe('upsertSamplesByDay', () => {
         { t: at('09:00:20'), bpm: 150, ex: 'workout-1' },
         { t: at('10:00:00'), bpm: 72 },
         { t: at('23:30:00'), bpm: 52, sl: 'night-1' },
+      ]);
+    });
+
+    it('skips incoming samples at the instants of kept linked samples', async () => {
+      // A workout's copy of the readings shares the all-day source, so the
+      // all-day re-sync must not add a second, unlinked copy of each one.
+      stored = [
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:10'), bpm: 145, ex: 'workout-1' },
+        { t: at('08:00:00'), bpm: 61 },
+      ];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'heart_rate',
+        'Google Health',
+        [
+          incoming('08:00:00', 62),
+          incoming('09:00:00', 140),
+          incoming('09:00:10', 145),
+          incoming('09:00:20', 130),
+        ],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(at('00:00:00')),
+            endMs: Date.parse(at('23:59:59')),
+          },
+          keepLinked: true,
+          skipLinkedDuplicates: true,
+        }
+      );
+
+      expect(writtenSamples()).toEqual([
+        { t: at('08:00:00'), bpm: 62 },
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:10'), bpm: 145, ex: 'workout-1' },
+        { t: at('09:00:20'), bpm: 130 },
+      ]);
+    });
+
+    it('keeps incoming duplicates of linked samples without skipLinkedDuplicates', async () => {
+      stored = [{ t: at('09:00:00'), bpm: 140, ex: 'workout-1' }];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'heart_rate',
+        'Google Health',
+        [incoming('09:00:00', 140)],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(at('00:00:00')),
+            endMs: Date.parse(at('23:59:59')),
+          },
+          keepLinked: true,
+        }
+      );
+
+      expect(writtenSamples()).toEqual([
+        { t: at('09:00:00'), bpm: 140, ex: 'workout-1' },
+        { t: at('09:00:00'), bpm: 140 },
       ]);
     });
   });

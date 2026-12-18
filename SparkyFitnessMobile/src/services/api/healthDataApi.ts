@@ -598,6 +598,115 @@ export const syncHealthData = async (
 };
 
 /**
+ * Whether the server stores imported medications and doses.
+ *
+ * An older server creates a custom measurement category for an unknown `type`
+ * and then rejects each record, so the app must know before it sends a
+ * medication record. Checked once per server per app run. A 404 is a definite
+ * "old server"; any other failure assumes support, because dropping the metric
+ * on a transient error would lose the window's doses.
+ */
+/** A stored server URL that release builds must not send health data to. */
+export class InsecureServerUrlError extends Error {
+  constructor() {
+    super('HTTPS is required for server connections.');
+    this.name = 'InsecureServerUrlError';
+  }
+}
+
+let medicationSyncSupport: {
+  serverId: string;
+  url: string;
+  supported: boolean;
+} | null = null;
+
+export const serverSupportsMedicationSync = async (
+  refresh = false
+): Promise<boolean> => {
+  const config = await getActiveServerConfig();
+  if (!config?.url) return false;
+  // Editing a server keeps its id but can change its URL, so the endpoint is
+  // part of the cache identity: an old server's answer must not hide a new one.
+  const url = normalizeUrl(config.url);
+  if (!__DEV__ && url.toLowerCase().startsWith('http://')) {
+    addLog(
+      '[API] Medication sync capability check blocked: HTTPS is required',
+      'WARNING'
+    );
+    // A distinct error, not `false`: the caller must fail the run instead of
+    // treating the metric as unsupported and advancing the cursor past it.
+    throw new InsecureServerUrlError();
+  }
+  if (
+    !refresh &&
+    medicationSyncSupport?.serverId === config.id &&
+    medicationSyncSupport.url === url
+  ) {
+    return medicationSyncSupport.supported;
+  }
+
+  // The deadline covers the body read too: a server that sends headers and
+  // then stalls must not hold this sync, and every later one, open.
+  const controller = new AbortController();
+  const deadline = setTimeout(
+    () => controller.abort(),
+    CONNECTION_CHECK_TIMEOUT_MS
+  );
+  try {
+    const response = await fetchWithTimeout(
+      `${url}/api/health-data/capabilities`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          ...proxyHeadersToRecord(config.proxyHeaders),
+          ...getAuthHeaders(config),
+        },
+        signal: controller.signal,
+      },
+      CONNECTION_CHECK_TIMEOUT_MS
+    );
+    if (!response.ok) {
+      if (response.status === 404) {
+        medicationSyncSupport = {
+          serverId: config.id,
+          url,
+          supported: false,
+        };
+        return false;
+      }
+      addLog(
+        `[API] Medication sync capability check failed: status ${response.status}; assuming support so no dose is skipped`,
+        'WARNING'
+      );
+      // Cache the fallback too, so collection reads the same decision the
+      // caller just got instead of an older cached `false`.
+      medicationSyncSupport = { serverId: config.id, url, supported: true };
+      return true;
+    }
+    const body = (await response.json()) as { recordTypes?: unknown } | null;
+    const recordTypes = Array.isArray(body?.recordTypes)
+      ? body.recordTypes
+      : [];
+    const supported =
+      recordTypes.includes('Medication') &&
+      recordTypes.includes('MedicationDose');
+    medicationSyncSupport = { serverId: config.id, url, supported };
+    return supported;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(
+      `[API] Medication sync capability check failed: ${message}; assuming support so no dose is skipped`,
+      'WARNING'
+    );
+    medicationSyncSupport = { serverId: config.id, url, supported: true };
+    return true;
+  } finally {
+    clearTimeout(deadline);
+  }
+};
+
+/**
  * Checks the server connection status.
  */
 export const checkServerConnection = async (): Promise<boolean> => {

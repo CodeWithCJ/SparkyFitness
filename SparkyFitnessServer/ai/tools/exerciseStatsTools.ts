@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import {
   kgInUnit,
   type RunReview,
+  type StrengthVolume,
   type TrainingLoad,
   type TrainingReview,
 } from '@workspace/shared';
@@ -14,8 +15,12 @@ import type {
 import { log } from '../../config/logging.js';
 import exerciseStatsService from '../../services/exerciseStatsService.js';
 import preferenceService from '../../services/preferenceService.js';
+import reportService from '../../services/reportService.js';
 import runReviewService from '../../services/runReviewService.js';
 import trainingReviewService from '../../services/trainingReviewService.js';
+import vo2MaxReviewService, {
+  type Vo2MaxReview,
+} from '../../services/vo2MaxReviewService.js';
 import { ERRORS } from './errors.js';
 import {
   changedKeys,
@@ -52,7 +57,7 @@ function formatSummary(summary: ExerciseStatsSummaryResponse): string {
     '',
     `- Workouts: ${totals.workoutCount} (${sign(cmp.workoutCountChangePercent)}% vs previous)`,
     `- Distance: ${totals.totalDistanceFormatted} ${distUnit} (${sign(cmp.distanceChangePercent)}%)`,
-    `- Duration: ${Math.round(totals.totalDurationMinutes)} min (${sign(cmp.durationChangePercent)}%)`,
+    `- Duration: ${Math.round(totals.totalDurationMinutes * 100) / 100} min (${sign(cmp.durationChangePercent)}%)`,
     `- Calories: ${totals.totalCaloriesBurned} (${sign(cmp.caloriesChangePercent)}%)`,
     `- Lifted volume: ${totals.totalLiftedVolumeKg} kg over ${totals.totalReps} reps`,
     `- Elevation gain: ${totals.totalElevationGainMeters} m`,
@@ -137,6 +142,55 @@ const KM_PER_MILE = 1.609344;
 function formatPace(secPerKm: number, unit: 'km' | 'miles'): string {
   const secs = Math.round(unit === 'miles' ? secPerKm * KM_PER_MILE : secPerKm);
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} /${unit === 'miles' ? 'mi' : 'km'}`;
+}
+
+function formatVo2MaxReview(review: Vo2MaxReview): string {
+  const { window } = review;
+  const lines = [
+    `# VO2 Max Review (${window.from} → ${window.to}, ${window.days} days)`,
+    '',
+  ];
+  if (!review.latest) {
+    lines.push(
+      'No VO2 max readings from a watch or health source in this window. Do not guess a value.'
+    );
+  } else {
+    lines.push(
+      `- Latest reading: ${review.latest.value} ml/kg/min on ${review.latest.day} (${review.readings.length} days with a reading)`
+    );
+    if (review.change !== null && review.direction) {
+      lines.push(
+        `- Change over the window: ${review.change > 0 ? '+' : ''}${review.change} ml/kg/min (${review.direction}); VO2 max moves slowly, so treat a small change as steady.`
+      );
+    }
+    if (review.rating) {
+      lines.push(
+        `- Rating for a ${review.sex} aged ${review.age}: ${review.rating} (Cooper Institute norms; a rough comparison with the general population, not medical advice).`
+      );
+    } else {
+      lines.push(
+        '- No rating: it needs the profile date of birth and sex (male or female), and an age from 20 to 79.'
+      );
+    }
+    if (review.fitnessAge) {
+      const limit =
+        review.fitnessAge.limit === 'younger'
+          ? ' or younger'
+          : review.fitnessAge.limit === 'older'
+            ? ' or older'
+            : '';
+      lines.push(
+        `- Fitness age from the same norms: ${review.fitnessAge.age}${limit}. This is an estimate, not the figure a watch maker shows.`
+      );
+    }
+  }
+  if (review.runEstimate) {
+    lines.push(
+      '',
+      `- Run-based estimate: ${review.runEstimate.value} ml/kg/min from ${review.runEstimate.runs} recent runs. A model estimate from pace and heart rate, never a measurement; say so and do not mix it with the readings above.`
+    );
+  }
+  return lines.join('\n');
 }
 
 function formatRunReview(
@@ -241,11 +295,50 @@ function reconcileCrossActionKeys(args: Record<string, unknown>, tz: string) {
   }
 }
 
+function formatStrengthVolume(volume: StrengthVolume): string {
+  const { range, deload } = volume;
+  const lines = [
+    `# Weekly hard sets per muscle (target ${range.min}-${range.max}; week of ${volume.thisWeekStart} vs ${volume.lastWeekStart})`,
+    '',
+  ];
+  if (volume.muscles.length === 0) {
+    lines.push('No hard sets logged in the last few weeks.');
+  }
+  for (const row of volume.muscles) {
+    lines.push(
+      `- ${row.muscle}: ${row.thisWeek} this week (${row.thisWeekStatus}), ${row.lastWeek} last week (${row.lastWeekStatus})`
+    );
+  }
+  lines.push('', '## Deload');
+  if (deload.status === 'suggest' && deload.plan) {
+    lines.push(
+      `Suggested: a lighter week starting ${deload.plan.weekStart} at ${deload.plan.setsPercent.min}-${deload.plan.setsPercent.max}% of sets and ${deload.plan.loadPercent.min}-${deload.plan.loadPercent.max}% of working loads.`,
+      'Reasons:'
+    );
+    for (const reason of deload.reasons) {
+      const items = reason.items.length ? ` (${reason.items.join(', ')})` : '';
+      lines.push(`- ${reason.code}${items}`);
+    }
+    if (deload.plan.muscleTargets.length > 0) {
+      lines.push('Hard sets per muscle for that week:');
+      for (const target of deload.plan.muscleTargets) {
+        lines.push(`- ${target.muscle}: ${target.from}-${target.to}`);
+      }
+    }
+    lines.push(
+      'This is advice only; do not change a plan or program without the user confirming.'
+    );
+  } else {
+    lines.push(`No deload suggested (${deload.status}).`);
+  }
+  return lines.join('\n');
+}
+
 export function buildExerciseStatsTools(userId: string, tz: string) {
   return {
     sparky_get_exercise_stats: tool({
       description:
-        'Read exercise analytics: aggregated stats over an interval (stats_summary), advanced activity search (query_activities), personal records / best efforts (personal_records), and matched course groupings (matched_courses), and a training review of recent strength work (training_review: sessions per week, stalled lifts, effort, muscle coverage; optional window_days 7-90, default 28), and a run review (run_review: runs per week, weekly distance and jumps, pace against the period before, training load and recovery; optional window_days 7-90, default 28). Read-only.',
+        'Read exercise analytics. Use category "mobility" or "cardio" in stats_summary or query_activities to match the corresponding report view, including synced workouts. Read aggregated stats over an interval (stats_summary), advanced activity search (query_activities), personal records / best efforts (personal_records), and matched course groupings (matched_courses), and a training review of recent strength work (training_review: sessions per week, stalled lifts, effort, muscle coverage; optional window_days 7-90, default 28), and a run review (run_review: runs per week, weekly distance and jumps, pace against the period before, training load and recovery; optional window_days 7-90, default 28), and a VO2 max review (vo2_max_review: the latest device reading, its change over the window, a rating for the user age and sex, a fitness age estimate, and the run-based estimate kept apart; optional window_days 14-365, default 90), and weekly hard sets per muscle for this and last week against a 10-20 range plus a deload suggestion (strength_volume). Read-only: a deload suggestion never changes a plan.',
       inputSchema: exerciseStatsInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -266,6 +359,12 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
           );
         }
         const args: ExerciseStatsInput = parsed.data;
+        const category =
+          'category' in args ? args.category?.trim().toLowerCase() : undefined;
+        const activityGroup =
+          category === 'mobility' || category === 'cardio'
+            ? category
+            : undefined;
 
         try {
           switch (args.action) {
@@ -276,6 +375,7 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
                   startDate: args.start_date,
                   endDate: args.end_date,
                   category: args.category,
+                  activityGroup,
                   unitSystem: args.unit_system ?? 'metric',
                 });
               return formatSummary(summary);
@@ -284,6 +384,7 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
               const result: ExerciseActivityQueryResponse =
                 await exerciseStatsService.queryExerciseActivities(userId, {
                   category: args.category,
+                  activityGroup,
                   distanceStandard: args.distance_standard,
                   startDate: args.start_date,
                   endDate: args.end_date,
@@ -303,7 +404,11 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
                 const pace = item.formattedPace
                   ? ` @ ${item.formattedPace}`
                   : '';
-                return `**${item.exerciseName}** (${item.entryDate})${dist}, ${item.durationMinutes} min${pace}\n  ID: ${item.id}`;
+                const duration =
+                  item.durationMinutes > 0
+                    ? `, ${item.durationMinutes} min`
+                    : '';
+                return `**${item.exerciseName}** (${item.entryDate})${dist}${duration}${pace}\n  ID: ${item.id}`;
               });
             }
             case 'personal_records': {
@@ -355,6 +460,20 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
                 load,
                 prefs.default_distance_unit === 'miles' ? 'miles' : 'km'
               );
+            }
+            case 'vo2_max_review': {
+              const review = await vo2MaxReviewService.getVo2MaxReview(
+                userId,
+                args.window_days
+              );
+              return formatVo2MaxReview(review);
+            }
+            case 'strength_volume': {
+              const volume = await reportService.getStrengthVolume(
+                userId,
+                userId
+              );
+              return formatStrengthVolume(volume);
             }
             case 'matched_courses': {
               const result: MatchedCoursesResponse =

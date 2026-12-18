@@ -13,6 +13,7 @@ import {
 
 import BottomSheetPicker, { type PickerSection } from '../BottomSheetPicker';
 import { compareMetricSections } from '../../constants/compareMetrics';
+import { useMobileFeatures } from '../../hooks/useMobileFeatures';
 import { questionParts } from '../../utils/compareCopy';
 
 interface CompareSentenceProps {
@@ -28,6 +29,9 @@ const CompareSentence: React.FC<CompareSentenceProps> = ({
   onChange,
 }) => {
   const { t } = useTranslation();
+  // A feature turned off here (mindfulness) takes its metrics out of the
+  // picker; a question already picked keeps its words.
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
   const mode: CompareMode = question.choice
     ? timingOf(question.choice).mode
     : 'day';
@@ -148,7 +152,7 @@ const CompareSentence: React.FC<CompareSentenceProps> = ({
     return (
       <BottomSheetPicker<MetricValue>
         value={key ?? ''}
-        sections={compareMetricSections(t, mode)}
+        sections={compareMetricSections(t, mode, isFeatureOn)}
         title={title}
         onSelect={(value) => {
           if (isCompareMetricKey(value)) chooseMetric(slot, value);

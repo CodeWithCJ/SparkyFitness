@@ -16,6 +16,7 @@ import {
   deleteWorkout as deleteWorkoutApi,
   createExerciseEntry,
   updateExerciseEntry,
+  updateExerciseEntryNotes,
   deleteExerciseEntry as deleteExerciseEntryApi,
   createExercise,
   updateExercise,
@@ -29,9 +30,11 @@ import { TimeoutError } from '../utils/concurrency';
 import { normalizeDate } from '../utils/dateUtils';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { queueWorkoutSessionDelete } from '../offline/workoutHandOver';
+import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { syncExerciseSessionInCache } from './syncExerciseSessionInCache';
 import {
+  customReportDataQueryKeyRoot,
   suggestedExercisesQueryKey,
   dailySummaryRootQueryKey,
   workoutPresetsQueryKey,
@@ -42,7 +45,7 @@ import {
 // Library/catalog mutations don't have an `entryDate`, so they cannot reuse
 // `invalidateExerciseCache` (which is keyed to a date). Use this helper to
 // invalidate the library/search/recents/count/diary/preset caches after create/update/delete.
-function invalidateExerciseLibraryCaches(qc: QueryClient) {
+export function invalidateExerciseLibraryCaches(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: suggestedExercisesQueryKey });
   void qc.invalidateQueries({ queryKey: ['exercises', 'count'] });
   void qc.resetQueries({ queryKey: ['exercisesLibrary'] });
@@ -50,10 +53,14 @@ function invalidateExerciseLibraryCaches(qc: QueryClient) {
   // ExerciseDetail's hydration cache would otherwise outrank the fresh item
   // passed by upstream screens after an edit (staleTime is Infinity).
   void qc.invalidateQueries({ queryKey: ['exerciseDetail'] });
+  // The recording screen's calorie rate comes from an exercise's calories_per_hour.
+  void qc.invalidateQueries({ queryKey: ['recordingCaloriesPerHour'] });
   void qc.invalidateQueries({ queryKey: workoutPresetsQueryKey });
   void qc.invalidateQueries({ queryKey: ['workoutPresetsLibrary'] });
   void qc.invalidateQueries({ queryKey: ['workoutPresetSearch'] });
   void qc.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
+  // A delete that purges history changes what pinned custom charts plot.
+  void qc.invalidateQueries({ queryKey: customReportDataQueryKeyRoot });
   void qc.invalidateQueries({ queryKey: exerciseHistoryQueryKey });
   void qc.invalidateQueries({ queryKey: exerciseStatsQueryKeyRoot });
 }
@@ -75,6 +82,10 @@ function translateExerciseError(key: string, fallback: string): string {
     case 'exerciseMutations.errors.updateActivity':
       return i18n.t('exerciseMutations.errors.updateActivity', {
         defaultValue: 'Failed to update activity',
+      });
+    case 'exerciseMutations.errors.updateNotes':
+      return i18n.t('exerciseMutations.errors.updateNotes', {
+        defaultValue: 'Could not save the note',
       });
     default:
       return fallback;
@@ -302,6 +313,21 @@ export function useUpdateExerciseEntry() {
   return { updateEntry: mutate, ...rest };
 }
 
+/**
+ * Saves only the notes of an entry, synced workouts included (#3467). On a
+ * synced entry the server then keeps the person's note when the workout is
+ * synced again.
+ */
+export function useUpdateExerciseEntryNotes() {
+  const { mutate, ...rest } = useCrudMutation({
+    mutationFn: ({ id, notes }: { id: string; notes: string }) =>
+      updateExerciseEntryNotes(id, notes),
+    errorKey: 'exerciseMutations.errors.updateNotes',
+    errorDefaultTitle: 'Could not save the note',
+  });
+  return { updateNotes: mutate, ...rest };
+}
+
 // Bypasses useCrudMutation because that helper invalidates exercise *entry*
 // caches keyed to a date — irrelevant for catalog mutations.
 export function useCreateExercise() {
@@ -337,8 +363,11 @@ export function useUpdateExercise() {
       id: string;
       payload: UpdateExercisePayload;
     }) => updateExercise(id, payload),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       invalidateExerciseLibraryCaches(queryClient);
+      // A workout already running keeps the settings it copied when the
+      // exercise was added, so hand it the edit.
+      useActiveWorkoutStore.getState().refreshExerciseSettings(updated);
     },
     onError: (error) => {
       const message = isAuthzError(error)

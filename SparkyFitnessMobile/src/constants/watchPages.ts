@@ -1,4 +1,8 @@
 import type { ChoiceFeatureKey } from '@workspace/shared';
+import type {
+  BuiltInKey,
+  ComplicationSource,
+} from '../utils/watchComplications';
 
 /**
  * The Apple Watch app's swipeable pages, in the order the watch shipped with.
@@ -31,6 +35,30 @@ export const WATCH_PAGE_FEATURES: Partial<
   Record<WatchPageKey, ChoiceFeatureKey>
 > = {
   medications: 'medications',
+  fasting: 'fasting',
+};
+
+/**
+ * The optional feature (#3487) a complication value belongs to. While it is
+ * off in the app, the complication editor does not offer it as a new pick;
+ * a complication that already shows it keeps it, and nothing stored is
+ * rewritten, so turning the feature back on changes nothing.
+ */
+export const COMPLICATION_SOURCE_FEATURES: Partial<
+  Record<ComplicationSource, ChoiceFeatureKey>
+> = {
+  fasting: 'fasting',
+};
+
+/**
+ * The same for the built-in complications: while the feature is off, the
+ * Complications screen leaves its colour and icon row out. The look the
+ * wearer chose is kept for when it comes back.
+ */
+export const BUILT_IN_COMPLICATION_FEATURES: Partial<
+  Record<BuiltInKey, ChoiceFeatureKey>
+> = {
+  fasting: 'fasting',
 };
 
 type Translator = (key: string, options: { defaultValue: string }) => string;

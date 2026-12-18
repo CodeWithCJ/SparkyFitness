@@ -320,11 +320,11 @@ const WaterContainersScreen: React.FC<WaterContainersScreenProps> = ({
               {displayVolume} {unitLabel}
             </Text>
           </View>
-          {item.linked_food_name ? (
+          {item.linked_food_name || item.linked_meal_name ? (
             <Text className="text-sm text-text-secondary mt-1">
               {t('waterContainers.linkedTo', {
                 defaultValue: 'Linked to {{food}}',
-                food: item.linked_food_name,
+                food: item.linked_food_name || item.linked_meal_name,
               })}
             </Text>
           ) : null}

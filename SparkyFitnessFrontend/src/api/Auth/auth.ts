@@ -15,6 +15,7 @@ interface AuthError extends Error {
 
 interface BetterAuthResponse {
   user: BetterAuthUser;
+  token?: string | null;
   twoFactorRedirect?: boolean;
 }
 
@@ -87,6 +88,8 @@ export const registerUser = async (
     userId: authData?.user?.id,
     role: authData?.user?.role || 'user',
     fullName: authData?.user?.name || '',
+    emailVerificationRequired:
+      !authData.token && authData.user.emailVerified === false,
   } as AuthResponse;
 };
 
@@ -135,6 +138,8 @@ export const loginUser = async (
     userId: authData?.user?.id,
     role: authData?.user?.role || 'user',
     fullName: authData?.user?.name || '',
+    emailVerificationRequired:
+      !authData.token && authData.user.emailVerified === false,
   } as AuthResponse;
 };
 

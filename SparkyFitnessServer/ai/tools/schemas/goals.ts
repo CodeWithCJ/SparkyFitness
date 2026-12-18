@@ -1,16 +1,12 @@
 import { z } from 'zod';
-import { dateSchema, optionalDateSchema } from './common.js';
+import {
+  blankAsUndefined,
+  dateSchema,
+  goalNumber,
+  optionalDateSchema,
+  withDayNote,
+} from './common.js';
 
-// Models fill unused fields with null, '' or ' '. z.coerce.number() would turn
-// those into 0, which set_goals stores as a 0 goal, so they mean "not given".
-// An explicit 0 is still a 0; booleans and arrays are refused, not coerced.
-const blankAsUndefined = (v: unknown) =>
-  v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v;
-const goalNumber = () =>
-  z.preprocess((v) => {
-    const value = blankAsUndefined(v);
-    return typeof value === 'boolean' || Array.isArray(value) ? NaN : value;
-  }, z.coerce.number().min(0).optional());
 const customNutrients = () =>
   z.preprocess(
     (v) =>
@@ -23,6 +19,53 @@ const customNutrients = () =>
         : blankAsUndefined(v),
     z.record(z.string(), z.coerce.number()).optional()
   );
+// Per nutrient: 'minimum' (reach at least), 'maximum' (stay under), 'default'
+// (forget the user's choice), or a target band. Keys are the goal field names
+// (calories, protein, dietary_fiber, caffeine_mg, ...) or a custom nutrient name.
+// Required band ends: blanks, null and booleans are refused, not read as 0.
+const bandNumber = () =>
+  z.preprocess((v) => {
+    const value = blankAsUndefined(v);
+    return value === undefined ||
+      typeof value === 'boolean' ||
+      Array.isArray(value)
+      ? NaN
+      : value;
+  }, z.coerce.number().min(0));
+const goalDirection = z.union([
+  z.enum(['minimum', 'maximum', 'default']),
+  z
+    .object({
+      direction: z.literal('target'),
+      min: bandNumber(),
+      max: bandNumber(),
+    })
+    .strict()
+    .refine((band) => band.min <= band.max, {
+      message: 'target: min must not be above max',
+    }),
+]);
+const goalDirections = () =>
+  z.preprocess(
+    (v) =>
+      v &&
+      typeof v === 'object' &&
+      !Array.isArray(v) &&
+      Object.keys(v).length === 0
+        ? undefined
+        : blankAsUndefined(v),
+    z.record(z.string(), goalDirection).optional()
+  );
+// The flat MCP schema keeps an empty map, and turns a null or blank one into
+// an empty map, so set_goals can refuse it: the SDK hands execute() the
+// parsed arguments, not the raw ones.
+const goalDirectionsKeepEmpty = () =>
+  z.preprocess(
+    (v) => (v !== undefined && blankAsUndefined(v) === undefined ? {} : v),
+    z.record(z.string(), goalDirection).optional()
+  );
+export type GoalDirectionInput = z.infer<typeof goalDirection>;
+
 const weightUnit = () =>
   z.preprocess(blankAsUndefined, z.enum(['kg', 'lbs']).optional());
 
@@ -30,7 +73,7 @@ const getGoalsSchema = z
   .object({
     action: z.literal('get_goals'),
     target_date: optionalDateSchema.describe(
-      'Date to fetch goals for (defaults to today)'
+      withDayNote('Date to fetch goals for (defaults to today)')
     ),
   })
   .strict();
@@ -40,7 +83,7 @@ const setGoalsSchema = z
     action: z.literal('set_goals'),
     start_date: dateSchema
       .optional()
-      .describe('Date when these goals take effect'),
+      .describe(withDayNote('Date when these goals take effect')),
     calories: goalNumber().describe('Daily calorie goal'),
     protein: goalNumber().describe('Daily protein goal (g)'),
     carbs: goalNumber().describe('Daily carbohydrate goal (g)'),
@@ -70,7 +113,13 @@ const setGoalsSchema = z
     alcohol_g: goalNumber().describe(
       'Daily alcohol / pure ethanol ceiling (g). Default 28 g (~2 US standard drinks) when never set.'
     ),
+    added_sugars: goalNumber().describe(
+      'Daily added sugars ceiling (g). No default: unset means no ceiling is tracked.'
+    ),
     custom_nutrients: customNutrients().describe('Custom nutrient values'),
+    goal_directions: goalDirections().describe(
+      'Goal direction per nutrient, e.g. {"calories":"maximum","protein":"minimum"}'
+    ),
   })
   .strict();
 
@@ -98,11 +147,11 @@ export const manageGoalsInput = z.object({
       'Action to perform; see the tool description for the fields each action needs.'
     ),
   target_date: optionalDateSchema.describe(
-    'get_goals: date to fetch goals for (defaults to today)'
+    withDayNote('get_goals: date to fetch goals for (defaults to today)')
   ),
   start_date: dateSchema
     .optional()
-    .describe('set_goals: date when these goals take effect'),
+    .describe(withDayNote('set_goals: date when these goals take effect')),
   calories: goalNumber().describe('set_goals: daily calorie goal'),
   protein: goalNumber().describe('set_goals: daily protein goal (g)'),
   carbs: goalNumber().describe('set_goals: daily carbohydrate goal (g)'),
@@ -138,8 +187,14 @@ export const manageGoalsInput = z.object({
   alcohol_g: goalNumber().describe(
     'set_goals: daily alcohol / pure ethanol ceiling (g)'
   ),
+  added_sugars: goalNumber().describe(
+    'set_goals: daily added sugars ceiling (g)'
+  ),
   // Custom nutrients as a map of name -> amount (numeric)
   custom_nutrients: customNutrients().describe(
     'set_goals: custom nutrient values'
+  ),
+  goal_directions: goalDirectionsKeepEmpty().describe(
+    'set_goals: goal direction per nutrient, keyed by goal field name (calories, protein, carbs, fat, dietary_fiber, sugars, sodium, caffeine_mg, alcohol_g, ...) or custom nutrient name. "minimum" = reach at least the goal, "maximum" = stay under it, "default" = drop the user\'s choice, or {"direction":"target","min":1800,"max":2000} for a range. Nutrients left out keep their direction. Example: {"calories":"maximum","protein":"minimum"}'
   ),
 });
