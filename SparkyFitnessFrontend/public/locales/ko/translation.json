@@ -2583,6 +2583,14 @@
       "shareFoodsHint": "새 음식의 스위치가 켜진 상태로 시작해요. 음식마다 따로 바꿀 수도 있어요.",
       "shareExercises": "새 운동 종목을 기본으로 공개 공유",
       "shareExercisesHint": "새 운동 종목의 스위치가 켜진 상태로 시작해요. 운동 종목마다 따로 바꿀 수도 있어요."
+    },
+    "webhooks": {
+      "url": "엔드포인트 URL",
+      "add": "웹훅 추가",
+      "created": "웹훅이 성공적으로 생성되었어요.",
+      "test": "테스트",
+      "testSuccess": "웹훅 테스트 성공.",
+      "testFailed": "웹훅 테스트 실패."
     }
   },
   "admin": {
@@ -2780,7 +2788,18 @@
       "resetMfaSuccess": "{{userName}}님의 MFA를 재설정했어요.",
       "resetPassword": "비밀번호 재설정",
       "resetMfaConfirm": "{{userName}}님의 MFA를 재설정할까요?",
-      "emailMFA": "이메일 MFA"
+      "emailMFA": "이메일 MFA",
+      "seedSampleData": "샘플 데이터 초기화",
+      "removeSampleData": "샘플 데이터 제거",
+      "selectedCount": "{{count}}개 선택됨",
+      "selectAll": "전체 선택",
+      "selectUser": "사용자 선택",
+      "bulkResetPasswordConfirm": "{{count}}에게 비밀번화 초기화 이메일을 보낼까요?",
+      "bulkDisableConfirm": "{{count}}명의 유저를 비활성화 할까요? 비활성화 중에는 로그인할 수 없어요.",
+      "bulkEnableConfirm": "{{count}}명의 유저를 활성화 할까요?",
+      "disable": "비활성화",
+      "enable": "활성화",
+      "unknownUser": "사용자"
     },
     "globalProviderSettings": {
       "globalDataProviders": "전역 데이터 제공자",
@@ -4964,7 +4983,11 @@
       "resetZoom": "확대 초기화",
       "windowEvents": "보이는 범위의 이벤트"
     },
-    "oralCareTab": "구강 관리"
+    "oralCareTab": "구강 관리",
+    "sourceMarkers": {
+      "legend": "출처:",
+      "tooltip": "출처: {{source}}"
+    }
   },
   "exerciseReportsDashboard": {
     "loadingExerciseData": "운동 데이터를 불러오는 중...",
@@ -5937,7 +5960,9 @@
       "reset": "초기화",
       "custom": "사용자 지정",
       "clear": "지우기",
-      "inactive": "비활성"
+      "inactive": "비활성",
+      "appleHealth": "Apple Health",
+      "appleHealthHint": "Apple Health에서 불러와짐. 변경사항은 Apple Health로 업데이트되지 않아요."
     },
     "today": {
       "medicationsTitle": "오늘의 약",
@@ -7792,7 +7817,19 @@
       "sending": "보내는 중...",
       "sendResetLink": "재설정 링크 보내기",
       "backToSignIn": "로그인으로 돌아가기"
-    }
+    },
+    "verifyEmailTitle": "이메일 인증",
+    "verifyEmailSuccess": "이메일이 인증되었어요!",
+    "verifyingEmail": "이메일을 인증하는 중...",
+    "verifyEmailFailed": "이메일 인증에 실패했어요. 링크가 만료된 것 같아요.",
+    "verifyEmailMissingToken": "인증 토큰 오류.",
+    "verificationEmailSent": "인증 이메일을 발송했습니다! 메일함을 확인해주세요.",
+    "verificationEmailResent": "인증 이메일을 재발송했어요!",
+    "resendVerificationEmail": "인증 이메일 재발송",
+    "resendingVerification": "보내는 중...",
+    "resendVerificationFailed": "인증 이메일 재발송에 실패했어요.",
+    "checkInbox": "계정 생성 완료! 로그인 전에 이메일의 인증 링크를 확인해주세요.",
+    "continueToApp": "앱으로 계속하기"
   },
   "copied": "복사됨!",
   "copyFoodEntryDialog": {
@@ -7919,7 +7956,8 @@
       "error": "단식 설정을 저장하지 못했어요.",
       "errorLoading": "설정을 불러오지 못했어요.",
       "retry": "다시 시도",
-      "off": "이 웹사이트에서는 단식이 꺼져 있어요. 설정은 유지되니, 여기서 바꾸려면 단식을 켜세요."
+      "off": "이 웹사이트에서는 단식이 꺼져 있어요. 설정은 유지되니, 여기서 바꾸려면 단식을 켜세요.",
+      "mealDurationMinutes": "{{minutes}}분"
     },
     "endFastDialog": {
       "fastCompleted": "단식 완료! 🎉",
@@ -8499,10 +8537,7 @@
     "servingsCount_other": "1회 제공량 {{count}}개",
     "deleted": "물 용기를 삭제했어요.",
     "primaryUpdated": "기본 용기를 업데이트했어요.",
-    "linkFood": "음식 항목에 연결",
-    "linkedFood": "연결된 음식",
     "unlinkFood": "연결 해제",
-    "searchFood": "연결할 음식 검색",
     "selectMealType": "식사 분류",
     "selectMealTypePlaceholder": "식사 분류 선택 (선택)",
     "hydrationFactor": "수분 계수",
@@ -8563,9 +8598,6 @@
     "now": "지금",
     "setMealDefault": "식사 기본 시간({{time}})으로 설정",
     "default": "기본",
-    "customUnit": "직접 입력 단위...",
-    "unitName": "단위 이름",
-    "unitNamePlaceholder": "예: 조각, 바, 스쿱",
     "numberPlaceholder": "예: 1",
     "manualConversion": "이 단위들은 자동으로 변환할 수 없어요. 1 {{unit}}에 {{baseUnit}}이(가) 얼마나 들어 있는지 입력하세요.",
     "aiEstimateConfidence": "AI 추정 (신뢰도 {{confidence}})",
@@ -8589,7 +8621,6 @@
     "loadingUnits": "단위 불러오는 중...",
     "quantity": "수량",
     "unit": "단위",
-    "customUnit": "직접 입력 단위...",
     "meal": "식사",
     "selectMeal": "식사 선택",
     "timeOptional": "시간 (선택)",
@@ -8599,8 +8630,6 @@
     "now": "지금",
     "setMealDefault": "식사 기본 시간({{time}})으로 설정",
     "default": "기본",
-    "unitName": "단위 이름",
-    "unitNamePlaceholder": "예: 조각, 바, 스쿱",
     "numberPlaceholder": "예: 1",
     "manualConversion": "이 단위들은 자동으로 변환할 수 없어요. 1 {{unit}}에 {{baseUnit}}이(가) 얼마나 들어 있는지 입력하세요.",
     "aiEstimateConfidence": "AI 추정 (신뢰도 {{confidence}})",
@@ -10921,7 +10950,11 @@
     "photo": "사진",
     "photoOf": "{{name}} 사진",
     "photoHint": "기구당 사진 한 장만 등록할 수 있어요. 다른 사진을 고르려면 먼저 삭제하세요.",
-    "failedToSavePhoto": "사진을 저장하지 못했어요."
+    "failedToSavePhoto": "사진을 저장하지 못했어요.",
+    "stack": {
+      "unitLb": "lb",
+      "unitKg": "kg"
+    }
   },
   "trainingPrograms": {
     "banner": {
@@ -12795,6 +12828,14 @@
     "errors": {
       "save": "측정값을 저장하지 못했어요.",
       "delete": "측정값을 삭제하지 못했어요."
+    }
+  },
+  "workoutSplits": {
+    "entry": {
+      "title": "운동 프로그램"
+    },
+    "page": {
+      "title": "운동 프로그램"
     }
   }
 }

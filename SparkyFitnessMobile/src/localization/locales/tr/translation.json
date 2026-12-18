@@ -2026,7 +2026,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Bağlı öğün",
-    "linkedMealWebEdit": "Bu alt öğün malzemesini web uygulamasında düzenleyin.",
     "editTitle": "Yemeği Düzenle",
     "createTitle": "Öğün Oluştur",
     "loading": "Öğün yükleniyor...",
@@ -4967,9 +4966,6 @@
     "primary": "Birincil kap",
     "hydrationFactor": "Sıvı katsayısı",
     "hydrationFactorHint": "Yalnızca su hesabını ölçekler: su için 1, kahve veya çay için yaklaşık 0,9, hiç su sayılmaması gereken bir içecek için 0. Kalori, kafein ve alkol her zaman tam sayılır.",
-    "linkedFood": "Bağlı besin",
-    "selectFood": "Bir besin seçin (isteğe bağlı)",
-    "unlinkFood": "Besin bağlantısını kaldır",
     "linkedMealType": "Öğün türü",
     "noMealType": "Yok (günün saatini kullan)",
     "delete": "Kabı sil",

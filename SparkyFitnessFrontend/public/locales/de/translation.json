@@ -907,6 +907,10 @@
         "partialImportWithErrors": "{{success}}. Fehler: {{errors}}",
         "importFailed": "Klinische Daten konnten nicht importiert werden",
         "readFailed": "Klinisches Gesundheitsdokument konnte nicht gelesen werden"
+      },
+      "cycle": {
+        "description": "Übernimm deine Perioden, Symptome, Stimmungen und Tests aus dem Datenexport von Flo oder aus einer CSV-Datei.",
+        "title": "Periodenverlauf (Flo oder CSV)"
       }
     },
     "developerResources": {
@@ -1757,7 +1761,29 @@
       "shareFoods": "Neue Lebensmittel standardmäßig öffentlich teilen",
       "shareFoodsHint": "Der Schalter ist bei neuen Lebensmitteln schon eingeschaltet. Du kannst ihn bei jedem Lebensmittel trotzdem ändern.",
       "shareExercises": "Neue Übungen standardmäßig öffentlich teilen",
-      "shareExercisesHint": "Der Schalter ist bei neuen Übungen schon eingeschaltet. Du kannst ihn bei jeder Übung trotzdem ändern."
+      "shareExercisesHint": "Neue Übungen übernehmen diese gespeicherte Voreinstellung zum Teilen. Du kannst das Teilen jeder Übung nach dem Anlegen in der Übungsliste ändern.",
+      "carbBasisLabel": "Kohlenhydrat-Angabe auf Nährwerttabellen",
+      "carbBasis": {
+        "total": "Kohlenhydrate gesamt (USA)",
+        "excludingFiber": "Ohne Ballaststoffe (UK / EU)"
+      },
+      "servingUnitLabel": "Standard-Portionseinheit für Lebensmittel",
+      "servingUnit": {
+        "metric": "Metrisch (g / ml)",
+        "imperial": "Imperial (oz / fl oz)"
+      }
+    },
+    "webhooks": {
+      "title": "Webhooks",
+      "description": "Erhalte HTTP-POST-Benachrichtigungen, wenn du Lebensmittel, Übungen, Wasser oder Check-ins einträgst oder ein Fasten abschließt.",
+      "name": "Name",
+      "url": "Endpunkt-URL",
+      "secret": "Signatur-Schlüssel (optional)",
+      "add": "Webhook hinzufügen",
+      "created": "Webhook erfolgreich erstellt.",
+      "test": "Testen",
+      "testSuccess": "Webhook-Test erfolgreich.",
+      "testFailed": "Webhook-Test fehlgeschlagen."
     }
   },
   "aboutDialog": {
@@ -2532,6 +2558,10 @@
       "warmup": "Aufwärmsatz",
       "reps_one": "{{count}} Wiederholung",
       "reps_other": "{{count}} Wiederholungen"
+    },
+    "heartRateSource": {
+      "watch": "Uhr",
+      "headphones": "Kopfhörer"
     }
   },
   "foodSearchDialog": {
@@ -2940,7 +2970,8 @@
       "error": "Fehler",
       "logoUploadFailed": "Anbieter erstellt, aber Logo-Upload fehlgeschlagen.",
       "logo2": "{{display_name}}-Logo",
-      "loadFailed": "OIDC-Anbieter konnten nicht geladen werden."
+      "loadFailed": "OIDC-Anbieter konnten nicht geladen werden.",
+      "trustEmailVerified": "Angabe „email_verified“ des Anbieters vertrauen"
     },
     "userManagement": {
       "description": "Benutzerkonten, Rollen und Status verwalten.",
@@ -5139,6 +5170,10 @@
     "firstMeasurementDayError": "Deine erste Messung wurde nicht gefunden.",
     "medicationMarks": {
       "toggle": "Dosisänderungen von Medikamenten markieren"
+    },
+    "sourceMarkers": {
+      "legend": "Quellen:",
+      "tooltip": "Quelle: {{source}}"
     }
   },
   "reportsTables": {
@@ -5270,7 +5305,8 @@
     "total": "Gesamt",
     "showAll": "Alle anzeigen ({{count}})",
     "sleepDebtDisclaimerPersonalized": "*Die Schlafschuld wird basierend auf deinem persönlichen Schlafbedarf von {{time}} berechnet.",
-    "total2": "Gesamt:"
+    "total2": "Gesamt:",
+    "asleep": "Schlaf (ohne Phase)"
   },
   "sleepAnalyticsTable": {
     "exportToCSV": "CSV-Export",
@@ -7852,7 +7888,20 @@
       "unknownScopeDescription": "Die Berechtigung „{{scope}}“ anfordern.",
       "unverifiedClient": "Nicht verifizierte Anwendung",
       "unverifiedClientDescription": "SparkyFitness hat die Identität dieser Anwendung nicht geprüft. Name und Website stammen von der Anwendung selbst."
-    }
+    },
+    "verifyEmailTitle": "E-Mail-Bestätigung",
+    "verifyingEmail": "Deine E-Mail-Adresse wird bestätigt...",
+    "verifyEmailSuccess": "Deine E-Mail-Adresse wurde bestätigt!",
+    "verifyEmailFailed": "Die E-Mail-Bestätigung ist fehlgeschlagen. Der Link ist möglicherweise abgelaufen.",
+    "verifyEmailMissingToken": "Bestätigungstoken fehlt.",
+    "verificationEmailSent": "Bestätigungs-E-Mail gesendet! Bitte sieh in deinem Posteingang nach.",
+    "verificationEmailResent": "Bestätigungs-E-Mail erneut gesendet!",
+    "resendVerificationEmail": "Bestätigungs-E-Mail erneut senden",
+    "resendingVerification": "Wird gesendet...",
+    "resendVerificationFailed": "Die Bestätigungs-E-Mail konnte nicht erneut gesendet werden.",
+    "checkInbox": "Konto erstellt! Bitte sieh in deine E-Mails und klicke auf den Bestätigungslink, bevor du dich anmeldest.",
+    "continueToApp": "Weiter zur App",
+    "backToLogin": "Zurück zur Anmeldung"
   },
   "copied": "Kopiert!",
   "customNutrients": {
@@ -7959,7 +8008,11 @@
       "errorLoading": "Einstellungen konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
       "calorieThresholdWithUnit": "Kalorienschwelle ({{unit}})",
-      "off": "Fasten ist auf dieser Website deaktiviert. Deine Einstellungen bleiben erhalten. Aktiviere Fasten, um sie hier zu ändern."
+      "off": "Fasten ist auf dieser Website deaktiviert. Deine Einstellungen bleiben erhalten. Aktiviere Fasten, um sie hier zu ändern.",
+      "mealDuration": "Essensdauer",
+      "mealDurationOff": "Aus",
+      "mealDurationMinutes": "{{minutes}} Min.",
+      "mealDurationHint": "Wie lange du normalerweise zum Essen brauchst. Das automatische Fasten beginnt so lange nach dem zuletzt eingetragenen Lebensmittel; die Mahlzeit behält ihre eigene Uhrzeit."
     },
     "endFastDialog": {
       "fastCompleted": "Fasten abgeschlossen! 🎉",
@@ -8773,10 +8826,7 @@
     "servingsCount_other": "{{count}} Portionen",
     "deleted": "Wasserbehälter gelöscht.",
     "primaryUpdated": "Primärer Behälter aktualisiert.",
-    "linkFood": "Mit Lebensmittel verknüpfen",
-    "linkedFood": "Verknüpftes Lebensmittel",
     "unlinkFood": "Verknüpfung aufheben",
-    "searchFood": "Lebensmittel zum Verknüpfen suchen",
     "selectMealType": "Mahlzeitkategorie",
     "selectMealTypePlaceholder": "Mahlzeitkategorie wählen (optional)",
     "hydrationFactor": "Hydratationsfaktor",
@@ -8837,9 +8887,6 @@
     "now": "Jetzt",
     "setMealDefault": "Auf Standardzeit der Mahlzeit setzen ({{time}})",
     "default": "Standard",
-    "customUnit": "Benutzerdefinierte Einheit...",
-    "unitName": "Name der Einheit",
-    "unitNamePlaceholder": "z. B. Scheibe, Riegel, Löffel",
     "numberPlaceholder": "z. B. 1",
     "manualConversion": "Diese Einheiten können nicht automatisch umgerechnet werden. Gib ein, wie viele {{baseUnit}} in 1 {{unit}} enthalten sind.",
     "aiEstimateConfidence": "KI-Schätzung (Zuverlässigkeit: {{confidence}})",
@@ -8863,7 +8910,6 @@
     "loadingUnits": "Einheiten werden geladen...",
     "quantity": "Menge",
     "unit": "Einheit",
-    "customUnit": "Benutzerdefinierte Einheit...",
     "meal": "Mahlzeit",
     "selectMeal": "Mahlzeit wählen",
     "timeOptional": "Uhrzeit (optional)",
@@ -8873,8 +8919,6 @@
     "now": "Jetzt",
     "setMealDefault": "Auf Standardzeit der Mahlzeit setzen ({{time}})",
     "default": "Standard",
-    "unitName": "Name der Einheit",
-    "unitNamePlaceholder": "z. B. Scheibe, Riegel, Löffel",
     "numberPlaceholder": "z. B. 1",
     "manualConversion": "Diese Einheiten können nicht automatisch umgerechnet werden. Gib ein, wie viele {{baseUnit}} in 1 {{unit}} enthalten sind.",
     "aiEstimateConfidence": "KI-Schätzung (Zuverlässigkeit: {{confidence}})",
@@ -10209,7 +10253,9 @@
     },
     "level": "Stufe:",
     "force": "Kraft:",
-    "mechanic": "Mechanik:"
+    "mechanic": "Mechanik:",
+    "bodyweightPercentage": "% Körpergewicht",
+    "bodyweightPercentageHelp": "Anteil deines Körpergewichts, der bei dieser Übung bewegt wird (Standard 100 %)."
   },
   "foodSearch": {
     "barcodeScanner": {
@@ -10279,7 +10325,8 @@
       "vitC": "Vit C",
       "iron": "Eisen",
       "calcium": "Calcium",
-      "gi": "GI"
+      "gi": "GI",
+      "netCarbs": "Netto-Kohlenhydrate"
     },
     "providerNutrientViewer": {
       "alreadyMapped": "Bereits zugeordnet",
@@ -12780,7 +12827,33 @@
     "photo": "Foto",
     "photoOf": "Foto von {{name}}",
     "photoHint": "Ein Foto pro Gerät. Entferne es, um ein anderes auszuwählen.",
-    "failedToSavePhoto": "Das Foto konnte nicht gespeichert werden."
+    "failedToSavePhoto": "Das Foto konnte nicht gespeichert werden.",
+    "stack": {
+      "title": "Gewichtsstapel",
+      "span": "{{lightest}}–{{heaviest}} {{unit}}",
+      "hint": "Die Gewichte, die am Gerät aufgedruckt sind. Vorschläge für Übungen mit diesem Gerät verwenden dann nur diese Gewichte.",
+      "unitKg": "kg",
+      "unitLb": "lb",
+      "from": "Von",
+      "step": "Schritt",
+      "to": "Bis",
+      "rangeFieldLabel": "Bereich {{number}}: {{field}}",
+      "removeRange": "Bereich {{number}} entfernen",
+      "addRange": "Bereich hinzufügen",
+      "addOns": "Zusatzgewichte",
+      "addOnsHint": "Kleine Gewichte, die du bei jeder Stufe zusätzlich auflegen kannst, z. B. eine 2,5-kg-Scheibe.",
+      "addOnLabel": "Zusatzgewicht {{number}}",
+      "removeAddOn": "Zusatzgewicht {{number}} entfernen",
+      "addAddOn": "Zusatzgewicht hinzufügen",
+      "issueIncomplete": "Gib für jeden Bereich Von, Schritt und Bis an (ein einzelnes Gewicht braucht keinen Schritt).",
+      "issueRangeOrder": "Ein Bereich kann nicht unter seinem Startwert enden.",
+      "issueRangeEnd": "Bereich {{number}} endet nicht auf einer seiner Stufen. Lass ihn bei {{below}} oder {{above}} {{unit}} enden. Für Gewichte darüber lege einen weiteren Bereich an.",
+      "issueRangeOverlap": "Die Bereiche {{first}} und {{second}} überschneiden sich. Jeder Bereich muss über dem Ende des vorherigen beginnen.",
+      "issueTooMany": "Das sind mehr Stufen, als ein Stapel haben kann. Prüfe den Schritt.",
+      "issueInvalid": "Gib jedes Gewicht als Zahl über 0 ein.",
+      "preview_one": "{{weights}} {{unit}} · {{count}} Gewicht",
+      "preview_other": "{{weights}} {{unit}} · {{count}} Gewichte"
+    }
   },
   "dailyScores": {
     "title": "Tageswerte",
@@ -13070,5 +13143,58 @@
       "gym": "Fitnessstudio",
       "home": "Zu Hause"
     }
+  },
+  "cycleImport": {
+    "ambiguousDates": "Diese Daten könnten auch im Format {{format}} sein. Prüfe die Vorschau.",
+    "bodySigns": "Ausfluss und Libido: {{count}}",
+    "changeColumns": "Spalten auswählen",
+    "chooseFile": "Datei (Flo-.json oder .csv)",
+    "done": "Import abgeschlossen",
+    "doneSummary": "Hinzugefügt: {{flowDays}} Tage mit Blutung, {{symptoms}} Symptome, {{moods}} Stimmungen, {{tests}} Tests, {{bodySigns}} Einträge zu Ausfluss oder Libido und {{notes}} Notizen.",
+    "downloadTemplate": "CSV-Vorlage herunterladen",
+    "failed": "Der Import wurde nicht abgeschlossen. Prüfe deinen Zyklusverlauf und versuche es dann erneut: Ein doppelter Import fügt nichts hinzu.",
+    "field": {
+      "date": "Pflichtfeld. Der Tag im oben gewählten Datumsformat.",
+      "flow": "„spotting“, „light“, „medium“ oder „heavy“. „yes“ bedeutet „medium“.",
+      "intercourse": "„protected“, „unprotected“ oder „yes“.",
+      "moods": "Namen wie „happy“ oder „sad“, getrennt durch ;",
+      "notes": "Beliebiger Text.",
+      "ovulation_test": "„negative“, „low“, „high“ oder „peak“.",
+      "pregnancy_test": "„negative“, „faint“ oder „positive“.",
+      "symptoms": "Namen wie „cramps“ oder „headache“, getrennt durch ;"
+    },
+    "flowDays": "Tage mit Blutung: {{count}}",
+    "import_one": "{{count}} Tag importieren",
+    "import_other": "{{count}} Tage importieren",
+    "intro": "Übernimm deinen Periodenverlauf aus einer anderen App. Wähle die JSON-Datei, die Flo dir schickt, wenn du deine Daten anforderst (vorher entpacken), oder eine CSV-Datei; bei dieser kannst du Spalten und Datumsformat auswählen. Bereits Eingetragenes wird nicht verändert.",
+    "keepUnmatched": "Diese in der Notiz des jeweiligen Tages behalten",
+    "keptExisting_one": "{{count}} Wert war bereits eingetragen und wurde beibehalten.",
+    "keptExisting_other": "{{count}} Werte waren bereits eingetragen und wurden beibehalten.",
+    "moods": "Tage mit Stimmung: {{count}}",
+    "needDateColumn": "Wähle die Spalte aus, die das Datum enthält.",
+    "noDays": "Es konnten keine Tage gelesen werden. Prüfe das Datumsformat und die Spalten.",
+    "otherColumns": "Weitere Spalten. Angehakte werden in der Notiz des jeweiligen Tages behalten.",
+    "periods": "Perioden: {{count}}",
+    "previewCsv": "CSV-Datei",
+    "previewFlo": "Flo-Export",
+    "range_one": "{{count}} Tag, {{from}} bis {{to}}",
+    "range_other": "{{count}} Tage, {{from}} bis {{to}}",
+    "skip": {
+      "badDate": "Einträge mit unlesbarem Datum",
+      "futureDate": "Tage in der Zukunft",
+      "noCategory": "Einträge ohne Typ",
+      "periodBadStart": "Perioden mit unlesbarem Startdatum",
+      "periodEndsBeforeStart": "Perioden, die vor ihrem Beginn enden",
+      "periodTooLong": "Perioden länger als 15 Tage (nur die ersten 15 Tage werden importiert)"
+    },
+    "skippedItem": "{{reason}}: {{count}}",
+    "skippedTitle": "Ausgelassen",
+    "symptoms": "Symptome: {{count}}",
+    "tests": "Ovulations- und Schwangerschaftstests: {{count}}",
+    "tooLarge": "Diese Datei ist zu groß für einen einzigen Import (höchstens 10.000 Tage und 50.000 Symptome). Teile sie auf und importiere die Teile einzeln.",
+    "unmatchedItem": "{{name}} × {{count}}",
+    "unmatchedMore": "und {{count}} weitere",
+    "unmatchedTitle": "In der Datei erfasst, aber in SparkyFitness nicht vorhanden",
+    "unreadable": "{{file}} ist kein Flo-Export und keine CSV-Datei, oder sie enthält nichts zum Importieren."
   }
 }
