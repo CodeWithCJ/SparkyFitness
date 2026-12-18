@@ -249,8 +249,6 @@ const ActivityMetricChart: React.FC<ActivityMetricChartProps> = ({
           series.zoneBands &&
           series.zoneBands.length > 0 &&
           !series.inverted ? (
-            // Per run of readings, as below: a lone reading is a dot, and the
-            // zone guides are drawn once, with the first run.
             readingRuns(points[key]).map((run, index) => (
               <HeartRateZoneLine
                 key={index}
@@ -265,8 +263,9 @@ const ActivityMetricChart: React.FC<ActivityMetricChartProps> = ({
               />
             ))
           ) : (
-            // One mark per run of readings: a lone reading between two gaps is
-            // a dot, not a line the chart would drop.
+            // One mark per run of readings (zone-coloured above, with the zone
+            // guides drawn once): a lone reading between two gaps is a dot, not
+            // a line the chart would drop.
             readingRuns(points[key]).map((run, index) => (
               <LineSeriesMark
                 key={index}
