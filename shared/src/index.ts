@@ -418,6 +418,8 @@ export * from './ai/modelFamilies.ts';
 export * from './schemas/api/FitnessFatigue.api.zod.ts';
 export * from './schemas/api/DailyScores.api.zod.ts';
 export * from './utils/fitnessFatigue.ts';
+export * from './utils/trainingStatus.ts';
+export * from './utils/powerCurve.ts';
 export * from './utils/readiness.ts';
 export * from './utils/dailyStrain.ts';
 export * from './utils/sleepScore.ts';

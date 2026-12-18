@@ -3037,7 +3037,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Połączony posiłek",
-    "linkedMealWebEdit": "Ten składnik należący do połączonego posiłku można edytować w aplikacji internetowej.",
     "editTitle": "Edytuj posiłek",
     "createTitle": "Utwórz posiłek",
     "loading": "Wczytywanie posiłku…",
@@ -7560,9 +7559,6 @@
     "primary": "Główny pojemnik",
     "hydrationFactor": "Współczynnik nawodnienia",
     "hydrationFactorHint": "Skaluje tylko zaliczanie wody: 1 dla wody, około 0,9 dla kawy lub herbaty, 0 dla napoju, który w ogóle nie powinien być liczony jako woda. Kalorie, kofeina i alkohol zawsze liczą się w całości.",
-    "linkedFood": "Powiązany produkt",
-    "selectFood": "Wybierz produkt (opcjonalnie)",
-    "unlinkFood": "Odłącz produkt",
     "linkedMealType": "Typ posiłku",
     "noMealType": "Brak (użyj pory dnia)",
     "delete": "Usuń pojemnik",

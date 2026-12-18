@@ -19,6 +19,13 @@
       "actionPrompt": "Clique no link a seguir para entrar:",
       "expiry": "Este link expira em {{expiresInMinutes}} minutos e só pode ser usado uma vez.",
       "ignoreNotice": "Se você não pediu isto, ignore este e-mail."
+    },
+    "emailVerification": {
+      "subject": "Verifique seu endereço de e-mail do SparkyFitness",
+      "intro": "Verifique o endereço de e-mail da sua conta do SparkyFitness.",
+      "actionPrompt": "Clique no link abaixo para verificar seu endereço de e-mail:",
+      "expiry": "Este link expira em {{expiresInMinutes}} minutos.",
+      "ignoreNotice": "Se você não criou uma conta, pode ignorar este e-mail com segurança."
     }
   }
 }
