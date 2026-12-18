@@ -131,6 +131,29 @@ describe('buildActivityStreams', () => {
     expect(available).toEqual(['pace']);
   });
 
+  it('derives no speed until the track covers the smoothing window', () => {
+    // 10 m in the first second would read as 10 m/s without a minimum window.
+    const track: ActivityTrackSample[] = Array.from({ length: 40 }, (_, i) => ({
+      t: at(i),
+      lat: 51 + (i === 0 ? 0 : 0.0001 + (i - 1) * 0.00003),
+      lon: 0,
+    }));
+    const { points } = buildActivityStreams(track);
+    expect(points.slice(0, 30).every((p) => p.speed === null)).toBe(true);
+    expect(points[35]?.speed).not.toBeNull();
+  });
+
+  it('keeps the rows within maxPoints when the track has stops', () => {
+    const track: ActivityTrackSample[] = [];
+    for (let block = 0; block < 5; block++) {
+      for (let i = 0; i < 400; i++) {
+        track.push({ t: at(block * 1000 + i), hr: 140 });
+      }
+    }
+    const { points } = buildActivityStreams(track, { maxPoints: 100 });
+    expect(points.length).toBeLessThanOrEqual(100);
+  });
+
   it('leaves out a flat track, all-zero cadence and power', () => {
     const { available } = buildActivityStreams(
       steadyRun(60, { alt: 12, cad: 0, power: 0 })

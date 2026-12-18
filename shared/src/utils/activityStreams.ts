@@ -181,7 +181,8 @@ function fillSpeed(samples: ParsedSample[]): void {
     }
     const from = samples[anchor] as ParsedSample;
     const seconds = (sample.t - from.t) / 1000;
-    if (from.meters == null || seconds <= 0) continue;
+    // Too short a window turns a GPS jitter into a sprint.
+    if (from.meters == null || seconds < SPEED_WINDOW_SECONDS) continue;
     // Across a stop the window would average moving and standing time.
     if (seconds > PAUSE_GAP_SECONDS + SPEED_WINDOW_SECONDS) continue;
     const meters = sample.meters - from.meters;
@@ -279,8 +280,19 @@ export function buildActivityStreams(
 
   const start = first.t;
   const durationSeconds = (lastSample.t - start) / 1000;
+  // Each stop adds a break point and can split a bucket in two, so the
+  // buckets leave room for them and the rows stay within `maxPoints`.
+  let pauses = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const gap =
+      (samples[i] as ParsedSample).t - (samples[i - 1] as ParsedSample).t;
+    if (gap > PAUSE_GAP_SECONDS * 1000) pauses++;
+  }
+  const bucketCount = Math.max(1, maxPoints - 2 * pauses);
   const bucketMs =
-    samples.length > maxPoints ? (lastSample.t - start) / maxPoints : 0;
+    samples.length + pauses > maxPoints
+      ? (lastSample.t - start) / bucketCount
+      : 0;
 
   const points: ActivityStreamPoint[] = [];
   let bucket: ParsedSample[] = [];
@@ -303,7 +315,7 @@ export function buildActivityStreams(
     }
     const index =
       bucketMs > 0
-        ? Math.min(maxPoints - 1, Math.floor((sample.t - start) / bucketMs))
+        ? Math.min(bucketCount - 1, Math.floor((sample.t - start) / bucketMs))
         : -2;
     if (index !== bucketIndex || bucketMs === 0) {
       flush();
