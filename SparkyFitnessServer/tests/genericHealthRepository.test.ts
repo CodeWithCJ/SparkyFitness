@@ -874,6 +874,8 @@ describe('getWalkingStepsByDay', () => {
     // One provider per day, workout samples out, the cadence test in SQL.
     expect(sql).toContain("metric = 'steps'");
     expect(sql).toContain("s->>'ex' IS NULL");
+    expect(sql).toContain('LIMIT 5000');
+    expect(sql).toContain("(s->>'seconds')::float8 <= 3600");
     expect(sql).toContain('DISTINCT ON (day)');
     expect(sql).toContain('i.steps * 60 >= $4 * i.seconds');
     expect(days).toEqual([
