@@ -63,6 +63,12 @@ export interface ActivityStreamPoint {
   /** Position at the end of the point's time span, for a marker on the route. */
   lat: number | null;
   lon: number | null;
+  /**
+   * Seconds of recording one averaged chart bucket stands for; absent on a
+   * point that is a single raw sample. Buckets are timestamped at their
+   * centres, so effort measures add one width to the span the points cover.
+   */
+  bucketSeconds?: number;
 }
 
 export interface ActivityStreams {
@@ -381,7 +387,10 @@ export function buildActivityStreams(
       (buckets[index] as ParsedSample[]).push(sample);
     }
     for (const bucket of buckets) {
-      if (bucket.length > 0) points.push(averageBucket(bucket, start));
+      if (bucket.length === 0) continue;
+      const point = averageBucket(bucket, start);
+      point.bucketSeconds = bucketMs / 1000;
+      points.push(point);
     }
   });
 

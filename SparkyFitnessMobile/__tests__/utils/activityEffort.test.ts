@@ -153,6 +153,13 @@ describe('heartRateDrift', () => {
     expect(drift?.percent).toBeCloseTo(4.76, 1);
   });
 
+  it('counts the recorded span of raw samples, not an extra interval', () => {
+    const every60 = (last: number) =>
+      Array.from({ length: last / 60 + 1 }, (_, i) => point(i * 60));
+    expect(heartRateDrift(every60(1140), speed)).toBeNull();
+    expect(heartRateDrift(every60(1200), speed)).not.toBeNull();
+  });
+
   it('does not count the interval around a stop separator', () => {
     // 21 readings 120 s apart, each pair split by an empty stop point.
     const points: ActivityStreamPoint[] = [];

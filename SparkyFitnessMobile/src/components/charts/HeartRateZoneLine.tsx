@@ -46,17 +46,19 @@ const HeartRateZoneLine: React.FC<HeartRateZoneLineProps> = ({
   rangePoints = points,
   ...lineProps
 }) => {
+  // A lone reading takes its own zone's color, not the series' gradient's.
+  const colorPoints = points.length < 2 ? points : rangePoints;
   const range = useMemo(() => {
     let min = Infinity;
     let max = -Infinity;
-    rangePoints.forEach((point) => {
+    colorPoints.forEach((point) => {
       const value = point.yValue;
       if (typeof value !== 'number' || !Number.isFinite(value)) return;
       if (value < min) min = value;
       if (value > max) max = value;
     });
     return Number.isFinite(min) ? { min, max } : null;
-  }, [rangePoints]);
+  }, [colorPoints]);
 
   const stops = useMemo(
     () => (range ? zoneGradientStops(range.min, range.max, bands) : []),

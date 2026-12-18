@@ -133,10 +133,10 @@ function timeWeighted(
   read: (point: ActivityStreamPoint) => number | null,
   from = 0,
   to = points.length
-): { mean: number; seconds: number; intervals: number } | null {
+): { mean: number; seconds: number; bucketSeconds: number } | null {
   let sum = 0;
   let seconds = 0;
-  let intervals = 0;
+  let bucketSeconds = 0;
   for (let i = Math.max(1, from); i < to; i++) {
     const value = read(points[i] as ActivityStreamPoint);
     if (value == null) continue;
@@ -144,9 +144,9 @@ function timeWeighted(
     if (step == null) continue;
     sum += value * step;
     seconds += step;
-    intervals++;
+    bucketSeconds = (points[i] as ActivityStreamPoint).bucketSeconds ?? 0;
   }
-  return seconds > 0 ? { mean: sum / seconds, seconds, intervals } : null;
+  return seconds > 0 ? { mean: sum / seconds, seconds, bucketSeconds } : null;
 }
 
 /**
@@ -211,11 +211,8 @@ export function heartRateDrift(
   };
   const total = timeWeighted(points, both);
   // Averaged chart buckets are timestamped at their centres, so the span they
-  // cover is one interval wider than the sum of the gaps between them.
-  if (
-    !total ||
-    total.seconds + total.seconds / total.intervals < MIN_DRIFT_SECONDS
-  ) {
+  // cover is one bucket wider than the gaps between them; raw samples add 0.
+  if (!total || total.seconds + total.bucketSeconds < MIN_DRIFT_SECONDS) {
     return null;
   }
 
