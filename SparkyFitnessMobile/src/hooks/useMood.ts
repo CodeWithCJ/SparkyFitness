@@ -29,6 +29,7 @@ import { addDays, getTodayDate, normalizeDate } from '../utils/dateUtils';
 import { RANGE_DAYS, type HealthTrendDateRange } from '../types/healthTrends';
 import {
   customMoodsQueryKey,
+  customReportDataQueryKeyRoot,
   cycleCorrelationsQueryKey,
   moodCheckinsQueryKey,
   moodCheckinsSupportQueryKey,
@@ -171,6 +172,10 @@ const serverProbeKeys = [
  * still starts over.
  */
 function invalidateMoodEntries(queryClient: QueryClient) {
+  // Pinned custom charts can plot mood.
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   return queryClient.invalidateQueries({
     queryKey: moodEntriesRootQueryKey,
     predicate: (query) =>

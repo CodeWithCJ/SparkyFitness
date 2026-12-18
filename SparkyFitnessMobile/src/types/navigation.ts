@@ -358,6 +358,8 @@ export type RootStackParamList = {
   MoodReport: undefined;
   HeartRateReport: undefined;
   CompareReport: undefined;
+  CustomReports: undefined;
+  CustomReportEdit: { reportId?: string } | undefined;
   CardioSession: {
     session: ExerciseActivityQueryItem;
     distanceUnit: 'km' | 'miles';

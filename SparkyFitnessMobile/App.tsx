@@ -188,6 +188,8 @@ import {
   SafeMoodReport,
   SafeHeartRateReport,
   SafeCompareReport,
+  SafeCustomReports,
+  SafeCustomReportEdit,
   SafeHydrationReport,
   SafeOralCareReport,
   SafeSubstancesReport,
@@ -1177,6 +1179,16 @@ function AppContent() {
             name="CompareReport"
             component={SafeCompareReport}
             options={createStackScreenOptions(t('screens.compareReport', { defaultValue: 'Compare' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="CustomReports"
+            component={SafeCustomReports}
+            options={createStackScreenOptions(t('screens.customReports', { defaultValue: 'Custom charts' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="CustomReportEdit"
+            component={SafeCustomReportEdit}
+            options={createStackScreenOptions(t('customReports.edit.editTitle', { defaultValue: 'Edit report' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="HydrationReport"

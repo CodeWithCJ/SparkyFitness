@@ -75,6 +75,15 @@ jest.mock('../../src/hooks/useRunEstimates', () => ({
   }),
 }));
 const mockFitnessFatigue = jest.fn();
+const mockWatchSummary = jest.fn();
+jest.mock('../../src/hooks/useWatchTraining', () => ({
+  useWatchTraining: (enabled: boolean) => ({
+    summary: enabled ? mockWatchSummary() : null,
+    isLoading: false,
+    isError: false,
+  }),
+}));
+
 jest.mock('../../src/hooks/useFitnessFatigue', () => ({
   useFitnessFatigue: () => ({
     data: mockFitnessFatigue(),
@@ -297,6 +306,7 @@ describe('ExerciseStatisticsScreen', () => {
     mockFitnessFatigue.mockReturnValue(undefined);
     mockVo2Max.mockReturnValue([]);
     mockPowerCurve.mockReturnValue(undefined);
+    mockWatchSummary.mockReturnValue(null);
     mockGender = null;
     mockUseCardioSessions.mockReturnValue(cardioResult());
     mockUseMobilitySessions.mockReturnValue(mobilityResult());
@@ -343,7 +353,7 @@ describe('ExerciseStatisticsScreen', () => {
 
     fireEvent.press(screen.getAllByTestId('muscle-figure-abdominals')[0]);
     expect(screen.queryByText('Tap a muscle')).toBeNull();
-    expect(screen.getByText(' · 5 sets')).toBeTruthy();
+    expect(screen.getByText(' Â· 5 sets')).toBeTruthy();
 
     fireEvent.press(screen.getAllByTestId('muscle-figure-abdominals')[0]);
     expect(screen.getByText('Tap a muscle')).toBeTruthy();
@@ -356,7 +366,7 @@ describe('ExerciseStatisticsScreen', () => {
     expect(row.props.accessibilityState).toMatchObject({ selected: false });
 
     fireEvent.press(row);
-    expect(screen.getByText(' · 5 sets')).toBeTruthy();
+    expect(screen.getByText(' Â· 5 sets')).toBeTruthy();
     expect(
       screen.getByTestId('muscle-row-abdominals').props.accessibilityState
     ).toMatchObject({ selected: true });
@@ -385,14 +395,14 @@ describe('ExerciseStatisticsScreen', () => {
     expect(screen.getByTestId('muscle-figure-male-body')).toBeTruthy();
 
     fireEvent.press(screen.getAllByTestId('muscle-figure-abdominals')[0]);
-    expect(screen.getByText(' · 5 sets')).toBeTruthy();
+    expect(screen.getByText(' Â· 5 sets')).toBeTruthy();
 
     fireEvent.press(screen.getByText('Female'));
     expect(screen.getByTestId('muscle-figure-female-body')).toBeTruthy();
     // The pick belongs to the figure it was made on.
     expect(screen.getByText('Tap a muscle')).toBeTruthy();
     fireEvent.press(screen.getAllByTestId('muscle-figure-abdominals')[0]);
-    expect(screen.getByText(' · 5 sets')).toBeTruthy();
+    expect(screen.getByText(' Â· 5 sets')).toBeTruthy();
   });
 
   it('opens one extra analysis section at a time', () => {
@@ -571,7 +581,7 @@ describe('ExerciseStatisticsScreen', () => {
     fireEvent.press(screen.getByText('Cardio'));
     expect(mockUsePaceZones).toHaveBeenLastCalledWith(true);
     expect(screen.getByText('Pace zones')).toBeTruthy();
-    expect(screen.getByText('5:45 – 6:45 /km')).toBeTruthy();
+    expect(screen.getByText('5:45 â€“ 6:45 /km')).toBeTruthy();
   });
 
   it('shows running form across the runs that have it', () => {
@@ -838,6 +848,25 @@ describe('ExerciseStatisticsScreen', () => {
   it('has no training status without training history', () => {
     const screen = render(<ExerciseStatisticsScreen {...props} />);
     expect(screen.queryByTestId('training-status-card')).toBeNull();
+  });
+
+  it("shows the watch's own training figures with the load cards", () => {
+    mockWatchSummary.mockReturnValue({
+      recoveryHours: 18,
+      enduranceScore: { value: 6120, day: '2026-10-07', change: 85 },
+      hillScore: null,
+      intensityMinutes: 96,
+      intensityDays: 5,
+    });
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    expect(screen.getByText('From your watch')).toBeTruthy();
+    expect(screen.getByText('18 h')).toBeTruthy();
+    expect(screen.getByText('Up 85 in 4 weeks')).toBeTruthy();
+  });
+
+  it('has no watch card for an account without those figures', () => {
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    expect(screen.queryByTestId('watch-training-card')).toBeNull();
   });
 
   it('keeps showing cached stats when a refetch fails', () => {

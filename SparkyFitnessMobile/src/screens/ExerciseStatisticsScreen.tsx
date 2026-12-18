@@ -47,12 +47,14 @@ import FitnessFatigueCard from '../components/exerciseStats/FitnessFatigueCard';
 import SportLoadCard from '../components/exerciseStats/SportLoadCard';
 import PowerCurveCard from '../components/exerciseStats/PowerCurveCard';
 import TrainingStatusCard from '../components/exerciseStats/TrainingStatusCard';
+import WatchTrainingCard from '../components/exerciseStats/WatchTrainingCard';
 import { useTrainingCalendar } from '../hooks/useTrainingCalendar';
 import { sportLoadRange } from '../utils/trainingCalendar';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useRunEstimates } from '../hooks/useRunEstimates';
 import { usePowerCurve } from '../hooks/usePowerCurve';
 import { useVo2MaxRange } from '../hooks/useVo2MaxRange';
+import { useWatchTraining } from '../hooks/useWatchTraining';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
 import MuscleFigure, {
   MUSCLE_HEAT_COLORS,
@@ -181,6 +183,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
         : null,
     [fitnessFatigue.data, vo2Max.vo2MaxData]
   );
+  const watchTraining = useWatchTraining(isSectionShown('exercise.load'));
   const sportRange = sportLoadRange(getTodayDate());
   const sportLoad = useTrainingCalendar(sportRange.start, sportRange.end);
   const cardio = useCardioSessions(range, view === 'cardio', customRange);
@@ -258,6 +261,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
         isLoading={fitnessFatigue.isLoading}
         isError={fitnessFatigue.isError}
       />
+      <WatchTrainingCard summary={watchTraining.summary} />
       <SportLoadCard
         data={sportLoad.data}
         isLoading={sportLoad.isLoading}
@@ -644,7 +648,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
                     {muscleLabel(t, pickedMuscle)}
                   </Text>
                   <Text className="text-text-secondary">
-                    {' · '}
+                    {' Â· '}
                     {setsLabel(setsForMuscleKey(pickedMuscle, setsByMuscle))}
                   </Text>
                 </Text>

@@ -111,6 +111,12 @@ const DELIBERATE_OMISSIONS: Omission[] = [
       'Lists lab marker keys, where `iron` is the blood iron test and the key and its translation key are the two sites; there are no nutrient columns here.',
   },
   {
+    file: /^constants\/customReportMetrics\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      'Labels the metrics a custom report can plot, where `iron` is one metric and the key and its translation key are the two sites; these are report metric keys, not nutrient columns.',
+  },
+  {
     file: /^constants\/nutrients\.ts$/,
     columns: TRACKED_COLUMNS,
     reason:
