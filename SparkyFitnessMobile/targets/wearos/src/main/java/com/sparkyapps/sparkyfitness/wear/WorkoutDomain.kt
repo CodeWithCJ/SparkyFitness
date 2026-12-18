@@ -86,6 +86,10 @@ fun setValueWheel(field: String, lbs: Boolean, bodyweight: Boolean): WheelRange 
   else -> WheelRange(0.0, 200.0, 1.0)
 }
 
+/** Whether the keypad keeps a typed 0: a carry distance, or a bodyweight set's weight (body weight alone). */
+fun setValueAllowsZero(field: String, bodyweight: Boolean): Boolean =
+  field == "distance" || (field == "weight" && bodyweight)
+
 /** A set's weight to 0.01 of the display unit: below zero only as a bodyweight set's assistance. */
 fun clampSetWeight(value: Double, bodyweight: Boolean): Double =
   ((if (bodyweight) value else max(0.0, value)) * 100.0).roundToInt() / 100.0

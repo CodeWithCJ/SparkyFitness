@@ -484,7 +484,7 @@ fun NewActiveWorkoutView(
         format = setValueFormat(field, currentStep.bodyweight),
         allowDecimal = field != "reps",
         allowNegative = field == "weight" && currentStep.bodyweight,
-        allowZero = field == "weight" && currentStep.bodyweight,
+        allowZero = setValueAllowsZero(field, currentStep.bodyweight),
         startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
         onConfirm = { entered ->
           when (field) {
@@ -2575,7 +2575,7 @@ private fun EditPreviousSetOverlay(
       format = setValueFormat(field, step.bodyweight),
       allowDecimal = field != "reps",
       allowNegative = field == "weight" && step.bodyweight,
-      allowZero = field == "weight" && step.bodyweight,
+      allowZero = setValueAllowsZero(field, step.bodyweight),
       startWithKeypad = keypadFirst,
       onConfirm = { entered ->
         if (draftSetId != step.setId) {

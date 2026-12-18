@@ -776,7 +776,7 @@ private fun ActiveWorkoutView(
       format = setValueFormat(mode, bodyweight),
       allowDecimal = mode != "reps",
       allowNegative = mode == "weight" && bodyweight,
-      allowZero = mode == "weight" && bodyweight,
+      allowZero = setValueAllowsZero(mode, bodyweight),
       startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
       onConfirm = { v ->
         if (editedStep?.setId == openedSetId) {

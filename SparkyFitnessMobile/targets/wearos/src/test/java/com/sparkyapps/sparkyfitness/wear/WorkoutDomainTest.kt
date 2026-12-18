@@ -760,6 +760,14 @@ class WorkoutDomainTest {
     }
 
     @Test
+    fun `the keypad keeps a typed zero only for a carry distance or a bodyweight weight`() {
+        assertTrue(setValueAllowsZero("distance", bodyweight = false))
+        assertTrue(setValueAllowsZero("weight", bodyweight = true))
+        assertFalse(setValueAllowsZero("weight", bodyweight = false))
+        assertFalse(setValueAllowsZero("reps", bodyweight = true))
+    }
+
+    @Test
     fun `wheel options land on whole steps without float dust`() {
         val treadmill = WheelRange(0.05, 100.0, 0.05)
         assertEquals(2000, treadmill.count)
