@@ -249,32 +249,33 @@ const ActivityMetricChart: React.FC<ActivityMetricChartProps> = ({
           series.zoneBands &&
           series.zoneBands.length > 0 &&
           !series.inverted ? (
-            readingRuns(points[key]).map((run, index) => (
-              <HeartRateZoneLine
-                key={index}
-                points={run}
-                rangePoints={points[key]}
-                bands={series.zoneBands ?? []}
-                chartBounds={chartBounds}
-                yScale={yScale}
-                showZoneLines={index === 0}
-                strokeWidth={2}
-                curveType="linear"
-              />
-            ))
+            <>
+              {readingRuns(points[key]).map((run, index) => (
+                <HeartRateZoneLine
+                  key={index}
+                  points={run}
+                  rangePoints={points[key]}
+                  bands={series.zoneBands ?? []}
+                  chartBounds={chartBounds}
+                  yScale={yScale}
+                  showZoneLines={index === 0}
+                  strokeWidth={2}
+                  curveType="linear"
+                />
+              ))}
+            </>
           ) : (
-            // One mark per run of readings (zone-coloured above, with the zone
-            // guides drawn once): a lone reading between two gaps is a dot, not
-            // a line the chart would drop.
-            readingRuns(points[key]).map((run, index) => (
-              <LineSeriesMark
-                key={index}
-                points={run}
-                color={series.color}
-                strokeWidth={2}
-                curveType="linear"
-              />
-            ))
+            <>
+              {readingRuns(points[key]).map((run, index) => (
+                <LineSeriesMark
+                  key={index}
+                  points={run}
+                  color={series.color}
+                  strokeWidth={2}
+                  curveType="linear"
+                />
+              ))}
+            </>
           )}
         </React.Fragment>
       ));
