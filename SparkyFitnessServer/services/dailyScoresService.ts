@@ -363,7 +363,8 @@ async function getStrainRange(
       allDayLoad: allDay.heartRateLoad,
       walkingLoad: allDay.walkingLoad,
       history,
-      hasData: sessionDays.has(day) || heartRate.length >= 2 || steps.length > 0,
+      hasData:
+        sessionDays.has(day) || heartRate.length >= 2 || steps.length > 0,
       effortAssumed: effortAssumedDays.has(day),
       briskWalkingMinutes: allDay.briskWalkingMinutes,
       lightWalkingMinutes: allDay.lightWalkingMinutes,

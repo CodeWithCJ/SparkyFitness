@@ -336,7 +336,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
           <Text className="text-sm text-text-secondary mt-1">
             {t('dailyScores.dialogHint', {
               defaultValue:
-                "A closer look at what contributed. Every score is relative to your own recent history.",
+                'A closer look at what contributed. Every score is relative to your own recent history.',
             })}
           </Text>
         </View>
