@@ -5511,6 +5511,8 @@ CREATE TABLE public.sleep_entries (
     record_timezone text,
     record_utc_offset_minutes integer,
     sparky_sleep_score numeric(5,2),
+    device_details jsonb,
+    overnight_series jsonb,
     CONSTRAINT sleep_entries_sparky_sleep_score_check CHECK (((sparky_sleep_score IS NULL) OR ((sparky_sleep_score >= (0)::numeric) AND (sparky_sleep_score <= (100)::numeric))))
 );
 
@@ -5527,6 +5529,20 @@ COMMENT ON COLUMN public.sleep_entries.record_timezone IS 'IANA timezone the ent
 --
 
 COMMENT ON COLUMN public.sleep_entries.record_utc_offset_minutes IS 'UTC offset in minutes at recording time (e.g. -300). Used when record_timezone is absent; NULL when the source provided no zone information.';
+
+
+--
+-- Name: COLUMN sleep_entries.device_details; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.sleep_entries.device_details IS 'The device''s own sleep details: score breakdown and feedback, sleep need, nap seconds, breathing disruption severity, skin temperature deviation. Shape: SleepDeviceDetails in shared/src/schemas/api/SleepNight.api.zod.ts.';
+
+
+--
+-- Name: COLUMN sleep_entries.overnight_series; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.sleep_entries.overnight_series IS 'Overnight series the device reported that no health metric sample carries: movement, restless moments, breathing rate, SpO2, breathing disruptions. Shape: SleepOvernightSeries in shared/src/schemas/api/SleepNight.api.zod.ts.';
 
 
 --
