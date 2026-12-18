@@ -180,6 +180,15 @@ describe('buildActivityStreams', () => {
     expect(
       buildActivityStreams(track, { maxPoints: 4 }).points.length
     ).toBeLessThanOrEqual(4);
+    expect(
+      buildActivityStreams(
+        [
+          { t: at(0), hr: 120 },
+          { t: at(61), hr: 121 },
+        ],
+        { maxPoints: 2 }
+      ).points.length
+    ).toBeLessThanOrEqual(2);
     const sparse = Array.from({ length: 301 }, (_, i) => ({
       t: at(i * 61),
       hr: 130,
