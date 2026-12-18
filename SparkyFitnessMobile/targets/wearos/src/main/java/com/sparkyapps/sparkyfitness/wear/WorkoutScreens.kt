@@ -782,7 +782,8 @@ private fun ActiveWorkoutView(
       allowZero = setValueAllowsZero(mode, bodyweight),
       startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
       onConfirm = { v ->
-        if (shown == opened) {
+        // setDraftWeight converts with the live unit, so also drop a tap from before a switch not yet drawn.
+        if (shown == opened && workoutStore.weightUnit == opened.second) {
           when (mode) {
             "reps" -> workoutStore.setDraftReps(v.roundToInt())
             "distance" -> editedStep?.let { workoutStore.setValue(it.setId, distanceKm = v / carryFactor, notifyPhone = true) }
