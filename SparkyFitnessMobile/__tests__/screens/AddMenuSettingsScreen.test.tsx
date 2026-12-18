@@ -325,6 +325,55 @@ describe('AddMenuSettingsScreen', () => {
         1
       );
     });
+
+    test('leave out Symptoms & Health while symptoms is off (#3487)', () => {
+      Object.assign(mockCycle, { enabled: true });
+      renderScreen();
+      expect(screen.getByTestId('add-menu-row-symptoms')).toBeTruthy();
+      expect(screen.queryByTestId('features-off-notice')).toBeNull();
+      screen.unmount();
+
+      const before = useAppPreferencesStore.getState();
+      mockFeaturesOff = new Set(['symptoms']);
+      renderScreen();
+      expect(screen.queryByTestId('add-menu-row-symptoms')).toBeNull();
+      expect(screen.queryByText('Symptoms & Health')).toBeNull();
+      expect(screen.getByTestId('add-menu-row-oralCare')).toBeTruthy();
+      expect(screen.getAllByText('Some features are turned off')).toHaveLength(
+        1
+      );
+      // Its place and switch are kept for when it comes back.
+      const after = useAppPreferencesStore.getState();
+      expect(after.addMenuOrder).toEqual(before.addMenuOrder);
+      expect(after.hiddenAddMenuItems).toEqual(before.hiddenAddMenuItems);
+      expect(after.hiddenAddMenuItems).not.toContain('symptoms');
+    });
+
+    test('leave the Symptoms & Health tile empty while symptoms is off, and do not offer it for one (#3487)', () => {
+      Object.assign(mockCycle, { enabled: true });
+      useAppPreferencesStore
+        .getState()
+        .setAddMenuCards(['symptoms', 'exercise', 'measurements', 'scanFood']);
+      mockFeaturesOff = new Set(['symptoms']);
+      renderScreen();
+
+      expect(
+        screen.getByTestId('add-menu-slot-0').props.accessibilityLabel
+      ).toBe('Tile 1: Empty');
+      expect(screen.getByTestId('add-menu-slot-0-empty')).toBeTruthy();
+      expect(useAppPreferencesStore.getState().addMenuCards[0]).toBe(
+        'symptoms'
+      );
+      const tilePickers = screen
+        .UNSAFE_getAllByType(BottomSheetPicker)
+        .filter((picker) => picker.props.title === 'Choose a tile');
+      expect(tilePickers).toHaveLength(4);
+      tilePickers.forEach((picker) =>
+        expect(
+          picker.props.options.map(({ value }: { value: string }) => value)
+        ).not.toContain('symptoms')
+      );
+    });
   });
 
   test('reset clears the style choices', () => {

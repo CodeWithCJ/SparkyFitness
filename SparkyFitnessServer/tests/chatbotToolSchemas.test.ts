@@ -477,6 +477,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'alcohol_g',
         'added_sugars',
         'custom_nutrients',
+        'goal_directions',
       ],
       actions: ['get_goals', 'set_goals', 'list_goal_timeline'],
     },

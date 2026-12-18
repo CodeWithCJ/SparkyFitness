@@ -1084,7 +1084,9 @@
     "immunizationAdd": "Add immunization",
     "immunizationEdit": "Edit immunization",
     "immunizationImport": "Import record",
-    "workoutSplits": "Workout programs"
+    "workoutSplits": "Workout programs",
+    "customReports": "Custom charts",
+    "runProgramBrowse": "All programs"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -3443,6 +3445,10 @@
     "immunizations": {
       "title": "Immunizations",
       "description": "Keep a record of the vaccines you have had, with dose, lot and next-due date."
+    },
+    "symptoms": {
+      "title": "Symptoms",
+      "description": "Log symptoms and episodes with their severity, triggers and what helped, and see them over time. While it is off, reminders about ongoing episodes stop and come back when you turn it on."
     }
   },
   "measurements": {
@@ -4164,6 +4170,10 @@
   "whatsNewPage": {
     "title": "What's New",
     "mockup": {
+      "customChartsTitle": "Weight and calories",
+      "customChartsBadge": "Dashboard",
+      "customChartsSeries": "2 series \u00b7 weekly",
+      "customChartsTrend": "Trend \u22120.3 kg/wk",
       "offlineBadge": "Offline",
       "offlineWaiting": "Waiting to upload",
       "offlineQueueItems": "1 workout, 2 foods, 1 drink",
@@ -4237,6 +4247,12 @@
       "logged": "Logged"
     },
     "features": {
+      "customCharts": {
+        "eyebrow": "CUSTOM CHARTS",
+        "headline": "Build your own charts",
+        "body": "Plot any metrics side by side, each with its own axis, chart type, colour, smoothing and trend line, or add a formula such as weight divided by calories. Create and edit them here or on the web, and pin up to three to your Dashboard health trends.",
+        "cta": "Open custom charts"
+      },
       "clientCertificate": {
         "eyebrow": "CLIENT CERTIFICATES",
         "headline": "Lock your server to your own devices",
@@ -8054,7 +8070,12 @@
     "moveUp": "Move up",
     "moveDown": "Move down",
     "stateShown": "Shown",
-    "stateHidden": "Hidden"
+    "stateHidden": "Hidden",
+    "customCharts": "Custom charts",
+    "moveEarlier": "Move {{name}} earlier",
+    "moveLater": "Move {{name}} later",
+    "customChartsHint": "Your custom charts, shown after the graphs above in the order pinned. Pin up to {{max}}.",
+    "customChartInactive": "Not shown: {{max}} other charts are already on the Dashboard."
   },
   "quickActions": {
     "scanFood": "Scan food",
@@ -8674,6 +8695,23 @@
       "setsTitle": "Sets per muscle",
       "noSets": "No sets logged this week or last.",
       "loadFailed": "Could not load your training consistency."
+    },
+    "watch": {
+      "title": "From your watch",
+      "subtitle": "Worked out by your Garmin watch and saved when it syncs. Vigorous minutes count twice towards intensity minutes.",
+      "recovery": "Recovery time",
+      "hours": "{{value}} h",
+      "recovered": "Recovered",
+      "recoveryDetail": "Until fully recovered, as of the last sync",
+      "recoveredDetail": "Ready for a hard session",
+      "endurance": "Endurance score",
+      "hill": "Hill score",
+      "intensity": "Intensity minutes",
+      "intensityDetail": "Last 7 days, goal {{goal}}",
+      "noChange": "No change in 4 weeks",
+      "noComparison": "Not enough history to compare",
+      "up": "Up {{value}} in 4 weeks",
+      "down": "Down {{value}} in 4 weeks"
     },
     "fitness": {
       "level": {
@@ -9943,7 +9981,9 @@
     "insightAthletic": "Your average resting heart rate is in the athletic range (<60 bpm), reflecting strong cardiovascular efficiency.",
     "insightNormal": "A typical healthy adult resting heart rate ranges from 60 to 100 bpm. Lower rates generally reflect higher cardiovascular fitness.",
     "oralCare": "Oral care",
-    "oralCareSubtitle": "Brushing against your goal, streaks and time"
+    "oralCareSubtitle": "Brushing against your goal, streaks and time",
+    "custom": "Custom charts",
+    "customSubtitle": "Charts you built on the web"
   },
   "nutritionReport": {
     "title": "Nutrition",
@@ -10639,6 +10679,17 @@
       "later": "Move my goal to {{date}}",
       "lower": "Plan a {{distance}} instead",
       "continue": "Continue anyway"
+    },
+    "browse": {
+      "open": "Browse all programs",
+      "openHint": "Look at any program week by week. Your plan stays as it is.",
+      "intro": "Look through any program, week by week. Nothing here changes the plan you are following.",
+      "current": "Current program",
+      "showWeeks": "Show every week",
+      "hideWeeks": "Hide the weeks",
+      "week": "Week {{week}}",
+      "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
+      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk"
     }
   },
   "speechVoice": {
@@ -11109,6 +11160,9 @@
     "rename": "Rename",
     "renameFailed": "Could not rename",
     "shareGpx": "Share as GPX",
+    "sendToGarmin": "Send to Garmin",
+    "sentToGarmin": "Sent to Garmin. In Garmin Connect, choose Send to Device for the course, then sync your watch.",
+    "sendToGarminFailed": "Could not send the route to Garmin",
     "shareFailed": "Could not share the route",
     "deleteTitle": "Delete this route?",
     "deleteMessage": "Recorded activities it was saved from are not affected.",
@@ -11260,12 +11314,172 @@
     "appleImported": "Apple Health zones filled in. Save to keep them.",
     "appleHint": "Fills in the zones from Apple Health as custom zones. Your max heart rate stays as it is, and an empty resting heart rate is filled in too. Save to keep them.",
     "appleFailed": "Apple Health didn't share five heart rate zones. Check that Health access is allowed, then try again.",
+    "garminImport": "Use Garmin zones",
+    "garminReading": "Reading Garmin Connect…",
+    "garminImported": "Garmin zones filled in. Save to keep them.",
+    "garminHint": "Fills in the zones, max heart rate and an empty resting heart rate from your Garmin account as custom zones. Save to keep them.",
+    "garminFailed": "Garmin Connect didn't share heart rate zones. Check that your Garmin account is linked and synced, then try again.",
     "errors": {
       "maxRange": "Max heart rate must be between {{min}} and {{max}} bpm.",
       "restingRange": "Resting heart rate must be between {{min}} and {{max}} bpm.",
       "needsResting": "Heart rate reserve zones need a resting heart rate.",
       "customFloors": "Each zone must start above the one before it, from 30 to 250 bpm.",
       "saveFailed": "Could not save. Check the values and try again."
+    }
+  },
+  "customReports": {
+    "title": "Custom charts",
+    "chartHint": "Press and hold the chart to see a day.",
+    "rightAxis": "(right)",
+    "perDay": "per day",
+    "perWeek": "per week",
+    "perMonth": "per month",
+    "units": {
+      "days": "days",
+      "sessions": "sessions",
+      "workouts": "workouts",
+      "episodes": "episodes",
+      "doses": "doses",
+      "floors": "floors",
+      "points": "points",
+      "count": "count",
+      "score": "score",
+      "severity": "severity",
+      "ratio": "ratio"
+    },
+    "low": "Low {{value}}",
+    "high": "High {{value}}",
+    "change": "Change {{value}}",
+    "trend": "Trend {{value}} {{per}}",
+    "serverTooOld": "Your server is too old for custom charts. Update it to use them here.",
+    "loadFailed": "Failed to load your custom charts.",
+    "empty": "No custom charts yet. Create one here, or in Reports → Custom on the web, and it shows up on both.",
+    "dataFailed": "Failed to load this chart.",
+    "noData": "Nothing recorded for this chart in this period.",
+    "summary": "Summary",
+    "pin": "Show on Dashboard",
+    "pinHint": "Adds this chart to your Health Trends. Up to {{max}}.",
+    "pinInactive": "Not shown: {{max}} other charts are already on the Dashboard.",
+    "new": "New report",
+    "edit": {
+      "chartLine": "Line",
+      "chartSmooth": "Smooth line",
+      "chartStep": "Steps",
+      "chartBar": "Bars",
+      "chartArea": "Area",
+      "chartScatter": "Dots",
+      "seriesTitle": "Series {{number}}",
+      "removeSeries": "Remove series",
+      "seriesLabel": "Label",
+      "metric": "Metric",
+      "formula": "Formula",
+      "formulaPlaceholder": "e.g. weight / 2.2",
+      "formulaHint": "Use a metric series by its id ({{id}}) or any metric by its name, like resting_heart_rate.",
+      "chartType": "Drawn as",
+      "axis": "Axis",
+      "axisLeft": "Left",
+      "axisRight": "Right",
+      "color": "Colour",
+      "colorOption": "Colour {{number}}",
+      "trend": "Show trend line",
+      "smoothing": "Smoothing",
+      "smoothingNone": "None",
+      "smoothingSma": "Moving average",
+      "smoothingEma": "Exponential average",
+      "smoothingPolynomial": "Curve fit",
+      "polyOrderOption": "Order {{order}}",
+      "polyOrder": "Curve order",
+      "smaWindow": "Average over the last {{min}} to {{max}} values (blank is {{default}}).",
+      "formulaNeedsMetric": "A formula must use at least one metric.",
+      "cannotSave": "This report cannot be saved.",
+      "formulaDefaultLabel": "Formula",
+      "saveFailed": "Failed to save report",
+      "checkForm": "Check the report",
+      "saved": "Report saved",
+      "deleteTitle": "Delete report",
+      "deleteMessage": "Delete this report everywhere? This cannot be undone.",
+      "deleted": "Report deleted",
+      "deleteFailed": "Failed to delete report",
+      "editTitle": "Edit report",
+      "createTitle": "New report",
+      "loading": "Loading report...",
+      "notFound": "This report no longer exists.",
+      "bucketDay": "Day",
+      "bucketWeek": "Week",
+      "bucketMonth": "Month",
+      "name": "Name",
+      "namePlaceholder": "e.g. Weight and calories",
+      "bucket": "Group values by",
+      "addMetric": "Add a metric",
+      "addFormula": "Add a formula",
+      "seriesLimit": "A report can have up to {{max}} series.",
+      "delete": "Delete report",
+      "editAction": "Edit"
+    },
+    "metrics": {
+      "expenditure": "Estimated expenditure",
+      "weight": "Weight",
+      "fiber": "Fibre",
+      "sugars": "Sugars",
+      "sodium": "Sodium",
+      "saturatedFat": "Saturated fat",
+      "polyunsaturatedFat": "Polyunsaturated Fat",
+      "monounsaturatedFat": "Monounsaturated Fat",
+      "transFat": "Trans Fat",
+      "cholesterol": "Cholesterol",
+      "potassium": "Potassium",
+      "calcium": "Calcium",
+      "iron": "Iron",
+      "vitaminA": "Vitamin A",
+      "vitaminC": "Vitamin C",
+      "water": "Water drunk",
+      "bodyFat": "Body fat",
+      "waist": "Waist",
+      "neck": "Neck",
+      "hips": "Hips",
+      "muscleMass": "Muscle Mass",
+      "boneMass": "Bone Mass",
+      "bodyWater": "Body water",
+      "bmr": "BMR",
+      "systolic": "Blood pressure (top number)",
+      "diastolic": "Blood pressure (bottom number)",
+      "bloodGlucose": "Blood glucose",
+      "bodyTemperature": "Body temperature",
+      "fastingHours": "Fasting duration",
+      "stressLevel": "Stress Level",
+      "maxStressLevel": "Peak stress level",
+      "bodyBatteryMax": "Body battery (peak)",
+      "bodyBatteryMin": "Body battery (lowest)",
+      "bodyBatteryCharged": "Body battery charged",
+      "bodyBatteryDrained": "Body battery drained",
+      "floorsAscended": "Floors climbed",
+      "readinessScore": "Training readiness",
+      "chronicTrainingLoad": "Fitness (CTL)",
+      "acuteTrainingLoad": "Fatigue (ATL)",
+      "acwrRatio": "Acute:chronic workload ratio",
+      "exerciseCalories": "Exercise calories burned",
+      "exerciseDistance": "Exercise distance",
+      "workoutCount": "Workouts",
+      "elevationGain": "Elevation gain",
+      "respirationRate": "Respiration rate",
+      "deepSleepMinutes": "Deep Sleep",
+      "remSleepMinutes": "REM Sleep",
+      "lightSleepMinutes": "Light Sleep",
+      "awakeSleepMinutes": "Awake during sleep",
+      "sleepEfficiency": "Sleep efficiency",
+      "sleepStress": "Sleep stress",
+      "awakeCount": "Awake count",
+      "restlessMoments": "Restless Moments",
+      "spo2": "Overnight SpO2",
+      "lowestSpo2": "Lowest SpO2",
+      "medicationDoses": "Medication doses taken",
+      "medicationAdherence": "Medication adherence",
+      "glp1DoseMg": "GLP-1 / injection dose",
+      "symptomSeverity": "Symptom severity",
+      "peakSymptomSeverity": "Peak symptom severity",
+      "symptomCount": "Symptom episodes",
+      "oralCareSessions": "Oral care sessions",
+      "brushingMinutes": "Brushing duration"
     }
   },
   "compareReport": {
@@ -13028,12 +13242,35 @@
       "tooLarge": "That PDF is too large to read (limit 14 MB)."
     }
   },
+  "garminPush": {
+    "alreadySent": "This program is already on your Garmin calendar.",
+    "sentThrough": "Sent to Garmin through {{date}}. Sending again replaces them.",
+    "error": "Could not send the workout to Garmin Connect",
+    "nothing": "No workout to send",
+    "planSentHint_one": "{{count}} workout from {{from}} to {{to}} is on your Garmin calendar and will reach your watch with its next sync.",
+    "planSentHint_other": "{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar and will reach your watch with its next sync.",
+    "planSentUnmatched_one": "{{count}} workout from {{from}} to {{to}} is on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
+    "planSentUnmatched_other": "{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
+    "send": "Send to Garmin",
+    "sendPlan": "Send next 4 weeks to Garmin",
+    "sendAll": "Send all to Garmin",
+    "sendAllTreadmill": "Send all indoor runs to Garmin",
+    "sendTreadmill": "Send indoor run to Garmin",
+    "sendWeek": "Send week to Garmin",
+    "sending": "Sending…",
+    "sent": "Sent to Garmin Connect",
+    "sentHint": "{{name}} will reach your watch with its next sync, under Training → Workouts.",
+    "sentUnmatched": "{{name}} will reach your watch with its next sync. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
+    "weekSentHint_one": "{{count}} workout is on your Garmin calendar and will reach your watch with its next sync.",
+    "weekSentHint_other": "{{count}} workouts are on your Garmin calendar and will reach your watch with its next sync."
+  },
   "workoutSplits": {
     "card": {
       "summary": "{{days}} days a week, {{sessions}} sessions in rotation",
       "showSessions": "Show sessions",
       "hideSessions": "Hide sessions",
-      "add": "Add to my workouts"
+      "add": "Add to my workouts",
+      "sessionMinutes": "{{name}} · about {{minutes}} min"
     },
     "filters": {
       "venue": "Where I train",
@@ -13061,7 +13298,8 @@
     },
     "page": {
       "intro": "Ready-made strength splits for getting started. Each exercise has a rep range: reach the top on every set and the next session suggests a little more weight. Add one and change anything you like afterwards.",
-      "none": "No program matches those filters. Try a different one."
+      "none": "No program matches those filters. Try a different one.",
+      "finder": "Find my program"
     },
     "import": {
       "screenTitle": "Add program",
@@ -13146,6 +13384,28 @@
       "back": "Back",
       "shoulders": "Shoulders",
       "arms": "Arms",
+      "legs": "Legs"
+    },
+    "finder": {
+      "title": "Find my program",
+      "intro": "Answer a few questions and get the closest ready-made program, fitted to how long you want to train and a muscle you want to give extra attention.",
+      "experience": "Training experience",
+      "minutes": "Workout length",
+      "minutesShort": "{{minutes}} min",
+      "focus": "Muscle to focus on",
+      "balanced": "Balanced program",
+      "bestMatch": "Best match.",
+      "matches": "Matches everything you asked for.",
+      "differs": "Closest match: {{differences}}.",
+      "differsDays": "{{days}} days a week",
+      "differsGoal": "a {{goal}} program",
+      "differsLevel": "a {{level}} program"
+    },
+    "focus": {
+      "core": "Core",
+      "chest": "Chest",
+      "arms": "Arms",
+      "shoulders": "Shoulders",
       "legs": "Legs"
     }
   },

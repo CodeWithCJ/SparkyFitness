@@ -1,7 +1,10 @@
 import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
-import { normalizeBarcode } from '../utils/foodUtils.js';
+import {
+  assertCustomNutrientAmounts,
+  normalizeBarcode,
+} from '../utils/foodUtils.js';
 import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   buildSqlSearch,
@@ -20,6 +23,7 @@ import {
   FOOD_IMPORT_MAX_ROWS,
   FOOD_IMPORT_MAX_TOTAL_VARIANTS,
   FOOD_IMPORT_MAX_VARIANTS_PER_FOOD,
+  FOOD_VARIANT_NUTRIENT_FIELDS,
   NUTRI_SCORE_CATEGORIES,
   NUTRI_SCORE_GRADES,
   sanitizeNotes,
@@ -147,7 +151,7 @@ function sanitizeGlycemicIndex(gi: string | null | undefined) {
   }
   return gi;
 }
-function sanitizeNumeric(value: NutrientValue) {
+function parseNumeric(value: NutrientValue) {
   if (
     value === null ||
     value === undefined ||
@@ -164,17 +168,32 @@ function sanitizeNumeric(value: NutrientValue) {
   const num = parseFloat(String(sanitizedValue));
   return isNaN(num) ? null : num;
 }
-/** A negative would hit the CHECK constraint and surface as a 500 instead of a 400. */
-function sanitizeAddedSugars(value: NutrientValue) {
-  const grams = sanitizeNumeric(value);
-  if (grams !== null && grams < 0) {
-    throw new ValidationError('added_sugars cannot be negative.');
+/**
+ * For nutrients, serving sizes and quantities. parseFloat('1e999') is
+ * Infinity, and an infinite or negative value on a shared food or meal flows
+ * into every diary that logs it; the database CHECKs would answer a 500.
+ */
+function sanitizeNumeric(value: NutrientValue, field = 'Nutrient values') {
+  const num = parseNumeric(value);
+  if (num !== null && !(Number.isFinite(num) && num >= 0)) {
+    throw new ValidationError(`${field} must be finite and non-negative.`);
   }
-  // parseFloat('1e999') is Infinity, which would flow into every diary that logs the food.
-  if (grams !== null && !Number.isFinite(grams)) {
-    throw new ValidationError('added_sugars must be a finite number.');
+  return num;
+}
+const NUTRIENT_INPUT_FIELDS = [
+  ...FOOD_VARIANT_NUTRIENT_FIELDS,
+  'water_ml',
+  'abv_percent',
+  'serving_size',
+] as const;
+/** Sanitizes, in place, every nutrient a payload carries; absent keys stay absent. */
+function sanitizeNutrientFields(data: Record<string, NutrientValue>) {
+  for (const field of NUTRIENT_INPUT_FIELDS) {
+    if (data[field] !== undefined) {
+      data[field] = sanitizeNumeric(data[field], field);
+    }
   }
-  return grams;
+  assertCustomNutrientAmounts(data.custom_nutrients);
 }
 const HEALTH_SCORE_INPUT_KEYS = [
   'fruit_veg_legume_percent',
@@ -184,7 +203,7 @@ const HEALTH_SCORE_INPUT_KEYS = [
 
 /** Rejects out-of-range values with a 400 instead of a CHECK-constraint 500. */
 function sanitizeFruitVegLegumePercent(value: NutrientValue) {
-  const percent = sanitizeNumeric(value);
+  const percent = parseNumeric(value);
   if (percent !== null && (percent < 0 || percent > 100)) {
     throw new ValidationError(
       'fruit_veg_legume_percent must be between 0 and 100.'
@@ -382,7 +401,7 @@ async function createFoodWithClient(client: PoolClient, foodData: FoodInput) {
       foodData.ai_confidence ?? null,
       foodData.allergens ?? null,
       foodData.traces ?? null,
-      sanitizeAddedSugars(foodData.added_sugars),
+      sanitizeNumeric(foodData.added_sugars),
     ]
   );
   const newVariantId = variantResult.rows[0].id;
@@ -1820,7 +1839,7 @@ async function createFoodsInBulk(
       ) {
         merged.custom_nutrients = incoming.custom_nutrients;
       }
-      if (sanitizeAddedSugars(incoming.added_sugars) !== null) {
+      if (sanitizeNumeric(incoming.added_sugars) !== null) {
         merged.added_sugars = incoming.added_sugars;
       }
       return merged;
@@ -1895,6 +1914,7 @@ async function createFoodsInBulk(
         );
       }
       for (const [variantIndex, variant] of food.variants.entries()) {
+        assertCustomNutrientAmounts(variant.custom_nutrients);
         const variantIsDefault = variantIndex === lastDefaultVariantIndex;
         // When overwriting, reuse a variant with the same serving so existing
         // diary entries (which reference the variant id) keep their nutrition.
@@ -1976,7 +1996,7 @@ async function createFoodsInBulk(
               sanitizeNumeric(variant.water_ml),
               sanitizeNumeric(variant.alcohol_g),
               sanitizeNumeric(variant.abv_percent),
-              sanitizeAddedSugars(variant.added_sugars),
+              sanitizeNumeric(variant.added_sugars),
             ]
           );
           totalVariantsCreated++;
@@ -2065,6 +2085,7 @@ async function createFoodsInBulk(
           -1
         );
         food.variants.forEach((variant, variantIndex) => {
+          assertCustomNutrientAmounts(variant.custom_nutrients);
           queuePendingVariant({
             foodId,
             variant,
@@ -2125,7 +2146,7 @@ async function createFoodsInBulk(
           sanitizeNumeric(variant.water_ml),
           sanitizeNumeric(variant.alcohol_g),
           sanitizeNumeric(variant.abv_percent),
-          sanitizeAddedSugars(variant.added_sugars)
+          sanitizeNumeric(variant.added_sugars)
         );
         return `(${placeholders.join(', ')}, now(), now())`;
       });
@@ -2380,6 +2401,7 @@ async function updateFoodVariantNutrition(
   userId: string,
   nutritionData: FoodVariantInput
 ) {
+  assertCustomNutrientAmounts(nutritionData.custom_nutrients);
   const client = await getClient(userId);
   try {
     // One transaction with the grade clear, as in updateFoodVariant.
@@ -2445,7 +2467,7 @@ async function updateFoodVariantNutrition(
         sanitizeNumeric(nutritionData.caffeine_mg),
         sanitizeNumeric(nutritionData.water_ml),
         sanitizeNumeric(nutritionData.alcohol_g),
-        sanitizeAddedSugars(nutritionData.added_sugars),
+        sanitizeNumeric(nutritionData.added_sugars),
         nutritionData.added_sugars !== undefined,
       ]
     );
@@ -2486,7 +2508,7 @@ async function backfillMissingComposition(
   // serving when both servings share a unit.
   const addedSugars =
     servingSize > 0 && servingUnit
-      ? sanitizeAddedSugars(composition.added_sugars)
+      ? sanitizeNumeric(composition.added_sugars)
       : null;
   if (fruitVegLegumePercent === null && addedSugars === null) {
     return false;
@@ -2583,8 +2605,9 @@ async function restoreProviderGrade(
 
 export { backfillMissingComposition };
 export { sanitizeGlycemicIndex };
+export { parseNumeric };
 export { sanitizeNumeric };
-export { sanitizeAddedSugars };
+export { sanitizeNutrientFields };
 export { sanitizeBoolean };
 export { searchFoods };
 export { createFood };

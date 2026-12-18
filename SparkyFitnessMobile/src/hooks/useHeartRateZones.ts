@@ -4,11 +4,15 @@ import type {
   UpdateHeartRateZonesBody,
 } from '@workspace/shared';
 import {
+  fetchGarminHeartRateZones,
   fetchHeartRateZones,
   saveHeartRateZones,
 } from '../services/api/heartRateZonesApi';
 import { heartRateZonesQueryKey } from './queryKeys';
+import { useExternalProviders } from './useExternalProviders';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+
+const GARMIN_ONLY = new Set(['garmin']);
 
 /**
  * The person's heart rate zones as the server works them out (their own
@@ -38,4 +42,17 @@ export function useUpdateHeartRateZones() {
       queryClient.setQueryData(heartRateZonesQueryKey, data);
     },
   });
+}
+
+/**
+ * Whether a Garmin Connect account is linked, and a call that reads the zones
+ * set on it. Reading saves nothing; the screen fills its form and the person
+ * presses Save.
+ */
+export function useGarminHeartRateZones() {
+  const { providers } = useExternalProviders({ filterSet: GARMIN_ONLY });
+  return {
+    linked: providers.length > 0,
+    read: fetchGarminHeartRateZones,
+  };
 }

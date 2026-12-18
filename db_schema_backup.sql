@@ -1053,6 +1053,33 @@ $$;
 
 
 --
+-- Name: is_owner_only_custom_category(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_owner_only_custom_category(category_uuid uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  -- Fail closed (true) if the category row is missing so orphaned measurements
+  -- remain owner-only rather than becoming visible to delegates.
+  SELECT COALESCE(
+    (
+      SELECT c.name IN (
+        'menstruation_flow',
+        'menstruation_period',
+        'ovulation_test',
+        'cervical_mucus',
+        'intermenstrual_bleeding'
+      )
+      FROM public.custom_categories c
+      WHERE c.id = category_uuid
+    ),
+    true
+  );
+$$;
+
+
+--
 -- Name: manage_goal_timeline(uuid, date, numeric, numeric, numeric, numeric, integer, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7873,6 +7900,14 @@ ALTER TABLE ONLY public.food_assistant_tasks
 
 
 --
+-- Name: food_entries food_entries_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.food_entries
+    ADD CONSTRAINT food_entries_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)) AND ((quantity >= (0)::numeric) AND (quantity < 'Infinity'::numeric)) AND ((cooked_quantity >= (0)::numeric) AND (cooked_quantity < 'Infinity'::numeric)))) NOT VALID;
+
+
+--
 -- Name: food_entries food_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7910,6 +7945,14 @@ ALTER TABLE ONLY public.food_favorites
 
 ALTER TABLE ONLY public.food_favorites
     ADD CONSTRAINT food_favorites_unique_meal UNIQUE (user_id, meal_id);
+
+
+--
+-- Name: food_variants food_variants_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.food_variants
+    ADD CONSTRAINT food_variants_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)))) NOT VALID;
 
 
 --
@@ -8038,6 +8081,14 @@ ALTER TABLE ONLY public.lab_reports
 
 ALTER TABLE ONLY public.lab_results
     ADD CONSTRAINT lab_results_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: meal_foods meal_foods_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_foods
+    ADD CONSTRAINT meal_foods_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)) AND ((quantity >= (0)::numeric) AND (quantity < 'Infinity'::numeric)))) NOT VALID;
 
 
 --
@@ -14287,14 +14338,14 @@ CREATE POLICY modify_policy ON public.check_in_photos USING (((public.authentica
 -- Name: custom_categories modify_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY modify_policy ON public.custom_categories USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+CREATE POLICY modify_policy ON public.custom_categories USING ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id)))) WITH CHECK ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id))));
 
 
 --
 -- Name: custom_measurements modify_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY modify_policy ON public.custom_measurements USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+CREATE POLICY modify_policy ON public.custom_measurements USING ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id))))) WITH CHECK ((((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id)))));
 
 
 --
@@ -15406,14 +15457,14 @@ CREATE POLICY select_policy ON public.check_in_photos FOR SELECT USING (public.h
 -- Name: custom_categories select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY select_policy ON public.custom_categories FOR SELECT USING (public.has_checkin_read_access(user_id));
+CREATE POLICY select_policy ON public.custom_categories FOR SELECT USING ((public.has_checkin_read_access(user_id) AND (((name)::text <> ALL ((ARRAY['menstruation_flow'::character varying, 'menstruation_period'::character varying, 'ovulation_test'::character varying, 'cervical_mucus'::character varying, 'intermenstrual_bleeding'::character varying])::text[])) OR (public.authenticated_user_id() = user_id))));
 
 
 --
 -- Name: custom_measurements select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY select_policy ON public.custom_measurements FOR SELECT USING (public.has_checkin_read_access(user_id));
+CREATE POLICY select_policy ON public.custom_measurements FOR SELECT USING ((public.has_checkin_read_access(user_id) AND ((public.authenticated_user_id() = user_id) OR (NOT public.is_owner_only_custom_category(category_id)))));
 
 
 --
@@ -16544,6 +16595,13 @@ GRANT ALL ON FUNCTION public.is_admin() TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.is_challenge_member(p_challenge_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION is_owner_only_custom_category(category_uuid uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.is_owner_only_custom_category(category_uuid uuid) TO sparky_app;
 
 
 --

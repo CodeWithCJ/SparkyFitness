@@ -16,6 +16,15 @@ jest.mock('../../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { first_day_of_week: 0 } }),
 }));
 
+// Symptoms in Settings → Features: the dots leave only while it is turned off
+// on purpose, never while the choices load or for someone who never chose.
+let mockSymptomsOff = false;
+jest.mock('../../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isExplicitlyOff: (key: string) => key === 'symptoms' && mockSymptomsOff,
+  }),
+}));
+
 jest.mock('uniwind', () => ({
   useCSSVariable: (keys: string | string[]) =>
     Array.isArray(keys) ? keys.map((k) => `var(${k})`) : `var(${keys})`,
@@ -109,6 +118,7 @@ const lastEntriesCall = () =>
 describe('MedicationLogCalendar', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSymptomsOff = false;
     setData();
   });
 
@@ -146,6 +156,7 @@ describe('MedicationLogCalendar', () => {
     expect(mockUseSymptomEntries).toHaveBeenLastCalledWith({
       fromDate: '2026-09-27',
       toDate: '2026-10-31',
+      enabled: true,
     });
   });
 
@@ -211,6 +222,59 @@ describe('MedicationLogCalendar', () => {
     expect(screen.queryByTestId('med-cal-general-2026-10-06')).toBeNull();
     expect(screen.getByTestId('med-cal-general-2026-10-07')).toBeTruthy();
     expect(screen.queryByTestId('med-cal-side-effect-2026-10-07')).toBeNull();
+  });
+
+  it('leaves out the symptom dots, their legend and their read only while symptoms is turned off on purpose', () => {
+    setData(
+      [],
+      [
+        {
+          entry_date: '2026-10-06',
+          medication_id: 'med-1',
+          symptom_name_snapshot: 'Nausea',
+        },
+        {
+          entry_date: '2026-10-07',
+          medication_id: null,
+          symptom_name_snapshot: 'Headache',
+        },
+      ]
+    );
+
+    // Not turned off on purpose: the dots, their legend and the day labels
+    // show the symptoms.
+    const shown = renderCalendar();
+    expect(shown.getByTestId('med-cal-side-effect-2026-10-06')).toBeTruthy();
+    expect(shown.getByText('Side-effect symptom')).toBeTruthy();
+    expect(shown.getByLabelText('2026-10-06, Symptoms: Nausea')).toBeTruthy();
+    shown.unmount();
+
+    // Turned off: a disabled read still hands back what was cached, so the
+    // mock keeps returning the symptoms; none of them shows.
+    mockSymptomsOff = true;
+    const screen = renderCalendar();
+    expect(screen.queryByTestId('med-cal-side-effect-2026-10-06')).toBeNull();
+    expect(screen.queryByTestId('med-cal-general-2026-10-07')).toBeNull();
+    expect(screen.queryByText('Side-effect symptom')).toBeNull();
+    expect(screen.queryByText('General symptom')).toBeNull();
+    expect(screen.getByLabelText('2026-10-06')).toBeTruthy();
+    expect(screen.getByLabelText('2026-10-07')).toBeTruthy();
+    expect(screen.queryByLabelText(/Symptoms:/)).toBeNull();
+    // The dose legend stays.
+    for (const label of [
+      'All doses taken',
+      'Partially taken',
+      'Mostly skipped',
+      'All doses skipped',
+      'Snoozed only',
+    ]) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    expect(mockUseSymptomEntries).toHaveBeenLastCalledWith({
+      fromDate: '2026-09-27',
+      toDate: '2026-10-31',
+      enabled: false,
+    });
   });
 
   it('never marks days with cycle-hub symptoms', () => {

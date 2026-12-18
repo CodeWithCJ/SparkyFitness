@@ -7,6 +7,7 @@ import {
 import {
   buildAliasIndex,
   applyCustomNutrientMatches,
+  sanitizeCustomNutrients,
 } from '../utils/foodUtils.js';
 import { mapUsdaBarcodeProduct } from '../integrations/usda/usdaService.js';
 
@@ -236,5 +237,24 @@ describe('mapUsdaBarcodeProduct provider nutrients', () => {
       (mapped.default_variant as { custom_nutrients?: Record<string, number> })
         .custom_nutrients?.Magnesium
     ).toBe(18);
+  });
+});
+
+describe('sanitizeCustomNutrients', () => {
+  it.each([
+    ['a negative value', -5],
+    ['a value overflowing to Infinity', '1e999'],
+    ['the text NaN', 'NaN'],
+    ['the number NaN', NaN],
+  ])('refuses %s and names the nutrient', (_label, value) => {
+    expect(() => sanitizeCustomNutrients({ Magnesium: value })).toThrow(
+      'Custom nutrient "Magnesium" must be finite and non-negative.'
+    );
+  });
+
+  it('keeps zero and text, and drops blanks', () => {
+    expect(
+      sanitizeCustomNutrients({ Zinc: 0, Iodine: ' ', Selenium: 'trace' })
+    ).toEqual({ Zinc: 0, Selenium: 'trace' });
   });
 });

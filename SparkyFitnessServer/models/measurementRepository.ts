@@ -1715,6 +1715,24 @@ async function getCustomMeasurementOwnerId(id: any, userId: any) {
     client.release();
   }
 }
+async function getCustomMeasurementCategoryName(
+  id: string,
+  userId: string
+): Promise<string | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT cc.name
+       FROM custom_measurements cm
+       LEFT JOIN custom_categories cc ON cc.id = cm.category_id
+       WHERE cm.id = $1 AND cm.user_id = $2`,
+      [id, userId]
+    );
+    return result.rows[0]?.name ?? null;
+  } finally {
+    client.release();
+  }
+}
 async function getMostRecentMeasurement(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -1774,6 +1792,7 @@ export { upsertCustomMeasurement };
 export { lockCustomMeasurementDaysWithClient };
 export { deleteCustomMeasurement };
 export { getCustomMeasurementOwnerId };
+export { getCustomMeasurementCategoryName };
 export { getLatestMeasurement };
 export { getLatestCheckInMeasurementsOnOrBeforeDate };
 export { getExternalBmrForDate };
@@ -2517,6 +2536,7 @@ export default {
   bulkUpsertCustomMeasurements,
   deleteCustomMeasurement,
   getCustomMeasurementOwnerId,
+  getCustomMeasurementCategoryName,
   getLatestMeasurement,
   getLatestCheckInMeasurementsOnOrBeforeDate,
   getExternalBmrForDate,

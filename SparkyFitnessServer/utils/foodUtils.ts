@@ -1,4 +1,5 @@
 import { log } from '../config/logging.js';
+import { ValidationError } from './errors.js';
 import {
   normalizeNutrientName,
   convertNutrientAmount,
@@ -114,10 +115,29 @@ function applyCustomNutrientMatches(
   return foods;
 }
 
+/** The finite, non-negative rule of sanitizeNumeric (models/food.ts), for the JSON map. */
+function assertCustomNutrientAmounts(customNutrients: unknown) {
+  if (!customNutrients || typeof customNutrients !== 'object') return;
+  for (const [key, value] of Object.entries(customNutrients)) {
+    if (value === null || value === undefined) continue;
+    const text = String(value).replace(/^["']|["']$/g, '');
+    const num = parseFloat(text);
+    // Text such as "trace" stays allowed; only an explicit NaN is refused.
+    const invalid = Number.isNaN(num)
+      ? /^\s*[+-]?NaN/.test(text)
+      : !(Number.isFinite(num) && num >= 0);
+    if (invalid) {
+      throw new ValidationError(
+        `Custom nutrient "${key}" must be finite and non-negative.`
+      );
+    }
+  }
+}
 function sanitizeCustomNutrients(
   customNutrients: Record<string, unknown> | null | undefined
 ): Record<string, unknown> {
   if (!customNutrients || typeof customNutrients !== 'object') return {};
+  assertCustomNutrientAmounts(customNutrients);
   const sanitized: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(customNutrients)) {
     // Only keep non-empty, non-null, and non-whitespace-only string values
@@ -275,6 +295,7 @@ function altBarcode(barcode: string): string | null {
   if (barcode.length === 13 && barcode.startsWith('0')) return barcode.slice(1);
   return null;
 }
+export { assertCustomNutrientAmounts };
 export { sanitizeCustomNutrients };
 export { normalizeServingUnit };
 export { scaleNutritionForConsumedAmount };

@@ -71,6 +71,73 @@ async function deleteNutrientGoalPreference(
   }
 }
 
+export interface NutrientGoalPreferenceWrite {
+  nutrientKey: string;
+  // null removes the override, so the built-in default applies again.
+  goalType: NutrientGoalType | null;
+  targetMin: number | null;
+  targetMax: number | null;
+}
+
+// Several overrides at once, in one transaction: all of them are saved or none.
+async function setNutrientGoalPreferences(
+  userId: string,
+  writes: NutrientGoalPreferenceWrite[]
+): Promise<void> {
+  if (writes.length === 0) return;
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    for (const write of writes) {
+      if (write.goalType === null) {
+        const deleted = await client.query(
+          `DELETE FROM ${TABLE_NAME} WHERE user_id = $1 AND nutrient_key = $2`,
+          [userId, write.nutrientKey]
+        );
+        // RLS drops rows the actor may not write from the DELETE without an
+        // error; refuse instead of reporting a reset that did nothing.
+        if (deleted.rowCount === 0) {
+          const access = await client.query(
+            'SELECT public.has_diary_access($1) AS ok',
+            [userId]
+          );
+          if (access.rows[0]?.ok !== true) {
+            throw Object.assign(
+              new Error(
+                `permission denied to reset the goal direction of ${write.nutrientKey}`
+              ),
+              { code: '42501' }
+            );
+          }
+        }
+      } else {
+        await client.query(
+          `INSERT INTO ${TABLE_NAME} (user_id, nutrient_key, goal_type, target_min, target_max)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (user_id, nutrient_key)
+           DO UPDATE SET goal_type = EXCLUDED.goal_type,
+                         target_min = EXCLUDED.target_min,
+                         target_max = EXCLUDED.target_max,
+                         updated_at = NOW()`,
+          [
+            userId,
+            write.nutrientKey,
+            write.goalType,
+            write.targetMin,
+            write.targetMax,
+          ]
+        );
+      }
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function renameNutrientGoalPreferenceKey(
   userId: string,
   oldKey: string,
@@ -110,10 +177,12 @@ export {
   upsertNutrientGoalPreference,
   deleteNutrientGoalPreference,
   renameNutrientGoalPreferenceKey,
+  setNutrientGoalPreferences,
 };
 export default {
   getNutrientGoalPreferences,
   upsertNutrientGoalPreference,
   deleteNutrientGoalPreference,
   renameNutrientGoalPreferenceKey,
+  setNutrientGoalPreferences,
 };

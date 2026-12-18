@@ -74,6 +74,7 @@ export const ADD_MENU_ITEM_FEATURES: Partial<
   Record<AddMenuItemKey, FeatureKey>
 > = {
   wellness: 'cycle',
+  symptoms: 'symptoms',
   oralCare: 'oralCare',
   mindfulness: 'mindfulness',
 };

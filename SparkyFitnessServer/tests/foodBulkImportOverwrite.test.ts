@@ -7,7 +7,7 @@ vi.mock('../db/poolManager.js', () => ({
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import * as poolManagerNamed from '../db/poolManager.js';
-import foodRepository from '../models/food.js';
+import foodRepository, { sanitizeNumeric } from '../models/food.js';
 import {
   FOOD_IMPORT_MAX_IMAGES_PER_FOOD,
   FOOD_IMPORT_MAX_ROWS,
@@ -258,6 +258,23 @@ describe('createFoodsInBulk — health score inputs', () => {
         { serving_size: 100, serving_unit: 'g', added_sugars: '1e999' },
       ])
     ).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
+  it.each([
+    ['calories overflowing to Infinity', { calories: '1e999' }],
+    ['negative protein', { protein: '-3' }],
+    ['a negative serving size', { serving_size: -100 }],
+  ])('rejects %s', async (_label, values) => {
+    await expect(
+      runCreateImport([{ serving_size: 100, serving_unit: 'g', ...values }])
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
+  it('keeps zero and unknown nutrients', () => {
+    expect(sanitizeNumeric('0')).toBe(0);
+    expect(sanitizeNumeric('"12.5"')).toBe(12.5);
+    expect(sanitizeNumeric('')).toBeNull();
+    expect(sanitizeNumeric('n/a')).toBeNull();
   });
 
   it('never writes a provider grade from an import row', async () => {

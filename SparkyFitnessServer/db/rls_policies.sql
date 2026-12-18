@@ -827,8 +827,104 @@ SELECT create_checkin_policy('check_in_photos');
 -- so their RLS must use the check-in policy. The previous diary policy required
 -- can_manage_diary to write, which blocked check-in delegates (e.g. the GLP-1
 -- daily check-in) from saving even though the route allowed them.
+--
+-- Synced reproductive categories (menstruation_flow, menstruation_period,
+-- ovulation_test, cervical_mucus, intermenstrual_bleeding) belong to the
+-- Cycle & Pregnancy hub (Tier 1 — owner-only) and are never shared or
+-- delegated, matching symptom_entries (source = 'cycle').
+CREATE OR REPLACE FUNCTION is_owner_only_custom_category(category_uuid uuid) RETURNS bool
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public
+AS $function$
+  -- Fail closed (true) if the category row is missing so orphaned measurements
+  -- remain owner-only rather than becoming visible to delegates.
+  SELECT COALESCE(
+    (
+      SELECT c.name IN (
+        'menstruation_flow',
+        'menstruation_period',
+        'ovulation_test',
+        'cervical_mucus',
+        'intermenstrual_bleeding'
+      )
+      FROM public.custom_categories c
+      WHERE c.id = category_uuid
+    ),
+    true
+  );
+$function$;
+
 SELECT create_checkin_policy('custom_categories');
+DROP POLICY IF EXISTS select_policy ON public.custom_categories;
+DROP POLICY IF EXISTS modify_policy ON public.custom_categories;
+CREATE POLICY select_policy ON public.custom_categories FOR SELECT TO PUBLIC
+USING (
+  has_checkin_read_access(user_id)
+  AND (
+    name NOT IN (
+      'menstruation_flow',
+      'menstruation_period',
+      'ovulation_test',
+      'cervical_mucus',
+      'intermenstrual_bleeding'
+    )
+    OR authenticated_user_id() = user_id
+  )
+);
+CREATE POLICY modify_policy ON public.custom_categories FOR ALL TO PUBLIC
+USING (
+  (authenticated_user_id() = user_id OR has_family_access(user_id, 'can_manage_checkin'))
+  AND (
+    name NOT IN (
+      'menstruation_flow',
+      'menstruation_period',
+      'ovulation_test',
+      'cervical_mucus',
+      'intermenstrual_bleeding'
+    )
+    OR authenticated_user_id() = user_id
+  )
+)
+WITH CHECK (
+  (authenticated_user_id() = user_id OR has_family_access(user_id, 'can_manage_checkin'))
+  AND (
+    name NOT IN (
+      'menstruation_flow',
+      'menstruation_period',
+      'ovulation_test',
+      'cervical_mucus',
+      'intermenstrual_bleeding'
+    )
+    OR authenticated_user_id() = user_id
+  )
+);
+
 SELECT create_checkin_policy('custom_measurements');
+DROP POLICY IF EXISTS select_policy ON public.custom_measurements;
+DROP POLICY IF EXISTS modify_policy ON public.custom_measurements;
+CREATE POLICY select_policy ON public.custom_measurements FOR SELECT TO PUBLIC
+USING (
+  has_checkin_read_access(user_id)
+  AND (
+    authenticated_user_id() = user_id
+    OR NOT is_owner_only_custom_category(category_id)
+  )
+);
+CREATE POLICY modify_policy ON public.custom_measurements FOR ALL TO PUBLIC
+USING (
+  (authenticated_user_id() = user_id OR has_family_access(user_id, 'can_manage_checkin'))
+  AND (
+    authenticated_user_id() = user_id
+    OR NOT is_owner_only_custom_category(category_id)
+  )
+)
+WITH CHECK (
+  (authenticated_user_id() = user_id OR has_family_access(user_id, 'can_manage_checkin'))
+  AND (
+    authenticated_user_id() = user_id
+    OR NOT is_owner_only_custom_category(category_id)
+  )
+);
 SELECT create_diary_policy('exercise_entries');
 -- Running shoes belong to the exercise diary, so diary delegates manage them.
 SELECT create_diary_policy('shoes');

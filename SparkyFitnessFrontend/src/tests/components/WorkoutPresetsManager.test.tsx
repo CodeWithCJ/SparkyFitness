@@ -5,6 +5,16 @@ import type { WorkoutPreset } from '@/types/workout';
 
 const mockCreatePreset = jest.fn();
 const mockUseWorkoutPresets = jest.fn();
+const mockPushToGarmin = jest.fn();
+let mockGarminLinked = false;
+
+jest.mock('@/hooks/Integrations/useGarminWorkoutPush', () => ({
+  useGarminLinked: () => mockGarminLinked,
+  usePushStrengthWorkoutToGarminMutation: () => ({
+    mutate: mockPushToGarmin,
+    isPending: false,
+  }),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -153,6 +163,8 @@ const mockPaginatedPresets = (total: number) => {
 describe('WorkoutPresetsManager duplicate preset', () => {
   beforeEach(() => {
     mockCreatePreset.mockReset();
+    mockPushToGarmin.mockReset();
+    mockGarminLinked = false;
     mockUseWorkoutPresets.mockReset();
     mockUseWorkoutPresets.mockImplementation(
       (_userId?: string, page = 1, limit = 10) => ({
@@ -190,6 +202,33 @@ describe('WorkoutPresetsManager duplicate preset', () => {
         ...exercise,
         sort_order: index,
       })),
+    });
+  });
+
+  it('offers Send to Garmin only when Garmin is linked', async () => {
+    mockGarminLinked = false;
+    const { unmount } = render(<WorkoutPresetsManager />);
+    const open = async () => {
+      const trigger = screen.getAllByRole('button', { name: /open menu/i })[0]!;
+      fireEvent.pointerDown(trigger, {
+        button: 0,
+        ctrlKey: false,
+        pointerId: 1,
+      });
+      fireEvent.click(trigger);
+      await screen.findAllByText('Duplicate');
+    };
+    await open();
+    expect(screen.queryByText('Send to Garmin')).not.toBeInTheDocument();
+    unmount();
+
+    mockGarminLinked = true;
+    render(<WorkoutPresetsManager />);
+    await open();
+    fireEvent.click((await screen.findAllByText('Send to Garmin'))[0]!);
+    expect(mockPushToGarmin).toHaveBeenCalledWith({
+      presetId: 'preset-1',
+      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
   });
 

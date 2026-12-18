@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  customReportDataQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   dailySummaryQueryKey,
   waterIntakeLogQueryKey,
@@ -17,6 +18,10 @@ export function invalidateWaterIntakeQueries(
   date: string
 ): void {
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
+  // Pinned custom charts can plot water drunk.
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   queryClient.invalidateQueries({ queryKey: dailySummaryQueryKey(date) });
   // The itemized log backs hydration reminders and the watch's log view.
   queryClient.invalidateQueries({ queryKey: waterIntakeLogQueryKey(date) });

@@ -294,6 +294,25 @@ function OralCareFeatureRows() {
   );
 }
 
+/** Reminders about ongoing episodes stop while it is off and come back when it
+ * is on; symptoms logged in the cycle hub follow cycle tracking instead. */
+function SymptomsFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="symptoms"
+      icon="symptoms"
+      title={t('featureSettings.symptoms.title', {
+        defaultValue: 'Symptoms',
+      })}
+      description={t('featureSettings.symptoms.description', {
+        defaultValue:
+          'Log symptoms and episodes with their severity, triggers and what helped, and see them over time. While it is off, reminders about ongoing episodes stop and come back when you turn it on.',
+      })}
+    />
+  );
+}
+
 /** Goal alerts stop while it is off and come back when it is on; a fast that
  * is running keeps running, as it lives on the server. */
 function FastingFeatureRows() {
@@ -384,6 +403,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
+    case 'symptoms':
+      return <SymptomsFeatureRows />;
     case 'fasting':
       return <FastingFeatureRows />;
     case 'mindfulness':
