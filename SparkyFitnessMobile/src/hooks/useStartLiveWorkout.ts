@@ -168,32 +168,38 @@ function cachedPlateInventory() {
   );
 }
 
+/** How long a start waits for the plates, machines and links before going on. */
+const PLATE_EQUIPMENT_START_WAIT_MS = 2_000;
+
 /**
  * The saved plate inventory for a live start, read when the cache has none
  * yet or it was marked stale. A barbell exercise's warm-ups are floored at
  * the bar fixed into its live config at start (and "Update preset?" saves
  * them against it), so it must be the person's own bar, not the standard set
  * a cold cache gives. `fetchPlateInventory` falls back to the phone's offline
- * copy; null when nothing is saved or it cannot be read, and the standard set
- * applies.
+ * copy. The wait is bounded like the links': a read that fails or is too slow
+ * keeps the inventory already cached (the cache is cleared on an account
+ * change, so it is this account's); null when there is none, and the
+ * standard set applies.
  */
 async function loadPlateInventoryForStart() {
   try {
     // fetchQuery, not ensureQueryData, as for the links: a save marks the
     // inventory stale while no screen watches it, and a bar remembered since
     // must be found in it.
-    const response = await queryClient.fetchQuery({
-      queryKey: plateInventoryQueryKey,
-      queryFn: fetchPlateInventory,
-    });
+    const response = await withTimeout(
+      queryClient.fetchQuery({
+        queryKey: plateInventoryQueryKey,
+        queryFn: fetchPlateInventory,
+      }),
+      PLATE_EQUIPMENT_START_WAIT_MS,
+      'Plate inventory for start'
+    );
     return response.inventory ?? null;
   } catch {
-    return null;
+    return cachedPlateInventory();
   }
 }
-
-/** How long a start waits for the machines and links before going on. */
-const PLATE_EQUIPMENT_START_WAIT_MS = 2_000;
 
 /**
  * Reads the gym machines and the exercise equipment links into the cache when
@@ -325,14 +331,18 @@ function watchPlateFields(
   const label = watchEquipmentLabel(equipment);
   const link = cachedEquipmentLink(exerciseId);
   // The watch's plate maths knows bars only, so a plate-loaded machine's
-  // exercise gets no plates there rather than a wrong split. A machine link
-  // counts before the machines are read (only plate-loaded ones are linked).
+  // exercise gets no plates there rather than a wrong split. A link to a
+  // machine the cached list does not hold (not read yet, or added since)
+  // counts as one, since only plate-loaded machines are linked; a known
+  // machine no longer plate loaded follows the bar rules.
   const machines = queryClient.getQueryData<GymMachineResponse[]>([
     ...gymMachinesQueryKey,
   ]);
+  const linkedMachineId = link?.gym_machine_id;
   const onMachine =
     plateMachineFor(machine, link, machines) != null ||
-    (machines === undefined && link?.gym_machine_id != null);
+    (linkedMachineId != null &&
+      !machines?.some((known) => known.id === linkedMachineId));
   const plates = onMachine
     ? undefined
     : buildWatchPlateConfig(

@@ -689,6 +689,74 @@ describe('useStartLiveWorkout', () => {
     }
   });
 
+  describe('when the plates and bars cannot be read again at start', () => {
+    const cachedInventory = () => ({
+      id: 'inv-1',
+      user_id: 'user-1',
+      weight_unit: 'kg' as const,
+      bars: [{ id: 'b1', name: null, kind: 'barbell' as const, weight: 15 }],
+      plates: [],
+      collars_enabled: false,
+      collar_weight: 0,
+      created_at: '2026-11-01T00:00:00Z',
+      updated_at: '2026-11-01T00:00:00Z',
+    });
+
+    const startWithStaleCache = async () => {
+      appQueryClient.setQueryData(plateInventoryQueryKey, {
+        inventory: cachedInventory(),
+      });
+      await appQueryClient.invalidateQueries({
+        queryKey: plateInventoryQueryKey,
+      });
+      jest.mocked(fetchExerciseEquipmentLinks).mockResolvedValueOnce({
+        links: [{ exercise_id: 'ex-1', bar_id: 'b1', gym_machine_id: null }],
+      });
+      const session = makeSession();
+      session.exercises[0]!.exercise_snapshot = {
+        ...session.exercises[0]!.exercise_snapshot!,
+        equipment: ['Barbell'],
+      } as never;
+      mockCreateWorkout.mockResolvedValueOnce(session);
+      const { result } = setup();
+      try {
+        await act(async () => {
+          await result.current.startLiveWorkout({
+            exercises: EXERCISES,
+            exerciseConfigs: [{}],
+          });
+        });
+      } finally {
+        appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
+      }
+    };
+
+    it('keeps the cached bar when the read fails', async () => {
+      // Every attempt fails (the app retries a failed read once).
+      jest.mocked(fetchPlateInventory).mockRejectedValue(new Error('offline'));
+      try {
+        await startWithStaleCache();
+      } finally {
+        jest
+          .mocked(fetchPlateInventory)
+          .mockImplementation(async () => ({ inventory: null }));
+      }
+      expect(
+        useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+      ).toMatchObject({ warmup_bar_kg: 15 });
+    });
+
+    it('does not wait on a read that never answers, and keeps the cached bar', async () => {
+      jest
+        .mocked(fetchPlateInventory)
+        .mockImplementationOnce(() => new Promise(() => {}));
+      await startWithStaleCache();
+      expect(
+        useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+      ).toMatchObject({ warmup_bar_kg: 15 });
+    });
+  });
+
   it('fixes the warm-up step in pounds on a cold cache (#3835)', async () => {
     // Nothing cached yet (a start from the watch before any screen loaded
     // preferences): the start reads the account's unit before it builds the
@@ -1690,5 +1758,55 @@ describe('useStartLiveWorkout', () => {
     const [press] = mockStartWorkout.mock.calls[0][0].exercises;
     expect(press.plates).toBeUndefined();
     appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
+  });
+
+  describe('a linked machine and the cached machine list', () => {
+    const armWithMachines = (
+      machines: { id: string; plate_loaded: boolean }[]
+    ) => {
+      const base = makeSession().exercises[0];
+      appQueryClient.setQueryData(
+        ['gymMachines'],
+        machines.map((m) => ({ ...m, name: m.id, weight_horns: 2 }))
+      );
+      appQueryClient.setQueryData(['exerciseEquipmentLinks'], {
+        links: [
+          { exercise_id: base.exercise_id, bar_id: null, gym_machine_id: 'm1' },
+        ],
+      });
+      act(() => {
+        useActiveWorkoutStore.getState().startWorkout({
+          ...makeSession(),
+          exercises: [
+            {
+              ...base,
+              id: 'press',
+              exercise_snapshot: {
+                ...base.exercise_snapshot,
+                equipment: ['barbell'],
+              },
+            } as typeof base,
+          ],
+        });
+      });
+      armWatchForActiveSession(
+        ((key: string, options?: { defaultValue?: string }) =>
+          options?.defaultValue ?? key) as never
+      );
+      const [press] = mockStartWorkout.mock.calls[0][0].exercises;
+      appQueryClient.removeQueries({ queryKey: ['gymMachines'] });
+      appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
+      return press;
+    };
+
+    it('sends no plates for a machine the cached list does not hold yet', () => {
+      const press = armWithMachines([{ id: 'm0', plate_loaded: true }]);
+      expect(press.plates).toBeUndefined();
+    });
+
+    it('sends bar plates for a known machine no longer plate loaded', () => {
+      const press = armWithMachines([{ id: 'm1', plate_loaded: false }]);
+      expect(press.plates).toMatchObject({ unit: 'kg' });
+    });
   });
 });
