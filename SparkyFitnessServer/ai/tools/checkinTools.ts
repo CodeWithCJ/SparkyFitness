@@ -21,6 +21,7 @@ import {
   type RecordZone,
   isBloodPressureInFuture,
   sleepScoreOf,
+  isUserOriginatedSource,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import measurementService from '../../services/measurementService.js';
@@ -44,12 +45,20 @@ import { normalizeActionArgs } from './dates.js';
 import {
   formatConfirmation,
   formatJsonResult,
+  roundNutrient,
   formatList,
   formatSuccess,
 } from './formatting.js';
-import { NOTE_PREVIEW_LIMIT, truncateIfNeeded } from './truncation.js';
+import {
+  CHARACTER_LIMIT,
+  NOTE_PREVIEW_LIMIT,
+  truncateIfNeeded,
+  truncateNote,
+} from './truncation.js';
 import { convertWeight, convertMeasurement } from './unitConversion.js';
 import {
+  BIOMETRIC_METRICS,
+  metricsUnset,
   manageCheckinSchema,
   manageCheckinInput,
   type ManageCheckinInput,
@@ -106,6 +115,7 @@ interface CustomMeasurementEntryRow {
   } | null;
   value?: string | number | null;
   notes?: string;
+  source?: string | null;
   entry_date?: string;
   created_at?: string | Date;
   [key: string]: unknown;
@@ -202,8 +212,8 @@ function zoneLabel(zone: RecordZone): string {
 function customUnit(measurementType?: string): string {
   if (!measurementType) return '';
   const unit = measurementType.trim();
-  if (!unit || unit.toUpperCase() === 'N/A' || unit.toUpperCase() === 'JSON')
-    return '';
+  // 'unit' is what create_category stores when no unit was given.
+  if (!unit || ['N/A', 'JSON', 'UNIT'].includes(unit.toUpperCase())) return '';
   return ` ${unit}`;
 }
 
@@ -234,17 +244,81 @@ function formatMoodTags(tags?: string[] | null): string {
   return ` [${formatted.join(', ')}]`;
 }
 
-// Biometrics rows converted into the user's preferred units, oldest-first —
-// MCP's getBiometricsHistory row shape. Shared with the report tools.
+type BiometricMetric = (typeof BIOMETRIC_METRICS)[number];
+
+// Where each metric lives on a check_in_measurements row (as returned by
+// getBiometricsHistoryRows, which already converts weight and lengths), and
+// whether the stored value is still in kg.
+const BIOMETRIC_COLUMNS: Record<
+  BiometricMetric,
+  { column: string; storedKg?: boolean }
+> = {
+  weight: { column: 'weight' },
+  height: { column: 'height' },
+  neck: { column: 'neck' },
+  waist: { column: 'waist' },
+  hips: { column: 'hips' },
+  steps: { column: 'steps' },
+  body_fat: { column: 'body_fat_percentage' },
+  muscle_mass: { column: 'muscle_mass_kg', storedKg: true },
+  bone_mass: { column: 'bone_mass_kg', storedKg: true },
+  body_water: { column: 'body_water_percentage' },
+  bmr: { column: 'bmr' },
+  resting_heart_rate: { column: 'resting_heart_rate' },
+};
+
+// Room for one day's custom values in get_biometrics_history: half the reply
+// limit it is formatted with (the full profile), so a day fits whole next to
+// the rest of the reply.
+const CUSTOM_CHARS_PER_DAY = CHARACTER_LIMIT / 2;
+
+// Two decimals with ties rounded up from the decimal form (1.005 -> 1.01).
+function round2(value: number): number {
+  return roundNutrient(value, 2);
+}
+
+// Custom values the person entered (in Sparky or by hand) as opposed to ones
+// from a health app, device or import. The web, mobile and chat paths write
+// 'manual'; a row without a source is treated the same way.
+function isLoggedByPerson(row: { source?: string | null }): boolean {
+  return (
+    typeof row.source !== 'string' ||
+    row.source.trim() === '' ||
+    isUserOriginatedSource(row.source)
+  );
+}
+
+// The distinct sources of the given rows, in first-seen order.
+function sourceList(rows: { source?: string | null }[]): string {
+  return [
+    ...new Set(rows.map((row) => row.source?.trim() || 'no source')),
+  ].join(', ');
+}
+
+function customLabel(row: CustomMeasurementEntryRow): string {
+  const category = row.custom_categories;
+  return category?.display_name?.trim() || category?.name?.trim() || 'Unknown';
+}
+
+type UserPreferences = Awaited<
+  ReturnType<typeof preferenceService.getUserPreferences>
+>;
+
+// Biometrics rows converted into the user's preferred weight and length
+// units, oldest-first. Used by get_biometrics_history and the report tools;
+// pass prefs when the caller already read them.
 export async function getBiometricsHistoryRows(
   userId: string,
   startDate?: string,
-  endDate?: string
+  endDate?: string,
+  knownPrefs?: UserPreferences
 ): Promise<BiometricsRow[]> {
-  const prefs = await preferenceService.getUserPreferences(
-    actorUserIdFor(userId),
-    userId
-  );
+  const prefs =
+    knownPrefs ??
+    (await preferenceService.getUserPreferences(
+      actorUserIdFor(userId),
+      userId
+    ));
   const wUnit = prefs.default_weight_unit || 'kg';
   const mUnit = prefs.default_measurement_unit || 'cm';
 
@@ -290,9 +364,9 @@ Actions:
 - log_custom_metric(entry_date, category_name, value:string|number, unit?, notes?)
 - create_category(category_name, unit?)
 - list_categories()
-- list_checkin_diary(entry_date?)
+- list_checkin_diary(entry_date?, include_custom?) — one day's check-ins; custom metric values from a health app, device or import (HealthKit, Health Connect, Garmin, ...) are counted but listed only with include_custom:true
 - get_fasting_status() — returns the currently active fasting session if any
-- get_biometrics_history(start_date?, end_date?) — returns standard measurement history
+- get_biometrics_history(start_date?, end_date?, metrics?, include_custom?, limit?:1-366, offset?) — one row per day, newest first, with only the standard fields that have a value (weight, muscle_mass and bone_mass in weight_unit, lengths in measurement_unit) and updated_at, when that day's measurements were last written. metrics (e.g. ["weight","body_fat"]) keeps those fields and the days that have them. Custom metric values entered by hand are listed per day under custom unless metrics is set; values from a health app, device or import only with include_custom:true, which lists all custom values. Pages of 60 days by default: when has_more, call again with offset=next_offset
 - get_custom_metrics_history(start_date?, end_date?, category_name?) — custom metric values by day, newest first; category_name keeps one metric (if several share that display name, the reply lists their stored names)
 - get_oral_care_summary(start_date?, end_date?) — brushing per day against the daily goal, other oral care (flossing, mouthwash, ...) and the streak; defaults to the last 7 days. A brush logged in Sparky that a synced toothbrush also recorded counts once
 - log_blood_pressure(systolic_mmhg, diastolic_mmhg, pulse_bpm?, arm?:"left"|"right", body_position?:"sitting"|"standing"|"lying"|"reclining", notes?, taken_at?:ISO8601, entry_date?) — one reading in mmHg, taken now unless taken_at (or entry_date, which uses noon) says otherwise
@@ -300,8 +374,25 @@ Actions:
 - list_immunizations(start_date?, end_date?) — the vaccines the person has had, newest first: name, date given, dose, lot, who gave it, next-due date and whether it is overdue or due soon; start_date/end_date limit by the day it was given`,
       inputSchema: manageCheckinInput,
       execute: async (rawArgs) => {
+        // Empty placeholders (metrics [], "[]" or null; limit/offset null or
+        // "") must not pick the action or reach a strict schema without them.
+        const input: Record<string, unknown> = { ...rawArgs };
+        if ('metrics' in input && metricsUnset(input.metrics)) {
+          delete input.metrics;
+        }
+        for (const key of ['limit', 'offset']) {
+          const value = input[key];
+          if (
+            key in input &&
+            (value === null ||
+              value === undefined ||
+              (typeof value === 'string' && value.trim() === ''))
+          ) {
+            delete input[key];
+          }
+        }
         const normalized = normalizeActionArgs(
-          rawArgs,
+          input,
           tz,
           VALID_ACTIONS,
           (args) => {
@@ -357,7 +448,18 @@ Actions:
             if (args.category_name !== undefined) {
               return 'create_category';
             }
-            if (args.start_date || args.end_date) {
+            // null, "" and [] are how models leave a field unset.
+            const given = (value: unknown) =>
+              value !== undefined &&
+              value !== null &&
+              !(typeof value === 'string' && value.trim() === '') &&
+              !(Array.isArray(value) && value.length === 0);
+            if (
+              args.start_date ||
+              args.end_date ||
+              given(args.metrics) ||
+              (!args.entry_date && (given(args.limit) || given(args.offset)))
+            ) {
               return 'get_biometrics_history';
             }
             if (args.entry_date) {
@@ -805,30 +907,41 @@ Actions:
                 fasting_status: row.status,
                 fasting_type: row.fasting_type,
               }));
-              interface MappedCustomMetric {
-                id: string;
-                category_name?: string;
-                value?: string | number | null;
+              // Synced custom metrics (HealthKit, Health Connect, ...) can be
+              // dozens a day; they are listed only when asked for.
+              const hiddenCustoms = args.include_custom
+                ? []
+                : customRows.filter(
+                    (row: CustomMeasurementEntryRow) => !isLoggedByPerson(row)
+                  );
+              interface DiaryCustomMetric {
+                label: string;
+                value: string;
                 measurement_type?: string;
+                synced_from: string | null;
                 notes?: string;
-                entry_date?: string;
                 created_at?: string | Date;
               }
-              const customs = [...customRows]
-                .map((row: CustomMeasurementEntryRow): MappedCustomMetric => ({
-                  id: row.id,
-                  category_name: row.custom_categories?.name,
-                  value: row.value,
+              const customs = customRows
+                .filter(
+                  (row: CustomMeasurementEntryRow) =>
+                    args.include_custom || isLoggedByPerson(row)
+                )
+                .map((row: CustomMeasurementEntryRow): DiaryCustomMetric => ({
+                  label: customLabel(row),
+                  value: formatCustomValue(row.value, row.custom_categories),
                   measurement_type: row.custom_categories?.measurement_type,
+                  synced_from: isLoggedByPerson(row)
+                    ? null
+                    : String(row.source).trim(),
                   notes: row.notes,
-                  entry_date: row.entry_date,
                   created_at: row.created_at,
                 }))
                 .sort(
-                  (a: MappedCustomMetric, b: MappedCustomMetric) =>
-                    String(a.category_name).localeCompare(
-                      String(b.category_name)
-                    ) ||
+                  (a: DiaryCustomMetric, b: DiaryCustomMetric) =>
+                    Number(a.synced_from !== null) -
+                      Number(b.synced_from !== null) ||
+                    a.label.localeCompare(b.label) ||
                     new Date(a.created_at || 0).getTime() -
                       new Date(b.created_at || 0).getTime()
                 );
@@ -901,12 +1014,21 @@ Actions:
               }
 
               // Custom metrics
-              if (customs.length > 0) {
+              if (customs.length > 0 || hiddenCustoms.length > 0) {
                 text += '## Custom Metrics\n';
                 for (const c of customs) {
-                  let line = `- **${c.category_name}**: ${formatCustomValue(c.value, { name: c.category_name, measurement_type: c.measurement_type })}`;
+                  const unit =
+                    c.value === RAW_SERIES_PLACEHOLDER || c.value === ''
+                      ? ''
+                      : customUnit(c.measurement_type);
+                  let line = `- **${c.label}**: ${c.value}${unit}`;
+                  if (c.synced_from) line += ` (${c.synced_from})`;
                   if (c.notes) line += ` — ${c.notes}`;
                   text += line + '\n';
+                }
+                if (hiddenCustoms.length > 0) {
+                  const n = hiddenCustoms.length;
+                  text += `- ${n} synced value${n === 1 ? '' : 's'} (${sourceList(hiddenCustoms)}) not shown; pass include_custom: true to list them.\n`;
                 }
                 text += '\n';
               }
@@ -918,7 +1040,8 @@ Actions:
                 !derivedMood &&
                 sleeps.length === 0 &&
                 fasts.length === 0 &&
-                customs.length === 0
+                customs.length === 0 &&
+                hiddenCustoms.length === 0
               ) {
                 text += 'No check-in data found for this date.\n';
               }
@@ -992,35 +1115,139 @@ Actions:
             case 'get_biometrics_history': {
               const startDate = args.start_date || '1970-01-01';
               const endDate = args.end_date || '9999-12-31';
+              const prefs = await preferenceService.getUserPreferences(
+                actorUserIdFor(userId),
+                userId
+              );
               const [history, customMeasurements] = await Promise.all([
-                getBiometricsHistoryRows(userId, startDate, endDate),
+                getBiometricsHistoryRows(userId, startDate, endDate, prefs),
                 measurementService.getCustomMeasurementEntriesByDateRange(
                   actorUserIdFor(userId),
                   userId,
                   startDate,
                   endDate
-                ),
+                ) as Promise<CustomMeasurementEntryRow[]>,
               ]);
+              const weightUnit = prefs.default_weight_unit || 'kg';
+              const metrics: readonly BiometricMetric[] =
+                args.metrics ?? BIOMETRIC_METRICS;
+
+              // Without include_custom only values the person entered are
+              // listed, and none when specific metrics were asked for.
+              // Entered values first, so the per-day cap below drops synced
+              // ones before them; within each group the repository's order.
+              const shownCustom = customMeasurements
+                .filter(
+                  (row) =>
+                    args.include_custom ||
+                    (!args.metrics && isLoggedByPerson(row))
+                )
+                .sort(
+                  (a, b) =>
+                    Number(!isLoggedByPerson(a)) - Number(!isLoggedByPerson(b))
+                );
+              const shownSet = new Set(shownCustom);
+              const leftOutRows = customMeasurements.filter(
+                (row) => !shownSet.has(row)
+              );
+              const leftOut = leftOutRows.length;
+
+              type Day = Record<string, unknown> & { date: string };
+              const days = new Map<string, Day>();
+              const dayFor = (date: string): Day => {
+                const existing = days.get(date);
+                if (existing) return existing;
+                const created: Day = { date };
+                days.set(date, created);
+                return created;
+              };
+              for (const row of history) {
+                const values: Record<string, number> = {};
+                for (const metric of metrics) {
+                  const { column, storedKg } = BIOMETRIC_COLUMNS[metric];
+                  const raw = row[column];
+                  if (!isSet(raw) || raw === '') continue;
+                  const value = Number(raw);
+                  if (!Number.isFinite(value)) continue;
+                  values[metric] = round2(
+                    storedKg ? convertWeight(value, 'kg', weightUnit) : value
+                  );
+                }
+                if (Object.keys(values).length === 0) continue;
+                const day = dayFor(String(row.entry_date));
+                Object.assign(day, values);
+                const updatedAt = row.updated_at;
+                if (updatedAt) {
+                  const at = new Date(updatedAt as string | Date);
+                  if (!Number.isNaN(at.getTime()))
+                    day.updated_at = at.toISOString();
+                }
+              }
+              const customChars = new Map<string, number>();
+              const notShown = new Map<string, number>();
+              for (const row of shownCustom) {
+                const value = formatCustomValue(
+                  row.value,
+                  row.custom_categories
+                );
+                const unit =
+                  value === RAW_SERIES_PLACEHOLDER || value === ''
+                    ? ''
+                    : customUnit(
+                        row.custom_categories?.measurement_type
+                      ).trim();
+                const day = dayFor(String(row.entry_date));
+                const entry = {
+                  name: customLabel(row),
+                  value,
+                  ...(unit ? { unit } : {}),
+                  ...(row.source?.trim() ? { source: row.source.trim() } : {}),
+                  ...(truncateNote(row.notes)
+                    ? { notes: truncateNote(row.notes) }
+                    : {}),
+                };
+                // One day is one record for truncation, which cuts a record
+                // that is too long mid-JSON. Keep a day's custom values well
+                // under the limit and point to the per-metric history.
+                const size = JSON.stringify(entry).length + 1;
+                const used = customChars.get(day.date) ?? 0;
+                if (used + size > CUSTOM_CHARS_PER_DAY) {
+                  notShown.set(day.date, (notShown.get(day.date) ?? 0) + 1);
+                  continue;
+                }
+                customChars.set(day.date, used + size);
+                const list = (day.custom as Record<string, unknown>[]) ?? [];
+                list.push(entry);
+                day.custom = list;
+              }
+              for (const [date, count] of notShown) {
+                const day = days.get(date)!;
+                day.custom_not_shown = `${count} more custom value${count === 1 ? '' : 's'} this day; use get_custom_metrics_history with start_date and end_date ${date} for all of them, adding category_name for one metric if that is still too long.`;
+              }
+
+              const ordered = [...days.values()].sort((a, b) =>
+                b.date.localeCompare(a.date)
+              );
+              const offset = args.offset ?? 0;
+              const page = ordered.slice(offset, offset + (args.limit ?? 60));
+              const nextOffset = offset + page.length;
+              const hasMore = nextOffset < ordered.length;
               return formatJsonResult({
                 start_date: startDate,
                 end_date: endDate,
-                standard_measurements: history.map((measurement) => ({
-                  ...measurement,
-                  measurement_type: 'standard',
-                  value_date: measurement.entry_date,
-                })),
-                custom_measurements: customMeasurements.map(
-                  (measurement: CustomMeasurementEntryRow) => ({
-                    ...measurement,
-                    ...(isRawSeriesValue(
-                      measurement.value,
-                      measurement.custom_categories
-                    )
-                      ? { value: RAW_SERIES_PLACEHOLDER }
-                      : {}),
-                    value_date: measurement.entry_date,
-                  })
-                ),
+                weight_unit: weightUnit,
+                measurement_unit: prefs.default_measurement_unit || 'cm',
+                total_count: ordered.length,
+                has_more: hasMore,
+                next_offset: hasMore ? nextOffset : null,
+                ...(leftOut > 0
+                  ? {
+                      custom_left_out: `${leftOut} ${
+                        args.metrics ? '' : 'synced '
+                      }custom metric value${leftOut === 1 ? '' : 's'} (${sourceList(leftOutRows)}) in this range left out. Pass include_custom: true, or use get_custom_metrics_history.`,
+                    }
+                  : {}),
+                days: page,
               });
             }
 

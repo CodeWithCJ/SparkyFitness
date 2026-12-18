@@ -7,6 +7,7 @@ import {
 } from '../../src/services/workoutLiveActivityLabels';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import registry from '../../src/localization/localeRegistry.json';
+import { catalogText } from '../helpers/catalogText';
 
 const EN_EXPECTED = {
   rest: 'Rest',
@@ -27,43 +28,15 @@ const EN_EXPECTED = {
   next: 'Next',
 };
 
-const PL_EXPECTED = {
-  rest: 'Odpoczynek',
-  paused: 'Wstrzymano',
-  elapsed: 'Czas',
-  workoutComplete: 'Trening ukończony',
-  complete: 'Ukończ',
-  addFifteenSeconds: 'Dodaj 15 sekund',
-  addFifteenSecondsShort: '+15 s',
-  skipRest: 'Pomiń odpoczynek',
-  workout: 'Trening',
-  exercise: 'Ćwiczenie',
-  set: 'Seria',
-  setOf: 'z',
-  subtractFifteenSeconds: 'Odejmij 15 sekund',
-  subtractFifteenSecondsShort: '-15 s',
-  skip: 'Pomiń',
-  next: 'Następna',
-};
-
-const ES_EXPECTED = {
-  rest: 'Descanso',
-  paused: 'En pausa',
-  elapsed: 'Transcurrido',
-  workoutComplete: 'Entrenamiento completado',
-  complete: 'Completar',
-  addFifteenSeconds: 'Añadir 15 segundos',
-  addFifteenSecondsShort: '+15 s',
-  skipRest: 'Saltar descanso',
-  workout: 'Entrenamiento',
-  exercise: 'Ejercicio',
-  set: 'Serie',
-  setOf: 'de',
-  subtractFifteenSeconds: 'Restar 15 segundos',
-  subtractFifteenSecondsShort: '-15 s',
-  skip: 'Omitir',
-  next: 'Siguiente',
-};
+/** A language's labels, read from its locale file (Weblate owns the wording). */
+function expectedLabels(language: 'pl' | 'es') {
+  return Object.fromEntries(
+    Object.keys(EN_EXPECTED).map((name) => [
+      name,
+      catalogText(language, `activeWorkout.liveActivity.${name}`),
+    ])
+  );
+}
 
 describe('workoutLiveActivityLabels', () => {
   beforeAll(async () => {
@@ -81,20 +54,14 @@ describe('workoutLiveActivityLabels', () => {
 
     it('returns the full Polish label set with correct characters', () => {
       const labels = buildWorkoutLiveActivityLabels('pl');
-      expect(labels).toEqual(PL_EXPECTED);
-      expect(labels.rest).toContain('Odpoczynek');
-      expect(labels.complete).toContain('Ukończ');
-      expect(labels.exercise).toContain('Ćwiczenie');
-      expect(labels.set).toContain('Seria');
+      expect(labels).toEqual(expectedLabels('pl'));
+      expect(labels.rest).not.toBe(EN_EXPECTED.rest);
     });
 
     it('returns the full Spanish label set with correct characters', () => {
       const labels = buildWorkoutLiveActivityLabels('es');
-      expect(labels).toEqual(ES_EXPECTED);
-      expect(labels.rest).toContain('Descanso');
-      expect(labels.workoutComplete).toContain('completado');
-      expect(labels.exercise).toContain('Ejercicio');
-      expect(labels.set).toContain('Serie');
+      expect(labels).toEqual(expectedLabels('es'));
+      expect(labels.rest).not.toBe(EN_EXPECTED.rest);
     });
 
     it('contains no i18next placeholder syntax', () => {
@@ -152,7 +119,7 @@ describe('workoutLiveActivityLabels', () => {
     it('returns the English fallback when a Polish key is missing', () => {
       const keyPath = 'activeWorkout.liveActivity.skipRest';
       const original = (i18n.getResource('pl', 'translation', keyPath) ??
-        'Pomiń odpoczynek') as string;
+        catalogText('pl', keyPath)) as string;
       try {
         // Simulate a missing/empty PL resource entry: i18next must not return
         // the raw key path, and the English fallback must win.

@@ -1,3 +1,5 @@
+import type { FoodHealthScore, NutriScoreCategory } from '@workspace/shared';
+
 export interface ExternalFoodVariant {
   serving_size: number;
   serving_unit: string;
@@ -20,6 +22,7 @@ export interface ExternalFoodVariant {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   custom_nutrients?: Record<string, string | number>;
 }
 
@@ -66,6 +69,7 @@ export interface ExternalFoodItem {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   custom_nutrients?: Record<string, string | number>;
   allergens?: string[] | null;
   traces?: string[] | null;
@@ -82,4 +86,6 @@ export interface ExternalFoodItem {
   image_source_url?: string | null;
   /** Present once the food has been imported and localized server-side. */
   images?: string[] | null;
+  health_score?: FoodHealthScore | null;
+  nutri_score_category?: NutriScoreCategory | null;
 }

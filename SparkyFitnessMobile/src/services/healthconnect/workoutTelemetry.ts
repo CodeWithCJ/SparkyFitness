@@ -209,16 +209,26 @@ const prefetchedRoutes = new Map<string, WorkoutGpsPoint[]>();
  * lastModifiedTime moves whenever the source rewrites the record, so a session
  * still being filled in by the watch is re-collected rather than frozen at its
  * first reading. endTime is the fallback for sources that omit it.
+ *
+ * A session whose route Health Connect now hands over gets its own key (#3616).
+ * Granting route access ("Always allow") does not touch the record, so without
+ * this a session cached while its route still needed consent, or after a
+ * remembered refusal, kept its key and its route was never read. Sessions
+ * without route data keep the key they had, so nothing already cached is
+ * re-collected or prompted for again.
  */
 export const sessionCacheKey = (record: unknown): string | null => {
   const metadata = (
     record as { metadata?: { id?: string; lastModifiedTime?: string } }
   ).metadata;
   const endTime = (record as { endTime?: string }).endTime;
-  return sessionTelemetryKey(
+  const key = sessionTelemetryKey(
     metadata?.id,
     metadata?.lastModifiedTime ?? endTime
   );
+  if (!key) return null;
+  const route = (record as { exerciseRoute?: HcExerciseRoute }).exerciseRoute;
+  return routeHasData(route) ? `${key}:route` : key;
 };
 
 /**

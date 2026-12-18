@@ -529,8 +529,14 @@ describe('aggregateSleepSessions overlapping sources (issue #1379)', () => {
     expect(deepSeg?.start_time).toBe('2024-01-16T00:30:00.000Z');
     expect(deepSeg?.end_time).toBe('2024-01-16T01:30:00.000Z');
     expect(result[0].deep_sleep_seconds).toBe(3600);
-    // deep 1h + surrounding light 1h (00:00–00:30 + 01:30–02:00) = 2h asleep, counted once.
-    expect(result[0].light_sleep_seconds).toBe(3600);
+    // deep 1h + surrounding unstaged asleep 1h (00:00–00:30 + 01:30–02:00) = 2h
+    // asleep, counted once. The generic asleep is not light sleep (#4126).
+    expect(result[0].light_sleep_seconds).toBe(0);
+    expect(
+      events
+        .filter((e) => e.stage_type === 'asleep')
+        .reduce((sum, e) => sum + e.duration_in_seconds, 0)
+    ).toBe(3600);
     expect(result[0].time_asleep_in_seconds).toBe(2 * 3600);
   });
 

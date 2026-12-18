@@ -18,6 +18,7 @@ export const REPORT_KEYS = [
   'heartRate',
   'oralCare',
   'compare',
+  'custom',
 ] as const;
 
 export type ReportKey = (typeof REPORT_KEYS)[number];
@@ -55,6 +56,7 @@ export const REPORT_LABELS: Record<ReportKey, (t: Translator) => string> = {
   heartRate: (t) => t('reports.heartRate', { defaultValue: 'Heart Rate' }),
   oralCare: (t) => t('reports.oralCare', { defaultValue: 'Oral care' }),
   compare: (t) => t('reports.compare', { defaultValue: 'Compare' }),
+  custom: (t) => t('reports.custom', { defaultValue: 'Custom charts' }),
 };
 
 /**

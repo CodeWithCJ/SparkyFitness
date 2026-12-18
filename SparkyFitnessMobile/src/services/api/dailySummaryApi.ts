@@ -15,6 +15,8 @@ import type {
   WaterIntakeBreakdown,
   AdjustedGoals,
   CalorieCyclingDay,
+  LactationEnergy,
+  MacroGrams,
 } from '@workspace/shared';
 
 export interface DailySummaryApiResponse {
@@ -33,6 +35,10 @@ export interface DailySummaryApiResponse {
   adjustedGoals?: AdjustedGoals | null;
   /** How calorie cycling set the day's goal (#2327); absent when off or on older servers. */
   calorieCycling?: CalorieCyclingDay;
+  /** Extra calories while breastfeeding (#1929); absent when off. */
+  breastfeeding?: LactationEnergy;
+  /** Macro grams that came from exercise (#1955); absent when none. */
+  exerciseMacroAdded?: MacroGrams;
 }
 
 export const fetchDailySummary = (

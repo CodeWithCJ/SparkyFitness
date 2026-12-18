@@ -78,6 +78,8 @@ export function getActivityDraftSubmission(
   const caloriesBurned = parseDecimalInput(state.calories);
   const caloriesApplied = parseDecimalInput(state.caloriesApplied ?? '');
   const distanceValue = parseDecimalInput(state.distance);
+  // A distance switched on the form was typed in its own unit (#4049).
+  distanceUnit = state.distanceUnit ?? distanceUnit;
   const hasDuration = !isNaN(durationMinutes) && durationMinutes > 0;
   const hasCalories = !isNaN(caloriesBurned) && caloriesBurned > 0;
   const hasDistance = !isNaN(distanceValue) && distanceValue > 0;
@@ -113,6 +115,7 @@ type ActivityFormAction =
   | { type: 'SET_NAME'; value: string }
   | { type: 'SET_DURATION'; value: string }
   | { type: 'SET_DISTANCE'; value: string }
+  | { type: 'SWITCH_DISTANCE_UNIT'; preferred: 'km' | 'miles' }
   | { type: 'SET_CALORIES'; value: string }
   | { type: 'SET_CALORIES_APPLIED'; value: string }
   | { type: 'SET_AVG_HEART_RATE'; value: string }
@@ -173,6 +176,25 @@ export function activityFormReducer(
 
     case 'SET_DISTANCE':
       return { ...state, distance: action.value };
+
+    // Show the distance in the other unit while logging (#4049): the typed
+    // number is converted so it keeps meaning the same distance. The draft
+    // leaves the unit absent while it matches the preference.
+    case 'SWITCH_DISTANCE_UNIT': {
+      const from = state.distanceUnit ?? action.preferred;
+      const to = from === 'km' ? 'miles' : 'km';
+      const typed = parseDecimalInput(state.distance);
+      const km = from === 'miles' ? distanceToKm(typed, 'miles') : typed;
+      const converted = to === 'miles' ? kmToMiles(km) : km;
+      const { distanceUnit: _previous, ...rest } = state;
+      return {
+        ...rest,
+        ...(to !== action.preferred ? { distanceUnit: to } : {}),
+        distance: Number.isNaN(typed)
+          ? state.distance
+          : String(parseFloat(converted.toFixed(2))),
+      };
+    }
 
     case 'SET_CALORIES':
       return {
@@ -301,6 +323,10 @@ export function useActivityForm({
     dispatch({ type: 'SET_NOTES', value });
   }, []);
 
+  const switchDistanceUnit = useCallback((preferred: 'km' | 'miles') => {
+    dispatch({ type: 'SWITCH_DISTANCE_UNIT', preferred });
+  }, []);
+
   const reset = useCallback(() => {
     dispatch({ type: 'RESET' });
     if (!isEditMode) {
@@ -327,6 +353,7 @@ export function useActivityForm({
     setName,
     setDuration,
     setDistance,
+    switchDistanceUnit,
     setCalories,
     setCaloriesApplied,
     setAvgHeartRate,

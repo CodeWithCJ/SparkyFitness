@@ -94,7 +94,9 @@ const entrySetVolume = (
       entry.exercises?.modality,
       entry.exercises?.category
     ),
-    bodyWeightOnDay(readings, entry.entry_date)
+    bodyWeightOnDay(readings, entry.entry_date),
+    entry.exercises?.load_convention,
+    entry.exercises?.bodyweight_percentage
   );
 
 /**
@@ -294,6 +296,9 @@ const ReportsTables = ({
                 (Number(acc.water_ml) || 0) + (Number(entry.water_ml) || 0),
               alcohol_g:
                 (Number(acc.alcohol_g) || 0) + (Number(entry.alcohol_g) || 0),
+              added_sugars:
+                (Number(acc.added_sugars) || 0) +
+                (Number(entry.known_added_sugars ?? entry.added_sugars) || 0),
               glycemic_index: 'None',
               ...customNutrientsSum,
             };
@@ -319,6 +324,7 @@ const ReportsTables = ({
             caffeine_mg: 0,
             water_ml: 0,
             alcohol_g: 0,
+            added_sugars: 0,
             glycemic_index: 'None',
           } as Partial<DailyFoodEntry>
         ); // Use Partial to allow for initial empty state
@@ -350,6 +356,7 @@ const ReportsTables = ({
           caffeine_mg: dailyTotals.caffeine_mg,
           water_ml: dailyTotals.water_ml,
           alcohol_g: dailyTotals.alcohol_g,
+          added_sugars: dailyTotals.added_sugars,
           glycemic_index: 'None',
           serving_size: 100, // Default value, not used for totals
           ...dailyTotals, // Include custom nutrient totals

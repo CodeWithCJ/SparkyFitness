@@ -81,6 +81,35 @@ describe('sparky_get_exercise_stats', () => {
     vi.clearAllMocks();
   });
 
+  it.each(['mobility', 'cardio'])(
+    'queries the same %s group for an MCP summary and activity list',
+    async (activityGroup) => {
+      svc.getExerciseStatsSummary.mockRejectedValueOnce(new Error('stop'));
+      svc.queryExerciseActivities.mockResolvedValueOnce({
+        items: [],
+        totalCount: 0,
+        page: 1,
+        totalPages: 0,
+      });
+      await getTool().execute!(
+        { action: 'stats_summary', category: activityGroup.toUpperCase() },
+        opts
+      );
+      await getTool().execute!(
+        { action: 'query_activities', category: activityGroup },
+        opts
+      );
+      expect(svc.getExerciseStatsSummary).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ activityGroup })
+      );
+      expect(svc.queryExerciseActivities).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ activityGroup })
+      );
+    }
+  );
+
   it('renders a stats summary (inferred from {})', async () => {
     svc.getExerciseStatsSummary.mockResolvedValue({
       interval: 'month',

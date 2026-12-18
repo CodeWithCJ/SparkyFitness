@@ -215,6 +215,13 @@ describe('matchLabReportResults', () => {
           ref_high: null,
         },
         {
+          name: 'Acid uric',
+          value: 420,
+          unit: 'µmol/L',
+          ref_low: null,
+          ref_high: null,
+        },
+        {
           name: 'Mystery Test',
           value: 1,
           unit: null,
@@ -223,7 +230,11 @@ describe('matchLabReportResults', () => {
         },
       ],
     });
-    expect(matched.map((r) => r.marker_key)).toEqual(['hba1c', null]);
+    expect(matched.map((r) => r.marker_key)).toEqual([
+      'hba1c',
+      'uric_acid',
+      null,
+    ]);
   });
 });
 

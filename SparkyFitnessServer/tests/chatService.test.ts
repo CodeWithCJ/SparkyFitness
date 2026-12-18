@@ -872,6 +872,25 @@ describe('chatService', () => {
       );
     });
 
+    it('excludes owner-only reproductive custom categories from switched-context chat prompts', async () => {
+      vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
+        { id: 'c1', name: 'glp1_dose', frequency: 'Daily' },
+        { id: 'c2', name: 'menstruation_flow', frequency: 'Daily' },
+      ] as never);
+      const model = scriptModel([textStep('Hi there!')]);
+
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'hello' }],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const promptJson = JSON.stringify(model.doGenerateCalls[0].prompt);
+      expect(promptJson).toContain('glp1_dose');
+      expect(promptJson).not.toContain('menstruation_flow');
+    });
+
     it('leaves the family account section out of a chat in your own account', async () => {
       const model = scriptModel([textStep('Hi there!')]);
 
@@ -929,7 +948,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 34\/60 active tools for chatbot \(profile=core/
+          /Loaded 35\/62 active tools for chatbot \(profile=core/
         )
       );
       // The core profile is the mitigation, so no context-window warning.
@@ -1011,7 +1030,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 57\/60 active tools for chatbot \(profile=full/
+          /Loaded 59\/62 active tools for chatbot \(profile=full/
         )
       );
       // Ollama + full profile is the risky combo, so warn about the 4096 default.
@@ -1044,7 +1063,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 57\/60 active tools for chatbot \(profile=full/
+          /Loaded 59\/62 active tools for chatbot \(profile=full/
         )
       );
     });
@@ -1072,7 +1091,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 57\/60 active tools for chatbot \(profile=full/
+          /Loaded 59\/62 active tools for chatbot \(profile=full/
         )
       );
       // The context-window warning is Ollama-only; cloud providers never see it.
@@ -2110,6 +2129,52 @@ describe('chatService', () => {
           'Its result came from an outside server and is no longer shown; call it again only to read; ask the user before repeating anything that changes data.'
         );
         expect(writeExecute).toHaveBeenCalledTimes(1);
+      });
+      // Prose about a call inside the model's own earlier reply taught it to
+      // write that prose instead of calling the tool.
+      it('replays an earlier outside call as a call whose result is not shown', async () => {
+        const model = scripted([doneStep]);
+        await run([...tainted, { role: 'user', content: 'Search again.' }]);
+        const prompt = model.doStreamCalls[0].prompt;
+        expect(prompt.map((message) => message.role)).toEqual([
+          'system',
+          'user',
+          'assistant',
+          'tool',
+          'user',
+        ]);
+        expect(prompt[2].content).toEqual([
+          expect.objectContaining({
+            type: 'tool-call',
+            toolName: 'mcp_notes__search',
+          }),
+        ]);
+        const result = JSON.stringify(prompt[3].content);
+        expect(result).toContain('is no longer shown');
+        expect(result).not.toContain('notes found');
+        expect(JSON.stringify(prompt)).not.toContain(
+          'Earlier this conversation'
+        );
+      });
+      // An outside tool answers arguments that are not an object with a
+      // message, so the call is saved as finished; Gemini refuses such a call.
+      it('keeps an earlier outside call whose arguments are not an object as a note', async () => {
+        const model = scripted([doneStep]);
+        await run([
+          userMessage,
+          { role: 'assistant', parts: [{ ...outsidePart, input: ['notes'] }] },
+          { role: 'user', content: 'Search again.' },
+        ]);
+        const prompt = model.doStreamCalls[0].prompt;
+        expect(prompt.map((message) => message.role)).toEqual([
+          'system',
+          'user',
+          'assistant',
+          'user',
+        ]);
+        expect(JSON.stringify(prompt)).toContain(
+          'Earlier this conversation you called mcp_notes__search'
+        );
       });
       it.each([true, false])(
         'includes the outside-data system instruction only with outside tools (%s)',

@@ -33,7 +33,11 @@ import { log } from '../config/logging.js';
 const EXERCISE_LOOKBACK_DAYS = 3;
 const HARD_EFFORT = 7;
 const HARD_ZONE = 4;
-const STREAK_LOOKBACK_DAYS = 60;
+/** Goal streaks start with a short window so normal check-ins make one query,
+ * then step back in wider chunks only while a streak stays open, up to 1 year. */
+const GOAL_STREAK_INITIAL_CHUNK_DAYS = 14;
+const GOAL_STREAK_MAX_CHUNK_DAYS = 90;
+const MAX_GOAL_STREAK_DAYS = 366;
 
 function percentOf(total: unknown, goal: unknown): number | null {
   const goalValue = Number(goal);
@@ -224,15 +228,16 @@ async function loggingSignals(
   userId: string,
   today: string
 ): Promise<CoachSignalSnapshot> {
-  const rows = (await engagementRepository.getLoggedDates(
-    userId,
-    addDays(today, -STREAK_LOOKBACK_DAYS)
-  )) as { entry_date: string | Date }[];
-  const days = rows.map((row) =>
-    typeof row.entry_date === 'string'
-      ? row.entry_date.slice(0, 10)
-      : instantToDay(row.entry_date, 'UTC')
-  );
+  const rows = (await engagementRepository.getLoggedDates(userId)) as {
+    entry_date: string | Date;
+  }[];
+  const days = rows
+    .map((row) =>
+      typeof row.entry_date === 'string'
+        ? row.entry_date.slice(0, 10)
+        : instantToDay(row.entry_date, 'UTC')
+    )
+    .filter((day) => day <= today);
   const newest = days[0];
   let since: number | null = null;
   if (newest) {
@@ -277,38 +282,66 @@ async function goalStreakSignals(
   userId: string,
   today: string
 ): Promise<CoachSignalSnapshot> {
-  const from = addDays(today, -14);
-  const yesterday = addDays(today, -1);
-  const [rows, goals] = await Promise.all([
-    reportRepository.getNutritionData(userId, from, yesterday, []),
-    goalService.getUserGoalsForRange(userId, from, yesterday, true),
-  ]);
-  const byDay = new Map(
-    (rows as { date: string; protein?: unknown; calories?: unknown }[]).map(
-      (row) => [row.date, row]
-    )
-  );
-  const goalFor = goals as Record<string, Record<string, unknown>>;
   let protein = 0;
   let calories = 0;
   let proteinOpen = true;
   let caloriesOpen = true;
-  for (let day = yesterday; day >= from; day = addDays(day, -1)) {
-    const row = byDay.get(day);
-    const goal = goalFor[day];
-    const proteinPct = percentOf(row?.protein, goal?.protein);
-    const caloriePct = percentOf(row?.calories, goal?.calories);
-    if (proteinOpen) {
-      if (proteinPct !== null && proteinPct >= 100) protein += 1;
-      else proteinOpen = false;
+  let chunkEnd = addDays(today, -1);
+  let chunkSize = GOAL_STREAK_INITIAL_CHUNK_DAYS;
+  let checkedDays = 0;
+
+  while ((proteinOpen || caloriesOpen) && checkedDays < MAX_GOAL_STREAK_DAYS) {
+    const span = Math.min(chunkSize, MAX_GOAL_STREAK_DAYS - checkedDays);
+    const from = addDays(chunkEnd, -(span - 1));
+    const rows = await reportRepository.getNutritionData(
+      userId,
+      from,
+      chunkEnd,
+      []
+    );
+    const byDay = new Map(
+      (rows as { date: string; protein?: unknown; calories?: unknown }[]).map(
+        (row) => [row.date, row]
+      )
+    );
+    // Only resolve adjusted goals for the contiguous logged tail ending at
+    // chunkEnd; the first missing day ends both streaks.
+    let contiguousFrom: string | null = null;
+    for (let day = chunkEnd; day >= from; day = addDays(day, -1)) {
+      if (!byDay.has(day)) break;
+      contiguousFrom = day;
     }
-    if (caloriesOpen) {
-      if (caloriePct !== null && caloriePct >= 90 && caloriePct <= 110) {
-        calories += 1;
-      } else caloriesOpen = false;
+    if (!contiguousFrom) break;
+
+    const goals = await goalService.getUserGoalsForRange(
+      userId,
+      contiguousFrom,
+      chunkEnd,
+      true
+    );
+    const goalFor = goals as Record<string, Record<string, unknown>>;
+    for (let day = chunkEnd; day >= contiguousFrom; day = addDays(day, -1)) {
+      const row = byDay.get(day);
+      const goal = goalFor[day];
+      const proteinPct = percentOf(row?.protein, goal?.protein);
+      const caloriePct = percentOf(row?.calories, goal?.calories);
+      if (proteinOpen) {
+        if (proteinPct !== null && proteinPct >= 100) protein += 1;
+        else proteinOpen = false;
+      }
+      if (caloriesOpen) {
+        if (caloriePct !== null && caloriePct >= 90 && caloriePct <= 110) {
+          calories += 1;
+        } else caloriesOpen = false;
+      }
+      if (!proteinOpen && !caloriesOpen) break;
     }
-    if (!proteinOpen && !caloriesOpen) break;
+    if (contiguousFrom > from) break;
+    checkedDays += span;
+    chunkEnd = addDays(from, -1);
+    chunkSize = Math.min(chunkSize * 2, GOAL_STREAK_MAX_CHUNK_DAYS);
   }
+
   return {
     protein_goal_hit_streak_days: protein,
     calorie_goal_hit_streak_days: calories,
@@ -336,7 +369,7 @@ async function habitSignals(
   const rows = (await habitRepository.getHabitHistory(
     userId,
     habitId,
-    addDays(today, -60),
+    undefined,
     today
   )) as { value: string; entry_date: string | Date }[];
   const done = new Set(

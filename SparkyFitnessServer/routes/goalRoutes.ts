@@ -1,8 +1,11 @@
 import express from 'express';
+import { parseISO } from 'date-fns';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import goalService from '../services/goalService.js';
 const router = express.Router();
+const STRICT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_GOAL_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 /**
  * @swagger
  * /goals/by-date/{date}:
@@ -33,8 +36,14 @@ router.get(
   async (req, res, next) => {
     const { date } = req.params;
     const adjust = req.query.adjust === 'true';
-    if (!date) {
-      return res.status(400).json({ error: 'Date is required.' });
+    if (typeof date !== 'string' || !STRICT_DATE_RE.test(date)) {
+      return res
+        .status(400)
+        .json({ error: 'Invalid date format. Use YYYY-MM-DD.' });
+    }
+    const parsedStart = parseISO(date);
+    if (Number.isNaN(+parsedStart)) {
+      return res.status(400).json({ error: 'Invalid date.' });
     }
     try {
       const goals = await goalService.getUserGoals(
@@ -45,6 +54,11 @@ router.get(
       );
       res.status(200).json(goals);
     } catch (error) {
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error?.statusCode === 400) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(400).json({ error: error.message });
+      }
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       if (error.message.startsWith('Forbidden')) {
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
@@ -84,8 +98,31 @@ router.get(
   async (req, res, next) => {
     const { date, userId, end_date, adjust } = req.query; // Check for userId in query (for backward compatibility if needed, but middleware handles it)
     const shouldAdjust = adjust === 'true';
-    if (!date) {
-      return res.status(400).json({ error: 'Date is required.' });
+    if (typeof date !== 'string' || !STRICT_DATE_RE.test(date)) {
+      return res
+        .status(400)
+        .json({ error: 'Invalid date format. Use YYYY-MM-DD.' });
+    }
+    const parsedStart = parseISO(date);
+    if (Number.isNaN(+parsedStart)) {
+      return res.status(400).json({ error: 'Invalid date.' });
+    }
+    if (end_date !== undefined) {
+      if (typeof end_date !== 'string' || !STRICT_DATE_RE.test(end_date)) {
+        return res
+          .status(400)
+          .json({ error: 'Invalid end_date format. Use YYYY-MM-DD.' });
+      }
+      const parsedEnd = parseISO(end_date);
+      if (
+        Number.isNaN(+parsedEnd) ||
+        +parsedEnd < +parsedStart ||
+        +parsedEnd - +parsedStart > MAX_GOAL_RANGE_MS
+      ) {
+        return res
+          .status(400)
+          .json({ error: 'Invalid or overly large goal date range.' });
+      }
     }
     // Determine target user
 
@@ -109,6 +146,11 @@ router.get(
         res.status(200).json(goals);
       }
     } catch (error) {
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error?.statusCode === 400) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(400).json({ error: error.message });
+      }
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       if (error.message.startsWith('Forbidden')) {
         // @ts-expect-error TS(2571): Object is of type 'unknown'.

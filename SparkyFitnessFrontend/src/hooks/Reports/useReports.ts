@@ -1,4 +1,5 @@
 import { loadDailySummaryRange } from '@/api/Diary/dailySummaryService';
+import { addDays, type TrainingConsistencyModality } from '@workspace/shared';
 import { fetchCustomEntries } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
 import { reportKeys } from '@/api/keys/reports';
@@ -8,6 +9,7 @@ import {
   getTrainingConsistency,
   getStrengthVolume,
   getDailyScores,
+  getDailyScoresRange,
   getFitnessFatigue,
   getRunEstimates,
   getAlcoholWeekReport,
@@ -172,11 +174,14 @@ export const useExerciseDashboardData = (
   });
 };
 
-export const useTrainingConsistency = (userId?: string | null) => {
+export const useTrainingConsistency = (
+  userId?: string | null,
+  modality: TrainingConsistencyModality = 'all'
+) => {
   const { t } = useTranslation();
   return useQuery({
-    queryKey: reportKeys.trainingConsistency(userId ?? undefined),
-    queryFn: () => getTrainingConsistency(userId ?? undefined),
+    queryKey: reportKeys.trainingConsistency(userId ?? undefined, modality),
+    queryFn: () => getTrainingConsistency(userId ?? undefined, modality),
     enabled: !!userId,
     meta: {
       errorMessage: t(
@@ -195,6 +200,27 @@ export const useDailyScores = (date: string, userId?: string | null) => {
     enabled: !!userId && !!date,
     meta: {
       errorMessage: t('dailyScores.loadFailed', 'Failed to load daily scores.'),
+    },
+  });
+};
+
+/** The scores of the `days` days ending on `end`, for the history chart. */
+export const useDailyScoresRange = (
+  end: string,
+  days: number,
+  userId?: string | null
+) => {
+  const { t } = useTranslation();
+  const start = addDays(end, -(days - 1));
+  return useQuery({
+    queryKey: reportKeys.dailyScoresRange(start, end, userId ?? undefined),
+    queryFn: () => getDailyScoresRange(start, end, userId ?? undefined),
+    enabled: !!userId && !!end,
+    meta: {
+      errorMessage: t(
+        'dailyScores.trend.loadFailed',
+        'Could not load your score history.'
+      ),
     },
   });
 };

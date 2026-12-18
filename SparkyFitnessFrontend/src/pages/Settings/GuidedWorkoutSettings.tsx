@@ -264,6 +264,28 @@ export const GuidedWorkoutSettings = () => {
             }
           />
         </div>
+
+        <div className="flex items-start justify-between gap-4 pt-4 border-t">
+          <div className="space-y-1">
+            <Label htmlFor="variation-suggestions-enabled">
+              {t('workoutCoaching.variationTitle', 'Variation suggestions')}
+            </Label>
+            <p className="text-sm text-muted-foreground">
+              {t(
+                'workoutCoaching.variationSubtitle',
+                'Suggests swapping an exercise you have done in most recent workouts.'
+              )}
+            </p>
+          </div>
+          <Switch
+            id="variation-suggestions-enabled"
+            checked={coachingSettings?.variation_suggestions ?? true}
+            disabled={coachingLoading || isUpdatingCoaching}
+            onCheckedChange={(checked) =>
+              updateCoachingSettings({ variation_suggestions: checked })
+            }
+          />
+        </div>
       </AccordionContent>
     </>
   );

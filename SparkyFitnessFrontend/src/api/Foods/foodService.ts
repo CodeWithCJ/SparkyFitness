@@ -49,6 +49,7 @@ interface FoodPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   abv_percent?: number;
   custom_nutrients?: Record<string, string | number>;
 }
@@ -237,7 +238,7 @@ export const searchBarcodeV2 = async (
   if (providerId) params['providerId'] = providerId;
 
   return barcodeLookupResponseSchema.parse(
-    await apiCall(`/v2/foods/barcode/${barcode}`, {
+    await apiCall(`/v2/foods/barcode/${encodeURIComponent(barcode)}`, {
       method: 'GET',
       params,
     })
@@ -282,4 +283,21 @@ export const getFoodDetailsV2 = async (
     method: 'GET',
     params,
   });
+};
+
+export interface LastLoggedPortion {
+  quantity: number;
+  unit: string;
+  variant_id: string | null;
+}
+
+/** The amount and unit the person last logged for a food, or null (#3929). */
+export const getLastLoggedPortion = async (
+  foodId: string
+): Promise<LastLoggedPortion | null> => {
+  const response = await apiCall<LastLoggedPortion | null>(
+    `/food-entries/last-portion/${foodId}`,
+    { method: 'GET', suppress404Toast: true }
+  );
+  return response ?? null;
 };

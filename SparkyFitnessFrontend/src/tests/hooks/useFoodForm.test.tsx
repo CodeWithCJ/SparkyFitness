@@ -12,7 +12,20 @@ const mockQueryClient = {
 };
 
 let mockAutoScaleOnlineImports = false;
+let mockShareFoodsPublic = false;
 
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    nutrientDisplayMode: 'consumed',
+    shareFoodsPublic: mockShareFoodsPublic,
+    shareExercisesPublic: false,
+    setQuantityMode: jest.fn(),
+    setNutrientDisplayMode: jest.fn(),
+    setShareFoodsPublic: jest.fn(),
+    setShareExercisesPublic: jest.fn(),
+  }),
+}));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
     user: { id: 'user-1', activeUserId: 'profile-1' },
@@ -124,6 +137,7 @@ describe('useCustomFoodForm', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockAutoScaleOnlineImports = false;
+    mockShareFoodsPublic = false;
     mockSaveFood.mockResolvedValue({
       id: 'saved-food',
       name: 'Saved Food',
@@ -171,6 +185,28 @@ describe('useCustomFoodForm', () => {
       })
     );
     mockFetchQuery.mockReset();
+  });
+
+  it('starts a new food shared publicly when that is the default (#2435)', async () => {
+    mockShareFoodsPublic = true;
+    const { result } = renderHook(() =>
+      useCustomFoodForm({ onSave: jest.fn() })
+    );
+
+    await waitFor(() =>
+      expect(result.current.formData.shared_with_public).toBe(true)
+    );
+  });
+
+  it('starts a new food private when sharing is not the default', async () => {
+    const { result } = renderHook(() =>
+      useCustomFoodForm({ onSave: jest.fn() })
+    );
+
+    await waitFor(() =>
+      expect(result.current.variants.length).toBeGreaterThan(0)
+    );
+    expect(result.current.formData.shared_with_public).toBe(false);
   });
 
   it('keeps what was typed when the custom nutrient list refetches', async () => {
@@ -350,6 +386,39 @@ describe('useCustomFoodForm', () => {
           calories: 150,
         }),
       ])
+    );
+  });
+
+  it('keeps the original row and adds a blank row for a typed unit (#1940)', async () => {
+    const initialVariants = [
+      createVariant({ serving_size: 100, is_default: true }),
+    ];
+    const food = createFood({ variants: initialVariants });
+    const { result } = renderHook(() =>
+      useCustomFoodForm({ food, onSave: jest.fn() })
+    );
+    await waitFor(() => expect(result.current.variants).toHaveLength(1));
+    act(() => {
+      result.current.applyTypedUnit(0, 'My bottle');
+    });
+    expect(result.current.variants).toHaveLength(2);
+    expect(result.current.variants[0]).toMatchObject({
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 100,
+      is_default: true,
+    });
+    expect(result.current.variants[1]).toMatchObject({
+      serving_size: 1,
+      serving_unit: 'My bottle',
+      calories: undefined,
+      is_default: false,
+    });
+    expect(result.current.variants[1]?.id).toBeUndefined();
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: expect.stringContaining('My bottle'),
+      })
     );
   });
 
@@ -1976,9 +2045,9 @@ describe('useCustomFoodForm', () => {
 
     // Update barcode manually
     act(() => {
-      result.current.updateField('barcode', '12345');
+      result.current.updateField('barcode', 'ab');
     });
-    expect(result.current.formData.barcode).toBe('12345');
+    expect(result.current.formData.barcode).toBe('ab');
 
     // Submit with invalid barcode (must fail validation)
     await act(async () => {
@@ -1989,7 +2058,7 @@ describe('useCustomFoodForm', () => {
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Validation Error',
-        description: 'Barcode must be 8-14 digits.',
+        description: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
       })
     );
     expect(mockSaveFood).not.toHaveBeenCalled();
@@ -2024,6 +2093,43 @@ describe('useCustomFoodForm', () => {
         foodData: expect.objectContaining({
           barcode: '123456789012',
         }),
+      })
+    );
+  });
+
+  it('saves a store label code with letters and rejects one with spaces', async () => {
+    mockFetchQuery.mockResolvedValue({ source: 'not_found', food: null });
+    const { result } = renderHook(() =>
+      useCustomFoodForm({
+        onSave: jest.fn(),
+      })
+    );
+    const submit = async () => {
+      await act(async () => {
+        await result.current.handleSubmit({
+          preventDefault: jest.fn(),
+        } as unknown as React.FormEvent);
+      });
+    };
+
+    act(() => {
+      result.current.updateField('name', 'Label food');
+      result.current.updateField('barcode', 'X 1');
+    });
+    await submit();
+    expect(mockSaveFood).not.toHaveBeenCalled();
+
+    mockToast.mockClear();
+    act(() => {
+      result.current.updateField('barcode', 'x00157jh7r');
+    });
+    await submit();
+    expect(mockToast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Validation Error' })
+    );
+    expect(mockSaveFood).toHaveBeenCalledWith(
+      expect.objectContaining({
+        foodData: expect.objectContaining({ barcode: 'x00157jh7r' }),
       })
     );
   });
@@ -2083,8 +2189,9 @@ describe('useCustomFoodForm', () => {
     });
 
     // Mirrors the OpenFoodFacts mapper: only energy, carbs, fat, fiber,
-    // protein, saturated fat and sugars are present; every other nutrient is 0
-    // (the server's "not provided" marker) and there is no glycemic index.
+    // protein, saturated fat and sugars are present; sodium is null (unknown),
+    // every other nutrient is 0 (the server's "not provided" marker) and there
+    // is no glycemic index.
     const refreshedVariant: FoodVariant = {
       id: 'variant-1',
       serving_size: 100,
@@ -2097,7 +2204,7 @@ describe('useCustomFoodForm', () => {
       protein: 7.1,
       saturated_fat: 0.2,
       sugars: 25.5,
-      sodium: 0,
+      sodium: null,
       potassium: 0,
       cholesterol: 0,
       trans_fat: 0,

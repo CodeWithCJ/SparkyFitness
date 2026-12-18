@@ -731,6 +731,28 @@ const OfflineManagementMockup: React.FC = () => {
   );
 };
 
+const CustomChartsMockup: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <StatCardMockup
+      colorVariable="--color-accent-primary"
+      icon="chart-bar"
+      title={t('whatsNewPage.mockup.customChartsTitle', {
+        defaultValue: 'Weight and calories',
+      })}
+      badge={t('whatsNewPage.mockup.customChartsBadge', {
+        defaultValue: 'Dashboard',
+      })}
+      left={t('whatsNewPage.mockup.customChartsSeries', {
+        defaultValue: '2 series · weekly',
+      })}
+      right={t('whatsNewPage.mockup.customChartsTrend', {
+        defaultValue: 'Trend −0.3 kg/wk',
+      })}
+    />
+  );
+};
+
 const ClientCertificateMockup: React.FC = () => {
   const { t } = useTranslation();
   return (
@@ -985,6 +1007,25 @@ const WhatsNewScreen: React.FC<WhatsNewScreenProps> = ({ navigation }) => {
           defaultValue: 'Open reports',
         }),
         onPress: () => navigation.navigate('Reports'),
+      },
+    },
+    {
+      eyebrow: t('whatsNewPage.features.customCharts.eyebrow', {
+        defaultValue: 'CUSTOM CHARTS',
+      }),
+      headline: t('whatsNewPage.features.customCharts.headline', {
+        defaultValue: 'Build your own charts',
+      }),
+      body: t('whatsNewPage.features.customCharts.body', {
+        defaultValue:
+          'Plot any metrics side by side, each with its own axis, chart type, colour, smoothing and trend line, or add a formula such as weight divided by calories. Create and edit them here or on the web, and pin up to three to your Dashboard health trends.',
+      }),
+      hero: <CustomChartsMockup />,
+      cta: {
+        label: t('whatsNewPage.features.customCharts.cta', {
+          defaultValue: 'Open custom charts',
+        }),
+        onPress: () => navigation.navigate('CustomReports'),
       },
     },
     {

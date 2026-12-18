@@ -117,10 +117,10 @@ describe('adaptive activity separation', () => {
         measurements: { weight: 80, height: 180 },
         dayFraction: 1,
       });
-      // Resolved activity = max(device 800, workout 700 + steps 200) = 900.
-      expect(balance.remaining).toBe(400);
-      expect(balance.eaten + balance.remaining).toBe(2900);
-      expect(balance.burned).toBe(includeBmr ? 2600 : 900);
+      // Background step fallback is capped at device active (800), never 700 + 200 (#3612).
+      expect(balance.remaining).toBe(300);
+      expect(balance.eaten + balance.remaining).toBe(2800);
+      expect(balance.burned).toBe(includeBmr ? 2500 : 800);
     }
   );
 

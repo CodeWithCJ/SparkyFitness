@@ -1,3 +1,4 @@
+import { normalizeBarcodeValue } from '@workspace/shared';
 import { apiFetch } from '../services/api/apiClient';
 import type {
   FoodItem,
@@ -64,7 +65,13 @@ export function barcodeCacheRows(foods: readonly FoodItem[]): CacheWrite[] {
   const rows: CacheWrite[] = [];
   for (const food of foods) {
     const barcode = food.barcode?.trim();
-    if (barcode) rows.push({ key: barcode, payload: { foodId: food.id } });
+    if (barcode) {
+      // Keyed as the server stores it, so a typed or scanned code finds it.
+      rows.push({
+        key: normalizeBarcodeValue(barcode),
+        payload: { foodId: food.id },
+      });
+    }
   }
   return rows;
 }
@@ -528,7 +535,7 @@ export async function readSavedBarcodeResult(
     db,
     serverConfigId,
     CACHE_COLLECTIONS.foodBarcode,
-    barcode.trim()
+    normalizeBarcodeValue(barcode)
   );
   const foodId = (row?.payload as { foodId?: string } | undefined)?.foodId;
   if (!foodId) return null;
@@ -543,7 +550,7 @@ export async function readSavedBarcodeResult(
       id: food.id,
       name: food.name,
       brand: food.brand,
-      barcode: barcode.trim(),
+      barcode: normalizeBarcodeValue(barcode),
       is_custom: food.is_custom,
       provider_external_id: food.provider_external_id,
       provider_type: food.provider_type ?? undefined,

@@ -1,8 +1,15 @@
 # Challenges
 
+![The Challenges page](/screenshots/challenges/challenges.png)
+
 A challenge is a friendly competition between people on the same SparkyFitness server. Everyone in it is scored by the same rules over the same periods, and the standings update as workouts and steps sync in. You can race to a step count, compare weekly effort, or work together towards one group total.
 
 Challenges are for your own account. Someone acting on your behalf through [Family & Friends Sharing](/features/family-friends-sharing) cannot see, create, join or leave your challenges.
+
+1. Open **Challenges** from the top bar, or from the **+** menu.
+2. Press **Create** and pick a preset.
+3. Set the name, the dates and the member limit, then save.
+4. Press the invite code and send it to the people you want in.
 
 ::: info Needs the server switch
 An admin can turn Challenges off for the whole server (**Admin → Challenges**, on by default). While it is off, the Challenges page, Dashboard card and notification are hidden and the server refuses every challenge request.
@@ -68,7 +75,7 @@ You can leave a challenge at any time. If the host leaves, hosting passes to the
 
 ### Points (All-Rounder)
 
-Points reward effort, not just time:
+Points reward effort, not time alone:
 
 - **Effort from heart rate.** Minutes in your own heart-rate zones earn points: zones 1 and 2 pay 1 point a minute, zones 3 to 5 pay 2. Your zones come from [Heart Rate Zones](/features/exercises/heart-rate-zones), so a fit person and a beginner are compared fairly. A workout with only an average heart rate is estimated from it, and one with no heart rate pays 0.75 a minute. Lifting pays at least 1.5 a minute, because rest between sets lowers heart rate.
 - **Daily minute tiers.** Your first 60 minutes of a day count in full, the next 30 at half, and anything beyond that not at all, so one very long day cannot win a week.
@@ -113,3 +120,5 @@ See also [Family & Friends Sharing](/features/family-friends-sharing#_1-tier-1-s
 - [Heart Rate Zones](/features/exercises/heart-rate-zones)
 - [Family & Friends Sharing](/features/family-friends-sharing)
 - [Feature Comparison](/features/comparison)
+
+Next step: [Reports](/features/reports) to carry on from here.

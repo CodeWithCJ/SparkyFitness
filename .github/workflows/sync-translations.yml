@@ -249,6 +249,21 @@ jobs:
             exit 1
           fi
 
+      # 3.3 Weblate exports every plural form of the English source, so a
+      # locale with fewer cardinal categories (Korean has only "other")
+      # arrives carrying untranslated "_one" keys the i18n audit rejects.
+      # Drop the forms a locale cannot select here, where the sync can fix
+      # them for good, instead of weakening the audit. The script is this
+      # repository's own and only parses JSON; it refuses symbolic links,
+      # so nothing from the translations repository is followed or run.
+      - name: Strip plural forms a locale does not have
+        run: |
+          node main-repo/.github/scripts/strip-invalid-plurals.cjs \
+            main-repo/SparkyFitnessFrontend/public/locales \
+            main-repo/SparkyFitnessMobile/src/localization/locales \
+            main-repo/SparkyFitnessServer/locales \
+            main-repo/SparkyFitnessMobile/locales/*.json
+
       # 3.4 The copies above reproduce whole directories from the translations
       # repository, which this workflow does not control. Keep anything but
       # catalogue files out of the tree before any tool reads it: a stray file

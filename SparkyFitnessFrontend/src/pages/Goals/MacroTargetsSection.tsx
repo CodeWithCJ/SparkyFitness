@@ -12,6 +12,8 @@ import {
   MACRO_KEYS,
   macroModeOf,
   resolveMacroGrams,
+  toDisplayCarbs,
+  toStoredTotalCarbs,
   type MacroKey,
   type MacroMode,
 } from '@workspace/shared';
@@ -37,6 +39,7 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
     energyUnit,
     convertEnergy,
     getEnergyUnitString,
+    showNetCarbs,
   } = usePreferences();
 
   const modes = useMemo(
@@ -233,9 +236,16 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {MACRO_KEYS.map((m) => {
           const mode = modes[m];
+          const rawGramsValue = goals[m] ?? 0;
           const inputValue =
             mode === 'grams'
-              ? (goals[m] ?? 0)
+              ? m === 'carbs' && showNetCarbs
+                ? toDisplayCarbs(
+                    rawGramsValue,
+                    goals.dietary_fiber ?? 0,
+                    'excluding_fiber'
+                  )
+                : rawGramsValue
               : mode === 'percentage'
                 ? Number(goals[`${m}_percentage`] ?? 0)
                 : Number(goals[`${m}_g_per_kg`] ?? 0);
@@ -247,16 +257,21 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
                 ? `${m}_percentage`
                 : `${m}_g_per_kg`;
 
+          const meta = getNutrientMetadata(m);
+          const macroLabel =
+            m === 'carbs' && showNetCarbs
+              ? t('nutrition.netCarbs', 'Net Carbs')
+              : t(meta.label, meta.defaultLabel);
+
           return (
             <div key={m} className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <Label className="text-xs">
-                  <span>{getNutrientMetadata(m).label}</span> (
-                  {modeLabels[mode]})
+                  <span>{macroLabel}</span> ({modeLabels[mode]})
                 </Label>
                 <div
                   role="group"
-                  aria-label={`${getNutrientMetadata(m).label} ${t('goals.goalsSettings.unit', 'unit')}`}
+                  aria-label={`${macroLabel} ${t('goals.goalsSettings.unit', 'unit')}`}
                   className="inline-flex rounded-md border bg-muted p-0.5"
                 >
                   {(['grams', 'percentage', 'g_per_kg'] as const).map((opt) => (
@@ -285,9 +300,17 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
                 onValueChange={(val) => {
                   onUpdate((prev) => {
                     const nextVal = val ?? 0;
+                    const storedFieldVal =
+                      mode === 'grams' && m === 'carbs' && showNetCarbs
+                        ? toStoredTotalCarbs(
+                            nextVal,
+                            prev.dietary_fiber ?? 0,
+                            'excluding_fiber'
+                          )
+                        : nextVal;
                     const updated: T = {
                       ...prev,
-                      [fieldKey]: nextVal,
+                      [fieldKey]: storedFieldVal,
                     };
                     if (mode !== 'grams') {
                       updated[m] = resolveMacroGrams({
@@ -310,7 +333,14 @@ export function MacroTargetsSection<T extends MacroEditableGoal>({
                     'goals.goalsSettings.calculatedMacroGrams',
                     '= {{grams}} g',
                     {
-                      grams: resolvedGrams[m],
+                      grams:
+                        m === 'carbs' && showNetCarbs
+                          ? toDisplayCarbs(
+                              resolvedGrams[m],
+                              goals.dietary_fiber ?? 0,
+                              'excluding_fiber'
+                            )
+                          : resolvedGrams[m],
                     }
                   )}
                 </p>

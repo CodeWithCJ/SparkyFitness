@@ -1,7 +1,4 @@
-import {
-  getSupportedLanguages,
-  getLanguageDisplayName,
-} from '@/utils/languageUtils'; // Import language utilities
+import { LanguageSelect } from './LanguageSelect';
 import { useOnChange } from '@/hooks/useOnChange';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { FoodLoggingPreferences } from './FoodLoggingPreferences';
 import { Save, Settings as SettingsIcon } from 'lucide-react';
 import { AccordionTrigger, AccordionContent } from '@/components/ui/accordion'; // Import Accordion components
 import { useTranslation } from 'react-i18next';
@@ -34,6 +32,7 @@ import {
 } from '@/contexts/PreferencesContext';
 import type {
   ChartScaleMode,
+  FrontOfPackRegion,
   TemperatureUnit,
   WeightTrendMethod,
 } from '@workspace/shared';
@@ -66,6 +65,8 @@ export const PreferenceSettings = () => {
     setTimeFormat,
     chartScaleMode,
     setChartScaleMode,
+    frontOfPackRegion,
+    setFrontOfPackRegion,
     weightTrendSmoothing,
     setWeightTrendSmoothing,
     weightTrendEmaAlpha,
@@ -184,6 +185,7 @@ export const PreferenceSettings = () => {
         firstDayOfWeek,
         measurementDecimalPlaces,
         chartScaleMode,
+        frontOfPackRegion,
         weightTrendSmoothing,
         weightTrendEmaAlpha,
         temperatureUnit,
@@ -296,6 +298,41 @@ export const PreferenceSettings = () => {
                     'settings.preferences.timeFormat12Lower',
                     '12-hour am/pm (2:30 pm)'
                   )}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="front_of_pack_region">
+              {t(
+                'settings.preferences.frontOfPackRegion',
+                'Front-of-pack warnings'
+              )}
+            </Label>
+            <Select
+              value={frontOfPackRegion}
+              onValueChange={(value) =>
+                setFrontOfPackRegion(value as FrontOfPackRegion)
+              }
+            >
+              <SelectTrigger id="front_of_pack_region">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">
+                  {t('settings.preferences.frontOfPackRegionNone', 'None')}
+                </SelectItem>
+                <SelectItem value="brazil">
+                  {t(
+                    'settings.preferences.frontOfPackRegionBrazil',
+                    'Brazil (ANVISA)'
+                  )}
+                </SelectItem>
+                <SelectItem value="chile">
+                  {t('settings.preferences.frontOfPackRegionChile', 'Chile')}
+                </SelectItem>
+                <SelectItem value="mexico">
+                  {t('settings.preferences.frontOfPackRegionMexico', 'Mexico')}
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -899,18 +936,11 @@ export const PreferenceSettings = () => {
             <Label htmlFor="language">
               {t('settings.preferences.language', 'Language')}
             </Label>
-            <Select value={language} onValueChange={setLanguage}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {getSupportedLanguages().map((langCode) => (
-                  <SelectItem key={langCode} value={langCode}>
-                    {getLanguageDisplayName(langCode)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <LanguageSelect
+              id="language"
+              value={language}
+              onValueChange={setLanguage}
+            />
           </div>
           <div className="flex items-center justify-between col-span-2 py-2">
             <div className="space-y-0.5">
@@ -955,6 +985,7 @@ export const PreferenceSettings = () => {
             />
           </div>
         </div>
+        <FoodLoggingPreferences />
         <Button onClick={handlePreferencesUpdate} disabled={loading}>
           <Save className="h-4 w-4 mr-2" />
           {loading

@@ -7,6 +7,7 @@ import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
+import { catalogText } from '../helpers/catalogText';
 
 const mockPresent = jest.fn();
 let sheetOnChange: ((seconds: number) => void) | null = null;
@@ -225,16 +226,24 @@ describe('WorkoutSettingsScreen', () => {
     await initializeI18n('pl');
     const { getByText, getAllByRole } = renderScreen();
 
-    expect(getByText('Domyślny okres odpoczynku')).toBeTruthy();
-    expect(getByText('Dźwięk timera odpoczynku')).toBeTruthy();
+    expect(
+      getByText(catalogText('pl', 'workoutSettings.defaultRest'))
+    ).toBeTruthy();
+    expect(
+      getByText(catalogText('pl', 'workoutSettings.restSound'))
+    ).toBeTruthy();
     expect(getAllByRole('switch')[0].props.accessibilityLabel).toBe(
-      'Dźwięk timera odpoczynku'
+      catalogText('pl', 'workoutSettings.restSound')
     );
     expect(
       i18n.t('workoutSettings.defaultRestAccessibility', {
         defaultValue: 'Default rest period, {{duration}}',
         duration: '1:30',
       })
-    ).toBe('Domyślny odpoczynek: 1:30');
+    ).toBe(
+      catalogText('pl', 'workoutSettings.defaultRestAccessibility', {
+        duration: '1:30',
+      })
+    );
   });
 });

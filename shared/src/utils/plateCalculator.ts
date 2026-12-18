@@ -14,6 +14,20 @@ const KG_PER_LB = 0.45359237;
 
 export type PlateUnit = 'kg' | 'lbs';
 
+/** The values `user_preferences.default_weight_unit` may hold. */
+export const WEIGHT_PREFERENCE_UNITS = ['kg', 'lbs', 'st_lbs'] as const;
+
+/**
+ * The workout weight unit for a stored weight-unit preference. A missing value
+ * or `kg` is kg; `lbs`, `st_lbs` and anything unexpected (such as `lb`) show
+ * as lbs. Every workout screen reads the preference through this, so the same
+ * set shows the same number everywhere and an odd value never reaches code
+ * that only knows kg and lbs.
+ */
+export function workoutWeightUnit(unit: string | null | undefined): PlateUnit {
+  return unit == null || unit === 'kg' ? 'kg' : 'lbs';
+}
+
 /** Plate and bar weights keep at most three decimals (1/8 lb is 0.125). */
 export const PLATE_WEIGHT_DECIMALS = 3;
 export const PLATE_WEIGHT_MIN = 0.01;
@@ -466,9 +480,12 @@ export interface PlateInventoryConfig {
 
 /** A starting inventory from the standard kg or lb preset. */
 export function presetInventory(unit: PlateUnit): PlateInventoryConfig {
-  const preset = PLATE_PRESETS[unit];
+  // The unit can come straight from a stored preference; never index the
+  // presets with a value they don't have.
+  const safeUnit = workoutWeightUnit(unit);
+  const preset = PLATE_PRESETS[safeUnit];
   return {
-    unit,
+    unit: safeUnit,
     bars: preset.bars.map((bar) => ({ ...bar, id: `preset-${bar.kind}` })),
     plates: preset.plates.map((plate) => ({ ...plate })),
     collarsEnabled: false,

@@ -168,6 +168,18 @@ describe('loggingStreak', () => {
       loggingStreak(['2026-11-25', '2026-11-24', '2026-11-22'], '2026-11-25')
     ).toBe(2);
   });
+  it('ignores future-dated entries after today', () => {
+    expect(
+      loggingStreak(
+        ['2026-11-27', '2026-11-26', '2026-11-25', '2026-11-24'],
+        '2026-11-25'
+      )
+    ).toBe(2);
+    expect(
+      loggingStreak(['2026-11-26', '2026-11-24', '2026-11-23'], '2026-11-25')
+    ).toBe(2);
+    expect(loggingStreak(['2026-11-26'], '2026-11-25')).toBe(0);
+  });
 });
 
 describe('rule contexts', () => {

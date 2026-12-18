@@ -1,6 +1,8 @@
 # Check-In
 
-The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into seven tabs.
+![The Check-In page with its eight tabs](/screenshots/check-in/check-in.png)
+
+The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into eight tabs.
 
 ## Measurements tab
 
@@ -96,6 +98,8 @@ Upload **progress photos** to track your progress over time:
 
 A quick way to log symptoms and episodes from your daily check-in. For templates, severity scales, location maps, triggers, and clinician-ready exports, see [Symptom & Episode Tracking](/features/symptom-tracking).
 
+While Symptoms is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
 ## Guided check-in (mobile app)
 
 In the mobile app, **Daily Check-In** in the **+** menu walks you through your daily check-in for the day the Diary is on, one screen after another:
@@ -109,3 +113,7 @@ Each screen shows **Step N of 3**. **Save & continue** saves the step and opens 
 The check-in keeps to logging the day, so the photos step leaves out **Compare**, **Time-lapse** and the **Log weight** shortcuts (weight has its own step). Open Progress Photos from the Add menu for those.
 
 Like any other item in the **+** menu, you can move or hide **Daily Check-In** in **Settings → Quick Actions**.
+
+If a tab is missing, check **Settings → Profile & Account → Features**.
+
+Next step: [Measurements](/features/measurements) to carry on from here.

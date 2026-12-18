@@ -22,6 +22,8 @@ import {
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   serverConnectionQueryKey,
+  waterContainersQueryKey,
+  externalProvidersQueryKey,
 } from '../../src/hooks/queryKeys';
 import {
   useAppPreferencesStore,
@@ -126,7 +128,26 @@ const preferences: UserPreferences = {
 
 const emptySeries = { data: [], isLoading: false, isError: false };
 
+const mockFamilyUsers: {
+  userId: string;
+  displayName: string;
+  email: string | null;
+  canCopy: boolean;
+  accessEndDate: string | null;
+}[] = [];
+
+jest.mock('../../src/components/FamilyDashboardView', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ familyUser }: { familyUser: { displayName: string } }) => (
+      <Text>{`Family dashboard: ${familyUser.displayName}`}</Text>
+    ),
+  };
+});
+
 jest.mock('../../src/hooks', () => ({
+  useFamilyUsers: jest.fn(() => ({ data: mockFamilyUsers })),
   useServerConnection: jest.fn(() => ({ isConnected: true, isLoading: false })),
   useDailySummary: jest.fn(() => ({
     summary,
@@ -217,6 +238,13 @@ jest.mock('../../src/components/FastingCard', () => {
     default: () => <View testID="fasting-card" />,
   };
 });
+jest.mock('../../src/components/SymptomsCard', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () => <View testID="symptoms-card" />,
+  };
+});
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
@@ -282,6 +310,7 @@ const renderDashboard = (queryClient: QueryClient = createQueryClient()) => {
 
 describe('DashboardScreen Health Trends spacing', () => {
   beforeEach(() => {
+    mockFamilyUsers.length = 0;
     __resetAppPreferencesStoreForTests();
     const store = useAppPreferencesStore.getState();
     // askSparky is the cheapest sibling card to render directly below Health
@@ -324,6 +353,30 @@ describe('DashboardScreen Health Trends spacing', () => {
     fireEvent.press(screen.getByTestId('dashboard-reports-link'));
 
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Reports');
+  });
+
+  it('hides the family toggle when no one shares a dashboard', () => {
+    renderDashboard();
+
+    expect(screen.queryByLabelText('Show family dashboard')).toBeNull();
+  });
+
+  it('toggles the dashboard between you and your only family member', () => {
+    mockFamilyUsers.push({
+      userId: 'family-1',
+      displayName: 'Sam',
+      email: null,
+      canCopy: false,
+      accessEndDate: null,
+    });
+    renderDashboard();
+
+    fireEvent.press(screen.getByLabelText('Show family dashboard'));
+    expect(screen.getByText('Family dashboard: Sam')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Show my dashboard'));
+    expect(screen.queryByText('Family dashboard: Sam')).toBeNull();
+    expect(screen.getByText('Health Trends')).toBeTruthy();
   });
 });
 
@@ -521,6 +574,46 @@ describe('DashboardScreen Mindfulness card (#3487)', () => {
   });
 });
 
+describe('DashboardScreen Symptoms card (#3487)', () => {
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    const store = useAppPreferencesStore.getState();
+    // Only the Symptoms card among the cards with data of their own.
+    store.setDashboardCardOrder(['symptoms']);
+    store.setCalorieRingCardVisible(false);
+    store.setMacrosCardVisible(false);
+    store.setExerciseCardVisible(false);
+    store.setHydrationCardVisible(false);
+    store.setCaffeineCardVisible(false);
+    store.setBloodAlcoholCardVisible(false);
+    store.setFastingCardVisible(false);
+    store.setCycleCardVisible(false);
+    store.setMedicationsCardVisible(false);
+    store.setProgressPhotosCardVisible(false);
+    store.setMindfulnessCardVisible(false);
+    store.setSymptomsCardVisible(true);
+    mockMobileChoices = {};
+  });
+  afterEach(() => {
+    mockMobileChoices = {};
+  });
+
+  it('shows the Symptoms card while symptoms is on', () => {
+    renderDashboard();
+    expect(screen.getByTestId('symptoms-card')).toBeTruthy();
+  });
+
+  it('leaves the Symptoms card out while symptoms is off in the app, and keeps its place and switch', () => {
+    mockMobileChoices = { symptoms: false };
+    renderDashboard();
+
+    expect(screen.queryByTestId('symptoms-card')).toBeNull();
+    const state = useAppPreferencesStore.getState();
+    expect(state.symptomsCardVisible).toBe(true);
+    expect(state.dashboardCardOrder.indexOf('symptoms')).toBe(0);
+  });
+});
+
 // #3864: cycle is one switch for the whole account; the website or another
 // phone can turn it on or off while this one shows the Dashboard.
 describe('DashboardScreen pull to refresh', () => {
@@ -559,6 +652,8 @@ describe('DashboardScreen pull to refresh', () => {
       cyclesQueryKey,
       pregnancyCurrentQueryKey,
       pregnancyOverviewQueryKey,
+      waterContainersQueryKey,
+      externalProvidersQueryKey,
     ]) {
       expect(invalidate).toHaveBeenCalledWith({ queryKey });
     }

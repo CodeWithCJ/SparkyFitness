@@ -1,4 +1,5 @@
 import { tool } from 'ai';
+import { isGtinBarcode } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import foodCoreService from '../../services/foodCoreService.js';
 import { ERRORS, formatZodError } from './errors.js';
@@ -38,7 +39,7 @@ export function buildBarcodeTools(userId: string, tz: string) {
   return {
     sparky_get_barcode: tool({
       description:
-        'Look up a food product by its barcode (lookup_barcode). Searches your saved foods first, then configured external providers (OpenFoodFacts, FatSecret, etc.), and returns the matched food with per-serving macros. Read-only.',
+        'Look up a food product by its barcode (lookup_barcode). Searches your saved foods first, then configured external providers (OpenFoodFacts, FatSecret, etc.), and returns the matched food with per-serving macros. A store label code such as an Amazon FNSKU (letters and digits) is matched only against saved foods. Read-only.',
       inputSchema: barcodeInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -65,7 +66,9 @@ export function buildBarcodeTools(userId: string, tz: string) {
               )) as unknown as BarcodeResultView;
 
               if (result.source === 'not_found' || result.food === null) {
-                return `No food found for barcode ${args.barcode}.`;
+                return isGtinBarcode(args.barcode)
+                  ? `No food found for barcode ${args.barcode}.`
+                  : `No saved food has barcode ${args.barcode.toUpperCase()}.`;
               }
 
               const food = result.food;

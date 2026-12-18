@@ -1,6 +1,8 @@
 import {
   addDays,
+  KG_PER_LB,
   todayInZone,
+  workoutWeightUnit,
   weeklyGoalPlanInForce,
   type CoachSuggestion,
   type CoachSuggestionKind,
@@ -67,6 +69,7 @@ const GOAL_FIELDS = [
   'iron',
   'caffeine_mg',
   'alcohol_g',
+  'added_sugars',
   'target_exercise_calories_burned',
   'target_exercise_duration_minutes',
   'target_steps',
@@ -106,8 +109,11 @@ function goalPayload(
   return payload;
 }
 
-async function desiredWeeklyRate(userId: string): Promise<number | null> {
-  const prefs = await preferenceRepository.getUserPreferences(userId);
+type UserPreferences = Awaited<
+  ReturnType<typeof preferenceRepository.getUserPreferences>
+>;
+
+function desiredWeeklyRate(prefs: UserPreferences): number | null {
   if (prefs?.goal_mode === 'weekly') {
     const kg = Number(prefs.goal_mode_weekly_change_kg);
     return Number.isFinite(kg) ? kg : null;
@@ -136,8 +142,16 @@ async function buildProteinBump(
   };
 }
 
+/** A weekly weight change in the person's own weight unit, so the coach's
+ * message quotes lbs to someone who logs in lbs. */
+function weeklyChangeInUnit(kg: number, unit: 'kg' | 'lbs'): number {
+  return unit === 'lbs' ? Math.round((kg / KG_PER_LB) * 100) / 100 : kg;
+}
+
 async function buildCalorieTarget(userId: string): Promise<BuiltSuggestion> {
-  const desired = await desiredWeeklyRate(userId);
+  const prefs = await preferenceRepository.getUserPreferences(userId);
+  const desired = desiredWeeklyRate(prefs);
+  const unit = workoutWeightUnit(prefs?.default_weight_unit);
   const review = await getCalorieTargetReview(userId, desired);
   if (review.status === 'learning' || review.status === 'low_logging') {
     return { suggestion: null, facts: {} };
@@ -146,10 +160,16 @@ async function buildCalorieTarget(userId: string): Promise<BuiltSuggestion> {
     days_logged: review.daysLogged,
   };
   if (review.observedKgPerWeek !== null) {
-    facts.observed_kg_per_week = review.observedKgPerWeek;
+    facts[`observed_${unit}_per_week`] = weeklyChangeInUnit(
+      review.observedKgPerWeek,
+      unit
+    );
   }
   if (review.impliedKgPerWeek !== null) {
-    facts.expected_kg_per_week = review.impliedKgPerWeek;
+    facts[`expected_${unit}_per_week`] = weeklyChangeInUnit(
+      review.impliedKgPerWeek,
+      unit
+    );
   }
   if (review.adherencePercent !== null) {
     facts.followed_target_percent = Math.round(review.adherencePercent);

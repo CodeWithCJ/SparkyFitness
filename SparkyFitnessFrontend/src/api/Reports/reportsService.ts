@@ -5,10 +5,12 @@ import { compareDays } from '@workspace/shared';
 import type {
   AlcoholWeekResponse,
   HydrationNutritionRangeResponse,
+  DailyScoresRangeResponse,
   DailyScoresResponse,
   FitnessFatigueResponse,
   RunningEstimatesResponse,
   TrainingConsistency,
+  TrainingConsistencyModality,
   StrengthVolume,
   WorkoutDaysResponse,
 } from '@workspace/shared';
@@ -55,10 +57,12 @@ export const getExerciseDashboardData = async (
 };
 
 export const getTrainingConsistency = async (
-  userId?: string
+  userId?: string,
+  modality: TrainingConsistencyModality = 'all'
 ): Promise<TrainingConsistency> => {
   const params = new URLSearchParams();
   if (userId) params.append('userId', userId);
+  if (modality !== 'all') params.append('modality', modality);
   const query = params.toString();
   return apiCall(`/reports/training-consistency${query ? `?${query}` : ''}`, {
     method: 'GET',
@@ -85,6 +89,19 @@ export const getDailyScores = async (
   if (userId) params.append('userId', userId);
   const query = params.toString();
   return apiCall(`/reports/daily-scores${query ? `?${query}` : ''}`, {
+    method: 'GET',
+  });
+};
+
+/** Recovery, Strain and Sleep for every day from `start` to `end` (at most 31 days). */
+export const getDailyScoresRange = async (
+  start: string,
+  end: string,
+  userId?: string
+): Promise<DailyScoresRangeResponse> => {
+  const params = new URLSearchParams({ start, end });
+  if (userId) params.append('userId', userId);
+  return apiCall(`/reports/daily-scores/range?${params.toString()}`, {
     method: 'GET',
   });
 };

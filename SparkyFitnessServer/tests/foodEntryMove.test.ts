@@ -106,7 +106,12 @@ describe('moveDiaryEntries', () => {
     expect(query).toHaveBeenNthCalledWith(
       5,
       expect.stringContaining('FROM water_intake_entries'),
-      ['owner', ['standalone-food', 'component-food'], move.targetDate]
+      [
+        'owner',
+        ['standalone-food', 'component-food'],
+        move.targetDate,
+        ['logged-meal'],
+      ]
     );
     expect(lockWaterAggregates).toHaveBeenCalledWith(
       expect.objectContaining({ query }),

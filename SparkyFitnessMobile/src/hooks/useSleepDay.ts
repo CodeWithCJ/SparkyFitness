@@ -4,7 +4,7 @@ import { ApiError } from '../services/api/errors';
 import { fetchSleepEntries } from '../services/api/sleepApi';
 import type { SleepDayBuckets, SleepEntry } from '../types/sleep';
 import { addDays } from '../utils/dateUtils';
-import { compareByMainSleepRank } from '../utils/sleepSessions';
+import { rankDaySleep } from '../utils/sleepSessions';
 import { sleepDayQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
@@ -29,7 +29,8 @@ const compareByBedtime = (first: SleepEntry, second: SleepEntry): number =>
 /**
  * Splits one calendar day's sleep into its main sleep and its naps.
  *
- * The longest entry filed under `day` is the main sleep and everything else is a nap.
+ * The longest entry filed under `day` is the main sleep and everything else is a nap,
+ * after `rankDaySleep` has counted a night two sources recorded once.
  * There is deliberately no minimum-duration floor: any threshold would misclassify shift
  * workers and polyphasic sleepers. The trade-off is that a day holding only two short
  * naps promotes the longer one to "main sleep", which is accepted as the simpler rule.
@@ -45,7 +46,7 @@ export const classifySleepDay = (
   const entriesForDay = entries.filter((entry) => entry.entry_date === day);
   if (entriesForDay.length === 0) return { mainSleep: null, naps: [] };
 
-  const [mainSleep, ...naps] = [...entriesForDay].sort(compareByMainSleepRank);
+  const [mainSleep, ...naps] = rankDaySleep(entriesForDay);
   return { mainSleep, naps: naps.sort(compareByBedtime) };
 };
 

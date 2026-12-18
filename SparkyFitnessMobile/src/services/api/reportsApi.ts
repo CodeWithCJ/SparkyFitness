@@ -1,12 +1,14 @@
 import {
   adaptiveTdeeRangeResponseSchema,
   type AdaptiveTdeeRangeResponse,
+  type DailyScoresRangeResponse,
   type DailyScoresResponse,
   type ExerciseDashboardSummary,
   type RunningEstimatesResponse,
   type FitnessFatigueResponse,
   type TrainingCalendarResponse,
   type TrainingConsistency,
+  type TrainingConsistencyModality,
   type StrengthVolume,
   type TrainingLoad,
 } from '@workspace/shared';
@@ -34,6 +36,7 @@ export interface NutritionTrendPoint {
   caffeine_mg: number;
   water_ml: number;
   alcohol_g: number;
+  added_sugars: number;
   [customNutrient: string]: string | number;
 }
 
@@ -61,9 +64,12 @@ export const fetchExerciseDashboard = (
     operation: 'fetch exercise dashboard',
   });
 
-export const fetchTrainingConsistency = (): Promise<TrainingConsistency> =>
+/** `modality` narrows the days and streak to strength or cardio workouts (#3516). */
+export const fetchTrainingConsistency = (
+  modality: TrainingConsistencyModality = 'all'
+): Promise<TrainingConsistency> =>
   apiFetch<TrainingConsistency>({
-    endpoint: '/api/reports/training-consistency',
+    endpoint: `/api/reports/training-consistency?modality=${modality}`,
     serviceName: 'Reports API',
     operation: 'fetch training consistency',
   });
@@ -88,6 +94,19 @@ export const fetchDailyScores = (date: string): Promise<DailyScoresResponse> =>
     endpoint: `/api/reports/daily-scores?date=${encodeURIComponent(date)}`,
     serviceName: 'Reports API',
     operation: 'fetch daily scores',
+  });
+
+/** Recovery, Strain and Sleep for every day from `start` to `end` (at most 31 days). */
+export const fetchDailyScoresRange = (
+  start: string,
+  end: string
+): Promise<DailyScoresRangeResponse> =>
+  apiFetch<DailyScoresRangeResponse>({
+    endpoint: `/api/reports/daily-scores/range?start=${encodeURIComponent(
+      start
+    )}&end=${encodeURIComponent(end)}`,
+    serviceName: 'Reports API',
+    operation: 'fetch daily scores range',
   });
 
 export const fetchFitnessFatigue = (): Promise<FitnessFatigueResponse> =>

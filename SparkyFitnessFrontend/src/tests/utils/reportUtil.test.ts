@@ -4,6 +4,7 @@ import {
   exportCustomMeasurement,
   exportExerciseEntries,
   exportFoodDiary,
+  formatCustomChartData,
 } from '@/utils/reportUtil';
 import { toCsvLine } from '@/utils/csvLine';
 import { DailyExerciseEntry, DailyFoodEntry } from '@/types/reports';
@@ -136,6 +137,45 @@ describe('exportFoodDiary', () => {
 
     appendChildSpy.mockRestore();
     removeChildSpy.mockRestore();
+  });
+
+  it('writes unknown added sugars as a blank cell and totals the known part', async () => {
+    jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+    jest.spyOn(document.body, 'removeChild').mockImplementation((node) => node);
+    const base = { entry_date: '2026-08-03', meal_type: 'lunch', unit: 'g' };
+    await exportFoodDiary({
+      loggingLevel: 'INFO',
+      tabularData: [
+        { ...base, food_name: 'Bread', quantity: 1, added_sugars: null },
+        { ...base, food_name: 'Jam', quantity: 1, added_sugars: 0 },
+        // A meal with one known (1 g) and one unknown component.
+        {
+          ...base,
+          food_name: 'Stew',
+          quantity: 1,
+          added_sugars: null,
+          known_added_sugars: 1,
+        },
+      ],
+      energyUnit: 'kcal',
+      customNutrients: [],
+      startDate: '2026-08-03',
+      endDate: '2026-08-03',
+      formatDateInUserTimezone: (date: string | Date) => String(date),
+      convertEnergy: (val: number) => val,
+      showNetCarbs: false,
+    });
+
+    const lines = (await createdBlobs[0]!.text()).split('\n');
+    const cells = (line: string | undefined) =>
+      (line ?? '').slice(1, -1).split('","');
+    const column = cells(lines[0]).indexOf('Added Sugars (g)');
+    const cell = (name: string) =>
+      cells(lines.find((line) => line.includes(`"${name}"`)))[column];
+    expect(column).toBeGreaterThan(-1);
+    expect(cell('Bread')).toBe('');
+    expect(cell('Jam')).toBe('0.0');
+    expect(cell('Total')).toBe('1.0');
   });
 
   it('correctly accumulates custom nutrient totals across multiple entries', async () => {
@@ -440,6 +480,59 @@ describe('exportCustomMeasurement', () => {
       'May 15, 2026',
       '',
       `'=HYPERLINK("http://x","y")`,
+    ]);
+  });
+});
+
+describe('formatCustomChartData', () => {
+  const reading = (
+    entry_date: string,
+    entry_timestamp: string,
+    value: number,
+    source: string,
+    entry_hour: number | null = null
+  ) =>
+    ({
+      category_id: 'cat-1',
+      entry_date,
+      entry_hour,
+      entry_timestamp,
+      value,
+      notes: null,
+      source,
+    }) as unknown as CustomMeasurementsResponse;
+
+  const format = (frequency: string, rows: CustomMeasurementsResponse[]) =>
+    formatCustomChartData(
+      {
+        id: 'cat-1',
+        name: 'Sample Metric',
+        measurement_type: 'units',
+        frequency,
+      } as unknown as CustomCategoriesResponse,
+      rows,
+      'ERROR',
+      (value) => value,
+      'cm'
+    );
+
+  it('keeps each reading source for hourly and all-readings categories', () => {
+    const points = format('All', [
+      reading('2026-03-01', '2026-03-01T08:00:00Z', 10, 'manual', 8),
+      reading('2026-03-01', '2026-03-01T09:00:00Z', 11, 'withings', 9),
+    ]);
+    expect(points.map((p) => p.source)).toEqual(['manual', 'withings']);
+  });
+
+  it('keeps the source of the latest reading kept for a daily category', () => {
+    const points = format('Daily', [
+      reading('2026-03-01', '2026-03-01T08:00:00Z', 10, 'manual'),
+      reading('2026-03-01', '2026-03-01T20:00:00Z', 12, 'withings'),
+      reading('2026-03-02', '2026-03-02T08:00:00Z', 13, 'manual'),
+    ]);
+    expect(points).toEqual([
+      { date: '2026-03-01', value: 12, notes: null, source: 'withings' },
+      { date: '2026-03-02', value: 13, notes: null, source: 'manual' },
     ]);
   });
 });
