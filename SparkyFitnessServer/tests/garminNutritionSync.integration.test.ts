@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import foodRepository from '../models/food.js';
 import foodEntryRepository from '../models/foodEntry.js';
 import mealTypeRepository from '../models/mealType.js';
+import { ValidationError } from '../utils/errors.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/exerciseEntry.js');
@@ -261,6 +262,31 @@ describe('processGarminNutritionData integration', () => {
     expect(result.processedEntries).toBe(1);
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toContain('DB constraint violation');
+  });
+
+  it('keeps the stored entry of a food whose update is rejected', async () => {
+    vi.mocked(foodEntryRepository.createFoodEntry)
+      .mockRejectedValueOnce(new ValidationError('Invalid calories'))
+      .mockResolvedValueOnce({ id: 'entry-ok' });
+
+    const result = await processGarminNutritionData(
+      'user-1',
+      [sampleDay],
+      '2024-06-15',
+      '2024-06-15'
+    );
+
+    expect(result.processedEntries).toBe(1);
+    expect(
+      vi.mocked(foodEntryRepository.createFoodEntry).mock.calls[1][0]
+    ).toMatchObject({ source_id: '2024-06-15:breakfast:67890:1' });
+    expect(foodEntryRepository.deleteStaleProviderEntries).toHaveBeenCalledWith(
+      'user-1',
+      'garmin',
+      '2024-06-15',
+      '2024-06-15',
+      ['2024-06-15:breakfast:12345:0', '2024-06-15:breakfast:67890:1']
+    );
   });
 
   it('reconciles stale entries after successful sync', async () => {

@@ -7900,6 +7900,14 @@ ALTER TABLE ONLY public.food_assistant_tasks
 
 
 --
+-- Name: food_entries food_entries_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.food_entries
+    ADD CONSTRAINT food_entries_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)) AND ((quantity >= (0)::numeric) AND (quantity < 'Infinity'::numeric)) AND ((cooked_quantity >= (0)::numeric) AND (cooked_quantity < 'Infinity'::numeric)))) NOT VALID;
+
+
+--
 -- Name: food_entries food_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7937,6 +7945,14 @@ ALTER TABLE ONLY public.food_favorites
 
 ALTER TABLE ONLY public.food_favorites
     ADD CONSTRAINT food_favorites_unique_meal UNIQUE (user_id, meal_id);
+
+
+--
+-- Name: food_variants food_variants_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.food_variants
+    ADD CONSTRAINT food_variants_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)))) NOT VALID;
 
 
 --
@@ -8065,6 +8081,14 @@ ALTER TABLE ONLY public.lab_reports
 
 ALTER TABLE ONLY public.lab_results
     ADD CONSTRAINT lab_results_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: meal_foods meal_foods_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_foods
+    ADD CONSTRAINT meal_foods_amounts_finite_nonnegative CHECK (((calories >= (0)::numeric) AND (calories < 'Infinity'::numeric) AND ((protein >= (0)::numeric) AND (protein < 'Infinity'::numeric)) AND ((carbs >= (0)::numeric) AND (carbs < 'Infinity'::numeric)) AND ((fat >= (0)::numeric) AND (fat < 'Infinity'::numeric)) AND ((saturated_fat >= (0)::numeric) AND (saturated_fat < 'Infinity'::numeric)) AND ((polyunsaturated_fat >= (0)::numeric) AND (polyunsaturated_fat < 'Infinity'::numeric)) AND ((monounsaturated_fat >= (0)::numeric) AND (monounsaturated_fat < 'Infinity'::numeric)) AND ((trans_fat >= (0)::numeric) AND (trans_fat < 'Infinity'::numeric)) AND ((cholesterol >= (0)::numeric) AND (cholesterol < 'Infinity'::numeric)) AND ((sodium >= (0)::numeric) AND (sodium < 'Infinity'::numeric)) AND ((potassium >= (0)::numeric) AND (potassium < 'Infinity'::numeric)) AND ((dietary_fiber >= (0)::numeric) AND (dietary_fiber < 'Infinity'::numeric)) AND ((sugars >= (0)::numeric) AND (sugars < 'Infinity'::numeric)) AND ((vitamin_a >= (0)::numeric) AND (vitamin_a < 'Infinity'::numeric)) AND ((vitamin_c >= (0)::numeric) AND (vitamin_c < 'Infinity'::numeric)) AND ((calcium >= (0)::numeric) AND (calcium < 'Infinity'::numeric)) AND ((iron >= (0)::numeric) AND (iron < 'Infinity'::numeric)) AND ((caffeine_mg >= (0)::numeric) AND (caffeine_mg < 'Infinity'::numeric)) AND ((water_ml >= (0)::numeric) AND (water_ml < 'Infinity'::numeric)) AND ((alcohol_g >= (0)::numeric) AND (alcohol_g < 'Infinity'::numeric)) AND ((added_sugars >= (0)::numeric) AND (added_sugars < 'Infinity'::numeric)) AND ((serving_size >= (0)::numeric) AND (serving_size < 'Infinity'::numeric)) AND ((quantity >= (0)::numeric) AND (quantity < 'Infinity'::numeric)))) NOT VALID;
 
 
 --

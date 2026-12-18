@@ -168,6 +168,14 @@ describe('WhatsNewScreen localization', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('LabResults');
   });
 
+  it('opens custom charts from the custom charts card', () => {
+    render(<WhatsNewScreen navigation={navigation} route={route} />);
+
+    expect(screen.getByText('Build your own charts')).toBeTruthy();
+    fireEvent.press(screen.getByText('Open custom charts'));
+    expect(navigation.navigate).toHaveBeenCalledWith('CustomReports');
+  });
+
   it('keeps the lab results card without its button while lab results are off', () => {
     mockFeaturesOff = new Set(['labResults']);
     render(<WhatsNewScreen navigation={navigation} route={route} />);

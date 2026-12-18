@@ -489,6 +489,43 @@ describe('mealService validation', () => {
       }
     );
 
+    it.each([
+      ['a negative quantity', { quantity: -2 }],
+      // JSON.parse reads 1e999 as Infinity.
+      ['a quantity overflowing to Infinity', { quantity: Infinity }],
+      ['a missing quantity', { quantity: undefined as unknown as number }],
+      ['negative calories', { quantity: 1, calories: -100 }],
+      ['infinite protein', { quantity: 1, protein: '1e999' }],
+      [
+        'a negative custom nutrient',
+        { quantity: 1, custom_nutrients: { Magnesium: -1 } },
+      ],
+      [
+        'an infinite custom nutrient',
+        { quantity: 1, custom_nutrients: { Magnesium: '1e999' } },
+      ],
+    ])('rejects an ingredient with %s', async (_label, values) => {
+      await expect(
+        mealService.createMeal('user-1', {
+          name: 'Shared snapshot',
+          foods: [{ item_type: 'meal', unit: 'serving', ...values }],
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      expect(mockedMealRepository.createMeal).not.toHaveBeenCalled();
+    });
+
+    it('accepts a zero quantity', async () => {
+      mockedMealRepository.createMeal.mockResolvedValue({ id: 'meal-1' });
+
+      await mealService.createMeal('user-1', {
+        name: 'Snapshot',
+        foods: [{ item_type: 'meal', unit: 'serving', quantity: 0 }],
+      });
+
+      const saved = mockedMealRepository.createMeal.mock.calls[0][0];
+      expect(saved.foods[0].quantity).toBe(0);
+    });
+
     it('rejects a meal linking itself on update', async () => {
       mockedMealRepository.getMealById.mockResolvedValue({
         id: 'meal-1',

@@ -2,7 +2,7 @@ import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
-import { sanitizeAddedSugars, sanitizeGlycemicIndex } from './food.js';
+import { sanitizeGlycemicIndex, sanitizeNutrientFields } from './food.js';
 import {
   clearProviderGrade,
   GRADED_NUTRIENTS_CHANGED_SQL,
@@ -10,6 +10,7 @@ import {
 } from './providerGradeInvalidation.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function createFoodVariant(variantData: any, userId: any) {
+  sanitizeNutrientFields(variantData);
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
@@ -52,7 +53,7 @@ async function createFoodVariant(variantData: any, userId: any) {
         variantData.water_ml,
         variantData.alcohol_g,
         variantData.abv_percent,
-        sanitizeAddedSugars(variantData.added_sugars),
+        variantData.added_sugars,
       ]
     );
     return result.rows[0];
@@ -109,6 +110,7 @@ async function getFoodVariantsByFoodId(foodId: any, userId: any) {
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function updateFoodVariant(id: any, variantData: any, userId: any) {
+  sanitizeNutrientFields(variantData);
   // For update operations, we need the user_id of the food owner to ensure RLS is applied correctly.
   const client = await getClient(userId); // User-specific operation
   try {
@@ -200,7 +202,7 @@ async function updateFoodVariant(id: any, variantData: any, userId: any) {
         variantData.water_ml,
         variantData.alcohol_g,
         variantData.abv_percent,
-        sanitizeAddedSugars(variantData.added_sugars),
+        variantData.added_sugars,
         // An explicit null clears the value; an omitted or undefined key keeps it.
         variantData.added_sugars !== undefined,
       ]
@@ -255,6 +257,7 @@ async function deleteFoodVariant(id: any, userId: any) {
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function bulkCreateFoodVariants(variantsData: any, userId: any) {
+  variantsData.forEach(sanitizeNutrientFields);
   // For bulk create, we need the user_id of the food owner. Assuming all variants belong to the same food.
   const client = await getClient(userId); // User-specific operation
   try {
@@ -297,7 +300,7 @@ async function bulkCreateFoodVariants(variantsData: any, userId: any) {
       variant.water_ml,
       variant.alcohol_g,
       variant.abv_percent,
-      sanitizeAddedSugars(variant.added_sugars),
+      variant.added_sugars,
       'now()',
       'now()',
     ]);

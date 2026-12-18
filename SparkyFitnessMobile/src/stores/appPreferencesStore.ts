@@ -69,6 +69,10 @@ import {
 } from '../utils/treadmillCorrection';
 import type { ScreenOrientationPreference } from '../utils/screenOrientation';
 import { newUuid } from '../utils/ids';
+import {
+  movePinnedCustomReport,
+  withCustomReportPinned,
+} from '../utils/pinnedCustomReports';
 
 const STORE_KEY = '@SparkyFitness/app-preferences';
 const STORE_VERSION = 2;
@@ -188,6 +192,7 @@ export const PREFERENCE_DEFAULTS = {
   languagePreference: 'system' as LanguagePreference,
   healthTrendOrder: [...HEALTH_TREND_KEYS] as HealthTrendKey[],
   hiddenHealthTrends: [] as HealthTrendKey[],
+  pinnedCustomReportIds: [] as string[],
   addMenuCards: [...DEFAULT_ADD_MENU_CARDS] as AddMenuItemKey[],
   addMenuOrder: [...ADD_MENU_ITEM_KEYS] as AddMenuItemKey[],
   hiddenAddMenuItems: [] as AddMenuItemKey[],
@@ -353,6 +358,8 @@ export type AppPreferencesData = {
   languagePreference: LanguagePreference;
   healthTrendOrder: HealthTrendKey[];
   hiddenHealthTrends: HealthTrendKey[];
+  /** Saved custom reports shown as pages after the built-in graphs, in the order pinned. */
+  pinnedCustomReportIds: string[];
   /** The four items in the + sheet's big card slots, in order. */
   addMenuCards: AddMenuItemKey[];
   /** Order of the rows under the cards in the + sheet. */
@@ -520,6 +527,14 @@ export interface AppPreferencesState extends AppPreferencesData {
   setLanguagePreference: (value: LanguagePreference) => void;
   setHealthTrendOrder: (order: HealthTrendKey[]) => void;
   setHealthTrendHidden: (key: HealthTrendKey, isHidden: boolean) => void;
+  /** Pins or unpins a saved custom report on the Dashboard (at most `MAX_PINNED_CUSTOM_REPORTS`). */
+  setCustomReportPinned: (
+    id: string,
+    pinned: boolean,
+    knownIds?: readonly string[]
+  ) => void;
+  /** Moves a pinned custom report one place earlier or later among the pinned pages. */
+  moveCustomReportPin: (id: string, delta: -1 | 1) => void;
   setAddMenuCards: (cards: AddMenuItemKey[]) => void;
   setAddMenuOrder: (order: AddMenuItemKey[]) => void;
   setAddMenuItemHidden: (key: AddMenuItemKey, isHidden: boolean) => void;
@@ -764,6 +779,23 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ guidedCountdownSec: clampGuidedCountdownSec(value) }),
       setLanguagePreference: (value) => set({ languagePreference: value }),
       setHealthTrendOrder: (order) => set({ healthTrendOrder: order }),
+      setCustomReportPinned: (id, pinned, knownIds) =>
+        set((state) => ({
+          pinnedCustomReportIds: withCustomReportPinned(
+            state.pinnedCustomReportIds,
+            id,
+            pinned,
+            knownIds
+          ),
+        })),
+      moveCustomReportPin: (id, delta) =>
+        set((state) => ({
+          pinnedCustomReportIds: movePinnedCustomReport(
+            state.pinnedCustomReportIds,
+            id,
+            delta
+          ),
+        })),
       setHealthTrendHidden: (key, isHidden) =>
         set((state) => ({
           hiddenHealthTrends: withMembership(
@@ -1016,6 +1048,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         languagePreference: state.languagePreference,
         healthTrendOrder: state.healthTrendOrder,
         hiddenHealthTrends: state.hiddenHealthTrends,
+        pinnedCustomReportIds: state.pinnedCustomReportIds,
         addMenuCards: state.addMenuCards,
         addMenuOrder: state.addMenuOrder,
         hiddenAddMenuItems: state.hiddenAddMenuItems,
