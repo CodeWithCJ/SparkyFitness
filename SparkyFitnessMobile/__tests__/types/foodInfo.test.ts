@@ -49,6 +49,7 @@ describe('buildNutrientDisplayList', () => {
         label: 'Total Carbs',
         value: 30,
         unit: 'g',
+        preferenceKey: 'carbs',
       });
     });
 
