@@ -6,8 +6,8 @@
  * workout, and the daily steps total comes back as a number.
  *
  * The trailing windows behind sparky_analyze_trends and sparky_detect_patterns
- * end on the caller's today, so planned (future-dated)
- * food and weight do not count.
+ * cover exactly `days` days ending on the caller's today, so planned
+ * (future-dated) food and weight do not count.
  *
  * Skipped unless a test database is reachable.
  */
@@ -326,8 +326,15 @@ describe.runIf(RUN)('coach trailing windows end on today', () => {
     );
 
     try {
-      // Yesterday and today are logged; tomorrow is a planned meal.
-      for (const entryDate of ['2026-06-09', today, '2026-06-11']) {
+      // A 7-day window ending on 2026-06-10 starts on 2026-06-04, so
+      // 2026-06-03 is one day too early. Tomorrow is a planned meal.
+      for (const entryDate of [
+        '2026-06-03',
+        '2026-06-04',
+        '2026-06-09',
+        today,
+        '2026-06-11',
+      ]) {
         await db.query(
           `INSERT INTO public.food_entries
              (user_id, meal_type_id, entry_date, food_name, quantity, unit,
@@ -337,6 +344,7 @@ describe.runIf(RUN)('coach trailing windows end on today', () => {
         );
       }
       for (const [entryDate, weight] of [
+        ['2026-06-03', 82],
         ['2026-06-09', 80],
         ['2026-06-11', 75],
       ] as const) {
@@ -364,25 +372,25 @@ describe.runIf(RUN)('coach trailing windows end on today', () => {
   const dates = (rows: { entry_date: string }[]) =>
     rows.map((r) => r.entry_date).sort();
 
-  it('leaves future-dated food and weight out of the trend series', async () => {
+  it('keeps the trend series to the last 7 days, without future-dated food and weight', async () => {
     const calories = await coachRepository.getDailyCalorieSeries(
       userId,
       7,
       today
     );
-    expect(dates(calories)).toEqual(['2026-06-09', today]);
+    expect(dates(calories)).toEqual(['2026-06-04', '2026-06-09', today]);
 
     const weights = await coachRepository.getWeightSeries(userId, 7, today);
     expect(weights).toHaveLength(1);
     expect(Number(weights[0].weight)).toBe(80);
   });
 
-  it('leaves future-dated food out of the pattern detection rows', async () => {
+  it('keeps the pattern detection rows to the last 7 days, without future-dated food', async () => {
     const rows = await coachRepository.getDailyCorrelationRows(
       userId,
       7,
       today
     );
-    expect(dates(rows)).toEqual(['2026-06-09', today]);
+    expect(dates(rows)).toEqual(['2026-06-04', '2026-06-09', today]);
   });
 });
