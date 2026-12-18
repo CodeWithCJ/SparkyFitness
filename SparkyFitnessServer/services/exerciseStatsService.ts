@@ -1603,7 +1603,8 @@ async function getPowerCurve(
   days = 90
 ): Promise<PowerCurveResponse> {
   const timezone = await loadUserTimezone(targetUserId);
-  const recentStart = addDays(todayInZone(timezone), -(days - 1));
+  const today = todayInZone(timezone);
+  const recentStart = addDays(today, -(days - 1));
   const durations = [...POWER_CURVE_DURATIONS];
   const client = await getClient(targetUserId);
   try {
@@ -1652,24 +1653,33 @@ async function getPowerCurve(
     for (let i = 0; i < misses.length; i += TRACK_BATCH_SIZE) {
       const batch = misses.slice(i, i + TRACK_BATCH_SIZE);
       const tracks = await client.query(
-        `SELECT exercise_entry_id, points
+        `SELECT exercise_entry_id, points,
+                updated_at::text || ':' || pg_column_size(points) AS track_version
          FROM public.exercise_entry_gps_points
          WHERE exercise_entry_id = ANY($1::uuid[])`,
         [batch.map((row) => String(row.id))]
       );
-      const pointsById = new Map(
+      // The revision is read in the same statement as the points, so a curve
+      // is only ever cached under the revision it was worked out from.
+      const tracksById = new Map(
         (tracks.rows as SqlRow[]).map((track) => [
           String(track.exercise_entry_id),
-          Array.isArray(track.points) ? (track.points as GpsTrackPoint[]) : [],
+          {
+            points: Array.isArray(track.points)
+              ? (track.points as GpsTrackPoint[])
+              : [],
+            version: track.track_version ? String(track.track_version) : null,
+          },
         ])
       );
       for (const row of batch) {
         const id = String(row.id);
-        const curve = powerCurve(pointsById.get(id) ?? [], durations);
+        const track = tracksById.get(id);
+        const curve = powerCurve(track?.points ?? [], durations);
         const value = curve.some((watts) => watts !== null) ? curve : null;
         curves.set(id, value);
-        if (row.track_version) {
-          rememberPowerCurve(`${id}:${row.track_version}`, value);
+        if (track?.version) {
+          rememberPowerCurve(`${id}:${track.version}`, value);
         }
       }
     }
@@ -1685,7 +1695,9 @@ async function getPowerCurve(
         row.entry_date instanceof Date
           ? toDayString(row.entry_date)
           : String(row.entry_date).slice(0, 10);
-      const isRecent = entryDate >= recentStart;
+      // The recent window ends today: a ride stored with a later date does not
+      // count toward it (or set a best) before that day arrives.
+      const isRecent = entryDate >= recentStart && entryDate <= today;
       totalRides++;
       if (isRecent) recentRides++;
       curve.forEach((watts, i) => {

@@ -77,7 +77,12 @@ const RidePowerCurveCard: React.FC<RidePowerCurveCardProps> = ({
         const value = index < 0 ? null : curve[index];
         if (value == null) return null;
         const best = bestFor(seconds);
-        const isBest = best?.activityId === activityId;
+        // The ride's points and the server's bests refresh separately. When
+        // they name this ride but disagree on the wattage (a resync landed
+        // between them), the comparison is withheld rather than mislabelled.
+        const sameRide = best?.activityId === activityId;
+        const isBest = sameRide && best?.watts === value;
+        const stale = sameRide && !isBest;
         return (
           <View
             key={seconds}
@@ -96,7 +101,7 @@ const RidePowerCurveCard: React.FC<RidePowerCurveCardProps> = ({
                     defaultValue: 'Best in {{days}} days',
                     days: bests?.days ?? 90,
                   })
-                : best
+                : best && !stale
                   ? t('powerCurve.bestIs', {
                       defaultValue: 'Best {{value}}',
                       value: watts(best.watts),
