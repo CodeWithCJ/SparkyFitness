@@ -285,16 +285,22 @@ describe('getDailyScores', () => {
     it('scores every day of the range, each against its own history', async () => {
       const start = addDays(DAY, -2);
       // A brisk 30-minute walk on the first day only.
-      m.getWalkingStepsByDay.mockResolvedValue([
-        {
-          day: start,
-          totalSteps: 3600,
-          samples: [
-            { t: `${start}T12:00:00.000Z`, steps: 1800, seconds: 900 },
-            { t: `${start}T12:15:00.000Z`, steps: 1800, seconds: 900 },
-          ],
-        },
-      ]);
+      m.getHealthMetricSamples.mockImplementation(
+        async (_u: string, _a: string, metric: string) =>
+          metric === 'steps'
+            ? [
+                {
+                  metric: 'steps',
+                  entry_date: start,
+                  source_provider: 'garmin',
+                  samples: [
+                    { t: `${start}T12:00:00.000Z`, steps: 1800, seconds: 900 },
+                    { t: `${start}T12:15:00.000Z`, steps: 1800, seconds: 900 },
+                  ],
+                },
+              ]
+            : []
+      );
       m.getSleepEntries.mockResolvedValue([
         {
           id: 's1',
