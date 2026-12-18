@@ -593,9 +593,15 @@ app.use(['/uploads', '/api/uploads'], (req, res, next) => {
     return;
   }
   const normalized = path.posix.normalize(decodedPath.replace(/\\/g, '/'));
-  // Lowercased because Express routing and macOS/Windows filesystems are all
-  // case-insensitive, so /uploads/Pregnancy/... reaches the same bytes.
-  const firstSegment = normalized.split('/').filter(Boolean)[0]?.toLowerCase();
+  // Win32 / NTFS drops trailing dots and spaces from every path component, so
+  // 'journal.' and 'journal ' open the real 'journal' directory. Trim each
+  // segment before matching, and lowercase because Express routing and
+  // macOS/Windows filesystems are case-insensitive.
+  const firstSegment = normalized
+    .split('/')
+    .filter(Boolean)[0]
+    ?.replace(/[. ]+$/, '')
+    .toLowerCase();
   // Request and restore staging (including a restore's kept copy of every
   // subtree above) is never served.
   if (

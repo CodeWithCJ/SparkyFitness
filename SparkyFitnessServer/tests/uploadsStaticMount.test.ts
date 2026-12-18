@@ -49,7 +49,8 @@ function buildApp() {
     const firstSegment = normalized
       .split('/')
       .filter(Boolean)[0]
-      ?.toLowerCase();
+      ?.replace(/[. ]+$/, '')
+      .toLowerCase();
     if (
       firstSegment &&
       (SENSITIVE_UPLOAD_SUBTREES.has(firstSegment) ||
@@ -120,6 +121,20 @@ describe('public uploads static mounts', () => {
     const res = await request(buildApp()).get(url);
     expect(res.status).toBe(404);
   });
+
+  it.each([
+    '/uploads/journal./user-1/photo.png',
+    '/api/uploads/journal./user-1/photo.png',
+    '/uploads/journal%20/user-1/photo.png',
+    '/api/uploads/journal%20/user-1/photo.png',
+  ])(
+    'denies trailing-dot and trailing-space journal paths via %s',
+    async (url) => {
+      await seed('journal/user-1/photo.png');
+      const res = await request(buildApp()).get(url);
+      expect(res.status).toBe(404);
+    }
+  );
 
   it('denies a case-variant path (Express routing is case-insensitive)', async () => {
     const res = await request(buildApp()).get(
