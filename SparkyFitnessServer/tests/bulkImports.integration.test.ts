@@ -145,4 +145,73 @@ describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
       await app.end();
     }
   });
+
+  it('scopes the advisory lock to a shared resource across users', async () => {
+    const otherUserId = randomUUID();
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [otherUserId, `bulk-import-${otherUserId}@example.test`]
+    );
+    try {
+      // Same kind and same lockScope: the second user cannot start while the
+      // first user's import holds the shared lock, even though the status rows
+      // are keyed per user.
+      const first = await beginBulkImport('scoped-test', userId, running(), {
+        lockScope: 'shared-catalog',
+      });
+      expect(first).not.toBeNull();
+      const second = await beginBulkImport(
+        'scoped-test',
+        otherUserId,
+        running(),
+        { lockScope: 'shared-catalog' }
+      );
+      expect(second).toBeNull();
+      // With a lockScope the status read is the latest row of the kind
+      // regardless of user: a second admin sees the running import, and the
+      // pg_locks cross-check (always the scoped key) keeps it reading as
+      // running rather than failed. (Read before the other-scope import
+      // below writes its own row of the same kind.)
+      for (const reader of [userId, otherUserId]) {
+        expect(
+          await readBulkImport('scoped-test', reader, {
+            lockScope: 'shared-catalog',
+          })
+        ).toMatchObject({ isRunning: true, status: 'running' });
+      }
+      // A different scope is a separate lock.
+      const otherScope = await beginBulkImport(
+        'scoped-test',
+        otherUserId,
+        running(),
+        { lockScope: 'other-catalog' }
+      );
+      expect(otherScope).not.toBeNull();
+      await otherScope!.finish({
+        isRunning: false,
+        status: 'completed',
+        processed: 0,
+      });
+      // The import is restartable once finish() returns.
+      await first!.finish({
+        isRunning: false,
+        status: 'completed',
+        processed: 0,
+      });
+      const restarted = await beginBulkImport(
+        'scoped-test',
+        otherUserId,
+        running(),
+        { lockScope: 'shared-catalog' }
+      );
+      expect(restarted).not.toBeNull();
+      await restarted!.finish({
+        isRunning: false,
+        status: 'completed',
+        processed: 0,
+      });
+    } finally {
+      await db.query('DELETE FROM public."user" WHERE id = $1', [otherUserId]);
+    }
+  });
 });

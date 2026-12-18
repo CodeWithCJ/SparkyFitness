@@ -71,6 +71,15 @@ async function grantPermissions(existingClient: PoolClient | null = null) {
     await client.query(
       `GRANT SELECT ON system.schema_migrations TO ${appUser}`
     );
+    // The food catalog tables are read-only for the app role: catalog imports
+    // write them only through the owner pool, never through a user-scoped
+    // connection, so the app role gets SELECT alone.
+    await client.query(
+      `GRANT SELECT ON system.food_catalog_sources TO ${appUser}`
+    );
+    await client.query(
+      `GRANT SELECT ON system.food_catalog_items TO ${appUser}`
+    );
     log('info', `Successfully ensured permissions for role: ${appUser}`);
   } catch (error) {
     log('error', 'Error granting permissions:', error);

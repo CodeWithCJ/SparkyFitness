@@ -37,14 +37,29 @@ import {
 import {
   cnfBulkImportRequestSchema,
   livsmedelsverketBulkImportRequestSchema,
+  blsBulkImportRequestSchema,
+  blsCatalogVisibilitySchema,
 } from '@workspace/shared';
 import {
   getLivsmedelsverketImportStatus,
   startLivsmedelsverketBulkImport,
   deleteLivsmedelsverketLibraryFoods,
 } from '../services/livsmedelsverketBulkImportService.js';
+import {
+  startBlsImport,
+  getBlsImportStatus,
+  getBlsCatalogStatus,
+  deleteBlsCatalog,
+  setBlsCatalogVisibility,
+  OFFICIAL_BLS_ARCHIVE_URL,
+} from '../services/blsBulkImportService.js';
 
 const cnfUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+const blsUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 },
 });
@@ -1253,6 +1268,216 @@ router.delete(
     }
   }
 );
+
+/**
+ * @swagger
+ * /foods/bls/bulk-import:
+ *   post:
+ *     summary: Bulk import a German Federal Food Code (Bundeslebensmittelschlüssel) release into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *               url:
+ *                 type: string
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               url:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A BLS import is already running (the catalog lock is shared across admins)
+ */
+router.post(
+  '/bls/bulk-import',
+  authenticate,
+  isAdmin,
+  blsUpload.single('file'),
+  async (req, res, next) => {
+    try {
+      const userId = req.userId;
+
+      const rawUrl = req.body?.url;
+      const url =
+        typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : undefined;
+
+      const validation = blsBulkImportRequestSchema.safeParse({ url });
+
+      if (!validation.success) {
+        return res.status(400).json({
+          error: 'Invalid request body',
+          details: validation.error.issues,
+        });
+      }
+
+      const runWait = req.query.wait === 'true';
+
+      const uploadedFile = (req as unknown as { file?: { buffer: Buffer } })
+        .file;
+
+      const started = await startBlsImport(
+        userId,
+        uploadedFile?.buffer
+          ? { zip: uploadedFile.buffer }
+          : { url: url || OFFICIAL_BLS_ARCHIVE_URL }
+      );
+      if (!started) {
+        return res.status(409).json({
+          error: 'A BLS import is already running.',
+        });
+      }
+
+      if (runWait) {
+        const status = await started.done;
+        return res.json({
+          message: 'Bulk import completed successfully',
+          ...status,
+        });
+      }
+
+      trackBackgroundWork(started.done).catch((err) => {
+        log('error', `Background BLS import failed for user ${userId}:`, err);
+      });
+
+      return res.status(202).json({
+        message: 'Bulk import started',
+        status: await getBlsImportStatus(userId),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /foods/bls/status:
+ *   get:
+ *     summary: Get the BLS import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Current bulk import status and catalog summary
+ */
+router.get('/bls/status', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    res.json(await getBlsCatalogStatus(req.userId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /foods/bls:
+ *   delete:
+ *     summary: Delete the BLS catalog (source row and all its items)
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: A BLS import is currently running
+ */
+router.delete('/bls', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const result = await deleteBlsCatalog(req.userId);
+    if ('busy' in result) {
+      return res.status(409).json({
+        error: 'A BLS import is currently running. Try again when it finishes.',
+      });
+    }
+    res.json({
+      message: `Deleted the BLS catalog (${result.deletedCount} foods).`,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /foods/bls/visibility:
+ *   put:
+ *     summary: Hide or show the BLS catalog as a food source
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               active:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Visibility updated
+ *       400:
+ *         description: Invalid request body
+ *       409:
+ *         description: A BLS import is currently running
+ */
+router.put('/bls/visibility', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const validation = blsCatalogVisibilitySchema.safeParse(req.body);
+    if (!validation.success) {
+      return res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+    }
+    const result = await setBlsCatalogVisibility(
+      validation.data.active,
+      req.userId
+    );
+    if ('busy' in result) {
+      return res.status(409).json({
+        error: 'A BLS import is currently running. Try again when it finishes.',
+      });
+    }
+    res.json({
+      message: validation.data.active
+        ? 'BLS catalog is visible as a food source.'
+        : 'BLS catalog is hidden.',
+      active: validation.data.active,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * @swagger

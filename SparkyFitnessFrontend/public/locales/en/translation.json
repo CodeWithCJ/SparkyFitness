@@ -2624,6 +2624,34 @@
       "processed2": "Processed: <processed>{{processed}}</processed> / <total>{{total}}</total>",
       "importedUpdated": "Imported: <imported>{{imported}}</imported> | Updated: <updated>{{updated}}</updated>"
     },
+    "bls": {
+      "dialogTitle": "German Federal Food Code (Bundeslebensmittelschlüssel) Bulk Import",
+      "dialogDescription": "Import or update the German Federal Food Code (Bundeslebensmittelschlüssel) food catalog on this instance so it can be searched like any other food provider.",
+      "importingProgress": "Importing catalog in progress...",
+      "processed2": "Processed: <processed>{{processed}}</processed> / <total>{{total}}</total>",
+      "processedOnly": "Processed: <processed>{{processed}}</processed>",
+      "importedUpdated": "Imported: <imported>{{imported}}</imported> | Updated: <updated>{{updated}}</updated>",
+      "lastImportSuccess": "Last import completed successfully ({{imported}} added, {{updated}} updated).",
+      "lastImportFailed": "Last import failed: {{error}}",
+      "unknownError": "Unknown error",
+      "catalogSummary": "Version {{version}} · {{foodCount}} foods",
+      "importedAt": "Imported {{date}}",
+      "noCatalog": "No BLS release has been imported on this instance yet.",
+      "showInSearch": "Show BLS in food search",
+      "sourceLabel": "Source",
+      "officialSource": "Download from official source (Default)",
+      "uploadZip": "Upload local ZIP archive",
+      "uploadHelp": "Select a BLS ZIP archive downloaded from blsdb.de.",
+      "licenceNotice": "Food data from the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS), licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>.",
+      "providerCardLicence": "Contains information published by the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>",
+      "clearCatalog": "Delete BLS Catalog",
+      "startImport": "Start Import",
+      "confirmDeleteTitle": "Delete the BLS catalog?",
+      "confirmDeleteDesc": "This removes the imported BLS release from this instance. Foods already logged in diaries are kept as snapshots.",
+      "importFailedToStart": "Import failed to start.",
+      "deleteFailed": "Failed to delete the catalog.",
+      "visibilityUpdateFailed": "Failed to update catalog visibility."
+    },
     "livsmedelsverket": {
       "dialogTitle": "Swedish Food Agency (Livsmedelsverket) Bulk Import",
       "dialogDescription": "Download the official Swedish Food Composition Database (~2,600 foods) into your food library for offline and instant search.",
@@ -3658,6 +3686,7 @@
       "helpImproveThisIntegrationBy": "Help improve this integration by sharing anonymized mock data!",
       "supportedLanguagesEnglishEnGerman": "Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <link>Swiss Food Composition Database</link>",
       "importingCatalogFoods": "Importing catalog: {{processed}} / {{total}} foods",
+      "importingCatalogFoodsUnknownTotal": "Importing catalog: {{processed}} foods processed",
       "fetchesExerciseDataDirectlyFrom2": "Fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.",
       "theWgerProviderIsPublic2": "The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.",
       "forMoreDetailsOrTo2": "For more details or to manage your integration, visit the <link>{{label}}</link>.",
@@ -10409,6 +10438,15 @@
       "canadianNutrientFileLibraryCleared": "Canadian Nutrient File Library Cleared",
       "successfullyRemovedFoodItemsFrom": "Successfully removed {{deletedCount}} food items from your library.",
       "deletionError": "Deletion Error"
+    },
+    "useBls": {
+      "blsImport": "BLS Import",
+      "importStartedSuccessfully": "Import started successfully.",
+      "importError": "Import Error",
+      "blsCatalogDeleted": "BLS Catalog Deleted",
+      "catalogRemovedSuccessfully": "The BLS catalog was removed from this instance.",
+      "deletionError": "Deletion Error",
+      "visibilityError": "Visibility Error"
     },
     "useCustomNutrients": {
       "failedToAddCustomNutrient": "Failed to add custom nutrient.",

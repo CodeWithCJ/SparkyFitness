@@ -58,6 +58,87 @@ const renderCard = (provider: ExternalDataProvider) =>
     />
   );
 
+const renderAdminCard = (provider: ExternalDataProvider) =>
+  renderWithClient(
+    <ProviderCard
+      provider={provider}
+      isLoading={false}
+      startEditing={jest.fn()}
+      isAdminMode={true}
+    />
+  );
+
+describe('ProviderCard BLS catalog admin', () => {
+  const blsStatusResponse = (isRunning: boolean) => ({
+    import: {
+      userId: 'admin-1',
+      isRunning,
+      status: isRunning ? 'running' : 'idle',
+      progress: isRunning ? 42 : 0,
+      total: isRunning ? 100 : 0,
+      processed: isRunning ? 42 : 0,
+      imported: isRunning ? 40 : 0,
+      updated: isRunning ? 2 : 0,
+    },
+    catalog: null,
+  });
+
+  const mockBlsStatus = (isRunning: boolean) => {
+    jest.mocked(apiCall).mockImplementation(async (endpoint) => {
+      if (endpoint === '/foods/bls/status') {
+        return blsStatusResponse(isRunning);
+      }
+      return [];
+    });
+  };
+
+  beforeEach(() => {
+    mockBlsStatus(false);
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('shows the bulk import button for the bls provider in admin mode', () => {
+    renderAdminCard(
+      linkedProvider('bls', {
+        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        is_public: true,
+      })
+    );
+
+    expect(screen.getByText('Bulk Import / Sync')).toBeInTheDocument();
+  });
+
+  it('shows the live progress while a bls import is running', async () => {
+    mockBlsStatus(true);
+
+    renderAdminCard(
+      linkedProvider('bls', {
+        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        is_public: true,
+      })
+    );
+
+    expect(await screen.findByText('Importing (42%)...')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Importing catalog: 42 / 100 foods')
+    ).toBeInTheDocument();
+  });
+
+  it('hides the bulk import button outside admin mode', () => {
+    renderCard(
+      linkedProvider('bls', {
+        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        is_public: true,
+      })
+    );
+
+    expect(screen.queryByText('Bulk Import / Sync')).not.toBeInTheDocument();
+  });
+});
+
 describe('ProviderCard token expiry', () => {
   beforeEach(() => {
     jest.mocked(apiCall).mockResolvedValue([]);
