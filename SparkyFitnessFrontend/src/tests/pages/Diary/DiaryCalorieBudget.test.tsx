@@ -15,6 +15,7 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({
     activeUserId: 'test-user',
     isActingOnBehalf: mockIsActingOnBehalf,
+    hasWritePermission: () => true,
   }),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
@@ -28,6 +29,19 @@ jest.mock('@/contexts/PreferencesContext', () => ({
 jest.mock('@/hooks/Settings/useNutrientGoalPreferences', () => ({
   useNutrientGoalPreferences: () => ({
     data: mockCaloriePreference ? { calories: mockCaloriePreference } : {},
+  }),
+}));
+jest.mock('@/hooks/useDailyCompleteness', () => ({
+  useDailyCompleteness: () => ({ data: [], isLoading: false }),
+  useSetDailyCompletenessMutation: () => ({
+    mutate: jest.fn(),
+    mutateAsync: jest.fn(),
+    isPending: false,
+  }),
+  useClearDailyCompletenessMutation: () => ({
+    mutate: jest.fn(),
+    mutateAsync: jest.fn(),
+    isPending: false,
   }),
 }));
 jest.mock('@/hooks/Diary/useDailyProgress', () => ({

@@ -71,6 +71,7 @@ const before: CalorieRules = {
   breastfeeding_mode: 'off',
   breastfeeding_baby_birth_date: null,
   breastfeeding_kcal_override: null,
+  calorie_burn_dedup_mode: 'off',
 };
 
 // Typed by field, so a new calorie rule cannot be added without a value here.
@@ -98,6 +99,7 @@ const changed: Record<CalorieRuleField, CalorieRules[CalorieRuleField]> = {
   breastfeeding_mode: 'exclusive',
   breastfeeding_baby_birth_date: '2026-01-15',
   breastfeeding_kcal_override: 350,
+  calorie_burn_dedup_mode: 'prefer_wearable',
 };
 
 // Replaying an old migration reinstalls the trigger function as it was then.

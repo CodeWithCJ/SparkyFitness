@@ -113,6 +113,7 @@ import {
   BREASTFEEDING_KCAL_OVERRIDE_MAX,
   type BreastfeedingMode,
   type ExerciseMacroSplitMode,
+  type CalorieBurnDedupMode,
   exerciseMacroSplitStatus,
 } from '@workspace/shared';
 import { ExerciseMacroSplitSettings } from '@/components/ExerciseMacroSplitSettings';
@@ -228,6 +229,7 @@ const CalculationSettings = () => {
     calorieCyclingOffsets: contextCalorieCyclingOffsets,
     exerciseMacroSplitMode: contextExerciseMacroSplitMode,
     exerciseMacroSplit: contextExerciseMacroSplit,
+    calorieBurnDedupMode: contextCalorieBurnDedupMode,
     breastfeedingMode: contextBreastfeedingMode,
     breastfeedingBabyBirthDate: contextBreastfeedingBabyBirthDate,
     breastfeedingKcalOverride: contextBreastfeedingKcalOverride,
@@ -268,6 +270,13 @@ const CalculationSettings = () => {
   const savedSplit = contextExerciseMacroSplit ?? DEFAULT_EXERCISE_MACRO_SPLIT;
   const [exerciseMacroSplitMode, setExerciseMacroSplitMode] =
     useState(savedSplitMode);
+  const savedCalorieBurnDedupMode: CalorieBurnDedupMode =
+    contextCalorieBurnDedupMode ?? 'off';
+  const [calorieBurnDedupMode, setCalorieBurnDedupMode] =
+    useState<CalorieBurnDedupMode>(savedCalorieBurnDedupMode);
+  useOnChange([savedCalorieBurnDedupMode], () => {
+    setCalorieBurnDedupMode(savedCalorieBurnDedupMode);
+  });
   const [exerciseSplitInputs, setExerciseSplitInputs] = useState<string[]>(
     savedSplit.map(String)
   );
@@ -581,6 +590,7 @@ const CalculationSettings = () => {
         calorieCyclingMode: calorieCycling.mode,
         calorieCyclingOffsets: calorieCycling.offsets,
         exerciseMacroSplitMode,
+        calorieBurnDedupMode,
         // An unfinished split is not sent: it cannot apply while it is off.
         ...(isValidExerciseMacroSplit(exerciseSplit)
           ? { exerciseMacroSplit: exerciseSplit }
@@ -1856,6 +1866,48 @@ const CalculationSettings = () => {
             disabled={isSaving}
           />
         )}
+
+        <div className="mb-4 rounded-lg border p-3 space-y-2">
+          <Label htmlFor="calorie-burn-dedup-mode">
+            {t(
+              'calculationSettings.calorieBurnDedupMode',
+              'Calorie burn deduplication'
+            )}
+          </Label>
+          <Select
+            value={calorieBurnDedupMode}
+            onValueChange={(value: CalorieBurnDedupMode) =>
+              setCalorieBurnDedupMode(value)
+            }
+          >
+            <SelectTrigger id="calorie-burn-dedup-mode">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="off">
+                {t('calculationSettings.calorieBurnDedupModeOff', 'Off')}
+              </SelectItem>
+              <SelectItem value="prefer_wearable">
+                {t(
+                  'calculationSettings.calorieBurnDedupModePreferWearable',
+                  'Prefer wearable / synced workouts'
+                )}
+              </SelectItem>
+              <SelectItem value="prefer_sparky">
+                {t(
+                  'calculationSettings.calorieBurnDedupModePreferSparky',
+                  'Prefer SparkyFitness logged workouts'
+                )}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'calculationSettings.calorieBurnDedupModeHint',
+              'When the same workout is logged here and synced from a watch or health app, count only the chosen source. Off adds both.'
+            )}
+          </p>
+        </div>
 
         <div className="mb-4 rounded-lg border p-3 space-y-2">
           <div className="flex items-center justify-between gap-3">

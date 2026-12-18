@@ -82,9 +82,9 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
       { preserveSnapshot: true }
     );
 
-    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
-      .calls[0]?.[4];
-    expect(snapshot).toMatchObject({
+    const call = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0];
+    expect(call?.[3]).toMatchObject({ quantity: 50 });
+    expect(call?.[4]).toMatchObject({
       food_name: 'Lentils, dry',
       serving_size: 100,
       serving_unit: 'g',
@@ -115,6 +115,136 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
       food_name: 'Changed catalog food',
       calories: 999,
       protein: 99,
+    });
+    expect(getClient).toHaveBeenCalled();
+  });
+
+  it('keeps the stored snapshot, adjusted values included, when only the note changes', async () => {
+    const adjustedEntry = {
+      ...historicalEntry,
+      sodium: 120,
+      custom_nutrients: { Omega3: 2 },
+    };
+    vi.mocked(foodRepository.getFoodEntryById).mockResolvedValue(adjustedEntry);
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+      sodium: 5,
+      custom_nutrients: {},
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      notes: 'with lemon',
+    });
+
+    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
+      .calls[0]?.[4];
+    expect(snapshot).toBeUndefined();
+  });
+
+  it('writes the stored snapshot, variant and portion whole when a web note save resends them', async () => {
+    vi.mocked(foodRepository.getFoodEntryById).mockResolvedValue(
+      historicalEntry
+    );
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      variant_id: OLD_VARIANT_ID,
+      quantity: 75,
+      unit: 'g',
+      notes: 'with lemon',
+    });
+
+    const call = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0];
+    expect(call?.[3]).toMatchObject({
+      quantity: 75,
+      unit: 'g',
+      variant_id: OLD_VARIANT_ID,
+    });
+    expect(call?.[4]).toMatchObject({
+      food_name: 'Lentils, dry',
+      calories: 351,
+    });
+    expect(getClient).toHaveBeenCalled();
+  });
+
+  it('passes no snapshot for a photo-only save, so a concurrent quantity edit is not overwritten', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      images: ['/uploads/food_entries/photo.jpg'],
+    });
+
+    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
+      .calls[0]?.[4];
+    expect(snapshot).toBeUndefined();
+  });
+
+  it('keeps the stored variant on a photo-only save', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      images: ['/uploads/food_entries/photo.jpg'],
+    });
+
+    const entry = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0]?.[3];
+    expect(entry?.variant_id).toBeNull();
+  });
+
+  it('skips the linked hydration sync on a photo-only save', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      images: ['/uploads/food_entries/photo.jpg'],
+    });
+
+    expect(getClient).not.toHaveBeenCalled();
+  });
+
+  it('writes the stored snapshot with the override when a nutrient is edited without a refresh', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 999,
+    });
+
+    await foodEntryService.updateFoodEntry(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      { calories: 300 },
+      { preserveSnapshot: true }
+    );
+
+    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
+      .calls[0]?.[4];
+    expect(snapshot).toMatchObject({
+      food_name: 'Lentils, dry',
+      calories: 300,
+      protein: 23.6,
     });
   });
 
@@ -206,5 +336,7 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
       calories: 120,
       protein: 5,
     });
+    const entry = vi.mocked(foodRepository.updateFoodEntry).mock.calls[0]?.[3];
+    expect(entry?.variant_id).toBe(NEW_VARIANT_ID);
   });
 });

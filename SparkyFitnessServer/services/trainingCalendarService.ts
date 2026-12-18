@@ -5,6 +5,7 @@ import workoutPlanTemplateRepository from '../models/workoutPlanTemplateReposito
 import preferenceRepository from '../models/preferenceRepository.js';
 import { getRunProgram } from '../models/runProgramRepository.js';
 import heartRateZoneService from './heartRateZoneService.js';
+import { getDailyWalkingLoads } from './walkingLoadService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { log } from '../config/logging.js';
 import {
@@ -14,6 +15,7 @@ import {
   computeFitnessFatigue,
   calendarEntryLinks,
   CURVE_DAYS,
+  WARMUP_DAYS,
   groupPresetEntries,
   loadSportGroup,
   MATCH_WINDOW_DAYS,
@@ -121,21 +123,29 @@ async function getTrainingCalendar(
         ? Number(rawFirstDay)
         : 0;
 
-    const [rows, templates, program, zones, curveSessions] = await Promise.all([
-      reportRepository.getCalendarEntries(targetUserId, matchStart, matchEnd),
-      workoutPlanTemplateRepository.getPlanTemplatesForCalendar(
-        targetUserId,
-        matchStart,
-        matchEnd
-      ),
-      getRunProgram(targetUserId, authenticatedUserId),
-      heartRateZoneService.resolveZonesForUser(targetUserId),
-      reportRepository.getTrainingLoadSessions(
-        targetUserId,
-        addDays(today, -(CURVE_DAYS - 1)),
-        today
-      ),
-    ]);
+    const [rows, templates, program, zones, curveSessions, walking] =
+      await Promise.all([
+        reportRepository.getCalendarEntries(targetUserId, matchStart, matchEnd),
+        workoutPlanTemplateRepository.getPlanTemplatesForCalendar(
+          targetUserId,
+          matchStart,
+          matchEnd
+        ),
+        getRunProgram(targetUserId, authenticatedUserId),
+        heartRateZoneService.resolveZonesForUser(targetUserId),
+        reportRepository.getTrainingLoadSessions(
+          targetUserId,
+          addDays(today, -(CURVE_DAYS + WARMUP_DAYS - 1)),
+          today
+        ),
+        // The same walking the Reports form counts, so both show one form.
+        getDailyWalkingLoads(
+          targetUserId,
+          addDays(today, -(CURVE_DAYS + WARMUP_DAYS - 1)),
+          today,
+          timezone
+        ),
+      ]);
 
     // Which diary entry each finished program workout was done as, and on
     // which local day.
@@ -232,7 +242,13 @@ async function getTrainingCalendar(
     // The margin only served matching: what is shown and totalled is the range.
     const planned = matched.planned.filter((item) => inRange(item.day));
     const completed = matched.completed.filter((item) => inRange(item.day));
-    const curve = computeFitnessFatigue(curveSessions, today, zones.floors);
+    const curve = computeFitnessFatigue(
+      curveSessions,
+      today,
+      zones.floors,
+      CURVE_DAYS,
+      walking
+    );
 
     return {
       start,

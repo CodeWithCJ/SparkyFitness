@@ -77,7 +77,7 @@ describe('foodRepository snapshot functions', () => {
   });
   describe('updateFoodEntry allergens and traces', () => {
     const entryId = uuidv4();
-    const callUpdate = async (snapshot: Record<string, unknown>) => {
+    const callUpdate = async (snapshot?: Record<string, unknown>) => {
       mockClient.query.mockResolvedValue({ rows: [{ id: entryId }] });
       await foodRepository.updateFoodEntry(
         entryId,
@@ -93,7 +93,15 @@ describe('foodRepository snapshot functions', () => {
       const [sql, params] = await callUpdate({ food_name: 'Lentils' });
       expect(sql).toContain('ELSE allergens END');
       expect(sql).toContain('ELSE traces END');
+      expect(params[41]).toBe(true);
+      expect(params[42]).toBe(false);
+    });
+
+    it('writes neither when the save carries no snapshot at all', async () => {
+      const [sql, params] = await callUpdate();
+      expect(sql).toContain('WHEN $42 AND $43');
       expect(params[41]).toBe(false);
+      expect(params[42]).toBe(false);
     });
 
     it('writes the allergens and traces the snapshot carries, null included', async () => {
@@ -102,6 +110,7 @@ describe('foodRepository snapshot functions', () => {
         traces: null,
       });
       expect(withValues[41]).toBe(true);
+      expect(withValues[42]).toBe(true);
       expect(withValues[31]).toEqual(['en:milk']);
       expect(withValues[32]).toBeNull();
     });

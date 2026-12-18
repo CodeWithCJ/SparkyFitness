@@ -629,10 +629,11 @@ async function updateFoodEntry(
   userId: string,
   actingUserId: string,
   entryData: FoodEntryInput,
-  snapshotData: FoodEntrySnapshot,
+  snapshot: FoodEntrySnapshot | undefined,
   syncParentMeal?: { mealTypeId?: string; entryTime?: string }
 ) {
   const client = await getClient(userId, actingUserId); // User-specific operation
+  const snapshotData = snapshot ?? {};
   const shouldSyncParent =
     Boolean(syncParentMeal) &&
     (syncParentMeal?.mealTypeId !== undefined ||
@@ -669,33 +670,35 @@ async function updateFoodEntry(
         food_entry_meal_id = COALESCE($5, food_entry_meal_id), -- New column
         meal_type_id = COALESCE($31, meal_type_id), -- Added support to update meal category
         updated_by_user_id = $6,
-        food_name = $7,
-        brand_name = $8,
-        serving_size = $9,
-        serving_unit = $10,
-        calories = $11,
-        protein = $12,
-        carbs = $13,
-        fat = $14,
-        saturated_fat = $15,
-        polyunsaturated_fat = $16,
-        monounsaturated_fat = $17,
-        trans_fat = $18,
-        cholesterol = $19,
-        sodium = $20,
-        potassium = $21,
-        dietary_fiber = $22,
-        sugars = $23,
-        vitamin_a = $24,
-        vitamin_c = $25,
-        calcium = $26,
-        iron = $27,
-        glycemic_index = $28,
-        custom_nutrients = $29,
-        -- Written only when the snapshot carries them ($42); a preserved
-        -- snapshot keeps the stored badges instead of a stale read.
-        allergens = CASE WHEN $42::boolean THEN $32::text[] ELSE allergens END,
-        traces = CASE WHEN $42::boolean THEN $33::text[] ELSE traces END,
+        -- $42 is false when the save changed no nutrition input: the snapshot
+        -- columns keep what is stored, including a concurrent edit's refresh.
+        food_name = CASE WHEN $42 THEN $7 ELSE food_name END,
+        brand_name = CASE WHEN $42 THEN $8 ELSE brand_name END,
+        serving_size = CASE WHEN $42 THEN $9 ELSE serving_size END,
+        serving_unit = CASE WHEN $42 THEN $10 ELSE serving_unit END,
+        calories = CASE WHEN $42 THEN $11 ELSE calories END,
+        protein = CASE WHEN $42 THEN $12 ELSE protein END,
+        carbs = CASE WHEN $42 THEN $13 ELSE carbs END,
+        fat = CASE WHEN $42 THEN $14 ELSE fat END,
+        saturated_fat = CASE WHEN $42 THEN $15 ELSE saturated_fat END,
+        polyunsaturated_fat = CASE WHEN $42 THEN $16 ELSE polyunsaturated_fat END,
+        monounsaturated_fat = CASE WHEN $42 THEN $17 ELSE monounsaturated_fat END,
+        trans_fat = CASE WHEN $42 THEN $18 ELSE trans_fat END,
+        cholesterol = CASE WHEN $42 THEN $19 ELSE cholesterol END,
+        sodium = CASE WHEN $42 THEN $20 ELSE sodium END,
+        potassium = CASE WHEN $42 THEN $21 ELSE potassium END,
+        dietary_fiber = CASE WHEN $42 THEN $22 ELSE dietary_fiber END,
+        sugars = CASE WHEN $42 THEN $23 ELSE sugars END,
+        vitamin_a = CASE WHEN $42 THEN $24 ELSE vitamin_a END,
+        vitamin_c = CASE WHEN $42 THEN $25 ELSE vitamin_c END,
+        calcium = CASE WHEN $42 THEN $26 ELSE calcium END,
+        iron = CASE WHEN $42 THEN $27 ELSE iron END,
+        glycemic_index = CASE WHEN $42 THEN $28 ELSE glycemic_index END,
+        custom_nutrients = CASE WHEN $42 THEN $29 ELSE custom_nutrients END,
+        -- Also needs $43: a preserved snapshot carries no allergens or traces
+        -- and keeps the stored ones instead of a stale read.
+        allergens = CASE WHEN $42 AND $43::boolean THEN $32::text[] ELSE allergens END,
+        traces = CASE WHEN $42 AND $43::boolean THEN $33::text[] ELSE traces END,
         entry_time = $34,
         -- NULL means "key omitted": keep whatever override is already stored.
         -- Clearing the override is done by sending an empty array.
@@ -704,10 +707,10 @@ async function updateFoodEntry(
         -- "key omitted => keep existing" against the stored row, so whatever
         -- arrives here is the value the entry should end up with.
         notes = $36,
-        caffeine_mg = $37,
-        water_ml = $38,
-        alcohol_g = $39,
-        added_sugars = $40,
+        caffeine_mg = CASE WHEN $42 THEN $37 ELSE caffeine_mg END,
+        water_ml = CASE WHEN $42 THEN $38 ELSE water_ml END,
+        alcohol_g = CASE WHEN $42 THEN $39 ELSE alcohol_g END,
+        added_sugars = CASE WHEN $42 THEN $40 ELSE added_sugars END,
         -- Resolved by the service like notes: the value the entry ends up with.
         cooked_quantity = $41
       WHERE id = $30
@@ -756,6 +759,7 @@ async function updateFoodEntry(
         snapshotData.alcohol_g,
         snapshotData.added_sugars ?? null,
         entryData.cooked_quantity ?? null,
+        snapshot !== undefined,
         snapshotData.allergens !== undefined ||
           snapshotData.traces !== undefined,
       ]

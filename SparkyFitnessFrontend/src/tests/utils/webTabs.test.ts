@@ -24,6 +24,7 @@ const ids = (
 describe('visibleModuleTabs', () => {
   it('shows every module tab when nothing is hidden and every feature is on', () => {
     expect(ids(none)).toEqual([
+      'journal',
       'checkin',
       'cycle',
       'medications',
@@ -76,6 +77,7 @@ describe('visibleModuleTabs', () => {
 
   it('leaves out the tabs the person hid', () => {
     expect(ids(new Set<WebHideableTabId>(['labs', 'reports']))).toEqual([
+      'journal',
       'checkin',
       'cycle',
       'medications',
