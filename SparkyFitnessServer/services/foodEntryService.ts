@@ -1160,16 +1160,6 @@ async function updateFoodEntry(
       actingUserId,
       {
         ...entryData,
-        // A resent value equal to the stored one goes out as undefined, so
-        // COALESCE keeps the row's value rather than reverting a concurrent edit.
-        quantity: isUnchangedPortion('quantity')
-          ? undefined
-          : entryData.quantity,
-        unit: isUnchangedPortion('unit') ? undefined : entryData.unit,
-        entry_date:
-          entryData.entry_date === existingEntry.entry_date
-            ? undefined
-            : entryData.entry_date,
         meal_type_id: entryData.meal_type_id ?? existingEntry.meal_type_id,
         // null keeps the stored variant, so a save that leaves the snapshot
         // alone cannot revert a concurrent variant change under it.
