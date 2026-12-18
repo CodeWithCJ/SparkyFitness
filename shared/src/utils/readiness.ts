@@ -188,6 +188,7 @@ export function hasVitalWarning(
     (key) => (factors[key] ?? 100) < VITAL_WARNING_BELOW
   );
 }
+
 const clamp = (n: number, low = 0, high = 100) =>
   Math.min(high, Math.max(low, n));
 const present = (n: number | null | undefined): n is number =>
@@ -396,8 +397,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
   // A clearly raised resting heart rate, a low HRV, or respiration or skin
   // temperature well above the usual is a warning sign that good sleep should
   // not average away.
-  const warning =
-    warnings.length > 0 || hasVitalWarning(factors);
+  const warning = warnings.length > 0 || hasVitalWarning(factors);
   const score = warning ? Math.min(weighted, HIGH_FROM - 1) : weighted;
   const level: ReadinessLevel =
     score >= HIGH_FROM ? 'high' : score >= MODERATE_FROM ? 'moderate' : 'low';
