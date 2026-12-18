@@ -74,7 +74,6 @@ jest.mock('../../src/hooks/useGymMachines', () => ({
 }));
 jest.mock('../../src/hooks/useExerciseEquipmentLinks', () => ({
   useExerciseEquipmentLinks: () => ({ links: new Map(), isLoading: false }),
-  useExerciseEquipmentLink: () => null,
   useSetExerciseEquipmentLinkMutation: () => ({
     mutate: jest.fn(),
     isPending: false,

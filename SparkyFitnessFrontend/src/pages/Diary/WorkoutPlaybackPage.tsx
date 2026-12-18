@@ -71,6 +71,7 @@ import {
 } from '@/utils/workoutPlayback';
 import { formatSecondsClock } from '@/utils/timeFormatters';
 import { useLoadPlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
+import { useLoadExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import {
   decideAdaptiveAdjustment,
   localDateTimeToUtc,
@@ -239,6 +240,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const getDraft = useCallback(() => draftRef.current, []);
 
   const loadPlateInventory = useLoadPlateInventory();
+  const loadEquipmentLinks = useLoadExerciseEquipmentLinks();
   const { mutateAsync: createPresetSession, isPending: isSaving } =
     useCreatePresetSessionMutation();
   const { mutateAsync: updatePresetSession } = useUpdatePresetSessionMutation();
@@ -543,6 +545,10 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         await loadPlateInventory(),
         weightUnit === 'kg' ? 'kg' : 'lbs'
       );
+      // The bar remembered for an exercise is its warm-ups' empty bar.
+      const linkByExercise = new Map(
+        (await loadEquipmentLinks()).map((link) => [link.exercise_id, link])
+      );
 
       // The per-set ramp steps from each exercise's first working set as it
       // now stands (the preset's weight, or the progression-bumped one), so
@@ -561,7 +567,15 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           ? applyWeightRampToDraftExercise(onStack, weightUnit)
           : onStack;
         return saved
-          ? scaleDraftWarmups(ramped, saved, weightUnit, plateInventory)
+          ? scaleDraftWarmups(
+              ramped,
+              saved,
+              weightUnit,
+              plateInventory,
+              exercise.exercise_id
+                ? linkByExercise.get(exercise.exercise_id)
+                : null
+            )
           : ramped;
       };
       const rampedExercises = updatedExercises.map((engineResult, index) => {
@@ -643,7 +657,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     };
 
     void evaluateDraftProgression();
-  }, [draft, weightUnit, loadPlateInventory]);
+  }, [draft, weightUnit, loadPlateInventory, loadEquipmentLinks]);
 
   useEffect(() => {
     if (scrubbedRouteStateRef.current || !routeState?.draft) {

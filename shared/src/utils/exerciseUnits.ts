@@ -1,5 +1,6 @@
 import {
   presetInventory,
+  type ExerciseEquipmentLinkRef,
   type PlateInventoryConfig,
 } from './plateCalculator.ts';
 
@@ -119,4 +120,22 @@ export function inventoryForExerciseUnit(
   return exerciseUnit !== preferredUnit && inventory.unit !== exerciseUnit
     ? presetInventory(exerciseUnit)
     : inventory;
+}
+
+/**
+ * The plate inventory a switched exercise's warm-ups take their empty bar
+ * from: the saved one when the person remembered one of its bars for the
+ * exercise (its weight is converted from the saved unit), else
+ * `inventoryForExerciseUnit`.
+ */
+export function warmupInventoryForExerciseUnit(
+  inventory: PlateInventoryConfig,
+  exerciseUnit: ExerciseWeightUnit,
+  preferredUnit: ExerciseWeightUnit,
+  link: ExerciseEquipmentLinkRef | null | undefined
+): PlateInventoryConfig {
+  const barId = link?.bar_id;
+  return barId && inventory.bars.some((bar) => bar.id === barId)
+    ? inventory
+    : inventoryForExerciseUnit(inventory, exerciseUnit, preferredUnit);
 }

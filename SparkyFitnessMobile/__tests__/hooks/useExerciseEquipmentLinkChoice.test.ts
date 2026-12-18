@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useExerciseEquipmentLinkChoice } from '../../src/hooks/useExerciseEquipmentLinks';
 import {
   clearExerciseEquipmentLink,
@@ -71,5 +71,27 @@ describe('useExerciseEquipmentLinkChoice', () => {
       gym_machine_id: 'm1',
     });
     expect(fetchExerciseEquipmentLinks).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves Automatic picked before the links load', async () => {
+    jest
+      .mocked(fetchExerciseEquipmentLinks)
+      .mockReturnValue(new Promise(() => {}) as never);
+    const { result } = renderChoice('e1');
+    act(() => result.current.setChoice('automatic'));
+    await act(() => result.current.save('e1'));
+    expect(clearExerciseEquipmentLink).toHaveBeenCalledWith('e1');
+  });
+
+  it('skips an unchanged choice once the links have loaded', async () => {
+    jest.mocked(fetchExerciseEquipmentLinks).mockResolvedValue({
+      links: [{ exercise_id: 'e1', bar_id: 'ssb', gym_machine_id: null }],
+    } as never);
+    const { result } = renderChoice('e1');
+    await waitFor(() => expect(result.current.choice).toBe('bar:ssb'));
+    act(() => result.current.setChoice('bar:ssb'));
+    await act(() => result.current.save('e1'));
+    expect(setExerciseEquipmentLink).not.toHaveBeenCalled();
+    expect(clearExerciseEquipmentLink).not.toHaveBeenCalled();
   });
 });

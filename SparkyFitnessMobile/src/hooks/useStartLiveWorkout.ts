@@ -321,13 +321,14 @@ function watchPlateFields(
   const label = watchEquipmentLabel(equipment);
   const link = cachedEquipmentLink(exerciseId);
   // The watch's plate maths knows bars only, so a plate-loaded machine's
-  // exercise gets no plates there rather than a wrong split.
+  // exercise gets no plates there rather than a wrong split. A machine link
+  // counts before the machines are read (only plate-loaded ones are linked).
+  const machines = queryClient.getQueryData<GymMachineResponse[]>([
+    ...gymMachinesQueryKey,
+  ]);
   const onMachine =
-    plateMachineFor(
-      machine,
-      link,
-      queryClient.getQueryData<GymMachineResponse[]>([...gymMachinesQueryKey])
-    ) != null;
+    plateMachineFor(machine, link, machines) != null ||
+    (machines === undefined && link?.gym_machine_id != null);
   const plates = onMachine
     ? undefined
     : buildWatchPlateConfig(

@@ -83,6 +83,7 @@ export default function PlateCalculatorSheet({
     inventory: savedInventory,
     isLoading: inventoryLoading,
     link,
+    equipmentLoading,
   } = usePlateSetup(weightUnit, presetMachine, exerciseId);
   // A switched exercise (#4049) loads from the standard plates of its own unit
   // when the saved plates are in the other one.
@@ -150,7 +151,13 @@ export default function PlateCalculatorSheet({
     : !fixedMachine && bar
       ? `bar:${bar.id}`
       : null;
-  const canRemember = exerciseId != null && shownKey != null;
+  // A bar of the other unit's standard set (a switched exercise) is not one
+  // the person has, even when a saved bar shares its id, so it cannot be
+  // remembered.
+  const canRemember =
+    exerciseId != null &&
+    shownKey != null &&
+    (pickedMachine != null || (bar != null && inventory === savedInventory));
   const remembered = linkedKey != null && linkedKey === shownKey;
   const rememberLabel = t('plates.rememberForExercise', {
     defaultValue: 'Remember for this exercise',
@@ -193,8 +200,11 @@ export default function PlateCalculatorSheet({
 
   const stepTo = (direction: 'up' | 'down') => {
     // Until the saved inventory has loaded the plates are the standard preset,
-    // not necessarily the ones owned, so no other weight is offered yet.
-    if (inventoryLoading || shownTarget == null) return null;
+    // not necessarily the ones owned, and until the exercise's link has the
+    // bar or machine may change, so no other weight is offered yet.
+    if (inventoryLoading || equipmentLoading || shownTarget == null) {
+      return null;
+    }
     const input = inputFor(shownTarget);
     return input ? nextLoadableWeight(input, direction) : null;
   };

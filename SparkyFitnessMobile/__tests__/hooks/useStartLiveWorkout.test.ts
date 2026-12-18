@@ -1599,4 +1599,38 @@ describe('useStartLiveWorkout', () => {
     appQueryClient.removeQueries({ queryKey: ['gymMachines'] });
     appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
   });
+
+  it('sends no plates for a linked machine before the machines are read', () => {
+    const base = makeSession().exercises[0];
+    appQueryClient.removeQueries({ queryKey: ['gymMachines'] });
+    appQueryClient.setQueryData(['exerciseEquipmentLinks'], {
+      links: [
+        { exercise_id: base.exercise_id, bar_id: null, gym_machine_id: 'm1' },
+      ],
+    });
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout({
+        ...makeSession(),
+        exercises: [
+          {
+            ...base,
+            id: 'press',
+            exercise_snapshot: {
+              ...base.exercise_snapshot,
+              equipment: ['barbell'],
+            },
+          } as typeof base,
+        ],
+      });
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+
+    const [press] = mockStartWorkout.mock.calls[0][0].exercises;
+    expect(press.plates).toBeUndefined();
+    appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
+  });
 });

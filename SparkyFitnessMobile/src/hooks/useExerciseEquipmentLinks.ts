@@ -28,15 +28,7 @@ export function useExerciseEquipmentLinks() {
       ),
     [query.data]
   );
-  return { links, isLoading: query.isLoading };
-}
-
-/** One exercise's link, or null (also with no exercise). */
-export function useExerciseEquipmentLink(
-  exerciseId: string | null | undefined
-): ExerciseEquipmentLink | null {
-  const { links } = useExerciseEquipmentLinks();
-  return exerciseId ? (links.get(exerciseId) ?? null) : null;
+  return { links, isLoading: query.isLoading, isSuccess: query.isSuccess };
 }
 
 /**
@@ -93,7 +85,8 @@ export function useExerciseEquipmentLinkChoice(
   exerciseId: string | null | undefined,
   onError?: (error: unknown) => void
 ) {
-  const saved = choiceFromLink(useExerciseEquipmentLink(exerciseId));
+  const { links, isSuccess: linksLoaded } = useExerciseEquipmentLinks();
+  const saved = choiceFromLink(exerciseId ? links.get(exerciseId) : null);
   const queryClient = useQueryClient();
   const { mutateAsync } = useSetExerciseEquipmentLinkMutation();
   const [picked, setPicked] = useState<EquipmentLinkChoice | null>(null);
@@ -101,14 +94,17 @@ export function useExerciseEquipmentLinkChoice(
 
   const save = useCallback(
     async (id: string) => {
-      if (picked == null || picked === saved) return;
+      if (picked == null) return;
+      // Until the links load, `saved` is only the Automatic default, so an
+      // explicit pick is written whatever it is.
+      if (linksLoaded && picked === saved) return;
       try {
         await mutateAsync({ exerciseId: id, link: linkFromChoice(picked) });
       } catch (error) {
         onError?.(error);
       }
     },
-    [picked, saved, mutateAsync, onError]
+    [picked, saved, linksLoaded, mutateAsync, onError]
   );
 
   /** Saves the choice for a copy of the exercise (or a new one). */

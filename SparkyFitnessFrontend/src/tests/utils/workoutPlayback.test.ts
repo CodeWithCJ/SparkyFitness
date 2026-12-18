@@ -1109,6 +1109,26 @@ describe('saved warm-ups in the load pass (#3835)', () => {
     ).toEqual([35, 67.5, 102.5]);
   });
 
+  it('keeps the bar remembered for the exercise', () => {
+    const saved = exercise([20, 40, 60]);
+    const progressed = exercise([20, 40, 102.5]);
+    const inventory = {
+      ...presetInventory('kg'),
+      bars: [
+        ...presetInventory('kg').bars,
+        { id: 'ssb', name: 'SSB', kind: 'barbell' as const, weight: 30 },
+      ],
+    };
+    const link = { bar_id: 'ssb', gym_machine_id: null };
+    expect(
+      scaleDraftWarmups(progressed, saved, 'kg', inventory, link).sets[0]
+        ?.weight
+    ).toBe(30);
+    expect(
+      scaleDraftWarmups(progressed, saved, 'kg', inventory).sets[0]?.weight
+    ).toBe(20);
+  });
+
   it('caps a warm-up saved at the working weight under it after a deload', () => {
     // Saved: bar, 100 kg, then 100 kg working; deloaded to 90 kg today.
     const saved = exercise([20, 100, 100]);

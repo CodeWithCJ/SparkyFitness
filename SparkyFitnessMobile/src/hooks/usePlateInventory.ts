@@ -18,7 +18,7 @@ import { plateInventoryQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 import { invalidateEquipmentLinkCaches } from './useExerciseMutations';
 import { useGymMachines } from './useGymMachines';
-import { useExerciseEquipmentLink } from './useExerciseEquipmentLinks';
+import { useExerciseEquipmentLinks } from './useExerciseEquipmentLinks';
 
 /**
  * The person's plates and bars. Until something is saved this is the standard
@@ -87,7 +87,8 @@ export function useUsesPlates(
   presetMachine: PlateLoadedMachineFields | null | undefined,
   exerciseId: string | null | undefined
 ): boolean {
-  const link = useExerciseEquipmentLink(exerciseId);
+  const { links } = useExerciseEquipmentLinks();
+  const link = exerciseId ? (links.get(exerciseId) ?? null) : null;
   const { machines } = useGymMachines();
   return usesPlates(equipment, presetMachine, link, machines);
 }
@@ -96,6 +97,8 @@ export function useUsesPlates(
  * The plate inventory plus what the calculator loads for an exercise: the
  * plate-loaded machine (its preset's, or the one linked to it), else a bar,
  * for which `link` names the bar the person chose (`barForExercise`).
+ * `equipmentLoading` is true while the exercise's link, or the machine it
+ * names, is still being read for the first time.
  */
 export function usePlateSetup(
   weightUnit: PlateUnit,
@@ -103,8 +106,12 @@ export function usePlateSetup(
   exerciseId: string | null | undefined
 ) {
   const plateInventory = usePlateInventory(weightUnit);
-  const { machines } = useGymMachines();
-  const link = useExerciseEquipmentLink(exerciseId);
+  const { machines, isLoading: machinesLoading } = useGymMachines();
+  const { links, isLoading: linksLoading } = useExerciseEquipmentLinks();
+  const link = exerciseId ? (links.get(exerciseId) ?? null) : null;
   const machine = plateMachineFor(presetMachine, link, machines);
-  return { ...plateInventory, machine, link };
+  const equipmentLoading =
+    exerciseId != null &&
+    (linksLoading || (link?.gym_machine_id != null && machinesLoading));
+  return { ...plateInventory, machine, link, equipmentLoading };
 }

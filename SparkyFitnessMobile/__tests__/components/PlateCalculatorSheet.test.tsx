@@ -18,6 +18,7 @@ let mockPlateMachines: { id: string; name: string; plate_loaded: boolean }[] =
   [];
 let mockLink: { bar_id: string | null; gym_machine_id: string | null } | null =
   null;
+let mockEquipmentLoading = false;
 jest.mock('../../src/hooks/usePlateInventory', () => {
   const usePlateInventory = jest.fn();
   const { plateMachineFor } = jest.requireActual('@workspace/shared');
@@ -33,6 +34,7 @@ jest.mock('../../src/hooks/usePlateInventory', () => {
         ...usePlateInventory(unit),
         machine: plateMachineFor(presetMachine, link, mockPlateMachines),
         link,
+        equipmentLoading: exerciseId != null && mockEquipmentLoading,
       };
     },
   };
@@ -77,6 +79,7 @@ beforeAll(async () => {
 beforeEach(() => {
   mockPlateMachines = [];
   mockLink = null;
+  mockEquipmentLoading = false;
   mockSaveLink.mockClear();
   mockInventory(presetInventory('kg'));
 });
@@ -210,6 +213,37 @@ describe('PlateCalculatorSheet', () => {
       );
     });
 
+    it('is not offered for a bar of the other unit the person does not have', () => {
+      // Saved kg plates with only a custom bar; the lb exercise loads from
+      // the standard lb set, whose bars are not saved.
+      mockInventory({
+        ...presetInventory('kg'),
+        bars: [{ id: 'bar-ssb', name: 'SSB', kind: 'barbell', weight: 30 }],
+      });
+      renderSheet({
+        targetWeight: 135,
+        weightUnit: 'lbs',
+        preferredWeightUnit: 'kg',
+        exerciseId: 'e1',
+      });
+      expect(screen.getByText('45 · 45 lb per side')).toBeTruthy();
+      expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();
+    });
+
+    it('is not offered for the other unit standard bar sharing a saved id', () => {
+      // The saved kg standard bars have the same ids as the lb ones shown.
+      mockInventory(presetInventory('kg'));
+      renderSheet({
+        targetWeight: 135,
+        weightUnit: 'lbs',
+        preferredWeightUnit: 'kg',
+        exerciseId: 'e1',
+      });
+      expect(screen.getByText('45 · 45 lb per side')).toBeTruthy();
+      expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();
+      expect(mockSaveLink).not.toHaveBeenCalled();
+    });
+
     it('is not offered without an exercise or for a preset machine', () => {
       renderSheet({ targetWeight: 82.5 });
       expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();
@@ -220,6 +254,17 @@ describe('PlateCalculatorSheet', () => {
       });
       expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();
     });
+  });
+
+  it('offers no other weight while the exercise link is still loading', () => {
+    mockEquipmentLoading = true;
+    renderSheet({ targetWeight: 100, exerciseId: 'e1' });
+    expect(
+      screen.getByLabelText('Next weight').props.accessibilityState.disabled
+    ).toBe(true);
+    expect(
+      screen.getByLabelText('Previous weight').props.accessibilityState.disabled
+    ).toBe(true);
   });
 
   it('offers Use only when the caller can write the weight', () => {

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { inventoryForExerciseUnit } from '../utils/exerciseUnits';
+import { warmupInventoryForExerciseUnit } from '../utils/exerciseUnits';
 import React, {
   forwardRef,
   useCallback,
@@ -550,7 +550,8 @@ const WorkoutFormExerciseList = forwardRef<
   } | null>(null);
   // The plate-loaded machines and bars the person linked to exercises.
   const { machines: savedMachines } = useGymMachines();
-  const { links: equipmentLinks } = useExerciseEquipmentLinks();
+  const { links: equipmentLinks, isLoading: equipmentLinksLoading } =
+    useExerciseEquipmentLinks();
 
   // Open the library Exercise Detail for a draft row (thumbnail tap + ⋮ menu).
   // Existing-session drafts carry a full snapshot; freshly-added ones are
@@ -745,18 +746,27 @@ const WorkoutFormExerciseList = forwardRef<
         onPress: () => onReplaceExercise(clientId),
       });
     }
-    if (addWarmupSets) {
+    // Until the links are read, a bar remembered for the exercise is unknown.
+    if (addWarmupSets && !equipmentLinksLoading) {
       const target = exercises.find((e) => e.clientId === clientId);
       const card = cardExercises.find((c) => c.id === clientId);
       const targetUnit = target?.weightUnit ?? weightUnit;
+      const link = target?.exerciseId
+        ? equipmentLinks.get(target.exerciseId)
+        : null;
       const warmups =
         card != null && target != null && !hasLoggedWarmup(target.sets)
           ? buildWarmupDrafts(
               card,
               targetUnit,
               warmupPreferences,
-              inventoryForExerciseUnit(plateInventory, targetUnit, weightUnit),
-              target.exerciseId ? equipmentLinks.get(target.exerciseId) : null
+              warmupInventoryForExerciseUnit(
+                plateInventory,
+                targetUnit,
+                weightUnit,
+                link
+              ),
+              link
             )
           : [];
       if (warmups.length > 0) {
@@ -825,6 +835,7 @@ const WorkoutFormExerciseList = forwardRef<
     warmupPreferences,
     plateInventory,
     equipmentLinks,
+    equipmentLinksLoading,
     clearExerciseCompletions,
     onRemoveExercise,
     onViewExercise,

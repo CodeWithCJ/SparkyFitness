@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   exerciseWeightUnit,
-  inventoryForExerciseUnit,
+  warmupInventoryForExerciseUnit,
 } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import {
@@ -375,10 +375,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const { inventory: plateInventory } = usePlateInventory(weightUnit);
   // The plate-loaded machines and bars the person linked to exercises.
   const { machines: gymMachines } = useGymMachines();
-  const { links: equipmentLinks } = useExerciseEquipmentLinks();
+  const { links: equipmentLinks, isLoading: equipmentLinksLoading } =
+    useExerciseEquipmentLinks();
   const canAddWarmups = useCallback(
     (entryId: string): boolean => {
-      if (!warmupCalculatorEnabled) return false;
+      // Until the links are read, a bar remembered for the exercise is unknown.
+      if (!warmupCalculatorEnabled || equipmentLinksLoading) return false;
       const weightKg = warmupWeightKg(entryId);
       if (weightKg == null) return false;
       const ex = session?.exercises.find((e) => e.id === entryId);
@@ -403,7 +405,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             { warmupMethod, warmupPlateRounding, warmupDumbbellRounding },
             unit,
             ex?.exercise_snapshot?.equipment,
-            inventoryForExerciseUnit(plateInventory, unit, weightUnit),
+            warmupInventoryForExerciseUnit(
+              plateInventory,
+              unit,
+              weightUnit,
+              ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
+            ),
             exerciseConfigs[entryId]?.machine?.weight_stack,
             ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
           )
@@ -423,10 +430,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       plateInventory,
       exerciseConfigs,
       equipmentLinks,
+      equipmentLinksLoading,
     ]
   );
   const handleAddWarmups = useCallback(
     (entryId: string) => {
+      if (equipmentLinksLoading) return;
       const weightKg = warmupWeightKg(entryId);
       if (weightKg == null) return;
       const ex = session?.exercises.find((e) => e.id === entryId);
@@ -441,7 +450,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             useAppPreferencesStore.getState(),
             unit,
             ex?.exercise_snapshot?.equipment,
-            inventoryForExerciseUnit(plateInventory, unit, weightUnit),
+            warmupInventoryForExerciseUnit(
+              plateInventory,
+              unit,
+              weightUnit,
+              ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
+            ),
             exerciseConfigs[entryId]?.machine?.weight_stack,
             ex?.exercise_id ? equipmentLinks.get(ex.exercise_id) : null
           )
@@ -455,6 +469,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       plateInventory,
       exerciseConfigs,
       equipmentLinks,
+      equipmentLinksLoading,
     ]
   );
 

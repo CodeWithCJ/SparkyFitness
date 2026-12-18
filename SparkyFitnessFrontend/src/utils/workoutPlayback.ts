@@ -22,6 +22,7 @@ import {
   type AdaptiveAdjustmentKind,
   type AdaptiveReason,
   type CreatePresetSessionRequest,
+  type ExerciseEquipmentLinkRef,
   type ExerciseModality,
   type PlateInventoryConfig,
   type PresetExerciseMachine,
@@ -1029,7 +1030,8 @@ export function scaleDraftWarmups(
   exercise: WorkoutPlaybackExerciseDraft,
   saved: WorkoutPlaybackExerciseDraft,
   weightUnit: string,
-  inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null
+  inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null,
+  link?: ExerciseEquipmentLinkRef | null
 ): WorkoutPlaybackExerciseDraft {
   if (exercise.sets.some((set) => set.completed)) return exercise;
   const workingIndex = exercise.sets.findIndex(
@@ -1045,7 +1047,8 @@ export function scaleDraftWarmups(
     increment: usesDumbbells(exercise.equipment)
       ? DEFAULT_WARMUP_DUMBBELL_ROUNDING[unit]
       : DEFAULT_WARMUP_PLATE_ROUNDING[unit],
-    barWeightKg: warmupBarWeightKg(exercise.equipment, inventory),
+    // The bar remembered for the exercise, else the one its equipment suits.
+    barWeightKg: warmupBarWeightKg(exercise.equipment, inventory, link),
     // On a machine with a weight stack (#3990), warm-ups land on its weights.
     machineStack: exercise.machine?.weight_stack ?? null,
   };

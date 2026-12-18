@@ -44,6 +44,7 @@ jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
   usePlateMachines: () => undefined,
 }));
 jest.mock('@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks', () => ({
+  useLoadExerciseEquipmentLinks: () => async () => [],
   useExerciseEquipmentLinks: () => ({ data: undefined }),
 }));
 

@@ -11,7 +11,8 @@ import {
   setExerciseEquipmentLink,
 } from '@/api/ExerciseEquipmentLinks/exerciseEquipmentLinkService';
 import { exerciseEquipmentLinkKeys } from '@/api/keys/exerciseEquipmentLinks';
-import { exerciseSearchKeys } from '@/api/keys/exercises';
+import { exerciseKeys, exerciseSearchKeys } from '@/api/keys/exercises';
+import { plateInventoryKeys } from '@/api/keys/plateInventory';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 
 /**
@@ -38,13 +39,39 @@ export const useExerciseEquipmentLinks = () => {
   });
 };
 
+/**
+ * Reads the links for a one-time pass (the workout player's warm-ups), fresh
+ * when they were marked stale. None while acting on someone's behalf or when
+ * they cannot be read, so the warm-ups use the automatic bar.
+ */
+export const useLoadExerciseEquipmentLinks = () => {
+  const queryClient = useQueryClient();
+  const { isActingOnBehalf } = useActiveUser();
+  return useCallback(async (): Promise<ExerciseEquipmentLink[]> => {
+    if (isActingOnBehalf) return [];
+    try {
+      const data = await queryClient.fetchQuery({
+        queryKey: exerciseEquipmentLinkKeys.all,
+        queryFn: fetchExerciseEquipmentLinks,
+      });
+      return data.links;
+    } catch {
+      return [];
+    }
+  }, [queryClient, isActingOnBehalf]);
+};
+
 /** Refreshes the links and what depends on them (the library filters). */
 export const useInvalidateExerciseEquipmentLinks = () => {
   const queryClient = useQueryClient();
   return () => {
     queryClient.invalidateQueries({ queryKey: exerciseEquipmentLinkKeys.all });
-    // A linked bar or machine counts as its equipment in library filters.
+    // A linked bar or machine counts as its equipment in library filters
+    // and in exercise alternatives.
     queryClient.invalidateQueries({ queryKey: exerciseSearchKeys.all });
+    queryClient.invalidateQueries({
+      queryKey: [...exerciseKeys.all, 'alternatives'],
+    });
   };
 };
 
@@ -53,6 +80,7 @@ export const useInvalidateExerciseEquipmentLinks = () => {
  * (`link: null`), so the plate calculator uses it next time.
  */
 export const useSetExerciseEquipmentLinkMutation = () => {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: ({
@@ -65,7 +93,11 @@ export const useSetExerciseEquipmentLinkMutation = () => {
       link
         ? setExerciseEquipmentLink(exerciseId, link)
         : clearExerciseEquipmentLink(exerciseId),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      // Linking a standard bar before any plates are saved saves them.
+      queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+    },
     meta: {
       errorMessage: i18n.t(
         'plates.failedToSaveLink',
@@ -132,10 +164,13 @@ export const useExerciseEquipmentLinkChoice = () => {
 
   const save = useCallback(
     async (exerciseId: string) => {
-      if (picked == null || picked === saved) return;
+      if (picked == null || isActingOnBehalf) return;
+      // Until the links load, `saved` is only the Automatic default, so an
+      // explicit pick is written whatever it is.
+      if (links != null && picked === saved) return;
       await write(exerciseId, picked);
     },
-    [picked, saved, write]
+    [picked, saved, links, isActingOnBehalf, write]
   );
 
   const copyTo = useCallback(

@@ -45,7 +45,7 @@ You see the bar weight, the plates for **each side** from heaviest down, and the
 | Control | What it does |
 | --- | --- |
 | Bar (or Bar or machine) | Pick another of your bars, or one of your plate-loaded machines, if the suggested one is wrong |
-| Remember for this exercise | Uses what you picked for this exercise from now on. Turn it off to go back to the automatic choice |
+| Remember for this exercise | Uses what you picked for this exercise from now on. Turn it off to go back to the automatic choice the next time you open the calculator; what is on screen stays as it is |
 
 If your plates cannot make the weight, nothing is rounded for you. The calculator gives the nearest weight you can load below and above the target, and how far each one is from it.
 
@@ -75,6 +75,6 @@ An exercise with a remembered bar or machine gets the plate calculator even with
 
 ## Sharing
 
-The inventory and the bars and machines you remembered for exercises are private: nobody you share your diary with can read or change them. Someone logging on your behalf sees the standard set for your unit instead of your own plates.
+The inventory and the bars and machines you remembered for exercises are private: nobody you share your diary with can read or change them. Someone logging on your behalf sees the standard set for your unit instead of your own plates. Machines are shared with your diary, though, so someone who can manage your diary can delete one, and that removes it from the exercises you remembered it for.
 
 Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

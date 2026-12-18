@@ -8,6 +8,7 @@ export {
   exerciseWeightUnit,
   inventoryForExerciseUnit,
   toggleWorkoutUnits,
+  warmupInventoryForExerciseUnit,
 } from '@workspace/shared';
 export type {
   ExerciseDistanceUnit,

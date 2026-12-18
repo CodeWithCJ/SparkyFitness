@@ -61,6 +61,19 @@ describe('useExerciseEquipmentLinkChoice', () => {
     expect(clearExerciseEquipmentLink).toHaveBeenCalledWith('e1');
   });
 
+  it('saves Automatic picked before the links load', async () => {
+    (fetchExerciseEquipmentLinks as jest.Mock).mockReturnValue(
+      new Promise(() => {})
+    );
+    const { result } = renderHook(() => useExerciseEquipmentLinkChoice(), {
+      wrapper,
+    });
+    act(() => result.current.edit('e1'));
+    act(() => result.current.setChoice('automatic'));
+    await act(() => result.current.save('e1'));
+    expect(clearExerciseEquipmentLink).toHaveBeenCalledWith('e1');
+  });
+
   it('copies the choice to a duplicate', async () => {
     const { result } = renderHook(() => useExerciseEquipmentLinkChoice(), {
       wrapper,
