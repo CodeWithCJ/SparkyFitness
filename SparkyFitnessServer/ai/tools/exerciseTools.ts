@@ -2,6 +2,8 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import {
   RIR_MAX,
+  addDays,
+  EXERCISE_ENTRY_MAX_SETS,
   entryOneRepMaxKg,
   isPlannedEntryRow,
   isWarmupSetType,
@@ -76,6 +78,7 @@ import {
   type PresetExerciseInput,
   type WodScoreInput,
   wodScoreInputSchema,
+  presetExerciseArraySchema,
   presetExerciseSchema,
   presetSetSchema,
   workoutExerciseSchema,
@@ -84,7 +87,12 @@ import {
   dropNotSetFields,
   type WorkoutExerciseInput,
 } from './schemas/exercise.js';
-import { flagSchema, optionalDateSchema } from './schemas/common.js';
+import {
+  MAX_TOOL_DATE_RANGE_DAYS,
+  flagSchema,
+  optionalDateSchema,
+  toolDateRangeError,
+} from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
 import { ValidationError } from '../../utils/errors.js';
@@ -867,6 +875,54 @@ function keepPresetKeys(items: unknown[]): unknown[] {
   });
 }
 
+function parseSetsInput(
+  raw: unknown,
+  options: { ignoreInvalidJson?: boolean } = {}
+):
+  | { ok: true; sets: ExerciseSetInput[] | undefined }
+  | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, sets: undefined };
+  }
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      if (options.ignoreInvalidJson) return { ok: true, sets: undefined };
+      return {
+        ok: false,
+        error: ERRORS.VALIDATION('Invalid JSON format for sets'),
+      };
+    }
+  }
+  if (!Array.isArray(parsed)) {
+    return {
+      ok: false,
+      error: ERRORS.VALIDATION('sets must be a JSON array'),
+    };
+  }
+  if (parsed.length > EXERCISE_ENTRY_MAX_SETS) {
+    return {
+      ok: false,
+      error: ERRORS.VALIDATION(
+        `sets must contain at most ${EXERCISE_ENTRY_MAX_SETS} items`
+      ),
+    };
+  }
+  if (
+    parsed.some(
+      (item) => !item || typeof item !== 'object' || Array.isArray(item)
+    )
+  ) {
+    return {
+      ok: false,
+      error: ERRORS.VALIDATION('sets must be an array of objects'),
+    };
+  }
+  return { ok: true, sets: parsed as ExerciseSetInput[] };
+}
+
 function parsePresetExercises(
   raw: unknown
 ):
@@ -889,9 +945,7 @@ function parsePresetExercises(
       error: ERRORS.VALIDATION('exercises must be a JSON array'),
     };
   }
-  const result = z
-    .array(presetExerciseSchema)
-    .safeParse(dropLogOnlyKeys(parsed));
+  const result = presetExerciseArraySchema.safeParse(dropLogOnlyKeys(parsed));
   if (!result.success) {
     return { ok: false, error: formatZodError(result.error) };
   }
@@ -922,12 +976,39 @@ function exerciseDateRange(
     end_date?: string;
   },
   tz: string
-): { startDate: string; endDate: string } {
+): { startDate: string; endDate: string; error?: string } {
   const today = todayInZone(tz);
   const date = query.date || undefined;
   const startDate = date || query.start_date || today;
   const endDate = date || query.end_date || startDate;
-  return { startDate, endDate };
+  const error = toolDateRangeError(startDate, endDate, undefined, {
+    allowDeferred: false,
+  });
+  return error ? { startDate, endDate, error } : { startDate, endDate };
+}
+
+// Progress defaults to a year of history instead of a single day: a new
+// chat otherwise reports no progress for any exercise despite stored workouts.
+function exerciseProgressDateRange(
+  query: {
+    date?: string;
+    start_date?: string;
+    end_date?: string;
+  },
+  tz: string
+): { startDate: string; endDate: string; error?: string } {
+  const today = todayInZone(tz);
+  const date = query.date || undefined;
+  const endDate =
+    date || query.end_date || (query.start_date ? query.start_date : today);
+  const startDate =
+    date ||
+    query.start_date ||
+    addDays(endDate, -(MAX_TOOL_DATE_RANGE_DAYS - 1));
+  const error = toolDateRangeError(startDate, endDate, undefined, {
+    allowDeferred: false,
+  });
+  return error ? { startDate, endDate, error } : { startDate, endDate };
 }
 
 // Renders a row's bare-DATE entry_date as a calendar-day string for JSON
@@ -1418,8 +1499,11 @@ async function getExerciseProgress(
     end_date?: string;
     limit?: number;
     offset?: number;
-  }
+  },
+  tz: string
 ): Promise<PaginatedResult<ProgressDay>> {
+  const range = exerciseProgressDateRange(params, tz);
+  if (range.error) throw new ValidationError(range.error);
   let exerciseId = params.exercise_id;
   if (!exerciseId && params.exercise_name) {
     const exercise = await findExerciseByExactName(
@@ -1433,8 +1517,8 @@ async function getExerciseProgress(
   const entries = await exerciseService.getExerciseProgressData(
     userId,
     exerciseId,
-    params.start_date || '1970-01-01',
-    params.end_date || '9999-12-31'
+    range.startDate,
+    range.endDate
   );
 
   // Repository rows arrive in entry_date ASC order; the Map keeps it.
@@ -1551,11 +1635,23 @@ async function getExerciseProgress(
 }
 
 // Standalone domain tools.
-const exerciseDateRangeSchema = z.object({
-  date: optionalDateSchema,
-  start_date: optionalDateSchema,
-  end_date: optionalDateSchema,
-});
+export const exerciseDateRangeSchema = z
+  .object({
+    date: optionalDateSchema,
+    start_date: optionalDateSchema,
+    end_date: optionalDateSchema,
+  })
+  .refine(
+    (value) =>
+      !!value.date ||
+      !value.start_date ||
+      !value.end_date ||
+      toolDateRangeError(value.start_date, value.end_date) === null,
+    {
+      message: `Date range too large (maximum ${MAX_TOOL_DATE_RANGE_DAYS} days).`,
+      path: ['end_date'],
+    }
+  );
 
 const exercisePaginationSchema = z.object({
   limit: z.number().int().min(1).max(500).optional(),
@@ -1606,13 +1702,13 @@ const recentExerciseEntriesSchema = z.object({
 });
 
 const exerciseUsageSchema = exerciseDateRangeSchema
-  .merge(exercisePaginationSchema)
+  .safeExtend(exercisePaginationSchema.shape)
   .extend({
     exercise_id: z.string().min(1),
   });
 
 const exerciseProgressSchema = exerciseDateRangeSchema
-  .merge(exercisePaginationSchema)
+  .safeExtend(exercisePaginationSchema.shape)
   .extend({
     exercise_id: z.string().optional(),
     exercise_name: z.string().optional(),
@@ -2270,16 +2366,11 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 args.exercise_name = 'General Exercise';
               }
               // Parse sets if it arrives as a JSON string (LLM serialisation quirk)
-              let parsedSets: ExerciseSetInput[] | undefined;
-              if (typeof args.sets === 'string') {
-                try {
-                  parsedSets = JSON.parse(args.sets);
-                } catch {
-                  parsedSets = undefined;
-                }
-              } else {
-                parsedSets = args.sets ?? undefined;
-              }
+              const parsedSetsResult = parseSetsInput(args.sets, {
+                ignoreInvalidJson: true,
+              });
+              if (!parsedSetsResult.ok) return parsedSetsResult.error;
+              const parsedSets = parsedSetsResult.sets;
               let exerciseId = args.exercise_id;
               // Set when this call creates the exercise, so a refused insert
               // doesn't leave it behind.
@@ -2777,16 +2868,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
 
             case 'update_exercise_entry': {
               // Parse sets if it arrives as a JSON string, matching log_exercise.
-              let parsedSets: ExerciseSetInput[] | undefined;
-              if (typeof args.sets === 'string') {
-                try {
-                  parsedSets = JSON.parse(args.sets);
-                } catch {
-                  return ERRORS.VALIDATION('Invalid JSON format for sets');
-                }
-              } else {
-                parsedSets = args.sets ?? undefined;
-              }
+              const parsedSetsResult = parseSetsInput(args.sets);
+              if (!parsedSetsResult.ok) return parsedSetsResult.error;
+              const parsedSets = parsedSetsResult.sets;
               try {
                 await exerciseService.updateExerciseEntry(
                   userId,
@@ -3011,14 +3095,26 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
             }
 
             case 'get_exercise_progress': {
-              const progress = await getExerciseProgress(userId, {
-                exercise_id: args.exercise_id,
-                exercise_name: args.exercise_name,
-                start_date: args.start_date,
-                end_date: args.end_date,
-                limit: args.limit,
-                offset: args.offset,
-              });
+              const range = exerciseProgressDateRange(
+                {
+                  start_date: args.start_date,
+                  end_date: args.end_date,
+                },
+                tz
+              );
+              if (range.error) return ERRORS.VALIDATION(range.error);
+              const progress = await getExerciseProgress(
+                userId,
+                {
+                  exercise_id: args.exercise_id,
+                  exercise_name: args.exercise_name,
+                  start_date: range.startDate,
+                  end_date: range.endDate,
+                  limit: args.limit,
+                  offset: args.offset,
+                },
+                tz
+              );
               return formatList(
                 progress.data,
                 `Exercise Progress: ${args.exercise_name || args.exercise_id}`,
@@ -3334,7 +3430,11 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           return formatZodError(parsed.error);
         }
         try {
-          const { startDate, endDate } = exerciseDateRange(parsed.data, tz);
+          const { startDate, endDate, error } = exerciseDateRange(
+            parsed.data,
+            tz
+          );
+          if (error) return ERRORS.VALIDATION(error);
           const { limit, offset } = normalizePagination(
             parsed.data.limit,
             parsed.data.offset
@@ -3396,7 +3496,11 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           return formatZodError(parsed.error);
         }
         try {
-          const { startDate, endDate } = exerciseDateRange(parsed.data, tz);
+          const { startDate, endDate, error } = exerciseDateRange(
+            parsed.data,
+            tz
+          );
+          if (error) return ERRORS.VALIDATION(error);
           const rows = await exerciseEntryDb.getDailyExerciseTotalsRange(
             userId,
             startDate,
@@ -3487,7 +3591,8 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
         }
         try {
           const { exercise_id, ...query } = parsed.data;
-          const { startDate, endDate } = exerciseDateRange(query, tz);
+          const { startDate, endDate, error } = exerciseDateRange(query, tz);
+          if (error) return ERRORS.VALIDATION(error);
           const { limit, offset } = normalizePagination(
             query.limit,
             query.offset
@@ -3531,7 +3636,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           return formatZodError(parsed.error);
         }
         try {
-          const data = await getExerciseProgress(userId, parsed.data);
+          const data = await getExerciseProgress(userId, parsed.data, tz);
           return formatJsonResult(data);
         } catch (error) {
           log(
@@ -3539,6 +3644,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
             '[Exercise Tool] sparky_get_exercise_progress error:',
             error
           );
+          if (error instanceof ValidationError) {
+            return ERRORS.VALIDATION(error.message);
+          }
           if (error instanceof Error && error.message.includes('not found')) {
             return ERRORS.NOT_FOUND(
               'Exercise',

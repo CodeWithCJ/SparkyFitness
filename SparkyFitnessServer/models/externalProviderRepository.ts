@@ -1062,6 +1062,22 @@ async function getExternalProviderTypes() {
 }
 // ─── Admin global provider CRUD ───────────────────────────────────────────────
 
+async function getGlobalCustomProvider() {
+  const client = await getSystemClient();
+  try {
+    const result = await client.query(
+      `SELECT id, provider_name, provider_type, user_id, is_active, is_public
+       FROM external_data_providers
+       WHERE provider_type = 'custom' AND is_public = TRUE
+       ORDER BY created_at ASC
+       LIMIT 1`
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
+}
+
 async function getGlobalExternalDataProviders() {
   const client = await getSystemClient();
   try {
@@ -1366,6 +1382,7 @@ export { withProviderTokenLock };
 export { replaceGarminTokensIfUnchanged };
 export { getProvidersByType };
 export { getExternalProviderTypes };
+export { getGlobalCustomProvider };
 export { getGlobalExternalDataProviders };
 export { createGlobalExternalDataProvider };
 export { updateGlobalExternalDataProvider };
@@ -1392,6 +1409,7 @@ export default {
   getProvidersByType,
   getSyncConnections,
   getExternalProviderTypes,
+  getGlobalCustomProvider,
   getGlobalExternalDataProviders,
   createGlobalExternalDataProvider,
   updateGlobalExternalDataProvider,

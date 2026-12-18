@@ -1,4 +1,8 @@
-import { addDays, dayToUtcRange } from '@workspace/shared';
+import {
+  addDays,
+  dayToUtcRange,
+  SYMPTOM_TREATMENTS_MAX,
+} from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import type {
   CreateCustomSymptomBody,
@@ -328,30 +332,40 @@ async function replaceTreatments(
   entryId: string,
   treatments: SymptomTreatmentInput[]
 ): Promise<void> {
+  if (treatments.length > SYMPTOM_TREATMENTS_MAX) {
+    throw new Error(
+      `An entry can have at most ${SYMPTOM_TREATMENTS_MAX} treatments`
+    );
+  }
   await client.query(
     'DELETE FROM symptom_entry_treatments WHERE symptom_entry_id = $1 AND user_id = $2',
     [entryId, userId]
   );
-  for (const t of treatments) {
-    await client.query(
-      `INSERT INTO symptom_entry_treatments
-         (user_id, symptom_entry_id, kind, medication_id, medication_entry_id,
-          name_snapshot, dose_snapshot, taken_at, effectiveness, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [
-        userId,
-        entryId,
-        t.kind,
-        t.medication_id ?? null,
-        t.medication_entry_id ?? null,
-        t.name_snapshot,
-        t.dose_snapshot ?? null,
-        t.taken_at ?? null,
-        t.effectiveness ?? null,
-        t.notes ?? null,
-      ]
+  if (treatments.length === 0) return;
+  const values: unknown[] = [];
+  const rows = treatments.map((t, index) => {
+    const base = index * 10;
+    values.push(
+      userId,
+      entryId,
+      t.kind,
+      t.medication_id ?? null,
+      t.medication_entry_id ?? null,
+      t.name_snapshot,
+      t.dose_snapshot ?? null,
+      t.taken_at ?? null,
+      t.effectiveness ?? null,
+      t.notes ?? null
     );
-  }
+    return `(${Array.from({ length: 10 }, (_, offset) => `$${base + offset + 1}`).join(', ')})`;
+  });
+  await client.query(
+    `INSERT INTO symptom_entry_treatments
+       (user_id, symptom_entry_id, kind, medication_id, medication_entry_id,
+        name_snapshot, dose_snapshot, taken_at, effectiveness, notes)
+     VALUES ${rows.join(', ')}`,
+    values
+  );
 }
 
 // --- Entries -----------------------------------------------------------------

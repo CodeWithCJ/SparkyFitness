@@ -3,6 +3,7 @@ import {
   DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
 } from '../constants/calorieConstants.ts';
 import { DEFAULT_EXERCISE_MACRO_SPLIT } from './exerciseMacroSplit.ts';
+import { DEFAULT_CALORIE_BURN_DEDUP_MODE } from './calorieBurnDeduplication.ts';
 import type { CalorieRules } from '../schemas/database/UserCalorieRuleHistory.zod.ts';
 
 /** Settings whose "not set" is a real value (no date, no own number). */
@@ -40,6 +41,7 @@ export const CALORIE_RULE_DEFAULTS: ResolvedCalorieRules = {
   breastfeeding_mode: 'off',
   breastfeeding_baby_birth_date: null,
   breastfeeding_kcal_override: null,
+  calorie_burn_dedup_mode: DEFAULT_CALORIE_BURN_DEDUP_MODE,
 };
 
 /** The calorie settings of `preferences`, with the defaults for unset ones. */

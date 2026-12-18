@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(
     exerciseEntryService.attachWatchTelemetryToExerciseEntry
-  ).mockResolvedValue(undefined);
+  ).mockResolvedValue(true);
 });
 
 describe('POST /exercise-entries/:id/watch-telemetry', () => {

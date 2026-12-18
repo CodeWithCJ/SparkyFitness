@@ -1,4 +1,5 @@
 import express, { RequestHandler } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import {
   suggestedSetTargetsParamsSchema,
   suggestedSetTargetsQuerySchema,
@@ -12,8 +13,17 @@ import {
   getSuggestedSetTargets,
 } from '../../services/suggestedSetTargetsService.js';
 import { log } from '../../config/logging.js';
+import { getClientIp } from '../../utils/clientIp.js';
 
 const router = express.Router();
+const presetReadRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(presetReadRateLimiter);
 
 router.use(authenticate);
 

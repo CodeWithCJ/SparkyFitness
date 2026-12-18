@@ -75,7 +75,12 @@ import {
 import type { FoodUsageSort } from '../../models/food.js';
 import { MergeFoodsError } from '../../models/foodMerge.js';
 import type { DuplicateFoodRow } from '../../models/foodMerge.js';
-import { optionalDateSchema, uuidSchema } from './schemas/common.js';
+import {
+  MAX_TOOL_DATE_RANGE_DAYS,
+  optionalDateSchema,
+  toolDateRangeError,
+  uuidSchema,
+} from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import {
   normalizeServingUnit,
@@ -398,12 +403,31 @@ function foodDateRange(
     end_date?: string;
   },
   tz: string
-): { startDate: string; endDate: string } {
+): { startDate: string; endDate: string; error?: string } {
   const today = todayInZone(tz);
   const date = query.date || undefined;
   const startDate = date || query.start_date || today;
   const endDate = date || query.end_date || startDate;
-  return { startDate, endDate };
+  const error = toolDateRangeError(startDate, endDate, undefined, {
+    allowDeferred: false,
+  });
+  return error ? { startDate, endDate, error } : { startDate, endDate };
+}
+
+// Water history has no required date in the MCP contract; bound the default
+// to the last year ending today, and a start-only request to today.
+function waterHistoryDateRange(
+  query: { start_date?: string; end_date?: string },
+  tz: string
+): { startDate: string; endDate: string; error?: string } {
+  const today = todayInZone(tz);
+  const endDate = query.end_date || today;
+  const startDate =
+    query.start_date || addDays(endDate, -(MAX_TOOL_DATE_RANGE_DAYS - 1));
+  const error = toolDateRangeError(startDate, endDate, undefined, {
+    allowDeferred: false,
+  });
+  return error ? { startDate, endDate, error } : { startDate, endDate };
 }
 
 // The variant column set MCP's food search exposed; the server's
@@ -1182,19 +1206,37 @@ const foodPaginationSchema = z.object({
   offset: z.number().int().min(0).optional(),
 });
 
-const foodDateRangeSchema = z.object({
+const foodDateRangeShape = {
   date: optionalDateSchema,
   start_date: optionalDateSchema,
   end_date: optionalDateSchema,
-});
+};
+
+function refineFoodDateRange(
+  value: { date?: string; start_date?: string; end_date?: string },
+  ctx: z.RefinementCtx
+): void {
+  if (value.date || !value.start_date || !value.end_date) return;
+  const error = toolDateRangeError(value.start_date, value.end_date);
+  if (error) {
+    ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+  }
+}
+
+const foodDateRangeSchema = z
+  .object(foodDateRangeShape)
+  .superRefine(refineFoodDateRange);
 
 // Diary payloads contain nested entries and can hit MCP response limits much
 // sooner than catalog lists. Keep their public page size conservative without
 // narrowing unrelated list/search/usage tools.
-const foodDiaryDateRangeSchema = foodDateRangeSchema.extend({
-  limit: z.number().int().min(1).max(50).optional(),
-  offset: z.number().int().min(0).optional(),
-});
+const foodDiaryDateRangeSchema = z
+  .object({
+    ...foodDateRangeShape,
+    limit: z.number().int().min(1).max(50).optional(),
+    offset: z.number().int().min(0).optional(),
+  })
+  .superRefine(refineFoodDateRange);
 
 const listFoodsSchema = foodPaginationSchema.extend({
   search: z.string().optional(),
@@ -1214,9 +1256,13 @@ const recentFoodEntriesSchema = z.object({
   limit: z.number().int().min(1).max(200).optional(),
 });
 
-const foodUsageSchema = foodDateRangeSchema.merge(foodPaginationSchema).extend({
-  food_id: z.string().min(1),
-});
+const foodUsageSchema = z
+  .object({
+    ...foodDateRangeShape,
+    ...foodPaginationSchema.shape,
+    food_id: z.string().min(1),
+  })
+  .superRefine(refineFoodDateRange);
 
 /** `HH:MM` or `HH:MM:SS` as a full `HH:MM:SS`, so equal times compare equal. */
 function fullTime(value: string): string {
@@ -3565,16 +3611,18 @@ Actions:
             }
 
             case 'get_nutritional_summary': {
+              const range = foodDateRange(args, tz);
+              if (range.error) return ERRORS.VALIDATION(range.error);
               const summary = await getNutritionalSummaryRows(
                 userId,
-                args.start_date,
-                args.end_date
+                range.startDate,
+                range.endDate
               );
               const eUnit =
                 summary.length > 0 ? summary[0].energy_unit : 'kcal';
               return formatList(
                 summary,
-                `Nutritional Summary (${args.start_date} to ${args.end_date})`,
+                `Nutritional Summary (${range.startDate} to ${range.endDate})`,
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 (s: any) => {
                   let text = `**${s.entry_date}**:\n`;
@@ -3592,10 +3640,12 @@ Actions:
             }
 
             case 'get_water_history': {
+              const range = waterHistoryDateRange(args, tz);
+              if (range.error) return ERRORS.VALIDATION(range.error);
               const history = await getWaterHistoryRows(
                 userId,
-                args.start_date,
-                args.end_date
+                range.startDate,
+                range.endDate
               );
               return formatList(
                 history,
@@ -3775,7 +3825,9 @@ Actions:
           return formatZodError(parsed.error);
         }
         try {
-          const { startDate, endDate } = foodDateRange(parsed.data, tz);
+          const range = foodDateRange(parsed.data, tz);
+          if (range.error) return ERRORS.VALIDATION(range.error);
+          const { startDate, endDate } = range;
           const { limit, offset } = normalizePagination(
             parsed.data.limit,
             parsed.data.offset
@@ -3867,11 +3919,12 @@ Actions:
           return formatZodError(parsed.error);
         }
         try {
-          const { startDate, endDate } = foodDateRange(parsed.data, tz);
+          const range = foodDateRange(parsed.data, tz);
+          if (range.error) return ERRORS.VALIDATION(range.error);
           const data = await getNutritionalSummaryRows(
             userId,
-            startDate,
-            endDate
+            range.startDate,
+            range.endDate
           );
           return formatJsonResult(data);
         } catch (error) {
@@ -3938,7 +3991,9 @@ Actions:
         }
         try {
           const { food_id, ...query } = parsed.data;
-          const { startDate, endDate } = foodDateRange(query, tz);
+          const range = foodDateRange(query, tz);
+          if (range.error) return ERRORS.VALIDATION(range.error);
+          const { startDate, endDate } = range;
           const { limit, offset } = normalizePagination(
             query.limit,
             query.offset

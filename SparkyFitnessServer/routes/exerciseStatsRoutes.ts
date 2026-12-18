@@ -1,6 +1,8 @@
 import express, { type Request, type Response } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { getClientIp } from '../utils/clientIp.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import {
@@ -9,6 +11,14 @@ import {
 } from '@workspace/shared';
 
 const router = express.Router();
+const statsRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(statsRateLimiter);
 
 /**
  * Resolves the target user for an exercise-stats request and verifies `reports`

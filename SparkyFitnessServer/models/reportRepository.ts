@@ -1207,31 +1207,27 @@ async function getTrainingLoadSessions(
 }
 
 /**
- * When each of a day's workouts started and how long it ran, for leaving the
- * heart rate recorded during a workout out of the all-day strain (the workout
- * already counts it). Same entries and length as the training-load report.
+ * When a workout started and how long it ran, for leaving the heart rate and
+ * steps recorded during it out of all-day load (the workout already counts
+ * them). Same entries and length as the training-load report.
  */
-/** Workout clocks of one day, plus the day before for workouts that cross midnight. */
-async function getDayWorkoutClocks(
-  userId: string,
-  day: string
-): ReturnType<typeof getWorkoutClocks> {
-  return getWorkoutClocks(userId, addDays(day, -1), day);
+interface WorkoutClockRow {
+  entry_date: string;
+  entry_time: string | null;
+  record_timezone: string | null;
+  duration_minutes: number;
 }
 
-/** Start time and duration of every timed workout from `startDay` to `endDay`. */
+/**
+ * Start time, zone and length of every timed workout between two local days
+ * (Active Calories rows left out), for leaving workout windows out of all-day
+ * heart rate and walking.
+ */
 async function getWorkoutClocks(
   userId: string,
-  startDay: string,
-  endDay: string
-): Promise<
-  {
-    entry_date: string;
-    entry_time: string | null;
-    record_timezone: string | null;
-    duration_minutes: number;
-  }[]
-> {
+  startDate: string,
+  endDate: string
+): Promise<WorkoutClockRow[]> {
   const client = await getClient(userId);
   try {
     const result = await client.query(
@@ -1244,7 +1240,7 @@ async function getWorkoutClocks(
          AND ee.entry_date BETWEEN $2 AND $3
          AND ee.exercise_name != 'Active Calories'
          AND ee.entry_time IS NOT NULL`,
-      [userId, startDay, endDay]
+      [userId, startDate, endDate]
     );
     return result.rows.map(
       (row: {
@@ -1262,6 +1258,18 @@ async function getWorkoutClocks(
   } finally {
     client.release();
   }
+}
+
+/**
+ * The workouts whose window can reach into `day`: that day's and the previous
+ * day's, so workouts that cross midnight into `day` still exclude their
+ * post-midnight samples from all-day load.
+ */
+async function getDayWorkoutClocks(
+  userId: string,
+  day: string
+): Promise<WorkoutClockRow[]> {
+  return getWorkoutClocks(userId, addDays(day, -1), day);
 }
 
 /** A finished diary entry with what the training calendar needs of it. */
@@ -1493,14 +1501,17 @@ async function getSleepVital(
     [userId, baselineStart, recentStart, source]
   );
   const median = toNumberOrNull(baseline.rows[0]?.baseline);
-  if (median === null) return null;
+  // A device with recent nights but none before them (a new watch) still
+  // returns its reading with no baseline nights, so readiness reports it as
+  // learning instead of missing. The baseline then stands at the recent value
+  // and is never shown or scored (`MIN_BASELINE_NIGHTS`).
   return {
     current,
     lastNight: newest.day >= addDays(today, -1) ? Number(newest.value) : null,
     recentNights: nights.length,
-    baseline: median,
-    spread: toNumberOrNull(baseline.rows[0]?.spread),
-    nights: Number(baseline.rows[0]?.nights ?? 0),
+    baseline: median ?? current,
+    spread: median === null ? null : toNumberOrNull(baseline.rows[0]?.spread),
+    nights: median === null ? 0 : Number(baseline.rows[0]?.nights ?? 0),
   };
 }
 
@@ -1840,8 +1851,8 @@ async function getRunCandidates(
 
 export { getNutritionData };
 export { getTrainingLoadSessions, mergeLinkedWatchSessions };
-export { getDayWorkoutClocks };
-export { getWorkoutClocks };
+export { getDayWorkoutClocks, getWorkoutClocks };
+export type { WorkoutClockRow };
 export { getCalendarEntries };
 export { getEntryDays };
 export type { CalendarEntryRow };

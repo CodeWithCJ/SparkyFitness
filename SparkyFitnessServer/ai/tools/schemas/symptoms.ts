@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SYMPTOM_TREATMENTS_MAX } from '@workspace/shared';
 import { dateSchema, optionalDateSchema, withDayNote } from './common.js';
 
 const scaleTypeEnum = z.enum(['1-5', '1-10', 'none-severe', 'count', 'text']);
@@ -152,6 +153,7 @@ const logEntrySchema = z
     context_text: z.string().max(2000).optional().describe('Notes or context'),
     treatments: z
       .array(logEntryTreatmentSchema)
+      .max(SYMPTOM_TREATMENTS_MAX)
       .optional()
       .describe('Treatments or medications taken'),
   })
@@ -183,7 +185,10 @@ const startEpisodeSchema = z
     triggers: z.array(z.string()).optional(),
     impact: z.enum(['none', 'mild', 'moderate', 'severe']).optional(),
     context_text: z.string().max(2000).optional(),
-    treatments: z.array(logEntryTreatmentSchema).optional(),
+    treatments: z
+      .array(logEntryTreatmentSchema)
+      .max(SYMPTOM_TREATMENTS_MAX)
+      .optional(),
   })
   .strict();
 
@@ -217,6 +222,7 @@ const endEpisodeSchema = z
       .describe('ISO timestamp when ended, defaults to now'),
     treatments: z
       .array(logEntryTreatmentSchema)
+      .max(SYMPTOM_TREATMENTS_MAX)
       .optional()
       .describe('Additional or updated treatments with effectiveness'),
   })
@@ -385,6 +391,7 @@ export const manageSymptomsInput = z.object({
         notes: z.string().max(500).optional(),
       })
     )
+    .max(SYMPTOM_TREATMENTS_MAX)
     .optional()
     .describe('Treatments or medications taken and effectiveness'),
   name: z.string().optional().describe('Name for definition or option'),

@@ -3,7 +3,11 @@ import {
   CANONICAL_EQUIPMENT,
   CANONICAL_MUSCLES,
   EXERCISE_ALTERNATIVE_MODES,
+  EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_MODALITIES,
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_MAX_TOTAL_SETS,
+  WORKOUT_PRESET_MAX_TOTAL_SETS,
   HEALTH_ACTIVITY_TYPES,
   type HealthActivityType,
   WORKOUT_FEEDBACK_DIFFICULTIES,
@@ -110,7 +114,13 @@ const searchExercisesSchema = z
         "Muscle group filter (canonical: 'abdominals', 'biceps', 'chest', 'quadriceps', etc.)"
       ),
     equipment: z
-      .union([z.string(), z.array(z.string())])
+      .preprocess(
+        splitNameList,
+        z.union([
+          z.string().trim().min(1).max(100),
+          z.array(z.string().trim().min(1).max(100)).max(20),
+        ])
+      )
       .optional()
       .describe(
         "Equipment filter (canonical: 'barbell', 'dumbbell', 'cable', 'machine', 'body only', etc.)"
@@ -372,7 +382,7 @@ export function dropNotSetFields(
 // The published schema lets null and "" through on a log_exercise or
 // update_exercise_entry set.
 const SET_KEYS = new Set(Object.keys(exerciseSetSchema.shape));
-const exerciseSetInput = z.preprocess(
+export const exerciseSetInput = z.preprocess(
   (value) => dropNotSetFields(value, SET_KEYS),
   exerciseSetSchema
 );
@@ -421,7 +431,10 @@ const logExerciseSchema = z
       .optional()
       .describe('Step count for the activity'),
     sets: z
-      .union([z.array(exerciseSetInput), z.string()])
+      .union([
+        z.array(exerciseSetInput).max(EXERCISE_ENTRY_MAX_SETS),
+        z.string(),
+      ])
       .nullish()
       .describe('Set details as array or JSON string'),
   })
@@ -608,6 +621,7 @@ export const presetExerciseSchema = z
     ...presetProgressionFields,
     sets: z
       .array(presetSetSchema)
+      .max(EXERCISE_ENTRY_MAX_SETS)
       .optional()
       .describe('Planned sets for this exercise in the preset'),
   })
@@ -630,8 +644,24 @@ export const presetExerciseSchema = z
     }
   });
 
+export const presetExerciseArraySchema = z
+  .array(presetExerciseSchema)
+  .max(EXERCISE_SESSION_MAX_EXERCISES)
+  .superRefine((exercises, ctx) => {
+    const totalSets = exercises.reduce(
+      (total, exercise) => total + (exercise.sets?.length ?? 0),
+      0
+    );
+    if (totalSets > WORKOUT_PRESET_MAX_TOTAL_SETS) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`,
+      });
+    }
+  });
+
 const presetExercisesInputSchema = z
-  .union([z.array(presetExerciseSchema), z.string()])
+  .union([presetExerciseArraySchema, z.string()])
   .describe(
     'Exercises as an array of objects or a JSON string; each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}'
   );
@@ -766,7 +796,17 @@ export type WorkoutExerciseInput = z.infer<typeof workoutExerciseSchema>;
 export const workoutExercisesSchema = z
   .array(workoutExerciseSchema)
   .min(1)
-  .max(LOG_WORKOUT_MAX_EXERCISES);
+  .max(LOG_WORKOUT_MAX_EXERCISES)
+  .refine(
+    (exercises) =>
+      exercises.reduce(
+        (sum, exercise) => sum + (exercise.sets?.length ?? 0),
+        0
+      ) <= WORKOUT_SESSION_MAX_TOTAL_SETS,
+    {
+      message: `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`,
+    }
+  );
 
 // True unless the value starts with a YYYY-MM-DD that is not a real day.
 function isCalendarDay(value: string): boolean {
@@ -803,7 +843,10 @@ const logWorkoutSchema = z
     // Items are checked in the handler with workoutExercisesSchema: inside a
     // union, a bad set field would only say "Invalid input".
     exercises: z
-      .union([z.array(z.unknown()), z.string()])
+      .union([
+        z.array(z.unknown()).max(EXERCISE_SESSION_MAX_EXERCISES),
+        z.string(),
+      ])
       .describe('Exercises as an array or JSON string, in the order done'),
   })
   .strict();
@@ -848,7 +891,10 @@ const updateExerciseEntrySchema = z
       .optional()
       .describe('Step count for the activity'),
     sets: z
-      .union([z.array(exerciseSetInput), z.string()])
+      .union([
+        z.array(exerciseSetInput).max(EXERCISE_ENTRY_MAX_SETS),
+        z.string(),
+      ])
       .nullish()
       .describe(
         'Replacement set details as array or JSON string; replaces all existing sets when provided'
@@ -1224,53 +1270,56 @@ export const manageExerciseInput = z.object({
     ),
   exercises: z
     .union([
-      z.array(
-        // Loose: unknown keys reach the handler, where log_workout's strict
-        // schema rejects them and preset calls drop them as before.
-        z.looseObject({
-          // exercise_id is required for presets; log_workout also takes
-          // exercise_name. Each action's own schema enforces its rule.
-          // The log_workout-only fields have no bounds here: preset calls
-          // drop them, and log_workout validates them in its handler, so an
-          // out-of-range value on a preset call is ignored as it was before.
-          // null counts as not set; it is dropped before the handler's
-          // strict check.
-          exercise_id: z.union([uuidSchema, blankSchema]).nullish(),
-          exercise_name: z.string().nullish(),
-          notes: z.string().nullish(),
-          // Numbers take booleans too, as the old preset schema did (it
-          // coerced them, or dropped keys it didn't know); log_workout rejects
-          // them in its own schema.
-          duration_minutes: flatSetMetric.describe('Minutes'),
-          calories_burned: flatSetMetric.describe('kcal'),
-          distance: flatSetMetric,
-          avg_heart_rate: flatSetMetric.describe('bpm'),
-          superset_group: flatSetMetric,
-          ...presetProgressionFields,
-          sets: z
-            .array(
-              // No coercion here: z.coerce turns a null into 0, and on
-              // log_workout null means "not set". The action's own schema
-              // coerces and checks bounds.
-              z.looseObject({
-                set_type: z.union([setTypeEnum, blankSchema]).nullish(),
-                reps: flatSetMetric,
-                weight: flatSetMetric,
-                duration: flatSetMetric,
-                distance: flatSetMetric,
-                rest_time: flatSetMetric,
-                rpe: flatSetMetric.describe('0-10'),
-                rir: flatSetMetric.describe(`${RIR_MIN}-${RIR_MAX}`),
-                // The action's own schema limits the length, after a
-                // blank note is dropped.
-                notes: z.string().nullish(),
-              })
-            )
-            // null or "" is "not set" on log_workout; presets reject it.
-            .or(blankSchema)
-            .nullish(),
-        })
-      ),
+      z
+        .array(
+          // Loose: unknown keys reach the handler, where log_workout's strict
+          // schema rejects them and preset calls drop them as before.
+          z.looseObject({
+            // exercise_id is required for presets; log_workout also takes
+            // exercise_name. Each action's own schema enforces its rule.
+            // The log_workout-only fields have no bounds here: preset calls
+            // drop them, and log_workout validates them in its handler, so an
+            // out-of-range value on a preset call is ignored as it was before.
+            // null counts as not set; it is dropped before the handler's
+            // strict check.
+            exercise_id: z.union([uuidSchema, blankSchema]).nullish(),
+            exercise_name: z.string().nullish(),
+            notes: z.string().nullish(),
+            // Numbers take booleans too, as the old preset schema did (it
+            // coerced them, or dropped keys it didn't know); log_workout rejects
+            // them in its own schema.
+            duration_minutes: flatSetMetric.describe('Minutes'),
+            calories_burned: flatSetMetric.describe('kcal'),
+            distance: flatSetMetric,
+            avg_heart_rate: flatSetMetric.describe('bpm'),
+            superset_group: flatSetMetric,
+            ...presetProgressionFields,
+            sets: z
+              .array(
+                // No coercion here: z.coerce turns a null into 0, and on
+                // log_workout null means "not set". The action's own schema
+                // coerces and checks bounds.
+                z.looseObject({
+                  set_type: z.union([setTypeEnum, blankSchema]).nullish(),
+                  reps: flatSetMetric,
+                  weight: flatSetMetric,
+                  duration: flatSetMetric,
+                  distance: flatSetMetric,
+                  rest_time: flatSetMetric,
+                  rpe: flatSetMetric.describe('0-10'),
+                  rir: flatSetMetric.describe(`${RIR_MIN}-${RIR_MAX}`),
+                  // The action's own schema limits the length, after a
+                  // blank note is dropped.
+                  notes: z.string().nullish(),
+                })
+              )
+              .max(EXERCISE_ENTRY_MAX_SETS)
+              // null or "" is "not set" on log_workout; presets reject it.
+              .or(blankSchema)
+              .nullish(),
+          })
+        )
+        .max(EXERCISE_SESSION_MAX_EXERCISES),
       z.string(),
     ])
     .optional()
@@ -1302,7 +1351,10 @@ export const manageExerciseInput = z.object({
     .optional()
     .describe("Muscle group filter (e.g., 'Chest')"),
   equipment: z
-    .union([z.string(), z.array(z.string())])
+    .union([
+      z.string().trim().max(500),
+      z.array(z.string().trim().min(1).max(100)).max(20),
+    ])
     .optional()
     .describe(
       "Equipment filter (e.g., 'Dumbbell', 'None') for search_exercises; comma-separated equipment the user has for suggest_alternatives; the exercise's equipment list for create_exercise / update_exercise (e.g. [\"barbell\"])"
@@ -1480,37 +1532,43 @@ export const manageExerciseInput = z.object({
     .describe('Step count for the activity — for log/update'),
   sets: z
     .union([
-      z.array(
-        // null or "" means not set; the action schemas drop them, since
-        // z.coerce would make either 0.
-        z.object({
-          reps: z
-            .union([blankSchema, z.coerce.number().int().min(0)])
-            .nullish(),
-          weight: z
-            .union([
-              blankSchema,
-              z.coerce.number().min(-SET_WEIGHT_MAX).max(SET_WEIGHT_MAX),
-            ])
-            .nullish()
-            .describe(
-              'Weight in kg; negative is assistance, only on a bodyweight_reps exercise'
-            ),
-          duration: z
-            .union([blankSchema, z.coerce.number().int().min(0)])
-            .nullish(),
-          distance: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
-          rest_time: z.union([blankSchema, z.coerce.number().min(0)]).nullish(),
-          set_type: z.union([setTypeEnum, blankSchema]).nullish(),
-          rpe: z
-            .union([blankSchema, z.coerce.number().min(0).max(10)])
-            .nullish(),
-          rir: z
-            .union([blankSchema, z.coerce.number().min(RIR_MIN).max(RIR_MAX)])
-            .nullish(),
-          notes: z.string().max(1000).nullish(),
-        })
-      ),
+      z
+        .array(
+          // null or "" means not set; the action schemas drop them, since
+          // z.coerce would make either 0.
+          z.object({
+            reps: z
+              .union([blankSchema, z.coerce.number().int().min(0)])
+              .nullish(),
+            weight: z
+              .union([
+                blankSchema,
+                z.coerce.number().min(-SET_WEIGHT_MAX).max(SET_WEIGHT_MAX),
+              ])
+              .nullish()
+              .describe(
+                'Weight in kg; negative is assistance, only on a bodyweight_reps exercise'
+              ),
+            duration: z
+              .union([blankSchema, z.coerce.number().int().min(0)])
+              .nullish(),
+            distance: z
+              .union([blankSchema, z.coerce.number().min(0)])
+              .nullish(),
+            rest_time: z
+              .union([blankSchema, z.coerce.number().min(0)])
+              .nullish(),
+            set_type: z.union([setTypeEnum, blankSchema]).nullish(),
+            rpe: z
+              .union([blankSchema, z.coerce.number().min(0).max(10)])
+              .nullish(),
+            rir: z
+              .union([blankSchema, z.coerce.number().min(RIR_MIN).max(RIR_MAX)])
+              .nullish(),
+            notes: z.string().max(1000).nullish(),
+          })
+        )
+        .max(EXERCISE_ENTRY_MAX_SETS),
       z.string(),
     ])
     .nullish()
