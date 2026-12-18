@@ -60,12 +60,18 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
       void queryClient.invalidateQueries({ queryKey: familyUsersQueryKey });
       // A denial holds for every day of this member, so drop the other cached
       // days instead of letting them show data access no longer allows.
-      queryClient.removeQueries({
+      // Pending reads are cancelled first so a response authorized before the
+      // revocation cannot land in the cache afterwards. The selected day keeps
+      // its error so the screen stays on the denial instead of refetching.
+      const otherDays = {
         queryKey: ['familyDailySummary', familyUser.userId],
-        predicate: (query) => query.state.status !== 'pending',
-      });
+        predicate: (query: { queryKey: readonly unknown[] }) =>
+          query.queryKey[2] !== date,
+      };
+      void queryClient.cancelQueries(otherDays);
+      queryClient.removeQueries(otherDays);
     }
-  }, [error, isError, queryClient, familyUser.userId]);
+  }, [error, isError, queryClient, familyUser.userId, date]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

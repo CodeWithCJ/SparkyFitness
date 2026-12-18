@@ -48,6 +48,7 @@ const navigation = {
 
 const mockInvalidateQueries = jest.fn();
 const mockRemoveQueries = jest.fn();
+const mockCancelQueries = jest.fn();
 
 jest.mock('../../src/hooks', () => ({
   useFamilyDailySummary: jest.fn(),
@@ -146,6 +147,7 @@ jest.mock('../../src/components/CalendarSheet', () => {
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
     invalidateQueries: mockInvalidateQueries,
+    cancelQueries: mockCancelQueries,
     removeQueries: mockRemoveQueries,
   }),
 }));
@@ -359,6 +361,7 @@ describe('FamilyDiaryScreen', () => {
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ['familyDiaryUsers'],
     });
+    expect(mockCancelQueries).toHaveBeenCalled();
     expect(mockRemoveQueries).toHaveBeenCalledWith(
       expect.objectContaining({
         queryKey: ['familyDailySummary', expect.any(String)],
