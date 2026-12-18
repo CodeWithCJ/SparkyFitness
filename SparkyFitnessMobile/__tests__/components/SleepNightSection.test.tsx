@@ -249,13 +249,14 @@ describe('SleepNightSection', () => {
       expect(screen.getByTestId('sleep-night-chart-heart_rate')).toBeTruthy();
       expect(screen.queryByTestId('sleep-night-chart-stress')).toBeNull();
 
+      // x=10 of the mock's 0..40 plot is 05:00 on the 03:00-11:00 axis.
       fireEvent(
         screen.getByTestId('sleep-night-chart-heart_rate-touch'),
         'touchStart',
         {
           nativeEvent: {
-            touches: [{ locationX: 30, locationY: 50 }],
-            locationX: 30,
+            touches: [{ locationX: 10, locationY: 50 }],
+            locationX: 10,
             locationY: 50,
           },
         }
