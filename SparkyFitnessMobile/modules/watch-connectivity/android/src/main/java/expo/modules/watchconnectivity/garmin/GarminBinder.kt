@@ -21,9 +21,10 @@ internal enum class GarminDelivery(val wire: String) {
 
   /**
    * The simulator switch was turned off while this process runs on the
-   * simulator's SDK: nothing is sent to it any more ([GarminSimulatorPolicy])
-   * and the link holds its ADB port, so the SDK stops listening
-   * ([GarminSimulatorPort]).
+   * simulator's SDK: nothing is sent to it any more ([GarminSimulatorPolicy]),
+   * and once no simulator is connected the link holds its ADB port, so the
+   * SDK stops listening ([GarminSimulatorPort]); one still connected keeps
+   * the port closed until it leaves.
    */
   SIMULATOR_STOPPED("simulatorStopped")
 }
@@ -31,8 +32,9 @@ internal enum class GarminDelivery(val wire: String) {
 /**
  * The simulator's SDK is never shut down within a process, so the switch
  * decides what the link does with it: while the switch is off, a link running
- * on that SDK sends nothing, answers no resync and reports its simulator as
- * away, and holds the SDK's port ([GarminSimulatorPort]).
+ * on that SDK sends nothing, answers no resync, drops what the simulator
+ * sends and reports it as away, and holds the SDK's port once no simulator is
+ * connected ([GarminSimulatorPort]).
  */
 internal object GarminSimulatorPolicy {
   /** Whether the link may send to, or resync, its watches. */

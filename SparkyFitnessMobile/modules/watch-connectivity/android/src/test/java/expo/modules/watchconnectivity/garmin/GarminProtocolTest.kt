@@ -141,6 +141,39 @@ class GarminProtocolTest {
   }
 
   @Test
+  fun aCacheThatSaysNothingAboutTheAccountIsNeitherReplayedNorCleared() {
+    // Unreadable at start, or written under credentials that have changed
+    // since: without JS the watch is answered by the next push.
+    for (jsHasListened in listOf(true, false)) {
+      for (reason in GarminResyncReason.entries) {
+        for (hasCache in listOf(true, false)) {
+          assertEquals(
+            GarminResyncAction.NOTHING,
+            GarminResyncPolicy.decide(
+              jsListening = false,
+              jsHasListened = jsHasListened,
+              reason = reason,
+              hasCache = hasCache,
+              cacheUnusable = true
+            )
+          )
+        }
+      }
+    }
+    // JS still decides while it listens.
+    assertEquals(
+      GarminResyncAction.EMIT_TO_JS,
+      GarminResyncPolicy.decide(
+        jsListening = true,
+        jsHasListened = true,
+        reason = GarminResyncReason.REQUESTED,
+        hasCache = true,
+        cacheUnusable = true
+      )
+    )
+  }
+
+  @Test
   fun appStateWireStringsMatchTheJsContract() {
     assertEquals(listOf("installed", "notInstalled", "unknown"), GarminAppState.entries.map { it.wire })
   }

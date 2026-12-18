@@ -10,9 +10,9 @@ import java.net.SocketTimeoutException
 internal const val GARMIN_SIMULATOR_CONNECT_TIMEOUT_MS = 1_000
 
 /**
- * How long a held connection must stay open, with nothing read, before it
- * counts as accepted. A connection the SDK did not accept (another client got
- * there first) is reset when the SDK closes its listener, well within this.
+ * How long a new connection must stay open before it counts as accepted. A
+ * connection the SDK did not accept (another client got there first) is
+ * reset when the SDK closes its listener, well within this.
  */
 internal const val GARMIN_SIMULATOR_ACCEPT_CHECK_MS = 300
 
@@ -33,10 +33,13 @@ internal const val GARMIN_SIMULATOR_ALIVE_CHECK_MS = 10
  * switch is off the link connects to the port itself and holds that
  * connection, sending nothing on it: the SDK takes it for the simulator and
  * stops listening, and the link sends nothing to it ([GarminSimulatorPolicy]).
- * Releasing it (the switch back on) lets the SDK listen again, so the
- * simulator can connect without the app restarting.
+ * The SDK writes only to the client it accepted, so a message it already had
+ * when the switch went off can be written into this connection, where it is
+ * dropped. Releasing it (the switch back on) lets the SDK listen again, so
+ * the simulator can connect without the app restarting.
  *
  * [hold] and [release] do network work: call them off the main thread.
+ * [isHeld] may be read from any thread.
  */
 internal class GarminSimulatorPort(
   private val connect: (port: Int) -> Socket = { port ->
@@ -56,17 +59,21 @@ internal class GarminSimulatorPort(
 ) {
   @Volatile private var socket: Socket? = null
 
-  /** Whether this link holds a connection to the port now, as far as this end knows. */
+  /**
+   * Whether this link holds a connection to the port now, as far as this end
+   * knows. It includes a new connection still being checked ([hold]): the SDK
+   * may have taken it for the simulator already.
+   */
   val isHeld: Boolean
     get() = socket?.let { !it.isClosed } ?: false
 
   /**
    * Connects to [port] and keeps the connection when the other end accepted
-   * it: it stays open, with nothing to read, for [acceptCheckMs]. Returns
-   * whether the port is held. Refused (another client is connected, so the
-   * port is closed already, or nothing listens) or reset (another client was
-   * accepted first): returns false and holds nothing. A connection already
-   * held is checked first, and replaced when the other end has closed it.
+   * it: it stays open for [acceptCheckMs]. Returns whether the port is held.
+   * Refused (another client is connected, so the port is closed already, or
+   * nothing listens) or reset (another client was accepted first): returns
+   * false and holds nothing. A connection already held is checked first, and
+   * replaced when the other end has closed it.
    */
   fun hold(port: Int): Boolean {
     val current = socket
@@ -80,23 +87,32 @@ internal class GarminSimulatorPort(
     } catch (_: IOException) {
       return false
     }
+    // Counted as held while it is checked: the SDK reports a client as soon
+    // as it accepts it, well before the check ends.
+    socket = opened
     if (!stillOpen(opened, acceptCheckMs)) {
+      socket = null
       closeQuietly(opened)
       return false
     }
-    socket = opened
     return true
   }
 
   /**
-   * Whether [socket] is still open at the other end: a read that waits
-   * [timeoutMs] without data. The SDK never writes first; any byte, or the
-   * end of the stream, means this is not a connection it keeps.
+   * Whether [socket] is still open at the other end: nothing but data
+   * arrives within [timeoutMs]. Data proves the SDK accepted the connection
+   * (it writes only to its client) and is dropped; the end of the stream, or
+   * a reset, means it is not a connection the SDK keeps.
    */
   private fun stillOpen(socket: Socket, timeoutMs: Int): Boolean = try {
     socket.soTimeout = timeoutMs
-    socket.getInputStream().read()
-    false
+    val input = socket.getInputStream()
+    if (input.read() < 0) {
+      false
+    } else {
+      input.skip(input.available().toLong())
+      true
+    }
   } catch (_: SocketTimeoutException) {
     true
   } catch (_: IOException) {

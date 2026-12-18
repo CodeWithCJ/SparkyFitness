@@ -1466,9 +1466,12 @@ export interface GarminDevice {
  * the development switch is on, so the link talks to the Connect IQ simulator
  * on a computer over ADB (`setGarminSimulator`). `simulatorStopped`: the
  * switch was turned off while the link runs on the simulator's SDK, so
- * nothing is sent to it any more and the link holds its ADB port, which stops
- * the SDK listening; turning the switch back on lets go of it. `none`: the
- * link is not ready, so nothing is delivered.
+ * nothing is sent to it any more, what it sends is dropped, and once no
+ * simulator is connected the link holds its ADB port, which stops the SDK
+ * listening (one still connected keeps the port closed until it leaves);
+ * turning the switch back on lets go of it. A message already handed to the
+ * SDK can still arrive, up to about 13 s later. `none`: the link is not
+ * ready, so nothing is delivered.
  */
 export type GarminDelivery =
   'binder' | 'broadcast' | 'simulator' | 'simulatorStopped' | 'none';
@@ -1758,11 +1761,15 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
    */
   isGarminSimulator?(): boolean;
   /**
-   * Sets that switch and resolves with the status, like `startGarmin()`. A
-   * link already started keeps its mode until the app process starts again
-   * (the SDK cannot close its ADB connection); one not started yet in this
-   * process starts in the new mode. The simulator then needs `adb forward
-   * tcp:7381 tcp:7381` and Connection → Start. Android only.
+   * Sets that switch and resolves with the status, like `startGarmin()`, or
+   * rejects when it could not be stored (the switch is then as it was). A
+   * link already started through Garmin Connect moves to the simulator only
+   * when the app process starts again (the SDK cannot close its ADB
+   * connection); one already on the simulator stops sending to it at once
+   * when the switch goes off (`simulatorStopped`) and talks to it again when
+   * it comes back on; one not started yet in this process starts in the new
+   * mode. The simulator then needs `adb forward tcp:7381 tcp:7381` and
+   * Connection → Start. Android only.
    */
   setGarminSimulator?(on: boolean): Promise<GarminStatus>;
   /**

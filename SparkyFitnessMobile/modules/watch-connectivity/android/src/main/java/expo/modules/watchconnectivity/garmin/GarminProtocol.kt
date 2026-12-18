@@ -173,14 +173,22 @@ internal object GarminResyncPolicy {
    * connected watch on each of those would wake them for nothing. A watch
    * that needs data asks (`requestContext`), and JS sends in full to a watch
    * it has no record of once it runs.
+   *
+   * [cacheUnusable]: the stored copy could not be read at start, or the copy
+   * in memory was written under credentials that have changed since. It says
+   * nothing about the account either way, so without JS the link neither
+   * replays it nor sends `accountCleared`; the next push, or JS once it
+   * listens, answers.
    */
   fun decide(
     jsListening: Boolean,
     jsHasListened: Boolean,
     reason: GarminResyncReason,
-    hasCache: Boolean
+    hasCache: Boolean,
+    cacheUnusable: Boolean = false
   ): GarminResyncAction = when {
     jsListening -> GarminResyncAction.EMIT_TO_JS
+    cacheUnusable -> GarminResyncAction.NOTHING
     !jsHasListened && reason != GarminResyncReason.REQUESTED -> GarminResyncAction.NOTHING
     hasCache -> GarminResyncAction.REPLAY_CACHE
     // A watch that only reconnected keeps what it shows; one that asked gets

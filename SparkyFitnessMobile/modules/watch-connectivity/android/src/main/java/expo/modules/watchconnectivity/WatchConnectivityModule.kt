@@ -12552,17 +12552,24 @@ class WatchConnectivityModule : Module() {
       GarminLink.isSimulatorOn(ctx)
     }
 
-    // Sets that switch and resolves with the status like startGarmin. A link
-    // already started keeps its mode until the app process starts again (the
-    // SDK cannot close its ADB connection); one not started yet in this
-    // process starts in the new mode.
+    // Sets that switch and resolves with the status like startGarmin, or
+    // rejects when it could not be stored. A link already started through
+    // Garmin Connect moves to the simulator only when the app process starts
+    // again (the SDK cannot close its ADB connection); one on the simulator
+    // stops sending to it at once when the switch goes off and holds its port;
+    // one not started yet in this process starts in the new mode.
     AsyncFunction("setGarminSimulator") { on: Boolean, promise: Promise ->
       val ctx = appContext.reactContext
       if (ctx == null) {
         promise.resolve(GarminLink.status())
         return@AsyncFunction
       }
-      GarminLink.setSimulator(ctx, on) { status -> promise.resolve(status) }
+      GarminLink.setSimulator(
+        ctx,
+        on,
+        onStatus = { status -> promise.resolve(status) },
+        onError = { message -> promise.reject("ERR_GARMIN_SIMULATOR", message, null) }
+      )
     }
 
     // Starts the Garmin link if Garmin Connect is installed (checked again on

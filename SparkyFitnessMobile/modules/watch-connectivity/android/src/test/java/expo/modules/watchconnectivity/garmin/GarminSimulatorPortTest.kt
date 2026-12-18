@@ -6,7 +6,10 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,11 +75,11 @@ class GarminSimulatorPortTest {
   }
 
   private val servers = mutableListOf<SdkLikeServer>()
-  private val sockets = mutableListOf<Socket>()
+  private val sockets: MutableList<Socket> = Collections.synchronizedList(mutableListOf())
 
   @After
   fun tearDown() {
-    sockets.forEach { runCatching { it.close() } }
+    synchronized(sockets) { sockets.toList() }.forEach { runCatching { it.close() } }
     servers.forEach { it.stop() }
   }
 
@@ -119,6 +122,7 @@ class GarminSimulatorPortTest {
     assertTrue(holder.isHeld)
     // The SDK took the held connection for the simulator and stopped
     // listening: nobody else can connect.
+    assertTrue(waitFor(2_000) { sdk.accepted.get() == 2 })
     assertFalse(canConnect(port))
     holder.release()
   }
@@ -126,9 +130,10 @@ class GarminSimulatorPortTest {
   @Test
   fun lettingGoLetsTheSimulatorConnectAgain() {
     val port = freePort()
-    server(port)
+    val sdk = server(port)
     val holder = GarminSimulatorPort()
     assertTrue(waitFor(2_000) { holder.hold(port) })
+    assertTrue(waitFor(2_000) { sdk.accepted.get() == 1 })
     assertFalse(canConnect(port))
 
     holder.release()
@@ -143,7 +148,7 @@ class GarminSimulatorPortTest {
     val sdk = server(port)
     val holder = GarminSimulatorPort()
     assertTrue(waitFor(2_000) { holder.hold(port) })
-    assertEquals(1, sdk.accepted.get())
+    assertTrue(waitFor(2_000) { sdk.accepted.get() == 1 })
 
     // The SDK lets go of the connection and listens again.
     sdk.dropClient()
@@ -186,29 +191,120 @@ class GarminSimulatorPortTest {
     holder.release()
   }
 
-  @Test
-  fun aConnectionTheOtherEndDropsIsNotHeld() {
-    // A listener that accepts and closes at once, like a connection the SDK
-    // reset because another client got there first.
-    val listener = ServerSocket().apply {
+  /**
+   * A listener on a free loopback port whose thread hands every connection it
+   * accepts to [onAccept]; [accepted] counts them.
+   */
+  private inner class Listener(onAccept: (Socket) -> Unit) {
+    val socket: ServerSocket = ServerSocket().apply {
       reuseAddress = true
       bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
     }
-    val closer = Thread {
-      try {
-        listener.accept().close()
-      } catch (_: IOException) {
+    val accepted = AtomicInteger(0)
+    private val thread = Thread {
+      while (true) {
+        val client = try {
+          socket.accept()
+        } catch (_: IOException) {
+          break
+        }
+        accepted.incrementAndGet()
+        sockets.add(client)
+        try {
+          onAccept(client)
+        } catch (_: IOException) {
+        }
       }
     }.apply {
       isDaemon = true
       start()
     }
+
+    val port: Int get() = socket.localPort
+
+    fun close() {
+      socket.close()
+      thread.join(2_000)
+    }
+  }
+
+  @Test
+  fun aConnectionTheOtherEndClosesIsNotHeld() {
+    // Accepted and closed at once: the end of the stream.
+    val listener = Listener { it.close() }
     // A long accept check, so a slow machine still sees the close within it.
     val holder = GarminSimulatorPort(acceptCheckMs = 2_000)
 
-    assertFalse(holder.hold(listener.localPort))
+    assertFalse(holder.hold(listener.port))
     assertFalse(holder.isHeld)
-    closer.join(2_000)
+    listener.close()
+  }
+
+  @Test
+  fun aConnectionTheOtherEndResetsIsNotHeld() {
+    // Reset, as the SDK's listener does to a connection still waiting when it
+    // accepts another client and closes.
+    val listener = Listener { client ->
+      client.setSoLinger(true, 0)
+      client.close()
+    }
+    val holder = GarminSimulatorPort(acceptCheckMs = 2_000)
+
+    assertFalse(holder.hold(listener.port))
+    assertFalse(holder.isHeld)
+    listener.close()
+  }
+
+  @Test
+  fun dataFromTheOtherEndShowsTheConnectionWasAccepted() {
+    // The SDK writes only to the client it accepted: a message it had before
+    // the switch went off can land on the held connection.
+    val serverSide = AtomicReference<Socket>()
+    val listener = Listener { client ->
+      serverSide.set(client)
+      client.getOutputStream().apply {
+        write(byteArrayOf(1, 2, 3))
+        flush()
+      }
+    }
+    val holder = GarminSimulatorPort(acceptCheckMs = 2_000)
+
+    assertTrue(holder.hold(listener.port))
+    assertTrue(holder.isHeld)
+    // More of it later keeps the connection, without connecting again.
+    assertTrue(waitFor(2_000) { serverSide.get() != null })
+    serverSide.get().getOutputStream().apply {
+      write(byteArrayOf(4, 5))
+      flush()
+    }
+    assertTrue(holder.hold(listener.port))
+    assertTrue(holder.isHeld)
+    assertEquals(1, listener.accepted.get())
+    holder.release()
+    listener.close()
+  }
+
+  @Test
+  fun aConnectionCountsAsHeldWhileItIsChecked() {
+    // The SDK reports its client as soon as it accepts it, so the link must
+    // know the connection is its own before the check ends.
+    val listener = Listener { }
+    val holder = GarminSimulatorPort(acceptCheckMs = 2_000)
+    val done = AtomicBoolean(false)
+    val holding = Thread {
+      holder.hold(listener.port)
+      done.set(true)
+    }.apply {
+      isDaemon = true
+      start()
+    }
+
+    assertTrue(waitFor(1_500) { holder.isHeld })
+    assertFalse(done.get())
+    holding.join(4_000)
+    assertTrue(done.get())
+    assertTrue(holder.isHeld)
+    holder.release()
     listener.close()
   }
 }
