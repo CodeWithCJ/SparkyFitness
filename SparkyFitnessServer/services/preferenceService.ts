@@ -39,6 +39,8 @@ import {
   compareDays,
   todayInZone,
   DEFAULT_EXERCISE_MACRO_SPLIT,
+  CALORIE_BURN_DEDUP_MODES,
+  DEFAULT_CALORIE_BURN_DEDUP_MODE,
 } from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
@@ -133,6 +135,24 @@ function validateCalorieCycling(
   }
 }
 /** Exercise calorie split (#1955): a known mode and 3 percentages adding to 100. */
+/** Calorie burn deduplication (#2613): only the three known modes. */
+function validateCalorieBurnDedupMode(
+  preferences: Pick<UserPreferencesMutator, 'calorie_burn_dedup_mode'>
+): void {
+  const value = preferences.calorie_burn_dedup_mode;
+  if (
+    value !== undefined &&
+    !userPreferencesMutatorSchema.shape.calorie_burn_dedup_mode.safeParse(value)
+      .success
+  ) {
+    throw Object.assign(
+      new Error(
+        `Invalid calorie_burn_dedup_mode: '${String(value)}'. Must be one of: ${CALORIE_BURN_DEDUP_MODES.join(', ')}.`
+      ),
+      { status: 400 }
+    );
+  }
+}
 function validateExerciseMacroSplit(
   preferences: Pick<
     UserPreferencesMutator,
@@ -536,6 +556,7 @@ function getDefaultPreferences() {
     calorie_cycling_offsets: [...CALORIE_CYCLING_DEFAULT_OFFSETS],
     exercise_macro_split_mode: 'goal',
     exercise_macro_split: [...DEFAULT_EXERCISE_MACRO_SPLIT],
+    calorie_burn_dedup_mode: DEFAULT_CALORIE_BURN_DEDUP_MODE,
     breastfeeding_mode: 'off',
     breastfeeding_baby_birth_date: null,
     breastfeeding_kcal_override: null,
@@ -553,10 +574,18 @@ function getDefaultPreferences() {
  * preferences reads fall back to defaults on any error, which would show
  * features the person turned off (#3487). So no general preferences response
  * carries them, and an app never picks them up from there.
+ *
+ * Journal prompts live in the owner-only journal_user_settings table and are
+ * read and written through the journal prompts routes only. Any legacy
+ * journal_prompts field on a preference row is stripped here too.
  */
 function withoutFeatureChoices<T extends object>(row: T): T {
-  const copy: T & { feature_choices?: unknown } = { ...row };
+  const copy: T & {
+    feature_choices?: unknown;
+    journal_prompts?: unknown;
+  } = { ...row };
   delete copy.feature_choices;
+  delete copy.journal_prompts;
   return copy;
 }
 async function updateUserPreferences(
@@ -572,6 +601,7 @@ async function updateUserPreferences(
     await validateCalorieSafetyFloor(preferenceData);
     validateCalorieCycling(preferenceData);
     validateExerciseMacroSplit(preferenceData);
+    validateCalorieBurnDedupMode(preferenceData);
     await validateBreastfeeding(targetUserId, preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
@@ -646,6 +676,8 @@ async function getUserPreferences(
     const result = withoutFeatureChoices({
       ...preferences,
       time_format: preferences.time_format ?? 'h:mm A',
+      calorie_burn_dedup_mode:
+        preferences.calorie_burn_dedup_mode ?? DEFAULT_CALORIE_BURN_DEDUP_MODE,
     });
     // Heart rate zone and breastfeeding settings are owner-only: a switched
     // delegate reads the rest of the preferences but never these.
@@ -706,6 +738,7 @@ async function upsertUserPreferences(
     await validateCalorieSafetyFloor(preferenceData);
     validateCalorieCycling(preferenceData);
     validateExerciseMacroSplit(preferenceData);
+    validateCalorieBurnDedupMode(preferenceData);
     await validateBreastfeeding(authenticatedUserId, preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);

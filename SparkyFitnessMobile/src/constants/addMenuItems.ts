@@ -37,6 +37,7 @@ export const ADD_MENU_ITEM_KEYS = [
   'copyFromYesterday',
   'askSparky',
   'syncHealth',
+  'journal',
   ...SYNC_ITEM_KEYS,
 ] as const;
 
@@ -136,6 +137,7 @@ export const ADD_MENU_ITEM_LABELS: Record<
   checkIn: (t) => t('addSheet.checkIn', { defaultValue: 'Daily Check-In' }),
   progressPhotos: (t) =>
     t('addSheet.progressPhotos', { defaultValue: 'Progress Photos' }),
+  journal: (t) => t('addSheet.journal', { defaultValue: 'Journal' }),
   wellness: (t) => t('addSheet.wellness', { defaultValue: 'Wellness' }),
   symptoms: (t) =>
     t('addSheet.symptomsHealth', { defaultValue: 'Symptoms & Health' }),
@@ -173,6 +175,7 @@ export const ADD_MENU_ITEM_ICONS: Record<AddMenuItemKey, IconName> = {
   scanFood: 'scan',
   checkIn: 'check-in',
   progressPhotos: 'camera',
+  journal: 'journal',
   wellness: 'wellness-filled',
   symptoms: 'symptoms',
   mood: 'mood',
@@ -195,6 +198,7 @@ export const ADD_MENU_ITEM_TINTS: Record<AddMenuItemKey, AddMenuItemTint> = {
   scanFood: 'accent',
   checkIn: 'green',
   progressPhotos: 'violet',
+  journal: 'amber',
   wellness: 'pink',
   symptoms: 'red',
   mood: 'amber',
@@ -231,6 +235,7 @@ export const ADD_MENU_ITEM_ROW_STYLES: Record<AddMenuItemKey, AddMenuRowStyle> =
     scanFood: 'list',
     checkIn: 'list',
     progressPhotos: 'list',
+    journal: 'list',
     wellness: 'list',
     symptoms: 'list',
     mood: 'compact',

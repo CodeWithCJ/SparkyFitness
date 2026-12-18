@@ -52,6 +52,7 @@ import {
   attachProjectionExtraKcal,
   computeExerciseMacroCredit,
   projectionExtraKcal,
+  resolveCalorieBurnDedupMode,
   resolveDeviceProjectionSnapshot,
   type DeviceProjectionTotal,
 } from './calorieBalanceService.js';
@@ -174,9 +175,9 @@ async function getUserGoalsForRange(
     );
   }
 
-  const preferencesOn = adjust
+  const { preferencesOn, candidateDays } = adjust
     ? await loadPreferencesByDay(userId, userPreferences, startDate, endDate)
-    : () => null;
+    : { preferencesOn: () => null, candidateDays: [startDate] };
 
   let waterEstimatedMap: Record<string, number> = {};
   let adaptiveTdeeMap: Record<string, AdaptiveTdeeResult> = {};
@@ -215,7 +216,12 @@ async function getUserGoalsForRange(
         startDate,
         endDate,
         allMeasurements,
-        includeMacroCheckin
+        includeMacroCheckin,
+        (day) =>
+          resolveCalorieBurnDedupMode(
+            preferencesOn(day)?.calorie_burn_dedup_mode
+          ),
+        candidateDays
       );
       if (includeMacroCheckin && anyDeviceProjectionDay) {
         const totals =

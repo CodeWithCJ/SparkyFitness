@@ -946,7 +946,11 @@
       "per_hand": "每只手重量",
       "per_side": "每侧次数"
     },
-    "keepOnPhone": "保留在这台手机"
+    "keepOnPhone": "保留在这台手机",
+    "bodyweightPercentage": {
+      "label": "体重百分比",
+      "help": "移动了你体重的百分比（例如俯卧撑 65%）。"
+    }
   },
   "healthMetrics": {
     "basalBodyTemperature": "基础体温",
@@ -1459,7 +1463,11 @@
       "viewImages": "查看 {{name}} 的图片",
       "heartRateFor": "{{name}} 的平均心率",
       "liveHeartRateFor": "{{name}} 的实时心率",
-      "heartRateUnit": "次/分钟"
+      "heartRateUnit": "次/分钟",
+      "heartRateSource": {
+        "watch": "手表",
+        "headphones": "耳机"
+      }
     },
     "nextSet": "下一组",
     "progression": {
@@ -2081,6 +2089,16 @@
         "noPrivateKey": "该文件有证书但没有私钥。请连同私钥重新导出。",
         "storage": "证书无法保存在此设备。"
       }
+    },
+    "forgotPassword": "忘记密码？",
+    "forgotPasswordScreen": {
+      "title": "重置密码",
+      "intro": "输入你账户的邮箱地址。我们会发送链接给你设置新密码。",
+      "send": "发送重置链接",
+      "emailRequired": "请输入你的邮箱地址。",
+      "sendFailed": "无法发送重置链接。请检查服务器地址后重试。",
+      "sent": "如果 {{email}} 有账户，我们已发送重置密码的链接。请打开、设置新密码，然后在这里用新密码登录。",
+      "backToSignIn": "返回登录"
     }
   },
   "onboarding": {
@@ -2580,7 +2598,10 @@
     "focusMediaSmall": "小",
     "variationSuggestions": "变化建议",
     "variationSuggestionsSubtitle": "建议替换一个你最近几次运动都做过的动作。",
-    "variationSuggestionsAccessibility": "变化建议"
+    "variationSuggestionsAccessibility": "变化建议",
+    "headphoneHeartRate": "耳机心率",
+    "headphoneHeartRateSubtitle": "力量训练期间显示 AirPods Pro 3 的心率。会在你的 iPhone 开启一个运动会话；如果已配对 Apple Watch，仅在手表没有发送数据时才会启动。",
+    "headphoneHeartRateAccessibility": "耳机心率"
   },
   "restPeriod": {
     "title": "休息时间",
@@ -2910,7 +2931,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "关联餐食",
-    "linkedMealWebEdit": "在 Web 应用中编辑此子餐食食材。",
     "editTitle": "编辑餐食",
     "createTitle": "创建餐食",
     "loading": "正在加载餐食...",
@@ -2972,7 +2992,8 @@
     "remaining": "剩余 {{value}} 克",
     "over": "超出 {{value}} 克",
     "met": "已达成",
-    "goalSeparator": " / {{value}}"
+    "goalSeparator": " / {{value}}",
+    "netCarbsAmount": "净碳水"
   },
   "foodSummary": {
     "tapToAddFood": "点按以添加食物",
@@ -4335,7 +4356,8 @@
     },
     "nutritionLineWithUnit": "{{calories}} {{unit}} · {{protein}} g 蛋白质 · {{carbs}} g 碳水 · {{fat}} g 脂肪",
     "mealTypeNutritionAccessibilityWithUnit": "{{mealType}} 共 {{calories}} {{unit}}，蛋白质 {{protein}} g，碳水 {{carbs}} g，脂肪 {{fat}} g",
-    "caloriesValueWithUnit": "{{value}} {{unit}}"
+    "caloriesValueWithUnit": "{{value}} {{unit}}",
+    "netCarbsLabel": "净碳水"
   },
   "mealDetail": {
     "sharedPublicly": "餐食已公开共享",
@@ -4375,7 +4397,8 @@
     "quantity": "份量",
     "changeUnit": "更改单位",
     "selectUnit": "选择单位",
-    "savedPortions": "已保存份量"
+    "savedPortions": "已保存份量",
+    "netCarbs": "净碳水"
   },
   "dailyNutritionDetails": {
     "title": "营养详情",
@@ -4688,7 +4711,8 @@
       "avgHeartRate": "平均心率",
       "maxHeartRate": "最高心率",
       "energy": "热量",
-      "effort": "用力程度"
+      "effort": "用力程度",
+      "avgHeartRateFrom": "平均心率 · {{source}}"
     },
     "errors": {
       "needsExercise": "训练需要一个动作",
@@ -4737,7 +4761,8 @@
       "steps": "步数",
       "pace": "配速",
       "caloriesCounted": "已计入每日总量",
-      "effort": "用力程度"
+      "effort": "用力程度",
+      "avgHeartRateFrom": "平均心率 · {{source}}"
     },
     "labels": {
       "sets": "组数",
@@ -4815,6 +4840,14 @@
     "shareExercises": {
       "title": "公开分享新动作",
       "description": "开启后，新动作的分享开关默认为开启。你仍可逐个动作更改。"
+    },
+    "carbBasis": {
+      "title": "英国／欧盟碳水标签（不含纤维）",
+      "description": "显示和输入碳水化合物时不含膳食纤维（英国／欧盟标签样式）。"
+    },
+    "servingUnit": {
+      "title": "英制食物份量单位（oz）",
+      "description": "食物的质量／体积份量默认为 oz／fl oz，而非 g／ml。"
     }
   },
   "workoutComplete": {
@@ -4827,7 +4860,8 @@
       "distance": "距离",
       "averageRpe": "平均 RPE",
       "avgHeartRate": "平均心率",
-      "maxHeartRate": "最高心率"
+      "maxHeartRate": "最高心率",
+      "avgHeartRateFrom": "平均心率 · {{source}}"
     },
     "labels": {
       "skipped": "已跳过",
@@ -6935,7 +6969,8 @@
       "rem": "快速眼动",
       "light": "浅睡",
       "deep": "深睡",
-      "other": "其他"
+      "other": "其他",
+      "asleep": "已睡（未细分）"
     },
     "biometrics": "整夜生物指标",
     "averageSpo2": "平均血氧",
@@ -7116,9 +7151,6 @@
     "primary": "主要容器",
     "hydrationFactor": "水分系数",
     "hydrationFactorHint": "仅调整水分计入比例：水为 1，咖啡或茶约 0.9，完全不应计入水分的饮品为 0。热量、咖啡因与酒精一律全额计入。",
-    "linkedFood": "已关联食物",
-    "selectFood": "选择食物（选填）",
-    "unlinkFood": "取消关联食物",
     "linkedMealType": "餐别",
     "noMealType": "无（按时间段）",
     "delete": "删除容器",
@@ -7554,7 +7586,8 @@
         "runTitle": "本次跑步最快的几段",
         "fastest": "最快 {{distance}}",
         "bestEver": "你的历史最佳"
-      }
+      },
+      "avgHeartRateFrom": "平均心率 · {{source}}"
     },
     "consistency": {
       "title": "训练一致性",
@@ -8154,7 +8187,11 @@
     "saved": "断食设置已保存",
     "saveFailed": "无法保存断食设置",
     "calorieThresholdWithUnit": "热量阈值（{{unit}}）",
-    "calorieThresholdRangeWithUnit": "请输入 0 至 {{max}} 的整数。"
+    "calorieThresholdRangeWithUnit": "请输入 0 至 {{max}} 的整数。",
+    "mealDuration": "用餐时长",
+    "mealDurationHint": "你平常吃一餐需要多久。自动断食会在你记录最后一项食物后，经过这段时间才开始，而用餐时间本身照常计算。",
+    "mealDurationOff": "关闭",
+    "mealDurationMinutes": "{{minutes}} 分钟"
   },
   "fastingReport": {
     "range": {
@@ -11026,7 +11063,9 @@
     "loadFailed": "无法加载饮品",
     "loadFailedSubtitle": "请检查连接再试一次。",
     "emptyTitle": "尚未记录饮品",
-    "emptySubtitle": "通过水量按钮、饮品预设、手表或同步 App 记录的饮品会显示在此处。"
+    "emptySubtitle": "通过水量按钮、饮品预设、手表或同步 App 记录的饮品会显示在此处。",
+    "editTime": "修改 {{name}} 的时间，当前为 {{time}}",
+    "updateTimeFailed": "无法更新饮品时间"
   },
   "recipeImport": {
     "inactive": "未启用",
@@ -11181,7 +11220,8 @@
     "showOtherMatches_other": "另有 {{count}} 个匹配",
     "matchingProgress": "匹配中 {{done}}／{{total}}…",
     "suggestingProgress": "生成建议中 {{done}}／{{total}}…",
-    "confirmAllSuggested": "确认全部建议"
+    "confirmAllSuggested": "确认全部建议",
+    "searchMacrosNetCarbs": "蛋白质 {{protein}} g · 净碳水 {{carbs}} g · 脂肪 {{fat}} g"
   },
   "measurementTimeline": {
     "glucose": "血糖（CGM）",
@@ -12497,7 +12537,30 @@
     "editSettingsFor": "编辑 {{name}} 的设置",
     "settingsTitle": "器械设置",
     "settingsSaveFailed": "无法保存设置",
-    "settingsHint": "设置保存在器械上，因此每次使用该器械的运动都会显示更改。"
+    "settingsHint": "设置保存在器械上，因此每次使用该器械的运动都会显示更改。",
+    "stack": {
+      "title": "配重片组",
+      "span": "片组 {{lightest}}–{{heaviest}} {{unit}}",
+      "hint": "器械上标出的重量。关联到该器械的动作，建议重量只会使用这些数值。",
+      "from": "从",
+      "step": "级距",
+      "to": "到",
+      "rangeFieldLabel": "范围 {{number}}：{{field}}",
+      "removeRange": "移除范围 {{number}}",
+      "addRange": "+ 添加范围",
+      "addOns": "附加重量",
+      "addOnsHint": "可加在任何位置上的小重量，例如 2.5 kg 杠片。",
+      "addOnLabel": "附加重量 {{number}}",
+      "removeAddOn": "移除附加重量 {{number}}",
+      "addAddOn": "+ 添加附加重量",
+      "issueIncomplete": "每个范围都要填写从、级距和到（单一重量不需要级距）。",
+      "issueRangeOrder": "范围不能在起点以下结束。",
+      "issueRangeEnd": "范围 {{number}} 没有落在它的任一阶距上。请在 {{below}} 或 {{above}} {{unit}} 结束。如果需要更大重量，请再加一个范围。",
+      "issueRangeOverlap": "范围 {{first}} 和 {{second}} 重叠。每个范围都必须在其下方范围的终点以上开始。",
+      "issueTooMany": "这些位置数超过一组配重片可能的数量。请检查级距。",
+      "issueInvalid": "每个重量都要填大于 0 的数字。",
+      "preview_other": "{{weights}} {{unit}} · {{count}} 个重量"
+    }
   },
   "workoutSplits": {
     "card": {
@@ -12674,5 +12737,20 @@
       "sleepSchedule": "睡眠／轮班安排",
       "other": "其他"
     }
+  },
+  "changePassword": {
+    "title": "更改密码",
+    "current": "当前密码",
+    "new": "新密码",
+    "confirm": "确认新密码",
+    "save": "更改密码",
+    "success": "密码已更改",
+    "currentRequired": "请输入你当前的密码。",
+    "tooShort": "新密码至少需要 {{min}} 个字符。",
+    "mismatch": "两次输入的新密码不一致。",
+    "wrongCurrent": "当前密码不正确。",
+    "noPassword": "该账户还没有密码。它用其他方式登录，例如 SSO 或通行密钥。",
+    "failed": "无法更改密码。请重试。",
+    "signInAgain": "请用新密码重新登录。"
   }
 }

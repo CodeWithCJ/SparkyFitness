@@ -405,6 +405,16 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
           treatments: [{ name_snapshot: '' }],
         },
       ],
+      [
+        'more than 20 treatments',
+        {
+          action: 'log_entry',
+          symptom_name: 'Headache',
+          treatments: Array.from({ length: 21 }, (_, index) => ({
+            name_snapshot: `Treatment ${index}`,
+          })),
+        },
+      ],
     ])('refuses %s', async (_label, args) => {
       const { manageSymptomsInput } =
         await import('../ai/tools/schemas/symptoms.js');
@@ -436,6 +446,20 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
       const { manageSymptomsInput } =
         await import('../ai/tools/schemas/symptoms.js');
       expect(manageSymptomsInput.safeParse(args).success).toBe(true);
+    });
+
+    it('caps treatments in the strict per-action schema', async () => {
+      const { manageSymptomsSchema } =
+        await import('../ai/tools/schemas/symptoms.js');
+      expect(
+        manageSymptomsSchema.safeParse({
+          action: 'log_entry',
+          symptom_name: 'Headache',
+          treatments: Array.from({ length: 21 }, (_, index) => ({
+            name_snapshot: `Treatment ${index}`,
+          })),
+        }).success
+      ).toBe(false);
     });
 
     it('publishes the datetime fields without the regex pattern', async () => {

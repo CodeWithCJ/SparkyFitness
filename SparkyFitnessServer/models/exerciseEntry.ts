@@ -1,4 +1,6 @@
 import {
+  CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY,
+  EXERCISE_ENTRY_MAX_SETS,
   compareByEntryTime,
   deriveWorkoutSessionStatus,
   DEFAULT_EXERCISE_LOAD_CONVENTION,
@@ -26,6 +28,7 @@ import {
   workoutEntryPredicateSql,
 } from '../utils/exerciseLoadSql.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
+import { ValidationError } from '../utils/errors.js';
 import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
@@ -668,8 +671,15 @@ async function applyWatchTelemetryAtomically(
    * Drop the other exercises of the same session so a combined chart does
    * not count that time again.
    */
-  sessionZones = false
-): Promise<void> {
+  sessionZones = false,
+  /**
+   * Write nothing when the entry's workout session already has heart rate,
+   * checked under the row lock. The imported-workout fill reads its candidates
+   * before this lock, and a hand-entered average saved since must not be
+   * overwritten.
+   */
+  onlyIfSessionHasNoHeartRate = false
+): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
@@ -696,6 +706,20 @@ async function applyWatchTelemetryAtomically(
         // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
         error.status = 404;
         throw error;
+      }
+      if (onlyIfSessionHasNoHeartRate) {
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_entries
+           WHERE user_id = $1
+             AND (id = $2 OR exercise_preset_entry_id = $3)
+             AND avg_heart_rate IS NOT NULL
+           LIMIT 1`,
+          [userId, id, entry.exercise_preset_entry_id ?? null]
+        );
+        if (rows.length > 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
       }
       const { fields, skipHr } = filterStaleWatchTelemetryFields(
         entry,
@@ -750,6 +774,7 @@ async function applyWatchTelemetryAtomically(
         );
       }
       await client.query('COMMIT');
+      return !skipHr && proposed.avg_heart_rate !== undefined;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -1326,6 +1351,16 @@ async function _createExerciseEntryWithClient(
   } = {}
 ) {
   try {
+    if (
+      entryData.sets !== undefined &&
+      entryData.sets !== null &&
+      (!Array.isArray(entryData.sets) ||
+        entryData.sets.length > EXERCISE_ENTRY_MAX_SETS)
+    ) {
+      throw new ValidationError(
+        `Exercise entry sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
     // Check for existing entry
     // treat entries without a preset ID as unique if their exercise_id, entry_date, and source match.
     // For entries within a preset, we always allow duplicates (no uniqueness check).
@@ -2797,6 +2832,83 @@ async function getDailyExerciseCalorieSplitRange(
   }
 }
 
+/** One exercise entry row per logged workout, used to deduplicate ranged burns. */
+export interface ExerciseCalorieEntryRow {
+  id: string;
+  entry_date: string;
+  entry_time: string | null;
+  duration_minutes: number | null;
+  calories_burned: number;
+  calories_applied: number | null;
+  source: string | null;
+  exercise_name: string | null;
+  category: string | null;
+  exercise_preset_entry_id: string | null;
+  steps: number;
+}
+
+/**
+ * Raw rows behind `getDailyExerciseCalorieSplitRange`, for the opt-in
+ * calorie-burn deduplication modes (#2613). Kept separate so the default
+ * `off` path stays a single grouped query.
+ */
+async function getExerciseCalorieEntryRowsRange(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<ExerciseCalorieEntryRow[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `WITH ranked AS (
+         SELECT id,
+                TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date,
+                entry_time::text AS entry_time,
+                duration_minutes::float8 AS duration_minutes,
+                COALESCE(calories_burned, 0)::float8 AS calories_burned,
+                calories_applied::float8 AS calories_applied,
+                source,
+                exercise_name,
+                category,
+                exercise_preset_entry_id,
+                COALESCE(steps, 0)::int AS steps,
+                ROW_NUMBER() OVER (
+                  PARTITION BY entry_date ORDER BY created_at ASC, id ASC
+                ) AS rn,
+                COUNT(*) OVER (PARTITION BY entry_date) AS day_entry_count
+         FROM exercise_entries
+         WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+       )
+       SELECT id, entry_date, entry_time, duration_minutes, calories_burned,
+              calories_applied, source, exercise_name, category,
+              exercise_preset_entry_id, steps, day_entry_count
+       FROM ranked
+       WHERE rn <= $4
+       ORDER BY entry_date ASC, rn ASC`,
+      [userId, startDate, endDate, CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY]
+    );
+    const rows = result.rows as Array<
+      ExerciseCalorieEntryRow & { day_entry_count?: number | string }
+    >;
+    const overflow = rows.find(
+      (row) =>
+        Number(row.day_entry_count ?? 0) >
+        CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY
+    );
+    if (overflow) {
+      throw Object.assign(
+        new Error(
+          `Calorie-burn deduplication supports at most ${CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY} exercise entries per day; ${overflow.entry_date} has ${overflow.day_entry_count}.`
+        ),
+        { status: 400 }
+      );
+    }
+    return rows.map(({ day_entry_count: _dayEntryCount, ...row }) => row);
+  } finally {
+    client.release();
+  }
+}
+
 // Entry-level diary rows for a date range, plus all their sets, with catalog
 // name/category. Backs the chatbot sparky_get_exercise_diary tool.
 async function getExerciseDiaryRange(
@@ -3048,6 +3160,7 @@ export { deleteExerciseEntriesByEntrySourceAndDateWithClient };
 export { getDailyExerciseTotalsRange };
 export { getWorkoutDayCounts };
 export { getDailyExerciseCalorieSplitRange };
+export { getExerciseCalorieEntryRowsRange };
 export { getExerciseDiaryRange };
 export { getExerciseDiaryPage };
 export { getRecentExerciseEntries };
@@ -3057,6 +3170,7 @@ export { getWaterEstimatedSumForDateRange };
 export { getExistingSourceIds };
 export default {
   getDailyExerciseCalorieSplitRange,
+  getExerciseCalorieEntryRowsRange,
   upsertExerciseEntryData,
   _createExerciseEntryWithClient,
   _updateExerciseEntryWithClient,

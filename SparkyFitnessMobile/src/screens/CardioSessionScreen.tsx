@@ -4,7 +4,13 @@ import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
-import type { ExerciseEntryResponse } from '@workspace/shared';
+import {
+  POWER_CURVE_DURATIONS,
+  classifyActivitySport,
+  powerCurve,
+  trackHasPower,
+  type ExerciseEntryResponse,
+} from '@workspace/shared';
 
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCardioSessionDetail } from '../hooks/useCardioSessionDetail';
@@ -41,6 +47,8 @@ import { WorkoutNotesForEntry } from '../components/WorkoutNotesCard';
 import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
 import type { RootStackScreenProps } from '../types/navigation';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { usePowerCurve } from '../hooks/usePowerCurve';
+import RidePowerCurveCard from '../components/exerciseStats/RidePowerCurveCard';
 
 type CardioSessionScreenProps = RootStackScreenProps<'CardioSession'>;
 
@@ -181,6 +189,22 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     [isRun, detail.route]
   );
   const board = useBestEfforts(isRun && runEfforts.length > 0);
+
+  // A ride with power in its track gets its power curve, set against the
+  // person's recent bests. The session item has no sport; its name and
+  // category decide, as on the other cardio screens.
+  const isRide =
+    classifyActivitySport({
+      exerciseName: session.exerciseName,
+      category: session.category,
+      notes: session.notes,
+    }).sport === 'cycling';
+  const rideCurve = React.useMemo(
+    () =>
+      isRide && trackHasPower(detail.route) ? powerCurve(detail.route) : null,
+    [isRide, detail.route]
+  );
+  const powerBests = usePowerCurve(rideCurve != null);
   const paceUnitLabel =
     distanceUnit === 'miles'
       ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
@@ -326,6 +350,17 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
                       defaultValue: 'Kilometers from start',
                     })
               }
+            />
+          </Card>
+        ) : null}
+
+        {rideCurve ? (
+          <Card title={t('powerCurve.title', { defaultValue: 'Power Curve' })}>
+            <RidePowerCurveCard
+              activityId={session.id}
+              durations={POWER_CURVE_DURATIONS}
+              curve={rideCurve}
+              bests={powerBests.data}
             />
           </Card>
         ) : null}

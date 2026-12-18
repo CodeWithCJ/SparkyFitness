@@ -1034,7 +1034,6 @@
   "mealBuilder": {
     "totalServings": "Total de porções",
     "linkedMeal": "Refeição vinculada",
-    "linkedMealWebEdit": "Edite este ingrediente (sub-refeição) no app web.",
     "editTitle": "Editar refeição",
     "createTitle": "Criar refeição",
     "loading": "Carregando refeição...",
@@ -1875,7 +1874,11 @@
       "addSetLabel": "Adicionar série",
       "heartRateFor": "Frequência cardíaca média em {{name}}",
       "liveHeartRateFor": "Frequência cardíaca atual em {{name}}",
-      "heartRateUnit": "bpm"
+      "heartRateUnit": "bpm",
+      "heartRateSource": {
+        "watch": "Relógio",
+        "headphones": "Fones de ouvido"
+      }
     },
     "nextSet": "Próxima série",
     "now": {
@@ -2473,6 +2476,16 @@
         "noPrivateKey": "Este arquivo tem um certificado, mas nenhuma chave privada. Exporte de novo incluindo a chave.",
         "storage": "Não foi possível salvar o certificado neste aparelho."
       }
+    },
+    "forgotPassword": "Esqueceu a senha?",
+    "forgotPasswordScreen": {
+      "title": "Redefinir senha",
+      "intro": "Digite o endereço de e-mail da sua conta. Enviaremos um link para você definir uma nova senha.",
+      "send": "Enviar link de redefinição",
+      "emailRequired": "Digite seu endereço de e-mail.",
+      "sendFailed": "Não foi possível enviar o link de redefinição. Confira o endereço do servidor e tente novamente.",
+      "sent": "Se existir uma conta para {{email}}, enviamos um link para redefinir a senha. Abra o link, defina uma nova senha e depois entre aqui com ela.",
+      "backToSignIn": "Voltar ao login"
     }
   },
   "onboarding": {
@@ -2978,7 +2991,10 @@
     "treadmillStrideSubtitle": "Veja e defina a passada usada para estimar a distância indoor, e corrija uma esteira que marca a mais ou a menos.",
     "variationSuggestions": "Sugestões de variação",
     "variationSuggestionsSubtitle": "Sugere trocar um exercício que você fez na maioria dos treinos recentes.",
-    "variationSuggestionsAccessibility": "Sugestões de variação"
+    "variationSuggestionsAccessibility": "Sugestões de variação",
+    "headphoneHeartRate": "Frequência cardíaca pelos fones",
+    "headphoneHeartRateSubtitle": "Mostra a frequência cardíaca dos AirPods Pro 3 durante um treino de força. Abre uma sessão de treino no seu iPhone; com um Apple Watch emparelhado, ela só começa se o relógio não enviar nada.",
+    "headphoneHeartRateAccessibility": "Frequência cardíaca pelos fones"
   },
   "restPeriod": {
     "title": "Tempo de descanso",
@@ -3498,7 +3514,11 @@
       "per_hand": "Peso por mão",
       "per_side": "Repetições por lado"
     },
-    "categoryMobility": "Mobilidade"
+    "categoryMobility": "Mobilidade",
+    "bodyweightPercentage": {
+      "label": "% do peso corporal",
+      "help": "Porcentagem do seu peso corporal movimentada (ex.: 65% em flexões de braço)."
+    }
   },
   "cycleCard": {
     "mode": {
@@ -3707,7 +3727,8 @@
     "remaining": "faltam {{value}} g",
     "over": "{{value}} g acima",
     "met": "atingida",
-    "goalSeparator": " / {{value}}"
+    "goalSeparator": " / {{value}}",
+    "netCarbsAmount": "carboidratos líquidos"
   },
   "foodSummary": {
     "tapToAddFood": "Toque para adicionar um alimento",
@@ -5098,7 +5119,8 @@
     },
     "nutritionLineWithUnit": "{{calories}} {{unit}} · {{protein}} g P · {{carbs}} g C · {{fat}} g G",
     "mealTypeNutritionAccessibilityWithUnit": "Total de {{mealType}}: {{calories}} {{unit}}, {{protein}} g de proteína, {{carbs}} g de carboidratos, {{fat}} g de gordura",
-    "caloriesValueWithUnit": "{{value}} {{unit}}"
+    "caloriesValueWithUnit": "{{value}} {{unit}}",
+    "netCarbsLabel": "Carboidratos líquidos"
   },
   "mealDetail": {
     "sharedPublicly": "Refeição compartilhada publicamente",
@@ -5146,7 +5168,8 @@
     "quantity": "Quantidade",
     "changeUnit": "Trocar unidade",
     "selectUnit": "Selecionar unidade",
-    "savedPortions": "Porções salvas"
+    "savedPortions": "Porções salvas",
+    "netCarbs": "carboidratos líquidos"
   },
   "dailyNutritionDetails": {
     "title": "Detalhes nutricionais",
@@ -5518,7 +5541,8 @@
       "avgHeartRate": "FC média",
       "maxHeartRate": "FC máx.",
       "effort": "Esforço",
-      "energy": "Energia"
+      "energy": "Energia",
+      "avgHeartRateFrom": "FC média · {{source}}"
     },
     "errors": {
       "needsExercise": "O treino precisa de um exercício",
@@ -5569,7 +5593,8 @@
       "steps": "Passos",
       "pace": "Ritmo",
       "caloriesCounted": "Contado no total do dia",
-      "effort": "Esforço"
+      "effort": "Esforço",
+      "avgHeartRateFrom": "Frequência cardíaca média · {{source}}"
     },
     "labels": {
       "sets": "Séries",
@@ -5647,6 +5672,14 @@
     "shareExercises": {
       "title": "Compartilhar novos exercícios publicamente",
       "description": "Quando ativado, a opção de compartilhar já vem ligada em cada exercício novo. Você ainda pode mudá-la em cada exercício."
+    },
+    "carbBasis": {
+      "title": "Carboidratos no padrão Reino Unido/UE (sem fibras)",
+      "description": "Exibe e registra os carboidratos sem as fibras alimentares (padrão dos rótulos do Reino Unido/UE)."
+    },
+    "servingUnit": {
+      "title": "Porções de alimentos em unidades imperiais (oz)",
+      "description": "Usa oz / fl oz como padrão nas porções de alimentos por massa/volume, em vez de g / ml."
     }
   },
   "workoutComplete": {
@@ -5659,7 +5692,8 @@
       "avgHeartRate": "FC média",
       "maxHeartRate": "FC máx.",
       "distance": "Distância",
-      "averageRpe": "PSE média"
+      "averageRpe": "PSE média",
+      "avgHeartRateFrom": "FC média · {{source}}"
     },
     "units": {
       "bpm": "bpm"
@@ -7056,9 +7090,6 @@
     "primary": "Recipiente principal",
     "hydrationFactor": "Fator de hidratação",
     "hydrationFactorHint": "Muda só quanto conta como água: 1 para água, cerca de 0,9 para café ou chá, 0 para uma bebida que não deve contar como água. Calorias, cafeína e álcool contam sempre por inteiro.",
-    "linkedFood": "Alimento vinculado",
-    "selectFood": "Selecione um alimento (opcional)",
-    "unlinkFood": "Desvincular alimento",
     "linkedMealType": "Refeição",
     "noMealType": "Nenhuma (usar o horário do dia)",
     "delete": "Excluir recipiente",
@@ -7573,7 +7604,8 @@
       "rem": "REM",
       "light": "Leve",
       "deep": "Profundo",
-      "other": "Outro"
+      "other": "Outro",
+      "asleep": "Dormindo (não especificado)"
     },
     "biometrics": "Dados da noite",
     "averageSpo2": "SpO2 média",
@@ -7957,7 +7989,8 @@
         "fastest": "Melhor tempo em {{distance}}",
         "bestEver": "Sua melhor marca"
       },
-      "noRouteStored": "Nenhum trajeto de GPS salvo. Treinos indoor não têm trajeto, e um treino sincronizado de outro app só tem se esse app o compartilhou."
+      "noRouteStored": "Nenhum trajeto de GPS salvo. Treinos indoor não têm trajeto, e um treino sincronizado de outro app só tem se esse app o compartilhou.",
+      "avgHeartRateFrom": "Frequência cardíaca média · {{source}}"
     },
     "consistency": {
       "title": "Constância nos treinos",
@@ -8482,7 +8515,11 @@
     "saved": "Configurações de jejum salvas",
     "saveFailed": "Falha ao salvar as configurações de jejum",
     "calorieThresholdWithUnit": "Limite de calorias ({{unit}})",
-    "calorieThresholdRangeWithUnit": "Digite um número inteiro de 0 a {{max}}."
+    "calorieThresholdRangeWithUnit": "Digite um número inteiro de 0 a {{max}}.",
+    "mealDuration": "Duração da refeição",
+    "mealDurationHint": "Quanto tempo você costuma levar para comer. O jejum automático começa depois desse tempo, contado a partir do último alimento registrado, e a refeição mantém o próprio horário.",
+    "mealDurationOff": "Desligada",
+    "mealDurationMinutes": "{{minutes}} min"
   },
   "fastingReport": {
     "range": {
@@ -11262,7 +11299,9 @@
     "emptySubtitle": "As bebidas registradas pelos botões de água, por uma bebida predefinida, pelo relógio ou por um app sincronizado aparecem aqui.",
     "history": "Histórico",
     "linkedDrink": "Vinculado a um alimento registrado",
-    "loadFailedSubtitle": "Confira sua conexão e tente novamente."
+    "loadFailedSubtitle": "Confira sua conexão e tente novamente.",
+    "editTime": "Editar o horário de {{name}}, atualmente {{time}}",
+    "updateTimeFailed": "Não foi possível atualizar o horário da bebida"
   },
   "measurementTimeline": {
     "glucose": "Glicemia (CGM)",
@@ -11559,7 +11598,8 @@
     "hideOtherMatches": "Ocultar outras correspondências",
     "showOtherMatches_one": "{{count}} outra correspondência",
     "showOtherMatches_many": "{{count}} outras correspondências",
-    "showOtherMatches_other": "{{count}} outras correspondências"
+    "showOtherMatches_other": "{{count}} outras correspondências",
+    "searchMacrosNetCarbs": "Proteína {{protein}} g · Carboidratos líquidos {{carbs}} g · Gordura {{fat}} g"
   },
   "oralCareReport": {
     "title": "Saúde bucal",
@@ -12966,7 +13006,32 @@
     "editSettingsFor": "Editar ajustes de {{name}}",
     "settingsTitle": "Ajustes da máquina",
     "settingsSaveFailed": "Não foi possível salvar os ajustes",
-    "settingsHint": "Os ajustes ficam salvos na máquina, então todo treino que a usa mostra a alteração."
+    "settingsHint": "Os ajustes ficam salvos na máquina, então todo treino que a usa mostra a alteração.",
+    "stack": {
+      "title": "Coluna de pesos",
+      "hint": "Os pesos impressos na máquina. Assim, as sugestões para os exercícios vinculados a ela usam somente esses pesos.",
+      "from": "De",
+      "step": "Passo",
+      "to": "Até",
+      "rangeFieldLabel": "Faixa {{number}}: {{field}}",
+      "removeRange": "Remover faixa {{number}}",
+      "addOns": "Pesos adicionais",
+      "addOnsHint": "Pesos pequenos que você pode somar a qualquer posição, como uma anilha de 2,5 kg.",
+      "addOnLabel": "Peso adicional {{number}}",
+      "removeAddOn": "Remover peso adicional {{number}}",
+      "issueIncomplete": "Preencha “De”, “Passo” e “Até” em cada faixa (um peso único não precisa de passo).",
+      "issueRangeOrder": "Uma faixa não pode terminar abaixo de onde começa.",
+      "issueRangeEnd": "A faixa {{number}} não termina em um dos seus passos. Termine em {{below}} ou {{above}} {{unit}}. Para pesos acima disso, adicione outra faixa.",
+      "issueRangeOverlap": "As faixas {{first}} e {{second}} se sobrepõem. Cada faixa precisa começar acima do fim da faixa anterior.",
+      "issueTooMany": "São mais posições do que uma coluna de pesos pode ter. Confira o passo.",
+      "issueInvalid": "Digite cada peso como um número maior que 0.",
+      "preview_one": "{{weights}} {{unit}} · {{count}} peso",
+      "preview_other": "{{weights}} {{unit}} · {{count}} pesos",
+      "preview_many": "{{weights}} {{unit}} · {{count}} pesos",
+      "span": "Coluna de {{lightest}}–{{heaviest}} {{unit}}",
+      "addRange": "+ Adicionar faixa",
+      "addAddOn": "+ Adicionar peso adicional"
+    }
   },
   "fastingOutcome": {
     "title": "Como foi?",
@@ -13226,5 +13291,20 @@
       "named": "Compartilhar {{name}} como arquivo",
       "error": "Não foi possível compartilhar o treino"
     }
+  },
+  "changePassword": {
+    "title": "Alterar senha",
+    "current": "Senha atual",
+    "new": "Nova senha",
+    "confirm": "Confirme a nova senha",
+    "save": "Alterar senha",
+    "success": "Senha alterada",
+    "currentRequired": "Digite sua senha atual.",
+    "tooShort": "A nova senha deve ter pelo menos {{min}} caracteres.",
+    "mismatch": "As novas senhas não coincidem.",
+    "wrongCurrent": "A senha atual está incorreta.",
+    "noPassword": "Esta conta ainda não tem senha. O acesso é feito de outra forma, por exemplo, com SSO ou uma chave de acesso.",
+    "failed": "Não foi possível alterar a senha. Tente novamente.",
+    "signInAgain": "Entre novamente com a nova senha."
   }
 }

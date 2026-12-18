@@ -1,6 +1,12 @@
 import { tool } from 'ai';
 import { z } from 'zod';
-import { kgInUnit, todayInZone } from '@workspace/shared';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  MAX_PLAN_ASSIGNMENTS,
+  WORKOUT_PLAN_MAX_TOTAL_SETS,
+  kgInUnit,
+  todayInZone,
+} from '@workspace/shared';
 import type { PlanProposal } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import planProposalService from '../../services/planProposalService.js';
@@ -322,9 +328,33 @@ function parseSessionsInput(
       };
     }
   }
-  const result = z.array(workoutPlanSessionItemSchema).safeParse(value);
+  const result = z
+    .array(workoutPlanSessionItemSchema)
+    .max(MAX_PLAN_ASSIGNMENTS)
+    .safeParse(value);
   if (!result.success) {
     return { ok: false, error: formatZodError(result.error) };
+  }
+  let totalSets = 0;
+  for (const session of result.data) {
+    const sets = session.sets ?? [];
+    if (sets.length > EXERCISE_ENTRY_MAX_SETS) {
+      return {
+        ok: false,
+        error: ERRORS.VALIDATION(
+          `sets must contain at most ${EXERCISE_ENTRY_MAX_SETS} items`
+        ),
+      };
+    }
+    totalSets += sets.length;
+  }
+  if (totalSets > WORKOUT_PLAN_MAX_TOTAL_SETS) {
+    return {
+      ok: false,
+      error: ERRORS.VALIDATION(
+        `sessions may contain at most ${WORKOUT_PLAN_MAX_TOTAL_SETS} sets in all`
+      ),
+    };
   }
   return { ok: true, sessions: result.data };
 }

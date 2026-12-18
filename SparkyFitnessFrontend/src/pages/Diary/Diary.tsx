@@ -17,6 +17,7 @@ import { useDailyScores } from '@/hooks/Reports/useReports';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import ExerciseCard from './ExerciseCard';
+import DailyCompletenessBar from './DailyCompletenessBar';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { mealWidgetKey } from '@/utils/dashboardLayout';
 import {
@@ -659,6 +660,8 @@ const Diary = () => {
           />
         </div>
       </div>
+
+      <DailyCompletenessBar date={selectedDate} />
 
       {effectiveGoals && (
         <DiaryWidgetGrid

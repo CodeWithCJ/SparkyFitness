@@ -205,6 +205,21 @@ describe('useAddSheetActions handleStartCheckIn', () => {
   });
 });
 
+describe('useAddSheetActions handleAddJournal', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+  });
+
+  it('opens the Journal screen', () => {
+    renderActions().handleAddJournal();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({ name: 'Journal', params: undefined })
+    );
+  });
+});
+
 describe('useAddSheetActions handleOpenCycle', () => {
   beforeEach(() => {
     jest.clearAllMocks();

@@ -66,11 +66,13 @@ import {
   usePreferences,
   useServerConnection,
   useCustomNutrients,
+  useNutrientDisplayPreferences,
   useSetFoodEntryImages,
   useClearFoodEntryImage,
 } from '../hooks';
 import { useFoodVariants } from '../hooks/useFoodVariants';
 import { useDeleteFoodEntry } from '../hooks/useDeleteFoodEntry';
+import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useCopyFoodEntry } from '../hooks/useCopyFoodEntry';
 import CopyMealSheet, {
   type CopyMealSheetRef,
@@ -84,7 +86,10 @@ import {
   parseOptional,
   buildNutrientDisplayList,
 } from '../types/foodInfo';
-import { getNetCarbsValue } from '../utils/nutrientUtils';
+import {
+  applyNutrientDisplayPreference,
+  getNetCarbsValue,
+} from '../utils/nutrientUtils';
 import type { FoodVariantDetail } from '../types/foods';
 import type { FoodEntry } from '../types/foodEntries';
 import type {
@@ -477,8 +482,24 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const { customNutrients: customNutrientDefs } = useCustomNutrients({
     enabled: isConnected,
   });
+  const { preferences: displayPreferences, refetch: refetchPrefs } =
+    useNutrientDisplayPreferences({ enabled: isConnected });
+  // The shared query stays fresh for 30 minutes; refetch whenever the entry is
+  // focused (opening it, or coming back from the food form) so a Quick Info list
+  // saved on another device applies right away.
+  useRefetchOnFocus(refetchPrefs, isConnected, 0);
+  // The Quick Info list the user chose in Nutrient Display (individual food
+  // entries); with none saved the full list shows, as before.
+  const visibleNutrients = displayPreferences.find(
+    (p) => p.view_group === 'quick_info' && p.platform === 'mobile'
+  )?.visible_nutrients;
   const customNutrientRows = useMemo(() => {
-    const rows: { label: string; value: number; unit: string }[] = [];
+    const rows: {
+      label: string;
+      value: number;
+      unit: string;
+      preferenceKey?: string;
+    }[] = [];
     const seen = new Set<string>();
     for (const def of customNutrientDefs) {
       const rawValue = selectedCustomNutrients?.[def.name];
@@ -492,6 +513,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         label: def.name,
         value: isNaN(value) ? 0 : value,
         unit: def.unit,
+        preferenceKey: def.name,
       });
       seen.add(def.name);
     }
@@ -503,11 +525,11 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             ? rawValue
             : parseFloat(String(rawValue));
         if (isNaN(value)) continue;
-        rows.push({ label: name, value, unit: '' });
+        rows.push({ label: name, value, unit: '', preferenceKey: name });
       }
     }
-    return rows;
-  }, [customNutrientDefs, selectedCustomNutrients]);
+    return applyNutrientDisplayPreference(rows, visibleNutrients);
+  }, [customNutrientDefs, selectedCustomNutrients, visibleNutrients]);
 
   const displayValues = useMemo(() => {
     if (!adjustedValues) return activeVariant;
@@ -1132,12 +1154,20 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   // renderNutrientValue scales every other row the same way, so pre-scaling
   // here would double-scale the displayed Total Carbs value.
   const useNetCarbsInList = isEditing ? editUseNetCarbs : viewUseNetCarbs;
-  const { primary: primaryNutrients, additional: additionalNutrients } =
-    buildNutrientDisplayList(displayValues, {
-      showNetCarbs: useNetCarbsInList,
-      carbs: useNetCarbsInList ? displayValues.carbs : undefined,
-      t,
-    });
+  const nutrientList = buildNutrientDisplayList(displayValues, {
+    showNetCarbs: useNetCarbsInList,
+    carbs: useNetCarbsInList ? displayValues.carbs : undefined,
+    totalCarbsPreferenceKey: 'carbs',
+    t,
+  });
+  const primaryNutrients = applyNutrientDisplayPreference(
+    nutrientList.primary,
+    visibleNutrients
+  );
+  const additionalNutrients = applyNutrientDisplayPreference(
+    nutrientList.additional,
+    visibleNutrients
+  );
   const hasAdditional =
     additionalNutrients.length > 0 || customNutrientRows.length > 0;
   const showAdditionalRows = showMoreNutrients && hasAdditional;
@@ -1568,7 +1598,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             layout={LinearTransition.duration(300)}
             className="my-2 gap-2"
           >
-            {(primaryNutrients.length > 0 || customNutrientRows.length > 0) && (
+            {(primaryNutrients.length > 0 || hasAdditional) && (
               <View className="rounded-xl">
                 {primaryNutrients.map((nutrient, index) => {
                   const isLastVisible =

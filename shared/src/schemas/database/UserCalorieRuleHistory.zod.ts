@@ -31,6 +31,7 @@ export const calorieRulesSchema = userPreferencesSchema.pick({
   breastfeeding_mode: true,
   breastfeeding_baby_birth_date: true,
   breastfeeding_kcal_override: true,
+  calorie_burn_dedup_mode: true,
 });
 
 export const CALORIE_RULE_FIELDS = calorieRulesSchema.keyof().options;

@@ -320,3 +320,38 @@ export const matchedCoursesResponseSchema = z.object({
 export type MatchedCoursesResponse = z.infer<
   typeof matchedCoursesResponseSchema
 >;
+
+/** A ride's best average power for one duration of the power curve. */
+export const powerCurveBestSchema = z.object({
+  watts: z.number(),
+  activityId: z.string(),
+  activityName: z.string(),
+  entryDate: z.string(), // YYYY-MM-DD
+});
+
+export type PowerCurveBest = z.infer<typeof powerCurveBestSchema>;
+
+/** Query of GET /api/exercise-stats/power-curve. */
+export const powerCurveQuerySchema = z.object({
+  userId: z.string().uuid().optional(),
+  /** Length of the recent window, in days, ending today. */
+  days: z.coerce.number().int().min(7).max(365).default(90),
+});
+
+/**
+ * Response of GET /api/exercise-stats/power-curve: the best average power for
+ * each duration over the rides with power in their track. `recent` and
+ * `allTime` line up with `durations`; null where no ride held that long.
+ */
+export const powerCurveResponseSchema = z.object({
+  durations: z.array(z.number().int().positive()),
+  days: z.number().int(),
+  recent: z.array(powerCurveBestSchema.nullable()),
+  allTime: z.array(powerCurveBestSchema.nullable()),
+  /** Rides with power in the recent window. */
+  recentRides: z.number().int(),
+  /** Rides with power read in all. */
+  totalRides: z.number().int(),
+});
+
+export type PowerCurveResponse = z.infer<typeof powerCurveResponseSchema>;

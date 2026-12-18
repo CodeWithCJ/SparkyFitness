@@ -1,9 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import * as poolManager from '../db/poolManager.js';
 
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn(),
+}));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 
 describe('exerciseStatsService', () => {
@@ -1824,6 +1827,137 @@ describe('exerciseStatsService', () => {
         runsAnalyzed: 0,
         truncated: false,
       });
+    });
+  });
+
+  describe('getPowerCurve', () => {
+    /** A track with `watts` every second for `seconds` seconds. */
+    const track = (watts: number, seconds: number, start = 0) =>
+      Array.from({ length: seconds }, (_, i) => ({
+        t: new Date(Date.UTC(2026, 11, 1, 7, 0, start + i)).toISOString(),
+        power: watts,
+      }));
+    const ride = (id: string, name: string, entry_date: string) => ({
+      id,
+      exercise_name: name,
+      category: 'Cardio',
+      notes: null,
+      entry_date,
+      provider_name: null,
+      detail_data: null,
+      exercise_source_id: null,
+      track_version: `v-${id}`,
+    });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-09T12:00:00Z'));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('keeps the best power per duration, recent and all time, from rides only', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({
+          rows: [
+            ride(
+              '11111111-1111-4111-8111-111111111111',
+              'Morning Ride',
+              '2026-12-01'
+            ),
+            ride(
+              '22222222-2222-4222-8222-222222222222',
+              'Evening Run',
+              '2026-11-30'
+            ),
+            ride(
+              '33333333-3333-4333-8333-333333333333',
+              'Spring Ride',
+              '2026-04-01'
+            ),
+          ],
+        })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              exercise_entry_id: '11111111-1111-4111-8111-111111111111',
+              points: track(250, 400),
+            },
+            {
+              exercise_entry_id: '33333333-3333-4333-8333-333333333333',
+              points: [...track(900, 10), ...track(200, 300, 10)],
+            },
+          ],
+        });
+
+      const result = await exerciseStatsService.getPowerCurve('user-123', 90);
+
+      // The run is never read: one query for the rides, one for their tracks.
+      expect(mockClient.query).toHaveBeenCalledTimes(2);
+      expect(mockClient.query.mock.calls[1]?.[1]).toEqual([
+        [
+          '11111111-1111-4111-8111-111111111111',
+          '33333333-3333-4333-8333-333333333333',
+        ],
+      ]);
+      expect(result.durations[0]).toBe(5);
+      expect(result.days).toBe(90);
+      expect(result.totalRides).toBe(2);
+      expect(result.recentRides).toBe(1);
+      // 5 s: the spring ride's sprint is the all-time best, December's the recent one.
+      expect(result.allTime[0]).toEqual({
+        watts: 900,
+        activityId: '33333333-3333-4333-8333-333333333333',
+        activityName: 'Spring Ride',
+        entryDate: '2026-04-01',
+      });
+      expect(result.recent[0]?.watts).toBe(250);
+      // 5 min (index 5): both rides hold it; December's 250 W wins.
+      expect(result.allTime[5]?.watts).toBe(250);
+      // 10 min: neither ride is that long.
+      expect(result.allTime[6]).toBeNull();
+      expect(mockClient.release).toHaveBeenCalled();
+    });
+
+    it("reuses a ride's curve while its track is unchanged", async () => {
+      const id = '44444444-4444-4444-8444-444444444444';
+      const rows = { rows: [ride(id, 'Cached Ride', '2026-12-05')] };
+      mockClient.query.mockResolvedValueOnce(rows).mockResolvedValueOnce({
+        rows: [
+          {
+            exercise_entry_id: id,
+            points: track(180, 60),
+            track_version: `v-${id}`,
+          },
+        ],
+      });
+      await exerciseStatsService.getPowerCurve('user-123', 90);
+
+      mockClient.query.mockClear();
+      mockClient.query.mockResolvedValueOnce(rows);
+      const again = await exerciseStatsService.getPowerCurve('user-123', 90);
+      expect(mockClient.query).toHaveBeenCalledTimes(1);
+      expect(again.recent[3]?.watts).toBe(180);
+    });
+
+    it('counts no ride whose track has no power', async () => {
+      const id = '55555555-5555-4555-8555-555555555555';
+      mockClient.query
+        .mockResolvedValueOnce({
+          rows: [ride(id, 'Commute Ride', '2026-12-06')],
+        })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              exercise_entry_id: id,
+              points: track(0, 30).map(({ t }) => ({ t })),
+            },
+          ],
+        });
+      const result = await exerciseStatsService.getPowerCurve('user-123', 90);
+      expect(result.totalRides).toBe(0);
+      expect(result.recent.every((best) => best === null)).toBe(true);
     });
   });
 });

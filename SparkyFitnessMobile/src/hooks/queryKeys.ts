@@ -5,6 +5,15 @@ import type {
 
 export const serverConnectionQueryKey = ['serverConnection'] as const;
 
+/** Journal timeline, drafts, calendar and insights. */
+export const journalRootQueryKey = ['journal'] as const;
+export const journalListQueryKey = (filters: object) =>
+  [...journalRootQueryKey, 'list', filters] as const;
+export const journalStatsQueryKey = (today: string) =>
+  [...journalRootQueryKey, 'stats', today] as const;
+export const journalPromptsQueryKey = () =>
+  [...journalRootQueryKey, 'prompts'] as const;
+
 /** What the phone holds for offline use (its own file, not a server read). */
 export const offlineStatusQueryKey = ['offlineStatus'] as const;
 export const keptExercisesQueryKey = ['keptExercises'] as const;
@@ -649,3 +658,7 @@ export const bloodPressureRangeQueryKey = (
 ) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;
 
 export const garminLinkedQueryKey = ['garminLinked'] as const;
+
+export const powerCurveRootQueryKey = ['powerCurve'] as const;
+export const powerCurveQueryKey = (today: string, days: number) =>
+  [...powerCurveRootQueryKey, today, days] as const;

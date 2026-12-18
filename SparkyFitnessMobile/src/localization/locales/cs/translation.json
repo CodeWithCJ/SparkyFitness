@@ -2744,7 +2744,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Dílčí jídlo",
-    "linkedMealWebEdit": "Tuto ingredienci vnořeného jídla upravte ve webové aplikaci.",
     "editTitle": "Upravit jídlo",
     "createTitle": "Vytvořit jídlo",
     "loading": "Načítání jídla...",
@@ -6342,9 +6341,6 @@
     "primary": "Hlavní nádoba",
     "hydrationFactor": "Hydratační faktor",
     "hydrationFactorHint": "Upravuje pouze započítanou vodu: 1 pro vodu, asi 0,9 pro kávu nebo čaj, 0 pro nápoj, který se vůbec nemá počítat jako voda. Kalorie, kofein a alkohol se vždy počítají celé.",
-    "linkedFood": "Propojená potravina",
-    "selectFood": "Vyberte potravinu (volitelné)",
-    "unlinkFood": "Odpojit potravinu",
     "linkedMealType": "Typ jídla",
     "noMealType": "Žádný (podle denní doby)",
     "delete": "Smazat nádobu",

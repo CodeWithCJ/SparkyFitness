@@ -225,6 +225,9 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_webhooks: 'owner',
     lab_report_scan_jobs: 'owner',
     action_tags: 'owner',
+    journal_entries: 'owner',
+    journal_entry_photos: 'owner',
+    journal_user_settings: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',
@@ -245,6 +248,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_water_containers: 'diary',
     water_intake: 'diary',
     water_intake_entries: 'diary',
+    daily_completeness_status: 'diary',
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',
@@ -291,6 +295,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',
     exercise_entry_gps_points: 'custom',
@@ -707,6 +712,12 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       // Admin / global / sharing-specific logic.
       {
         table: 'admin_activity_logs',
+        policy: 'admin_only_select',
+        col: 'qual',
+        mustContain: 'is_admin()',
+      },
+      {
+        table: 'custom_food_source_config',
         policy: 'admin_only_select',
         col: 'qual',
         mustContain: 'is_admin()',

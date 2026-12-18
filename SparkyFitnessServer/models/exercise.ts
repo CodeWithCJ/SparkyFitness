@@ -26,6 +26,20 @@ import {
   normalizeToStringArray,
 } from '../utils/exerciseJsonFields.js';
 import { emptyMuscleColumnSql } from '../utils/muscleColumnSql.js';
+
+const MAX_EQUIPMENT_FILTER_VALUES = 20;
+
+function normalizeEquipmentFilter(
+  filter: string[] | null | undefined
+): string[] {
+  if (!Array.isArray(filter) || filter.length === 0) return [];
+  // Equipment names are stored verbatim on custom exercises; keep the bound
+  // values unchanged so filtering by the same name still matches them.
+  return filter
+    .slice(0, MAX_EQUIPMENT_FILTER_VALUES)
+    .filter((value): value is string => typeof value === 'string')
+    .filter((value) => value.length > 0);
+}
 /**
  * How a request's `health_activity_type` (#1750) is written. Omitted keeps the
  * stored value; null, '' or 'automatic' clears it back to Automatic; a known
@@ -182,9 +196,7 @@ async function getExercisesWithPagination(
       nextParamIndex,
     } = buildSqlSearch('name', searchTerm, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: (string | number | null | undefined)[] = [
-      ...searchParams,
-    ];
+    const queryParams: unknown[] = [...searchParams];
     let paramIndex = nextParamIndex;
 
     if (categoryFilter && categoryFilter !== 'all') {
@@ -210,12 +222,11 @@ async function getExercisesWithPagination(
     } else if (ownershipFilter === 'system') {
       whereClauses.push('user_id IS NULL');
     }
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_, i) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
-      paramIndex += equipmentFilter.length;
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      whereClauses.push(`equipment::jsonb ?| $${paramIndex}::text[]`);
+      queryParams.push(normalizedEquipment);
+      paramIndex++;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       whereClauses.push(
@@ -283,9 +294,7 @@ async function countExercises(
       nextParamIndex,
     } = buildSqlSearch('name', searchTerm, 1);
     whereClauses.push(...searchClauses);
-    const queryParams: (string | number | null | undefined)[] = [
-      ...searchParams,
-    ];
+    const queryParams: unknown[] = [...searchParams];
     let paramIndex = nextParamIndex;
     if (categoryFilter && categoryFilter !== 'all') {
       whereClauses.push(
@@ -310,12 +319,11 @@ async function countExercises(
     } else if (ownershipFilter === 'system') {
       whereClauses.push('user_id IS NULL');
     }
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_, i) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
-      paramIndex += equipmentFilter.length;
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      whereClauses.push(`equipment::jsonb ?| $${paramIndex}::text[]`);
+      queryParams.push(normalizedEquipment);
+      paramIndex++;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       whereClauses.push(
@@ -424,13 +432,11 @@ async function searchExercises(
     whereClauses.push(...searchClauses);
     const queryParams: any[] = [...searchParams];
     let paramIndex = nextParamIndex;
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
-      paramIndex += equipmentFilter.length;
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      whereClauses.push(`equipment::jsonb ?| $${paramIndex}::text[]`);
+      queryParams.push(normalizedEquipment);
+      paramIndex++;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       const primaryMusclesPlaceholders = muscleGroupFilter
@@ -522,13 +528,11 @@ async function searchExercisesPaginated(
     whereClauses.push(...searchClauses);
     const queryParams: any[] = [...searchParams];
     let paramIndex = nextParamIndex;
-    if (equipmentFilter && equipmentFilter.length > 0) {
-      whereClauses.push(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        `equipment::jsonb ?| ARRAY[${equipmentFilter.map((_: any, i: any) => `$${paramIndex + i}`).join(',')}]`
-      );
-      queryParams.push(...equipmentFilter);
-      paramIndex += equipmentFilter.length;
+    const normalizedEquipment = normalizeEquipmentFilter(equipmentFilter);
+    if (normalizedEquipment.length > 0) {
+      whereClauses.push(`equipment::jsonb ?| $${paramIndex}::text[]`);
+      queryParams.push(normalizedEquipment);
+      paramIndex++;
     }
     if (muscleGroupFilter && muscleGroupFilter.length > 0) {
       const primaryMusclesPlaceholders = muscleGroupFilter

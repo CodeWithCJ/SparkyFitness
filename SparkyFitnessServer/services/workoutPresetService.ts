@@ -2,8 +2,46 @@ import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import exerciseRepository from '../models/exerciseRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
+import { ValidationError } from '../utils/errors.js';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_PRESET_MAX_TOTAL_SETS,
+} from '@workspace/shared';
+
+function assertPresetExerciseBounds(exercises: unknown): void {
+  if (!Array.isArray(exercises)) {
+    throw new ValidationError('exercises must be an array.');
+  }
+  if (exercises.length > EXERCISE_SESSION_MAX_EXERCISES) {
+    throw new ValidationError(
+      `exercises must contain at most ${EXERCISE_SESSION_MAX_EXERCISES} items.`
+    );
+  }
+  let totalSets = 0;
+  exercises.forEach((exercise: unknown, index: number) => {
+    if (!exercise || typeof exercise !== 'object') return;
+    const sets = (exercise as { sets?: unknown }).sets;
+    if (
+      sets !== undefined &&
+      (!Array.isArray(sets) || sets.length > EXERCISE_ENTRY_MAX_SETS)
+    ) {
+      throw new ValidationError(
+        `Exercise ${index + 1}: sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
+    totalSets += Array.isArray(sets) ? sets.length : 0;
+  });
+  if (totalSets > WORKOUT_PRESET_MAX_TOTAL_SETS) {
+    throw new ValidationError(
+      `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`
+    );
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function createWorkoutPreset(userId: any, presetData: any) {
+  assertPresetExerciseBounds(presetData.exercises);
   // Validate and resolve exercise_ids
   for (const ex of presetData.exercises) {
     ex.exercise_id = await resolveExerciseIdToUuid(ex.exercise_id, userId); // Resolve to UUID
@@ -65,7 +103,8 @@ async function updateWorkoutPreset(
     );
   }
   // Validate and resolve exercise_ids if exercises are being updated
-  if (updateData.exercises) {
+  if (updateData.exercises !== undefined) {
+    assertPresetExerciseBounds(updateData.exercises);
     for (const ex of updateData.exercises) {
       ex.exercise_id = await resolveExerciseIdToUuid(ex.exercise_id, userId); // Resolve to UUID
       const exercise = await exerciseRepository.getExerciseById(
