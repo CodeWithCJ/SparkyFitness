@@ -1,6 +1,6 @@
 # AGENTS.md
 
-*Last updated: 2026-12-15*
+*Last updated: 2026-12-18*
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -70,7 +70,7 @@ Cheap ways to learn things:
 - Database table index: read `docs/src/developer/database.md` (quick reference of all ~120 tables with one-line purpose). For detailed schema, read `shared/src/schemas/database/<Table>.zod.ts` (one small Zod file per table).
 - Database security & permissions: `docs/src/developer/database-security-tiers.md` (security tier, permission type, and RLS rules for every table).
 - API request/response contract: `shared/src/schemas/api/<Name>.api.zod.ts`.
-- Definition of done: CI (`.github/workflows/ci-tests.yml`) runs `pnpm run validate` (which includes Knip unused export & dead code checks in frontend and mobile) plus the package's CI test script for each changed package. Run those locally before declaring work complete.
+- Definition of done: CI (`.github/workflows/ci-tests.yml`) runs `pnpm run validate` (which includes Knip unused export & dead code checks in frontend and mobile) plus the package's CI test script for each changed package. A pull request that changes native Android code (`SparkyFitnessMobile/modules/*/android`, `targets/wearos`, `plugins`, `app.config.ts`) also runs the Kotlin unit tests of `watch-connectivity` and the Wear OS app (`.github/workflows/android-native-tests.yml`). Run those locally before declaring work complete.
 
 ## Recipe Ingredient Imports
 
