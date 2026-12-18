@@ -33,6 +33,49 @@ const mockStable = {
   noPreferences: { preferences: undefined },
   noCustomNutrients: { customNutrients: [] },
   noSummary: { summary: undefined },
+  // Today's summary once it has loaded: only then does Garmin get a push.
+  loadedSummary: {
+    summary: {
+      date: '2026-11-19',
+      calorieGoal: 2000,
+      caloriesConsumed: 1200,
+      caloriesBurned: 300,
+      activeCalories: 300,
+      otherExerciseCalories: 0,
+      netCalories: 900,
+      remainingCalories: 1100,
+      protein: { consumed: 80, goal: 140 },
+      carbs: { consumed: 150, goal: 200 },
+      fat: { consumed: 40, goal: 65 },
+      fiber: { consumed: 20, goal: 30 },
+      stepCalories: 0,
+      exerciseMinutes: 0,
+      exerciseMinutesGoal: 0,
+      exerciseCaloriesGoal: 0,
+      stepsGoal: 0,
+      waterConsumed: 0,
+      waterGoal: 0,
+      waterFromFood: 0,
+      waterManual: null,
+      foodEntries: [],
+      exerciseEntries: [],
+      calorieBalance: {
+        eaten: 1200,
+        burned: 300,
+        remaining: 1100,
+        goal: 2000,
+        net: 900,
+        progress: 45,
+        bmr: 1700,
+        exerciseSource: 'active',
+        tdeeProjection: null,
+      },
+      goals: {},
+      customNutrientTotals: {},
+      customNutrientGoals: {},
+    },
+    dataUpdatedAt: 1,
+  },
   noSleep: { wakeUp: null, naps: [] },
   noSuggestions: { recentExercises: [], topExercises: [] },
   noPresets: { presets: [] },
@@ -127,6 +170,7 @@ import { syncWatchServerCredentials } from '../../src/services/watchServerCreden
 import { buildGarminSnapshot } from '../../src/utils/garminSnapshot';
 import { addLog } from '../../src/services/LogService';
 import { isGarminWatchEnabled } from '../../src/constants/garmin';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 
 const watch = (
   jest.requireMock('../../modules/watch-connectivity') as {
@@ -150,6 +194,11 @@ const mockedAccountEpoch = garminAccountEpoch as jest.MockedFunction<
 const mockedSyncCredentials = syncWatchServerCredentials as jest.MockedFunction<
   typeof syncWatchServerCredentials
 >;
+const mockedUseDailySummary = (
+  jest.requireMock('../../src/hooks/useDailySummary') as {
+    useDailySummary: jest.Mock;
+  }
+).useDailySummary;
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -158,7 +207,7 @@ function fakeGarminSync(): jest.Mocked<GarminSync> {
     publish: jest.fn(() => Promise.resolve()),
     accountEpoch: jest.fn(() => 0),
     resync: jest.fn(() => Promise.resolve()),
-    clearStaleWatches: jest.fn(() => Promise.resolve()),
+    clearStaleWatches: jest.fn(() => Promise.resolve(true)),
     updateStatus: jest.fn(),
     start: jest.fn(() => Promise.resolve()),
     refreshDevices: jest.fn(() => Promise.resolve()),
@@ -446,6 +495,52 @@ describe('subscribeGarminSync', () => {
     expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(1);
   });
 
+  test('a sweep that did not conclude runs again on the next foreground, until one does', async () => {
+    // An unreadable cache, or a watch list not known yet, says nothing.
+    garmin.clearStaleWatches
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    subscribeGarminSync();
+    await flush();
+    expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(1);
+
+    await foreground();
+    expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(2);
+
+    await foreground();
+    expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(2);
+  });
+
+  test('a sweep still running is not started again', async () => {
+    let conclude: (concluded: boolean) => void = () => {};
+    garmin.clearStaleWatches.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        conclude = resolve;
+      })
+    );
+    subscribeGarminSync();
+    await flush();
+
+    await foreground();
+    expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(1);
+
+    conclude(false);
+    await flush();
+    await foreground();
+    expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(2);
+  });
+
+  test('a start that fails leaves the sweep for the next foreground', async () => {
+    garmin.start.mockRejectedValueOnce(new Error('no Garmin Connect'));
+    subscribeGarminSync();
+    await flush();
+    expect(garmin.clearStaleWatches).not.toHaveBeenCalled();
+
+    await foreground();
+
+    expect(garmin.clearStaleWatches).toHaveBeenCalledTimes(1);
+  });
+
   test('each foreground starts the link again and reads the watches, without listening twice', async () => {
     subscribeGarminSync();
     await flush();
@@ -546,6 +641,7 @@ describe('useWatchCheckInBridge Garmin account epoch', () => {
     garmin = fakeGarminSync();
     mockedGetGarminSync.mockReturnValue(garmin);
     mockedGarminEnabled.mockReturnValue(true);
+    mockedUseDailySummary.mockReturnValue(mockStable.loadedSummary);
     watch.isSupported.mockReturnValue(false);
     watch.addListener.mockImplementation(() => ({ remove: jest.fn() }));
   });
@@ -575,6 +671,69 @@ describe('useWatchCheckInBridge Garmin account epoch', () => {
       expect.objectContaining({ owner: 'server-1' }),
       3
     );
+    unmount();
+  });
+
+  test('a push that crossed midnight before the bridge caught up gives Garmin nothing', async () => {
+    const localization = jest.requireMock('expo-localization') as {
+      getCalendars?: jest.Mock;
+    };
+    const previous = localization.getCalendars;
+    const zone = { current: 'Pacific/Pago_Pago' }; // UTC-11
+    localization.getCalendars = jest.fn(() => [{ timeZone: zone.current }]);
+    try {
+      mockedAccountEpoch.mockReturnValue(0);
+      mockedSyncCredentials.mockResolvedValue('server-1');
+      const { unmount } = renderHook(() => useWatchCheckInBridge(true));
+      await act(flush);
+      const requestContext = watch.addListener.mock.calls.find(
+        ([event]) => event === 'onContextRequest'
+      )?.[1] as (() => void) | undefined;
+      expect(requestContext).toBeDefined();
+      garmin.publish.mockClear();
+
+      // The date moves on (UTC+14 is always a later date) before the bridge
+      // renders again, and a watch asks: that push blanks the day's figures.
+      zone.current = 'Pacific/Kiritimati';
+      await act(async () => {
+        requestContext?.();
+        await flush();
+      });
+
+      // Only the new day's push reaches Garmin, with its day.
+      expect(garmin.publish).toHaveBeenCalled();
+      for (const [snapshot] of garmin.publish.mock.calls) {
+        expect(snapshot.topics.goals).toHaveProperty('day');
+      }
+      unmount();
+    } finally {
+      localization.getCalendars = previous;
+    }
+  });
+
+  test("a watch request that lands while the account changes does not publish the previous account's figures", async () => {
+    mockedAccountEpoch.mockReturnValue(0);
+    mockedSyncCredentials.mockResolvedValue('server-1');
+    const { unmount } = renderHook(() => useWatchCheckInBridge(true));
+    await act(flush);
+    expect(garmin.publish).toHaveBeenCalledTimes(1);
+    const requestContext = watch.addListener.mock.calls.find(
+      ([event]) => event === 'onContextRequest'
+    )?.[1] as (() => void) | undefined;
+    expect(requestContext).toBeDefined();
+    garmin.publish.mockClear();
+
+    // A sign-in again to the same server: the account generation moves on
+    // and the Garmin account is cleared (a new epoch) before the bridge
+    // renders for the new account, and a watch asks meanwhile.
+    bumpAccountGeneration();
+    mockedAccountEpoch.mockReturnValue(1);
+    await act(async () => {
+      requestContext?.();
+      await flush();
+    });
+
+    expect(garmin.publish).not.toHaveBeenCalled();
     unmount();
   });
 
@@ -636,9 +795,38 @@ describe('useWatchCheckInBridge outbound gate with Garmin', () => {
     mockedGarminEnabled.mockReturnValue(true);
     mockedAccountEpoch.mockReturnValue(0);
     mockedSyncCredentials.mockResolvedValue('server-1');
+    mockedUseDailySummary.mockReturnValue(mockStable.loadedSummary);
     watch.isSupported.mockReturnValue(true);
     watch.updateContext.mockResolvedValue(undefined);
     watch.addListener.mockImplementation(() => ({ remove: jest.fn() }));
+  });
+
+  test("Garmin gets nothing until today's summary has loaded, while the other watches still get the push", async () => {
+    mockedUseDailySummary.mockReturnValue(mockStable.noSummary);
+    const { rerender, unmount } = renderHook(() =>
+      useWatchCheckInBridge(true, true)
+    );
+    await act(flush);
+    expect(watch.updateContext).toHaveBeenCalled();
+    expect(garmin.publish).not.toHaveBeenCalled();
+
+    mockedUseDailySummary.mockReturnValue(mockStable.loadedSummary);
+    rerender(undefined);
+    await act(flush);
+
+    expect(garmin.publish).toHaveBeenCalledTimes(1);
+    expect(garmin.publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        topics: {
+          goals: expect.objectContaining({
+            day: expect.any(String),
+            consumed: 1200,
+          }),
+        },
+      }),
+      0
+    );
+    unmount();
   });
 
   test('with no Apple Watch or Wear OS watch paired, a linked Garmin sync still gets its data and the push', async () => {

@@ -229,6 +229,25 @@ describe('watchServerCredentials', () => {
       expect(WatchConnectivity?.clearServerCredentials).not.toHaveBeenCalled();
     });
 
+    it('rejects when the native write failed, while a context push carries on', async () => {
+      (getSavedActiveServerConfigId as jest.Mock).mockResolvedValue('srv-1');
+      (getActiveServerConfig as jest.Mock).mockResolvedValue(config);
+      (WatchConnectivity?.setServerCredentials as jest.Mock)
+        .mockRejectedValueOnce(new Error('prefs gone'))
+        .mockRejectedValueOnce(new Error('prefs gone'));
+
+      // The credential copy is best effort for a push...
+      await expect(syncWatchServerCredentials()).resolves.toBe('srv-1');
+      // ...but a reader must not judge its data against an account that was
+      // not recorded.
+      await expect(recordSignedInWatchAccount()).rejects.toThrow(
+        'The watch account could not be recorded natively'
+      );
+
+      // The next write that works records it.
+      await expect(recordSignedInWatchAccount()).resolves.toBe('srv-1');
+    });
+
     it('waits for a sync queued after its own, so a superseded call does not answer early', async () => {
       (getSavedActiveServerConfigId as jest.Mock).mockResolvedValue('srv-1');
       (getActiveServerConfig as jest.Mock).mockResolvedValue(config);

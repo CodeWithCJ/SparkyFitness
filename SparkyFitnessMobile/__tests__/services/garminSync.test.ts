@@ -91,6 +91,15 @@ const snapshot = (
   },
 });
 
+/**
+ * A snapshot with no topic at all. The type always has Goals, but the watch
+ * protocol allows the envelope alone, so the tests reach it through one cast.
+ */
+const envelopeOnly = (pushedAt = 1_000): GarminSnapshotPayload => ({
+  ...snapshot({ pushedAt }),
+  topics: {} as GarminSnapshotTopics,
+});
+
 const device = (
   id: string,
   overrides: Partial<GarminDevice> = {}
@@ -287,14 +296,10 @@ describe('createGarminSync', () => {
 
     test('a snapshot with no topics refreshes with the envelope alone', async () => {
       const h = harness();
-      const bare = (pushedAt: number): GarminSnapshotPayload => ({
-        ...snapshot({ pushedAt }),
-        topics: {},
-      });
-      await h.publish(bare(1_000));
+      await h.publish(envelopeOnly(1_000));
 
-      await h.publish(bare(1_000 + GARMIN_PUSHED_AT_REFRESH_MS - 1));
-      await h.publish(bare(1_000 + GARMIN_PUSHED_AT_REFRESH_MS));
+      await h.publish(envelopeOnly(1_000 + GARMIN_PUSHED_AT_REFRESH_MS - 1));
+      await h.publish(envelopeOnly(1_000 + GARMIN_PUSHED_AT_REFRESH_MS));
 
       expect(h.sentTopics()).toEqual([
         ['1', []],
@@ -544,17 +549,28 @@ describe('createGarminSync', () => {
     test('reads the cache only after a write queued before it', async () => {
       const h = harness();
       const order: string[] = [];
-      h.setCache.mockImplementation(async () => {
-        order.push('write');
-      });
+      let finishWrite: () => void = () => {};
+      h.setCache.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            finishWrite = () => {
+              order.push('write');
+              resolve();
+            };
+          })
+      );
       h.getCache.mockImplementation(async () => {
         order.push('read');
         return null;
       });
 
       const cleared = h.sync.clearAccount();
-      await h.sync.resync('1');
-      await cleared;
+      const resynced = h.sync.resync('1');
+      await flush();
+      // The delete is still being written, so nothing is read yet.
+      expect(order).toEqual([]);
+      finishWrite();
+      await Promise.all([cleared, resynced]);
 
       expect(order).toEqual(['write', 'read']);
     });
@@ -631,7 +647,7 @@ describe('createGarminSync', () => {
       const h = harness([device('1'), device('2', { connected: false })]);
       h.recordAccount.mockResolvedValue(null);
 
-      await h.sync.clearStaleWatches();
+      await expect(h.sync.clearStaleWatches()).resolves.toBe(true);
 
       expect(h.sendMessage.mock.calls).toEqual([['1', ACCOUNT_CLEARED]]);
     });
@@ -648,13 +664,58 @@ describe('createGarminSync', () => {
     test("this account's copy, or one that cannot be read, sends nothing", async () => {
       const own = harness();
       own.getCache.mockResolvedValue(cachedMessage);
-      await own.sync.clearStaleWatches();
+      await expect(own.sync.clearStaleWatches()).resolves.toBe(true);
       expect(own.sendMessage).not.toHaveBeenCalled();
 
       const unreadable = harness();
       unreadable.getCache.mockRejectedValue(new Error('unusable'));
-      await unreadable.sync.clearStaleWatches();
+      // Not concluded: the caller tries again later.
+      await expect(unreadable.sync.clearStaleWatches()).resolves.toBe(false);
       expect(unreadable.sendMessage).not.toHaveBeenCalled();
+    });
+
+    test('a sweep that could not read the cache concludes on a later try', async () => {
+      const h = harness();
+      h.getCache.mockRejectedValueOnce(new Error('prefs gone'));
+      await expect(h.sync.clearStaleWatches()).resolves.toBe(false);
+      expect(h.sendMessage).not.toHaveBeenCalled();
+
+      h.getCache.mockResolvedValueOnce(null);
+      await expect(h.sync.clearStaleWatches()).resolves.toBe(true);
+
+      expect(h.sendMessage.mock.calls).toEqual([['1', ACCOUNT_CLEARED]]);
+    });
+
+    test('a clear that failed to send is tried again by the next sweep', async () => {
+      const h = harness();
+      h.recordAccount.mockResolvedValue(null);
+      h.sendMessage.mockResolvedValueOnce('failed');
+
+      await expect(h.sync.clearStaleWatches()).resolves.toBe(false);
+      await expect(h.sync.clearStaleWatches()).resolves.toBe(true);
+
+      expect(h.sendMessage.mock.calls).toEqual([
+        ['1', ACCOUNT_CLEARED],
+        ['1', ACCOUNT_CLEARED],
+      ]);
+    });
+
+    test('a watch that went away during the clear does not hold the sweep back', async () => {
+      // It gets the clear from the resync when it reconnects.
+      const h = harness();
+      h.recordAccount.mockResolvedValue(null);
+      h.sendMessage.mockResolvedValueOnce('notConnected');
+
+      await expect(h.sync.clearStaleWatches()).resolves.toBe(true);
+    });
+
+    test('before the watch list is known, nothing is concluded', async () => {
+      const h = harness(null);
+
+      await expect(h.sync.clearStaleWatches()).resolves.toBe(false);
+
+      expect(h.recordAccount).not.toHaveBeenCalled();
+      expect(h.sendMessage).not.toHaveBeenCalled();
     });
 
     test('after a publish it sends nothing more', async () => {
@@ -663,7 +724,7 @@ describe('createGarminSync', () => {
       await h.publish(snapshot());
       h.sendMessage.mockClear();
 
-      await h.sync.clearStaleWatches();
+      await expect(h.sync.clearStaleWatches()).resolves.toBe(true);
 
       expect(h.sendMessage).not.toHaveBeenCalled();
       expect(h.recordAccount).not.toHaveBeenCalled();
@@ -691,10 +752,7 @@ describe('createGarminSync', () => {
 
   test('a snapshot without topics still sends its envelope in full, so the owner arrives', async () => {
     const h = harness();
-    const bare: GarminSnapshotPayload = {
-      ...snapshot(),
-      topics: {} as GarminSnapshotTopics,
-    };
+    const bare = envelopeOnly();
 
     await h.publish(bare);
     // Known to hold nothing for this owner now, so a repeat is not a change.
@@ -766,7 +824,11 @@ describe('createGarminSync', () => {
   test('a single topic over the cap is logged and skipped, not recorded', async () => {
     const h = harness();
     h.sendMessage.mockImplementation((_deviceId, message) =>
-      Promise.resolve('water' in message.topics ? 'tooLarge' : 'sent')
+      Promise.resolve(
+        message.type === 'snapshot' && 'water' in message.topics
+          ? 'tooLarge'
+          : 'sent'
+      )
     );
 
     await h.publish(snapshot({ water: { ml: 500 } }));

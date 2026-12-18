@@ -12,6 +12,10 @@ import { normalizeUrl } from '../utils/serverUrl';
 
 let credentialSyncQueue: Promise<void> = Promise.resolve();
 let latestSyncTicket = 0;
+// Whether the native call of the last sync that wrote failed (it rejected).
+// A context push carries on regardless (the credential copy is best effort);
+// recordSignedInWatchAccount does not.
+let lastCredentialWriteFailed = false;
 
 /**
  * Syncs the active server's owner id and credentials to the Android native
@@ -68,8 +72,10 @@ export async function syncWatchServerCredentials(): Promise<string | null> {
       } else {
         await watch.clearServerCredentials?.();
       }
+      lastCredentialWriteFailed = false;
     } catch {
       // Best-effort credential cache for Android headless Wear OS service.
+      lastCredentialWriteFailed = true;
     }
     return workoutServerId;
   };
@@ -90,7 +96,9 @@ export async function syncWatchServerCredentials(): Promise<string | null> {
  * side on the previous account. Answers the owner, or null when no active
  * server is saved (signed out: the identity change already cleared things).
  * Rejects when one is saved but cannot be read (a keychain failure), so that
- * is never taken for signed out.
+ * is never taken for signed out, and when the native call that records it
+ * failed, so a reader does not judge its data against an account that was
+ * not recorded.
  */
 export async function recordSignedInWatchAccount(): Promise<string | null> {
   const savedId = await getSavedActiveServerConfigId();
@@ -101,6 +109,9 @@ export async function recordSignedInWatchAccount(): Promise<string | null> {
   }
   await syncWatchServerCredentials();
   await credentialSyncQueue;
+  if (lastCredentialWriteFailed) {
+    throw new Error('The watch account could not be recorded natively');
+  }
   return savedId;
 }
 

@@ -313,6 +313,10 @@ export function subscribeGarminSync(
   void stopGarminWhenDisabled();
   let subscriptions: { remove: () => void }[] | null = null;
   let linked: GarminSync | null = null;
+  // The stale-watch sweep concluded (`clearStaleWatches`), or one runs now:
+  // until it concludes, each link tries again.
+  let reconciled = false;
+  let sweeping = false;
 
   // `onAvailable` hears, on every attempt (mount, foreground, relink), whether
   // Garmin is there: it can also go (the simulator switch off, Garmin Connect
@@ -324,7 +328,6 @@ export function subscribeGarminSync(
       return;
     }
     linked = garmin;
-    const firstLink = !subscriptions;
     if (!subscriptions) {
       subscriptions = [
         watch.addListener('onGarminResync', ({ deviceId }) => {
@@ -338,13 +341,27 @@ export function subscribeGarminSync(
     onAvailable?.(true);
     // Listening before starting, so the status events the start causes are
     // not missed. An answer that lands after a newer status event is dropped
-    // by the sync itself, so this needs no guard of its own. On the first
-    // link, a watch that connected before JS listened heard nothing: one
-    // that missed the last account clear gets it now (`clearStaleWatches`).
+    // by the sync itself, so this needs no guard of its own. A watch that
+    // connected before JS listened heard nothing: one that missed the last
+    // account clear gets it now (`clearStaleWatches`). The sweep runs on each
+    // link until it concludes (an unreadable cache, or a watch list not known
+    // yet, says nothing), and never again after that.
+    const sweep = !reconciled && !sweeping;
+    if (sweep) sweeping = true;
     void garmin
       .start()
       .then(() => garmin.refreshDevices())
-      .then(() => (firstLink ? garmin.clearStaleWatches() : undefined));
+      .then(() => (sweep ? garmin.clearStaleWatches() : undefined))
+      .then(
+        (concluded) => {
+          if (!sweep) return;
+          sweeping = false;
+          if (concluded === true) reconciled = true;
+        },
+        () => {
+          if (sweep) sweeping = false;
+        }
+      );
   };
 
   link();
@@ -1762,21 +1779,36 @@ export function useWatchCheckInBridge(
 
       // Superseded while the fetch above was in flight — a newer push has
       // already sent, or is about to, from fresher state than this one holds.
+      // Or the account changed since the render these figures come from: a
+      // watch request can still reach this callback while the identity change
+      // runs (before the bridge renders again), and its figures, though read
+      // now under the new account's server id and Garmin epoch, are the
+      // previous account's. The generation counts identity changes, so a new
+      // sign-in to the same server is caught too.
       if (
         !outboundActiveRef.current ||
-        generation !== pushGenerationRef.current
+        generation !== pushGenerationRef.current ||
+        accountGeneration() !== currentAccountGeneration
       )
         return;
       if ((await getActiveServerConfigId()) !== workoutServerId) return;
       if (
         !outboundActiveRef.current ||
-        generation !== pushGenerationRef.current
+        generation !== pushGenerationRef.current ||
+        accountGeneration() !== currentAccountGeneration
       )
         return;
 
       const contextSent = await sendContextToWatches(
         context,
-        garminEpoch,
+        // Garmin gets nothing until today's summary has loaded: its calorie
+        // figures are all missing before that (and blanked for a push that
+        // crossed midnight before this hook caught up), and a snapshot
+        // without them (no day) would replace the watch's Goals and the
+        // cached copy.
+        dailySummary === undefined || summaryDate !== today
+          ? null
+          : garminEpoch,
         watchOutboundRef.current
       );
 
@@ -1865,6 +1897,7 @@ export function useWatchCheckInBridge(
     fastRenderedUpdatedAt,
     medicationEntriesRenderedUpdatedAt,
     persistAckState,
+    currentAccountGeneration,
   ]);
 
   /**

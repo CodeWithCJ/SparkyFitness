@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-18_
 
 SparkyFitness Mobile is a React Native 0.88 + Expo SDK 58 app for syncing Apple Health / Health Connect data with the SparkyFitness backend, tracking nutrition, hydration, fasting, measurements, exercise, saved foods, meal templates, custom exercises, workout presets, iOS / Android widgets, the active workout HUD, and the Sparky AI chat.
 
@@ -419,7 +419,7 @@ npx expo prebuild --clean
 ## Garmin
 
 - The Garmin (Connect IQ) companion is being ported from the Apple Watch app one feature at a time; today it has the bridge, the Goals page and its glance. It is on only in development builds until the watch app is on the Connect IQ Store (`isGarminWatchEnabled()` in `constants/garmin.ts`). Protocol, storage keys, pieces and what is not there yet: see [garmin.md](agent-docs/garmin.md).
-- Watch app: `targets/garmin/` (Monkey C, built with the Connect IQ SDK, not by prebuild; `targets/garmin/README.md`). Phone transport: `modules/watch-connectivity/android/.../garmin/` (Android only, Connect IQ Mobile SDK), routed through the same `WatchConnectivityHub` as Wear OS. The native side only moves messages and reports watches; what each watch gets is decided in TypeScript (`services/garminSync.ts`, fed by `buildGarminSnapshot` in `utils/garminSnapshot.ts` after each context push in `useWatchCheckInBridge`). Settings → Garmin is `GarminSettingsScreen`; in development builds it also has the switch that points the link at the Connect IQ simulator over ADB (steps in `targets/garmin/README.md`).
+- Watch app: `targets/garmin/` (Monkey C, built with the Connect IQ SDK, not by prebuild; `targets/garmin/README.md`). Phone transport: `modules/watch-connectivity/android/.../garmin/` (Android only, Connect IQ Mobile SDK), routed through the same `WatchConnectivityHub` as Wear OS. The native side only moves messages and reports watches; what each watch gets is decided in TypeScript (`services/garminSync.ts`, fed by `buildGarminSnapshot` in `utils/garminSnapshot.ts` from the context pushes in `useWatchCheckInBridge`, once today's summary has loaded). Settings → Garmin is `GarminSettingsScreen`; in development builds it also has the switch that points the link at the Connect IQ simulator over ADB (steps in `targets/garmin/README.md`).
 - The Garmin app gets its own small snapshot (topics), not the context: renaming a context key the Goals page uses means updating `buildGarminSnapshot` and the watch's parser too. Changes to a message `type` sent from the watch must be made on the Garmin side as well.
 
 ## Apple Watch
