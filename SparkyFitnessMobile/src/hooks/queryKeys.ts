@@ -479,6 +479,9 @@ export const dailyScoresRootQueryKey = ['dailyScores'] as const;
 export const dailyScoresQueryKey = (date: string) =>
   [...dailyScoresRootQueryKey, date] as const;
 
+export const dailyScoresRangeQueryKey = (start: string, end: string) =>
+  [...dailyScoresRootQueryKey, 'range', start, end] as const;
+
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
 
