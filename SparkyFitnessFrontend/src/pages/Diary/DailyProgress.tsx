@@ -208,6 +208,16 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
     ),
   };
 
+  // #2752: when burned calories are earned back (Dynamic Goal, Percentage
+  // earn-back; BMR too when it counts in net), the goal shown is the day's
+  // effective one, so "remaining" and "eaten" add up to it; the base goal and
+  // the burned part sit beneath.
+  // Mobile shows the same since #3137.
+  // With nothing burned, a credit of a calorie or so is only the server's
+  // rounding of eaten and remaining, not energy earned back.
+  const showEffectiveGoal =
+    display.exerciseCredited > 0 && totalCaloriesBurned > 0;
+
   const calorieGoalPref = goalTypePreferences?.['calories'];
   const isTargetBand =
     calorieGoalPref?.goalType === 'target' &&
@@ -330,6 +340,23 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
       : t('diary.calorieCycling.lowDay', 'Low day −{{amount}}', {
           amount: cyclingAmount,
         });
+
+  // "+500 kcal breastfeeding" when the day has the extra (#1929).
+  const breastfeeding = summaryData?.breastfeeding;
+  const breastfeedingLabel =
+    breastfeeding?.status === 'added' && breastfeeding.addedKcal > 0
+      ? t('diary.breastfeeding.added', '+{{amount}} {{unit}} breastfeeding', {
+          amount: Math.round(
+            convertEnergy(breastfeeding.addedKcal, 'kcal', energyUnit)
+          ),
+          unit: getEnergyUnitString(energyUnit),
+        })
+      : breastfeeding?.status === 'included_in_measured'
+        ? t(
+            'diary.breastfeeding.included',
+            'Breastfeeding: included in measured expenditure'
+          )
+        : null;
 
   const targetFallbackNotice = getTargetFallbackNotice(t, {
     adaptiveTdeeData,
@@ -505,10 +532,12 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                 }`}
               >
                 <Flag className="w-3.5 h-3.5 sm:w-4 sm:h-4 mr-0.5 sm:mr-1 shrink-0" />
-                <span>
+                <span data-testid="daily-progress-goal">
                   {isTargetBand
                     ? `${targetMinConverted}–${targetMaxConverted}`
-                    : display.goal}
+                    : showEffectiveGoal
+                      ? display.goal + display.exerciseCredited
+                      : display.goal}
                 </span>
               </div>
               <div className="text-xs dark:text-slate-400 text-gray-500 whitespace-nowrap">
@@ -518,6 +547,21 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                   { energyUnitString: getEnergyUnitString(energyUnit) }
                 )}
               </div>
+              {!isTargetBand && showEffectiveGoal && (
+                <div
+                  className="text-[10px] dark:text-slate-500 text-gray-400 whitespace-nowrap"
+                  data-testid="daily-progress-goal-breakdown"
+                >
+                  {t(
+                    'exercise.dailyProgress.goalWithBurned',
+                    '{{base}} + {{burned}} burned',
+                    {
+                      base: display.goal,
+                      burned: display.exerciseCredited,
+                    }
+                  )}
+                </div>
+              )}
               {cyclingLabel && (
                 <Badge
                   variant="secondary"
@@ -526,6 +570,14 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                 >
                   {cyclingLabel}
                 </Badge>
+              )}
+              {breastfeedingLabel && (
+                <div
+                  className="text-[10px] dark:text-slate-500 text-gray-400"
+                  data-testid="breastfeeding-badge"
+                >
+                  {breastfeedingLabel}
+                </div>
               )}
             </div>
           </div>
@@ -847,6 +899,7 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
               activityMultiplier={activityMultiplier}
               bmrSource={bmrSource}
               calorieCycling={summaryData?.calorieCycling}
+              breastfeeding={summaryData?.breastfeeding}
             />
           </div>
         </div>

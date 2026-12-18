@@ -14,6 +14,11 @@ import {
   resolveSnapshotModality,
 } from '../utils/workoutSession';
 import { timedTargetForSet } from './useFocusHold';
+import { useWatchConnectivity } from './useWatchConnectivity';
+import {
+  finiteNumberOrNull,
+  finiteNumberOrUndefined,
+} from '../utils/watchPayload';
 
 type ActiveWorkoutState = ReturnType<typeof useActiveWorkoutStore.getState>;
 
@@ -88,31 +93,39 @@ export function resolveWatchSetTargets(
       // (`timedTargetForSet`: holds only, planned length until edited). The
       // gray value from last time is a hint, not a target: the phone runs a
       // stopwatch from zero for it, so the watch must too.
-      const target =
+      const target = finiteNumberOrNull(
         ownDuration ??
-        timedTargetForSet(exercise, String(set.id), sources.plannedSetValues)
-          ?.targetSec ??
-        null;
+          timedTargetForSet(exercise, String(set.id), sources.plannedSetValues)
+            ?.targetSec ??
+          null
+      );
       const durationSec = target != null && target > 0 ? target : null;
       // Last time's length, shown in gray on the idle stopwatch like the
       // phone's gray value. Only when no length was typed for this set.
+      const assumedDuration = finiteNumberOrNull(assumedSet?.duration);
       const previousDurationSec =
         durationSec == null &&
         durationLike &&
-        assumedSet?.duration != null &&
-        assumedSet.duration > 0
-          ? assumedSet.duration
+        assumedDuration != null &&
+        assumedDuration > 0
+          ? assumedDuration
           : null;
       targets.set(String(set.id), {
-        weightKg: set.weight ?? assumedSet?.weight ?? null,
+        weightKg:
+          finiteNumberOrNull(set.weight) ??
+          finiteNumberOrNull(assumedSet?.weight),
         // A duration set's legacy seconds live in `reps`. Sending those as
         // reps would put "45 REPS" next to a 0:45 countdown.
         reps:
-          durationLike || carry ? null : (set.reps ?? assumedSet?.reps ?? null),
+          durationLike || carry
+            ? null
+            : (finiteNumberOrNull(set.reps) ??
+              finiteNumberOrNull(assumedSet?.reps)),
         durationSec,
         previousDurationSec,
         distanceKm: carry
-          ? (set.distance ?? assumedSet?.distance ?? null)
+          ? (finiteNumberOrNull(set.distance) ??
+            finiteNumberOrNull(assumedSet?.distance))
           : null,
       });
     });
@@ -131,8 +144,10 @@ export function resolveWatchSetTargets(
  * the newest revision and still prefers anything the wearer typed there.
  */
 export function useWatchSetTargetsSync(enabled: boolean): void {
+  const { isSupported, isPaired } = useWatchConnectivity(enabled);
+  const active = enabled && isSupported && isPaired;
   useEffect(() => {
-    if (!enabled || !WatchConnectivity?.isSupported()) return;
+    if (!active || !WatchConnectivity) return;
     const watch = WatchConnectivity;
     let lastSent: { sessionId: string; key: string } | null = null;
     let lastRevision = 0;
@@ -142,22 +157,23 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
       if (session == null || session.type !== 'preset') return;
       // Nothing until this session has been armed on the watch: an update
       // queued ahead of its `workoutStart` has no plan to land on.
-      if (watchArmedAt == null) return;
+      if (watchArmedAt == null || !Number.isFinite(watchArmedAt)) return;
       const targets: WatchSetTargetPayload[] = [];
       for (const [setId, value] of resolveWatchSetTargets(session, state)) {
+        const targetWeightKg = finiteNumberOrUndefined(value.weightKg);
+        const targetReps = finiteNumberOrUndefined(value.reps);
+        const targetDurationSec = finiteNumberOrUndefined(value.durationSec);
+        const previousDurationSec = finiteNumberOrUndefined(
+          value.previousDurationSec
+        );
+        const targetDistanceKm = finiteNumberOrUndefined(value.distanceKm);
         targets.push({
           setId,
-          ...(value.weightKg != null ? { targetWeightKg: value.weightKg } : {}),
-          ...(value.reps != null ? { targetReps: value.reps } : {}),
-          ...(value.durationSec != null
-            ? { targetDurationSec: value.durationSec }
-            : {}),
-          ...(value.previousDurationSec != null
-            ? { previousDurationSec: value.previousDurationSec }
-            : {}),
-          ...(value.distanceKm != null
-            ? { targetDistanceKm: value.distanceKm }
-            : {}),
+          ...(targetWeightKg !== undefined ? { targetWeightKg } : {}),
+          ...(targetReps !== undefined ? { targetReps } : {}),
+          ...(targetDurationSec !== undefined ? { targetDurationSec } : {}),
+          ...(previousDurationSec !== undefined ? { previousDurationSec } : {}),
+          ...(targetDistanceKm !== undefined ? { targetDistanceKm } : {}),
         });
       }
       const completedSetIds = Object.keys(state.completedSetIds).sort();
@@ -170,6 +186,7 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
       for (const setId of Object.keys(state.setTimerStartedAt).sort()) {
         const startedAt = state.setTimerStartedAt[setId];
         if (state.completedSetIds[setId] != null) continue;
+        if (!Number.isFinite(startedAt)) continue;
         if (newest == null || startedAt > newest[1])
           newest = [setId, startedAt];
       }
@@ -178,12 +195,28 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
       const prSetIds = Object.keys(state.prSetIds)
         .filter((id) => state.completedSetIds[id] != null)
         .sort();
+      const restStartedStep =
+        state.rest.state === 'resting' && state.restStartedBySetId != null
+          ? state.steps.find((s) => s.setId === state.restStartedBySetId)
+          : undefined;
+      const restEndsAt = finiteNumberOrUndefined(state.rest.endsAt);
+      const restDurationSeconds = finiteNumberOrUndefined(
+        state.rest.durationSec
+      );
       const rest =
-        state.rest.state === 'resting' && state.rest.endsAt != null
+        state.rest.state === 'resting' && restEndsAt !== undefined
           ? {
               restState: 'resting' as const,
-              restEndsAt: state.rest.endsAt,
-              restDurationSeconds: state.rest.durationSec,
+              restEndsAt,
+              ...(restDurationSeconds !== undefined
+                ? { restDurationSeconds }
+                : {}),
+              ...(state.restStartedBySetId != null
+                ? { restSetId: state.restStartedBySetId }
+                : {}),
+              ...(restStartedStep?.exerciseId != null
+                ? { restExerciseEntryId: restStartedStep.exerciseId }
+                : {}),
             }
           : {
               restState:
@@ -225,17 +258,19 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
         state.prSetIds === prev.prSetIds &&
         state.watchArmedAt === prev.watchArmedAt &&
         state.rest === prev.rest &&
+        state.restStartedBySetId === prev.restStartedBySetId &&
         state.previousSessionSets === prev.previousSessionSets &&
         state.plannedSetValues === prev.plannedSetValues &&
         state.exerciseConfigs === prev.exerciseConfigs &&
         state.coachingSignals === prev.coachingSignals &&
         state.declinedAdaptive === prev.declinedAdaptive &&
         state.weightUnit === prev.weightUnit &&
+        state.exerciseUnits === prev.exerciseUnits &&
         state.workoutFormat === prev.workoutFormat
       ) {
         return;
       }
       sync(state);
     });
-  }, [enabled]);
+  }, [active]);
 }

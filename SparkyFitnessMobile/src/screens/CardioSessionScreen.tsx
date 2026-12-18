@@ -12,6 +12,7 @@ import {
 
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCardioSessionDetail } from '../hooks/useCardioSessionDetail';
+import { useBestEfforts } from '../hooks/useBestEfforts';
 import { getAppLocale } from '../localization';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
@@ -24,6 +25,7 @@ import {
   paceSeriesFromTrack,
   splitsFromTrack,
 } from '../utils/cardioSession';
+import { isRunSession, runBestEfforts } from '../utils/bestEfforts';
 import { useTemperatureUnit } from '../hooks/useTemperatureUnit';
 import { bpmText, sessionStats } from '../utils/cardioSessionStats';
 import Button from '../components/ui/Button';
@@ -34,6 +36,7 @@ import HeartRateChart from '../components/exerciseStats/HeartRateChart';
 import PaceChart from '../components/exerciseStats/PaceChart';
 import ActivityTelemetryCharts from '../components/exerciseStats/ActivityTelemetryCharts';
 import SplitsTable from '../components/recording/SplitsTable';
+import RunBestEfforts from '../components/exerciseStats/RunBestEfforts';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
@@ -177,6 +180,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
         : [],
     [detail.route, detail.heartRate, unitMeters]
   );
+  const isRun = isRunSession(session);
+  const runEfforts = React.useMemo(
+    () => (isRun ? runBestEfforts(detail.route) : []),
+    [isRun, detail.route]
+  );
+  const board = useBestEfforts(isRun && runEfforts.length > 0);
   const paceUnitLabel =
     distanceUnit === 'miles'
       ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
@@ -295,9 +304,9 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
               </>
             ) : (
               <Text className="text-text-secondary text-sm">
-                {t('exerciseStatistics.cardio.noRoute', {
+                {t('exerciseStatistics.cardio.noRouteStored', {
                   defaultValue:
-                    'No GPS route stored. Indoor workouts do not have one. An outdoor walk only has a route if Apple Health shared it when the workout synced.',
+                    'No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.',
                 })}
               </Text>
             )}
@@ -312,6 +321,15 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
             unitMeters={unitMeters}
             metrics={streams.available}
             bestPaceSeconds={bestPaceSeconds}
+          />
+        ) : null}
+
+        {runEfforts.length > 0 ? (
+          <RunBestEfforts
+            efforts={runEfforts}
+            distanceUnit={distanceUnit}
+            board={board.efforts}
+            activityId={session.id}
           />
         ) : null}
 

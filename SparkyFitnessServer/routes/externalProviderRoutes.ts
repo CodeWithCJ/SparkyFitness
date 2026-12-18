@@ -60,6 +60,11 @@ router.use(express.json());
  *           type: string
  *           format: date-time
  *           description: The date and time when the provider was last updated.
+ *         last_sync_at:
+ *           type: string
+ *           format: date-time
+ *           nullable: true
+ *           description: When the provider last synced. Only sent for the caller's own providers; null for others and before the first sync.
  *       required:
  *         - user_id
  *         - provider_name

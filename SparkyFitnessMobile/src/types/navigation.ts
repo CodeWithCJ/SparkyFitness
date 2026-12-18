@@ -20,7 +20,9 @@ import type {
   PresetSessionResponse,
   RaceDistance,
   SharedPregnancy,
+  TrainerOptions,
   WorkoutFormat,
+  WorkoutProgramFile,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -138,6 +140,13 @@ export type RootStackParamList = {
     | undefined;
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
+  WorkoutSplits: undefined;
+  WorkoutFinder: undefined;
+  WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
+  /** A shared workout file, already checked against the shared schema. */
+  WorkoutProgramImport: { program: WorkoutProgramFile };
+  /** Every built-in program to look through without changing the current one. */
+  RunProgramBrowse: undefined;
   /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
   RunProgramWorkout: { index: number; programId: string };
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
@@ -252,6 +261,11 @@ export type RootStackParamList = {
         date?: string;
         pickerMode?: FoodPickerMode;
         recipeImportTarget?: RecipeImportPickerTarget;
+        /**
+         * Offer saved meals in the meal-builder picker so they can be linked
+         * as sub-meals. `excludeMealId` is the meal being edited.
+         */
+        subMeals?: { excludeMealId?: string };
         /** Optional canonical meal type id to pre-select when logging. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
@@ -280,6 +294,8 @@ export type RootStackParamList = {
     selectedVariantOverride?: FoodUnitVariant;
     pickerMode?: FoodPickerMode;
     ingredientIndex?: number;
+    /** Quantity to start from when editing a linked meal ingredient. */
+    initialQuantity?: number;
     recipeImportTarget?: RecipeImportPickerTarget;
     returnDepth?: number;
     /** Route to pop back to after a logged food/meal is saved. */
@@ -316,6 +332,7 @@ export type RootStackParamList = {
     nutrientLabel: string;
     unit: string;
     goal?: number;
+    initialDay?: string;
   };
   ExerciseStatistics: undefined;
   DailyScoresDetail:
@@ -564,7 +581,13 @@ export type RootStackParamList = {
   Equipment: undefined;
   Shoes: undefined;
   ShoeForm: { shoeId?: string };
+  Bikes: undefined;
+  BikeForm: { bikeId?: string };
+  BikeDetail: { bikeId: string };
+  BikeComponentForm: { bikeId: string; componentId?: string };
   PlateInventory: undefined;
+  Machines: undefined;
+  MachineForm: { machineId?: string };
   FoodSettings: undefined;
   CustomNutrients: undefined;
   CustomNutrientForm: { nutrientId?: string } | undefined;
@@ -587,6 +610,7 @@ export type RootStackParamList = {
   HeartRateZonesSettings: undefined;
   ServerSettings: undefined;
   PasskeySettings: undefined;
+  ChangePassword: undefined;
   AppSettings: undefined;
   NotificationSettings: undefined;
   About: undefined;
@@ -646,7 +670,8 @@ export type SaveMode = 'ingredients_and_meal' | 'ingredients_only' | 'one_food';
 export type FoodPhotoFlowParamList = {
   Improve: {
     date?: string;
-    photo: { uri: string };
+    photo: { uri: string; mimeType?: string };
+    photos?: { uri: string; mimeType?: string }[];
     initialDescription?: string;
     initialTotalWeight?: string;
     initialWeightUnit?: 'g' | 'oz';

@@ -160,6 +160,46 @@ export const formatRelativeTime = (
   });
 };
 
+/**
+ * A short age for tight places: "just now", "2m ago", "3h ago", "4d ago".
+ * Past a month it names the date instead, so it never reads "40d ago".
+ */
+export const formatCompactRelativeTime = (
+  timestamp: Date,
+  translate: RelativeTimeTranslator,
+  locale: string,
+  nowMs: number = Date.now()
+): string => {
+  const diffSeconds = Math.floor((nowMs - timestamp.getTime()) / 1000);
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  const diffHours = Math.floor(diffMinutes / 60);
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffSeconds < 60)
+    return translate('date.justNow', { defaultValue: 'Just now' });
+  if (diffMinutes < 60)
+    return translate('date.minutesAgoShort', {
+      count: diffMinutes,
+      defaultValue_one: '{{count}}m ago',
+      defaultValue_other: '{{count}}m ago',
+    });
+  if (diffHours < 24)
+    return translate('date.hoursAgoShort', {
+      count: diffHours,
+      defaultValue_one: '{{count}}h ago',
+      defaultValue_other: '{{count}}h ago',
+    });
+  if (diffDays < 30)
+    return translate('date.daysAgoShort', {
+      count: diffDays,
+      defaultValue_one: '{{count}}d ago',
+      defaultValue_other: '{{count}}d ago',
+    });
+  return timestamp.toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric',
+  });
+};
+
 /** Weekday of a `YYYY-MM-DD` calendar day, 0 = Sunday, without any timezone shift. */
 export const weekdayOfDay = (dateString: string): number => {
   const [year, month, day] = dateString.split('-').map(Number);

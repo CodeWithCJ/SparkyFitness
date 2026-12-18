@@ -4,7 +4,11 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { shouldSuggestClientCertificate } from '../../src/services/clientCertificate';
 import OnboardingScreen from '../../src/screens/OnboardingScreen';
-import { login, fetchAuthSettings } from '../../src/services/api/authService';
+import {
+  login,
+  fetchAuthSettings,
+  notifyIdentityChanged,
+} from '../../src/services/api/authService';
 import { saveServerConfig } from '../../src/services/storage';
 import { TimeoutError } from '../../src/utils/concurrency';
 
@@ -35,6 +39,8 @@ jest.mock('../../src/services/api/authService', () => ({
   fetchAuthSettings: jest.fn(),
   setPendingProxyHeaders: jest.fn(),
   clearPendingProxyHeaders: jest.fn(),
+  requestPasswordReset: jest.fn(),
+  notifyIdentityChanged: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../../src/services/storage', () => ({
@@ -281,6 +287,32 @@ describe('OnboardingScreen', () => {
       expect(result.getByText('Back')).toBeTruthy();
     });
 
+    test('shows Forgot password? when the server has email sign-in enabled', async () => {
+      mockFetchAuthSettings.mockResolvedValue({
+        trusted_origin: null,
+        email: { enabled: true },
+        oidc: { enabled: false, providers: [] },
+        signup_disabled: false,
+      });
+      const result = renderScreen();
+      await goToPage2(result);
+
+      expect(result.getByText('Forgot password?')).toBeTruthy();
+    });
+
+    test('leaves out Forgot password? when the server disables email sign-in', async () => {
+      mockFetchAuthSettings.mockResolvedValue({
+        trusted_origin: null,
+        email: { enabled: false },
+        oidc: { enabled: false, providers: [] },
+        signup_disabled: false,
+      });
+      const result = renderScreen();
+      await goToPage2(result);
+
+      expect(result.queryByText('Forgot password?')).toBeNull();
+    });
+
     test('Back returns to page 1 with URL preserved', async () => {
       const result = renderScreen();
       await goToPage2(result);
@@ -347,6 +379,12 @@ describe('OnboardingScreen', () => {
           screen: 'Dashboard',
         });
       });
+      // The saved server is now the active one, so what an earlier account
+      // left on the phone is dropped, as when a server is added in Settings.
+      expect(notifyIdentityChanged).toHaveBeenCalledTimes(1);
+      expect(
+        jest.mocked(notifyIdentityChanged).mock.invocationCallOrder[0]
+      ).toBeGreaterThan(mockSaveServerConfig.mock.invocationCallOrder[0]);
     });
 
     test('Connect with Sign In handles successful login', async () => {

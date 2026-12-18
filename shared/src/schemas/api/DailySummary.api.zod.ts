@@ -7,6 +7,7 @@ import { dailyGoalsResponseSchema } from './DailyGoals.api.zod.ts';
 import { foodEntryResponseSchema } from './FoodEntries.api.zod.ts';
 import { exerciseSessionResponseSchema } from './ExerciseEntries.api.zod.ts';
 import { calorieRulesSchema } from '../database/UserCalorieRuleHistory.zod.ts';
+import { LACTATION_ENERGY_STATUSES } from '../../utils/lactationEnergy.ts';
 
 export const calorieBalanceSchema = z.object({
   eaten: z.number(),
@@ -165,6 +166,22 @@ export const dailySummaryResponseSchema = z.object({
   calorieInputs: calorieInputsSchema,
   adjustedGoals: adjustedGoalsSchema.nullable(),
   calorieCycling: calorieCyclingDaySchema.optional(),
+  // Extra calories while breastfeeding (#1929), when the setting is on. Never
+  // carries the baby's birth date.
+  breastfeeding: z
+    .object({
+      status: z.enum(LACTATION_ENERGY_STATUSES),
+      calculatedKcal: z.number(),
+      addedKcal: z.number(),
+      source: z.enum(['calculated', 'override']).nullable(),
+      stage: z.enum(['months0to6', 'months6to12', 'over12']).nullable(),
+    })
+    .optional(),
+  // Grams of each macro goal that came from exercise (#1955), omitted when
+  // there are none. Optional, so older clients ignore it.
+  exerciseMacroAdded: z
+    .object({ protein: z.number(), carbs: z.number(), fat: z.number() })
+    .optional(),
   supplementTotals: supplementTotalsSchema,
 });
 

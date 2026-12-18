@@ -9,9 +9,12 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import {
   addDays,
+  computeFoodHealthScore,
   getConversionFactor,
   prefillEntryTime,
+  toDisplayCarbs,
   todayInZone,
+  type CarbDisplayBasis,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import foodCoreService from '../../services/foodCoreService.js';
@@ -680,6 +683,7 @@ const NUTRIENT_FIELDS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
 ] as const;
 
 // Stored food_entries nutrients describe serving_size × serving_unit. Scaled
@@ -809,8 +813,13 @@ function projectCatalogFood(row: any) {
   // one recipe cannot crowd out the other foods in a list.
   const notePreview = truncateNote(compacted.notes);
   if (notePreview) compacted.notes = notePreview;
+  const healthScore = computeFoodHealthScore(row);
+  const hasHealthSignal =
+    healthScore.nutri_score !== null ||
+    Object.values(healthScore.warnings).some((list) => list.length > 0);
   return {
     ...compacted,
+    ...(hasHealthSignal ? { health_score: healthScore } : {}),
     variants: defaultVariant?.id
       ? [compactRecord(defaultVariant, VARIANT_DROP)]
       : [],
@@ -906,16 +915,43 @@ async function searchFoodInternal(
   return buildPaginatedResult(rows.map(projectFoodItem), totalCount, offset);
 }
 
+async function getUserCarbDisplayBasis(
+  userId: string
+): Promise<CarbDisplayBasis> {
+  try {
+    const prefs = await preferenceService.getUserPreferences(
+      actorUserIdFor(userId),
+      userId
+    );
+    if (
+      prefs?.carb_display_basis === 'excluding_fiber' ||
+      prefs?.show_net_carbs === true
+    ) {
+      return 'excluding_fiber';
+    }
+  } catch {
+    // Fall back to default 'total' when preferences are unavailable.
+  }
+  return 'total';
+}
+
 // One food in a search_food / list_frequent_foods reply.
 function formatFoodSearchItem(
   f: ReturnType<typeof projectFoodItem>,
-  days: number
+  days: number,
+  carbBasis: CarbDisplayBasis = 'total'
 ): string {
   const v = f.variants[0];
   let text = `**${f.name}**`;
   if (f.brand) text += ` (${f.brand})`;
   if (v) {
-    text += `\n  ${formatServing(v.serving_size, v.serving_unit)}: ${roundEnergy(v.calories)} kcal | P: ${roundNutrient(v.protein)}g | C: ${roundNutrient(v.carbs)}g | F: ${roundNutrient(v.fat)}g`;
+    const displayCarbs = toDisplayCarbs(
+      Number(v.carbs ?? 0),
+      Number(v.dietary_fiber ?? 0),
+      carbBasis
+    );
+    const carbPrefix = carbBasis === 'excluding_fiber' ? 'Net C' : 'C';
+    text += `\n  ${formatServing(v.serving_size, v.serving_unit)}: ${roundEnergy(v.calories)} kcal | P: ${roundNutrient(v.protein)}g | ${carbPrefix}: ${roundNutrient(displayCarbs)}g | F: ${roundNutrient(v.fat)}g`;
     if (v.source === 'ai_estimate') {
       text += ` | AI estimate${v.ai_confidence ? ` (${v.ai_confidence} confidence)` : ''}`;
     }
@@ -993,19 +1029,25 @@ export async function getNutritionalSummaryRows(
     startDate,
     endDate
   );
+  const carbBasis = await getUserCarbDisplayBasis(userId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return rows.map((row: any) => {
     const calories = Number(row.calories || 0);
     // Display rows for the MCP tools (callers only print them): day sums of
     // scaled entries carry float noise.
     const nutrient = (value: unknown) => roundNutrient(Number(value || 0));
+    const displayCarbs = toDisplayCarbs(
+      Number(row.carbs || 0),
+      Number(row.fiber || 0),
+      carbBasis
+    );
     return {
       entry_date: dayString(row.entry_date),
       calories: roundEnergy(
         energyUnit === 'kJ' ? convertEnergy(calories, 'kcal', 'kJ') : calories
       ),
       protein: nutrient(row.protein),
-      carbs: nutrient(row.carbs),
+      carbs: nutrient(displayCarbs),
       fat: nutrient(row.fat),
       saturated_fat: nutrient(row.saturated_fat),
       polyunsaturated_fat: nutrient(row.polyunsaturated_fat),
@@ -1176,6 +1218,11 @@ const foodUsageSchema = foodDateRangeSchema.merge(foodPaginationSchema).extend({
   food_id: z.string().min(1),
 });
 
+/** `HH:MM` or `HH:MM:SS` as a full `HH:MM:SS`, so equal times compare equal. */
+function fullTime(value: string): string {
+  return value.length === 5 ? `${value}:00` : value;
+}
+
 export function buildFoodTools(userId: string, tz: string) {
   return {
     sparky_manage_food: tool({
@@ -1187,7 +1234,7 @@ Actions:
 - list_meal_types() — lists the user's built-in and custom meal types with IDs, names, and sort order.
 - log_food(quantity, meal_type_id?|meal_type?, food_name?|food_id?, unit?, entry_date?, variant_id?) — use meal_type_id for custom meal types; the legacy meal_type fallback accepts "breakfast"|"lunch"|"dinner"|"snacks". meal_type_id takes precedence when both are supplied. Provide food_name or food_id (an internal food UUID, never a lookup result's External ID); unit defaults to the food's serving unit, entry_date defaults to today. Works only for foods already in the database (source='internal'). When no food has that exact name it logs nothing and lists up to 5 close matches with their food_id; ask the user which one they meant before logging one.
 - log_external_food(food_name, meal_type_id?|meal_type?, quantity?, unit?, entry_date?, external_id?, provider_type?, is_quick_food?) — PREFERRED way to log an external lookup_food_nutrition match (usda/openfoodfacts/...): the server re-fetches the provider result, saves it with full nutrition, and logs it in one call. food_name is searched again, so with provider_type "usda" quote such a name as described under lookup_food_nutrition. quantity is in servings and defaults to 1. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list.
-- create_food(food_name, calories, protein, carbs, fat, brand?, barcode?, notes?, serving_size?, serving_unit?, quantity?, unit?, meal_type_id?, meal_type?, entry_date?, is_quick_food?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, water_ml?, ...) — Run lookup_food_nutrition first, unless the user gave the values (for example from the label) or asked for an estimate of a home-made, restaurant or mixed meal. Use verified label/source values for custom foods, or an estimate only when the user explicitly requests one, and then set estimate_confidence (high|medium|low) so it is saved as an AI estimate; for external lookup matches use log_external_food instead. Set serving_unit (and serving_size; it defaults to 1 for serving, piece, slice, portion, unit, can, bottle, item, pack, packet, scoop and bar, to the count in a unit such as "250 ml", and to 100 otherwise, so give it for other countable units) to the serving the nutrients are for; quantity/unit is then only the amount logged, read like log_food when logging: no quantity logs one serving, no unit counts servings. Example, 380 kcal per piece and 2 eaten: {serving_size:1, serving_unit:"piece", quantity:2, unit:"piece"}. Without serving_unit, nutrients are per quantity × unit. Include meal_type_id (or legacy meal_type) + entry_date to also log the food in the same call. Include source-supported nutrients and omit unknown values; never replace unknown with zero. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list; it then requires meal_type_id (or meal_type) in the same call. Pass notes only when the user gave reference detail worth keeping on the food itself — how they order or prepare it, or a recipe; it is markdown, it is not a nutrition field, and you must never invent one. Returns food_id, variant_id (when the food has one) and, when logged, entry_id; with a barcode the user already has, that existing food is reused unchanged, the reply says so, and its IDs are returned.
+- create_food(food_name, calories, protein, carbs, fat, brand?, barcode?, notes?, serving_size?, serving_unit?, quantity?, unit?, meal_type_id?, meal_type?, entry_date?, is_quick_food?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, added_sugars?, water_ml?, ...) — Run lookup_food_nutrition first, unless the user gave the values (for example from the label) or asked for an estimate of a home-made, restaurant or mixed meal. Use verified label/source values for custom foods, or an estimate only when the user explicitly requests one, and then set estimate_confidence (high|medium|low) so it is saved as an AI estimate; for external lookup matches use log_external_food instead. Set serving_unit (and serving_size; it defaults to 1 for serving, piece, slice, portion, unit, can, bottle, item, pack, packet, scoop and bar, to the count in a unit such as "250 ml", and to 100 otherwise, so give it for other countable units) to the serving the nutrients are for; quantity/unit is then only the amount logged, read like log_food when logging: no quantity logs one serving, no unit counts servings. Example, 380 kcal per piece and 2 eaten: {serving_size:1, serving_unit:"piece", quantity:2, unit:"piece"}. Without serving_unit, nutrients are per quantity × unit. Include meal_type_id (or legacy meal_type) + entry_date to also log the food in the same call. Include source-supported nutrients and omit unknown values; never replace unknown with zero. Set is_quick_food:true ONLY when the user explicitly asks to quick-add the food or not save it to their food list; it then requires meal_type_id (or meal_type) in the same call. Pass notes only when the user gave reference detail worth keeping on the food itself — how they order or prepare it, or a recipe; it is markdown, it is not a nutrition field, and you must never invent one. Returns food_id, variant_id (when the food has one) and, when logged, entry_id; with a barcode the user already has, that existing food is reused unchanged, the reply says so, and its IDs are returned.
 - set_food_barcode(food_id, barcode) — updates product metadata only; it never changes variants or diary history.
 - update_food(food_id|food_name, new_name?, brand?) — renames a saved food or sets its brand. The food_id, variants and diary entries stay; past diary entries keep the name they were logged with. Owner-only.
 - search_meal(meal_name)
@@ -1195,8 +1242,8 @@ Actions:
 - list_diary(entry_date?) — the day's entries; for calories and macros eaten and left, use sparky_get_day_status
 - delete_entry(entry_id?|food_name?, entry_type?, entry_date?, meal_type?|meal_type_id?) — deletes one diary entry. Provide entry_id when you have it; otherwise food_name is resolved against the diary for entry_date (defaults to today), with meal_type narrowing when the same food appears in several meals. Ambiguous names return the candidates with their ids instead of deleting.
 - delete_food(food_id?|food_name?) — deletes food + variants from library; logged diary entries are preserved
-- update_entry(entry_id?|food_name?, entry_type?, entry_date?, quantity?, unit?, meal_type_id?, meal_type?) — changes quantity/unit and/or moves the entry to another meal type (meal_type/meal_type_id is the NEW meal). Provide entry_id when you have it; otherwise food_name is resolved against the diary for entry_date (defaults to today). Ambiguous names return the candidates with their ids instead of updating.
-- update_food_variant(food_id|variant_id, serving_size?, serving_unit?, calories?, protein?, carbs?, fat?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, water_ml?, ..., update_existing_entries?) — updates an existing food variant without deleting the food. Use this to add or change a drink's caffeine_mg, alcohol_g, or water_ml without recreating it. food_id (or variant_id) is mandatory: run search_food first and pass the resulting food_id. Do not call this with only nutrient fields — it cannot resolve a name. Defaults to leaving existing diary entries unchanged. With update_existing_entries=true, the active account's diary entries (any date) logged against the variant are overwritten from it: serving and nutrients, plus the parent food's name, brand and photos (diary-set photos are replaced; their files are deleted once nothing else uses them). Quantity is kept when the unit is unchanged; if the unit changes it is converted (g to oz) or, for units that do not convert (g to piece), the serving count is kept; an entry whose unit changes is left as it was when its quantity is unknown, or when the units do not convert and the old or new serving size is unknown. No undo.
+- update_entry(entry_id?|food_name?, entry_type?, entry_date?, quantity?, unit?, entry_time?, meal_type_id?, meal_type?) — changes quantity/unit, the time of day (entry_time, HH:MM) and/or moves the entry to another meal type (meal_type/meal_type_id is the NEW meal). Provide entry_id when you have it; otherwise food_name is resolved against the diary for entry_date (defaults to today). Ambiguous names return the candidates with their ids instead of updating.
+- update_food_variant(food_id|variant_id, serving_size?, serving_unit?, calories?, protein?, carbs?, fat?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, added_sugars?, water_ml?, ..., update_existing_entries?) — updates an existing food variant without deleting the food. Use this to add or change a drink's caffeine_mg, alcohol_g, or water_ml without recreating it. food_id (or variant_id) is mandatory: run search_food first and pass the resulting food_id. Do not call this with only nutrient fields — it cannot resolve a name. Defaults to leaving existing diary entries unchanged. With update_existing_entries=true, the active account's diary entries (any date) logged against the variant are overwritten from it: serving and nutrients, plus the parent food's name, brand and photos (diary-set photos are replaced; their files are deleted once nothing else uses them). Quantity is kept when the unit is unchanged; if the unit changes it is converted (g to oz) or, for units that do not convert (g to piece), the serving count is kept; an entry whose unit changes is left as it was when its quantity is unknown, or when the units do not convert and the old or new serving size is unknown. No undo.
 - copy_from_yesterday(target_date?, source_date?, meal_type_id?|meal_type?)
 - set_food_notes(food_id?|food_name?, notes) — Sets the markdown reference note on a saved food (how the user orders or prepares it, a recipe). Pass an empty string to clear it. It REPLACES the existing note, so when the user is adding to one, read the food first and send the merged text. Owner-only: it fails on someone else's shared or public food. Never write a note the user did not ask for.
 - save_as_meal_template(entry_date, meal_type_id?|meal_type?, meal_name, description?, notes?) — REQUIRES EXPLICIT action field. Saves diary entries for a given date and meal type as a reusable meal template. notes is an optional markdown reference note (e.g. a recipe) and is only set when the user supplied one.
@@ -1224,6 +1271,7 @@ Actions:
               args.entry_id &&
               (args.quantity !== undefined ||
                 args.unit ||
+                args.entry_time !== undefined ||
                 args.meal_type ||
                 args.meal_type_id)
             ) {
@@ -1430,6 +1478,7 @@ Actions:
           meal_type?: string;
           quantity?: number;
           unit?: string;
+          entry_time?: string;
         };
         const mealTypeRequiredActions = [
           'log_food',
@@ -1448,11 +1497,12 @@ Actions:
           args.action === 'update_entry' &&
           optionalMealFields.quantity === undefined &&
           optionalMealFields.unit === undefined &&
+          optionalMealFields.entry_time === undefined &&
           !optionalMealFields.meal_type_id &&
           !optionalMealFields.meal_type
         ) {
           return ERRORS.VALIDATION(
-            'update_entry requires quantity, unit, meal_type_id, or meal_type'
+            'update_entry requires quantity, unit, entry_time, meal_type_id, or meal_type'
           );
         }
         try {
@@ -1492,11 +1542,12 @@ Actions:
                 return `No food matching "${args.food_name}" was logged in the last ${days} days. Search again without used_only to see every matching food.`;
               }
               const title = `Food Search: "${args.food_name}" (${args.search_type}, sort: ${sort}${usedOnly ? ', logged foods only' : ''}; usage = last ${days} days)`;
+              const carbBasis = await getUserCarbDisplayBasis(userId);
               let text = formatList(
                 result.data,
                 title,
                 (f: ReturnType<typeof projectFoodItem>) =>
-                  formatFoodSearchItem(f, days),
+                  formatFoodSearchItem(f, days, carbBasis),
                 {
                   total_count: result.total_count,
                   has_more: result.has_more,
@@ -1536,11 +1587,12 @@ Actions:
                 result.totalCount,
                 offset
               );
+              const carbBasis = await getUserCarbDisplayBasis(userId);
               return formatList(
                 page.data,
                 `Most logged foods, last ${days} days`,
                 (f: ReturnType<typeof projectFoodItem>) =>
-                  formatFoodSearchItem(f, days),
+                  formatFoodSearchItem(f, days, carbBasis),
                 {
                   total_count: page.total_count,
                   has_more: page.has_more,
@@ -1717,8 +1769,16 @@ Actions:
                 if (f[PARTIAL_SERVING_DATA])
                   text +=
                     ' (from the search summary; the full record was unavailable, so log by weight)';
+                const carbBasis = await getUserCarbDisplayBasis(userId);
+                const displayCarbs = toDisplayCarbs(
+                  Number(v.carbs ?? 0),
+                  Number(v.dietary_fiber ?? 0),
+                  carbBasis
+                );
+                const carbLabel =
+                  carbBasis === 'excluding_fiber' ? 'Net Carbs' : 'Carbs';
                 text += `\n  Energy: ${roundEnergy(v.calories ?? v.energy ?? 0)} kcal`;
-                text += `\n  Macros: Protein: ${roundNutrient(v.protein)}g | Carbs: ${roundNutrient(v.carbs)}g | Fat: ${roundNutrient(v.fat)}g`;
+                text += `\n  Macros: Protein: ${roundNutrient(v.protein)}g | ${carbLabel}: ${roundNutrient(displayCarbs)}g | Fat: ${roundNutrient(v.fat)}g`;
                 if (
                   isSet(v.saturated_fat) ||
                   isSet(v.dietary_fiber) ||
@@ -2124,6 +2184,7 @@ Actions:
                 iron: toNutrientNumber(v.iron),
                 caffeine_mg: toNutrientNumber(v.caffeine_mg),
                 alcohol_g: toNutrientNumber(v.alcohol_g),
+                added_sugars: toNutrientNumber(v.added_sugars),
                 water_ml: toNutrientNumber(v.water_ml),
                 abv_percent: toNutrientNumber(v.abv_percent),
                 glycemic_index: v.glycemic_index || null,
@@ -2212,6 +2273,7 @@ Actions:
                     iron: toNutrientNumber(varOpt.iron),
                     caffeine_mg: toNutrientNumber(varOpt.caffeine_mg),
                     alcohol_g: toNutrientNumber(varOpt.alcohol_g),
+                    added_sugars: toNutrientNumber(varOpt.added_sugars),
                     water_ml: toNutrientNumber(varOpt.water_ml),
                     abv_percent: toNutrientNumber(varOpt.abv_percent),
                     glycemic_index: varOpt.glycemic_index || null,
@@ -2435,6 +2497,7 @@ Actions:
                 iron: args.iron ?? null,
                 caffeine_mg: args.caffeine_mg ?? null,
                 alcohol_g: args.alcohol_g ?? null,
+                added_sugars: args.added_sugars ?? null,
                 water_ml: args.water_ml ?? null,
                 glycemic_index: args.gi || null,
                 // Not `|| null`: that quirk is for numerics, and it would turn
@@ -3033,9 +3096,18 @@ Actions:
                         : {}),
                       quantity: entryQuantity,
                       unit: entryUnit,
+                      ...(args.entry_time !== undefined
+                        ? { entry_time: args.entry_time }
+                        : {}),
                       ...mealTypeUpdate,
                     },
-                    { preserveSnapshot: true }
+                    {
+                      preserveSnapshot: true,
+                      ...(args.entry_time !== undefined ||
+                      mealType !== undefined
+                        ? { syncParentMeal: true }
+                        : {}),
+                    }
                   );
                 } else {
                   // Lightweight parent read (no components) to decide whether
@@ -3061,8 +3133,36 @@ Actions:
                     mealType.id !== existingMeta.meal_type_id;
 
                   if (!quantityChanged && !unitChanged) {
-                    // No effective quantity/unit change: either a metadata-only
-                    // category move, or a genuine no-op.
+                    // No effective quantity/unit change: metadata-only edits
+                    // (category and/or time of day), or a genuine no-op.
+                    const timeChanged =
+                      args.entry_time !== undefined &&
+                      fullTime(args.entry_time) !==
+                        fullTime(existingMeta.entry_time ?? '');
+                    if (!mealTypeChanged && !timeChanged) {
+                      return formatConfirmation(
+                        'Entry already has the requested values.'
+                      );
+                    }
+                    const done: string[] = [];
+                    if (
+                      mealTypeChanged &&
+                      timeChanged &&
+                      mealType &&
+                      args.entry_time !== undefined
+                    ) {
+                      // Both fields in one transaction, so a failure leaves
+                      // neither changed.
+                      await foodEntryService.updateFoodEntryMealMetadata(
+                        userId,
+                        actorUserIdFor(userId),
+                        entryId,
+                        { mealTypeId: mealType.id, entryTime: args.entry_time }
+                      );
+                      return formatConfirmation(
+                        `Entry updated: meal type to ${mealType.name}, time to ${args.entry_time.slice(0, 5)}.`
+                      );
+                    }
                     if (mealTypeChanged) {
                       if (!mealType) {
                         return ERRORS.VALIDATION(
@@ -3075,12 +3175,19 @@ Actions:
                         entryId,
                         mealType.id
                       );
-                      return formatConfirmation(
-                        `Entry updated: meal type to ${mealType.name}.`
+                      done.push(`meal type to ${mealType.name}`);
+                    }
+                    if (timeChanged && args.entry_time !== undefined) {
+                      await foodEntryService.setFoodEntryMealTime(
+                        userId,
+                        actorUserIdFor(userId),
+                        entryId,
+                        args.entry_time
                       );
+                      done.push(`time to ${args.entry_time.slice(0, 5)}`);
                     }
                     return formatConfirmation(
-                      'Entry already has the requested values.'
+                      `Entry updated: ${done.join(', ')}.`
                     );
                   }
 
@@ -3104,6 +3211,9 @@ Actions:
                       entry_date: dayString(existing.entry_date),
                       quantity: args.quantity ?? existing.quantity,
                       unit: args.unit ?? existing.unit,
+                      ...(args.entry_time !== undefined
+                        ? { entry_time: args.entry_time }
+                        : {}),
                       ...mealTypeUpdate,
                       foods: existing.foods,
                     }
@@ -3122,8 +3232,16 @@ Actions:
                 quantityChanged ? `quantity to ${entryQuantity}` : '',
                 unitChanged ? `unit to ${entryUnit}` : '',
                 mealTypeChanged ? `meal type to ${mealType?.name}` : '',
+                args.entry_time !== undefined
+                  ? `time to ${args.entry_time.slice(0, 5)}`
+                  : '',
               ].filter(Boolean);
-              if (quantityChanged && unitChanged && !mealTypeChanged) {
+              if (
+                quantityChanged &&
+                unitChanged &&
+                !mealTypeChanged &&
+                args.entry_time === undefined
+              ) {
                 return formatConfirmation(
                   `Entry updated to ${entryQuantity} ${entryUnit}.`
                 );
@@ -3321,6 +3439,7 @@ Actions:
                 iron: 'iron',
                 caffeine_mg: 'caffeine_mg',
                 alcohol_g: 'alcohol_g',
+                added_sugars: 'added_sugars',
                 water_ml: 'water_ml',
                 gi: 'glycemic_index',
               };
@@ -3687,19 +3806,36 @@ Actions:
             const rightKey = `${right.entry.entry_date ?? ''}|${right.entry.entry_time ?? ''}|${right.entry.id ?? ''}`;
             return leftKey.localeCompare(rightKey);
           });
+          const carbBasis = await getUserCarbDisplayBasis(userId);
+          const adjustEntryCarbs = (entry: Record<string, unknown>) => {
+            if (carbBasis !== 'excluding_fiber') return entry;
+            return {
+              ...entry,
+              carbs: toDisplayCarbs(
+                Number(entry.carbs ?? 0),
+                Number(entry.dietary_fiber ?? 0),
+                'excluding_fiber'
+              ),
+            };
+          };
           const page = ordered.slice(offset, offset + limit);
           const hasMore = offset + page.length < ordered.length;
           const data = {
             start_date: startDate,
             end_date: endDate,
+            carb_display_basis: carbBasis,
             food_entries: page
               .filter((item) => item.kind === 'food')
               .map((item) =>
-                projectFoodDiaryEntry(item.entry, DIARY_ENTRY_DROP)
+                adjustEntryCarbs(
+                  projectFoodDiaryEntry(item.entry, DIARY_ENTRY_DROP)
+                )
               ),
             meal_entries: page
               .filter((item) => item.kind === 'meal')
-              .map((item) => compactRecord(item.entry, DIARY_MEAL_DROP)),
+              .map((item) =>
+                adjustEntryCarbs(compactRecord(item.entry, DIARY_MEAL_DROP))
+              ),
             total_count: ordered.length,
             has_more: hasMore,
             next_offset: hasMore ? offset + page.length : null,

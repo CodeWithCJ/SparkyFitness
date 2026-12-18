@@ -22,6 +22,7 @@ export interface CreateWaterContainerData {
   linked_food_id?: string | null;
   linked_variant_id?: string | null;
   linked_meal_type_id?: string | null;
+  linked_meal_id?: string | null;
   linked_quantity?: number | null;
   is_quick_add?: boolean;
   sort_order?: number;
@@ -37,6 +38,7 @@ export interface UpdateWaterContainerData {
   linked_food_id?: string | null;
   linked_variant_id?: string | null;
   linked_meal_type_id?: string | null;
+  linked_meal_id?: string | null;
   linked_quantity?: number | null;
   is_quick_add?: boolean;
   sort_order?: number;
@@ -57,6 +59,7 @@ async function createWaterContainer(
     linked_variant_id,
     linked_meal_type_id,
     linked_quantity,
+    linked_meal_id,
     is_quick_add = false,
     sort_order = 0,
   } = containerData;
@@ -81,10 +84,10 @@ async function createWaterContainer(
       `INSERT INTO user_water_containers (
          user_id, name, volume, unit, is_primary, servings_per_container,
          hydration_factor, linked_food_id, linked_variant_id, linked_meal_type_id,
-         is_quick_add, sort_order, linked_quantity
+         is_quick_add, sort_order, linked_quantity, linked_meal_id
        )
        VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 1.000), $8, $9, $10, $11, $12,
-               COALESCE($13, 1)) RETURNING *`,
+               COALESCE($13, 1), $14) RETURNING *`,
       [
         userId,
         name,
@@ -99,6 +102,7 @@ async function createWaterContainer(
         is_quick_add,
         sort_order,
         linked_quantity ?? null,
+        linked_meal_id ?? null,
       ]
     );
     await client.query('COMMIT');
@@ -123,11 +127,14 @@ async function getWaterContainersByUserId(
          fv.serving_size AS linked_variant_serving_size,
          fv.serving_unit AS linked_variant_serving_unit,
          fv.water_ml AS linked_variant_water_ml,
-         mt.name AS linked_meal_type_name
+         mt.name AS linked_meal_type_name,
+         m.name AS linked_meal_name,
+         m.serving_unit AS linked_meal_serving_unit
        FROM user_water_containers c
        LEFT JOIN foods f ON c.linked_food_id = f.id
        LEFT JOIN food_variants fv ON c.linked_variant_id = fv.id
        LEFT JOIN meal_types mt ON c.linked_meal_type_id = mt.id
+       LEFT JOIN meals m ON c.linked_meal_id = m.id
        WHERE c.user_id = $1
        ORDER BY c.sort_order ASC, c.created_at ASC`,
       [userId]
@@ -153,6 +160,7 @@ async function updateWaterContainer(
   const linkedFoodIdPresent = 'linked_food_id' in updateData;
   const linkedVariantIdPresent = 'linked_variant_id' in updateData;
   const linkedMealTypeIdPresent = 'linked_meal_type_id' in updateData;
+  const linkedMealIdPresent = 'linked_meal_id' in updateData;
 
   const client = await getClient(userId);
   try {
@@ -167,10 +175,11 @@ async function updateWaterContainer(
       is_primary === true ||
       is_quick_add === true ||
       volume !== undefined ||
-      linkedFoodIdPresent
+      linkedFoodIdPresent ||
+      linkedMealIdPresent
     ) {
       const current = await client.query(
-        'SELECT is_primary, is_quick_add, volume, linked_food_id FROM user_water_containers WHERE id = $1 AND user_id = $2',
+        'SELECT is_primary, is_quick_add, volume, linked_food_id, linked_meal_id FROM user_water_containers WHERE id = $1 AND user_id = $2',
         [id, userId]
       );
       const currentRow = current.rows[0];
@@ -195,6 +204,12 @@ async function updateWaterContainer(
         const willBeLinked = linkedFoodIdPresent
           ? Boolean(updateData.linked_food_id)
           : Boolean(currentRow.linked_food_id);
+        const willBeMealLinked = linkedMealIdPresent
+          ? Boolean(updateData.linked_meal_id)
+          : Boolean(currentRow.linked_meal_id);
+        if (willBeLinked && willBeMealLinked) {
+          throw conflictError('A drink links to a food or a meal, not both.');
+        }
         if (Number(willBeVolume) === 0 && !willBeLinked) {
           throw conflictError(
             'Volume must be greater than 0 unless the container is linked to a food.'
@@ -217,6 +232,7 @@ async function updateWaterContainer(
         is_quick_add = COALESCE($15, is_quick_add),
         sort_order = COALESCE($16, sort_order),
         linked_quantity = COALESCE($17, linked_quantity),
+        linked_meal_id = CASE WHEN $18 THEN $19 ELSE linked_meal_id END,
         updated_at = now()
        WHERE id = $6 AND user_id = $7
        RETURNING *`,
@@ -238,6 +254,8 @@ async function updateWaterContainer(
         is_quick_add,
         sort_order,
         updateData.linked_quantity ?? null,
+        linkedMealIdPresent,
+        updateData.linked_meal_id ?? null,
       ]
     );
 
@@ -328,11 +346,14 @@ async function getPrimaryWaterContainerByUserId(
          fv.serving_size AS linked_variant_serving_size,
          fv.serving_unit AS linked_variant_serving_unit,
          fv.water_ml AS linked_variant_water_ml,
-         mt.name AS linked_meal_type_name
+         mt.name AS linked_meal_type_name,
+         m.name AS linked_meal_name,
+         m.serving_unit AS linked_meal_serving_unit
        FROM user_water_containers c
        LEFT JOIN foods f ON c.linked_food_id = f.id
        LEFT JOIN food_variants fv ON c.linked_variant_id = fv.id
        LEFT JOIN meal_types mt ON c.linked_meal_type_id = mt.id
+       LEFT JOIN meals m ON c.linked_meal_id = m.id
        WHERE c.user_id = $1 AND c.is_primary = TRUE AND (c.is_quick_add IS FALSE OR c.is_quick_add IS NULL)`,
       [userId]
     );
@@ -355,11 +376,14 @@ async function getWaterContainerById(
          fv.serving_size AS linked_variant_serving_size,
          fv.serving_unit AS linked_variant_serving_unit,
          fv.water_ml AS linked_variant_water_ml,
-         mt.name AS linked_meal_type_name
+         mt.name AS linked_meal_type_name,
+         m.name AS linked_meal_name,
+         m.serving_unit AS linked_meal_serving_unit
        FROM user_water_containers c
        LEFT JOIN foods f ON c.linked_food_id = f.id
        LEFT JOIN food_variants fv ON c.linked_variant_id = fv.id
        LEFT JOIN meal_types mt ON c.linked_meal_type_id = mt.id
+       LEFT JOIN meals m ON c.linked_meal_id = m.id
        WHERE c.id = $1`,
       [id]
     );
@@ -369,10 +393,17 @@ async function getWaterContainerById(
   }
 }
 
+const MAX_WATER_CONTAINERS_REORDER = 500;
+
 async function reorderWaterContainers(
   userId: string,
   containerIds: number[]
 ): Promise<void> {
+  if (containerIds.length > MAX_WATER_CONTAINERS_REORDER) {
+    throw conflictError(
+      `Cannot reorder more than ${MAX_WATER_CONTAINERS_REORDER} containers at once.`
+    );
+  }
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');

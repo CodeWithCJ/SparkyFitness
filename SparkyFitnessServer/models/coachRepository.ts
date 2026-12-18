@@ -1,7 +1,12 @@
 import { getClient } from '../db/poolManager.js';
 import { DAILY_MOOD_VALUE_SQL } from './moodRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
-import { workoutEntryPredicateSql } from '../utils/exerciseLoadSql.js';
+import {
+  countedSessionHavingSql,
+  countedSessionsSql,
+  workoutEntryPredicateSql,
+  workoutSessionKeySql,
+} from '../utils/exerciseLoadSql.js';
 
 // Aggregate queries backing the chatbot coach tools (sparky_get_health_summary,
 // sparky_analyze_trends, sparky_get_30day_trends, sparky_detect_patterns,
@@ -43,8 +48,10 @@ async function getExerciseAggregates(
   try {
     const result = await client.query(
       `SELECT
-        COALESCE(SUM(calories_burned), 0)::numeric AS total_calories_burned,
-        (COUNT(*) FILTER (WHERE ${workoutEntryPredicateSql()}))::int AS workout_count
+        COALESCE(SUM(COALESCE(calories_applied, calories_burned)), 0)::numeric AS total_calories_burned,
+        (SELECT COUNT(*) FROM (${countedSessionsSql(
+          'e.user_id = $1 AND e.entry_date >= $2 AND e.entry_date <= $3'
+        )}) sessions)::int AS workout_count
        FROM exercise_entries
        WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3`,
       [userId, startDate, endDate]
@@ -161,10 +168,13 @@ async function get30DayExerciseAggregates(userId: string, endDate: string) {
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT
-        (COUNT(*) FILTER (WHERE ${workoutEntryPredicateSql()}))::int AS total_workouts,
-        (COUNT(DISTINCT entry_date) FILTER (WHERE ${workoutEntryPredicateSql()}))::int AS active_days,
-        COALESCE(SUM(calories_burned), 0)::numeric AS total_calories_burned
+      `WITH sessions AS (${countedSessionsSql(
+        "e.user_id = $1 AND e.entry_date > ($2::date - INTERVAL '30 days') AND e.entry_date <= $2::date"
+      )})
+       SELECT
+        (SELECT COUNT(*) FROM sessions)::int AS total_workouts,
+        (SELECT COUNT(DISTINCT entry_date) FROM sessions)::int AS active_days,
+        COALESCE(SUM(COALESCE(calories_applied, calories_burned)), 0)::numeric AS total_calories_burned
        FROM exercise_entries
        WHERE user_id = $1 AND entry_date > ($2::date - INTERVAL '30 days') AND entry_date <= $2::date`,
       [userId, endDate]
@@ -317,8 +327,57 @@ async function getFrequentHighProteinFoods(userId: string) {
   }
 }
 
+export interface HeartVitalsAggregates {
+  avg_resting_heart_rate: string | number | null;
+  avg_hrv: string | number | null;
+  avg_workout_heart_rate: string | number | null;
+}
+
+// Resting heart rate and overnight HRV from each day's main sleep (one night
+// per day, so a nap or a second source does not skew the average), with check-in
+// resting heart rate as the fallback for resting HR, and average heart rate
+// across logged workouts. Any value is null when nothing was recorded.
+async function getHeartVitalsInRange(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<HeartVitalsAggregates> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `WITH main_sleep AS (
+         SELECT DISTINCT ON (entry_date) entry_date, resting_heart_rate, avg_overnight_hrv
+         FROM sleep_entries
+         WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3
+         ORDER BY ${MAIN_SLEEP_ORDER_SQL}
+       )
+       SELECT
+         COALESCE(
+           (SELECT AVG(resting_heart_rate) FROM main_sleep WHERE resting_heart_rate > 0),
+           (SELECT AVG(resting_heart_rate) FROM check_in_measurements
+             WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3
+               AND resting_heart_rate > 0)
+         )::numeric AS avg_resting_heart_rate,
+         (SELECT AVG(avg_overnight_hrv) FROM main_sleep WHERE avg_overnight_hrv > 0)::numeric AS avg_hrv,
+         (SELECT AVG(session_hr) FROM (
+            SELECT AVG(e.avg_heart_rate) FILTER (WHERE e.avg_heart_rate > 0) AS session_hr
+            FROM public.exercise_entries e
+            WHERE e.user_id = $1 AND e.entry_date >= $2 AND e.entry_date <= $3
+              AND ${workoutEntryPredicateSql('e')}
+            GROUP BY ${workoutSessionKeySql('e')}
+            HAVING ${countedSessionHavingSql('e')}
+          ) sessions)::numeric AS avg_workout_heart_rate`,
+      [userId, startDate, endDate]
+    );
+    return result.rows[0];
+  } finally {
+    client.release();
+  }
+}
+
 export {
   getNutritionAggregates,
+  getHeartVitalsInRange,
   getExerciseAggregates,
   getLatestWeightInRange,
   getWaterIntakeTotal,
@@ -334,6 +393,7 @@ export {
 };
 export default {
   getNutritionAggregates,
+  getHeartVitalsInRange,
   getExerciseAggregates,
   getLatestWeightInRange,
   getWaterIntakeTotal,

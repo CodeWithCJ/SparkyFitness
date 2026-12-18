@@ -73,7 +73,8 @@
       "notes": "備註",
       "delete": "刪除藥物",
       "logged": "已記錄",
-      "today": "今天"
+      "today": "今天",
+      "importedFromAppleHealth": "從 Apple Health 匯入。同步為單向：在此變更不會更新回 Apple Health。"
     },
     "schedule": {
       "newTitle": "新計劃",
@@ -162,7 +163,8 @@
       "title": "藥物",
       "viewAll": "檢視全部",
       "viewAllA11y": "檢視所有藥物",
-      "medicationA11y": "{{name}}{{summary}}"
+      "medicationA11y": "{{name}}{{summary}}",
+      "fromAppleHealth": "Apple Health"
     },
     "types": {
       "daily": "每天",
@@ -919,7 +921,32 @@
     "healthActivityTypeHintHealthConnect": "當您的運動寫入 Health Connect 時使用。",
     "healthActivityTypeCommon": "常用",
     "healthActivityTypeAll": "所有活動",
-    "healthActivityTypeSearch": "搜尋活動"
+    "healthActivityTypeSearch": "搜尋活動",
+    "addOtherSide": "新增另一側",
+    "sideBoth": "兩側",
+    "sideLeft": "左側",
+    "sideLeftShort": "左",
+    "sideRight": "右側",
+    "sideRightShort": "右",
+    "watchFinishConflictTitle": "手錶完成需要檢視",
+    "watchFinishConflictStatusInProgress": "進行中",
+    "watchFinishConflictFallbackName": "運動",
+    "watchFinishConflictMessage": "手錶嘗試完成 {{name}} 之後，此運動已有變更（{{status}}，{{completed}}/{{total}} 組，版本 {{revision}}）。仍要完成嗎？",
+    "watchFinishConflictMessageNoRevision": "手錶嘗試完成 {{name}} 之後，此運動已有變更（{{status}}，{{completed}}/{{total}} 組）。仍要完成嗎？",
+    "watchFinishConflictFinishedMessage": "{{name}} 已在另一部裝置完成（{{completed}}/{{total}} 組，版本 {{revision}}）。",
+    "watchFinishConflictFinishedMessageNoRevision": "{{name}} 已在另一部裝置完成（{{completed}}/{{total}} 組）。",
+    "watchFinishConflictActionFinish": "完成運動",
+    "watchFinishConflictActionDismiss": "略過",
+    "watchFinishConflictActionLater": "稍後",
+    "shareExercisePublicly": "公開分享此動作",
+    "categoryMobility": "活動度",
+    "loadConvention": {
+      "label": "訓練量計法",
+      "total": "總負荷",
+      "per_hand": "每隻手重量",
+      "per_side": "每邊次數"
+    },
+    "keepOnPhone": "保留在此手機"
   },
   "healthMetrics": {
     "basalBodyTemperature": "基礎體溫",
@@ -988,7 +1015,8 @@
     "overnightBodyTemperature": "夜間體溫",
     "toothbrushing": "刷牙",
     "exercise": "運動",
-    "waistCircumference": "腰圍"
+    "waistCircumference": "腰圍",
+    "medications": "藥物"
   },
   "settings": {
     "app": "應用設定",
@@ -1083,6 +1111,24 @@
       "subtitle": "用於血糖圖表。",
       "saveFailed": "無法儲存血糖單位。",
       "loadFailed": "無法載入偏好設定。點一下重試。"
+    },
+    "weightTrendSmoothing": {
+      "title": "體重趨勢平滑",
+      "subtitle": "圖表上的體重趨勢線與目標日期如何平滑。卡路里目標不受影響。",
+      "sma": "7 天平均",
+      "ema": "指數",
+      "strengthTitle": "平滑強度",
+      "strengthSubtitle": "比例越高，對新量測反應越快；比例越低，越能隱藏每日的波動。",
+      "strengthValue": "每日新資料佔 {{percent}}%",
+      "saveFailed": "無法儲存體重趨勢平滑設定。",
+      "loadFailed": "無法載入偏好設定。點選以重試。"
+    },
+    "screenOrientation": {
+      "title": "螢幕方向",
+      "subtitle": "自動依您手機的握持方式。",
+      "auto": "自動",
+      "portrait": "直向",
+      "landscape": "橫向"
     }
   },
   "languageSettings": {
@@ -1187,7 +1233,8 @@
       "oralCare": "刷牙提醒",
       "mindfulness": "冥想計時器",
       "challenges": "挑戰",
-      "coaches": "教練"
+      "coaches": "教練",
+      "immunizations": "疫苗提醒"
     },
     "actions": {
       "completeSet": "完成該組",
@@ -1195,7 +1242,12 @@
       "skip": "跳過",
       "logAllAsTaken": "全部標記為已服用",
       "skipAll": "全部跳過",
-      "remindInMinutes": "{{minutes}} 分鐘後提醒"
+      "remindInMinutes": "{{minutes}} 分鐘後提醒",
+      "logWater": "記錄水分",
+      "logBrushing": "記錄刷牙",
+      "openCheckin": "檢視",
+      "endFast": "結束斷食",
+      "openCoach": "開啟教練"
     },
     "permission": {
       "notificationsOff": "通知已關閉",
@@ -1251,6 +1303,11 @@
       "bodyWithOwn": "{{leader}} 以 {{total}} 領先。您排第 {{rank}}，共 {{ownTotal}}。本週今晚結束。",
       "bodyYouLead": "您以 {{total}} 領先。本週今晚結束。",
       "title": "{{name}}：本週誰領先"
+    },
+    "immunization": {
+      "title": "疫苗到期",
+      "dueToday": "{{name}} 今日到期。",
+      "dueSoon_other": "{{name}} 尚餘 {{count}} 天到期。"
     }
   },
   "activeWorkout": {
@@ -1525,7 +1582,11 @@
         "fill": "上次 {{value}}",
         "fillLabel": "用 {{value}} 填第 {{setNumber}} 組",
         "planReps_other": "計畫 {{count}} 次",
-        "logSet": "記錄本組"
+        "logSet": "記錄本組",
+        "start": "開始",
+        "started": "已開始",
+        "startSet": "開始第 {{setNumber}} 組",
+        "setStarted": "第 {{setNumber}} 組已開始"
       },
       "plates": {
         "perSide": "每邊：",
@@ -1639,7 +1700,7 @@
       },
       "settings": {
         "title": "運動設定",
-        "askEffortSubtitle": "在這裡與手錶記錄本組後都會顯示努力程度表（與手錶設定為同一開關）。休息仍在記錄本組時開始。指標欄在組別表格中選擇。",
+        "askEffortSubtitle": "當一組尚未記錄努力程度時，點選「記錄本組」後會在此處與手錶彈出努力程度表（與「手錶設定」中同一個設定）。您也可在「記錄本組」旁直接輸入。休息時間仍從點選「記錄本組」開始計算。指標欄於組別表格中選擇。",
         "restTimer": "休息計時",
         "restTimerSubtitle": "預設長度。休息列上有 ±15 秒按鈕。",
         "restShorter": "縮短預設休息",
@@ -1654,7 +1715,9 @@
         "holdLog": "歸零時記錄",
         "previousValues": "上次數值",
         "previousValuesSubtitle": "表格每一列僅顯示一次。",
-        "footnote": "一屏一個動作。頂部的橫條用來切換動作。"
+        "footnote": "一屏一個動作。頂部的橫條用來切換動作。",
+        "celebrateRecords": "慶祝新紀錄",
+        "celebrateRecordsSubtitle": "當記錄的一組打破您最佳成績時，會顯示全螢幕新紀錄卡。關閉後紀錄仍會儲存，也會在運動總結顯示。"
       }
     }
   },
@@ -1794,7 +1857,11 @@
       "challenges": "挑戰",
       "challengesSubtitle": "與朋友家人一起玩群組排行榜",
       "bloodPressure": "血壓",
-      "bloodPressureSubtitle": "讀數、平均值與趨勢"
+      "bloodPressureSubtitle": "讀數、平均值與趨勢",
+      "immunizations": "疫苗接種",
+      "immunizationsSubtitle": "您接種過的疫苗與下次到期時間",
+      "workoutSplits": "運動課程",
+      "workoutSplitsSubtitle": "現成分拆，例如全身、上／下肢與推／拉／腿"
     },
     "sleep": "睡眠",
     "healthTrendsSettings": "健康趨勢",
@@ -1858,7 +1925,13 @@
     "labReportImport": "匯入報告",
     "bloodPressure": "血壓",
     "bloodPressureAdd": "新增讀數",
-    "bloodPressureEdit": "編輯讀數"
+    "bloodPressureEdit": "編輯讀數",
+    "immunizations": "疫苗接種",
+    "immunizationAdd": "新增疫苗紀錄",
+    "immunizationEdit": "編輯疫苗紀錄",
+    "immunizationImport": "匯入紀錄",
+    "dailyScores": "每日分數",
+    "workoutSplits": "運動課程"
   },
   "healthCategories": {
     "Common": "常用",
@@ -1874,7 +1947,8 @@
     "Apple": "Apple",
     "unknown": "其他",
     "Hygiene": "個人衛生",
-    "Exercise": "運動"
+    "Exercise": "運動",
+    "Medications": "藥物"
   },
   "healthSync": {
     "appleHealth": "Apple 健康",
@@ -1907,7 +1981,8 @@
       "permissionErrorTitle": "許可權錯誤",
       "permissionErrorMessage": "請求健康許可權時發生意外錯誤：{{error}}"
     },
-    "appleDetail": "SparkyFitness 會透過 Apple Health（HealthKit）讀取您於下方選取嘅健康資料。若已開啟同步功能，資料僅會在您嘅裝置同自建嘅 SparkyFitness 伺服器之間同步（手動或背景同步）。\n\n前往 「設定」 → 「健康」 → 「資料存取與裝置」 → 「SparkyFitnessMobile」 管理或移除存取權限"
+    "appleDetail": "SparkyFitness 會透過 Apple Health（HealthKit）讀取您於下方選取嘅健康資料。若已開啟同步功能，資料僅會在您嘅裝置同自建嘅 SparkyFitness 伺服器之間同步（手動或背景同步）。\n\n前往 「設定」 → 「健康」 → 「資料存取與裝置」 → 「SparkyFitnessMobile」 管理或移除存取權限",
+    "serverUpdateRequired": "請更新您的伺服器"
   },
   "auth": {
     "frontendUrl": "前端 URL",
@@ -2322,7 +2397,9 @@
       "chartHintCustomHandle": "點選長條查看當天。拖曳長條頂端的把手即可修改。"
     },
     "adaptiveFallbackActivityLevel": "在自適應累積滿 {{days}} 天飲食紀錄之前，您的基準值是 BMR × 此活動等級，之後才套用目標模式；您的運動不會另外加上去。請選擇一個已納入您運動量的等級。",
-    "adaptiveFallbackActivitySeparated": "在自適應累積滿 {{days}} 天飲食紀錄之前，您的基準值是 BMR × 此活動等級，之後才套用目標模式。此等級只描述步數與運動以外的活動，因為這兩項會另外計算。"
+    "adaptiveFallbackActivitySeparated": "在自適應累積滿 {{days}} 天飲食紀錄之前，您的基準值是 BMR × 此活動等級，之後才套用目標模式。此等級只描述步數與運動以外的活動，因為這兩項會另外計算。",
+    "autoUpdateMacrosWithWeighIn": "量體重後自動更新 g/kg 營養目標",
+    "autoUpdateMacrosWithWeighInHint": "每次記錄或同步新體重，即自動重算以體重（g/kg）計算的營養目標。克數與百分比目標不變。變更自今日起生效；先前日期保留原本設定。"
   },
   "dashboardSettings": {
     "updateFailed": "更新設定失敗。",
@@ -2376,7 +2453,9 @@
     "oralCare": "口腔護理",
     "oralCareSubtitle": "顯示刷牙對比目標與連續紀錄",
     "challenges": "挑戰",
-    "challengesSubtitle": "顯示您在所參加挑戰中的排名"
+    "challengesSubtitle": "顯示您在所參加挑戰中的排名",
+    "dailyScores": "每日分數",
+    "dailyScoresSubtitle": "對比您自己的紀錄，顯示恢復、負荷與睡眠分數"
   },
   "diarySettings": {
     "updateFailed": "更新設定失敗。",
@@ -2387,7 +2466,9 @@
     "summary": "日記摘要",
     "summarySubtitle": "顯示卡路里和巨量營養素",
     "customNutrientDisplay": "自定義營養素顯示",
-    "limitDescription_other": "此處最多可顯示 {{count}} 種自定義營養素。"
+    "limitDescription_other": "此處最多可顯示 {{count}} 種自定義營養素。",
+    "liveDailyTotals": "即時每日總計",
+    "liveDailyTotalsSubtitle": "新增或編輯食物時，即時顯示每日卡路里與三大營養素總計"
   },
   "about": {
     "title": "關於",
@@ -2457,7 +2538,10 @@
     "oralCareAddReminder": "新增提醒",
     "challengeWeek": "每週領先",
     "challengeWeekSubtitle": "每個挑戰週的最後一晚：通知您所參加的每週挑戰誰領先",
-    "challenges": "挑戰"
+    "challenges": "挑戰",
+    "immunizations": "疫苗",
+    "immunizationReminders": "疫苗提醒",
+    "immunizationRemindersSubtitle": "疫苗到期前一週與當天皆有提醒"
   },
   "workoutSettings": {
     "title": "訓練設定",
@@ -2493,7 +2577,10 @@
     "focusMedia": "動作照片",
     "focusMediaSubtitle": "以大型圖片或小縮圖顯示動作照片。運動途中均可更改。",
     "focusMediaLarge": "大",
-    "focusMediaSmall": "小"
+    "focusMediaSmall": "小",
+    "variationSuggestions": "變化建議",
+    "variationSuggestionsSubtitle": "建議替換一個您最近幾次運動都做過的動作。",
+    "variationSuggestionsAccessibility": "變化建議"
   },
   "restPeriod": {
     "title": "休息時間",
@@ -2759,7 +2846,8 @@
     "failedDelete": "刪除禁食失敗",
     "title": "禁食歷史",
     "hint": "點選編輯 · 向左滑動刪除",
-    "empty": "暫無過去的禁食記錄。"
+    "empty": "暫無過去的禁食記錄。",
+    "addPast": "新增過去的斷食"
   },
   "fastingEdit": {
     "fastEnded": "禁食已結束",
@@ -2782,7 +2870,13 @@
     "saving": "儲存中...",
     "saveChanges": "儲存更改",
     "deleting": "刪除中...",
-    "deleteAction": "刪除禁食"
+    "deleteAction": "刪除禁食",
+    "addPastTitle": "新增一次過去的斷食",
+    "addPastAction": "新增斷食",
+    "pastFastAdded": "已新增過去的斷食",
+    "pastFastOverlaps": "此時段與另一次斷食重疊",
+    "pastFastOverlapsHint": "變更時間，使兩次斷食不重疊。",
+    "failedAdd": "新增斷食失敗"
   },
   "privacyPolicy": {
     "title": "隱私政策",
@@ -3417,7 +3511,9 @@
     "cycling": {
       "highDay": "高熱量日 +{{amount}} {{unit}}",
       "lowDay": "低熱量日 −{{amount}} {{unit}}"
-    }
+    },
+    "hideFullBreakdown": "收起完整營養素細分",
+    "showFullBreakdown": "顯示完整營養素細分"
   },
   "dateRange": {
     "removeTitle": "選擇要移除的日期範圍",
@@ -3503,7 +3599,14 @@
     "sodiumShort": "鈉",
     "saltShort": "鹽",
     "sodiumOption": "鈉（毫克）",
-    "saltOption": "鹽（克）"
+    "saltOption": "鹽（克）",
+    "saveOnlyThisServing": "僅改「{{unitLabel}}」",
+    "saveOnlyThisServingDesc": "僅更新此份量，並將其與配對的份量分開。",
+    "saveAllPairedServings": "全部配對份量",
+    "saveAllPairedServingsDesc": "「{{unitLabel}}」與其配對的份量一併更新。",
+    "saveAsNewServingDesc": "現有份量保持不變，另外新增一個份量。",
+    "calculateFromMacros": "由營養素推算",
+    "macroCalorieMismatch": "輸入的熱量與營養素不符（約 {{expected}} {{unit}}）。"
   },
   "exerciseHistory": {
     "noSetData": "無組資料",
@@ -3533,8 +3636,8 @@
     "updateNutritionPhotos": "更新營養與照片",
     "saveNutritionTitle": "儲存營養",
     "overwriteMessage": "「{{unitLabel}}」已是已儲存的變體。你想用這些數值更新它，還是另存為新變體？",
-    "saveAsNew": "另存為新",
-    "updateExisting": "更新現有",
+    "saveAsNew": "新增為新份量",
+    "updateExisting": "更新已儲存份量",
     "missingName": "缺少名稱",
     "nameRequired": "請輸入食物名稱。",
     "invalidServingSize": "無效的每份大小",
@@ -3551,7 +3654,12 @@
     "saveNutritionFailed": "無法儲存營養供日後使用",
     "editFoodTitle": "編輯食物",
     "adjustNutritionTitle": "調整營養",
-    "saveNutritionFuture": "儲存營養供日後使用"
+    "saveNutritionFuture": "儲存營養供日後使用",
+    "saveOnlyThisServing": "僅改「{{unitLabel}}」",
+    "saveOnlyThisServingDesc": "僅更新此份量，並將其與配對的份量分開。",
+    "saveAllPairedServings": "全部配對份量",
+    "saveAllPairedServingsDesc": "「{{unitLabel}}」與其配對的份量一併更新。",
+    "saveAsNewServingDesc": "現有份量保持不變，另外新增一個份量。"
   },
   "foodPhotoImprove": {
     "grams": "公克",
@@ -4302,7 +4410,10 @@
       "tagNeedsSavedServing": "請選擇此食物的其中一個已儲存份量",
       "tagNeedsSavedServingDetails": "標籤每次都會記錄一個已儲存份量，因此在這裡變更過的份量無法使用。",
       "unitNotSaved": "無法儲存新單位",
-      "unitNotSavedDetails": "請檢查網路連線後再試。"
+      "unitNotSavedDetails": "請檢查網路連線後再試。",
+      "entryPhotoNotSaved": "紀錄已建立，但照片無法儲存",
+      "foodPhotoNotSaved": "照片已存入此筆紀錄，但未存入食物",
+      "foodPhotosFull": "照片已存入此筆紀錄。食物已無空間再新增照片。"
     },
     "actions": {
       "adjustNutrition": "調整營養",
@@ -4325,7 +4436,9 @@
       "mealMakes_other": "此餐點可做 {{formattedCount}} 份",
       "aboutThisFood": "關於此食物",
       "entryNotes": "此條目的備註",
-      "entryNotesPlaceholder": "關於你這次進食的任何特殊情況"
+      "entryNotesPlaceholder": "關於你這次進食的任何特殊情況",
+      "photo": "照片",
+      "alsoFoodPhoto": "同時作為此食物的照片"
     },
     "pickers": {
       "selectServing": "選擇份量",
@@ -4356,7 +4469,8 @@
         "parenOpen": "左括號",
         "parenClose": "右括號"
       }
-    }
+    },
+    "queuedPhotoNotSaved": "照片未儲存。待上傳完成後，從紀錄中加入。"
   },
   "exerciseSearch": {
     "title": "動作",
@@ -4527,7 +4641,8 @@
     },
     "foodResultCard": {
       "tapForFullNutrition": "點選查看完整營養",
-      "tapForNutrition": "點選查看營養"
+      "tapForNutrition": "點選查看營養",
+      "otherUnits": "其他單位：{{units}}"
     }
   },
   "editBarcode": {
@@ -4594,7 +4709,8 @@
       "save": "儲存",
       "reorder": "重新排序動作",
       "saveAsPreset": "儲存為預設",
-      "editWorkout": "編輯訓練"
+      "editWorkout": "編輯訓練",
+      "shareAsText": "以文字分享運動"
     },
     "title": {
       "edit": "編輯訓練"
@@ -4602,6 +4718,11 @@
     "actions": {
       "startHere": "在此開始訓練",
       "deleteWorkout": "刪除訓練"
+    },
+    "share": {
+      "set": "第 {{number}} 組",
+      "warmup": "熱身",
+      "reps_other": "{{count}} 次"
     }
   },
   "activityDetail": {
@@ -4677,6 +4798,23 @@
     "allergens": {
       "title": "過敏原",
       "subtitle": "追蹤食物中的過敏原並接收警告"
+    },
+    "startQuantity": {
+      "title": "起始份量",
+      "pickerTitle": "起始份量",
+      "description": "開啟食物準備記錄時，份量從何處開始。",
+      "current": "每份的大小（通常 100 g）",
+      "serving": "食物標籤上的每份份量（如有）",
+      "lastUsed": "上次記錄的份量",
+      "blank": "空白，由我自己輸入份量"
+    },
+    "shareFoods": {
+      "title": "公開分享新食物",
+      "description": "開啟後，新食物的分享開關預設為開啟。您仍可逐一食物變更。"
+    },
+    "shareExercises": {
+      "title": "公開分享新動作",
+      "description": "開啟後，新動作的分享開關預設為開啟。您仍可逐一動作變更。"
     }
   },
   "workoutComplete": {
@@ -4785,8 +4923,11 @@
       "noMealType": "無餐點型別",
       "noMealTypesAvailable": "沒有可用的餐點型別。請檢查你的帳戶設定。",
       "loadingMealTypes": "餐別仍在載入。請稍後再試。",
-      "mealTypesLoadFailed": "無法載入餐別。請再試一次。"
-    }
+      "mealTypesLoadFailed": "無法載入餐別。請再試一次。",
+      "sharingFailed": "無法更新分享設定",
+      "sharingFailedMessage": "食物已儲存。請再試一次變更誰可以查看。"
+    },
+    "shareFoodPublicly": "公開分享此食物"
   },
   "foodDetail": {
     "sharedPublicly": "食物已公開共享",
@@ -4807,7 +4948,18 @@
     "logFood": "記錄食物",
     "deleteFood": "刪除食物",
     "notes": "備註",
-    "deleteSheetTitle": "刪除食物"
+    "deleteSheetTitle": "刪除食物",
+    "defaultBadge": "預設",
+    "defaultServingHint": "如要變更預設或刪除，請先切換到另一個份量。",
+    "setAsDefault": "設為預設",
+    "deleteServing": "刪除份量",
+    "defaultServingUpdated": "預設份量已更新",
+    "defaultServingUpdateFailed": "無法更新預設份量",
+    "cannotDeleteDefaultServing": "請先將另一個份量設為預設",
+    "deleteServingTitle": "刪除份量？",
+    "deleteServingMessage": "從此食物移除「{{serving}}」？已記錄的日記不受影響。",
+    "servingDeleted": "份量已刪除",
+    "servingDeleteFailed": "無法刪除份量"
   },
   "foodEntryView": {
     "saveChanges": "儲存食物條目更改",
@@ -5146,7 +5298,8 @@
       "updateExercise": "更新動作失敗",
       "deleteExercise": "刪除動作失敗",
       "editPermission": "你沒有許可權編輯此動作。",
-      "deletePermission": "你沒有許可權刪除此動作。"
+      "deletePermission": "你沒有許可權刪除此動作。",
+      "updateNotes": "無法儲存備註"
     },
     "confirm": {
       "deleteWorkoutTitle": "刪除訓練？",
@@ -5646,6 +5799,42 @@
       "title": "心情",
       "loadFailed": "無法載入心情資料",
       "empty": "此期間沒有心情紀錄"
+    },
+    "bloodPressure": {
+      "title": "血壓",
+      "loadFailed": "無法載入血壓資料",
+      "empty": "此期間沒有血壓讀數"
+    },
+    "expenditure": {
+      "title": "消耗",
+      "subtitle": "依您的體重與飲食紀錄估算每日燃燒的能量。屬於估算，非實測。",
+      "loadFailed": "無法載入您的消耗估算",
+      "emptyTitle": "此期間尚無足夠資料",
+      "emptyBody": "個人化估算需要 {{span}} 天內至少 {{weighIns}} 次量體重，以及 {{calorieDays}} 天的飲食紀錄。在此之前會採用您個人資料的公式。",
+      "emptyProgress": "目前累計：{{weighIns}} 次量體重與 {{calorieDays}} 天飲食。",
+      "now": "目前",
+      "avgIntake": "平均攝取",
+      "status": "狀態",
+      "weeklyNote": "範圍這麼長時每週一個資料點。每點皆依您的紀錄與當時的卡路里設定計算。",
+      "dailyNote": "每天皆依您的紀錄與當時的卡路里設定重新計算，因此修正舊紀錄會重繪過去的線。",
+      "legend": {
+        "held": "近期無量體重",
+        "fading": "逐步退回",
+        "fallback": "僅用公式"
+      },
+      "limit": {
+        "above": "您的紀錄顯示更高。限制在公式 {{value}} {{unit}} 之內；請檢查活動量是否過低。",
+        "below": "您的紀錄顯示更低。限制在公式 {{value}} {{unit}} 之內；請檢查活動量是否過高。",
+        "unknown": "限制在公式 {{value}} {{unit}} 之內。請檢查您的活動量。"
+      },
+      "state": {
+        "atLimit": "已達上限",
+        "measured": "自適應估算",
+        "learning": "仍在學習中",
+        "held": "沿用上次（近期無量體重）",
+        "fading": "逐步退回公式",
+        "fallback": "公式估算（未實測）"
+      }
     }
   },
   "exerciseLibrary": {
@@ -5767,7 +5956,10 @@
       "now": "現在",
       "today": "今天",
       "tomorrow": "明天"
-    }
+    },
+    "severalDays": "數天",
+    "targetDays": "目標天數（最多 {{max}}）",
+    "copyToDays_other": "複製到 {{count}} 天"
   },
   "ingredientRow": {
     "lastWarning": "這是最後一種食材。儲存前請再新增一種，或使用「刪除餐點」移除整份餐點。",
@@ -5850,7 +6042,10 @@
     "success": "餐點已複製",
     "failed": "複製餐點失敗",
     "foodSuccess": "食物已複製",
-    "foodFailed": "無法複製食物"
+    "foodFailed": "無法複製食物",
+    "successDays_other": "餐點已複製到 {{count}} 天",
+    "failedDays": "已複製 {{copied}} 天，共 {{total}} 天",
+    "failedDaysList": "未複製：{{days}}"
   },
   "foodDelete": {
     "failed": "刪除食物失敗",
@@ -6235,7 +6430,15 @@
     "showA11y": "顯示 {{name}}",
     "hiddenSection": "已隱藏",
     "pickedUnavailable": "該症狀已無法選擇，請選擇其他項目。",
-    "definitionsNotLoaded": "症狀清單尚未載入完成，請稍後再試。"
+    "definitionsNotLoaded": "症狀清單尚未載入完成，請稍後再試。",
+    "bristol": {
+      "label": "布里斯托 T{{n}}",
+      "title": "布里斯托糞便類型",
+      "type": "T{{n}}",
+      "typeA11y": "布里斯托類型 {{n}}",
+      "help": "T1 為顆粒狀硬塊，T4 為平滑柔軟，T7 為水狀。再點選一次即可清除。"
+    },
+    "loggedWhen": "何時："
   },
   "waterIntake": {
     "updateFailed": "錯誤",
@@ -6702,7 +6905,8 @@
     "workouts_other": "{{count}} 次訓練",
     "records_other": "{{count}} 條記錄",
     "energy": "{{value}} {{unit}}",
-    "brushes_other": "{{count}} 次刷牙"
+    "brushes_other": "{{count}} 次刷牙",
+    "doses_other": "{{count}} 次劑量"
   },
   "sleep": {
     "wakeUp": "醒來",
@@ -6749,7 +6953,9 @@
     "fahrenheitUnit": "°F",
     "showTrendHint": "顯示過去 30 晚的此數值",
     "trendLoadFailed": "無法載入趨勢",
-    "trendNotEnoughData": "晚數不足，尚無法顯示趨勢"
+    "trendNotEnoughData": "晚數不足，尚無法顯示趨勢",
+    "scoreFrom": "分數 · {{source}}",
+    "scoreSparky": "分數 · Sparky"
   },
   "foodProvenance": {
     "aiEstimate": "AI 估算",
@@ -6965,7 +7171,8 @@
       "mealForRow": "{{food}} 的餐點：{{meal}}",
       "increaseQuantity": "增加數量",
       "decreaseQuantity": "減少數量",
-      "changeServing": "更改 {{name}} 的份量"
+      "changeServing": "更改 {{name}} 的份量",
+      "timeForAll": "所有項目時間：{{time}}"
     },
     "actions": {
       "addAll_other": "全部新增（{{count}}）",
@@ -7210,7 +7417,9 @@
     "variation": "你最近多數訓練都做過這個。試試變化版？",
     "useUsual": "使用我的慣常選項",
     "useAdjusted": "使用調整後的建議",
-    "seeAlternatives": "查看替代動作"
+    "seeAlternatives": "查看替代動作",
+    "dontShowAgain": "不要再顯示",
+    "dontShowFailed": "無法儲存。請再試一次。"
   },
   "exerciseStatistics": {
     "title": "動作統計",
@@ -7255,7 +7464,8 @@
     },
     "views": {
       "strength": "力量",
-      "cardio": "心肺"
+      "cardio": "心肺",
+      "mobility": "活動度"
     },
     "cardio": {
       "hint": "點擊訓練可查看其路線與心率。",
@@ -7273,7 +7483,6 @@
       "caloriesLabel": "熱量",
       "route": "路線",
       "routeA11y": "本次訓練的路線，從綠點到紅圈",
-      "noRoute": "未儲存 GPS 路線。室內訓練沒有路線。戶外步行只有在 Apple Health 於同步時分享才會有路線。",
       "heartRate": "心率",
       "average": "平均 {{value}}",
       "peak": "最高 {{value}}",
@@ -7326,7 +7535,26 @@
       "degreesF": "{{value}}°F",
       "caloriesWithUnit": "{{value}} {{unit}}",
       "splits": "分段",
-      "effort": "用力程度"
+      "effort": "用力程度",
+      "paceByZoneFailed": "無法載入依心率區間的配速",
+      "noRouteStored": "未儲存 GPS 路線。室內運動本身沒有路線，而由其他 App 同步的運動，需該 App 有分享路線才會有。",
+      "bestEfforts": {
+        "title": "最佳成績",
+        "subtitle": "每個距離您最快的一段，從任何一次跑步中找出。",
+        "empty": "記錄或同步一次有 GPS 路線、至少 1 km 的跑步，即可查看最佳成績。",
+        "emptyMiles": "記錄或同步一次有 GPS 路線、至少 1 英里的跑步，即可查看最佳成績。",
+        "loadFailed": "無法載入最佳成績",
+        "hint_other": "已搜尋 {{formattedCount}} 次有路線的跑步。一段成績不會跨越暫停，或錄影中超過 30 秒的斷點。",
+        "truncated_other": "已搜尋您最近 {{formattedCount}} 次有路線的跑步。",
+        "d1k": "1 km",
+        "d1mi": "1 英里",
+        "d5k": "5 km",
+        "d10k": "10 km",
+        "dHalf": "半馬",
+        "runTitle": "本次跑步最快的幾段",
+        "fastest": "最快 {{distance}}",
+        "bestEver": "您的歷來最佳"
+      }
     },
     "consistency": {
       "title": "訓練穩定性",
@@ -7361,7 +7589,7 @@
         "low": "比平時輕。是稍微增加一點，或享受休息的好時機。",
         "steady": "與你的平時訓練一致。穩步累積。",
         "high": "比平時高。一週尚可，但接下來幾次請保持輕鬆。",
-        "spike": "比平時大幅上升。這麼快增加負荷會提高受傷風險，請放緩。"
+        "spike": "本週遠高於您平常的水準（超過您四週平均的 1.5 倍）。請依身體感受調整。"
       }
     },
     "paceZones": {
@@ -7401,7 +7629,8 @@
         "high": "可以進行高強度訓練。",
         "moderate": "適合一般訓練，但不建議最高強度。",
         "low": "尚未恢復。建議輕鬆日或休息。",
-        "noData": "資料不足。請記錄運動與睡眠以查看準備度。"
+        "noVitals": "恢復分需要手錶或戒指的夜間 HRV 或靜息心率。同步一個即可看到分數。",
+        "learningUsual": "正在學習您的平常範圍。夜間請繼續佩戴手錶或戒指：14 晚後即會出現分數，其中最近 7 晚至少需有 3 晚資料。"
       },
       "form": {
         "fresh": "狀態清爽：近期訓練相對您已建立的基礎偏輕。",
@@ -7415,19 +7644,76 @@
         "restingHeartRate": "靜息心率",
         "hrv": "HRV"
       },
-      "vital": {
-        "hrv": "{{current}} ms，對比您平時的 {{baseline}} ms",
-        "hrvNights": "{{current}} ms，對比您平時的 {{baseline}} ms（{{count}} 晚中位數）",
-        "restingHeartRate": "{{current}} bpm，對比您平時的 {{baseline}} bpm",
-        "restingHeartRateNights": "{{current}} bpm，對比您平時的 {{baseline}} bpm（{{count}} 晚中位數）"
-      },
       "loadFailed": "無法載入您的準備度。",
       "outOf": "準備度（滿分 100）",
       "fitness": "體能",
       "fatigue": "疲勞",
       "formLabel": "狀態",
       "title": "準備度與狀態",
-      "subtitle": "依訓練狀態、睡眠與靜息心率，評估您今天的準備程度。"
+      "warning": {
+        "respiration": "您昨晚呼吸率遠高於平常。這會限制今日分數上限；但並非診斷。",
+        "skinTemperature": "您連續兩晚皮膚溫度遠高於平常。這會限制今日分數上限；但並非診斷。"
+      },
+      "overreaching": "訓練量大時，HRV 高於平常而靜息心率低於平常，也可能是過度訓練的徵兆，因此高分不代表完全無虞。",
+      "learningShort": "學習中",
+      "disclaimer": "依您自身資料得出的參考，並非醫療量測。若您的感受不同，請以感受為準。",
+      "vital": {
+        "weekRange": "最近 {{recent}} 晚 {{current}} {{unit}}；您平常為 {{low}} 至 {{high}} {{unit}}（來自 {{count}} 晚）",
+        "weekLearning": "最近 {{recent}} 晚 {{current}} {{unit}}；目前為止您平常為 {{baseline}} {{unit}}（來自 {{count}} 晚）",
+        "lastNight": "昨晚 {{value}} {{unit}}"
+      },
+      "subtitleRecovery": "看您今天恢復得如何：最近 7 晚的夜間 HRV 與靜息心率對比您平常水準，再加上近期睡眠。訓練狀態顯示於下方，但不計分。"
+    },
+    "paceByZone": {
+      "title": "依心率區間的配速",
+      "subtitle": "以您跑步的每月平均，將配速趨勢對應您的心率區間。",
+      "secondsShort": "秒",
+      "zone2": "第 2 區 輕鬆有氧",
+      "zone2Hint": "低強度訓練的每月平均配速。",
+      "zone2Faster_other": "有氧能力有進步（{{count}} 個月內 {{change}}）",
+      "zone2Slower_other": "輕鬆配速變慢（{{count}} 個月內 {{change}}）",
+      "zone2Steady_other": "輕鬆配速 {{count}} 個月內大致穩定",
+      "zone3": "第 3 區 節奏跑",
+      "zone3Hint": "中等強度訓練的每月平均配速。",
+      "zone3Faster_other": "節奏跑能力有進步（{{count}} 個月內 {{change}}）",
+      "zone3Slower_other": "節奏跑配速變慢（{{count}} 個月內 {{change}}）",
+      "zone3Steady_other": "節奏跑配速 {{count}} 個月內大致穩定"
+    },
+    "volume": {
+      "title": "每週肌肉訓練量",
+      "subtitle": "每塊肌肉的吃力組數，對照每週 {{min}} 至 {{max}} 組。一組在其主要肌肉計 1，在輔助肌肉計 0.5；熱身組與標記為輕鬆的組不計。",
+      "thisWeek": "本週",
+      "lastWeek": "上週",
+      "noSets": "近幾週沒有記錄任何吃力組。",
+      "loadFailed": "無法載入您每週的肌肉訓練量。",
+      "status": {
+        "under": "偏低",
+        "inRange": "範圍內",
+        "over": "偏高",
+        "building": "建立中"
+      },
+      "deload": {
+        "title": "考慮安排減載週",
+        "intro": "下週（{{weekStart}}），試著做平時組數的 {{setsMin}} 至 {{setsMax}}%，重量使用平時的 {{loadMin}} 至 {{loadMax}}%。",
+        "targets": "每塊肌肉的吃力組數",
+        "adviceOnly": "僅為建議。您的計畫與訓練課程完全未變更。",
+        "ok": "目前不需要減載。",
+        "notEnoughData": "記錄幾週力量訓練後，即可取得減載建議。",
+        "recentlyDeloaded": "您上週已減輕訓練，因此不建議再減載。"
+      },
+      "reason": {
+        "e1rm_dropping": "估算最大重量比高峰低了 {{value}}%：{{items}}。",
+        "e1rm_stalled": "連續兩週以上沒有新的估算最大重量：{{items}}。",
+        "rpe_rising": "相同重量感覺更吃力（{{items}}）。",
+        "high_volume": "連續兩週超過 {{max}} 組：{{items}}。",
+        "readiness_low": "訓練準備度比您近期基準低 {{value}}%。",
+        "hrv_low": "夜間 HRV 比您近期基準低 {{value}}%。"
+      }
+    },
+    "mobility": {
+      "duration": "{{value}} 分鐘",
+      "empty": "此範圍沒有活動度訓練",
+      "loadFailed": "無法載入活動度訓練"
     }
   },
   "aiSettings": {
@@ -7841,7 +8127,9 @@
   "equipmentHub": {
     "title": "裝備",
     "shoesSubtitle": "跑鞋及其里程",
-    "platesSubtitle": "您擁有的槓鈴與槓片，用於槓片計算器"
+    "platesSubtitle": "您擁有的槓鈴與槓片，用於槓片計算器",
+    "bikesSubtitle": "單車、距離與零件磨損",
+    "machinesSubtitle": "健身器材與您的設定"
   },
   "fastingSettings": {
     "title": "斷食設定",
@@ -8313,7 +8601,8 @@
       "noRange": "請在個人資料加入出生日期，即可看到 Zone 2 的心率範圍。在此之前請依說話測試。",
       "zoneCheck": "Zone 檢查：在平坦熟悉的路線以與上次相同的強度跑，記錄配速與感覺是否輕鬆。若相同心率現在配速更快，代表您的有氧能力正在進步。",
       "driftNote": "長跑時心率會上升幾下，因此 20 分鐘後範圍上限會略為放寬。"
-    }
+    },
+    "calories": "卡路里（估算）"
   },
   "goals": {
     "title": "目標",
@@ -8481,7 +8770,20 @@
     },
     "cyclingNoteTodayWithUnit": "已啟用熱量循環，因此下方的熱量為基礎目標，每天會較高或較低。今天為 {{calories}} {{unit}}。",
     "cyclingPausedWeeklyPlan": "今天熱量循環因每週目標計畫生效而暫停。下方的熱量即為今天的計畫目標。",
-    "adjustedGoalFailed": "無法載入今天調整後的目標。"
+    "adjustedGoalFailed": "無法載入今天調整後的目標。",
+    "goalsSettings": {
+      "unitGramsShort": "g",
+      "unitPercentShort": "%",
+      "unitGPerKgShort": "g/kg",
+      "referenceWeightRequired": "需填寫參考體重才能計算 g/kg 目標。",
+      "calculatedMacroGrams": "= {{grams}} g",
+      "referenceWeightWithUnit": "參考體重（{{unit}}）",
+      "useLatestWeighIn": "使用最新（{{weight}} {{unit}}）"
+    },
+    "mealDistribution": {
+      "mustBe100": "需合計 100% 才能儲存"
+    },
+    "macroCalorieMismatch": "卡路里與營養素不符（約 {{expected}} {{unit}}）。"
   },
   "reports": {
     "title": "報告",
@@ -8753,7 +9055,9 @@
       "measurementTimeline": "測量時間軸",
       "oralCareBrushesChart": "每日刷牙次數圖",
       "oralCareMinutesChart": "刷牙分鐘圖",
-      "oralCareSummary": "連續紀錄與其他護理"
+      "oralCareSummary": "連續紀錄與其他護理",
+      "expenditureChart": "消耗圖表",
+      "strengthVolume": "每週肌肉訓練量"
     },
     "hydrationSections": "水分報告",
     "measurementsSections": "身體測量報告",
@@ -8976,7 +9280,7 @@
     },
     "banner": {
       "easeBack": "距離你上次訓練已過 {{days}} 天。接下來 {{workouts}} 堂訓練將跑步減輕 {{percent}}% 以安全恢復？",
-      "easeLoad": "你的訓練本週遠高於平時。接下來 {{workouts}} 堂訓練將跑步減輕 {{percent}}% 以降低受傷風險？",
+      "easeLoad": "您本週的訓練量遠高於平常。接下來 {{workouts}} 次訓練把跑步量減輕 {{percent}}%，讓它回到接近平常的水準？",
       "easeBackAction": "慢慢恢復",
       "easeBackDismiss": "暫不",
       "scheduledToday": "今日已排程",
@@ -9273,7 +9577,7 @@
     "low": "比平時輕",
     "steady": "與平時一致",
     "high": "比平時高：接下來幾次保持輕鬆",
-    "spike": "大幅上升：放鬆一下",
+    "spike": "遠高於平常",
     "takeRest": "休息一天或做輕鬆訓練。",
     "ready": "你已休息充分並準備就緒。",
     "explain": "累加你的訓練時長與強度。平時是你的 4 週平均。長條顯示最近 4 週；綠色為本週。",
@@ -9900,6 +10204,14 @@
     "bloodPressure": {
       "title": "血壓",
       "description": "記錄血壓讀數，追蹤趨勢。"
+    },
+    "fasting": {
+      "title": "斷食",
+      "description": "計時斷食，附目標、歷史與報告。關閉期間目標提示會停止，開啟後恢復；進行中的斷食會繼續運行。"
+    },
+    "immunizations": {
+      "title": "疫苗接種",
+      "description": "記錄您接種過的疫苗，包括劑次、批號與下次到期日。"
     }
   },
   "addMenuSettings": {
@@ -10055,15 +10367,16 @@
       "mealTypeHint": "依一日時間會使用各餐別的慣常時間，與快速記錄相同。",
       "foodOrMeal": "食物或餐點",
       "foodOrMealPlaceholder": "選擇一項食物或一個餐點",
-      "allowAmountAdjustment": "確認時可調整數量／倍數",
-      "allowAmountAdjustmentHint": "在確認提示中可選擇快速預設或自訂數量，同時保留預設已選。",
-      "advancedMode": "進階預設與 ml 模式",
+      "allowAmountAdjustment": "掃描時可調整份量",
+      "allowAmountAdjustmentHint": "掃描時會開啟確認選擇器，可調整份量或選擇預設值。",
+      "advancedMode": "自訂預設與即掃即記錄",
       "allowCustomTimestamp": "掃描時可自訂時間",
-      "allowCustomTimestampHint": "關閉時會以目前時間即時記錄。開啟時，掃描期間會顯示時間欄位。",
+      "allowCustomTimestampHint": "掃描時開啟確認選擇器並附時間欄位，不以目前時間記錄。",
       "presetAmountsLabel": "預設數量（飲品用 ml，或件數）",
       "tapToLog": "點選數量立即記錄",
       "tooManyPresets": "最多輸入 8 個預設數量",
-      "invalidPresetAmount": "每個預設數量必須是大於 0 且最多 10000 的有效數字"
+      "invalidPresetAmount": "每個預設數量必須是大於 0 且最多 10000 的有效數字",
+      "advancedModeHint": "覆寫預設的快速份量，或點選預設即立即記錄。"
     },
     "unsupportedTitle": "這支手機無法使用 NFC 標籤",
     "unsupportedSubtitle": "NFC 標籤需要支援 NFC 的手機。",
@@ -10296,7 +10609,12 @@
       "indoor": "跑步機",
       "indoorNote": "在跑步機上沒有 GPS 追蹤。測驗會計時，完成時您輸入跑步機顯示的距離與坡度。會以室內跑儲存，並標記為體能測驗。",
       "outdoorNote": "戶外使用您手機的 GPS 記錄，作為一次跑步，並在活動標記為體能測驗。",
-      "sameAsLast": "建議此項，因為您上次也是如此。"
+      "sameAsLast": "建議此項，因為您上次也是如此。",
+      "watchNote": "您的手錶會以自身的 GPS 與心率感應器記錄測試，跑步資料傳到手機後由手機計分。到達標記時手錶會震動，開啟語音提示時也會語音提示。",
+      "inclineTitle": "跑步機坡度（%）",
+      "inclineInvalid": "坡度請填 0 至 15。",
+      "inclineHint": "手錶跑步會以此坡度計分。1% 視同戶外平地。若不清楚請留空。",
+      "indoorWatchNote": "您的手錶會記錄跑步機測試，跑步資料傳到手機後由手機計分。請同時啟動跑步機與手錶。5K 測試在跑步機顯示 5 km 時結束跑步。結束後，請在手錶輸入跑步機顯示的距離，結果將依此計算。"
     },
     "delete": {
       "title": "刪除此測驗？",
@@ -10316,7 +10634,8 @@
       "5k": "5K 用時 {{time}}",
       "cooperMiles": "12 分鐘內 {{distance}} mi",
       "cooperMeters": "12 分鐘內 {{distance}} m",
-      "30min": "最後 20 分鐘 {{pace}}"
+      "30min": "最後 20 分鐘 {{pace}}",
+      "derivedWithRace": "5K 配速 {{race}}（{{time}}）。閾值配速 {{pace}} 是您可以維持約一小時的較慢配速。"
     },
     "describe": {
       "5k": "以您能穩定維持的最快速度跑 5 公里。時間會設定您的配速。",
@@ -10752,7 +11071,7 @@
     "confirmSync": "確認營養同步",
     "syncReviewHelp": "更新 Mealie 前，請核對並確認目前已儲存餐點的營養。日誌變更為分開處理。",
     "syncNeedsCompleteMeal": "同步前，請先核對已儲存餐點的食材並補齊營養。",
-    "sourceIngredient": "Mealie 食材",
+    "sourceIngredient": "食譜食材",
     "savedChoice": "已儲存選擇",
     "savedSuggestion": "由上次匯入建議",
     "confirmSavedChoice": "確認已儲存選擇",
@@ -10827,14 +11146,14 @@
     "synced": "營養已同步至 Mealie。",
     "sync": "同步營養至 Mealie",
     "previewFailed": "無法預覽食譜。",
-    "selectProvider": "請選擇您已設定的 Mealie 來源。",
+    "selectProvider": "選擇您已設定的食譜來源。",
     "loadingRecipes": "正在載入食譜…",
-    "noProvider": "請先在「設定」設定已啟用的 Mealie 食物供應商。",
-    "search": "搜尋 Mealie 食譜",
+    "noProvider": "請先在設定啟用一個 Mealie 或 Tandoor 食物供應商。",
+    "search": "搜尋食譜",
     "noRecipes": "找不到食譜。",
     "previous": "上一頁",
     "next": "下一頁",
-    "title": "匯入 Mealie 食材",
+    "title": "匯入食譜食材",
     "ownerOnly": "請切換到您自己的個人檔案才能匯入或同步食譜。",
     "suggestFailed": "無法載入建議。請自行選擇食物。",
     "finishReview": "儲存前請確認每項食材。",
@@ -10843,9 +11162,26 @@
     "reviewIngredients": "核對食材",
     "recipeYield_other": "食譜可做 {{servings}} 份",
     "noDeclaredNutrition": "沒有申報營養",
-    "missingNutritionHint": "此 Mealie 食譜沒有申報營養。請以配對到的食材計算。",
+    "missingNutritionHint": "此食譜未申報營養資料。請以配對到的食材計算。",
     "importAsMeal": "將食材匯入為餐點",
-    "searchMacros": "蛋白質 {{protein}} g · 碳水 {{carbs}} g · 脂肪 {{fat}} g"
+    "searchMacros": "蛋白質 {{protein}} g · 碳水 {{carbs}} g · 脂肪 {{fat}} g",
+    "macroProteinShort": "蛋 {{value}} g",
+    "macroCarbsShort": "碳 {{value}} g",
+    "macroFatShort": "脂 {{value}} g",
+    "macroProteinVerbose": "蛋白質 {{value}} g",
+    "macroCarbsVerbose": "碳水 {{value}} g",
+    "macroFatVerbose": "脂肪 {{value}} g",
+    "perServingPreview": "每份",
+    "nutritionSummary": "整份食譜營養預覽",
+    "nutritionPending": "確認所有食材皆有完整營養與相容單位，才能預覽整份食譜的總計。未知數值不會當作零計算。",
+    "confirmedCount_other": "已確認 {{formattedCount}}／{{total}} 項食材",
+    "removeIngredient": "移除 {{name}}",
+    "perServingSuffix": "每份",
+    "hideOtherMatches": "隱藏其他配對",
+    "showOtherMatches_other": "另有 {{count}} 個配對",
+    "matchingProgress": "配對中 {{done}}／{{total}}…",
+    "suggestingProgress": "產生建議中 {{done}}／{{total}}…",
+    "confirmAllSuggested": "確認全部建議"
   },
   "measurementTimeline": {
     "glucose": "血糖（CGM）",
@@ -11195,7 +11531,8 @@
     "mealsKeptTitle": "已儲存的餐點",
     "mealsKeptValue_other": "{{count}} 個餐點",
     "diaryDaysKeptTitle": "日記天數",
-    "diaryDaysKeptValue_other": "{{count}} 天食物"
+    "diaryDaysKeptValue_other": "{{count}} 天食物",
+    "keptOnPhoneMessage": "它會由「設定 > 離線」上傳，若伺服器有不同版本，屆時會詢問您要保留哪一個。"
   },
   "copyFromYesterday": {
     "title": "從昨天複製",
@@ -11823,7 +12160,8 @@
     "moveMeal": "移動餐點",
     "moveTitle": "移動紀錄",
     "moveTo": "移至",
-    "moving": "移動中…"
+    "moving": "移動中…",
+    "setTime": "時間"
   },
   "imageLightbox": {
     "zoomHint": "雙指縮放 · 雙擊還原",
@@ -11894,5 +12232,447 @@
   },
   "writebackVo2Max": {
     "label": "估算 VO2 max"
+  },
+  "liveDailyTotals": {
+    "loading": "載入每日總計…",
+    "dayTotal": "每日總計",
+    "dayRemaining": "剩餘",
+    "leftShort": "剩",
+    "macroConsumedWithGoal": "{{consumed}}／{{goal}}g",
+    "macroConsumed": "{{value}}g",
+    "macroLeft": "剩 {{value}}g",
+    "macroOver": "-{{value}}g",
+    "accessibilityLabel": "即時每日總計",
+    "toggleHint": "點選以切換「已攝取」與「剩餘」總計"
+  },
+  "workoutNotes": {
+    "title": "備註",
+    "empty": "尚無備註。",
+    "add": "新增備註",
+    "edit": "編輯備註",
+    "placeholder": "感覺如何？有什麼想記下來？",
+    "syncedHint": "此運動下次同步時，您的備註仍會保留。",
+    "saved": "備註已儲存"
+  },
+  "immunizations": {
+    "add": "新增疫苗紀錄",
+    "administeredBy": "接種者",
+    "code": "疫苗代碼（選填）",
+    "date": "接種日期",
+    "dateFuture": "接種日期不能為未來。",
+    "deleteFailed": "無法刪除疫苗紀錄",
+    "deleteMessage": "刪除此疫苗紀錄？刪除後無法復原。",
+    "deleteTitle": "刪除疫苗紀錄",
+    "dose": "劑次",
+    "doseInvalid": "劑次必須為 1 至 20。",
+    "doseShort": "第 {{n}} 劑",
+    "dueBeforeGiven": "下次到期日不能早於接種日期。",
+    "empty": "尚無疫苗紀錄。把您接種過的疫苗加入，集中在一處查看。",
+    "form": {
+      "accountChanged": "開啟此表單期間帳戶已切換，未儲存任何資料。"
+    },
+    "loadFailed": "無法載入您的疫苗紀錄。",
+    "lot": "批號",
+    "moreActions": "更多操作",
+    "nextDue": "下次到期",
+    "nextDueOptional": "下次到期（選填）",
+    "notSet": "未設定",
+    "notesPlaceholder": "新增備註（選填）",
+    "saveFailed": "無法儲存疫苗紀錄",
+    "site": "接種部位",
+    "status": {
+      "dueSoon": "即將到期",
+      "overdue": "已逾期"
+    },
+    "vaccine": "疫苗",
+    "import": {
+      "accountChanged": "讀取此紀錄後帳戶已切換，未儲存任何資料。請重新匯入。",
+      "alreadyRecorded": "已記錄",
+      "cameraDenied": "拍照需要開啟相機權限。",
+      "chooseAnother": "選擇其他紀錄",
+      "choosePdf": "選擇 PDF",
+      "choosePhoto": "選擇照片或截圖",
+      "cta": "從紀錄匯入",
+      "include": "包含 {{name}}",
+      "intro": "選擇一份疫苗紀錄 PDF，或拍攝照片／截圖。您的 AI 供應商會讀取內容，儲存前您可以逐項核對。檔案本身不會保存。",
+      "nothingNew": "未存入新紀錄，這些疫苗先前已記錄。",
+      "pickFailed": "無法開啟該檔案。",
+      "reading": "正在讀取您的紀錄…",
+      "reviewHint": "請核對紀錄中的疫苗。當日已有的會預設不勾選。",
+      "saveCount_other": "儲存 {{count}} 項疫苗紀錄",
+      "saveFailed": "無法確認紀錄是否已儲存。重試前請先查看疫苗清單。",
+      "saved_other": "已儲存 {{count}} 項疫苗紀錄",
+      "scanFailed": "無法讀取該紀錄。",
+      "takePhoto": "拍照",
+      "tooLarge": "該 PDF 過大無法讀取（上限 14 MB）。"
+    }
+  },
+  "dailyScores": {
+    "recovery": "恢復",
+    "strain": "負荷",
+    "sleep": "睡眠",
+    "dialogHint": "詳細查看今日影響分數的因素。每個分數都是對比您自己近期紀錄。",
+    "illness": "正常分數不代表沒有生病，低分也不代表有病。若您的感受不同，請以感受為準。",
+    "learning": "學習中",
+    "learningRange": "正在學習您的平常範圍。14 晚手錶或戒指資料後即會出現分數。",
+    "needsWatch": "需要手錶或戒指",
+    "noData": "沒有資料",
+    "notRecorded": "未記錄",
+    "device": "您的裝置",
+    "sparkyScore": "Sparky 分數",
+    "strainCardio": "有氧運動",
+    "strainLifting": "舉重",
+    "strainLearning": "仍在學習您最辛苦的日子，因此 100 分暫時採用一般預設值。",
+    "strainAnchor": "100 分約等於 {{anchor}} 負荷點，依您自己最辛苦的日子而定。",
+    "effortAssumed": "部分舉重組未填 RPE 或 RIR，因此視為辛苦（RPE 8）。",
+    "sleepNoData": "這晚沒有記錄睡眠。",
+    "sleepNeed": "依需求 {{hours}} 小時計分。",
+    "sleepPart": {
+      "duration": "睡眠時間",
+      "regularity": "作息規律",
+      "interruptions": "中斷",
+      "stages": "深層與 REM"
+    },
+    "eyebrow": "數字背後",
+    "dialogTitle": "什麼影響了您的分數",
+    "heroSub": "您的個人每日分數 · 滿分 100",
+    "hrv": "心率變異度",
+    "restingHeartRate": "靜息心率",
+    "sleepContribution": "睡眠貢獻",
+    "strainOutside": "運動以外",
+    "strainBarsHint": "每條都是對比您最辛苦那天。",
+    "recoveryExplain": "恢復分結合 HRV、靜息心率與睡眠。每項貢獻都是對比您自己近期紀錄。",
+    "sleepReportedBy": "每日分數由 {{source}} 提供",
+    "sleepSparkyOwn": "由於您的來源未提供，故採用 Sparky 自己的分數",
+    "sparkyScoredIt": "Sparky 如何為這晚評分：{{score}}",
+    "weight": "{{percent}}% 權重",
+    "recoveryWords": {
+      "high": "可以上陣",
+      "moderate": "穩定",
+      "low": "輕鬆些",
+      "learning": "學習您的平常水準"
+    },
+    "sleepDifferent": "您的裝置以自己一套方法計分，因此兩個分數可能不同。下方各項說明 Sparky 分數。",
+    "howWorkedOut": "這些分數如何計算，含每條公式",
+    "explain": {
+      "hrv": "您最近 7 晚的 HRV，對比之前 60 晚得出的平常範圍。達到或高於平常即 100 分；遠低於平常即降至 0 分。",
+      "restingHeartRate": "您最近 7 晚的靜息心率對比平常。達到或低於平常即 100 分；遠高於平常即降至 0 分。",
+      "sleepContribution": "您最近 7 天的睡眠量對比您需要的睡眠。達到需求即滿分，差得越遠分數越低。",
+      "cardio": "運動時各心率區的分鐘數，依區加權：第 1 區計 1，第 5 區計 5。",
+      "lifting": "正式組的平均出力（RPE，或 10 減去保留次數）乘以分鐘數再乘 0.5。未記錄出力的組別視為 RPE 8。",
+      "outside": "運動以外處於第 2 區或以上的心率。最多只會加您最辛苦那天的 15%。",
+      "duration": "睡眠時間對比您需要的睡眠。達到需求即滿分，只有一半即 0 分。睡得越長不會扣分。",
+      "regularity": "最近一週您睡眠中段有多穩定。30 分鐘內即滿分，90 分鐘或以上即 0 分。",
+      "interruptions": "入睡後清醒的時間與醒來次數。若您的來源未提供，則改用睡眠效率。",
+      "stages": "深層與 REM 睡眠所佔比例。佔分很少，因為穿戴裝置量測睡眠階段僅為粗略。"
+    },
+    "title": "每日分數",
+    "openA11y": "開啟每日分數",
+    "loadFailed": "無法載入您的每日分數。",
+    "sleepWords": {
+      "great": "恢復良好",
+      "good": "睡得還不錯",
+      "short": "睡得比較少"
+    },
+    "disclaimer": "每個分數都是對比您自己的紀錄。僅供參考，並非醫療量測。",
+    "recoveryLevel": {
+      "high": "可以",
+      "moderate": "穩定",
+      "low": "輕鬆些"
+    },
+    "strainLevel": {
+      "rest": "休息",
+      "light": "輕度",
+      "moderate": "中等",
+      "hard": "辛苦",
+      "veryHard": "非常辛苦"
+    },
+    "strainNoData": "今天沒有記錄運動或心率。",
+    "strainAllDay": "運動以外的心率（第 2 區或以上）",
+    "sleepFromDevice": "此分數由 {{source}} 提供。Sparky 自己為這晚評的分數是 {{sparky}}；上方各項說明該分數。",
+    "sleepFromSparky": "您的來源未提供睡眠分數，因此採用 Sparky 自己的。"
+  },
+  "bikes": {
+    "title": "單車",
+    "movingTime": "{{hours}} 小時 {{minutes}} 分",
+    "bike": "單車",
+    "noBike": "沒有單車",
+    "addBike": "新增單車",
+    "editBike": "編輯單車",
+    "name": "名稱",
+    "brand": "品牌",
+    "model": "型號",
+    "startingDistance": "起始距離（{{unit}}）",
+    "useAsDefault": "設為我的預設單車",
+    "retire": "退役",
+    "reactivate": "重新啟用",
+    "retired": "已退役",
+    "retiredSection": "已退役",
+    "rideCount_other": "{{count}} 次騎乘",
+    "lastUsed": "上次使用 {{date}}",
+    "componentsDueNow_other": "{{count}} 個零件已到期",
+    "componentsDueSoon_other": "{{count}} 個零件即將到期",
+    "deleteTitle": "刪除這部單車？",
+    "deleteDescription": "其零件將一併刪除。用此單車記錄的騎乘會留在您的日記，但不再連結到單車。",
+    "add": "新增",
+    "edit": "編輯",
+    "loadFailed": "無法載入您的單車。",
+    "notFound": "找不到單車。",
+    "assignFailed": "無法指派單車",
+    "empty": "尚無單車",
+    "emptyHint": "新增一部單車，之後騎乘時選擇它，即可計算距離並追蹤零件磨損。",
+    "nameRequired": "請輸入名稱。",
+    "startingInvalid": "請輸入 0 或更大。",
+    "useAsDefaultHint": "在 App 記錄的新騎乘會使用您的預設單車。",
+    "entryLoadFailed": "無法載入此騎乘的單車。",
+    "activityLoadFailed": "無法載入此活動。",
+    "preferencesLoadFailed": "無法載入您的距離單位。",
+    "updateFailed": "無法更新單車",
+    "saveFailed": "無法儲存單車",
+    "components": "零件",
+    "addComponent": "新增零件",
+    "editComponent": "編輯零件",
+    "noComponents": "尚無零件。新增鏈條、輪胎或煞車皮，即可追蹤磨損。",
+    "componentHistory": "紀錄",
+    "componentNotFound": "找不到零件。",
+    "componentFailed": "無法更新零件",
+    "componentUsage": "{{distance}} {{unit}} · 自 {{date}} 起 {{time}}",
+    "historyUsage": "{{distance}} {{unit}} · {{from}} 至 {{to}}",
+    "expectedLife": "預計壽命：{{limits}}",
+    "wearPercent": "磨損 {{percent}}%",
+    "dueSoon": "即將到期",
+    "dueNow": "已到期",
+    "replace": "更換",
+    "retireComponent": "退役",
+    "replaceTitle": "更換 {{name}}？",
+    "replaceMessage": "舊零件會保留在紀錄中，新零件自今日開始計算。",
+    "retireTitle": "將 {{name}} 退役？",
+    "retireMessage": "它會停止計算並移入紀錄。安裝新零件時再新增一個。",
+    "deleteComponentTitle": "刪除此零件？",
+    "deleteComponentDescription": "其磨損紀錄將遺失。若要保留在紀錄中，請改用退役。",
+    "componentTypeLabel": "類型",
+    "installedOn": "安裝日期",
+    "lifeDistance": "預計壽命（{{unit}}）",
+    "lifeHours": "預計壽命（小時）",
+    "lifeInvalid": "請輸入大於 0 的數字。",
+    "lifeRequired": "設定距離、小時，或兩者皆設。",
+    "lifeHint": "兩者皆設，達到其中一項即視為到期。",
+    "componentType": {
+      "chain": "鏈條",
+      "cassette": "飛輪",
+      "tires": "輪胎",
+      "brakePads": "煞車皮",
+      "cables": "線管",
+      "barTape": "手把帶",
+      "custom": "自訂"
+    }
+  },
+  "machines": {
+    "title": "器材",
+    "machine": "器材",
+    "noMachine": "沒有器材",
+    "addMachine": "新增器材",
+    "editMachine": "編輯器材",
+    "name": "名稱",
+    "namePlaceholder": "例如：推胸",
+    "label": "編號",
+    "labelPlaceholder": "例如：R04",
+    "brand": "品牌",
+    "notes": "設定與備註",
+    "notesPlaceholder": "例如：座 4、背墊 2、低握位",
+    "deleteTitle": "刪除這部器材？",
+    "deleteDescription": "使用此器材的運動預設會保留，只是其中的動作不再連結到器材。",
+    "search": "搜尋器材…",
+    "photo": "照片",
+    "add": "新增",
+    "nameRequired": "請輸入名稱。",
+    "empty": "尚無器材",
+    "emptyHint": "新增您健身房的器材，記下編號與設定，之後在運動預設中為動作選擇一部。",
+    "loadFailed": "無法載入您的器材。",
+    "notFound": "找不到器材。",
+    "saveFailed": "無法儲存器材",
+    "noMatches": "沒有器材符合您的搜尋",
+    "photoSaveFailed": "無法儲存照片",
+    "editSettings": "編輯設定",
+    "editSettingsFor": "編輯 {{name}} 的設定",
+    "settingsTitle": "器材設定",
+    "settingsSaveFailed": "無法儲存設定",
+    "settingsHint": "設定儲存在器材上，因此每次使用此器材的運動都會顯示變更。"
+  },
+  "workoutSplits": {
+    "card": {
+      "add": "加入我的運動",
+      "hideSessions": "收起訓練",
+      "showSessions": "顯示訓練",
+      "summary": "一週 {{days}} 天，{{sessions}} 個訓練輪替進行"
+    },
+    "filters": {
+      "any": "任何",
+      "days": "每週幾天",
+      "goal": "目標",
+      "level": "程度",
+      "venue": "我在哪裡練"
+    },
+    "goal": {
+      "muscle": "增肌",
+      "strength": "增強力量"
+    },
+    "import": {
+      "activate": "設為我的進行中計畫",
+      "add": "加入課程",
+      "disclaimer": "我了解開始新的運動課程前，應先諮詢醫生或醫療專業人員，尤其是有慢性疾病或受傷。課程不能取代醫療建議，我對自己的健康負責。",
+      "message": "這會將課程的動作加入您的動作庫，每個訓練建立一個預設，並建立一個依序執行的計畫。第一次記錄運動時，由您自行設定起始重量。",
+      "planName": "計畫名稱",
+      "success": "課程已加入。可在您的預設與計畫中找到其運動。",
+      "screenTitle": "加入課程",
+      "disclaimerAccept": "接受醫療免責聲明",
+      "error": "無法加入課程",
+      "errorHint": "可能無法連線動作資料庫。請再試一次。",
+      "unknown": "此課程無法使用。",
+      "goBack": "返回"
+    },
+    "level": {
+      "beginner": "新手",
+      "intermediate": "中階"
+    },
+    "page": {
+      "intro": "幫助您起步的現成力量分拆。每個動作都有次數範圍：每組都達到上限，下次即會建議稍微加重。加入後，您想怎麼改都可以。",
+      "none": "沒有課程符合這些篩選。請試試其他條件。"
+    },
+    "sessions": {
+      "arms": "手臂",
+      "back": "背",
+      "chest": "胸",
+      "full_body_a": "全身 A",
+      "full_body_b": "全身 B",
+      "legs": "腿",
+      "legs_a": "腿 A",
+      "legs_b": "腿 B",
+      "lower_a": "下肢 A",
+      "lower_b": "下肢 B",
+      "pull_a": "拉 A",
+      "pull_b": "拉 B",
+      "push_a": "推 A",
+      "push_b": "推 B",
+      "shoulders": "肩",
+      "upper_a": "上肢 A",
+      "upper_b": "上肢 B",
+      "workout_a": "運動 A",
+      "workout_b": "運動 B"
+    },
+    "splits": {
+      "body_part_5": {
+        "description": "胸、背、肩、手臂與腿各一天，一週五天，每個部位在自己的那天做較多組。",
+        "name": "部位分拆，5 天"
+      },
+      "full_body_3": {
+        "description": "一週三天全身，兩個訓練交替進行。使用啞鈴、拉力帶與少量槓鈴動作，份量溫和，很適合學習動作。",
+        "name": "全身，3 天"
+      },
+      "full_body_3_garage": {
+        "description": "一週三天全身，兩個槓鈴訓練交替進行。需要槓鈴、深蹲架、臥推凳、啞鈴與引體上升架。",
+        "name": "全身，3 天"
+      },
+      "full_body_3_home": {
+        "description": "一週三天全身，兩個訓練交替進行。需要啞鈴、臥推凳與引體上升架。",
+        "name": "全身，3 天"
+      },
+      "linear_5x5": {
+        "description": "一週三天、兩個訓練交替：深蹲、臥推或站姿推舉，加划船或硬舉，五組五次，每次加重。需要槓鈴、架與臥推凳。",
+        "name": "線性 5x5"
+      },
+      "push_pull_legs_3": {
+        "description": "推、拉、腿各一次，一週三天。使用槓鈴、啞鈴、器材與拉力帶。",
+        "name": "推／拉／腿，3 天"
+      },
+      "push_pull_legs_3_garage": {
+        "description": "推、拉、腿各一次，一週三天。需要槓鈴、深蹲架、臥推凳、啞鈴與引體上升架。",
+        "name": "推／拉／腿，3 天"
+      },
+      "push_pull_legs_3_home": {
+        "description": "推、拉、腿各一次，一週三天。需要啞鈴、臥推凳與引體上升架。",
+        "name": "推／拉／腿，3 天"
+      },
+      "push_pull_legs_6": {
+        "description": "推、拉、腿一週各做兩次，每次使用不同變化，一週六天。適合已有訓練基礎的人。",
+        "name": "推／拉／腿，6 天"
+      },
+      "upper_lower_4": {
+        "description": "上肢、下肢，再用不同動作各做一次，一週四天。使用槓鈴、啞鈴、器材與拉力帶。",
+        "name": "上／下肢，4 天"
+      },
+      "upper_lower_4_garage": {
+        "description": "上肢與下肢，一週四天，以槓鈴動作為主。需要槓鈴、深蹲架、臥推凳、啞鈴與引體上升架。",
+        "name": "上／下肢，4 天"
+      },
+      "upper_lower_4_home": {
+        "description": "上肢與下肢，一週四天。需要啞鈴、臥推凳與引體上升架。",
+        "name": "上／下肢，4 天"
+      }
+    },
+    "target": {
+      "hold": "{{sets}} x {{seconds}} 秒",
+      "reps": "{{sets}} x {{reps}}"
+    },
+    "venue": {
+      "garage": "車庫健身房",
+      "gym": "健身房",
+      "home": "在家"
+    }
+  },
+  "workoutPrograms": {
+    "import": {
+      "open": "從檔案新增",
+      "invalid": "這不是 SparkyFitness 運動檔案。",
+      "add": "新增運動",
+      "success": "運動已新增。可在您的預設與計畫中找到。",
+      "fromFile": "從檔案匯入",
+      "screenTitle": "新增運動",
+      "message": "其中的動作會加入您的動作庫，運動則成為您自己的預設與計畫，之後可以修改。",
+      "presetLine_other": "{{name}}（{{count}} 個動作）",
+      "error": "無法新增運動",
+      "readFailed": "無法開啟檔案"
+    },
+    "share": {
+      "action": "以檔案分享",
+      "named": "以檔案分享 {{name}}",
+      "error": "無法分享運動"
+    }
+  },
+  "fastingOutcome": {
+    "title": "這次如何？",
+    "optional": "（選填）",
+    "outcome": "如何結束",
+    "reason": "結束的主因",
+    "secondary": "其他原因",
+    "difficulty": "辛苦程度 ?",
+    "notRated": "未評分",
+    "rated": "{{n}} / {{max}}",
+    "difficultyA11y": "辛苦程度 {{n}}",
+    "difficultyHelp": "0 為輕鬆，10 為非常辛苦。再點選一次即可清除。",
+    "notes": "備註",
+    "outcomes": {
+      "completed": "依計畫完成",
+      "endedEarly": "提早結束",
+      "extended": "超出目標時間",
+      "interrupted": "意外中斷",
+      "manual": "手動結束，無目標"
+    },
+    "reasons": {
+      "targetReached": "已到用餐時間／目標",
+      "hunger": "飢餓",
+      "cravings": "嘴饞想吃",
+      "social": "社交／家庭聚會",
+      "work": "工作／行程安排",
+      "travel": "旅行",
+      "exercise": "運動／恢復",
+      "feltUnwell": "身體不適",
+      "medication": "藥物／醫療原因",
+      "consumedCalories": "不小心攝取了卡路里",
+      "forgot": "忘記自己正在斷食",
+      "choseToEnd": "自行決定提早結束",
+      "sleepSchedule": "睡眠／輪班安排",
+      "other": "其他"
+    }
   }
 }

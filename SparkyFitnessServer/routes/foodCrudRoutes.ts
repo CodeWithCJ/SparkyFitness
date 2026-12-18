@@ -1,9 +1,13 @@
 import express from 'express';
+import { promises as fsp } from 'fs';
+import path from 'path';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import { log } from '../config/logging.js';
 import { clientRequestIdSchema } from '@workspace/shared';
 import foodService from '../services/foodService.js';
+import foodRepository from '../models/foodRepository.js';
 import preferenceService from '../services/preferenceService.js';
 import externalProviderService from '../services/externalProviderService.js';
 import {
@@ -22,6 +26,11 @@ import { isPublicFoodProvider } from '@workspace/shared';
 import { backfillOffAllergens } from '../utils/backfillAllergens.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import {
+  INVALID_BARCODE_MESSAGE,
+  parseBarcodeParam,
+} from '../utils/barcodeParam.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
+import {
   uploadImages,
   applyImageOrder,
   finalizeUploadedImages,
@@ -30,6 +39,22 @@ import {
   parseMultipartBody,
 } from '../middleware/imageUpload.js';
 const router = express.Router();
+const barcodeLookupRateLimiter = createUserRateLimiter(60, 60_000);
+const foodUpdateRateLimiter = createUserRateLimiter(60, 60_000);
+
+const enforceFoodUpdateRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = foodUpdateRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res
+      .status(429)
+      .json({ error: 'Too many food updates. Please try again shortly.' });
+    return;
+  }
+  next();
+};
 
 /** Reads a food payload from either a JSON body or a multipart form. */
 function parseFoodBody(req: unknown): Record<string, unknown> {
@@ -453,6 +478,7 @@ router.get('/food-variants', authenticate, async (req, res, next) => {
  *         application/json:
  *           schema:
  *             type: array
+ *             maxItems: 500
  *             items:
  *               $ref: '#/components/schemas/FoodVariant'
  *     responses:
@@ -464,12 +490,24 @@ router.get('/food-variants', authenticate, async (req, res, next) => {
  *               type: array
  *               items:
  *                 $ref: '#/components/schemas/FoodVariant'
+ *       400:
+ *         description: The body is not an array, or has more than 500 variants.
  *       403:
  *         description: User does not have permission to create food variants.
  */
 router.post('/food-variants/bulk', authenticate, async (req, res, next) => {
   try {
     const variantsData = req.body;
+    if (!Array.isArray(variantsData)) {
+      return res
+        .status(400)
+        .json({ error: 'Expected an array of food variants.' });
+    }
+    if (variantsData.length > 500) {
+      return res.status(400).json({
+        error: 'Too many food variants in one request (maximum 500).',
+      });
+    }
     const createdVariants = await foodService.bulkCreateFoodVariants(
       req.authenticatedUserId || req.userId,
       variantsData
@@ -661,7 +699,7 @@ router.delete('/food-variants/:id', authenticate, async (req, res, next) => {
  *         schema:
  *           type: string
  *         required: true
- *         description: The barcode to look up (8-14 digits).
+ *         description: The barcode to look up (8-14 digits, or a store label code of 4-48 letters and digits that is matched only against saved foods).
  *       - in: query
  *         name: providerId
  *         schema:
@@ -684,16 +722,25 @@ router.delete('/food-variants/:id', authenticate, async (req, res, next) => {
  *       400:
  *         description: Invalid barcode format.
  */
+// codeql[js/missing-rate-limiting] barcodeLookupRateLimiter (createUserRateLimiter)
+// below bounds per-user lookups; CodeQL only recognizes express-rate-limit.
 router.get('/barcode/:barcode', authenticate, async (req, res, next) => {
-  const { barcode } = req.params;
-  if (!/^\d{8,14}$/.test(barcode)) {
+  const retryAfter = barcodeLookupRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
     return res
-      .status(400)
-      .json({ error: 'Invalid barcode format. Must be 8-14 digits.' });
+      .status(429)
+      .json({ error: 'Too many barcode lookups. Please try again shortly.' });
+  }
+  const parsedBarcode = parseBarcodeParam(req.params.barcode);
+  if (!parsedBarcode) {
+    return res.status(400).json({ error: INVALID_BARCODE_MESSAGE });
   }
   try {
     const result = await foodService.lookupBarcode(
-      barcode,
+      parsedBarcode.barcode,
 
       req.userId,
       // Absent means "use the user's default provider", so preserve undefined
@@ -1023,44 +1070,80 @@ router.get('/:foodId', authenticate, async (req, res, next) => {
  *       404:
  *         description: Food not found or not authorized to update.
  */
-router.put('/:id', authenticate, uploadImages, async (req, res, next) => {
-  const { id } = req.params;
-  if (!id) {
-    return res.status(400).json({ error: 'Food ID is required.' });
-  }
-  try {
-    const foodData = parseFoodBody(req);
+// codeql[js/missing-rate-limiting] enforceFoodUpdateRateLimit (createUserRateLimiter) bounds per-user updates; CodeQL only recognizes express-rate-limit.
+router.put(
+  '/:id',
+  // codeql[js/missing-rate-limiting] enforceFoodUpdateRateLimit below bounds per-user updates.
+  authenticate,
+  enforceFoodUpdateRateLimit,
+  uploadImages,
+  // codeql[js/missing-rate-limiting] enforceFoodUpdateRateLimit above bounds per-user updates.
+  async (req, res, next) => {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) {
+      return res.status(400).json({ error: 'Food ID is required.' });
+    }
+    let uploadedPaths: string[] = [];
+    let foodCommitted = false;
+    try {
+      const foodData = parseFoodBody(req);
 
-    // `images` is the client's desired order, with __new__<n> placeholders
-    // marking where each uploaded file belongs. A client that sends `images`
-    // without any files is performing a removal and/or a reorder.
-    const uploadedPaths = await finalizeUploadedImages(
-      stagedFilesFrom(req),
-      'foods',
-      id
-    );
-    if (foodData.images !== undefined || uploadedPaths.length > 0) {
-      foodData.images = applyImageOrder(foodData.images, uploadedPaths);
-    }
+      const stagedFiles = stagedFilesFrom(req);
+      if (stagedFiles.length > 0) {
+        const foodOwnerId = await foodRepository.getFoodOwnerId(id, req.userId);
+        if (!foodOwnerId) {
+          return res
+            .status(404)
+            .json({ error: 'Food not found or not authorized to update.' });
+        }
+        if (foodOwnerId !== req.userId) {
+          return res.status(403).json({
+            error: 'Forbidden: You do not have permission to update this food.',
+          });
+        }
+      }
 
-    const updatedFood = await foodService.updateFood(req.userId, id, foodData);
-    res.status(200).json(updatedFood);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
+      // `images` is the client's desired order, with __new__<n> placeholders
+      // marking where each uploaded file belongs. A client that sends `images`
+      // without any files is performing a removal and/or a reorder.
+      uploadedPaths = await finalizeUploadedImages(stagedFiles, 'foods', id);
+      if (foodData.images !== undefined || uploadedPaths.length > 0) {
+        foodData.images = applyImageOrder(foodData.images, uploadedPaths);
+      }
+
+      const updatedFood = await foodService.updateFood(
+        req.userId,
+        id,
+        foodData
+      );
+      foodCommitted = true;
+      res.status(200).json(updatedFood);
+    } catch (error) {
+      if (!foodCommitted) {
+        for (const webPath of uploadedPaths) {
+          const resolved = resolveUploadPathWithinRoot(webPath);
+          if (resolved) {
+            await fsp.unlink(resolved).catch(() => {});
+            await fsp.rmdir(path.dirname(resolved)).catch(() => {});
+          }
+        }
+      }
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message === 'Food not found or not authorized to update.') {
+      if (error.message.startsWith('Forbidden')) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(403).json({ error: error.message });
+      }
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
+      if (error.message === 'Food not found or not authorized to update.') {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(404).json({ error: error.message });
+      }
+      next(error);
+    } finally {
+      await cleanupStagedImages(req);
     }
-    next(error);
-  } finally {
-    await cleanupStagedImages(req);
   }
-});
+);
 /**
  * @swagger
  * /foods/{id}/deletion-impact:

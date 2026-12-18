@@ -6,7 +6,10 @@ import MealPercentageManager from '@/components/MealPercentageManager';
 import { Separator } from '@/components/ui/separator';
 
 import { NUTRIENT_CONFIG } from '@/constants/goals';
-import { NON_GOAL_NUTRIENT_KEYS } from '@workspace/shared';
+import {
+  NON_GOAL_NUTRIENT_KEYS,
+  macroCalorieMismatch,
+} from '@workspace/shared';
 import { NutrientInput } from './NutrientInput';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useTranslation } from 'react-i18next';
@@ -209,6 +212,40 @@ export const DailyGoals = ({
                 day={today}
                 cycling={calorieCycling}
               />
+              {(() => {
+                const resolvedMacros = finalizeMacrosForSave(
+                  goals,
+                  latestWeightKg
+                );
+                const mismatch = macroCalorieMismatch({
+                  calories: goals.calories,
+                  protein: resolvedMacros.protein,
+                  carbs: resolvedMacros.carbs,
+                  fat: resolvedMacros.fat,
+                });
+                if (!mismatch) return null;
+                return (
+                  <p
+                    role="status"
+                    className="text-xs text-amber-600 dark:text-amber-400"
+                  >
+                    {t(
+                      'goals.goalsSettings.macroCalorieMismatch',
+                      'Calories do not match macros (~{{expected}} {{energyUnit}}).',
+                      {
+                        expected: Math.round(
+                          convertEnergy(
+                            mismatch.expectedKcal,
+                            'kcal',
+                            energyUnit
+                          )
+                        ),
+                        energyUnit: getEnergyUnitString(energyUnit),
+                      }
+                    )}
+                  </p>
+                );
+              })()}
             </div>
           </div>
 

@@ -73,6 +73,7 @@ export function useMealPlanNutrition(
         protein: variant.protein,
         carbs: variant.carbs,
         fat: variant.fat,
+        fiber: variant.dietary_fiber ?? 0,
       };
     },
     [meals, variantsByFoodId]

@@ -10,30 +10,44 @@ import {
   Text,
   Pressable,
   LayoutAnimation,
+  ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import { useTranslation } from 'react-i18next';
 
-import AddMenuIconTile, { useAddMenuTintColors } from './AddMenuIconTile';
+import AddMenuIconTile, {
+  AddMenuStatusBadge,
+  useAddMenuTintColors,
+  type AddMenuTileStatus,
+} from './AddMenuIconTile';
 import Icon, { type IconName } from './Icon';
-import { useSheetBackdrop, useSheetHardwareBack } from './ui/sheetChrome';
+import {
+  useSheetBackdrop,
+  useSheetHardwareBack,
+  SheetScrollBody,
+} from './ui/sheetChrome';
 import {
   ADD_MENU_CARD_LABELS,
   ADD_MENU_ITEM_ICONS,
   ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_LABELS,
   ADD_MENU_ITEM_TINTS,
+  isAddMenuSyncKey,
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useAddMenuItemAvailable } from '../hooks/useAddMenuItemAvailable';
+import { useManualSyncItems } from '../hooks/useManualSyncItems';
+import { formatCompactRelativeTime } from '../utils/dateUtils';
+import { useAppLocale } from '../localization';
 import {
   chunkIntoLines,
   groupRowsByStyle,
+  isAddMenuItemShown,
   resolveAddMenuCards,
   rowKeys,
 } from '../utils/addMenu';
@@ -78,6 +92,9 @@ interface MenuItemDef {
   icon: IconName;
   /** Missing for Exercise, which opens the sub-menu instead. */
   onPress?: () => void;
+  /** A sync item: its spinner or badge, and it leaves the sheet open. */
+  status?: AddMenuTileStatus;
+  keepOpen?: boolean;
 }
 
 const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
@@ -135,10 +152,24 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const hiddenAddMenuItems = useAppPreferencesStore(
       (st) => st.hiddenAddMenuItems
     );
+    const shownOptInAddMenuItems = useAppPreferencesStore(
+      (st) => st.shownOptInAddMenuItems
+    );
+    const { stateOf, syncItem, refreshProviders } = useManualSyncItems();
+    const dateLocale = useAppLocale();
+    // "Synced 2m ago" ages while the sheet is open, so it re-reads every 30 s.
+    const [nowMs, setNowMs] = useState(() => Date.now());
     // Mirrors the modal's open state for the Android hardware-back listener.
     // Cleared in onDismiss (the terminal signal), not at dismissal start, so a
     // Back press during the close animation is still swallowed by the sheet.
     const [isOpen, setIsOpen] = useState(false);
+    useEffect(() => {
+      if (!isOpen) return;
+      setNowMs(Date.now());
+      refreshProviders?.();
+      const timer = setInterval(() => setNowMs(Date.now()), 30000);
+      return () => clearInterval(timer);
+    }, [isOpen, refreshProviders]);
 
     const [
       surfaceBg,
@@ -285,9 +316,14 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     );
 
     // Exercise has no action of its own: it opens the sub-menu, wherever it sits.
-    const press = (onPress?: () => void) => {
-      if (onPress) {
-        handleAction(onPress);
+    const press = (def: MenuItemDef) => {
+      // A sync item stays in the sheet, so its spinner and result are seen.
+      if (def.keepOpen) {
+        if (def.status !== 'running') def.onPress?.();
+        return;
+      }
+      if (def.onPress) {
+        handleAction(def.onPress);
         return;
       }
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -328,14 +364,17 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         key={key}
         className="flex-1 items-center px-0.5"
         accessibilityRole="button"
-        accessibilityLabel={def.label}
+        accessibilityLabel={itemA11yLabel(def)}
+        accessibilityState={{ busy: def.status === 'running' }}
         style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-        onPress={() => press(def.onPress)}
+        onPress={() => press(def)}
       >
         <AddMenuIconTile
           icon={def.icon}
           color={tintColors[ADD_MENU_ITEM_TINTS[key]]}
           size="card"
+          status={def.status}
+          ringColor={raisedBg}
         />
         <Text
           className="text-text-primary text-sm font-medium mt-2 text-center"
@@ -353,14 +392,17 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         key={key}
         className="flex-row items-center px-4 py-3"
         accessibilityRole="button"
-        accessibilityLabel={def.label}
+        accessibilityLabel={itemA11yLabel(def)}
+        accessibilityState={{ busy: def.status === 'running' }}
         style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-        onPress={() => press(def.onPress)}
+        onPress={() => press(def)}
       >
         <AddMenuIconTile
           icon={def.icon}
           color={tintColors[ADD_MENU_ITEM_TINTS[key]]}
           size="row"
+          status={def.status}
+          ringColor={raisedBg}
         />
         <Text
           className="flex-1 text-text-primary text-base font-medium ml-3"
@@ -382,14 +424,17 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         key={key}
         className="flex-1 flex-row items-center px-4 py-3"
         accessibilityRole="button"
-        accessibilityLabel={def.label}
+        accessibilityLabel={itemA11yLabel(def)}
+        accessibilityState={{ busy: def.status === 'running' }}
         style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-        onPress={() => press(def.onPress)}
+        onPress={() => press(def)}
       >
         <AddMenuIconTile
           icon={def.icon}
           color={tintColors[ADD_MENU_ITEM_TINTS[key]]}
           size="row"
+          status={def.status}
+          ringColor={raisedBg}
         />
         <View className="flex-1 ml-3">
           <Text
@@ -416,16 +461,17 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       return (
         <Pressable
           key={key}
-          className="flex-1 flex-row items-center justify-center py-3.5 rounded-2xl mx-1.5"
+          className="flex-1 flex-row items-center justify-center px-3 py-3.5 rounded-2xl mx-1.5"
           accessibilityRole="button"
-          accessibilityLabel={def.label}
+          accessibilityLabel={itemA11yLabel(def)}
+          accessibilityState={{ busy: def.status === 'running' }}
           style={({ pressed }) => ({
             backgroundColor: isAccent ? 'transparent' : raisedBg,
             borderWidth: 1,
             borderColor: isAccent ? accentPrimary : borderSubtle,
             opacity: pressed ? 0.7 : 1,
           })}
-          onPress={() => press(def.onPress)}
+          onPress={() => press(def)}
         >
           {isAccent ? (
             <View
@@ -440,23 +486,64 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
               ]}
             />
           ) : null}
-          <Icon
-            name={def.icon}
-            size={20}
-            color={isAccent ? accentPrimary : textSecondary}
-          />
-          <Text
-            className="text-text-primary text-base font-medium ml-2 shrink"
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            style={isAccent ? { color: accentPrimary } : undefined}
-          >
-            {def.label}
-          </Text>
+          {def.status === 'running' ? (
+            // The spinner takes the icon's footprint (20 pt) and never
+            // shrinks, so a long label cannot push it out of the button.
+            <View
+              style={{ width: 20, height: 20 }}
+              className="shrink-0 items-center justify-center"
+            >
+              <ActivityIndicator
+                testID="add-menu-status-running"
+                size="small"
+                color={textSecondary}
+              />
+            </View>
+          ) : (
+            <View>
+              <Icon
+                name={def.icon}
+                size={20}
+                color={isAccent ? accentPrimary : textSecondary}
+              />
+              {def.status ? (
+                <View style={{ position: 'absolute', right: -7, bottom: -7 }}>
+                  <AddMenuStatusBadge
+                    status={def.status}
+                    ringColor={raisedBg}
+                    size={16}
+                  />
+                </View>
+              ) : null}
+            </View>
+          )}
+          <View className="ml-2 shrink items-center">
+            <Text
+              className="text-text-primary text-base font-medium"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={isAccent ? { color: accentPrimary } : undefined}
+            >
+              {def.label}
+            </Text>
+            {def.hint ? (
+              <Text
+                className="text-xs mt-0.5"
+                numberOfLines={1}
+                style={{ color: textSecondary }}
+              >
+                {def.hint}
+              </Text>
+            ) : null}
+          </View>
         </Pressable>
       );
     };
+
+    // A screen reader hears a sync item's state with its name.
+    const itemA11yLabel = (def: MenuItemDef) =>
+      def.hint && def.keepOpen ? `${def.label}, ${def.hint}` : def.label;
 
     // A row of the Exercise sub-menu: a tinted tile, the name, what it does
     // underneath, and a chevron, like the rows of the main menu.
@@ -589,6 +676,47 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         onPress: onSyncHealthData,
       },
     };
+    // The sync items: one per connected service and Sync all. Their hint is
+    // when they last synced (the phone's own syncs and the server's, so the
+    // web and background ones show too); a tap syncs and keeps the sheet open.
+    const syncedAgo = (at: number, now: number) =>
+      formatCompactRelativeTime(
+        new Date(at),
+        t,
+        dateLocale,
+        now
+      ).toLocaleLowerCase(dateLocale);
+    for (const key of ADD_MENU_ITEM_KEYS) {
+      if (!isAddMenuSyncKey(key)) continue;
+      const { status, syncedAt } = stateOf(key);
+      allItemDefs[key] = {
+        label: labelOf(key),
+        hint:
+          status === 'running'
+            ? t('addSheet.syncing', { defaultValue: 'Syncing…' })
+            : status === 'failed'
+              ? // The warning badge says the last try did not work, so the
+                // line says so too rather than "Synced" or "Not synced yet".
+                t('addSheet.syncLastFailed', {
+                  defaultValue: 'Last attempt failed',
+                })
+              : syncedAt != null
+                ? status === 'partial'
+                  ? t('addSheet.syncedPartlyAgo', {
+                      defaultValue: 'Partly synced {{time}}',
+                      time: syncedAgo(syncedAt, nowMs),
+                    })
+                  : t('addSheet.syncedAgo', {
+                      defaultValue: 'Synced {{time}}',
+                      time: syncedAgo(syncedAt, nowMs),
+                    })
+                : t('addSheet.syncNever', { defaultValue: 'Not synced yet' }),
+        icon: ADD_MENU_ITEM_ICONS[key],
+        status: status === 'idle' ? undefined : status,
+        keepOpen: true,
+        onPress: () => syncItem(key),
+      };
+    }
     const itemDefs: Partial<Record<AddMenuItemKey, MenuItemDef>> = {};
     for (const key of ADD_MENU_ITEM_KEYS) {
       const def = allItemDefs[key];
@@ -614,7 +742,9 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // actions side by side at the foot.
     const shown = groupRowsByStyle(
       rowKeys(addMenuOrder, cardKeys).filter(
-        (key) => itemDefs[key] && !hiddenAddMenuItems.includes(key)
+        (key) =>
+          itemDefs[key] &&
+          isAddMenuItemShown(key, hiddenAddMenuItems, shownOptInAddMenuItems)
       ),
       addMenuRowStyles
     );
@@ -678,7 +808,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         onChange={handleChange}
         onDismiss={handleDismiss}
       >
-        <BottomSheetView className="pb-safe-or-5 px-2.5" style={notchPadding}>
+        <SheetScrollBody className="pb-safe-or-5 px-2.5" style={notchPadding}>
           {showExerciseMenu ? (
             <>
               <View className="flex-row items-center justify-between px-3 pt-1 pb-3">
@@ -816,7 +946,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
               {actionLines}
             </>
           )}
-        </BottomSheetView>
+        </SheetScrollBody>
       </BottomSheetModal>
     );
   }

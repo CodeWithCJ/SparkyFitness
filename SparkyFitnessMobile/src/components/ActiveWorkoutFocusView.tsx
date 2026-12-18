@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useLiveExerciseUnits } from '../hooks/useExerciseDisplayUnit';
 import { useTranslation } from 'react-i18next';
 import {
   Pressable,
@@ -51,11 +52,17 @@ import FocusSupersetPage, {
 } from './FocusSupersetPage';
 import FocusPlateStrip from './FocusPlateStrip';
 import WorkoutNotesField from './WorkoutNotesField';
+import ExerciseMachineLine from './ExerciseMachineLine';
+import { useMachineSettingsEditor } from '../hooks/useMachineSettingsEditor';
 import type { AnchorRect } from './AnchoredMenu';
 import Icon from './Icon';
 import ProgressionHintBanner from './ProgressionHintBanner';
 import type { SupersetBorder } from './ActiveWorkoutRail';
-import type { SetInputField, SetRowAccessoryHandle } from './SetRowChrome';
+import type {
+  ActivateSetOptions,
+  SetInputField,
+  SetRowAccessoryHandle,
+} from './SetRowChrome';
 import { useExerciseStats } from '../hooks/useExerciseStats';
 import { useHeartRateZoneColor } from '../hooks/useHeartRateZoneColor';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
@@ -118,7 +125,11 @@ interface SetEditorProps {
   /** The screen's keyboard focus, shared with its sticky accessory bar. */
   focusedSetKey: string | null;
   focusedField: SetInputField;
-  onActivateSet: (setKey: string, field: Exclude<SetInputField, 'rpe'>) => void;
+  onActivateSet: (
+    setKey: string,
+    field: Exclude<SetInputField, 'rpe'>,
+    options?: ActivateSetOptions
+  ) => void;
   onRegisterAccessoryHandle: (
     key: string,
     handle: SetRowAccessoryHandle | null
@@ -263,11 +274,23 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
   belowMedia,
   sessionId,
   verifiedSourcePresetId,
-  weightUnit,
+  weightUnit: preferenceWeightUnit,
   onOpenPlateCalculator,
   ...setEditorProps
 }: PageProps) {
   const { t } = useTranslation();
+  // This exercise's unit: the preference unless the lifter switched it (#4049).
+  const {
+    weightUnit,
+    distanceUnit,
+    preferredWeightUnit,
+    switched: unitSwitched,
+    toggle: switchUnit,
+  } = useLiveExerciseUnits(
+    String(exercise.id),
+    preferenceWeightUnit,
+    setEditorProps.distanceUnit
+  );
   const [textPrimary, prColor, accent, heartRateColor] = useCSSVariable([
     '--color-text-primary',
     '--color-pr',
@@ -275,6 +298,11 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     '--color-heart-rate',
   ]) as [string, string, string, string];
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
+  // The preset's machine and settings (#3990), captured when the workout started.
+  const liveConfig = useActiveWorkoutStore(
+    (s) => s.exerciseConfigs[String(exercise.id)]
+  );
+  const machineSettingsEditor = useMachineSettingsEditor();
 
   const snapshot = exercise.exercise_snapshot;
   const name =
@@ -515,6 +543,12 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     <View className="min-w-0 flex-row items-center gap-2">
       <View className="min-w-0 flex-1 gap-0.5">
         {nameText}
+        <ExerciseMachineLine
+          machine={liveConfig?.machine}
+          equipmentBrand={liveConfig?.equipment_brand}
+          onEditSettings={machineSettingsEditor.openEditor}
+          testID="focus-exercise-machine"
+        />
         {bestChip}
       </View>
       <View className="shrink-0 flex-row items-center gap-2">
@@ -669,6 +703,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
           <FocusPlateStrip
             targetWeight={storedWeightInUnit(plateTarget, weightUnit)}
             weightUnit={weightUnit}
+            preferredWeightUnit={preferredWeightUnit}
             equipment={plateEquipment}
             onOpenCalculator={() =>
               onOpenPlateCalculator(plateSetId, plateTarget)
@@ -693,13 +728,16 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
 
         <ActiveWorkoutFocusSets
           exercise={exercise}
-          weightUnit={weightUnit}
           assumedSetValues={assumedSetValues}
           previousSets={previousSets}
           holdSetId={holdHere ? hold.setId : readySetId}
           holdCard={holdCard}
           holdReadyCard={holdReadyCard}
           {...setEditorProps}
+          weightUnit={weightUnit}
+          distanceUnit={distanceUnit}
+          onSwitchUnit={switchUnit}
+          unitSwitched={unitSwitched}
         />
 
         <AdaptiveSuggestionBanner
@@ -728,10 +766,11 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
             unitLabel={
               weightUnit === 'kg'
                 ? t('workout.kg', { defaultValue: 'kg' })
-                : t('workout.lbs', { defaultValue: 'lbs' })
+                : t('workout.lbs', { defaultValue: 'lb' })
             }
           />
         )}
+        {machineSettingsEditor.modal}
       </View>
     </FocusScrollTargetContext.Provider>
   );
@@ -1108,6 +1147,15 @@ function ActiveWorkoutFocusView({
                     }
                     completedSetIds={completedSetIds}
                     activeSetId={setEditorProps.activeSetId}
+                    setRenderKeys={setEditorProps.setRenderKeys}
+                    onActivateSet={setEditorProps.onActivateSet}
+                    focusedSetKey={setEditorProps.focusedSetKey}
+                    focusedField={setEditorProps.focusedField}
+                    onRegisterAccessoryHandle={
+                      setEditorProps.onRegisterAccessoryHandle
+                    }
+                    metricColumn={setEditorProps.metricColumn}
+                    onActivateRpe={setEditorProps.onActivateRpe}
                     sessionId={sessionId}
                     verifiedSourcePresetId={verifiedSourcePresetId}
                     weightUnit={weightUnit}

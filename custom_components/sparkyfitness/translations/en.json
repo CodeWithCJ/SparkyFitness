@@ -145,6 +145,20 @@
         }
       }
     },
+    "log_drink": {
+      "name": "Log drink",
+      "description": "Log one or more drinks from a saved water container or drink preset, by name or id.",
+      "fields": {
+        "container": {
+          "name": "Container",
+          "description": "Name or id of the water container or drink preset."
+        },
+        "drinks": {
+          "name": "Drinks",
+          "description": "How many drinks to log, 1 to 20. Defaults to 1."
+        }
+      }
+    },
     "log_medication": {
       "name": "Log medication",
       "description": "Record a dose as taken, by medication name or id.",

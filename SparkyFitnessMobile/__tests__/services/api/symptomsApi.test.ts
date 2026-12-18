@@ -1,5 +1,9 @@
 import { apiFetch } from '../../../src/services/api/apiClient';
-import { fetchSymptomEntriesDetailed } from '../../../src/services/api/symptomsApi';
+import {
+  fetchOngoingEpisodes,
+  fetchSymptomEntriesDetailed,
+} from '../../../src/services/api/symptomsApi';
+import type { ServerConfig } from '../../../src/services/storage';
 import {
   symptomEntriesDetailedQueryKey,
   symptomEntriesRootQueryKey,
@@ -33,6 +37,34 @@ describe('fetchSymptomEntriesDetailed', () => {
       expect.objectContaining({
         endpoint:
           '/api/v2/symptoms/entries?fromDate=2026-10-01&toDate=2026-10-31&overlapping=true',
+      })
+    );
+  });
+});
+
+describe('fetchOngoingEpisodes', () => {
+  const serverA: ServerConfig = {
+    id: 'server-a',
+    url: 'https://a.example.com',
+    apiKey: 'key-a',
+  };
+
+  it('reads the ongoing episodes of the server it is given', async () => {
+    await fetchOngoingEpisodes(serverA);
+    expect(mockedApiFetch).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        endpoint: '/api/v2/symptoms/entries/ongoing',
+        serverConfig: serverA,
+      })
+    );
+  });
+
+  it('reads the active server when given none', async () => {
+    await fetchOngoingEpisodes();
+    expect(mockedApiFetch).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        endpoint: '/api/v2/symptoms/entries/ongoing',
+        serverConfig: undefined,
       })
     );
   });

@@ -13,7 +13,9 @@ import {
   moveEntryToSessionWithClient,
   upsertSyncedSessionWithClient,
 } from '../../models/syncedWorkoutSessionRepository.js';
-import { todayInZone } from '@workspace/shared';
+import { instantToDay, todayInZone } from '@workspace/shared';
+import { upsertSamplesByDay } from '../healthMetricSampleWriter.js';
+import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { getOrCreateGarminExercise } from './garminExerciseMapper.js';
 import {
   extractGarminLaps,
@@ -21,6 +23,7 @@ import {
   extractGarminHrZones,
   extractGarminTelemetryFields,
   findGroupForTimestamp,
+  isValidCoordinate,
   ExtractedLap,
   ExtractedGpsPoint,
   UnknownRecord,
@@ -125,6 +128,15 @@ interface SessionExerciseGroup {
 export interface GarminSyncWrites {
   entryIds: string[];
   sessionIds: string[];
+  /**
+   * Per-second heart rate of activities with no GPS (indoor runs). Their
+   * points have no coordinates, so the track store drops them; the series is
+   * kept as heart rate samples tagged with the entry once the sync commits.
+   */
+  heartRateSeries?: Array<{
+    entryId: string;
+    readings: Array<{ t: string; bpm: number }>;
+  }>;
 }
 
 const GARMIN_SOURCE = 'garmin';
@@ -256,6 +268,103 @@ async function attachHrZones(
   );
 }
 
+/**
+ * Stores the per-second heart rate of GPS-less activities as `heart_rate`
+ * samples linked to the entry (the chart of an entry with no track reads
+ * those), replacing only this entry's readings. Runs after the commit and
+ * never throws: the activity itself is already saved.
+ */
+async function storeIndoorHeartRateSeries(
+  userId: string,
+  series: NonNullable<GarminSyncWrites['heartRateSeries']>
+) {
+  if (series.length === 0) return;
+  let tz: string;
+  try {
+    tz = await loadUserTimezone(userId);
+  } catch (error) {
+    log(
+      'warn',
+      `[garminActivityProcessor] Could not load the timezone to store indoor heart rate for user ${userId}: ${describeError(error)}`
+    );
+    return;
+  }
+  for (const { entryId, readings } of series) {
+    try {
+      const times = readings.map((reading) => Date.parse(reading.t));
+      await upsertSamplesByDay(
+        userId,
+        userId,
+        'heart_rate',
+        GARMIN_SOURCE,
+        readings.map((reading) => ({
+          entry_date: instantToDay(reading.t, tz),
+          timestamp: new Date(reading.t),
+          ex: entryId,
+          device_name: 'Garmin Device',
+          bpm: reading.bpm,
+        })),
+        {
+          mode: 'merge',
+          window: {
+            startMs: Math.min(...times),
+            endMs: Math.max(...times),
+          },
+          ex: entryId,
+        }
+      );
+    } catch (error) {
+      log(
+        'warn',
+        `[garminActivityProcessor] Could not store indoor heart rate for entry ${entryId}: ${describeError(error)}`
+      );
+    }
+  }
+}
+
+/**
+ * Writes the session-wide summary Garmin reports for a whole strength
+ * workout (max heart rate, training effect and load, elapsed and moving time,
+ * weather) on the session's first exercise entry, like its zones and laps:
+ * putting it on every entry would repeat one figure per exercise and inflate
+ * anything that sums them. Calories stay per exercise, so the session's
+ * active and resting calories are left out (a stored `active_calories` would
+ * override an entry's own estimate when it is edited).
+ */
+async function attachSessionSummaryTelemetry(
+  client: PoolClient,
+  userId: string,
+  exerciseEntryId: string,
+  payload: UnknownRecord
+) {
+  const fields = extractGarminTelemetryFields(payload);
+  const summary = {
+    max_heart_rate: fields.max_heart_rate,
+    aerobic_training_effect: fields.aerobic_training_effect,
+    anaerobic_training_effect: fields.anaerobic_training_effect,
+    training_load: fields.training_load,
+    vo2_max_estimate: fields.vo2_max_estimate,
+    elapsed_time_seconds: fields.elapsed_time_seconds,
+    moving_time_seconds: fields.moving_time_seconds,
+    weather_temp_celsius: fields.weather_temp_celsius,
+    weather_condition: fields.weather_condition,
+    weather_wind_speed_mps: fields.weather_wind_speed_mps,
+    weather_humidity_percentage: fields.weather_humidity_percentage,
+  };
+  // Only what Garmin reported: the update writes the columns it is given, so
+  // a null would blank a value a previous sync stored.
+  const present = Object.fromEntries(
+    Object.entries(summary).filter(([, value]) => value !== null)
+  );
+  if (Object.keys(present).length === 0) return;
+  await exerciseEntryRepository._updateExerciseEntryTelemetryOnlyWithClient(
+    client,
+    exerciseEntryId,
+    userId,
+    present
+  );
+}
+
 export async function processActivitiesAndWorkouts(
   userId: string,
   data: { activities?: unknown[]; workouts?: unknown[] },
@@ -277,7 +386,11 @@ export async function processActivitiesAndWorkouts(
   // and workout presets — are written outside it: they are get-or-create
   // lookups whose survival after a rollback is harmless.
   const client = await getClient(userId, userId);
-  const writes: GarminSyncWrites = { entryIds: [], sessionIds: [] };
+  const writes: GarminSyncWrites = {
+    entryIds: [],
+    sessionIds: [],
+    heartRateSeries: [],
+  };
   try {
     await client.query('BEGIN');
     // Serialize concurrent Garmin syncs for this user before locking any
@@ -349,6 +462,8 @@ export async function processActivitiesAndWorkouts(
   } finally {
     client.release();
   }
+
+  await storeIndoorHeartRateSeries(userId, writes.heartRateSeries ?? []);
 
   // Workout definitions are library rows written outside the transaction, so
   // a failure here must not roll back the activities committed above. Each
@@ -902,14 +1017,34 @@ export async function processGarminWorkoutSession(
         createdGroups[0].id,
         sessionData
       );
+      await attachSessionSummaryTelemetry(
+        client,
+        userId,
+        createdGroups[0].id,
+        sessionData
+      );
     }
   }
+}
+
+/** Whether a Garmin workout definition holds any named exercise step. */
+function hasNamedExerciseStep(workoutData: GarminWorkoutDefinitionDto) {
+  const named = (step: GarminWorkoutStepDto): boolean =>
+    step.type === 'RepeatGroupDTO'
+      ? (step.workoutSteps ?? []).some(named)
+      : step.type === 'ExecutableStepDTO' && Boolean(step.exerciseName);
+  return (workoutData.workoutSegments ?? []).some((segment) =>
+    (segment.workoutSteps ?? []).some(named)
+  );
 }
 
 export async function processGarminWorkoutDefinition(
   userId: string,
   workoutData: GarminWorkoutDefinitionDto
 ) {
+  // Runs and other interval workouts (including the ones Sparky sends to
+  // Garmin) have no named exercises, so importing them only left empty presets.
+  if (!hasNamedExerciseStep(workoutData)) return;
   const workoutName = workoutData.workoutName || 'Garmin Workout Definition';
   const description =
     workoutData.description || `Workout definition from Garmin: ${workoutName}`;
@@ -1110,6 +1245,21 @@ export async function processGarminSimpleActivity(
   }
 
   const gpsPoints = extractGarminGpsPoints(activityData);
+  const hasRoute = gpsPoints.some((pt) =>
+    isValidCoordinate(pt.latitude, pt.longitude)
+  );
+  if (!hasRoute && writes?.heartRateSeries) {
+    // An indoor activity: every point sits at (0, 0), which the track store
+    // drops, so keep the heart rate as samples instead.
+    const readings = gpsPoints.flatMap((pt) =>
+      pt.heart_rate_bpm !== null && pt.heart_rate_bpm > 0
+        ? [{ t: pt.timestamp.toISOString(), bpm: pt.heart_rate_bpm }]
+        : []
+    );
+    if (readings.length > 0) {
+      writes.heartRateSeries.push({ entryId: newEntry.id, readings });
+    }
+  }
   if (gpsPoints.length > 0) {
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,

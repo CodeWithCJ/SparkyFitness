@@ -92,6 +92,9 @@ const PAGER_HEIGHT = 350;
 /** The pager's height while it holds the expenditure page, whose legend and limit note need more room. */
 const EXPENDITURE_PAGER_HEIGHT = 420;
 
+/** The pager's height while it holds a pinned custom report, whose held-day tooltip lists up to six series above a wrapping legend. */
+const CUSTOM_REPORT_PAGER_HEIGHT = 480;
+
 const shouldShowTrend = <TPoint,>(series: HealthTrendSeries<TPoint>): boolean =>
   series.isLoading || series.isError || series.data.length > 0;
 
@@ -349,9 +352,12 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
       <PagerView
         ref={pagerRef}
         style={{
-          height: keysToRender.includes('expenditure')
-            ? EXPENDITURE_PAGER_HEIGHT
-            : PAGER_HEIGHT,
+          height:
+            customReports.length > 0
+              ? CUSTOM_REPORT_PAGER_HEIGHT
+              : keysToRender.includes('expenditure')
+                ? EXPENDITURE_PAGER_HEIGHT
+                : PAGER_HEIGHT,
         }}
         initialPage={0}
         onPageSelected={handlePageSelected}

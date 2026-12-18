@@ -22,7 +22,11 @@ import {
 } from '../hooks/useCustomReports';
 import { useReportCustomization } from '../hooks/useReportCustomization';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { MAX_PINNED_CUSTOM_REPORTS } from '../utils/pinnedCustomReports';
+import {
+  countLivePins,
+  MAX_PINNED_CUSTOM_REPORTS,
+  selectPinnedCustomReports,
+} from '../utils/pinnedCustomReports';
 import { formatLocalizedNumber } from '../localization';
 import { customReportUnitsById } from '../utils/customReportUnits';
 import Button from '../components/ui/Button';
@@ -77,9 +81,16 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
     endDate: reportWindow.endDate,
   });
 
+  const pinnedButHidden =
+    report !== undefined &&
+    pinnedIds.includes(report.id) &&
+    !selectPinnedCustomReports(list.reports, pinnedIds).some(
+      (item) => item.id === report.id
+    );
+
   const unitById = useMemo(
-    () => (report ? customReportUnitsById(report.config, data.units) : {}),
-    [report, data.units]
+    () => (report ? customReportUnitsById(report.config, data.units, t) : {}),
+    [report, data.units, t]
   );
 
   const summaryRows = useMemo<ReportSummaryRow[]>(() => {
@@ -275,6 +286,18 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
                 max: MAX_PINNED_CUSTOM_REPORTS,
               })}
             </Text>
+            {pinnedButHidden ? (
+              <Text
+                testID="custom-report-pin-inactive"
+                className="text-icon-danger text-xs mt-0.5"
+              >
+                {t('customReports.pinInactive', {
+                  defaultValue:
+                    'Not shown: {{max}} other charts are already on the Dashboard.',
+                  max: MAX_PINNED_CUSTOM_REPORTS,
+                })}
+              </Text>
+            ) : null}
           </View>
           <Switch
             testID="custom-report-pin"
@@ -284,9 +307,18 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
             value={pinnedIds.includes(report.id)}
             disabled={
               !pinnedIds.includes(report.id) &&
-              pinnedIds.length >= MAX_PINNED_CUSTOM_REPORTS
+              countLivePins(
+                pinnedIds,
+                list.reports.map((item) => item.id)
+              ) >= MAX_PINNED_CUSTOM_REPORTS
             }
-            onValueChange={(value) => setCustomReportPinned(report.id, value)}
+            onValueChange={(value) =>
+              setCustomReportPinned(
+                report.id,
+                value,
+                list.reports.map((item) => item.id)
+              )
+            }
           />
         </View>
 

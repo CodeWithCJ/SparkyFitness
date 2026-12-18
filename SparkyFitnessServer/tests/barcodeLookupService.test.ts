@@ -95,6 +95,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('barcode alternatives', () => {
+  it('asks no provider for a store label code and returns only the saved food', async () => {
+    mocks.local.mockResolvedValue({ ...food('local'), id: 'local-id' });
+    const result = await getBarcodeAlternatives(
+      'X00157JH7R',
+      'target',
+      'actor'
+    );
+    expect(result.results.map((candidate) => candidate.providerId)).toEqual([
+      'local',
+    ]);
+    expect(mocks.providers).not.toHaveBeenCalled();
+    expect(mocks.lookup).not.toHaveBeenCalled();
+  });
+  it('returns no results for an unsaved store label code', async () => {
+    const result = await getBarcodeAlternatives(
+      'X00157JH7R',
+      'target',
+      'actor'
+    );
+    expect(result.results).toEqual([]);
+    expect(mocks.lookup).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, null, ''])(
     'does not offer a provider product without an import identity (%s)',
     async (externalId) => {

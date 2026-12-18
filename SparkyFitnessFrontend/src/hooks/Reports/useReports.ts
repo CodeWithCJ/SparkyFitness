@@ -1,4 +1,5 @@
 import { loadDailySummaryRange } from '@/api/Diary/dailySummaryService';
+import type { TrainingConsistencyModality } from '@workspace/shared';
 import { fetchCustomEntries } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
 import { reportKeys } from '@/api/keys/reports';
@@ -172,11 +173,14 @@ export const useExerciseDashboardData = (
   });
 };
 
-export const useTrainingConsistency = (userId?: string | null) => {
+export const useTrainingConsistency = (
+  userId?: string | null,
+  modality: TrainingConsistencyModality = 'all'
+) => {
   const { t } = useTranslation();
   return useQuery({
-    queryKey: reportKeys.trainingConsistency(userId ?? undefined),
-    queryFn: () => getTrainingConsistency(userId ?? undefined),
+    queryKey: reportKeys.trainingConsistency(userId ?? undefined, modality),
+    queryFn: () => getTrainingConsistency(userId ?? undefined, modality),
     enabled: !!userId,
     meta: {
       errorMessage: t(

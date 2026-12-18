@@ -36,6 +36,8 @@ SparkyFitness is een zelf-gehost platform voor het bijhouden van fitness, bestaa
 
 Het slaat gezondheidsgegevens op en beheert ze op infrastructuur die jij beheert, zonder afhankelijk te zijn van diensten van derden.
 
+**Live demo:** probeer SparkyFitness op [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) zonder iets te installeren.
+
 ## Home Assistant
 
 Toon de calorieën, macro's, trainingen en meer van vandaag in [Home Assistant](https://www.home-assistant.io/) en registreer water, medicatie, tandenpoetsen en gewicht vanuit je automatiseringen. Je hebt een draaiende SparkyFitness-server en een API-sleutel nodig. Zie de [installatiehandleiding](https://codewithcj.github.io/SparkyFitness/features/home-assistant).

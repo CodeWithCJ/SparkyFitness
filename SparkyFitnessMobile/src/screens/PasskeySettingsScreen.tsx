@@ -513,6 +513,7 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
 
       {/* Name Passkey Modal */}
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={modalVisible}
         transparent
         animationType="fade"

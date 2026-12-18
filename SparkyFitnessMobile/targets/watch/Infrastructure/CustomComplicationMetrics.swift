@@ -31,6 +31,9 @@ struct CustomMetric: Codable, Equatable {
     var targetEndAt: Double? = nil
     /// `value` is seconds and is written as H:MM (sleep times).
     var isDuration: Bool = false
+    /// The source's feature is turned off in the phone app (`offFeatures`), so
+    /// the widget shows Off. Nil (left out of the snapshot) means on.
+    var turnedOff: Bool? = nil
 }
 
 /// Builds the metrics the custom complication can show from what the phone has
@@ -96,7 +99,9 @@ enum CustomComplicationMetrics {
             ))
         }
 
-        if context.fastSynced == true {
+        if context.isFeatureOff("fasting") {
+            metrics.append(CustomMetric(key: "fasting", value: 0, unit: "h", turnedOff: true))
+        } else if context.fastSynced == true {
             metrics.append(CustomMetric(
                 key: "fasting", value: 0, unit: "h",
                 startedAt: context.fast.map { $0.startedAt.timeIntervalSince1970 * 1000 },

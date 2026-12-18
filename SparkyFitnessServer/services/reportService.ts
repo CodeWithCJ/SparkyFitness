@@ -1,5 +1,6 @@
 import reportRepository from '../models/reportRepository.js';
 import measurementRepository from '../models/measurementRepository.js';
+import measurementService from './measurementService.js';
 import userRepository from '../models/userRepository.js';
 import goalService from './goalService.js';
 import preferenceRepository from '../models/preferenceRepository.js';
@@ -27,9 +28,12 @@ import {
   primaryMusclesOf,
   bodyWeightOnDay,
   effectiveLoadKg,
+  volumeMultiplier,
   epleyOneRepMaxKg,
   resolveExerciseModality,
   buildTrainingConsistency,
+  filterEntriesByModality,
+  type TrainingConsistencyModality,
   computeTrainingLoad,
   computeFitnessFatigue,
   computeRunningEstimates,
@@ -95,6 +99,7 @@ interface TabularFoodRow {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number;
   serving_size: number;
   [key: string]: unknown;
 }
@@ -128,9 +133,11 @@ interface WorkoutEntry {
   exercise_force?: string;
   exercise_mechanic?: string;
   exercise_modality?: string | null;
+  exercise_load_convention?: string | null;
   sets?: Array<{
     weight?: string | number;
     reps?: string | number;
+    side?: 'left' | 'right' | null;
   }>;
   exercises?: {
     primary_muscles?: string;
@@ -201,7 +208,7 @@ async function getReportsData(
       ),
       reportRepository.getExerciseEntries(targetUserId, startDate, endDate),
       reportRepository.getMeasurementData(targetUserId, startDate, endDate),
-      measurementRepository.getCustomCategories(targetUserId),
+      measurementService.getCustomCategories(authenticatedUserId, targetUserId),
       userRepository.getUserProfile(targetUserId),
       preferenceRepository.getUserPreferences(targetUserId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(
@@ -277,6 +284,7 @@ async function getReportsData(
           caffeine_mg: row.caffeine_mg,
           water_ml: row.water_ml,
           alcohol_g: row.alcohol_g,
+          added_sugars: row.added_sugars,
           serving_size: row.serving_size,
         },
       };
@@ -306,6 +314,7 @@ async function getReportsData(
           iron: parseFloat(String(item.iron)) || 0,
           caffeine_mg: parseFloat(String(item.caffeine_mg)) || 0,
           alcohol_g: parseFloat(String(item.alcohol_g)) || 0,
+          added_sugars: parseFloat(String(item.added_sugars)) || 0,
           water: waterByDate.get(String(item.date)) || 0,
         };
         FOOD_VARIANT_NUTRIENT_FIELDS.forEach((nutrient) => {
@@ -436,6 +445,10 @@ async function getReportsData(
           entry.exercise_modality,
           entry.exercise_category
         ),
+        load_convention: entry.exercise_load_convention ?? 'total',
+        bodyweight_percentage:
+          (entry as { exercise_bodyweight_percentage?: number | null })
+            .exercise_bodyweight_percentage ?? 100,
       },
     }));
 
@@ -520,6 +533,7 @@ async function getMiniNutritionTrends(
         iron: parseFloat(row.total_iron) || 0,
         caffeine_mg: parseFloat(row.total_caffeine_mg) || 0,
         alcohol_g: parseFloat(row.total_alcohol_g) || 0,
+        added_sugars: parseFloat(row.total_added_sugars) || 0,
       };
       // Map custom nutrients dynamically
       customNutrients.forEach((cn: CustomNutrientDefinition) => {
@@ -877,8 +891,14 @@ async function getExerciseDashboardData(
         entry.sets.forEach((set: any) => {
           const weight = setLoad(entry, set);
           const reps = parseInt(set.reps) || 0;
+          // The exercise's load convention counts per-hand weights and
+          // per-side reps in volume; 1RM and PRs below keep the logged weight.
+          const volumeFactor = volumeMultiplier(
+            entry.exercise_load_convention,
+            set.side
+          );
           // Calculate total volume and reps
-          totalVolume += weight * reps;
+          totalVolume += weight * reps * volumeFactor;
           totalReps += reps;
 
           if (isStrengthFormat) {
@@ -915,7 +935,7 @@ async function getExerciseDashboardData(
           }
           for (const muscle of primaryMuscles) {
             muscleGroupVolume[muscle] =
-              (muscleGroupVolume[muscle] || 0) + weight * reps;
+              (muscleGroupVolume[muscle] || 0) + weight * reps * volumeFactor;
           }
         });
       }
@@ -965,7 +985,8 @@ async function getExerciseDashboardData(
  */
 async function getTrainingConsistency(
   authenticatedUserId: string,
-  targetUserId: string
+  targetUserId: string,
+  modality: TrainingConsistencyModality = 'all'
 ): Promise<TrainingConsistency> {
   try {
     const timezone = await loadUserTimezone(targetUserId);
@@ -983,9 +1004,12 @@ async function getTrainingConsistency(
     // Synced calorie summaries are logged as exercise entries but are not
     // workouts, the same exclusion the exercise dashboard makes.
     return buildTrainingConsistency(
-      entries.filter(
-        (entry: { exercise_name?: string }) =>
-          entry.exercise_name !== 'Active Calories'
+      filterEntriesByModality(
+        entries.filter(
+          (entry: { exercise_name?: string }) =>
+            entry.exercise_name !== 'Active Calories'
+        ),
+        modality
       ),
       today,
       TRAINING_CONSISTENCY_WEEKS,
@@ -1242,7 +1266,20 @@ async function getStrengthVolume(
       range: { min: WEEKLY_HARD_SETS_MIN, max: WEEKLY_HARD_SETS_MAX },
       muscles: volume.rows,
       deload: suggestDeload({
-        entries,
+        entries: entries.map(
+          (
+            entry: PlannedCheckEntry & {
+              bodyweight_percentage?: number | null;
+              exercise_bodyweight_percentage?: number | null;
+            }
+          ) => ({
+            ...entry,
+            bodyweight_percentage:
+              entry.bodyweight_percentage ??
+              entry.exercise_bodyweight_percentage ??
+              null,
+          })
+        ),
         today,
         firstDayOfWeek,
         bodyWeights,

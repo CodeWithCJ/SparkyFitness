@@ -15,8 +15,9 @@ import type { RootStackParamList } from '../types/navigation';
  * Which optional features (#3487) show in the mobile app, from the shared
  * registry. Every entry point to one (dashboard card, + menu row, screen)
  * asks this instead of reading where the switch is stored: the app's own
- * `feature_choices` (medications, lab results, oral care, fasting, AI
- * coaches), or for cycle its account-wide switch in `cycle_settings.enabled`.
+ * `feature_choices` (medications, lab results, immunizations, blood
+ * pressure, oral care, symptoms, fasting, mindfulness, AI coaches), or for
+ * cycle its account-wide switch in `cycle_settings.enabled`.
  *
  * While a value is loading or could not be read, or the server is older than
  * Features, `isEnabled` gives the feature's default (cycle off, as before
@@ -24,8 +25,9 @@ import type { RootStackParamList } from '../types/navigation';
  * disappears.
  * `isExplicitlyOff` is only for a feature the person turned off: data shown
  * outside the feature's own screens (the reproductive Health categories,
- * cycle hub symptoms) hides only then, so nothing disappears for someone who
- * never chose, or while the answer loads.
+ * cycle hub symptoms, the symptom dots on the medication log calendar) hides
+ * only then, so nothing disappears for someone who never chose, or while the
+ * answer loads.
  */
 export function useMobileFeatures() {
   const { data: cycleSettings } = useCycleSettingsQuery();

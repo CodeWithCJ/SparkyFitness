@@ -125,6 +125,21 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
         ]
       : [];
 
+  // Where zero sits on the axis a series is read on, so an area closes at its own axis
+  // zero even when the two axes cross zero at different heights.
+  const axisZeroY = (
+    key: string,
+    bounds: { top: number; bottom: number }
+  ): number => {
+    const axisPlan = plan.right?.keys.includes(key) ? plan.right : plan.left;
+    if (!axisPlan) return bounds.bottom;
+    const [low, high] = axisPlan.domain;
+    if (!(high > low)) return bounds.bottom;
+    const y =
+      bounds.bottom - ((0 - low) / (high - low)) * (bounds.bottom - bounds.top);
+    return Math.min(bounds.bottom, Math.max(bounds.top, y));
+  };
+
   const allKeys = [...(plan.left?.keys ?? []), ...(plan.right?.keys ?? [])];
   const selectedRow = selectedIndex != null ? plan.rows[selectedIndex] : null;
   const selectedDate = selectedIndex != null ? plan.dates[selectedIndex] : null;
@@ -194,7 +209,7 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
                       {series.chart === 'area' && (
                         <Area
                           points={seriesPoints}
-                          y0={chartBounds.bottom}
+                          y0={axisZeroY(seriesKey(series.id), chartBounds)}
                           color={color}
                           opacity={0.2}
                           curveType="monotoneX"

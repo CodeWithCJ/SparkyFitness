@@ -1006,8 +1006,7 @@ router.get(
   async (req, res, next) => {
     try {
       const categories = await measurementService.getCustomCategories(
-        req.userId,
-
+        req.authenticatedUserId ?? req.userId,
         req.userId
       );
       res.status(200).json(categories);
@@ -1203,7 +1202,8 @@ router.delete(
     try {
       const result = await measurementService.deleteCustomMeasurementEntry(
         req.userId,
-        id
+        id,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(result);
     } catch (error) {
@@ -1292,7 +1292,8 @@ router.put(
       const updatedCategory = await measurementService.updateCustomCategory(
         req.userId,
         id,
-        updateData
+        updateData,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(updatedCategory);
     } catch (error) {
@@ -1347,7 +1348,8 @@ router.delete(
     try {
       const result = await measurementService.deleteCustomCategory(
         req.userId,
-        id
+        id,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(result);
     } catch (error) {
@@ -1486,7 +1488,7 @@ router.get(
               date
             )
           : await measurementService.getCustomMeasurementEntriesByDate(
-              req.userId,
+              req.authenticatedUserId ?? req.userId,
               req.userId,
               date
             );
@@ -1539,7 +1541,8 @@ router.get(
         limit,
         orderBy,
         // @ts-expect-error TS(2698): Spread types may only be created from object types... Remove this comment to see the full error message
-        { ...filter, category_id }
+        { ...filter, category_id },
+        req.authenticatedUserId ?? req.userId
       ); // Pass category_id in filter object
       res.status(200).json(entries);
     } catch (error) {
@@ -1548,6 +1551,41 @@ router.get(
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
         return res.status(403).json({ error: error.message });
       }
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /measurements/first-measurement-day:
+ *   get:
+ *     summary: Get the earliest day with a check-in or custom measurement
+ *     description: Lets Reports > Measurements offer an "All time" range that starts at the first record.
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: The day as YYYY-MM-DD, or null when nothing is recorded.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 day:
+ *                   type: string
+ *                   format: date
+ *                   nullable: true
+ */
+router.get(
+  '/first-measurement-day',
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    try {
+      const day = await measurementService.getFirstMeasurementDay(req.userId);
+      res.status(200).json({ day });
+    } catch (error) {
       next(error);
     }
   }
@@ -1732,8 +1770,7 @@ router.get(
     try {
       const measurements =
         await measurementService.getCustomMeasurementsByDateRange(
-          req.userId,
-
+          req.authenticatedUserId ?? req.userId,
           req.userId,
           categoryId,
           startDate,

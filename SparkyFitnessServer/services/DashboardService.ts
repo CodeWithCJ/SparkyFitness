@@ -12,6 +12,7 @@ import { log } from '../config/logging.js';
 import { resolveBackgroundStepCalories } from '@workspace/shared';
 import {
   computeCalorieBalance,
+  projectionExtraKcal,
   resolveDeviceProjectionSnapshot,
 } from './calorieBalanceService.js';
 
@@ -141,6 +142,7 @@ async function getDashboardStats(
         userPreferences &&
         preferencesOnDay(userPreferences, calorieRuleHistory, date),
       measurements,
+      extraGoalKcal: projectionExtraKcal(goals),
       ...deviceProjectionSnapshot,
     });
 

@@ -672,7 +672,7 @@ it('updates the rendered source sync eligibility after a normal meal edit invali
   const screen = render(
     <QueryClientProvider client={client}>
       <RecipeImportSourcePanel mealId="meal" scope={ownerScope} />
-      <Pressable onPress={() => invalidateMealCaches(client, 'meal')}>
+      <Pressable onPress={() => invalidateMealCaches(client)}>
         <Text>Save ordinary edit</Text>
       </Pressable>
     </QueryClientProvider>

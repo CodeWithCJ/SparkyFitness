@@ -505,6 +505,35 @@ export const fetchDailyHeartRateMetrics = async (
   return response?.data ?? [];
 };
 
+/** The watch training figures in one day's health metrics row. */
+export interface DailyWatchMetricsRow {
+  entry_date: string;
+  source_provider?: string;
+  recovery_time_hours?: number | null;
+  endurance_score?: number | null;
+  hill_score?: number | null;
+  /** Garmin's intensity minutes for the day (vigorous minutes count twice). */
+  exercise_minutes?: number | null;
+}
+
+/**
+ * Recovery time, endurance score, hill score and intensity minutes from the
+ * daily health metrics, which Garmin fills on each sync. The server carries
+ * the latest earlier endurance and hill score onto a day that has a row but
+ * no reading of its own.
+ */
+export const fetchDailyWatchMetrics = async (
+  startDate: string,
+  endDate: string
+): Promise<DailyWatchMetricsRow[]> => {
+  const response = await apiFetch<{ data: DailyWatchMetricsRow[] }>({
+    endpoint: `/api/generic-health/metrics?startDate=${startDate}&endDate=${endDate}`,
+    serviceName: 'Measurements API',
+    operation: 'fetch daily watch training metrics',
+  });
+  return response?.data ?? [];
+};
+
 export const fetchCustomMeasurementsByDate = async (
   date: string,
   byTimestamp = false
@@ -655,6 +684,25 @@ export const deleteWaterIntakeLogEntry = async (
     serviceName: 'Measurements API',
     operation: 'delete water intake log entry',
     method: 'DELETE',
+    serverConfig,
+  });
+};
+
+/**
+ * Updates the logged timestamp of one drink. The server also moves any linked
+ * food entry's `entry_time` inside the same transaction.
+ */
+export const updateWaterIntakeLogTime = async (
+  id: string,
+  loggedAt: string,
+  serverConfig?: ServerConfig
+): Promise<WaterIntakeLogEntry> => {
+  return apiFetch<WaterIntakeLogEntry>({
+    endpoint: `/api/v2/measurements/water-intake/log/${encodeURIComponent(id)}`,
+    serviceName: 'Measurements API',
+    operation: 'update water intake log time',
+    method: 'PATCH',
+    body: { loggedAt },
     serverConfig,
   });
 };

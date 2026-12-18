@@ -5,6 +5,7 @@ import {
   loadCustomCategories,
   fetchRecentCustomMeasurements,
   fetchRecentStandardMeasurements,
+  fetchFirstMeasurementDay,
   deleteCustomMeasurement,
   updateCheckInMeasurementField,
   loadLatestCheckInMeasurements,
@@ -46,6 +47,23 @@ export const useRecentCustomMeasurements = () => {
     },
   });
 };
+
+/** First day with a check-in or custom measurement, for the Reports "All time" range. */
+export const useFirstMeasurementDay = (
+  userId: string | undefined,
+  enabled: boolean
+) =>
+  useQuery({
+    queryKey: checkInKeys.firstMeasurementDay(userId),
+    queryFn: fetchFirstMeasurementDay,
+    enabled: enabled && !!userId,
+    meta: {
+      errorMessage: i18n.t(
+        'reports.firstMeasurementDayError',
+        'Could not find your first measurement.'
+      ),
+    },
+  });
 
 export const useRecentStandardMeasurements = (
   startDate: string,

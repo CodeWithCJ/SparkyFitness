@@ -2,6 +2,8 @@
 
 SparkyFitness supports integration with external health and fitness data providers to automatically sync your activity and measurements.
 
+![The Data Providers section with its provider cards](/screenshots/settings/data-providers.png)
+
 ---
 
 ## Supported Providers
@@ -37,6 +39,27 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [COROS](/features/settings/coros)
 - [MCP tool server](/features/ai-assistant#tools-from-an-outside-mcp-server) (gives chat the tools of another MCP server; admins only, under Admin → Global Data Providers)
 - NIH Dietary Supplement Label Database (fills in a supplement from its barcode; public, no key, active by default — deactivate it to turn it off). Open Food Facts is the fallback for supplement barcodes the NIH database does not have, mostly outside the US; with both off the supplement barcode scan is hidden
+
+## Sync from the mobile app {#sync-from-the-mobile-app}
+
+![The Quick Actions sheet with sync buttons](/screenshots/mobile/cards/quick-actions-sync.png)
+
+A service you connected on the website can be synced from the app's **+** menu, so you do not have to open the website after a workout. The items are off until you turn them on, and an item shows only while its service is connected.
+
+| Control | What it does |
+| --- | --- |
+| **Settings → Quick Actions → Sync** | Lists **Sync all** and one item for each connected service. Each has a switch (off by default), **Show as** (button, pair or list) and a handle to reorder. It can also be one of the four tiles |
+| **Sync all** | Syncs every connected service, one after another |
+| **Sync Garmin**, **Sync Hevy** and so on | Syncs that service. Services of the same kind, such as two Hevy accounts, sync together |
+| Spinner | A sync is running. The sheet stays open, and a second tap does nothing until it ends |
+| Check badge | The last sync worked. A line under the name says when, for example **Synced 2 minutes ago**. The time also counts a sync from the website or in the background |
+| Warning badge | The sync finished with a problem, such as a Garmin phase that failed, or it did not run. A message says which |
+| **Syncing needs a connection to your server** | You are offline. Nothing is queued; try again when you are back |
+| **already syncing** | The service is already syncing, from the website or on a schedule. Wait for it to finish |
+| **Still syncing on the server** | A long sync, such as a full COROS or Garmin sync, outlasted the app's wait. It may still be running or may have stopped; check back in a minute and refresh the affected views |
+| **This API key can only read** | An API key set to read-only cannot start a sync |
+
+When a sync ends, the Diary, goals, workouts, sleep and measurements refresh. Google Health is included, and the website's **Sync all** button now covers it too. If a long Google Health sync finishes after the three-minute wait, refresh the affected views to see the newly imported data. The Quick Actions screen lists only services you have connected, and says how to connect one when there are none.
 
 ## Recipe ingredient meals {#mealie-ingredient-meals}
 
@@ -152,3 +175,5 @@ The capture is stored per provider, not per user, and contains raw health data: 
 :::
 
 Join the **CodeWithCJ** community on [Discord](https://discord.gg/vcnMT5cPEA) and reach out if you'd like to share a capture to help us improve the sync logic!
+
+Next step: [External Providers page](/features/settings/external-providers) to carry on from here.

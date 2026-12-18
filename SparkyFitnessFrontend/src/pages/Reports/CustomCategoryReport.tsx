@@ -11,9 +11,19 @@ import {
 import { Activity } from 'lucide-react';
 import ZoomableChart from '@/components/ZoomableChart';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { MedicationMarkLines } from '@/components/MedicationMarkLines';
+import type { MedicationMark } from '@/utils/medicationMarks';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatCustomChartData } from '@/utils/reportUtil';
+import {
+  ReadingSourceDot,
+  ReadingSourceLegend,
+} from '@/components/ReadingSourceMarkers';
+import {
+  readingSourceName,
+  sourceMarkerPlan,
+} from '@/utils/readingSourceMarkers';
 import {
   calculateSmartYAxisDomain,
   createDateTickFormatter,
@@ -21,6 +31,7 @@ import {
   getChartConfig,
   getTimeXAxisProps,
   prepareTimeChartData,
+  withReadingTrend,
   REPORTS_CHART_SYNC_ID,
 } from '@/utils/chartUtils';
 import { useMemo } from 'react';
@@ -34,14 +45,21 @@ import {
   getPrecision,
 } from '@workspace/shared';
 
+const VALUE_LINE_COLOR = '#8884d8';
+
 interface CustomMeasurementChartProps {
   category: CustomCategoriesResponse;
   data: CustomMeasurementsResponse[];
+  /** Days a medication's dose started or changed. */
+  medicationMarks?: readonly MedicationMark[];
 }
+
+const NO_MEDICATION_MARKS: MedicationMark[] = [];
 
 export default function CustomMeasurementChart({
   category,
   data,
+  medicationMarks = NO_MEDICATION_MARKS,
 }: CustomMeasurementChartProps) {
   const { t } = useTranslation();
   const {
@@ -75,15 +93,19 @@ export default function CustomMeasurementChart({
 
   const chartData = useMemo(
     () =>
-      prepareTimeChartData(
-        formatCustomChartData(
-          category,
-          data,
-          loggingLevel,
-          convertMeasurement,
-          defaultMeasurementUnit
+      withReadingTrend(
+        prepareTimeChartData(
+          formatCustomChartData(
+            category,
+            data,
+            loggingLevel,
+            convertMeasurement,
+            defaultMeasurementUnit
+          ),
+          chartScaleMode
         ),
-        chartScaleMode
+        'value',
+        'trend'
       ),
     [
       category,
@@ -93,6 +115,15 @@ export default function CustomMeasurementChart({
       defaultMeasurementUnit,
       chartScaleMode,
     ]
+  );
+
+  const { sources, showMarkers } = useMemo(
+    () => sourceMarkerPlan(chartData),
+    [chartData]
+  );
+  const sourceShapes = useMemo(
+    () => new Map(sources.map(({ name, shape }) => [name, shape])),
+    [sources]
   );
 
   const displayTitle =
@@ -119,6 +150,13 @@ export default function CustomMeasurementChart({
               <Activity className="w-5 h-5 mr-2" />
               {displayTitle}
             </CardTitle>
+            {sources.length >= 2 && (
+              <ReadingSourceLegend
+                sources={sources}
+                showShapes={showMarkers}
+                color={VALUE_LINE_COLOR}
+              />
+            )}
           </CardHeader>
           <CardContent
             className={`grow min-h-0 ${isMaximized ? 'flex flex-col' : ''}`}
@@ -140,6 +178,11 @@ export default function CustomMeasurementChart({
                 >
                   <CartesianGrid strokeDasharray="3 3" />
                   <YearBoundaryLines points={chartData} mode={chartScaleMode} />
+                  <MedicationMarkLines
+                    points={chartData}
+                    marks={medicationMarks}
+                    mode={chartScaleMode}
+                  />
                   <XAxis
                     {...getTimeXAxisProps({
                       chartScaleMode,
@@ -166,6 +209,8 @@ export default function CustomMeasurementChart({
                             ? defaultMeasurementUnit
                             : category.measurement_type;
                         const numericValue = Number(dataPoint?.value);
+                        const trendValue = dataPoint?.trend;
+                        const sourceName = readingSourceName(dataPoint?.source);
 
                         return (
                           <div className="p-2 bg-background border rounded-md shadow-md">
@@ -175,6 +220,18 @@ export default function CustomMeasurementChart({
                             ) : (
                               <p className="intro">
                                 {t('reports.notApplicable', 'N/A')}
+                              </p>
+                            )}
+                            {typeof trendValue === 'number' && (
+                              <p className="desc">{`${t('reports.weightTrend', 'Trend')}: ${trendValue.toFixed(getPrecision('measurement', unit))} ${unit}`}</p>
+                            )}
+                            {sourceName && (
+                              <p className="desc">
+                                {t(
+                                  'reports.sourceMarkers.tooltip',
+                                  'Source: {{source}}',
+                                  { source: sourceName }
+                                )}
                               </p>
                             )}
                             {!!dataPoint?.notes && (
@@ -192,11 +249,36 @@ export default function CustomMeasurementChart({
                   <Line
                     type="monotone"
                     dataKey="value"
-                    stroke="#8884d8"
+                    stroke={VALUE_LINE_COLOR}
                     strokeWidth={2}
-                    dot={false}
+                    dot={
+                      showMarkers
+                        ? ({ cx, cy, payload, index }) => (
+                            <ReadingSourceDot
+                              key={index}
+                              cx={cx}
+                              cy={cy}
+                              source={payload?.source}
+                              shapes={sourceShapes}
+                              color={VALUE_LINE_COLOR}
+                            />
+                          )
+                        : false
+                    }
                     isAnimationActive={false}
                   />
+                  {chartData.some((d) => 'trend' in d) && (
+                    <Line
+                      type="monotone"
+                      dataKey="trend"
+                      stroke="hsl(var(--foreground))"
+                      strokeWidth={2}
+                      strokeDasharray="5 3"
+                      dot={false}
+                      connectNulls
+                      isAnimationActive={false}
+                    />
+                  )}
                 </LineChart>
               </ResponsiveContainer>
             </div>

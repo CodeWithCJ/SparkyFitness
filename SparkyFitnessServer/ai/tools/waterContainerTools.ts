@@ -23,6 +23,8 @@ interface WaterContainerRow {
   unit: string;
   is_primary: boolean;
   servings_per_container: number;
+  linked_meal_id?: string | null;
+  linked_meal_name?: string | null;
 }
 
 // Volume is persisted in ml regardless of the unit the user picked, so convert
@@ -52,7 +54,10 @@ function formatContainer(row: WaterContainerRow): string {
     row.servings_per_container > 1
       ? ` (${row.servings_per_container} servings)`
       : '';
-  return `**${row.name}** ${formatVolume(row.volume, row.unit)}${servings}${primary}\n  ID: ${row.id}`;
+  const meal = row.linked_meal_id
+    ? `\n  Logs the meal: ${row.linked_meal_name ?? 'unavailable'} (ID: ${row.linked_meal_id})`
+    : '';
+  return `**${row.name}** ${formatVolume(row.volume, row.unit)}${servings}${primary}\n  ID: ${row.id}${meal}`;
 }
 
 export function buildWaterContainerTools(userId: string, tz: string) {
@@ -65,8 +70,9 @@ This tool takes a FLAT object with an "action" field. Do NOT nest fields under t
 Actions:
 - action: 'list_water_containers' — returns all of the user's water containers (each with its ID)
 - action: 'get_water_container' (fields: id) — returns a single water container
-- action: 'create_water_container' (fields: name, volume, unit, optional is_primary, servings_per_container) — defines a new container
-- action: 'update_water_container' (fields: id, optional name, volume, unit, is_primary, servings_per_container) — edits an existing container
+- action: 'create_water_container' (fields: name, volume, unit, optional is_primary, servings_per_container, linked_meal_id) — defines a new container
+- action: 'update_water_container' (fields: id, optional name, volume, unit, is_primary, servings_per_container, linked_meal_id) — edits an existing container
+linked_meal_id is the ID of a saved meal that one press logs along with the water; pass null to unlink. A meal-linked container needs a volume above 0.
 - action: 'delete_water_container' (fields: id) — removes a container
 - action: 'set_primary_water_container' (fields: id) — marks a container as the primary one`,
       inputSchema: manageWaterContainersInput,
@@ -123,6 +129,9 @@ Actions:
                   unit: args.unit,
                   is_primary: args.is_primary ?? false,
                   servings_per_container: args.servings_per_container ?? 1,
+                  ...(args.linked_meal_id !== undefined
+                    ? { linked_meal_id: args.linked_meal_id }
+                    : {}),
                 }
               )) as unknown as WaterContainerRow;
               return formatConfirmation(
@@ -140,6 +149,10 @@ Actions:
                   unit: args.unit,
                   is_primary: args.is_primary,
                   servings_per_container: args.servings_per_container,
+                  // Sent only when given: a present key changes the link.
+                  ...(args.linked_meal_id !== undefined
+                    ? { linked_meal_id: args.linked_meal_id }
+                    : {}),
                 }
               )) as unknown as WaterContainerRow | undefined;
               if (!row) {

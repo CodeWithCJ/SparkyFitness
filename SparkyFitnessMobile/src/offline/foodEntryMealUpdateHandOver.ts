@@ -115,7 +115,7 @@ export function applyMealChange(
   change: FoodEntryMealUpdatePayload
 ): FoodEntryMeal {
   const { patch, display } = change;
-  const foods: FoodEntryMealFood[] = patch.foods.map((food) => ({
+  const foods: FoodEntryMealFood[] = (patch.foods ?? []).map((food) => ({
     ...food,
     food_id: food.food_id ?? null,
     food_name: food.food_name ?? '',

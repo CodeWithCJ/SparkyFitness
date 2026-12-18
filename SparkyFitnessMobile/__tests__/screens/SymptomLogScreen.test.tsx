@@ -475,3 +475,191 @@ describe('SymptomLogScreen symptom chips', () => {
     alertSpy.mockRestore();
   });
 });
+
+describe('SymptomLogScreen Bristol type and quick-log time', () => {
+  const updateMutateAsync = jest.fn().mockResolvedValue(undefined);
+
+  beforeAll(async () => {
+    await initializeI18n('en');
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: true,
+    });
+    (useSymptomEntriesDetailed as jest.Mock).mockReturnValue({ entries: [] });
+    (useSymptomEntry as jest.Mock).mockReturnValue({
+      entry: null,
+      isLoading: false,
+    });
+    saveDefinitionMutateAsync.mockResolvedValue({ id: 'new-def' });
+    (useSymptomActions as jest.Mock).mockReturnValue({
+      saveDefinition: {
+        mutateAsync: saveDefinitionMutateAsync,
+        isPending: false,
+      },
+      logEntry: { mutateAsync: logMutateAsync, isPending: false },
+      updateEntry: { mutateAsync: updateMutateAsync, isPending: false },
+      endEpisode: { mutateAsync: jest.fn(), isPending: false },
+      removeEntry: { mutateAsync: jest.fn(), isPending: false },
+    });
+  });
+
+  it('offers no Bristol picker for a symptom that is not a bowel symptom', () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Headache'));
+
+    expect(screen.queryByText('Bristol stool type')).toBeNull();
+  });
+
+  it('saves the chosen Bristol type for a bowel symptom', async () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Diarrhea'));
+
+    expect(screen.getByText('Bristol stool type')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Bristol type 6'));
+    await save(screen);
+
+    expect(logMutateAsync.mock.calls[0][0].bristol_type).toBe(6);
+  });
+
+  it('lets a chosen Bristol type be taken back by tapping it again', async () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Diarrhea'));
+
+    fireEvent.press(screen.getByLabelText('Bristol type 6'));
+    fireEvent.press(screen.getByLabelText('Bristol type 6'));
+    await save(screen);
+
+    expect(logMutateAsync.mock.calls[0][0].bristol_type).toBeNull();
+  });
+
+  it('sends no Bristol type for a symptom without the section', async () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Headache'));
+    await save(screen);
+
+    expect(logMutateAsync.mock.calls[0][0].bristol_type).toBeNull();
+  });
+
+  it('keeps today and the current time for a quick log nobody dated', async () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Headache'));
+    fireEvent(screen.getByRole('switch'), 'valueChange', false);
+    await save(screen);
+
+    const body = logMutateAsync.mock.calls[0][0];
+    expect(body.logged_at).toBeUndefined();
+    expect(body.entry_date).toEqual(expect.any(String));
+  });
+
+  it('saves an untouched quick log for another day at the midday it shows', async () => {
+    const screen = render(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <SymptomLogScreen
+          navigation={mockNavigation}
+          route={{
+            key: 'SymptomLog',
+            name: 'SymptomLog',
+            params: { date: '2020-03-05' },
+          }}
+        />
+      </SafeAreaProvider>
+    );
+    fireEvent.press(screen.getByText('Headache'));
+    fireEvent(screen.getByRole('switch'), 'valueChange', false);
+    await save(screen);
+
+    const body = logMutateAsync.mock.calls[0][0];
+    expect(body.entry_date).toBe('2020-03-05');
+    expect(body.logged_at).toBe(new Date('2020-03-05T12:00:00').toISOString());
+  });
+
+  it('logs a quick symptom at a picked date and time and lets the server pick the day', async () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Headache'));
+    fireEvent(screen.getByRole('switch'), 'valueChange', false);
+
+    act(() => mockCalendarProps?.onSelectDate('2020-03-05'));
+    act(() => mockTimeProps?.onSelectTime('23:10'));
+    await save(screen);
+
+    const body = logMutateAsync.mock.calls[0][0];
+    const at = new Date(body.logged_at);
+    expect(at.getFullYear()).toBe(2020);
+    expect(at.getMonth()).toBe(2);
+    expect(at.getDate()).toBe(5);
+    expect(at.getHours()).toBe(23);
+    expect(at.getMinutes()).toBe(10);
+    expect(body.entry_date).toBeUndefined();
+    expect(body.started_at).toBeNull();
+  });
+
+  it('puts the time back to now with the Now button', async () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Headache'));
+    fireEvent(screen.getByRole('switch'), 'valueChange', false);
+    act(() => mockCalendarProps?.onSelectDate('2020-03-05'));
+
+    fireEvent.press(screen.getByText('Now'));
+    await save(screen);
+
+    // Now is the current instant, so the server derives today's day from it.
+    const body = logMutateAsync.mock.calls[0][0];
+    expect(
+      Math.abs(Date.now() - new Date(body.logged_at).getTime())
+    ).toBeLessThan(60_000);
+    expect(body.entry_date).toBeUndefined();
+  });
+
+  it('shows a saved Bristol type and moment when editing, and saves them unchanged', async () => {
+    (useSymptomEntry as jest.Mock).mockReturnValue({
+      entry: {
+        id: 'entry-1',
+        symptom_id: 'def-d',
+        symptom_name_snapshot: 'Diarrhea',
+        severity: 4,
+        entry_date: '2026-12-01',
+        logged_at: '2026-12-01T21:40:00.000Z',
+        started_at: null,
+        ended_at: null,
+        body_locations: [],
+        qualities: [],
+        associated_symptoms: [],
+        triggers: [],
+        impact: null,
+        context_text: null,
+        bristol_type: 5,
+        treatments: [],
+      },
+      isLoading: false,
+    });
+    const screen = render(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <SymptomLogScreen
+          navigation={mockNavigation}
+          route={{
+            key: 'SymptomLog',
+            name: 'SymptomLog',
+            params: { entryId: 'entry-1' },
+          }}
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(screen.getByText('Bristol stool type')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getAllByText('Save').slice(-1)[0]);
+    });
+
+    const body =
+      updateMutateAsync.mock.calls[0][1] ??
+      updateMutateAsync.mock.calls[0][0].body;
+    expect(body.bristol_type).toBe(5);
+    expect(body.logged_at).toBe('2026-12-01T21:40:00.000Z');
+    // The moment is unchanged, so the stored diary day is kept.
+    expect(body.entry_date).toBe('2026-12-01');
+  });
+});

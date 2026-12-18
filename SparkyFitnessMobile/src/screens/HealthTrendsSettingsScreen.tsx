@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCSSVariable } from 'uniwind';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import FeaturesOffNotice from '../components/FeaturesOffNotice';
@@ -20,7 +21,11 @@ import {
   resolveHealthTrendOrder,
   selectTrendsShownByFeature,
 } from '../utils/healthTrendPreferences';
-import { MAX_PINNED_CUSTOM_REPORTS } from '../utils/pinnedCustomReports';
+import {
+  countLivePins,
+  MAX_PINNED_CUSTOM_REPORTS,
+  selectPinnedCustomReports,
+} from '../utils/pinnedCustomReports';
 import { mergeSubsetOrder } from '../utils/reorderUtils';
 
 type HealthTrendsSettingsScreenProps =
@@ -31,6 +36,7 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
 
@@ -60,8 +66,20 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
   const { reports: customReports } = useCustomReportList({
     enabled: isConnected,
   });
+  const knownReportIds = useMemo(
+    () => customReports.map((report) => report.id),
+    [customReports]
+  );
+  const activeReportIds = useMemo(
+    () =>
+      selectPinnedCustomReports(customReports, pinnedCustomReportIds).map(
+        (report) => report.id
+      ),
+    [customReports, pinnedCustomReportIds]
+  );
   const pinLimitReached =
-    pinnedCustomReportIds.length >= MAX_PINNED_CUSTOM_REPORTS;
+    countLivePins(pinnedCustomReportIds, knownReportIds) >=
+    MAX_PINNED_CUSTOM_REPORTS;
 
   const orderedKeys = useMemo(
     () => resolveHealthTrendOrder(healthTrendOrder),
@@ -139,10 +157,20 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
             {customReports.map((report) => {
               const pinnedIndex = pinnedCustomReportIds.indexOf(report.id);
               const pinned = pinnedIndex !== -1;
+              const inactive = pinned && !activeReportIds.includes(report.id);
               return (
                 <SettingsRow
                   key={report.id}
                   title={report.name}
+                  subtitle={
+                    inactive
+                      ? t('healthTrendsSettings.customChartInactive', {
+                          defaultValue:
+                            'Not shown: {{max}} other charts are already on the Dashboard.',
+                          max: MAX_PINNED_CUSTOM_REPORTS,
+                        })
+                      : undefined
+                  }
                   testID={`custom-report-pin-row-${report.id}`}
                   rightAccessory={
                     <View className="flex-row items-center gap-2">
@@ -163,7 +191,11 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
                             style={{ opacity: pinnedIndex === 0 ? 0.3 : 1 }}
                             onPress={() => moveCustomReportPin(report.id, -1)}
                           >
-                            <Icon name="chevron-up" size={20} />
+                            <Icon
+                              name="chevron-up"
+                              size={20}
+                              color={textSecondary}
+                            />
                           </Pressable>
                           <Pressable
                             testID={`custom-report-down-${report.id}`}
@@ -187,7 +219,11 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
                             }}
                             onPress={() => moveCustomReportPin(report.id, 1)}
                           >
-                            <Icon name="chevron-down" size={20} />
+                            <Icon
+                              name="chevron-down"
+                              size={20}
+                              color={textSecondary}
+                            />
                           </Pressable>
                         </>
                       ) : null}
@@ -197,7 +233,11 @@ const HealthTrendsSettingsScreen: React.FC<HealthTrendsSettingsScreenProps> = ({
                         value={pinned}
                         disabled={!pinned && pinLimitReached}
                         onValueChange={(value) =>
-                          setCustomReportPinned(report.id, value)
+                          setCustomReportPinned(
+                            report.id,
+                            value,
+                            knownReportIds
+                          )
                         }
                       />
                     </View>

@@ -26,6 +26,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  useGarminHeartRateZonesMutation,
+  useGarminLinkedForZones,
   useHeartRateZones,
   useUpdateHeartRateZonesMutation,
 } from '@/hooks/Settings/useHeartRateZones';
@@ -62,6 +64,8 @@ export const HeartRateZoneSettings = () => {
   const { t } = useTranslation();
   const { data } = useHeartRateZones();
   const update = useUpdateHeartRateZonesMutation();
+  const garminLinked = useGarminLinkedForZones();
+  const readGarminZones = useGarminHeartRateZonesMutation();
   // What the person has typed; null until they change something, so the form
   // shows the saved settings (including once they arrive or are saved).
   const [edits, setDraft] = useState<Draft | null>(null);
@@ -139,6 +143,29 @@ export const HeartRateZoneSettings = () => {
       },
       { onSuccess: () => setDraft(null) }
     );
+  };
+
+  // Fills the form with the zones on the Garmin account; nothing is saved
+  // until the person presses Save.
+  const importFromGarmin = () => {
+    if (!data) return;
+    readGarminZones.mutate(undefined, {
+      onSuccess: (zones) => {
+        setError(null);
+        // Merge into the form as it is when the answer arrives, not as it was
+        // when the button was pressed.
+        setDraft((latest) => {
+          const base = latest ?? draftFrom(data);
+          return {
+            ...base,
+            maxHr: zones.max_heart_rate?.toString() ?? base.maxHr,
+            restingHr: zones.resting_heart_rate?.toString() ?? base.restingHr,
+            method: 'custom',
+            floors: zones.custom_floors.map(String),
+          };
+        });
+      },
+    });
   };
 
   const reset = () => {
@@ -397,16 +424,33 @@ export const HeartRateZoneSettings = () => {
             </p>
 
             <div className="flex gap-2">
-              <Button onClick={save} disabled={!dirty || update.isPending}>
+              <Button
+                onClick={save}
+                disabled={
+                  !dirty || update.isPending || readGarminZones.isPending
+                }
+              >
                 {t('settings.heartRateZones.save', 'Save')}
               </Button>
               <Button
                 variant="outline"
                 onClick={reset}
-                disabled={update.isPending}
+                disabled={update.isPending || readGarminZones.isPending}
               >
                 {t('settings.heartRateZones.reset', 'Reset to default')}
               </Button>
+              {garminLinked && (
+                <Button
+                  variant="outline"
+                  onClick={importFromGarmin}
+                  disabled={readGarminZones.isPending || update.isPending}
+                >
+                  {t(
+                    'settings.heartRateZones.importGarmin',
+                    'Import from Garmin'
+                  )}
+                </Button>
+              )}
             </div>
           </>
         )}

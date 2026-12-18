@@ -19,8 +19,10 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   AppState,
+  useWindowDimensions,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { isGtinBarcode, parseBarcode } from '@workspace/shared';
 import { CommonActions, useIsFocused } from '@react-navigation/native';
 import UIButton from '../components/ui/Button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -83,8 +85,12 @@ type CapturedLabelPhoto =
 
 const SCAN_SEGMENTS: ScanMode[] = ['barcode', 'label', 'photo'];
 const BARCODE_SCANNER_SETTINGS: BarcodeSettings = {
-  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'],
+  // Code 128 / Code 39 carry store labels such as Amazon FNSKU codes.
+  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39'],
 };
+
+// A Code 128 / Code 39 read must repeat within this long to be used.
+const OTHER_READ_CONFIRM_MS = 1500;
 
 const GUIDE_WIDTH = 280;
 const GUIDE_HEIGHT = 160;
@@ -106,6 +112,19 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  // The meal photo guide shrinks to fit a short (landscape) window.
+  const { height: windowHeight } = useWindowDimensions();
+  const shortWindow = windowHeight < 500;
+  const photoGuideSize = shortWindow
+    ? Math.min(GUIDE_WIDTH, Math.round(windowHeight * 0.35))
+    : GUIDE_WIDTH;
+  // In a short window the caption and guide sit above the whole footer, whose
+  // height depends on the insets and the text size.
+  const [footerHeight, setFooterHeight] = useState(0);
+  // Shorter than the window when a native header is above the screen.
+  const [guideAreaHeight, setGuideAreaHeight] = useState(0);
+  // Taller than one line with larger system text.
+  const [captionHeight, setCaptionHeight] = useState(20);
   const side = useSideInsets();
   const accentPrimary = String(useCSSVariable('--color-accent-primary'));
   const [permission, requestPermission] = useCameraPermissions();
@@ -129,6 +148,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const barcodeAbortController = useRef<AbortController | null>(null);
   const lookupPending = useRef(false);
   const scanLock = useRef(false);
+  const lastOtherRead = useRef<{ value: string; at: number } | null>(null);
   const pickerLock = useRef(false);
   const labelRequestLock = useRef(false);
   const labelScanActive = useRef(true);
@@ -430,19 +450,47 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       !data.trim()
     )
       return;
+    const parsed = parseBarcode(data);
+    // Noise from a longer label or a partial read is ignored without locking.
+    if (!parsed) return;
+    if (parsed.kind === 'other') {
+      // Code 39 has no mandatory checksum and partial reads happen: a label
+      // code is used only when the same value is read twice in a row.
+      const now = Date.now();
+      const last = lastOtherRead.current;
+      lastOtherRead.current = { value: parsed.value, at: now };
+      if (
+        !last ||
+        last.value !== parsed.value ||
+        now - last.at > OTHER_READ_CONFIRM_MS
+      )
+        return;
+    }
+    const scannedCode = parsed.kind === 'gtin' ? data.trim() : parsed.value;
     scanLock.current = true;
     setScanned(true);
     if (isCaptureBarcodeMode) {
       fireSuccessHaptic();
-      dispatchCapturedBarcode(data);
+      dispatchCapturedBarcode(scannedCode);
       return;
     }
-    await performBarcodeLookup(data, { shouldFireSuccessHaptic: true });
+    await performBarcodeLookup(scannedCode, { shouldFireSuccessHaptic: true });
   };
 
   const handleManualSubmit = async () => {
-    const barcode = manualBarcode.trim();
-    if (!barcode || lookupPending.current) return;
+    const typed = manualBarcode.trim();
+    if (!typed || lookupPending.current) return;
+    const parsed = parseBarcode(typed);
+    if (!parsed) {
+      Toast.show({
+        type: 'error',
+        text1: t('barcode.formatInvalid', {
+          defaultValue: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
+        }),
+      });
+      return;
+    }
+    const barcode = parsed.kind === 'gtin' ? typed : parsed.value;
     if (
       !isCaptureBarcodeMode &&
       (!appActiveRef.current ||
@@ -796,11 +844,12 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: 'images',
         quality: 0.7,
-        allowsMultipleSelection: false,
+        allowsMultipleSelection: true,
+        selectionLimit: 5,
       });
       if (result.canceled) return;
-      const asset = result.assets?.[0];
-      if (!asset?.uri) {
+      const assets = (result.assets ?? []).filter((a) => !!a?.uri);
+      if (assets.length === 0) {
         Toast.show({
           type: 'error',
           text1: t('common.error', { defaultValue: 'Error' }),
@@ -810,13 +859,25 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         });
         return;
       }
-      const prepared = await downscaleFoodPhoto(asset).catch(() => asset);
+      const preparedPhotos = await Promise.all(
+        assets.slice(0, 5).map(async (asset) => {
+          const prepared = await downscaleFoodPhoto(asset).catch(() => asset);
+          return {
+            uri: prepared.uri,
+            mimeType:
+              prepared.uri !== asset.uri
+                ? 'image/jpeg'
+                : (asset.mimeType ?? 'image/jpeg'),
+          };
+        })
+      );
       await markFoodPhotoIntroSeen();
       navigation.replace('FoodPhotoFlow', {
         screen: 'Improve',
         params: {
           date,
-          photo: { uri: prepared.uri },
+          photo: preparedPhotos[0],
+          photos: preparedPhotos,
           mealTypeId: mealTypeId ?? undefined,
         },
       });
@@ -930,9 +991,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       !manualEntryVisible ? (
         <View
           className="items-center px-6"
-          style={
-            Platform.OS === 'android' ? { paddingTop: insets.top } : undefined
-          }
+          // In a short window the mode switcher would cover the button.
+          style={{
+            paddingTop: Platform.OS === 'android' ? insets.top : 0,
+            marginBottom: shortWindow ? footerHeight : 0,
+          }}
         >
           <Text className="text-text-primary text-base text-center mb-4">
             {t('foodScan.permission.camera', {
@@ -1222,10 +1285,15 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             <Text className="text-text-secondary text-sm text-center">
               {lookupError
                 ? lookupError.message
-                : t('foodScan.lookup.nextSteps', {
-                    defaultValue:
-                      'Try scanning again, scan the nutrition label, or enter the food manually.',
-                  })}
+                : !isGtinBarcode(notFoundBarcode ?? '')
+                  ? t('foodScan.lookup.codeNotLinked', {
+                      defaultValue:
+                        "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it.",
+                    })
+                  : t('foodScan.lookup.nextSteps', {
+                      defaultValue:
+                        'Try scanning again, scan the nutrition label, or enter the food manually.',
+                    })}
             </Text>
             <Text
               className="text-text-primary text-base font-semibold"
@@ -1305,12 +1373,22 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
           className="justify-center items-center"
+          onLayout={(event) =>
+            setGuideAreaHeight(event.nativeEvent.layout.height)
+          }
         >
           <View
             style={{
-              width: GUIDE_WIDTH,
-              height: GUIDE_WIDTH,
-              marginBottom: 120,
+              width: photoGuideSize,
+              height: photoGuideSize,
+              marginBottom: shortWindow
+                ? Math.max(
+                    0,
+                    2 * (footerHeight + captionHeight + 16) -
+                      (guideAreaHeight || windowHeight) +
+                      photoGuideSize
+                  )
+                : 120,
               borderWidth: 2,
               borderColor: 'rgba(255,255,255,0.85)',
               borderRadius: 12,
@@ -1318,7 +1396,13 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           />
           <Text
             className="text-white text-sm mt-3"
-            style={{ position: 'absolute', bottom: 220 }}
+            style={{
+              position: 'absolute',
+              bottom: shortWindow ? footerHeight + 8 : 220,
+            }}
+            onLayout={(event) =>
+              setCaptionHeight(event.nativeEvent.layout.height)
+            }
           >
             {t('foodScan.photo.frameMeal', {
               defaultValue: 'Frame the whole meal',
@@ -1330,9 +1414,19 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       {photoGateVisible ? (
         <View
           className="absolute left-0 right-0 items-center px-6"
-          style={{ bottom: Math.max(insets.bottom + 8, 24) + 76 }}
+          // In a short window the card sits just above the footer and is
+          // tighter, so it stays under the Back button.
+          style={{
+            bottom: shortWindow
+              ? footerHeight + 4
+              : Math.max(insets.bottom + 8, 24) + 76,
+          }}
         >
-          <View className="self-stretch bg-surface rounded-xl p-5 gap-3">
+          <View
+            className={`self-stretch bg-surface rounded-xl ${
+              shortWindow ? 'px-5 py-3 gap-1' : 'p-5 gap-3'
+            }`}
+          >
             <Text className="text-text-primary text-base font-semibold">
               {t('foodScan.photo.notSetUp', {
                 defaultValue: "AI photo estimates aren't set up",
@@ -1344,7 +1438,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
                   'Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.',
               })}
             </Text>
-            <View className="gap-2 mt-2">
+            <View className={shortWindow ? 'gap-1' : 'gap-2 mt-2'}>
               <UIButton
                 variant="primary"
                 onPress={handlePhotoGateLogManually}
@@ -1372,6 +1466,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         <View
           className="absolute bottom-0 left-0 right-0 items-center gap-4"
           style={{ paddingBottom: Math.max(insets.bottom + 8, 24) }}
+          onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
         >
           <View className="bg-black/50 rounded-lg mx-8 self-stretch">
             <SegmentedControl
@@ -1530,6 +1625,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       ) : null}
 
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={manualEntryVisible}
         transparent
         animationType="fade"
@@ -1555,10 +1651,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
                 {t('foodScan.manual.title', { defaultValue: 'Enter Barcode' })}
               </Text>
               <FormInput
-                placeholder={t('foodScan.manual.placeholder', {
-                  defaultValue: 'Barcode number',
+                placeholder={t('foodScan.manual.placeholderCode', {
+                  defaultValue: 'Barcode or label code',
                 })}
-                keyboardType="number-pad"
+                autoCapitalize="characters"
+                autoCorrect={false}
                 autoFocus
                 value={manualBarcode}
                 onChangeText={setManualBarcode}

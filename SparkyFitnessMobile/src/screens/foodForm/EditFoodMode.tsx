@@ -4,7 +4,13 @@ import { View } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { getFoodPortionUnit, parseNamedFoodPortion } from '@workspace/shared';
+import {
+  getFoodPortionUnit,
+  parseNamedFoodPortion,
+  toStoredTotalCarbs,
+  type FoodHealthScore,
+} from '@workspace/shared';
+import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
 import {
   saveNamedFoodPortions,
   isCalculatedFoodPortion,
@@ -31,6 +37,7 @@ import {
 import { parseOptional } from '../../types/foodInfo';
 import {
   createFoodVariant,
+  fetchFoodHealthScore,
   fetchFoodVariants,
   deleteFoodVariant,
   setDefaultFoodVariant,
@@ -89,14 +96,19 @@ type EditFoodParams = Extract<
 function buildUpdatedFoodInfo(
   item: FoodInfoItem,
   data: FoodFormData,
-  variantId: string
+  variantId: string,
+  healthScore: FoodHealthScore | null
 ): FoodInfoItem {
+  const servingSize = parseDecimalInput(data.servingSize) || item.servingSize;
+  const servingUnit = data.servingUnit || item.servingUnit;
   return {
     ...item,
+    nutriScoreCategory: data.nutriScoreCategory || null,
+    healthScore,
     name: data.name,
     brand: data.brand || null,
-    servingSize: parseDecimalInput(data.servingSize) || item.servingSize,
-    servingUnit: data.servingUnit || item.servingUnit,
+    servingSize,
+    servingUnit,
     calories: parseDecimalInput(data.calories) || 0,
     protein: parseDecimalInput(data.protein) || 0,
     carbs: parseDecimalInput(data.carbs) || 0,
@@ -115,6 +127,7 @@ function buildUpdatedFoodInfo(
     caffeineMg: parseOptional(data.caffeineMg),
     waterMl: parseOptional(data.waterMl),
     alcoholG: parseOptional(data.alcoholG),
+    addedSugars: parseOptional(data.addedSugars),
     variantId,
   };
 }
@@ -132,9 +145,13 @@ export function EditFoodMode({
   const { item, initialValues, returnKey, foodId, variantId, customNutrients } =
     params;
   const { t } = useTranslation();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // A failed response may still mean the write committed, so a key sent once is
+  // sent again on a retry even when the form is back at its initial value.
+  const attemptedMetadataKeysRef = useRef(new Set<keyof UpdateFoodPayload>());
   const variantSaveSheetRef = useRef<ActionSheetRef>(null);
   const variantSaveResolveRef = useRef<
     ((choice: 'single' | 'all' | 'new' | 'cancel') => void) | null
@@ -215,6 +232,14 @@ export function EditFoodMode({
   const imagesChanged = pickerImagesDiffer(pickerImages, item?.images);
   const { createVariant } = useCreateFoodVariant();
   const { variants } = useFoodVariants(foodId, { enabled: true });
+
+  // When the server's score cannot be read, the one shown before the save
+  // still holds only if nothing it is scored from changed.
+  const scoreAfterSave = async (
+    scoringInputsMayChange: boolean
+  ): Promise<FoodHealthScore | null> =>
+    (await fetchFoodHealthScore(foodId)) ??
+    (scoringInputsMayChange ? null : (item.healthScore ?? null));
   const savedUnitVariants = useMemo(
     () => buildLocalUnitVariants(variants),
     [variants]
@@ -262,7 +287,7 @@ export function EditFoodMode({
     Partial<FoodFormData>
   >(() => {
     if (fallbackVariant) {
-      return buildFormValuesFromVariant(fallbackVariant);
+      return buildFormValuesFromVariant(fallbackVariant, carbDisplayBasis);
     }
 
     return initialValues;
@@ -408,7 +433,9 @@ export function EditFoodMode({
       if (selection.kind === 'existing') {
         setPendingUnitSelection(selection);
         setCurrentVariantId(selection.variant.id ?? variantId);
-        setVariantBaselineValues(buildFormValuesFromVariant(selection.variant));
+        setVariantBaselineValues(
+          buildFormValuesFromVariant(selection.variant, carbDisplayBasis)
+        );
         setCurrentCustomNutrients(selection.variant.custom_nutrients ?? null);
         return selection;
       }
@@ -426,6 +453,7 @@ export function EditFoodMode({
       equivalentDraft,
       equivalentBaseline,
       pendingUnitSelection,
+      carbDisplayBasis,
     ]
   );
 
@@ -438,7 +466,11 @@ export function EditFoodMode({
     ): Partial<FoodVariantDetail> => ({
       calories: parseDecimalInput(data.calories) || 0,
       protein: parseDecimalInput(data.protein) || 0,
-      carbs: parseDecimalInput(data.carbs) || 0,
+      carbs: toStoredTotalCarbs(
+        parseDecimalInput(data.carbs) || 0,
+        parseOptional(data.fiber) ?? 0,
+        carbDisplayBasis
+      ),
       fat: parseDecimalInput(data.fat) || 0,
       dietary_fiber: parseOptional(data.fiber),
       saturated_fat: parseOptional(data.saturatedFat),
@@ -454,13 +486,14 @@ export function EditFoodMode({
       caffeine_mg: parseOptional(data.caffeineMg),
       water_ml: parseOptional(data.waterMl),
       alcohol_g: parseOptional(data.alcoholG),
+      added_sugars: parseOptional(data.addedSugars) ?? null,
       polyunsaturated_fat: snapshot?.polyunsaturated_fat,
       monounsaturated_fat: snapshot?.monounsaturated_fat,
       glycemic_index: snapshot?.glycemic_index,
       custom_nutrients:
         currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
     }),
-    [currentCustomNutrients]
+    [currentCustomNutrients, carbDisplayBasis]
   );
 
   const handleSubmit = async (data: FoodFormData) => {
@@ -503,14 +536,33 @@ export function EditFoodMode({
       let nextVariantBaselineValues = variantBaselineValues;
       let nextCustomNutrients = currentCustomNutrients;
 
+      const attemptedKeys = attemptedMetadataKeysRef.current;
+      const metadataChanged = (
+        key: keyof UpdateFoodPayload,
+        changed: boolean
+      ) => changed || attemptedKeys.has(key);
       const foodPayload: UpdateFoodPayload = {};
-      if (data.name !== initialValues.name) foodPayload.name = data.name;
-      if (data.brand !== initialValues.brand)
+      if (metadataChanged('name', data.name !== initialValues.name))
+        foodPayload.name = data.name;
+      if (metadataChanged('brand', data.brand !== initialValues.brand))
         foodPayload.brand = data.brand || '';
       // Key presence is the update signal, so only set `notes` when it really
       // changed; an unchanged save must leave the stored note untouched.
-      if ((data.notes ?? '') !== (initialValues.notes ?? ''))
+      if (
+        metadataChanged(
+          'notes',
+          (data.notes ?? '') !== (initialValues.notes ?? '')
+        )
+      )
         foodPayload.notes = (data.notes ?? '').trim() || null;
+      if (
+        metadataChanged(
+          'nutri_score_category',
+          data.nutriScoreCategory !== initialValues.nutriScoreCategory
+        )
+      )
+        foodPayload.nutri_score_category = data.nutriScoreCategory || null;
+      let scoringInputsMayChange = 'nutri_score_category' in foodPayload;
       // Only send images when they actually changed: the server treats a
       // supplied `images` array as authoritative and deletes anything omitted,
       // so an unchanged round-trip is wasted work at best.
@@ -519,6 +571,13 @@ export function EditFoodMode({
         : undefined;
       const hasFoodMetadataChange =
         Object.keys(foodPayload).length > 0 || imagesChanged;
+      const sendFoodMetadata = () => {
+        for (const key of Object.keys(
+          foodPayload
+        ) as (keyof UpdateFoodPayload)[])
+          attemptedKeys.add(key);
+        return updateFood(foodId, foodPayload, imageArgs);
+      };
 
       let equivalentChangedCount = 0;
       let skipPortionScaling = false;
@@ -594,7 +653,7 @@ export function EditFoodMode({
             nextVariantId = fallback.id;
             returnedFormData = {
               ...data,
-              ...buildFormValuesFromVariant(fallback),
+              ...buildFormValuesFromVariant(fallback, carbDisplayBasis),
             };
           }
         }
@@ -618,13 +677,16 @@ export function EditFoodMode({
           kind: 'existing',
           variant: createdVariant,
         });
-        nextVariantBaselineValues = buildFormValuesFromVariant(createdVariant);
+        nextVariantBaselineValues = buildFormValuesFromVariant(
+          createdVariant,
+          carbDisplayBasis
+        );
         nextCustomNutrients = createdVariant.custom_nutrients ?? null;
         setVariantBaselineValues(nextVariantBaselineValues);
         setCurrentCustomNutrients(nextCustomNutrients);
 
         if (hasFoodMetadataChange) {
-          await updateFood(foodId, foodPayload, imageArgs);
+          await sendFoodMetadata();
         }
         invalidateFoodCaches(queryClient, foodId);
       } else {
@@ -722,13 +784,15 @@ export function EditFoodMode({
               kind: 'existing',
               variant: createdVariant,
             });
-            nextVariantBaselineValues =
-              buildFormValuesFromVariant(createdVariant);
+            nextVariantBaselineValues = buildFormValuesFromVariant(
+              createdVariant,
+              carbDisplayBasis
+            );
             nextCustomNutrients = createdVariant.custom_nutrients ?? null;
             setVariantBaselineValues(nextVariantBaselineValues);
             setCurrentCustomNutrients(nextCustomNutrients);
             if (hasFoodMetadataChange) {
-              await updateFood(foodId, foodPayload, imageArgs);
+              await sendFoodMetadata();
             }
             // Create drafted equivalent units only for rows the user added or
             // edited; unchanged baseline rows must not be cloned onto the new
@@ -816,7 +880,8 @@ export function EditFoodMode({
                 updatedItem: buildUpdatedFoodInfo(
                   item,
                   returnedFormData,
-                  nextVariantId
+                  nextVariantId,
+                  await scoreAfterSave(scoringInputsMayChange)
                 ),
                 updatedSelectedVariantId: nextVariantId,
               }),
@@ -834,9 +899,11 @@ export function EditFoodMode({
           diff.updates.filter((u) => u.id !== currentVariantId).length +
           diff.deletes.length;
 
-        const deletingDefault = diff.deletes.some(
-          (delId) => variants?.find((v) => v.id === delId)?.is_default
-        );
+        const isDefaultRow = (id: string) =>
+          variants?.find((v) => v.id === id)?.is_default === true;
+        const deletingDefault = diff.deletes.some(isDefaultRow);
+        if (deletingDefault || diff.updates.some((row) => isDefaultRow(row.id)))
+          scoringInputsMayChange = true;
         if (deletingDefault) {
           const deleteSet = new Set(diff.deletes);
           const fallback =
@@ -851,7 +918,7 @@ export function EditFoodMode({
         const writes: Promise<unknown>[] = [];
 
         if (hasFoodMetadataChange) {
-          writes.push(updateFood(foodId, foodPayload, imageArgs));
+          writes.push(sendFoodMetadata());
         }
 
         for (const row of diff.creates) {
@@ -936,7 +1003,8 @@ export function EditFoodMode({
           updatedItem: buildUpdatedFoodInfo(
             item,
             returnedFormData,
-            nextVariantId
+            nextVariantId,
+            await scoreAfterSave(scoringInputsMayChange)
           ),
           updatedSelectedVariantId: nextVariantId,
         }),

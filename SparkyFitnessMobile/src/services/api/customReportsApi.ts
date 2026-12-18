@@ -14,7 +14,13 @@ import {
   SINGLE_DOCUMENT_KEY,
 } from '../../offline/collections';
 import { readSavedSingle } from '../../offline/foodLibrary';
+import { getOfflineDb } from '../../offline/db';
+import {
+  accountGeneration,
+  savedCopyReadable,
+} from '../../offline/accountGeneration';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
+import { getActiveServerConfigId } from '../storage';
 
 const SERVICE = 'Custom Reports API';
 
@@ -40,12 +46,18 @@ export function parseCustomReports(raw: unknown): CustomReportResponse[] {
   return reports;
 }
 
+/** Counts saves and deletes, so an older list request cannot overwrite what they stored. */
+let savedListEpoch = 0;
+
 /**
- * The person's saved reports, which are built on the web. With no connection the copy
- * the phone kept from the last answer is used (#1983).
+ * The person's saved reports. With no connection the copy the phone kept from the last
+ * answer is used (#1983).
  */
-export const fetchCustomReports = (): Promise<CustomReportResponse[]> =>
-  withOfflineFallback<CustomReportResponse[]>({
+export const fetchCustomReports = (): Promise<CustomReportResponse[]> => {
+  // A list request that started before a save or delete must not overwrite the saved
+  // copy that save or delete just updated.
+  const startedAt = savedListEpoch;
+  return withOfflineFallback<CustomReportResponse[]>({
     fetch: async () =>
       parseCustomReports(
         await apiFetch<unknown>({
@@ -54,10 +66,12 @@ export const fetchCustomReports = (): Promise<CustomReportResponse[]> =>
           operation: 'fetch custom reports',
         })
       ),
-    store: (db, serverConfigId, reports) =>
-      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.customReports, [
+    store: async (db, serverConfigId, reports) => {
+      if (savedListEpoch !== startedAt) return;
+      await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.customReports, [
         { key: SINGLE_DOCUMENT_KEY, payload: reports },
-      ]),
+      ]);
+    },
     read: (db, serverConfigId) =>
       readSavedSingle<CustomReportResponse[]>(
         db,
@@ -65,6 +79,40 @@ export const fetchCustomReports = (): Promise<CustomReportResponse[]> =>
         CACHE_COLLECTIONS.customReports
       ),
   });
+};
+
+/**
+ * Updates the copy the phone keeps of the saved list after a save or delete the server
+ * confirmed, so a list read that falls back to it does not show the old state. Best
+ * effort: the next successful list fetch replaces it anyway.
+ */
+async function updateSavedReports(
+  generation: number,
+  change: (reports: CustomReportResponse[]) => CustomReportResponse[]
+): Promise<void> {
+  savedListEpoch += 1;
+  try {
+    // The request was made by an earlier account, or a clean-up of the saved copy
+    // is pending: that copy is not this request's to change.
+    if (accountGeneration() !== generation || !(await savedCopyReadable())) {
+      return;
+    }
+    const serverConfigId = await getActiveServerConfigId();
+    if (!serverConfigId || accountGeneration() !== generation) return;
+    const db = await getOfflineDb();
+    const saved = await readSavedSingle<CustomReportResponse[]>(
+      db,
+      serverConfigId,
+      CACHE_COLLECTIONS.customReports
+    );
+    if (saved === null || accountGeneration() !== generation) return;
+    await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.customReports, [
+      { key: SINGLE_DOCUMENT_KEY, payload: change(saved) },
+    ]);
+  } catch {
+    // The saved copy is a bonus; the save or delete itself succeeded.
+  }
+}
 
 /** Each metric's stored value by day over the range (mood 10-100, energy in kcal, weights in kg). */
 export async function fetchCustomReportData(
@@ -93,6 +141,7 @@ export async function saveCustomReport(
   body: SaveCustomReportBody,
   id?: string
 ): Promise<CustomReportResponse> {
+  const generation = accountGeneration();
   const raw = await apiFetch<unknown>({
     endpoint: id
       ? `/api/v2/custom-reports/${encodeURIComponent(id)}`
@@ -102,13 +151,24 @@ export async function saveCustomReport(
     method: id ? 'PUT' : 'POST',
     body,
   });
-  return customReportResponseSchema.parse(raw);
+  const saved = customReportResponseSchema.parse(raw);
+  await updateSavedReports(generation, (reports) =>
+    reports.some((report) => report.id === saved.id)
+      ? reports.map((report) => (report.id === saved.id ? saved : report))
+      : [...reports, saved]
+  );
+  return saved;
 }
 
-export const deleteCustomReport = (id: string): Promise<void> =>
-  apiFetch<void>({
+export async function deleteCustomReport(id: string): Promise<void> {
+  const generation = accountGeneration();
+  await apiFetch<void>({
     endpoint: `/api/v2/custom-reports/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'delete custom report',
     method: 'DELETE',
   });
+  await updateSavedReports(generation, (reports) =>
+    reports.filter((report) => report.id !== id)
+  );
+}
