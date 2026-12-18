@@ -159,6 +159,22 @@ export const adaptiveTdeeRangeQueryKeyRoot = ['adaptiveTdeeRange'] as const;
 export const adaptiveTdeeRangeQueryKey = (startDate: string, endDate: string) =>
   [...adaptiveTdeeRangeQueryKeyRoot, startDate, endDate] as const;
 
+export const customReportsQueryKey = ['customReports'] as const;
+
+export const customReportDataQueryKeyRoot = ['customReportData'] as const;
+
+export const customReportDataQueryKey = (
+  metrics: readonly string[],
+  startDate: string,
+  endDate: string
+) =>
+  [
+    ...customReportDataQueryKeyRoot,
+    metrics.join(','),
+    startDate,
+    endDate,
+  ] as const;
+
 export const vo2MaxRangeQueryKeyRoot = ['vo2MaxRange'] as const;
 
 export const vo2MaxRangeQueryKey = (startDate: string, endDate: string) =>
