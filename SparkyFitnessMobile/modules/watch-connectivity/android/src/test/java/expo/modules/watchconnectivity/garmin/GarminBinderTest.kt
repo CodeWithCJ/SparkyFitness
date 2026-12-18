@@ -23,8 +23,8 @@ class GarminBinderTest {
 
   @Test
   fun aSimulatorTheSwitchTurnedOffGetsNothingAndSaysSo() {
-    // The simulator's listener stays open until the process ends, but with
-    // the switch off nothing more is sent to it.
+    // The simulator's SDK keeps running until the process ends, but with the
+    // switch off nothing more is sent to it (and its port is held).
     assertFalse(GarminSimulatorPolicy.serves(simulator = true, switchOn = false))
     assertTrue(GarminSimulatorPolicy.serves(simulator = true, switchOn = true))
     // Watches through Garmin Connect never depend on the switch.

@@ -1466,8 +1466,9 @@ export interface GarminDevice {
  * the development switch is on, so the link talks to the Connect IQ simulator
  * on a computer over ADB (`setGarminSimulator`). `simulatorStopped`: the
  * switch was turned off while the link runs on the simulator's SDK, so
- * nothing is sent to it any more, but its ADB listener stays open until the
- * process ends. `none`: the link is not ready, so nothing is delivered.
+ * nothing is sent to it any more and the link holds its ADB port, which stops
+ * the SDK listening; turning the switch back on lets go of it. `none`: the
+ * link is not ready, so nothing is delivered.
  */
 export type GarminDelivery =
   'binder' | 'broadcast' | 'simulator' | 'simulatorStopped' | 'none';

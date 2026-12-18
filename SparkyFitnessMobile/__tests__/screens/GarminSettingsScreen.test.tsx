@@ -324,7 +324,7 @@ describe('GarminSettingsScreen', () => {
     ['simulator', 'Talking to the Connect IQ simulator over ADB.'],
     [
       'simulatorStopped',
-      'Not sending to the Connect IQ simulator. The phone still listens for it on port 7381 until you force stop the app and open it again.',
+      'Not sending to the Connect IQ simulator, and the phone stops listening for it on port 7381. Turn the switch back on to reconnect it, or force stop and reopen the app to use your watch.',
     ],
   ] as const)(
     "a ready link with '%s' delivery says what it means",
@@ -495,8 +495,24 @@ describe('GarminSettingsScreen', () => {
       expect(switchIsOn(screen.getByTestId('garmin-simulator-switch'))).toBe(
         true
       );
-      // A link already running keeps its mode until the app starts again.
+      // A link already running through Garmin Connect switches at the next start.
       expect(screen.getByTestId('garmin-simulator-restart')).toBeTruthy();
+    });
+
+    test('turning it off asks for no restart: the simulator stops at once', async () => {
+      watch.isGarminSimulator = jest.fn(() => true);
+      renderScreen();
+      await screen.findByText('fenix 8');
+
+      fireEvent(
+        screen.getByTestId('garmin-simulator-switch'),
+        'valueChange',
+        false
+      );
+
+      await waitFor(() => expect(relinkGarminSync).toHaveBeenCalledTimes(1));
+      expect(watch.setGarminSimulator).toHaveBeenCalledWith(false);
+      expect(screen.queryByTestId('garmin-simulator-restart')).toBeNull();
     });
 
     test('a failed switch goes back and says so', async () => {

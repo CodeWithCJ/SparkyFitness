@@ -12,6 +12,7 @@ import android.util.Log
 import com.garmin.android.connectiq.ConnectIQ
 import com.garmin.android.connectiq.IQApp
 import com.garmin.android.connectiq.IQDevice
+import com.garmin.android.connectiq.adb.AdbConnection
 import com.garmin.android.connectiq.exception.InvalidStateException
 import com.garmin.android.connectiq.exception.ServiceUnavailableException
 import expo.modules.watchconnectivity.PREFS_NAME
@@ -20,6 +21,7 @@ import expo.modules.watchconnectivity.WatchConnectivityModule
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Connect IQ app id of `targets/garmin`; it is the `id` in its manifest.xml, change both together. */
 internal const val GARMIN_APP_ID = "e3c1758fa6d74590a5d47005e5806904"
@@ -37,6 +39,16 @@ private const val OPEN_APP_TIMEOUT_MS = 30_000L
 private const val RETRY_BASE_MS = 2_000L
 private const val RETRY_MAX_MS = 5 * 60_000L
 private const val STATUS_REFRESH_MIN_MS = 10_000L
+
+/** The SDK's ADB port (`AdbConnection.DEFAULT_PORT`), should reading it fail. */
+private const val GARMIN_SIMULATOR_PORT = 7381
+
+/**
+ * Attempts to hold the simulator's port, [SIMULATOR_PORT_RETRY_MS] apart:
+ * the SDK reopens it a moment after a client leaves.
+ */
+private const val SIMULATOR_PORT_ATTEMPTS = 20
+private const val SIMULATOR_PORT_RETRY_MS = 250L
 
 /**
  * How long `initialize` may wait for the SDK's bind to Garmin Connect before
@@ -202,8 +214,10 @@ internal object GarminLink {
    * The mode the first start of this process chose; later starts keep it.
    * The SDK cannot close its ADB connection (its server thread outlives
    * `shutdown` and would call into the old instance), so the link never
-   * leaves the simulator mode, nor enters it, within one process: a change of
-   * the switch takes effect when the app starts again.
+   * shuts the simulator's SDK down, nor starts one, within a process:
+   * entering the mode takes effect when the app starts again. Leaving it
+   * takes effect at once: the link sends nothing more and holds the port
+   * ([GarminSimulatorPort]), and turning the switch back on lets go of it.
    */
   private var simulatorChosen: Boolean? = null
 
@@ -211,6 +225,23 @@ internal object GarminLink {
   private val simulatorSender by lazy {
     java.util.concurrent.Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "SparkyGarminSim") }
   }
+
+  /** Holds the simulator's port while the switch is off; its network work runs on [simulatorPortWorker]. */
+  private val simulatorPort = GarminSimulatorPort()
+  private val simulatorPortWorker by lazy {
+    java.util.concurrent.Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "SparkyGarminSimPort") }
+  }
+
+  /** Bumped by every change of what the port should be, so an older attempt to hold it stops. */
+  private val simulatorPortRequest = AtomicInteger(0)
+
+  /**
+   * The simulator's SDK has this link's own connection (the held port) as its
+   * client, so its "Simulator" device reads as connected without being one
+   * ([reachable]). Main thread only: set when a hold succeeds, cleared when
+   * the SDK's client leaves ([onDeviceStatus]).
+   */
+  private var simulatorOwnClient = false
 
   /** What the last binder attempt showed; read when the link starts. */
   private var binderRecord: GarminBinderRecord? = null
@@ -419,12 +450,13 @@ internal object GarminLink {
         return@post
       }
       if (simulator) {
-        // The ADB connection cannot be closed (see simulatorChosen); with the
-        // switch cleared nothing more is sent to it (serves), and the
-        // listener is gone at the next start of the app.
-        Log.i(TAG, "Garmin link stops sending to the simulator; its listener stays until the app starts again")
+        // The simulator's SDK is never shut down (see simulatorChosen); with
+        // the switch cleared nothing more is sent to it (serves), and its
+        // port is held (updateSimulatorPort).
+        Log.i(TAG, "Garmin link stops sending to the simulator and holds its port")
         publishStatus()
         pump()
+        updateSimulatorPort()
         onDone()
         return@post
       }
@@ -502,20 +534,92 @@ internal object GarminLink {
   fun setSimulator(context: Context, on: Boolean, onStatus: (Map<String, Any?>) -> Unit) {
     val appCtx = context.applicationContext
     main.post {
+      val wasOn = isSimulatorOn(appCtx)
       saveSimulator(appCtx, on)
-      val running = simulatorChosen
-      if (running != null && running != isSimulatorOn(appCtx)) {
+      val nowOn = isSimulatorOn(appCtx)
+      if (simulatorChosen == false && nowOn) {
         Log.i(TAG, "Garmin simulator switch saved; it takes effect when the app starts again")
       }
-      // A link on the simulator's SDK stops (or resumes) sending at once,
-      // though its ADB listener stays open until the process ends.
+      // A link on the simulator's SDK stops sending and holds the port at
+      // once when the switch goes off, and lets go of it when it comes back.
       if (simulator) {
+        val ownBefore = simulatorOwnClient || simulatorPort.isHeld
         publishStatus()
         pump()
+        updateSimulatorPort()
+        // A simulator that stayed connected while the switch was off got
+        // nothing meanwhile, so it gets everything again; one that connects
+        // once the port is let go is resynced as it connects.
+        if (nowOn && !wasOn && !ownBefore) {
+          for (entry in devices.values.toList()) {
+            if (entry.connected) resync(entry, GarminResyncReason.CONNECTED)
+          }
+        }
       }
       startFromJs(appCtx, onStatus)
     }
   }
+
+  /**
+   * For a link on the simulator's SDK: with the switch off, holds its port so
+   * the SDK stops listening ([GarminSimulatorPort]); with it on, lets go so
+   * the simulator can connect. While another client is connected the port is
+   * closed already, and that client leaving ([onDeviceStatus]) tries again.
+   */
+  private fun updateSimulatorPort() {
+    if (!simulator) return
+    val request = simulatorPortRequest.incrementAndGet()
+    val hold = !simulatorSwitchOn()
+    simulatorPortWorker.execute {
+      if (!hold) {
+        simulatorPort.release()
+        return@execute
+      }
+      val port = try {
+        AdbConnection.getInstance().port
+      } catch (_: Throwable) {
+        GARMIN_SIMULATOR_PORT
+      }
+      repeat(SIMULATOR_PORT_ATTEMPTS) {
+        if (request != simulatorPortRequest.get()) return@execute
+        if (simulatorPort.hold(port)) {
+          Log.i(TAG, "Holding the Connect IQ simulator port while the switch is off")
+          main.post {
+            if (simulatorPort.isHeld) {
+              simulatorOwnClient = true
+              publishStatus()
+            }
+          }
+          return@execute
+        }
+        try {
+          Thread.sleep(SIMULATOR_PORT_RETRY_MS)
+        } catch (_: InterruptedException) {
+          return@execute
+        }
+        // Refused while another client is connected: the port is closed
+        // already, and that client leaving tries again (onDeviceStatus).
+        // Read after the pause: the SDK reports a client gone before it
+        // forgets it and listens again.
+        if (simulatorHasClient()) return@execute
+      }
+      Log.w(TAG, "Could not hold the Connect IQ simulator port; nothing is sent to it")
+    }
+  }
+
+  /** Whether the simulator's SDK has a client connected (its port is then closed). */
+  private fun simulatorHasClient(): Boolean = try {
+    AdbConnection.getInstance().isConnected
+  } catch (_: Throwable) {
+    false
+  }
+
+  /**
+   * Whether [entry] is a watch the link may send to now: connected, served
+   * ([serves]) and not the link's own connection to the simulator's port.
+   */
+  private fun reachable(entry: DeviceEntry): Boolean =
+    entry.connected && serves() && !(simulator && simulatorOwnClient)
 
   /** The saved simulator switch, as this process reads it now. */
   private fun simulatorSwitchOn(): Boolean {
@@ -739,7 +843,7 @@ internal object GarminLink {
       }
       val entry = deviceId.toLongOrNull()?.let { devices[it] }
       val ciq = connectIQ
-      if (entry == null || !entry.connected) {
+      if (entry == null || !reachable(entry)) {
         onResult("noDevice")
         return@post
       }
@@ -1426,9 +1530,15 @@ internal object GarminLink {
     val entry = devices[device.deviceIdentifier] ?: return
     entry.device = device
     device.friendlyName?.takeIf { it.isNotBlank() }?.let { entry.name = it }
-    val justConnected = updateConnection(entry, status == IQDevice.IQDeviceStatus.CONNECTED)
+    val connected = status == IQDevice.IQDeviceStatus.CONNECTED
+    // The SDK has one client at a time: whichever left, it was the one.
+    if (!connected && simulator) simulatorOwnClient = false
+    val justConnected = updateConnection(entry, connected)
     publishStatus()
     if (justConnected) resync(entry, GarminResyncReason.CONNECTED)
+    // A client of the simulator's port left while the switch is off: the SDK
+    // listens again, so the port is held again.
+    if (!connected && !serves()) updateSimulatorPort()
     pump()
   }
 
@@ -1548,8 +1658,9 @@ internal object GarminLink {
   private fun resync(entry: DeviceEntry, reason: GarminResyncReason) {
     // A watch that is away, or a service that is not ready, gets its turn
     // when it connects or the service is ready (`connected` / `ready`). A
-    // simulator the switch turned off gets nothing (serves).
-    if (!sdkReady || !entry.connected || !serves()) return
+    // simulator the switch turned off, or the link's own connection to its
+    // port, gets nothing (reachable).
+    if (!sdkReady || !reachable(entry)) return
     // A listener on a module that is no longer the active one (destroyed
     // before OnStopObserving ran) counts as none.
     val listener = resyncListener?.takeIf { it === WatchConnectivityHub.activeModule }
@@ -1641,6 +1752,9 @@ internal object GarminLink {
    * sign-out still answers them at once.
    */
   private fun pump() {
+    // A simulator the switch turned off gets nothing more: everything queued
+    // is answered at once, even while a send is in flight.
+    if (!serves()) failQueued(GarminSendResult.NOT_CONNECTED) { true }
     while (inFlight == null) {
       if (queue.isEmpty()) return
       val ciq = connectIQ
@@ -1659,7 +1773,7 @@ internal object GarminLink {
       if (index < 0) return
       val job = queue.removeAt(index)
       val entry = devices[job.deviceId]
-      if (entry == null || !entry.connected || !serves()) {
+      if (entry == null || !reachable(entry)) {
         complete(job, GarminSendResult.NOT_CONNECTED)
         continue
       }
@@ -1818,7 +1932,9 @@ internal object GarminLink {
       mapOf(
         "id" to entry.id.toString(),
         "name" to entry.name,
-        "connected" to entry.connected,
+        // A simulator the switch turned off, or the link's own connection
+        // holding its port, reads as away, so nothing is sent to it.
+        "connected" to reachable(entry),
         "app" to entry.app.wire
       )
     }

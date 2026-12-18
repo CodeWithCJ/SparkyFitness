@@ -175,7 +175,7 @@ function deliveryHint(
   if (delivery === 'simulatorStopped') {
     return t('garminSettings.deliverySimulatorStopped', {
       defaultValue:
-        'Not sending to the Connect IQ simulator. The phone still listens for it on port 7381 until you force stop the app and open it again.',
+        'Not sending to the Connect IQ simulator, and the phone stops listening for it on port 7381. Turn the switch back on to reconnect it, or force stop and reopen the app to use your watch.',
     });
   }
   return null;
@@ -236,7 +236,10 @@ function SimulatorSwitch() {
           />
         }
       />
-      {changed && !failed && (
+      {/* Turning it off stops the simulator at once; turning it on only
+          switches a link that already runs through Garmin Connect at the
+          next start. */}
+      {changed && on && !failed && (
         <Text
           testID="garmin-simulator-restart"
           className="text-text-secondary text-sm mt-1"
@@ -244,7 +247,7 @@ function SimulatorSwitch() {
         >
           {t('garminSettings.simulatorRestart', {
             defaultValue:
-              'If the Garmin link was already running, force stop the app from its App info screen in Android settings, then open it again to switch.',
+              'If the Garmin link was already running through Garmin Connect, force stop the app from its App info screen in Android settings, then open it again to switch to the simulator.',
           })}
         </Text>
       )}
