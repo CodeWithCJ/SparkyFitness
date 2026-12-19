@@ -363,12 +363,14 @@ async function getCalorieLinkSuggestions(
       candidates,
     };
   } finally {
+    let broken = false;
     try {
       await client.query('ROLLBACK');
     } catch {
-      // The connection is released either way.
+      // Do not hand a connection that failed to roll back to the next caller.
+      broken = true;
     }
-    client.release();
+    client.release(broken);
   }
 }
 
