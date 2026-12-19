@@ -1811,8 +1811,12 @@ function dropLinkedLoggedRuns(
   }
   const out: RunCandidateRow[] = [];
   for (const candidate of candidates) {
-    const { linkKey: _linkKey, logged, roleBased: _roleBased, ...row } =
-      candidate;
+    const {
+      linkKey: _linkKey,
+      logged,
+      roleBased: _roleBased,
+      ...row
+    } = candidate;
     const group = groupOf(candidate);
     if (group !== null && logged && syncedGroups.has(group)) continue;
     const partners =
