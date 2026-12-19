@@ -880,6 +880,8 @@ async function getExerciseEntryDistanceSeries(
   }
 }
 
+const MAX_CORRECTABLE_TRACK_POINTS = 100_000;
+
 /**
  * Sets the distance of an entry that has no GPS track (a treadmill run) to
  * what the person read off the machine. Nothing else about the entry changes,
@@ -940,6 +942,23 @@ async function setExerciseEntryDistance(
       );
       // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
       error.status = 409;
+      throw error;
+    }
+    // The correction rewrites every stored reading in one transaction, and a
+    // client chooses how many it stores, so a track past a day of one-second
+    // readings is refused instead of rewritten.
+    const oversized = (await client.query(
+      `SELECT 1 FROM exercise_entry_gps_points
+        WHERE exercise_entry_id = $1 AND jsonb_array_length(points) > $2
+        LIMIT 1`,
+      [exerciseEntryId, MAX_CORRECTABLE_TRACK_POINTS]
+    )) as { rows: unknown[] };
+    if (oversized.rows.length > 0) {
+      const error = new Error(
+        'This entry has too many track readings to correct its distance.'
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 413;
       throw error;
     }
     const previousKm = Number(locked.rows[0]!.distance) || 0;

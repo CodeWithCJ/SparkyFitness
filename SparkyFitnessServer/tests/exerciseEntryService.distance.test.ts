@@ -98,6 +98,20 @@ describe('setExerciseEntryDistance', () => {
     expect(client.release).toHaveBeenCalled();
   });
 
+  it('refuses to rewrite a track with too many readings and rolls back', async () => {
+    client.query.mockImplementation(async (sql: string) =>
+      sql.includes('jsonb_array_length')
+        ? { rows: [{ '?column?': 1 }] }
+        : answer(sql)
+    );
+    await expect(
+      setExerciseEntryDistance(userId, 'actor-1', entryId, { distance_km: 5 })
+    ).rejects.toMatchObject({ status: 413 });
+    const sql = sqlOf();
+    expect(sql).toContain('ROLLBACK');
+    expect(sql.some((s) => s.startsWith('UPDATE'))).toBe(false);
+  });
+
   it('refuses an entry that has a GPS track and rolls back', async () => {
     client.query.mockImplementation(async (sql: string) =>
       sql.includes('exercise_entry_gps_points')
