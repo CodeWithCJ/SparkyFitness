@@ -772,17 +772,20 @@ export function computeCalorieBalance({
   const progress = computeCalorieProgress(eatenCalories, remaining);
 
   // Daily fat-loss estimate (#1992): full-day expenditure minus intake. Device
-  // Projection already projects the full day, so use its burn. Otherwise use
-  // the settled Adaptive TDEE when the goal used one, falling back to resting
-  // burn plus resolved activity. Hidden without a known BMR or any logged
-  // intake, because an empty day would read as a large deficit.
+  // Projection already projects the full day and is what the goal shows in
+  // tdee/smart modes, so prefer its burn. Otherwise use the settled Adaptive
+  // TDEE when the goal used one, falling back to resting burn plus resolved
+  // activity. Device Projection and the fallback add unmeasured milk energy
+  // (#1929); Adaptive TDEE already includes it as measured expenditure. Hidden
+  // without a known BMR or any logged intake, because an empty day would read
+  // as a large deficit.
   const estimatedExpenditure =
     tdeeProjection && tdeeProjection.projectedBurn > 0
-      ? tdeeProjection.projectedBurn
+      ? tdeeProjection.projectedBurn + extraGoalKcal
       : bmr > 0
         ? adaptiveTdeeKcal && adaptiveTdeeKcal > 0
           ? adaptiveTdeeKcal
-          : bmr + exerciseCaloriesBurned
+          : bmr + exerciseCaloriesBurned + extraGoalKcal
         : 0;
   const fatLossEstimate =
     bmr > 0

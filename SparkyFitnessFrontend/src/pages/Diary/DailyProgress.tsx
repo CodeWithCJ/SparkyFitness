@@ -21,6 +21,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
 
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { debug } from '@/utils/logging';
@@ -901,42 +906,40 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                         }
                       )}
                 </span>
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        className="inline-flex items-center justify-center cursor-help"
-                        aria-label={t(
-                          'exercise.dailyProgress.deficitEstimateInfoLabel',
-                          'About this estimate'
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex items-center justify-center cursor-help"
+                      aria-label={t(
+                        'exercise.dailyProgress.deficitEstimateInfoLabel',
+                        'About this estimate'
+                      )}
+                      data-testid="daily-fat-loss-estimate-info"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-64 text-xs leading-relaxed">
+                    {fatLossEstimate.isPartialDay
+                      ? t(
+                          'exercise.dailyProgress.deficitEstimateTodayNote',
+                          'Includes resting burn. Full-day estimate if you eat nothing more today. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
+                          {
+                            kcalPerKg:
+                              fatLossEstimate.kcalPerKg.toLocaleString(),
+                          }
+                        )
+                      : t(
+                          'exercise.dailyProgress.deficitEstimateNote',
+                          'Includes resting burn. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
+                          {
+                            kcalPerKg:
+                              fatLossEstimate.kcalPerKg.toLocaleString(),
+                          }
                         )}
-                        data-testid="daily-fat-loss-estimate-info"
-                      >
-                        <Info className="w-3.5 h-3.5" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent className="bg-black text-white text-xs p-2 rounded-md max-w-xs">
-                      {fatLossEstimate.isPartialDay
-                        ? t(
-                            'exercise.dailyProgress.deficitEstimateTodayNote',
-                            'Includes resting burn. Full-day estimate if you eat nothing more today. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
-                            {
-                              kcalPerKg:
-                                fatLossEstimate.kcalPerKg.toLocaleString(),
-                            }
-                          )
-                        : t(
-                            'exercise.dailyProgress.deficitEstimateNote',
-                            'Includes resting burn. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
-                            {
-                              kcalPerKg:
-                                fatLossEstimate.kcalPerKg.toLocaleString(),
-                            }
-                          )}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                  </PopoverContent>
+                </Popover>
               </div>
             </div>
           )}

@@ -851,6 +851,84 @@ describe('daily fat-loss estimate (#1992)', () => {
     });
   });
 
+  test('prefers Device Projection burn over Adaptive TDEE in tdee modes', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2000,
+        deviceTotalCalories: 2400,
+        adaptiveTdeeKcal: 2600,
+        dayFraction: 1,
+        userPreferences: {
+          timezone: 'UTC',
+          activity_level: 'not_much',
+          calorie_goal_adjustment_mode: 'tdee',
+          goal_mode_calculation_method: 'adaptive',
+          include_bmr_in_net_calories: false,
+        },
+      })
+    );
+
+    expect(balance.fatLossEstimate).toEqual({
+      deficitKcal: 400,
+      fatChangeGrams: 67,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+  });
+
+  test('includes milk energy that Device Projection cannot measure', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2400,
+        deviceTotalCalories: 2400,
+        extraGoalKcal: 500,
+        dayFraction: 1,
+        userPreferences: {
+          timezone: 'UTC',
+          activity_level: 'not_much',
+          calorie_goal_adjustment_mode: 'tdee',
+          include_bmr_in_net_calories: false,
+        },
+      })
+    );
+
+    expect(balance.fatLossEstimate).toEqual({
+      deficitKcal: 500,
+      fatChangeGrams: 83,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+  });
+
+  test('includes milk energy in the BMR fallback but not in Adaptive TDEE', () => {
+    const fallback = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2000,
+        extraGoalKcal: 500,
+      })
+    );
+    expect(fallback.fatLossEstimate).toEqual({
+      deficitKcal: 500,
+      fatChangeGrams: 83,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+
+    const adaptive = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2000,
+        extraGoalKcal: 500,
+        adaptiveTdeeKcal: 2600,
+      })
+    );
+    expect(adaptive.fatLossEstimate).toEqual({
+      deficitKcal: 600,
+      fatChangeGrams: 100,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+  });
+
   test('is absent when no food is logged or BMR is unknown', () => {
     expect(
       computeCalorieBalance(inputs({ eatenCalories: 0 })).fatLossEstimate

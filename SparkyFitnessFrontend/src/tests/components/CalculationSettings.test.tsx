@@ -983,7 +983,7 @@ describe('DailyProgress effective goal (#2752)', () => {
 });
 
 describe('DailyProgress fat-loss estimate (#1992)', () => {
-  it('shows the deficit and rough body-fat estimate', () => {
+  it('shows the deficit and rough body-fat estimate', async () => {
     mockFatLossEstimate = {
       deficitKcal: 500,
       fatChangeGrams: 83,
@@ -999,12 +999,21 @@ describe('DailyProgress fat-loss estimate (#1992)', () => {
       'Estimated deficit: 500 kcal · ≈ 83 g body fat'
     );
     expect(screen.queryByText(/Includes resting burn/)).toBeNull();
+    const infoButton = screen.getByRole('button', {
+      name: 'About this estimate',
+    });
+    fireEvent.click(infoButton);
+    await waitFor(() =>
+      expect(screen.getByText(/Includes resting burn/)).toBeInTheDocument()
+    );
     expect(
-      screen.getByRole('button', { name: 'About this estimate' })
+      screen.getByText(
+        'Includes resting burn. Rough estimate using 6,000 kcal per kg. Not medical advice.'
+      )
     ).toBeInTheDocument();
   });
 
-  it('keeps the explanation behind the info button on today too', () => {
+  it('keeps the explanation behind the info button on today too', async () => {
     mockFatLossEstimate = {
       deficitKcal: 500,
       fatChangeGrams: 83,
@@ -1017,9 +1026,15 @@ describe('DailyProgress fat-loss estimate (#1992)', () => {
       </MemoryRouter>
     );
     expect(screen.queryByText(/Full-day estimate/)).toBeNull();
-    expect(
-      screen.getByRole('button', { name: 'About this estimate' })
-    ).toBeInTheDocument();
+    const infoButton = screen.getByRole('button', {
+      name: 'About this estimate',
+    });
+    fireEvent.click(infoButton);
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Full-day estimate if you eat nothing more today/)
+      ).toBeInTheDocument()
+    );
   });
 
   it('shows only the surplus on a surplus day', () => {
