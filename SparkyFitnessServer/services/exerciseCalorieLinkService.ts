@@ -313,6 +313,9 @@ async function getCalorieLinkSuggestions(
     // entry that opened the link as the secondary, that side is its partner,
     // so sum the link's own rows rather than only the opened entry.
     let customCalories = 0;
+    // Another request may clear the link after the entries were read; then no
+    // row carries it any more and the response must not report it.
+    let linkCleared = false;
     if (linkId && workout.some((r) => r.calorie_link_resolution === 'custom')) {
       const linkRows: {
         rows: {
@@ -327,17 +330,19 @@ async function getCalorieLinkSuggestions(
          WHERE user_id = $1 AND calorie_link_id = $2::uuid`,
         [userId, linkId]
       );
+      linkCleared = linkRows.rows.length === 0;
       customCalories = linkRows.rows
         .filter((row) => calorieLinkSideOf(row) === 'manual')
         .reduce((sum, row) => sum + (row.calories_applied ?? 0), 0);
     }
+    const linkInForce = !!linkId && !linkCleared;
     return {
       anchor_synced: anchorSynced,
       manual_total_calories: workout.reduce(
         (sum, row) => sum + row.calories_burned,
         0
       ),
-      link: linkId
+      link: linkInForce
         ? {
             resolution: mirrorResolution(
               workout.find((row) => row.calorie_link_id)!
