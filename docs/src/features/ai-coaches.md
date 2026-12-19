@@ -50,7 +50,7 @@ On the website you can **create your own coach**: a name, how it should talk to 
 Three of these numbers need some data of their own:
 
 - **Steps** need a steps goal (**Goals**) and steps recorded today.
-- **Mood** compares today's check-ins with your average over the 14 days before. It needs a check-in today and on at least 3 of those days. Only moods you entered yourself count, not ones derived from a device.
+- **Mood** compares today's check-ins with your average over the 14 days before. It needs a mood today and on at least 3 of those days. Only moods you entered yourself count, not ones derived from a device.
 - **Symptoms** counts days, not entries, and includes today. Symptoms logged in the cycle hub are not counted.
 
 Until that data is there, a rule on steps or mood stays quiet.
