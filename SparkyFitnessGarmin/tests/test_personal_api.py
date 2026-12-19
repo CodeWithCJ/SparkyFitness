@@ -1,0 +1,285 @@
+import asyncio
+import base64
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi import HTTPException
+
+GARMIN_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(GARMIN_DIR))
+
+import personal_api
+import routes
+from personal_api import (
+    PersonalApiAuthError,
+    PersonalApiGarmin,
+    PersonalApiRateLimitError,
+    exchange_api_key,
+)
+from schemas import (
+    ActivitiesAndWorkoutsRequest,
+    HealthAndWellnessRequest,
+    PersonalApiTokenRequest,
+)
+
+
+def jwt_with_exp(exp: int) -> str:
+    def part(data):
+        return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+
+    return f"{part({'alg': 'none'})}.{part({'exp': exp})}.sig"
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, body=None, text=None, content=None):
+        self.status_code = status_code
+        self.ok = 200 <= status_code < 300
+        self._body = body
+        self.text = text if text is not None else (json.dumps(body) if body is not None else "")
+        self.content = content if content is not None else self.text.encode()
+
+    def json(self):
+        return self._body
+
+
+class FakeSession:
+    """Answers GETs by path; records every request."""
+
+    def __init__(self, answers=None, post_answer=None):
+        self.answers = answers or {}
+        self.post_answer = post_answer
+        self.requests = []
+
+    def get(self, url, headers=None, params=None, timeout=None):
+        path = url.removeprefix(personal_api.PERSONAL_API_BASE_URL)
+        self.requests.append(("GET", path, dict(params or {}), headers))
+        answer = self.answers.get(path, FakeResponse(404))
+        return answer(params) if callable(answer) else answer
+
+    def post(self, url, headers=None, timeout=None):
+        self.requests.append(("POST", url, None, headers))
+        return self.post_answer
+
+
+class KeyExchangeTests(unittest.TestCase):
+    def test_the_key_is_sent_as_an_api_key_and_the_expiry_read_from_the_token(self):
+        token = jwt_with_exp(1_800_000_000)
+        session = FakeSession(post_answer=FakeResponse(200, text=f"{token}\n"))
+        result = exchange_api_key("  my-key  ", session=session)
+        self.assertEqual(result["access_token"], token)
+        self.assertEqual(result["expires_at"], "2027-01-15T08:00:00+00:00")
+        [(_, url, _, headers)] = session.requests
+        self.assertTrue(url.endswith(personal_api.TOKEN_PATH))
+        self.assertEqual(headers["Authorization"], "ApiKey my-key")
+
+    def test_a_refused_key_is_an_auth_error(self):
+        session = FakeSession(post_answer=FakeResponse(401, text="nope"))
+        with self.assertRaises(PersonalApiAuthError):
+            exchange_api_key("expired", session=session)
+
+    def test_a_rate_limit_is_its_own_error(self):
+        session = FakeSession(post_answer=FakeResponse(429))
+        with self.assertRaises(PersonalApiRateLimitError):
+            exchange_api_key("k", session=session)
+
+    def test_an_empty_key_never_reaches_garmin(self):
+        session = FakeSession()
+        with self.assertRaises(PersonalApiAuthError):
+            exchange_api_key("   ", session=session)
+        self.assertEqual(session.requests, [])
+
+    def test_an_answer_that_is_not_a_token_is_refused(self):
+        session = FakeSession(post_answer=FakeResponse(200, text="not-a-jwt"))
+        with self.assertRaises(personal_api.PersonalApiError):
+            exchange_api_key("k", session=session)
+
+
+class FacadeTests(unittest.TestCase):
+    def client(self, answers):
+        session = FakeSession(answers)
+        return PersonalApiGarmin("bearer-token", session=session), session
+
+    def test_requests_carry_the_bearer_token(self):
+        garmin, session = self.client(
+            {"/hrv-service/hrv/2026-12-01": FakeResponse(200, {"hrvSummary": {}})}
+        )
+        self.assertEqual(garmin.get_hrv_data("2026-12-01"), {"hrvSummary": {}})
+        self.assertEqual(session.requests[0][3]["Authorization"], "Bearer bearer-token")
+
+    def test_the_daily_summary_is_the_day_out_of_the_range_answer(self):
+        garmin, session = self.client(
+            {
+                "/usersummary-service/v2/dailysummaries": FakeResponse(
+                    200, {"data": [{"calendarDate": "2026-12-01", "totalSteps": 9000}]}
+                )
+            }
+        )
+        self.assertEqual(
+            garmin.get_user_summary("2026-12-01"),
+            {"calendarDate": "2026-12-01", "totalSteps": 9000},
+        )
+        self.assertEqual(
+            session.requests[0][2], {"startDate": "2026-12-01", "endDate": "2026-12-01"}
+        )
+
+    def test_hydration_reads_value_in_ml_from_the_statistics_values(self):
+        garmin, _ = self.client(
+            {
+                "/usersummary-service/stats/hydration/daily/2026-12-01/2026-12-01": FakeResponse(
+                    200, [{"calendarDate": "2026-12-01", "values": {"valueInML": 1500}}]
+                )
+            }
+        )
+        self.assertEqual(garmin.get_hydration_data("2026-12-01")["valueInML"], 1500)
+
+    def test_weigh_ins_become_a_date_weight_list_dated_by_their_day(self):
+        garmin, _ = self.client(
+            {
+                "/weight-service/weight/range/2026-12-01/2026-12-01": FakeResponse(
+                    200,
+                    {
+                        "dailyWeightSummaries": [
+                            {
+                                "summaryDate": "2026-12-01",
+                                "allWeightMetrics": [{"weight": 80000, "bodyFat": 20}],
+                            }
+                        ]
+                    },
+                )
+            }
+        )
+        self.assertEqual(
+            garmin.get_body_composition("2026-12-01", "2026-12-01"),
+            {"dateWeightList": [{"calendarDate": "2026-12-01", "weight": 80000, "bodyFat": 20}]},
+        )
+
+    def test_activities_are_paged_until_an_empty_page(self):
+        pages = {0: [{"activityId": i} for i in range(20)], 20: [{"activityId": 99}], 40: []}
+        garmin, session = self.client(
+            {
+                "/activitylist-service/activities/search/activities": lambda params: FakeResponse(
+                    200, pages[params["start"]]
+                )
+            }
+        )
+        activities = garmin.get_activities_by_date("2026-12-01", "2026-12-07")
+        self.assertEqual(len(activities), 21)
+        self.assertEqual([r[2]["start"] for r in session.requests], [0, 20, 40])
+
+    def test_a_revoked_token_is_an_auth_error(self):
+        garmin, _ = self.client({"/hrv-service/hrv/2026-12-01": FakeResponse(401)})
+        with self.assertRaises(routes.GarminConnectAuthenticationError):
+            garmin.get_hrv_data("2026-12-01")
+
+
+class FakePersonalGarmin:
+    """Stands in for PersonalApiGarmin in the route tests."""
+
+    calls = []
+
+    def __init__(self, access_token, session=None):
+        self.access_token = access_token
+        self.unit_system = None
+
+    def get_user_summary(self, cdate):
+        FakePersonalGarmin.calls.append(("get_user_summary", cdate))
+        return {"totalSteps": 1234, "calendarDate": cdate}
+
+    def get_activities_by_date(self, startdate, enddate=None, activitytype=None):
+        return [{"activityId": 7, "calories": 500, "bmrCalories": 100}]
+
+
+class PersonalApiRouteTests(unittest.TestCase):
+    def setUp(self):
+        FakePersonalGarmin.calls = []
+        patches = [
+            mock.patch.object(routes, "PersonalApiGarmin", FakePersonalGarmin),
+            mock.patch.object(routes, "logger"),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_token_route_returns_the_exchanged_token(self):
+        with mock.patch.object(
+            routes,
+            "exchange_api_key",
+            return_value={"access_token": "t", "expires_at": "2027-01-01T00:00:00+00:00"},
+        ):
+            result = asyncio.run(
+                routes.garmin_personal_api_token(
+                    PersonalApiTokenRequest(user_id="u1", api_key="k")
+                )
+            )
+        self.assertEqual(
+            result,
+            {"status": "success", "access_token": "t", "expires_at": "2027-01-01T00:00:00+00:00"},
+        )
+
+    def test_a_refused_key_is_a_401(self):
+        with mock.patch.object(
+            routes, "exchange_api_key", side_effect=PersonalApiAuthError("refused", 401)
+        ):
+            with self.assertRaises(HTTPException) as caught:
+                asyncio.run(
+                    routes.garmin_personal_api_token(
+                        PersonalApiTokenRequest(user_id="u1", api_key="k")
+                    )
+                )
+        self.assertEqual(caught.exception.status_code, 401)
+
+    def test_garmin_china_is_refused_before_calling_garmin(self):
+        with mock.patch.object(routes, "IS_CN", True), mock.patch.object(
+            routes, "exchange_api_key"
+        ) as exchange:
+            with self.assertRaises(HTTPException) as caught:
+                asyncio.run(
+                    routes.garmin_personal_api_token(
+                        PersonalApiTokenRequest(user_id="u1", api_key="k")
+                    )
+                )
+        self.assertEqual(caught.exception.status_code, 400)
+        exchange.assert_not_called()
+
+    def test_health_sync_asks_only_for_metrics_the_personal_api_serves(self):
+        request = HealthAndWellnessRequest(
+            user_id="u1",
+            personal_api_token="bearer",
+            start_date="2026-12-01",
+            end_date="2026-12-01",
+            metric_types=["steps", "training_readiness", "lactate_threshold"],
+        )
+        result = asyncio.run(routes.get_health_and_wellness(request))
+        self.assertEqual(FakePersonalGarmin.calls, [("get_user_summary", "2026-12-01")])
+        self.assertIsNone(result["new_tokens"])
+        self.assertEqual(result["data"]["steps"][0]["value"], 1234)
+
+    def test_activities_come_back_as_summaries_without_workouts(self):
+        request = ActivitiesAndWorkoutsRequest(
+            user_id="u1",
+            personal_api_token="bearer",
+            start_date="2026-12-01",
+            end_date="2026-12-01",
+        )
+        result = asyncio.run(routes.get_activities_and_workouts(request))
+        [entry] = result["activities"]
+        self.assertEqual(entry["activity"]["activityId"], 7)
+        self.assertEqual(entry["activity"]["active_calories"], 400)
+        self.assertNotIn("details", entry)
+        self.assertEqual(result["workouts"], [])
+        self.assertIsNone(result["new_tokens"])
+
+    def test_a_request_with_neither_credential_is_refused(self):
+        request = HealthAndWellnessRequest(
+            user_id="u1", start_date="2026-12-01", end_date="2026-12-01"
+        )
+        with self.assertRaises(HTTPException) as caught:
+            asyncio.run(routes.get_health_and_wellness(request))
+        self.assertIn("tokens", caught.exception.detail)
+
+
+if __name__ == "__main__":
+    unittest.main()

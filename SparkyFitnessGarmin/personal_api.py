@@ -1,0 +1,285 @@
+"""Garmin Connect Personal API: the official, key-based way to read one's own data.
+
+A person creates a Personal API key in Garmin Connect (Settings, Personal API
+Token). The key is exchanged for a bearer token that lasts 24 hours and cannot
+be refreshed, so a new one is taken from the key whenever it runs out. The API
+is read-only and covers a subset of what the Garmin Connect app shows.
+
+`PersonalApiGarmin` answers the same method names as `garminconnect.Garmin`
+for the data it can serve, so the sync routes keep one code path for both
+sign-in kinds. Where the Personal API path matches the one garminconnect
+calls, the response is passed through as is; where it differs, it is reshaped
+into what the routes already read. Anything it cannot serve is left out of
+`PERSONAL_API_HEALTH_METRICS`, so the routes never ask for it.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+import requests
+from garminconnect import (
+    GarminConnectAuthenticationError,
+    GarminConnectConnectionError,
+    GarminConnectTooManyRequestsError,
+)
+
+
+PERSONAL_API_BASE_URL = "https://personal.connectapi.garmin.com"
+TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
+REQUEST_TIMEOUT_SECONDS = 30
+# Same page size as garminconnect, and the same guard against a server that
+# never returns an empty page.
+ACTIVITY_PAGE_SIZE = 20
+MAX_ACTIVITY_PAGES = 100
+
+# Health metrics the Personal API can serve. The routes skip every other one
+# for a Personal API connection instead of calling and failing per day.
+PERSONAL_API_HEALTH_METRICS = frozenset(
+    {
+        "daily_summary",
+        "steps",
+        "total_distance",
+        "highly_active_seconds",
+        "active_seconds",
+        "sedentary_seconds",
+        "active_calories",
+        "bmr_calories",
+        "total_calories",
+        "heart_rates",
+        "sleep",
+        "spo2",
+        "max_metrics",
+        "hrv",
+        "body_battery",
+        "menstrual_data",
+        "fitness_age",
+        "body_composition",
+        "hydration",
+    }
+)
+
+
+# The errors subclass garminconnect's own, so each route's existing handlers
+# answer a Personal API failure with the same status codes as a login one.
+class PersonalApiError(GarminConnectConnectionError):
+    """A Personal API request failed."""
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class PersonalApiAuthError(PersonalApiError, GarminConnectAuthenticationError):
+    """The key or token was refused: expired, deleted in Garmin Connect, or wrong."""
+
+
+class PersonalApiRateLimitError(PersonalApiError, GarminConnectTooManyRequestsError):
+    """Garmin's rate limit was hit."""
+
+
+def _raise_for_status(response: requests.Response, what: str) -> None:
+    if response.ok:
+        return
+    status = response.status_code
+    # Garmin's error bodies are not logged or returned: they can echo the request.
+    if status in (401, 403):
+        raise PersonalApiAuthError(f"{what} was refused by Garmin ({status}).", status)
+    if status == 429:
+        raise PersonalApiRateLimitError(f"{what} hit Garmin's rate limit.", status)
+    raise PersonalApiError(f"{what} failed with HTTP {status}.", status)
+
+
+def _jwt_expiry(access_token: str) -> datetime:
+    """The token's `exp` claim. The signature is Garmin's to check, not ours."""
+    try:
+        payload = access_token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return datetime.fromtimestamp(float(claims["exp"]), tz=timezone.utc)
+    except (IndexError, KeyError, TypeError, ValueError) as exc:
+        raise PersonalApiError("Garmin did not return a usable access token.") from exc
+
+
+def exchange_api_key(api_key: str, session: requests.Session | None = None) -> dict[str, str]:
+    """Trade a Personal API key for a bearer token and when it expires."""
+    key = (api_key or "").strip()
+    if not key:
+        raise PersonalApiAuthError("A Personal API key is required.")
+    http = session or requests
+    try:
+        response = http.post(
+            f"{PERSONAL_API_BASE_URL}{TOKEN_PATH}",
+            headers={"Accept": "*/*", "Authorization": f"ApiKey {key}"},
+            timeout=REQUEST_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as exc:
+        raise PersonalApiError(f"Could not reach Garmin: {type(exc).__name__}") from exc
+    _raise_for_status(response, "The Personal API key exchange")
+    access_token = response.text.strip()
+    expires_at = _jwt_expiry(access_token)
+    return {
+        "access_token": access_token,
+        "expires_at": expires_at.isoformat(timespec="seconds"),
+    }
+
+
+def _first_item(value: Any) -> Any:
+    """A one-day range answer as that day's item."""
+    if isinstance(value, dict) and isinstance(value.get("data"), list):
+        value = value["data"]
+    if isinstance(value, list):
+        return value[0] if value and isinstance(value[0], dict) else None
+    return value
+
+
+class PersonalApiGarmin:
+    """Reads one person's Garmin data with a Personal API bearer token."""
+
+    def __init__(self, access_token: str, session: requests.Session | None = None):
+        if not access_token:
+            raise PersonalApiAuthError("A Personal API access token is required.")
+        self._session = session or requests.Session()
+        self._headers = {"Authorization": f"Bearer {access_token}"}
+        # garminconnect exposes the account's unit system; the Personal API
+        # does not send it, and the routes treat a missing one as unknown.
+        self.unit_system = None
+
+    # --- transport ---------------------------------------------------------
+    def _get(self, path: str, params: dict[str, Any] | None = None, accept: str = "application/json") -> requests.Response:
+        try:
+            response = self._session.get(
+                f"{PERSONAL_API_BASE_URL}{path}",
+                headers={**self._headers, "Accept": accept},
+                params=params,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
+        except requests.RequestException as exc:
+            raise PersonalApiError(f"Could not reach Garmin: {type(exc).__name__}") from exc
+        _raise_for_status(response, f"GET {path.split('/')[1]}")
+        return response
+
+    def _json(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        response = self._get(path, params)
+        if not response.content:
+            return None
+        return response.json()
+
+    # --- daily health (same names as garminconnect.Garmin) ------------------
+    def get_user_summary(self, cdate: str) -> dict[str, Any] | None:
+        return _first_item(
+            self._json(
+                "/usersummary-service/v2/dailysummaries",
+                {"startDate": cdate, "endDate": cdate},
+            )
+        )
+
+    def get_daily_steps(self, start: str, end: str) -> Any:
+        return self._json(f"/usersummary-service/stats/steps/daily/{start}/{end}")
+
+    def get_hydration_data(self, cdate: str) -> dict[str, Any] | None:
+        """garminconnect's per-day `valueInML`, from the range statistics."""
+        day = _first_item(
+            self._json(f"/usersummary-service/stats/hydration/daily/{cdate}/{cdate}")
+        )
+        if not isinstance(day, dict):
+            return None
+        if day.get("valueInML") is not None:
+            return day
+        values = day.get("values")
+        if isinstance(values, dict) and values.get("valueInML") is not None:
+            return {**day, "valueInML": values["valueInML"]}
+        return None
+
+    def get_heart_rates(self, cdate: str) -> dict[str, Any]:
+        return self._json("/wellness-service/wellness/dailyHeartRate", {"date": cdate}) or {}
+
+    def get_sleep_data(self, cdate: str) -> Any:
+        return self._json("/sleep-service/sleep/dailySleep", {"date": cdate})
+
+    def get_spo2_data(self, cdate: str) -> Any:
+        return self._json(f"/wellness-service/wellness/daily/spo2acclimation/{cdate}")
+
+    def get_max_metrics(self, cdate: str) -> Any:
+        return self._json(f"/metrics-service/metrics/maxmet/daily/{cdate}/{cdate}")
+
+    def get_hrv_data(self, cdate: str) -> Any:
+        return self._json(f"/hrv-service/hrv/{cdate}")
+
+    def get_body_battery(self, startdate: str, enddate: str | None = None) -> Any:
+        return self._json(
+            "/wellness-service/wellness/bodyBattery/reports/daily",
+            {"startDate": startdate, "endDate": enddate or startdate},
+        )
+
+    def get_menstrual_data_for_date(self, fordate: str) -> Any:
+        today = datetime.now(timezone.utc).date().isoformat()
+        return self._json(
+            f"/periodichealth-service/menstrualcycle/dayview/{fordate}",
+            {"todayDate": today},
+        )
+
+    def get_fitnessage_data(self, cdate: str) -> Any:
+        return self._json(f"/fitnessage-service/fitnessage/v2/{cdate}")
+
+    def get_body_composition(self, startdate: str, enddate: str | None = None) -> dict[str, Any] | None:
+        """garminconnect's `dateWeightList`, from the weight range answer."""
+        data = self._json(f"/weight-service/weight/range/{startdate}/{enddate or startdate}")
+        if not isinstance(data, dict):
+            return None
+        if isinstance(data.get("dateWeightList"), list):
+            return data
+        weigh_ins = []
+        for day in data.get("dailyWeightSummaries") or []:
+            if not isinstance(day, dict):
+                continue
+            metrics = day.get("allWeightMetrics") or (
+                [day["latestWeight"]] if isinstance(day.get("latestWeight"), dict) else []
+            )
+            for entry in metrics:
+                if isinstance(entry, dict):
+                    weigh_ins.append(
+                        {"calendarDate": day.get("summaryDate"), **entry}
+                        if day.get("summaryDate") and not entry.get("calendarDate")
+                        else entry
+                    )
+        return {"dateWeightList": weigh_ins}
+
+    def get_heart_rate_zones_v2(self) -> Any:
+        return self._json("/biometric-service/heartRateZones/v2")
+
+    def get_nutrition_daily_food_log(self, cdate: str) -> Any:
+        return self._json(f"/nutrition-service/food/logs/{cdate}")
+
+    # --- activities --------------------------------------------------------
+    def get_activities_by_date(
+        self, startdate: str, enddate: str | None = None, activitytype: str | None = None
+    ) -> list[dict[str, Any]]:
+        activities: list[dict[str, Any]] = []
+        params: dict[str, Any] = {"startDate": startdate, "limit": ACTIVITY_PAGE_SIZE}
+        if enddate:
+            params["endDate"] = enddate
+        if activitytype:
+            params["activityType"] = activitytype
+        for page in range(MAX_ACTIVITY_PAGES):
+            params["start"] = page * ACTIVITY_PAGE_SIZE
+            batch = self._json("/activitylist-service/activities/search/activities", params)
+            if not batch:
+                return activities
+            activities.extend(batch)
+        raise PersonalApiError("Garmin kept returning activity pages; stopped.")
+
+    def get_activity(self, activity_id: int | str) -> Any:
+        return self._json(f"/activity-service/activity/{activity_id}")
+
+    def download_activity_original(self, activity_id: int | str) -> bytes:
+        """The activity's original upload, a ZIP holding its FIT file."""
+        activity_id = str(activity_id)
+        if not activity_id.isdecimal():
+            raise PersonalApiError("An activity id is a positive number.")
+        return self._get(
+            f"/download-service/files/activity/{activity_id}",
+            accept="application/zip, application/x-zip-compressed, application/octet-stream",
+        ).content

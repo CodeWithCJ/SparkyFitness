@@ -18,6 +18,7 @@ from garminconnect import (
 # Import from your new files
 from schemas import (
     GarminLoginRequest,
+    PersonalApiTokenRequest,
     HealthAndWellnessRequest,
     HeartRateZonesRequest,
     ActivitiesAndWorkoutsRequest,
@@ -29,6 +30,11 @@ from schemas import (
     PushStrengthWorkoutRequest,
 )
 from course_push import push_course
+from personal_api import (
+    PERSONAL_API_HEALTH_METRICS,
+    PersonalApiGarmin,
+    exchange_api_key,
+)
 from strength import build_strength_workout
 from workout_publish import publish_workout, publish_workout_on_days
 from workouts import build_running_workout
@@ -83,6 +89,63 @@ async def safe_garmin_call(fn, *args, **kwargs):
     """Execute a blocking Garmin Connect call in a worker thread bounded by the concurrency semaphore."""
     async with garmin_concurrency_semaphore:
         return await asyncio.to_thread(fn, *args, **kwargs)
+
+
+PERSONAL_API_CN_MESSAGE = (
+    "The Garmin Personal API is not available for Garmin China accounts."
+)
+
+
+async def _data_client(request_data):
+    """The client a data request reads with.
+
+    A connection made with a Personal API key sends `personal_api_token`; one
+    made by signing in sends garminconnect's `tokens`.
+    """
+    if request_data.personal_api_token:
+        if IS_CN:
+            raise HTTPException(status_code=400, detail=PERSONAL_API_CN_MESSAGE)
+        return PersonalApiGarmin(request_data.personal_api_token)
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    garmin = Garmin(is_cn=IS_CN)
+    await asyncio.to_thread(garmin.login, request_data.tokens)
+    return garmin
+
+
+def _is_personal_api(garmin) -> bool:
+    return isinstance(garmin, PersonalApiGarmin)
+
+
+def _new_tokens(garmin):
+    """Tokens garminconnect refreshed while serving the request.
+
+    A Personal API token cannot be refreshed, so there is nothing to send back.
+    """
+    if _is_personal_api(garmin):
+        return None
+    return json.loads(garmin.client.dumps())
+
+
+@router.post("/auth/garmin/personal/token")
+async def garmin_personal_api_token(request_data: PersonalApiTokenRequest):
+    """Exchanges a Garmin Personal API key for a 24-hour bearer token."""
+    if IS_CN:
+        raise HTTPException(status_code=400, detail=PERSONAL_API_CN_MESSAGE)
+    try:
+        token = await asyncio.to_thread(exchange_api_key, request_data.api_key)
+        logger.info(
+            f"Exchanged a Garmin Personal API key for user {request_data.user_id}."
+        )
+        return {"status": "success", **token}
+    except GarminConnectAuthenticationError as e:
+        raise HTTPException(
+            status_code=401, detail=f"Garmin authentication failed: {e}"
+        )
+    except GarminConnectTooManyRequestsError as e:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit hit: {e}")
+    except GarminConnectConnectionError as e:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {e}")
 
 
 
@@ -173,16 +236,13 @@ async def garmin_resume_login(request: Request):
 @router.post("/data/heart_rate_zones")
 async def get_heart_rate_zones(request_data: HeartRateZonesRequest):
     """The heart rate zones configured on the person's Garmin account, per sport."""
-    if not request_data.tokens:
-        raise HTTPException(status_code=400, detail="Missing tokens.")
     try:
-        garmin = Garmin(is_cn=IS_CN)
-        await asyncio.to_thread(garmin.login, request_data.tokens)
+        garmin = await _data_client(request_data)
         zones = await safe_garmin_call(garmin.get_heart_rate_zones_v2)
         return {
             "status": "success",
             "zones": zones or [],
-            "new_tokens": json.loads(garmin.client.dumps()),
+            "new_tokens": _new_tokens(garmin),
         }
     except GarminConnectAuthenticationError as error:
         raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
@@ -276,21 +336,27 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             )
 
     try:
-        tokens_string = request_data.tokens
         metric_types_to_fetch = (
             request_data.metric_types
             if request_data.metric_types
             else ALL_HEALTH_METRICS
         )
 
-        if not user_id or not tokens_string or not start_date or not end_date:
+        if not user_id or not start_date or not end_date:
             raise HTTPException(
                 status_code=400,
                 detail="Missing user_id, tokens, start_date, or end_date.",
             )
 
-        garmin = Garmin(is_cn=IS_CN)
-        await asyncio.to_thread(garmin.login, tokens_string)
+        garmin = await _data_client(request_data)
+        if _is_personal_api(garmin):
+            # Ask the Personal API only for what it serves; the rest would fail
+            # once per day of the range.
+            metric_types_to_fetch = [
+                metric
+                for metric in metric_types_to_fetch
+                if metric in PERSONAL_API_HEALTH_METRICS
+            ]
 
         # Initialize health_data as a dictionary where each key is a metric type and the value is a list of daily entries
         health_data = {metric: [] for metric in ALL_HEALTH_METRICS}
@@ -1646,7 +1712,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             "start_date": start_date,
             "end_date": end_date,
             "data": final_health_data,
-            "new_tokens": json.loads(garmin.client.dumps()),
+            "new_tokens": _new_tokens(garmin),
         }
 
     except GarminConnectAuthenticationError as e:
@@ -1699,16 +1765,13 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
             )
 
     try:
-        tokens_string = request_data.tokens
-
-        if not user_id or not tokens_string or not start_date or not end_date:
+        if not user_id or not start_date or not end_date:
             raise HTTPException(
                 status_code=400,
                 detail="Missing user_id, tokens, start_date, or end_date.",
             )
 
-        garmin = Garmin(is_cn=IS_CN)
-        await asyncio.to_thread(garmin.login, tokens_string)
+        garmin = await _data_client(request_data)
 
         logger.info(
             f"Fetching activities for user {user_id} from {start_date} to {end_date} with activity type {activity_type}"
@@ -1738,6 +1801,13 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
             cal = activity_item.get("calories") or 0.0
             bmr = activity_item.get("bmrCalories") or 0.0
             active_calories = max(0.0, cal - bmr)
+
+            if _is_personal_api(garmin):
+                # The Personal API has no details, splits, weather, zones,
+                # sets or gear endpoints; the summary is what it serves.
+                return {
+                    "activity": {**activity_item, "active_calories": active_calories}
+                }
 
             async def _safe_sub_call(fn, *args):
                 try:
@@ -1832,7 +1902,12 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
         )
 
         logger.info(f"Fetching workouts for user {user_id}")
-        workouts = await safe_garmin_call(garmin.get_workouts) or []
+        # Saved workouts are not served by the Personal API.
+        workouts = (
+            []
+            if _is_personal_api(garmin)
+            else await safe_garmin_call(garmin.get_workouts) or []
+        )
         logger.debug("Raw workouts retrieved: %s", workouts)
 
         async def _fetch_single_workout(workout_item: dict) -> dict:
@@ -1879,7 +1954,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
             "end_date": end_date,
             "activities": cleaned_activities,
             "workouts": cleaned_workouts,
-            "new_tokens": json.loads(garmin.client.dumps()),
+            "new_tokens": _new_tokens(garmin),
         }
 
     except GarminConnectAuthenticationError as e:
@@ -1931,16 +2006,13 @@ async def get_nutrition_diary(request_data: NutritionDiaryRequest):
             )
 
     try:
-        tokens_string = request_data.tokens
-
-        if not user_id or not tokens_string or not start_date or not end_date:
+        if not user_id or not start_date or not end_date:
             raise HTTPException(
                 status_code=400,
                 detail="Missing user_id, tokens, start_date, or end_date.",
             )
 
-        garmin = Garmin(is_cn=IS_CN)
-        await asyncio.to_thread(garmin.login, tokens_string)
+        garmin = await _data_client(request_data)
 
         dates = get_dates_in_range(start_date, end_date)
         nutrition_data = []
@@ -1965,7 +2037,7 @@ async def get_nutrition_diary(request_data: NutritionDiaryRequest):
             "start_date": start_date,
             "end_date": end_date,
             "nutrition_data": cleaned_data,
-            "new_tokens": json.loads(garmin.client.dumps()),
+            "new_tokens": _new_tokens(garmin),
         }
 
         if save_mock_data:
