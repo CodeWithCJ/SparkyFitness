@@ -1,6 +1,8 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import {
   CALORIE_LINK_MATCH_SLACK_MS,
+  calorieLinkSideOf,
+  isSyncedLinkableSource,
   distributeCountedCalories,
   isAppLoggedWorkoutSource,
   isCalorieLinkWorkoutSource,
@@ -61,6 +63,31 @@ describe('resolveLinkedCalories', () => {
         customCalories: 430.26,
       })
     ).toEqual({ manualCounted: 430.3, syncedCounted: 0 });
+  });
+});
+
+describe('calorieLinkSideOf', () => {
+  it('reads the side from the source when the link has no role', () => {
+    expect(calorieLinkSideOf({ source: 'manual' })).toBe('manual');
+    expect(calorieLinkSideOf({ source: 'Hevy' })).toBe('manual');
+    expect(calorieLinkSideOf({ source: 'Garmin' })).toBe('synced');
+  });
+
+  it('reads the side from the role for two synced workouts', () => {
+    expect(
+      calorieLinkSideOf({ source: 'HealthKit', calorie_link_role: 'primary' })
+    ).toBe('manual');
+    expect(
+      calorieLinkSideOf({ source: 'Garmin', calorie_link_role: 'secondary' })
+    ).toBe('synced');
+  });
+
+  it('offers linking only on a synced source', () => {
+    expect(isSyncedLinkableSource('Garmin')).toBe(true);
+    expect(isSyncedLinkableSource('HealthKit')).toBe(true);
+    expect(isSyncedLinkableSource('manual')).toBe(false);
+    expect(isSyncedLinkableSource('Hevy')).toBe(false);
+    expect(isSyncedLinkableSource(null)).toBe(false);
   });
 });
 
@@ -155,6 +182,7 @@ const manualRow = (over: Row = {}): Row => ({
   calories_burned: 475,
   calorie_link_id: null,
   calorie_link_resolution: null,
+  calorie_link_role: null,
   source: 'manual',
   exercise_name: 'Bench Press',
   ...over,
@@ -300,12 +328,85 @@ describe('getCalorieLinkSuggestions', () => {
     });
   });
 
-  it('refuses a synced entry as the anchor', async () => {
-    answer([[/WHERE user_id = \$2/, [syncedRow()]]]);
+  it('refuses a synced entry with no source id, a session or Active Calories as the anchor', async () => {
+    for (const over of [
+      { source_id: null },
+      { exercise_preset_entry_id: 'p1' },
+      { exercise_name: 'Active Calories' },
+    ]) {
+      answer([[/WHERE user_id = \$2/, [syncedRow(over)]]]);
+      await expect(
+        getCalorieLinkSuggestions('u1', 'u1', 's1')
+      ).rejects.toMatchObject({ status: 400 });
+    }
+  });
+
+  it('takes a single synced entry as the anchor and offers other sources only', async () => {
+    answer([
+      [/WHERE user_id = \$2/, [syncedRow({ id: 'hk', source: 'HealthKit' })]],
+      [
+        /NOT IN \('manual', 'sparky'\)/,
+        [syncedRow({ id: 'g1', entry_time: '10:02:00', duration_minutes: 30 })],
+      ],
+    ]);
+
+    const result = await getCalorieLinkSuggestions('u1', 'u1', 'hk');
+
+    expect(result.anchor_synced).toBe(true);
+    expect(result.candidates.map((c) => [c.id, c.match])).toEqual([
+      ['g1', 'overlap'],
+    ]);
+    const candidateQuery = client.query.mock.calls.find(([sql]) =>
+      /NOT IN \('manual', 'sparky'\)/.test(String(sql))
+    )!;
+    // The anchor's own source is passed so the same source is never offered.
+    expect(candidateQuery[1][4]).toBe('HealthKit');
+  });
+
+  it('refuses a synced anchor already linked from a logged workout', async () => {
+    answer([
+      [/WHERE user_id = \$2/, [syncedRow({ calorie_link_id: 'link-1' })]],
+      [/calorie_link_id = \$2::uuid AND id <> /, [{ source: 'manual' }]],
+    ]);
     await expect(
       getCalorieLinkSuggestions('u1', 'u1', 's1')
-    ).rejects.toMatchObject({
-      status: 400,
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('shows a link from the other side of a pair', async () => {
+    answer([
+      [
+        /WHERE user_id = \$2/,
+        [
+          syncedRow({
+            id: 'g1',
+            calorie_link_id: 'link-1',
+            calorie_link_resolution: 'sparkyfitness',
+            calorie_link_role: 'secondary',
+          }),
+        ],
+      ],
+      [/calorie_link_id = \$2::uuid AND id <> /, [{ source: 'HealthKit' }]],
+      [
+        /NOT IN \('manual', 'sparky'\)/,
+        [
+          syncedRow({
+            id: 'hk',
+            source: 'HealthKit',
+            calorie_link_id: 'link-1',
+            calorie_link_resolution: 'sparkyfitness',
+            calorie_link_role: 'primary',
+          }),
+        ],
+      ],
+    ]);
+
+    const result = await getCalorieLinkSuggestions('u1', 'u1', 'g1');
+
+    // The other entry counts, which from this side is the synced one.
+    expect(result.link).toEqual({
+      resolution: 'synced',
+      synced_entry_id: 'hk',
     });
   });
 
@@ -386,6 +487,7 @@ describe('setCalorieLink', () => {
       null,
       expect.any(String),
       'sparkyfitness',
+      null,
     ]);
     expect(calls[1]![1]).toEqual([
       's1',
@@ -393,8 +495,63 @@ describe('setCalorieLink', () => {
       0,
       calls[0]![1][3],
       'sparkyfitness',
+      null,
     ]);
     expect(client.query).toHaveBeenCalledWith('COMMIT');
+  });
+
+  it('links two synced workouts, the one opened counting as primary', async () => {
+    answer([
+      [
+        /id = \$1 AND user_id = \$2 FOR UPDATE/,
+        [syncedRow({ id: 'g1', calories_burned: 425 })],
+      ],
+      [
+        /WHERE user_id = \$2/,
+        [
+          syncedRow({
+            id: 'hk',
+            source: 'HealthKit',
+            source_id: 'hk-1',
+            calories_burned: 485,
+          }),
+        ],
+      ],
+    ]);
+
+    const result = await setCalorieLink(
+      'u1',
+      'u1',
+      'hk',
+      body('higher', { synced_entry_id: 'g1' })
+    );
+
+    expect(result).toEqual({
+      applied: [{ entry_id: 'hk', calories_applied: null }],
+    });
+    const calls = updates();
+    expect(calls.map((c) => [c[1][0], c[1][2], c[1][5]])).toEqual([
+      ['hk', null, 'primary'],
+      ['g1', 0, 'secondary'],
+    ]);
+  });
+
+  it('refuses to link two synced workouts from the same source, or a synced session', async () => {
+    for (const over of [
+      { source: 'HealthKit' },
+      { exercise_preset_entry_id: 'p1' },
+    ]) {
+      answer([
+        [/id = \$1 AND user_id = \$2 FOR UPDATE/, [syncedRow(over)]],
+        [
+          /WHERE user_id = \$2/,
+          [syncedRow({ id: 'hk', source: 'HealthKit', source_id: 'hk-1' })],
+        ],
+      ]);
+      await expect(
+        setCalorieLink('u1', 'u1', 'hk', body('higher'))
+      ).rejects.toMatchObject({ status: 400 });
+    }
   });
 
   it('spreads an averaged total over a strength session', async () => {
@@ -662,6 +819,38 @@ describe('reapplyCalorieLinkWithClient', () => {
       },
     };
   };
+
+  it('reads the sides of a link between two synced workouts from their roles', async () => {
+    const { client: fake, calls } = fakeClient([
+      {
+        id: 'g1',
+        source: 'Garmin',
+        calories_burned: 400,
+        calories_applied: 0,
+        calorie_link_resolution: 'sparkyfitness',
+        calorie_link_role: 'secondary',
+      },
+      {
+        id: 'hk',
+        source: 'HealthKit',
+        calories_burned: 500,
+        calories_applied: null,
+        calorie_link_resolution: 'sparkyfitness',
+        calorie_link_role: 'primary',
+      },
+    ]);
+
+    await reapplyCalorieLinkWithClient(fake as never, 'u1', 'pair-link');
+
+    expect(
+      calls
+        .filter(([sql]) => String(sql).trimStart().startsWith('UPDATE'))
+        .map((call) => call[1])
+    ).toEqual([
+      ['hk', 'u1', null],
+      ['g1', 'u1', 0],
+    ]);
+  });
 
   it('keeps Hevy on the workout side when the measured health-session calories change', async () => {
     const { client: fake, calls } = fakeClient([

@@ -41,6 +41,37 @@ export function isCalorieLinkWorkoutSource(
   );
 }
 
+/**
+ * A synced workout (not logged here, not Hevy). A single one can be linked to a
+ * synced workout from another source, such as the same run from Apple Health
+ * and Garmin; the server checks that it has a source id and no session.
+ */
+export function isSyncedLinkableSource(
+  source: string | null | undefined
+): boolean {
+  return (source ?? '').trim() !== '' && !isCalorieLinkWorkoutSource(source);
+}
+
+export const CALORIE_LINK_ROLES = ['primary', 'secondary'] as const;
+
+export type CalorieLinkRole = (typeof CALORIE_LINK_ROLES)[number];
+
+/**
+ * Which side of a link an entry is: the `manual` side (counted by
+ * `sparkyfitness`, `average` and `custom`) or the `synced` side. A link between
+ * a logged workout and a synced one reads it from the source. A link between
+ * two synced workouts stores it in `calorie_link_role`, since neither source
+ * says which side is which.
+ */
+export function calorieLinkSideOf(entry: {
+  source?: string | null;
+  calorie_link_role?: CalorieLinkRole | string | null;
+}): 'manual' | 'synced' {
+  if (entry.calorie_link_role === 'primary') return 'manual';
+  if (entry.calorie_link_role === 'secondary') return 'synced';
+  return isCalorieLinkWorkoutSource(entry.source) ? 'manual' : 'synced';
+}
+
 /** A set time this far outside the synced workout's window still matches. */
 export const CALORIE_LINK_MATCH_SLACK_MS = 10 * 60 * 1000;
 
