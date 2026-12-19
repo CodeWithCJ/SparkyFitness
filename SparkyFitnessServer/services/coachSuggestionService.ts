@@ -172,7 +172,9 @@ async function buildCalorieTarget(userId: string): Promise<BuiltSuggestion> {
     );
   }
   if (review.adherencePercent !== null) {
-    facts.followed_target_percent = Math.round(review.adherencePercent);
+    facts.average_intake_percent_of_target = Math.round(
+      review.adherencePercent
+    );
   }
   const option = review.suggestion;
   if (
