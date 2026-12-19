@@ -2821,6 +2821,7 @@ CREATE TABLE public.exercise_entries (
     load_convention text DEFAULT 'total'::text NOT NULL,
     exclude_from_vo2_estimate boolean,
     hr_source text,
+    calorie_link_role text,
     bike_id uuid,
     bodyweight_percentage numeric(5,2) DEFAULT 100 NOT NULL,
     CONSTRAINT chk_exercise_entries_calorie_link_resolution CHECK (((calorie_link_resolution IS NULL) OR (calorie_link_resolution = ANY (ARRAY['sparkyfitness'::text, 'synced'::text, 'higher'::text, 'lower'::text, 'average'::text, 'custom'::text])))),
@@ -7729,6 +7730,14 @@ ALTER TABLE ONLY public.check_in_photos
 
 ALTER TABLE ONLY public.check_in_photos
     ADD CONSTRAINT check_in_photos_user_date_type_unique UNIQUE (user_id, entry_date, photo_type);
+
+
+--
+-- Name: exercise_entries chk_exercise_entries_calorie_link_role; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_entries
+    ADD CONSTRAINT chk_exercise_entries_calorie_link_role CHECK (((calorie_link_role IS NULL) OR ((calorie_link_id IS NOT NULL) AND (calorie_link_role = ANY (ARRAY['primary'::text, 'secondary'::text]))))) NOT VALID;
 
 
 --
