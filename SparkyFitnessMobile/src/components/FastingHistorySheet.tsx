@@ -20,8 +20,14 @@ import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
 import { DeleteRowAction } from './SwipeableDeleteRow';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import FastingEditSheet, { type FastingEditSheetRef } from './FastingEditSheet';
+import { FASTING_OUTCOMES, type FastingOutcome } from '@workspace/shared';
+import { fastOutcomeLabels } from '../utils/fastOutcomeLabels';
 import { FastingProtocolBadge } from './FastingSharedComponents';
 import { useFastingHistory, useDeleteFast } from '../hooks/useFasting';
 import { usePreferences } from '../hooks/usePreferences';
@@ -62,6 +68,9 @@ export const FastingHistoryRow: React.FC<FastingHistoryRowProps> = ({
     fast.duration_minutes != null
       ? formatHoursMinutes(fast.duration_minutes * 60000, t)
       : '—';
+  const outcomeLabel = FASTING_OUTCOMES.some((o) => o === fast.outcome)
+    ? fastOutcomeLabels(t).outcomes[fast.outcome as FastingOutcome]
+    : null;
   const timeRangeLabel = fast.end_time
     ? `${formatTime(fast.start_time, preferences?.time_format)} → ${formatTime(fast.end_time, preferences?.time_format)}`
     : formatTime(fast.start_time, preferences?.time_format);
@@ -97,6 +106,11 @@ export const FastingHistoryRow: React.FC<FastingHistoryRowProps> = ({
           <Text className="text-sm text-text-secondary mt-0.5">
             {timeRangeLabel}
           </Text>
+          {outcomeLabel && (
+            <Text className="text-xs text-text-muted mt-0.5">
+              {outcomeLabel}
+            </Text>
+          )}
         </View>
         <View className="flex-row items-center">
           <Text className="text-base font-semibold text-text-primary mr-2">
@@ -118,6 +132,7 @@ const FastingHistorySheet = forwardRef<FastingHistorySheetRef>(
   (_props, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
     const editSheetRef = useRef<FastingEditSheetRef>(null);
 
     const [limit, setLimit] = useState(PAGE_SIZE);
@@ -191,6 +206,7 @@ const FastingHistorySheet = forwardRef<FastingHistorySheetRef>(
       <>
         <BottomSheetModal
           ref={bottomSheetRef}
+          style={sheetStyle}
           enableDynamicSizing
           backdropComponent={renderBackdrop}
           containerComponent={sheetContainer}
@@ -201,11 +217,26 @@ const FastingHistorySheet = forwardRef<FastingHistorySheetRef>(
             <Text className="text-lg font-semibold text-text-primary text-center mb-1">
               {t('fastingHistory.title', { defaultValue: 'Fasting history' })}
             </Text>
-            <Text className="text-center text-text-muted text-xs mb-4">
+            <Text className="text-center text-text-muted text-xs mb-3">
               {t('fastingHistory.hint', {
                 defaultValue: 'Tap to edit · swipe left to delete',
               })}
             </Text>
+            <TouchableOpacity
+              onPress={() => editSheetRef.current?.presentCreate()}
+              accessibilityRole="button"
+              className="flex-row items-center justify-center self-center mb-4 px-4 py-2 rounded-xl border border-border"
+            >
+              <Icon name="add" size={16} color={accentPrimary} />
+              <Text
+                className="text-sm font-semibold ml-1.5"
+                style={{ color: accentPrimary }}
+              >
+                {t('fastingHistory.addPast', {
+                  defaultValue: 'Add past fast',
+                })}
+              </Text>
+            </TouchableOpacity>
 
             {isLoading && pastFasts.length === 0 ? (
               <View className="items-center py-8">

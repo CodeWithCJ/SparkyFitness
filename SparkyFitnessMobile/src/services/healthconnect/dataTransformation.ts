@@ -11,6 +11,8 @@ import {
   HEALTH_CONNECT_SOURCE,
 } from '../../types/healthRecords';
 import { toLocalDateString } from '../../utils/dateUtils';
+import { BODY_CLIENT_RECORD_PREFIX } from '../shared/bodyWriteback';
+import { VO2_CLIENT_RECORD_PREFIX } from '../shared/vo2Writeback';
 import type { MindfulnessSessionType } from '@workspace/shared';
 import {
   BLOOD_GLUCOSE_MG_DL_PER_MMOL_L,
@@ -59,6 +61,29 @@ export const isOwnWrittenExerciseRecord = (rec: unknown): boolean => {
   const id = (rec as { metadata?: { clientRecordId?: unknown } } | null)
     ?.metadata?.clientRecordId;
   return typeof id === 'string' && id.startsWith(EXERCISE_CLIENT_RECORD_PREFIX);
+};
+
+/**
+ * True for a record body measurement write-back (#2465) wrote, by its client
+ * record id. The read side skips these: the value came from the check-in. Matched
+ * by id rather than this app's package, as the dev seed tool writes body records too.
+ */
+export const isOwnWrittenBodyRecord = (rec: unknown): boolean => {
+  const id = (rec as { metadata?: { clientRecordId?: unknown } } | null)
+    ?.metadata?.clientRecordId;
+  return typeof id === 'string' && id.startsWith(BODY_CLIENT_RECORD_PREFIX);
+};
+
+/**
+ * True for a record estimated VO2 max write-back wrote, by its client record id.
+ * The read side skips these: the value is a model estimate, never a device
+ * reading, and would otherwise return as one. Matched by id rather than this
+ * app's package, as the dev seed tool writes records from the same package.
+ */
+export const isOwnWrittenVo2Record = (rec: unknown): boolean => {
+  const id = (rec as { metadata?: { clientRecordId?: unknown } } | null)
+    ?.metadata?.clientRecordId;
+  return typeof id === 'string' && id.startsWith(VO2_CLIENT_RECORD_PREFIX);
 };
 
 let ownPackageName: string | null = null;
@@ -514,7 +539,7 @@ export const mapHealthConnectSleepStage = (
     case 1:
       return 'awake';
     case 2:
-      return 'light'; // SLEEPING (generic) → light
+      return 'asleep'; // SLEEPING: asleep, stage unspecified (#4126)
     case 3:
       return 'awake'; // OUT_OF_BED → awake
     case 4:
@@ -740,6 +765,7 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     let lightSeconds = 0;
     let remSeconds = 0;
     let awakeSeconds = 0;
+    let unstagedSeconds = 0;
     let hasRecognizedStages = false;
     const stageEvents: AggregatedSleepSession['stage_events'] = [];
 
@@ -776,12 +802,15 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
           case 'awake':
             awakeSeconds += stageDuration;
             break;
+          case 'asleep':
+            unstagedSeconds += stageDuration;
+            break;
         }
       }
     }
 
     const timeAsleep = hasRecognizedStages
-      ? deepSeconds + lightSeconds + remSeconds
+      ? deepSeconds + lightSeconds + remSeconds + unstagedSeconds
       : durationInSeconds;
 
     const sleepSession: AggregatedSleepSession = {
@@ -796,9 +825,9 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
       stage_events: stageEvents,
       sleep_score: 0,
       deep_sleep_seconds: deepSeconds,
-      light_sleep_seconds: hasRecognizedStages
-        ? lightSeconds
-        : durationInSeconds,
+      // A session without stages says nothing about light sleep (#4126); the
+      // server stores it as one unstaged "asleep" stage.
+      light_sleep_seconds: lightSeconds,
       rem_sleep_seconds: remSeconds,
       awake_sleep_seconds: awakeSeconds,
       ...extractTimezoneMetadata(rec, true),
@@ -1047,6 +1076,22 @@ VALUE_TRANSFORMERS['TotalCaloriesBurned'] = createCalorieTransformer(
   'total_calories',
   'TotalCalories'
 );
+
+// Body write-back's own records are never imported (see isOwnWrittenBodyRecord).
+(['Weight', 'BodyFat', 'Height', 'BoneMass', 'BodyWaterMass'] as const).forEach(
+  (type) => {
+    const base = VALUE_TRANSFORMERS[type];
+    VALUE_TRANSFORMERS[type] = (rec, metricConfig, index) =>
+      isOwnWrittenBodyRecord(rec) ? null : base(rec, metricConfig, index);
+  }
+);
+
+// VO2 max write-back's own records are never imported (see isOwnWrittenVo2Record).
+{
+  const base = VALUE_TRANSFORMERS['Vo2Max'];
+  VALUE_TRANSFORMERS['Vo2Max'] = (rec, metricConfig, index) =>
+    isOwnWrittenVo2Record(rec) ? null : base(rec, metricConfig, index);
+}
 
 // ============================================================================
 // Skip Types - qualitative records that should be skipped

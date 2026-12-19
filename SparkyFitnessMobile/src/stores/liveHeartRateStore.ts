@@ -19,10 +19,18 @@ export interface LiveHeartRateReading {
   bpm: number;
   /** When the watch measured it, epoch ms. */
   at: number;
+  /** Set when the phone itself measured it (headphones), not the watch. */
+  source?: 'phone';
 }
 
 interface LiveHeartRateState {
   reading: LiveHeartRateReading | null;
+  /**
+   * When the watch last measured a reading for the session, kept even when
+   * `reading` stays on a newer phone reading, so the phone can tell the watch
+   * is back.
+   */
+  watchHeard: { sessionId: string; at: number } | null;
   /**
    * Keeps `reading` if it is the newer of the two for the same session. A
    * batch that arrives late (queued while the phone was away) must not put
@@ -39,14 +47,27 @@ interface LiveHeartRateState {
  */
 export const useLiveHeartRateStore = create<LiveHeartRateState>((set) => ({
   reading: null,
+  watchHeard: null,
   record: (reading) =>
-    set((state) =>
-      state.reading != null &&
-      state.reading.sessionId === reading.sessionId &&
-      state.reading.at > reading.at
-        ? state
-        : { reading }
-    ),
+    set((state) => {
+      let watchHeard = state.watchHeard;
+      if (reading.source !== 'phone') {
+        const previous =
+          watchHeard?.sessionId === reading.sessionId ? watchHeard.at : 0;
+        watchHeard = {
+          sessionId: reading.sessionId,
+          at: Math.max(previous, reading.at),
+        };
+      }
+      const keepsCurrent =
+        state.reading != null &&
+        state.reading.sessionId === reading.sessionId &&
+        state.reading.at > reading.at;
+      if (keepsCurrent) {
+        return watchHeard === state.watchHeard ? state : { watchHeard };
+      }
+      return { reading, watchHeard };
+    }),
 }));
 
 /**
@@ -81,6 +102,71 @@ export function useLiveHeartRate(
 
   if (!matches || now - reading.at > LIVE_HEART_RATE_MAX_AGE_MS) return null;
   return reading.bpm;
+}
+
+/** The watch's active energy for the live workout, summed over its batches. */
+interface LiveWorkoutEnergy {
+  sessionId: string;
+  /** Run start the total belongs to, so a restart of the same session resets it. */
+  startedAt: number;
+  kcal: number;
+}
+
+interface LiveWorkoutEnergyState {
+  energy: LiveWorkoutEnergy | null;
+  /**
+   * Adds one batch's active energy (a delta, kcal) to the running total for the
+   * live workout. A different session or run starts the total over.
+   */
+  add: (sessionId: string, startedAt: number, kcal: number) => void;
+  reset: () => void;
+}
+
+/**
+ * In memory only, like the heart-rate reading. The watch is the only source:
+ * a phone-only workout never adds to it, so the header's calories segment
+ * stays hidden rather than showing an estimate.
+ */
+export const useLiveWorkoutEnergyStore = create<LiveWorkoutEnergyState>(
+  (set) => ({
+    energy: null,
+    add: (sessionId, startedAt, kcal) =>
+      set((state) => {
+        const current =
+          state.energy?.sessionId === sessionId &&
+          state.energy.startedAt === startedAt
+            ? state.energy.kcal
+            : 0;
+        return {
+          energy: {
+            sessionId,
+            startedAt,
+            kcal: Math.max(0, Math.round((current + kcal) * 100) / 100),
+          },
+        };
+      }),
+    reset: () => set({ energy: null }),
+  })
+);
+
+/**
+ * The watch's active energy so far for the live workout in kcal, or null when
+ * the watch has sent none (phone-only workout) or the total belongs to another
+ * session or run.
+ */
+export function useLiveWorkoutCalories(): number | null {
+  const energy = useLiveWorkoutEnergyStore((s) => s.energy);
+  const liveSessionId = useActiveWorkoutStore((s) => s.sessionId);
+  const liveStartedAt = useActiveWorkoutStore((s) => s.startedAt);
+  if (
+    energy == null ||
+    energy.sessionId !== liveSessionId ||
+    energy.startedAt !== liveStartedAt ||
+    !(energy.kcal > 0)
+  ) {
+    return null;
+  }
+  return energy.kcal;
 }
 
 /**

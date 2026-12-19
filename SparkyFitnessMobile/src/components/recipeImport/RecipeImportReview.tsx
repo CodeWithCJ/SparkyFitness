@@ -7,7 +7,10 @@ import type {
   RecipeImportCandidate,
   RecipeImportIngredient,
 } from '@workspace/shared';
-import { recipeImportMappingSchema } from '@workspace/shared';
+import {
+  recipeImportMappingSchema,
+  recipeImportSavedSuggestion,
+} from '@workspace/shared';
 import { useRecipeImport } from '../../hooks/useRecipeImport';
 import { consumePendingRecipeImportSelection } from '../../services/recipeImportSelection';
 import { fetchRecipeFood } from '../../services/api/recipeImportApi';
@@ -27,6 +30,7 @@ import FormInput from '../FormInput';
 import Button from '../ui/Button';
 import { recipeImportIssueLabel } from '../../utils/recipeImportIssueLabel';
 import RecipeImportIngredientRow from './RecipeImportIngredientRow';
+import RecipeImportNutritionPreview from './RecipeImportNutritionPreview';
 import RecipeImportSourcePanel from './RecipeImportSourcePanel';
 
 export default function RecipeImportReview({
@@ -48,6 +52,7 @@ export default function RecipeImportReview({
     preview.recipeServings === null ? '' : String(preview.recipeServings)
   );
   const [mode, setMode] = useState<'grams' | 'servings'>('grams');
+  const [suggestMode, setSuggestMode] = useState<'find' | 'ai' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [readySelections, setReadySelections] = useState<
@@ -216,9 +221,53 @@ export default function RecipeImportReview({
         </Button>
       </View>
     );
-  const unresolved = preview.ingredients.filter(
+  const removedSet = new Set(draft.removedIds);
+  const visibleIngredients = preview.ingredients.filter(
+    (row) => !removedSet.has(row.ingredientId)
+  );
+  const unresolved = visibleIngredients.filter(
     (row) => !draft.mappings[row.ingredientId]
   ).length;
+  const confirmableSuggestions = visibleIngredients.flatMap((row) => {
+    if (
+      draft.mappings[row.ingredientId] ||
+      draft.forgettingIds.includes(row.ingredientId) ||
+      row.issues.includes('linked_recipe')
+    )
+      return [];
+    const saved = draft.forgottenIds.includes(row.ingredientId)
+      ? null
+      : recipeImportSavedSuggestion(row);
+    if (saved) return [{ ...saved, confirmed: true as const }];
+    const sug = draft.suggestions.find(
+      (s) => s.ingredientId === row.ingredientId
+    );
+    const cand = sug?.suggestedCandidateId
+      ? sug.candidates.find((c) => c.candidateId === sug.suggestedCandidateId)
+      : undefined;
+    if (
+      cand &&
+      cand.source === 'local' &&
+      cand.foodId &&
+      cand.variantId &&
+      cand.nutritionComplete &&
+      cand.unitCompatible &&
+      row.quantity &&
+      row.unit
+    ) {
+      return [
+        {
+          ingredientId: row.ingredientId,
+          foodId: cand.foodId,
+          variantId: cand.variantId,
+          quantity: row.quantity,
+          unit: row.unit,
+          confirmed: true as const,
+        },
+      ];
+    }
+    return [];
+  });
   const yieldValue = parseDecimalInput(servings);
   const yieldValid =
     Number.isFinite(yieldValue) && yieldValue > 0 && yieldValue <= 1e9;
@@ -323,18 +372,55 @@ export default function RecipeImportReview({
       </Text>
       <Button
         variant="secondary"
+        loading={draft.suggesting && suggestMode === 'find'}
         disabled={draft.suggesting || draft.saving || !unresolved}
-        onPress={() => void draft.suggest(false)}
+        onPress={() => {
+          setSuggestMode('find');
+          void draft.suggest(false);
+        }}
       >
-        {t('recipeImport.match', { defaultValue: 'Find food candidates' })}
+        {draft.suggesting && suggestMode === 'find' && draft.progress
+          ? t('recipeImport.matchingProgress', {
+              defaultValue: 'Matching {{done}}/{{total}}…',
+              done: formatLocalizedNumber(draft.progress.done),
+              total: formatLocalizedNumber(draft.progress.total),
+            })
+          : t('recipeImport.match', { defaultValue: 'Find food candidates' })}
       </Button>
       <Button
         variant="secondary"
+        loading={draft.suggesting && suggestMode === 'ai'}
         disabled={draft.suggesting || draft.saving || !unresolved}
-        onPress={() => void draft.suggest(true)}
+        onPress={() => {
+          setSuggestMode('ai');
+          void draft.suggest(true);
+        }}
       >
-        {t('recipeImport.matchAi', { defaultValue: 'Suggest matches with AI' })}
+        {draft.suggesting && suggestMode === 'ai' && draft.progress
+          ? t('recipeImport.suggestingProgress', {
+              defaultValue: 'Suggesting {{done}}/{{total}}…',
+              done: formatLocalizedNumber(draft.progress.done),
+              total: formatLocalizedNumber(draft.progress.total),
+            })
+          : t('recipeImport.matchAi', {
+              defaultValue: 'Suggest matches with AI',
+            })}
       </Button>
+      {confirmableSuggestions.length > 0 && (
+        <Button
+          variant="secondary"
+          disabled={draft.saving || draft.suggesting}
+          onPress={() => {
+            for (const item of confirmableSuggestions) {
+              draft.confirm(item);
+            }
+          }}
+        >
+          {t('recipeImport.confirmAllSuggested', {
+            defaultValue: 'Confirm all suggested',
+          })}
+        </Button>
+      )}
       {draft.progress && (
         <Text className="text-text-secondary">
           {t('recipeImport.progress', {
@@ -349,7 +435,7 @@ export default function RecipeImportReview({
           {warning}
         </Text>
       ))}
-      {preview.ingredients.map((row, index) => (
+      {visibleIngredients.map((row, index) => (
         <RecipeImportIngredientRow
           key={row.ingredientId}
           ingredient={row}
@@ -361,6 +447,11 @@ export default function RecipeImportReview({
           scope={scope}
           onReadinessChange={onReadinessChange}
           onConfirm={draft.confirm}
+          onRemove={
+            visibleIngredients.length > 1
+              ? () => draft.removeIngredient(row.ingredientId)
+              : undefined
+          }
           onForgetSavedMapping={(mappingId) =>
             draft.forgetSavedMapping(row.ingredientId, mappingId)
           }
@@ -389,6 +480,45 @@ export default function RecipeImportReview({
           })}
         </Text>
       )}
+      <RecipeImportNutritionPreview
+        mappings={visibleIngredients.flatMap((row) =>
+          draft.mappings[row.ingredientId]
+            ? [draft.mappings[row.ingredientId]!]
+            : []
+        )}
+        ingredientCount={visibleIngredients.length}
+        scope={scope}
+        servings={yieldValid ? yieldValue : undefined}
+      />
+      <View className="gap-1.5">
+        <Text className="text-text-secondary text-xs font-medium">
+          {t('recipeImport.confirmedCount', {
+            defaultValue:
+              '{{formattedCount}} / {{total}} ingredients confirmed',
+            count: visibleIngredients.length - unresolved,
+            formattedCount: formatLocalizedNumber(
+              visibleIngredients.length - unresolved
+            ),
+            total: formatLocalizedNumber(visibleIngredients.length),
+          })}
+        </Text>
+        <View className="h-1.5 w-full overflow-hidden rounded-full bg-border-subtle">
+          <View
+            className="h-full rounded-full bg-icon-success"
+            style={{
+              width: `${
+                visibleIngredients.length
+                  ? Math.round(
+                      ((visibleIngredients.length - unresolved) /
+                        visibleIngredients.length) *
+                        100
+                    )
+                  : 0
+              }%`,
+            }}
+          />
+        </View>
+      </View>
       <Button
         disabled={
           draft.saving ||
@@ -396,7 +526,7 @@ export default function RecipeImportReview({
           !yieldValid ||
           !name.trim() ||
           unresolved > 0 ||
-          preview.ingredients.some((row) => {
+          visibleIngredients.some((row) => {
             const mapping = draft.mappings[row.ingredientId];
             return (
               !mapping ||
@@ -404,10 +534,8 @@ export default function RecipeImportReview({
                 `${mapping.foodId}:${mapping.variantId}`
             );
           }) ||
-          !preview.ingredients.length ||
-          preview.ingredients.some((row) =>
-            row.issues.includes('linked_recipe')
-          )
+          !visibleIngredients.length ||
+          visibleIngredients.some((row) => row.issues.includes('linked_recipe'))
         }
         loading={draft.saving}
         onPress={() => void save()}

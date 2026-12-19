@@ -6,7 +6,9 @@ import {
   presetKeys,
 } from '@/api/keys/exercises';
 import {
+  bloodAlcoholKeys,
   caffeineKeys,
+  dailyCompletenessKeys,
   dailyProgressKeys,
   diaryReportKeys,
   foodEntryKeys,
@@ -23,6 +25,7 @@ import { fastingKeys } from '@/api/keys/fasting';
 import { runProgramKeys } from '@/api/keys/runPrograms';
 import { externalProviderKeys } from '@/api/keys/settings';
 import { garminKeys } from '@/api/keys/integrations';
+import { challengeKeys } from '@/api/keys/challenges';
 
 /**
  * After a Garmin sync: the provider list carries the Garmin status (last sync,
@@ -46,6 +49,7 @@ export const useDiaryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: exerciseKeys.all });
     queryClient.invalidateQueries({ queryKey: presetKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
+    queryClient.invalidateQueries({ queryKey: dailyCompletenessKeys.all });
     queryClient.invalidateQueries({ queryKey: foodEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: foodEntryMealKeys.all });
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });
@@ -55,6 +59,7 @@ export const useDiaryInvalidation = () => {
     // A linked water container logs a coffee as a food entry, so pressing "+"
     // moves the caffeine curve as surely as logging one by hand does.
     queryClient.invalidateQueries({ queryKey: caffeineKeys.all });
+    queryClient.invalidateQueries({ queryKey: bloodAlcoholKeys.all });
     queryClient.invalidateQueries({ queryKey: checkInKeys.all });
     queryClient.invalidateQueries({ queryKey: sleepKeys.all });
     queryClient.invalidateQueries({ queryKey: goalKeys.all });
@@ -62,6 +67,8 @@ export const useDiaryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     queryClient.invalidateQueries({ queryKey: fastingKeys.all });
     queryClient.invalidateQueries({ queryKey: runProgramKeys.all });
+    // Challenge scores come from workouts and steps.
+    queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
   }, [queryClient]);
 };
 
@@ -83,6 +90,9 @@ export const useFoodEntryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: foodEntryMealKeys.all });
     queryClient.invalidateQueries({ queryKey: foodEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
+    // Food is one of the Day completeness categories, so its pill must refresh
+    // with the diary instead of waiting for the 5-minute staleTime.
+    queryClient.invalidateQueries({ queryKey: dailyCompletenessKeys.all });
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });
     queryClient.invalidateQueries({ queryKey: reportKeys.all });
     queryClient.invalidateQueries({ queryKey: foodKeys.all });
@@ -92,8 +102,10 @@ export const useFoodEntryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: waterIntakeKeys.all });
     // Caffeine kinetics is a derived view over the same entries: logging or
     // editing a coffee moves the whole curve, and its query is keyed by date
-    // rather than by entry, so nothing else would refresh it.
+    // rather than by entry, so nothing else would refresh it. The blood
+    // alcohol estimate is the same kind of view over the same entries.
     queryClient.invalidateQueries({ queryKey: caffeineKeys.all });
+    queryClient.invalidateQueries({ queryKey: bloodAlcoholKeys.all });
     // Fasting auto-calculation and check-in measurements/status derive from food logs.
     // Logging or updating foods directly shifts fasting windows, eating windows, and check-in state.
     queryClient.invalidateQueries({ queryKey: checkInKeys.all });
@@ -141,6 +153,7 @@ export const useExerciseInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });
     queryClient.invalidateQueries({ queryKey: reportKeys.all });
     queryClient.invalidateQueries({ queryKey: runProgramKeys.all });
+    queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
   }, [queryClient]);
 };
 

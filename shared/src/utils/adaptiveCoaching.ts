@@ -1,4 +1,8 @@
 import type { ExerciseCoachingSignal } from '../schemas/api/WorkoutCoaching.api.zod.ts';
+import {
+  reduceOnMachineStackKg,
+  type MachineWeightStack,
+} from './machineWeightStack.ts';
 
 /**
  * Deterministic adaptive prescription (issue #1560). The server reports what
@@ -226,14 +230,19 @@ export function adaptiveWeightStepKg(unit: 'kg' | 'lbs'): number {
 /**
  * {@link applyAdaptiveLoadFactor} for a stored kg weight: the rounding
  * happens in the lifter's unit (so a lbs user gets a 5 lb plate step), and
- * the result comes back in kg for storage.
+ * the result comes back in kg for storage. With a machine weight stack
+ * (#3990) it lands on a weight the machine has instead, at least one
+ * position lighter (`reduceOnMachineStackKg`).
  */
 export function applyAdaptiveLoadFactorKg(
   weightKg: number,
   loadFactor: number,
-  unit: 'kg' | 'lbs'
+  unit: 'kg' | 'lbs',
+  machineStack?: MachineWeightStack | null
 ): number {
   if (!(weightKg > 0) || loadFactor >= 1) return weightKg;
+  const onStack = reduceOnMachineStackKg(machineStack, weightKg, loadFactor);
+  if (onStack != null) return onStack;
   if (unit === 'kg') return applyAdaptiveLoadFactor(weightKg, loadFactor, 'kg');
   const pounds = weightKg / KG_PER_LB;
   const adjusted = applyAdaptiveLoadFactor(pounds, loadFactor, 'lbs');

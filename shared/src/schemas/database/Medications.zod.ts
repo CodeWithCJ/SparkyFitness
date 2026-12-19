@@ -62,6 +62,11 @@ const medicationsFieldsSchema = z.object({
   nutrients: medicationNutrientsSchema,
   notes: z.string().nullable(),
   source: z.string(),
+  /**
+   * Provider-stable record id for an imported medication (Apple Health's
+   * medication concept identifier). NULL for a row made in Sparky.
+   */
+  source_id: z.string().nullable(),
   custom_fields: z.unknown(),
   created_at: z.date(),
   updated_at: z.date(),

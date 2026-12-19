@@ -6,19 +6,36 @@ import {
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
 
+const mockListeners = new Map<string, () => void>();
+
 jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     updateSetTargets: jest.fn(),
+    addListener: jest.fn((event: string, cb: () => void) => {
+      mockListeners.set(event, cb);
+      return {
+        remove: jest.fn(() => {
+          if (mockListeners.get(event) === cb) mockListeners.delete(event);
+        }),
+      };
+    }),
   },
 }));
 
-const mockUpdateSetTargets = (
+const mockWatch = (
   jest.requireMock('../../modules/watch-connectivity') as {
-    default: { updateSetTargets: jest.Mock };
+    default: {
+      isSupported: jest.Mock;
+      isPaired: jest.Mock;
+      updateSetTargets: jest.Mock;
+      addListener: jest.Mock;
+    };
   }
-).default.updateSetTargets;
+).default;
+const mockUpdateSetTargets = mockWatch.updateSetTargets;
 
 function makeSet(id: number) {
   return {
@@ -60,6 +77,9 @@ const previousSets = [
 describe('useWatchSetTargetsSync', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockListeners.clear();
+    mockWatch.isSupported.mockReturnValue(true);
+    mockWatch.isPaired.mockReturnValue(true);
     __resetActiveWorkoutStoreForTests();
   });
 
@@ -463,6 +483,54 @@ describe('useWatchSetTargetsSync', () => {
     expect(targets[1]).not.toHaveProperty('targetReps');
   });
 
+  it("does not count down a cardio set's planned time", () => {
+    const session = makeSession();
+    session.exercises[0].exercise_snapshot = {
+      id: 'ex-1',
+      name: 'Run',
+      modality: 'duration_distance',
+    } as (typeof session.exercises)[0]['exercise_snapshot'];
+    act(() => {
+      useActiveWorkoutStore.setState({
+        session,
+        sessionId: 'session-1',
+        watchArmedAt: ARMED_AT,
+        plannedSetValues: {
+          '101': { weight: null, reps: null, duration: 600, distance: null },
+        },
+      });
+    });
+    renderHook(() => useWatchSetTargetsSync(true));
+    const targets = mockUpdateSetTargets.mock.calls[0][0].targets;
+    expect(targets[0]).not.toHaveProperty('targetDurationSec');
+  });
+
+  it("counts down a hold's planned length from a saved workout", () => {
+    const session = makeSession();
+    session.exercises[0].exercise_snapshot = {
+      id: 'ex-1',
+      name: 'Plank',
+      modality: 'duration',
+    } as (typeof session.exercises)[0]['exercise_snapshot'];
+    act(() => {
+      useActiveWorkoutStore.setState({
+        session,
+        sessionId: 'session-1',
+        watchArmedAt: ARMED_AT,
+        // The set itself is empty: the plan keeps its length until an edit.
+        plannedSetValues: {
+          '101': { weight: null, reps: null, duration: 51, distance: null },
+          '102': { weight: null, reps: null, duration: 64, distance: null },
+        },
+      });
+    });
+    renderHook(() => useWatchSetTargetsSync(true));
+    expect(mockUpdateSetTargets.mock.calls[0][0].targets).toEqual([
+      { setId: '101', targetDurationSec: 51 },
+      { setId: '102', targetDurationSec: 64 },
+    ]);
+  });
+
   it("does not turn last time's hold into a countdown", () => {
     const session = makeSession();
     session.exercises[0].exercise_snapshot = {
@@ -504,5 +572,65 @@ describe('useWatchSetTargetsSync', () => {
     for (const target of targets) {
       expect(target).toHaveProperty('previousDurationSec', 13);
     }
+  });
+
+  it('omits NaN and infinite values from targets, timers, and rest state', () => {
+    const session = makeSession();
+    session.exercises[0].sets[0].weight = NaN;
+    session.exercises[0].sets[0].reps = Infinity;
+    session.exercises[0].sets[1].weight = -Infinity;
+    session.exercises[0].sets[1].reps = 10;
+    act(() => {
+      useActiveWorkoutStore.setState({
+        session,
+        sessionId: 'session-1',
+        watchArmedAt: ARMED_AT,
+        plannedSetValues: {
+          '101': { weight: 80, reps: NaN, duration: null, distance: null },
+        },
+        setTimerStartedAt: { '101': NaN, '102': ARMED_AT + 1000 },
+        rest: {
+          state: 'resting',
+          durationSec: NaN,
+          endsAt: ARMED_AT + 60_000,
+          pausedRemainingMs: null,
+          scheduledNotificationId: null,
+          instanceToken: 1,
+        },
+      });
+    });
+    renderHook(() => useWatchSetTargetsSync(true));
+
+    expect(mockUpdateSetTargets).toHaveBeenCalledTimes(1);
+    const update = mockUpdateSetTargets.mock.calls[0][0];
+    expect(update.targets).toEqual([
+      { setId: '101', targetWeightKg: 80 },
+      { setId: '102', targetReps: 10 },
+    ]);
+    expect(update.setTimers).toEqual({ '102': ARMED_AT + 1000 });
+    expect(update.restState).toBe('resting');
+    expect(update.restEndsAt).toBe(ARMED_AT + 60_000);
+    expect(update).not.toHaveProperty('restDurationSeconds');
+  });
+
+  it('skips sending targets when no watch is paired, then syncs reactively once paired', () => {
+    mockWatch.isPaired.mockReturnValue(false);
+    act(() => {
+      useActiveWorkoutStore.setState({
+        session: makeSession(),
+        sessionId: 'session-1',
+        watchArmedAt: ARMED_AT,
+      });
+    });
+    renderHook(() => useWatchSetTargetsSync(true));
+
+    expect(mockUpdateSetTargets).not.toHaveBeenCalled();
+
+    act(() => {
+      mockWatch.isPaired.mockReturnValue(true);
+      mockListeners.get('onReachabilityChange')?.();
+    });
+
+    expect(mockUpdateSetTargets).toHaveBeenCalledTimes(1);
   });
 });

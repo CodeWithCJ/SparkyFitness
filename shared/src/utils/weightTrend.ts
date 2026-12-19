@@ -1,16 +1,33 @@
 import { addDays, compareDays, daysBetween } from './timezone.ts';
+import {
+  DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+  DEFAULT_WEIGHT_TREND_METHOD,
+  WEIGHT_TREND_SMA_WINDOW_DAYS,
+  exponentialMovingAverage,
+  trailingMean,
+  type WeightTrendMethod,
+} from './smoothing.ts';
 
 // Smoothed weight trend: logged weights are linearly interpolated onto every
-// calendar day, then averaged over a trailing 7-day window. This is the same
-// smoothing the server's adaptive TDEE uses, so the trend line a user sees
-// matches the trend the calorie target is built from.
+// calendar day, then smoothed. The default is a trailing 7-day average; a person
+// can choose an exponential moving average instead (see `smoothing.ts`).
 //
 // The smoothing, rate and goal forecast are not weight-specific: any daily
 // body measurement with a target (body fat %, for one) goes through the
 // `TrendSample` / `TrendPoint` versions below. The weight names are kept as
 // thin wrappers for the callers that already use them.
+//
+// This is a display trend for charts and goal projections. The server's adaptive
+// TDEE keeps its own bounded daily trend (`weightTrendMethod: 'bounded_daily'`),
+// which a chart preference must never change.
 
-const TREND_WINDOW_DAYS = 7;
+/** How the daily weights are smoothed. Omitted fields use the defaults. */
+export interface WeightTrendOptions {
+  method?: WeightTrendMethod;
+  /** Only read by the `ema` method. */
+  alpha?: number;
+}
+
 /** Trend days used to fit the current rate of change. */
 const RATE_WINDOW_DAYS = 14;
 /** Minimum span and weigh-ins before a rate or forecast is trusted. */
@@ -73,7 +90,10 @@ function sortedLogged(samples: readonly TrendSample[]): TrendSample[] {
 }
 
 /** Trend for every calendar day from `logged[0]` to the last entry (`logged` sorted, deduped). */
-function dailyTrendOf(logged: readonly TrendSample[]): number[] {
+function dailyTrendOf(
+  logged: readonly TrendSample[],
+  options: WeightTrendOptions = {}
+): number[] {
   if (logged.length === 0) return [];
   const first = logged[0]!.date;
   const span = daysBetween(first, logged[logged.length - 1]!.date);
@@ -92,12 +112,13 @@ function dailyTrendOf(logged: readonly TrendSample[]): number[] {
     }
   }
 
-  return daily.map((_, i) => {
-    const from = Math.max(0, i - TREND_WINDOW_DAYS + 1);
-    let sum = 0;
-    for (let j = from; j <= i; j++) sum += daily[j]!;
-    return sum / (i - from + 1);
-  });
+  const method = options.method ?? DEFAULT_WEIGHT_TREND_METHOD;
+  return method === 'ema'
+    ? exponentialMovingAverage(
+        daily,
+        options.alpha ?? DEFAULT_WEIGHT_TREND_EMA_ALPHA
+      )
+    : trailingMean(daily, WEIGHT_TREND_SMA_WINDOW_DAYS);
 }
 
 /**
@@ -106,12 +127,13 @@ function dailyTrendOf(logged: readonly TrendSample[]): number[] {
  * sorted by date.
  */
 export function computeMeasurementTrend(
-  samples: readonly TrendSample[]
+  samples: readonly TrendSample[],
+  options?: WeightTrendOptions
 ): MeasurementTrendPoint[] {
   const logged = sortedLogged(samples);
   if (logged.length === 0) return [];
   const first = logged[0]!.date;
-  const trendByIdx = dailyTrendOf(logged);
+  const trendByIdx = dailyTrendOf(logged, options);
   return logged.map((s) => ({
     ...s,
     trend: trendByIdx[daysBetween(first, s.date)]!,
@@ -123,9 +145,10 @@ const toTrendSamples = (samples: readonly WeightSample[]): TrendSample[] =>
 
 /** `computeMeasurementTrend` for weigh-ins, keeping the `weight` field name. */
 export function computeWeightTrend(
-  samples: readonly WeightSample[]
+  samples: readonly WeightSample[],
+  options?: WeightTrendOptions
 ): WeightTrendPoint[] {
-  return computeMeasurementTrend(toTrendSamples(samples)).map((p) => ({
+  return computeMeasurementTrend(toTrendSamples(samples), options).map((p) => ({
     date: p.date,
     weight: p.value,
     trend: p.trend,
@@ -134,12 +157,13 @@ export function computeWeightTrend(
 
 /** The smoothed trend on every calendar day from the first to the last weigh-in. */
 export function computeDailyWeightTrend(
-  samples: readonly WeightSample[]
+  samples: readonly WeightSample[],
+  options?: WeightTrendOptions
 ): { date: string; trend: number }[] {
   const logged = sortedLogged(toTrendSamples(samples));
   if (logged.length === 0) return [];
   const first = logged[0]!.date;
-  return dailyTrendOf(logged).map((trend, i) => ({
+  return dailyTrendOf(logged, options).map((trend, i) => ({
     date: addDays(first, i),
     trend,
   }));

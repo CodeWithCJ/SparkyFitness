@@ -43,7 +43,9 @@ import { useMealTypes } from '@/hooks/Diary/useMealTypes';
 import { useCurrentVersionQuery } from '@/hooks/useGeneralQueries';
 import { useCycleSettings } from '@/hooks/useCycle';
 import { useHiddenWebTabs } from '@/hooks/Settings/useHiddenWebTabs';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { visibleModuleTabs } from '@/constants/webTabs';
+import { useChallengesAvailable } from '@/hooks/Challenges/useChallenges';
 import { cn } from '@/lib/utils';
 import { getGridClassNormal } from '@/utils/layout';
 
@@ -91,14 +93,24 @@ const MainLayout: React.FC<MainLayoutProps> = ({
   // Fetch meal types for quick log menu
   const { data: mealTypes } = useMealTypes();
 
-  // Fetch cycle settings to determine tab visibility
+  // Optional features that are on (Settings > Features) and the main tabs the
+  // owner turned off (Settings > Tabs; none while acting for someone else,
+  // whose bar follows their permissions). Cycle settings give its label.
+  const { isEnabled: isFeatureOn } = useWebFeatures();
   const { data: cycleSettings } = useCycleSettings();
-  // Main tabs the owner turned off in Settings > Tabs (none while acting for
-  // someone else, whose bar follows their permissions).
   const { hidden: hiddenWebTabs } = useHiddenWebTabs();
+  // Challenges show while the admin switch is on, on the owner's own account.
+  const { available: challengesAvailable } = useChallengesAvailable();
   const moduleTabs = useMemo(
-    () => visibleModuleTabs(t, hiddenWebTabs, cycleSettings),
-    [t, hiddenWebTabs, cycleSettings]
+    () =>
+      visibleModuleTabs(
+        t,
+        hiddenWebTabs,
+        isFeatureOn,
+        cycleSettings,
+        challengesAvailable
+      ),
+    [t, hiddenWebTabs, isFeatureOn, cycleSettings, challengesAvailable]
   );
 
   const handleSignOut = async () => {
@@ -385,7 +397,6 @@ const MainLayout: React.FC<MainLayoutProps> = ({
     [loggingLevel, navigate]
   );
 
-  const gridClass = getGridClassNormal(availableTabs.length);
   const mobileGridClass = getGridClassNormal(availableMobileTabs.length);
 
   const location = useLocation();
@@ -399,6 +410,11 @@ const MainLayout: React.FC<MainLayoutProps> = ({
       return true;
     }
     const currentPath = location.pathname;
+    // Journal is always owner-only: let its page show the owner-only notice
+    // instead of redirecting away while acting on behalf.
+    if (currentPath === '/journal' || currentPath.startsWith('/journal/')) {
+      return true;
+    }
     // Match exactly or as prefix (e.g. /medications/log should match /medications)
     return availableTabs.some((tab) => {
       if (tab.value === '/') {
@@ -512,8 +528,9 @@ const MainLayout: React.FC<MainLayoutProps> = ({
         </div>
         <nav
           className={cn(
-            'relative hidden sm:grid w-full gap-1 mb-6 bg-slate-200/60 dark:bg-muted/50 p-1 rounded-lg border transition-colors overflow-hidden',
-            gridClass,
+            // One row while the tabs fit, wrapping only when they do not; a
+            // fixed column count left a second row half empty.
+            'relative hidden sm:flex sm:flex-wrap w-full gap-1 mb-6 bg-slate-200/60 dark:bg-muted/50 p-1 rounded-lg border transition-colors overflow-hidden',
             selectedDateRelation === 'today' && 'border-transparent',
             selectedDateRelation === 'past' && 'border-date-past/40',
             selectedDateRelation === 'future' && 'border-date-future/40'
@@ -532,7 +549,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
             <Button
               key={value}
               variant="ghost"
-              className={`relative flex items-center gap-2 hover:bg-background/50 transition-all ${
+              className={`relative flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-1.5 hover:bg-background/50 transition-all ${
                 isTabActive(location.pathname, value)
                   ? 'bg-background shadow-sm text-foreground'
                   : 'text-muted-foreground'

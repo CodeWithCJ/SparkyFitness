@@ -1839,7 +1839,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Pasto collegato",
-    "linkedMealWebEdit": "Modifica questo ingrediente del sotto-pasto nell'app web.",
     "editTitle": "Modifica pasto",
     "createTitle": "Crea pasto",
     "loading": "Caricamento pasto...",
@@ -1970,10 +1969,6 @@
     "title": {
       "wellness": "Impostazioni salute",
       "cyclePregnancy": "Ciclo e gravidanza"
-    },
-    "enable": {
-      "title": "Abilita monitoraggio del ciclo e della gravidanza",
-      "subtitle": "Attiva la registrazione, le previsioni e la cronologia"
     },
     "groups": {
       "features": "Configurazione delle funzionalità",
@@ -4529,9 +4524,6 @@
     "primary": "Contenitore principale",
     "hydrationFactor": "Fattore di idratazione",
     "hydrationFactorHint": "Modula solo il credito dell'acqua: 1 per l'acqua, circa 0,9 per caffè o tè, 0 per una bevanda che non deve contare come acqua. Calorie, caffeina e alcol vengono sempre calcolati per intero.",
-    "linkedFood": "Alimento collegato",
-    "selectFood": "Seleziona un alimento (facoltativo)",
-    "unlinkFood": "Scollega alimento",
     "linkedMealType": "Tipo di pasto",
     "noMealType": "Nessuno (usa l'ora del giorno)",
     "delete": "Elimina contenitore",

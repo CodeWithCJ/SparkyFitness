@@ -71,12 +71,19 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
       isToolCallAllowedReadOnly('sparky_manage_food', { action: 'list_diary' })
     ).toBe(true);
     expect(isToolCallAllowedReadOnly('sparky_get_food_diary', {})).toBe(true);
+    for (const action of ['list_frequent_foods', 'find_duplicate_foods']) {
+      expect(
+        isToolCallAllowedReadOnly('sparky_manage_food', { action }),
+        action
+      ).toBe(true);
+    }
   });
 
   it('keeps known writers away from read-only keys', () => {
     expect(isToolAvailableReadOnly('sparky_log_food_photo')).toBe(false);
     for (const [tool, action] of [
       ['sparky_manage_food', 'delete_entry'],
+      ['sparky_manage_food', 'merge_foods'],
       ['sparky_manage_exercise', 'delete_exercise_entry'],
       ['sparky_manage_medications', 'delete_medication'],
       ['sparky_manage_workout_plans', 'delete_workout_plan'],
@@ -90,6 +97,17 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
         action: 'get_run_program',
       })
     ).toBe(true);
+    // Searching the Free Exercise DB catalog only reads; importing writes.
+    expect(
+      isToolCallAllowedReadOnly('sparky_manage_exercise', {
+        action: 'search_free_exercise_db',
+      })
+    ).toBe(true);
+    expect(
+      isToolCallAllowedReadOnly('sparky_manage_exercise', {
+        action: 'import_free_exercise_db',
+      })
+    ).toBe(false);
     for (const action of [
       'realign_run_program',
       'adjust_run_program_running',

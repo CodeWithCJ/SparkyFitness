@@ -49,6 +49,7 @@ export const foodEntriesSchema = z.object({
   caffeine_mg: z.number().nullable(),
   water_ml: z.number().nullable(),
   alcohol_g: z.number().nullable(),
+  added_sugars: z.number().nullable(),
   glycemic_index: z.string().nullable(),
   updated_by_user_id: userIdSchema.nullable(),
   meal_id: mealsIdSchema.nullable(),
@@ -59,8 +60,10 @@ export const foodEntriesSchema = z.object({
   meal_type_id: mealTypesIdSchema,
   source: z.string().nullable(),
   source_id: z.string().nullable(),
+  client_id: z.string().nullable(),
   images: z.array(z.string()),
   notes: z.string().nullable(),
+  cooked_quantity: z.number().nullable(),
 });
 
 export const foodEntriesInitializerSchema = z.object({
@@ -99,6 +102,7 @@ export const foodEntriesInitializerSchema = z.object({
   caffeine_mg: z.number().optional().nullable(),
   water_ml: z.number().optional().nullable(),
   alcohol_g: z.number().optional().nullable(),
+  added_sugars: z.number().optional().nullable(),
   glycemic_index: z.string().optional().nullable(),
   updated_by_user_id: userIdSchema.optional().nullable(),
   meal_id: mealsIdSchema.optional().nullable(),
@@ -109,8 +113,10 @@ export const foodEntriesInitializerSchema = z.object({
   meal_type_id: mealTypesIdSchema,
   source: z.string().optional().nullable(),
   source_id: z.string().optional().nullable(),
+  client_id: z.string().optional().nullable(),
   images: z.array(z.string()).optional(),
   notes: z.string().optional().nullable(),
+  cooked_quantity: z.number().optional().nullable(),
 });
 
 export const foodEntriesMutatorSchema = z.object({
@@ -149,6 +155,7 @@ export const foodEntriesMutatorSchema = z.object({
   caffeine_mg: z.number().optional().nullable(),
   water_ml: z.number().optional().nullable(),
   alcohol_g: z.number().optional().nullable(),
+  added_sugars: z.number().optional().nullable(),
   glycemic_index: z.string().optional().nullable(),
   updated_by_user_id: userIdSchema.optional().nullable(),
   meal_id: mealsIdSchema.optional().nullable(),
@@ -159,8 +166,10 @@ export const foodEntriesMutatorSchema = z.object({
   meal_type_id: mealTypesIdSchema.optional(),
   source: z.string().optional().nullable(),
   source_id: z.string().optional().nullable(),
+  client_id: z.string().optional().nullable(),
   images: z.array(z.string()).optional(),
   notes: z.string().optional().nullable(),
+  cooked_quantity: z.number().optional().nullable(),
 });
 
 export type FoodEntries = z.infer<typeof foodEntriesSchema>;

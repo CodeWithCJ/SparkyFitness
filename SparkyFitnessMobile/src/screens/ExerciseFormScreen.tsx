@@ -1,7 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { View, Text, TouchableOpacity, Platform } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  Platform,
+} from 'react-native';
 import Toast from 'react-native-toast-message';
 import { CommonActions } from '@react-navigation/native';
 import { useCSSVariable } from 'uniwind';
@@ -13,6 +19,8 @@ import FormScreenChrome from '../components/FormScreenChrome';
 import Icon from '../components/Icon';
 import { TagInput } from '../components/TagInput';
 import { useCreateExercise, useUpdateExercise } from '../hooks';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
+import Switch from '../components/ui/Switch';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import {
   deriveExerciseModality,
@@ -20,8 +28,14 @@ import {
   guessHealthActivityType,
   HEALTH_ACTIVITY_TYPES,
   type HealthActivityType,
+  isExerciseLoadConvention,
   isExerciseModality,
+  isBodyweightModality,
   isHealthActivityType,
+  loadConventionForModality,
+  normalizeBodyweightPercentage,
+  type ExerciseLoadConvention,
+  type ExerciseModality,
   CANONICAL_MUSCLES,
   CANONICAL_EQUIPMENT,
   resolveCanonicalOrCustomMuscle,
@@ -46,6 +60,7 @@ const CATEGORY_OPTIONS = [
   { value: 'general' },
   { value: 'strength' },
   { value: 'cardio' },
+  { value: 'mobility' },
   { value: 'yoga' },
   { value: 'powerlifting' },
   { value: 'olympic weightlifting' },
@@ -54,6 +69,10 @@ const CATEGORY_OPTIONS = [
   { value: 'stretching' },
   { value: 'isometric' },
 ] as const;
+
+const categorySelectValue = (category: Exercise['category']) =>
+  CATEGORY_OPTIONS.find(({ value }) => value === category?.trim().toLowerCase())
+    ?.value ?? category;
 
 const MODALITY_OPTIONS = [
   { value: 'weight_reps' },
@@ -135,6 +154,10 @@ interface ExerciseFormState {
    * Apple Health / Health Connect; `AUTOMATIC_HEALTH_ACTIVITY_TYPE` for none.
    */
   healthActivityType: string;
+  /** How logged weight and reps count toward volume (#3157). */
+  loadConvention: ExerciseLoadConvention;
+  /** Percentage of body weight moved for bodyweight_reps (#2929). */
+  bodyweightPercentageText: string;
   caloriesPerHourText: string;
   description: string;
   equipment: string[];
@@ -144,6 +167,20 @@ interface ExerciseFormState {
   level: string | null;
   force: string | null;
   mechanic: string | null;
+}
+
+/**
+ * The volume counting the form shows and saves: a per-hand choice made before
+ * the tracking type changed to bodyweight (which has no pair of dumbbells)
+ * reads as the whole load, so the saved value matches the picker.
+ */
+function effectiveLoadConvention(state: {
+  loadConvention: ExerciseLoadConvention;
+  modality: string | null;
+}): ExerciseLoadConvention {
+  return isExerciseModality(state.modality)
+    ? loadConventionForModality(state.loadConvention, state.modality)
+    : state.loadConvention;
 }
 
 interface ExerciseFormBodyProps {
@@ -283,6 +320,36 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
     }));
   }, [state.modality, localizeOption]);
 
+  // Only an exercise that logs a weight against reps has volume to count, and a
+  // bodyweight exercise has no pair of dumbbells.
+  const loadConventionOptions = useMemo(() => {
+    const modality = isExerciseModality(state.modality) ? state.modality : null;
+    if (modality !== 'weight_reps' && modality !== 'bodyweight_reps') return [];
+    const options = [
+      {
+        label: t('workout.loadConvention.total', {
+          defaultValue: 'Total load',
+        }),
+        value: 'total',
+      },
+      {
+        label: t('workout.loadConvention.per_hand', {
+          defaultValue: 'Weight per hand',
+        }),
+        value: 'per_hand',
+      },
+      {
+        label: t('workout.loadConvention.per_side', {
+          defaultValue: 'Reps per side',
+        }),
+        value: 'per_side',
+      },
+    ];
+    return modality === 'weight_reps'
+      ? options
+      : options.filter((opt) => opt.value !== 'per_hand');
+  }, [state.modality, t]);
+
   const renderPicker = (
     label: string,
     options: readonly { label: string; value: string }[],
@@ -373,6 +440,48 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
         (modality) =>
           setState((prev) => ({ ...prev, modality, modalityManuallySet: true }))
       )}
+
+      {loadConventionOptions.length > 0
+        ? renderPicker(
+            t('workout.loadConvention.label', {
+              defaultValue: 'Volume counting',
+            }),
+            loadConventionOptions,
+            effectiveLoadConvention(state),
+            (loadConvention) =>
+              isExerciseLoadConvention(loadConvention) &&
+              setState((prev) => ({ ...prev, loadConvention }))
+          )
+        : null}
+
+      {state.modality &&
+      isBodyweightModality(state.modality as ExerciseModality) ? (
+        <View className="gap-1.5">
+          <Text className="text-sm font-medium text-foreground">
+            {t('workout.bodyweightPercentage.label', {
+              defaultValue: 'Bodyweight %',
+            })}
+          </Text>
+          <TextInput
+            value={state.bodyweightPercentageText}
+            onChangeText={(text) =>
+              setState((prev) => ({
+                ...prev,
+                bodyweightPercentageText: text.replace(/[^0-9.]/g, ''),
+              }))
+            }
+            keyboardType="decimal-pad"
+            placeholder="100"
+            className="rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground"
+          />
+          <Text className="text-xs text-muted-foreground">
+            {t('workout.bodyweightPercentage.help', {
+              defaultValue:
+                'Percentage of your body weight moved (e.g. 65% for push-ups).',
+            })}
+          </Text>
+        </View>
+      ) : null}
 
       <View className="gap-1.5">
         {renderPicker(
@@ -629,6 +738,16 @@ const buildCreatePayload = (
   if (isHealthActivityType(state.healthActivityType)) {
     payload.health_activity_type = state.healthActivityType;
   }
+  if (effectiveLoadConvention(state) !== 'total') {
+    payload.load_convention = effectiveLoadConvention(state);
+  }
+  if (
+    state.modality &&
+    isBodyweightModality(state.modality as ExerciseModality)
+  ) {
+    const pct = normalizeBodyweightPercentage(state.bodyweightPercentageText);
+    if (pct !== 100) payload.bodyweight_percentage = pct;
+  }
 
   if (caloriesValue !== undefined) payload.calories_per_hour = caloriesValue;
   if (state.equipment.length > 0) payload.equipment = state.equipment;
@@ -650,12 +769,14 @@ const formStateFromExercise = (
   name: string = exercise.name
 ): ExerciseFormState => ({
   name,
-  category: exercise.category,
+  category: categorySelectValue(exercise.category),
   modality: exercise.modality ?? deriveExerciseModality(exercise.category),
   modalityManuallySet: true,
   healthActivityType: isHealthActivityType(exercise.health_activity_type)
     ? exercise.health_activity_type
     : AUTOMATIC_HEALTH_ACTIVITY_TYPE,
+  loadConvention: exercise.load_convention ?? 'total',
+  bodyweightPercentageText: String(exercise.bodyweight_percentage ?? 100),
   caloriesPerHourText:
     exercise.calories_per_hour > 0 ? String(exercise.calories_per_hour) : '',
   description: exercise.description ?? '',
@@ -694,6 +815,8 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
           modality: deriveExerciseModality('general'),
           modalityManuallySet: false,
           healthActivityType: AUTOMATIC_HEALTH_ACTIVITY_TYPE,
+          loadConvention: 'total',
+          bodyweightPercentageText: '100',
           caloriesPerHourText: '',
           description: '',
           equipment: [],
@@ -706,6 +829,11 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
         }
   );
   const { createExerciseAsync, isPending } = useCreateExercise();
+  // Sharing (#2435): starts from the account's default and follows it until the
+  // person touches the switch.
+  const { shareExercisesPublic } = useFoodLoggingPreferences();
+  const [shareChoice, setShareChoice] = useState<boolean | undefined>();
+  const sharePublic = shareChoice ?? shareExercisesPublic;
 
   const handleSave = async () => {
     const trimmedName = state.name.trim();
@@ -724,6 +852,7 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
     if (!calories.ok) return;
 
     const payload = buildCreatePayload(trimmedName, state, calories.value);
+    payload.shared_with_public = sharePublic;
     // A copy keeps the original's images (by reference).
     if (duplicateOf && duplicateOf.images.length > 0) {
       payload.images = duplicateOf.images;
@@ -761,6 +890,23 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
       onCancel={() => navigation.goBack()}
     >
       <ExerciseFormBody state={state} setState={setState} showCategory />
+      <View className="bg-surface rounded-xl p-4 shadow-sm mt-3">
+        <View className="flex-row items-center justify-between">
+          <Text className="text-text-primary text-base flex-shrink">
+            {t('workout.shareExercisePublicly', {
+              defaultValue: 'Share this exercise publicly',
+            })}
+          </Text>
+          <Switch
+            accessibilityLabel={t('workout.shareExercisePublicly', {
+              defaultValue: 'Share this exercise publicly',
+            })}
+            value={sharePublic}
+            onValueChange={setShareChoice}
+            disabled={isPending}
+          />
+        </View>
+      </View>
     </FormScreenChrome>
   );
 };
@@ -782,7 +928,10 @@ const buildEditPayload = (
     payload.name = trimmedName;
   }
 
-  if (state.category && state.category !== initial.category) {
+  if (
+    state.category &&
+    state.category !== categorySelectValue(initial.category)
+  ) {
     payload.category = state.category;
   }
 
@@ -808,6 +957,23 @@ const buildEditPayload = (
     healthActivityTypeOrAutomatic(initial.health_activity_type)
   ) {
     payload.health_activity_type = nextHealthActivityType;
+  }
+  if (effectiveLoadConvention(state) !== (initial.load_convention ?? 'total')) {
+    payload.load_convention = effectiveLoadConvention(state);
+  }
+  if (
+    state.modality &&
+    isBodyweightModality(state.modality as ExerciseModality)
+  ) {
+    const nextPct = normalizeBodyweightPercentage(
+      state.bodyweightPercentageText
+    );
+    const prevPct = normalizeBodyweightPercentage(
+      initial.bodyweight_percentage
+    );
+    if (nextPct !== prevPct) {
+      payload.bodyweight_percentage = nextPct;
+    }
   }
 
   if (

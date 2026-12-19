@@ -1,4 +1,11 @@
-import { useState, useMemo, useEffect, useRef, SubmitEvent } from 'react';
+import {
+  useState,
+  useMemo,
+  useEffect,
+  useRef,
+  useCallback,
+  SubmitEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Dialog,
@@ -7,7 +14,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { Check, Sparkles, Clock, CalendarDays, X } from 'lucide-react';
+import { Sparkles, Clock, CalendarDays, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumericInput } from '@/components/NumericInput';
@@ -20,7 +27,6 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -36,10 +42,7 @@ import {
 import { useUpdateFoodEntryMutation } from '@/hooks/Diary/useFoodEntries';
 import { calculateNutrition } from '@/utils/nutritionCalculations';
 import { NutrientGrid } from './NutrientsGrid';
-import {
-  canAutoConvertToUnit,
-  useUnitConversion,
-} from '@/hooks/Foods/useUnitConversion';
+import { useUnitConversion } from '@/hooks/Foods/useUnitConversion';
 import { FoodEntryUpdateData, MealTypeDefinition } from '@/types/diary';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { DEFAULT_NUTRIENTS } from '@/constants/nutrients';
@@ -49,8 +52,13 @@ import {
   type ConfidenceTone,
   toHourMinute,
   userHourMinute,
+  isCookedWeightUnit,
 } from '@workspace/shared';
-import { formatServingLabel } from '@/utils/foodServing';
+import {
+  CookedWeightSection,
+  type CookedWeightResult,
+} from '@/components/FoodUnitSelector/CookedWeightSection';
+import { FoodUnitCombobox } from '@/components/FoodUnitSelector/FoodUnitCombobox';
 import FoodEntryImageOverride from './FoodEntryImageOverride';
 import { useEntryImageDraft } from '@/hooks/Diary/useEntryImageDraft';
 import { getAiEstimateLabel } from '@/utils/aiConfidenceLabels';
@@ -81,6 +89,7 @@ const EditFoodEntryDialog = ({
     convertEnergy,
     nutrientDisplayPreferences,
     timezone,
+    showNetCarbs,
   } = usePreferences();
   const isMobile = useIsMobile();
   const platform = isMobile ? 'mobile' : 'desktop';
@@ -90,10 +99,29 @@ const EditFoodEntryDialog = ({
     entry?.variant_id || null
   );
   const [mealId, setMealId] = useState<string>(entry?.meal_type_id ?? '');
+  const initialEntryDate = entry?.entry_date
+    ? String(entry.entry_date).slice(0, 10)
+    : '';
+  const [entryDate, setEntryDate] = useState<string>(initialEntryDate);
   const [entryTime, setEntryTime] = useState<string>(
     toHourMinute(entry?.entry_time) || ''
   );
   const [entryNotes, setEntryNotes] = useState<string>(entry?.notes || '');
+  // "Weighed it cooked" (#3534): reopens with the stored yield and the cooked
+  // weight eaten. Sent with every save, because the server clears a stored
+  // cooked weight when quantity or unit change without one.
+  const [cookedEnabled, setCookedEnabled] = useState(false);
+  const [cookedResult, setCookedResult] = useState<CookedWeightResult | null>(
+    null
+  );
+  const handleCookedChange = useCallback(
+    (enabled: boolean, result: CookedWeightResult | null) => {
+      setCookedEnabled(enabled);
+      setCookedResult(result);
+      if (enabled && result) setQuantity(result.rawQuantity);
+    },
+    []
+  );
 
   // Photos a note may embed: this entry's own override if it has one, else the
   // parent food's. `diaryEntryImages` already resolves each to a usable src,
@@ -172,6 +200,7 @@ const EditFoodEntryDialog = ({
       caffeine_mg: entry.caffeine_mg ?? 0,
       water_ml: entry.water_ml ?? undefined,
       alcohol_g: entry.alcohol_g ?? 0,
+      added_sugars: entry.added_sugars ?? null,
       glycemic_index: entry.glycemic_index,
       custom_nutrients:
         (entry.custom_nutrients as Record<string, string | number>) || {},
@@ -240,8 +269,6 @@ const EditFoodEntryDialog = ({
 
   const {
     pendingUnit,
-    setPendingUnit,
-    pendingUnitIsCustom,
     conversionFactor,
     setConversionFactor,
     autoConversionFactor,
@@ -262,6 +289,14 @@ const EditFoodEntryDialog = ({
     },
   });
 
+  // Components of a logged meal keep no cooked weight: the meal has its own.
+  const cookedSectionShown =
+    isEditingAllowed &&
+    !!entry &&
+    !entry.food_entry_meal_id &&
+    !isConverting &&
+    isCookedWeightUnit(selectedVariant?.serving_unit);
+
   const quickInfoPreferences =
     nutrientDisplayPreferences.find(
       (p) => p.view_group === 'food_database' && p.platform === platform
@@ -281,6 +316,22 @@ const EditFoodEntryDialog = ({
   }, [quickInfoPreferences, customNutrients]);
 
   if (!entry) return null;
+
+  const cookedActive = cookedSectionShown && cookedEnabled && cookedResult;
+  // The raw quantity always comes from the same result as the cooked weight.
+  const savedQuantity = cookedActive ? cookedActive.rawQuantity : quantity;
+  const savedVariantId =
+    selectedVariant?.id === 'default-variant' ||
+    selectedVariant?.id === 'snapshot-variant'
+      ? entry.variant_id || null
+      : (selectedVariant?.id ?? null);
+  // Mirrors the server: a save that keeps the portion and serving keeps the
+  // logged nutrition; any change refreshes it from the food's current variant.
+  const keepsLoggedNutrition =
+    !isConverting &&
+    savedQuantity === Number(entry.quantity) &&
+    selectedVariant?.serving_unit === entry.unit &&
+    savedVariantId === (entry.variant_id ?? null);
 
   const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -315,8 +366,16 @@ const EditFoodEntryDialog = ({
               ? null
               : variantWithId.id || null,
           meal_type_id: mealId,
+          entry_date:
+            !entry.food_entry_meal_id &&
+            entryDate &&
+            entryDate !== initialEntryDate
+              ? entryDate
+              : undefined,
           entry_time: entryTime || null,
           notes: entryNotes.trim() || null,
+          // A new unit is saved as a new variant first; no cooked weight.
+          cooked_quantity: null,
         };
         await updateFoodEntry({
           id: entry.id,
@@ -343,18 +402,22 @@ const EditFoodEntryDialog = ({
       return;
     }
 
+    if (cookedSectionShown && cookedEnabled && !cookedResult) return;
     try {
       const updateData = {
-        quantity,
+        quantity: savedQuantity,
         unit: selectedVariant.serving_unit,
         meal_type_id: mealId,
-        variant_id:
-          selectedVariant.id === 'default-variant' ||
-          selectedVariant.id === 'snapshot-variant'
-            ? entry.variant_id || null
-            : selectedVariant.id,
+        variant_id: savedVariantId,
+        entry_date:
+          !entry.food_entry_meal_id &&
+          entryDate &&
+          entryDate !== initialEntryDate
+            ? entryDate
+            : undefined,
         entry_time: entryTime || null,
         notes: entryNotes.trim() || null,
+        cooked_quantity: cookedActive ? cookedActive.cookedQuantity : null,
       };
 
       await updateFoodEntry({ id: entry.id, data: updateData });
@@ -369,10 +432,10 @@ const EditFoodEntryDialog = ({
     }
   };
 
-  // Use the converted variant for nutrition when converting, otherwise the selected variant
-  const activeVariant = isConverting
-    ? buildConvertedVariant()
+  const previewVariant = keepsLoggedNutrition
+    ? snapshotVariant
     : selectedVariant;
+  const activeVariant = isConverting ? buildConvertedVariant() : previewVariant;
   const nutrition = activeVariant
     ? calculateNutrition(activeVariant, quantity)
     : null;
@@ -393,14 +456,15 @@ const EditFoodEntryDialog = ({
               'Edit the quantity and serving unit for your food entry.'
             )}
           </DialogDescription>
-          {isFoodFound ? (
+          {isFoodFound && !keepsLoggedNutrition && (
             <p className="text-sm text-red-500 mt-2">
               {t(
                 'editFoodEntry.latestVariantNote',
-                'Note: Updating this entry will use the latest available variant details for the food, not the original snapshot.'
+                "Note: The quantity, unit or serving changed, so saving refreshes this entry's nutrition from the food's current details instead of the logged values."
               )}
             </p>
-          ) : (
+          )}
+          {!isFoodFound && (
             <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">
               {t(
                 'editFoodEntry.deletedFoodNote',
@@ -447,6 +511,7 @@ const EditFoodEntryDialog = ({
                     min="0.01"
                     value={quantity}
                     ref={inputRef}
+                    disabled={cookedSectionShown && cookedEnabled}
                     onValueChange={(value) => setQuantity(value ?? 0)}
                   />
                 </div>
@@ -456,63 +521,22 @@ const EditFoodEntryDialog = ({
                     {t('editFoodEntry.unit', 'Unit')}
                   </Label>
                   <div className="flex items-center gap-2">
-                    <Select
+                    <FoodUnitCombobox
+                      id="unit"
+                      food={variantsData ? (foodData ?? null) : null}
+                      variants={variants}
+                      selectedVariant={selectedVariant}
+                      convertibleUnits={convertibleUnits}
                       value={dropdownValue}
-                      onValueChange={handleUnitChange}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {variants.map(
-                          (variant) =>
-                            variant.id && (
-                              <SelectItem key={variant.id} value={variant.id}>
-                                <span className="flex items-center gap-1.5">
-                                  {formatServingLabel(variant)}
-                                  {variant.source === 'ai_estimate' &&
-                                    variant.ai_confidence && (
-                                      <Sparkles
-                                        className={`h-3 w-3 ${AI_PICKER_ICON_TONE_CLASSES[CONFIDENCE_TONES[variant.ai_confidence as AiConfidence]]}`}
-                                        aria-label={getAiEstimateLabel(
-                                          t,
-                                          'editFoodEntry',
-                                          variant.ai_confidence as AiConfidence
-                                        )}
-                                      />
-                                    )}
-                                </span>
-                              </SelectItem>
-                            )
-                        )}
-                        {convertibleUnits.length > 0 && (
-                          <>
-                            <SelectSeparator />
-                            {convertibleUnits.map((u) => {
-                              const compatible = canAutoConvertToUnit(
-                                variants,
-                                selectedVariant,
-                                u
-                              );
-                              return (
-                                <SelectItem key={u} value={u}>
-                                  <span className="flex items-center gap-1.5">
-                                    {u}
-                                    {compatible && (
-                                      <Check className="h-3 w-3 text-green-500" />
-                                    )}
-                                  </span>
-                                </SelectItem>
-                              );
-                            })}
-                          </>
-                        )}
-                        <SelectSeparator />
-                        <SelectItem value="__custom__">
-                          {t('editFoodEntry.customUnit', 'Custom unit...')}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
+                      onSelect={handleUnitChange}
+                      onUnitAdded={(variant) => {
+                        // The food's units are read again; it is picked by id.
+                        cancelConversion();
+                        setSelectedVariantId(variant.id ?? null);
+                        setQuantity(1);
+                      }}
+                      labelPrefix="editFoodEntry"
+                    />
                     {selectedVariant?.source === 'ai_estimate' &&
                       selectedVariant.ai_confidence && (
                         <Sparkles
@@ -543,6 +567,44 @@ const EditFoodEntryDialog = ({
                     </SelectContent>
                   </Select>
                 </div>
+
+                {cookedSectionShown && selectedVariant && (
+                  <div className="col-span-4">
+                    <CookedWeightSection
+                      key={selectedVariant.serving_unit}
+                      unit={selectedVariant.serving_unit}
+                      editingEntry={
+                        entry.cooked_quantity &&
+                        entry.unit === selectedVariant.serving_unit
+                          ? {
+                              quantity: entry.quantity,
+                              cookedQuantity: entry.cooked_quantity,
+                            }
+                          : null
+                      }
+                      caloriesFor={(rawQuantity) =>
+                        ((selectedVariant.calories || 0) * rawQuantity) /
+                        (selectedVariant.serving_size || 1)
+                      }
+                      onChange={handleCookedChange}
+                    />
+                  </div>
+                )}
+
+                {!entry.food_entry_meal_id && (
+                  <div className="col-span-4 space-y-1 max-w-[280px]">
+                    <Label htmlFor="entryDate">
+                      {t('editFoodEntry.date', 'Date')}
+                    </Label>
+                    <Input
+                      id="entryDate"
+                      type="date"
+                      required={!entry.food_entry_meal_id}
+                      value={entryDate}
+                      onChange={(e) => setEntryDate(e.target.value)}
+                    />
+                  </div>
+                )}
 
                 <div className="col-span-4 space-y-1 max-w-[280px]">
                   <div className="flex items-center justify-between">
@@ -610,51 +672,38 @@ const EditFoodEntryDialog = ({
                 </div>
               </div>
 
-              {/* Custom unit name input */}
-              {pendingUnitIsCustom && (
+              {/* Manual factor needed for incompatible standard units */}
+              {pendingUnit && autoConversionFactor === null && (
                 <div className="border rounded-lg p-3 space-y-3 bg-muted/50">
+                  <p className="text-sm text-muted-foreground">
+                    {t('editFoodEntry.manualConversion', {
+                      baseUnit: conversionBaseVariant?.serving_unit,
+                      unit: pendingUnit,
+                      defaultValue: `These units can't be converted automatically — enter how many ${conversionBaseVariant?.serving_unit} are in 1 ${pendingUnit}.`,
+                    })}
+                  </p>
                   <div>
-                    <Label htmlFor="customUnitName">
-                      {t('editFoodEntry.unitName', 'Unit name')}
+                    <Label htmlFor="conversionFactor">
+                      1 {pendingUnit} = ?{' '}
+                      <span>{conversionBaseVariant?.serving_unit}</span>
                     </Label>
                     <Input
-                      id="customUnitName"
-                      type="text"
+                      id="conversionFactor"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
                       placeholder={t(
-                        'editFoodEntry.unitNamePlaceholder',
-                        'e.g. slice, bar, scoop'
+                        'editFoodEntry.numberPlaceholder',
+                        'e.g. 1'
                       )}
-                      value={pendingUnit}
+                      value={conversionFactor}
                       onChange={(e) => {
-                        setPendingUnit(e.target.value);
+                        const val = e.target.value;
+                        setConversionFactor(val === '' ? '' : Number(val));
                         setConversionError('');
                       }}
                     />
                   </div>
-                  {pendingUnit.trim() && (
-                    <div>
-                      <Label htmlFor="conversionFactor">
-                        1 {pendingUnit.trim()} ={' '}
-                        <span>{conversionBaseVariant?.serving_unit}</span>
-                      </Label>
-                      <Input
-                        id="conversionFactor"
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        placeholder={t(
-                          'editFoodEntry.numberPlaceholder',
-                          'e.g. 1'
-                        )}
-                        value={conversionFactor}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setConversionFactor(val === '' ? '' : Number(val));
-                          setConversionError('');
-                        }}
-                      />
-                    </div>
-                  )}
                   {conversionError && (
                     <p className="text-sm text-destructive">
                       {conversionError}
@@ -671,56 +720,6 @@ const EditFoodEntryDialog = ({
                 </div>
               )}
 
-              {/* Manual factor needed for incompatible standard units */}
-              {pendingUnit &&
-                !pendingUnitIsCustom &&
-                autoConversionFactor === null && (
-                  <div className="border rounded-lg p-3 space-y-3 bg-muted/50">
-                    <p className="text-sm text-muted-foreground">
-                      {t('editFoodEntry.manualConversion', {
-                        baseUnit: conversionBaseVariant?.serving_unit,
-                        unit: pendingUnit,
-                        defaultValue: `These units can't be converted automatically — enter how many ${conversionBaseVariant?.serving_unit} are in 1 ${pendingUnit}.`,
-                      })}
-                    </p>
-                    <div>
-                      <Label htmlFor="conversionFactor">
-                        1 {pendingUnit} = ?{' '}
-                        <span>{conversionBaseVariant?.serving_unit}</span>
-                      </Label>
-                      <Input
-                        id="conversionFactor"
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        placeholder={t(
-                          'editFoodEntry.numberPlaceholder',
-                          'e.g. 1'
-                        )}
-                        value={conversionFactor}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setConversionFactor(val === '' ? '' : Number(val));
-                          setConversionError('');
-                        }}
-                      />
-                    </div>
-                    {conversionError && (
-                      <p className="text-sm text-destructive">
-                        {conversionError}
-                      </p>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={cancelConversion}
-                    >
-                      {t('common.cancel', 'Cancel')}
-                    </Button>
-                  </div>
-                )}
-
               {nutrition && customNutrients && (
                 <div className="space-y-4">
                   <NutrientGrid
@@ -730,6 +729,7 @@ const EditFoodEntryDialog = ({
                     energyUnit={energyUnit}
                     convertEnergy={convertEnergy}
                     visibleNutrients={visibleNutrients}
+                    showNetCarbs={showNetCarbs}
                   />
                 </div>
               )}
@@ -780,6 +780,8 @@ const EditFoodEntryDialog = ({
                   type="submit"
                   disabled={
                     createFoodVariantMutation.isPending ||
+                    (!entry.food_entry_meal_id && !entryDate) ||
+                    (cookedSectionShown && cookedEnabled && !cookedResult) ||
                     (isConverting &&
                       (!pendingUnit.trim() ||
                         (autoConversionFactor === null &&

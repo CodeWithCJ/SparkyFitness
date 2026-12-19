@@ -13,6 +13,8 @@ import FormInput from '../components/FormInput';
 import SegmentedControl from '../components/SegmentedControl';
 import WeeklyWeightGoalFields from '../components/WeeklyWeightGoalFields';
 import CalorieCyclingCard from '../components/CalorieCyclingCard';
+import BreastfeedingCard from '../components/BreastfeedingCard';
+import ExerciseMacroSplitFields from '../components/ExerciseMacroSplitFields';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Switch from '../components/ui/Switch';
 import { usePreferences } from '../hooks/usePreferences';
@@ -27,6 +29,7 @@ import type { UserPreferences } from '../types/preferences';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
   ADAPTIVE_TDEE_CLAMP_KCAL,
+  ADAPTIVE_TDEE_GOAL_MIN_DAYS,
   DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
   MAX_CALORIE_SAFETY_FLOOR,
   MAX_GOAL_MODE_PERCENTAGE,
@@ -37,6 +40,8 @@ import {
   isAdaptiveActivitySeparated,
   todayInZone,
   CALORIE_CYCLING_DEFAULT_OFFSETS,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
+  exerciseMacroSplitStatus,
   isCalorieCyclingAvailable,
   parseCalorieCyclingOffsets,
   type CalorieSafetyFloorMode,
@@ -61,6 +66,15 @@ function normalizePreferences(prefs: UserPreferences | undefined) {
     goalModeCalculationMethod: prefs?.goal_mode_calculation_method ?? 'manual',
     adaptiveActivitySeparate: prefs?.adaptive_activity_separate ?? false,
     adjustMacrosWithExercise: prefs?.adjust_macros_with_exercise ?? false,
+    autoUpdateMacrosWithWeighIn:
+      prefs?.auto_update_macros_with_weigh_in ?? false,
+    exerciseMacroSplitMode: prefs?.exercise_macro_split_mode ?? 'goal',
+    exerciseMacroSplit: prefs?.exercise_macro_split ?? [
+      ...DEFAULT_EXERCISE_MACRO_SPLIT,
+    ],
+    breastfeedingMode: prefs?.breastfeeding_mode ?? 'off',
+    breastfeedingBabyBirthDate: prefs?.breastfeeding_baby_birth_date ?? null,
+    breastfeedingKcalOverride: prefs?.breastfeeding_kcal_override ?? null,
     goalModeCustomPercentage: prefs?.goal_mode_custom_percentage ?? 0,
     goalModeWeeklyChangeKg: prefs?.goal_mode_weekly_change_kg ?? 0,
     calorieSafetyFloorMode: prefs?.calorie_safety_floor_mode ?? 'standard',
@@ -265,6 +279,7 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
     date: todayDay,
     enabled:
       adaptiveEarnBackConfigured ||
+      normalized.breastfeedingMode !== 'off' ||
       (calorieCyclingAvailable && normalized.calorieCyclingMode !== 'off'),
   });
 
@@ -499,8 +514,12 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
     adaptiveEarnBackConfigured && (summary?.calorieBalance?.bmr ?? 0) > 0;
   const showPercentage =
     normalized.mode === 'percentage' && !adaptiveEarnBackSuppressed;
+  // The Adaptive calculation method falls back on BMR × activity level in
+  // every mode, so the level has to be reachable whenever that method is used.
   const showActivityLevel =
-    normalized.mode === 'tdee' || normalized.mode === 'adaptive';
+    normalized.mode === 'tdee' ||
+    normalized.mode === 'adaptive' ||
+    normalized.goalModeCalculationMethod === 'adaptive';
   const showNegativeAdjustment = normalized.mode === 'tdee';
 
   const explanation = useMemo(() => {
@@ -508,8 +527,12 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
     const bmr = normalized.includeBmrInNetCalories;
     const pct = normalized.exerciseCaloriePercentage;
 
-    const burned =
-      mode === 'tdee'
+    const burned = adaptiveEarnBackSuppressed
+      ? t('calorieSettings.formulas.burnedAdaptive', {
+          defaultValue:
+            'Shown for reference. Your Adaptive target already includes your activity.',
+        })
+      : mode === 'tdee'
         ? t('calorieSettings.formulas.projectedTotal', {
             defaultValue:
               'Device total calories (BMR + active calories fallback)',
@@ -521,9 +544,21 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
           : t('calorieSettings.formulas.activityOnly', {
               defaultValue: 'Activity only (exercise + steps)',
             });
-    const net = t('calorieSettings.formulas.eatenBurned', {
-      defaultValue: 'Eaten − Burned',
-    });
+    // The separate-activity switch exists only in Dynamic mode.
+    const net =
+      adaptiveEarnBackSuppressed && mode === 'percentage'
+        ? t('calorieSettings.formulas.netAdaptivePercentage', {
+            defaultValue:
+              'Not used for Remaining. To credit today’s activity, choose Dynamic and turn on "Count activity calories separately".',
+          })
+        : adaptiveEarnBackSuppressed
+          ? t('calorieSettings.formulas.netAdaptive', {
+              defaultValue:
+                'Not used for Remaining. Turn on "Count activity calories separately" to credit today’s activity.',
+            })
+          : t('calorieSettings.formulas.eatenBurned', {
+              defaultValue: 'Eaten − Burned',
+            });
 
     let remainingFormula: string;
     let remainingNote: string | null;
@@ -609,10 +644,7 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -744,8 +776,7 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
             <View className="flex-row items-center justify-between gap-3">
               <Text className="flex-1 text-base font-semibold text-text-primary">
                 {t('calorieSettings.adjustMacrosWithExercise', {
-                  defaultValue:
-                    'Adjust percentage macro goals with exercise calories',
+                  defaultValue: 'Adjust macro goals with exercise calories',
                 })}
               </Text>
               <Switch
@@ -756,8 +787,7 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                 accessibilityLabel={t(
                   'calorieSettings.adjustMacrosWithExercise',
                   {
-                    defaultValue:
-                      'Adjust percentage macro goals with exercise calories',
+                    defaultValue: 'Adjust macro goals with exercise calories',
                   }
                 )}
               />
@@ -765,7 +795,56 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
             <Text className="text-sm text-text-secondary mt-1">
               {t('calorieSettings.adjustMacrosWithExerciseHint', {
                 defaultValue:
-                  'Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.',
+                  'Raise your macro targets when exercise adds calories to your day. Follows your exercise earn-back setting. Changes apply from today; earlier days keep their setting.',
+              })}
+            </Text>
+            {normalized.adjustMacrosWithExercise && (
+              <ExerciseMacroSplitFields
+                status={exerciseMacroSplitStatus({
+                  calorie_goal_adjustment_mode: normalized.mode,
+                  exercise_calorie_percentage:
+                    normalized.exerciseCaloriePercentage,
+                  goal_mode_calculation_method:
+                    normalized.goalModeCalculationMethod,
+                  adaptive_activity_separate:
+                    normalized.adaptiveActivitySeparate,
+                })}
+                mode={normalized.exerciseMacroSplitMode}
+                split={normalized.exerciseMacroSplit}
+                onSave={({ mode, split }) =>
+                  mutation.mutate({
+                    exercise_macro_split_mode: mode,
+                    ...(split ? { exercise_macro_split: [...split] } : {}),
+                  })
+                }
+              />
+            )}
+          </View>
+          <View className="mb-4">
+            <View className="flex-row items-center justify-between gap-3">
+              <Text className="flex-1 text-base font-semibold text-text-primary">
+                {t('calorieSettings.autoUpdateMacrosWithWeighIn', {
+                  defaultValue: 'Auto-update g/kg macro goals after weigh-ins',
+                })}
+              </Text>
+              <Switch
+                value={normalized.autoUpdateMacrosWithWeighIn}
+                onValueChange={(value) =>
+                  mutation.mutate({ auto_update_macros_with_weigh_in: value })
+                }
+                accessibilityLabel={t(
+                  'calorieSettings.autoUpdateMacrosWithWeighIn',
+                  {
+                    defaultValue:
+                      'Auto-update g/kg macro goals after weigh-ins',
+                  }
+                )}
+              />
+            </View>
+            <Text className="text-sm text-text-secondary mt-1">
+              {t('calorieSettings.autoUpdateMacrosWithWeighInHint', {
+                defaultValue:
+                  'Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.',
               })}
             </Text>
           </View>
@@ -824,9 +903,21 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                       defaultValue:
                         'Only used for the BMR + active calories fallback when a device total is unavailable.',
                     })
-                  : t('calorieSettings.activityBaseline', {
-                      defaultValue: 'Used as a baseline for TDEE.',
-                    })}
+                  : normalized.mode === 'adaptive'
+                    ? t('calorieSettings.activityBaseline', {
+                        defaultValue: 'Used as a baseline for TDEE.',
+                      })
+                    : activitySeparated
+                      ? t('calorieSettings.adaptiveFallbackActivitySeparated', {
+                          defaultValue:
+                            'Until Adaptive has {{days}} days of food logs, your baseline is BMR × this level, before Goal Mode is applied. Describe your activity outside the steps and workouts that are counted separately.',
+                          days: ADAPTIVE_TDEE_GOAL_MIN_DAYS,
+                        })
+                      : t('calorieSettings.adaptiveFallbackActivityLevel', {
+                          defaultValue:
+                            'Until Adaptive has {{days}} days of food logs, your baseline is BMR × this level, before Goal Mode is applied, and your workouts are not added on top. Pick a level that includes your workouts.',
+                          days: ADAPTIVE_TDEE_GOAL_MIN_DAYS,
+                        })}
               </Text>
               {normalized.mode === 'adaptive' && (
                 <Text className="text-text-secondary text-sm mt-3">
@@ -1075,6 +1166,21 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
             firstDayOfWeek={normalized.firstDayOfWeek}
             todayWeekday={todayWeekday}
             energyUnit={normalized.energyUnit}
+          />
+        </Animated.View>
+
+        <Animated.View
+          className="bg-surface rounded-xl p-4 mb-4 shadow-sm"
+          layout={optionsLayout}
+        >
+          <BreastfeedingCard
+            mode={normalized.breastfeedingMode}
+            birthDate={normalized.breastfeedingBabyBirthDate}
+            overrideKcal={normalized.breastfeedingKcalOverride}
+            today={summary?.breastfeeding}
+            todayDay={todayDay}
+            energyUnit={normalized.energyUnit}
+            onSave={(data) => mutation.mutate(data)}
           />
         </Animated.View>
 

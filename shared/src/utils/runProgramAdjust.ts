@@ -8,8 +8,8 @@ import {
 } from './runIntervals.ts';
 
 /**
- * Changes to a person's run program that keep it safe: only workouts not yet
- * done are touched, running time can come down a lot but only go up a little
+ * Changes to a person's run program that keep it safe: only workouts from the
+ * current place on are touched, running time can come down a lot but only go up a little
  * at a time, and every change says what it did. Pure, so the REST route, the
  * AI tool and tests share one set of rules.
  */
@@ -56,19 +56,44 @@ function scaleDistanceStep(
       Math.max(roundTo10(was * (1 - MAX_EASE_PERCENT / 100)), meters)
     );
   }
+  if (factor < 1 && step.meters) meters = Math.min(meters, step.meters);
   if (meters === step.meters) return step;
+  const seconds = Math.max(
+    5,
+    Math.round(
+      step.meters
+        ? (step.seconds * meters) / step.meters
+        : meters * EXPECTED_SECONDS_PER_METER
+    )
+  );
   return {
     ...step,
     meters,
-    seconds: Math.max(
-      5,
-      Math.round(
-        step.meters
-          ? (step.seconds * meters) / step.meters
-          : meters * EXPECTED_SECONDS_PER_METER
-      )
-    ),
+    // Easing never lengthens the expected time, even for a very short one.
+    seconds: factor < 1 ? Math.min(seconds, step.seconds) : seconds,
   };
+}
+
+/**
+ * Whether easing a workout's running by `percent` (negative) would shorten at
+ * least one work step; `adjustRunning` never lengthens a step, so a workout of
+ * only very short steps would come back unchanged.
+ */
+export function canEaseWorkout(
+  workout: ProgramWorkout,
+  percent: number
+): boolean {
+  const factor = 1 + percent / 100;
+  return workout.plan.steps.some((step) => {
+    if (step.kind !== 'work') return false;
+    if (isDistanceStep(step)) {
+      const meters = step.meters ?? 0;
+      return Math.max(MIN_STEP_METERS, roundTo10(meters * factor)) < meters;
+    }
+    return (
+      Math.max(MIN_RUN_SECONDS, roundTo5(step.seconds * factor)) < step.seconds
+    );
+  });
 }
 
 /** Index of the first workout of `week` (0-based), or -1. */
@@ -107,7 +132,8 @@ export function moveTo(state: ProgramState, index: number): AdjustResult {
  * Makes the running in the next `count` workouts shorter (negative `percent`)
  * or a little longer (positive), leaving the walking, warm-up and cool-down.
  * A distance step changes its distance by the same rules as a timed step's
- * time. Workouts already done are never changed.
+ * time. Workouts before the current place are never changed; after the place
+ * was moved back, the window can include workouts already done.
  *
  * With `baseline` (the program as first written), running time in a step can
  * never end up more than 30% under or 10% over the original, however many
@@ -168,6 +194,8 @@ export function adjustRunning(
           Math.max(roundTo5(was * (1 - MAX_EASE_PERCENT / 100)), seconds)
         );
       }
+      // Easing never lengthens a step, however short it already is.
+      if (percent < 0) seconds = Math.min(seconds, step.seconds);
       if (seconds !== step.seconds) changed = true;
       return { ...step, seconds };
     });

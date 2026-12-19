@@ -175,6 +175,11 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
     mealChoiceValue(presetItem?.meal)
   );
   const [askFirst, setAskFirst] = useState(false);
+  const [allowAmountAdjustment, setAllowAmountAdjustment] = useState(false);
+  const [allowCustomTimestamp, setAllowCustomTimestamp] = useState(false);
+  const [advancedExpanded, setAdvancedExpanded] = useState(false);
+  const [tapToLog, setTapToLog] = useState(false);
+  const [presetAmountsText, setPresetAmountsText] = useState('');
   const [busy, setBusy] = useState(false);
   // True while the phone is waiting to touch a tag (Android shows no sheet).
   const [waitingForTag, setWaitingForTag] = useState(false);
@@ -190,6 +195,17 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
     setSeededId(existing.id);
     setLabel(existing.label);
     setAskFirst(existing.ask_before_running);
+    const hasSavedPresets =
+      Array.isArray(existing.preset_amounts) &&
+      existing.preset_amounts.length > 0;
+    const hasTapToLog = Boolean(existing.tap_to_log);
+    setAllowAmountAdjustment(Boolean(existing.allow_amount_adjustment));
+    setAllowCustomTimestamp(Boolean(existing.allow_custom_timestamp));
+    setAdvancedExpanded(hasSavedPresets || hasTapToLog);
+    setTapToLog(hasTapToLog);
+    setPresetAmountsText(
+      hasSavedPresets ? existing.preset_amounts!.join('; ') : ''
+    );
     const action = existing.action;
     switch (action.type) {
       case 'water':
@@ -427,6 +443,40 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
       showError(problem);
       return;
     }
+    let normalizedPresets: number[] | null = null;
+    const effectiveTapToLog = advancedExpanded && tapToLog;
+    if (advancedExpanded) {
+      const rawPresetParts = presetAmountsText
+        .split(/[;\r?\n]+/)
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+
+      if (rawPresetParts.length > 0) {
+        if (rawPresetParts.length > 8) {
+          showError(
+            t('actionTags.form.tooManyPresets', {
+              defaultValue: 'Enter up to 8 preset amounts',
+            })
+          );
+          return;
+        }
+        const parsedPresetAmounts: number[] = [];
+        for (const part of rawPresetParts) {
+          const num = parseDecimalInput(part);
+          if (!Number.isFinite(num) || num <= 0 || num > 10000) {
+            showError(
+              t('actionTags.form.invalidPresetAmount', {
+                defaultValue:
+                  'Each preset amount must be a valid number greater than 0 and at most 10000',
+              })
+            );
+            return;
+          }
+          parsedPresetAmounts.push(num);
+        }
+        normalizedPresets = parsedPresetAmounts;
+      }
+    }
     const action = buildAction();
     if (!action) return;
     setBusy(true);
@@ -438,6 +488,11 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
             label: effectiveLabel.trim(),
             action,
             ask_before_running: askFirst,
+            allow_amount_adjustment: allowAmountAdjustment,
+            allow_custom_timestamp:
+              kind === 'water' ? false : allowCustomTimestamp,
+            tap_to_log: effectiveTapToLog,
+            preset_amounts: normalizedPresets,
           },
         });
       } else {
@@ -446,6 +501,11 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
           label: effectiveLabel.trim(),
           action,
           ask_before_running: askFirst,
+          allow_amount_adjustment: allowAmountAdjustment,
+          allow_custom_timestamp:
+            kind === 'water' ? false : allowCustomTimestamp,
+          tap_to_log: effectiveTapToLog,
+          preset_amounts: normalizedPresets,
         };
         // Check against the server's own rules before writing, so a sticker is
         // never written for a tag the server would then refuse.
@@ -550,10 +610,7 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
   });
 
   const container = (children: React.ReactNode) => (
-    <View
-      className="flex-1 bg-background"
-      style={!usesNativeHeader ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {children}
     </View>
@@ -792,6 +849,119 @@ const ActionTagFormScreen: React.FC<ActionTagFormScreenProps> = ({
               'Shows a Log or Cancel prompt on every tap instead of logging at once.',
           })}
         </Text>
+
+        <View className="flex-row justify-between items-center mt-6">
+          <Text className="text-sm text-text-primary flex-shrink pr-3">
+            {t('actionTags.form.allowAmountAdjustment', {
+              defaultValue: 'Allow amount adjustment on scan',
+            })}
+          </Text>
+          <Switch
+            accessibilityLabel={t('actionTags.form.allowAmountAdjustment', {
+              defaultValue: 'Allow amount adjustment on scan',
+            })}
+            value={allowAmountAdjustment}
+            onValueChange={(next) => {
+              setAllowAmountAdjustment(next);
+              if (!next) {
+                setAdvancedExpanded(false);
+                setTapToLog(false);
+              }
+            }}
+          />
+        </View>
+        <Text className="text-text-secondary text-sm mt-2">
+          {t('actionTags.form.allowAmountAdjustmentHint', {
+            defaultValue:
+              'Opens a confirmation picker on scan so you can adjust the amount or pick a preset.',
+          })}
+        </Text>
+
+        {kind !== 'water' ? (
+          <>
+            <View className="flex-row justify-between items-center mt-6">
+              <Text className="text-sm text-text-primary flex-shrink pr-3">
+                {t('actionTags.form.allowCustomTimestamp', {
+                  defaultValue: 'Allow custom time on scan',
+                })}
+              </Text>
+              <Switch
+                accessibilityLabel={t('actionTags.form.allowCustomTimestamp', {
+                  defaultValue: 'Allow custom time on scan',
+                })}
+                value={allowCustomTimestamp}
+                onValueChange={setAllowCustomTimestamp}
+              />
+            </View>
+            <Text className="text-text-secondary text-sm mt-2">
+              {t('actionTags.form.allowCustomTimestampHint', {
+                defaultValue:
+                  'Opens the confirmation picker on scan with a time field instead of logging at the current time.',
+              })}
+            </Text>
+          </>
+        ) : null}
+
+        {allowAmountAdjustment || advancedExpanded ? (
+          <>
+            <View className="flex-row justify-between items-center mt-6">
+              <Text className="text-sm text-text-primary flex-shrink pr-3">
+                {t('actionTags.form.advancedMode', {
+                  defaultValue: 'Custom presets & tap-to-log',
+                })}
+              </Text>
+              <Switch
+                accessibilityLabel={t('actionTags.form.advancedMode', {
+                  defaultValue: 'Custom presets & tap-to-log',
+                })}
+                value={advancedExpanded}
+                onValueChange={(next) => {
+                  setAdvancedExpanded(next);
+                  if (!next) {
+                    setTapToLog(false);
+                  }
+                }}
+              />
+            </View>
+            <Text className="text-text-secondary text-sm mt-2">
+              {t('actionTags.form.advancedModeHint', {
+                defaultValue:
+                  'Override the default quick-pick amounts, or log immediately when tapping a preset.',
+              })}
+            </Text>
+
+            {advancedExpanded ? (
+              <View className="mt-3">
+                <Text className="text-xs font-semibold text-text-secondary mb-1.5">
+                  {t('actionTags.form.presetAmountsLabel', {
+                    defaultValue:
+                      'Preset amounts (ml for drinks, or item units)',
+                  })}
+                </Text>
+                <FormInput
+                  value={presetAmountsText}
+                  onChangeText={setPresetAmountsText}
+                  placeholder="250; 500; 750"
+                  keyboardType="numbers-and-punctuation"
+                />
+                <View className="flex-row justify-between items-center mt-4">
+                  <Text className="text-sm text-text-primary flex-shrink pr-3">
+                    {t('actionTags.form.tapToLog', {
+                      defaultValue: 'Tap amount to log immediately',
+                    })}
+                  </Text>
+                  <Switch
+                    accessibilityLabel={t('actionTags.form.tapToLog', {
+                      defaultValue: 'Tap amount to log immediately',
+                    })}
+                    value={tapToLog}
+                    onValueChange={setTapToLog}
+                  />
+                </View>
+              </View>
+            ) : null}
+          </>
+        ) : null}
 
         {needsWrite ? (
           <Text className="text-text-secondary text-sm mt-6">

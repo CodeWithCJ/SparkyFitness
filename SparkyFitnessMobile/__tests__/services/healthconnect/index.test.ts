@@ -30,6 +30,7 @@ import {
   requestPermission,
   getGrantedPermissions,
   readRecords,
+  getChanges,
   aggregateRecord,
   aggregateGroupByDuration,
   aggregateGroupByPeriod,
@@ -90,6 +91,7 @@ const mockInitialize = initialize as jest.Mock;
 const mockRequestPermission = requestPermission as jest.Mock;
 const mockGetGrantedPermissions = getGrantedPermissions as jest.Mock;
 const mockReadRecords = readRecords as jest.Mock;
+const mockGetChanges = getChanges as jest.Mock;
 const mockAggregateRecord = aggregateRecord as jest.Mock;
 const mockAggregateGroupByDuration = aggregateGroupByDuration as jest.Mock;
 const mockAggregateGroupByPeriod = aggregateGroupByPeriod as jest.Mock;
@@ -479,6 +481,43 @@ describe('readHealthRecords', () => {
     );
 
     expect(result).toEqual([]);
+  });
+
+  test('reads Hydration and appends deletions reported by getChanges', async () => {
+    mockReadRecords.mockResolvedValueOnce({
+      records: [
+        {
+          metadata: { id: 'hc-water-1' },
+          volume: { inLiters: 0.5 },
+          startTime: '2024-01-15T10:00:00.000Z',
+        },
+      ],
+    });
+
+    mockGetChanges.mockResolvedValueOnce({
+      upsertionChanges: [],
+      deletionChanges: [{ recordId: 'hc-water-del-1' }],
+      nextChangesToken: 'new-hc-token-789',
+      hasMore: false,
+      changesTokenExpired: false,
+    });
+
+    const result = await readHealthRecordsDetailed(
+      'Hydration',
+      new Date('2024-01-15T00:00:00Z'),
+      new Date('2024-01-15T23:59:59Z')
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.records).toHaveLength(2);
+    expect(result.records[0]).toMatchObject({
+      metadata: { id: 'hc-water-1' },
+      volume: { inLiters: 0.5 },
+    });
+    expect(result.records[1]).toEqual({
+      deleted: true,
+      source_id: 'hc-water-del-1',
+    });
   });
 
   test('does not call native readRecords when the requested window is invalid', async () => {
@@ -2928,6 +2967,78 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     await enrichAndUpload([s1], createTelemetryRunContext());
 
     expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+  });
+
+  test('a session cached without its route is read again once Health Connect hands the route over (#3616)', async () => {
+    // Cached while its route still needed consent (or after a remembered
+    // refusal), with heart rate, so it was marked collected. Granting route
+    // access later does not change the record, so it must not stay cached.
+    const waiting = {
+      ...session('s1', '2024-01-10T10:00:00.000Z'),
+      exerciseRoute: { type: 'CONSENT_REQUIRED', route: [] },
+    };
+    mockReadRecords.mockImplementation((type: string) =>
+      Promise.resolve(
+        type === 'HeartRate'
+          ? {
+              records: [
+                {
+                  samples: [
+                    { time: '2024-01-10T10:05:00.000Z', beatsPerMinute: 100 },
+                    { time: '2024-01-10T10:50:00.000Z', beatsPerMinute: 134 },
+                  ],
+                },
+              ],
+            }
+          : { records: [] }
+      )
+    );
+    await enrichAndUpload(
+      [waiting],
+      createTelemetryRunContext({ interactive: false })
+    );
+    // A background run never caches; a foreground one with a remembered
+    // refusal does, which is the state this test needs.
+    await markEnrichedSessions([sessionCacheKey(waiting)]);
+    expect(await hasEnrichedSession(sessionCacheKey(waiting))).toBe(true);
+
+    const granted = {
+      ...waiting,
+      exerciseRoute: {
+        type: 'DATA',
+        route: [
+          {
+            time: '2024-01-10T10:05:00.000Z',
+            latitude: 51.5,
+            longitude: -0.12,
+          },
+          {
+            time: '2024-01-10T10:06:00.000Z',
+            latitude: 51.51,
+            longitude: -0.12,
+          },
+        ],
+      },
+    };
+    expect(await hasEnrichedSession(sessionCacheKey(granted))).toBe(false);
+
+    const [enriched] = (await enrichAndUpload(
+      [granted],
+      createTelemetryRunContext()
+    )) as { gps_points?: unknown[] }[];
+    expect(enriched.gps_points).toHaveLength(2);
+    expect(await hasEnrichedSession(sessionCacheKey(granted))).toBe(true);
+  });
+
+  test('a session without route data keeps the key it was cached under', () => {
+    const plain = session('s1', '2024-01-10T10:00:00.000Z');
+    const noData = { ...plain, exerciseRoute: { type: 'NO_DATA', route: [] } };
+    const consent = {
+      ...plain,
+      exerciseRoute: { type: 'CONSENT_REQUIRED', route: [] },
+    };
+    expect(sessionCacheKey(noData)).toBe(sessionCacheKey(plain));
+    expect(sessionCacheKey(consent)).toBe(sessionCacheKey(plain));
   });
 
   test('a recent session (<24h) that had nothing beyond its summary is NOT cached yet (#2300)', async () => {

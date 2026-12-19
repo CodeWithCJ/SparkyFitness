@@ -6,62 +6,87 @@ import {
   CalendarHeart,
   Dumbbell,
   FlaskConical,
+  NotebookPen,
   Pill,
+  Syringe,
   Target,
+  Trophy,
   Utensils,
 } from 'lucide-react';
 import {
   WEB_HIDEABLE_TAB_IDS,
+  filterByFeature,
+  type ChoiceFeatureKey,
+  type FeatureKey,
   type SharedCycleSettings,
   type WebHideableTabId,
 } from '@workspace/shared';
 
 /**
  * The owner's module tabs between Diary and Settings, in bar order. Each one
- * the person can hide (Settings > Tabs) is a WEB_HIDEABLE_TAB_IDS id; cycle
- * shows only while `cycle_settings.enabled`. `inPlusMenu` says whether the
- * narrow-screen + menu lists it (Reports is in the bottom bar instead).
+ * the person can hide (Settings > Tabs) is a WEB_HIDEABLE_TAB_IDS id. A tab
+ * that belongs to an optional feature names it in `feature` and shows only
+ * while that feature is on (Settings > Features). `inPlusMenu` says whether
+ * the narrow-screen + menu lists it (Reports is in the bottom bar instead).
  */
 interface ModuleTabDefinition {
   id: WebHideableTabId | 'cycle';
   path: string;
   inPlusMenu: boolean;
+  feature?: FeatureKey;
 }
 
 const MODULE_TABS: readonly ModuleTabDefinition[] = [
+  { id: 'journal', path: '/journal', inPlusMenu: true },
   { id: 'checkin', path: '/checkin', inPlusMenu: true },
-  { id: 'cycle', path: '/cycle', inPlusMenu: true },
-  { id: 'medications', path: '/medications', inPlusMenu: true },
-  { id: 'labs', path: '/labs', inPlusMenu: true },
+  { id: 'cycle', path: '/cycle', inPlusMenu: true, feature: 'cycle' },
+  {
+    id: 'medications',
+    path: '/medications',
+    inPlusMenu: true,
+    feature: 'medications',
+  },
+  { id: 'labs', path: '/labs', inPlusMenu: true, feature: 'labResults' },
+  {
+    id: 'immunizations',
+    path: '/immunizations',
+    inPlusMenu: true,
+    feature: 'immunizations',
+  },
   { id: 'reports', path: '/reports', inPlusMenu: false },
   { id: 'foods', path: '/foods', inPlusMenu: true },
   { id: 'exercises', path: '/exercises', inPlusMenu: true },
   { id: 'goals', path: '/goals', inPlusMenu: true },
+  { id: 'challenges', path: '/challenges', inPlusMenu: true },
 ];
 
 const TAB_ICONS: Record<WebHideableTabId, LucideIcon> = {
+  journal: NotebookPen,
   checkin: Activity,
   medications: Pill,
   labs: FlaskConical,
+  immunizations: Syringe,
   reports: BarChart3,
   foods: Utensils,
   exercises: Dumbbell,
   goals: Target,
+  challenges: Trophy,
 };
 
-type CycleTabSettings = Pick<
-  SharedCycleSettings,
-  'enabled' | 'mode' | 'discreet_mode'
->;
+type CycleTabSettings = Pick<SharedCycleSettings, 'mode' | 'discreet_mode'>;
 
 export function webTabLabel(t: TFunction, id: WebHideableTabId): string {
   switch (id) {
+    case 'journal':
+      return t('nav.journal', 'Journal');
     case 'checkin':
       return t('nav.checkin', 'Check-In');
     case 'medications':
       return t('nav.medications', 'Medications');
     case 'labs':
       return t('nav.labs', 'Lab results');
+    case 'immunizations':
+      return t('nav.immunizations', 'Immunizations');
     case 'reports':
       return t('nav.reports', 'Reports');
     case 'foods':
@@ -70,11 +95,51 @@ export function webTabLabel(t: TFunction, id: WebHideableTabId): string {
       return t('exercise.title', 'Exercises');
     case 'goals':
       return t('nav.goals', 'Goals');
+    case 'challenges':
+      return t('nav.challenges', 'Challenges');
   }
 }
 
 export function webTabIcon(id: WebHideableTabId): LucideIcon {
   return TAB_ICONS[id];
+}
+
+/** A feature switched per platform, named like its tab where it has one. */
+export function choiceFeatureLabel(
+  t: TFunction,
+  feature: ChoiceFeatureKey
+): string {
+  switch (feature) {
+    case 'medications':
+      return webTabLabel(t, 'medications');
+    case 'labResults':
+      return webTabLabel(t, 'labs');
+    case 'immunizations':
+      return webTabLabel(t, 'immunizations');
+    case 'bloodPressure':
+      return t('checkIn.tabs.bloodPressure', 'Blood pressure');
+    case 'oralCare':
+      // No tab of its own: it lives on Check-In and Reports.
+      return t('oralCare.title', 'Oral care');
+    case 'fasting':
+      // Its Check-In tab is shared with mood, so it is named like its report.
+      return t('reports.fasting.insightsTab', 'Fasting');
+    case 'symptoms':
+      // No module tab: named like its Check-In tab and its Reports pill.
+      return t('checkIn.tabs.symptoms', 'Symptoms');
+    case 'mindfulness':
+      // No module tab: named like its Check-In tab, its only place.
+      return t('checkIn.tabs.mindfulness', 'Mindfulness');
+    case 'aiCoaches':
+      return t('coaches.settings.title', 'Coaches');
+    case 'nutriScore':
+      return t('settings.features.nutriScore.title', 'Nutri-Score');
+  }
+}
+
+/** The optional feature a tab belongs to, if any (Settings > Features). */
+export function webTabFeature(id: WebHideableTabId): FeatureKey | undefined {
+  return MODULE_TABS.find((tab) => tab.id === id)?.feature;
 }
 
 /** Discreet mode names cycle Wellness, so a shared screen never says Cycle. */
@@ -101,28 +166,36 @@ export interface VisibleModuleTab {
   inPlusMenu: boolean;
 }
 
-/** The module tabs to show the owner: cycle while it is on, the rest unless hidden. */
+/**
+ * The module tabs to show the owner: those whose feature is on, challenges
+ * while the admin switch is on, less the ones they hid. Cycle's label and
+ * icon follow its settings (discreet mode).
+ */
 export function visibleModuleTabs(
   t: TFunction,
   hidden: ReadonlySet<WebHideableTabId>,
-  cycleSettings: CycleTabSettings | null | undefined
+  isFeatureOn: (key: FeatureKey) => boolean,
+  cycleSettings: CycleTabSettings | null | undefined,
+  challengesAvailable = false
 ): VisibleModuleTab[] {
-  return MODULE_TABS.flatMap((tab): VisibleModuleTab[] => {
-    if (tab.id === 'cycle') {
-      if (!cycleSettings?.enabled) return [];
+  return filterByFeature(MODULE_TABS, isFeatureOn).flatMap(
+    (tab): VisibleModuleTab[] => {
+      if (tab.id === 'challenges' && !challengesAvailable) return [];
+      if (tab.id === 'cycle') {
+        return [
+          {
+            ...tab,
+            label: cycleTabLabel(t, cycleSettings),
+            icon: cycleTabIcon(cycleSettings),
+          },
+        ];
+      }
+      if (hidden.has(tab.id)) return [];
       return [
-        {
-          ...tab,
-          label: cycleTabLabel(t, cycleSettings),
-          icon: cycleTabIcon(cycleSettings),
-        },
+        { ...tab, label: webTabLabel(t, tab.id), icon: webTabIcon(tab.id) },
       ];
     }
-    if (hidden.has(tab.id)) return [];
-    return [
-      { ...tab, label: webTabLabel(t, tab.id), icon: webTabIcon(tab.id) },
-    ];
-  });
+  );
 }
 
 /**

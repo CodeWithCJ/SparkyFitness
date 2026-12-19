@@ -35,6 +35,7 @@ export interface MealPlanNutritionTotals {
   protein: number;
   carbs: number;
   fat: number;
+  fiber: number;
 }
 
 export function calculateMealPlanDayNutrition(
@@ -56,9 +57,10 @@ export function calculateMealPlanDayNutrition(
         protein: totals.protein + assignment.nutrition.protein * scale,
         carbs: totals.carbs + assignment.nutrition.carbs * scale,
         fat: totals.fat + assignment.nutrition.fat * scale,
+        fiber: totals.fiber + (assignment.nutrition.fiber ?? 0) * scale,
       };
     },
-    { calories: 0, protein: 0, carbs: 0, fat: 0 }
+    { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }
   );
 }
 

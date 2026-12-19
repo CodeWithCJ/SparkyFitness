@@ -262,6 +262,34 @@ it('always cards deletes, preserves ordinary writes, and denies unknown tools', 
     'user-approval'
   );
 });
+it('cards merge_exercises but not update_exercise', () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_exercise', {
+      action: 'merge_exercises',
+    })
+  ).toBe(true);
+  expect(
+    isDestructiveToolCall('sparky_manage_exercise', {
+      action: 'update_exercise',
+    })
+  ).toBe(false);
+});
+it('cards merge_foods but not the read-only duplicate and frequency lists', () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_food', { action: 'merge_foods' })
+  ).toBe(true);
+  expect(
+    isDestructiveToolCall('sparky_manage_food', {
+      action: 'find_duplicate_foods',
+    })
+  ).toBe(false);
+  expect(
+    isDestructiveToolCall('sparky_manage_food', {
+      action: 'list_frequent_foods',
+    })
+  ).toBe(false);
+});
+
 it('removes hosted web search after outside results and resets on a new turn', () => {
   const gate = createChatApprovalGate([]);
   expect(
@@ -316,6 +344,110 @@ it.each([
   expect(isDestructiveToolCall(name, input)).toBe(false);
 });
 
+it.each([
+  [
+    {
+      action: 'update_food_variant',
+      food_id: 'f',
+      update_existing_entries: true,
+    },
+    true,
+  ],
+  [
+    {
+      action: 'update_food_variant',
+      food_id: 'f',
+      update_existing_entries: 'false',
+    },
+    true,
+  ],
+  [
+    { update_food_variant: { food_id: 'f', update_existing_entries: true } },
+    true,
+  ],
+  [{ action: 'update_food_variant', food_id: 'f', calories: 100 }, false],
+  [
+    {
+      action: 'update_food_variant',
+      food_id: 'f',
+      update_existing_entries: false,
+    },
+    false,
+  ],
+  [
+    {
+      update_food_variant: { food_id: 'f', update_existing_entries: true },
+      update_entry: { entry_id: 'e', quantity: 1 },
+    },
+    true,
+  ],
+  [
+    {
+      update_entry: {
+        action: 'update_food_variant',
+        food_id: 'f',
+        update_existing_entries: true,
+      },
+    },
+    true,
+  ],
+  [
+    { update_food_variant: { food_id: 'f' }, update_existing_entries: '0' },
+    true,
+  ],
+  [{ action: 'update_food_variant', update_existing_entries: null }, false],
+  [
+    {
+      action: 'search_food',
+      update_entry: {
+        update_food_variant: { food_id: 'f', update_existing_entries: true },
+      },
+    },
+    true,
+  ],
+])(
+  'cards update_food_variant only when it rewrites entries: %j',
+  (input, expected) => {
+    expect(isDestructiveToolCall('sparky_manage_food', input)).toBe(expected);
+  }
+);
+
+it("uses a wrapper's own action like the executor does", () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_food', {
+      action: 'search_food',
+      update_entry: { action: 'set_food_notes', food_id: 'f', notes: '' },
+    })
+  ).toBe(true);
+});
+
+it('cards a wrapper whose own action is empty, since the executor infers one', () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_food', {
+      update_entry: { action: null, entry_id: 'e' },
+    })
+  ).toBe(true);
+});
+
+it('cards food input nested too deep to inspect', () => {
+  let deep: Record<string, unknown> = { food_id: 'f' };
+  for (let i = 0; i < 40; i++) deep = { x: deep };
+  expect(
+    isDestructiveToolCall('sparky_manage_food', {
+      action: 'search_food',
+      deep,
+    })
+  ).toBe(true);
+});
+
+it('cards a wrapper whose own action is destructive', () => {
+  expect(
+    isDestructiveToolCall('sparky_manage_food', {
+      update_entry: { action: 'delete_food', food_id: 'f' },
+    })
+  ).toBe(true);
+});
+
 it('cards a nested delete mode', () => {
   expect(
     isDestructiveToolCall('sparky_manage_food', {
@@ -339,4 +471,80 @@ it('does not let nested data replace a destructive outer action', () => {
       custom_fields: { notes: 'keep' },
     })
   ).toBe(true);
+});
+
+describe('update_food wrappers', () => {
+  // Not lifted like the other wrappers: a second wrapper could then supply
+  // an empty action, and the executor would read the bare food_id as a
+  // delete. A wrapped rename gets a card like any call without an action.
+  it('cards a wrapped rename like a call without an action', () => {
+    expect(
+      isDestructiveToolCall('sparky_manage_food', {
+        update_food: { food_id: 'id', new_name: 'New' },
+      })
+    ).toBe(true);
+  });
+
+  it('cards a wrapped rename next to a wrapper with an empty action', () => {
+    expect(
+      isDestructiveToolCall('sparky_manage_food', {
+        update_food: { food_id: 'id' },
+        copy_from_yesterday: { action: null },
+      })
+    ).toBe(true);
+  });
+
+  it('still cards a delete wrapped as update_food', () => {
+    expect(
+      isDestructiveToolCall('sparky_manage_food', {
+        update_food: { action: 'delete_food', food_id: 'id' },
+      })
+    ).toBe(true);
+  });
+
+  it('requires outside approval when a read action wraps a write action', () => {
+    expect(
+      needsOutsideApproval('sparky_manage_food', {
+        action: 'search_food',
+        update_entry: { action: 'set_food_notes', food_id: 'f', notes: 'x' },
+      })
+    ).toBe(true);
+  });
+
+  it('treats web_search results as outside content', () => {
+    expect(
+      outsideResultSeen([
+        { role: 'user', content: 'Look up nutrition' },
+        {
+          role: 'assistant',
+          parts: [{ type: 'tool-web_search', output: { results: [] } }],
+        },
+      ])
+    ).toBe(true);
+  });
+
+  it('asks before a goal direction reset, not before other direction edits', () => {
+    const reset = {
+      action: 'set_goals',
+      goal_directions: { calories: 'default', protein: 'minimum' },
+    };
+    expect(isDestructiveToolCall('sparky_manage_goals', reset)).toBe(true);
+    // A wrapper the handler lifts still gets the card.
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', { set_goals: reset })
+    ).toBe(true);
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', {
+        action: 'set_goals',
+        calories: 1900,
+        goal_directions: {
+          calories: 'maximum',
+          carbs: { direction: 'target', min: 180, max: 220 },
+        },
+      })
+    ).toBe(false);
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', { action: 'get_goals' })
+    ).toBe(false);
+  });
 });

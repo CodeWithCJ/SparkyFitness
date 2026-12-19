@@ -156,6 +156,99 @@ describe('percentage macro exercise earn-back', () => {
     });
   });
 
+  describe('custom split (#1955)', () => {
+    const gramGoal = {
+      ...baseGoal,
+      protein: 150,
+      carbs: 250,
+      fat: 70,
+      protein_percentage: null,
+      carbs_percentage: null,
+      fat_percentage: null,
+    };
+    const custom = {
+      ...basePreferences,
+      calorie_goal_adjustment_mode: 'percentage',
+      exercise_calorie_percentage: 50,
+      exercise_macro_split_mode: 'custom',
+      exercise_macro_split: [0, 100, 0],
+    };
+
+    beforeEach(() => {
+      vi.mocked(goalRepository.getMostRecentGoalBeforeDate).mockResolvedValue({
+        ...gramGoal,
+      });
+      vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue(
+        custom
+      );
+      vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
+        new Map([[date, 400]])
+      );
+    });
+
+    it('moves gram goals and reports the added grams', async () => {
+      expect((await goalsFor())[date]).toMatchObject({
+        protein: 150,
+        carbs: 300,
+        fat: 70,
+        exercise_macro_added: { protein: 0, carbs: 50, fat: 0 },
+      });
+    });
+
+    it('keeps the base goal without activity', async () => {
+      vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(new Map());
+      const goals = (await goalsFor())[date];
+      expect(goals).toMatchObject({ protein: 150, carbs: 250, fat: 70 });
+      expect(goals).not.toHaveProperty('exercise_macro_added');
+    });
+
+    it('adds the split on top of g/kg goals too', async () => {
+      vi.mocked(goalRepository.getMostRecentGoalBeforeDate).mockResolvedValue({
+        ...gramGoal,
+        protein_g_per_kg: 2,
+        macro_reference_weight_kg: 80,
+      });
+      expect((await goalsFor())[date]).toMatchObject({
+        protein: 160,
+        carbs: 300,
+      });
+    });
+
+    it("leaves a past day recorded with 'goal' unchanged", async () => {
+      vi.mocked(
+        calorieRuleHistoryRepository.getCalorieRuleHistory
+      ).mockResolvedValue([
+        {
+          ...CALORIE_RULE_DEFAULTS,
+          effective_date: '-infinity',
+          adjust_macros_with_exercise: true,
+        },
+        {
+          ...CALORIE_RULE_DEFAULTS,
+          effective_date: '2026-10-21',
+          adjust_macros_with_exercise: true,
+          exercise_macro_split_mode: 'custom',
+          calorie_goal_adjustment_mode: 'percentage',
+          exercise_calorie_percentage: 50,
+        },
+      ]);
+      vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
+        new Map([
+          [date, 400],
+          ['2026-10-21', 400],
+        ])
+      );
+      const goals = await goalService.getUserGoalsForRange(
+        'user-1',
+        date,
+        '2026-10-21',
+        true
+      );
+      expect(goals[date]).toMatchObject({ carbs: 250 });
+      expect(goals['2026-10-21']).toMatchObject({ carbs: 300 });
+    });
+  });
+
   it('keeps the existing fiber allocation and fiber target', async () => {
     vi.mocked(goalRepository.getMostRecentGoalBeforeDate).mockResolvedValue({
       ...baseGoal,

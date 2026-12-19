@@ -26,8 +26,8 @@ import {
   ownershipFilterHeaderMenu,
 } from '../utils/shareStatus';
 import ShareStatusBadge from '../components/ShareStatusBadge';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { usePickWorkoutProgramFile } from '../hooks/useWorkoutProgramSharing';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { WorkoutPreset } from '../types/workoutPresets';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -40,7 +40,6 @@ const WorkoutPresetsLibraryScreen: React.FC<
 > = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const [accentColor, textSecondary] = useCSSVariable([
     '--color-accent-primary',
@@ -55,7 +54,10 @@ const WorkoutPresetsLibraryScreen: React.FC<
     (s) => s.setWorkoutPresetsLibraryOwnershipFilter
   );
 
-  const { isConnected } = useServerConnection();
+  const { isConnected, status: connectionStatus } = useServerConnection();
+  // A server that is set up but not answering: the list then comes from
+  // what the phone saved (src/offline/).
+  const canShowData = isConnected || connectionStatus === 'unreachable';
   const { profile } = useProfile();
   const {
     presets,
@@ -67,7 +69,7 @@ const WorkoutPresetsLibraryScreen: React.FC<
     isFetchingNextPage,
     loadMore,
     refetch,
-  } = useWorkoutPresetsLibrary(searchText, { enabled: isConnected });
+  } = useWorkoutPresetsLibrary(searchText, { enabled: canShowData });
   const filteredPresets = useMemo(
     () => filterByOwnership(presets, ownershipFilter, profile?.id),
     [presets, ownershipFilter, profile?.id]
@@ -245,34 +247,50 @@ const WorkoutPresetsLibraryScreen: React.FC<
     );
   };
 
+  const pickProgramFile = usePickWorkoutProgramFile();
+  const addFromFile = async () => {
+    const program = await pickProgramFile();
+    if (program) navigation.navigate('WorkoutProgramImport', { program });
+  };
+
   const header = useScreenHeader({
     title: t('presetLibrary.title', { defaultValue: 'Workout presets' }),
     left: { kind: 'back' },
-    right: ownershipFilterHeaderMenu({
-      noun: t('presetLibrary.noun', { defaultValue: 'workout presets' }),
-      labels: {
-        all: t('ownership.all', { defaultValue: 'All' }),
-        mine: t('ownership.mine', { defaultValue: 'Mine' }),
-        family: t('ownership.family', { defaultValue: 'Family' }),
-        public: t('ownership.public', { defaultValue: 'Public' }),
+    right: [
+      {
+        kind: 'icon',
+        sfSymbol: 'square.and.arrow.down',
+        ionicon: 'download-outline',
+        role: 'secondary',
+        onPress: () => void addFromFile(),
+        accessibilityLabel: t('workoutPrograms.import.fromFile', {
+          defaultValue: 'Import from file',
+        }),
+        identifier: 'workout-presets-library-import',
       },
-      showLabel: t('ownership.show', { defaultValue: 'Show' }),
-      filterAccessibilityLabel: t('ownership.filter', {
-        defaultValue: 'Filter {{noun}}, filtered to {{filter}}',
+      ownershipFilterHeaderMenu({
+        noun: t('presetLibrary.noun', { defaultValue: 'workout presets' }),
+        labels: {
+          all: t('ownership.all', { defaultValue: 'All' }),
+          mine: t('ownership.mine', { defaultValue: 'Mine' }),
+          family: t('ownership.family', { defaultValue: 'Family' }),
+          public: t('ownership.public', { defaultValue: 'Public' }),
+        },
+        showLabel: t('ownership.show', { defaultValue: 'Show' }),
+        filterAccessibilityLabel: t('ownership.filter', {
+          defaultValue: 'Filter {{noun}}, filtered to {{filter}}',
+        }),
+        identifier: 'workout-presets-library-filter',
+        filter: ownershipFilter,
+        onSelect: setOwnershipFilter,
       }),
-      identifier: 'workout-presets-library-filter',
-      filter: ownershipFilter,
-      onSelect: setOwnershipFilter,
-    }),
+    ],
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      {isConnected ? (
+      {canShowData ? (
         <LibrarySearchBar
           value={searchText}
           onChangeText={setSearchText}
@@ -282,7 +300,7 @@ const WorkoutPresetsLibraryScreen: React.FC<
           isSearching={isSearching}
         />
       ) : null}
-      <ServerGate>{renderContent()}</ServerGate>
+      <ServerGate offlineCapable>{renderContent()}</ServerGate>
     </View>
   );
 };

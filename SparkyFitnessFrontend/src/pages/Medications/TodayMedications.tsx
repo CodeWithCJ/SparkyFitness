@@ -21,16 +21,18 @@ import {
   adherenceBar,
   adherenceTier,
   computeAdherence,
+  assignEntriesToDues,
   computeChecklistProgress,
-  entryMatchesDue,
+  doseSlotKey,
   getDueDosesForDate,
   localDateTimeToUtc,
   utcToLocalDateTimeInput,
   visibleDoseCards,
-  formatDose,
+  formatDoseWithTotal,
   INJECTION_SITES,
   type MedSubtype,
   type SharedScheduleRule,
+  type MedicationWithMeal,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -59,6 +61,7 @@ import {
 } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
+import { translateMealRelation } from './medicationUtils';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
@@ -164,6 +167,15 @@ export default function TodayMedications({
     return getDueDosesForDate(meds, selectedDate, timezone);
   }, [meds, selectedDate, timezone, loadingMeds]);
 
+  // Each logged entry fills at most one slot, so one dose logged without a slot (API,
+  // MCP, Shortcuts) never completes every slot of a several-times-a-day medication.
+  const entryBySlot = useMemo(
+    () => assignEntriesToDues(dueDoses, entries, timezone),
+    [dueDoses, entries, timezone]
+  );
+  const entryForDue = (due: DueDose) =>
+    entryBySlot.get(doseSlotKey(due.medication.id, due.schedule.id));
+
   const prnMeds = useMemo(() => {
     return meds.filter((m) => {
       if (!m.is_active) return false;
@@ -265,12 +277,15 @@ export default function TodayMedications({
           )}
           {!loadingMeds &&
             dues.map((due, idx) => {
-              const entry = entries.find((e) => entryMatchesDue(e, due));
+              const entry = entryForDue(due);
               const isLogged =
                 entry &&
                 (entry.status === 'taken' || entry.status === 'skipped');
               const isSnoozed = entry && entry.status === 'snoozed';
-              const doseLabel = formatDose(due.medication, due.schedule);
+              const doseLabel = formatDoseWithTotal(
+                due.medication,
+                due.schedule
+              );
 
               return (
                 <div
@@ -327,6 +342,16 @@ export default function TodayMedications({
                               )
                             : t('medications.schedule.anyTime', 'Any time')}
                         </span>
+                        {due.schedule.with_meal && (
+                          <>
+                            <span>•</span>
+                            <span className="font-medium text-foreground">
+                              {translateMealRelation(
+                                due.schedule.with_meal as MedicationWithMeal
+                              )}
+                            </span>
+                          </>
+                        )}
                       </div>
                       {!isLogged && (
                         <Input
@@ -450,7 +475,7 @@ export default function TodayMedications({
                           {med.display_name || med.name}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          {formatDose(med) ?? med.type_id}
+                          {formatDoseWithTotal(med) ?? med.type_id}
                         </p>
                       </div>
                     </div>
@@ -490,8 +515,8 @@ export default function TodayMedications({
   );
 
   const { completed: completedDosesCount, pct: progressPercentage } = useMemo(
-    () => computeChecklistProgress(dueDoses, entries),
-    [dueDoses, entries]
+    () => computeChecklistProgress(dueDoses, entries, timezone),
+    [dueDoses, entries, timezone]
   );
 
   // True 14-day adherence: evaluate each day's scheduled doses vs. what was taken.
@@ -512,15 +537,13 @@ export default function TodayMedications({
       dueDoses.find((d) => {
         if (!d.medication.is_glp1) return false;
         // Check if already logged on the selected date to hide the due banner once taken/skipped
-        const isLogged = entries.some(
-          (e) =>
-            entryMatchesDue(e, d) &&
-            (e.status === 'taken' || e.status === 'skipped')
+        const entry = entryBySlot.get(
+          doseSlotKey(d.medication.id, d.schedule.id)
         );
-        return !isLogged;
+        return !(entry?.status === 'taken' || entry?.status === 'skipped');
       }) ?? null
     );
-  }, [dueDoses, entries]);
+  }, [dueDoses, entryBySlot]);
 
   const handleLogScheduled = (
     due: DueDose,
@@ -794,10 +817,9 @@ export default function TodayMedications({
                 </p>
               </div>
             </div>
-            {!entries.some(
-              (e) =>
-                entryMatchesDue(e, nextGlpDue) &&
-                (e.status === 'taken' || e.status === 'skipped')
+            {!(
+              entryForDue(nextGlpDue)?.status === 'taken' ||
+              entryForDue(nextGlpDue)?.status === 'skipped'
             ) && (
               <Button
                 size="sm"

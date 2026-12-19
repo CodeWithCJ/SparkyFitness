@@ -24,15 +24,25 @@ const NUTRIENT_UNIT_ALIASES: Record<string, string> = {
   mg: 'mg',
   ug: 'µg',
   µg: 'µg',
+  μg: 'µg',
   mcg: 'µg',
   kcal: 'kcal',
   kj: 'kJ',
   iu: 'IU',
 };
 
+function getOwnUnitValue<T>(
+  units: Record<string, T>,
+  key: string
+): T | undefined {
+  return Object.hasOwn(units, key) ? units[key] : undefined;
+}
+
 export function normalizeNutrientUnit(unit: string): string {
   const trimmed = unit.trim();
-  return NUTRIENT_UNIT_ALIASES[trimmed.toLowerCase()] ?? trimmed;
+  return (
+    getOwnUnitValue(NUTRIENT_UNIT_ALIASES, trimmed.toLowerCase()) ?? trimmed
+  );
 }
 
 // Grams per unit, for converting a provider's reported amount into the unit a
@@ -65,17 +75,17 @@ export function convertNutrientAmount(
   toUnit: string | undefined
 ): number | null {
   if (!fromUnit || !toUnit) return null;
-  const from = fromUnit.trim().toLowerCase();
-  const to = toUnit.trim().toLowerCase();
+  const from = normalizeNutrientUnit(fromUnit).toLowerCase();
+  const to = normalizeNutrientUnit(toUnit).toLowerCase();
   if (!from || !to) return null;
   if (from === to) return value;
-  const fromMass = MASS_TO_GRAMS[from];
-  const toMass = MASS_TO_GRAMS[to];
+  const fromMass = getOwnUnitValue(MASS_TO_GRAMS, from);
+  const toMass = getOwnUnitValue(MASS_TO_GRAMS, to);
   if (fromMass !== undefined && toMass !== undefined) {
     return value * (fromMass / toMass);
   }
-  const fromKj = ENERGY_TO_KJ[from];
-  const toKj = ENERGY_TO_KJ[to];
+  const fromKj = getOwnUnitValue(ENERGY_TO_KJ, from);
+  const toKj = getOwnUnitValue(ENERGY_TO_KJ, to);
   if (fromKj !== undefined && toKj !== undefined) {
     return value * (fromKj / toKj);
   }

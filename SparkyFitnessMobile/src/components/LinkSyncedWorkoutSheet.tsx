@@ -19,12 +19,15 @@ import {
   CALORIE_LINK_RESOLUTIONS,
   type CalorieLinkCandidate,
   type CalorieLinkResolution,
-  energyToKcal,
   type EnergyUnit,
 } from '@workspace/shared';
 import Button from './ui/Button';
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
   useCalorieLinkSuggestions,
@@ -32,6 +35,7 @@ import {
   useSetCalorieLink,
 } from '../hooks/useCalorieLink';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { useEnergyInputText } from '../hooks/useEnergyInputText';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 
 export interface LinkSyncedWorkoutSheetRef {
@@ -70,6 +74,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [accentPrimary, surfaceBg, textMuted] = useCSSVariable([
     '--color-accent-primary',
     '--color-surface',
@@ -85,6 +90,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const [resolution, setResolution] =
     useState<CalorieLinkResolution>('sparkyfitness');
   const [customText, setCustomText] = useState('');
+  const customInput = useEnergyInputText(customText, setCustomText);
 
   useImperativeHandle(ref, () => ({
     present: () => {
@@ -101,7 +107,15 @@ const LinkSyncedWorkoutSheet = forwardRef<
     setSeededFrom(data);
     const best = data.candidates.find((c) => c.match !== null);
     setSelectedId(data.link?.synced_entry_id ?? best?.id ?? '');
-    setResolution(data.link?.resolution ?? 'sparkyfitness');
+    setResolution(
+      data.link?.resolution ??
+        (data.manual_total_calories === 0 ? 'synced' : 'sparkyfitness')
+    );
+    setCustomText(
+      data.link?.custom_calories === undefined
+        ? ''
+        : String(data.link.custom_calories)
+    );
   }
 
   const selected = data?.candidates.find((c) => c.id === selectedId);
@@ -118,8 +132,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
     }),
     [manual, synced, energyUnit]
   );
-  // Typed in the account's unit; the server takes kcal.
-  const customValue = energyToKcal(parseDecimalInput(customText), energyUnit);
+  const customValue = parseDecimalInput(customText);
   const canLink =
     !!selected &&
     (resolution !== 'custom' || (!isNaN(customValue) && customValue >= 0));
@@ -265,6 +278,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       snapPoints={['85%']}
       enableDynamicSizing={false}
       keyboardBehavior="interactive"
@@ -349,8 +363,8 @@ const LinkSyncedWorkoutSheet = forwardRef<
                   })}
                 </Text>
                 <BottomSheetTextInput
-                  value={customText}
-                  onChangeText={setCustomText}
+                  value={customInput.text}
+                  onChangeText={customInput.onChangeText}
                   keyboardType="decimal-pad"
                   className="border border-border-subtle rounded-lg px-3 py-2.5 text-base text-text-primary"
                   accessibilityLabel={t('calorieLink.customLabelWithUnit', {

@@ -1,3 +1,5 @@
+import type { MenstruationStatus } from '@workspace/shared';
+
 export interface UserPreferencesChat {
   auto_clear_history: string;
   active_ai_service_id?: string | null;
@@ -45,6 +47,10 @@ export interface WaterContainer {
   linked_variant_serving_size?: number | string | null;
   linked_variant_serving_unit?: string | null;
   linked_meal_type_name?: string | null;
+  /** Saved meal one press logs (#2898); never set with linked_food_id. */
+  linked_meal_id?: string | null;
+  linked_meal_name?: string | null;
+  linked_meal_serving_unit?: string | null;
   is_quick_add?: boolean;
   sort_order?: number;
 }
@@ -82,6 +88,7 @@ export interface Profile {
   bio: string | null;
   avatar_url: string | null;
   gender: string | null;
+  menstruation_status?: MenstruationStatus | null;
   target_weight?: string | number | null;
   /** NUMERIC(4,1) percent, so it arrives as a string. */
   target_body_fat_percentage?: string | number | null;
@@ -95,6 +102,7 @@ export interface ProfileFormState {
   date_of_birth: string;
   bio: string;
   gender: string;
+  menstruation_status: MenstruationStatus | '';
   height: number | string;
 }
 

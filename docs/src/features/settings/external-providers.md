@@ -2,6 +2,8 @@
 
 SparkyFitness supports integration with external health and fitness data providers to automatically sync your activity and measurements.
 
+![The Data Providers section with its provider cards](/screenshots/settings/data-providers.png)
+
 ---
 
 ## Supported Providers
@@ -15,11 +17,15 @@ SparkyFitness supports integration with the following health and fitness data pr
 - Oura Ring
 - Withings
 - Polar Flow (partially tested)
-- Hevy (not tested)
+- [Hevy](/features/settings/hevy)
 - [Liftosaur](/features/settings/liftosaur)
 - [Intervals.icu](/features/settings/intervals)
+- [ZeppBridge (Amazfit / Zepp)](/features/settings/zeppbridge)
 - [Canadian Nutrient File (Health Canada)](/features/settings/canadian-nutrient-file)
 - [Swedish Food Agency (Livsmedelsverket)](/features/settings/livsmedelsverket)
+- [CookTool](/features/settings/cooktool)
+- [NutrientGraph](/features/settings/nutrientgraph)
+- [Food Info](/features/settings/food-info)
 - Swiss Food Composition Database
 - OpenFoodFacts
 - USDA
@@ -34,12 +40,33 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [MCP tool server](/features/ai-assistant#tools-from-an-outside-mcp-server) (gives chat the tools of another MCP server; admins only, under Admin → Global Data Providers)
 - NIH Dietary Supplement Label Database (fills in a supplement from its barcode; public, no key, active by default — deactivate it to turn it off). Open Food Facts is the fallback for supplement barcodes the NIH database does not have, mostly outside the US; with both off the supplement barcode scan is hidden
 
-## Mealie ingredient meals
+## Sync from the mobile app {#sync-from-the-mobile-app}
 
-Mealie recipes can be imported as editable meals with separate ingredients. The existing option to import a recipe as a single food remains available.
+![The Quick Actions sheet with sync buttons](/screenshots/mobile/cards/quick-actions-sync.png)
 
-1. Add an active Mealie provider under **Settings → Food & Exercise Data Providers**, using your Mealie instance URL and API token.
-2. Open your meals library and choose **Import Mealie ingredients**. Select the provider and recipe. Results use the food search and show declared nutrition per Mealie serving. For a recipe with no declared nutrition, its food details also offer **Import ingredients as a meal**.
+A service you connected on the website can be synced from the app's **+** menu, so you do not have to open the website after a workout. The items are off until you turn them on, and an item shows only while its service is connected.
+
+| Control | What it does |
+| --- | --- |
+| **Settings → Quick Actions → Sync** | Lists **Sync all** and one item for each connected service. Each has a switch (off by default), **Show as** (button, pair or list) and a handle to reorder. It can also be one of the four tiles |
+| **Sync all** | Syncs every connected service, one after another |
+| **Sync Garmin**, **Sync Hevy** and so on | Syncs that service. Services of the same kind, such as two Hevy accounts, sync together |
+| Spinner | A sync is running. The sheet stays open, and a second tap does nothing until it ends |
+| Check badge | The last sync worked. A line under the name says when, for example **Synced 2 minutes ago**. The time also counts a sync from the website or in the background |
+| Warning badge | The sync finished with a problem, such as a Garmin phase that failed, or it did not run. A message says which |
+| **Syncing needs a connection to your server** | You are offline. Nothing is queued; try again when you are back |
+| **already syncing** | The service is already syncing, from the website or on a schedule. Wait for it to finish |
+| **Still syncing on the server** | A long sync, such as a full COROS or Garmin sync, outlasted the app's wait. It may still be running or may have stopped; check back in a minute and refresh the affected views |
+| **This API key can only read** | An API key set to read-only cannot start a sync |
+
+When a sync ends, the Diary, goals, workouts, sleep and measurements refresh. Google Health is included, and the website's **Sync all** button now covers it too. If a long Google Health sync finishes after the three-minute wait, refresh the affected views to see the newly imported data. The Quick Actions screen lists only services you have connected, and says how to connect one when there are none.
+
+## Recipe ingredient meals {#mealie-ingredient-meals}
+
+Mealie, Tandoor and Norish recipes can be imported as editable meals with separate ingredients. The existing option to import a recipe as a single food remains available.
+
+1. Add an active Mealie, Tandoor or Norish provider under **Settings → Food & Exercise Data Providers**, using your instance URL and API token.
+2. Open your meals library and choose **Import recipe ingredients**. Select the provider and recipe. Results use the food search and show declared nutrition per serving. For a recipe with no declared nutrition, its food details also offer **Import ingredients as a meal**. For Tandoor recipes, food-specific gram conversions reported by Tandoor are applied automatically when available.
 3. Match each ingredient to a food with nutrition data. You can search manually or request suggestions. Optional AI matching uses your configured AI service to choose from retrieved foods; review each selection before saving. The numbered rows distinguish the Mealie ingredient from its selected food and amount. Saved choices are suggestions for the same Mealie food and unit across recipes and require confirmation for this import. Use **Forget saved choice** on a row or **Manage saved choices** in the recipe browser to remove a remembered match; this does not change saved meals or diary entries. You can still select a deactivated provider to manage saved choices; activate it in Settings before searching or importing recipes.
 4. Check the quantities and units for the whole recipe. For weighed portions, enter the finished weight of the entire cooked dish in grams, without the pot. Save the meal, then log the amount you ate through the normal meal diary.
 
@@ -53,7 +80,7 @@ Mealie's explicit standard-unit factors are respected, including teaspoons, tabl
 
 If saving times out or returns an uncertain server error, check the meals library before starting again. Retry is blocked within that review, but reopening starts a new import and can create another meal. Deliberate repeated imports remain supported; imports do not have an exactly-once guarantee across reopened reviews.
 
-### Updating nutrition in Mealie
+### Updating nutrition in Mealie (Mealie only)
 
 Saving or editing a meal does not write to Mealie. Use **Sync nutrition to Mealie** to preview the current saved meal's nutrition against the current Mealie recipe and its serving count. The preview lists every supported nutrient, marks partial ingredient coverage, and explains fields that will be skipped. It identifies the saved meal and its save time: correcting a food in your library does not silently replace these saved ingredient values. To include a correction, replace the affected ingredient using the corrected food variant (remove and add it again), check the resulting values, then save the meal. Review the current and proposed values, then choose **Confirm nutrition sync**, or cancel without writing. Your Mealie token must permit recipe updates.
 
@@ -79,15 +106,7 @@ The ingredient import is available from the meals library or a Mealie food witho
 
 ## Hevy automatic sync
 
-When adding or editing a Hevy provider, choose **Manual**, **Hourly**, or **Daily at 21:00** under **Sync Frequency**. New connections default to **Manual**, and existing manual connections stay manual until you change the setting. Keep the provider active to enable automatic sync.
-
-**Daily at 21:00** uses the timezone saved in your SparkyFitness preferences. The server checks hourly and runs the sync at or after 21:00, once per local evening. If an evening attempt fails, a later hourly check can retry before midnight. Only a successful live sync at or after 21:00 whose date range includes the current local day, including a manual sync, counts for that evening. A sync earlier in the day or limited to other dates does not replace the evening run, so today's workouts can still be imported. The server must be running during the evening; missed days are not automatically caught up after midnight.
-
-**Hourly** keeps the existing hourly schedule. You can still use **Sync** manually with any frequency.
-
-Hevy exercise templates also supply the primary and secondary muscle groups used in exercise reports. The importer matches templates by their Hevy ID and fills missing muscle information on your Hevy exercises while preserving populated fields. To add muscle information to workouts imported by an older version, run a full-history sync once so their diary snapshots are rebuilt with the exercise metadata.
-
-Muscle metadata is best effort: if Hevy's template catalogue or a muscle update is unavailable, the workouts still import. Later syncs can fill missing muscles. The catalogue is skipped when all referenced Hevy exercises already have primary muscles, and unchanged library rows are not rewritten. An existing exercise of your own with the same name can be reused without changing its source or muscle fields; global public exercises and other users' exercises are not reused by this importer.
+See the [Hevy guide](/features/settings/hevy) for automatic sync, persistent workouts, manual calorie links and sync recovery.
 
 ## Canadian Nutrient File (Health Canada)
 
@@ -156,3 +175,5 @@ The capture is stored per provider, not per user, and contains raw health data: 
 :::
 
 Join the **CodeWithCJ** community on [Discord](https://discord.gg/vcnMT5cPEA) and reach out if you'd like to share a capture to help us improve the sync logic!
+
+Next step: [External Providers page](/features/settings/external-providers) to carry on from here.

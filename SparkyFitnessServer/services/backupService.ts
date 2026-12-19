@@ -141,9 +141,13 @@ function isNotFound(error: unknown) {
   return (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
 
-/** Flushes a finished file to disk, so the rename never publishes a short one. */
+/**
+ * Flushes a finished file to disk, so the rename never publishes a short one.
+ * Opened read-write because Windows refuses to flush a read-only handle (EPERM);
+ * the file is never written through it.
+ */
 async function syncFile(filePath: string) {
-  const handle = await fsp.open(filePath, 'r');
+  const handle = await fsp.open(filePath, 'r+');
   try {
     await handle.sync();
   } finally {
@@ -858,7 +862,14 @@ async function restoreHoldingLock(
     tempRestoreDir = path.join(BACKUP_DIR, `restore_temp_${Date.now()}`);
     await fsp.mkdir(tempRestoreDir, { recursive: true });
     log('info', `Extracting combined backup archive: ${backupFilePath}`);
-    await executeCommand('tar', ['-xzf', backupFilePath, '-C', tempRestoreDir]);
+    await executeCommand('tar', [
+      '-xzf',
+      backupFilePath,
+      '--no-same-owner',
+      '--no-same-permissions',
+      '-C',
+      tempRestoreDir,
+    ]);
     const extractedFiles = await fsp.readdir(tempRestoreDir);
     const dbDumpFile = extractedFiles.find(
       (f) => f.startsWith('sparkyfitness_db_backup_') && f.endsWith('.sql.gz')
@@ -905,6 +916,8 @@ async function restoreHoldingLock(
     await executeCommand('tar', [
       '-xzf',
       path.join(tempRestoreDir, uploadsTarFile),
+      '--no-same-owner',
+      '--no-same-permissions',
       '-C',
       uploadsStaging,
     ]);

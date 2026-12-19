@@ -1,4 +1,8 @@
-import { withCalorieRuleDefaults } from '@workspace/shared';
+import {
+  resolveCalorieBurnDedupMode,
+  withCalorieRuleDefaults,
+  type CalorieBurnDedupMode,
+} from '@workspace/shared';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import type { CalorieRuleHistoryRow } from '../models/calorieRuleHistoryRepository.js';
 
@@ -28,6 +32,21 @@ export function calorieRulesOnDay(
 }
 
 /**
+ * The calorie-burn deduplication mode in force on `day` from the dated rule
+ * history, falling back to the current preference only before any history.
+ */
+export function calorieBurnDedupModeOnDay(
+  preferences: { calorie_burn_dedup_mode?: unknown } | null | undefined,
+  history: readonly CalorieRuleHistoryRow[],
+  day: string
+): CalorieBurnDedupMode {
+  const rules = calorieRulesOnDay(history, day);
+  return resolveCalorieBurnDedupMode(
+    rules?.calorie_burn_dedup_mode ?? preferences?.calorie_burn_dedup_mode
+  );
+}
+
+/**
  * `preferences` with the calorie settings replaced by those in force on `day`,
  * and an unset one by its default: the same values the Diary is shown.
  */
@@ -47,23 +66,56 @@ export function preferencesOnDay<T extends object>(
  * preferences, so a past day keeps the calorie target it was logged against
  * (#1795). Null preferences stay null.
  */
+/**
+ * Days in `[startDate, endDate]` where the dated rule history can change the
+ * effective settings: the range start plus each history effective date inside
+ * the range. Checking only these days avoids walking every calendar day of a
+ * wide range while still catching mid-range rule changes.
+ */
+export function calorieRuleChangeDays(
+  history: readonly CalorieRuleHistoryRow[],
+  startDate: string,
+  endDate: string
+): string[] {
+  const days = new Set<string>([startDate]);
+  for (const row of history) {
+    if (
+      row.effective_date !== '-infinity' &&
+      row.effective_date > startDate &&
+      row.effective_date <= endDate
+    ) {
+      days.add(row.effective_date);
+    }
+  }
+  return [...days].sort();
+}
+
 export async function loadPreferencesByDay<T extends object>(
   userId: string,
   preferences: T | null | undefined,
   startDate: string,
   endDate: string
-): Promise<(day: string) => T | null> {
-  if (!preferences) return () => null;
+): Promise<{
+  preferencesOn: (day: string) => T | null;
+  candidateDays: string[];
+}> {
+  if (!preferences) {
+    return { preferencesOn: () => null, candidateDays: [startDate] };
+  }
   const history = await calorieRuleHistoryRepository.getCalorieRuleHistory(
     userId,
     startDate,
     endDate
   );
-  return (day) => preferencesOnDay(preferences, history, day);
+  return {
+    preferencesOn: (day) => preferencesOnDay(preferences, history, day),
+    candidateDays: calorieRuleChangeDays(history, startDate, endDate),
+  };
 }
 
 export default {
   calorieRulesOnDay,
+  calorieRuleChangeDays,
   preferencesOnDay,
   loadPreferencesByDay,
 };
