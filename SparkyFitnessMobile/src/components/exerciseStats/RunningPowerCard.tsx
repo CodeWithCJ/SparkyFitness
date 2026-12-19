@@ -19,6 +19,7 @@ import { formatLocalizedNumber } from '../../localization';
 import RunSeriesChart from './RunSeriesChart';
 import { accountGeneration } from '../../offline/accountGeneration';
 import { getActiveServerConfigId } from '../../services/storage';
+import { serverOnScreen } from '../../hooks/serverOnScreen';
 import Button from '../ui/Button';
 import FormInput from '../FormInput';
 import { usePreferences } from '../../hooks/usePreferences';
@@ -76,10 +77,18 @@ const RunningPowerCard: React.FC<RunningPowerCardProps> = ({ points }) => {
     mutationFn: async (watts: number | null) => {
       // The account the save belongs to, taken before the request goes out.
       const generation = accountGeneration();
-      const serverConfigId = await getActiveServerConfigId().catch(() => null);
-      const saved = await updatePreferences({
-        running_critical_power_watts: watts,
-      });
+      const serverConfig = serverOnScreen(client);
+      const serverConfigId =
+        serverConfig?.id ?? (await getActiveServerConfigId().catch(() => null));
+      // The request goes to the server it was started for, and not at all if
+      // the account changed while the id was being read.
+      if (accountGeneration() !== generation) {
+        throw new Error('Account changed before the save was sent');
+      }
+      const data = { running_critical_power_watts: watts };
+      const saved = serverConfig
+        ? await updatePreferences(data, serverConfig)
+        : await updatePreferences(data);
       return { saved, generation, serverConfigId };
     },
     onSuccess: async ({ saved, generation, serverConfigId }) => {
@@ -283,7 +292,7 @@ const RunningPowerCard: React.FC<RunningPowerCardProps> = ({ points }) => {
               <Button
                 variant="link"
                 testID="run-power-critical-power-save"
-                disabled={!draftValid}
+                disabled={!draftValid || save.isPending}
                 loading={save.isPending}
                 onPress={() => save.mutate(parsedDraft)}
               >
@@ -293,6 +302,7 @@ const RunningPowerCard: React.FC<RunningPowerCardProps> = ({ points }) => {
                 <Button
                   variant="link"
                   testID="run-power-critical-power-clear"
+                  disabled={save.isPending}
                   onPress={() => save.mutate(null)}
                 >
                   {t('exerciseStatistics.runPower.useEstimate', {

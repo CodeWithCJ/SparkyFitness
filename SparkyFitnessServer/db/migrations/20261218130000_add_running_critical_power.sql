@@ -2,7 +2,7 @@
 -- Description: Lets a runner set their own critical power (watts) so running power
 -- zones do not depend on a single run's best 20 minutes. NULL means "estimate it
 -- from the run", which is how power zones worked before this column existed.
--- Date: 2026-11-09
+-- Date: 2026-12-18
 
 ALTER TABLE public.user_preferences
   ADD COLUMN IF NOT EXISTS running_critical_power_watts INTEGER;

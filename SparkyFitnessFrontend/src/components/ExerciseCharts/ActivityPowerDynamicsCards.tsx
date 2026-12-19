@@ -27,9 +27,6 @@ const Stat = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
-const formatMinutes = (seconds: number) =>
-  seconds > 0 && seconds < 60 ? '<1 min' : `${Math.round(seconds / 60)} min`;
-
 /** Power for one run: summary figures and, with a hard 20 minutes, power zones. */
 export const ActivityPowerCard = ({ points }: Props) => {
   const { t } = useTranslation();
@@ -112,7 +109,9 @@ export const ActivityPowerCard = ({ points }: Props) => {
               <div key={index} className="mb-2">
                 <div className="flex justify-between text-sm mb-1">
                   <span>
-                    {`Zone ${index + 1} `}
+                    {t('reports.activityReport.runPower.zone', {
+                      zone: index + 1,
+                    })}{' '}
                     <span className="text-xs text-muted-foreground">
                       {t('reports.activityReport.runPower.zoneFrom', {
                         watts: floors[index] ?? 0,
@@ -120,7 +119,12 @@ export const ActivityPowerCard = ({ points }: Props) => {
                     </span>
                   </span>
                   <span className="text-muted-foreground">
-                    {formatMinutes(seconds)}
+                    {/* Under a minute would round to "0 min" and read as none. */}
+                    {seconds > 0 && seconds < 60
+                      ? t('reports.activityReport.runPower.underOneMinute')
+                      : t('reports.activityReport.runPower.minutes', {
+                          count: Math.round(seconds / 60),
+                        })}
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-muted overflow-hidden">

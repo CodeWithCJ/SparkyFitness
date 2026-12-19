@@ -31,7 +31,6 @@ import {
   readActivityStatsFromRelational,
   formatDuration,
   formatPace,
-  withFallbackHeartRate,
 } from '@/utils/activityReportUtil';
 import {
   convertMlToSelectedUnit,
@@ -48,6 +47,7 @@ import {
   buildWorkoutHeartRateSeries,
   exerciseEntrySport,
   filterGpsTrackOutliers,
+  withHeartRateSamples,
 } from '@workspace/shared';
 
 interface ActivityReportVisualizerProps {
@@ -132,7 +132,16 @@ const ActivityReportVisualizer = ({
     : false;
   const powerTrack = useMemo(
     () =>
-      gpsPoints ? withFallbackHeartRate(gpsPoints, workoutHrSeries) : undefined,
+      gpsPoints
+        ? withHeartRateSamples(
+            gpsPoints,
+            workoutHrSeries.flatMap((point) =>
+              point.heartRate
+                ? [{ timestamp: point.timestamp, bpm: point.heartRate }]
+                : []
+            )
+          )
+        : undefined,
     [gpsPoints, workoutHrSeries]
   );
   const { data: dbLaps } = useWorkoutLaps(exerciseEntryId);
