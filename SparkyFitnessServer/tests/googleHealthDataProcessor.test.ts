@@ -410,6 +410,36 @@ describe('processGoogleActivities — exercise record null guard', () => {
 
 // ─── Sleep recording-zone stamp (issue #2033) ───────────────────────────────
 
+describe('processGoogleSleep — stage types', () => {
+  it('stores a stage Google Health did not stage as asleep, never light (#4126)', async () => {
+    const point = sleepPoint('2026-05-01T23:00:00Z', '2026-05-02T07:00:00Z');
+    point.sleep.stages = [
+      {
+        type: 'LIGHT',
+        startTime: '2026-05-01T23:00:00Z',
+        endTime: '2026-05-02T01:00:00Z',
+      },
+      {
+        type: 'UNKNOWN',
+        startTime: '2026-05-02T01:00:00Z',
+        endTime: '2026-05-02T03:00:00Z',
+      },
+      {
+        type: 'SOMETHING_NEW',
+        startTime: '2026-05-02T03:00:00Z',
+        endTime: '2026-05-02T04:00:00Z',
+      },
+    ] as never[];
+    await processGoogleSleep(UID, CID, dataPoints(point));
+    const types = vi
+      .mocked(sleepRepository.upsertSleepStageEvent)
+      .mock.calls.map((call) => call[2].stage_type);
+    expect(types).toEqual(['light', 'asleep', 'asleep']);
+    const entry = vi.mocked(sleepRepository.upsertSleepEntry).mock.calls[0][2];
+    expect(entry.light_sleep_seconds).toBe(7200);
+  });
+});
+
 describe('processGoogleSleep — recording-zone stamp', () => {
   it('stamps record_utc_offset_minutes for a string startTime with an explicit offset', async () => {
     await processGoogleSleep(

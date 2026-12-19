@@ -282,6 +282,36 @@ describe('transformHealthRecords', () => {
       expect(result[0].type).toBe('weight');
     });
 
+    test('skips records body write-back wrote, keeps other records from this app', () => {
+      setOwnPackageName('com.sparky');
+      const records = [
+        {
+          time: atLocalTime('2024-01-15', '12:00'),
+          weight: { inKilograms: 80 },
+          metadata: {
+            dataOrigin: 'com.sparky',
+            clientRecordId: 'sparky-body-weight-2024-01-15-1',
+          },
+        },
+        // The dev seed tool writes from this app too; still imported.
+        {
+          time: atLocalTime('2024-01-15', '08:00'),
+          weight: { inKilograms: 75.5 },
+          metadata: { dataOrigin: 'com.sparky', clientRecordId: 'seed-1' },
+        },
+      ];
+      try {
+        const result = transformHealthRecords(records, {
+          recordType: 'Weight',
+          unit: 'kg',
+          type: 'weight',
+        }) as TransformedRecord[];
+        expect(result.map((r) => r.value)).toEqual([75.5]);
+      } finally {
+        setOwnPackageName(null);
+      }
+    });
+
     test('skips record when weight data is missing', () => {
       const records = [
         { time: '2024-01-15T08:00:00Z', weight: null },
@@ -720,7 +750,7 @@ describe('transformHealthRecords', () => {
           duration_in_seconds: 3600,
         },
         {
-          stage_type: 'light',
+          stage_type: 'asleep',
           start_time: '2024-01-15T23:00:00.000Z',
           end_time: '2024-01-16T00:00:00.000Z',
           duration_in_seconds: 3600,
@@ -732,12 +762,13 @@ describe('transformHealthRecords', () => {
           duration_in_seconds: 3600,
         },
       ]);
-      expect(result[0].light_sleep_seconds).toBe(3600); // SLEEPING → light
+      // SLEEPING is asleep, stage unspecified (#4126): time asleep, not light.
+      expect(result[0].light_sleep_seconds).toBe(0);
       expect(result[0].awake_sleep_seconds).toBe(7200); // AWAKE + OUT_OF_BED
       expect(result[0].time_asleep_in_seconds).toBe(3600);
     });
 
-    test('falls back to full duration as light sleep when no stages present', () => {
+    test('counts the full duration as time asleep, not light, when no stages present', () => {
       const records = [
         {
           startTime: '2024-01-15T22:00:00Z',
@@ -751,7 +782,7 @@ describe('transformHealthRecords', () => {
       }) as AggregatedSleepSession[];
 
       expect(result[0].stage_events).toHaveLength(0);
-      expect(result[0].light_sleep_seconds).toBe(28800);
+      expect(result[0].light_sleep_seconds).toBe(0);
       expect(result[0].deep_sleep_seconds).toBe(0);
       expect(result[0].rem_sleep_seconds).toBe(0);
       expect(result[0].awake_sleep_seconds).toBe(0);
@@ -812,7 +843,7 @@ describe('transformHealthRecords', () => {
       }) as AggregatedSleepSession[];
 
       expect(result[0].stage_events).toHaveLength(0);
-      expect(result[0].light_sleep_seconds).toBe(28800);
+      expect(result[0].light_sleep_seconds).toBe(0);
       expect(result[0].deep_sleep_seconds).toBe(0);
       expect(result[0].rem_sleep_seconds).toBe(0);
       expect(result[0].awake_sleep_seconds).toBe(0);
@@ -821,6 +852,25 @@ describe('transformHealthRecords', () => {
   });
 
   describe('ExerciseSession records', () => {
+    test('skips a session exercise write-back wrote from the diary', () => {
+      // #1750: matched by client record id, not this app's package, so dev
+      // seed data written from the app is still imported.
+      const result = transformHealthRecords(
+        [
+          {
+            startTime: '2024-01-15T08:00:00Z',
+            endTime: '2024-01-15T08:30:00Z',
+            exerciseType: 79,
+            metadata: {
+              clientRecordId: 'sparky-exercise-individual-e1-session-1',
+            },
+          },
+        ],
+        { recordType: 'ExerciseSession', unit: '', type: 'exercise' }
+      );
+      expect(result).toHaveLength(0);
+    });
+
     test('creates rich exercise object with mapped activity type', () => {
       const records = [
         {
@@ -1583,7 +1633,7 @@ describe('transformHealthRecords', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', vo2Max: 45.5 }];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1595,7 +1645,7 @@ describe('transformHealthRecords', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', vo2: 42.0 }];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1607,7 +1657,7 @@ describe('transformHealthRecords', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', value: 40.0 }];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1621,7 +1671,7 @@ describe('transformHealthRecords', () => {
       ];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1638,7 +1688,7 @@ describe('transformHealthRecords', () => {
       ];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1650,7 +1700,7 @@ describe('transformHealthRecords', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', vo2Max: '45.5' }];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1665,7 +1715,7 @@ describe('transformHealthRecords', () => {
       ];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       });
 

@@ -1,8 +1,18 @@
 import i18n from 'i18next';
+import type {
+  McpServerOptions,
+  McpServerToolsRequest,
+  McpServerToolsResponse,
+} from '@workspace/shared';
 import { ExternalDataProvider } from '@/pages/Settings/ExternalProviderSettings';
 import { apiCall, HttpApiError } from '@/api/api';
 import { DataProvider } from '@/types/settings';
-import { ExternalProviderTypes, CorosSyncResult } from '@workspace/shared';
+import {
+  ExternalProviderTypes,
+  type CorosSyncResult,
+  type GarminManualSyncResponse,
+} from '@workspace/shared';
+import { postManualSync } from '@/api/manualSyncRequest';
 
 export const getExternalDataProviders = async (): Promise<DataProvider[]> => {
   return apiCall('/external-providers', {
@@ -53,6 +63,7 @@ export const createExternalProvider = async (
         'norish',
         'valhalla',
         'open_meteo',
+        'zeppbridge',
       ].includes(payload.provider_type)
         ? null
         : payload.app_id || null,
@@ -68,6 +79,7 @@ export const createExternalProvider = async (
         'open_meteo',
         'openfoodfacts',
         'coros_mcp',
+        'zeppbridge',
       ].includes(payload.provider_type)
         ? payload.base_url || null
         : null,
@@ -137,10 +149,7 @@ export const handleManualSync = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/withings/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
-    });
+    await postManualSync('withings', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual sync:', error);
     throw error;
@@ -170,13 +179,7 @@ export const handleDisconnectGarmin = async () => {
  * A manual Garmin sync answers 200 even when phases failed; `failedPhases`
  * names them and `serviceUnreachable` says the Garmin microservice was down.
  */
-export interface GarminManualSyncResponse {
-  health: Record<string, unknown> | null;
-  activities: Record<string, unknown> | null;
-  nutrition: Record<string, unknown> | null;
-  failedPhases: string[];
-  serviceUnreachable: boolean;
-}
+export type { GarminManualSyncResponse };
 
 export const handleManualSyncGarmin = async (
   startDate?: string,
@@ -185,13 +188,11 @@ export const handleManualSyncGarmin = async (
 ): Promise<GarminManualSyncResponse> => {
   try {
     // Call the simplified sync endpoint.
-    return await apiCall<GarminManualSyncResponse>(
-      `/integrations/garmin/sync`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ startDate, endDate, ...mock }),
-      }
-    );
+    return await postManualSync<GarminManualSyncResponse>('garmin', undefined, {
+      startDate,
+      endDate,
+      mock,
+    });
   } catch (error: unknown) {
     console.error('Error initiating manual Garmin sync:', error);
     throw error;
@@ -238,10 +239,7 @@ export const handleManualSyncFitbit = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/integrations/fitbit/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
-    });
+    await postManualSync('fitbit', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Fitbit sync:', error);
     throw error;
@@ -292,10 +290,7 @@ export const handleManualSyncOura = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/integrations/oura/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
-    });
+    await postManualSync('oura', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Oura sync:', error);
     throw error;
@@ -345,10 +340,7 @@ export const handleManualSyncPolar = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/integrations/polar/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ providerId, startDate, endDate, ...mock }),
-    });
+    await postManualSync('polar', providerId, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Polar sync:', error);
     throw error;
@@ -401,15 +393,15 @@ export const handleManualSyncCoros = async (options: {
   mock?: SyncMockOptions;
 }): Promise<CorosSyncResult> => {
   try {
-    return await apiCall<CorosSyncResult>(`/integrations/coros/sync`, {
-      method: 'POST',
-      body: JSON.stringify({
-        providerId: options.providerId,
+    return await postManualSync<CorosSyncResult>(
+      'coros_mcp',
+      options.providerId,
+      {
         startDate: options.startDate,
         endDate: options.endDate,
-        ...options.mock,
-      }),
-    });
+        mock: options.mock,
+      }
+    );
   } catch (error: unknown) {
     console.error('Error initiating manual COROS sync:', error);
     throw error;
@@ -474,10 +466,7 @@ export const handleManualSyncStrava = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/integrations/strava/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
-    });
+    await postManualSync('strava', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Strava sync:', error);
     throw error;
@@ -540,9 +529,10 @@ export const handleManualSyncGoogleHealth = async (
 ) => {
   try {
     const lastSyncBefore = await fetchGoogleHealthLastSyncAt();
-    await apiCall(`/integrations/googlehealth/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
+    await postManualSync('googlehealth', undefined, {
+      startDate,
+      endDate,
+      mock,
     });
     const deadline = Date.now() + GOOGLE_HEALTH_SYNC_TIMEOUT_MS;
     while (Date.now() < deadline) {
@@ -674,7 +664,13 @@ export const handleDisconnectLiftosaur = async (providerId?: string) => {
 
 const fetchIntervalsStatus = async (
   providerId: string
-): Promise<{ connected: boolean; lastSyncAt: string | null }> => {
+): Promise<{
+  connected: boolean;
+  lastSyncAt: string | null;
+  pushNutrition: boolean;
+  pushedDays: number;
+  pushedSince: string | null;
+}> => {
   return apiCall(
     `/integrations/intervals/status?providerId=${encodeURIComponent(providerId)}`
   );
@@ -700,6 +696,32 @@ export const handleDisconnectIntervals = async (providerId?: string) => {
     console.error('Error disconnecting from Intervals.icu:', error);
     throw error;
   }
+};
+
+const fetchZeppBridgeStatus = async (
+  providerId: string
+): Promise<{ connected: boolean; lastSyncAt: string | null }> => {
+  return apiCall(
+    `/integrations/zeppbridge/status?providerId=${encodeURIComponent(providerId)}`
+  );
+};
+
+export const handleDisconnectZeppBridge = async (providerId?: string) => {
+  if (
+    !confirm(
+      i18n.t(
+        'integrations.zeppbridgeDisconnectConfirm',
+        'Are you sure you want to disconnect ZeppBridge? This will deactivate the integration until you re-enable it. Data already imported is kept.'
+      )
+    )
+  )
+    return;
+
+  // A failure rejects to the caller, which shows it; nothing to log here.
+  await apiCall(`/integrations/zeppbridge/disconnect`, {
+    method: 'POST',
+    body: JSON.stringify({ providerId }),
+  });
 };
 
 const fetchStravaStatus = async (): Promise<OAuthStatusResponse> => {
@@ -786,6 +808,17 @@ export const getEnrichedProviders = async (): Promise<
               ? 'connected'
               : 'disconnected';
             enriched.intervals_last_sync_at = status.lastSyncAt;
+            enriched.intervals_push_nutrition = status.pushNutrition;
+            enriched.intervals_pushed_days = status.pushedDays;
+            enriched.intervals_pushed_since = status.pushedSince;
+            break;
+          }
+          case 'zeppbridge': {
+            const status = await fetchZeppBridgeStatus(provider.id);
+            enriched.zeppbridge_connect_status = status.connected
+              ? 'connected'
+              : 'disconnected';
+            enriched.zeppbridge_last_sync_at = status.lastSyncAt;
             break;
           }
           case 'strava': {
@@ -826,6 +859,9 @@ export const getEnrichedProviders = async (): Promise<
         }
         if (provider.provider_type === 'intervals') {
           enriched.intervals_connect_status = 'disconnected';
+        }
+        if (provider.provider_type === 'zeppbridge') {
+          enriched.zeppbridge_connect_status = 'disconnected';
         }
       }
 
@@ -871,6 +907,7 @@ export interface CreateGlobalProviderPayload {
   app_key?: string | null;
   base_url?: string | null;
   is_active: boolean;
+  provider_options?: McpServerOptions;
 }
 
 export const getGlobalExternalProviders = async (): Promise<
@@ -897,6 +934,17 @@ export const updateGlobalExternalProvider = async (
   return apiCall(`/admin/external-data-providers/global/${providerId}`, {
     method: 'PUT',
     body: JSON.stringify(providerData),
+  });
+};
+
+// The form shows why the tools could not be loaded, so no toast.
+export const listMcpServerTools = async (
+  request: McpServerToolsRequest
+): Promise<McpServerToolsResponse> => {
+  return apiCall('/admin/external-data-providers/mcp-server/tools', {
+    method: 'POST',
+    body: JSON.stringify(request),
+    suppressErrorToast: true,
   });
 };
 

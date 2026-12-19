@@ -98,6 +98,8 @@ final class WatchRunStore: ObservableObject {
             && !RecordingStore.shared.isActive
             && !WorkoutHealthKitController.shared.hasLiveSession
             && !RecordingHealthKitController.shared.hasLiveSession
+            // An indoor run's workout still waiting for Health keeps its session.
+            && !healthKit.holdsWorkoutSession
     }
 
     private let healthKit = WatchRunHealthKitController.shared
@@ -133,6 +135,10 @@ final class WatchRunStore: ObservableObject {
         }
         healthKit.onLocation = { [weak self] point, accuracy, date in
             Task { @MainActor in self?.routeFix(point, accuracy: accuracy, at: date) }
+        }
+        // A held indoor workout freed its session: Start can show again.
+        healthKit.onHeldReleased = { [weak self] in
+            Task { @MainActor in self?.objectWillChange.send() }
         }
         healthKit.onGpsAccuracy = { [weak self] accuracy in
             Task { @MainActor in
@@ -417,6 +423,48 @@ final class WatchRunStore: ObservableObject {
                     self.lastSplitElapsed = resumedAt
                     self.phase = recovery.paused ? .paused : .running
                     completion(true)
+                case .awaitingDistance(let unscaled, let elapsed):
+                    // The run had ended and the app went before the treadmill
+                    // answer: ask again. Its paused session is held meanwhile.
+                    self.followRoute(nil)
+                    let scale = Self.scale(for: unscaled.kind, place: unscaled.place)
+                    var scaled = unscaled.scalingDistance(by: scale)
+                    scaled.distanceScale = scale
+                    self.kind = scaled.kind
+                    self.place = scaled.place
+                    self.distanceScale = scale
+                    self.metrics = scaled.metrics
+                    self.summary = nil
+                    self.plan = self.healthKit.plan
+                    self.pendingResult = scaled
+                    self.pendingElapsed = elapsed
+                    self.phase = .confirmingDistance
+                    completion(true)
+                case .answeredHeld(let unscaled, let answer, let scale, let queued):
+                    // Answered before the app went: the same settled run, with
+                    // the factor it used then. Health's write is the
+                    // controller's; the phone gets the run unless it has it.
+                    self.followRoute(nil)
+                    guard !queued else { completion(true); return }
+                    var scaled = unscaled.scalingDistance(by: scale)
+                    scaled.distanceScale = scale
+                    let result = Self.settle(scaled, answer: answer)
+                    if WatchSessionManager.shared.sendRunFinished(result) {
+                        self.healthKit.messageQueued(clientId: result.clientId)
+                    }
+                    self.kind = result.kind
+                    self.place = result.place
+                    self.metrics = result.metrics
+                    self.summary = Summary(
+                        kind: result.kind,
+                        place: result.place,
+                        elapsed: result.activeSeconds,
+                        metrics: result.metrics,
+                        saved: true,
+                        clientId: result.clientId
+                    )
+                    self.phase = .finished
+                    completion(true)
                 case .salvaged(let unscaled):
                     self.followRoute(nil)
                     // The Health session was lost; the run itself was not.
@@ -640,7 +688,7 @@ final class WatchRunStore: ObservableObject {
     private func pushLive(force: Bool = false, ended: Bool = false) {
         guard ended || phase == .running || phase == .paused else { return }
         let elapsed = healthKit.elapsed
-        let position = healthKit.planPosition()
+        let position = currentPlanPosition()
         let step = (position?.finished ?? true) ? nil : position
         WatchSessionManager.shared.sendRunLive(
             OutboundPayloads.runLive(
@@ -703,13 +751,20 @@ final class WatchRunStore: ObservableObject {
         }
         let first = cuedStep < 0
         cuedStep = position.index
+        // The clock reaching the stand-in step's end is not the test's end.
+        if isIndoorFitnessTest5K { return }
         Haptics.step()
         if !first && !position.finished, healthKit.markLap(force: true) {
             lapCount = healthKit.lapCount
         }
         guard settings.voiceCues else { return }
         if position.finished {
-            WatchRunCues.shared.speak(String(localized: "watch.run.cue.planComplete", defaultValue: "Plan complete."), interrupt: true)
+            // A fitness test's only step is the test, so reaching its mark is
+            // the test being done: say what to do next, not just "Plan complete".
+            let text = plan.id.hasPrefix("fitness-test:")
+                ? String(localized: "watch.run.cue.fitnessTestComplete", defaultValue: "Test complete. Slow down and finish.")
+                : String(localized: "watch.run.cue.planComplete", defaultValue: "Plan complete.")
+            WatchRunCues.shared.speak(text, interrupt: true)
         } else {
             // The first step of a program workout comes with its place in the
             // program, in one cue: a second would cut the first off.
@@ -732,12 +787,15 @@ final class WatchRunStore: ObservableObject {
         guard plan != nil || checkInMinutes > 0 || place == .outdoor else { return }
         let elapsed = healthKit.elapsed
         // Indoors the distance is only an estimate, so no milestones there.
+        // The indoor 5K's stand-in step gives no warning, halfway or last-minute
+        // cue; the wearer's own check-ins still apply.
+        let coachedPlan = isIndoorFitnessTest5K ? nil : plan
         let result = WatchCoaching.next(
             elapsed: elapsed,
-            plan: plan,
+            plan: coachedPlan,
             checkInMinutes: checkInMinutes,
             distanceMeters: place == .indoor ? nil : metrics.distanceMeters,
-            cursor: plan == nil ? nil : healthKit.planCursorValue,
+            cursor: coachedPlan == nil ? nil : healthKit.planCursorValue,
             planMeters: metrics.distanceMeters,
             state: coaching
         )
@@ -778,9 +836,17 @@ final class WatchRunStore: ObservableObject {
         WatchRunCues.shared.speak(WatchRunCues.toGoText(inMiles: position.inMiles), interrupt: true)
     }
 
+    /// A treadmill 5K is scored from the distance the treadmill shows, and the
+    /// wearer ends it there. Its one timed step is only a stand-in the phone
+    /// needs to recognise the test, so nothing may be announced, counted down
+    /// or shown against it: the 25:00 mark means nothing for a slower 5K.
+    private var isIndoorFitnessTest5K: Bool {
+        place == .indoor && plan?.id.hasPrefix("fitness-test:5k") == true
+    }
+
     /// Where the plan stands now, for the run screen.
     func currentPlanPosition() -> WatchRunPlan.Position? {
-        healthKit.planPosition()
+        isIndoorFitnessTest5K ? nil : healthKit.planPosition()
     }
 
     /// The language of words the phone wrote: the app's when the phone has said
@@ -940,14 +1006,9 @@ final class WatchRunStore: ObservableObject {
     /// or nil to keep the watch's figure. Sends the run to the phone either
     /// way, then shows the summary.
     func confirmDistance(_ meters: Double?) {
-        guard phase == .confirmingDistance, var result = pendingResult else { return }
-        let shown = result.metrics.distanceMeters
-        if let meters, meters > 0 {
-            result.estimatedDistanceMeters = shown
-            result = result.scalingDistance(by: shown > 0 ? meters / shown : 1)
-            // A watch that measured nothing still takes the machine's figure.
-            result.metrics.distanceMeters = meters
-        }
+        guard phase == .confirmingDistance, let pending = pendingResult else { return }
+        let answer = meters.flatMap { $0 > 0 ? $0 : nil }
+        let result = Self.settle(pending, answer: answer)
         pendingResult = nil
         // Say the finish once the distance is settled (the machine's figure, if
         // given), and before the run is handed to the phone, as on the other
@@ -961,13 +1022,43 @@ final class WatchRunStore: ObservableObject {
             language: done == nil ? nil : phoneLanguage
         )
         cue(done.map { "\(finished) \($0)" } ?? finished, containsPhoneText: done != nil)
-        // The snapshot stays until the message is durably queued.
-        if WatchSessionManager.shared.sendRunFinished(result) {
-            WatchRunSnapshotStore.clear()
+        // The Health workout was held for this answer: write it with the final
+        // figure, then send the run with the workout's heart-rate zones. Health
+        // answers within `finishWorkoutTimeout`, without zones if it is slow.
+        // The answer is in the snapshot before anything is written, so a kill
+        // from here on still sends this settled run (`answeredHeld`), and the
+        // snapshot stays until both the message is queued and Health has the
+        // workout; until then the held session keeps a new run from starting.
+        healthKit.finishHeld(
+            answer: answer,
+            finalDistanceMeters: result.metrics.distanceMeters,
+            scale: result.distanceScale
+        ) { outcome in
+            let zones = outcome.zones
+            Task { @MainActor in
+                var sent = result
+                sent.appleZones = zones
+                if WatchSessionManager.shared.sendRunFinished(sent) {
+                    self.healthKit.messageQueued(clientId: result.clientId)
+                }
+            }
         }
         metrics = result.metrics
         summary = Summary(kind: result.kind, place: result.place, elapsed: pendingElapsed, metrics: result.metrics, saved: true, clientId: result.clientId)
         phase = .finished
+    }
+
+    /// The run once the treadmill question is answered: `answer` is what the
+    /// machine showed, or nil to keep the watch's figure. Used for the answer
+    /// and again for a run rebuilt after a relaunch, so both come out the same.
+    private static func settle(_ scaled: WatchRunResult, answer: Double?) -> WatchRunResult {
+        guard let answer else { return scaled }
+        let shown = scaled.metrics.distanceMeters
+        var result = scaled.scalingDistance(by: shown > 0 ? answer / shown : 1)
+        result.estimatedDistanceMeters = shown
+        // A watch that measured nothing still takes the machine's figure.
+        result.metrics.distanceMeters = answer
+        return result
     }
 
     /// The learned indoor factor for a new run; outdoors the GPS needs none.
@@ -1020,6 +1111,6 @@ final class WatchRunStore: ObservableObject {
             completion(true)
             return
         }
-        healthKit.saveEffort(score, completion: completion)
+        healthKit.saveEffort(score, for: summary?.clientId, completion: completion)
     }
 }

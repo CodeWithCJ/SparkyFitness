@@ -171,6 +171,31 @@ export function downsampleHeartRate(
     }));
 }
 
+/**
+ * Per-minute step totals as `steps` samples (each covers 60 seconds from `t`).
+ * Anything without a believable time or count is dropped.
+ */
+export function stepsSamplesFromMinutes(
+  records: readonly unknown[]
+): { t: string; steps: number; seconds: number }[] {
+  const samples: { t: string; steps: number; seconds: number }[] = [];
+  for (const record of records) {
+    const rec = record as { t?: unknown; steps?: unknown };
+    const ms = toMs(rec?.t);
+    const steps = rec?.steps;
+    if (ms === null || typeof steps !== 'number' || !Number.isFinite(steps))
+      continue;
+    // More than 400 steps in a minute is not a person walking or running.
+    if (steps <= 0 || steps > 400) continue;
+    samples.push({
+      t: new Date(ms).toISOString(),
+      steps: Math.round(steps),
+      seconds: STEPS_SAMPLE_SECONDS,
+    });
+  }
+  return samples.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+}
+
 /** Back-to-back windows of at most `CHUNK_DAYS`, oldest first, limited to `MAX_DAYS` before `end`. */
 export function heartRateWindows(
   start: Date,
@@ -314,7 +339,26 @@ export interface HeartRateSamplesReader {
     endDate: Date,
     telemetry?: TelemetryRunContext
   ): Promise<ReadResult>;
+  /**
+   * Steps per minute, totalled by the platform across sources (so a phone and
+   * a watch are not counted twice). Absent where the platform has no such read.
+   */
+  readStepsPerMinute?(
+    startDate: Date,
+    endDate: Date
+  ): Promise<ReadResult<{ t: string; steps: number }>>;
 }
+
+type AllDayMetric = 'heart_rate' | 'blood_glucose' | 'steps';
+
+const READING_NAMES: Record<AllDayMetric, string> = {
+  heart_rate: 'heart rate',
+  blood_glucose: 'glucose',
+  steps: 'steps',
+};
+
+/** Seconds each per-minute step sample covers. */
+const STEPS_SAMPLE_SECONDS = 60;
 
 export interface HeartRateSamplesResult {
   samplesUploaded: number;
@@ -351,11 +395,11 @@ async function syncAllDaySamples(
   logTag: string,
   stepTimeoutMs: number = STEP_TIMEOUT_MS,
   clearEmptyWindows: boolean = CLEARS_EMPTY_WINDOWS,
-  metric: 'heart_rate' | 'blood_glucose' = 'heart_rate'
+  metric: AllDayMetric = 'heart_rate'
 ): Promise<HeartRateSamplesResult> {
-  const readingName = metric === 'heart_rate' ? 'heart rate' : 'glucose';
+  const readingName = READING_NAMES[metric];
   let samplesUploaded = 0;
-  let skippedEmptyGlucoseWindow = false;
+  let skippedEmptyWindow = false;
   let error: string | undefined;
   const accountId = heartRateAccountId(account);
   const accountChanged = async (): Promise<boolean> => {
@@ -374,25 +418,37 @@ async function syncAllDaySamples(
   const cursorPrefix =
     metric === 'heart_rate'
       ? CURSOR_KEY_PREFIX
-      : `${CURSOR_KEY_PREFIX}:blood_glucose`;
+      : `${CURSOR_KEY_PREFIX}:${metric}`;
   const key =
     metric === 'heart_rate'
       ? coverageKey(accountId)
       : `${cursorPrefix}:${accountId}`;
   const plan = heartRateSyncPlan(start, end, await readCoverage(key));
-  for (const window of heartRateWindows(plan.start, end)) {
+  for (const planned of heartRateWindows(plan.start, end)) {
+    // Steps arrive in whole minutes, so their window starts on a minute mark:
+    // no minute straddles the start, and a resent minute keeps its timestamp.
+    // Never earlier than the readable history, which the plan already limits to.
+    const flooredStart = Math.floor(planned.start.getTime() / 60_000) * 60_000;
+    const window =
+      metric === 'steps' && flooredStart >= end.getTime() - MAX_DAYS * DAY_MS
+        ? { start: new Date(flooredStart), end: planned.end }
+        : planned;
     if (await accountChanged()) {
       stopForAccountChange();
       break;
     }
     try {
-      const read = await withTimeout(
-        reader.readRaw(
-          metric === 'heart_rate' ? 'HeartRate' : 'BloodGlucose',
-          window.start,
-          window.end,
-          telemetry
-        ),
+      const readStepsPerMinute = reader.readStepsPerMinute?.bind(reader);
+      if (metric === 'steps' && !readStepsPerMinute) break;
+      const read: ReadResult = await withTimeout(
+        metric === 'steps' && readStepsPerMinute
+          ? readStepsPerMinute(window.start, window.end)
+          : reader.readRaw(
+              metric === 'heart_rate' ? 'HeartRate' : 'BloodGlucose',
+              window.start,
+              window.end,
+              telemetry
+            ),
         stepTimeoutMs,
         `All-day ${readingName} read`
       );
@@ -422,27 +478,35 @@ async function syncAllDaySamples(
         },
       };
       const body: HealthMetricSamplesWriteBody =
-        metric === 'blood_glucose'
+        metric === 'steps'
           ? {
               ...common,
               metric,
-              samples: glucoseReadingsFromRecords(read.records).filter(
-                inWindow
-              ),
+              samples: stepsSamplesFromMinutes(read.records).filter(inWindow),
             }
-          : {
-              ...common,
-              metric,
-              samples: downsampleHeartRate(
-                heartRateReadingsFromRecords(read.records).filter(inWindow),
-                window.start
-              ),
-            };
+          : metric === 'blood_glucose'
+            ? {
+                ...common,
+                metric,
+                samples: glucoseReadingsFromRecords(read.records).filter(
+                  inWindow
+                ),
+              }
+            : {
+                ...common,
+                metric,
+                samples: downsampleHeartRate(
+                  heartRateReadingsFromRecords(read.records).filter(inWindow),
+                  window.start
+                ),
+              };
       const clearing = body.samples.length === 0;
       if (clearing && !clearEmptyWindows) {
         // HealthKit hides denied access as an empty read. Do not certify this
-        // glucose window as imported: granting access later must retry history.
-        if (metric === 'blood_glucose') skippedEmptyGlucoseWindow = true;
+        // glucose or steps window as imported: granting access later must retry
+        // history.
+        if (metric === 'blood_glucose' || metric === 'steps')
+          skippedEmptyWindow = true;
         continue;
       }
       // apiFetch's own timeout stops at the response headers; this bounds the
@@ -490,7 +554,7 @@ async function syncAllDaySamples(
       );
     }
   }
-  if (!error && !skippedEmptyGlucoseWindow)
+  if (!error && !skippedEmptyWindow)
     await writeCoverage(account, key, plan.coverage, cursorPrefix);
   return { samplesUploaded, error };
 }
@@ -515,6 +579,34 @@ export function syncAllDayHeartRate(
     logTag,
     stepTimeoutMs,
     clearEmptyWindows
+  );
+}
+
+/**
+ * Per-minute step totals for Strain's brisk walking credit, through the same
+ * bounded, account-scoped pipeline as heart rate with its own cursor. Follows
+ * the Steps toggle. A platform without a per-minute read sends nothing.
+ */
+export function syncAllDaySteps(
+  reader: HeartRateSamplesReader,
+  account: ServerConfig,
+  start: Date,
+  end: Date,
+  telemetry: TelemetryRunContext,
+  logTag: string,
+  stepTimeoutMs: number = STEP_TIMEOUT_MS,
+  clearEmptyWindows: boolean = CLEARS_EMPTY_WINDOWS
+): Promise<HeartRateSamplesResult> {
+  return syncAllDaySamples(
+    reader,
+    account,
+    start,
+    end,
+    telemetry,
+    logTag,
+    stepTimeoutMs,
+    clearEmptyWindows,
+    'steps'
   );
 }
 

@@ -6,6 +6,7 @@ import { Edit, Share2, Sparkles, Star } from 'lucide-react';
 import { NutrientGrid } from './NutrientGrid';
 import ProviderVerifiedBadge from './ProviderVerifiedBadge';
 import AllergenBadges from '@/components/AllergenBadges';
+import FoodHealthBadges from '@/components/FoodHealthBadges';
 import type { Food } from '@/types/food';
 import type { Meal } from '@/types/meal';
 import type { UserCustomNutrient } from '@/types/customNutrient';
@@ -13,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { EnergyUnit } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { formatServingLabel } from '@/utils/foodServing';
+import { FoodUnitsLine } from '@/components/FoodUnitsLine';
 import { resolveFoodImageSrc, usableFoodImages } from '@/utils/foodImages';
 import ImageLightbox from '@/components/ImageLightbox';
 import {
@@ -35,6 +37,7 @@ interface NutrientGridConfig {
   convertEnergy: (val: number, from: EnergyUnit, to: EnergyUnit) => number;
   getEnergyUnitString: (unit: EnergyUnit) => string;
   customNutrients: UserCustomNutrient[];
+  showNetCarbs?: boolean;
 }
 
 interface FoodResultCardProps {
@@ -53,6 +56,8 @@ interface FoodResultCardProps {
   nutrientConfig: NutrientGridConfig;
   onCardClick?: () => void;
   onEditClick?: () => void;
+  editActionLabel?: string;
+  editDisabled?: boolean;
   // Whether this row is starred. Passed down rather than queried per-card: the
   // parent already holds the favorites Set, so one card mounting N rows is one
   // lookup, not N copies of useFavoritesQuery.
@@ -69,6 +74,8 @@ const FoodResultCard = ({
   nutrientConfig,
   onCardClick,
   onEditClick,
+  editActionLabel,
+  editDisabled = false,
   isFavorite = false,
 }: FoodResultCardProps) => {
   const { t } = useTranslation();
@@ -100,6 +107,9 @@ const FoodResultCard = ({
   })();
   const resolvedImageSrc = galleryImages[0] ?? null;
   const mealItem = item as Meal;
+  const defaultServingLabel = foodItem.default_variant
+    ? formatServingLabel(foodItem.default_variant)
+    : '';
   // Hex opacity suffixes are only valid on a full #rrggbb value; other colour
   // formats (CSS vars, named colours, #rgb) are used as-is without a tint.
   const badgeIsHex =
@@ -113,7 +123,7 @@ const FoodResultCard = ({
       onClick={onCardClick}
     >
       <CardContent className="p-4">
-        <div className="flex justify-between items-start gap-3">
+        <div className="flex flex-wrap sm:flex-nowrap justify-between items-start gap-3">
           {/* Thumbnail rail, mirroring the diary rows: image on the left with
               the name and nutrients stacked beside it, so a row with a photo
               is no taller than one without. */}
@@ -255,29 +265,74 @@ const FoodResultCard = ({
             )}
             {isFood && foodItem.default_variant && (
               <>
-                <NutrientGrid
-                  food={foodItem.default_variant}
-                  visibleNutrients={nutrientConfig.visibleNutrients}
-                  energyUnit={nutrientConfig.energyUnit}
-                  convertEnergy={nutrientConfig.convertEnergy}
-                  getEnergyUnitString={nutrientConfig.getEnergyUnitString}
-                  customNutrients={nutrientConfig.customNutrients}
-                />
+                {foodItem.recipe_has_nutrition === false ? (
+                  <p className="text-sm text-muted-foreground">
+                    {t(
+                      'recipeImport.noDeclaredNutrition',
+                      'No declared nutrition'
+                    )}
+                  </p>
+                ) : foodItem.has_core_nutrition === false ? (
+                  foodItem.has_calories === true ? (
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="font-semibold text-gray-900 dark:text-gray-100">
+                        {Math.round(
+                          nutrientConfig.convertEnergy(
+                            foodItem.default_variant.calories,
+                            'kcal',
+                            nutrientConfig.energyUnit
+                          )
+                        )}{' '}
+                        {nutrientConfig.getEnergyUnitString(
+                          nutrientConfig.energyUnit
+                        )}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {t(
+                          'foodSearch.foodResultCard.tapForFullNutrition',
+                          'Tap for full nutrition'
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {t(
+                        'foodSearch.foodResultCard.tapForNutrition',
+                        'Tap for nutrition'
+                      )}
+                    </p>
+                  )
+                ) : (
+                  <NutrientGrid
+                    food={foodItem.default_variant}
+                    visibleNutrients={nutrientConfig.visibleNutrients}
+                    energyUnit={nutrientConfig.energyUnit}
+                    convertEnergy={nutrientConfig.convertEnergy}
+                    getEnergyUnitString={nutrientConfig.getEnergyUnitString}
+                    customNutrients={nutrientConfig.customNutrients}
+                    showNetCarbs={nutrientConfig.showNetCarbs}
+                  />
+                )}
                 <p className="text-xs text-gray-500 mt-1">
                   {t('enhancedFoodSearch.per', 'Per {{default_variant}}', {
-                    default_variant: formatServingLabel(
-                      foodItem.default_variant
-                    ),
+                    default_variant: defaultServingLabel,
                   })}
                 </p>
+                <FoodUnitsLine food={foodItem} isOnline={isOnline} />
                 <AllergenBadges
                   allergens={foodItem.default_variant.allergens}
                   traces={foodItem.default_variant.traces}
                 />
+                <FoodHealthBadges
+                  healthScore={foodItem.health_score}
+                  className="mt-1"
+                />
               </>
             )}
           </div>
-          <div className="flex items-center space-x-2 ml-2 shrink-0">
+          <div
+            className={`flex items-center space-x-2 shrink-0 ${isOnline && onEditClick ? 'w-full sm:w-auto justify-end sm:ml-2' : 'ml-2'}`}
+          >
             {isFavorite && (
               <Star
                 className="h-4 w-4 shrink-0 fill-current text-yellow-500"
@@ -287,13 +342,15 @@ const FoodResultCard = ({
             {isOnline && onEditClick && (
               <Button
                 size="sm"
+                disabled={editDisabled}
                 onClick={(e) => {
                   e.stopPropagation();
                   onEditClick();
                 }}
               >
                 <Edit className="w-4 h-4 mr-1" />
-                {t('enhancedFoodSearch.editAndAdd', 'Edit & Add')}
+                {editActionLabel ??
+                  t('enhancedFoodSearch.editAndAdd', 'Edit & Add')}
               </Button>
             )}
           </div>

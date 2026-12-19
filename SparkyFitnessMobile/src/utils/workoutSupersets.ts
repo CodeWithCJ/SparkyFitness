@@ -421,6 +421,13 @@ function moveExerciseItemByFields<T extends object>(
   );
 }
 
+/** Reorder any `{ id, superset_group }` cards (the reorder screen's local copy). */
+export function moveCardExerciseItem<
+  T extends { id: string; superset_group?: number | null },
+>(exercises: T[], from: number, to: number): T[] {
+  return moveExerciseItemByFields(exercises, from, to, 'id', 'superset_group');
+}
+
 /** Reorder live-session entries by draggable item (see {@link moveExerciseItemByFields}). */
 export function moveSessionExerciseItem(
   exercises: ExerciseEntryResponse[],
@@ -463,6 +470,16 @@ export const SUPERSET_PALETTE_VARS = [
   '--color-cat-teal',
   '--color-cat-amber',
   '--color-cat-slate',
+];
+
+/**
+ * The focus view draws a superset in one light colour throughout, lilac for
+ * the first run, like the watch (`SetSupersetPalette`). Later runs reuse the
+ * category palette from its second colour on, as the watch does.
+ */
+export const FOCUS_SUPERSET_PALETTE_VARS = [
+  '--color-superset',
+  ...SUPERSET_PALETTE_VARS.slice(1),
 ];
 
 /**

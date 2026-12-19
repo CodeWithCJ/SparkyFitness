@@ -1,3 +1,4 @@
+import type { FeatureKey } from '@workspace/shared';
 import type { SleepAnalyticsMetric } from '../utils/sleepAnalytics';
 import { NUTRIENT_META } from './nutrients';
 
@@ -17,9 +18,19 @@ export const REPORT_KEYS = [
   'heartRate',
   'oralCare',
   'compare',
+  'custom',
 ] as const;
 
 export type ReportKey = (typeof REPORT_KEYS)[number];
+
+/**
+ * Reports that belong to an optional feature (Settings → Features): the hub
+ * and Customize Reports leave them out while it is off, and their place,
+ * switch and sections are kept for when it comes back.
+ */
+export const REPORT_FEATURES: Partial<Record<ReportKey, FeatureKey>> = {
+  oralCare: 'oralCare',
+};
 
 export type Translator = (
   key: string,
@@ -45,6 +56,7 @@ export const REPORT_LABELS: Record<ReportKey, (t: Translator) => string> = {
   heartRate: (t) => t('reports.heartRate', { defaultValue: 'Heart Rate' }),
   oralCare: (t) => t('reports.oralCare', { defaultValue: 'Oral care' }),
   compare: (t) => t('reports.compare', { defaultValue: 'Compare' }),
+  custom: (t) => t('reports.custom', { defaultValue: 'Custom charts' }),
 };
 
 /**
@@ -93,6 +105,7 @@ export const EXERCISE_SECTIONS = [
   'exercise.setsPerMuscle',
   'exercise.heatMap',
   'exercise.consistency',
+  'exercise.volume',
   'exercise.load',
   'exercise.analysis',
 ] as const;
@@ -102,6 +115,7 @@ export const MEASUREMENTS_SECTIONS = [
   'measurements.overview',
   'measurements.insights',
   'measurements.weightChart',
+  'measurements.expenditureChart',
   'measurements.weight',
   'measurements.bodyComposition',
   'measurements.tape',
@@ -111,6 +125,7 @@ export const MEASUREMENTS_SECTIONS = [
 export const SLEEP_SECTIONS = [
   'sleep.overview',
   'sleep.insights',
+  'sleep.need',
   'sleep.stages',
   'sleep.routine',
   'sleep.weekendVsWeekday',

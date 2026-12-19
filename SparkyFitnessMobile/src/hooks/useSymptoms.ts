@@ -16,6 +16,8 @@ import type {
   UpdateSymptomDefinitionBody,
   UpdateSymptomEntryBody,
 } from '@workspace/shared';
+import { withoutCycleHubSymptoms } from '@workspace/shared';
+import { useMobileFeatures } from './useMobileFeatures';
 import {
   listSymptomEntries,
   createSymptomEntry,
@@ -42,6 +44,8 @@ import {
   cancelOngoingEpisodeNudge,
 } from '../services/symptomReminderService';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { serverOnScreen } from './serverOnScreen';
+import { accountGeneration } from '../offline/accountGeneration';
 import {
   symptomDefinitionsQueryKey,
   symptomEntriesDetailedQueryKey,
@@ -139,7 +143,7 @@ export function useSymptomMutations(fromDate: string, toDate: string) {
  * date range, the ongoing-episode banner, and the cycle hub, which reads
  * cycle-source entries from the same table.
  */
-const invalidateEntries = (queryClient: QueryClient) => {
+export const invalidateSymptomEntryCaches = (queryClient: QueryClient) => {
   queryClient.invalidateQueries({ queryKey: symptomEntriesRootQueryKey });
   queryClient.invalidateQueries({ queryKey: symptomOngoingQueryKey });
   queryClient.invalidateQueries({ queryKey: ['symptoms', 'entry'] });
@@ -151,14 +155,32 @@ export function useSymptomDefinitions() {
     queryKey: symptomDefinitionsQueryKey,
     queryFn: fetchSymptomDefinitions,
   });
-  return { definitions: query.data ?? [], isLoading: query.isLoading };
+  return {
+    definitions: query.data ?? [],
+    isLoading: query.isLoading,
+    // False until the list has really arrived (a failed read is not loaded).
+    isLoaded: query.isSuccess,
+  };
+}
+
+/**
+ * Symptoms logged in the cycle hub belong to cycle tracking: while the person
+ * has turned it off on purpose (Settings → Features), lists outside the hub
+ * leave them out. They stay stored and come back when cycle is turned on.
+ * Not for `useSymptomEntries`, which the hub itself reads to save its picks.
+ */
+function useCycleHubSymptomsFilter() {
+  return useMobileFeatures().isExplicitlyOff('cycle')
+    ? withoutCycleHubSymptoms<SymptomEntryResponse>
+    : undefined;
 }
 
 export function useOngoingEpisodes(enabled = true) {
   const query = useQuery<SymptomEntryResponse[]>({
     queryKey: symptomOngoingQueryKey,
-    queryFn: fetchOngoingEpisodes,
+    queryFn: () => fetchOngoingEpisodes(),
     enabled,
+    select: useCycleHubSymptomsFilter(),
   });
   useRefetchOnFocus(query.refetch, enabled);
   return { episodes: query.data ?? [], isLoading: query.isLoading };
@@ -181,6 +203,7 @@ export function useSymptomEntriesDetailed({
     queryFn: () =>
       fetchSymptomEntriesDetailed(fromDate, toDate, { overlapping }),
     enabled,
+    select: useCycleHubSymptomsFilter(),
   });
   useRefetchOnFocus(query.refetch, enabled);
   return {
@@ -269,13 +292,29 @@ export function useSymptomActions() {
 
   const logEntry = useMutation({
     mutationFn: (body: CreateSymptomEntryBody) => logSymptomEntry(body),
-    onSuccess: (data) => {
-      invalidateEntries(queryClient);
-      if (data?.id && data.started_at && !data.ended_at) {
+    // The account and the server the episode is logged under, taken when the
+    // save starts. An account change while it is on its way cancels every
+    // nudge and clears the cache, so its answer must not schedule one
+    // afterwards for the next account's server.
+    onMutate: () => ({
+      account: accountGeneration(),
+      serverId: serverOnScreen(queryClient)?.id,
+    }),
+    onSuccess: (data, _body, started) => {
+      invalidateSymptomEntryCaches(queryClient);
+      if (
+        data?.id &&
+        data.started_at &&
+        !data.ended_at &&
+        started?.account === accountGeneration()
+      ) {
+        // The nudge waits in the nudges' queue, so it takes the server the
+        // episode was logged on rather than whichever is active later.
         void scheduleOngoingEpisodeNudge(
           data.id,
           data.symptom_name_snapshot ?? 'Symptom',
-          data.started_at
+          data.started_at,
+          { serverId: started.serverId }
         );
       }
     },
@@ -288,7 +327,7 @@ export function useSymptomActions() {
     mutationFn: ({ id, body }: { id: string; body: UpdateSymptomEntryBody }) =>
       patchSymptomEntry(id, body),
     onSuccess: (data) => {
-      invalidateEntries(queryClient);
+      invalidateSymptomEntryCaches(queryClient);
       if (data?.id && data.ended_at) {
         void cancelOngoingEpisodeNudge(data.id);
       }
@@ -304,7 +343,7 @@ export function useSymptomActions() {
     mutationFn: ({ id, body }: { id: string; body: EndSymptomEpisodeBody }) =>
       endSymptomEpisode(id, body),
     onSuccess: (_data, variables) => {
-      invalidateEntries(queryClient);
+      invalidateSymptomEntryCaches(queryClient);
       void cancelOngoingEpisodeNudge(variables.id);
     },
     onError: onError(
@@ -315,7 +354,7 @@ export function useSymptomActions() {
   const addSeverity = useMutation({
     mutationFn: ({ id, severity }: { id: string; severity: number }) =>
       addSymptomSeverity(id, severity),
-    onSuccess: () => invalidateEntries(queryClient),
+    onSuccess: () => invalidateSymptomEntryCaches(queryClient),
     onError: onError(
       t('symptoms.severityFailed', {
         defaultValue: 'Could not update severity',
@@ -326,7 +365,7 @@ export function useSymptomActions() {
   const removeEntry = useMutation({
     mutationFn: (id: string) => deleteSymptomEntry(id),
     onSuccess: (_data, id) => {
-      invalidateEntries(queryClient);
+      invalidateSymptomEntryCaches(queryClient);
       void cancelOngoingEpisodeNudge(id);
     },
     onError: onError(

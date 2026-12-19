@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { invalidateClinicalRecords } from '@/hooks/ClinicalRecords/useClinicalRecords';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -13,9 +15,13 @@ import {
   Dumbbell,
   Upload,
   Activity,
+  FileSpreadsheet,
+  CalendarHeart,
   type LucideIcon,
 } from 'lucide-react';
+import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
 import { useTranslation } from 'react-i18next';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
 import FoodImportFromCSV from '@/pages/Foods/FoodImportFromCSV';
 import FoodDiaryImportCSV from '@/pages/Diary/FoodDiaryImportCSV';
@@ -25,6 +31,8 @@ import ExerciseImportCSV, {
 } from '@/pages/Exercises/ExerciseImportCSV';
 import ExerciseEntryHistoryImportCSV from '@/pages/Exercises/ExerciseEntryHistoryImportCSV';
 import ExerciseImportFit from '@/pages/Exercises/ExerciseImportFit';
+import CycleHistoryImport from '@/pages/Cycle/CycleHistoryImport';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useImportCsvMutation } from '@/hooks/Foods/useFoods';
 import { useImportFoodDiaryCsvMutation } from '@/hooks/Diary/useFoodEntries';
 import { useImportExercisesJsonMutation } from '@/hooks/Exercises/useExercises';
@@ -48,10 +56,22 @@ const ImportLauncher = ({
   icon: LucideIcon;
   title: string;
   description: string;
-  children: (close: () => void) => ReactNode;
+  children: (
+    close: () => void,
+    onDirtyChange: (dirty: boolean) => void
+  ) => ReactNode;
 }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const openDialog = () => {
+    setDirty(false);
+    setOpen(true);
+  };
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) setDirty(false);
+  };
   return (
     <div className="flex items-start justify-between gap-4 rounded-md border p-3">
       <div className="flex items-start gap-3">
@@ -61,23 +81,24 @@ const ImportLauncher = ({
           <p className="text-xs text-muted-foreground">{description}</p>
         </div>
       </div>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
         <Button
           variant="outline"
           className="flex shrink-0 items-center gap-2"
-          onClick={() => setOpen(true)}
+          onClick={openDialog}
         >
           <Upload className="h-4 w-4" />
           {t('settings.dataImport.importButton', 'Import')}
         </Button>
         <DialogContent
           requireConfirmation
+          confirmWhen={dirty}
           className="w-[98vw] max-w-[1800px] h-[92vh] max-h-[92vh] overflow-y-auto"
         >
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
-          {children(() => setOpen(false))}
+          {children(() => setOpen(false), setDirty)}
         </DialogContent>
       </Dialog>
     </div>
@@ -86,6 +107,14 @@ const ImportLauncher = ({
 
 export const DataImportSettings = () => {
   const { t } = useTranslation();
+  const { isShown, isEnabled } = useWebFeatures();
+  const { isActingOnBehalf } = useActiveUser();
+  // Cycle data is the owner's alone (#1819), so the import is offered only
+  // to the owner, and only while cycle tracking is on.
+  const showCycleImport = !isActingOnBehalf && isEnabled('cycle');
+  const queryClient = useQueryClient();
+  const showLabs = isShown('labResults');
+  const [clinicalImportOpen, setClinicalImportOpen] = useState(false);
   const { mutateAsync: importFoodsCsv } = useImportCsvMutation();
   const { mutateAsync: importFoodDiaryCsv } = useImportFoodDiaryCsvMutation();
   const { mutateAsync: importExercisesJson } = useImportExercisesJsonMutation();
@@ -100,8 +129,15 @@ export const DataImportSettings = () => {
   const handleFoodDiarySave = (
     entries: FoodDiaryImportRow[],
     scope: FoodDiaryImportScope,
-    overrideNutrition: boolean
-  ) => importFoodDiaryCsv({ entries, scope, overrideNutrition });
+    overrideNutrition: boolean,
+    nutritionBasis?: 'per_portion' | 'per_serving'
+  ) =>
+    importFoodDiaryCsv({
+      entries,
+      scope,
+      overrideNutrition,
+      nutritionBasis,
+    });
 
   // Mirrors AddExerciseDialog.handleImportFromCSV: surfaces the 409 duplicate
   // conflict as a toast instead of failing silently.
@@ -155,7 +191,12 @@ export const DataImportSettings = () => {
             'Add reusable foods (with servings and nutrition) to your food library.'
           )}
         >
-          {() => <FoodImportFromCSV onSave={handleFoodSave} />}
+          {(_, onDirtyChange) => (
+            <FoodImportFromCSV
+              onSave={handleFoodSave}
+              onDirtyChange={onDirtyChange}
+            />
+          )}
         </ImportLauncher>
         <ImportLauncher
           icon={NotebookPen}
@@ -165,7 +206,12 @@ export const DataImportSettings = () => {
             'Log past meals to your food diary by date and meal type, matching or creating foods as needed.'
           )}
         >
-          {() => <FoodDiaryImportCSV onSave={handleFoodDiarySave} />}
+          {(_, onDirtyChange) => (
+            <FoodDiaryImportCSV
+              onSave={handleFoodDiarySave}
+              onDirtyChange={onDirtyChange}
+            />
+          )}
         </ImportLauncher>
 
         <ImportLauncher
@@ -179,7 +225,9 @@ export const DataImportSettings = () => {
             'Import body measurements, sleep, vitals, activity, hydration, and mood.'
           )}
         >
-          {() => <HealthDataImportCSV />}
+          {(_, onDirtyChange) => (
+            <HealthDataImportCSV onDirtyChange={onDirtyChange} />
+          )}
         </ImportLauncher>
 
         <ImportLauncher
@@ -193,7 +241,12 @@ export const DataImportSettings = () => {
             'Add reusable exercises to your exercise database.'
           )}
         >
-          {() => <ExerciseImportCSV onSave={handleExerciseSave} />}
+          {(_, onDirtyChange) => (
+            <ExerciseImportCSV
+              onSave={handleExerciseSave}
+              onDirtyChange={onDirtyChange}
+            />
+          )}
         </ImportLauncher>
 
         <ImportLauncher
@@ -207,8 +260,11 @@ export const DataImportSettings = () => {
             'Import past workouts, sets, reps, and weights.'
           )}
         >
-          {(close) => (
-            <ExerciseEntryHistoryImportCSV onImportComplete={close} />
+          {(close, onDirtyChange) => (
+            <ExerciseEntryHistoryImportCSV
+              onImportComplete={close}
+              onDirtyChange={onDirtyChange}
+            />
           )}
         </ImportLauncher>
 
@@ -223,8 +279,70 @@ export const DataImportSettings = () => {
             'Import workouts and activity data from binary .fit files.'
           )}
         >
-          {() => <ExerciseImportFit />}
+          {(_, onDirtyChange) => (
+            <ExerciseImportFit onDirtyChange={onDirtyChange} />
+          )}
         </ImportLauncher>
+
+        {showCycleImport && (
+          <ImportLauncher
+            icon={CalendarHeart}
+            title={t(
+              'settings.dataImport.cycle.title',
+              'Period History (Flo or CSV)'
+            )}
+            description={t(
+              'settings.dataImport.cycle.description',
+              "Bring your periods, symptoms, moods and tests from Flo's data export or a CSV file."
+            )}
+          >
+            {(_, onDirtyChange) => (
+              <CycleHistoryImport onDirtyChange={onDirtyChange} />
+            )}
+          </ImportLauncher>
+        )}
+
+        <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+          <div className="flex items-start gap-3">
+            <FileSpreadsheet className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+            <div className="space-y-1">
+              <p className="font-medium">
+                {t(
+                  'settings.dataImport.clinical.launcherTitle',
+                  'C-CDA Health Records'
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {showLabs
+                  ? t(
+                      'settings.dataImport.clinical.launcherDescription',
+                      'Import vitals and lab panels from MyChart C-CDA XML or Lucy .zip packages.'
+                    )
+                  : t(
+                      'settings.dataImport.clinical.launcherDescriptionVitalsOnly',
+                      'Import vitals from MyChart C-CDA XML or Lucy .zip packages.'
+                    )}
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            className="flex shrink-0 items-center gap-2"
+            onClick={() => setClinicalImportOpen(true)}
+          >
+            <Upload className="h-4 w-4" />
+            {t('settings.dataImport.importButton', 'Import')}
+          </Button>
+        </div>
+        {clinicalImportOpen && (
+          <ClinicalRecordImportDialog
+            open={clinicalImportOpen}
+            onOpenChange={setClinicalImportOpen}
+            onImportComplete={() => {
+              invalidateClinicalRecords(queryClient);
+            }}
+          />
+        )}
       </div>
     </div>
   );

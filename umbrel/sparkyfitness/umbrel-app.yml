@@ -2,7 +2,7 @@ manifestVersion: 1
 id: sparkyfitness
 category: files
 name: SparkyFitness
-version: "v1.11.0"
+version: "v1.13.2"
 tagline: Self-hosted nutrition, exercise, and body metrics tracker
 description: >-
   🥗 SparkyFitness is a self-hosted alternative to MyFitnessPal for tracking
@@ -40,31 +40,15 @@ description: >-
   Online food databases and AI features are off until you add your own
   credentials in the app's settings; nothing is sent anywhere by default.
 releaseNotes: >-
-  - **Adaptive calorie budgets:** Dynamic Goal and Percentage Earn-Back no longer add activity calories or optional BMR credit to an Adaptive target a second time. Remaining calories may be lower after upgrading because these duplicate credits are removed. Recorded activity remains visible, and Manual targets retain their existing earn-back behavior.
+  - Run the EAS Android build serially so a cold compile fits in memory
 
-  - Lab-result markers table
+  - No "Failed to load cycle settings" on the login page and after signing out
 
-  - Add OAuth 2.1 authorization
+  - Remove Android NotificationListenerService to unblock Play Protect sideloading
 
-  - Add a whats-new skill and a drift check for the What's New screen
+  - Sync translations from Weblate by @sparkyfitness-sync[bot] in
 
-  - Look up the weather for GPS-recorded activities
-
-  - Add a training review to the AI assistant's exercise stats tool
-
-  - Ship the Wear OS app through GitHub releases and EAS
-
-  - Enter sodium as grams of salt in the food form
-
-  - Count device Active Calories once in the CSV burned calories row
-
-  - Classify the lab tables in the RLS permission matrix
-
-  - Create the RLS policy state table in a migration
-
-  - Refuse an in-app restore while other instances are connected
-
-  Full release notes: https://github.com/CodeWithCJ/SparkyFitness/releases/tag/v1.11.0
+  Full release notes: https://github.com/CodeWithCJ/SparkyFitness/releases/tag/v1.13.2
 
 developer: CodeWithCJ
 website: https://codewithcj.github.io/SparkyFitness/
@@ -72,7 +56,7 @@ dependencies: []
 repo: https://github.com/CodeWithCJ/SparkyFitness
 support: https://github.com/CodeWithCJ/SparkyFitness/issues
 
-port: 3019
+port: 3023
 gallery: []
 path: ""
 

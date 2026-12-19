@@ -25,6 +25,9 @@ describe('chunkRecovery', () => {
 
   it.each([
     new TypeError('Failed to fetch dynamically imported module'),
+    new TypeError(
+      'error loading dynamically imported module: https://example.com/assets/CheckIn-C2uPdngj.js'
+    ),
     new Error('Importing a module script failed.'),
     Object.assign(new Error('Chunk failed to load'), {
       name: 'ChunkLoadError',

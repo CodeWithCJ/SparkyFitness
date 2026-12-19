@@ -14,7 +14,6 @@ import {
   useFitnessTests,
 } from '../services/fitnessTestService';
 import { addLog } from '../services/LogService';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import type { RootStackScreenProps } from '../types/navigation';
 import { formatDayLabel } from '../utils/dayLabel';
 import { formatLocalizedNumber } from '../localization';
@@ -37,7 +36,6 @@ type Props = RootStackScreenProps<'FitnessTestResult'>;
 const FitnessTestResultScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const { preferences } = usePreferences();
   const unit = (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const { tests, loaded, refetch } = useFitnessTests();
@@ -100,10 +98,7 @@ const FitnessTestResultScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1 bg-background"
@@ -159,11 +154,12 @@ const FitnessTestResultScreen: React.FC<Props> = ({ navigation, route }) => {
                 </Text>
               ) : null}
               <Text className="text-text-secondary text-sm mt-2">
-                {t('fitnessTest.result.derived', {
+                {t('fitnessTest.result.derivedWithRace', {
                   pace: paceText(t, test.paces.thresholdSecondsPerKm, unit),
+                  race: paceText(t, test.paces.equivalent5kSeconds / 5, unit),
                   time: formatClock(test.paces.equivalent5kSeconds),
                   defaultValue:
-                    'Threshold pace {{pace}}. As a 5K that is about {{time}}.',
+                    '5K pace {{race}} ({{time}}). Threshold pace {{pace}} is the slower pace you could hold for about an hour.',
                 })}
               </Text>
             </View>

@@ -1,6 +1,8 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { todayInZone, moodValueToTag } from '@workspace/shared';
+import { z } from 'zod';
 import { buildCheckinTools } from '../ai/tools/checkinTools.js';
+import { manageCheckinInput } from '../ai/tools/schemas/checkin.js';
 import measurementService from '../services/measurementService.js';
 import preferenceService from '../services/preferenceService.js';
 import moodRepository, {
@@ -10,6 +12,11 @@ import moodRepository, {
 import fastingRepository from '../models/fastingRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
 import * as oralCareService from '../services/oralCareService.js';
+import {
+  latestImmunizationDays,
+  listImmunizations,
+} from '../models/immunizationRepository.js';
+import * as bloodPressureService from '../services/bloodPressureService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 import { CustomCategoryExistsError } from '../utils/errors.js';
 
@@ -88,9 +95,17 @@ vi.mock('../models/sleepRepository', () => ({
     getSleepEntriesByUserIdAndDateRange: vi.fn(),
   },
 }));
+vi.mock('../models/immunizationRepository.js', () => ({
+  listImmunizations: vi.fn(),
+  latestImmunizationDays: vi.fn(),
+}));
 vi.mock('../services/oralCareService', () => ({
   MAX_HISTORY_DAYS: 366,
   getHistory: vi.fn(),
+}));
+vi.mock('../services/bloodPressureService', () => ({
+  logBloodPressure: vi.fn(),
+  getBloodPressureRange: vi.fn(),
 }));
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
@@ -877,6 +892,16 @@ describe('log_fasting', () => {
   it('creates an active fast without a follow-up update', async () => {
     vi.mocked(fastingRepository.createFastingLog).mockResolvedValue({
       id: 'f1',
+      user_id: 'user-1',
+      start_time: '2026-06-01T20:00:00Z',
+      end_time: null,
+      target_end_time: null,
+      duration_minutes: null,
+      fasting_type: null,
+      status: 'ACTIVE',
+      client_id: null,
+      created_at: null,
+      updated_at: null,
     });
 
     const result = await tools.sparky_manage_checkin.execute!(
@@ -897,6 +922,16 @@ describe('log_fasting', () => {
   it('records a completed window via a follow-up update', async () => {
     vi.mocked(fastingRepository.createFastingLog).mockResolvedValue({
       id: 'f1',
+      user_id: 'user-1',
+      start_time: '2026-06-01T20:00:00Z',
+      end_time: null,
+      target_end_time: null,
+      duration_minutes: null,
+      fasting_type: null,
+      status: 'ACTIVE',
+      client_id: null,
+      created_at: null,
+      updated_at: null,
     });
     vi.mocked(fastingRepository.updateFast).mockResolvedValue({ id: 'f1' });
 
@@ -1164,9 +1199,91 @@ describe('list_checkin_diary', () => {
         '- ACTIVE (16:8): 2026-06-01 20:00\n' +
         '\n' +
         '## Custom Metrics\n' +
-        '- **Blood Pressure**: 120\n' +
+        '- **Blood Pressure**: 120 mmHg\n' +
         '\n'
     );
+  });
+
+  it('lists synced custom metrics only with include_custom, with units', async () => {
+    mockEmptyDiary();
+    const custom = (
+      name: string,
+      value: string,
+      unit: string,
+      source: string,
+      display_name: string | null = null
+    ) => ({
+      id: name,
+      value,
+      notes: null,
+      source,
+      entry_date: '2026-06-01',
+      created_at: '2026-06-01T09:00:00Z',
+      custom_categories: { name, display_name, measurement_type: unit },
+    });
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).mockResolvedValue([
+      custom('walking_speed_max', '4.61', 'm/s', 'HealthKit'),
+      custom('hrv_avg', '40.25', 'ms', 'Health Connect', 'HRV'),
+      custom('Coffee', '2', 'cups', 'manual'),
+      custom('Headache', '3', 'N/A', 'sparky'),
+      custom('Blood sugar', '', 'mg/dL', 'manual'),
+    ]);
+
+    const hidden = await tools.sparky_manage_checkin.execute!(
+      { action: 'list_checkin_diary', entry_date: '2026-06-01' },
+      opts
+    );
+    expect(hidden).toBe(
+      '### Check-in Diary: 2026-06-01\n\n' +
+        '## Custom Metrics\n' +
+        '- **Blood sugar**: \n' +
+        '- **Coffee**: 2 cups\n' +
+        '- **Headache**: 3\n' +
+        '- 2 synced values (HealthKit, Health Connect) not shown; pass include_custom: true to list them.\n' +
+        '\n'
+    );
+
+    const shown = await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'list_checkin_diary',
+        entry_date: '2026-06-01',
+        include_custom: true,
+      },
+      opts
+    );
+    expect(shown).toBe(
+      '### Check-in Diary: 2026-06-01\n\n' +
+        '## Custom Metrics\n' +
+        '- **Blood sugar**: \n' +
+        '- **Coffee**: 2 cups\n' +
+        '- **Headache**: 3\n' +
+        '- **HRV**: 40.25 ms (Health Connect)\n' +
+        '- **walking_speed_max**: 4.61 m/s (HealthKit)\n' +
+        '\n'
+    );
+  });
+
+  it('says only synced values exist when every custom value is hidden', async () => {
+    mockEmptyDiary();
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).mockResolvedValue([
+      {
+        id: 'x',
+        value: '52',
+        source: 'HealthKit',
+        entry_date: '2026-06-01',
+        custom_categories: { name: 'heart_rate_min', measurement_type: 'bpm' },
+      },
+    ]);
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'list_checkin_diary', entry_date: '2026-06-01' },
+      opts
+    );
+    expect(result).not.toContain('No check-in data');
+    expect(result).toContain('1 synced value (HealthKit) not shown');
   });
 
   it('renders fasting times from pg Date objects as local date and time', async () => {
@@ -1329,6 +1446,25 @@ describe('list_checkin_diary', () => {
     expect(result).toContain('- 12:00 8/10\n');
   });
 
+  it('reads empty metrics or paging placeholders with entry_date as a diary call', async () => {
+    for (const blank of [
+      { metrics: [] },
+      { metrics: '[]' },
+      { metrics: undefined },
+      { limit: null, offset: '' },
+      { limit: undefined, offset: null },
+    ]) {
+      mockEmptyDiary();
+      const result = await tools.sparky_manage_checkin.execute!(
+        { entry_date: '2026-06-01', ...blank } as unknown as {
+          action: 'list_checkin_diary';
+        },
+        opts
+      );
+      expect(result).toContain('### Check-in Diary: 2026-06-01');
+    }
+  });
+
   it('defaults to today and reports an empty diary', async () => {
     mockEmptyDiary();
 
@@ -1400,89 +1536,503 @@ describe('get_fasting_status', () => {
 });
 
 describe('get_biometrics_history', () => {
-  it('renders oldest-first with converted units', async () => {
+  const synced = (day: string, name: string, value: string, unit = 'bpm') => ({
+    id: `${day}-${name}`,
+    value,
+    source: 'HealthKit',
+    entry_date: day,
+    entry_timestamp: `${day}T00:00:00.000Z`,
+    custom_categories: { id: name, name, measurement_type: unit },
+  });
+
+  function mockHistory(
+    standard: Record<string, unknown>[],
+    custom: Record<string, unknown>[] = []
+  ) {
+    vi.mocked(
+      measurementService.getCheckInMeasurementsByDateRange
+    ).mockResolvedValue(standard);
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDateRange
+    ).mockResolvedValue(custom);
+  }
+
+  async function history(args: Record<string, unknown>) {
+    const result = (await tools.sparky_manage_checkin.execute!(
+      { action: 'get_biometrics_history', ...args },
+      opts
+    )) as string;
+    return { result, json: JSON.parse(result.split('\n\n---\n')[0]!) };
+  }
+
+  it('returns one compact row per day, newest first, without ids or empty fields', async () => {
     vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
       default_weight_unit: 'lbs',
     });
-    vi.mocked(
-      measurementService.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([
-      {
-        entry_date: '2026-06-02',
-        weight: 80,
-        body_fat_percentage: 22,
-        steps: 9000,
-      },
-      { entry_date: '2026-06-01', weight: 81, steps: null },
-    ]);
-
-    vi.mocked(
-      measurementService.getCustomMeasurementEntriesByDateRange
-    ).mockResolvedValue([
-      {
-        id: 'custom-1',
-        category_id: 'category-1',
-        value: 82,
-        entry_date: '2026-06-02',
-        entry_timestamp: '2026-06-02T07:30:00.000Z',
-        custom_categories: {
-          id: 'category-1',
-          name: 'Abdomen',
-          measurement_type: 'cm',
-          data_type: 'numeric',
+    mockHistory(
+      [
+        {
+          id: 'row-2',
+          user_id: 'user-1',
+          entry_date: '2026-06-02',
+          weight: 80,
+          body_fat_percentage: '22.0',
+          muscle_mass_kg: '35.00',
+          steps: 9000,
+          neck: null,
+          updated_at: new Date('2026-06-02T06:10:00Z'),
         },
-      },
-    ]);
-
-    const result = await tools.sparky_manage_checkin.execute!(
-      {
-        action: 'get_biometrics_history',
-        start_date: '2026-06-01',
-        end_date: '2026-06-02',
-      },
-      opts
+        {
+          id: 'row-1',
+          user_id: 'user-1',
+          entry_date: '2026-06-01',
+          weight: 81,
+          steps: null,
+          updated_at: new Date('2026-06-01T06:05:00Z'),
+        },
+      ],
+      [
+        {
+          id: 'custom-1',
+          value: '82',
+          source: 'manual',
+          entry_date: '2026-06-02',
+          custom_categories: {
+            id: 'category-1',
+            name: 'Abdomen',
+            measurement_type: 'cm',
+          },
+        },
+      ]
     );
 
-    const history = JSON.parse(result as string);
-    expect(history.standard_measurements).toHaveLength(2);
-    expect(history.standard_measurements[0]).toMatchObject({
-      entry_date: '2026-06-01',
-      value_date: '2026-06-01',
-      weight: 81 * 2.20462262,
+    const { json } = await history({
+      start_date: '2026-06-01',
+      end_date: '2026-06-02',
     });
-    expect(history.custom_measurements[0]).toMatchObject({
-      id: 'custom-1',
-      entry_date: '2026-06-02',
-      value_date: '2026-06-02',
-      custom_categories: { name: 'Abdomen', measurement_type: 'cm' },
+
+    expect(json).toEqual({
+      start_date: '2026-06-01',
+      end_date: '2026-06-02',
+      weight_unit: 'lbs',
+      measurement_unit: 'cm',
+      total_count: 2,
+      has_more: false,
+      next_offset: null,
+      days: [
+        {
+          date: '2026-06-02',
+          weight: 176.37,
+          steps: 9000,
+          body_fat: 22,
+          muscle_mass: 77.16,
+          updated_at: '2026-06-02T06:10:00.000Z',
+          custom: [
+            { name: 'Abdomen', value: '82', unit: 'cm', source: 'manual' },
+          ],
+        },
+        {
+          date: '2026-06-01',
+          weight: 178.57,
+          updated_at: '2026-06-01T06:05:00.000Z',
+        },
+      ],
     });
     expect(
       measurementService.getCheckInMeasurementsByDateRange
     ).toHaveBeenCalledWith('user-1', 'user-1', '2026-06-01', '2026-06-02');
   });
 
-  it('defaults to the full history range', async () => {
-    vi.mocked(
-      measurementService.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([]);
-
-    vi.mocked(
-      measurementService.getCustomMeasurementEntriesByDateRange
-    ).mockResolvedValue([]);
-    const result = await tools.sparky_manage_checkin.execute!(
-      { action: 'get_biometrics_history' },
-      opts
+  it('leaves synced custom metrics out unless include_custom is set', async () => {
+    mockHistory(
+      [
+        {
+          entry_date: '2026-06-01',
+          steps: 5000,
+          updated_at: '2026-06-01T23:00:00Z',
+        },
+      ],
+      [
+        synced('2026-06-01', 'heart_rate_min', '52'),
+        synced('2026-06-01', 'walking_speed_max', '4.61', 'm/s'),
+        {
+          ...synced('2026-06-02', 'respiratory_rate_min', '7.5'),
+          source: 'Health Connect',
+        },
+      ]
     );
 
-    expect(JSON.parse(result as string)).toEqual({
+    const { json } = await history({});
+    expect(json.days).toEqual([
+      {
+        date: '2026-06-01',
+        steps: 5000,
+        updated_at: '2026-06-01T23:00:00.000Z',
+      },
+    ]);
+    expect(json.custom_left_out).toBe(
+      '3 synced custom metric values (HealthKit, Health Connect) in this range left out. Pass include_custom: true, or use get_custom_metrics_history.'
+    );
+
+    // A row without a source counts as entered by hand; under metrics it is
+    // left out and named as such, never as an empty source.
+    const withMetrics = await history({ metrics: 'steps' });
+    expect(withMetrics.json.custom_left_out).toBe(
+      '3 custom metric values (HealthKit, Health Connect) in this range left out. Pass include_custom: true, or use get_custom_metrics_history.'
+    );
+
+    const all = await history({ include_custom: 'true' });
+    expect(all.json.custom_left_out).toBeUndefined();
+    expect(all.json.days).toEqual([
+      {
+        date: '2026-06-02',
+        custom: [
+          {
+            name: 'respiratory_rate_min',
+            value: '7.5',
+            unit: 'bpm',
+            source: 'Health Connect',
+          },
+        ],
+      },
+      {
+        date: '2026-06-01',
+        steps: 5000,
+        updated_at: '2026-06-01T23:00:00.000Z',
+        custom: [
+          {
+            name: 'heart_rate_min',
+            value: '52',
+            unit: 'bpm',
+            source: 'HealthKit',
+          },
+          {
+            name: 'walking_speed_max',
+            value: '4.61',
+            unit: 'm/s',
+            source: 'HealthKit',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('keeps only the requested metrics and the days that have them', async () => {
+    mockHistory(
+      [
+        {
+          entry_date: '2026-06-03',
+          steps: 7000,
+          updated_at: '2026-06-03T22:00:00Z',
+        },
+        {
+          entry_date: '2026-06-02',
+          weight: 80,
+          waist: 90,
+          steps: 6000,
+          updated_at: '2026-06-02T06:00:00Z',
+        },
+        {
+          entry_date: '2026-06-01',
+          body_fat_percentage: 16.025,
+          updated_at: '2026-06-01T06:00:00Z',
+        },
+      ],
+      [{ ...synced('2026-06-02', 'Mood note', '3'), source: 'manual' }]
+    );
+
+    const { json } = await history({ metrics: ['weight', 'body_fat'] });
+    expect(json.total_count).toBe(2);
+    expect(json.days).toEqual([
+      {
+        date: '2026-06-02',
+        weight: 80,
+        updated_at: '2026-06-02T06:00:00.000Z',
+      },
+      {
+        date: '2026-06-01',
+        body_fat: 16.03,
+        updated_at: '2026-06-01T06:00:00.000Z',
+      },
+    ]);
+    expect(json.custom_left_out).toContain(
+      '1 custom metric value (manual) in this range left out'
+    );
+
+    // Messy model input: one string, stored column names, any case.
+    const messy = await history({ metrics: ' Weight, BODY_FAT_PERCENTAGE ' });
+    expect(messy.json.days).toEqual(json.days);
+    const encoded = await history({ metrics: '["weights", "bodyfat"]' });
+    expect(encoded.json.days).toEqual(json.days);
+  });
+
+  it('names a value without a source as such in the left-out note', async () => {
+    mockHistory(
+      [
+        {
+          entry_date: '2026-06-01',
+          weight: 80,
+          updated_at: '2026-06-01T06:00:00Z',
+        },
+      ],
+      [
+        { ...synced('2026-06-01', 'Coffee', '2', 'cups'), source: null },
+        synced('2026-06-01', 'heart_rate_min', '52'),
+      ]
+    );
+    const { json } = await history({ metrics: ['weight'] });
+    expect(json.custom_left_out).toContain('(no source, HealthKit)');
+  });
+
+  it('publishes metrics as a string or an array', () => {
+    const schema = z.toJSONSchema(manageCheckinInput, { io: 'input' });
+    const types = JSON.stringify(
+      (schema.properties as Record<string, unknown>).metrics
+    ).match(/"type":"\w+"/g);
+    expect(types).toEqual(
+      expect.arrayContaining(['"type":"string"', '"type":"array"'])
+    );
+  });
+
+  it('rejects booleans and arrays as page counts', async () => {
+    mockHistory([{ entry_date: '2026-06-01', weight: 80 }]);
+    for (const paging of [
+      { limit: true },
+      { limit: [2] },
+      { offset: [2] },
+      { offset: false },
+      { limit: '2.5' },
+      { limit: ' 1e2 ' },
+    ]) {
+      const result = (await tools.sparky_manage_checkin.execute!(
+        { action: 'get_biometrics_history', ...paging } as unknown as {
+          action: 'get_biometrics_history';
+        },
+        opts
+      )) as string;
+      expect(result).toContain('Error');
+    }
+    const ok = await history({ limit: ' 2 ', offset: 0 });
+    expect(ok.json.days).toHaveLength(1);
+  });
+
+  it('rejects an oversized metrics value quickly, without scanning it', async () => {
+    mockHistory([]);
+    const quotes = `a${"'".repeat(200_000)}a`;
+    for (const metrics of [quotes, [quotes], Array(500).fill('weight')]) {
+      const started = Date.now();
+      const result = (await tools.sparky_manage_checkin.execute!(
+        {
+          action: 'get_biometrics_history',
+          metrics: metrics as unknown as ['weight'],
+        },
+        opts
+      )) as string;
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(result).toContain('Error');
+    }
+    expect(
+      measurementService.getCheckInMeasurementsByDateRange
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown metric with the valid names', async () => {
+    mockHistory([]);
+    const result = (await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'get_biometrics_history',
+        metrics: ['weight', 'bloodsugar'] as unknown as ['weight'],
+      },
+      opts
+    )) as string;
+    expect(result).toContain('Error');
+    expect(result).toContain('resting_heart_rate');
+    expect(
+      measurementService.getCheckInMeasurementsByDateRange
+    ).not.toHaveBeenCalled();
+  });
+
+  it('pages through days with limit and offset', async () => {
+    const rows = Array.from({ length: 5 }, (_, i) => ({
+      entry_date: `2026-06-0${5 - i}`,
+      weight: 80 + i,
+      updated_at: `2026-06-0${5 - i}T06:00:00Z`,
+    }));
+    mockHistory(rows);
+
+    const first = await history({ limit: 2 });
+    expect(first.json.days.map((d: { date: string }) => d.date)).toEqual([
+      '2026-06-05',
+      '2026-06-04',
+    ]);
+    expect(first.json).toMatchObject({
+      total_count: 5,
+      has_more: true,
+      next_offset: 2,
+    });
+
+    // A model filling every field sends null or "" for "not set".
+    const blank = await history({ limit: null, offset: '' });
+    expect(blank.json).toMatchObject({ total_count: 5, has_more: false });
+    expect(blank.json.days).toHaveLength(5);
+
+    const last = await history({ limit: '2', offset: '4' });
+    expect(last.json.days.map((d: { date: string }) => d.date)).toEqual([
+      '2026-06-01',
+    ]);
+    expect(last.json).toMatchObject({ has_more: false, next_offset: null });
+  });
+
+  it('fits 30 days of weight in one reply even with many synced metrics', async () => {
+    const days = Array.from({ length: 30 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10);
+      return d;
+    });
+    mockHistory(
+      days.map((day, i) => ({
+        id: `r${i}`,
+        user_id: 'user-1',
+        entry_date: day,
+        weight: 96 + i / 10,
+        steps: 8000 + i,
+        bmr: 2200,
+        neck: null,
+        hips: null,
+        updated_at: `${day}T05:30:00.000Z`,
+      })),
+      days.flatMap((day) =>
+        Array.from({ length: 25 }, (_, k) =>
+          synced(day, `healthkit_metric_${k}`, '12.5')
+        )
+      )
+    );
+
+    const { result, json } = await history({
+      start_date: days[0],
+      end_date: days[29],
+      metrics: ['weight'],
+    });
+    expect(result).not.toContain('truncated');
+    expect(json.days).toHaveLength(30);
+    expect(json.days[0]).toEqual({
+      date: days[29],
+      weight: 98.9,
+      updated_at: `${days[29]}T05:30:00.000Z`,
+    });
+  });
+
+  it('caps one day of custom values so the reply stays whole JSON', async () => {
+    mockHistory(
+      [
+        {
+          entry_date: '2026-06-01',
+          weight: 80,
+          updated_at: '2026-06-01T06:00:00Z',
+        },
+      ],
+      Array.from({ length: 25 }, (_, k) => ({
+        ...synced('2026-06-01', `note_metric_${k}`, 'x'.repeat(390), 'N/A'),
+        source: 'manual',
+      }))
+    );
+
+    const { result, json } = await history({});
+    expect(result).not.toContain('truncated');
+    const day = json.days[0];
+    expect(day.weight).toBe(80);
+    expect(day.custom.length).toBeLessThan(25);
+    expect(day.custom_not_shown).toBe(
+      `${25 - day.custom.length} more custom values this day; use get_custom_metrics_history with start_date and end_date 2026-06-01 for all of them, adding category_name for one metric if that is still too long.`
+    );
+  });
+
+  it('keeps entered values and their notes when a day is capped', async () => {
+    mockHistory(
+      [],
+      [
+        ...Array.from({ length: 25 }, (_, k) =>
+          synced('2026-06-01', `synced_metric_${k}`, 'y'.repeat(300))
+        ),
+        {
+          ...synced('2026-06-01', 'Coffee', '2', 'unit'),
+          source: 'manual',
+          notes: 'after lunch',
+        },
+      ]
+    );
+    const { json } = await history({ include_custom: true });
+    expect(json.days[0].custom[0]).toEqual({
+      name: 'Coffee',
+      value: '2',
+      source: 'manual',
+      notes: 'after lunch',
+    });
+    expect(json.days[0].custom_not_shown).toMatch(/^\d+ more custom values/);
+  });
+
+  it('defaults to the full history range', async () => {
+    mockHistory([]);
+    const { json } = await history({});
+    expect(json).toEqual({
       start_date: '1970-01-01',
       end_date: '9999-12-31',
-      standard_measurements: [],
-      custom_measurements: [],
+      weight_unit: 'kg',
+      measurement_unit: 'cm',
+      total_count: 0,
+      has_more: false,
+      next_offset: null,
+      days: [],
     });
     expect(
       measurementService.getCheckInMeasurementsByDateRange
     ).toHaveBeenCalledWith('user-1', 'user-1', '1970-01-01', '9999-12-31');
+  });
+
+  it('reads a paging call without an action as a history request', async () => {
+    mockHistory([
+      {
+        entry_date: '2026-06-02',
+        weight: 80,
+        updated_at: '2026-06-02T06:00:00Z',
+      },
+      {
+        entry_date: '2026-06-01',
+        weight: 81,
+        updated_at: '2026-06-01T06:00:00Z',
+      },
+    ]);
+    const result = (await tools.sparky_manage_checkin.execute!(
+      { offset: 1, limit: 1 },
+      opts
+    )) as string;
+    expect(JSON.parse(result).days).toEqual([
+      {
+        date: '2026-06-01',
+        weight: 81,
+        updated_at: '2026-06-01T06:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('reads metrics without an action as a history request', async () => {
+    mockHistory([
+      {
+        entry_date: '2026-06-01',
+        weight: 80,
+        updated_at: '2026-06-01T06:00:00Z',
+      },
+    ]);
+    const result = (await tools.sparky_manage_checkin.execute!(
+      { metrics: ['weight'] },
+      opts
+    )) as string;
+    expect(JSON.parse(result).days).toEqual([
+      {
+        date: '2026-06-01',
+        weight: 80,
+        updated_at: '2026-06-01T06:00:00.000Z',
+      },
+    ]);
   });
 });
 
@@ -1696,9 +2246,38 @@ describe('check-in tool output size and local times', () => {
     expect(result).toBe(
       '### Check-in Diary: 2026-06-01\n\n' +
         '## Custom Metrics\n' +
-        '- **HRV**: 42.67\n' +
+        '- **HRV**: 42.67 ms\n' +
         '- **Raw Stress Data**: (raw data series, not shown) — Source: Garmin\n' +
         '\n'
+    );
+  });
+
+  it('leaves the Garmin series out by its category name after its unit was edited', async () => {
+    mockEmptyDiary();
+    vi.mocked(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).mockResolvedValue([
+      {
+        id: 'm1',
+        value:
+          '{"{\\"time\\":\\"2026-06-01T00:00:00+00:00\\",\\"stress_level\\":30}"}',
+        notes: null,
+        entry_date: '2026-06-01',
+        created_at: '2026-06-01T09:00:00Z',
+        custom_categories: {
+          name: 'Raw Stress Data',
+          measurement_type: 'text',
+        },
+      },
+    ]);
+
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'list_checkin_diary', entry_date: '2026-06-01' },
+      opts
+    );
+
+    expect(result).toContain(
+      '- **Raw Stress Data**: (raw data series, not shown)\n'
     );
   });
 
@@ -2100,6 +2679,7 @@ describe('check-in tool output size and local times', () => {
         action: 'get_biometrics_history',
         start_date: '2026-11-01',
         end_date: '2026-11-01',
+        include_custom: true,
       },
       opts
     )) as string;
@@ -2160,5 +2740,366 @@ describe('get_oral_care_summary', () => {
     expect(vi.mocked(oralCareService.getHistory).mock.calls[0]![2]).toBe(
       '2025-11-08'
     );
+  });
+});
+
+describe('list_immunizations', () => {
+  const record = (over: Record<string, unknown> = {}) => ({
+    id: 'i1',
+    user_id: 'user-1',
+    vaccine_name: 'Influenza',
+    vaccine_code: null,
+    administered_on: '2025-10-01',
+    dose_number: null,
+    lot_number: 'AB1',
+    administered_by: 'Walgreens',
+    site: null,
+    next_due_on: '2026-10-01',
+    notes: null,
+    source: 'manual',
+    created_at: '2025-10-01T10:00:00.000Z',
+    updated_at: '2025-10-01T10:00:00.000Z',
+    ...over,
+  });
+
+  it('lists the vaccines with how they stand against today', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([
+      record(),
+      record({ id: 'i2', vaccine_name: 'Tdap', next_due_on: null }),
+    ] as never);
+    const result = String(
+      await tools.sparky_manage_checkin.execute!(
+        { action: 'list_immunizations' },
+        opts
+      )
+    );
+    expect(listImmunizations).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ limit: 201 }),
+      'user-1'
+    );
+    expect(result).toContain('"count":2');
+    expect(result).toContain('"vaccine":"Influenza"');
+    expect(result).toContain('"given_on":"2025-10-01"');
+    expect(result).toContain('"due_status":"overdue"');
+    expect(result).toContain('"due_status":"none"');
+  });
+
+  it('gives no due status to a row whose vaccine has a later dose', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([
+      record({
+        id: 'i2',
+        administered_on: '2025-12-01',
+        next_due_on: '2026-01-01',
+        lot_number: 'LATER',
+      }),
+      record({
+        id: 'i1',
+        administered_on: '2025-10-01',
+        next_due_on: '2025-11-01',
+        lot_number: 'EARLIER',
+      }),
+    ] as never);
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations' },
+          opts
+        )
+      )
+    ) as {
+      immunizations: {
+        lot_number: string;
+        next_due_on: string;
+        due_status: string;
+      }[];
+    };
+    const byLot = Object.fromEntries(
+      result.immunizations.map((r) => [r.lot_number, r])
+    );
+    expect(byLot.LATER?.due_status).toBe('overdue');
+    expect(byLot.EARLIER).toMatchObject({
+      next_due_on: '2025-11-01',
+      due_status: 'none',
+    });
+  });
+
+  it('judges due status from the whole history when the window is filtered', async () => {
+    const october = record({
+      id: 'oct',
+      administered_on: '2025-10-01',
+      next_due_on: '2025-11-01',
+    });
+    const december = record({
+      id: 'dec',
+      administered_on: '2025-12-01',
+      next_due_on: null,
+    });
+    // The filtered window holds October only; a December dose lies outside it.
+    vi.mocked(listImmunizations).mockResolvedValueOnce([october] as never);
+    vi.mocked(latestImmunizationDays).mockResolvedValueOnce(
+      new Map([['influenza', december.administered_on]])
+    );
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations', end_date: '2025-11-30' },
+          opts
+        )
+      )
+    ) as {
+      count: number;
+      immunizations: {
+        given_on: string;
+        next_due_on: string;
+        due_status: string;
+      }[];
+    };
+    expect(vi.mocked(listImmunizations)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(listImmunizations).mock.calls[0]![1]).toMatchObject({
+      endDate: '2025-11-30',
+    });
+    expect(latestImmunizationDays).toHaveBeenCalledWith('user-1', 'user-1');
+    expect(result.count).toBe(1);
+    expect(result.immunizations[0]).toMatchObject({
+      given_on: '2025-10-01',
+      next_due_on: '2025-11-01',
+      due_status: 'none',
+    });
+  });
+
+  it('keeps a due date open when it is the newest dose, however long the history', async () => {
+    // The newest dose of the vaccine is the displayed one: nothing supersedes it.
+    vi.mocked(listImmunizations).mockResolvedValueOnce([
+      record({ id: 'newest', administered_on: '2025-10-01' }),
+    ] as never);
+    vi.mocked(latestImmunizationDays).mockResolvedValueOnce(
+      new Map([['influenza', '2025-10-01']])
+    );
+    const result = JSON.parse(
+      String(
+        await tools.sparky_manage_checkin.execute!(
+          { action: 'list_immunizations', start_date: '2025-01-01' },
+          opts
+        )
+      )
+    ) as { immunizations: { due_status: string }[] };
+    expect(result.immunizations[0]?.due_status).toBe('overdue');
+  });
+
+  it('says so when the list was cut off at 200', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue(
+      Array.from({ length: 201 }, (_, index) =>
+        record({ id: `i${index}`, vaccine_name: `Vaccine ${index}` })
+      ) as never
+    );
+    const result = String(
+      await tools.sparky_manage_checkin.execute!(
+        { action: 'list_immunizations' },
+        opts
+      )
+    );
+    expect(vi.mocked(listImmunizations).mock.calls[0]![1]).toMatchObject({
+      limit: 201,
+    });
+    expect(result).toContain('"count":200');
+    expect(result).toContain('"truncated":true');
+    expect(result).toContain('narrow start_date and end_date');
+    expect(result).not.toContain('Vaccine 200');
+  });
+
+  it('does not say truncated for a short list', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([record()] as never);
+    const result = String(
+      await tools.sparky_manage_checkin.execute!(
+        { action: 'list_immunizations' },
+        opts
+      )
+    );
+    expect(result).not.toContain('truncated');
+  });
+
+  it('passes the day range through and refuses a reversed one', async () => {
+    vi.mocked(listImmunizations).mockResolvedValue([] as never);
+    await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'list_immunizations',
+        start_date: '2025-01-01',
+        end_date: '2025-12-31',
+      },
+      opts
+    );
+    expect(vi.mocked(listImmunizations).mock.calls[0]![1]).toMatchObject({
+      startDate: '2025-01-01',
+      endDate: '2025-12-31',
+    });
+    const reversed = String(
+      await tools.sparky_manage_checkin.execute!(
+        {
+          action: 'list_immunizations',
+          start_date: '2026-01-01',
+          end_date: '2025-01-01',
+        },
+        opts
+      )
+    );
+    expect(reversed).toContain('start_date must not be after end_date');
+  });
+});
+
+describe('blood pressure actions', () => {
+  const view = {
+    id: 'v1',
+    timestamp: '2026-11-20T13:05:00.000Z',
+    date: '2026-11-20',
+    hour: 13,
+    systolic: 122,
+    diastolic: 79,
+    pulse: 64,
+    arm: 'left',
+    bodyPosition: 'sitting',
+    note: null,
+    source: 'manual',
+    category: 'stage1',
+  } as const;
+
+  it('logs a reading at the given time and reports its category', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'ok',
+      reading: view,
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'log_blood_pressure',
+        systolic_mmhg: 122,
+        diastolic_mmhg: 79,
+        pulse_bpm: 64,
+        arm: 'left',
+        taken_at: '2026-11-20T13:05:00.000Z',
+      },
+      opts
+    );
+    expect(bloodPressureService.logBloodPressure).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.any(String),
+      new Date('2026-11-20T13:05:00.000Z'),
+      expect.objectContaining({
+        systolic_mmhg: 122,
+        diastolic_mmhg: 79,
+        pulse_bpm: 64,
+        arm: 'left',
+      })
+    );
+    expect(String(result)).toContain('122/79 mmHg');
+    expect(String(result)).toContain('stage1');
+  });
+
+  it('infers the action from the values alone', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'ok',
+      reading: view,
+    });
+    await tools.sparky_manage_checkin.execute!(
+      { systolic_mmhg: 122, diastolic_mmhg: 79 },
+      opts
+    );
+    expect(bloodPressureService.logBloodPressure).toHaveBeenCalled();
+  });
+
+  it('reads a reading with a note as blood pressure, not as a mood check-in', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'ok',
+      reading: view,
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      { systolic_mmhg: 122, diastolic_mmhg: 79, notes: 'After breakfast' },
+      opts
+    );
+    expect(bloodPressureService.logBloodPressure).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.any(String),
+      expect.any(Date),
+      expect.objectContaining({ note: 'After breakfast' })
+    );
+    expect(String(result)).toContain('122/79 mmHg');
+    expect(String(result)).not.toContain('Error');
+  });
+
+  it('still reads a note without pressure values as a mood check-in', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    vi.mocked(moodRepository.createCheckin).mockResolvedValue(moodRow());
+    await tools.sparky_manage_checkin.execute!(
+      { notes: 'Feeling calm today' },
+      opts
+    );
+    expect(moodRepository.createCheckin).toHaveBeenCalled();
+    expect(bloodPressureService.logBloodPressure).not.toHaveBeenCalled();
+  });
+
+  it('refuses a reading whose systolic is not above diastolic', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'log_blood_pressure', systolic_mmhg: 80, diastolic_mmhg: 90 },
+      opts
+    );
+    expect(String(result)).toContain('Systolic must be higher');
+    expect(bloodPressureService.logBloodPressure).not.toHaveBeenCalled();
+  });
+
+  it('refuses a reading in the future', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockClear();
+    const result = await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'log_blood_pressure',
+        systolic_mmhg: 120,
+        diastolic_mmhg: 80,
+        taken_at: new Date(Date.now() + 86_400_000).toISOString(),
+      },
+      opts
+    );
+    expect(String(result)).toContain('not in the future');
+    expect(bloodPressureService.logBloodPressure).not.toHaveBeenCalled();
+  });
+
+  it('says so when a reading already exists at that instant', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'duplicate',
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'log_blood_pressure', systolic_mmhg: 120, diastolic_mmhg: 80 },
+      opts
+    );
+    expect(String(result)).toContain('already exists at this exact time');
+  });
+
+  it('summarises the last 30 days with averages and the disclaimer', async () => {
+    vi.mocked(bloodPressureService.getBloodPressureRange).mockResolvedValue({
+      readings: [view],
+      summary: {
+        overall: { systolic: 122, diastolic: 79, count: 1 },
+        morning: null,
+        evening: null,
+        highest: { systolic: 122, diastolic: 79 },
+        lowest: { systolic: 122, diastolic: 79 },
+      },
+      home: null,
+    });
+    const result = await tools.sparky_manage_checkin.execute!(
+      { action: 'get_blood_pressure_summary', end_date: '2026-11-24' },
+      opts
+    );
+    expect(bloodPressureService.getBloodPressureRange).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      '2026-10-26',
+      '2026-11-24',
+      expect.any(String)
+    );
+    expect(String(result)).toContain('"reading_count":1');
+    expect(String(result)).toContain('not a diagnosis');
+    expect(String(result)).toContain('"home_average":null');
   });
 });

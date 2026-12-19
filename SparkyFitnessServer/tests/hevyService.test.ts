@@ -10,11 +10,13 @@ const mocks = vi.hoisted(() => ({
   decrypt: vi.fn(),
   processHevyUserInfo: vi.fn(),
   processHevyWorkouts: vi.fn(),
+  reconcileHevyWorkouts: vi.fn(),
   loadRawBundle: vi.fn(),
   logRawResponse: vi.fn(),
   loadUserTimezone: vi.fn(),
   log: vi.fn(),
   findTemplateIdsWithMuscles: vi.fn(),
+  attachHeartRateToImportedWorkouts: vi.fn(),
 }));
 
 vi.mock('axios', () => ({ default: { get: mocks.get } }));
@@ -43,6 +45,12 @@ vi.mock('../integrations/hevy/hevyDataProcessor.js', () => ({
 }));
 vi.mock('../integrations/hevy/hevyExerciseRepository.js', () => ({
   default: { findTemplateIdsWithMuscles: mocks.findTemplateIdsWithMuscles },
+}));
+vi.mock('../integrations/hevy/hevyWorkoutRepository.js', () => ({
+  reconcileHevyWorkouts: mocks.reconcileHevyWorkouts,
+}));
+vi.mock('../services/importedWorkoutHeartRate.js', () => ({
+  attachHeartRateToImportedWorkouts: mocks.attachHeartRateToImportedWorkouts,
 }));
 
 import { syncHevyData } from '../integrations/hevy/hevyService.js';
@@ -145,6 +153,81 @@ beforeEach(() => {
 });
 
 describe('syncHevyData required API reads', () => {
+  it('retains a fetched identity when its day moves outside the live range after a timezone change', async () => {
+    mocks.loadUserTimezone.mockResolvedValue('America/New_York');
+    mockApi([
+      {
+        page: 1,
+        page_count: 1,
+        workouts: [workout('boundary-workout', '2026-11-01T00:30:00Z')],
+      },
+    ]);
+
+    await syncHevyData(
+      USER_ID,
+      USER_ID,
+      true,
+      PROVIDER_ID,
+      '2026-11-01',
+      '2026-11-01'
+    );
+
+    expect(mocks.processHevyWorkouts).not.toHaveBeenCalled();
+    expect(mocks.reconcileHevyWorkouts).toHaveBeenCalledWith(
+      USER_ID,
+      USER_ID,
+      ['boundary-workout'],
+      '2026-11-01',
+      '2026-11-01'
+    );
+  });
+
+  it('reconciles a completed live range after its workouts are saved', async () => {
+    await syncHevyData(
+      USER_ID,
+      USER_ID,
+      true,
+      PROVIDER_ID,
+      '2026-10-01',
+      '2026-10-31'
+    );
+    expect(mocks.reconcileHevyWorkouts).toHaveBeenCalledWith(
+      USER_ID,
+      USER_ID,
+      ['workout-1'],
+      '2026-10-01',
+      '2026-10-31'
+    );
+    expect(
+      mocks.reconcileHevyWorkouts.mock.invocationCallOrder[0]
+    ).toBeGreaterThan(mocks.processHevyWorkouts.mock.invocationCallOrder[0]!);
+  });
+
+  it('reconciles an empty completed live window, but never an incomplete fetch or replay', async () => {
+    mockApi([{ page: 1, page_count: 1, workouts: [] }]);
+    await syncHevyData(
+      USER_ID,
+      USER_ID,
+      true,
+      PROVIDER_ID,
+      '2026-10-01',
+      '2026-10-31'
+    );
+    expect(mocks.reconcileHevyWorkouts).toHaveBeenCalledWith(
+      USER_ID,
+      USER_ID,
+      [],
+      '2026-10-01',
+      '2026-10-31'
+    );
+    mocks.reconcileHevyWorkouts.mockClear();
+    mocks.get.mockRejectedValueOnce(new Error('Workout page unavailable'));
+    await expect(
+      syncHevyData(USER_ID, USER_ID, true, PROVIDER_ID)
+    ).rejects.toThrow('Workout page unavailable');
+    expect(mocks.reconcileHevyWorkouts).not.toHaveBeenCalled();
+  });
+
   it('passes every template page to the processor after all GET requests finish', async () => {
     mockApi(
       [
@@ -310,6 +393,7 @@ describe('syncHevyData required API reads', () => {
       syncHevyData(USER_ID, USER_ID, true, PROVIDER_ID)
     ).rejects.toThrow('Hevy API key');
     expect(mocks.get).not.toHaveBeenCalled();
+    expect(mocks.reconcileHevyWorkouts).not.toHaveBeenCalled();
     expect(syncUpdates()).toEqual([]);
   });
 
@@ -428,6 +512,15 @@ describe('syncHevyData required API reads', () => {
       [template]
     );
     expect(result.processedCount).toBe(2);
+    // Heart rate is filled in for the synced days once the workouts are saved.
+    expect(mocks.attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+      USER_ID,
+      '2026-10-01',
+      '2026-10-01'
+    );
+    expect(
+      mocks.attachHeartRateToImportedWorkouts.mock.invocationCallOrder[0]
+    ).toBeGreaterThan(mocks.processHevyWorkouts.mock.invocationCallOrder[0]!);
   });
 });
 

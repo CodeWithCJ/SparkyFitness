@@ -9,6 +9,8 @@ import {
   type CreateSymptomDefinitionBody,
   type SymptomOptionKind,
   buildSymptomChoices,
+  definitionBodyFromChoice,
+  sortSymptomChoices,
   type SymptomChoice,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
@@ -36,21 +38,6 @@ import SymptomDefinitionEditor from './SymptomDefinitionEditor';
 const BUILT_IN_NAMES = new Set(BUILT_IN_SYMPTOM_DEFINITIONS.map((d) => d.name));
 
 /** A full definition body for a symptom, for saving a built-in the first time. */
-const choiceBody = (
-  c: SymptomChoice,
-  extra: Partial<CreateSymptomDefinitionBody>
-): CreateSymptomDefinitionBody => ({
-  name: c.name,
-  display_name: c.displayName,
-  template: c.template,
-  category: c.category,
-  scale_type: c.scaleType,
-  is_episodic: c.isEpisodic,
-  is_glp1_flagged: c.isGlp1,
-  custom_field_defs: c.customFieldDefs,
-  ...extra,
-});
-
 function OptionsManager({ kind }: { kind: SymptomOptionKind }) {
   const { t } = useTranslation();
   const { data: stored = [] } = useSymptomOptions(kind);
@@ -161,11 +148,7 @@ export default function ManageSymptomsDialog({
   const [editing, setEditing] = useState<Editing>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-  const choices = buildSymptomChoices(definitions).sort(
-    (a, b) =>
-      Number(b.isPinned) - Number(a.isPinned) ||
-      a.displayName.localeCompare(b.displayName)
-  );
+  const choices = sortSymptomChoices(buildSymptomChoices(definitions));
   const hiddenDefinitions = definitions.filter((d) => d.is_archived);
 
   /** Applies a change to a symptom, saving a built-in as a definition if needed. */
@@ -175,7 +158,7 @@ export default function ManageSymptomsDialog({
   ) =>
     c.definitionId
       ? updateDefinition.mutate({ id: c.definitionId, body: extra })
-      : createDefinition.mutate(choiceBody(c, extra));
+      : createDefinition.mutate(definitionBodyFromChoice(c, extra));
 
   const save = (body: CreateSymptomDefinitionBody) => {
     const existing = editing?.choice;

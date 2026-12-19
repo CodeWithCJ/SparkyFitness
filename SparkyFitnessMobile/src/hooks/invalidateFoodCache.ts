@@ -1,8 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  customReportDataQueryKeyRoot,
   glucoseContextQueryKeyRoot,
-  caffeineActiveQueryKey,
-  caffeineActiveRootQueryKey,
   dailySummaryQueryKey,
   dailySummaryRootQueryKey,
   familyCopySourceQueryKey,
@@ -10,13 +9,19 @@ import {
   fastingRootQueryKey,
   foodEntriesRangeRootQueryKey,
   foodsQueryKey,
+  foodVariantsQueryKey,
   waterIntakeLogQueryKey,
 } from './queryKeys';
+import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
 
 export function invalidateFoodCache(
   queryClient: QueryClient,
   entryDate?: string
 ) {
+  // Pinned custom charts plot calories, macros and water from these entries.
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   if (entryDate) {
     void queryClient.invalidateQueries({
@@ -27,8 +32,7 @@ export function invalidateFoodCache(
       queryKey: dailySummaryQueryKey(entryDate),
       refetchType: 'all',
     });
-    void queryClient.invalidateQueries({
-      queryKey: caffeineActiveQueryKey(entryDate),
+    void invalidateIntakeKinetics(queryClient, entryDate, {
       refetchType: 'all',
     });
     void queryClient.invalidateQueries({
@@ -44,8 +48,7 @@ export function invalidateFoodCache(
       queryKey: dailySummaryRootQueryKey,
       refetchType: 'all',
     });
-    void queryClient.invalidateQueries({
-      queryKey: caffeineActiveRootQueryKey,
+    void invalidateIntakeKinetics(queryClient, undefined, {
       refetchType: 'all',
     });
   }
@@ -62,4 +65,27 @@ export function invalidateFoodCache(
     queryKey: foodEntriesRangeRootQueryKey,
     refetchType: 'all',
   });
+}
+
+/** Refreshes everything that shows a library food after the food itself changed. */
+export function invalidateFoodCaches(
+  queryClient: QueryClient,
+  foodId: string
+): void {
+  for (const queryKey of [
+    foodVariantsQueryKey(foodId),
+    foodsQueryKey,
+    ['foodsLibrary'],
+    ['foodSearch'],
+    ['foodDetail', foodId],
+    ['favorites'],
+    ['meals'],
+    ['mealDetail'],
+    ['mealPlans'],
+    ['mealPlanTemplate'],
+    ['dailySummary'],
+    ['foodEntryMealDetail'],
+  ]) {
+    void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+  }
 }

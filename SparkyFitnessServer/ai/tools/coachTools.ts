@@ -9,13 +9,17 @@ import {
 import type { CalorieTargetReview } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import calorieTargetReviewService from '../../services/calorieTargetReviewService.js';
+import goalService from '../../services/goalService.js';
+import syncedDataService from '../../services/syncedDataService.js';
 import preferenceService from '../../services/preferenceService.js';
 import coachRepository from '../../models/coachRepository.js';
+import reportRepository from '../../models/reportRepository.js';
 import symptomRepository from '../../models/symptomRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeDayKeywords } from './dates.js';
+import { toolDateRangeError } from './schemas/common.js';
 import { getResolvedExerciseCaloriesTotal } from '../../services/exerciseCalorieRangeService.js';
-import { dayString, formatSuccess } from './formatting.js';
+import { dayString, formatSuccess, localDateTime } from './formatting.js';
 import {
   GetHealthSummarySchema,
   AnalyzeTrendsSchema,
@@ -24,6 +28,7 @@ import {
   GenerateCoachingPlanSchema,
   ReviewCalorieTargetSchema,
 } from './schemas/coach.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 
 // Trend math and pattern classification ported from MCP's coachService; the
 // SQL lives in models/coachRepository.ts.
@@ -38,6 +43,12 @@ function thirtyDayWindowStart(end: string): string {
   return addDays(end, -29);
 }
 
+function roundedOrNull(value: string | number | null | undefined) {
+  return value === null || value === undefined
+    ? null
+    : Number(Number(value).toFixed(1));
+}
+
 async function getHealthSummary(
   userId: string,
   startDate: string,
@@ -50,6 +61,22 @@ async function getHealthSummary(
     startDate,
     end
   );
+  // The same per-day rows sparky_get_nutrition_summary reports, so the daily
+  // averages here multiply back to that tool's totals for the same range.
+  const nutritionDays = await reportRepository.getDailyNutritionTotalsRange(
+    userId,
+    startDate,
+    end
+  );
+  const daysLogged = nutritionDays.length;
+  const sumOf = (key: string) =>
+    nutritionDays.reduce(
+      (sum: number, day: Record<string, unknown>) =>
+        sum + (Number(day[key]) || 0),
+      0
+    );
+  const dailyAverage = (key: string) =>
+    daysLogged > 0 ? sumOf(key) / daysLogged : 0;
   const exercise = await coachRepository.getExerciseAggregates(
     userId,
     startDate,
@@ -65,6 +92,18 @@ async function getHealthSummary(
     startDate,
     end
   );
+  // A failure confined to the heart vitals read leaves those values null
+  // instead of withholding the rest of the summary.
+  const heart = await coachRepository
+    .getHeartVitalsInRange(userId, startDate, end)
+    .catch((error: unknown) => {
+      log('warn', '[Coach Tool] getHealthSummary heart vitals failed:', error);
+      return {
+        avg_resting_heart_rate: null,
+        avg_hrv: null,
+        avg_workout_heart_rate: null,
+      };
+    });
   // Resolved rather than summed: a device "Active Calories" row already contains the
   // logged workouts beside it, so SUM(calories_burned) overstates the period.
   const resolvedBurned = await getResolvedExerciseCaloriesTotal(
@@ -76,11 +115,13 @@ async function getHealthSummary(
   return {
     period: { start_date: startDate, end_date: end },
     nutrition: {
-      total_calories: Number(nutrition.total_calories),
-      avg_protein: Number(Number(nutrition.avg_protein).toFixed(1)),
-      avg_carbs: Number(Number(nutrition.avg_carbs).toFixed(1)),
-      avg_fat: Number(Number(nutrition.avg_fat).toFixed(1)),
-      entry_count: nutrition.entry_count,
+      total_calories: Math.round(sumOf('calories')),
+      days_logged: daysLogged,
+      avg_daily_calories: Math.round(dailyAverage('calories')),
+      avg_daily_protein: Number(dailyAverage('protein').toFixed(1)),
+      avg_daily_carbs: Number(dailyAverage('carbs').toFixed(1)),
+      avg_daily_fat: Number(dailyAverage('fat').toFixed(1)),
+      entry_count: Number(nutrition.entry_count),
     },
     fitness: {
       total_calories_burned: resolvedBurned,
@@ -90,6 +131,9 @@ async function getHealthSummary(
       latest_weight: weight
         ? { weight: Number(weight.weight), date: dayString(weight.entry_date) }
         : null,
+      avg_resting_heart_rate: roundedOrNull(heart.avg_resting_heart_rate),
+      avg_hrv_ms: roundedOrNull(heart.avg_hrv),
+      avg_workout_heart_rate: roundedOrNull(heart.avg_workout_heart_rate),
     },
     hydration: {
       total_water_ml: Number(water.total_water),
@@ -165,7 +209,8 @@ async function get30DayTrends(
   tz: string,
   endDate?: string
 ): Promise<Record<string, unknown>> {
-  const end = endDate || todayInZone(tz);
+  const today = todayInZone(tz);
+  const end = endDate || today;
 
   const food = await coachRepository.get30DayFoodAggregates(userId, end);
   const exercise = await coachRepository.get30DayExerciseAggregates(
@@ -177,16 +222,30 @@ async function get30DayTrends(
   const weightRows = await coachRepository.get30DayWeightSeries(userId, end);
   // Same resolution as the health summary; the 30-day window starts the day after
   // `end - 30 days`, matching get30DayExerciseAggregates' own bounds.
+  const start = thirtyDayWindowStart(end);
   const resolvedBurned = await getResolvedExerciseCaloriesTotal(
     userId,
-    thirtyDayWindowStart(end),
+    start,
     end
   );
 
   const symptomEntries = await symptomRepository.listSymptomEntries(userId, {
-    fromDate: thirtyDayWindowStart(end),
+    fromDate: start,
     toDate: end,
   });
+
+  // Adherence and sync are extras: a failure there leaves them null instead of
+  // failing the whole tool.
+  const [adherence, syncedSources] = await Promise.all([
+    getGoalAdherence(userId, start, end, today).catch((error) => {
+      log('warn', '[Coach Tool] get30DayTrends adherence failed:', error);
+      return null;
+    }),
+    syncedDataService.getSyncedSources(userId).catch((error) => {
+      log('warn', '[Coach Tool] get30DayTrends sync failed:', error);
+      return null;
+    }),
+  ]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const weights = weightRows.map((r: any) => ({
@@ -201,6 +260,7 @@ async function get30DayTrends(
       avg_daily_calories: Number(Number(food.avg_daily_calories).toFixed(0)),
       avg_daily_protein: Number(Number(food.avg_daily_protein).toFixed(1)),
     },
+    adherence,
     exercise: {
       total_workouts: exercise.total_workouts,
       active_days: exercise.active_days,
@@ -232,7 +292,98 @@ async function get30DayTrends(
       weight_entries: weights.length,
       weights,
     },
+    // The latest change to a row from each synced source (a sync, or an edit
+    // of a synced row). Weights carry no source, so this only says whether the
+    // phone or service has synced lately.
+    sync:
+      syncedSources === null
+        ? null
+        : syncedSources.map((row) => ({
+            source: row.source,
+            last_written: localDateTime(row.lastWrittenAt, tz),
+          })),
   };
+}
+
+const CALORIE_GOAL_TOLERANCE_PCT = 10;
+
+type DayGoals = { calories?: unknown; protein?: unknown } | undefined;
+
+function positiveGoal(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * Days with food logged, each against that day's own calorie and protein goal
+ * as the diary shows it (sparky_manage_goals get_goals). The rows are the ones
+ * sparky_get_nutrition_summary reads. Today and later days are left out (not
+ * finished), and so are days with no food entry (supplements only) or zero
+ * calories. A day counts for a nutrient only when it has a positive goal.
+ */
+function goalAdherence(
+  nutritionDays: Array<Record<string, unknown>>,
+  goalsByDate: Record<string, DayGoals>,
+  end: string,
+  today: string
+) {
+  const calories = { compared: 0, within: 0 };
+  const protein = { compared: 0, met: 0 };
+  for (const day of nutritionDays) {
+    const date = dayString(day.entry_date);
+    if (date >= today) continue;
+    // Supplement-only days carry calories but no food entry.
+    if (!(Number(day.food_entry_count) > 0)) continue;
+    const eaten = Number(day.calories) || 0;
+    if (eaten <= 0) continue;
+    const calorieGoal = positiveGoal(goalsByDate[date]?.calories);
+    if (calorieGoal !== null) {
+      calories.compared += 1;
+      // Serving-scaled totals carry float noise (2002 * 10% vs 1801.8), so
+      // allow a hair over the boundary rather than lose an exact 10% day.
+      if (
+        Math.abs(eaten - calorieGoal) * 100 <=
+        calorieGoal * CALORIE_GOAL_TOLERANCE_PCT + 1e-6
+      ) {
+        calories.within += 1;
+      }
+    }
+    const proteinGoal = positiveGoal(goalsByDate[date]?.protein);
+    if (proteinGoal !== null) {
+      protein.compared += 1;
+      // Same float slack as calories.
+      if ((Number(day.protein) || 0) >= proteinGoal - 1e-6) protein.met += 1;
+    }
+  }
+  const calorieGoal = positiveGoal(goalsByDate[end]?.calories);
+  const proteinGoal = positiveGoal(goalsByDate[end]?.protein);
+  return {
+    calories: {
+      goal: calorieGoal === null ? null : Math.round(calorieGoal),
+      days_compared: calories.compared,
+      days_within_10pct: calories.within,
+    },
+    protein: {
+      goal: proteinGoal === null ? null : Math.round(proteinGoal),
+      days_compared: protein.compared,
+      days_met: protein.met,
+    },
+  };
+}
+
+async function getGoalAdherence(
+  userId: string,
+  start: string,
+  end: string,
+  today: string
+) {
+  const [nutritionDays, goalsByDate] = await Promise.all([
+    reportRepository.getDailyNutritionTotalsRange(userId, start, end),
+    goalService.getUserGoalsForRange(userId, start, end, true) as Promise<
+      Record<string, DayGoals>
+    >,
+  ]);
+  return goalAdherence(nutritionDays, goalsByDate, end, today);
 }
 
 async function detectPatterns(
@@ -422,7 +573,7 @@ function formatCalorieTargetReview(
   if (review.status === 'learning') {
     lines.push(
       '',
-      'The maintenance estimate is still learning (it needs about two weeks of food and weight logs). Do not recommend changing the target yet; say what to keep logging.'
+      'The maintenance estimate is still learning; it needs a full window of reliable food and weight history. Do not recommend changing the target yet; explain that consistent logging and time for recent changes to settle are needed.'
     );
   } else if (review.status === 'low_logging') {
     lines.push(
@@ -431,7 +582,7 @@ function formatCalorieTargetReview(
     );
   } else {
     lines.push(
-      `- Average logged intake: ${review.averageIntakeKcal ?? 'n/a'} kcal${review.adherencePercent === null ? '' : ` (${review.adherencePercent}% of target)`}`,
+      `- Logged intake used by the estimate: ${review.averageIntakeKcal ?? 'n/a'} kcal${review.adherencePercent === null ? '' : ` (${review.adherencePercent}% of target)`}`,
       `- Rate the target implies: ${rate(review.impliedKgPerWeek)}`,
       `- Rate the weight trend shows: ${rate(review.observedKgPerWeek)}`
     );
@@ -486,7 +637,7 @@ export function buildCoachTools(userId: string, tz: string) {
   return {
     sparky_get_health_summary: tool({
       description:
-        "Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range.",
+        "Get a summary of the user's health status (Nutrition, Fitness, Vitals including weight, resting heart rate, overnight HRV and average workout heart rate, Hydration) for a specific date range. Nutrition values are in kcal and grams, from the same per-day totals as sparky_get_nutrition_summary (supplement doses included); avg_daily_* average over the days_logged days with any food or supplement logged. workout_count counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (separate rows with neither are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is not a workout. Exercise calories count a linked pair once.",
       inputSchema: GetHealthSummarySchema,
       execute: async (rawArgs) => {
         const rawArgsWithDefaults = {
@@ -499,6 +650,13 @@ export function buildCoachTools(userId: string, tz: string) {
         if (!parsed.success) {
           return formatZodError(parsed.error);
         }
+        const rangeError = toolDateRangeError(
+          parsed.data.start_date!,
+          parsed.data.end_date || parsed.data.start_date!,
+          undefined,
+          { allowDeferred: false }
+        );
+        if (rangeError) return ERRORS.VALIDATION(rangeError);
         try {
           const result = await getHealthSummary(
             userId,
@@ -536,7 +694,7 @@ export function buildCoachTools(userId: string, tz: string) {
 
     sparky_get_30_day_trends: tool({
       description:
-        'Get comprehensive trends for the last 30 days including food, exercise, mood, sleep, and biometrics.',
+        "Get trends for the 30 days ending on end_date: food, goal adherence, exercise, mood, sleep, symptoms and weights. adherence compares each day with food logged before today with that day's goals: calories within 10% over or under, protein at or above the goal; goal is the goal on end_date. sync is as of now, whatever end_date is: it lists sources that write their own rows (activity, sleep, food, water and similar) with the local time of the latest written or edited row (food entries and single water entries count from when they were created, and in-place rewrites that don't mark a row updated don't move it). Weight readings are stored without a source and are not listed, so an empty list or an old time does not mean the scale didn't sync. adherence or sync is null only if it could not be read. total_workouts counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (separate rows with neither are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is not a workout. Exercise calories count a linked pair once. active_days are days with at least one counted session. For weight and calories over another number of days, use sparky_analyze_trends (days); the other trends here cover 30 days only.",
       inputSchema: Get30DayTrendsSchema,
       execute: async (rawArgs) => {
         const parsed = Get30DayTrendsSchema.safeParse(
@@ -616,12 +774,22 @@ export function buildCoachTools(userId: string, tz: string) {
               userId,
               parsed.data.desired_kg_per_week
             ),
-            preferenceService.getUserPreferences(userId, userId),
+            preferenceService.getUserPreferences(
+              actorUserIdFor(userId),
+              userId
+            ),
           ]);
-          return formatCalorieTargetReview(
+          const text = formatCalorieTargetReview(
             review,
             prefs.default_weight_unit === 'lbs' ? 'lbs' : 'kg'
           );
+          const breastfeeding =
+            'breastfeeding_mode' in prefs &&
+            prefs.breastfeeding_mode !== undefined &&
+            prefs.breastfeeding_mode !== 'off';
+          return breastfeeding
+            ? `${text}\nBreastfeeding is on: the saved target does not include the extra breastfeeding calories, which the diary adds on top unless the day's goal rests on measured expenditure.`
+            : text;
         } catch (error) {
           log('error', '[Coach Tool] reviewCalorieTarget error:', error);
           return ERRORS.DB_ERROR(error);

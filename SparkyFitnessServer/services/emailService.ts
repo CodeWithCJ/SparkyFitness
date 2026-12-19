@@ -25,6 +25,16 @@ export interface EmailTransportConfig {
   };
 }
 
+export function isSmtpConfigured(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return Boolean(
+    env.SPARKY_FITNESS_EMAIL_HOST?.trim() &&
+    env.SPARKY_FITNESS_EMAIL_USER?.trim() &&
+    env.SPARKY_FITNESS_EMAIL_PASS?.trim()
+  );
+}
+
 export function getEmailTransportConfig(
   env: NodeJS.ProcessEnv = process.env
 ): EmailTransportConfig {
@@ -315,11 +325,52 @@ ${template.bodyText}
   }
 }
 
+async function sendVerificationEmail(
+  toEmail: string,
+  verifyUrl: string,
+  language: string = DEFAULT_EMAIL_LANGUAGE
+): Promise<boolean> {
+  const template = getEmailTemplate('emailVerification', language, {
+    verifyUrl,
+    expiresInMinutes: String(MAGIC_LINK_EXPIRES_IN_MINUTES),
+  });
+  const subject = template.subject;
+  const bodyText = template.bodyText;
+  const bodyHtml = template.bodyHtml;
+
+  if (!isTransporterConfigured()) {
+    log(
+      'warn',
+      'Email transporter is not configured. Skipping verification email send.'
+    );
+    return false;
+  }
+
+  try {
+    await transporter.sendMail({
+      from:
+        process.env.SPARKY_FITNESS_EMAIL_FROM || 'noreply@sparkyfitness.com',
+      to: toEmail,
+      subject,
+      html: bodyHtml,
+      text: bodyText,
+    });
+    log('info', `Verification email successfully sent to ${toEmail}.`);
+    return true;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    log('error', `Failed to send verification email to ${toEmail}: ${message}`);
+    return false;
+  }
+}
+
 export { sendPasswordResetEmail };
 export { sendEmailMfaCode };
 export { sendMagicLinkEmail };
+export { sendVerificationEmail };
 export default {
   sendPasswordResetEmail,
   sendEmailMfaCode,
   sendMagicLinkEmail,
+  sendVerificationEmail,
 };

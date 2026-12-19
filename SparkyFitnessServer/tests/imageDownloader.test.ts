@@ -52,6 +52,19 @@ afterAll(async () => {
 });
 
 describe('imageDownloader - downloadImage', () => {
+  it('refuses an entity id that would leave the uploads folder, before fetching', async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock;
+
+    for (const bad of ['../escape', '..', 'a/b', '.hidden', '']) {
+      await expect(
+        downloadImage('https://cdn.example.com/good.png', bad)
+      ).rejects.toThrow(/Invalid entity id/);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(TMP_UPLOADS, 'escape'))).toBe(false);
+  });
+
   it('downloads a valid image and returns the web path', async () => {
     const bytes = Buffer.from('fake-png-bytes');
     globalThis.fetch = vi.fn().mockResolvedValue(
@@ -288,5 +301,68 @@ describe('imageDownloader - downloadImage', () => {
         path.join(TMP_UPLOADS, 'exercises', 'ex-streamed', 'streambig.png')
       )
     ).toBe(false);
+  });
+
+  it('aborts a download whose response headers stall past the deadline', async () => {
+    globalThis.fetch = vi.fn(
+      (_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) {
+            reject(new Error('missing abort signal'));
+            return;
+          }
+          signal.addEventListener('abort', () =>
+            reject(signal.reason ?? new Error('aborted'))
+          );
+        })
+    );
+
+    await expect(
+      downloadImage(
+        'https://cdn.example.com/slow.png',
+        'ex-slow',
+        'exercises',
+        {
+          deadlineAt: Date.now() + 50,
+        }
+      )
+    ).rejects.toThrow(/deadline exceeded/);
+  });
+
+  it('aborts a slow redirect chain when the deadline expires', async () => {
+    let calls = 0;
+    globalThis.fetch = vi.fn((_url: RequestInfo | URL, init?: RequestInit) => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve(
+          new Response(null, {
+            status: 302,
+            headers: { location: '/slow.png' },
+          })
+        );
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (!signal) {
+          reject(new Error('missing abort signal'));
+          return;
+        }
+        signal.addEventListener('abort', () =>
+          reject(signal.reason ?? new Error('aborted'))
+        );
+      });
+    });
+
+    await expect(
+      downloadImage(
+        'https://cdn.example.com/start.png',
+        'ex-slow-redirect',
+        'exercises',
+        {
+          deadlineAt: Date.now() + 50,
+        }
+      )
+    ).rejects.toThrow(/deadline exceeded/);
   });
 });

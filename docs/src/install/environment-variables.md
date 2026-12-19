@@ -86,7 +86,7 @@ Always written by the generator. These have working defaults, but the timezone i
 - **`BETTER_AUTH_URL`**: Overrides the base URL Better Auth builds callback links from. Only needed when it cannot be derived from `SPARKY_FITNESS_FRONTEND_URL`.
 - **`SPARKY_FITNESS_SHUTDOWN_TIMEOUT_SECONDS`**: The maximum time, in seconds, the server takes to stop after `SIGTERM` or `SIGINT`. From `1` to `3600`; unset or blank uses `15`, and any other value logs an error and uses `15`. During that time it stops taking new connections and lets running requests finish; when the time runs out it exits anyway. Whatever stops the container must wait longer than this before killing it: with Docker Compose, raise `SPARKY_FITNESS_STOP_GRACE_PERIOD` along with it; with the Helm chart, set `server.shutdownTimeoutSeconds` instead, which sets both.
 - **`SPARKY_FITNESS_STOP_GRACE_PERIOD`**: How long Docker Compose waits for the server container to stop before killing it (`stop_grace_period` in the bundled compose files), as a Compose duration such as `20s` or `2m`. Defaults to `20s`. Keep it a few seconds longer than `SPARKY_FITNESS_SHUTDOWN_TIMEOUT_SECONDS`, for example `65s` for a timeout of `60`; a shorter value cuts the shutdown off.
-- **`SPARKY_FITNESS_DISABLE_SCHEDULED_JOBS`**: Set to `true` to keep an instance from running scheduled jobs. Several instances do not need it: they share the jobs through the database (see [Scheduled jobs](./multiple-instances.md#scheduled-jobs)). If you use it, set it on that instance's own environment, not in a shared `.env` file, or no instance will run the jobs. Leave it unset on a single-container install.
+- **`SPARKY_FITNESS_DISABLE_SCHEDULED_JOBS`**: Set to `true` to keep an instance from running scheduled jobs. Several instances do not need it: they share the jobs through the database (see [Scheduled jobs](./multiple-instances.md#scheduled-jobs)). If you use it, set it on that instance's own environment, not in a shared `.env` file, or no instance will run the jobs. Leave it unset on a single-container install. It also stops the `sleep-score-backfill` job, which gives nights saved before Sparky's own sleep score existed their score, so those nights stay unscored in reports, Compare and the coaches.
 
 ### Module 3: 🛡️ Admin Email, Public Signups & Access Policy `[Backend]`
 
@@ -220,7 +220,7 @@ Configures code signing, bundle identifiers, and shared App Groups when building
 
 ### Module 14: 🤖 Android Mobile App Build `[Mobile Build]`
 
-- **`GOOGLE_MAPS_ANDROID_API_KEY`** (optional): Google Maps key for cardio routes on Android. Without it, Android draws routes over OpenStreetMap vector tiles with MapLibre, which needs no key, billing account or Google Play Services; iOS always uses Apple Maps and needs no key. With it, Android keeps Google Maps instead, and the key's Google Cloud project needs billing enabled. The app only makes plain Maps SDK for Android loads (no map ID), which Google does not charge for. Restrict the key to the app's package name and signing certificates, and pass it to the build (for example as an EAS secret) rather than committing it.
+- **`GOOGLE_MAPS_ANDROID_API_KEY`** (optional): Google Maps key for cardio routes on Android. Without it, Android draws routes over OpenStreetMap vector tiles with MapLibre, which needs no key, billing account or Google Play Services; iOS always uses Apple Maps and needs no key. With it, Android's route editors use Google Maps instead (the still route previews on finished activities stay on OpenStreetMap), and the key's Google Cloud project needs billing enabled. The app only makes plain Maps SDK for Android loads (no map ID), which Google does not charge for. Restrict the key to the app's package name and signing certificates, and pass it to the build (for example as an EAS secret) rather than committing it.
 
 ---
 
@@ -228,7 +228,7 @@ Configures code signing, bundle identifiers, and shared App Groups when building
 
 SparkyFitness natively supports loading sensitive configuration values from files mounted by **Docker Compose secrets**, **Docker Swarm**, or **Kubernetes**.
 
-Any backend environment variable `VAR` can be supplied via a corresponding `VAR_FILE` environment variable pointing to the mounted secret file. When `VAR_FILE` is provided and `VAR` is unset, empty, or contains only whitespace, the server automatically reads and trims the secret from the specified file on startup.
+Any backend environment variable `VAR` that starts with `SPARKY_FITNESS_` or `BETTER_AUTH_`, as well as `HTTP_PROXY`, `HTTPS_PROXY` and `GARMIN_MICROSERVICE_URL`, can be supplied via a corresponding `VAR_FILE` environment variable pointing to the mounted secret file. When `VAR_FILE` is provided and `VAR` is unset, empty, or contains only whitespace, the server automatically reads and trims the secret from the specified file on startup. Other `*_FILE` variables, such as ones set by other tools, are ignored.
 
 | Environment Variable                | File-Based Alternative (`*_FILE`)        | Description                             |
 | :---------------------------------- | :--------------------------------------- | :-------------------------------------- |

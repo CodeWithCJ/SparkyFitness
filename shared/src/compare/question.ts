@@ -1,9 +1,11 @@
 import { SINCE_START_MAX_DAYS_AGO } from './since.ts';
 import {
   COMPARE_METRICS,
+  isCompareMetricShown,
   offeredInMode,
   type CompareMetricKey,
 } from './metrics.ts';
+import type { FeatureKey } from '../features/optionalFeatures.ts';
 import {
   COMPARE_SPAN_DAYS,
   DEFAULT_COMPARE_SPAN,
@@ -120,6 +122,16 @@ export function knownCompareQuestions(stored: unknown): CompareQuestion[] {
       ? [{ a, b, choice }]
       : [];
   });
+}
+
+/** Whether both of a question's metrics are offered under the app's feature switches (see `COMPARE_GROUP_FEATURES`). */
+export function isCompareQuestionShown(
+  q: Pick<CompareQuestion, 'a' | 'b'>,
+  isShown: (feature: FeatureKey) => boolean
+): boolean {
+  return (
+    isCompareMetricShown(q.a, isShown) && isCompareMetricShown(q.b, isShown)
+  );
 }
 
 export function withRecentQuestion(

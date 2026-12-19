@@ -20,6 +20,7 @@ import {
   assessGoalForecast,
   computeWeightTrend,
   summarizeWeightTrend,
+  type WeightTrendOptions,
 } from '@workspace/shared';
 import type { HealthTrendDateRange } from '../types/healthTrends';
 import ChartTouchOverlay, {
@@ -37,6 +38,8 @@ type WeightLineChartProps = {
   unit: string;
   /** The user's target weight, already converted to `unit`. */
   goal?: number | null;
+  /** How the trend is smoothed (the account's choice); the 7-day average when absent. */
+  trendOptions?: WeightTrendOptions;
 };
 
 const X_TICK_COUNT: Record<HealthTrendDateRange, number> = {
@@ -95,6 +98,7 @@ const WeightLineChart: React.FC<WeightLineChartProps> = ({
   range,
   unit,
   goal,
+  trendOptions,
 }) => {
   const { t } = useTranslation();
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
@@ -111,13 +115,15 @@ const WeightLineChart: React.FC<WeightLineChartProps> = ({
 
   // The smoothed trend rides along each weigh-in so both series share one x axis.
   // Same smoothing and forecast as the web Reports chart (`@workspace/shared`),
-  // so a given set of weigh-ins reads the same on both.
+  // so a given set of weigh-ins reads the same on both, and the same choice (a 7-day
+  // average unless the account picked the exponential one) applies to both.
   const trendPoints = useMemo(
     () =>
       computeWeightTrend(
-        data.map((point) => ({ date: point.day, weight: point.weight }))
+        data.map((point) => ({ date: point.day, weight: point.weight })),
+        trendOptions
       ),
-    [data]
+    [data, trendOptions]
   );
   const chartData = useMemo(() => {
     const trendByDay = new Map(trendPoints.map((p) => [p.date, p.trend]));

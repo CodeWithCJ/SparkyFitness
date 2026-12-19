@@ -27,6 +27,9 @@ const mockPreferences = {
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => mockPreferences,
 }));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ isActingOnBehalf: false }),
+}));
 jest.mock('@/hooks/useInvalidateKeys', () => ({
   useDiaryInvalidation: () => jest.fn(),
   useDailyProgressInvalidation: () => jest.fn(),

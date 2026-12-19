@@ -4,6 +4,8 @@ import OidcSettings from './OidcSettings';
 import UserManagement from './UserManagement';
 import GlobalAISettings from './GlobalAISettings';
 import GlobalProviderSettings from './GlobalProviderSettings';
+import { CustomFoodSourceSettings } from '@/components/Admin/CustomFoodSourceSettings';
+import { ChallengesSettings } from './ChallengesSettings';
 
 const AdminPage = () => {
   return (
@@ -12,6 +14,8 @@ const AdminPage = () => {
       <OidcSettings />
       <GlobalAISettings />
       <GlobalProviderSettings />
+      <CustomFoodSourceSettings />
+      <ChallengesSettings />
       <BackupSettings />
       <UserManagement />
     </div>

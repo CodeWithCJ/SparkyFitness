@@ -28,7 +28,7 @@ test('shows this week against the usual, the verdict and a rest nudge', () => {
   render(<TrainingLoadCard data={load()} isLoading={false} isError={false} />);
   expect(screen.getByText('400')).toBeTruthy();
   expect(screen.getByText('this week · usual 200')).toBeTruthy();
-  expect(screen.getByText(/risk of injury/)).toBeTruthy();
+  expect(screen.getByText(/Go by how you feel/)).toBeTruthy();
   expect(screen.getByText(/Take a rest day/)).toBeTruthy();
   expect(screen.getAllByTestId('training-load-bar')).toHaveLength(4);
 });

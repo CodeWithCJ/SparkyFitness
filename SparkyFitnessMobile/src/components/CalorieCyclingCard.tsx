@@ -52,13 +52,15 @@ interface CalorieCyclingCardProps {
   previewReady: boolean;
 }
 
-/** Whether the app locale writes the percent sign first (e.g. Turkish "%15"). */
-const percentSignFirst = () => {
-  const parts = new Intl.NumberFormat(getAppLocale(), {
-    style: 'percent',
-  }).formatToParts(0.15);
-  const sign = parts.findIndex((part) => part.type === 'percentSign');
-  const number = parts.findIndex((part) => part.type === 'integer');
+/**
+ * Whether the app locale writes the percent sign first (e.g. Turkish "%15").
+ * Reads the formatted string rather than `formatToParts`, which Hermes does
+ * not implement for `Intl.NumberFormat` on iOS.
+ */
+export const percentSignFirst = (locale: string = getAppLocale()) => {
+  const text = new Intl.NumberFormat(locale, { style: 'percent' }).format(0.15);
+  const sign = text.search(/[%٪﹪％]/);
+  const number = text.search(/\p{Nd}/u);
   return sign !== -1 && number !== -1 && sign < number;
 };
 
@@ -323,6 +325,16 @@ const CalorieCyclingCard: React.FC<CalorieCyclingCardProps> = ({
         {t('calorieSettings.cycling.description', {
           defaultValue:
             'Eat more on training days and less on rest days. Your weekly total stays the same: your daily target x 7.',
+        })}
+      </Text>
+
+      <Text
+        className="text-text-secondary text-sm"
+        testID="calorie-cycling-earn-back-note"
+      >
+        {t('calorieSettings.cycling.pausedByEarnBackNote', {
+          defaultValue:
+            'Cycling follows your goal setting, not your workouts. It works with Fixed and Adaptive goals, and with Dynamic or Percentage only when your Adaptive goal already includes activity. With any other Dynamic, Percentage or Device projection goal it is paused on every day, whether or not you log a workout.',
         })}
       </Text>
 

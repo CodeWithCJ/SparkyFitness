@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 import i18n from 'i18next';
+import { LinkifiedText } from '@/components/LinkifiedText';
 type ExerciseCategory = keyof typeof EXERCISE_CATEGORY_META;
 
 interface ExerciseListItemProps {
@@ -244,7 +245,7 @@ export const ExerciseSearchListItem = ({
         {/* Description */}
         {exercise.description && (
           <div className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 line-clamp-2">
-            {exercise.description}
+            <LinkifiedText text={exercise.description} />
           </div>
         )}
 
@@ -252,7 +253,7 @@ export const ExerciseSearchListItem = ({
         {exercise.instructions && exercise.instructions.length > 0 && (
           <div className="flex items-center gap-1 mt-0.5">
             <span className="text-[10px] text-gray-400 dark:text-gray-500 line-clamp-1 flex-1">
-              {exercise.instructions[0]}
+              <LinkifiedText text={exercise.instructions[0] ?? ''} />
             </span>
             <button
               onClick={handleSpeak}

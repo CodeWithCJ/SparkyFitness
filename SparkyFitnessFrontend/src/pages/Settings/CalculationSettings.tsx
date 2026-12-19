@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import { BmrAlgorithm } from '@/services/bmrService';
 import { BodyFatAlgorithm } from '@/services/bodyCompositionService';
 
@@ -62,6 +63,7 @@ import {
 import { useDiaryGoals } from '@/hooks/Diary/useFoodEntries';
 import { useMostRecentMeasurement } from '@/hooks/CheckIn/useCheckIn';
 import { CalorieTargetBreakdown } from '@/components/CalorieTargetBreakdown';
+import { AdaptiveEstimateEducation } from '@/components/CalorieTargetBreakdown/AdaptiveEstimateEducation';
 import { WeeklyWeightGoalInput } from '@/components/WeeklyWeightGoalInput';
 import { getAdaptiveTdeeForGoal } from '@/utils/adaptiveTdee';
 import { formatWeeklyGoalRateWithUnit } from '@/utils/weeklyWeightGoal';
@@ -91,6 +93,7 @@ import {
   isAdaptiveEarnBackSuppressed,
   isAdaptiveActivitySeparated,
   ADAPTIVE_TDEE_GOAL_MIN_DAYS,
+  ADAPTIVE_TDEE_CLAMP_KCAL,
   ENERGY_DENSITY_KCAL_PER_KG,
   getClinicalCalorieMinimum,
   getRecommendedCalorieSafetyFloor,
@@ -101,7 +104,22 @@ import {
   cycleWeekTargets,
   weeklyGoalPlanInForce,
   type CalorieCyclingMode,
+  addMonths,
+  lactationEnergy,
+  isMeasuredExpenditureGoal,
+  CALORIE_CALCULATION_CONSTANTS,
+  isValidExerciseMacroSplit,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
+  BREASTFEEDING_KCAL_OVERRIDE_MAX,
+  type BreastfeedingMode,
+  type ExerciseMacroSplitMode,
+  type CalorieBurnDedupMode,
+  exerciseMacroSplitStatus,
 } from '@workspace/shared';
+import { ExerciseMacroSplitSettings } from '@/components/ExerciseMacroSplitSettings';
+import { BreastfeedingSettings } from '@/components/BreastfeedingSettings';
+import { parseExerciseMacroSplit } from '@/utils/exerciseMacroSplit';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { CalorieCyclingSettings } from '@/components/CalorieCyclingSettings';
 import { isCalorieCyclingPatternUseful } from '@/utils/calorieCycling';
 import { useWeeklyGoalPlans } from '@/hooks/Goals/useGoals';
@@ -202,12 +220,19 @@ const CalculationSettings = () => {
     goalModeCalculationMethod: contextGoalModeCalculationMethod,
     adaptiveActivitySeparate: contextAdaptiveActivitySeparate,
     adjustMacrosWithExercise: contextAdjustMacrosWithExercise,
+    autoUpdateMacrosWithWeighIn: contextAutoUpdateMacrosWithWeighIn,
     goalModeCustomPercentage: contextGoalModeCustomPercentage,
     goalModeWeeklyChangeKg: contextGoalModeWeeklyChangeKg,
     calorieSafetyFloorMode: contextCalorieSafetyFloorMode,
     calorieSafetyFloorValue: contextCalorieSafetyFloorValue,
     calorieCyclingMode: contextCalorieCyclingMode,
     calorieCyclingOffsets: contextCalorieCyclingOffsets,
+    exerciseMacroSplitMode: contextExerciseMacroSplitMode,
+    exerciseMacroSplit: contextExerciseMacroSplit,
+    calorieBurnDedupMode: contextCalorieBurnDedupMode,
+    breastfeedingMode: contextBreastfeedingMode,
+    breastfeedingBabyBirthDate: contextBreastfeedingBabyBirthDate,
+    breastfeedingKcalOverride: contextBreastfeedingKcalOverride,
     firstDayOfWeek,
     weightUnit,
     timezone,
@@ -239,6 +264,76 @@ const CalculationSettings = () => {
   const [adjustMacrosWithExercise, setAdjustMacrosWithExercise] = useState(
     contextAdjustMacrosWithExercise ?? false
   );
+  // An older server or a partial preference load may not have these yet.
+  const savedSplitMode: ExerciseMacroSplitMode =
+    contextExerciseMacroSplitMode ?? 'goal';
+  const savedSplit = contextExerciseMacroSplit ?? DEFAULT_EXERCISE_MACRO_SPLIT;
+  const [exerciseMacroSplitMode, setExerciseMacroSplitMode] =
+    useState(savedSplitMode);
+  const savedCalorieBurnDedupMode: CalorieBurnDedupMode =
+    contextCalorieBurnDedupMode ?? 'off';
+  const [calorieBurnDedupMode, setCalorieBurnDedupMode] =
+    useState<CalorieBurnDedupMode>(savedCalorieBurnDedupMode);
+  useOnChange([savedCalorieBurnDedupMode], () => {
+    setCalorieBurnDedupMode(savedCalorieBurnDedupMode);
+  });
+  const [exerciseSplitInputs, setExerciseSplitInputs] = useState<string[]>(
+    savedSplit.map(String)
+  );
+  useOnChange([savedSplitMode, savedSplit.join()], () => {
+    setExerciseMacroSplitMode(savedSplitMode);
+    setExerciseSplitInputs(savedSplit.map(String));
+  });
+  const exerciseSplit = parseExerciseMacroSplit(exerciseSplitInputs);
+  const splitBlocksSave =
+    adjustMacrosWithExercise &&
+    exerciseMacroSplitMode === 'custom' &&
+    !isValidExerciseMacroSplit(exerciseSplit);
+
+  const { isActingOnBehalf } = useActiveUser();
+  const savedBreastfeedingMode: BreastfeedingMode =
+    contextBreastfeedingMode ?? 'off';
+  const savedBabyBirthDate = contextBreastfeedingBabyBirthDate ?? '';
+  const savedOverrideKcal = contextBreastfeedingKcalOverride ?? null;
+  const overrideToText = (kcal: number | null) =>
+    kcal === null
+      ? ''
+      : String(Math.round(convertEnergy(kcal, 'kcal', energyUnit)));
+  const [breastfeedingMode, setBreastfeedingMode] = useState(
+    savedBreastfeedingMode
+  );
+  const [babyBirthDate, setBabyBirthDate] = useState(savedBabyBirthDate);
+  const [overrideText, setOverrideText] = useState(() =>
+    overrideToText(savedOverrideKcal)
+  );
+  useOnChange(
+    [savedBreastfeedingMode, savedBabyBirthDate, savedOverrideKcal, energyUnit],
+    () => {
+      setBreastfeedingMode(savedBreastfeedingMode);
+      setBabyBirthDate(savedBabyBirthDate);
+      setOverrideText(overrideToText(savedOverrideKcal));
+    }
+  );
+  // Untouched text keeps the stored kcal, so a unit round trip never changes it.
+  const overrideKcal =
+    overrideText === overrideToText(savedOverrideKcal)
+      ? savedOverrideKcal
+      : overrideText.trim() === ''
+        ? null
+        : Math.round(convertEnergy(Number(overrideText), energyUnit, 'kcal'));
+  const overrideInvalid =
+    overrideKcal !== null &&
+    !(overrideKcal >= 0 && overrideKcal <= BREASTFEEDING_KCAL_OVERRIDE_MAX);
+  const todayForBreastfeeding = todayInZone(timezone);
+  const birthDateInvalid =
+    babyBirthDate !== '' &&
+    babyBirthDate !== savedBabyBirthDate &&
+    (babyBirthDate > todayForBreastfeeding ||
+      babyBirthDate < addMonths(todayForBreastfeeding, -36));
+  const breastfeedingBlocksSave =
+    breastfeedingMode !== 'off' && (overrideInvalid || birthDateInvalid);
+  const [autoUpdateMacrosWithWeighIn, setAutoUpdateMacrosWithWeighIn] =
+    useState(contextAutoUpdateMacrosWithWeighIn ?? false);
   const [adaptiveActivitySeparate, setAdaptiveActivitySeparate] = useState(
     contextAdaptiveActivitySeparate ?? false
   );
@@ -260,12 +355,12 @@ const CalculationSettings = () => {
     mode: savedCalorieCyclingMode,
     offsets: [...savedCalorieCyclingOffsets],
   });
-  useEffect(() => {
+  useOnChange([savedCalorieCyclingMode, savedCalorieCyclingOffsets], () => {
     setCalorieCycling({
       mode: savedCalorieCyclingMode,
       offsets: [...savedCalorieCyclingOffsets],
     });
-  }, [savedCalorieCyclingMode, savedCalorieCyclingOffsets]);
+  });
   // The weekday the cycling chart and the Live Preview show; today until a
   // day is picked on the chart.
   const [pickedCyclingDay, setPickedCyclingDay] = useState<number | null>(null);
@@ -346,117 +441,125 @@ const CalculationSettings = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  useEffect(() => {
-    // When context preferences are loaded, update local state
-    if (contextBmrAlgorithm) {
-      setBmrAlgorithm(contextBmrAlgorithm);
-    }
-    if (contextBodyFatAlgorithm) {
-      setBodyFatAlgorithm(contextBodyFatAlgorithm);
-    }
-    if (contextIncludeBmrInNetCalories !== undefined) {
-      setIncludeBmrInNetCalories(contextIncludeBmrInNetCalories);
-    }
-    if (contextUseExternalBmr !== undefined) {
-      setUseExternalBmr(contextUseExternalBmr);
-    }
-    if (contextShowNetCarbs !== undefined) {
-      setShowNetCarbs(contextShowNetCarbs);
-    }
-    if (contextFatBreakdownAlgorithm) {
-      setFatBreakdownAlgorithm(contextFatBreakdownAlgorithm);
-    }
-    if (contextMineralCalculationAlgorithm) {
-      setMineralCalculationAlgorithm(contextMineralCalculationAlgorithm);
-    }
-    if (contextVitaminCalculationAlgorithm) {
-      setVitaminCalculationAlgorithm(contextVitaminCalculationAlgorithm);
-    }
-    if (contextSugarCalculationAlgorithm) {
-      setSugarCalculationAlgorithm(contextSugarCalculationAlgorithm);
-    }
-    if (contextAddedSugarAlgorithm) {
-      setAddedSugarAlgorithm(contextAddedSugarAlgorithm);
-    }
-    if (contextCalorieGoalAdjustmentMode) {
-      setCalorieGoalAdjustmentMode(
-        toSelectableMode(contextCalorieGoalAdjustmentMode)
-      );
-    }
-    if (contextExerciseCaloriePercentage !== undefined) {
-      setExerciseCaloriePercentage(contextExerciseCaloriePercentage);
-    }
-    if (contextTdeeAllowNegativeAdjustment !== undefined) {
-      setTdeeAllowNegativeAdjustment(contextTdeeAllowNegativeAdjustment);
-    }
-    if (contextActivityLevel) {
-      setActivityLevel(contextActivityLevel);
-    }
-    if (contextGoalMode) {
-      setGoalMode(contextGoalMode);
-    }
-    if (contextGoalModeCalculationMethod) {
-      setGoalModeCalculationMethod(contextGoalModeCalculationMethod);
-    }
-    setAdaptiveActivitySeparate(contextAdaptiveActivitySeparate ?? false);
-    setAdjustMacrosWithExercise(contextAdjustMacrosWithExercise ?? false);
-    if (contextGoalModeCustomPercentage !== undefined) {
-      setGoalModeCustomPercentage(contextGoalModeCustomPercentage);
-      setCustomPercentageInput(String(contextGoalModeCustomPercentage));
-    }
-    if (contextCalorieSafetyFloorMode !== undefined) {
-      setCalorieSafetyFloorMode(contextCalorieSafetyFloorMode);
-    }
-    if (contextCalorieSafetyFloorValue !== undefined) {
-      setCalorieSafetyFloorValue(contextCalorieSafetyFloorValue);
-      setCalorieSafetyFloorInput(
-        String(
-          Math.round(
-            convertEnergy(contextCalorieSafetyFloorValue, 'kcal', energyUnit)
+  useOnChange(
+    [
+      contextBmrAlgorithm,
+      contextBodyFatAlgorithm,
+      contextIncludeBmrInNetCalories,
+      contextUseExternalBmr,
+      contextShowNetCarbs,
+      contextFatBreakdownAlgorithm,
+      contextMineralCalculationAlgorithm,
+      contextVitaminCalculationAlgorithm,
+      contextSugarCalculationAlgorithm,
+      contextAddedSugarAlgorithm,
+      contextCalorieGoalAdjustmentMode,
+      contextExerciseCaloriePercentage,
+      contextTdeeAllowNegativeAdjustment,
+      contextActivityLevel,
+      contextGoalMode,
+      contextGoalModeCalculationMethod,
+      contextAdaptiveActivitySeparate,
+      contextAdjustMacrosWithExercise,
+      contextAutoUpdateMacrosWithWeighIn,
+      contextGoalModeCustomPercentage,
+      contextCalorieSafetyFloorMode,
+      contextCalorieSafetyFloorValue,
+      convertEnergy,
+      energyUnit,
+    ],
+    () => {
+      // When context preferences are loaded, update local state
+      if (contextBmrAlgorithm) {
+        setBmrAlgorithm(contextBmrAlgorithm);
+      }
+      if (contextBodyFatAlgorithm) {
+        setBodyFatAlgorithm(contextBodyFatAlgorithm);
+      }
+      if (contextIncludeBmrInNetCalories !== undefined) {
+        setIncludeBmrInNetCalories(contextIncludeBmrInNetCalories);
+      }
+      if (contextUseExternalBmr !== undefined) {
+        setUseExternalBmr(contextUseExternalBmr);
+      }
+      if (contextShowNetCarbs !== undefined) {
+        setShowNetCarbs(contextShowNetCarbs);
+      }
+      if (contextFatBreakdownAlgorithm) {
+        setFatBreakdownAlgorithm(contextFatBreakdownAlgorithm);
+      }
+      if (contextMineralCalculationAlgorithm) {
+        setMineralCalculationAlgorithm(contextMineralCalculationAlgorithm);
+      }
+      if (contextVitaminCalculationAlgorithm) {
+        setVitaminCalculationAlgorithm(contextVitaminCalculationAlgorithm);
+      }
+      if (contextSugarCalculationAlgorithm) {
+        setSugarCalculationAlgorithm(contextSugarCalculationAlgorithm);
+      }
+      if (contextAddedSugarAlgorithm) {
+        setAddedSugarAlgorithm(contextAddedSugarAlgorithm);
+      }
+      if (contextCalorieGoalAdjustmentMode) {
+        setCalorieGoalAdjustmentMode(
+          toSelectableMode(contextCalorieGoalAdjustmentMode)
+        );
+      }
+      if (contextExerciseCaloriePercentage !== undefined) {
+        setExerciseCaloriePercentage(contextExerciseCaloriePercentage);
+      }
+      if (contextTdeeAllowNegativeAdjustment !== undefined) {
+        setTdeeAllowNegativeAdjustment(contextTdeeAllowNegativeAdjustment);
+      }
+      if (contextActivityLevel) {
+        setActivityLevel(contextActivityLevel);
+      }
+      if (contextGoalMode) {
+        setGoalMode(contextGoalMode);
+      }
+      if (contextGoalModeCalculationMethod) {
+        setGoalModeCalculationMethod(contextGoalModeCalculationMethod);
+      }
+      setAdaptiveActivitySeparate(contextAdaptiveActivitySeparate ?? false);
+      setAdjustMacrosWithExercise(contextAdjustMacrosWithExercise ?? false);
+      if (contextGoalModeCustomPercentage !== undefined) {
+        setGoalModeCustomPercentage(contextGoalModeCustomPercentage);
+        setCustomPercentageInput(String(contextGoalModeCustomPercentage));
+      }
+      if (contextCalorieSafetyFloorMode !== undefined) {
+        setCalorieSafetyFloorMode(contextCalorieSafetyFloorMode);
+      }
+      if (contextCalorieSafetyFloorValue !== undefined) {
+        setCalorieSafetyFloorValue(contextCalorieSafetyFloorValue);
+        setCalorieSafetyFloorInput(
+          String(
+            Math.round(
+              convertEnergy(contextCalorieSafetyFloorValue, 'kcal', energyUnit)
+            )
           )
-        )
-      );
+        );
+      }
+      // Since preferences are loaded by the PreferencesProvider at a higher level,
+      // we can assume they are available by the time this component renders.
+      // Set isLoading to false after initial render with context values.
+      setIsLoading(false);
     }
-    // Since preferences are loaded by the PreferencesProvider at a higher level,
-    // we can assume they are available by the time this component renders.
-    // Set isLoading to false after initial render with context values.
-    setIsLoading(false);
-  }, [
-    contextBmrAlgorithm,
-    contextBodyFatAlgorithm,
-    contextIncludeBmrInNetCalories,
-    contextUseExternalBmr,
-    contextShowNetCarbs,
-    contextFatBreakdownAlgorithm,
-    contextMineralCalculationAlgorithm,
-    contextVitaminCalculationAlgorithm,
-    contextSugarCalculationAlgorithm,
-    contextAddedSugarAlgorithm,
-    contextCalorieGoalAdjustmentMode,
-    contextExerciseCaloriePercentage,
-    contextTdeeAllowNegativeAdjustment,
-    contextActivityLevel,
-    contextGoalMode,
-    contextGoalModeCalculationMethod,
-    contextAdaptiveActivitySeparate,
-    contextAdjustMacrosWithExercise,
-    contextGoalModeCustomPercentage,
-    contextCalorieSafetyFloorMode,
-    contextCalorieSafetyFloorValue,
-    convertEnergy,
-    energyUnit,
-  ]);
+  );
 
-  useEffect(() => {
+  useOnChange([contextAutoUpdateMacrosWithWeighIn], () => {
+    setAutoUpdateMacrosWithWeighIn(contextAutoUpdateMacrosWithWeighIn ?? false);
+  });
+
+  useOnChange([contextGoalModeWeeklyChangeKg], () => {
     if (contextGoalModeWeeklyChangeKg !== undefined) {
       setGoalModeWeeklyChangeKg(contextGoalModeWeeklyChangeKg);
       setWeeklyRateValid(true);
     }
-  }, [contextGoalModeWeeklyChangeKg]);
+  });
 
   const handleSave = async () => {
     if (goalMode === 'weekly' && !weeklyRateValid) return;
-    if (cyclingBlocksSave) return;
+    if (cyclingBlocksSave || splitBlocksSave || breastfeedingBlocksSave) return;
     setIsSaving(true);
     try {
       await saveAllPreferences({
@@ -479,12 +582,32 @@ const CalculationSettings = () => {
         goalModeCalculationMethod: goalModeCalculationMethod,
         adaptiveActivitySeparate,
         adjustMacrosWithExercise,
+        autoUpdateMacrosWithWeighIn,
         goalModeCustomPercentage: goalModeCustomPercentage,
         goalModeWeeklyChangeKg,
         calorieSafetyFloorMode,
         calorieSafetyFloorValue,
         calorieCyclingMode: calorieCycling.mode,
         calorieCyclingOffsets: calorieCycling.offsets,
+        exerciseMacroSplitMode,
+        calorieBurnDedupMode,
+        // An unfinished split is not sent: it cannot apply while it is off.
+        ...(isValidExerciseMacroSplit(exerciseSplit)
+          ? { exerciseMacroSplit: exerciseSplit }
+          : {}),
+        ...(!isActingOnBehalf && breastfeedingMode !== savedBreastfeedingMode
+          ? { breastfeedingMode }
+          : {}),
+        ...(!isActingOnBehalf &&
+        breastfeedingMode !== 'off' &&
+        babyBirthDate !== savedBabyBirthDate
+          ? { breastfeedingBabyBirthDate: babyBirthDate || null }
+          : {}),
+        ...(!isActingOnBehalf &&
+        breastfeedingMode !== 'off' &&
+        overrideKcal !== savedOverrideKcal
+          ? { breastfeedingKcalOverride: overrideKcal }
+          : {}),
       });
       invalidateDiary();
       invalidateDailyProgress();
@@ -599,6 +722,15 @@ const CalculationSettings = () => {
       goalModeCalculationMethod,
       adaptiveActivitySeparate
     );
+  // The Dynamic card's subtitle describes what Dynamic would do with the
+  // current calculation method, whichever card is selected.
+  const dynamicCardAdaptive =
+    bmr > 0 &&
+    isAdaptiveEarnBackSuppressed(
+      'dynamic',
+      goalModeCalculationMethod,
+      adaptiveActivitySeparate
+    );
   const calorieGoalOffset = bmr > 0 ? rawManualGoal - staticTdee : 0;
 
   let currentGoalBase =
@@ -664,9 +796,52 @@ const CalculationSettings = () => {
   // only use that floor with the adaptive method.
   const deficitCeilingPercent = previewResult.maxFeasibleDeficitPercent;
 
+  // goalService estimates the BMR from default weight and height when the
+  // profile has none, so a goal exists there where `bmr` here is 0.
+  const goalHasBmr =
+    bmr > 0 ||
+    (() => {
+      try {
+        return (
+          calculateBmr(
+            bmrAlgorithm,
+            weightKg || CALORIE_CALCULATION_CONSTANTS.DEFAULT_WEIGHT_KG,
+            heightCm || CALORIE_CALCULATION_CONSTANTS.DEFAULT_HEIGHT_CM,
+            age,
+            gender,
+            bodyFat
+          ) > 0
+        );
+      } catch {
+        return false;
+      }
+    })();
+
+  // Extra calories while breastfeeding (#1929), from the values on screen.
+  const lactation = lactationEnergy({
+    day: todayForBreastfeeding,
+    mode: isActingOnBehalf ? 'off' : breastfeedingMode,
+    babyBirthDate: babyBirthDate || null,
+    overrideKcal: overrideInvalid ? null : overrideKcal,
+    // The server works from default weight and height when the profile has
+    // none, so it still reads the measured state where the preview's own BMR
+    // is 0 (goalService): decide from the same inputs here.
+    expenditureMeasured:
+      goalHasBmr &&
+      isMeasuredExpenditureGoal({
+        adjustmentMode: calorieGoalAdjustmentMode,
+        calculationMethod: goalModeCalculationMethod,
+        tdee: adaptiveTdeeData?.tdee,
+        isFallback: adaptiveTdeeData?.isFallback,
+        daysOfData: adaptiveTdeeData?.daysOfData,
+      }),
+  });
+  const targetWithoutCycling = previewResult.finalTarget + lactation.addedKcal;
+
   // Calorie cycling (#2327): the same base and floor the server cycles from,
   // and what today gets with the pattern on screen.
-  const cyclingBaseTarget = bmr > 0 ? previewResult.finalTarget : rawManualGoal;
+  const cyclingBaseTarget =
+    bmr > 0 ? targetWithoutCycling : rawManualGoal + lactation.addedKcal;
   const cyclingFloor =
     previewResult.effectiveSafetyFloor ??
     resolveCalorieSafetyFloor(
@@ -703,7 +878,7 @@ const CalculationSettings = () => {
           floor: cyclingFloor,
         }).map((day) => day.target)
       )
-    : previewResult.finalTarget;
+    : targetWithoutCycling;
   // Maintain hides the callouts, but a cycled low day can still fall below
   // RMR or the clinical minimum with a custom or disabled floor.
   const showSafetyCallouts =
@@ -1139,7 +1314,12 @@ const CalculationSettings = () => {
                     {t(card.titleKey, card.title)}
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    {t(card.summaryKey, card.summary)}
+                    {card.mode === 'dynamic' && dynamicCardAdaptive
+                      ? t(
+                          'settings.calorieGoalAdjustment.cardDynamicAdaptiveSummary',
+                          'Activity is already in your Adaptive target'
+                        )
+                      : t(card.summaryKey, card.summary)}
                   </span>
                 </span>
               </RadioGroupPrimitive.Item>
@@ -1152,9 +1332,18 @@ const CalculationSettings = () => {
         >
           {calorieGoalAdjustmentMode === 'adaptive' ? (
             <Trans
-              i18nKey="settings.goalMode.adaptiveGoalTheGoldStandard"
+              i18nKey="settings.goalMode.adaptiveGoalMatchedEvidence"
               defaults={
-                "<span>Adaptive Goal:</span> The 'Gold Standard'. SparkyFitness calculates your TDEE by correlating your actual weight changes with your calorie intake over the last 35 days. It 'learns' your unique metabolism."
+                '<span>Adaptive Goal:</span> Estimates expenditure from food logs and measured weights over matching observation periods. New evidence is introduced gradually; earlier uncertain or capped evidence can still affect the result. Missing food logs and scale-weight fluctuations add uncertainty.'
+              }
+              components={{ span: <span className="font-medium" /> }}
+            />
+          ) : calorieGoalAdjustmentMode === 'dynamic' &&
+            adaptiveEarnBackSuppressed ? (
+            <Trans
+              i18nKey="settings.goalMode.dynamicGoalAdaptiveMethod"
+              defaults={
+                '<span>Dynamic Goal:</span> With the Adaptive calculation method, your target is learned from your food logs and weight trend, so it already includes your usual activity, and Remaining is Target minus Eaten. Turn on <span>Count activity calories separately</span> below to add each day’s steps and workouts to a baseline that leaves them out.'
               }
               components={{ span: <span className="font-medium" /> }}
             />
@@ -1192,6 +1381,11 @@ const CalculationSettings = () => {
             />
           ) : null}
         </p>
+        {calorieGoalAdjustmentMode === 'adaptive' && (
+          <div className="mt-3" data-testid="adaptive-calculation-limitations">
+            <AdaptiveEstimateEducation />
+          </div>
+        )}
         <div className="mt-3 mb-4 space-y-3">
           {calorieGoalAdjustmentMode === 'percentage' &&
             !adaptiveEarnBackSuppressed && (
@@ -1225,7 +1419,8 @@ const CalculationSettings = () => {
               </div>
             )}
           {(calorieGoalAdjustmentMode === 'tdee' ||
-            calorieGoalAdjustmentMode === 'adaptive') && (
+            calorieGoalAdjustmentMode === 'adaptive' ||
+            goalModeCalculationMethod === 'adaptive') && (
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-3">
                 <Label
@@ -1243,7 +1438,7 @@ const CalculationSettings = () => {
                     setActivityLevel(value)
                   }
                 >
-                  <SelectTrigger className="w-48">
+                  <SelectTrigger id="activity-level" className="w-48">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1283,11 +1478,37 @@ const CalculationSettings = () => {
               {calorieGoalAdjustmentMode === 'adaptive' && (
                 <p className="text-sm text-muted-foreground italic mt-[-4px]">
                   {t(
-                    'settings.goalMode.inAdaptiveModeThisIs',
-                    '💡 In Adaptive mode this is the fallback estimate until you have enough tracking data — and it keeps setting the plausibility limits afterwards. Your measured TDEE is capped to within ±500 kcal of BMR × this multiplier, so a level set too low can hold a genuinely higher expenditure down.'
+                    'settings.goalMode.adaptivePlausibilityBandHint',
+                    '💡 In Adaptive mode this sets the formula baseline and the ±{{band}} {{unit}} plausibility band for each complete estimate. The displayed estimate changes gradually and returns toward the formula baseline when evidence ages, so an understated activity level can hold it down.',
+                    {
+                      band: Math.round(
+                        convertEnergy(
+                          ADAPTIVE_TDEE_CLAMP_KCAL,
+                          'kcal',
+                          energyUnit
+                        )
+                      ),
+                      unit: getEnergyUnitString(energyUnit),
+                    }
                   )}
                 </p>
               )}
+              {calorieGoalAdjustmentMode !== 'adaptive' &&
+                calorieGoalAdjustmentMode !== 'tdee' && (
+                  <p className="text-sm text-muted-foreground italic mt-[-4px]">
+                    {activitySeparated
+                      ? t(
+                          'settings.goalMode.adaptiveFallbackActivitySeparated',
+                          'Until Adaptive has {{days}} days of food logs, your baseline is BMR × this level, before Goal Mode is applied. Describe your activity outside the steps and workouts that are counted separately.',
+                          { days: ADAPTIVE_TDEE_GOAL_MIN_DAYS }
+                        )
+                      : t(
+                          'settings.goalMode.adaptiveFallbackActivityLevel',
+                          'Until Adaptive has {{days}} days of food logs, your baseline is BMR × this level, before Goal Mode is applied, and your workouts are not added on top. Pick a level that includes your workouts.',
+                          { days: ADAPTIVE_TDEE_GOAL_MIN_DAYS }
+                        )}
+                  </p>
+                )}
               {calorieGoalAdjustmentMode === 'tdee' && (
                 <>
                   <p className="text-sm text-muted-foreground italic mt-[-4px]">
@@ -1345,20 +1566,25 @@ const CalculationSettings = () => {
                   )}
                 </p>
                 <p className="text-gray-600 dark:text-gray-400">
-                  {calorieGoalAdjustmentMode === 'tdee'
+                  {adaptiveEarnBackSuppressed
                     ? t(
-                        'settings.calculationExplanation.burnedTdee',
-                        'Device total calories (BMR + active calories fallback)'
+                        'settings.calculationExplanation.burnedAdaptive',
+                        'Shown for reference. Your Adaptive target already includes your activity.'
                       )
-                    : includeBmrInNetCalories
+                    : calorieGoalAdjustmentMode === 'tdee'
                       ? t(
-                          'settings.calculationExplanation.burnedBmr',
-                          'Activity + BMR (Your base metabolism)'
+                          'settings.calculationExplanation.burnedTdee',
+                          'Device total calories (BMR + active calories fallback)'
                         )
-                      : t(
-                          'settings.calculationExplanation.burnedActivity',
-                          'Activity (Exercise & Steps only)'
-                        )}
+                      : includeBmrInNetCalories
+                        ? t(
+                            'settings.calculationExplanation.burnedBmr',
+                            'Activity + BMR (Your base metabolism)'
+                          )
+                        : t(
+                            'settings.calculationExplanation.burnedActivity',
+                            'Activity (Exercise & Steps only)'
+                          )}
                 </p>
               </div>
             </div>
@@ -1372,10 +1598,21 @@ const CalculationSettings = () => {
                   {t('settings.calculationExplanation.netTitle', 'Net Energy')}
                 </p>
                 <p className="text-gray-600 dark:text-gray-400">
-                  {t(
-                    'settings.calculationExplanation.netFormula',
-                    'Eaten - Total Burned'
-                  )}
+                  {adaptiveEarnBackSuppressed &&
+                  calorieGoalAdjustmentMode === 'percentage'
+                    ? t(
+                        'settings.calculationExplanation.netAdaptivePercentage',
+                        'Not used for Remaining. To credit today’s activity, choose Dynamic and turn on "Count activity calories separately".'
+                      )
+                    : adaptiveEarnBackSuppressed
+                      ? t(
+                          'settings.calculationExplanation.netAdaptive',
+                          'Not used for Remaining. Turn on "Count activity calories separately" below to credit today’s activity.'
+                        )
+                      : t(
+                          'settings.calculationExplanation.netFormula',
+                          'Eaten - Total Burned'
+                        )}
                 </p>
               </div>
             </div>
@@ -1465,8 +1702,8 @@ const CalculationSettings = () => {
                         )
                       : calorieGoalAdjustmentMode === 'adaptive'
                         ? t(
-                            'settings.calculationExplanation.adaptiveFootnote',
-                            '* Dynamically adjusts your Daily Goal based on your actual metabolism. Needs consistent food and weight tracking for high accuracy.'
+                            'settings.calculationExplanation.adaptiveEstimateFootnote',
+                            '* Gradually adjusts your Daily Goal using estimates from food and weight records. Weight fluctuations and incomplete logs add uncertainty.'
                           )
                         : t(
                             'settings.calculationExplanation.fixedFootnote',
@@ -1561,10 +1798,8 @@ const CalculationSettings = () => {
             </Select>
             {deficitCeilingPercent != null && (
               <p className="text-xs text-muted-foreground mt-1.5">
-                {/* Name the lever that actually sets the ceiling. Activity level
-                    only feeds the baseline while history is insufficient; once
-                    adaptive is calibrated the baseline is measured expenditure
-                    and the setting no longer enters the calculation. */}
+                {/* Name the baseline the goal uses. Activity level also sets the
+                    formula inputs and plausibility band of the gradual estimate. */}
                 {goalMode === 'weekly'
                   ? t('settings.goalMode.weeklyCeilingHintWithUnit', {
                       defaultValue:
@@ -1586,7 +1821,7 @@ const CalculationSettings = () => {
                       )
                     : t(
                         'settings.goalMode.deficitCeilingHintMeasured',
-                        'Based on your measured TDEE, the deepest reachable deficit is about {{percent}}%. Deeper modes are raised to your safety floor.',
+                        'Based on your estimated TDEE, the deepest reachable deficit is about {{percent}}%. Deeper modes are raised to your safety floor.',
                         { percent: deficitCeilingPercent.toFixed(0) }
                       )}
               </p>
@@ -1633,11 +1868,53 @@ const CalculationSettings = () => {
         )}
 
         <div className="mb-4 rounded-lg border p-3 space-y-2">
+          <Label htmlFor="calorie-burn-dedup-mode">
+            {t(
+              'calculationSettings.calorieBurnDedupMode',
+              'Calorie burn deduplication'
+            )}
+          </Label>
+          <Select
+            value={calorieBurnDedupMode}
+            onValueChange={(value: CalorieBurnDedupMode) =>
+              setCalorieBurnDedupMode(value)
+            }
+          >
+            <SelectTrigger id="calorie-burn-dedup-mode">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="off">
+                {t('calculationSettings.calorieBurnDedupModeOff', 'Off')}
+              </SelectItem>
+              <SelectItem value="prefer_wearable">
+                {t(
+                  'calculationSettings.calorieBurnDedupModePreferWearable',
+                  'Prefer wearable / synced workouts'
+                )}
+              </SelectItem>
+              <SelectItem value="prefer_sparky">
+                {t(
+                  'calculationSettings.calorieBurnDedupModePreferSparky',
+                  'Prefer SparkyFitness logged workouts'
+                )}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'calculationSettings.calorieBurnDedupModeHint',
+              'When the same workout is logged here and synced from a watch or health app, count only the chosen source. Off adds both.'
+            )}
+          </p>
+        </div>
+
+        <div className="mb-4 rounded-lg border p-3 space-y-2">
           <div className="flex items-center justify-between gap-3">
             <Label htmlFor="adjust-macros-with-exercise">
               {t(
                 'calculationSettings.adjustMacrosWithExercise',
-                'Adjust percentage macro goals with exercise calories'
+                'Adjust macro goals with exercise calories'
               )}
             </Label>
             <Switch
@@ -1653,7 +1930,47 @@ const CalculationSettings = () => {
           >
             {t(
               'calculationSettings.adjustMacrosWithExerciseHint',
-              'Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.'
+              'Raise your macro targets when exercise adds calories to your day. Follows your exercise earn-back setting. Changes apply from today; earlier days keep their setting.'
+            )}
+          </p>
+          {adjustMacrosWithExercise && (
+            <ExerciseMacroSplitSettings
+              status={exerciseMacroSplitStatus({
+                calorie_goal_adjustment_mode: calorieGoalAdjustmentMode,
+                exercise_calorie_percentage: exerciseCaloriePercentage,
+                goal_mode_calculation_method: goalModeCalculationMethod,
+                adaptive_activity_separate: adaptiveActivitySeparate,
+              })}
+              mode={exerciseMacroSplitMode}
+              onModeChange={setExerciseMacroSplitMode}
+              inputs={exerciseSplitInputs}
+              onInputsChange={setExerciseSplitInputs}
+            />
+          )}
+        </div>
+
+        <div className="mb-4 rounded-lg border p-3 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="auto-update-macros-with-weigh-in">
+              {t(
+                'calculationSettings.autoUpdateMacrosWithWeighIn',
+                'Auto-update g/kg macro goals after weigh-ins'
+              )}
+            </Label>
+            <Switch
+              id="auto-update-macros-with-weigh-in"
+              checked={autoUpdateMacrosWithWeighIn}
+              onCheckedChange={setAutoUpdateMacrosWithWeighIn}
+              aria-describedby="auto-update-macros-with-weigh-in-hint"
+            />
+          </div>
+          <p
+            id="auto-update-macros-with-weigh-in-hint"
+            className="text-sm text-muted-foreground"
+          >
+            {t(
+              'calculationSettings.autoUpdateMacrosWithWeighInHint',
+              'Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting.'
             )}
           </p>
         </div>
@@ -1884,6 +2201,25 @@ const CalculationSettings = () => {
           energyUnitString={getEnergyUnitString(energyUnit)}
         />
 
+        {!isActingOnBehalf && (
+          <BreastfeedingSettings
+            mode={breastfeedingMode}
+            onModeChange={setBreastfeedingMode}
+            birthDate={babyBirthDate}
+            onBirthDateChange={setBabyBirthDate}
+            overrideText={overrideText}
+            onOverrideTextChange={setOverrideText}
+            overrideInvalid={overrideInvalid}
+            birthDateInvalid={birthDateInvalid}
+            today={todayForBreastfeeding}
+            energy={lactation}
+            formatEnergy={(kcal) =>
+              `${Math.round(convertEnergy(kcal, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`
+            }
+            energyUnitString={getEnergyUnitString(energyUnit)}
+          />
+        )}
+
         {/* Live Preview & Diagnostics Callouts */}
         <div className="space-y-3">
           {/* Live Preview Panel */}
@@ -2008,7 +2344,7 @@ const CalculationSettings = () => {
                 <span className="font-bold text-base text-primary">
                   {Math.round(
                     convertEnergy(
-                      cyclingToday?.target ?? previewResult.finalTarget,
+                      cyclingToday?.target ?? targetWithoutCycling,
                       'kcal',
                       energyUnit
                     )
@@ -2118,6 +2454,9 @@ const CalculationSettings = () => {
                 adjustedManualGoal={currentGoalBase}
                 activityMultiplier={activityMultiplier}
                 bmrSource={measuredBmr != null ? 'measured' : undefined}
+                breastfeeding={
+                  lactation.status === 'off' ? undefined : lactation
+                }
                 calorieCycling={
                   cyclingToday
                     ? {
@@ -2273,11 +2612,11 @@ const CalculationSettings = () => {
                       {previewResult.insufficientHistory
                         ? t(
                             'settings.goalMode.clampAdviceEstimated',
-                            '. To lose faster than that, raise your expenditure through activity, or check that your Activity Level is not understated — it sets this ceiling until you have enough history for a measured baseline.'
+                            '. Check that your Activity Level is not understated: it sets the formula baseline and plausibility limits used throughout Adaptive TDEE’s gradual calculation.'
                           )
                         : t(
                             'settings.goalMode.clampAdviceMeasured',
-                            '. To lose faster than that, raise your actual expenditure rather than cutting intake further; your baseline is measured, so the Activity Level setting no longer affects it.'
+                            '. With Adaptive TDEE, Activity Level still sets the formula baseline and plausibility limits and affects the gradual return to that baseline as evidence ages.'
                           )}
                     </>
                   )}
@@ -2350,23 +2689,22 @@ const CalculationSettings = () => {
                     )}
                   </p>
                   <p className="text-sm text-blue-700/90 dark:text-blue-400/80 leading-relaxed">
-                    {t('settings.goalMode.calibrationDescription', {
-                      defaultValue:
-                        "Sparky's Adaptive TDEE engine requires at least {{required}} days of consistent tracking to calculate your metabolism accurately (currently using fallback estimates). To speed up calibration:",
-                      required: ADAPTIVE_TDEE_GOAL_MIN_DAYS,
-                    })}
+                    {t(
+                      'settings.goalMode.adaptiveFallbackDescription',
+                      'Fallback is being used while usable weight and food history is collected. Incomplete days and scale-weight fluctuations still add uncertainty; sufficient logs allow an estimate rather than a direct measurement of metabolism.'
+                    )}
                   </p>
                   <ul className="list-disc pl-4 text-sm text-blue-700/80 dark:text-blue-400/70 space-y-0.5 mt-1">
                     <li>
                       {t(
-                        'settings.goalMode.calibrationWeightTip',
-                        'Log weight at least 3-4 times per week.'
+                        'settings.goalMode.adaptiveWeightIntervalTip',
+                        'Log actual weights at consistent times, keeping food records across the observed period.'
                       )}
                     </li>
                     <li>
                       {t(
-                        'settings.goalMode.calibrationFoodTip',
-                        'Log food intake daily (>200 kcal/day).'
+                        'settings.goalMode.adaptiveFoodIntervalTip',
+                        'Log food as completely as possible; a qualifying date can still be partial.'
                       )}
                     </li>
                   </ul>
@@ -2490,7 +2828,11 @@ const CalculationSettings = () => {
                 {Object.values(VitaminCalculationAlgorithm).map((alg) => (
                   <SelectItem key={alg} value={alg}>
                     {t(
-                      `settings.nutrientAlgorithms.labels.${alg}`,
+                      [
+                        // EFSA states vitamin A as RE, so its vitamin label differs from the mineral one.
+                        `settings.nutrientAlgorithms.vitaminLabels.${alg}`,
+                        `settings.nutrientAlgorithms.labels.${alg}`,
+                      ],
                       VitaminCalculationAlgorithmLabels[alg]
                     )}
                   </SelectItem>
@@ -2598,7 +2940,9 @@ const CalculationSettings = () => {
         disabled={
           isSaving ||
           (goalMode === 'weekly' && !weeklyRateValid) ||
-          cyclingBlocksSave
+          cyclingBlocksSave ||
+          splitBlocksSave ||
+          breastfeedingBlocksSave
         }
       >
         <Save className="h-4 w-4 mr-2" />

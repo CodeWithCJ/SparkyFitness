@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   BARCODE_FALLBACK_PROVIDER_ID,
   FOOD_PROVIDER_REGISTRY,
+  isGtinBarcode,
   NormalizedFoodSchema,
   type BarcodeAlternativesResponse,
   type BarcodeCandidate,
@@ -201,6 +202,11 @@ export async function getBarcodeAlternatives(
   userId: string,
   actorId: string = userId
 ): Promise<BarcodeAlternativesResponse> {
+  // A store label is looked up among saved foods only: no provider is asked.
+  if (!isGtinBarcode(barcode)) {
+    const local = await localCandidate(barcode, userId);
+    return { results: local ? [local] : [] };
+  }
   const context = await loadContext(userId, actorId);
   const local = await localCandidate(barcode, userId);
   const results = new Array<BarcodeCandidate>(context.providers.length);

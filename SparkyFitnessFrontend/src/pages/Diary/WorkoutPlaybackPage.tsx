@@ -12,28 +12,32 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader } from '@/components/ui/card';
-import { useCreatePresetSessionMutation } from '@/hooks/Exercises/useExerciseEntries';
-import { usePreferences } from '@/contexts/PreferencesContext';
 import {
-  distributeProgressionReps,
-  evaluateProgression,
-  type ExerciseProgressionConfig,
-  type LastExercisePerformance,
+  isPresetSessionConflictError,
+  useCreatePresetSessionMutation,
+  useUpdatePresetSessionMutation,
+} from '@/hooks/Exercises/useExerciseEntries';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import {
+  earlierSessionSetsOf,
+  inventoryConfigFrom,
+  workoutWeightUnit,
 } from '@workspace/shared';
 import {
   DEFAULT_REST_SECONDS,
   addRoundToWorkoutDraft,
   addDropSetsToWorkoutExercise,
-  adaptDraftExerciseSets,
-  adaptiveDefaultIncrementKg,
   replaceExerciseInWorkoutDraft,
   setWorkoutAdaptiveDeclined,
   type WorkoutPlaybackExerciseDraft,
-  applyWeightRampToDraftExercise,
+  mergeLoadAdjustments,
+  resolveDraftExerciseTargets,
   decrementRoundFromWorkoutDraft,
   addWorkoutSetToExercise,
   clearWorkoutPlaybackDraftFromStorage,
   buildPresetSessionCreateRequestFromDraft,
+  buildPresetSessionUpdateRequestFromDraft,
   completeCurrentWorkoutSet,
   getCurrentWorkoutSetPointer,
   getWorkoutPlaybackRestRemainingSeconds,
@@ -54,12 +58,17 @@ import {
   getSetByPointer,
 } from '@/utils/workoutPlayback';
 import { formatSecondsClock } from '@/utils/timeFormatters';
+import { useLoadPlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
 import {
-  decideAdaptiveAdjustment,
   localDateTimeToUtc,
   shouldSuggestVariation,
+  volumeMultiplier,
 } from '@workspace/shared';
-import { fetchWorkoutCoachingSignals } from '@/hooks/Exercises/useWorkoutCoaching';
+import {
+  fetchWorkoutCoachingSettings,
+  fetchWorkoutCoachingSignals,
+  useWorkoutCoachingSettings,
+} from '@/hooks/Exercises/useWorkoutCoaching';
 import WorkoutPlaybackDialogs from './WorkoutPlaybackDialogs';
 import WorkoutPlaybackExercisesList from './WorkoutPlaybackExercisesList';
 import WorkoutPlaybackIntervalHud from './WorkoutPlaybackIntervalHud';
@@ -86,13 +95,6 @@ function weightFromKg(weightKg: number, unit: string): number {
     : weightKg;
 }
 
-function weightToKgLocal(weight: number, unit: string): number {
-  if (!weight || weight <= 0) return 0;
-  return unit === 'lbs' || unit === 'st_lbs'
-    ? Math.round((weight / 2.20462262) * 100) / 100
-    : weight;
-}
-
 const MIN_REST_SECONDS = 15;
 const MAX_REST_SECONDS = 900;
 
@@ -109,10 +111,17 @@ function clampRestSeconds(seconds: number): number {
 }
 
 function getInitialDraft(
+  ownerId: string | null,
   requestedDate: string | null,
   routeState: WorkoutPlaybackRouteState | null
 ): WorkoutPlaybackDraft | null {
-  const existingDraft = routeState?.draft ?? null;
+  // A draft handed over by the page that opened the player counts only for the
+  // person it was made for: a resume that finishes after someone else has
+  // taken over must not give them the previous person's workout.
+  const existingDraft =
+    ownerId && routeState?.ownerId === ownerId
+      ? (routeState.draft ?? null)
+      : null;
   if (existingDraft) {
     if (requestedDate && existingDraft.entry_date !== requestedDate) {
       return null;
@@ -125,7 +134,7 @@ function getInitialDraft(
     return null;
   }
 
-  return loadWorkoutPlaybackDraftFromStorage(requestedDate);
+  return loadWorkoutPlaybackDraftFromStorage(ownerId, requestedDate);
 }
 
 function getReturnPath(
@@ -170,9 +179,17 @@ function startRestTimer(
   });
 }
 
-const WorkoutPlaybackPage = () => {
+const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const { t } = useTranslation();
   const { weightUnit, timezone } = usePreferences();
+  // A resumed draft may carry a variation prompt from when it was on; the
+  // current setting decides whether it shows (the draft itself is not touched).
+  const { data: coachingSettings } = useWorkoutCoachingSettings();
+  // Only after a successful read, so a stored prompt never flashes for someone
+  // who turned it off; an older server that omits the field still counts as on.
+  const variationSuggestionsOn =
+    coachingSettings !== undefined &&
+    coachingSettings.variation_suggestions !== false;
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -184,7 +201,7 @@ const WorkoutPlaybackPage = () => {
   const scrubbedRouteStateRef = useRef(false);
   const persistedDraftDateRef = useRef<string | null>(null);
   const [draft, setDraft] = useState<WorkoutPlaybackDraft | null>(() =>
-    getInitialDraft(requestedDate, routeState)
+    getInitialDraft(ownerId, requestedDate, routeState)
   );
   const draftRef = useRef<WorkoutPlaybackDraft | null>(draft);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -201,34 +218,36 @@ const WorkoutPlaybackPage = () => {
     useState<WorkoutFinishSummary | null>(null);
   const getDraft = useCallback(() => draftRef.current, []);
 
+  const loadPlateInventory = useLoadPlateInventory();
   const { mutateAsync: createPresetSession, isPending: isSaving } =
     useCreatePresetSessionMutation();
-  // Auto-evaluate progression overload and the per-set ramp for uncompleted
-  // exercises, once per workout: a reopened draft keeps what the lifter
-  // typed (and a heavier set 1 never re-seeds the ramp).
+  const { mutateAsync: updatePresetSession } = useUpdatePresetSessionMutation();
+  // Work out the targets of each exercise not yet started, once per workout:
+  // a reopened draft keeps what the lifter typed (and a heavier set 1 never
+  // re-seeds the ramp).
   const progressionCheckedRef = useRef(false);
   useEffect(() => {
     if (!draft || progressionCheckedRef.current) return;
     progressionCheckedRef.current = true;
     if (draft.load_adjustments_applied) return;
 
-    const isWarmup = (setType?: string | null): boolean => {
-      if (!setType) return false;
-      const lower = setType.toLowerCase();
-      return lower === 'warmup' || lower.includes('warm');
-    };
-
-    const evaluateDraftProgression = async () => {
-      let hasChanges = false;
-      const isStandard = (draft.workout_format ?? 'standard') === 'standard';
+    const evaluateDraftTargets = async () => {
+      // The pass awaits the network while the player stays usable; its
+      // results only replace exercises still as they are here.
+      const startedExercises = draft.exercises;
+      const workoutFormat = draft.workout_format ?? 'standard';
+      const isStandard = workoutFormat === 'standard';
+      // A resumed session (#1995) was saved with its targets already in it.
+      const resumed = draft.session_id != null;
+      const notStarted = (exercise: WorkoutPlaybackExerciseDraft) =>
+        !exercise.sets.some((s) => s.completed);
+      const exerciseIds = [
+        ...new Set(draft.exercises.map((e) => e.exercise_id)),
+      ].filter((id): id is string => id != null);
       // Adaptive coaching (#1560): recent feedback per exercise. A failed
       // fetch just means no adjustments; it never blocks the workout.
       const signalsResponse = isStandard
-        ? await fetchWorkoutCoachingSignals(
-            [...new Set(draft.exercises.map((e) => e.exercise_id))].filter(
-              Boolean
-            )
-          ).catch(() => null)
+        ? await fetchWorkoutCoachingSignals(exerciseIds).catch(() => null)
         : null;
       const signalById = new Map(
         (signalsResponse?.signals ?? []).map((signal) => [
@@ -236,233 +255,131 @@ const WorkoutPlaybackPage = () => {
           signal,
         ])
       );
+      // The "try a variation?" suggestion can be turned off (#3167); a failed
+      // read leaves it on, as a server without the setting does.
+      const variationsOn = isStandard
+        ? await fetchWorkoutCoachingSettings()
+            .then((settings) => settings.variation_suggestions !== false)
+            .catch(() => true)
+        : true;
 
-      const evaluateEngine = async (
-        exercise: WorkoutPlaybackExerciseDraft
-      ): Promise<WorkoutPlaybackExerciseDraft> => {
-        {
-          if (exercise.sets.some((s) => s.completed)) return exercise;
-
-          try {
-            const stats = await fetchExerciseProgressionStats(
-              exercise.exercise_id
-            );
-            if (!stats) return exercise;
-            const allPreviousSets = stats?.recentSessions?.[0]?.sets ?? [];
-
-            // Exclude warmup sets from prior session to establish true working baseline
-            const workingPreviousSets = allPreviousSets.filter(
-              (s: {
-                set_type?: string | null;
-                reps?: number | null;
-                weight?: number | null;
-              }) => !isWarmup(s.set_type)
-            );
-
-            if (workingPreviousSets.length > 0) {
-              const firstWorking = workingPreviousSets[0];
-              const rawKg = firstWorking.weight
-                ? Number(firstWorking.weight)
-                : 0;
-              const baseWeightInDisplayUnit =
-                rawKg > 0 ? weightFromKg(rawKg, weightUnit) : 0;
-
-              const lastPerf: LastExercisePerformance = {
-                baseWeight: baseWeightInDisplayUnit,
-                sets: workingPreviousSets.map(
-                  (
-                    s: {
-                      set_number?: number;
-                      reps: number | null;
-                      weight: number | null;
-                    },
-                    idx: number
-                  ) => ({
-                    setNumber: idx + 1,
-                    reps: Number(s.reps) || 0,
-                    weight: s.weight
-                      ? weightFromKg(Number(s.weight), weightUnit)
-                      : 0,
-                  })
-                ),
-              };
-
-              const progressionMode =
-                exercise.progression_mode === 'fixed' ||
-                exercise.progression_mode === 'step_load' ||
-                exercise.progression_mode === 'manual'
-                  ? exercise.progression_mode
-                  : 'rep_goal';
-
-              const incrementType =
-                exercise.increment_type === 'reps' ? 'reps' : 'weight';
-
-              // Only count working sets towards targetSets (exclude warmups)
-              const workingCurrentSets = exercise.sets.filter(
-                (s) => !isWarmup(s.set_type)
-              );
-              const targetSets = workingCurrentSets.length || 3;
-              const effectiveRepGoal = exercise.rep_goal ?? targetSets * 8;
-
-              const config: ExerciseProgressionConfig = {
-                progressionMode,
-                targetSets,
-                repGoal: effectiveRepGoal,
-                incrementType,
-                // Weight increments are stored kg; the engine works in the
-                // display unit like the weights above. Step-load raises reps,
-                // so its increment is a count whatever increment_type says.
-                incrementValue:
-                  incrementType === 'weight' && progressionMode !== 'step_load'
-                    ? weightFromKg(
-                        Number(exercise.increment_value) || 2.5,
-                        weightUnit
-                      )
-                    : Number(exercise.increment_value) || 2.5,
-                equipmentBrand: exercise.equipment_brand ?? undefined,
-              };
-
-              const progression = evaluateProgression(config, lastPerf);
-
-              if (progression.goalAchieved) {
-                // Case A: Weight Progression -> bump each working set from its
-                // own prior weight (preserves pyramid/ascending-weight sets
-                // instead of flattening every set to one suggested weight)
-                if (
-                  config.incrementType === 'weight' &&
-                  baseWeightInDisplayUnit > 0
-                ) {
-                  hasChanges = true;
-                  let workingIndex = 0;
-                  return {
-                    ...exercise,
-                    sets: exercise.sets.map((s) => {
-                      if (isWarmup(s.set_type)) return s;
-                      const previousSet = workingPreviousSets[workingIndex];
-                      workingIndex += 1;
-                      const previousWeightInDisplayUnit = previousSet?.weight
-                        ? weightFromKg(Number(previousSet.weight), weightUnit)
-                        : baseWeightInDisplayUnit;
-                      const targetKg = weightToKgLocal(
-                        previousWeightInDisplayUnit + config.incrementValue,
-                        weightUnit
-                      );
-                      return { ...s, weight: targetKg };
-                    }),
-                  };
-                }
-
-                // Case B: Rep Progression -> Only update working sets (preserve
-                // warmups). Fixed mode's target is per set; the other modes
-                // split a session total.
-                const repTargets = distributeProgressionReps(
-                  progression,
-                  progressionMode,
-                  workingCurrentSets.length
-                );
-                if (repTargets) {
-                  hasChanges = true;
-                  let workingSetCounter = 0;
-
-                  return {
-                    ...exercise,
-                    sets: exercise.sets.map((s) => {
-                      if (isWarmup(s.set_type)) return s;
-                      const setReps = repTargets[workingSetCounter] ?? s.reps;
-                      workingSetCounter++;
-                      return { ...s, reps: setReps };
-                    }),
-                  };
-                }
-              }
-            }
-          } catch (e) {
-            console.error(
-              'Failed checking progression for desktop exercise',
-              e
-            );
-          }
-          return exercise;
-        }
-      };
-      const updatedExercises = await Promise.all(
-        draft.exercises.map(evaluateEngine)
+      // Each exercise's last sessions of this preset, as the mobile app and
+      // the server read them (a quick one-exercise workout has no preset). A
+      // failed read is treated as no history.
+      const presetId = /^\d+$/.test(draft.preset_id)
+        ? Number(draft.preset_id)
+        : undefined;
+      const historyIds = resumed
+        ? []
+        : [
+            ...new Set(
+              draft.exercises.filter(notStarted).map((e) => e.exercise_id)
+            ),
+          ].filter((id): id is string => id != null);
+      const historyById = new Map(
+        await Promise.all(
+          historyIds.map(async (exerciseId) => {
+            const stats = await Promise.resolve()
+              .then(() => fetchExerciseProgressionStats(exerciseId, presetId))
+              .catch(() => null);
+            return [
+              exerciseId,
+              {
+                previousSets: stats?.recentSessions?.[0]?.sets ?? [],
+                earlierSessions: earlierSessionSetsOf(stats),
+              },
+            ] as const;
+          })
+        )
       );
 
-      // The per-set ramp steps from each exercise's first working set as it
-      // now stands (the preset's weight, or the progression-bumped one), so
-      // it runs after progression. Standard workouts only: interval/WOD sets
-      // are clock-driven.
-      const ramp = (exercise: WorkoutPlaybackExerciseDraft) =>
-        isStandard && !exercise.sets.some((s) => s.completed)
-          ? applyWeightRampToDraftExercise(exercise, weightUnit)
-          : exercise;
-      const rampedExercises = updatedExercises.map((engineResult, index) => {
-        const usual = ramp(engineResult);
-        const original = draft.exercises[index];
-        if (!original) return usual;
-        const signal = signalById.get(original.exercise_id);
-        const suggestVariation = shouldSuggestVariation(
-          signal,
-          original.mechanic
-        );
-        const withVariation = suggestVariation
-          ? { ...usual, suggest_variation: true }
-          : usual;
-        if (original.sets.some((s) => s.completed)) return usual;
-        const adjustment = decideAdaptiveAdjustment(signal);
-        const engineChanged = engineResult !== original;
-        // Nothing to add when the engine is already stepping up.
-        if (!adjustment.reason || (adjustment.addIncrement && engineChanged)) {
-          return withVariation;
+      // Saved warm-ups follow the first working set (#3835); a barbell's
+      // empty bar comes from the plate inventory (the standard set when none
+      // is saved or it cannot be read).
+      const plateInventory = resumed
+        ? null
+        : inventoryConfigFrom(
+            await loadPlateInventory(),
+            workoutWeightUnit(weightUnit)
+          );
+
+      const adjustedExercises = draft.exercises.map((exercise) => {
+        if (!notStarted(exercise)) return exercise;
+        const signal =
+          exercise.exercise_id != null
+            ? signalById.get(exercise.exercise_id)
+            : undefined;
+        const suggestVariation =
+          variationsOn && shouldSuggestVariation(signal, exercise.mechanic);
+        if (resumed) {
+          return suggestVariation
+            ? { ...exercise, suggest_variation: true }
+            : exercise;
         }
-        const base = adjustment.blockIncrease ? original : engineResult;
-        const addIncrementKg = adjustment.addIncrement
-          ? original.increment_type !== 'reps' &&
-            original.progression_mode !== 'step_load' &&
-            Number(original.increment_value) > 0
-            ? Number(original.increment_value)
-            : adaptiveDefaultIncrementKg(weightUnit)
-          : null;
-        const adapted = ramp(
-          adaptDraftExerciseSets(base, adjustment, addIncrementKg, weightUnit)
+        const targets = resolveDraftExerciseTargets(
+          exercise,
+          {
+            ...(exercise.exercise_id != null
+              ? historyById.get(exercise.exercise_id)
+              : undefined),
+            signal: signal ?? null,
+          },
+          { weightUnit, workoutFormat, inventory: plateInventory }
         );
+        const adaptive = targets.adaptive;
+        // Nothing to show when the engine is already stepping up.
+        if (
+          !adaptive.reason ||
+          (adaptive.addIncrement && targets.engineIncrementKg != null)
+        ) {
+          return suggestVariation
+            ? { ...targets.exercise, suggest_variation: true }
+            : targets.exercise;
+        }
         return {
-          ...adapted,
+          ...targets.exercise,
           suggest_variation: suggestVariation,
           adaptive: {
-            reason: adjustment.reason,
-            kind: adjustment.kind,
-            suggest_alternative: adjustment.suggestAlternative,
+            reason: adaptive.reason,
+            kind: adaptive.kind,
+            suggest_alternative: adaptive.suggestAlternative,
             declined: false,
             usual: {
-              sets: usual.sets,
-              ramp_base_weight: usual.ramp_base_weight ?? null,
+              sets: targets.usual.sets,
+              ramp_base_weight: targets.usual.ramp_base_weight ?? null,
             },
             adapted: {
-              sets: adapted.sets,
-              ramp_base_weight: adapted.ramp_base_weight ?? null,
+              sets: targets.exercise.sets,
+              ramp_base_weight: targets.exercise.ramp_base_weight ?? null,
             },
           },
         };
       });
 
-      const changed =
-        hasChanges ||
-        rampedExercises.some((exercise, i) => exercise !== updatedExercises[i]);
+      const changed = adjustedExercises.some(
+        (exercise, i) => exercise !== startedExercises[i]
+      );
       setDraft((current) =>
         current
           ? {
               ...current,
-              ...(changed ? { exercises: rampedExercises } : {}),
+              ...(changed
+                ? {
+                    exercises: mergeLoadAdjustments(
+                      current.exercises,
+                      startedExercises,
+                      adjustedExercises
+                    ),
+                  }
+                : {}),
               load_adjustments_applied: true,
             }
           : current
       );
     };
 
-    void evaluateDraftProgression();
-  }, [draft, weightUnit]);
+    void evaluateDraftTargets();
+  }, [draft, weightUnit, loadPlateInventory]);
 
   useEffect(() => {
     if (scrubbedRouteStateRef.current || !routeState?.draft) {
@@ -488,7 +405,10 @@ const WorkoutPlaybackPage = () => {
   useEffect(() => {
     if (!draft) {
       if (persistedDraftDateRef.current) {
-        clearWorkoutPlaybackDraftFromStorage(persistedDraftDateRef.current);
+        clearWorkoutPlaybackDraftFromStorage(
+          ownerId,
+          persistedDraftDateRef.current
+        );
         persistedDraftDateRef.current = null;
       }
       return;
@@ -499,15 +419,18 @@ const WorkoutPlaybackPage = () => {
         persistedDraftDateRef.current &&
         persistedDraftDateRef.current !== draft.entry_date
       ) {
-        clearWorkoutPlaybackDraftFromStorage(persistedDraftDateRef.current);
+        clearWorkoutPlaybackDraftFromStorage(
+          ownerId,
+          persistedDraftDateRef.current
+        );
       }
 
-      saveWorkoutPlaybackDraftToStorage(draft);
+      saveWorkoutPlaybackDraftToStorage(ownerId, draft);
       persistedDraftDateRef.current = draft.entry_date;
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [draft]);
+  }, [draft, ownerId]);
 
   useEffect(() => {
     draftRef.current = draft;
@@ -609,13 +532,16 @@ const WorkoutPlaybackPage = () => {
         exercise.sets.reduce(
           (setSum, set) =>
             set.completed
-              ? setSum + (Number(set.weight) || 0) * (Number(set.reps) || 0)
+              ? setSum +
+                weightFromKg(Number(set.weight) || 0, weightUnit) *
+                  (Number(set.reps) || 0) *
+                  volumeMultiplier(exercise.load_convention, null)
               : setSum,
           0
         ),
       0
     );
-  }, [draft]);
+  }, [draft, weightUnit]);
 
   const startedAtMs = useMemo(() => {
     if (!draft) {
@@ -990,13 +916,13 @@ const WorkoutPlaybackPage = () => {
 
   const handleConfirmDiscard = useCallback(() => {
     if (draft) {
-      clearWorkoutPlaybackDraftFromStorage(draft.entry_date);
+      clearWorkoutPlaybackDraftFromStorage(ownerId, draft.entry_date);
     }
     setDraft(null);
     setSaveError(null);
     setIsDiscardDialogOpen(false);
     navigate(returnPath);
-  }, [draft, navigate, returnPath]);
+  }, [draft, navigate, ownerId, returnPath]);
 
   const handleFinishWorkout = useCallback(async () => {
     if (!draft) return;
@@ -1013,9 +939,17 @@ const WorkoutPlaybackPage = () => {
     }
 
     try {
-      const saved = await createPresetSession(payload);
+      // A draft resumed from a saved session (#1995 phase 1) updates that
+      // session in place, presenting the revision it last saw; a fresh
+      // draft creates a new one, born finished.
+      const saved = draft.session_id
+        ? await updatePresetSession({
+            presetEntryId: draft.session_id,
+            payload: buildPresetSessionUpdateRequestFromDraft(draft, timezone),
+          })
+        : await createPresetSession(payload);
       const finalStats = getWorkoutPlaybackStats(draft);
-      clearWorkoutPlaybackDraftFromStorage(draft.entry_date);
+      clearWorkoutPlaybackDraftFromStorage(ownerId, draft.entry_date);
       // The summary stays up over the cleared player; closing it returns to
       // the diary the way finishing always has.
       setFinishSummary({
@@ -1036,7 +970,18 @@ const WorkoutPlaybackPage = () => {
       });
       setDraft(null);
       setSaveError(null);
-    } catch {
+    } catch (error) {
+      if (isPresetSessionConflictError(error)) {
+        // Another device or tab saved this session after we last loaded it.
+        // The server kept both sides; tell the user instead of overwriting.
+        setSaveError(
+          t(
+            'exercise.workoutPlaybackDialog.sessionConflictError',
+            'This workout was updated on another device or tab. Close the player, reload the diary, and resume it again.'
+          )
+        );
+        return;
+      }
       setSaveError(
         t(
           'exercise.workoutPlaybackDialog.finishError',
@@ -1044,7 +989,16 @@ const WorkoutPlaybackPage = () => {
         )
       );
     }
-  }, [createPresetSession, draft, elapsedSeconds, t, timezone, totalVolume]);
+  }, [
+    createPresetSession,
+    draft,
+    elapsedSeconds,
+    ownerId,
+    t,
+    timezone,
+    totalVolume,
+    updatePresetSession,
+  ]);
 
   const handleCloseFinishSummary = useCallback(() => {
     setFinishSummary(null);
@@ -1149,6 +1103,7 @@ const WorkoutPlaybackPage = () => {
         )}
 
       <WorkoutPlaybackExercisesList
+        variationSuggestionsOn={variationSuggestionsOn}
         exercises={draft.exercises}
         setNotesVisibility={setNotesVisibility}
         onToggleSetNotesVisibility={toggleSetNotesVisibility}
@@ -1197,4 +1152,14 @@ const WorkoutPlaybackPage = () => {
   );
 };
 
-export default WorkoutPlaybackPage;
+// The draft belongs to the diary being logged. When someone else takes over
+// the page (another account, or another profile), it starts again from that
+// person's own stored draft instead of carrying this one over.
+const WorkoutPlaybackRoute = () => {
+  const { activeUserId } = useActiveUser();
+  return (
+    <WorkoutPlaybackPage key={activeUserId ?? ''} ownerId={activeUserId} />
+  );
+};
+
+export default WorkoutPlaybackRoute;

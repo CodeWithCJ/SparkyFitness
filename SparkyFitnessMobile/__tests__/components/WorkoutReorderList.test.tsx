@@ -1,9 +1,10 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { act, render, fireEvent } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { ExerciseEntryResponse } from '@workspace/shared';
-import WorkoutReorderList, {
+import {
+  WorkoutReorderContent,
   computeReorderTargetIndex,
   REORDER_ROW_HEIGHT,
   REORDER_ITEM_GAP,
@@ -11,6 +12,7 @@ import WorkoutReorderList, {
 import { moveSessionExerciseItem } from '../../src/utils/workoutSession';
 import type { WorkoutCardExercise } from '../../src/utils/workoutSession';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 const insets = { top: 47, bottom: 34, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
@@ -42,26 +44,23 @@ function makeCard(
 
 function renderList(
   exercises: WorkoutCardExercise[],
-  overrides?: Partial<Parameters<typeof WorkoutReorderList>[0]>
+  overrides?: Partial<Parameters<typeof WorkoutReorderContent>[0]>
 ) {
   const onMoveItem = jest.fn();
-  const onDone = jest.fn();
   const utils = render(
     <SafeAreaProvider initialMetrics={{ insets, frame }}>
-      <WorkoutReorderList
-        visible
+      <WorkoutReorderContent
         exercises={exercises}
         getImageSource={getImageSource}
         onMoveItem={onMoveItem}
-        onDone={onDone}
         {...overrides}
       />
     </SafeAreaProvider>
   );
-  return { ...utils, onMoveItem, onDone };
+  return { ...utils, onMoveItem };
 }
 
-describe('WorkoutReorderList', () => {
+describe('WorkoutReorderContent', () => {
   // A(3), B(2, g1), C(4, g1), D(1) → items [A], [B,C run], [D].
   const exercises = [
     makeCard('a', 3),
@@ -110,12 +109,6 @@ describe('WorkoutReorderList', () => {
     const style = StyleSheet.flatten(getByTestId('reorder-item-a').props.style);
     expect(style.shadowOpacity).toBe(0);
     expect(style.elevation).toBe(0);
-  });
-
-  it('invokes onDone when Done is pressed', () => {
-    const { getByText, onDone } = renderList(exercises);
-    fireEvent.press(getByText('Done'));
-    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   describe('computeReorderTargetIndex', () => {
@@ -198,7 +191,9 @@ describe('WorkoutReorderList', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('1 seria')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_one', { count: 1 }))
+      ).toBeTruthy();
     });
 
     it('PL: 2 serie (few)', async () => {
@@ -206,7 +201,9 @@ describe('WorkoutReorderList', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('2 serie')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_few', { count: 2 }))
+      ).toBeTruthy();
     });
 
     it('PL: 3 serie (few)', async () => {
@@ -214,7 +211,9 @@ describe('WorkoutReorderList', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('3 serie')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_few', { count: 3 }))
+      ).toBeTruthy();
     });
 
     it('PL: 5 serii (many)', async () => {
@@ -222,7 +221,9 @@ describe('WorkoutReorderList', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('5 serii')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_many', { count: 5 }))
+      ).toBeTruthy();
     });
 
     it('PL: 12 serii (many)', async () => {
@@ -230,7 +231,9 @@ describe('WorkoutReorderList', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('12 serii')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_many', { count: 12 }))
+      ).toBeTruthy();
     });
 
     it('PL: 22 serie (few)', async () => {
@@ -238,7 +241,9 @@ describe('WorkoutReorderList', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('22 serie')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_few', { count: 22 }))
+      ).toBeTruthy();
     });
 
     it('PL: 25 serii (many)', async () => {
@@ -246,7 +251,9 @@ describe('WorkoutReorderList', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('25 serii')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_many', { count: 25 }))
+      ).toBeTruthy();
       await act(async () => {
         await i18n.changeLanguage('en');
       });

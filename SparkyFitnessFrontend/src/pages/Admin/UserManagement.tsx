@@ -1,10 +1,23 @@
 import type React from 'react';
 import { useState, useMemo, ReactNode } from 'react';
+import { useAuth } from '@/hooks/useAuth';
 import { useTranslation } from 'react-i18next';
-import { Search, Edit, Trash2, UserCog, KeyRound, Lock } from 'lucide-react';
+import {
+  Search,
+  Edit,
+  Trash2,
+  UserCog,
+  KeyRound,
+  Lock,
+  DatabaseZap,
+  Eraser,
+  UserX,
+  UserCheck,
+} from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Table,
@@ -28,6 +41,7 @@ import {
 } from '@/components/ui/tooltip';
 import { type User } from '../../api/Admin/userManagementService';
 import { useUsers } from '@/hooks/Admin/useUsers';
+import { useAuthSettings } from '@/hooks/Auth/useAuth';
 import { useDebounce } from '@/hooks/useDebounce';
 import { parseSearchTerms } from '@workspace/shared';
 
@@ -38,10 +52,13 @@ import {
   useUpdateUserStatus,
   useUpdateUserRole,
   useResetUserMfa,
+  useSeedSampleData,
+  useRemoveSampleData,
 } from '@/hooks/Admin/useUsers';
 
 const UserManagement: React.FC = () => {
   const { t } = useTranslation();
+  const { user: currentUser } = useAuth();
 
   // Local State
   const [searchTerm, setSearchTerm] = useState('');
@@ -50,6 +67,8 @@ const UserManagement: React.FC = () => {
   const [sortBy, setSortBy] = useState<keyof User>('created_at');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [accordionOpen, setAccordionOpen] = useState<string[]>([]);
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [bulkRunning, setBulkRunning] = useState(false);
 
   // Queries & Mutations
   const debouncedSearchTerm = useDebounce(searchTerm, 500);
@@ -60,11 +79,22 @@ const UserManagement: React.FC = () => {
   } = useUsers(debouncedSearchTerm, sortBy, sortOrder);
 
   const { mutate: updateFullName } = useUpdateUserFullName();
-  const { mutate: deleteUser } = useDeleteUser();
-  const { mutate: resetPassword } = useResetUserPassword();
-  const { mutate: updateStatus } = useUpdateUserStatus();
+  const { mutate: deleteUser, mutateAsync: deleteUserAsync } = useDeleteUser();
+  const { mutate: resetPassword, mutateAsync: resetPasswordAsync } =
+    useResetUserPassword();
+  const { mutate: updateStatus, mutateAsync: updateStatusAsync } =
+    useUpdateUserStatus();
   const { mutate: updateRole } = useUpdateUserRole();
-  const { mutate: resetMfa } = useResetUserMfa();
+  const { mutate: resetMfa, mutateAsync: resetMfaAsync } = useResetUserMfa();
+  const { mutate: seedSampleData, mutateAsync: seedSampleDataAsync } =
+    useSeedSampleData();
+  const { mutate: removeSampleData, mutateAsync: removeSampleDataAsync } =
+    useRemoveSampleData();
+
+  // The sample-data buttons rewrite a whole account, so the server offers them
+  // in demo mode only and refuses the routes otherwise.
+  const { data: authSettings } = useAuthSettings();
+  const sampleDataTools = authSettings?.demo_mode === true;
 
   // --- Handlers ---
 
@@ -177,10 +207,156 @@ const UserManagement: React.FC = () => {
     updateRole({ userId, role: newRole });
   };
 
+  const handleSeedSampleData = (userId: string, userName: string) => {
+    if (
+      !window.confirm(
+        t('admin.userManagement.seedSampleDataConfirm', {
+          userName,
+          defaultValue: `Reset the sample data of ${userName}'s account? It deletes the account's food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The account and its login stay. Cycle setup and display choices go back to their defaults.`,
+        })
+      )
+    )
+      return;
+
+    seedSampleData({ userId, userName });
+  };
+
+  const handleRemoveSampleData = (userId: string, userName: string) => {
+    if (
+      !window.confirm(
+        t('admin.userManagement.removeSampleDataConfirm', {
+          userName,
+          defaultValue: `Delete every food, water, workout, sleep, weight, medication, cycle and fasting record in ${userName}'s account? This cannot be undone. The account and its login stay. Cycle setup and display choices go back to their defaults.`,
+        })
+      )
+    )
+      return;
+
+    removeSampleData({ userId, userName });
+  };
+
+  const toggleUserSelection = (userId: string, selected: boolean) => {
+    setSelectedUserIds((prev) =>
+      selected ? [...prev, userId] : prev.filter((id) => id !== userId)
+    );
+  };
+
+  // A search can hide an account that is still ticked, so the count and the
+  // bulk run both come from the ticked accounts the table currently shows.
+  const selectedTargets = useMemo(
+    () => (users ?? []).filter((u) => selectedUserIds.includes(u.id)),
+    [users, selectedUserIds]
+  );
+
+  // One request per user, one after another: the server never gets a burst, and
+  // a failure on one account does not stop the rest.
+  const runBulk = async (
+    confirmKey: string,
+    confirmDefault: string,
+    action: (user: User) => Promise<unknown>,
+    excludeId?: string
+  ) => {
+    if (bulkRunning) return;
+    const targets = excludeId
+      ? selectedTargets.filter((u) => u.id !== excludeId)
+      : selectedTargets;
+    if (targets.length === 0) return;
+    if (
+      !window.confirm(
+        t(confirmKey, { count: targets.length, defaultValue: confirmDefault })
+      )
+    )
+      return;
+
+    setBulkRunning(true);
+    const processed: string[] = [];
+    try {
+      for (const user of targets) {
+        try {
+          await action(user);
+          processed.push(user.id);
+        } catch {
+          // The hook shows the error toast; keep the loop going for the rest.
+        }
+      }
+    } finally {
+      setBulkRunning(false);
+      // Keep anything ticked while the run was in flight, so nothing is dropped
+      // that the admin chose after the confirmation.
+      setSelectedUserIds((prev) =>
+        prev.filter((id) => !processed.includes(id))
+      );
+    }
+  };
+
+  const handleBulkSampleData = (action: 'seed' | 'remove') =>
+    runBulk(
+      action === 'seed'
+        ? 'admin.userManagement.bulkSeedConfirm'
+        : 'admin.userManagement.bulkRemoveConfirm',
+      action === 'seed'
+        ? 'Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The accounts and their logins stay. Cycle setup and display choices go back to their defaults.'
+        : 'Delete every diary and health record in {{count}} accounts? This cannot be undone. Their accounts and logins stay. Cycle setup and display choices go back to their defaults.',
+      (user) =>
+        action === 'seed'
+          ? seedSampleDataAsync({
+              userId: user.id,
+              userName: user.full_name,
+            })
+          : removeSampleDataAsync({
+              userId: user.id,
+              userName: user.full_name,
+            })
+    );
+
+  const handleBulkResetPassword = () =>
+    runBulk(
+      'admin.userManagement.bulkResetPasswordConfirm',
+      'Send a password reset email to {{count}} users?',
+      (user) =>
+        resetPasswordAsync({ userId: user.id, userName: user.full_name })
+    );
+
+  const handleBulkResetMfa = () =>
+    runBulk(
+      'admin.userManagement.bulkResetMfaConfirm',
+      'Reset MFA for {{count}} users? Each one signs in with a password only next time.',
+      (user) => resetMfaAsync({ userId: user.id, userName: user.full_name })
+    );
+
+  const handleBulkSetActive = (isActive: boolean) =>
+    runBulk(
+      isActive
+        ? 'admin.userManagement.bulkEnableConfirm'
+        : 'admin.userManagement.bulkDisableConfirm',
+      isActive
+        ? 'Enable {{count}} users?'
+        : 'Disable {{count}} users? They cannot sign in while disabled.',
+      (user) =>
+        updateStatusAsync({
+          userId: user.id,
+          isActive,
+          userName: user.full_name,
+        })
+    );
+
+  const handleBulkDelete = () =>
+    runBulk(
+      'admin.userManagement.bulkDeleteConfirm',
+      'Delete {{count}} users and all their data? This cannot be undone. This leaves out your own account.',
+      (user) => deleteUserAsync(user.id),
+      // Deleting your own account ends the session, and the rest of the run
+      // would fail with a 401. A single account can still be deleted alone.
+      currentUser?.id
+    );
+
   const handleResetMfa = (userId: string, userName: string) => {
     if (
       !window.confirm(
-        t('admin.userManagement.resetMfaConfirm', `Reset MFA for ${userName}?`)
+        t('admin.userManagement.resetMfaConfirm', {
+          userName,
+          defaultValue: 'Reset MFA for {{userName}}?',
+        })
       )
     )
       return;
@@ -274,6 +450,95 @@ const UserManagement: React.FC = () => {
                 />
               </div>
 
+              {selectedTargets.length > 0 && (
+                <fieldset
+                  disabled={bulkRunning}
+                  aria-busy={bulkRunning}
+                  className="mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2"
+                >
+                  <span className="text-sm font-medium">
+                    {t('admin.userManagement.selectedCount', {
+                      count: selectedTargets.length,
+                      defaultValue: '{{count}} selected',
+                    })}
+                  </span>
+                  {sampleDataTools && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleBulkSampleData('seed')}
+                      >
+                        <DatabaseZap className="mr-2 h-4 w-4" />
+                        {t(
+                          'admin.userManagement.seedSampleData',
+                          'Reset sample data'
+                        )}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleBulkSampleData('remove')}
+                      >
+                        <Eraser className="mr-2 h-4 w-4" />
+                        {t(
+                          'admin.userManagement.removeSampleData',
+                          'Remove sample data'
+                        )}
+                      </Button>
+                    </>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleBulkResetPassword}
+                  >
+                    <KeyRound className="mr-2 h-4 w-4" />
+                    {t('admin.userManagement.resetPassword', 'Reset Password')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleBulkResetMfa}
+                  >
+                    <Lock className="mr-2 h-4 w-4" />
+                    {t('admin.userManagement.resetMfa', 'Reset MFA')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleBulkSetActive(false)}
+                  >
+                    <UserX className="mr-2 h-4 w-4" />
+                    {t('admin.userManagement.disable', 'Disable')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleBulkSetActive(true)}
+                  >
+                    <UserCheck className="mr-2 h-4 w-4" />
+                    {t('admin.userManagement.enable', 'Enable')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={handleBulkDelete}
+                  >
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    {t('admin.userManagement.deleteUser', 'Delete')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="ml-auto"
+                    onClick={() => setSelectedUserIds([])}
+                  >
+                    {t('admin.userManagement.clearSelection', 'Clear')}
+                  </Button>
+                </fieldset>
+              )}
+
               {!processedUsers || processedUsers.length === 0 ? (
                 <div>
                   {t('admin.userManagement.noUsersFound', 'No users found.')}
@@ -283,6 +548,27 @@ const UserManagement: React.FC = () => {
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        <TableHead className="w-10">
+                          <Checkbox
+                            checked={
+                              processedUsers.length > 0 &&
+                              processedUsers.every((u) =>
+                                selectedUserIds.includes(u.id)
+                              )
+                            }
+                            onCheckedChange={(checked) =>
+                              setSelectedUserIds(
+                                checked === true
+                                  ? processedUsers.map((u) => u.id)
+                                  : []
+                              )
+                            }
+                            aria-label={t(
+                              'admin.userManagement.selectAll',
+                              'Select all'
+                            )}
+                          />
+                        </TableHead>
                         <SortableHead
                           label={t('admin.userManagement.fullName', 'Name')}
                           col="full_name"
@@ -353,6 +639,18 @@ const UserManagement: React.FC = () => {
                     <TableBody>
                       {processedUsers.map((user) => (
                         <TableRow key={user.id}>
+                          <TableCell>
+                            <Checkbox
+                              checked={selectedUserIds.includes(user.id)}
+                              onCheckedChange={(checked) =>
+                                toggleUserSelection(user.id, checked === true)
+                              }
+                              aria-label={t(
+                                'admin.userManagement.selectUser',
+                                'Select user'
+                              )}
+                            />
+                          </TableCell>
                           <TableCell
                             className="font-medium"
                             onClick={() => {
@@ -444,6 +742,36 @@ const UserManagement: React.FC = () => {
                                   'Reset MFA'
                                 )}
                               />
+                              {sampleDataTools && (
+                                <>
+                                  <ActionButton
+                                    icon={<DatabaseZap className="h-4 w-4" />}
+                                    onClick={() =>
+                                      handleSeedSampleData(
+                                        user.id,
+                                        user.full_name
+                                      )
+                                    }
+                                    tooltip={t(
+                                      'admin.userManagement.seedSampleData',
+                                      'Reset sample data'
+                                    )}
+                                  />
+                                  <ActionButton
+                                    icon={<Eraser className="h-4 w-4" />}
+                                    onClick={() =>
+                                      handleRemoveSampleData(
+                                        user.id,
+                                        user.full_name
+                                      )
+                                    }
+                                    tooltip={t(
+                                      'admin.userManagement.removeSampleData',
+                                      'Remove sample data'
+                                    )}
+                                  />
+                                </>
+                              )}
                               <ActionButton
                                 icon={<Trash2 className="h-4 w-4" />}
                                 onClick={() => handleDeleteUser(user.id)}

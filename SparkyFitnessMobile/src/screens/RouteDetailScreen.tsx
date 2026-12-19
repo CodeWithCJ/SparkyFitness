@@ -15,7 +15,6 @@ import RouteCueList from '../components/RouteCueList';
 import Button from '../components/ui/Button';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useWatchConnectivity } from '../hooks/useWatchConnectivity';
 import { useWatchRouteStatus } from '../hooks/useWatchRouteStatus';
 import { getRecordingPreferences } from '../services/gpsRecordingService';
@@ -26,6 +25,7 @@ import {
   shareRouteGpx,
   useRoute,
 } from '../services/routeService';
+import { sendRouteToGarmin } from '../services/api/routeApi';
 import { startRunOnWatch } from '../services/watchRunControl';
 import {
   removeRouteFromWatch,
@@ -45,7 +45,6 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
   const { id } = nav.params;
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const { route, isLoading, isError, refetch } = useRoute(id);
   const { preferences } = usePreferences();
   const unit = preferences?.default_distance_unit ?? 'km';
@@ -126,6 +125,29 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
         )
       )
       .finally(() => setWatchBusy(false));
+  };
+
+  const sendToGarmin = () => {
+    setBusy(true);
+    void sendRouteToGarmin(id)
+      .then(() =>
+        Toast.show({
+          type: 'success',
+          text1: t('routes.sentToGarmin', {
+            defaultValue:
+              'Sent to Garmin. In Garmin Connect, choose Send to Device for the course, then sync your watch.',
+          }),
+        })
+      )
+      .catch((error: unknown) =>
+        fail(
+          t('routes.sendToGarminFailed', {
+            defaultValue: 'Could not send the route to Garmin',
+          }),
+          error
+        )
+      )
+      .finally(() => setBusy(false));
   };
 
   const startOnWatch = (kind: 'run' | 'walk') => {
@@ -224,10 +246,7 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
     );
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1 bg-background"
@@ -378,6 +397,13 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
               )}
               <Button variant="secondary" onPress={share}>
                 {t('routes.shareGpx', { defaultValue: 'Share as GPX' })}
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onPress={sendToGarmin}
+              >
+                {t('routes.sendToGarmin', { defaultValue: 'Send to Garmin' })}
               </Button>
               <Button
                 variant="destructive"

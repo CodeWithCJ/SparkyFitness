@@ -93,8 +93,9 @@ export const ALL_STANDARD_UNITS: string[] = ALL_CONVERSION_UNITS;
 /** Returns the measurement category for a unit, or null if not a standard unit. */
 export function getUnitCategory(unit: string): UnitCategory | null {
   const normalizedUnit = unit.toLowerCase().trim();
-  if (WEIGHT_TO_GRAMS[normalizedUnit] !== undefined) return 'weight';
-  if (VOLUME_TO_ML[normalizedUnit] !== undefined) return 'volume';
+  // Own keys only: "constructor" or "toString" must not read Object.prototype.
+  if (Object.hasOwn(WEIGHT_TO_GRAMS, normalizedUnit)) return 'weight';
+  if (Object.hasOwn(VOLUME_TO_ML, normalizedUnit)) return 'volume';
   return null;
 }
 

@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { todayInZone } from '@workspace/shared';
 import {
   resolveHandler,
   customMeasurementHandler,
+  createCategoryResolver,
   HEALTH_TYPE_HANDLERS,
   type HealthBatchContext,
   type HealthEntryContext,
@@ -16,11 +17,18 @@ import * as oralCareRepository from '../models/oralCareRepository.js';
 import moodRepository from '../models/moodRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
+import exerciseDb from '../models/exercise.js';
+import exerciseEntryDb from '../models/exerciseEntry.js';
 import type { WaterContainerResponse } from '@workspace/shared';
 
 vi.mock('../models/measurementRepository.js', () => ({
   default: {
+    getCustomCategories: vi.fn(),
+    createCustomCategory: vi.fn(),
+    updateCustomCategory: vi.fn(),
+    getCustomMeasurementEntriesByDateRange: vi.fn(),
     upsertWaterIntakeSamples: vi.fn(),
+    deleteWaterIntakeSamplesBySourceIds: vi.fn(),
     bulkUpsertCustomMeasurements: vi.fn(),
     bulkUpsertCheckInMeasurements: vi.fn(),
     getCheckInMeasurementsByDateRange: vi.fn(),
@@ -33,6 +41,8 @@ vi.mock('../models/waterContainerRepository.js', () => ({
 }));
 vi.mock('../models/genericHealthRepository.js', () => ({
   upsertDailyHealthMetrics: vi.fn(),
+  bulkUpsertVitals: vi.fn(),
+  findNearbyBloodPressureTimestamp: vi.fn(),
 }));
 vi.mock('../models/moodRepository.js', () => ({
   default: {
@@ -125,6 +135,51 @@ describe('health data handler registry', () => {
     expect(resolveHandler('Weight')).toBeUndefined(); // only lowercase 'weight' had a dedicated case
     expect(resolveHandler(undefined)).toBeUndefined();
     expect(customMeasurementHandler).toBeDefined();
+  });
+});
+
+describe('activeCaloriesHandler', () => {
+  const handler = HEALTH_TYPE_HANDLERS['active_calories'];
+  const ctx = {
+    userId: 'user-1',
+    actingUserId: 'actor-1',
+    parsedDate: '2026-08-03',
+  } as unknown as HealthEntryContext;
+
+  const spies: Array<{ mockRestore: () => void }> = [];
+  beforeEach(() => {
+    spies.push(
+      vi
+        .spyOn(exerciseDb, 'getOrCreateActiveCaloriesExercise')
+        .mockResolvedValue('exercise-1' as never),
+      vi
+        .spyOn(exerciseEntryDb, 'upsertExerciseEntryData')
+        .mockResolvedValue({} as never)
+    );
+  });
+  afterEach(() => {
+    while (spies.length) spies.pop()!.mockRestore();
+  });
+
+  it('stores a daily total posted without a source as manual, like every sourceless /health-data post', async () => {
+    // Challenges read this as typed in (manual is decided by the source
+    // alone), so it is capped or dropped under their manual-entry rule
+    await handler.handle({ value: 640 }, ctx);
+    expect(exerciseEntryDb.upsertExerciseEntryData).toHaveBeenCalledWith(
+      'user-1',
+      'actor-1',
+      'exercise-1',
+      640,
+      '2026-08-03',
+      'manual'
+    );
+  });
+
+  it('keeps the source a sync sends', async () => {
+    await handler.handle({ value: 640, source: 'HealthKit' }, ctx);
+    expect(
+      vi.mocked(exerciseEntryDb.upsertExerciseEntryData).mock.calls[0]![5]
+    ).toBe('HealthKit');
   });
 });
 
@@ -405,6 +460,237 @@ describe('waterHandler.handleBatch', () => {
         error: 'Invalid value for water. Must be a valid number.',
       },
     ]);
+  });
+
+  describe('deletions', () => {
+    it('deletes water intake samples by source_id for healthkit / health connect', async () => {
+      vi.mocked(
+        measurementRepository.deleteWaterIntakeSamplesBySourceIds
+      ).mockResolvedValue(['2026-08-03']);
+
+      const outcomes = await waterHandler.handleBatch!(
+        [
+          prepared({
+            type: 'water',
+            deleted: true,
+            source: 'HealthKit',
+            source_id: 'hk-del-1',
+          }),
+          prepared({
+            type: 'water',
+            deleted: true,
+            source: 'HealthKit',
+            source_id: 'hk-del-2',
+          }),
+        ],
+        ctx
+      );
+
+      expect(outcomes).toEqual([
+        {
+          status: 'success',
+          data: {
+            deleted: true,
+            source_id: 'hk-del-1',
+            affectedDates: ['2026-08-03'],
+            affectedDateCount: 1,
+          },
+        },
+        {
+          status: 'success',
+          data: {
+            deleted: true,
+            source_id: 'hk-del-2',
+            affectedDateCount: 1,
+          },
+        },
+      ]);
+
+      expect(
+        measurementRepository.deleteWaterIntakeSamplesBySourceIds
+      ).toHaveBeenCalledWith('user-1', 'actor-1', 'HealthKit', [
+        'hk-del-1',
+        'hk-del-2',
+      ]);
+    });
+
+    it('rejects deletion of manual water entries with an error', async () => {
+      const outcomes = await waterHandler.handleBatch!(
+        [
+          prepared({
+            type: 'water',
+            deleted: true,
+            source: 'manual',
+            source_id: 'some-id',
+          }),
+        ],
+        ctx
+      );
+
+      expect(outcomes[0]).toEqual({
+        status: 'error',
+        error: 'Manual water entries cannot be deleted via health data sync',
+      });
+      expect(
+        measurementRepository.deleteWaterIntakeSamplesBySourceIds
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rejects deletion entries missing source_id', async () => {
+      const outcomes = await waterHandler.handleBatch!(
+        [
+          prepared({
+            type: 'water',
+            deleted: true,
+            source: 'HealthKit',
+          }),
+        ],
+        ctx
+      );
+
+      expect(outcomes[0]).toEqual({
+        status: 'error',
+        error: 'Missing source_id for water deletion',
+      });
+    });
+
+    it('handles mixed additions and deletions within the same batch', async () => {
+      vi.mocked(
+        measurementRepository.deleteWaterIntakeSamplesBySourceIds
+      ).mockResolvedValue(['2026-08-03']);
+      vi.mocked(
+        measurementRepository.upsertWaterIntakeSamples
+      ).mockResolvedValue([{ id: 'upserted-row' }]);
+
+      const outcomes = await waterHandler.handleBatch!(
+        [
+          prepared({
+            value: 250,
+            source: 'HealthKit',
+            source_id: 'hk-add-1',
+          }),
+          prepared({
+            type: 'water',
+            deleted: true,
+            source: 'HealthKit',
+            source_id: 'hk-del-1',
+          }),
+        ],
+        ctx
+      );
+
+      expect(outcomes[0]).toEqual({
+        status: 'success',
+        data: { id: 'upserted-row' },
+      });
+      expect(outcomes[1]).toEqual({
+        status: 'success',
+        data: {
+          deleted: true,
+          source_id: 'hk-del-1',
+          affectedDates: ['2026-08-03'],
+          affectedDateCount: 1,
+        },
+      });
+    });
+
+    it('gives tombstone precedence over an addition sharing (source, source_id) in the same batch', async () => {
+      vi.mocked(
+        measurementRepository.deleteWaterIntakeSamplesBySourceIds
+      ).mockResolvedValue(['2026-08-03']);
+      vi.mocked(
+        measurementRepository.upsertWaterIntakeSamples
+      ).mockResolvedValue([]);
+
+      const outcomes = await waterHandler.handleBatch!(
+        [
+          prepared({
+            value: 250,
+            source: 'HealthKit',
+            source_id: 'shared-id-1',
+          }),
+          prepared({
+            type: 'water',
+            deleted: true,
+            source: 'HealthKit',
+            source_id: 'shared-id-1',
+          }),
+        ],
+        ctx
+      );
+
+      // Deletion occurred
+      expect(
+        measurementRepository.deleteWaterIntakeSamplesBySourceIds
+      ).toHaveBeenCalledWith('user-1', 'actor-1', 'HealthKit', ['shared-id-1']);
+
+      // Addition with same ID was superseded, so upsertWaterIntakeSamples was never called with it
+      expect(
+        measurementRepository.upsertWaterIntakeSamples
+      ).not.toHaveBeenCalled();
+
+      // Outcomes reflect tombstone precedence
+      expect(outcomes[0]).toEqual({
+        status: 'success',
+        data: {
+          deleted: true,
+          source_id: 'shared-id-1',
+          supersededByTombstone: true,
+        },
+      });
+      expect(outcomes[1]).toEqual({
+        status: 'success',
+        data: {
+          deleted: true,
+          source_id: 'shared-id-1',
+          affectedDates: ['2026-08-03'],
+          affectedDateCount: 1,
+        },
+      });
+    });
+
+    it('preserves deletion successes when primary container lookup fails', async () => {
+      vi.mocked(
+        measurementRepository.deleteWaterIntakeSamplesBySourceIds
+      ).mockResolvedValue(['2026-08-03']);
+      vi.mocked(
+        waterContainerRepository.getPrimaryWaterContainerByUserId
+      ).mockRejectedValueOnce(new Error('DB connection error'));
+
+      const outcomes = await waterHandler.handleBatch!(
+        [
+          prepared({
+            type: 'water',
+            deleted: true,
+            source: 'HealthKit',
+            source_id: 'del-1',
+          }),
+          prepared({
+            value: 500,
+            source: 'HealthKit',
+            source_id: 'add-1',
+          }),
+        ],
+        ctx
+      );
+
+      // Deletion outcome succeeded
+      expect(outcomes[0]).toEqual({
+        status: 'success',
+        data: {
+          deleted: true,
+          source_id: 'del-1',
+          affectedDates: ['2026-08-03'],
+          affectedDateCount: 1,
+        },
+      });
+
+      // Addition outcome contains container error
+      expect(outcomes[1]).toEqual({
+        status: 'error',
+        error: 'DB connection error',
+      });
+    });
   });
 });
 
@@ -1255,5 +1541,548 @@ describe('toothbrushingHandler', () => {
       vi.mocked(oralCareRepository.upsertOralCareSession).mock.calls[0]![1]
         .duration_seconds
     ).toBeNull();
+  });
+});
+
+describe('blood pressure readings', () => {
+  const handler = HEALTH_TYPE_HANDLERS['blood_pressure_systolic'];
+  const ctx = {
+    userId: 'user-1',
+    actingUserId: 'actor-1',
+    resolveCategory: vi.fn(),
+  } as unknown as HealthBatchContext;
+
+  const prepared = (
+    entry: Record<string, unknown>,
+    entryTimestamp: string
+  ): PreparedHealthEntry => ({
+    entry,
+    parsedDate: '2026-11-20',
+    entryTimestamp,
+    entryHour: new Date(entryTimestamp).getUTCHours(),
+  });
+
+  const vitalsWrites = () =>
+    vi
+      .mocked(genericHealthRepository.bulkUpsertVitals)
+      .mock.calls.flatMap((call) => call[2]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ctx.resolveCategory).mockResolvedValue({
+      id: 'cat-1',
+      data_type: 'numeric',
+      frequency: 'Daily',
+    });
+    vi.mocked(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).mockImplementation(
+      async (_userId: string, _actingUserId: string, rows: unknown[]) =>
+        rows.map((_, i) => ({ id: `row-${i}` }))
+    );
+    vi.mocked(genericHealthRepository.bulkUpsertVitals).mockResolvedValue(
+      [] as never
+    );
+  });
+
+  it('uses one handler for both halves so they are written together', () => {
+    expect(HEALTH_TYPE_HANDLERS['blood_pressure_diastolic']).toBe(handler);
+  });
+
+  it('keeps the custom measurements and joins a reading of one instant into one row', async () => {
+    const at = '2026-11-20T13:05:00.000Z';
+    const outcomes = await handler.handleBatch!(
+      [
+        prepared(
+          {
+            type: 'blood_pressure_systolic',
+            value: 122,
+            source: 'HealthKit',
+            timestamp: at,
+          },
+          at
+        ),
+        prepared(
+          {
+            type: 'blood_pressure_diastolic',
+            value: 79,
+            source: 'HealthKit',
+            timestamp: at,
+          },
+          at
+        ),
+      ],
+      ctx
+    );
+
+    expect(outcomes.map((o) => o.status)).toEqual(['success', 'success']);
+    expect(
+      vi.mocked(measurementRepository.bulkUpsertCustomMeasurements).mock
+        .calls[0][2]
+    ).toHaveLength(2);
+    expect(vitalsWrites()).toEqual([
+      expect.objectContaining({
+        user_id: 'user-1',
+        entry_date: '2026-11-20',
+        systolic_mmhg: 122,
+        diastolic_mmhg: 79,
+        source_provider: 'healthkit',
+      }),
+    ]);
+  });
+
+  it('does not write a reading that carries only a day, since it has no instant', async () => {
+    const midnight = '2026-11-20T00:00:00.000Z';
+    await handler.handleBatch!(
+      [
+        prepared(
+          {
+            type: 'blood_pressure_systolic',
+            value: 122,
+            source: 'Health Connect',
+            date: '2026-11-20',
+          },
+          midnight
+        ),
+      ],
+      ctx
+    );
+    expect(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).toHaveBeenCalled();
+    expect(genericHealthRepository.bulkUpsertVitals).not.toHaveBeenCalled();
+  });
+
+  it('does not write a reading whose timestamp is only a day, even though it parses', async () => {
+    // "2026-11-20" parses to midnight UTC, which would join the day's readings.
+    const midnight = '2026-11-20T00:00:00.000Z';
+    await handler.handleBatch!(
+      [
+        prepared(
+          {
+            type: 'blood_pressure_systolic',
+            value: 122,
+            source: 'Health Connect',
+            timestamp: '2026-11-20',
+          },
+          midnight
+        ),
+        prepared(
+          {
+            type: 'blood_pressure_diastolic',
+            value: 80,
+            source: 'Health Connect',
+            timestamp: '2026-11-20',
+          },
+          midnight
+        ),
+      ],
+      ctx
+    );
+    expect(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).toHaveBeenCalled();
+    expect(genericHealthRepository.bulkUpsertVitals).not.toHaveBeenCalled();
+  });
+
+  it('passes optional context on either record through to the reading', async () => {
+    const at = '2026-11-20T13:05:00.000Z';
+    await handler.handleBatch!(
+      [
+        prepared(
+          {
+            type: 'blood_pressure_systolic',
+            value: 122,
+            source: 'iHealth',
+            timestamp: at,
+            arm: 'left',
+            body_position: 'sitting',
+            pulse_bpm: 64,
+          },
+          at
+        ),
+        prepared(
+          {
+            type: 'blood_pressure_diastolic',
+            value: 79,
+            source: 'iHealth',
+            timestamp: at,
+            note: 'morning',
+          },
+          at
+        ),
+      ],
+      ctx
+    );
+    expect(vitalsWrites()).toEqual([
+      expect.objectContaining({
+        systolic_mmhg: 122,
+        diastolic_mmhg: 79,
+        pulse_bpm: 64,
+        arm: 'left',
+        body_position: 'sitting',
+        note: 'morning',
+        source_provider: 'ihealth',
+      }),
+    ]);
+  });
+
+  it('does not write readings whose timestamp cannot be read, so they never merge at midnight', async () => {
+    const midnight = '2026-11-20T00:00:00.000Z';
+    await handler.handleBatch!(
+      [
+        prepared(
+          {
+            type: 'blood_pressure_systolic',
+            value: 122,
+            source: 'HealthKit',
+            timestamp: 'garbage',
+          },
+          midnight
+        ),
+        prepared(
+          {
+            type: 'blood_pressure_diastolic',
+            value: 79,
+            source: 'HealthKit',
+            timestamp: 'garbage',
+          },
+          midnight
+        ),
+      ],
+      ctx
+    );
+    expect(genericHealthRepository.bulkUpsertVitals).not.toHaveBeenCalled();
+  });
+
+  it('does not fail the sync when the vitals write fails', async () => {
+    vi.mocked(genericHealthRepository.bulkUpsertVitals).mockRejectedValue(
+      new Error('db down')
+    );
+    const at = '2026-11-20T13:05:00.000Z';
+    const outcomes = await handler.handleBatch!(
+      [
+        prepared(
+          {
+            type: 'blood_pressure_systolic',
+            value: 122,
+            source: 'HealthKit',
+            timestamp: at,
+          },
+          at
+        ),
+      ],
+      ctx
+    );
+    expect(outcomes[0].status).toBe('success');
+  });
+});
+
+describe('customMeasurementHandler with intraday vitals', () => {
+  const handler = customMeasurementHandler;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([]);
+    vi.mocked(measurementRepository.createCustomCategory).mockImplementation(
+      async (categoryData: {
+        name: string;
+        frequency: string;
+        data_type: string;
+        measurement_type: string;
+      }) => ({
+        id: `cat-${categoryData.name}`,
+        created: true,
+        category: {
+          id: `cat-${categoryData.name}`,
+          name: categoryData.name,
+          display_name: null,
+          frequency: categoryData.frequency,
+          data_type: categoryData.data_type,
+          measurement_type: categoryData.measurement_type,
+        },
+      })
+    );
+    vi.mocked(
+      measurementRepository.getCustomMeasurementEntriesByDateRange
+    ).mockResolvedValue([]);
+    vi.mocked(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).mockImplementation(
+      async (_userId: string, _actingUserId: string, rows: unknown[]) =>
+        rows.map((_, i) => ({ id: `row-${i}` }))
+    );
+  });
+
+  it('keeps shared category default Daily while preserving distinct intraday timestamps and skipping existing clinical_import readings', async () => {
+    const ctx = {
+      userId: 'user-1',
+      actingUserId: 'actor-1',
+      resolveCategory: createCategoryResolver(),
+      fallbackTimezone: 'UTC',
+      userTimezone: 'UTC',
+      accountTimezone: 'UTC',
+      timezones: {
+        accountTimezone: 'UTC',
+        effectiveTimezone: 'UTC',
+        recordTimezone: 'UTC',
+      },
+      today: '2026-11-27',
+      getContainer: vi.fn(),
+      getScaleFormula: vi.fn(),
+      getSleepContext: vi.fn(),
+    } as unknown as HealthBatchContext;
+
+    const entries: PreparedHealthEntry[] = [
+      {
+        entry: {
+          type: 'blood_pressure_systolic',
+          value: 120,
+          date: '2026-11-27',
+          timestamp: '2026-11-27T08:30:00.000Z',
+          source: 'clinical_import',
+        },
+        parsedDate: '2026-11-27',
+        entryTimestamp: '2026-11-27T08:30:00.000Z',
+        entryHour: 8,
+      },
+      {
+        entry: {
+          type: 'blood_pressure_systolic',
+          value: 125,
+          date: '2026-11-27',
+          timestamp: '2026-11-27T14:15:00.000Z',
+          source: 'clinical_import',
+        },
+        parsedDate: '2026-11-27',
+        entryTimestamp: '2026-11-27T14:15:00.000Z',
+        entryHour: 14,
+      },
+    ];
+
+    const outcomes = await handler.handleBatch!(entries, ctx);
+
+    // Real createCategoryResolver creates the category with 'Daily' default
+    expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'blood_pressure_systolic',
+        frequency: 'Daily',
+      })
+    );
+
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes[0].status).toBe('success');
+    expect(outcomes[1].status).toBe('success');
+
+    expect(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).toHaveBeenCalledTimes(1);
+
+    const rows = vi.mocked(measurementRepository.bulkUpsertCustomMeasurements)
+      .mock.calls[0][2];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      categoryId: 'cat-blood_pressure_systolic',
+      value: 120,
+      entryDate: '2026-11-27',
+      frequency: 'All',
+      entryHour: 8,
+      entryTimestamp: '2026-11-27T08:30:00.000Z',
+    });
+    expect(rows[1]).toMatchObject({
+      categoryId: 'cat-blood_pressure_systolic',
+      value: 125,
+      entryDate: '2026-11-27',
+      frequency: 'All',
+      entryHour: 14,
+      entryTimestamp: '2026-11-27T14:15:00.000Z',
+    });
+
+    // Re-importing when 08:30 already exists in custom_measurements skips 08:30 and writes only 14:15
+    vi.mocked(measurementRepository.bulkUpsertCustomMeasurements).mockClear();
+    vi.mocked(
+      measurementRepository.getCustomMeasurementEntriesByDateRange
+    ).mockResolvedValueOnce([
+      {
+        id: 'existing-1',
+        category_id: 'cat-blood_pressure_systolic',
+        entry_date: '2026-11-27',
+        entry_timestamp: '2026-11-27T08:30:00.000Z',
+        source: 'clinical_import',
+      },
+    ]);
+
+    const secondOutcomes = await handler.handleBatch!(entries, ctx);
+    expect(secondOutcomes[0].status).toBe('skipped');
+    expect(secondOutcomes[1].status).toBe('success');
+    expect(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).toHaveBeenCalledTimes(1);
+    const secondRows = vi.mocked(
+      measurementRepository.bulkUpsertCustomMeasurements
+    ).mock.calls[0][2];
+    expect(secondRows).toHaveLength(1);
+    expect(secondRows[0]).toMatchObject({
+      categoryId: 'cat-blood_pressure_systolic',
+      value: 125,
+      entryTimestamp: '2026-11-27T14:15:00.000Z',
+    });
+  });
+});
+
+describe('check-in handlers with clinical_import weight and height', () => {
+  const weightHandler = HEALTH_TYPE_HANDLERS.weight;
+  const ctx = {
+    userId: 'user-1',
+    actingUserId: 'actor-1',
+    resolveCategory: vi.fn(),
+    getSleepContext: vi.fn(),
+    processSleepEntry: vi.fn(),
+  } as unknown as HealthBatchContext;
+
+  const prepared = (
+    entry: Record<string, unknown>,
+    parsedDate = '2026-11-27'
+  ): PreparedHealthEntry => ({
+    entry,
+    parsedDate,
+    entryTimestamp: `${parsedDate}T10:00:00.000Z`,
+    entryHour: 10,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).mockResolvedValue([] as never);
+    vi.mocked(
+      measurementRepository.bulkUpsertCheckInMeasurements
+    ).mockImplementation(
+      async (_userId: string, _actingUserId: string, rows: unknown[]) =>
+        rows.map((_, i) => ({ id: `checkin-${i}` })) as never
+    );
+  });
+
+  it('skips clinical_import weight on days with an existing weight while still importing height and unoccupied days', async () => {
+    vi.mocked(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).mockResolvedValueOnce([
+      { entry_date: '2026-11-27', weight: '80.5', height: null },
+      { entry_date: '2026-11-28', weight: null, height: '178.0' },
+    ] as never);
+
+    const outcomes = await weightHandler.handleBatch!(
+      [
+        prepared(
+          { type: 'weight', value: 81.2, source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'height', value: 178, unit: 'cm', source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'weight', value: 80.9, source: 'clinical_import' },
+          '2026-11-28'
+        ),
+        prepared(
+          { type: 'height', value: 179, unit: 'cm', source: 'clinical_import' },
+          '2026-11-28'
+        ),
+      ],
+      ctx
+    );
+
+    expect(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).toHaveBeenCalledWith('user-1', '2026-11-27', '2026-11-28', 'actor-1');
+    expect(outcomes.map((o) => o.status)).toEqual([
+      'skipped',
+      'success',
+      'success',
+      'skipped',
+    ]);
+    expect(
+      measurementRepository.bulkUpsertCheckInMeasurements
+    ).toHaveBeenCalledWith('user-1', 'actor-1', [
+      { entryDate: '2026-11-27', measurements: { height: 178 } },
+      { entryDate: '2026-11-28', measurements: { weight: 80.9 } },
+    ]);
+  });
+
+  it('skips duplicate same-day clinical_import weights and defers to non-clinical entries in the same batch', async () => {
+    const outcomes = await weightHandler.handleBatch!(
+      [
+        prepared(
+          { type: 'weight', value: 81.0, source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'weight', value: 81.5, source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'weight', value: 82.0, source: 'clinical_import' },
+          '2026-11-28'
+        ),
+        prepared(
+          { type: 'weight', value: 80.0, source: 'manual' },
+          '2026-11-28'
+        ),
+      ],
+      ctx
+    );
+
+    expect(outcomes.map((o) => o.status)).toEqual([
+      'success',
+      'skipped',
+      'skipped',
+      'success',
+    ]);
+    expect(
+      measurementRepository.bulkUpsertCheckInMeasurements
+    ).toHaveBeenCalledWith('user-1', 'actor-1', [
+      { entryDate: '2026-11-27', measurements: { weight: 81.0 } },
+      { entryDate: '2026-11-28', measurements: { weight: 80.0 } },
+    ]);
+  });
+
+  it('does not query existing check-ins for non-clinical weight writes', async () => {
+    const outcomes = await weightHandler.handleBatch!(
+      [prepared({ type: 'weight', value: 80.0, source: 'Health Connect' })],
+      ctx
+    );
+
+    expect(outcomes[0].status).toBe('success');
+    expect(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).not.toHaveBeenCalled();
+  });
+
+  it('still reports validation errors for invalid clinical_import values on occupied days', async () => {
+    vi.mocked(
+      measurementRepository.getCheckInMeasurementsByDateRange
+    ).mockResolvedValueOnce([
+      { entry_date: '2026-11-27', weight: '80.5', height: '178.0' },
+    ] as never);
+
+    const outcomes = await weightHandler.handleBatch!(
+      [
+        prepared(
+          { type: 'weight', value: -5, source: 'clinical_import' },
+          '2026-11-27'
+        ),
+        prepared(
+          { type: 'height', value: 0, unit: 'cm', source: 'clinical_import' },
+          '2026-11-27'
+        ),
+      ],
+      ctx
+    );
+
+    expect(outcomes.map((o) => o.status)).toEqual(['error', 'error']);
+    expect(
+      measurementRepository.bulkUpsertCheckInMeasurements
+    ).not.toHaveBeenCalled();
   });
 });

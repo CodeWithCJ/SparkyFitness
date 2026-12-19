@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { authClient } from '../lib/auth-client';
 import { fetchIdentityUser, switchUserContext } from '@/api/Auth/auth';
 import { apiCall, clearDemoRestrictions } from '@/api/api';
+import { clearPendingInvite } from '@/pages/Challenges/challengeLinks';
 
 export interface User {
   id: string;
@@ -57,6 +58,34 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+export function clearBirthPrepLocalStorage(ownerId?: string) {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (ownerId) {
+        if (
+          key === `cycle.birthPlan:${ownerId}` ||
+          key === `cycle.hospitalBag:${ownerId}`
+        ) {
+          keysToRemove.push(key);
+        }
+      } else if (
+        key.startsWith('cycle.birthPlan') ||
+        key.startsWith('cycle.hospitalBag')
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    /* ignore privacy/storage errors */
+  }
+}
+
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
@@ -80,6 +109,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   const isLoading = isSyncing;
 
   const [lastManualSignIn, setLastManualSignIn] = useState<number>(0);
+
+  // Most query keys are not scoped to the account, so the cache holds data
+  // fetched for whoever was signed in at the time. When a different account
+  // takes over without a sign-out in between (it signed in from another browser
+  // tab, or a second sign-in landed over the first), drop that data so the new
+  // account never sees the previous one's. Sign-out and an expired session
+  // already clear the cache, and the page's first account has nothing to drop.
+  const clearCacheOnAccountChange = useCallback(
+    (previousId: string | undefined, nextId: string) => {
+      if (previousId !== undefined && previousId !== nextId) {
+        clearBirthPrepLocalStorage(previousId);
+        queryClient.clear();
+      }
+    },
+    [queryClient]
+  );
 
   // 1. Sync Effect: Updates User state when Session changes or invalidates
   useEffect(() => {
@@ -117,8 +162,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
       // a regular user can never inherit the demo sandbox's cached "no".
       if (user?.id !== extUser.id) {
         clearDemoRestrictions();
+        clearCacheOnAccountChange(user?.id, extUser.id);
       }
-      setUser(sessionUser);
+      // Applied once this effect has finished: its checks above read the
+      // previous `user`, and the lookup below must see that same pass.
+      queueMicrotask(() => setUser(sessionUser));
 
       // Fetch Authoritative Data (Active Context)
       // This runs on every session update to ensure we are strictly in sync with the backend.
@@ -166,12 +214,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
           );
         });
 
-      setIsSyncing(false);
+      queueMicrotask(() => setIsSyncing(false));
     } else if (session?.user && user && user.id === session.user.id) {
       // Same user - just update 2FA status if changed
-      setIsSyncing(false);
+      queueMicrotask(() => setIsSyncing(false));
     }
-  }, [session, user]);
+  }, [session, user, clearCacheOnAccountChange]);
 
   // 1b. Identity Backstop: the sync effect above only fetches the authoritative
   // identity when the session's user id or MFA flags actually change. A manual
@@ -253,7 +301,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
             );
           });
       }
-      setIsSyncing(false);
+      queueMicrotask(() => setIsSyncing(false));
     }
   }, [session, sessionLoading, user, lastManualSignIn, queryClient]);
 
@@ -270,6 +318,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
   }, []);
 
   const signOut = useCallback(async () => {
+    // Read before setUser(null) clears it: clearing only this owner's keys
+    // keeps a shared/family browser's other signed-out owners' lists intact.
+    const signingOutUserId = currentUserRef.current?.id;
     try {
       const { error } = await authClient.signOut();
       if (error) {
@@ -281,6 +332,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     setUser(null);
     identityLookupRef.current = null;
     clearDemoRestrictions();
+    clearPendingInvite();
+    clearBirthPrepLocalStorage(signingOutUserId);
     queryClient.clear();
     window.location.href = '/';
   }, [queryClient]);
@@ -298,6 +351,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
       // Endpoint restrictions are per-account; the next session may well be
       // allowed everything this one was refused.
       clearDemoRestrictions();
+      clearCacheOnAccountChange(currentUserRef.current?.id, userId);
       // Force a fresh identity lookup: this may be a different account than the
       // one the previous lookup answered for.
       identityLookupRef.current = null;
@@ -316,7 +370,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
         navigate('/');
       }
     },
-    [navigate]
+    [navigate, clearCacheOnAccountChange]
   );
 
   const switchContext = useCallback(

@@ -1,5 +1,6 @@
 import goalPresetRepository from '../models/goalPresetRepository.js';
 import { log } from '../config/logging.js';
+import { resolveMacroGrams } from '@workspace/shared';
 // Convert water_goal_ml to the correct repository field name
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapWaterGoalMlToDb(presetData: any) {
@@ -19,57 +20,90 @@ function mapDbToWaterGoalMl(presetData: any) {
     water_goal_ml: water_goal,
   };
 }
-// Helper function to calculate grams from percentages
-function calculateGramsFromPercentages(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  calories: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  protein_percentage: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  carbs_percentage: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  fat_percentage: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  dietary_fiber?: any
-) {
-  const fiber = Number(dietary_fiber) || 0;
-  const adjustedCalories = Math.max(0, (Number(calories) || 0) - fiber * 2);
-  const protein_grams = (adjustedCalories * (protein_percentage / 100)) / 4;
-  const carbs_grams = (adjustedCalories * (carbs_percentage / 100)) / 4;
-  const fat_grams = (adjustedCalories * (fat_percentage / 100)) / 9;
-  return { protein_grams, carbs_grams, fat_grams };
+function applyPresetMacroModes(presetData: Record<string, unknown>) {
+  const calories = Number(presetData.calories);
+  const hasCalories =
+    presetData.calories !== null &&
+    presetData.calories !== undefined &&
+    Number.isFinite(calories);
+  const dietaryFiber = Number(presetData.dietary_fiber) || 0;
+  const rawRefWeightKg = Number(presetData.macro_reference_weight_kg);
+  const hasRefWeight = Number.isFinite(rawRefWeightKg) && rawRefWeightKg > 0;
+  const refWeightKg = hasRefWeight
+    ? Math.round(rawRefWeightKg * 1000) / 1000
+    : NaN;
+  if (hasRefWeight && refWeightKg > 999.999) {
+    const err = new Error(
+      'macro_reference_weight_kg must be between 0 and 999.999.'
+    ) as Error & { statusCode?: number };
+    err.statusCode = 400;
+    throw err;
+  }
+  let anyGPerKg = false;
+
+  const isPresentNumber = (v: unknown) =>
+    typeof v === 'number'
+      ? Number.isFinite(v)
+      : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v));
+
+  for (const macro of ['protein', 'carbs', 'fat'] as const) {
+    const pct = presetData[`${macro}_percentage`];
+    const gPerKg = presetData[`${macro}_g_per_kg`];
+    if (isPresentNumber(pct)) {
+      if (hasCalories) {
+        presetData[macro] = resolveMacroGrams({
+          macro,
+          mode: 'percentage',
+          value: Number(pct),
+          calories,
+          dietaryFiber,
+        });
+      }
+      presetData[`${macro}_g_per_kg`] = null;
+    } else if (isPresentNumber(gPerKg) && Number(gPerKg) >= 0) {
+      const roundedRate = Math.round(Number(gPerKg) * 1000) / 1000;
+      if (roundedRate > 999.999) {
+        const err = new Error(
+          'g/kg macro rate must be between 0 and 999.999.'
+        ) as Error & { statusCode?: number };
+        err.statusCode = 400;
+        throw err;
+      }
+      anyGPerKg = true;
+      presetData[`${macro}_g_per_kg`] = roundedRate;
+      if (hasRefWeight) {
+        presetData[macro] = resolveMacroGrams({
+          macro,
+          mode: 'g_per_kg',
+          value: roundedRate,
+          referenceWeightKg: refWeightKg,
+        });
+      }
+      presetData[`${macro}_percentage`] = null;
+    } else {
+      presetData[`${macro}_percentage`] = null;
+      presetData[`${macro}_g_per_kg`] = null;
+    }
+  }
+
+  if (!anyGPerKg) {
+    presetData.macro_reference_weight_kg = null;
+  } else if (hasRefWeight) {
+    presetData.macro_reference_weight_kg = refWeightKg;
+  }
 }
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function createGoalPreset(userId: any, presetData: any) {
   try {
-    // If percentages are provided, calculate grams.
-    // Also guard calories — without it the multiplication produces NaN.
-    if (
-      presetData.calories !== null &&
-      presetData.calories !== undefined &&
-      presetData.protein_percentage !== null &&
-      presetData.protein_percentage !== undefined &&
-      presetData.carbs_percentage !== null &&
-      presetData.carbs_percentage !== undefined &&
-      presetData.fat_percentage !== null &&
-      presetData.fat_percentage !== undefined
-    ) {
-      const { protein_grams, carbs_grams, fat_grams } =
-        calculateGramsFromPercentages(
-          presetData.calories,
-          presetData.protein_percentage,
-          presetData.carbs_percentage,
-          presetData.fat_percentage,
-          presetData.dietary_fiber
-        );
-      presetData.protein = protein_grams;
-      presetData.carbs = carbs_grams;
-      presetData.fat = fat_grams;
-    }
+    applyPresetMacroModes(presetData);
     const dbPresetData = mapWaterGoalMlToDb({ ...presetData, user_id: userId });
     const newPreset = await goalPresetRepository.createGoalPreset(dbPresetData);
     return newPreset;
   } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) {
+      throw error;
+    }
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     if (error.code === '23505') {
       throw new Error('A goal preset with this name already exists.', {
@@ -110,30 +144,7 @@ async function getGoalPreset(presetId: any, userId: any) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function updateGoalPreset(presetId: any, userId: any, presetData: any) {
   try {
-    // If percentages are provided, calculate grams.
-    // Also guard calories — without it the multiplication produces NaN.
-    if (
-      presetData.calories !== null &&
-      presetData.calories !== undefined &&
-      presetData.protein_percentage !== null &&
-      presetData.protein_percentage !== undefined &&
-      presetData.carbs_percentage !== null &&
-      presetData.carbs_percentage !== undefined &&
-      presetData.fat_percentage !== null &&
-      presetData.fat_percentage !== undefined
-    ) {
-      const { protein_grams, carbs_grams, fat_grams } =
-        calculateGramsFromPercentages(
-          presetData.calories,
-          presetData.protein_percentage,
-          presetData.carbs_percentage,
-          presetData.fat_percentage,
-          presetData.dietary_fiber
-        );
-      presetData.protein = protein_grams;
-      presetData.carbs = carbs_grams;
-      presetData.fat = fat_grams;
-    }
+    applyPresetMacroModes(presetData);
     const dbPresetData = mapWaterGoalMlToDb({ ...presetData, user_id: userId });
     const updatedPreset = await goalPresetRepository.updateGoalPreset(
       presetId,
@@ -141,6 +152,9 @@ async function updateGoalPreset(presetId: any, userId: any, presetData: any) {
     );
     return updatedPreset;
   } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) {
+      throw error;
+    }
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     if (error.code === '23505') {
       throw new Error('A goal preset with this name already exists.', {
