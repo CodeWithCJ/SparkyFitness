@@ -39,7 +39,7 @@ If the reply says no AI service is set, check **Settings → Developer & Integra
 On the web, open **Settings → Developer & Integrations → AI Service Settings**. In the mobile app, open **Settings → AI**. Both show the same services, and a change in one shows up in the other.
 
 - **Used for chat and AI features** picks the service the chat, food photos and other AI features use. Only enabled services can be picked. If you have not picked one, the service your admin set up is used.
-- **Used for photos and labels** can send photos and label scans to a different service, for example one that is better with images. **Same as above** uses the main one.
+- **Used for photos and labels** can send photos and label scans to a different service, for example one that is better with images. **Default** lets the server choose, which is usually the main one.
 - **Add AI service** (shown when your admin lets people add their own) asks for a name, the service type, the API key, a server URL for self-hosted types (Ollama, OpenAI compatible, Custom) and a model. **Test connection** sends a tiny request first and says what went wrong, such as a bad key, a missing URL or a server that does not answer. Keys are stored encrypted and never shown again; when editing, leave the key blank to keep it.
 - Tap one of your services to edit or delete it, or use its switch to turn it on or off. Services from your admin are listed but can only be changed by the admin.
 

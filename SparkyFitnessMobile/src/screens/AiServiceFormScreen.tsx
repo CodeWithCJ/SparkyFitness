@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, ScrollView, Text, View } from 'react-native';
+import { createInFlightGuard } from '../utils/duplicatePress';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import {
@@ -87,6 +88,7 @@ const AiServiceForm: React.FC<{
   };
 
   const saveMutation = useSaveAiService();
+  const saveGuard = useRef(createInFlightGuard()).current;
   const deleteMutation = useDeleteAiService();
   const testMutation = useTestAiService();
   const busy = saveMutation.isPending || deleteMutation.isPending;
@@ -103,9 +105,10 @@ const AiServiceForm: React.FC<{
   };
 
   const handleSave = () => {
-    if (problem || busy) return;
+    if (problem || busy || !saveGuard.tryEnter()) return;
     saveMutation.mutate(aiServiceSaveRequest(draft, service?.id), {
       onSuccess: onDone,
+      onSettled: saveGuard.leave,
       onError: (error) =>
         showError(
           error,
@@ -122,7 +125,7 @@ const AiServiceForm: React.FC<{
       t('aiServices.deleteTitle', { defaultValue: 'Delete this AI service?' }),
       t('aiServices.deleteDescription', {
         defaultValue:
-          'Its API key is deleted too. If it was the service in use, AI features use the one set by your admin, if any.',
+          'Its API key is deleted too. If it was the service in use, AI features switch to another service you can use, if any.',
       }),
       [
         {
@@ -256,19 +259,29 @@ const AiServiceForm: React.FC<{
               defaultValue: 'Service type',
             })}
           />
-          <BottomSheetPicker
-            value={draft.serviceType}
-            options={AI_SERVICE_TYPES.map((type) => ({
-              label: typeLabel(type),
-              value: type,
-            }))}
-            onSelect={(serviceType) =>
-              update({ serviceType, modelName: '', customModel: false })
-            }
-            title={t('aiServices.fields.type', {
-              defaultValue: 'Service type',
-            })}
-          />
+          {isEdit ? (
+            // A saved key belongs to its provider, so the type is fixed.
+            <Text
+              className="text-text-primary text-base"
+              testID="ai-service-type-fixed"
+            >
+              {typeLabel(draft.serviceType)}
+            </Text>
+          ) : (
+            <BottomSheetPicker
+              value={draft.serviceType}
+              options={AI_SERVICE_TYPES.map((type) => ({
+                label: typeLabel(type),
+                value: type,
+              }))}
+              onSelect={(serviceType) =>
+                update({ serviceType, modelName: '', customModel: false })
+              }
+              title={t('aiServices.fields.type', {
+                defaultValue: 'Service type',
+              })}
+            />
+          )}
         </View>
         <View>
           <FieldLabel

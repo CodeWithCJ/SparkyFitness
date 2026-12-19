@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { useQueryClient } from '@tanstack/react-query';
 import type { AiServiceSettingsResponse } from '@workspace/shared';
 
 import BottomSheetPicker from './BottomSheetPicker';
@@ -13,6 +14,11 @@ import {
   useSaveAiService,
   useSetActiveAiService,
 } from '../hooks/useAiServices';
+import { useRefetchOnForeground } from '../hooks/useRefetchOnForeground';
+import {
+  aiServiceSettingsRootQueryKey,
+  preferencesQueryKey,
+} from '../hooks/queryKeys';
 import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
 import { usePreferences } from '../hooks/usePreferences';
 import { useUserAiConfigAllowed } from '../hooks/useUserAiConfigAllowed';
@@ -42,6 +48,17 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
 }) => {
   const { t } = useTranslation();
   const typeLabel = useAiServiceTypeLabel();
+  const queryClient = useQueryClient();
+  // Services change on the web too: refresh when the screen opens and when
+  // the app returns to the foreground. Error retry stays as it was.
+  const refresh = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: aiServiceSettingsRootQueryKey,
+    });
+    void queryClient.invalidateQueries({ queryKey: preferencesQueryKey });
+  }, [queryClient]);
+  useEffect(refresh, [refresh]);
+  useRefetchOnForeground(refresh);
   const { data: allowed = false } = useUserAiConfigAllowed();
   const { data: services = [], isLoading, isError, refetch } = useAiServices();
   const { preferences } = usePreferences();
@@ -183,7 +200,7 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
               options={[
                 {
                   label: t('aiServices.sameAsActive', {
-                    defaultValue: 'Same as above',
+                    defaultValue: 'Default',
                   }),
                   value: SAME_AS_ACTIVE,
                 },

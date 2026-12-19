@@ -8909,7 +8909,7 @@
       "error": "Could not check the AI provider.",
       "none": "No AI provider is configured",
       "inUseTitle": "In use now",
-      "inUseDescription": "The service your chat, photo logging and label scans use right now. Label scans can run on this phone instead, below."
+      "inUseDescription": "The service your chat and other text AI features use right now. Photos and labels can use a different one, chosen above. Label scans can run on this phone instead, below."
     },
     "onDevice": {
       "title": "On-device (Apple Intelligence)",
@@ -13753,7 +13753,7 @@
   "aiServices": {
     "saveFailed": "Could not save the AI service.",
     "deleteTitle": "Delete this AI service?",
-    "deleteDescription": "Its API key is deleted too. If it was the service in use, AI features use the one set by your admin, if any.",
+    "deleteDescription": "Its API key is deleted too. If it was the service in use, AI features switch to another service you can use, if any.",
     "deleteFailed": "Could not delete the AI service.",
     "test": {
       "apiKeyMissing": "The API key is missing or not valid. Add a valid key and try again.",
@@ -13820,7 +13820,7 @@
     "activeLabel": "Used for chat and AI features",
     "pickOne": "Pick a service",
     "visionLabel": "Used for photos and labels",
-    "sameAsActive": "Same as above",
+    "sameAsActive": "Default",
     "enableNamed": "Enable {{name}}",
     "add": "Add AI service",
     "perUserOff": "Your admin manages the AI services on this server, so you cannot add your own.",

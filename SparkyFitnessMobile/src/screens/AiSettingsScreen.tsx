@@ -193,7 +193,7 @@ const AiSettingsScreen: React.FC<AiSettingsScreenProps> = ({ navigation }) => {
           <Text className="text-text-secondary text-sm mt-2">
             {t('aiSettings.server.inUseDescription', {
               defaultValue:
-                'The service your chat, photo logging and label scans use right now. Label scans can run on this phone instead, below.',
+                'The service your chat and other text AI features use right now. Photos and labels can use a different one, chosen above. Label scans can run on this phone instead, below.',
             })}
           </Text>
         </View>
