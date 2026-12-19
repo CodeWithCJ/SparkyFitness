@@ -1,9 +1,14 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchNutritionTrends } from '../services/api/reportsApi';
 import { fetchGoalsRange } from '../services/api/goalsApi';
+import { fetchDailySummaryRange } from '../services/api/dailySummaryApi';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { nutritionTrendsQueryKey, goalsRangeQueryKey } from './queryKeys';
+import {
+  nutritionTrendsQueryKey,
+  goalsRangeQueryKey,
+  dailySummaryRangeQueryKey,
+} from './queryKeys';
 import { getTodayDate, addDays } from '../utils/dateUtils';
 import { average } from '../utils/mathUtils';
 import {
@@ -77,26 +82,54 @@ export function useCaloriesRange({
 
   // Adjusted (adaptive) goals, matching the same flag the Dashboard's selected-date
   // calorie goal already resolves with.
-  const { data: calorieGoals, refetch: refetchGoals } = useQuery({
+  const goals = useQuery({
     queryKey: goalsRangeQueryKey(startDate, today, true),
     queryFn: () => fetchGoalsRange(startDate, today, true),
     enabled,
-    select: (goalsByDay) => {
-      const resolvedGoals: (number | null)[] = [];
-      for (let dayOffset = 0; dayOffset < days; dayOffset++) {
-        const day = addDays(today, -(days - 1 - dayOffset));
-        const dailyGoals = goalsByDay[day];
-        resolvedGoals.push(dailyGoals ? dailyGoals.calories : null);
-      }
-      return resolvedGoals;
-    },
   });
 
+  // Shares its key with the Nutrition report, so the same window is fetched once.
+  const balances = useQuery({
+    queryKey: dailySummaryRangeQueryKey(startDate, today),
+    queryFn: () => fetchDailySummaryRange(startDate, today),
+    enabled,
+  });
+
+  const { refetch: refetchGoals } = goals;
+  const { refetch: refetchBalances } = balances;
   useRefetchOnFocus(refetchGoals, enabled);
+  useRefetchOnFocus(refetchBalances, enabled);
+
+  // Empty while either is loading, so the line is not drawn from the goal alone and
+  // then jumps. A failed or paused (offline) request does not hold it.
+  const goalsLoading = goals.isLoading || balances.isLoading;
+
+  const calorieGoals = useMemo(() => {
+    if (goalsLoading) return [];
+    const goalsByDay = goals.data ?? {};
+    const balanceByDay = new Map(
+      (balances.data?.days ?? []).map((row) => [row.date, row])
+    );
+    const resolvedGoals: (number | null)[] = [];
+    for (let dayOffset = 0; dayOffset < days; dayOffset++) {
+      const day = addDays(today, -(days - 1 - dayOffset));
+      // Eaten + remaining is the day's budget with what the calorie settings add back
+      // (burned calories in Dynamic Goal), the same sum the Dashboard ring shows.
+      const balance = balanceByDay.get(day);
+      if (balance) {
+        resolvedGoals.push(balance.eaten + balance.remaining);
+        continue;
+      }
+      // No row: the request failed, or the server predates the range endpoint.
+      const dailyGoals = goalsByDay[day];
+      resolvedGoals.push(dailyGoals ? dailyGoals.calories : null);
+    }
+    return resolvedGoals;
+  }, [goalsLoading, goals.data, balances.data, days, today]);
 
   const refetch = useCallback(async () => {
-    await Promise.all([refetchData(), refetchGoals()]);
-  }, [refetchData, refetchGoals]);
+    await Promise.all([refetchData(), refetchGoals(), refetchBalances()]);
+  }, [refetchData, refetchGoals, refetchBalances]);
 
   const result: CaloriesRangeResult = data ?? {
     caloriesData: [],
@@ -105,7 +138,7 @@ export function useCaloriesRange({
 
   return {
     ...result,
-    calorieGoals: calorieGoals ?? [],
+    calorieGoals,
     isLoading,
     isError,
     refetch,
