@@ -732,6 +732,18 @@ async function setCalorieLink(
       );
     }
 
+    // Two synced runs are only suggested on the same day, so the write
+    // enforces it for every caller (a link moves calories between days).
+    if (
+      anchorSynced &&
+      syncedRows.some((row) => row.entry_date !== workout[0]!.entry_date)
+    ) {
+      throw new CalorieLinkError(
+        'Both synced workouts must be on the same day.',
+        400
+      );
+    }
+
     // Hevy stays on the workout side; a daily aggregate is not a session.
     if (
       syncedRows.some(
