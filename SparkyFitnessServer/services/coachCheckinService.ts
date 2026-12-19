@@ -173,6 +173,9 @@ async function signalOptions(
       on('nutrition') ||
       hasSignal('calorie_goal_hit_streak_days') ||
       hasSignal('protein_goal_hit_streak_days'),
+    includeSteps: hasSignal('steps_pct_of_goal'),
+    includeMoodTrend: hasSignal('mood_pct_of_avg'),
+    includeSymptoms: hasSignal('symptom_days_last_7'),
     includeCycle: isFeatureEnabledAnywhere('cycle', {
       choices: null,
       cycleEnabled: cycle?.enabled ?? null,
