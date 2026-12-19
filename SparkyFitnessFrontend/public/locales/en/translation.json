@@ -4417,6 +4417,7 @@
         "requiredGain": "To reach {{goal}} by {{date}}: gain {{pace}} {{unit}} a week (about {{energy}} {{energyUnit}} a day over maintenance).",
         "setting": "Your {{mode}} setting: about {{pace}} {{unit}} a week, reaching {{goal}} around {{date}}.",
         "settingNoReach": "Your {{mode}} setting does not move you toward this goal.",
+        "settingTooSlow": "Your {{mode}} setting moves toward this goal, but too slowly to reach it within two years.",
         "noSetting": "Once there is a maintenance estimate and a calorie goal, this compares them with your date.",
         "onCourse": "Your calorie goal is on course for this date.",
         "onPath": "You are on the planned path.",

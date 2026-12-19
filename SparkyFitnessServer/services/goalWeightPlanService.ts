@@ -56,15 +56,22 @@ async function getGoalWeightPlan(
   };
   if (goal.targetWeightKg === null) return empty;
 
+  const windowStart = addDays(today, -TREND_LOOKBACK_DAYS);
   const readings = await reportRepository.getBodyWeightReadings(
     userId,
-    addDays(today, -TREND_LOOKBACK_DAYS),
+    windowStart,
     today
   );
   const daily = computeDailyWeightTrend(
     readings
       .filter((r) => compareDays(r.date, today) <= 0)
-      .map((r) => ({ date: r.date, weight: r.weightKg }))
+      // The query also returns the nearest weigh-in before the window. It seeds
+      // the trend, but is placed at the window start so an old or odd date
+      // cannot stretch the trend to one point for every day since.
+      .map((r) => ({
+        date: compareDays(r.date, windowStart) < 0 ? windowStart : r.date,
+        weight: r.weightKg,
+      }))
   );
   const last = daily[daily.length - 1];
   if (!last) return empty;

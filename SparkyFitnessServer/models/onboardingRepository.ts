@@ -184,6 +184,8 @@ function toStoredGoalWeight(row: GoalWeightRow | undefined): StoredGoalWeight {
   };
 }
 
+/**
+ * Reads the user's goal weight, target date and the day they were last set.
  * @param userId - The UUID of the user.
  */
 async function getGoalWeight(userId: string): Promise<StoredGoalWeight> {
