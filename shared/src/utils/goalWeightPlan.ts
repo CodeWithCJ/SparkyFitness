@@ -1,6 +1,7 @@
 import { ENERGY_DENSITY_KCAL_PER_KG } from '../constants/calorieConstants.ts';
 import {
   getGoalModeAdjustment,
+  MAX_GOAL_MODE_WEEKLY_CHANGE_KG,
   weeklyChangeSafetyZone,
   type WeeklyChangeSafetyZone,
 } from './calorieCalculations.ts';
@@ -118,10 +119,7 @@ function reachDate(
   remainingKg: number,
   kgPerWeek: number
 ): string | null {
-  if (
-    Math.abs(kgPerWeek) < GOAL_WEIGHT_STEADY_KG_PER_WEEK ||
-    Math.sign(kgPerWeek) !== Math.sign(remainingKg)
-  ) {
+  if (kgPerWeek === 0 || Math.sign(kgPerWeek) !== Math.sign(remainingKg)) {
     return null;
   }
   const days = Math.ceil((remainingKg / kgPerWeek) * 7);
@@ -202,7 +200,6 @@ export function buildGoalWeightPlan(
       ? null
       : round10(maintenanceKcal + requiredDailyKcal);
   const belowFloor =
-    !isGain &&
     suggestedCalories !== null &&
     floorKcal !== null &&
     suggestedCalories < floorKcal;
@@ -213,8 +210,11 @@ export function buildGoalWeightPlan(
     const fastest =
       ((floorKcal - maintenanceKcal) * 7) / ENERGY_DENSITY_KCAL_PER_KG;
     if (fastest < 0) {
-      fastestKgPerWeek = round2(fastest);
-      earliestDate = reachDate(today, remainingKg, fastest);
+      // The apps clamp the offered pace to the weekly limit, so the date
+      // is worked out from that same pace.
+      const limited = Math.max(fastest, -MAX_GOAL_MODE_WEEKLY_CHANGE_KG);
+      fastestKgPerWeek = round2(limited);
+      earliestDate = reachDate(today, remainingKg, limited);
     }
   }
 
@@ -236,8 +236,12 @@ export function buildGoalWeightPlan(
   if (settingKgPerWeek === null) {
     status = 'no_setting';
   } else if (
-    Math.abs(settingKgPerWeek) < GOAL_WEIGHT_STEADY_KG_PER_WEEK ||
-    Math.sign(settingKgPerWeek) !== Math.sign(requiredKgPerWeek)
+    settingKgPerWeek === 0 ||
+    Math.sign(settingKgPerWeek) !== Math.sign(requiredKgPerWeek) ||
+    // A small pace only counts as steady when the goal needs a real pace; a
+    // slow goal can be met by an equally small pace.
+    (Math.abs(settingKgPerWeek) < GOAL_WEIGHT_STEADY_KG_PER_WEEK &&
+      Math.abs(requiredKgPerWeek) >= GOAL_WEIGHT_STEADY_KG_PER_WEEK)
   ) {
     status = 'wrong_direction';
   } else {

@@ -126,6 +126,43 @@ describe('buildGoalWeightPlan', () => {
     expect(plan.status).toBe('on_course');
   });
 
+  it('checks the floor for a gain goal against a custom floor above maintenance', () => {
+    const plan = buildGoalWeightPlan({
+      ...base,
+      goalKg: 80.4,
+      settingKgPerWeek: 0.1,
+      maintenanceKcal: 2000,
+      floorKcal: 2500,
+    });
+    expect(plan.requiredKgPerWeek).toBe(0.1);
+    expect(plan.suggestedCalories).toBe(2090);
+    expect(plan.belowFloor).toBe(true);
+    expect(plan.earliestDate).toBeNull();
+  });
+
+  it('limits the fastest pace and its date to the weekly limit', () => {
+    // The floor alone would allow -2.33 kg/week; the apps clamp to -2.
+    const plan = buildGoalWeightPlan({
+      ...base,
+      goalKg: 70,
+      maintenanceKcal: 4000,
+      floorKcal: 2000,
+    });
+    expect(plan.belowFloor).toBe(true);
+    expect(plan.fastestKgPerWeek).toBe(-2);
+    expect(plan.earliestDate).toBe('2027-02-05');
+  });
+
+  it('lets a small pace meet a slow goal', () => {
+    const plan = buildGoalWeightPlan({
+      ...base,
+      goalKg: 79,
+      targetDate: '2027-12-17',
+      settingKgPerWeek: -0.02,
+    });
+    expect(plan.requiredKgPerWeek).toBe(-0.02);
+    expect(plan.status).toBe('on_course');
+  });
   it('says the date passed without moving it', () => {
     const plan = buildGoalWeightPlan({ ...base, today: '2027-02-01' });
     expect(plan.status).toBe('date_passed');
