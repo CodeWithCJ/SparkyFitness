@@ -12,10 +12,11 @@
 -- unlink and delete without clearing the role, so on a row that holds a role
 -- (only a link between two synced workouts made by the new server) the old
 -- server's unlink, delete or provider cleanup fails while old and new servers
--- run together. Upgrade this release without overlap (Helm:
--- `server.strategy.type: Recreate`, or scale to one replica first), and do not
--- roll back to an older server once such a link has been saved without first
--- clearing it:
+-- run together. Upgrade this release without overlap: set Helm
+-- `server.strategy.type: Recreate` for this release (scaling to one replica is
+-- not enough, the chart may still roll), or stop every old server and
+-- background job before the new server serves requests. Do not roll back to
+-- an older server once such a link has been saved without first clearing it:
 --   UPDATE public.exercise_entries
 --      SET calorie_link_role = NULL, calorie_link_id = NULL,
 --          calorie_link_resolution = NULL, calories_applied = NULL
