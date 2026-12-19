@@ -13,7 +13,6 @@ vi.mock('../services/blsBulkImportService.js', () => ({
   getBlsImportStatus: vi.fn(),
   getBlsCatalogStatus: vi.fn(),
   deleteBlsCatalog: vi.fn(),
-  setBlsCatalogVisibility: vi.fn(),
   OFFICIAL_BLS_ARCHIVE_URL:
     'https://blsdb.de/assets/uploads/BLS_4_0_2025_DE.zip',
 }));
@@ -49,7 +48,6 @@ import {
   getBlsImportStatus,
   getBlsCatalogStatus,
   deleteBlsCatalog,
-  setBlsCatalogVisibility,
   OFFICIAL_BLS_ARCHIVE_URL,
 } from '../services/blsBulkImportService.js';
 import foodIntegrationRoutes from '../routes/foodIntegrationRoutes.js';
@@ -103,7 +101,6 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
         catalog: {
           version: '4.0 (2025)',
           foodCount: 7141,
-          isActive: true,
           importedAt: '2026-12-19T10:00:00.000Z',
           displayName: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
         },
@@ -115,7 +112,6 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       expect(res.body.catalog).toEqual({
         version: '4.0 (2025)',
         foodCount: 7141,
-        isActive: true,
         importedAt: '2026-12-19T10:00:00.000Z',
         displayName: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
       });
@@ -243,79 +239,12 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
     });
   });
 
-  describe('PUT /api/foods/bls/visibility', () => {
-    it('hides the catalog', async () => {
-      vi.mocked(setBlsCatalogVisibility).mockResolvedValueOnce({
-        active: false,
-      });
-
-      const res = await request(app)
-        .put('/api/foods/bls/visibility')
-        .send({ active: false });
-
-      expect(res.statusCode).toBe(200);
-      expect(res.body.active).toBe(false);
-      expect(setBlsCatalogVisibility).toHaveBeenCalledWith(
-        false,
-        'test-user-id'
-      );
-    });
-
-    it('shows the catalog', async () => {
-      vi.mocked(setBlsCatalogVisibility).mockResolvedValueOnce({
-        active: true,
-      });
-
-      const res = await request(app)
-        .put('/api/foods/bls/visibility')
-        .send({ active: true });
-
-      expect(res.statusCode).toBe(200);
-      expect(setBlsCatalogVisibility).toHaveBeenCalledWith(
-        true,
-        'test-user-id'
-      );
-    });
-
-    it('returns 409 while an import holds the catalog lock', async () => {
-      vi.mocked(setBlsCatalogVisibility).mockResolvedValueOnce({ busy: true });
-
-      const res = await request(app)
-        .put('/api/foods/bls/visibility')
-        .send({ active: false });
-
-      expect(res.statusCode).toBe(409);
-      expect(res.body.error).toMatch(/import is currently running/);
-    });
-
-    it('returns 409 when showing is requested with no catalog imported', async () => {
-      vi.mocked(setBlsCatalogVisibility).mockResolvedValueOnce({
-        noCatalog: true,
-      });
-
-      const res = await request(app)
-        .put('/api/foods/bls/visibility')
-        .send({ active: true });
-
-      expect(res.statusCode).toBe(409);
-      expect(res.body.error).toMatch(/No BLS catalog is imported/);
-    });
-
-    it('returns 400 for an invalid body', async () => {
-      const res = await request(app).put('/api/foods/bls/visibility').send({});
-
-      expect(res.statusCode).toBe(400);
-      expect(res.body.error).toBe('Invalid request body');
-      expect(setBlsCatalogVisibility).not.toHaveBeenCalled();
-    });
-  });
-
   describe('non-admin access', () => {
     beforeEach(() => {
       authState.isAdmin = false;
     });
 
-    it('refuses all four /api/foods/bls/* routes with 403', async () => {
+    it('refuses all three /api/foods/bls/* routes with 403', async () => {
       const getStatus = await request(app).get('/api/foods/bls/status');
       expect(getStatus.statusCode).toBe(403);
 
@@ -327,15 +256,9 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       const deleteCatalog = await request(app).delete('/api/foods/bls');
       expect(deleteCatalog.statusCode).toBe(403);
 
-      const putVisibility = await request(app)
-        .put('/api/foods/bls/visibility')
-        .send({ active: true });
-      expect(putVisibility.statusCode).toBe(403);
-
       expect(getBlsCatalogStatus).not.toHaveBeenCalled();
       expect(startBlsImport).not.toHaveBeenCalled();
       expect(deleteBlsCatalog).not.toHaveBeenCalled();
-      expect(setBlsCatalogVisibility).not.toHaveBeenCalled();
     });
   });
 });

@@ -38,7 +38,6 @@ import {
   cnfBulkImportRequestSchema,
   livsmedelsverketBulkImportRequestSchema,
   blsBulkImportRequestSchema,
-  blsCatalogVisibilitySchema,
 } from '@workspace/shared';
 import {
   getLivsmedelsverketImportStatus,
@@ -50,7 +49,6 @@ import {
   getBlsImportStatus,
   getBlsCatalogStatus,
   deleteBlsCatalog,
-  setBlsCatalogVisibility,
   OFFICIAL_BLS_ARCHIVE_URL,
 } from '../services/blsBulkImportService.js';
 
@@ -1418,66 +1416,6 @@ router.delete('/bls', authenticate, isAdmin, async (req, res, next) => {
     res.json({
       message: `Deleted the BLS catalog (${result.deletedCount} foods).`,
       ...result,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-/**
- * @swagger
- * /foods/bls/visibility:
- *   put:
- *     summary: Hide or show the BLS catalog as a food source
- *     tags: [External Integrations]
- *     security:
- *       - cookieAuth: []
- *       - apiKeyAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               active:
- *                 type: boolean
- *     responses:
- *       200:
- *         description: Visibility updated
- *       400:
- *         description: Invalid request body
- *       409:
- *         description: A BLS import is currently running, or showing was requested while no catalog is imported
- */
-router.put('/bls/visibility', authenticate, isAdmin, async (req, res, next) => {
-  try {
-    const validation = blsCatalogVisibilitySchema.safeParse(req.body);
-    if (!validation.success) {
-      return res.status(400).json({
-        error: 'Invalid request body',
-        details: validation.error.issues,
-      });
-    }
-    const result = await setBlsCatalogVisibility(
-      validation.data.active,
-      req.userId
-    );
-    if ('busy' in result) {
-      return res.status(409).json({
-        error: 'A BLS import is currently running. Try again when it finishes.',
-      });
-    }
-    if ('noCatalog' in result) {
-      return res.status(409).json({
-        error: 'No BLS catalog is imported yet. Run the import first.',
-      });
-    }
-    res.json({
-      message: validation.data.active
-        ? 'BLS catalog is visible as a food source.'
-        : 'BLS catalog is hidden.',
-      active: validation.data.active,
     });
   } catch (error) {
     next(error);

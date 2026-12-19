@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS system.food_catalog_sources (
   languages TEXT[] NOT NULL DEFAULT '{}',
   nutrient_dictionary JSONB NOT NULL DEFAULT '{}'::jsonb,
   column_mapping JSONB NOT NULL DEFAULT '{}'::jsonb,
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   release_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

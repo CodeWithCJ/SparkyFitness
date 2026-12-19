@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
-import { Switch } from '@/components/ui/switch';
 import {
   Select,
   SelectContent,
@@ -23,7 +22,6 @@ import {
   useBlsStatusQuery,
   useBlsBulkImportMutation,
   useDeleteBlsCatalogMutation,
-  useSetBlsVisibilityMutation,
 } from '@/hooks/Foods/useBls';
 import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
 import {
@@ -50,8 +48,6 @@ export function BlsBulkImportDialog({
     useBlsBulkImportMutation();
   const { mutate: deleteCatalog, isPending: isDeletingCatalog } =
     useDeleteBlsCatalogMutation();
-  const { mutate: setVisibility, isPending: isSettingVisibility } =
-    useSetBlsVisibilityMutation();
 
   const [sourceType, setSourceType] = useState<'official' | 'upload'>(
     'official'
@@ -233,23 +229,6 @@ export function BlsBulkImportDialog({
                     'No BLS release has been imported on this instance yet.'
                   )}
                 </p>
-              )}
-
-              {catalog && (
-                <div className="flex items-center justify-between rounded-md border p-3">
-                  <Label
-                    htmlFor="bls-visibility"
-                    className="text-sm font-medium cursor-pointer"
-                  >
-                    {t('settings.bls.showInSearch', 'Show BLS in food search')}
-                  </Label>
-                  <Switch
-                    id="bls-visibility"
-                    checked={catalog.isActive}
-                    disabled={isSettingVisibility}
-                    onCheckedChange={(checked) => setVisibility(checked)}
-                  />
-                </div>
               )}
 
               {/* Data Source Selection */}

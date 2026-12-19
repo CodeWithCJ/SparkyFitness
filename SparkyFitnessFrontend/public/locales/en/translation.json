@@ -2637,7 +2637,6 @@
       "catalogSummary": "Version {{version}} · {{foodCount}} foods",
       "importedAt": "Imported {{date}}",
       "noCatalog": "No BLS release has been imported on this instance yet.",
-      "showInSearch": "Show BLS in food search",
       "sourceLabel": "Source",
       "officialSource": "Download from official source (Default)",
       "uploadZip": "Upload local ZIP archive",
@@ -2649,8 +2648,7 @@
       "confirmDeleteTitle": "Delete the BLS catalog?",
       "confirmDeleteDesc": "This removes the imported BLS release from this instance. Foods already logged in diaries are kept as snapshots.",
       "importFailedToStart": "Import failed to start.",
-      "deleteFailed": "Failed to delete the catalog.",
-      "visibilityUpdateFailed": "Failed to update catalog visibility."
+      "deleteFailed": "Failed to delete the catalog."
     },
     "livsmedelsverket": {
       "dialogTitle": "Swedish Food Agency (Livsmedelsverket) Bulk Import",
@@ -10445,8 +10443,7 @@
       "importError": "Import Error",
       "blsCatalogDeleted": "BLS Catalog Deleted",
       "catalogRemovedSuccessfully": "The BLS catalog was removed from this instance.",
-      "deletionError": "Deletion Error",
-      "visibilityError": "Visibility Error"
+      "deletionError": "Deletion Error"
     },
     "useCustomNutrients": {
       "failedToAddCustomNutrient": "Failed to add custom nutrient.",

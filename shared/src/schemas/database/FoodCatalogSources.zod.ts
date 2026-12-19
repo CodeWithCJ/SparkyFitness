@@ -9,7 +9,6 @@ export const foodCatalogSourcesSchema = z.object({
   languages: z.array(z.string()),
   nutrient_dictionary: z.record(z.string(), z.unknown()),
   column_mapping: z.record(z.string(), z.unknown()),
-  is_active: z.boolean(),
   release_meta: z.record(z.string(), z.unknown()),
   created_at: z.date(),
   updated_at: z.date(),

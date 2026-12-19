@@ -320,7 +320,7 @@ export function createCatalogAdapter(
       return withSystemClient(async (client) => {
         // One JOINed statement reads the live source and its candidate items
         // in a single snapshot, so a release switch cannot commit between
-        // the two reads. Null when the source is missing, hidden or has no
+        // the two reads. Null when the source is missing or has no
         // live release. Rows come pre-ordered by relevance in SQL (see
         // searchCatalogWithSource). The first `rankWindow` rows are re-ranked
         // in JS; rows past it (only fetched for deep pages) follow in SQL

@@ -42,7 +42,6 @@ import {
   getBlsImportStatus,
   getBlsCatalogStatus,
   deleteBlsCatalog,
-  setBlsCatalogVisibility,
 } from '../services/blsBulkImportService.js';
 
 // --- Fixtures ---------------------------------------------------------------
@@ -423,9 +422,8 @@ describe('blsBulkImportService', () => {
       expect(sql).not.toMatch(/meal_foods/);
     }
 
-    // The source row carries the import contract metadata. The final upsert
-    // inserts is_active TRUE but never updates it on conflict (FIX: a
-    // re-import preserves the admin's visibility switch).
+    // The source row carries the import contract metadata and holds no
+    // visibility flag of its own (the provider row is the only switch).
     const sourceUpserts = callsContaining(
       mockQuery,
       'INSERT INTO system.food_catalog_sources'
@@ -433,7 +431,7 @@ describe('blsBulkImportService', () => {
     const finalUpsert = sourceUpserts[sourceUpserts.length - 1] as QueryCall;
     const finalUpsertSql = String(finalUpsert[0]);
     expect(finalUpsertSql).toContain('ON CONFLICT (source_key) DO UPDATE');
-    expect(finalUpsertSql).not.toContain('is_active = EXCLUDED.is_active');
+    expect(finalUpsertSql).not.toContain('is_active');
     const upsertValues = finalUpsert[1] as unknown[];
     expect(upsertValues[0]).toBe('bls');
     expect(upsertValues[1]).toBe(
@@ -576,7 +574,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: {},
     };
     const zip = await buildBlsZip(THREE_FOODS, 'BLS_4_1_Daten_2026_DE.xlsx');
@@ -632,7 +629,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: {},
     };
     const zip = await buildBlsZip(THREE_FOODS);
@@ -671,7 +667,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: {},
     };
     // The batch delete reports how many rows actually existed: 2 of the 3
@@ -720,7 +715,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: {},
     };
     const zip = await buildBlsZip(THREE_FOODS);
@@ -753,7 +747,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: false,
       release_meta: {},
     };
     const zip = await buildBlsZip(THREE_FOODS);
@@ -901,51 +894,11 @@ describe('blsBulkImportService', () => {
     });
     await deleteBlsCatalog('user-1');
     expect(mockClient.release).toHaveBeenCalledWith(true);
-
-    mockClient.release.mockClear();
-    await setBlsCatalogVisibility(false, 'user-1');
-    expect(mockClient.release).toHaveBeenCalledWith(true);
   });
 
   it('returns the connection to the pool after a clean unlock', async () => {
-    await setBlsCatalogVisibility(false, 'user-1');
+    await deleteBlsCatalog('user-1');
     expect(mockClient.release).toHaveBeenCalledWith(false);
-  });
-
-  it('refuses to show the catalog when no release is imported', async () => {
-    existingSourceRow = null;
-    expect(await setBlsCatalogVisibility(true, 'user-1')).toEqual({
-      noCatalog: true,
-    });
-    const providerCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('UPDATE public.external_data_providers')
-    );
-    expect(providerCall).toBeUndefined();
-    // The lock is still released.
-    const unlockCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('pg_advisory_unlock')
-    );
-    expect(unlockCall).toBeDefined();
-  });
-
-  it('shows the catalog when a release is imported', async () => {
-    existingSourceRow = {
-      source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
-      version: '4.0 (2025)',
-      languages: ['de', 'en'],
-      nutrient_dictionary: {},
-      column_mapping: {},
-      is_active: false,
-      release_meta: {},
-    };
-    expect(await setBlsCatalogVisibility(true, 'user-1')).toEqual({
-      active: true,
-    });
-    const providerCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('UPDATE public.external_data_providers')
-    );
-    expect(providerCall![1] as unknown[]).toEqual([true, 'bls']);
   });
 
   it('deactivates the seeded provider row when the catalog is deleted', async () => {
@@ -956,7 +909,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: {},
     };
     const result = await deleteBlsCatalog('user-1');
@@ -1140,7 +1092,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: {},
     };
     const zip = await buildBlsZip(THREE_FOODS, 'BLS_4_1_Daten_2026_DE.xlsx');
@@ -1177,8 +1128,9 @@ describe('blsBulkImportService', () => {
     expect(pruneCall![1] as unknown[]).toEqual(['bls', ['4.0 (2025)']]);
   });
 
-  it('keeps a hidden source hidden across a re-import while the new release goes live', async () => {
-    // The admin hid the source; a previous release is live.
+  it('leaves the provider toggle alone when a re-import puts a new release live', async () => {
+    // A previous release is live; the admin may have switched the provider
+    // card off, and a re-import must not switch it back on.
     existingSourceRow = {
       source_key: 'bls',
       display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
@@ -1186,7 +1138,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: false,
       release_meta: {},
     };
     const zip = await buildBlsZip(THREE_FOODS, 'BLS_4_1_Daten_2026_DE.xlsx');
@@ -1194,17 +1145,15 @@ describe('blsBulkImportService', () => {
     const status = await started!.done;
     expect(status.status).toBe('completed');
 
-    // The final release switch updates the version (the new release goes
-    // live) but its ON CONFLICT update never writes is_active, so the hidden
-    // source stays hidden.
+    // The final release switch puts the new version live...
     const sourceUpserts = callsContaining(
       mockQuery,
       'INSERT INTO system.food_catalog_sources'
     );
     const finalUpsert = sourceUpserts[sourceUpserts.length - 1] as QueryCall;
-    const sql = String(finalUpsert[0]);
-    expect(sql).toContain('ON CONFLICT (source_key) DO UPDATE');
-    expect(sql).not.toContain('is_active = EXCLUDED.is_active');
+    expect(String(finalUpsert[0])).toContain(
+      'ON CONFLICT (source_key) DO UPDATE'
+    );
     expect((finalUpsert[1] as unknown[])[2]).toBe('4.1 (2026)');
     const switchDelete = mockQuery.mock.calls.find((call) =>
       String(call[0]).includes('release_version <> $2')
@@ -1213,17 +1162,18 @@ describe('blsBulkImportService', () => {
       'bls',
       '4.1 (2026)',
     ]);
-    // No statement of the import flips is_active.
+    // ...and no statement of the import touches the provider row.
     for (const call of mockQuery.mock.calls) {
+      expect(String(call[0])).not.toContain('external_data_providers');
       expect(String(call[0])).not.toContain('SET is_active');
     }
   });
 
-  it('enables the source and the seeded provider row on the first live release', async () => {
+  it('enables the seeded provider row on the first live release', async () => {
     // Fresh catalog: no source row yet, so this import puts the first
     // release live. BLS ships disabled (the migration seeds the provider
     // row with is_active FALSE), so the first completed import must enable
-    // both switches inside the switch transaction.
+    // it inside the switch transaction.
     existingSourceRow = null;
     const zip = await buildBlsZip(THREE_FOODS);
     const started = await startBlsImport('user-1', { zip });
@@ -1236,14 +1186,6 @@ describe('blsBulkImportService', () => {
     expect(beginIndex).toBeGreaterThanOrEqual(0);
     expect(commitIndex).toBeGreaterThan(beginIndex);
 
-    const sourceEnable = mockQuery.mock.calls.find(
-      (call) =>
-        String(call[0]).includes('UPDATE system.food_catalog_sources') &&
-        String(call[0]).includes('SET is_active')
-    );
-    expect(sourceEnable).toBeDefined();
-    expect((sourceEnable![1] as unknown[]).slice(0, 2)).toEqual(['bls', true]);
-
     const providerEnable = mockQuery.mock.calls.find((call) =>
       String(call[0]).includes('UPDATE public.external_data_providers')
     );
@@ -1251,12 +1193,10 @@ describe('blsBulkImportService', () => {
     expect(String(providerEnable![0])).toContain('SET is_active = TRUE');
     expect(providerEnable![1]).toEqual(['bls']);
 
-    // Both activations happen inside the release-switch transaction.
-    for (const call of [sourceEnable!, providerEnable!]) {
-      const index = allSql.indexOf(String(call[0]));
-      expect(index).toBeGreaterThan(beginIndex);
-      expect(index).toBeLessThan(commitIndex);
-    }
+    // The activation happens inside the release-switch transaction.
+    const index = allSql.indexOf(String(providerEnable![0]));
+    expect(index).toBeGreaterThan(beginIndex);
+    expect(index).toBeLessThan(commitIndex);
   });
 
   it('reads the import status through the shared lock scope', async () => {
@@ -1290,14 +1230,12 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: { importedAt: '2026-12-19T10:00:00.000Z', foodCount: 42 },
     };
     const status = await getBlsCatalogStatus('user-1');
     expect(status.catalog).toEqual({
       version: '4.0 (2025)',
       foodCount: 42,
-      isActive: true,
       importedAt: '2026-12-19T10:00:00.000Z',
       displayName: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
     });
@@ -1317,7 +1255,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: {},
     };
     const result = await deleteBlsCatalog('user-1');
@@ -1355,7 +1292,6 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      is_active: true,
       release_meta: {},
     };
     const result = await deleteBlsCatalog('user-1');
@@ -1370,47 +1306,5 @@ describe('blsBulkImportService', () => {
       String(call[0]).includes('pg_advisory_unlock')
     );
     expect(unlockCall).toBeUndefined();
-  });
-
-  it('sets the catalog visibility on both the source row and the public provider row', async () => {
-    const result = await setBlsCatalogVisibility(false, 'user-1');
-    expect(result).toEqual({ active: false });
-    const lockCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('pg_try_advisory_lock')
-    );
-    expect((lockCall![1] as unknown[])[0]).toBe(
-      'bulk-import:bls:shared-catalog'
-    );
-    // The adapter checks the source row...
-    const updateCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('UPDATE system.food_catalog_sources')
-    );
-    expect(updateCall).toBeDefined();
-    expect((updateCall![1] as unknown[]).slice(0, 2)).toEqual(['bls', false]);
-    // ...and the seeded public provider row drives the web provider dropdown.
-    const providerCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('UPDATE public.external_data_providers')
-    );
-    expect(providerCall).toBeDefined();
-    expect(providerCall![1] as unknown[]).toEqual([false, 'bls']);
-    const unlockCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('pg_advisory_unlock')
-    );
-    expect(unlockCall).toBeDefined();
-  });
-
-  it('reports busy and changes nothing on visibility while an import holds the lock', async () => {
-    lockGranted = false;
-    const result = await setBlsCatalogVisibility(true, 'user-1');
-    expect(result).toEqual({ busy: true });
-    const updateCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('UPDATE system.food_catalog_sources')
-    );
-    expect(updateCall).toBeUndefined();
-    const providerCall = mockQuery.mock.calls.find((call) =>
-      String(call[0]).includes('UPDATE public.external_data_providers')
-    );
-    expect(providerCall).toBeUndefined();
-    expect(mockClient.release).toHaveBeenCalled();
   });
 });

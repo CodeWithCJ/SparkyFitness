@@ -15,13 +15,6 @@ export const blsBulkImportRequestSchema = z.object({
 
 export type BlsBulkImportRequest = z.infer<typeof blsBulkImportRequestSchema>;
 
-/** Owner-only switch that hides or shows the BLS catalog as a food source. */
-export const blsCatalogVisibilitySchema = z.object({
-  active: z.boolean(),
-});
-
-export type BlsCatalogVisibility = z.infer<typeof blsCatalogVisibilitySchema>;
-
 /**
  * The progress of the running or latest BLS import, kept in system.bulk_imports
  * (services/bulkImports.ts) so any instance answers it. Same shape as
@@ -46,7 +39,6 @@ export type BlsBulkImportStatus = z.infer<typeof blsBulkImportStatusSchema>;
 export const blsCatalogSummarySchema = z.object({
   version: z.string(),
   foodCount: z.number(),
-  isActive: z.boolean(),
   importedAt: z.string().datetime().optional(),
   displayName: z.string(),
 });
@@ -96,14 +88,4 @@ export const blsCatalogDeleteResponseSchema = z.object({
 
 export type BlsCatalogDeleteResponse = z.infer<
   typeof blsCatalogDeleteResponseSchema
->;
-
-/** The PUT /foods/bls/visibility answer. */
-export const blsCatalogVisibilityResponseSchema = z.object({
-  message: z.string(),
-  active: z.boolean(),
-});
-
-export type BlsCatalogVisibilityResponse = z.infer<
-  typeof blsCatalogVisibilityResponseSchema
 >;

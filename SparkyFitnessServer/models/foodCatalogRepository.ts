@@ -26,7 +26,6 @@ export type FoodCatalogSourceRow = {
   languages: string[];
   nutrient_dictionary: unknown;
   column_mapping: unknown;
-  is_active: boolean;
   release_meta: unknown;
   created_at: Date;
   updated_at: Date;
@@ -44,11 +43,7 @@ export type FoodCatalogItemRow = {
   group_code: string | null;
 };
 
-/**
- * The release fields an import writes. `is_active` is deliberately absent:
- * a re-import must never flip the visibility switch an admin set (see
- * upsertCatalogRelease).
- */
+/** The release fields an import writes (see upsertCatalogRelease). */
 export type CatalogReleasePatch = {
   displayName: string;
   version: string | null;
@@ -69,7 +64,7 @@ export type CatalogItemInput = {
 };
 
 const SOURCE_COLUMNS = `source_key, display_name, version, languages,
-  nutrient_dictionary, column_mapping, is_active, release_meta,
+  nutrient_dictionary, column_mapping, release_meta,
   created_at, updated_at`;
 
 /** Escapes the ILIKE wildcards and the escape character itself. */
@@ -106,10 +101,11 @@ export async function countCatalogItems(
  * One JOINed read of the live release: the source row and its items come
  * from a single SQL statement, so a release switch cannot commit between
  * the source read and the item read (one statement = one snapshot). The
- * join condition `i.release_version = s.version` plus the `s.is_active`
- * / `s.version IS NOT NULL` filters replace a separate loadActiveSource
- * check. Returns null when the source is missing, hidden or has no live
- * release.
+ * join condition `i.release_version = s.version` plus the
+ * `s.version IS NOT NULL` filter replace a separate loadActiveSource check.
+ * Whether BLS is offered at all is the provider row's `is_active` (the
+ * provider card toggle), as for every other provider. Returns null when the
+ * source is missing or has no live release.
  */
 
 type JoinedCatalogRow = {
@@ -119,7 +115,6 @@ type JoinedCatalogRow = {
   s_languages: string[];
   s_nutrient_dictionary: unknown;
   s_column_mapping: unknown;
-  s_is_active: boolean;
   s_release_meta: unknown;
   s_created_at: Date;
   s_updated_at: Date;
@@ -137,7 +132,7 @@ type JoinedCatalogRow = {
 const JOINED_SOURCE_COLUMNS = `s.source_key AS s_source_key,
   s.display_name AS s_display_name, s.version AS s_version,
   s.languages AS s_languages, s.nutrient_dictionary AS s_nutrient_dictionary,
-  s.column_mapping AS s_column_mapping, s.is_active AS s_is_active,
+  s.column_mapping AS s_column_mapping,
   s.release_meta AS s_release_meta, s.created_at AS s_created_at,
   s.updated_at AS s_updated_at`;
 
@@ -150,7 +145,7 @@ const JOINED_ITEM_COLUMNS = `i.source_key AS i_source_key,
 const JOINED_FROM = `FROM system.food_catalog_sources s
   JOIN system.food_catalog_items i
     ON i.source_key = s.source_key AND i.release_version = s.version
-  WHERE s.source_key = $1 AND s.is_active = TRUE AND s.version IS NOT NULL`;
+  WHERE s.source_key = $1 AND s.version IS NOT NULL`;
 
 function joinedSource(row: JoinedCatalogRow): FoodCatalogSourceRow {
   return {
@@ -160,7 +155,6 @@ function joinedSource(row: JoinedCatalogRow): FoodCatalogSourceRow {
     languages: row.s_languages,
     nutrient_dictionary: row.s_nutrient_dictionary,
     column_mapping: row.s_column_mapping,
-    is_active: row.s_is_active,
     release_meta: row.s_release_meta,
     created_at: row.s_created_at,
     updated_at: row.s_updated_at,
@@ -266,10 +260,7 @@ export async function getCatalogEntryWithSource(
 }
 
 /**
- * Inserts the source row (active by default) or updates the release fields of
- * the existing one. The ON CONFLICT update sets ONLY the release fields —
- * never `is_active` — so re-importing a release preserves a hidden source:
- * the admin's visibility switch survives every import.
+ * Inserts the source row or updates the release fields of the existing one.
  */
 export async function upsertCatalogRelease(
   client: PoolClient,
@@ -279,8 +270,8 @@ export async function upsertCatalogRelease(
   await client.query(
     `INSERT INTO system.food_catalog_sources
        (source_key, display_name, version, languages, nutrient_dictionary,
-        column_mapping, is_active, release_meta)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, TRUE, $7::jsonb)
+        column_mapping, release_meta)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb)
      ON CONFLICT (source_key) DO UPDATE SET
        display_name = EXCLUDED.display_name,
        version = EXCLUDED.version,
@@ -427,18 +418,5 @@ export async function deleteCatalogSource(
   await client.query(
     'DELETE FROM system.food_catalog_sources WHERE source_key = $1',
     [sourceKey]
-  );
-}
-
-export async function setCatalogSourceActive(
-  client: PoolClient,
-  sourceKey: string,
-  active: boolean
-): Promise<void> {
-  await client.query(
-    `UPDATE system.food_catalog_sources
-     SET is_active = $2, updated_at = now()
-     WHERE source_key = $1`,
-    [sourceKey, active]
   );
 }

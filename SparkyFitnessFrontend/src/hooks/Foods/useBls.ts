@@ -10,7 +10,6 @@ import {
   fetchBlsStatus,
   triggerBlsBulkImport,
   deleteBlsCatalog,
-  setBlsCatalogVisibility,
   type TriggerBlsBulkImportParams,
 } from '@/api/Foods/bls';
 import { useToast } from '@/hooks/use-toast';
@@ -21,12 +20,12 @@ export const blsKeys = {
   status: ['bls', 'status'] as const,
 };
 
-// The food-search caches a BLS import or visibility change can affect: the
+// The food-search caches a BLS import or delete can affect: the
 // v2 food search reads the catalog through the provider registry, and the
 // local library caches can hold saved copies of catalog foods. (A catalog
 // import never touches diary data, so no dailySummary/foodEntries keys.)
 // The external-providers list also changes: the first import activates the
-// seeded provider row and the visibility switch flips it, and that list feeds
+// seeded provider row and a delete deactivates it, and that list feeds
 // the food-search source dropdown (24h staleTime, so it must be invalidated
 // explicitly or the source stays missing from the dropdown).
 const invalidateFoodSearchCaches = (queryClient: QueryClient) => {
@@ -139,34 +138,6 @@ export function useDeleteBlsCatalogMutation() {
           : t('settings.bls.deleteFailed', 'Failed to delete the catalog.');
       toast({
         title: t('hooks.useBls.deletionError', 'Deletion Error'),
-        description: message,
-        variant: 'destructive',
-      });
-    },
-  });
-}
-
-export function useSetBlsVisibilityMutation() {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const { t } = useTranslation();
-
-  return useMutation({
-    mutationFn: (active: boolean) => setBlsCatalogVisibility(active),
-    onSuccess: () => {
-      invalidateFoodSearchCaches(queryClient);
-      queryClient.invalidateQueries({ queryKey: blsKeys.status });
-    },
-    onError: (error) => {
-      const message =
-        error instanceof Error
-          ? error.message
-          : t(
-              'settings.bls.visibilityUpdateFailed',
-              'Failed to update catalog visibility.'
-            );
-      toast({
-        title: t('hooks.useBls.visibilityError', 'Visibility Error'),
         description: message,
         variant: 'destructive',
       });

@@ -5,8 +5,6 @@ import type {
   BlsBulkImportStartedResponse,
   BlsCatalogDeleteResponse,
   BlsCatalogStatusResponse,
-  BlsCatalogVisibility,
-  BlsCatalogVisibilityResponse,
 } from '@workspace/shared';
 
 export interface TriggerBlsBulkImportParams {
@@ -62,15 +60,5 @@ export async function triggerBlsBulkImport(
 export async function deleteBlsCatalog(): Promise<BlsCatalogDeleteResponse> {
   return apiCall<BlsCatalogDeleteResponse>('/foods/bls', {
     method: 'DELETE',
-  });
-}
-
-export async function setBlsCatalogVisibility(
-  active: boolean
-): Promise<BlsCatalogVisibilityResponse> {
-  const body: BlsCatalogVisibility = { active };
-  return apiCall<BlsCatalogVisibilityResponse>('/foods/bls/visibility', {
-    method: 'PUT',
-    body,
   });
 }

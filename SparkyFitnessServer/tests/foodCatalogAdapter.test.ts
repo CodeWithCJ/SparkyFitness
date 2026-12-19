@@ -65,7 +65,6 @@ function sourceRow(
       fat: 'FAT',
       carbs: 'CHO',
     },
-    is_active: true,
     release_meta: {},
     created_at: new Date('2026-12-18T00:00:00Z'),
     updated_at: new Date('2026-12-18T00:00:00Z'),
@@ -98,9 +97,9 @@ beforeEach(() => {
 });
 
 describe('catalogAdapter search', () => {
-  it('returns an empty result when the source is not live (missing, hidden or without a release)', async () => {
-    // The joined read answers null for all three cases (the SQL filters on
-    // s.is_active = TRUE and s.version IS NOT NULL).
+  it('returns an empty result when the source is not live (missing or without a release)', async () => {
+    // The joined read answers null for both cases (the SQL filters on
+    // s.version IS NOT NULL).
     vi.mocked(searchCatalogWithSource).mockResolvedValue(null);
 
     const result = await adapter.search(ctx('en'), 'hafer', 1, 20);

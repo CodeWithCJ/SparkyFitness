@@ -3,7 +3,6 @@ import {
   fetchBlsStatus,
   triggerBlsBulkImport,
   deleteBlsCatalog,
-  setBlsCatalogVisibility,
 } from '@/api/Foods/bls';
 
 jest.mock('@/api/api', () => ({
@@ -132,21 +131,4 @@ describe('deleteBlsCatalog', () => {
     });
     expect(result.deletedCount).toBe(42);
   });
-});
-
-describe('setBlsCatalogVisibility', () => {
-  it.each([true, false])(
-    'puts { active: %s } to the visibility route and keeps the server fields',
-    async (active) => {
-      jest.mocked(apiCall).mockResolvedValue({ message: 'ok', active });
-
-      const result = await setBlsCatalogVisibility(active);
-
-      expect(apiCall).toHaveBeenCalledWith('/foods/bls/visibility', {
-        method: 'PUT',
-        body: { active },
-      });
-      expect(result.active).toBe(active);
-    }
-  );
 });

@@ -34,7 +34,6 @@ import {
   insertCatalogItems,
   pruneCatalogVersionItems,
   pruneCatalogVersions,
-  setCatalogSourceActive,
   upsertCatalogRelease,
 } from '../models/foodCatalogRepository.js';
 import type {
@@ -418,8 +417,7 @@ async function executeBlsImport(
   const existingSource = await getCatalogSource(client, SOURCE_KEY);
   const replacesLiveRelease = existingSource?.version === version;
   if (!existingSource) {
-    // No release is live until the final switch below. The upsert never
-    // writes is_active on conflict, so a hidden source stays hidden.
+    // No release is live until the final switch below.
     const initial: CatalogReleasePatch = {
       displayName: DISPLAY_NAME,
       version: null,
@@ -567,11 +565,10 @@ async function executeBlsImport(
   // start) and the release switch never happens, so a partial import never
   // goes live. (A truncated same-version re-import has already replaced the
   // first batches of the live release row-by-row — maxFoods is a test-only
-  // option, no route passes it.) The
-  // upsert never writes is_active on conflict, so a hidden source stays
-  // hidden across re-imports; only the first live release enables the
-  // source and the seeded provider row (BLS ships disabled — a file import
-  // has nothing to search until data goes live).
+  // option, no route passes it.) Only
+  // the first live release enables the seeded provider row (BLS ships
+  // disabled — a file import has nothing to search until data goes live);
+  // re-imports leave the admin's provider toggle alone.
   if (!truncated) {
     const releaseMeta = {
       importedAt: new Date().toISOString(),
@@ -601,10 +598,9 @@ async function executeBlsImport(
         ...seenExternalIds,
       ]);
       if (!existingSource?.version) {
-        // First live release: enable the catalog source and the seeded
-        // provider row so BLS becomes searchable exactly when it has data.
-        // Re-imports skip this, leaving the admin's visibility choice alone.
-        await setCatalogSourceActive(client, SOURCE_KEY, true);
+        // First live release: enable the seeded provider row so BLS
+        // becomes searchable exactly when it has data. Re-imports skip
+        // this, leaving the admin's provider toggle alone.
         await client.query(
           `UPDATE public.external_data_providers
            SET is_active = TRUE, updated_at = now()
@@ -832,36 +828,6 @@ export async function deleteBlsCatalog(
   });
 }
 
-/**
- * Hides or shows the BLS catalog as a food source (owner-only switch). Takes
- * the same shared catalog lock an import holds, so the switch never races a
- * running import; answers { busy: true } while one runs. Updates both the
- * catalog source row (the adapter checks it) and the seeded public
- * external_data_providers row (it drives the web provider dropdown and the
- * All-Providers fan-out).
- */
-export async function setBlsCatalogVisibility(
-  active: boolean,
-  userId?: string
-): Promise<{ active: boolean } | { busy: true } | { noCatalog: true }> {
-  return withCatalogLock(userId, async (client) => {
-    if (active) {
-      // Showing a source with no live release would put BLS in the source
-      // dropdown with nothing to search (the state deleteBlsCatalog avoids).
-      const source = await getCatalogSource(client, SOURCE_KEY);
-      if (!source?.version) return { noCatalog: true as const };
-    }
-    await setCatalogSourceActive(client, SOURCE_KEY, active);
-    await client.query(
-      `UPDATE public.external_data_providers
-       SET is_active = $1, updated_at = now()
-       WHERE provider_type = $2`,
-      [active, SOURCE_KEY]
-    );
-    return { active };
-  });
-}
-
 /** Defensive read of release_meta.importedAt (JSONB is typed unknown). */
 function readImportedAt(releaseMeta: unknown): string | undefined {
   if (typeof releaseMeta !== 'object' || releaseMeta === null) return undefined;
@@ -895,7 +861,6 @@ export async function getBlsCatalogStatus(
       catalog: {
         version: source.version,
         foodCount,
-        isActive: source.is_active,
         ...(importedAt ? { importedAt } : {}),
         displayName: source.display_name,
       },
@@ -912,5 +877,4 @@ export default {
   getBlsCatalogStatus,
   startBlsImport,
   deleteBlsCatalog,
-  setBlsCatalogVisibility,
 };
