@@ -390,6 +390,20 @@ export function personalRecordSinceDay(
   return since;
 }
 
+/** The last day a record was celebrated. A failed lookup only means no day is
+ * held back; it never stops the check-in. */
+async function lastCelebratedPrDay(userId: string): Promise<string | null> {
+  try {
+    return await aiCoachRepository.getLastDayWithSignal(
+      userId,
+      'new_prs_since_last_checkin'
+    );
+  } catch (error) {
+    log('warn', 'Coach check-in: record history lookup failed', error);
+    return null;
+  }
+}
+
 async function runCheckinForUser(
   candidate: CheckinCandidate,
   tz: string,
@@ -407,10 +421,7 @@ async function runCheckinForUser(
     aiCoachRepository.countNudgesForDay(userId, slot.day),
     aiCoachRepository.getNudgeKeysForDay(userId, slot.day),
     aiCoachRepository.countWinsForDay(userId, slot.day),
-    aiCoachRepository.getLastDayWithSignal(
-      userId,
-      'new_prs_since_last_checkin'
-    ),
+    lastCelebratedPrDay(userId),
   ]);
   let budget = candidate.max_messages_per_day - sentToday;
   let wins = winsToday;
