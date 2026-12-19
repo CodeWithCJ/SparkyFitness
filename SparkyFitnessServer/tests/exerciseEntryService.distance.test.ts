@@ -70,6 +70,15 @@ describe('setExerciseEntryDistance', () => {
     expect(client.release).toHaveBeenCalled();
   });
 
+  it('keeps a missing lap speed NULL, because LEAST ignores NULL', async () => {
+    await setExerciseEntryDistance(userId, 'actor-1', entryId, {
+      distance_km: 5,
+    });
+    const speeds = sqlOf().find((s) => s.includes('max_speed_mps ='));
+    expect(speeds).toMatch(/max_speed_mps IS NULL\s+THEN NULL/);
+    expect(speeds).toMatch(/avg_moving_speed_mps IS\s+NULL\s+THEN NULL/);
+  });
+
   it('leaves the laps alone when the entry had no distance to scale from', async () => {
     lockedDistance = null;
     await setExerciseEntryDistance(userId, 'actor-1', entryId, {

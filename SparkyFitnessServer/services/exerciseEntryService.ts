@@ -949,11 +949,14 @@ async function setExerciseEntryDistance(
       // The other speeds move with the distance too, for a lap with or
       // without a distance of its own. They are capped at the column's
       // NUMERIC(6,2) limit so a large correction cannot fail the request.
+      // LEAST ignores NULL, so a missing speed stays NULL through the CASE.
       await client.query(
         `UPDATE exercise_entry_laps SET
-           max_speed_mps = LEAST(ROUND(max_speed_mps * $2::numeric, 2), 9999.99),
-           avg_moving_speed_mps = LEAST(
-             ROUND(avg_moving_speed_mps * $2::numeric, 2), 9999.99)
+           max_speed_mps = CASE WHEN max_speed_mps IS NULL THEN NULL
+             ELSE LEAST(ROUND(max_speed_mps * $2::numeric, 2), 9999.99) END,
+           avg_moving_speed_mps = CASE WHEN avg_moving_speed_mps IS NULL
+             THEN NULL ELSE LEAST(
+               ROUND(avg_moving_speed_mps * $2::numeric, 2), 9999.99) END
          WHERE exercise_entry_id = $1`,
         [exerciseEntryId, body.distance_km / previousKm]
       );
