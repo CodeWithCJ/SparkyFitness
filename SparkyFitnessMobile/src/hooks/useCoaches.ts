@@ -84,6 +84,8 @@ export function useUpdateBuiltinCoach() {
   const queryClient = useQueryClient();
   const showError = useCoachError();
   return useMutation({
+    // One write at a time, so the last pick is the one stored.
+    scope: { id: 'coach-builtin-settings' },
     mutationFn: ({
       key,
       body,
