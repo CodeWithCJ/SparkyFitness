@@ -186,6 +186,16 @@
       "auto": "Automatycznie",
       "portrait": "Pionowo",
       "landscape": "Poziomo"
+    },
+    "nutriScore": {
+      "regionTitle": "Ostrzeżenia na przodzie opakowania",
+      "regionSubtitle": "Oznaczenia ostrzegawcze przy wysokiej zawartości cukru, tłuszczu, sodu lub kalorii.",
+      "regionNone": "Brak",
+      "regionBrazil": "Brazylia (ANVISA)",
+      "regionChile": "Chile",
+      "regionMexico": "Meksyk",
+      "saveFailed": "Nie udało się zapisać ustawień etykiety produktu.",
+      "loadFailed": "Nie udało się wczytać preferencji. Dotknij, aby spróbować ponownie."
     }
   },
   "languageSettings": {
@@ -670,7 +680,8 @@
         "onBar": "na gryfie {{bar}} {{unit}}",
         "nearest": "Najbliżej {{weight}} {{unit}}",
         "perSideLower": "na stronę",
-        "calculator": "Kalkulator talerzy"
+        "calculator": "Kalkulator talerzy",
+        "perSideUnitLower": "{{unit}} na stronę"
       },
       "planShort": "Plan {{sets}} × {{reps}}",
       "lastTimeShort": "Ostatnio {{sets}}",
@@ -836,7 +847,30 @@
     "oralCare": "Higiena jamy ustnej",
     "oralCareHint": "Szczotkuj, nitkuj",
     "copyFromYesterday": "Skopiuj z wczoraj",
-    "copyFromYesterdayHint": "Powtórz posiłki"
+    "copyFromYesterdayHint": "Powtórz posiłki",
+    "syncAll": "Synchronizuj wszystko",
+    "syncProvider": "Synchronizuj {{provider}}",
+    "syncing": "Synchronizowanie…",
+    "syncedAgo": "Zsynchronizowano {{time}}",
+    "syncNever": "Jeszcze nie zsynchronizowano",
+    "syncedPartlyAgo": "Częściowo zsynchronizowano {{time}}",
+    "syncLastFailed": "Ostatnia próba nie powiodła się",
+    "syncOffline": "Synchronizacja wymaga połączenia z Twoim serwerem.",
+    "syncDoneTitle": "Synchronizacja zakończona",
+    "syncFailedBody": "Nie udało się zsynchronizować {{providers}}.",
+    "syncPartialGarmin": "Garmin zsynchronizowany, ale nie udało się zsynchronizować: {{phases}}.",
+    "syncGarminUnreachable": "Usługa Garmin jest niedostępna.",
+    "syncPartialZepp": "Zepp zsynchronizowany z problemami ({{failed}} rekordów nie powiodło się).",
+    "syncBusy": "{{provider}} już synchronizuje dane.",
+    "syncReadOnlyKey": "Ten klucz API ma tylko uprawnienia odczytu, więc nie może synchronizować.",
+    "syncSlow": "Synchronizacja nadal trwa na serwerze. Sprawdź ponownie za minutę.",
+    "syncPhaseHealth": "zdrowie",
+    "syncPhaseActivities": "aktywności",
+    "syncPhaseNutrition": "żywienie",
+    "syncDoneBody_one": "{{count}} usługa zsynchronizowana",
+    "syncDoneBody_other": "{{count}} services synced",
+    "syncDoneBody_few": "{{count}} usługi zsynchronizowane",
+    "syncDoneBody_many": "{{count}} usług zsynchronizowanych"
   },
   "screens": {
     "foods": "Produkty spożywcze",
@@ -1010,7 +1044,8 @@
     "immunizationEdit": "Edytuj szczepienie",
     "immunizationImport": "Importuj zapis",
     "dailyScores": "Dzienne wyniki",
-    "workoutSplits": "Programy treningowe"
+    "workoutSplits": "Programy treningowe",
+    "runProgramBrowse": "Wszystkie programy"
   },
   "healthMetrics": {
     "steps": "Kroki",
@@ -1392,7 +1427,19 @@
     "yesterdayAt": "Wczoraj o {{time}}",
     "onDateAt": "{{date}} o {{time}}",
     "today": "Dzisiaj",
-    "yesterday": "Wczoraj"
+    "yesterday": "Wczoraj",
+    "minutesAgoShort_one": "{{count}} min temu",
+    "minutesAgoShort_other": "{{count}}m ago",
+    "minutesAgoShort_few": "{{count}} min temu",
+    "minutesAgoShort_many": "{{count}} min temu",
+    "hoursAgoShort_one": "{{count}} godz. temu",
+    "hoursAgoShort_other": "{{count}}h ago",
+    "hoursAgoShort_few": "{{count}} godz. temu",
+    "hoursAgoShort_many": "{{count}} godz. temu",
+    "daysAgoShort_one": "{{count}} dzień temu",
+    "daysAgoShort_other": "{{count}}d ago",
+    "daysAgoShort_few": "{{count}} dni temu",
+    "daysAgoShort_many": "{{count}} dni temu"
   },
   "calorieSettings": {
     "restingEnergy": "Energia spoczynkowa",
@@ -1515,8 +1562,8 @@
       "dailyAdjustment": "Szacowana korekta dzienna: {{sign}}{{amount}} {{unit}}",
       "estimateHint": "Twój tygodniowy cel jest przeliczany na dzienną korektę kalorii. To estymacja; skonfigurowany bezpieczny limit może ograniczać utratę masy ciała."
     },
-    "adjustMacrosWithExercise": "Dopasuj procentowe cele makroskładników do kalorii z treningu",
-    "adjustMacrosWithExerciseHint": "Zwiększa cele białka, węglowodanów i tłuszczów według zapisanych procentów, gdy trening dodaje kalorie do dziennego budżetu. Respektuje ustawienia odpracowania kalorii z treningu. Cele wpisane w gramach pozostają bez zmian. Zmiany obowiązują od dzisiaj; wcześniejsze dni zachowują swoje ustawienie.",
+    "adjustMacrosWithExercise": "Dostosuj cele makroskładników do kalorii z treningu",
+    "adjustMacrosWithExerciseHint": "Zwiększa cele makroskładników, gdy trening dodaje kalorie do dnia. Jest zgodne z ustawieniem odzyskiwania kalorii z treningu. Zmiany obowiązują od dziś; wcześniejsze dni zachowują swoje ustawienie.",
     "useMoveRingActiveCalories": "Używaj pierścienia Move dla kalorii aktywnych",
     "useMoveRingActiveCaloriesHint": "Domyślnie wyłączone: kalorie aktywne pochodzą z łącznej energii aktywnej z Apple Health. Po włączeniu pochodzą z pierścienia Move, więc zgadzają się z aplikacją Fitness. Pierścień liczy to, co mierzą Twój Apple Watch i iPhone, a treningi zapisane do Apple Health przez inne aplikacje też mogą się do niego doliczać. Dzień bez pierścienia, np. gdy dostęp do Aktywności jest wyłączony, używa łącznej energii aktywnej. Dotyczy dni synchronizowanych po zmianie.",
     "energyUnitLabel": "Jednostka energii",
@@ -1556,13 +1603,55 @@
       "trainingRestShort": "Trening / odpoczynek",
       "customShort": "Niestandardowy",
       "chartHintTrainingShort": "Dotknij słupka, aby zobaczyć dany dzień. Dotknij dnia poniżej, aby przełączyć trening i odpoczynek.",
-      "chartHintCustomHandle": "Dotknij słupka, aby zobaczyć dany dzień. Przeciągnij uchwyt nad słupkiem, aby go zmienić."
+      "chartHintCustomHandle": "Dotknij słupka, aby zobaczyć dany dzień. Przeciągnij uchwyt nad słupkiem, aby go zmienić.",
+      "pausedByEarnBackNote": "Cyklowanie kalorii działa zgodnie z ustawieniem celu, a nie z Twoimi treningami. Działa z celami stałymi i adaptacyjnymi oraz z celami dynamicznymi i procentowymi tylko wtedy, gdy Twój cel adaptacyjny już uwzględnia aktywność. Przy każdym innym celu dynamicznym, procentowym lub prognozowanym z urządzenia jest wstrzymane każdego dnia, niezależnie od tego, czy zapiszesz trening."
     },
     "adaptiveEstimateRangeWithUnit": "Poziom aktywności ustawia oszacowanie początkowe oraz zakres wiarygodności ±{{amount}} {{unit}} wokół BMR × tego mnożnika. Oszacowania mogą potrzebować kilku tygodni na ustabilizowanie; wahania masy ciała i niekompletne zapisy żywieniowe zwiększają niepewność.",
     "adaptiveFallbackActivityLevel": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu, a Twoje treningi nie są do niej doliczane. Wybierz poziom, który obejmuje Twoje treningi.",
     "adaptiveFallbackActivitySeparated": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu. Opisz swoją aktywność poza krokami i treningami, które są liczone osobno.",
     "autoUpdateMacrosWithWeighIn": "Automatycznie aktualizuj cele makroskładników g/kg po ważeniu",
-    "autoUpdateMacrosWithWeighInHint": "Automatycznie przeliczaj docelowe ilości makroskładników na masę ciała (g/kg), gdy nowe ważenie zostanie zapisane lub zsynchronizowane. Cele w gramach i procentach pozostają bez zmian. Zmiany obowiązują od dziś; wcześniejsze dni zachowują swoje ustawienie."
+    "autoUpdateMacrosWithWeighInHint": "Automatycznie przeliczaj docelowe ilości makroskładników na masę ciała (g/kg), gdy nowe ważenie zostanie zapisane lub zsynchronizowane. Cele w gramach i procentach pozostają bez zmian. Zmiany obowiązują od dziś; wcześniejsze dni zachowują swoje ustawienie.",
+    "exerciseMacroSplit": {
+      "title": "Podziel dodatkowe kalorie",
+      "modeGoal": "Tak jak w moich celach",
+      "modeGoalSame": "Te same proporcje co w moich celach",
+      "modeGoalSameHint": "Cele procentowe rosną w tych samych proporcjach. Cele w gramach pozostają stałe. Użyj opcji „Podział niestandardowy”, aby je zwiększyć.",
+      "howTitle": "Jak to działa",
+      "howStep1": "1. Karta „Cel kaloryczny” powyżej decyduje, czy trening w ogóle podnosi Twój cel kaloryczny. Cele stałe i adaptacyjne nigdy nie dodają kalorii z treningu, więc nie ma czego dzielić.",
+      "howStep2": "2. Opcja „Dostosuj cele makroskładników do kalorii z treningu” decyduje, czy Twoje cele makroskładników mogą rosnąć wraz ze wzrostem celu kalorycznego. Wyłączone oznacza, że nigdy się nie zmieniają.",
+      "howStep3": "3. Opcja „Te same proporcje co w moich celach” lub „Podział niestandardowy” decyduje, gdzie trafi nadwyżka. Cele procentowe rosną w tych samych proporcjach; cele w gramach rosną tylko przy podziale niestandardowym.",
+      "howExample": "Przykład: trening dodaje 200 kcal. Same węglowodany dają +50 g węglowodanów. Podział 50/50 węglowodanów i tłuszczu daje +25 g węglowodanów i +11,1 g tłuszczu. Węglowodany mają 4 kcal na gram, a tłuszcz 9.",
+      "modeCustom": "Podział niestandardowy",
+      "hint": "Każde pole to procent dodatkowych kalorii, a nie gramy. Dodawane ponad Twoje cele makroskładników, również w gramach. Twoje cele nigdy nie spadają.",
+      "presetAllCarbs": "Same węglowodany",
+      "presetCarbsFat": "Węglowodany + tłuszcz",
+      "protein": "Białko %",
+      "carbs": "Węglowodany %",
+      "fat": "Tłuszcz %",
+      "total": "Razem: {{total}}%",
+      "totalInvalid": "Razem: {{total}}%. Użyj liczb całkowitych, których suma wynosi 100.",
+      "statusActive": "Aktywne: kalorie z treningu dodane do Twojego celu są dzielone zgodnie z ustawieniami poniżej.",
+      "statusAdaptiveActivityNotSeparate": "Trening nie jest teraz dodawany do Twojego celu kalorycznego, więc nie ma czego dzielić. Włącz „Licz kalorie aktywności osobno” (adaptacyjny) lub wybierz inną metodę obliczania celu.",
+      "statusAdaptiveNeedsDynamic": "Trening nie jest teraz dodawany do Twojego celu kalorycznego, więc nie ma czego dzielić. Cel adaptacyjny już uwzględnia aktywność. Przełącz tryb na dynamiczny i włącz „Licz kalorie aktywności osobno” lub wybierz inną metodę obliczania celu.",
+      "statusEarnBackZero": "Trening nie jest teraz dodawany do Twojego celu kalorycznego, więc nie ma czego dzielić. Twój zwrot kalorii za trening wynosi 0%. Ustaw go powyżej 0%.",
+      "statusNoEarnBack": "Trening nie jest teraz dodawany do Twojego celu kalorycznego, więc nie ma czego dzielić. Cele stałe i adaptacyjne nie dodają kalorii z treningu. Przełącz tryb celu na dynamiczny lub procentowy."
+    },
+    "breastfeeding": {
+      "title": "Karmienie piersią",
+      "switch": "Dodawaj kalorie podczas karmienia piersią",
+      "babyBirthDate": "Data urodzenia dziecka",
+      "selectDate": "Wybierz",
+      "feedingExclusive": "Tylko mleko matki",
+      "feedingPartial": "Karmienie mieszane",
+      "extraCalories": "Dodatkowe kalorie: +{{amount}} {{unit}}/dzień",
+      "includedInMeasured": "Już uwzględnione w zmierzonym wydatku energetycznym",
+      "needsBirthDate": "Wprowadź datę urodzenia dziecka, aby wyliczyć dodatkowe kalorie.",
+      "ended": "Od 12. miesiąca życia nie są wyliczane dodatkowe kalorie. Użyj własnej wartości, jeśli nadal jej potrzebujesz.",
+      "howTitle": "Jak to jest wyliczane",
+      "howText": "Mleko to około 500 kcal dziennie w pierwszych 6 miesiącach i około 400 kcal od 6 do 12 miesiąca; połowa tej wartości, gdy dziecko dostaje też inne pokarmy lub mieszankę. Utrata masy ciała nie jest odejmowana, ponieważ Twój cel masy ciała już ją uwzględnia. Gdy Twój cel wynika ze zmierzonego wydatku energetycznego, mleko jest już wliczone. To szacunek, a nie porada medyczna. Skonsultuj się z położną lub lekarzem.",
+      "override": "Użyj własnej wartości ({{unit}} dziennie)",
+      "overrideHint": "Pozostaw puste, aby użyć wyliczonej wartości. Maksymalnie 1500 kcal."
+    }
   },
   "dashboardSettings": {
     "updateFailed": "Nie udało się zaktualizować ustawienia.",
@@ -2751,7 +2840,7 @@
     "metricE1rmShort": "1RM",
     "metricTenrmShort": "10RM",
     "kg": "kg",
-    "lbs": "lbs",
+    "lbs": "lb",
     "prev": "Poprz.",
     "mi": "mi",
     "km": "km",
@@ -2838,6 +2927,11 @@
     "bodyweightPercentage": {
       "label": "Procent masy ciała",
       "help": "Procent masy ciała używanej w ćwiczeniu (np. 65% przy pompkach)."
+    },
+    "unitSwitch": {
+      "a11yWeight": "Jednostka ciężaru: {{unit}}. Stuknij dwukrotnie, aby w tym treningu użyć {{other}}.",
+      "a11yDistance": "Jednostka dystansu: {{unit}}. Stuknij dwukrotnie, aby w tym treningu użyć {{other}}.",
+      "switchedHint": "Wyświetlane w {{unit}} tylko w tym treningu."
     }
   },
   "cycleCard": {
@@ -3084,7 +3178,8 @@
     },
     "unitPickerLabel": "Jednostka: {{unit}}",
     "notes": "Notatki (opcjonalnie)",
-    "notesPlaceholder": "np. przepis albo sposób przygotowania"
+    "notesPlaceholder": "np. przepis albo sposób przygotowania",
+    "linkedMealLoadFailed": "Nie udało się wczytać tego połączonego posiłku. Spróbuj ponownie."
   },
   "nutrition": {
     "protein": "białko",
@@ -3356,7 +3451,8 @@
       "scanLabel": "Skanuj etykietę żywieniową",
       "addManually": "Dodaj produkt ręcznie",
       "searching": "Wyszukiwanie kodu kreskowego…",
-      "retry": "Ponów wyszukiwanie"
+      "retry": "Ponów wyszukiwanie",
+      "codeNotLinked": "Ten kod nie jest jeszcze powiązany z żadnym produktem. Dodaj produkt z tym kodem lub przypisz go do jednego z Twoich produktów, a następne skanowanie go znajdzie."
     },
     "photo": {
       "frameMeal": "Umieść cały posiłek w kadrze",
@@ -3373,7 +3469,8 @@
       "title": "Wpisz kod kreskowy",
       "placeholder": "Numer kodu kreskowego",
       "useBarcode": "Użyj kodu",
-      "lookup": "Wyszukaj"
+      "lookup": "Wyszukaj",
+      "placeholderCode": "Kod kreskowy lub kod etykiety"
     },
     "accessibility": {
       "chooseLabelPhoto": "Wybierz zdjęcie etykiety z biblioteki",
@@ -3634,7 +3731,8 @@
     "saturatedFatCompact": "Tł. nasycone",
     "caffeine": "Kofeina",
     "waterContent": "Zawartość wody",
-    "alcohol": "Alkohol"
+    "alcohol": "Alkohol",
+    "addedSugars": "Dodane cukry"
   },
   "foodNutrition": {
     "hideExtra": "Ukryj dodatkowe składniki odżywcze",
@@ -3656,7 +3754,12 @@
       "lowDay": "Dzień niskokaloryczny −{{amount}} {{unit}}"
     },
     "hideFullBreakdown": "Ukryj pełny rozkład składników",
-    "showFullBreakdown": "Pokaż pełny rozkład składników"
+    "showFullBreakdown": "Pokaż pełny rozkład składników",
+    "breastfeeding": {
+      "added": "+{{amount}} {{unit}} karmienie piersią",
+      "included": "Karmienie piersią: uwzględnione w zmierzonym wydatku energetycznym"
+    },
+    "fromExercise": "+{{grams}} g z treningu"
   },
   "dateRange": {
     "removeTitle": "Wybierz zakres dat do usunięcia",
@@ -3735,7 +3838,12 @@
       "amount": "Ilość w porcji",
       "confirm": "Dodaj porcję",
       "add": "+ Dodaj porcję",
-      "saveFailed": "Nie udało się zapisać wszystkich porcji. Spróbuj zapisać ponownie."
+      "saveFailed": "Nie udało się zapisać wszystkich porcji. Spróbuj zapisać ponownie.",
+      "errors": {
+        "long": "Użyj maksymalnie {{max}} znaków.",
+        "duplicate": "Ten produkt ma już taką jednostkę.",
+        "chars": "Nie używaj nawiasów."
+      }
     },
     "scanNutritionLabel": "Zeskanuj etykietę wartości odżywczych",
     "saltG": "Sól (g)",
@@ -3751,7 +3859,15 @@
     "saveAllPairedServingsDesc": "Aktualizuje \"{{unitLabel}}\" i powiązane z nią porcje razem.",
     "saveAsNewServingDesc": "Pozostawia istniejące porcje bez zmian i dodaje nową.",
     "calculateFromMacros": "Oblicz z makroskładników",
-    "macroCalorieMismatch": "Wprowadzona energia nie zgadza się z makroskładnikami (~{{expected}} {{unit}})."
+    "macroCalorieMismatch": "Wprowadzona energia nie zgadza się z makroskładnikami (~{{expected}} {{unit}}).",
+    "nutriScoreCategory": "Kategoria Nutri-Score",
+    "nutriScoreCategoryHint": "Napoje, tłuszcze, oleje i orzechy, sery oraz czerwone mięso są punktowane inaczej niż pozostałe produkty.",
+    "nutriScoreCategoryGeneral": "Ogólna",
+    "nutriScoreCategoryBeverage": "Napój",
+    "nutriScoreCategoryFatOilNut": "Tłuszcz, olej i orzechy",
+    "nutriScoreCategoryCheese": "Ser",
+    "nutriScoreCategoryRedMeat": "Czerwone mięso",
+    "nutriScoreCategoryUnset": "Nie ustawiono"
   },
   "exerciseHistory": {
     "noSetData": "Brak danych o seriach",
@@ -4470,7 +4586,8 @@
       "unitNotSavedDetails": "Sprawdź połączenie i spróbuj ponownie.",
       "entryPhotoNotSaved": "Wpis zapisany, ale nie udało się zapisać zdjęcia",
       "foodPhotoNotSaved": "Zdjęcie zapisano w tym wpisie, ale nie w produkcie",
-      "foodPhotosFull": "Zdjęcie zapisano w tym wpisie. Produkt nie ma miejsca na więcej zdjęć."
+      "foodPhotosFull": "Zdjęcie zapisano w tym wpisie. Produkt nie ma miejsca na więcej zdjęć.",
+      "needsConnection": "Wymaga to połączenia z Twoim serwerem. Spróbuj ponownie, gdy wrócisz do sieci."
     },
     "actions": {
       "adjustNutrition": "Dostosuj wartości odżywcze",
@@ -4499,7 +4616,8 @@
       "entryNotes": "Notatka do tego wpisu",
       "entryNotesPlaceholder": "Cokolwiek konkretnego dotyczącego tego spożycia",
       "photo": "Zdjęcie",
-      "alsoFoodPhoto": "Użyj także jako zdjęcia tego produktu"
+      "alsoFoodPhoto": "Użyj także jako zdjęcia tego produktu",
+      "linkedMealHint": "Dodano jako połączony posiłek. Zmiany w nim zaktualizują ten posiłek."
     },
     "pickers": {
       "selectServing": "Wybierz porcję",
@@ -4722,7 +4840,8 @@
       "invalid": "Nieprawidłowy kod kreskowy",
       "invalidFormat": "Kod kreskowy musi zawierać od 8 do 14 cyfr.",
       "saveFailed": "Nie udało się zapisać kodu kreskowego",
-      "removeFailed": "Nie udało się usunąć kodu kreskowego"
+      "removeFailed": "Nie udało się usunąć kodu kreskowego",
+      "formatInvalid": "Użyj od 8 do 14 cyfr lub od 4 do 48 liter i cyfr."
     },
     "confirm": {
       "inUseTitle": "Kod kreskowy jest już używany",
@@ -4747,7 +4866,8 @@
       "forFood": "Dla: {{foodName}}"
     },
     "help": {
-      "standardFormat": "Standardowe kody kreskowe mają od 8 do 14 cyfr."
+      "standardFormat": "Standardowe kody kreskowe mają od 8 do 14 cyfr.",
+      "standardFormatLabels": "Kody kreskowe produktów mają od 8 do 14 cyfr; etykiety sklepowe, takie jak kody Amazon, mogą też zawierać litery."
     }
   },
   "workoutDetail": {
@@ -5020,7 +5140,8 @@
       "loadingMealTypes": "Typy posiłków są nadal wczytywane. Spróbuj ponownie za chwilę.",
       "mealTypesLoadFailed": "Nie udało się wczytać typów posiłków. Spróbuj ponownie.",
       "sharingFailed": "Nie udało się zaktualizować udostępniania",
-      "sharingFailedMessage": "Produkt zapisano. Spróbuj ponownie zmienić, kto może go widzieć."
+      "sharingFailedMessage": "Produkt zapisano. Spróbuj ponownie zmienić, kto może go widzieć.",
+      "barcodeFormat": "Użyj od 8 do 14 cyfr lub od 4 do 48 liter i cyfr."
     },
     "shareFoodPublicly": "Udostępnij ten produkt publicznie"
   },
@@ -5054,7 +5175,17 @@
     "deleteServingTitle": "Usunąć porcję?",
     "deleteServingMessage": "Usunąć \"{{serving}}\" z tego produktu? Istniejące wpisy w dzienniku pozostaną bez zmian.",
     "servingDeleted": "Usunięto porcję",
-    "servingDeleteFailed": "Nie udało się usunąć porcji"
+    "servingDeleteFailed": "Nie udało się usunąć porcji",
+    "warning": {
+      "calories": "Wysoka zawartość kalorii",
+      "sugars": "Wysoka zawartość cukrów",
+      "addedSugars": "Wysoka zawartość dodanego cukru",
+      "saturatedFat": "Wysoka zawartość tłuszczów nasyconych",
+      "transFat": "Wysoka zawartość tłuszczów trans",
+      "sodium": "Wysoka zawartość sodu"
+    },
+    "nutriScoreProvider": "Nutri-Score {{grade}} (z Open Food Facts)",
+    "nutriScoreComputed": "Nutri-Score {{grade}} (obliczony ze składników odżywczych)"
   },
   "foodEntryView": {
     "saveChanges": "Zapisz zmiany wpisu",
@@ -5865,7 +5996,9 @@
       "whole_one": "całość",
       "whole_few": "całości",
       "whole_many": "całości"
-    }
+    },
+    "useTyped": "Użyj „{{name}}”",
+    "pickOrType": "Wybierz lub wpisz jednostkę"
   },
   "charts": {
     "weight": {
@@ -6127,7 +6260,8 @@
     "durationHint": "„{{name}}” — czas w minutach",
     "distanceHint": "„{{name}}” — dystans w {{unit}}",
     "markIncomplete": "Cofnij ukończenie ćwiczenia „{{name}}”",
-    "complete": "Oznacz ćwiczenie „{{name}}” jako ukończone"
+    "complete": "Oznacz ćwiczenie „{{name}}” jako ukończone",
+    "distanceLabel": "Dystans"
   },
   "exerciseSetRest": {
     "overwriteTitle": "Nadpisać czasy odpoczynku?",
@@ -7004,7 +7138,9 @@
     "title": "Kod kreskowy",
     "invalid": "Kod kreskowy musi mieć 8–14 cyfr.",
     "help": "Opcjonalne. Standardowe kody kreskowe mają od 8 do 14 cyfr.",
-    "scan": "Skanuj aparatem"
+    "scan": "Skanuj aparatem",
+    "formatInvalid": "Użyj od 8 do 14 cyfr lub od 4 do 48 liter i cyfr.",
+    "helpLabels": "Opcjonalnie. Kody kreskowe produktów mają od 8 do 14 cyfr; etykiety sklepowe, takie jak kody Amazon, mogą też zawierać litery."
   },
   "cycleHub": {
     "tools": "Narzędzia",
@@ -7570,14 +7706,22 @@
       "volumeInvalid": "Objętość musi być większa od zera.",
       "servingsInvalid": "Porcji na pojemnik musi być co najmniej 1.",
       "factorInvalid": "Współczynnik nawodnienia musi mieścić się w zakresie od 0 do 2.",
-      "foodRequired": "Wybierz produkt, który ten pojemnik przechowuje.",
-      "quantityInvalid": "Ilość musi być większa od zera."
+      "foodRequired": "Wybierz produkt lub posiłek, który jest przypisany do tego pojemnika.",
+      "quantityInvalid": "Ilość musi być większa od zera.",
+      "mealVolumeRequired": "Wprowadź objętość szklanki dla napoju powiązanego z posiłkiem."
     },
     "tabWater": "Woda",
-    "tabDrink": "Napój (powiązany produkt)",
+    "tabDrink": "Napój (powiązany produkt lub posiłek)",
     "quantity": "Ilość",
     "hydrationFactorExample": "Przy {{factor}} jedno naciśnięcie dodaje {{credited}} {{unit}} do Twojego pierścienia wody z {{total}} {{unit}} napoju. Kalorie, kofeina i alkohol zawsze liczą się w całości.",
-    "hydrationFactorApplies": "Dotyczy napojów zapisywanych od teraz — wcześniejsze wpisy zachowują współczynnik z chwili zapisu."
+    "hydrationFactorApplies": "Dotyczy napojów zapisywanych od teraz — wcześniejsze wpisy zachowują współczynnik z chwili zapisu.",
+    "linkedItem": "Powiązany produkt lub posiłek",
+    "selectFoodOrMeal": "Wybierz produkt lub posiłek (opcjonalnie)",
+    "mealBadge": "Posiłek",
+    "mealUnavailable": "Posiłek niedostępny",
+    "glassVolume": "Objętość szklanki",
+    "unlinkItem": "Odłącz",
+    "servingUnit": "porcja"
   },
   "sleep": {
     "wakeUp": "Pobudka",
@@ -9992,6 +10136,17 @@
       "later": "Przenieś mój cel na {{date}}",
       "lower": "Zaplanuj zamiast tego {{distance}}",
       "continue": "Kontynuuj mimo to"
+    },
+    "browse": {
+      "open": "Przeglądaj wszystkie programy",
+      "openHint": "Obejrzyj dowolny program tydzień po tygodniu. Twój plan pozostaje bez zmian.",
+      "intro": "Przeglądaj dowolny program tydzień po tygodniu. Nic tutaj nie zmienia planu, który realizujesz.",
+      "current": "Bieżący program",
+      "showWeeks": "Pokaż wszystkie tygodnie",
+      "hideWeeks": "Ukryj tygodnie",
+      "week": "Tydzień {{week}}",
+      "workoutRun": "Bieg {{number}} · {{total}} min, {{effort}} min wysiłku",
+      "workoutWalk": "Spacer {{number}} · {{total}} min, {{effort}} min szybkiego marszu"
     }
   },
   "speechVoice": {
@@ -10269,7 +10424,10 @@
     },
     "goBack": "Wróć",
     "followRoadsTooMany": "Prowadzenie wzdłuż dróg mieści do {{max}} punktów. Cofnij punkty albo wyłącz „Wzdłuż dróg”, aby zapisać.",
-    "mapAttribution": "© OpenMapTiles © OpenStreetMap"
+    "mapAttribution": "© OpenMapTiles © OpenStreetMap",
+    "sendToGarmin": "Wyślij do Garmina",
+    "sentToGarmin": "Wysłano do Garmina. W Garmin Connect wybierz „Wyślij do urządzenia” dla tej trasy, a następnie zsynchronizuj zegarek.",
+    "sendToGarminFailed": "Nie udało się wysłać trasy do Garmina"
   },
   "compareReport": {
     "screen": {
@@ -10646,7 +10804,10 @@
     "chooseCard": "Wybierz kafelek",
     "slotLabel": "Kafelek {{number}}: {{name}}",
     "slotHint": "Otwiera listę wyboru tego, co tu trafi",
-    "emptySlot": "Puste"
+    "emptySlot": "Puste",
+    "syncTitle": "Synchronizacja",
+    "syncDescription": "Synchronizuj połączoną usługę z menu +. Wyświetlane są tylko usługi, które połączyłeś.",
+    "syncEmpty": "Połącz Garmin, Strava lub inną usługę na stronie internetowej, aby synchronizować ją stąd."
   },
   "calorieLink": {
     "action": "Powiąż trening z urządzenia",
@@ -10937,7 +11098,12 @@
       "needsResting": "Strefy rezerwy tętna wymagają spoczynkowego tętna.",
       "customFloors": "Każda strefa musi zaczynać się powyżej poprzedniej, od 30 do 250 bpm.",
       "saveFailed": "Nie udało się zapisać. Sprawdź wartości i spróbuj ponownie."
-    }
+    },
+    "garminImport": "Użyj stref Garmina",
+    "garminReading": "Wczytywanie z Garmin Connect…",
+    "garminImported": "Wpisano strefy z Garmina. Zapisz, aby je zachować.",
+    "garminHint": "Uzupełnia strefy, maksymalne tętno i puste tętno spoczynkowe danymi z Twojego konta Garmin, zapisując strefy jako niestandardowe. Zapisz, aby je zachować.",
+    "garminFailed": "Garmin Connect nie udostępnił stref tętna. Sprawdź, czy Twoje konto Garmin jest połączone i zsynchronizowane, a następnie spróbuj ponownie."
   },
   "workoutEffort": {
     "value": "{{rating}}/10"
@@ -11631,7 +11797,8 @@
     "showOtherMatches_one": "{{count}} inne dopasowanie",
     "showOtherMatches_few": "{{count}} inne dopasowania",
     "showOtherMatches_many": "{{count}} innych dopasowań",
-    "searchMacrosNetCarbs": "Białko {{protein}} g · Węglowodany netto {{carbs}} g · Tłuszcz {{fat}} g"
+    "searchMacrosNetCarbs": "Białko {{protein}} g · Węglowodany netto {{carbs}} g · Tłuszcz {{fat}} g",
+    "syncAddedSugars": "Dodane cukry"
   },
   "toolfallback": {
     "used": "Użyte narzędzie",
@@ -11967,6 +12134,14 @@
     "immunizations": {
       "title": "Szczepienia",
       "description": "Prowadź rejestr przyjętych szczepionek z dawką, numerem partii i datą następnego szczepienia."
+    },
+    "nutriScore": {
+      "title": "Nutri-Score",
+      "description": "Pokazuj ocenę Nutri-Score (od A do E) na produktach. To europejska etykieta, więc domyślnie jest wyłączona."
+    },
+    "symptoms": {
+      "title": "Objawy",
+      "description": "Zapisuj objawy i epizody z ich nasileniem, wyzwalaczami i tym, co pomogło, oraz przeglądaj je w czasie. Gdy funkcja jest wyłączona, przypomnienia o trwających epizodach są wstrzymane i wracają po jej włączeniu."
     }
   },
   "offline": {
@@ -12602,7 +12777,8 @@
         }
       },
       "weekly_review": {
-        "weekly": "Twój tydzień: trzymałeś się celu przez około {{followed_target_percent}}% w ciągu {{days_logged}} zapisanych dni."
+        "weekly": "Twój tydzień: trzymałeś się celu przez około {{followed_target_percent}}% w ciągu {{days_logged}} zapisanych dni.",
+        "weekly_no_target": "Nie ustawiono dziennego celu kalorycznego, więc nie ma z czym porównać Twoich {{days_logged}} zapisanych dni. Ustaw cel, aby zobaczyć, jak dokładnie go przestrzegasz."
       },
       "training": {
         "weekly_plan_review": "Cotygodniowe spojrzenie na Twój plan treningowy.",
@@ -12950,7 +13126,7 @@
       "sleepContribution": "Ile spałeś przez ostatnie 7 dni w porównaniu z potrzebnym snem. Pełna wartość przy Twojej potrzebie, niższa im większy niedobór.",
       "cardio": "Minuty w każdej strefie tętna z Twoich treningów, ważone strefą: strefa 1 liczy się jako 1, strefa 5 jako 5.",
       "lifting": "Średni wysiłek serii roboczych (RPE lub 10 minus zapas powtórzeń) razy minuty razy 0,5. Serie bez zapisanego wysiłku liczą się jako RPE 8.",
-      "outside": "Tętno w strefie 2 i wyżej poza treningami. Dodaje najwyżej 15% Twojego najcięższego dnia.",
+      "outside": "Tętno w strefie 2 i wyższej albo chodzenie poza treningami. Szybki spacer (100 lub więcej kroków na minutę) liczy się jak strefa 2, a wolniejsze chodzenie jak strefa 1. Dni z chodzeniem wliczają się do Twojego najcięższego dnia, więc duży dzień chodzenia jest oceniany względem Twojego własnego. Tętno poza chodzeniem dodaje najwyżej 15% Twojego najcięższego dnia.",
       "duration": "Czas snu w porównaniu z potrzebnym snem. Pełna wartość przy Twojej potrzebie, zero przy połowie. Dłuższy sen nigdy nie odejmuje punktów.",
       "regularity": "Jak stabilny jest środek Twojego snu w ostatnim tygodniu. Pełna wartość w granicach 30 minut, zero przy 90 minutach lub więcej.",
       "interruptions": "Czas czuwania po zaśnięciu i liczba przebudzeń. Jeśli Twoje źródło ich nie raportuje, używana jest wydajność snu.",
@@ -13165,7 +13341,8 @@
       "add": "Dodaj do moich treningów",
       "hideSessions": "Ukryj sesje",
       "showSessions": "Pokaż sesje",
-      "summary": "{{days}} dni w tygodniu, {{sessions}} sesji w rotacji"
+      "summary": "{{days}} dni w tygodniu, {{sessions}} sesji w rotacji",
+      "sessionMinutes": "{{name}} · około {{minutes}} min"
     },
     "filters": {
       "any": "Wszystkie",
@@ -13198,7 +13375,8 @@
     },
     "page": {
       "intro": "Gotowe podziały siłowe na start. Każde ćwiczenie ma zakres powtórzeń: osiągnij górny zakres w każdej serii, a następna sesja zasugeruje nieco większy ciężar. Dodaj plan i zmień później wszystko, co chcesz.",
-      "none": "Żaden program nie pasuje do tych filtrów. Spróbuj innych."
+      "none": "Żaden program nie pasuje do tych filtrów. Spróbuj innych.",
+      "finder": "Znajdź mój program"
     },
     "sessions": {
       "arms": "Ramiona",
@@ -13279,6 +13457,28 @@
       "garage": "Siłownia w garażu",
       "gym": "Siłownia",
       "home": "W domu"
+    },
+    "finder": {
+      "balanced": "Zrównoważony program",
+      "bestMatch": "Najlepsze dopasowanie.",
+      "differs": "Najbliższe dopasowanie: {{differences}}.",
+      "differsDays": "{{days}} dni w tygodniu",
+      "differsGoal": "program: {{goal}}",
+      "differsLevel": "poziom: {{level}}",
+      "experience": "Doświadczenie treningowe",
+      "focus": "Partia mięśniowa do skupienia",
+      "intro": "Odpowiedz na kilka pytań i otrzymaj najlepiej dopasowany gotowy program, dostosowany do czasu, jaki chcesz przeznaczyć na trening, oraz partii mięśniowej, której chcesz poświęcić więcej uwagi.",
+      "matches": "Spełnia wszystkie podane kryteria.",
+      "minutes": "Długość treningu",
+      "title": "Znajdź mój program",
+      "minutesShort": "{{minutes}} min"
+    },
+    "focus": {
+      "arms": "Ramiona",
+      "chest": "Klatka piersiowa",
+      "core": "Brzuch i tułów",
+      "legs": "Nogi",
+      "shoulders": "Barki"
     }
   },
   "workoutPrograms": {
@@ -13317,5 +13517,41 @@
     "noPassword": "To konto nie ma jeszcze hasła. Loguje się w inny sposób, np. przez SSO lub klucz dostępu.",
     "failed": "Nie udało się zmienić hasła. Spróbuj ponownie.",
     "signInAgain": "Zaloguj się ponownie nowym hasłem."
+  },
+  "foodUnitAmount": {
+    "title": "Ile wynosi 1 {{name}}?",
+    "save": "Zapisz",
+    "skip": "Pomiń",
+    "saveFailed": "Nie udało się zapisać jednostki",
+    "equals": "1 {{name}} =",
+    "skipHint": "Pomiń, aby samodzielnie wprowadzić wartości odżywcze dla tej jednostki."
+  },
+  "garminPush": {
+    "alreadySent": "Ten program jest już w Twoim kalendarzu Garmina.",
+    "sentThrough": "Wysłano do Garmina do {{date}}. Ponowne wysłanie zastąpi te treningi.",
+    "error": "Nie udało się wysłać treningu do Garmin Connect",
+    "nothing": "Brak treningu do wysłania",
+    "planSentHint_one": "{{count}} trening od {{from}} do {{to}} jest w Twoim kalendarzu Garmina i dotrze na Twój zegarek przy następnej synchronizacji.",
+    "planSentHint_other": "{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar and will reach your watch with its next sync.",
+    "planSentHint_few": "{{count}} treningi od {{from}} do {{to}} są w Twoim kalendarzu Garmina i dotrą na Twój zegarek przy następnej synchronizacji.",
+    "planSentHint_many": "{{count}} treningów od {{from}} do {{to}} jest w Twoim kalendarzu Garmina i dotrze na Twój zegarek przy następnej synchronizacji.",
+    "planSentUnmatched_one": "{{count}} trening od {{from}} do {{to}} jest w Twoim kalendarzu Garmina. Garmin nie ma dokładnego odpowiednika dla: {{exercises}}. Są wysyłane jako ogólne kroki, a ich nazwy są zapisywane jako notatki.",
+    "planSentUnmatched_other": "{{count}} workouts from {{from}} to {{to}} are on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
+    "planSentUnmatched_few": "{{count}} treningi od {{from}} do {{to}} są w Twoim kalendarzu Garmina. Garmin nie ma dokładnego odpowiednika dla: {{exercises}}. Są wysyłane jako ogólne kroki, a ich nazwy są zapisywane jako notatki.",
+    "planSentUnmatched_many": "{{count}} treningów od {{from}} do {{to}} jest w Twoim kalendarzu Garmina. Garmin nie ma dokładnego odpowiednika dla: {{exercises}}. Są wysyłane jako ogólne kroki, a ich nazwy są zapisywane jako notatki.",
+    "send": "Wyślij do Garmina",
+    "sendPlan": "Wyślij kolejne 4 tygodnie do Garmina",
+    "sendAll": "Wyślij wszystkie do Garmina",
+    "sendAllTreadmill": "Wyślij wszystkie biegi w pomieszczeniu do Garmina",
+    "sendTreadmill": "Wyślij bieg w pomieszczeniu do Garmina",
+    "sendWeek": "Wyślij tydzień do Garmina",
+    "sending": "Wysyłanie…",
+    "sent": "Wysłano do Garmin Connect",
+    "sentHint": "{{name}} trafi na Twój zegarek przy następnej synchronizacji, w sekcji Trening → Treningi.",
+    "sentUnmatched": "{{name}} trafi na Twój zegarek przy następnej synchronizacji. Garmin nie ma dokładnego odpowiednika dla: {{exercises}}. Są wysyłane jako ogólne kroki, a ich nazwy są zapisywane jako notatki.",
+    "weekSentHint_one": "{{count}} trening jest w Twoim kalendarzu Garmina i dotrze na Twój zegarek przy następnej synchronizacji.",
+    "weekSentHint_other": "{{count}} workouts are on your Garmin calendar and will reach your watch with its next sync.",
+    "weekSentHint_few": "{{count}} treningi są w Twoim kalendarzu Garmina i dotrą na Twój zegarek przy następnej synchronizacji.",
+    "weekSentHint_many": "{{count}} treningów jest w Twoim kalendarzu Garmina i dotrze na Twój zegarek przy następnej synchronizacji."
   }
 }

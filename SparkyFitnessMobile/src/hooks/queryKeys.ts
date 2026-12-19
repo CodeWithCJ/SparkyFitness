@@ -28,6 +28,10 @@ export const dailySummaryQueryKey = (date: string) =>
 /** Prefix for every date, so a mutation that moves a day's totals can invalidate without knowing which day. */
 export const dailySummaryRootQueryKey = ['dailySummary'] as const;
 
+export const dailySummaryRangeRootQueryKey = ['dailySummary', 'range'] as const;
+export const dailySummaryRangeQueryKey = (startDate: string, endDate: string) =>
+  [...dailySummaryRangeRootQueryKey, startDate, endDate] as const;
+
 export const familyUsersQueryKey = ['familyDiaryUsers'] as const;
 export const familyCopySourceRootQueryKey = ['familyCopySource'] as const;
 export const familyCopySourceQueryKey = (date: string) =>
@@ -412,6 +416,9 @@ export const workoutPlansQueryKey = ['workoutPlanTemplates', 'list'] as const;
 export const activeWorkoutPlanQueryKey = (date: string) =>
   ['workoutPlanTemplates', 'active', date] as const;
 
+/** Root of every AI service query below; invalidate it after any AI change. */
+export const aiServiceSettingsRootQueryKey = ['ai-service-settings'] as const;
+export const aiServicesQueryKey = ['ai-service-settings', 'list'] as const;
 export const activeAiServiceSettingQueryKey = [
   'ai-service-settings',
   'active',
@@ -491,6 +498,9 @@ export const trainingLoadQueryKey = (today: string) =>
 export const runEstimatesRootQueryKey = ['runEstimates'] as const;
 export const runEstimatesQueryKey = (today: string) =>
   [...runEstimatesRootQueryKey, today] as const;
+/** Coordinates are rounded to two decimals, as the server sends them on. */
+export const weatherConditionsQueryKey = (lat: number, lon: number) =>
+  ['weatherConditions', lat.toFixed(2), lon.toFixed(2)] as const;
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;

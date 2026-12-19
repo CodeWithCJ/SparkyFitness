@@ -61,6 +61,8 @@ import { formatTreadmillPercent } from '../utils/treadmillCorrectionFormat';
 import { invalidateExerciseCache } from '../hooks/invalidateExerciseCache';
 import { usePreferences } from '../hooks/usePreferences';
 import { useSuggestedRanges } from '../hooks/useSuggestedRanges';
+import { useHeatConditions } from '../hooks/useHeatConditions';
+import HeatPaceCard from '../components/recording/HeatPaceCard';
 import { useWatchConnectivity } from '../hooks/useWatchConnectivity';
 import { startRunOnWatch } from '../services/watchRunControl';
 import {
@@ -104,8 +106,11 @@ import {
   useGpsRecording,
 } from '../services/gpsRecordingService';
 import {
+  adjustPaceBandForHeat,
+  adjustPlanPaceForHeat,
   applyHeartRateTargets,
   applyPaceTargets,
+  type HeatPaceAdjustment,
   evaluateFitnessTest,
   FIVE_K_METERS,
   inclineSpeedFactor,
@@ -234,6 +239,20 @@ const paceBandPerKm = (band: PaceBandChoice, unit: 'km' | 'miles') => {
     minSecondsPerKm: band.fastest * perKm,
     maxSecondsPerKm: band.slowest * perKm,
   };
+};
+
+/**
+ * The run's pace range as it is sent to the recording or the watch: slowed for
+ * heat, or none when it is too hot to run to pace (or the slowed range is no
+ * longer usable). Heart-rate ranges are never changed for heat.
+ */
+const heatAdjustedBand = (
+  band: PaceBand,
+  heat: HeatPaceAdjustment | null
+): PaceBand | undefined => {
+  if (!heat) return band;
+  if (heat.kind === 'noPaceTargets') return undefined;
+  return adjustPaceBandForHeat(band, heat.percent) ?? undefined;
 };
 
 /** A saved band (seconds per km) as the card shows it, in the display unit. */
@@ -532,6 +551,27 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
     programEnabled ? effortSuggestion : null
   );
   const suggested = useSuggestedRanges(activity, showPlanTargets, paceShift);
+  // Heat and humidity slow every pace range of an outdoor walk or run, per run
+  // (on unless switched off). A fitness test is run as it is measured.
+  const heatEligible =
+    !session && !fitnessTestParam && !indoor && activity !== 'ride';
+  const heat = useHeatConditions(heatEligible);
+  const [adjustForHeat, setAdjustForHeat] = useState(true);
+  const heatTooHot = heat?.adjustment.kind === 'noPaceTargets';
+  const heatAdjustment =
+    heatEligible &&
+    adjustForHeat &&
+    heat &&
+    (heat.adjustment.kind === 'noPaceTargets' || heat.adjustment.percent > 0)
+      ? heat.adjustment
+      : null;
+  const startPlan = useMemo(
+    () =>
+      intervalPlan && heatAdjustment
+        ? adjustPlanPaceForHeat(intervalPlan, heatAdjustment)
+        : intervalPlan,
+    [intervalPlan, heatAdjustment]
+  );
   const suggestedPaceChoice = useMemo(() => {
     if (!suggested.pace) return null;
     const perUnit = distanceUnit === 'miles' ? 1.609344 : 1;
@@ -753,6 +793,10 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
     [t]
   );
 
+  const runPaceBand = heatAdjustedBand(
+    paceBandPerKm(currentPaceBand, distanceUnit),
+    heatAdjustment
+  );
   const handleStart = useCallback(
     () =>
       run(
@@ -823,17 +867,17 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               autoPause,
               voiceCues: audioCues,
               checkInMinutes,
-              ...(paceAlert
-                ? { paceBand: paceBandPerKm(currentPaceBand, distanceUnit) }
-                : {}),
+              ...(paceAlert && runPaceBand ? { paceBand: runPaceBand } : {}),
               ...(heartRateAlert
                 ? { heartRateBand: currentHeartRateBand }
                 : {}),
-              plan: intervalPlan
-                ? buildWatchStartPlan(t, intervalPlan, meta)
+              plan: startPlan
+                ? buildWatchStartPlan(t, startPlan, meta)
                 : undefined,
               ...(chosenRoute ? { route: chosenRoute } : {}),
             });
+            // A heat override holds for one run only.
+            setAdjustForHeat(true);
             navigation.navigate('WatchRunLive');
             return;
           }
@@ -849,19 +893,19 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 ? 'miles'
                 : 'km'
               : undefined,
-            intervals: intervalPlan,
+            intervals: startPlan,
             checkInMinutes: audioCues ? checkInMinutes : 0,
             indoor,
             paceBand:
               paceAlert && !indoor && activity !== 'ride'
-                ? paceBandPerKm(currentPaceBand, distanceUnit)
+                ? runPaceBand
                 : undefined,
             heartRateBand:
               heartRateAlert && !indoor && activity !== 'ride'
                 ? currentHeartRateBand
                 : undefined,
             program:
-              intervalChoice === 'program' && programStatus && intervalPlan
+              intervalChoice === 'program' && programStatus && startPlan
                 ? { id: programStatus.program.id, index: programStatus.done }
                 : undefined,
             notification: notificationText(t, activity),
@@ -881,13 +925,13 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       inclineInvalid,
       autoPause,
       paceAlert,
-      currentPaceBand,
+      runPaceBand,
       heartRateAlert,
       currentHeartRateBand,
       distanceUnit,
       indoor,
       intervalChoice,
-      intervalPlan,
+      startPlan,
       navigation,
       onWatch,
       chosenRoute,
@@ -985,6 +1029,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 setTestSplitText('');
                 setInclineText('1');
                 setAdjustForIncline(true);
+                // Turning heat adjustment off holds for one run only.
+                setAdjustForHeat(true);
               },
               t('recordActivity.errors.discard', {
                 defaultValue: 'Could not discard recording',
@@ -1555,7 +1601,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           {/* A phone indoors has no GPS pace to judge by; the watch has its own. */}
           {(!indoor || onWatch) && activity !== 'ride' ? (
             <PaceBandCard
-              enabled={paceAlert}
+              enabled={paceAlert && heatAdjustment?.kind !== 'noPaceTargets'}
               onEnabledChange={(value) => {
                 preferenceEdits.current.paceAlert = true;
                 setPaceAlert(value);
@@ -1563,6 +1609,9 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                   void setPaceBandPreference(
                     paceBandPerKm(currentPaceBand, distanceUnit)
                   );
+                  // Too hot to run to pace: turning the alert on anyway keeps
+                  // the ranges as set instead of dropping them.
+                  if (heatTooHot) setAdjustForHeat(false);
                 }
               }}
               band={currentPaceBand}
@@ -1572,6 +1621,18 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 void setPaceBandPreference(paceBandPerKm(next, distanceUnit));
               }}
               unit={distanceUnit}
+            />
+          ) : null}
+          {heatEligible && heat ? (
+            <HeatPaceCard
+              heat={heat}
+              enabled={adjustForHeat}
+              onEnabledChange={(value) => {
+                setAdjustForHeat(value);
+                // Above the chart's top line the run has no pace targets, so
+                // the pace alert goes off with them.
+                if (value && heatTooHot) setPaceAlert(false);
+              }}
             />
           ) : null}
           {/* Heart rate comes from the Apple Watch, so needs one paired. */}

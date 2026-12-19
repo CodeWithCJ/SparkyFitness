@@ -1503,6 +1503,11 @@
       "katchCunninghamMissingDesc": "Weight and Body Fat Percentage are missing. Calorie goals may be inaccurate.",
       "netEnergy": "Net Energy: {{netCalories}}",
       "netEnergyBreakdown": "{{dailyIntakeCalories}} eaten - {{finalTotalCaloriesBurned}} burned",
+      "deficitEstimate": "Estimated deficit: {{deficit}} {{energyUnit}} · ≈ {{grams}} g body fat",
+      "surplusEstimate": "Estimated surplus: {{surplus}} {{energyUnit}}",
+      "deficitEstimateNote": "Includes resting burn. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.",
+      "deficitEstimateTodayNote": "Includes resting burn. Full-day estimate if you eat nothing more today. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.",
+      "deficitEstimateInfoLabel": "About this estimate",
       "profileIncompleteDesc": "Weight, Height, and Age are missing. Calorie goals may be inaccurate.",
       "profileIncompleteTitle": "Profile Incomplete",
       "projectedBurn": "Projected TDEE",
@@ -8698,6 +8703,12 @@
     "zeppbridgeDisconnectConfirm": "Are you sure you want to disconnect ZeppBridge? This will deactivate the integration until you re-enable it. Data already imported is kept.",
     "zeppbridgeThirdPartyNote": "Third-party integration: it needs <repo>ZeppBridge</repo>, an independent project not supported by SparkyFitness, running on your own machine.",
     "zeppbridgeDuplicateNote": "If the Zepp app also writes to Apple Health or Health Connect and you sync that here too, the same night or workout can appear twice. Use one of the two.",
+    "garminWeightPushHint": "Each night the last three days are sent. A weigh-in Garmin already has is skipped, so a synced weight is not duplicated.",
+    "garminWeightPushLabel": "Send my weight and body fat to Garmin Connect",
+    "garminWeightPushNow": "Send now",
+    "garminWeightPushResult": "{{sent}} sent, {{skipped}} already on Garmin",
+    "garminWeightPushRunError": "Could not send your weight to Garmin.",
+    "garminWeightPushToggleError": "Could not save the Garmin weight setting.",
     "intervalsPushLabel": "Push daily nutrition to Intervals.icu",
     "intervalsPushingSince": "Pushing since {{date}}",
     "intervalsPushedRemain": "{{count}} days of pushed data remain",
@@ -13105,7 +13116,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "Your week: you followed your target on about {{followed_target_percent}}% of it over {{days_logged}} logged days.",
+        "weekly": "Your week: your weighted average intake was about {{average_intake_percent_of_target}}% of your calorie target over {{days_logged}} logged days.",
         "weekly_no_target": "No daily calorie target is set, so there is nothing to compare your {{days_logged}} logged days with. Set one to see how closely you follow it."
       },
       "training": {

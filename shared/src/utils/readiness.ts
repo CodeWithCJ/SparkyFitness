@@ -54,6 +54,12 @@ export interface ReadinessVital {
   belowUsual?: boolean;
 }
 
+/** The raw numbers behind the sleep factor, in hours. */
+export interface ReadinessSleep {
+  hours: number;
+  needHours: number;
+}
+
 /** One watch measure as the server reads it: recent nights and a baseline. */
 export interface ReadinessVitalInput {
   /** Mean of the last seven nights: geometric (the mean of ln) for HRV, in ms. */
@@ -109,6 +115,8 @@ export interface Readiness {
   level: ReadinessLevel;
   /** Each weighted factor's 0 to 100 sub-score, only for the ones with data. */
   factors: Partial<Record<ReadinessFactor, number>>;
+  /** Recent average sleep and the need it was scored against, when scored. */
+  sleep?: ReadinessSleep;
   /** The numbers behind the watch measures. */
   vitals?: Partial<
     Record<'restingHeartRate' | 'hrv' | ReadinessWarningVital, ReadinessVital>
@@ -167,6 +175,20 @@ const WARNING_MIN_RISE: Record<ReadinessWarningVital, number> = {
 };
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * A clearly raised resting heart rate or a low HRV: a warning sign that good
+ * sleep and a fresh training form should not average away.
+ */
+export function hasVitalWarning(
+  factors: Partial<Record<ReadinessFactor, number>>
+): boolean {
+  return VITAL_FACTORS.some(
+    (key) => (factors[key] ?? 100) < VITAL_WARNING_BELOW
+  );
+}
+
 const clamp = (n: number, low = 0, high = 100) =>
   Math.min(high, Math.max(low, n));
 const present = (n: number | null | undefined): n is number =>
@@ -319,11 +341,13 @@ export function computeReadiness(input: ReadinessInput): Readiness {
     learning.push('hrv');
   }
 
+  let sleep: ReadinessSleep | undefined;
   if (present(input.sleepHours)) {
     const need = present(input.sleepNeedHours)
       ? input.sleepNeedHours
       : DEFAULT_SLEEP_NEED_HOURS;
     factors.sleep = Math.round(clamp((input.sleepHours / need) * 100));
+    sleep = { hours: round2(input.sleepHours), needHours: round2(need) };
   }
 
   const warnings: ReadinessWarningVital[] = [];
@@ -346,6 +370,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
     hrvAbove && rhrBelow && input.fitnessFatigue.status === 'tired';
   const extras = {
     ...(Object.keys(vitals).length > 0 ? { vitals } : {}),
+    ...(sleep ? { sleep } : {}),
     ...(learning.length > 0 ? { learning } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
     ...(overreachingPattern ? { overreachingPattern: true } : {}),
@@ -372,9 +397,7 @@ export function computeReadiness(input: ReadinessInput): Readiness {
   // A clearly raised resting heart rate, a low HRV, or respiration or skin
   // temperature well above the usual is a warning sign that good sleep should
   // not average away.
-  const warning =
-    warnings.length > 0 ||
-    VITAL_FACTORS.some((key) => (factors[key] ?? 100) < VITAL_WARNING_BELOW);
+  const warning = warnings.length > 0 || hasVitalWarning(factors);
   const score = warning ? Math.min(weighted, HIGH_FROM - 1) : weighted;
   const level: ReadinessLevel =
     score >= HIGH_FROM ? 'high' : score >= MODERATE_FROM ? 'moderate' : 'low';

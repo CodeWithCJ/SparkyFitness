@@ -5,6 +5,7 @@ import {
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { GarminWeightPush } from './GarminWeightPush';
 import {
   Tooltip,
   TooltipContent,
@@ -1093,6 +1094,10 @@ export const ProviderCard = ({
               )}
             </p>
           )}
+
+        {provider.provider_type === 'garmin' && (
+          <GarminWeightPush providerId={provider.id} />
+        )}
 
         {provider.provider_type === 'intervals' && (
           <p className="text-xs text-muted-foreground mt-2">

@@ -6,6 +6,10 @@ import {
   EMPTY_SUPPLEMENT_TOTALS,
 } from '@workspace/shared';
 import { getDailySummary } from '../services/dailySummaryService.js';
+import {
+  attachAdaptiveTdeeForEstimate,
+  attachProjectionExtraKcal,
+} from '../services/calorieBalanceService.js';
 import goalService from '../services/goalService.js';
 import foodEntryService from '../services/foodEntryService.js';
 import { getExerciseEntriesByDateV2 } from '../services/exerciseEntryHistoryService.js';
@@ -254,6 +258,68 @@ describe('dailySummaryService', () => {
       'male',
       18.5
     );
+  });
+
+  test('withholds Adaptive TDEE and milk energy from the estimate for a family viewer without check-in access', async () => {
+    vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
+      bmr_algorithm: 'Mifflin-St Jeor',
+      activity_level: 'not_much',
+      calorie_goal_adjustment_mode: 'dynamic',
+      exercise_calorie_percentage: 100,
+      include_bmr_in_net_calories: false,
+      tdee_allow_negative_adjustment: false,
+      timezone: 'UTC',
+    });
+    const adjusted = { calories: 2500 };
+    attachProjectionExtraKcal(adjusted, 500);
+    attachAdaptiveTdeeForEstimate(adjusted, 2600);
+    vi.mocked(goalService.getUserGoals)
+      .mockResolvedValueOnce({ calories: 2500 })
+      .mockResolvedValueOnce(adjusted);
+
+    const family = await getDailySummary({
+      actorUserId,
+      targetUserId,
+      date,
+      includeCheckin: false,
+    });
+
+    // 1800 BMR + 300 active calories - 500 eaten = 1600 kcal deficit. The
+    // attached Adaptive TDEE and milk energy must not change it.
+    expect(family.calorieBalance.fatLossEstimate).toEqual({
+      deficitKcal: 1600,
+      fatChangeGrams: 267,
+      kcalPerKg: 6000,
+      isPartialDay: true,
+    });
+  });
+
+  test('keeps Adaptive TDEE in the estimate for the owner', async () => {
+    vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
+      bmr_algorithm: 'Mifflin-St Jeor',
+      activity_level: 'not_much',
+      calorie_goal_adjustment_mode: 'dynamic',
+      exercise_calorie_percentage: 100,
+      include_bmr_in_net_calories: false,
+      tdee_allow_negative_adjustment: false,
+      timezone: 'UTC',
+    });
+    const adjusted = { calories: 2500 };
+    attachProjectionExtraKcal(adjusted, 500);
+    attachAdaptiveTdeeForEstimate(adjusted, 2600);
+    vi.mocked(goalService.getUserGoals)
+      .mockResolvedValueOnce({ calories: 2500 })
+      .mockResolvedValueOnce(adjusted);
+
+    const own = await getDailySummary({
+      actorUserId: targetUserId,
+      targetUserId,
+      date,
+      includeCheckin: true,
+    });
+
+    // 2600 Adaptive TDEE - 500 eaten = 2100 kcal deficit.
+    expect(own.calorieBalance.fatLossEstimate?.deficitKcal).toBe(2100);
   });
 
   test('keeps the breastfeeding settings from someone else (#1929)', async () => {
