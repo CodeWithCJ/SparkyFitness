@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   getOverview: vi.fn(),
   getHabitHistory: vi.fn(),
   getCheckinsForDate: vi.fn(),
+  getStepsForDay: vi.fn(),
+  countSymptomDays: vi.fn(),
+  getManualMoodDays: vi.fn(),
 }));
 
 vi.mock('../models/reportRepository.js', () => ({
@@ -28,7 +31,14 @@ vi.mock('../services/hydrationTotalsService.js', () => ({
   default: { resolveWaterTotalsForDate: mocks.resolveWaterTotalsForDate },
 }));
 vi.mock('../models/coachSignalRepository.js', () => ({
-  default: { getRecentExerciseSessions: mocks.getRecentExerciseSessions },
+  default: {
+    getRecentExerciseSessions: mocks.getRecentExerciseSessions,
+    getStepsForDay: mocks.getStepsForDay,
+    countSymptomDays: mocks.countSymptomDays,
+  },
+}));
+vi.mock('../models/compareRepository.js', () => ({
+  default: { getManualMoodDays: mocks.getManualMoodDays },
 }));
 vi.mock('../services/heartRateZoneService.js', () => ({
   default: { resolveZonesForUser: mocks.resolveZonesForUser },
@@ -470,6 +480,94 @@ describe('optional signals', () => {
       (await getCoachSignals('u1', 'UTC', NOW, { includeStalls: true }))
         .stalled_lifts
     ).toBeNull();
+  });
+
+  it('gives today’s steps as a share of the steps goal', async () => {
+    mocks.getUserGoalsForRange.mockResolvedValue({
+      [day(0)]: { target_steps: 8000 },
+    });
+    mocks.getStepsForDay.mockResolvedValue(3000);
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeSteps: true,
+    });
+    expect(mocks.getStepsForDay).toHaveBeenCalledWith('u1', day(0));
+    expect(signals.steps_pct_of_goal).toBe(38);
+  });
+
+  it.each([
+    ['no steps recorded today', null, 8000],
+    ['no steps goal', 3000, null],
+    ['a steps goal of 0', 3000, 0],
+  ])('does not know the steps share with %s', async (_name, steps, goal) => {
+    mocks.getUserGoalsForRange.mockResolvedValue({
+      [day(0)]: { target_steps: goal },
+    });
+    mocks.getStepsForDay.mockResolvedValue(steps);
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeSteps: true,
+    });
+    expect(signals.steps_pct_of_goal).toBeNull();
+  });
+
+  const moods = (...values: [offset: number, mood: number | null][]) =>
+    values.map(([offset, mood]) => ({
+      day: day(offset),
+      mood,
+      energy: null,
+      focus: null,
+    }));
+
+  it('compares today’s mood with the average of the 14 days before', async () => {
+    mocks.getManualMoodDays.mockResolvedValue(
+      moods([-9, 60], [-4, 80], [-1, 70], [0, 42])
+    );
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeMoodTrend: true,
+    });
+    expect(mocks.getManualMoodDays).toHaveBeenCalledWith(
+      'u1',
+      day(-14),
+      day(0)
+    );
+    expect(signals.mood_pct_of_avg).toBe(60);
+  });
+
+  it.each([
+    ['no mood today', moods([-3, 60], [-2, 80], [-1, 70])],
+    [
+      'a check-in without a mood today',
+      moods([-3, 60], [-2, 80], [-1, 70], [0, null]),
+    ],
+    [
+      'fewer than three days to compare with',
+      moods([-3, null], [-2, 80], [-1, 70], [0, 40]),
+    ],
+  ])('gives no mood comparison with %s', async (_name, rows) => {
+    mocks.getManualMoodDays.mockResolvedValue(rows);
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeMoodTrend: true,
+    });
+    expect(signals.mood_pct_of_avg).toBeNull();
+  });
+
+  it('counts symptom days over today and the 6 days before, in the person’s zone', async () => {
+    mocks.countSymptomDays.mockResolvedValue(3);
+    const signals = await getCoachSignals('u1', 'Asia/Tokyo', NOW, {
+      includeSymptoms: true,
+    });
+    // 18:05 UTC on the 25th is already the 26th in Tokyo.
+    expect(mocks.countSymptomDays).toHaveBeenCalledWith('u1', day(-5), day(1));
+    expect(signals.symptom_days_last_7).toBe(3);
+  });
+
+  it('does not read steps, the mood history or symptoms unless asked', async () => {
+    const signals = await getCoachSignals('u1', 'UTC', NOW);
+    expect(mocks.getStepsForDay).not.toHaveBeenCalled();
+    expect(mocks.getManualMoodDays).not.toHaveBeenCalled();
+    expect(mocks.countSymptomDays).not.toHaveBeenCalled();
+    expect(signals).not.toHaveProperty('steps_pct_of_goal');
+    expect(signals).not.toHaveProperty('mood_pct_of_avg');
+    expect(signals).not.toHaveProperty('symptom_days_last_7');
   });
 
   it('flags a mood check-in today', async () => {
