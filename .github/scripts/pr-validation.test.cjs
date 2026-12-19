@@ -200,6 +200,18 @@ test('a PR touching two SQL migrations fails with a clear message', async () => 
   assert.match(result.summary, /20261101000100_b\.sql/);
 });
 
+test('changed file names cannot break out of their code span', async () => {
+  const result = await run({
+    files: [migration('20261101000000_a`x'), migration('20261101000100_b')],
+  });
+  assert.match(result.summary, /Only one SQL migration per PR is allowed/);
+  assert.match(
+    result.summary,
+    /`SparkyFitnessServer\/db\/migrations\/20261101000000_a'x\.sql`/,
+  );
+  assert.doesNotMatch(result.summary, /a`x/);
+});
+
 test('one migration passes, and a deleted migration does not count', async () => {
   const second = migration('20261101000100_b');
   const removed = { ...second, status: 'removed' };

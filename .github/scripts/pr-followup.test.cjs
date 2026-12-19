@@ -289,6 +289,70 @@ test('computeLastActivityMs counts human activity and PR Checks updates, not bot
   assert.equal(rerun, NOW - 0.5 * HOUR);
 });
 
+test('editing a human comment or review comment counts as activity, bot edits do not', () => {
+  const editedComment = followup.computeLastActivityMs({
+    createdAt: ago(30),
+    commitDate: ago(26),
+    comments: [
+      {
+        user: { login: 'contributor', type: 'User' },
+        created_at: ago(28),
+        updated_at: ago(2),
+      },
+      {
+        user: { login: 'coderabbitai[bot]', type: 'Bot' },
+        created_at: ago(28),
+        updated_at: ago(0.1),
+      },
+    ],
+  });
+  assert.equal(editedComment, NOW - 2 * HOUR);
+
+  const editedReviewComment = followup.computeLastActivityMs({
+    createdAt: ago(30),
+    commitDate: ago(26),
+    reviewComments: [
+      {
+        user: { login: 'reviewer', type: 'User' },
+        created_at: ago(28),
+        updated_at: ago(1.5),
+      },
+      {
+        user: { login: 'strix[bot]', type: 'Bot' },
+        created_at: ago(28),
+        updated_at: ago(0.1),
+      },
+    ],
+  });
+  assert.equal(editedReviewComment, NOW - 1.5 * HOUR);
+});
+
+test('run names and required actions cannot inject markdown or mentions into bot comments', async () => {
+  const pr = makePr();
+  const validation = validationComment([
+    '**[MANDATORY]** Remove `bad](https://evil.example)` and @maintainer',
+  ]);
+  const result = await run({
+    pulls: [pr],
+    comments: { 42: [validation] },
+    runs: [failedRun({ name: 'CI ](https://evil.example) @maintainer' })],
+  });
+  assert.equal(result.calls.comments.length, 1);
+  const body = result.calls.comments[0].body;
+  assert.ok(
+    body.includes(
+      '- **\\[MANDATORY\\]** Remove \\`bad\\](https://evil.example)\\` and @\u200bmaintainer',
+    ),
+  );
+  assert.ok(
+    body.includes(
+      '- [CI \\](https://evil.example) @\u200bmaintainer (failure)]',
+    ),
+  );
+  assert.ok(!body.includes('@maintainer'));
+  assert.ok(!body.includes('[CI ](https://evil.example)'));
+});
+
 test('latestFailedWorkflowRuns keeps the latest run per workflow and PR only', () => {
   const runs = [
     failedRun({ id: 1, workflow_id: 10, created_at: ago(4), conclusion: 'failure' }),
@@ -741,7 +805,7 @@ test('dry run reports actions without posting comments, statuses or converting P
   assert.match(reminder.getSummary(), /Dry run/);
 
   const draftState = {
-    pulls: [pr],
+    pulls: [makePr({ updated_at: ago(26) })],
     comments: {
       42: [
         validationComment(['**[MANDATORY]** Check the box.'], {
@@ -757,6 +821,37 @@ test('dry run reports actions without posting comments, statuses or converting P
   assert.equal(draft.calls.drafts.length, 0);
   assert.equal(draft.calls.statuses.length, 0);
   assert.deepEqual(draft.results.drafted, ['#42 (dry run)']);
+});
+
+test('dry run applies the same draft eligibility checks as the live run', async () => {
+  const pr = makePr({ updated_at: ago(26) });
+  const validation = validationComment(['**[MANDATORY]** Check the box.'], {
+    updated_at: ago(25),
+    created_at: ago(30),
+  });
+  const recentlyUpdated = await run(
+    {
+      pulls: [pr],
+      comments: { 42: [validation] },
+      commitDates: { abc123: ago(26) },
+      refreshed: { 42: { ...pr, updated_at: ago(0.1) } },
+    },
+    { dryRun: true },
+  );
+  assert.deepEqual(recentlyUpdated.results.drafted, []);
+  assert.equal(recentlyUpdated.calls.drafts.length, 0);
+
+  const alreadyDraft = await run(
+    {
+      pulls: [pr],
+      comments: { 42: [validation] },
+      commitDates: { abc123: ago(26) },
+      refreshed: { 42: { ...pr, draft: true } },
+    },
+    { dryRun: true },
+  );
+  assert.deepEqual(alreadyDraft.results.drafted, []);
+  assert.equal(alreadyDraft.calls.drafts.length, 0);
 });
 
 test('a failed draft notice is reported without stopping other PRs', async () => {

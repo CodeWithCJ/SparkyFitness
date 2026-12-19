@@ -86,6 +86,18 @@ function toTime(value) {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+/**
+ * Neutralize contributor-controlled text before it enters a bot comment.
+ * Escapes characters that start markdown links, HTML, code spans or emphasis,
+ * and breaks @mentions so a PR cannot make the bot ping other users.
+ */
+function escapeMarkdown(text) {
+  return String(text || '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/([\\`\[\]<>|])/g, '\\$1')
+    .replace(/@/g, '@\u200b');
+}
+
 function isMaintainerPr(pr, repositoryOwner) {
   const login = String(pr?.user?.login || '').toLowerCase();
   if (repositoryOwner && login === String(repositoryOwner).toLowerCase()) return true;
@@ -133,7 +145,7 @@ function computeLastActivityMs({
   let last = Math.max(toTime(createdAt), toTime(commitDate));
   for (const comment of comments || []) {
     if (isBotUser(comment.user)) continue;
-    last = Math.max(last, toTime(comment.created_at));
+    last = Math.max(last, toTime(comment.created_at), toTime(comment.updated_at));
   }
   for (const review of reviews || []) {
     if (isBotUser(review.user)) continue;
@@ -141,7 +153,7 @@ function computeLastActivityMs({
   }
   for (const comment of reviewComments || []) {
     if (isBotUser(comment.user)) continue;
-    last = Math.max(last, toTime(comment.created_at));
+    last = Math.max(last, toTime(comment.created_at), toTime(comment.updated_at));
   }
   // CI finishing or being re-run is activity too; it also clears a stale failure.
   for (const run of workflowRuns || []) {
@@ -295,14 +307,14 @@ function blockerLines({ requiredActions, failedRuns, threads, validationUrl, prU
   if (requiredActions.length > 0) {
     const link = validationUrl ? ` ([details](${validationUrl}))` : '';
     lines.push(`**Required checklist fixes**${link}:`);
-    for (const action of requiredActions) lines.push(`- ${action}`);
+    for (const action of requiredActions) lines.push(`- ${escapeMarkdown(action)}`);
     lines.push('');
   }
   if (failedRuns.length > 0) {
     lines.push('**Failing CI runs** on the latest commit:');
     for (const run of failedRuns) {
-      const name = run.name || 'Workflow';
-      const label = `${name} (${run.conclusion || 'failed'})`;
+      const name = escapeMarkdown(run.name || 'Workflow');
+      const label = `${name} (${escapeMarkdown(run.conclusion || 'failed')})`;
       lines.push(run.html_url ? `- [${label}](${run.html_url})` : `- ${label}`);
     }
     lines.push('');
@@ -643,13 +655,8 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
       };
 
       if (idleMs >= DRAFT_AFTER_MS) {
-        if (dryRun) {
-          results.drafted.push(`#${pr.number} (dry run)`);
-          core.info(`[dry run] Would convert PR #${pr.number} to draft.`);
-          continue;
-        }
-
-        // Re-check right before writing: the author may have pushed or marked ready.
+        // Re-check right before deciding: the author may have pushed or marked ready.
+        // Dry run runs the same checks and only suppresses the writes.
         const { data: current } = await github.rest.pulls.get({
           owner,
           repo,
@@ -678,7 +685,7 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
           repo,
           pr: current,
           readiness: fresh.readiness,
-          dryRun: false,
+          dryRun,
           results,
           core,
         });
@@ -692,6 +699,12 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
         }
         if (now - fresh.lastActivityMs < DRAFT_AFTER_MS) {
           core.info(`PR #${pr.number} has recent activity; skipping draft conversion.`);
+          continue;
+        }
+
+        if (dryRun) {
+          results.drafted.push(`#${pr.number} (dry run)`);
+          core.info(`[dry run] Would convert PR #${pr.number} to draft.`);
           continue;
         }
 
@@ -781,6 +794,7 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
 module.exports = {
   findValidationComment,
   parseRequiredActions,
+  escapeMarkdown,
   computeLastActivityMs,
   latestWorkflowRuns,
   latestFailedWorkflowRuns,

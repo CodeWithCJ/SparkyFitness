@@ -42,6 +42,10 @@ jobs:
             // two workflows can never disagree about who is enforced.
             const policy = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-policy.cjs`);
 
+            // Changed file names are contributor-controlled. Strip characters that
+            // could break out of the code span they are shown in.
+            const codeSpan = (value) => '`' + String(value).replace(/[`\r\n]/g, "'") + '`';
+
             // The only trigger is pull_request_target, which has a write token even for fork PRs.
             const pr     = context.payload.pull_request;
             const title  = pr.title;
@@ -306,7 +310,7 @@ jobs:
             if (migrationFiles.length > 1) {
               errors.push(
                 `**[MANDATORY]** Only one SQL migration per PR is allowed, but this PR touches ${migrationFiles.length}: ` +
-                `${migrationFiles.map(f => '`' + f + '`').join(', ')}. ` +
+                `${migrationFiles.map(codeSpan).join(', ')}. ` +
                 'Fold the changes into a single idempotent migration file and edit it in place as the PR evolves.'
               );
             }
@@ -329,7 +333,7 @@ jobs:
               errors.push(
                 `**[MANDATORY]** Only the \`en\` translation files may be modified. ` +
                 `Every other language is owned by Weblate and arrives through the sync workflow. ` +
-                `Remove changes to: ${nonEnLocaleFiles.map(f => '`' + f + '`').join(', ')}.`
+                `Remove changes to: ${nonEnLocaleFiles.map(codeSpan).join(', ')}.`
               );
             }
 
@@ -473,9 +477,9 @@ jobs:
             if (hasMobileChanges)        message += '- 📱 Mobile changes detected\n';
             if (hasSharedChanges)        message += '- 🔗 Shared package changes detected\n';
             if (hasEnTranslationChange)  message += '- 🌐 `en` translation file modified\n';
-            if (nonEnLocaleFiles.length) message += `- ⚠️ Non-English locale files modified: ${nonEnLocaleFiles.map(f => '`' + f + '`').join(', ')}\n`;
+            if (nonEnLocaleFiles.length) message += `- ⚠️ Non-English locale files modified: ${nonEnLocaleFiles.map(codeSpan).join(', ')}\n`;
             if (hasSQLChanges)           message += '- 🗄️ `rls_policies.sql` modified\n';
-            if (migrationFiles.length)   message += `- 🗄️ SQL migration(s): ${migrationFiles.map(f => '`' + f + '`').join(', ')}\n`;
+            if (migrationFiles.length)   message += `- 🗄️ SQL migration(s): ${migrationFiles.map(codeSpan).join(', ')}\n`;
             if (!hasFrontendChanges && !hasBackendChanges && !hasMobileChanges && !hasSharedChanges) {
               message += '- ℹ️ No tracked directory changes detected\n';
             }
