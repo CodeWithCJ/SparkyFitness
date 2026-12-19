@@ -10,6 +10,7 @@ import adaptiveTdeeService from './AdaptiveTdeeService.js';
 import goalService from './goalService.js';
 import { getEffectiveCalorieSafetyFloor } from './calorieSafetyFloorService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { log } from '../config/logging.js';
 
 /**
  * Checks the saved calorie goal against what the body did, for the AI
@@ -36,7 +37,16 @@ async function getCalorieTargetReview(
       : goalService.getUserGoals(userId, today)) as Promise<
       Record<string, unknown>
     >,
-    getEffectiveCalorieSafetyFloor(userId, today),
+    // The floor only adds a warning to the review: if its lookup fails, the
+    // review is still worth returning, just without a floor claim.
+    getEffectiveCalorieSafetyFloor(userId, today).catch((error) => {
+      log(
+        'warn',
+        `Calorie target review: safety floor lookup failed for user ${userId}:`,
+        error
+      );
+      return { enforcedKcal: null };
+    }),
   ]);
   const target = Number(goals?.calories);
   const observedSpan = tdee.weightObservationSpanDays;

@@ -57,6 +57,15 @@ beforeEach(() => {
 });
 
 describe('getCalorieTargetReview', () => {
+  it('still returns a review, without a floor, when the floor lookup fails', async () => {
+    tdeeMock.calculateAdaptiveTdee.mockResolvedValue(tdee());
+    floorMock.mockRejectedValue(new Error('db down'));
+    const review =
+      await calorieTargetReviewService.getCalorieTargetReview('user-1');
+    expect(review.status).not.toBe('learning');
+    expect(review.observedKgPerWeek).toBe(-0.49);
+  });
+
   it('trusts a mature, unclamped estimate', async () => {
     tdeeMock.calculateAdaptiveTdee.mockResolvedValue(tdee());
     const review =
