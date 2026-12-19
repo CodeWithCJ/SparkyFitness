@@ -10,6 +10,8 @@ Garmin Connect is a source of data for SparkyFitness, and it can also receive yo
 2. Switch on **Send my weight and body fat to Garmin Connect**.
 3. Optionally press **Send now** to send the last three days straight away. Send now is something only you can do, and it is shown only while the setting is on.
 
+![The Garmin weight setting](/screenshots/settings/garmin-weight-push.jpg)
+
 | Control                                                  | What it does                                                               |
 | -------------------------------------------------------- | -------------------------------------------------------------------------- |
 | **Send my weight and body fat to Garmin Connect** switch | Turns the nightly send on or off. Off by default                           |
