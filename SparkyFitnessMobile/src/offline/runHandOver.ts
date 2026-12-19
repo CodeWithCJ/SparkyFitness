@@ -13,7 +13,7 @@ import { getActiveServerConfigId } from '../services/storage';
 import type { RecordedPoint } from '../utils/gpsRecording';
 import { getDeviceTimezone, toLocalDateString } from '../utils/dateUtils';
 import { newUuid } from '../utils/ids';
-import { accountGeneration } from './accountGeneration';
+import { accountGeneration, savedCopyReadable } from './accountGeneration';
 import { getOfflineDb } from './db';
 import { notifyOutboxChanged } from './events';
 import {
@@ -107,6 +107,9 @@ export async function queueRecordedRun(
   try {
     const serverConfigId = await getActiveServerConfigId();
     if (!serverConfigId) return null;
+    // The saved identity is only trusted once an account change has finished
+    // clearing the previous account's copy.
+    if (!(await savedCopyReadable())) return null;
     const db = await getOfflineDb();
     const userId = await signedInUserId(db, serverConfigId);
     if (
@@ -216,10 +219,20 @@ export async function discardQueuedRun(
   try {
     const serverConfigId = await getActiveServerConfigId();
     if (!serverConfigId) return { outcome: 'none' };
+    const askedUnder = accountGeneration();
+    // Nothing is removed for an account that is not known to be the one
+    // signed in: the removal would be queued with no owner and never sent.
+    if (!(await savedCopyReadable())) return { outcome: 'none' };
     const db = await getOfflineDb();
+    const userId = await signedInUserId(db, serverConfigId);
+    if (userId === null || accountGeneration() !== askedUnder) {
+      return { outcome: 'none' };
+    }
     const row = (await listUnconfirmedOutbox(db, serverConfigId)).find(
       (candidate) =>
-        candidate.kind === RUN_SAVE && candidate.entityId === entryId
+        candidate.kind === RUN_SAVE &&
+        candidate.entityId === entryId &&
+        candidate.userId === userId
     );
     if (!row) return { outcome: 'none' };
     // Decided inside the transaction that removes the row: an attempt may have

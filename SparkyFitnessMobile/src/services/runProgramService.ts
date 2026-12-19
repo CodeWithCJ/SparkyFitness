@@ -69,8 +69,7 @@ const writeProgramCache = (
 };
 
 /** A setter bound to the account in force now, taken when a change starts. */
-const cacheSetter = () => {
-  const askedUnder = accountGeneration();
+const cacheSetter = (askedUnder: number = accountGeneration()) => {
   return (program: RunProgramResponse | null) =>
     writeProgramCache(program, askedUnder);
 };
@@ -104,13 +103,20 @@ let scheduleQueue: Promise<unknown> = Promise.resolve();
 export function setProgramSchedule(
   change: ProgramScheduleChange
 ): Promise<void> {
-  const run = scheduleQueue.then(() => applySchedule(change));
+  // The account is the one asking now, not the one signed in when its turn
+  // in the queue comes.
+  const askedUnder = accountGeneration();
+  const run = scheduleQueue.then(() => applySchedule(change, askedUnder));
   scheduleQueue = run.catch(() => undefined);
   return run;
 }
 
-async function applySchedule(change: ProgramScheduleChange): Promise<void> {
-  const setCache = cacheSetter();
+async function applySchedule(
+  change: ProgramScheduleChange,
+  askedUnder: number
+): Promise<void> {
+  if (accountGeneration() !== askedUnder) return;
+  const setCache = cacheSetter(askedUnder);
   const current = await freshProgram();
   if (!current) return;
   const body =
