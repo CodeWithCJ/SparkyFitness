@@ -6,9 +6,11 @@ import CopyFromYesterdaySheet, {
 import { initializeI18n } from '../../src/localization/i18n';
 
 let mockChoiceReady = true;
+let mockRetry: (() => void) | undefined;
 jest.mock('../../src/hooks/useCopyTime', () => ({
   useCopyTime: () => ({
     visible: mockChoiceReady,
+    retry: mockRetry,
     enabled: mockChoiceReady,
     change: jest.fn(),
   }),
@@ -34,6 +36,7 @@ const mealTypes = [
 describe('CopyFromYesterdaySheet', () => {
   beforeEach(async () => {
     mockChoiceReady = true;
+    mockRetry = undefined;
     await initializeI18n('en');
     jest.clearAllMocks();
     useMealTypesMock.mockReturnValue({
@@ -86,6 +89,20 @@ describe('CopyFromYesterdaySheet', () => {
     fireEvent.press(view.getByTestId('copy-yesterday-meal-lunch-id'));
     fireEvent.press(view.getByLabelText('Copy Selected'));
     expect(onCopy.mock.calls[0][0].mealIds).toHaveLength(2);
+  });
+
+  it('offers preference retry only when copying a single meal', () => {
+    mockChoiceReady = false;
+    mockRetry = jest.fn();
+    const onCopy = jest.fn();
+    const ref = createRef<CopyFromYesterdaySheetRef>();
+    const view = render(<CopyFromYesterdaySheet ref={ref} onCopy={onCopy} />);
+    act(() => ref.current?.present('2026-11-20'));
+    fireEvent.press(view.getByText('Retry'));
+    expect(mockRetry).toHaveBeenCalledTimes(1);
+    expect(onCopy).not.toHaveBeenCalled();
+    fireEvent.press(view.getByTestId('copy-yesterday-meal-lunch-id'));
+    expect(view.queryByText('Retry')).toBeNull();
   });
 
   it('applies the remembered time choice to one meal only', () => {
