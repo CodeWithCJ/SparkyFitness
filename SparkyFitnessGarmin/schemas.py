@@ -12,6 +12,21 @@ class HeartRateZonesRequest(BaseModel):
     tokens: str
 
 
+class WeighInItem(BaseModel):
+    date: str
+    weight_kg: float
+    body_fat_percentage: float | None = None
+    # What this app last sent for the day, when it sent one.
+    previous_weight_kg: float | None = None
+    previous_body_fat_percentage: float | None = None
+
+
+class PushWeightRequest(BaseModel):
+    user_id: str
+    tokens: str
+    entries: list[WeighInItem]
+
+
 class HealthAndWellnessRequest(BaseModel):
     user_id: str
     tokens: str
