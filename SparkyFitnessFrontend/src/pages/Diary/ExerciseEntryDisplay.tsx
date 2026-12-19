@@ -21,6 +21,7 @@ import {
   carryDistanceFromKm,
   carryDistanceUnitLabel,
   isCalorieLinkWorkoutSource,
+  isSyncedLinkableSource,
 } from '@workspace/shared';
 import { formatMinutesToHHMM } from '@/utils/timeFormatters';
 import { ExerciseEntry, Exercise } from '@/types/exercises';
@@ -457,12 +458,20 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
           />
         )}
         {onLink &&
-          isCalorieLinkWorkoutSource(exerciseEntry.source) &&
+          (isCalorieLinkWorkoutSource(exerciseEntry.source) ||
+            isSyncedLinkableSource(exerciseEntry.source)) &&
           !exerciseEntry.exercise_preset_entry_id &&
           !isActiveCalories && (
             <ActionButton
               icon={<Link2 className="w-3.5 h-3.5" />}
-              label={t('exercise.calorieLink.action', 'Link a synced workout')}
+              label={
+                isCalorieLinkWorkoutSource(exerciseEntry.source)
+                  ? t('exercise.calorieLink.action', 'Link a synced workout')
+                  : t(
+                      'exercise.calorieLink.actionSynced',
+                      'Link to the same workout from another source'
+                    )
+              }
               onClick={() => onLink(exerciseEntry.id)}
               colorClass="hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
             />

@@ -12,4 +12,11 @@ export interface UserProfile {
   menstruation_status?: MenstruationStatus | null;
   /** A NUMERIC(5,2) column, so node-postgres serializes it as a numeric string. */
   target_weight: string | number | null;
+  /**
+   * Body fat goal in percent, a NUMERIC(4,1) column (so a string). Optional:
+   * a server from before the body fat goal does not send it.
+   */
+  target_body_fat_percentage?: string | number | null;
+  /** YYYY-MM-DD day to reach the goal weight; absent from older servers. */
+  target_weight_date?: string | null;
 }

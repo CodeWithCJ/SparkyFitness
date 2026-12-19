@@ -17,7 +17,7 @@ import {
   ExerciseEntryHrZones,
   ExerciseEntryHrZonesInitializer,
   GpsTrackPoint,
-  filterGpsTrackOutliers,
+  keepTrackPoints,
 } from '@workspace/shared';
 
 /**
@@ -267,7 +267,7 @@ export async function _bulkInsertExerciseEntryGpsPointsWithClient(
   }
   for (const group of byEntry.values()) {
     group.points.sort((a, b) => a.t.localeCompare(b.t));
-    group.points = filterGpsTrackOutliers(group.points);
+    group.points = keepTrackPoints(group.points);
   }
 
   {
@@ -308,7 +308,7 @@ export async function getGpsPointsForExerciseEntry(
     if (!row) return null;
     return {
       ...row,
-      points: filterGpsTrackOutliers(row.points || []),
+      points: keepTrackPoints(row.points || []),
     };
   } finally {
     client.release();

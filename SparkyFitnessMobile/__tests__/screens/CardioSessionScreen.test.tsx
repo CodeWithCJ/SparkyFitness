@@ -345,6 +345,21 @@ describe('CardioSessionScreen', () => {
     expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
   });
 
+  it('draws pace for an indoor track from the watch distance, with no map', () => {
+    // A treadmill run: 4 m/s for 5 minutes, no GPS fixes.
+    const track = Array.from({ length: 31 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 8, 26, 7, 0, i * 10)).toISOString(),
+      dist: i * 40,
+      hr: 140,
+    }));
+    mockDetail.mockReturnValue(detail({ route: [], track }));
+    const screen = render(<CardioSessionScreen {...props()} />);
+    expect(screen.getByTestId('metric-chart-Pace')).toBeTruthy();
+    expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
+    expect(screen.getByText(/No GPS route stored/)).toBeTruthy();
+    expect(screen.queryByTestId('export-gpx')).toBeNull();
+  });
+
   it('shows the fastest kilometre of a run and marks it as the best ever', () => {
     // 4 m/s for 20 minutes, a fix every 10 s: 4800 m.
     const route = Array.from({ length: 121 }, (_, i) => ({

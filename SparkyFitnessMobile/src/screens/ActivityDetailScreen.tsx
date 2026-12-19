@@ -68,6 +68,7 @@ import {
   canEditGroupedWorkout,
   exerciseEntrySport,
   isCalorieLinkWorkoutSource,
+  isSyncedLinkableSource,
   energyFromKcal,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
@@ -122,10 +123,13 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const normalizedDate = normalizeDate(entryDate);
   const { name, duration, calories } = getWorkoutSummary(session, t);
 
-  // App-logged workouts and stable Hevy imports can link to a synced session.
+  // App-logged workouts and stable Hevy imports can link to a synced session,
+  // and a synced workout to the same one from another source.
   const canLinkSynced =
-    isCalorieLinkWorkoutSource(session.source) &&
+    (isCalorieLinkWorkoutSource(session.source) ||
+      isSyncedLinkableSource(session.source)) &&
     session.exercise_snapshot?.name !== 'Active Calories';
+  const linkToOtherSource = !isCalorieLinkWorkoutSource(session.source);
 
   // Only a run feeds the estimated VO2 max, so only a run offers the switch.
   const isRun = exerciseEntrySport(session) === 'running';
@@ -858,9 +862,14 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 ? t('calorieLink.linked', {
                     defaultValue: 'Linked to a synced workout',
                   })
-                : t('calorieLink.action', {
-                    defaultValue: 'Link a synced workout',
-                  })}
+                : linkToOtherSource
+                  ? t('calorieLink.actionSynced', {
+                      defaultValue:
+                        'Link to the same workout from another source',
+                    })
+                  : t('calorieLink.action', {
+                      defaultValue: 'Link a synced workout',
+                    })}
             </Text>
             <Icon name="chevron-forward" size={16} color={textMuted} />
           </TouchableOpacity>

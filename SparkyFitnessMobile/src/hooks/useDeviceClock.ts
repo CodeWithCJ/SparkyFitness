@@ -82,3 +82,16 @@ export function useTodayInZone(timezone: string): string {
     todayInZone(timezone)
   );
 }
+
+/**
+ * The current time in milliseconds, rounded down to the minute and moved on
+ * while the app stays open. For a cooldown or age check in a component body,
+ * where a plain `Date.now()` would be memoized once per mount (see
+ * `useToday`). The minute keeps the snapshot stable between renders.
+ */
+export function useNowMs(): number {
+  return useSyncExternalStore(
+    subscribeToDeviceClock,
+    () => Math.floor(Date.now() / 60_000) * 60_000
+  );
+}

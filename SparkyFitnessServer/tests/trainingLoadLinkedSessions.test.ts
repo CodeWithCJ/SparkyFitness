@@ -261,3 +261,60 @@ describe('mergeLinkedWatchSessions', () => {
     expect(mergeLinkedWatchSessions([unlinked, other])).toHaveLength(2);
   });
 });
+
+describe('mergeLinkedWatchSessions, two synced workouts', () => {
+  const primary = {
+    ...watch,
+    source: 'healthkit',
+    calorieLinkRole: 'primary',
+  };
+  const secondary = {
+    ...watch,
+    source: 'garmin',
+    calorieLinkRole: 'secondary',
+  };
+
+  it('keeps one session for the same run from two sources', () => {
+    for (const rows of [
+      [primary, secondary],
+      [secondary, primary],
+    ]) {
+      const out = mergeLinkedWatchSessions(rows);
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ avgHeartRate: 165 });
+    }
+  });
+
+  it('gives the kept side the heart rate of the dropped one when it has none', () => {
+    const noHeartRate = {
+      ...secondary,
+      avgHeartRate: 0,
+      zoneSeconds: null,
+    };
+    const [session] = mergeLinkedWatchSessions([primary, noHeartRate]);
+    expect(session).toMatchObject({
+      avgHeartRate: 165,
+      zoneSeconds: [{ zoneIndex: 4, seconds: 2400 }],
+    });
+  });
+
+  it('keeps its own heart rate when it has one', () => {
+    const own = { ...secondary, avgHeartRate: 150, zoneSeconds: null };
+    const [session] = mergeLinkedWatchSessions([primary, own]);
+    expect(session).toMatchObject({ avgHeartRate: 150, zoneSeconds: null });
+  });
+
+  it('does not copy a zero heart rate from the dropped side', () => {
+    const empty = { ...primary, avgHeartRate: 0, zoneSeconds: null };
+    const none = { ...secondary, avgHeartRate: null, zoneSeconds: null };
+    const [session] = mergeLinkedWatchSessions([empty, none]);
+    expect(session).toMatchObject({ avgHeartRate: null, zoneSeconds: null });
+  });
+
+  it('keeps a primary whose secondary is on another day or link', () => {
+    const otherDay = { ...secondary, day: '2026-12-10' };
+    expect(mergeLinkedWatchSessions([primary, otherDay])).toHaveLength(2);
+    const otherLink = { ...secondary, calorieLinkId: 'link-2' };
+    expect(mergeLinkedWatchSessions([primary, otherLink])).toHaveLength(2);
+  });
+});

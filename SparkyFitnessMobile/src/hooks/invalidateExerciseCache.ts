@@ -8,6 +8,7 @@ import {
   suggestedExercisesQueryKey,
   bikesQueryKey,
   dailySummaryQueryKey,
+  dailySummaryRangeRootQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
   strengthVolumeRootQueryKey,
@@ -49,6 +50,10 @@ export function invalidateExerciseCache(
   });
   void queryClient.invalidateQueries({
     queryKey: dailySummaryQueryKey(entryDate),
+  });
+  // Burned calories change the day's budget in reports over a range of days.
+  void queryClient.invalidateQueries({
+    queryKey: [...dailySummaryRangeRootQueryKey],
   });
   void queryClient.invalidateQueries({ queryKey: ['goalsRange'] });
   // Every cached single-session read, by prefix. Watch telemetry lands on an

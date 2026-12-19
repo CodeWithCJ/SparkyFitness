@@ -1040,6 +1040,66 @@ async function requestGarminMicroserviceHealth(): Promise<boolean> {
   }
 }
 
+interface WeighInToSend {
+  date: string;
+  weight_kg: number;
+  body_fat_percentage: number | null;
+  previous_weight_kg: number | null;
+}
+
+interface WeighInResult {
+  date: string;
+  status: 'sent' | 'already_on_garmin';
+}
+
+/** Sends weigh-ins to the person's Garmin account (the service skips ones it already has). */
+async function pushWeighIns(
+  userId: string,
+  entries: WeighInToSend[]
+): Promise<WeighInResult[]> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    const response = await postWithRetry<{
+      results?: WeighInResult[];
+      new_tokens?: GarminTokenPayload;
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/data/push_weight`,
+      {
+        user_id: userId,
+        tokens,
+        entries,
+      },
+      // A write is never retried: the first attempt may still be running.
+      0
+    );
+    if (response.data.new_tokens) {
+      // Garmin has accepted the weigh-ins by now; a failure to keep refreshed
+      // tokens must not turn into a failed send.
+      try {
+        await saveRefreshedGarminTokens(
+          userId,
+          tokens,
+          response.data.new_tokens
+        );
+      } catch (saveError: unknown) {
+        log(
+          'error',
+          `Could not save refreshed Garmin tokens for user ${userId} after sending weigh-ins:`,
+          saveError
+        );
+      }
+    }
+    return response.data.results ?? [];
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error sending weigh-ins for user ${userId}:`, errorData);
+    throw garminIntegrationError(
+      `Failed to send weigh-ins to Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
 export {
   garminLogin,
   garminResumeLogin,
@@ -1059,6 +1119,7 @@ export {
   formatGarminMicroserviceError,
   checkGarminMicroserviceHealth,
   pushCourse,
+  pushWeighIns,
 };
 
 export default {
@@ -1080,4 +1141,5 @@ export default {
   formatGarminMicroserviceError,
   checkGarminMicroserviceHealth,
   pushCourse,
+  pushWeighIns,
 };

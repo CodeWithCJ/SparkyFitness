@@ -14,6 +14,7 @@ import { log } from '../config/logging.js';
 import type {
   NutrientValue,
   FoodEntryInput,
+  FoodEntrySnapshot,
   FoodVariantInput,
   MealFoodInput,
 } from '../types/nutrition.js';
@@ -1074,38 +1075,17 @@ async function updateFoodEntry(
     const untouchedNutrition = !NUTRITION_SAVE_FIELDS.some(
       (field) => entryData[field] !== undefined
     );
-    let newSnapshotData;
+    let newSnapshotData: FoodEntrySnapshot | undefined;
     if (shouldRefreshSnapshot && food && variant) {
       newSnapshotData = {
-        food_name: food.name,
-        brand_name: food.brand,
-        serving_size: variant.serving_size,
-        serving_unit: variant.serving_unit,
-        calories: variant.calories,
-        protein: variant.protein,
-        carbs: variant.carbs,
-        fat: variant.fat,
-        saturated_fat: variant.saturated_fat,
-        polyunsaturated_fat: variant.polyunsaturated_fat,
-        monounsaturated_fat: variant.monounsaturated_fat,
-        trans_fat: variant.trans_fat,
-        cholesterol: variant.cholesterol,
-        sodium: variant.sodium,
-        potassium: variant.potassium,
-        dietary_fiber: variant.dietary_fiber,
-        sugars: variant.sugars,
-        vitamin_a: variant.vitamin_a,
-        vitamin_c: variant.vitamin_c,
-        calcium: variant.calcium,
-        iron: variant.iron,
-        caffeine_mg: variant.caffeine_mg,
-        water_ml: variant.water_ml,
-        alcohol_g: variant.alcohol_g,
-        added_sugars: variant.added_sugars,
-        glycemic_index: variant.glycemic_index,
-        custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
+        ...buildFoodEntrySnapshot(food, variant),
+        allergens: variant.allergens ?? null,
+        traces: variant.traces ?? null,
       };
     } else if (!untouchedNutrition) {
+      // No linked food, or food/variant deleted — preserve existing entry's snapshot.
+      // allergens and traces stay out on purpose: the model keeps the stored
+      // values when they are absent, so a concurrent refresh is not overwritten.
       newSnapshotData = {
         food_name: existingEntry.food_name,
         brand_name: existingEntry.brand_name,
@@ -1502,6 +1482,7 @@ async function copyFoodEntries(
   targetDate: string,
   targetMealType: string
 ) {
+  let client: PoolClient | undefined;
   try {
     log(
       'info',
@@ -1537,19 +1518,34 @@ async function copyFoodEntries(
       );
       return [];
     }
+    // A meal container and its foods must commit together. Keep the source
+    // and destination lookups in the loop on this connection as well.
+    client = (await getClient(authenticatedUserId, actingUserId)) as PoolClient;
+    await client.query('BEGIN');
+    // Serialize copies into this owner's destination slot. The first lookup
+    // must be a separate statement so it sees the preceding copy's commit.
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended(
+         -- Hash the stored calendar day so equivalent inputs like 20261002
+         -- and 2026-10-02 acquire the same lock regardless of DateStyle.
+         'meal-copy:' || $1::text || ':' || to_char($2::date, 'YYYY-MM-DD') || ':' || $3::text,
+         0
+       ))`,
+      [authenticatedUserId, targetDate, targetMealTypeId]
+    );
     // Map to keep track of duplicated food_entry_meals
     // Key: old_food_entry_meal_id, Value: new_food_entry_meal_id
-    const mealMapping = new Map();
+    const mealMapping = new Map<string, string>();
     const entriesToCreate = [];
-    // Containers already on the target date, loaded once, so a retry of a
-    // partly-failed copy reuses the container it made before instead of
-    // creating a second one (the per-entry check below is scoped to it).
+    // Reuse destination containers on retries after a successful commit.
+    // The per-entry duplicate check below is scoped to the container.
     let targetMeals: TargetMealRef[] | null = null;
     const loadTargetMeals = async (): Promise<TargetMealRef[]> => {
       if (targetMeals === null) {
         targetMeals = await foodEntryMealRepository.getFoodEntryMealsByDate(
           authenticatedUserId,
-          targetDate
+          targetDate,
+          client
         );
       }
       return targetMeals!;
@@ -1564,25 +1560,6 @@ async function copyFoodEntries(
       mealTypeId: string
     ): string =>
       `${name.trim().toLowerCase()}|${entryTime ?? ''}|${mealTypeId}`;
-    // The i-th target container with a given key, in created_at order (the
-    // target query sorts same-key rows by created_at). Newly created containers
-    // are appended to the working list, so they keep that order within a call.
-    const nthTargetMeal = (
-      meals: TargetMealRef[],
-      key: string,
-      index: number
-    ): string | null => {
-      let count = 0;
-      for (const meal of meals) {
-        if (
-          mealIdentityKey(meal.name, meal.entry_time, meal.meal_type_id) === key
-        ) {
-          if (count === index) return meal.id;
-          count++;
-        }
-      }
-      return null;
-    };
     // Occurrence index of each source container within its key group, assigned
     // in iteration order so it matches the created_at order a prior copy made.
     const sourceOccurrenceIndex = new Map<string, number>();
@@ -1595,13 +1572,14 @@ async function copyFoodEntries(
       // If the entry belongs to a meal container, ensure the container is duplicated
       if (entry.food_entry_meal_id) {
         if (mealMapping.has(entry.food_entry_meal_id)) {
-          newFoodEntryMealId = mealMapping.get(entry.food_entry_meal_id);
+          newFoodEntryMealId = mealMapping.get(entry.food_entry_meal_id)!;
         } else {
           // Fetch the original meal details
           const originalMeal =
             await foodEntryMealRepository.getFoodEntryMealById(
               entry.food_entry_meal_id,
-              authenticatedUserId
+              authenticatedUserId,
+              client
             );
           if (originalMeal) {
             const key = mealIdentityKey(
@@ -1615,28 +1593,41 @@ async function copyFoodEntries(
             const occurrenceIndex = sourceOccurrenceIndex.get(key) ?? 0;
             sourceOccurrenceIndex.set(key, occurrenceIndex + 1);
             const meals = await loadTargetMeals();
-            const existingTargetId = nthTargetMeal(meals, key, occurrenceIndex);
+            // Existing groups are sorted by created_at. Keep newly appended
+            // groups in that same order when the next request reads them.
+            const matches = meals.filter(
+              (meal) =>
+                mealIdentityKey(
+                  meal.name,
+                  meal.entry_time,
+                  meal.meal_type_id
+                ) === key
+            );
+            const existingTargetId = matches[occurrenceIndex]?.id ?? null;
             if (existingTargetId !== null) {
               newFoodEntryMealId = existingTargetId;
             } else {
-              const newMeal = await foodEntryMealRepository.createFoodEntryMeal(
-                {
-                  user_id: authenticatedUserId,
-                  meal_template_id: originalMeal.meal_template_id,
-                  meal_type_id: targetMealTypeId,
-                  entry_date: targetDate,
-                  entry_time: originalMeal.entry_time ?? null,
-                  name: originalMeal.name,
-                  description: originalMeal.description,
-                  // The note travels with the meal container it describes.
-                  notes: originalMeal.notes ?? null,
-                  quantity: originalMeal.quantity,
-                  unit: originalMeal.unit,
-                },
-                actingUserId
-              );
+              const newMeal =
+                await foodEntryMealRepository.createFoodEntryMealWithClient(
+                  client,
+                  {
+                    user_id: authenticatedUserId,
+                    meal_template_id: originalMeal.meal_template_id,
+                    meal_type_id: targetMealTypeId,
+                    entry_date: targetDate,
+                    entry_time: originalMeal.entry_time ?? null,
+                    name: originalMeal.name,
+                    description: originalMeal.description,
+                    // The note travels with the meal container it describes.
+                    notes: originalMeal.notes ?? null,
+                    quantity: originalMeal.quantity,
+                    unit: originalMeal.unit,
+                  },
+                  actingUserId,
+                  matches[occurrenceIndex - 1]?.id ?? null
+                );
               newFoodEntryMealId = newMeal.id;
-              targetMeals!.push(newMeal);
+              meals.push(newMeal);
             }
             mealMapping.set(entry.food_entry_meal_id, newFoodEntryMealId);
             log(
@@ -1653,7 +1644,8 @@ async function copyFoodEntries(
         targetMealTypeId,
         targetDate,
         entry.variant_id,
-        newFoodEntryMealId // Use the new meal container ID for the duplicate check
+        newFoodEntryMealId,
+        client
       );
       if (!existingEntry) {
         entriesToCreate.push({
@@ -1711,25 +1703,32 @@ async function copyFoodEntries(
         );
       }
     }
-    if (entriesToCreate.length === 0) {
-      log(
-        'debug',
-        'All food entries already exist in target slot. No new entries created.'
-      );
-      return [];
-    }
-    const newEntries = await foodRepository.bulkCreateFoodEntries(
-      entriesToCreate,
-      authenticatedUserId
-    );
+    const newEntries = entriesToCreate.length
+      ? await foodRepository.bulkCreateFoodEntries(
+          entriesToCreate,
+          authenticatedUserId,
+          { client }
+        )
+      : [];
+    await client.query('COMMIT');
     return newEntries;
   } catch (error) {
+    if (client) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        client.release(true);
+        client = undefined;
+      }
+    }
     log(
       'error',
       `Error copying food entries for user ${authenticatedUserId} from ${sourceDate} ${sourceMealType} to ${targetDate} ${targetMealType}:`,
       error
     );
     throw error;
+  } finally {
+    client?.release();
   }
 }
 async function copyFoodEntriesFromUser(
