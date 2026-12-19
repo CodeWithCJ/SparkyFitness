@@ -59,7 +59,7 @@ describe('useCoachTemplateText', () => {
     render(<TemplateText />);
     expect(
       screen.getByText(
-        'Your week: on average you ate about 92% of your calorie target over 6 logged days.'
+        'Your week: your weighted average intake was about 92% of your calorie target over 6 logged days.'
       )
     ).toBeInTheDocument();
   });
