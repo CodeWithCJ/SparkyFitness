@@ -739,8 +739,21 @@ export function calibrateIndoorTelemetry(
   laps: ExtractedLap[],
   points: ExtractedGpsPoint[],
   totalMeters: number | null
-): { laps: ExtractedLap[]; points: ExtractedGpsPoint[]; factor: number } {
-  const unchanged = { laps, points, factor: 1 };
+): {
+  laps: ExtractedLap[];
+  points: ExtractedGpsPoint[];
+  factor: number;
+  // Which streams were corrected: null when that stream was left as it was.
+  lapFactor: number | null;
+  pointFactor: number | null;
+} {
+  const unchanged = {
+    laps,
+    points,
+    factor: 1,
+    lapFactor: null,
+    pointFactor: null,
+  };
   if (totalMeters === null || !(totalMeters > 0)) return unchanged;
   // No readings at all does not prove an indoor activity: a failed details
   // request leaves an outdoor one with laps and no points.
@@ -786,9 +799,12 @@ export function calibrateIndoorTelemetry(
   };
   const scaleLap = scaleBy(lapFactor);
   // Without any point distance the laps' factor is the only measurement.
-  const scalePoint = scaleBy(pointFactor ?? (pointMax > 0 ? null : lapFactor));
+  const effectivePointFactor = pointFactor ?? (pointMax > 0 ? null : lapFactor);
+  const scalePoint = scaleBy(effectivePointFactor);
   return {
     factor: pointFactor ?? lapFactor ?? 1,
+    lapFactor,
+    pointFactor: effectivePointFactor,
     laps: laps.map((lap) => ({
       ...lap,
       distance_meters: scaleLap(lap.distance_meters),

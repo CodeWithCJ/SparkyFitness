@@ -285,7 +285,20 @@ const ActivityReportVisualizer = ({
     !gpsPoints ||
     gpsPoints.length === 0 ||
     typeof gpsPoints[gpsPoints.length - 1]?.dist === 'number';
-  if (allChartData.length > 0 && hasDistanceData && lastPointHasDistance) {
+  // A track with no coordinates may hold only part of the distance readings,
+  // so the saved total is preferred there when there is one.
+  const preferSavedTotal =
+    !!gpsPoints &&
+    gpsPoints.length > 0 &&
+    pointsWithCoordinates(gpsPoints).length === 0 &&
+    stats.distance != null &&
+    stats.distance > 0;
+  if (
+    allChartData.length > 0 &&
+    hasDistanceData &&
+    lastPointHasDistance &&
+    !preferSavedTotal
+  ) {
     totalActivityDistanceForDisplay =
       allChartData[allChartData.length - 1]?.distance ?? null;
   } else if (stats.distance != null && stats.distance > 0) {

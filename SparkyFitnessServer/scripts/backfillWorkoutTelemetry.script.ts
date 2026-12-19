@@ -152,17 +152,29 @@ async function run() {
         const indoor =
           gpsPoints.length > 0 &&
           !gpsPoints.some((p) => isValidCoordinate(p.latitude, p.longitude));
-        let keepStored = false;
-        if (indoor && calibration.factor === 1) {
+        // Each stream is judged on its own: one that calibration changed is
+        // written, one it left alone keeps what is stored, and either is
+        // filled in when nothing is stored for it.
+        let keepLaps = false;
+        let keepPoints = false;
+        if (indoor && calibration.lapFactor === null && laps.length > 0) {
           const stored = await client.query(
-            `SELECT 1 FROM exercise_entry_gps_points WHERE exercise_entry_id = $1
-             UNION ALL
-             SELECT 1 FROM exercise_entry_laps WHERE exercise_entry_id = $1
-             LIMIT 1`,
+            'SELECT 1 FROM exercise_entry_laps WHERE exercise_entry_id = $1 LIMIT 1',
             [row.exercise_entry_id]
           );
-          keepStored = stored.rows.length > 0;
+          keepLaps = stored.rows.length > 0;
         }
+        if (indoor && calibration.pointFactor === null) {
+          const stored = await client.query(
+            `SELECT 1 FROM exercise_entry_gps_points
+              WHERE exercise_entry_id = $1 AND jsonb_array_length(points) > 0
+              LIMIT 1`,
+            [row.exercise_entry_id]
+          );
+          keepPoints = stored.rows.length > 0;
+        }
+        const lapsToWrite = keepLaps ? [] : laps;
+        const pointsToWrite = keepPoints ? [] : gpsPoints;
         const hrZones = extractGarminHrZones(activityData);
 
         if (!dryRun) {
@@ -171,12 +183,12 @@ async function run() {
             row.user_id,
             telemetryFields
           );
-          if (laps.length > 0 && !keepStored) {
+          if (lapsToWrite.length > 0) {
             const written =
               await workoutTelemetryRepo.bulkInsertExerciseEntryLaps(
                 row.user_id,
                 row.user_id,
-                laps.map(({ startMs: _s, endMs: _e, ...lap }) => ({
+                lapsToWrite.map(({ startMs: _s, endMs: _e, ...lap }) => ({
                   user_id: row.user_id,
                   exercise_entry_id: row.exercise_entry_id as string,
                   entry_date: row.entry_date as string,
@@ -185,12 +197,12 @@ async function run() {
               );
             lapsWritten += written.length;
           }
-          if (gpsPoints.length > 0 && !keepStored) {
+          if (pointsToWrite.length > 0) {
             const written =
               await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
                 row.user_id,
                 row.user_id,
-                gpsPoints.map(({ timestampMs: _t, ...pt }) => ({
+                pointsToWrite.map(({ timestampMs: _t, ...pt }) => ({
                   user_id: row.user_id,
                   exercise_entry_id: row.exercise_entry_id as string,
                   entry_date: row.entry_date as string,
@@ -215,8 +227,8 @@ async function run() {
             hrZonesWritten += written.length;
           }
         } else {
-          lapsWritten += laps.length;
-          gpsPointsWritten += gpsPoints.length;
+          lapsWritten += lapsToWrite.length;
+          gpsPointsWritten += pointsToWrite.length;
           hrZonesWritten += hrZones.length;
         }
         processedStandalone++;
