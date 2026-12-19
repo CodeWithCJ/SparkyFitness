@@ -317,7 +317,7 @@ A chart of power over the run sits under the figures.
 - **Vertical ratio** is vertical oscillation as a percent of stride length. Lower means less of each step goes up instead of forward; most runners sit between about 6% and 10%.
 - **Ground contact change** compares the first third of the run with the last third (runs of 10 minutes or more). A steady rise is a sign of tiring.
 
-Each reading has its own chart over the run.
+On the web, each reading has its own chart over the run. The mobile dynamics card charts ground contact time.
 
 ## Cadence and stride length
 

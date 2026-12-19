@@ -44,7 +44,11 @@ interface Timed {
   weight: number;
 }
 
-/** Positive finite readings of one field, each with the time it covers. */
+/**
+ * Finite readings of one field, each with the time it covers. Zero is a real
+ * reading for power (standing still, coasting a downhill) and is kept; for the
+ * other fields zero means the sensor had nothing, so it is dropped.
+ */
 function timedSeries(points: readonly RunSensorPoint[], field: Field): Timed[] {
   const all = points
     .map((point) => ({ at: Date.parse(point.t) / 1000, raw: point[field] }))
@@ -53,7 +57,8 @@ function timedSeries(points: readonly RunSensorPoint[], field: Field): Timed[] {
   const out: Timed[] = [];
   for (let i = 0; i < all.length; i += 1) {
     const { at, raw } = all[i]!;
-    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) continue;
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+    if (field === 'power' ? raw < 0 : raw <= 0) continue;
     const next = all[i + 1];
     const gap = next ? next.at - at : 1;
     out.push({
@@ -75,13 +80,41 @@ function weightedMean(series: readonly Timed[]): number | null {
   return seconds > 0 ? total / seconds : null;
 }
 
-/** The series as one value per second, each reading held for its weight. */
-function perSecond(series: readonly Timed[]): number[] {
-  const out: number[] = [];
+/**
+ * The series as one value per elapsed second, each reading held until the
+ * next. A pause or dropout (a gap longer than MAX_HOLD_SECONDS) starts a new
+ * segment, so a window never spans it. Fractional spacing is resampled against
+ * elapsed time rather than rounded per interval.
+ */
+function perSecondSegments(series: readonly Timed[]): number[][] {
+  const groups: Timed[][] = [];
+  let current: Timed[] = [];
   for (const s of series) {
-    for (let i = 0; i < Math.round(s.weight); i += 1) out.push(s.value);
+    const prev = current[current.length - 1];
+    if (prev && s.at - prev.at > MAX_HOLD_SECONDS) {
+      groups.push(current);
+      current = [];
+    }
+    current.push(s);
   }
-  return out;
+  if (current.length > 0) groups.push(current);
+  return groups.map((group) => {
+    const start = group[0]!.at;
+    const last = group[group.length - 1]!;
+    const total = Math.floor(last.at + last.weight - start + 1e-9);
+    const out: number[] = [];
+    let index = 0;
+    for (let k = 0; k < total; k += 1) {
+      while (
+        index + 1 < group.length &&
+        group[index + 1]!.at <= start + k + 1e-9
+      ) {
+        index += 1;
+      }
+      out.push(group[index]!.value);
+    }
+    return out;
+  });
 }
 
 const round = (value: number, digits: number): number => {
@@ -98,16 +131,17 @@ const round = (value: number, digits: number): number => {
 export function normalizedPower(
   points: readonly RunSensorPoint[]
 ): number | null {
-  const seconds = perSecond(timedSeries(points, 'power'));
   const window = NORMALIZED_POWER_WINDOW_SECONDS;
-  if (seconds.length < window) return null;
-  let sum = seconds.slice(0, window).reduce((a, b) => a + b, 0);
   let fourth = 0;
   let count = 0;
-  for (let i = window; i <= seconds.length; i += 1) {
-    fourth += (sum / window) ** 4;
-    count += 1;
-    if (i < seconds.length) sum += seconds[i]! - seconds[i - window]!;
+  for (const seconds of perSecondSegments(timedSeries(points, 'power'))) {
+    if (seconds.length < window) continue;
+    let sum = seconds.slice(0, window).reduce((a, b) => a + b, 0);
+    for (let i = window; i <= seconds.length; i += 1) {
+      fourth += (sum / window) ** 4;
+      count += 1;
+      if (i < seconds.length) sum += seconds[i]! - seconds[i - window]!;
+    }
   }
   return count > 0 ? (fourth / count) ** 0.25 : null;
 }
@@ -120,15 +154,17 @@ export function bestAveragePower(
   points: readonly RunSensorPoint[],
   windowSeconds: number
 ): number | null {
-  const seconds = perSecond(timedSeries(points, 'power'));
-  if (seconds.length < windowSeconds) return null;
-  let sum = seconds.slice(0, windowSeconds).reduce((a, b) => a + b, 0);
-  let best = sum;
-  for (let i = windowSeconds; i < seconds.length; i += 1) {
-    sum += seconds[i]! - seconds[i - windowSeconds]!;
-    if (sum > best) best = sum;
+  let best: number | null = null;
+  for (const seconds of perSecondSegments(timedSeries(points, 'power'))) {
+    if (seconds.length < windowSeconds) continue;
+    let sum = seconds.slice(0, windowSeconds).reduce((a, b) => a + b, 0);
+    if (best === null || sum > best) best = sum;
+    for (let i = windowSeconds; i < seconds.length; i += 1) {
+      sum += seconds[i]! - seconds[i - windowSeconds]!;
+      if (sum > best) best = sum;
+    }
   }
-  return best / windowSeconds;
+  return best === null ? null : best / windowSeconds;
 }
 
 /**
@@ -341,7 +377,8 @@ export function runSensorSeries(
     const ms = Date.parse(point.t);
     const value = point[field];
     if (!Number.isFinite(ms) || typeof value !== 'number') continue;
-    if (!Number.isFinite(value) || value <= 0) continue;
+    if (!Number.isFinite(value)) continue;
+    if (field === 'power' ? value < 0 : value <= 0) continue;
     if (field !== 'power') {
       const [min, max] = DYNAMICS_RANGES[field];
       if (value < min || value > max) continue;

@@ -111,3 +111,32 @@ describe('running dynamics', () => {
     expect(series[119]!.minute).toBeCloseTo(119 / 60, 5);
   });
 });
+
+describe('zero watts, gaps and fractional spacing', () => {
+  it('keeps zero-watt readings in the average and the chart series', () => {
+    const points = track(120, (s) => ({ power: s < 60 ? 300 : 0 }));
+    expect(summarizeRunningPower(points)!.averageWatts).toBe(150);
+    expect(runSensorSeries(points, 'power')).toHaveLength(120);
+    const zones = computeTimeInPowerZones(points, 300);
+    expect(zones[0]).toBe(60);
+  });
+  it('does not join two efforts across a recording gap', () => {
+    const effort = (offsetSeconds: number): RunSensorPoint[] =>
+      Array.from({ length: 600 }, (_, i) => ({
+        t: new Date(START + (offsetSeconds + i) * 1000).toISOString(),
+        power: 300,
+      }));
+    const points = [...effort(0), ...effort(3600)];
+    expect(bestAveragePower(points, 1200)).toBeNull();
+    expect(estimateCriticalPower(points)).toBeNull();
+  });
+  it('counts elapsed time for sub-second spacing', () => {
+    const points: RunSensorPoint[] = Array.from({ length: 1200 }, (_, i) => ({
+      t: new Date(START + i * 500).toISOString(),
+      power: 300,
+    }));
+    // 600 s of power, not 1200 s.
+    expect(bestAveragePower(points, 1200)).toBeNull();
+    expect(bestAveragePower(points, 600)).toBeCloseTo(300, 5);
+  });
+});

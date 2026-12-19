@@ -392,6 +392,45 @@ export const processChartData = (
   }));
 };
 
+/**
+ * Trackpoints with heart rate filled in from a separately stored series where
+ * the point has none. A reading further than `maxGapMs` from a point is not
+ * used; heart rate already on a point is kept.
+ */
+export const withFallbackHeartRate = <
+  T extends { t: string; hr?: number | null },
+>(
+  points: readonly T[],
+  series: readonly { timestamp: number; heartRate: number | null }[],
+  maxGapMs = 30000
+): T[] => {
+  const samples = series
+    .filter((s) => s.heartRate !== null && s.heartRate > 0)
+    .sort((a, b) => a.timestamp - b.timestamp);
+  if (samples.length === 0) return [...points];
+  return points.map((point) => {
+    if (typeof point.hr === 'number' && point.hr > 0) return point;
+    const at = Date.parse(point.t);
+    if (!Number.isFinite(at)) return point;
+    let lo = 0;
+    let hi = samples.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (samples[mid]!.timestamp < at) lo = mid + 1;
+      else hi = mid;
+    }
+    const candidates = [samples[lo]!, samples[lo - 1]].filter(
+      (s): s is NonNullable<typeof s> => !!s
+    );
+    const nearest = candidates.reduce((a, b) =>
+      Math.abs(a.timestamp - at) <= Math.abs(b.timestamp - at) ? a : b
+    );
+    return Math.abs(nearest.timestamp - at) <= maxGapMs
+      ? { ...point, hr: nearest.heartRate }
+      : point;
+  });
+};
+
 export const processGpsPointsToChartData = (
   // The workout's trackpoint array (ExerciseEntryGpsPoints.points), not the
   // wrapping row -- callers pass gpsData?.points.
@@ -424,7 +463,7 @@ export const processGpsPointsToChartData = (
       heartRate: pt.hr ?? null,
       runCadence: pt.cad ?? 0,
       elevation: pt.alt ?? null,
-      power: pt.power ?? 0,
+      power: pt.power ?? undefined,
       groundContactTime: pt.gct ?? 0,
       verticalOscillation: pt.vo ?? 0,
       strideLength: pt.stride ?? 0,

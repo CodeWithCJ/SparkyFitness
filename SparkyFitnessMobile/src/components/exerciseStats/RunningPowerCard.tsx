@@ -21,7 +21,10 @@ import Button from '../ui/Button';
 import FormInput from '../FormInput';
 import { usePreferences } from '../../hooks/usePreferences';
 import { preferencesQueryKey } from '../../hooks/queryKeys';
-import { updatePreferences } from '../../services/api/preferencesApi';
+import {
+  rememberPreferences,
+  updatePreferences,
+} from '../../services/api/preferencesApi';
 
 interface RunningPowerCardProps {
   points: readonly RunSensorPoint[];
@@ -70,9 +73,13 @@ const RunningPowerCard: React.FC<RunningPowerCardProps> = ({ points }) => {
   const save = useMutation({
     mutationFn: (watts: number | null) =>
       updatePreferences({ running_critical_power_watts: watts }),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       setEditing(false);
-      await client.invalidateQueries({ queryKey: preferencesQueryKey });
+      // The server's answer is the source of truth: keep it in the cache and
+      // the saved copy rather than refetching, which offline could bring back
+      // an older snapshot and recompute the zones from it.
+      client.setQueryData(preferencesQueryKey, saved);
+      if (saved) await rememberPreferences(saved);
     },
     onError: () =>
       Toast.show({

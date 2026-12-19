@@ -1,6 +1,9 @@
 import { apiCall } from '@/api/api';
 import { preferencesKeys } from '@/api/keys/settings';
-import { upsertUserPreferences } from '@/api/Settings/preferences';
+import {
+  patchUserPreferences,
+  upsertUserPreferences,
+} from '@/api/Settings/preferences';
 import { dailyProgressKeys, diaryReportKeys } from '@/api/keys/diary';
 import { goalKeys } from '@/api/keys/goals';
 import { reportKeys } from '@/api/keys/reports';
@@ -67,7 +70,18 @@ export const useUpdatePreferencesMutation = () => {
 /** The runner's own critical power (watts) and a way to save or clear it. */
 export const useRunningCriticalPower = () => {
   const { data } = useQuery(preferencesOptions.user());
-  const mutation = useUpdatePreferencesMutation();
+  const queryClient = useQueryClient();
+  // A partial update: the POST upsert would reset every setting not sent.
+  const mutation = useMutation({
+    mutationFn: (value: number | null) =>
+      patchUserPreferences({ running_critical_power_watts: value }),
+    onSuccess: (response, value) => {
+      queryClient.setQueryData(preferencesKeys.user(), (current: unknown) => ({
+        ...((response as object | null) ?? (current as object | null) ?? {}),
+        running_critical_power_watts: value,
+      }));
+    },
+  });
   const watts =
     (data as { running_critical_power_watts?: number | null } | null)
       ?.running_critical_power_watts ?? null;
@@ -75,9 +89,6 @@ export const useRunningCriticalPower = () => {
     watts,
     isSaving: mutation.isPending,
     save: (value: number | null, onSaved?: () => void) =>
-      mutation.mutate(
-        { running_critical_power_watts: value },
-        { onSuccess: onSaved }
-      ),
+      mutation.mutate(value, { onSuccess: onSaved }),
   };
 };

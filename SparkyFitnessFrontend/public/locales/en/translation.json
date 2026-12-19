@@ -6358,6 +6358,7 @@
       "heartRateBpm": "Heart Rate (bpm)",
       "runCadenceSpM": "Run Cadence (steps/min)",
       "runPowerW": "Running Power (W)",
+      "powerW": "Power (W)",
       "groundContactMs": "Ground Contact Time (ms)",
       "verticalOscillationMm": "Vertical Oscillation (mm)",
       "strideLengthCm": "Stride Length (cm)",

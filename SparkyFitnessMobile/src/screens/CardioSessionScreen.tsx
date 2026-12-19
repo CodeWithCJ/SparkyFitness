@@ -233,15 +233,15 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   }).sport;
   // Grade-adjusted pace models moving on foot; a ride has none.
   const onFoot = ON_FOOT_SPORTS.has(sport);
+  // Heart rate the watch stored apart from the track still reaches the
+  // charts and the power card; with no track at all it becomes the track.
+  const mergedTrack = React.useMemo(
+    () => withHeartRateSamples(detail.track, detail.heartRate),
+    [detail.track, detail.heartRate]
+  );
   const streams = React.useMemo(
-    () =>
-      buildActivityStreams(
-        // Heart rate the watch stored apart from the track still reaches
-        // the charts; with no track at all it becomes the track.
-        withHeartRateSamples(detail.track, detail.heartRate),
-        { gradeAdjust: onFoot }
-      ),
-    [detail.track, detail.heartRate, onFoot]
+    () => buildActivityStreams(mergedTrack, { gradeAdjust: onFoot }),
+    [mergedTrack, onFoot]
   );
   // Pace and heart rate fall back to the older charts when the track lacks
   // them: an indoor session's distance series, or the day's stored samples.
@@ -541,8 +541,8 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
-        <RunningPowerCard points={detail.route} />
-        <RunningDynamicsCard points={detail.route} />
+        {isRun ? <RunningPowerCard points={mergedTrack} /> : null}
+        {isRun ? <RunningDynamicsCard points={mergedTrack} /> : null}
       </ScrollView>
     </View>
   );

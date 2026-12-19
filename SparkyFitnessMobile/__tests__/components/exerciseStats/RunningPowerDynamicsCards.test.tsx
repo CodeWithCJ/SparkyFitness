@@ -13,6 +13,7 @@ jest.mock('../../../src/hooks/usePreferences', () => ({
 const mockUpdatePreferences = jest.fn().mockResolvedValue({});
 jest.mock('../../../src/services/api/preferencesApi', () => ({
   updatePreferences: (...args: unknown[]) => mockUpdatePreferences(...args),
+  rememberPreferences: jest.fn().mockResolvedValue(undefined),
 }));
 
 const renderPower = (points: RunSensorPoint[]) =>
