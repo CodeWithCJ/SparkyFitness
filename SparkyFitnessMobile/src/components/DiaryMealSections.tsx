@@ -206,7 +206,7 @@ export function YesterdayChoiceModal({
             </View>
             <Text className="flex-1 text-text-primary">
               {t('copyFromYesterday.remember', {
-                defaultValue: 'Remember my choice and don’t ask again',
+                defaultValue: 'Don’t ask again on this device',
               })}
             </Text>
           </Pressable>
@@ -214,7 +214,7 @@ export function YesterdayChoiceModal({
             <Text className="text-text-muted">
               {t('copyFromYesterday.resetHint', {
                 defaultValue:
-                  'Saved on this device. Tap “Change preference” after copying to ask again.',
+                  'Tap “Change preference” after copying to ask again.',
               })}
             </Text>
           )}
