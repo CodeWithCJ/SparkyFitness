@@ -6,8 +6,10 @@ import {
   coachTemplateText,
   isFeatureEnabled,
   type CoachUnreadMessages,
+  type FeatureChoicesResponse,
 } from '@workspace/shared';
-import i18n from '../localization/i18n';
+import i18n, { ensureI18nInitialized } from '../localization/i18n';
+import { accountGeneration } from '../offline/accountGeneration';
 import { fetchUnreadCoachMessages } from './api/coachesApi';
 import { fetchFeatureChoices } from './api/featureChoicesApi';
 import { addLog } from './LogService';
@@ -20,7 +22,10 @@ import {
   ensureCoachesChannel,
   hasNotificationPermission,
 } from './notifications';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import {
+  useAppPreferencesStore,
+  whenPreferencesHydrated,
+} from '../stores/appPreferencesStore';
 
 /** `data.kind` of a notification for a coach's message. */
 export { COACH_MESSAGE_KIND };
@@ -28,6 +33,11 @@ export { COACH_MESSAGE_KIND };
 const STATE_KEY_PREFIX = '@SparkyFitness/coachNotifications:';
 const MAX_REMEMBERED_IDS = 100;
 const MAX_NOTIFICATIONS_PER_RUN = 3;
+/** Messages older than this stay unread in chat rather than popping a late
+ * local notification whose snapshot numbers are likely out of date. */
+const MAX_NOTIFICATION_AGE_MS = 2 * 60 * 60 * 1000;
+
+const inflightNotifyByScope = new Map<string, Promise<number>>();
 
 interface CoachNotificationState {
   /** The newest message already looked at, as the server's ISO time. */
@@ -64,18 +74,40 @@ async function writeState(serverId: string, state: CoachNotificationState) {
   );
 }
 
+function fallbackCoachTitle(key: string): string {
+  const words = key.replace(/_/g, ' ').trim();
+  if (!words || words === 'custom') return 'Coach';
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function isRecentEnoughToNotify(createdAt: string, nowMs: number): boolean {
+  const createdAtMs = Date.parse(createdAt);
+  if (!Number.isFinite(createdAtMs)) return true;
+  return nowMs - createdAtMs <= MAX_NOTIFICATION_AGE_MS;
+}
+
 /** A coach message as notification text: the translated fixed text when no AI
  * wrote it, else the text the AI wrote. A translation that still needs a
- * number the message does not carry gives way to the saved text. */
+ * number the message does not carry gives way to the saved text. Never returns
+ * an empty title, which Android would replace with a generic placeholder. */
 export function coachNotificationText(message: CoachUnreadMessages[number]): {
   title: string;
   body: string;
 } {
   const key = message.builtin_key ?? 'custom';
-  const title =
-    message.coach_name ??
+  const explicitName = message.coach_name?.trim();
+  let title = explicitName || '';
+  if (!title) {
+    const fallback = fallbackCoachTitle(key);
     // i18n-audit-ignore-next-line dynamic-i18n-key -- keys come from the shared coach catalog.
-    i18n.t(`coaches.names.${key}`, { defaultValue: key.replace(/_/g, ' ') });
+    const translated = i18n.t(`coaches.names.${key}`, {
+      defaultValue: fallback,
+    });
+    title =
+      typeof translated === 'string' && translated.trim().length > 0
+        ? translated
+        : fallback;
+  }
   if (!message.template_key) return { title, body: message.text };
   const templateKey = coachTemplateKey(
     message.template_key,
@@ -96,7 +128,7 @@ export function coachNotificationText(message: CoachUnreadMessages[number]): {
  * messages are tried again next time.
  *
  * iOS decides when background tasks run, so a message can notify later than
- * its check-in time; opening the app always shows it.
+ * its check-in time; opening the app always shows it while it is still fresh.
  */
 export async function cancelCoachNotifications(
   serverId?: string
@@ -111,44 +143,71 @@ export async function cancelCoachNotifications(
   });
 }
 
-export async function notifyNewCoachMessages(): Promise<number> {
-  try {
-    const prefs = useAppPreferencesStore.getState();
-    if (!prefs.notificationsEnabled || !prefs.coachNotificationsEnabled) {
-      await cancelCoachNotifications();
-      return 0;
-    }
-    if (!(await hasNotificationPermission())) return 0;
-    const serverId = await currentServerId();
-    if (!serverId) return 0;
+interface NotifyCoachMessagesOptions {
+  /** Pre-fetched feature choices (from a shared background-sync read). */
+  featureChoices?: FeatureChoicesResponse | null;
+  /** Account generation that `featureChoices` was read under. */
+  expectedAccountGeneration?: number;
+  /** Active server id that `featureChoices` was read under. */
+  expectedServerId?: string;
+  now?: Date;
+}
 
-    // Coaches are off unless the person turned them on in this app.
-    const choices = await fetchFeatureChoices();
-    if (
-      !isFeatureEnabled('aiCoaches', 'mobile', {
-        choices: choices?.feature_choices,
-        cycleEnabled: null,
-      })
-    ) {
-      await cancelCoachNotifications(serverId);
-      return 0;
-    }
+async function isSameAccountScope(
+  startedGeneration: number,
+  serverId: string
+): Promise<boolean> {
+  return (
+    accountGeneration() === startedGeneration &&
+    (await currentServerId()) === serverId
+  );
+}
 
-    const state = await readState(serverId);
-    const messages = await fetchUnreadCoachMessages(state.since);
-    if (messages.length === 0) return 0;
+async function notifyNewCoachMessagesForScope(
+  serverId: string,
+  startedGeneration: number,
+  options?: NotifyCoachMessagesOptions
+): Promise<number> {
+  // Coaches are off unless the person turned them on in this app.
+  const choices =
+    options && 'featureChoices' in options
+      ? options.featureChoices
+      : await fetchFeatureChoices();
+  if (!(await isSameAccountScope(startedGeneration, serverId))) return 0;
+  if (
+    !isFeatureEnabled('aiCoaches', 'mobile', {
+      choices: choices?.feature_choices,
+      cycleEnabled: null,
+    })
+  ) {
+    await cancelCoachNotifications(serverId);
+    return 0;
+  }
 
-    const muted = new Set(prefs.mutedCoachNotificationIds);
-    const fresh = messages
-      .filter(
-        (message) =>
-          !state.shown.includes(message.nudge_id) &&
-          !muted.has(message.coach_id)
-      )
-      .slice(0, MAX_NOTIFICATIONS_PER_RUN);
+  const state = await readState(serverId);
+  const messages = await fetchUnreadCoachMessages(state.since);
+  if (!(await isSameAccountScope(startedGeneration, serverId))) return 0;
+  if (messages.length === 0) return 0;
 
+  const prefs = useAppPreferencesStore.getState();
+  const nowMs = (options?.now ?? new Date()).getTime();
+  const muted = new Set(prefs.mutedCoachNotificationIds);
+  const fresh = messages
+    .filter(
+      (message) =>
+        !state.shown.includes(message.nudge_id) &&
+        !muted.has(message.coach_id) &&
+        isRecentEnoughToNotify(message.created_at, nowMs)
+    )
+    .slice(0, MAX_NOTIFICATIONS_PER_RUN);
+
+  const shown = [...state.shown];
+  if (fresh.length > 0) {
+    // A headless background task has not initialized i18n yet; set it up
+    // before building the Android channel name and notification titles.
+    await ensureI18nInitialized(prefs.languagePreference);
     await ensureCoachesChannel();
-    const shown = [...state.shown];
+    if (!(await isSameAccountScope(startedGeneration, serverId))) return 0;
     for (const message of fresh) {
       const { title, body } = coachNotificationText(message);
       await Notifications.scheduleNotificationAsync({
@@ -170,12 +229,80 @@ export async function notifyNewCoachMessages(): Promise<number> {
       });
       shown.push(message.nudge_id);
     }
-    // Everything seen is not looked at again, notified or muted.
-    await writeState(serverId, {
-      since: messages[0]?.created_at ?? state.since,
-      shown: [...shown, ...messages.map((message) => message.nudge_id)],
-    });
-    return fresh.length;
+  }
+  // Everything seen is not looked at again, notified, muted, or stale.
+  await writeState(serverId, {
+    since: messages[0]?.created_at ?? state.since,
+    shown: [...shown, ...messages.map((message) => message.nudge_id)],
+  });
+  return fresh.length;
+}
+
+export async function notifyNewCoachMessages(
+  options?: NotifyCoachMessagesOptions
+): Promise<number> {
+  try {
+    await whenPreferencesHydrated();
+    if (
+      options?.expectedAccountGeneration !== undefined &&
+      accountGeneration() !== options.expectedAccountGeneration
+    ) {
+      return 0;
+    }
+    const prefs = useAppPreferencesStore.getState();
+    if (!prefs.notificationsEnabled || !prefs.coachNotificationsEnabled) {
+      if (
+        options?.expectedServerId !== undefined &&
+        (await currentServerId()) !== options.expectedServerId
+      ) {
+        return 0;
+      }
+      if (
+        options?.expectedAccountGeneration !== undefined &&
+        accountGeneration() !== options.expectedAccountGeneration
+      ) {
+        return 0;
+      }
+      await cancelCoachNotifications();
+      return 0;
+    }
+    if (!(await hasNotificationPermission())) return 0;
+    const startedGeneration = accountGeneration();
+    const serverId = await currentServerId();
+    if (
+      !serverId ||
+      accountGeneration() !== startedGeneration ||
+      (options?.expectedAccountGeneration !== undefined &&
+        startedGeneration !== options.expectedAccountGeneration) ||
+      (options?.expectedServerId !== undefined &&
+        serverId !== options.expectedServerId)
+    ) {
+      return 0;
+    }
+
+    const scopeKey = `${startedGeneration}:${serverId}`;
+    const existing = inflightNotifyByScope.get(scopeKey);
+    if (existing) return existing;
+
+    const run = notifyNewCoachMessagesForScope(
+      serverId,
+      startedGeneration,
+      options
+    )
+      .catch((error) => {
+        addLog(
+          `Coach notification check failed: ${error instanceof Error ? error.message : String(error)}`,
+          'WARNING'
+        );
+        return 0;
+      })
+      .finally(() => {
+        if (inflightNotifyByScope.get(scopeKey) === run) {
+          inflightNotifyByScope.delete(scopeKey);
+        }
+      });
+    inflightNotifyByScope.set(scopeKey, run);
+    return run;
   } catch (error) {
     addLog(
       `Coach notification check failed: ${error instanceof Error ? error.message : String(error)}`,

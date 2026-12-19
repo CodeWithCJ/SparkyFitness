@@ -6,13 +6,19 @@ import {
   coachNotificationText,
   notifyNewCoachMessages,
 } from '../../src/services/coachNotificationService';
-import { initializeI18n } from '../../src/localization/i18n';
+import * as i18nModule from '../../src/localization/i18n';
+import i18n, { initializeI18n } from '../../src/localization/i18n';
+import {
+  accountGeneration,
+  bumpAccountGeneration,
+} from '../../src/offline/accountGeneration';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 
 const mockFetchUnread = jest.fn();
 const mockFetchChoices = jest.fn();
 const mockHasPermission = jest.fn();
 const mockServerId = jest.fn();
+const mockCancelMatching = jest.fn();
 jest.mock('../../src/services/api/coachesApi', () => ({
   fetchUnreadCoachMessages: (...args: unknown[]) => mockFetchUnread(...args),
 }));
@@ -27,12 +33,15 @@ jest.mock('../../src/services/notifications', () => ({
   COACHES_CHANNEL_ID: 'coaches',
   COACH_MESSAGE_KIND: 'coach-message',
   COACH_NUDGE_CATEGORY: 'coach-nudge',
-  cancelScheduledNotificationsMatching: jest.fn(),
+  cancelScheduledNotificationsMatching: (...args: unknown[]) =>
+    mockCancelMatching(...args),
   ensureCoachesChannel: jest.fn(),
   hasNotificationPermission: () => mockHasPermission(),
 }));
 
 const mockSchedule = Notifications.scheduleNotificationAsync as jest.Mock;
+
+const NOW = new Date('2026-11-25T15:30:00.000Z');
 
 const message = (n: number, over: Record<string, unknown> = {}) => ({
   nudge_id: `n${n}`,
@@ -42,7 +51,8 @@ const message = (n: number, over: Record<string, unknown> = {}) => ({
   text: `Message ${n}`,
   template_key: null,
   template_params: null,
-  created_at: `2026-11-25T1${n}:00:00.000Z`,
+  // Recent relative to NOW (15:01..15:05 UTC).
+  created_at: `2026-11-25T15:0${n}:00.000Z`,
   ...over,
 });
 
@@ -71,7 +81,7 @@ beforeEach(async () => {
 describe('notifyNewCoachMessages', () => {
   it('shows one notification per new message, opening the right thread', async () => {
     mockFetchUnread.mockResolvedValue([message(2), message(1)]);
-    expect(await notifyNewCoachMessages()).toBe(2);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(2);
     expect(mockSchedule).toHaveBeenCalledTimes(2);
     const request = mockSchedule.mock.calls[0][0];
     expect(request.content.data).toEqual({
@@ -80,30 +90,94 @@ describe('notifyNewCoachMessages', () => {
       nudgeId: 'n2',
       serverId: 'server-1',
     });
+    expect(request.content.title).toBe('Recovery');
     expect(request.content.body).toBe('Message 2');
   });
 
   it('never notifies the same message twice, and asks only for newer ones', async () => {
     mockFetchUnread.mockResolvedValue([message(2), message(1)]);
-    await notifyNewCoachMessages();
+    await notifyNewCoachMessages({ now: NOW });
     mockSchedule.mockClear();
     mockFetchUnread.mockResolvedValue([message(2), message(1), message(3)]);
-    expect(await notifyNewCoachMessages()).toBe(1);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
     expect(mockFetchUnread).toHaveBeenLastCalledWith(message(2).created_at);
     expect(mockSchedule.mock.calls[0][0].identifier).toBe('coach_n3');
   });
 
   it('shows at most three at once', async () => {
     mockFetchUnread.mockResolvedValue([1, 2, 3, 4, 5].map((n) => message(n)));
-    expect(await notifyNewCoachMessages()).toBe(3);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(3);
+  });
+
+  it('skips stale messages older than two hours, while advancing state so they never pop later', async () => {
+    const stale = message(1, { created_at: '2026-11-25T12:00:00.000Z' });
+    const fresh = message(2, { created_at: '2026-11-25T15:10:00.000Z' });
+    mockFetchUnread.mockResolvedValue([fresh, stale]);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(mockSchedule.mock.calls[0][0].identifier).toBe('coach_n2');
+
+    // A stale-only batch posts no notification and still marks it seen.
+    mockSchedule.mockClear();
+    const olderOnly = message(4, { created_at: '2026-11-25T13:00:00.000Z' });
+    mockFetchUnread.mockResolvedValue([olderOnly]);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+    expect(mockFetchUnread).toHaveBeenLastCalledWith(olderOnly.created_at);
+  });
+
+  it('reuses pre-fetched feature choices without making a second request', async () => {
+    mockFetchUnread.mockResolvedValue([message(1)]);
+    const count = await notifyNewCoachMessages({
+      featureChoices: { feature_choices: { mobile: { aiCoaches: true } } },
+      now: NOW,
+    });
+    expect(count).toBe(1);
+    expect(mockFetchChoices).not.toHaveBeenCalled();
+  });
+
+  it('deduplicates concurrent checks on one server, but runs separately if the server switches mid-flight', async () => {
+    mockFetchUnread.mockResolvedValue([message(1)]);
+    const [a, b] = await Promise.all([
+      notifyNewCoachMessages({ now: NOW }),
+      notifyNewCoachMessages({ now: NOW }),
+    ]);
+    expect(a).toBe(1);
+    expect(b).toBe(1);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+
+    mockSchedule.mockClear();
+    let releaseServer1!: (value: unknown) => void;
+    mockFetchUnread.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseServer1 = resolve;
+        })
+    );
+    mockFetchUnread.mockResolvedValueOnce([message(2)]);
+
+    const server1Run = notifyNewCoachMessages({ now: NOW });
+    // Flush until server-1 has claimed its scope and started fetching unread.
+    await new Promise((resolve) => setImmediate(resolve));
+    mockServerId.mockResolvedValue('server-2');
+    const server2Run = notifyNewCoachMessages({ now: NOW });
+    releaseServer1([message(3)]);
+
+    expect(await server2Run).toBe(1);
+    expect(await server1Run).toBe(0);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(mockSchedule.mock.calls[0][0].content.data.serverId).toBe(
+      'server-2'
+    );
   });
 
   it('skips a coach the person muted, but still counts it as seen', async () => {
     useAppPreferencesStore.setState({ mutedCoachNotificationIds: ['c1'] });
     mockFetchUnread.mockResolvedValue([message(1)]);
-    expect(await notifyNewCoachMessages()).toBe(0);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
     useAppPreferencesStore.setState({ mutedCoachNotificationIds: [] });
-    expect(await notifyNewCoachMessages()).toBe(0);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
   });
 
   it.each([
@@ -111,37 +185,37 @@ describe('notifyNewCoachMessages', () => {
     ['coach notifications are off', { coachNotificationsEnabled: false }],
   ])('does nothing when %s', async (_name, prefs) => {
     useAppPreferencesStore.setState(prefs);
-    expect(await notifyNewCoachMessages()).toBe(0);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
     expect(mockFetchUnread).not.toHaveBeenCalled();
   });
 
   it('does nothing without permission, a server, or the Coaches feature', async () => {
     mockHasPermission.mockResolvedValue(false);
-    expect(await notifyNewCoachMessages()).toBe(0);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
     mockHasPermission.mockResolvedValue(true);
     mockServerId.mockResolvedValue(null);
-    expect(await notifyNewCoachMessages()).toBe(0);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
     mockServerId.mockResolvedValue('server-1');
     mockFetchChoices.mockResolvedValue({ feature_choices: { mobile: {} } });
-    expect(await notifyNewCoachMessages()).toBe(0);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
     mockFetchChoices.mockResolvedValue(null);
-    expect(await notifyNewCoachMessages()).toBe(0);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
     expect(mockFetchUnread).not.toHaveBeenCalled();
   });
 
   it('keeps each server’s state apart', async () => {
     mockFetchUnread.mockResolvedValue([message(1)]);
-    await notifyNewCoachMessages();
+    await notifyNewCoachMessages({ now: NOW });
     mockServerId.mockResolvedValue('server-2');
     mockSchedule.mockClear();
-    expect(await notifyNewCoachMessages()).toBe(1);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
   });
 
   it('never throws: a failed fetch is tried again next time', async () => {
     mockFetchUnread.mockRejectedValueOnce(new Error('offline'));
-    expect(await notifyNewCoachMessages()).toBe(0);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
     mockFetchUnread.mockResolvedValue([message(1)]);
-    expect(await notifyNewCoachMessages()).toBe(1);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
   });
 });
 
@@ -206,5 +280,77 @@ describe('coachNotificationText', () => {
         message(1, { template_key: 'coaches.templates.new.thing' })
       ).body
     ).toBe('Message 1');
+  });
+
+  it('initializes i18n before scheduling notifications in a headless background run', async () => {
+    const order: string[] = [];
+    const ensureSpy = jest
+      .spyOn(i18nModule, 'ensureI18nInitialized')
+      .mockImplementation(async () => {
+        order.push('i18n');
+      });
+    mockSchedule.mockImplementationOnce(async () => {
+      order.push('schedule');
+      return 'mock-id';
+    });
+    try {
+      mockFetchUnread.mockResolvedValue([message(1)]);
+      expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
+      expect(ensureSpy).toHaveBeenCalledTimes(1);
+      expect(order).toEqual(['i18n', 'schedule']);
+    } finally {
+      ensureSpy.mockRestore();
+    }
+  });
+
+  it('never returns an empty title when i18n returns an empty string or coach_name is blank', () => {
+    const tSpy = jest.spyOn(i18n, 't').mockReturnValue('' as never);
+    try {
+      expect(coachNotificationText(message(1)).title).toBe('Recovery');
+      expect(
+        coachNotificationText(
+          message(1, { builtin_key: null, coach_name: '   ' })
+        ).title
+      ).toBe('Coach');
+      expect(
+        coachNotificationText(
+          message(1, { builtin_key: 'sleep_recovery', coach_name: null })
+        ).title
+      ).toBe('Sleep recovery');
+    } finally {
+      tSpy.mockRestore();
+    }
+  });
+
+  it('drops forwarded feature choices if the account or server changes during prerequisite waits', async () => {
+    const startedGeneration = accountGeneration();
+    mockHasPermission.mockImplementationOnce(async () => {
+      bumpAccountGeneration();
+      return true;
+    });
+
+    expect(
+      await notifyNewCoachMessages({
+        featureChoices: { feature_choices: { mobile: { aiCoaches: false } } },
+        expectedAccountGeneration: startedGeneration,
+        expectedServerId: 'server-1',
+        now: NOW,
+      })
+    ).toBe(0);
+    expect(mockCancelMatching).not.toHaveBeenCalled();
+    expect(mockFetchUnread).not.toHaveBeenCalled();
+
+    const nextGeneration = accountGeneration();
+    mockServerId.mockResolvedValueOnce('server-2');
+    expect(
+      await notifyNewCoachMessages({
+        featureChoices: { feature_choices: { mobile: { aiCoaches: false } } },
+        expectedAccountGeneration: nextGeneration,
+        expectedServerId: 'server-1',
+        now: NOW,
+      })
+    ).toBe(0);
+    expect(mockCancelMatching).not.toHaveBeenCalled();
+    expect(mockFetchUnread).not.toHaveBeenCalled();
   });
 });

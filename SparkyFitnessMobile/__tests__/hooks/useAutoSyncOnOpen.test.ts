@@ -13,6 +13,7 @@ import {
 } from '../../src/services/healthConnectService';
 import { HEALTH_METRICS } from '../../src/HealthMetrics';
 import { flushPendingHealthSyncCacheRefresh } from '../../src/services/backgroundSyncService';
+import { notifyNewCoachMessages } from '../../src/services/coachNotificationService';
 import {
   tryClaimAutoSync,
   isForegroundAutoSyncWindowOpen,
@@ -34,6 +35,10 @@ jest.mock('../../src/services/healthConnectService', () => ({
 
 jest.mock('../../src/services/backgroundSyncService', () => ({
   flushPendingHealthSyncCacheRefresh: jest.fn(),
+}));
+
+jest.mock('../../src/services/coachNotificationService', () => ({
+  notifyNewCoachMessages: jest.fn(() => Promise.resolve(0)),
 }));
 
 jest.mock('../../src/services/autoSyncCoordinator', () => ({
@@ -67,6 +72,9 @@ const mockFlushPendingRefresh =
   flushPendingHealthSyncCacheRefresh as jest.MockedFunction<
     typeof flushPendingHealthSyncCacheRefresh
   >;
+const mockNotifyCoaches = notifyNewCoachMessages as jest.MockedFunction<
+  typeof notifyNewCoachMessages
+>;
 const mockTryClaimAutoSync = tryClaimAutoSync as jest.MockedFunction<
   typeof tryClaimAutoSync
 >;
@@ -186,12 +194,13 @@ describe('useAutoSyncOnOpen cold-start sync', () => {
     );
     await flushAsync();
 
+    expect(mockNotifyCoaches).not.toHaveBeenCalled();
     expect(mockLoadSyncOnOpenEnabled).not.toHaveBeenCalled();
     expect(mockTryClaimAutoSync).not.toHaveBeenCalled();
     expect(syncMutation.mutate).not.toHaveBeenCalled();
   });
 
-  it('does nothing when sync-on-open is disabled', async () => {
+  it('still checks coach messages on cold start when sync-on-open is disabled', async () => {
     mockHappyPathServices();
     mockLoadSyncOnOpenEnabled.mockResolvedValue(false);
     const syncMutation = buildSyncMutation();
@@ -199,6 +208,7 @@ describe('useAutoSyncOnOpen cold-start sync', () => {
     renderHook(() => useAutoSyncOnOpen({ initialRoute: 'Tabs', syncMutation }));
     await flushAsync();
 
+    expect(mockNotifyCoaches).toHaveBeenCalledTimes(1);
     expect(mockSetWindowOpen).not.toHaveBeenCalled();
     expect(mockTryClaimAutoSync).not.toHaveBeenCalled();
     expect(syncMutation.mutate).not.toHaveBeenCalled();
@@ -291,6 +301,29 @@ describe('useAutoSyncOnOpen foreground-return sync', () => {
       { timeRange: '7d', healthMetricStates: ALL_METRICS_ENABLED },
       expect.objectContaining({ onSettled: expect.any(Function) })
     );
+    jest.useRealTimers();
+  });
+
+  it('checks coach messages when returning to Tabs after at least one minute away', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-08-03T10:00:00Z'));
+    mockHappyPathServices();
+    mockLoadSyncOnOpenEnabled.mockResolvedValue(false);
+    const syncMutation = buildSyncMutation();
+
+    renderHook(() => useAutoSyncOnOpen({ initialRoute: 'Tabs', syncMutation }));
+    await flushAsync();
+    mockNotifyCoaches.mockClear();
+
+    await act(async () => {
+      await appStateHandler?.('background');
+    });
+    jest.setSystemTime(new Date('2026-08-03T10:02:00Z'));
+    await act(async () => {
+      await appStateHandler?.('active');
+    });
+
+    expect(mockNotifyCoaches).toHaveBeenCalledTimes(1);
     jest.useRealTimers();
   });
 

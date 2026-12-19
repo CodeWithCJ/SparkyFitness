@@ -43,6 +43,11 @@ import {
 } from '../../src/offline/accountGeneration';
 import { featureChoicesQueryKey } from '../../src/hooks/queryKeys';
 import {
+  cancelCoachNotifications,
+  notifyNewCoachMessages,
+} from '../../src/services/coachNotificationService';
+import { currentServerId } from '../../src/services/notificationServerScope';
+import {
   __resetAppPreferencesStoreForTests,
   useAppPreferencesStore,
 } from '../../src/stores/appPreferencesStore';
@@ -106,6 +111,15 @@ jest.mock('../../src/hooks/fastingReadGate', () => ({
 jest.mock('../../src/services/symptomReminderService', () => ({
   hasScheduledSymptomNudges: jest.fn(() => Promise.resolve(false)),
   stopSymptomNudges: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('../../src/services/coachNotificationService', () => ({
+  notifyNewCoachMessages: jest.fn(() => Promise.resolve(0)),
+  cancelCoachNotifications: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('../../src/services/notificationServerScope', () => ({
+  currentServerId: jest.fn(() => Promise.resolve(null)),
 }));
 
 jest.mock('../../src/services/medicationNotificationHandler', () => ({
@@ -2450,6 +2464,102 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       await triggerManualSync();
 
       expect(mockStop).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Coach notifications in background sync', () => {
+    const mockFetchChoices = jest.mocked(fetchFeatureChoices);
+    const mockNotifyCoaches = jest.mocked(notifyNewCoachMessages);
+    const mockCancelCoaches = jest.mocked(cancelCoachNotifications);
+    const mockCurrentServerId = jest.mocked(currentServerId);
+
+    beforeEach(() => {
+      __resetAppPreferencesStoreForTests();
+      queryClient.clear();
+      mockCurrentServerId.mockResolvedValue('server-1');
+      healthService.loadHealthPreference.mockResolvedValue(false);
+    });
+
+    afterEach(() => {
+      mockCurrentServerId.mockResolvedValue(null);
+    });
+
+    test('runs after i18n init and shares feature choices even when no health metrics are enabled', async () => {
+      const order: string[] = [];
+      const ensureSpy = jest
+        .spyOn(i18nModule, 'ensureI18nInitialized')
+        .mockImplementation(async () => {
+          order.push('i18n');
+        });
+      mockNotifyCoaches.mockImplementationOnce(async () => {
+        order.push('coaches');
+        return 1;
+      });
+      const choices = { feature_choices: { mobile: { aiCoaches: true } } };
+      mockFetchChoices.mockResolvedValue(choices);
+      useAppPreferencesStore.setState({
+        notificationsEnabled: true,
+        coachNotificationsEnabled: true,
+        medicationRemindersEnabled: false,
+        oralCareRemindersEnabled: true,
+      });
+
+      try {
+        const expectedGeneration = accountGeneration();
+        await triggerManualSync();
+
+        expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+        expect(mockNotifyCoaches).toHaveBeenCalledWith({
+          featureChoices: choices,
+          expectedAccountGeneration: expectedGeneration,
+          expectedServerId: 'server-1',
+        });
+        expect(order).toEqual(['i18n', 'coaches']);
+      } finally {
+        ensureSpy.mockRestore();
+      }
+    });
+
+    test('cancels coach notifications without fetching choices when coach notifications are off', async () => {
+      useAppPreferencesStore.setState({
+        notificationsEnabled: true,
+        coachNotificationsEnabled: false,
+        medicationRemindersEnabled: false,
+        oralCareRemindersEnabled: false,
+      });
+
+      await triggerManualSync();
+
+      expect(mockCancelCoaches).toHaveBeenCalledTimes(1);
+      expect(mockNotifyCoaches).not.toHaveBeenCalled();
+      expect(mockFetchChoices).not.toHaveBeenCalled();
+    });
+
+    test('skips forwarding shared choices when the account changes or newer choices arrive during the run', async () => {
+      useAppPreferencesStore.setState({
+        notificationsEnabled: true,
+        coachNotificationsEnabled: true,
+        medicationRemindersEnabled: false,
+        oralCareRemindersEnabled: false,
+      });
+      mockFetchChoices.mockImplementationOnce(async () => {
+        bumpAccountGeneration();
+        return { feature_choices: { mobile: { aiCoaches: false } } };
+      });
+
+      await triggerManualSync();
+      expect(mockNotifyCoaches).not.toHaveBeenCalled();
+
+      mockFetchChoices.mockImplementationOnce(async () => {
+        jest.setSystemTime(Date.now() + 1_000);
+        queryClient.setQueryData(featureChoicesQueryKey, {
+          feature_choices: { mobile: { aiCoaches: true } },
+        });
+        return { feature_choices: { mobile: { aiCoaches: false } } };
+      });
+
+      await triggerManualSync();
+      expect(mockNotifyCoaches).not.toHaveBeenCalled();
     });
   });
 });
