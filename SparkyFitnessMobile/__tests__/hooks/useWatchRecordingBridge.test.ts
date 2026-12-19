@@ -519,6 +519,7 @@ describe('useWatchRecordingBridge', () => {
     expect(payload.distanceMeters).toBe(0);
     expect(payload).not.toHaveProperty('pausedAt');
     expect(payload).not.toHaveProperty('paceSeconds');
+  });
 
   describe('Apple heart rate zones that arrive after Finish', () => {
     const wireZones = [1, 2, 3, 4, 5].map((index) => ({
