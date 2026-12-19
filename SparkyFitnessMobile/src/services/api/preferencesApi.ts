@@ -9,7 +9,6 @@ import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { apiFetch } from './apiClient';
 import type { ServerConfig } from '../storage';
 import { UserPreferences } from '../../types/preferences';
-import type { ServerConfig } from '../storage';
 import { isValidTimeZone } from '@workspace/shared';
 import { addLog } from '../LogService';
 
@@ -150,7 +149,6 @@ export const updatePreferences = async (
   serverConfig?: ServerConfig
 ): Promise<UserPreferences> => {
   return apiFetch<UserPreferences>({
-    serverConfig,
     endpoint: '/api/user-preferences',
     serviceName: 'Preferences API',
     operation: 'update preferences',

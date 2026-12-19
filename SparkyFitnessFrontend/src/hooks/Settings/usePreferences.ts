@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { apiCall } from '@/api/api';
 import { preferencesKeys } from '@/api/keys/settings';
 import {
@@ -6,6 +7,7 @@ import {
 } from '@/api/Settings/preferences';
 import { dailyProgressKeys, diaryReportKeys } from '@/api/keys/diary';
 import { goalKeys } from '@/api/keys/goals';
+import { useAuth } from '@/hooks/useAuth';
 import { reportKeys } from '@/api/keys/reports';
 import {
   useQueryClient,
@@ -71,11 +73,17 @@ export const useUpdatePreferencesMutation = () => {
 export const useRunningCriticalPower = () => {
   const { data } = useQuery(preferencesOptions.user());
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const activeUserId = useRef(user?.activeUserId);
+  activeUserId.current = user?.activeUserId;
   // A partial update: the POST upsert would reset every setting not sent.
   const mutation = useMutation({
     mutationFn: (value: number | null) =>
       patchUserPreferences({ running_critical_power_watts: value }),
-    onSuccess: (response, value) => {
+    onMutate: () => activeUserId.current,
+    onSuccess: (response, value, startedFor) => {
+      // An answer that lands after the account changed is another account's.
+      if (startedFor !== activeUserId.current) return;
       queryClient.setQueryData(preferencesKeys.user(), (current: unknown) => ({
         ...((response as object | null) ?? (current as object | null) ?? {}),
         running_critical_power_watts: value,
