@@ -54,6 +54,9 @@ export function useGoalWeightPlan(enabled: boolean) {
     queryKey: goalWeightPlanQueryKey,
     queryFn: fetchGoalWeightPlan,
     enabled,
+    // The app keeps queries fresh forever, but the plan moves with weigh-ins
+    // and the day, so it is read again each time the screen opens.
+    refetchOnMount: 'always',
   });
   return { plan: query.data, isLoading: query.isLoading };
 }

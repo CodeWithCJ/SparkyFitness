@@ -13,6 +13,8 @@ interface BodyFatGoalCardProps {
   onChange: (text: string) => void;
   /** Shows the range message under the field. */
   invalid: boolean;
+  /** Locks the field while the screen's save is running. */
+  disabled?: boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ const BodyFatGoalCard: React.FC<BodyFatGoalCardProps> = ({
   value,
   onChange,
   invalid,
+  disabled = false,
 }) => {
   const { t } = useTranslation();
 
@@ -44,6 +47,7 @@ const BodyFatGoalCard: React.FC<BodyFatGoalCardProps> = ({
         value={value}
         onChangeText={onChange}
         keyboardType="decimal-pad"
+        editable={!disabled}
         placeholder={t('goals.bodyFat.placeholder', {
           defaultValue: 'Body fat goal (%)',
         })}

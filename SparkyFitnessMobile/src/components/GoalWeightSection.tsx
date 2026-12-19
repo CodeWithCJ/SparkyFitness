@@ -14,9 +14,14 @@ import { formatDayLabel } from '../utils/dayLabel';
 interface GoalWeightSectionProps {
   /** The edited goal weight and date; the screen's Save stores them. */
   draft: GoalWeightDraft;
+  /** Locks the inputs while the screen's save is running. */
+  disabled?: boolean;
 }
 
-const GoalWeightSection: React.FC<GoalWeightSectionProps> = ({ draft }) => {
+const GoalWeightSection: React.FC<GoalWeightSectionProps> = ({
+  draft,
+  disabled = false,
+}) => {
   const { t } = useTranslation();
   const today = useTodayOnFocus();
   const calendarRef = useRef<CalendarSheetRef>(null);
@@ -46,7 +51,7 @@ const GoalWeightSection: React.FC<GoalWeightSectionProps> = ({ draft }) => {
         onChangeText={setText}
         // Until preferences load the unit is unknown, so a typed value could
         // be read in the wrong unit.
-        editable={!isPreferencesLoading}
+        editable={!isPreferencesLoading && !disabled}
         keyboardType="decimal-pad"
         placeholder={t('goals.goalWeight.placeholder', {
           unit,
@@ -75,6 +80,7 @@ const GoalWeightSection: React.FC<GoalWeightSectionProps> = ({ draft }) => {
           <Button
             variant="outline"
             onPress={() => calendarRef.current?.present()}
+            disabled={disabled}
             testID="goal-weight-date"
           >
             {date

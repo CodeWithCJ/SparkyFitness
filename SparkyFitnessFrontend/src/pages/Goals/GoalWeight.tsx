@@ -82,6 +82,8 @@ export const GoalWeight = () => {
 
   const handleSave = async () => {
     if (!isValid) return;
+    const submittedDraft = draft;
+    const submittedDate = dateDraft;
     await saveTargetWeight({
       // An untouched weight is sent as saved, so changing only the date never
       // rounds the stored goal.
@@ -89,14 +91,17 @@ export const GoalWeight = () => {
       targetDate:
         dateDraft === null ? undefined : dateDraft === '' ? null : dateDraft,
     });
-    setDraft(null);
-    setDateDraft(null);
+    // Keep anything typed while the save was pending.
+    setDraft((current) => (current === submittedDraft ? null : current));
+    setDateDraft((current) => (current === submittedDate ? null : current));
   };
 
   const handleClear = async () => {
+    const submittedDraft = draft;
+    const submittedDate = dateDraft;
     await saveTargetWeight({ targetWeightKg: null });
-    setDraft(null);
-    setDateDraft(null);
+    setDraft((current) => (current === submittedDraft ? null : current));
+    setDateDraft((current) => (current === submittedDate ? null : current));
   };
 
   return (
