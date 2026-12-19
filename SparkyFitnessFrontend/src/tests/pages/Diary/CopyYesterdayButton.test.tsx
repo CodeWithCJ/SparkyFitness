@@ -1,5 +1,9 @@
+import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { CopyYesterdayButton } from '@/pages/Diary/CopyYesterdayButton';
+import {
+  CopyYesterdayButton,
+  YesterdayChoiceDialog,
+} from '@/pages/Diary/CopyYesterdayButton';
 import { useCopyTime } from '@/hooks/Diary/useCopyTime';
 import { Toaster } from '@/components/ui/toaster';
 
@@ -11,25 +15,32 @@ jest.mock('@/hooks/Diary/useFoodEntries', () => ({
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
-function Shortcut() {
+function Shortcut({ date }: { date: string }) {
+  const [editing, setEditing] = useState(false);
   const choice = useCopyTime('shortcut');
   return (
-    <CopyYesterdayButton
-      name="Breakfast"
-      mealType="breakfast"
-      targetDate="2026-12-14"
-      choice={choice}
-    />
-  );
-}
-it('confirms once and edits future copies from the toast without copying again', () => {
-  mockCopy.mockImplementation((_payload, { onSuccess }) => onSuccess());
-  render(
     <>
-      <Shortcut />
+      {editing && (
+        <YesterdayChoiceDialog
+          choice={choice}
+          onClose={() => setEditing(false)}
+        />
+      )}
+      <CopyYesterdayButton
+        key={date}
+        onEditPreference={() => setEditing(true)}
+        name="Breakfast"
+        mealType="breakfast"
+        targetDate={date}
+        choice={choice}
+      />
       <Toaster />
     </>
   );
+}
+it('edits future copies from the original toast after changing dates', () => {
+  mockCopy.mockImplementation((_payload, { onSuccess }) => onSuccess());
+  const view = render(<Shortcut date="2026-12-14" />);
   const start = () =>
     fireEvent.click(screen.getByTitle('Copy all from yesterday'));
   expect(screen.queryByRole('switch')).toBeNull();
@@ -48,6 +59,7 @@ it('confirms once and edits future copies from the toast without copying again',
   expect(mockCopy.mock.calls[0][0].useCurrentTime).toBe(true);
   start();
   expect(mockCopy).toHaveBeenCalledTimes(2);
+  view.rerender(<Shortcut date="2026-12-15" />);
   fireEvent.click(screen.getByText('Change preference'));
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByText('Save'));

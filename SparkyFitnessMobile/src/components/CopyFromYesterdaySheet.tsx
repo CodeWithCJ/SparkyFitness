@@ -167,11 +167,12 @@ const CopyFromYesterdaySheet = forwardRef<
     return ids;
   }, [mealTypes, checkedMealIds, isMealEnabled]);
 
+  const waitingForChoice = checkedIds.length === 1 && !copyTime.visible;
   const handleCopySelected = useCallback(() => {
     // While the source summary loads, isMealEnabled is true for every meal, so
     // the pre-checked meal keeps checkedIds nonempty and the button would copy
     // a possibly-empty meal. Wait until availability is known.
-    if (summaryLoading || checkedIds.length === 0) return;
+    if (summaryLoading || waitingForChoice || checkedIds.length === 0) return;
     onCopy({
       kind: 'selected',
       mealIds: checkedIds,
@@ -179,7 +180,14 @@ const CopyFromYesterdaySheet = forwardRef<
       ...(checkedIds.length === 1 &&
         copyTime.enabled && { useCurrentTime: true }),
     });
-  }, [summaryLoading, checkedIds, targetDate, onCopy, copyTime.enabled]);
+  }, [
+    summaryLoading,
+    waitingForChoice,
+    checkedIds,
+    targetDate,
+    onCopy,
+    copyTime.enabled,
+  ]);
 
   const handleCopyAll = useCallback(() => {
     if (!hasAnySourceEntries) return;
@@ -295,7 +303,10 @@ const CopyFromYesterdaySheet = forwardRef<
                       defaultValue: 'Copy Selected',
                     })}
                     disabled={
-                      isPending || summaryLoading || checkedIds.length === 0
+                      isPending ||
+                      summaryLoading ||
+                      waitingForChoice ||
+                      checkedIds.length === 0
                     }
                   >
                     {t('copyFromYesterday.copySelected', {

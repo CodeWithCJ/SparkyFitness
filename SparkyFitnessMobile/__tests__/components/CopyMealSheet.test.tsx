@@ -54,6 +54,7 @@ describe('CopyMealSheet', () => {
     await i18n.changeLanguage('en');
     jest.clearAllMocks();
     mockDateChoice.enabled = false;
+    mockDateChoice.visible = true;
     useMealTypesMock.mockReturnValue({ mealTypes: defaultMealTypes });
   });
 
@@ -208,6 +209,24 @@ describe('CopyMealSheet', () => {
       ref.current?.present(getTodayDate(), 'deleted-custom-id', 'my old meal')
     );
     expect(view.getByText('Copy meal: my old meal')).toBeTruthy();
+  });
+
+  it('waits for the saved choice before copying a meal', () => {
+    mockDateChoice.visible = false;
+    const onCopy = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    act(() =>
+      ref.current?.present(addDays(getTodayDate(), -1), 'brunch-id', 'Brunch')
+    );
+    fireEvent.press(view.getByTestId('copy-meal-quick-tomorrow'));
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy).not.toHaveBeenCalled();
+    mockDateChoice.visible = true;
+    mockDateChoice.enabled = true;
+    view.rerender(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy.mock.calls[0][0].useCurrentTime).toBe(true);
   });
 
   it('copies to tomorrow, keeping the chosen meal, from the quick targets', () => {

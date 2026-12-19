@@ -251,8 +251,10 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       return getHistoricalMealTypeLabel(source.mealTypeName, t);
     }, [source, mealTypes, displayMealType, t]);
 
+    const needsChoice = !move && !source?.singleFood && !isSeveralDays;
+    const waitingForChoice = needsChoice && !copyTime.visible;
     const handleCopy = useCallback(() => {
-      if (isPending || !source || !targetMealTypeId) return;
+      if (isPending || waitingForChoice || !source || !targetMealTypeId) return;
       if (!isSeveralDays && !targetDate) return;
       if (move) {
         if (!move.isDestinationDisabled(targetDate, targetMealTypeId)) {
@@ -333,6 +335,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     }, [
       source,
       copyTime.enabled,
+      waitingForChoice,
       targetDate,
       targetMealTypeId,
       mealTypes,
@@ -560,7 +563,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                   })}
                 </View>
 
-                {!move && !source.singleFood && !isSeveralDays && (
+                {needsChoice && (
                   <CopyTimeToggle {...copyTime} shortcut={shortcut} />
                 )}
                 <Button
@@ -569,6 +572,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                   accessibilityLabel={actionLabel}
                   disabled={
                     isPending ||
+                    waitingForChoice ||
                     !targetMealTypeId ||
                     (isSeveralDays
                       ? severalDayTargets.length === 0
