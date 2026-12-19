@@ -1,10 +1,11 @@
 import {
   forwardRef,
-  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
+  type Dispatch,
+  type SetStateAction,
 } from 'react';
 import {
   Platform,
@@ -16,7 +17,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
-import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
+import DateTimePicker from 'react-native-ui-datepicker';
 import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
@@ -37,7 +38,8 @@ import FastOutcomeSection from './FastOutcomeSection';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatHoursMinutes, formatDateTime } from '../utils/fasting';
 import { is12HourTimeFormat } from '../utils/entryTimeDisplay';
-import { dateTypeToDate } from './TimeSheet';
+import { dateToTimeString, dateTypeToDate } from './TimeSheet';
+import TimeWheel, { applyTimeToDate, mergeCalendarDate } from './TimeWheel';
 import { addLog } from '../services/LogService';
 import type { FastingLog } from '../types/fasting';
 
@@ -92,16 +94,6 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     }));
 
     const renderBackdrop = useSheetBackdrop();
-
-    const handleStartChange = useCallback(({ date }: { date: DateType }) => {
-      const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setStartDate(js);
-    }, []);
-
-    const handleEndChange = useCallback(({ date }: { date: DateType }) => {
-      const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setEndDate(js);
-    }, []);
 
     const isValid = startDate.getTime() < endDate.getTime();
     const durationLabel = useMemo(
@@ -217,33 +209,31 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
 
     const renderInlinePicker = (
       value: Date,
-      onChange: (payload: { date: DateType }) => void
+      setDate: Dispatch<SetStateAction<Date>>
     ) => (
       <View className="mt-2">
-        {/* Calendar for the date. `timePicker` keeps the time-of-day when a day
-          is tapped (otherwise the library zeroes it). */}
+        {/* Calendar for the date; preserve the selected time-of-day when tapping a day. */}
         <DateTimePicker
           mode="single"
           date={value}
-          timePicker
-          onChange={onChange}
+          onChange={({ date }) => {
+            const picked = dateTypeToDate(date);
+            if (picked && !Number.isNaN(picked.getTime())) {
+              setDate((prev) => mergeCalendarDate(prev, picked));
+            }
+          }}
           components={pickerComponents}
           styles={pickerStyles}
         />
-        {/* Dedicated time wheel below the calendar, sharing the same value. */}
+        {/* Dedicated wrapping time wheel below the calendar, sharing the same value. */}
         <View className="border-t border-border-subtle mt-1 pt-2">
           <Text className="text-xs font-semibold uppercase text-text-muted tracking-wide mb-1 px-1">
             {t('fastingEdit.time', { defaultValue: 'Time' })}
           </Text>
-          <DateTimePicker
-            mode="single"
-            date={value}
-            timePicker
-            initialView="time"
-            hideHeader
+          <TimeWheel
+            value={dateToTimeString(value)}
             use12Hours={use12Hours}
-            onChange={onChange}
-            styles={pickerStyles}
+            onChange={(hhmm) => setDate((prev) => applyTimeToDate(prev, hhmm))}
           />
         </View>
       </View>
@@ -288,15 +278,14 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
                 'start'
               )}
               {openPicker === 'start' &&
-                renderInlinePicker(startDate, handleStartChange)}
+                renderInlinePicker(startDate, setStartDate)}
 
               {renderRow(
                 t('fastingEdit.ended', { defaultValue: 'Ended' }),
                 formatDateTime(endDate, preferences?.time_format),
                 'end'
               )}
-              {openPicker === 'end' &&
-                renderInlinePicker(endDate, handleEndChange)}
+              {openPicker === 'end' && renderInlinePicker(endDate, setEndDate)}
 
               <FastOutcomeSection
                 value={outcomeForm}
