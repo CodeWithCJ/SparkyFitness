@@ -45,7 +45,8 @@ it.runIf(configured)(
         "INSERT INTO meal_types (id, name, sort_order) VALUES ($1, 'Breakfast', 1)",
         [type]
       );
-      for (const quantity of [1, 2]) {
+      const foods = [randomUUID(), randomUUID()];
+      for (const [index, foodId] of foods.entries()) {
         await pool.query(
           `
         WITH parent AS (
@@ -58,24 +59,45 @@ it.runIf(configured)(
         INSERT INTO food_entries
           (user_id, meal_type_id, entry_date, food_entry_meal_id, food_id,
            variant_id, unit, quantity, entry_time, created_at)
-        SELECT user_id, meal_type_id, entry_date, id, gen_random_uuid(),
+        SELECT user_id, meal_type_id, entry_date, id, $4,
                gen_random_uuid(), unit, quantity, entry_time, CURRENT_TIMESTAMP + quantity * INTERVAL '1 second'
         FROM parent`,
-          [owner, type, quantity]
+          [owner, type, index + 1, foodId]
         );
       }
       const copy = () =>
         copyFoodEntries(owner, owner, '2026-10-01', type, '2026-10-02', type);
       const groups = async () =>
         (
-          await pool.query<{ quantity: number; created_at: string }>(`
-      SELECT quantity::int, created_at::text AS created_at
-      FROM food_entry_meals m WHERE entry_date = '2026-10-02' ORDER BY m.created_at
-    `)
+          await pool.query<{
+            quantity: number;
+            created_at: string;
+            timestamps_match: boolean;
+          }>(`
+            SELECT quantity::int, created_at::text AS created_at,
+                   created_at = updated_at AS timestamps_match
+            FROM food_entry_meals m
+            WHERE entry_date = '2026-10-02'
+            ORDER BY m.created_at
+          `)
+        ).rows;
+
+      // Start with the foods so an extra ungrouped row also fails the assertion.
+      const entries = async () =>
+        (
+          await pool.query<{ food_id: string; group_quantity: number | null }>(`
+            SELECT e.food_id, m.quantity::int AS group_quantity
+            FROM food_entries e
+            LEFT JOIN food_entry_meals m ON m.id = e.food_entry_meal_id
+              AND m.entry_date = e.entry_date AND m.user_id = e.user_id
+            WHERE e.entry_date = '2026-10-02'
+            ORDER BY m.quantity
+          `)
         ).rows;
 
       await expect(copy()).rejects.toThrow(/reject_target/);
       expect(await groups()).toEqual([]);
+      expect(await entries()).toEqual([]);
       await pool.query(
         'ALTER TABLE food_entries DROP CONSTRAINT reject_target'
       );
@@ -84,7 +106,14 @@ it.runIf(configured)(
       const rows = await groups();
       expect(rows.map((row) => row.quantity)).toEqual([1, 2]);
       expect(rows[0]!.created_at).not.toEqual(rows[1]!.created_at);
+      expect(rows.every((row) => row.timestamps_match)).toBe(true);
+      const expectedEntries = foods.map((food_id, index) => ({
+        food_id,
+        group_quantity: index + 1,
+      }));
+      expect(await entries()).toEqual(expectedEntries);
       expect(await copy()).toEqual([]);
+      expect(await entries()).toEqual(expectedEntries);
       expect(await groups()).toEqual(rows);
     } finally {
       await pool.end();

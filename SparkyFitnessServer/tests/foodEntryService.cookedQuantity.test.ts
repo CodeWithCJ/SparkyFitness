@@ -356,6 +356,41 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     expect(client.release).toHaveBeenCalledTimes(1);
   });
 
+  it('preserves the insert error and discards the client once if rollback also fails', async () => {
+    setupCopy();
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDate
+    ).mockResolvedValue([]);
+    vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).mockResolvedValue({ id: 'new-meal' });
+
+    // An insert can fail just before the connection drops. If ROLLBACK then
+    // fails, callers still need the original cause. Discard the connection
+    // because its transaction state is unknown. A second release in finally
+    // would itself throw and mask the insert error.
+    const insertError = new Error('insert failed');
+    vi.mocked(foodRepository.bulkCreateFoodEntries).mockRejectedValueOnce(
+      insertError
+    );
+    client.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockRejectedValueOnce(new Error('connection lost during rollback'));
+
+    await expect(
+      copyFoodEntries(
+        'user-1',
+        'user-1',
+        '2026-11-13',
+        'Breakfast',
+        '2026-11-14',
+        'Breakfast'
+      )
+    ).rejects.toBe(insertError);
+    expect(client.query.mock.calls).toEqual([['BEGIN'], ['ROLLBACK']]);
+    expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
   it('finishes a duplicate-only copy without inserting foods', async () => {
     setupCopy();
     vi.mocked(

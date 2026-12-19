@@ -111,14 +111,16 @@ async function createFoodEntryMealWithClient(
                 user_id, meal_template_id, meal_type_id, entry_date, entry_time, name, description, notes,
                 quantity, unit, legacy_serving_unit_math,
                 created_by_user_id, updated_by_user_id, images,
-                entry_total_servings, client_id, created_at
+                entry_total_servings, client_id, created_at, updated_at
             ) VALUES (
               $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
               COALESCE(
                 (SELECT m.images FROM meals m WHERE m.id = $2),
                 '[]'::jsonb
               ),
-              $14, $15, CURRENT_TIMESTAMP + $16::integer * INTERVAL '1 microsecond'
+              $14, $15,
+              CURRENT_TIMESTAMP + $16::integer * INTERVAL '1 microsecond',
+              CURRENT_TIMESTAMP + $16::integer * INTERVAL '1 microsecond'
             )
             RETURNING *`,
     [
