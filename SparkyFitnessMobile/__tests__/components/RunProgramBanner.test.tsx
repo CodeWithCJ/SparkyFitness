@@ -223,6 +223,19 @@ test('offers to ease back in after two weeks away, and applies it', async () => 
   expect(adjustProgramRunning).toHaveBeenCalledWith(-15, 2);
 });
 
+test('reloads the program when an ease fails, so a saved edit is not offered again', async () => {
+  const refetch = jest.fn(() => Promise.resolve());
+  mockedProgram.mockReturnValue(program({ doneDay: daysAgo(15), refetch }));
+  jest.mocked(adjustProgramRunning).mockRejectedValueOnce(new Error('lost'));
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  await act(async () => {
+    fireEvent.press(screen.getByText('Ease back in'));
+  });
+  expect(refetch).toHaveBeenCalled();
+});
+
 test('lets the person dismiss the ease-back offer', () => {
   mockedProgram.mockReturnValue(program({ doneDay: daysAgo(30) }));
   render(

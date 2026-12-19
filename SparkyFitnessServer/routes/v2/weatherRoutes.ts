@@ -6,6 +6,7 @@ import {
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
+import { demoGuard } from '../../middleware/demoGuardMiddleware.js';
 import { resolveWeatherProvider } from '../../services/weatherConfig.js';
 import { fetchWeatherConditions } from '../../services/weatherService.js';
 
@@ -13,6 +14,8 @@ const router = express.Router();
 
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
+// The demo sandbox never makes outbound weather calls on a provider's key.
+router.use(demoGuard);
 // The place is the person's own: only they look up the weather where they are.
 router.use(
   createRequireSelfActor({

@@ -21,6 +21,7 @@ vi.mock('../middleware/authMiddleware.js', () => ({
   ) => {
     req.userId = 'test-user-id';
     req.authenticatedUserId = 'test-user-id';
+    Object.assign(req, { user: { email: req.header('x-test-email') } });
     next();
   },
 }));
@@ -76,6 +77,21 @@ afterEach(() => {
 });
 
 describe('GET /api/v2/weather/conditions', () => {
+  it('does not look the weather up for the demo account', async () => {
+    vi.stubEnv('SPARKY_FITNESS_DEMO_MODE', 'true');
+    vi.stubEnv('SPARKY_FITNESS_DEMO_EMAIL', 'demo@example.com');
+    try {
+      const res = await request(app)
+        .get('/api/v2/weather/conditions?lat=48.13715&lon=11.57549')
+        .set('x-test-email', 'demo@example.com');
+      expect(res.status).toBe(403);
+      expect(resolveProvider).not.toHaveBeenCalled();
+      expect(mockedGet).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns the current hour and the next 12', async () => {
     const res = await request(app).get(
       '/api/v2/weather/conditions?lat=48.13715&lon=11.57549'

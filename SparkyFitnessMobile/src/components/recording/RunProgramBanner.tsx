@@ -224,6 +224,9 @@ const RunProgramBanner: React.FC<{
       await adjustProgramRunning(percent, count);
     } catch (error) {
       addLog(`[Run Program] Could not ease back in: ${error}`, 'WARNING');
+      // The server may have saved the edit before the reply was lost: reload
+      // the program so an applied edit is not offered, and so retried, again.
+      void refetch();
       Toast.show({
         type: 'error',
         text1: t('recordActivity.program.errors.update', {
