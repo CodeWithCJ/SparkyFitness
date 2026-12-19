@@ -342,6 +342,7 @@ export function extractGarminGpsPoints(
     // Connect's REST payload shapes.
     const cadIdx = getMetricIdx(
       'directDoubleCadence',
+      'directCadence',
       'directRunCadence',
       'directBikeCadence',
       'cadence'
