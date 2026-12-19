@@ -71,6 +71,23 @@ class WeightPushTests(unittest.TestCase):
         )
         self.assertEqual(result, "sent")
 
+    def test_sends_an_edit_within_the_echo_tolerance(self):
+        garmin = garmin_with([80000])
+        result = push_weigh_in(
+            garmin,
+            {"date": "2026-12-01", "weight_kg": 80.1, "previous_weight_kg": 80.0},
+        )
+        self.assertEqual(result, "sent")
+        garmin.add_weigh_in.assert_called_once()
+
+    def test_skips_an_edit_garmin_already_holds(self):
+        garmin = garmin_with([80100])
+        result = push_weigh_in(
+            garmin,
+            {"date": "2026-12-01", "weight_kg": 80.1, "previous_weight_kg": 80.0},
+        )
+        self.assertEqual(result, "already_on_garmin")
+
     def test_sends_when_garmin_weight_differs(self):
         garmin = garmin_with([85000])
         self.assertEqual(

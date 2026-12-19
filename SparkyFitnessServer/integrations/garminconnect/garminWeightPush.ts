@@ -36,6 +36,7 @@ export async function pushWeight(
       date: w.entry_date,
       weight_kg: w.weight_kg,
       body_fat_percentage: w.body_fat_percentage,
+      previous_weight_kg: w.previous_weight_kg ?? null,
     }))
   );
   // Logged only for days Garmin answered for, after it accepted or had them.

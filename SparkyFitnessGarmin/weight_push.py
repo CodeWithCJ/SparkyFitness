@@ -6,6 +6,10 @@ from typing import Any, Optional
 # one: a scale or this app's own earlier sync put it there.
 SAME_WEIGHT_KG = 0.15
 
+# For a day this app already sent, an edited weight must itself be on Garmin:
+# only rounding noise counts as the same, never the echo tolerance above.
+EDITED_WEIGHT_KG = 0.05
+
 # Body fat within this many percentage points (rounding only) counts as the
 # same reading, so an edited value is always sent again.
 SAME_FAT_PERCENT = 0.05
@@ -15,7 +19,11 @@ WEIGH_IN_TIME = "07:00:00"
 
 
 def garmin_has_weight(
-    garmin: Any, day: str, weight_kg: float, body_fat: Optional[float] = None
+    garmin: Any,
+    day: str,
+    weight_kg: float,
+    body_fat: Optional[float] = None,
+    tolerance_kg: float = SAME_WEIGHT_KG,
 ) -> bool:
     """True when Garmin already holds a weigh-in for `day` near `weight_kg`.
 
@@ -26,7 +34,7 @@ def garmin_has_weight(
         grams = item.get("weight")
         if not (
             isinstance(grams, (int, float))
-            and abs(grams / 1000.0 - weight_kg) <= SAME_WEIGHT_KG
+            and abs(grams / 1000.0 - weight_kg) <= tolerance_kg
         ):
             continue
         if body_fat is None:
@@ -45,7 +53,15 @@ def push_weigh_in(garmin: Any, entry: dict) -> str:
     day = entry["date"]
     weight = float(entry["weight_kg"])
     fat = entry.get("body_fat_percentage")
-    if garmin_has_weight(garmin, day, weight, None if fat is None else float(fat)):
+    previous = entry.get("previous_weight_kg")
+    edited = previous is not None and abs(float(previous) - weight) > 1e-9
+    if garmin_has_weight(
+        garmin,
+        day,
+        weight,
+        None if fat is None else float(fat),
+        EDITED_WEIGHT_KG if edited else SAME_WEIGHT_KG,
+    ):
         return "already_on_garmin"
     timestamp = f"{day}T{WEIGH_IN_TIME}"
     if fat is not None:

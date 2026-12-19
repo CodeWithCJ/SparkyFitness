@@ -1044,6 +1044,7 @@ interface WeighInToSend {
   date: string;
   weight_kg: number;
   body_fat_percentage: number | null;
+  previous_weight_kg: number | null;
 }
 
 interface WeighInResult {
