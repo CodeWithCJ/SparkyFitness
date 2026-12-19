@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { buildSqlRelevanceOrder } from '../utils/dbSearchHelper.js';
 
 /**
  * Persistence for the instance-wide food catalog tables
@@ -186,7 +187,17 @@ function joinedItem(row: JoinedCatalogRow): FoodCatalogItemRow {
  * plus per-term edge-punctuation stripping, mirroring buildSqlSearch); each
  * term gets its own AND-ed ILIKE clause so word order does not matter, exactly
  * like the local library search. Wildcards in terms are escaped here.
- * `fullQuery` is the full normalized query, used only for exact-match ranking.
+ * `fullQuery` is the full normalized query, used for relevance ordering.
+ *
+ * The rows returned are capped (`limit`), so the SQL pre-orders by
+ * relevance — the same tiers as utils/dbSearchHelper.ts#buildSqlRelevanceOrder
+ * (exact -> prefix -> word-start -> contains), the repo convention also used
+ * by the meal and exercise searches — instead of alphabetically: an
+ * alphabetical pre-selection would keep later-alphabet foods out of the
+ * window for broad queries, and the adapter's JS re-ranking would never see
+ * them. The adapter re-ranks the window in JS afterwards. `totalMatches` is
+ * the true match count (window function, computed before LIMIT), not the
+ * window size.
  */
 export async function searchCatalogWithSource(
   client: PoolClient,
@@ -197,22 +208,31 @@ export async function searchCatalogWithSource(
 ): Promise<{
   source: FoodCatalogSourceRow;
   items: FoodCatalogItemRow[];
+  totalMatches: number;
 } | null> {
   const termClauses = terms
     .map((_, i) => `AND i.search_text ILIKE $${i + 2} ESCAPE '\\'`)
     .join('\n       ');
-  const fullQueryParam = terms.length + 2;
-  const limitParam = terms.length + 3;
-  const result = await client.query<JoinedCatalogRow>(
-    `SELECT ${JOINED_SOURCE_COLUMNS}, ${JOINED_ITEM_COLUMNS}
+  const relevance = buildSqlRelevanceOrder(
+    'i.search_text',
+    'i.search_text',
+    fullQuery,
+    terms.length + 2
+  );
+  const limitParam = relevance.nextParamIndex;
+  const result = await client.query<
+    JoinedCatalogRow & { total_matches: number }
+  >(
+    `SELECT ${JOINED_SOURCE_COLUMNS}, ${JOINED_ITEM_COLUMNS},
+            (COUNT(*) OVER ())::int AS total_matches
      ${JOINED_FROM}
        ${termClauses}
-     ORDER BY (i.search_text = $${fullQueryParam}) DESC, i.search_text ASC, i.external_id ASC
+     ORDER BY ${relevance.orderClause}, i.search_text ASC, i.external_id ASC
      LIMIT $${limitParam}`,
     [
       sourceKey,
       ...terms.map((term) => `%${escapeLikePattern(term)}%`),
-      fullQuery,
+      ...relevance.queryParams,
       limit,
     ]
   );
@@ -221,6 +241,7 @@ export async function searchCatalogWithSource(
   return {
     source: joinedSource(first),
     items: result.rows.map(joinedItem),
+    totalMatches: first.total_matches,
   };
 }
 
@@ -329,9 +350,10 @@ export async function deleteCatalogReleaseItems(
 }
 
 /**
- * Removes every item whose release_version is not in `keepVersions`: stale
- * rows of a target release a previous import did not finish, and orphans of
- * older crashed imports. An empty list clears the whole source.
+ * Removes every item whose release_version is not in `keepVersions`: orphans
+ * of crashed imports. Callers keep only the live release (an empty list
+ * clears the whole source); a same-version re-import keeps the live release
+ * and replaces its rows batch by batch.
  */
 export async function pruneCatalogVersions(
   client: PoolClient,
@@ -346,34 +368,55 @@ export async function pruneCatalogVersions(
 }
 
 /**
+ * Removes items of one release whose external_id is not in `keepExternalIds`.
+ * After a same-version re-import, rows of the live release whose foods are
+ * absent from the new file were never touched by the batch replace and would
+ * otherwise stay searchable as ghost foods. An empty list clears the release.
+ */
+export async function pruneCatalogVersionItems(
+  client: PoolClient,
+  sourceKey: string,
+  releaseVersion: string,
+  keepExternalIds: readonly string[]
+): Promise<void> {
+  await client.query(
+    `DELETE FROM system.food_catalog_items
+     WHERE source_key = $1 AND release_version = $2
+       AND NOT (external_id = ANY($3))`,
+    [sourceKey, releaseVersion, keepExternalIds]
+  );
+}
+
+/**
  * Removes items of one release: the whole release when `externalIds` is
- * omitted (clearing stale rows of a release a previous import did not
- * finish), or just the listed items (a re-import of the release that is
+ * omitted, or just the listed items (a re-import of the release that is
  * currently live replaces them batch by batch, so the catalog stays
  * populated while it runs — insertCatalogItems appends as-is and would
- * otherwise collide with the primary key).
+ * otherwise collide with the primary key). Returns the number of rows
+ * removed, so the caller can tell replaced rows apart from newly added ones.
  */
 export async function deleteCatalogVersionItems(
   client: PoolClient,
   sourceKey: string,
   releaseVersion: string,
   externalIds?: readonly string[]
-): Promise<void> {
+): Promise<number> {
   if (externalIds) {
-    if (externalIds.length === 0) return;
-    await client.query(
+    if (externalIds.length === 0) return 0;
+    const result = await client.query(
       `DELETE FROM system.food_catalog_items
        WHERE source_key = $1 AND release_version = $2
          AND external_id = ANY($3)`,
       [sourceKey, releaseVersion, externalIds]
     );
-    return;
+    return result.rowCount ?? 0;
   }
-  await client.query(
+  const result = await client.query(
     `DELETE FROM system.food_catalog_items
      WHERE source_key = $1 AND release_version = $2`,
     [sourceKey, releaseVersion]
   );
+  return result.rowCount ?? 0;
 }
 
 /** Deletes the source row; its items go with it (ON DELETE CASCADE). */

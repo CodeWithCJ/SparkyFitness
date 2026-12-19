@@ -127,6 +127,34 @@ describe('ProviderCard BLS catalog admin', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows no 0% while a streamed bls import does not know its total yet', async () => {
+    // The server learns the row count only when the sheet stream ends, so a
+    // running import reports total 0 and progress 0 until the final save.
+    jest.mocked(apiCall).mockImplementation(async (endpoint) => {
+      if (endpoint === '/foods/bls/status') {
+        const response = blsStatusResponse(true);
+        return {
+          ...response,
+          import: { ...response.import, progress: 0, total: 0 },
+        };
+      }
+      return [];
+    });
+
+    renderAdminCard(
+      linkedProvider('bls', {
+        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        is_public: true,
+      })
+    );
+
+    expect(
+      await screen.findByText('Importing catalog: 42 foods processed')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Importing...')).toBeInTheDocument();
+    expect(screen.queryByText('Importing (0%)...')).not.toBeInTheDocument();
+  });
+
   it('hides the bulk import button outside admin mode', () => {
     renderCard(
       linkedProvider('bls', {

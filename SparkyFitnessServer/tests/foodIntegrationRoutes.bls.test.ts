@@ -288,6 +288,19 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       expect(res.body.error).toMatch(/import is currently running/);
     });
 
+    it('returns 409 when showing is requested with no catalog imported', async () => {
+      vi.mocked(setBlsCatalogVisibility).mockResolvedValueOnce({
+        noCatalog: true,
+      });
+
+      const res = await request(app)
+        .put('/api/foods/bls/visibility')
+        .send({ active: true });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.body.error).toMatch(/No BLS catalog is imported/);
+    });
+
     it('returns 400 for an invalid body', async () => {
       const res = await request(app).put('/api/foods/bls/visibility').send({});
 

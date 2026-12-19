@@ -1,42 +1,49 @@
-import ExcelJS from 'exceljs';
-import { Readable } from 'node:stream';
-import { parseZipArchive } from './zipUtils.js';
+import { StringDecoder } from 'node:string_decoder';
+import { openZipFile } from './zipFileReader.js';
+import type { ZipFileEntry } from './zipFileReader.js';
+import { XmlStreamTokenizer, decodeXmlEntities } from './xmlStreamTokenizer.js';
+import { XlsxSheetByteParser } from './xlsxSheetByteParser.js';
+import type { XmlStreamEvent } from './xmlStreamTokenizer.js';
 
 /**
- * Bounded-memory streaming reader for XLSX workbooks, built on exceljs
- * (added as a dependency for this, issue #3478).
+ * Bounded-memory streaming reader for XLSX workbooks (issue #3478), built
+ * on the repo's own zero-dependency parsers: utils/zipFileReader.ts locates
+ * the parts inside the XLSX (itself a ZIP) via the central directory,
+ * utils/xlsxSheetByteParser.ts parses the sheet XML directly on the raw
+ * bytes, and utils/xmlStreamTokenizer.ts reads the shared-string table.
  *
- * Why exceljs: its documented streaming API (`ExcelJS.stream.xlsx.WorkbookReader`,
- * see the "Streaming XLSX" section of the exceljs README) iterates worksheets
- * and rows with `for await`, parses the sheet XML incrementally with SAX and
- * resolves shared strings (`sharedStrings: 'cache'`) and inline strings, so a
- * sheet is never loaded into memory whole. SheetJS's community `xlsx` package
- * was evaluated first and rejected: its CE build has no row-by-row streaming
- * reader (`XLSX.read` materializes the whole workbook).
+ * Why not exceljs: its streaming reader still builds a full Row/Cell document
+ * object per cell (~3 M objects for the BLS main sheet), which churns hundreds
+ * of MB of heap during an import. The byte parser emits plain value arrays
+ * with almost no per-cell allocation (no event objects, no tag strings), so a
+ * sheet is never materialized and V8 commits far fewer heap pages.
  *
- * Memory notes: the workbook buffer itself is held by the caller (the BLS
- * main file is ~14 MB zipped). exceljs streams the zip; when a worksheet
- * entry precedes `xl/sharedStrings.xml` in the archive — the layout of the
- * official BLS files — exceljs spools that sheet to a temporary file and
- * parses it from there once the shared-string table is known, so heap use
- * stays bounded (measured ~123 MB peak reading the 99.6 MB uncompressed BLS
- * main sheet, 7141 rows). Row values are normalized to plain
- * `string | number | null` arrays; rich text, formula results, hyperlinks and
- * dates are flattened, and cells exceljs cannot resolve (error values,
- * unresolved shared-string placeholders) become null.
+ * Memory notes: the workbook must be a seekable file (the XLSX central
+ * directory sits at the end of the file), so callers extract the XLSX entry
+ * from the outer archive to a temporary file first. Only three parts are ever
+ * read: xl/workbook.xml and xl/_rels/workbook.xml.rels (a few KB, read whole)
+ * and xl/sharedStrings.xml (read whole into the string table — ~2 MB for the
+ * official BLS files, capped at MAX_SHARED_STRINGS_BYTES). The worksheet XML
+ * itself is streamed row by row and never held whole.
  *
- * Sheet names are read up front from `xl/workbook.xml` (a few KB, parsed
- * with the repo's zip utility) so callers know the workbook's sheets without
- * streaming it; the rows themselves always come from exceljs's streaming
- * reader.
+ * Cell semantics mirror what the BLS import relied on from exceljs with
+ * styles ignored: shared strings (t="s") resolve through the string table,
+ * inline strings (t="inlineStr") and formula string results (t="str") are
+ * entity-decoded text, booleans (t="b") become 'TRUE'/'FALSE', error cells
+ * (t="e") and unparseable or missing values become null, and everything else
+ * is parseFloat'd (date-style serials stay numbers — styles are not read).
+ * Formula elements are skipped; their cached <v> result is used, matching
+ * exceljs's result flattening. Rows are 0-based arrays; cells present but
+ * empty and gaps between present cells are null, trailing absent cells are
+ * absent.
  */
 
 export type XlsxCellValue = string | number | null;
 
 export interface XlsxSheetSelector {
-  /** Exact sheet name to read (matched against the streamed worksheet). */
+  /** Exact sheet name to read (matched against xl/workbook.xml). */
   sheetName?: string;
-  /** 0-based position of the sheet in stream order. Default: the first sheet. */
+  /** 0-based position of the sheet in declaration order. Default: first. */
   sheetIndex?: number;
 }
 
@@ -44,163 +51,226 @@ export interface XlsxWorkbookStream {
   /** Sheet names declared in the workbook, in declaration order. */
   sheetNames: string[];
   /**
-   * Rows of the selected sheet as 0-based arrays of cell values. Rows are
-   * produced incrementally; trailing empty cells are absent, so a row can be
-   * shorter than the header row.
+   * Rows of the selected sheet as 0-based arrays of cell values, produced
+   * incrementally from the streamed sheet XML.
    */
   rows: AsyncIterableIterator<XlsxCellValue[]>;
 }
 
-/** The runtime worksheet reader carries a name the bundled types omit. */
-interface NamedWorksheetReader {
-  name?: string;
-  [Symbol.asyncIterator](): AsyncGenerator<{ values: unknown }>;
+/** Cap for parts read whole into memory (workbook.xml, rels, sharedStrings). */
+const MAX_META_BYTES = 16 * 1024 * 1024;
+const MAX_SHARED_STRINGS_BYTES = 64 * 1024 * 1024;
+
+async function readEntryText(
+  entry: ZipFileEntry,
+  capBytes: number
+): Promise<string> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of entry.openStream()) {
+    const buffer = Buffer.from(chunk as Uint8Array);
+    total += buffer.length;
+    if (total > capBytes) {
+      throw new Error(
+        `XLSX part ${entry.path} exceeds the ${capBytes} byte read limit`
+      );
+    }
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks, total).toString('utf8');
 }
 
-function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) =>
-      String.fromCodePoint(Number.parseInt(hex, 16))
-    )
-    .replace(/&#(\d+);/g, (_, dec: string) =>
-      String.fromCodePoint(Number.parseInt(dec, 10))
-    )
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
+interface SheetDeclaration {
+  name: string;
+  /** Archive path of the sheet data, e.g. xl/worksheets/sheet1.xml. */
+  target: string;
 }
 
 /**
- * The sheet names declared in `xl/workbook.xml`, in declaration order. The
- * file is a few KB, so reading it whole is bounded; the sheet data itself is
- * never loaded here.
+ * Maps the sheets declared in xl/workbook.xml to their data part via
+ * xl/_rels/workbook.xml.rels. Both parts are a few KB and read whole.
  */
-function listSheetNames(buffer: Buffer): string[] {
-  const entries = parseZipArchive(buffer);
-  const workbookEntry = entries.find(
-    (entry) =>
-      !entry.isDirectory && entry.path.replace(/\\/g, '/') === 'xl/workbook.xml'
-  );
-  if (!workbookEntry) {
-    throw new Error('Invalid XLSX archive: xl/workbook.xml not found');
+function parseSheetDeclarations(
+  workbookXml: string,
+  relsXml: string
+): SheetDeclaration[] {
+  const rels = new Map<string, string>();
+  for (const match of relsXml.matchAll(/<Relationship\b[^>]*>/g)) {
+    const tag = match[0];
+    const id = /\bId="([^"]*)"/.exec(tag)?.[1];
+    const target = /\bTarget="([^"]*)"/.exec(tag)?.[1];
+    if (id && target) rels.set(id, target);
   }
-  const xml = workbookEntry.getData().toString('utf8');
-  const names: string[] = [];
-  for (const match of xml.matchAll(/<sheet\b[^>]*>/g)) {
-    const nameMatch = /\bname="([^"]*)"/.exec(match[0]);
-    names.push(nameMatch ? decodeXmlEntities(nameMatch[1]) : '');
+
+  const sheets: SheetDeclaration[] = [];
+  for (const match of workbookXml.matchAll(/<sheet\b[^>]*>/g)) {
+    const tag = match[0];
+    const name = decodeXmlEntities(/\bname="([^"]*)"/.exec(tag)?.[1] ?? '');
+    const relId =
+      /\br:id="([^"]*)"/.exec(tag)?.[1] ?? /\bid="([^"]*)"/.exec(tag)?.[1];
+    let target = relId ? rels.get(relId) : undefined;
+    if (!target) {
+      // No usable relationship: fall back to the conventional part name.
+      target = `worksheets/sheet${sheets.length + 1}.xml`;
+    }
+    target = target.replace(/^\//, '');
+    if (!target.startsWith('xl/')) target = `xl/${target}`;
+    sheets.push({ name, target });
   }
-  if (names.length === 0) {
+  if (sheets.length === 0) {
     throw new Error(
       'Invalid XLSX archive: no sheets declared in xl/workbook.xml'
     );
   }
-  return names;
+  return sheets;
 }
 
-function normalizeCell(value: unknown): XlsxCellValue {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
-  if (value instanceof Date) return value.toISOString();
-  if (typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if (Array.isArray(record.richText)) {
-      return record.richText
-        .map((part) =>
-          part && typeof part === 'object' && typeof part.text === 'string'
-            ? part.text
-            : ''
-        )
-        .join('');
+/**
+ * Streams xl/sharedStrings.xml into the string table. Plain <si><t>text</t>
+ * and rich-text runs (<si><r><t>a</t></r><r><t>b</t></r></si> -> 'ab') are
+ * concatenated; phonetic runs (<rPh>) are excluded.
+ */
+async function readSharedStrings(
+  entry: ZipFileEntry | undefined
+): Promise<string[]> {
+  if (!entry) return [];
+  const strings: string[] = [];
+  const tokenizer = new XmlStreamTokenizer();
+  const decoder = new StringDecoder('utf8');
+  let inSi = false;
+  let inRPh = false;
+  let inT = false;
+  let current = '';
+  let totalBytes = 0;
+
+  const handle = (event: XmlStreamEvent): void => {
+    if (event.kind === 'open') {
+      if (event.name === 'si') {
+        inSi = true;
+        current = '';
+      } else if (event.name === 'rPh' && inSi) {
+        inRPh = true;
+      } else if (event.name === 't' && inSi && !inRPh) {
+        inT = true;
+      }
+    } else if (event.kind === 'close') {
+      if (event.name === 'si') {
+        strings.push(decodeXmlEntities(current));
+        inSi = false;
+        inT = false;
+      } else if (event.name === 'rPh') {
+        inRPh = false;
+      } else if (event.name === 't') {
+        inT = false;
+      }
+    } else if (inSi && inT && !inRPh) {
+      current += event.text;
     }
-    if (typeof record.text === 'string') return record.text;
-    if ('result' in record) return normalizeCell(record.result);
-    // Error cells and unresolved shared-string placeholders carry no value.
-    return null;
+  };
+
+  /** Self-closing tags get a synthetic close event right after their open. */
+  const process = (event: XmlStreamEvent): void => {
+    handle(event);
+    if (event.kind === 'open' && event.selfClosing) {
+      handle({ kind: 'close', name: event.name });
+    }
+  };
+
+  for await (const chunk of entry.openStream()) {
+    totalBytes += (chunk as Uint8Array).byteLength;
+    if (totalBytes > MAX_SHARED_STRINGS_BYTES) {
+      throw new Error(
+        `XLSX part ${entry.path} exceeds the ${MAX_SHARED_STRINGS_BYTES} byte read limit`
+      );
+    }
+    for (const event of tokenizer.feed(
+      decoder.write(Buffer.from(chunk as Uint8Array))
+    )) {
+      process(event);
+    }
   }
-  return null;
+  for (const event of tokenizer.feed(decoder.end())) process(event);
+  for (const event of tokenizer.end()) process(event);
+  return strings;
 }
 
-/** exceljs rows are 1-based (`values[0]` is empty); re-base to 0-based. */
-function normalizeRowValues(values: unknown): XlsxCellValue[] {
-  const out: XlsxCellValue[] = [];
-  if (Array.isArray(values)) {
-    for (let i = 1; i < values.length; i++) {
-      out.push(normalizeCell(values[i]));
-    }
-  } else if (values !== null && typeof values === 'object') {
-    for (const key of Object.keys(values)) {
-      out.push(normalizeCell((values as Record<string, unknown>)[key]));
-    }
-  }
-  return out;
-}
-
-async function* iterateWorksheetRows(
-  worksheet: NamedWorksheetReader
+/**
+ * Streams one worksheet part, emitting a value array per <row> inside
+ * <sheetData>. Parsing happens on the raw bytes with
+ * utils/xlsxSheetByteParser.ts (no per-tag event objects), so the ~95 MB
+ * official BLS sheet parses with minimal allocation churn.
+ */
+async function* iterateSheetRows(
+  entry: ZipFileEntry,
+  sharedStrings: readonly string[]
 ): AsyncGenerator<XlsxCellValue[]> {
-  for await (const row of worksheet) {
-    yield normalizeRowValues(row.values);
+  const parser = new XlsxSheetByteParser(sharedStrings);
+  for await (const chunk of entry.openStream()) {
+    for (const row of parser.feed(Buffer.from(chunk as Uint8Array))) {
+      yield row;
+    }
+  }
+  for (const row of parser.end()) {
+    yield row;
   }
 }
 
 /**
- * Opens an XLSX workbook buffer for a bounded-memory streaming read of one
- * sheet (the first, unless a selector names another). Sheet names come from
- * the workbook header; rows stream incrementally from exceljs. Sheets after
- * the selected one are drained so exceljs can finish cleanly (and clean up
- * its temporary spool files).
+ * Opens an XLSX workbook file for a bounded-memory streaming read of one
+ * sheet (the first, unless a selector names another). The workbook must be
+ * a seekable file — callers extract the XLSX entry from the outer archive
+ * to a temporary file first (an XLSX is a ZIP whose central directory sits
+ * at the end of the file). Sheet names come from xl/workbook.xml; the rows
+ * stream incrementally from the sheet XML.
  */
 export async function openXlsxWorkbook(
-  buffer: Buffer,
+  filePath: string,
   selector: XlsxSheetSelector = {}
 ): Promise<XlsxWorkbookStream> {
-  const sheetNames = listSheetNames(buffer);
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(
-    Readable.from([buffer]),
-    {
-      sharedStrings: 'cache',
-      styles: 'ignore',
-      hyperlinks: 'ignore',
-      entries: 'ignore',
-    }
+  const entries = openZipFile(filePath);
+  const byPath = new Map(
+    entries.map((entry) => [entry.path.replace(/\\/g, '/'), entry])
   );
 
-  const rows = (async function* (): AsyncGenerator<XlsxCellValue[]> {
-    let position = 0;
-    let matched = false;
-    for await (const worksheetReader of reader) {
-      const worksheet = worksheetReader as unknown as NamedWorksheetReader;
-      const isSelected = selector.sheetName
-        ? worksheet.name === selector.sheetName
-        : position === (selector.sheetIndex ?? 0);
-      position += 1;
-      if (isSelected && !matched) {
-        matched = true;
-        yield* iterateWorksheetRows(worksheet);
-      } else {
-        // Drain unselected sheets so the underlying stream finishes cleanly.
-        for await (const row of worksheet) {
-          void row;
-        }
-      }
-    }
-    if (!matched) {
-      const wanted =
-        selector.sheetName !== undefined
-          ? `name ${JSON.stringify(selector.sheetName)}`
-          : `index ${selector.sheetIndex ?? 0}`;
-      throw new Error(
-        `XLSX sheet ${wanted} not found (sheets: ${sheetNames.join(', ')})`
-      );
-    }
-  })();
+  const workbookEntry = byPath.get('xl/workbook.xml');
+  if (!workbookEntry) {
+    throw new Error('Invalid XLSX archive: xl/workbook.xml not found');
+  }
+  const relsEntry = byPath.get('xl/_rels/workbook.xml.rels');
+  const workbookXml = await readEntryText(workbookEntry, MAX_META_BYTES);
+  const relsXml = relsEntry
+    ? await readEntryText(relsEntry, MAX_META_BYTES)
+    : '';
+  const sheets = parseSheetDeclarations(workbookXml, relsXml);
 
-  return { sheetNames, rows };
+  let index: number;
+  if (selector.sheetName !== undefined) {
+    index = sheets.findIndex((sheet) => sheet.name === selector.sheetName);
+  } else {
+    index = selector.sheetIndex ?? 0;
+  }
+  if (index < 0 || index >= sheets.length) {
+    const wanted =
+      selector.sheetName !== undefined
+        ? `name ${JSON.stringify(selector.sheetName)}`
+        : `index ${selector.sheetIndex ?? 0}`;
+    throw new Error(
+      `XLSX sheet ${wanted} not found (sheets: ${sheets.map((sheet) => sheet.name).join(', ')})`
+    );
+  }
+
+  const sheetEntry = byPath.get(sheets[index].target);
+  if (!sheetEntry) {
+    throw new Error(
+      `Invalid XLSX archive: sheet data ${sheets[index].target} not found`
+    );
+  }
+  const sharedStrings = await readSharedStrings(
+    byPath.get('xl/sharedStrings.xml')
+  );
+
+  return {
+    sheetNames: sheets.map((sheet) => sheet.name),
+    rows: iterateSheetRows(sheetEntry, sharedStrings),
+  };
 }

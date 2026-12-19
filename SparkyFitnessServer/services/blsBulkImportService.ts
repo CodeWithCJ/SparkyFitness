@@ -3,12 +3,17 @@ import type {
   BlsBulkImportStatus,
   BlsCatalogStatusResponse,
 } from '@workspace/shared';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import type { PoolClient } from 'pg';
 import { getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
-import { parseZipArchive } from '../utils/zipUtils.js';
-import type { ZipEntry } from '../utils/zipUtils.js';
+import { isInternalError } from '../utils/errors.js';
+import { openZipFile } from '../utils/zipFileReader.js';
+import type { ZipFileEntry } from '../utils/zipFileReader.js';
 import { openXlsxWorkbook } from '../utils/xlsxStreamReader.js';
 import type { XlsxCellValue } from '../utils/xlsxStreamReader.js';
 import {
@@ -18,7 +23,7 @@ import {
 } from './bulkImports.js';
 import {
   OFFICIAL_BLS_ARCHIVE_URL,
-  downloadBlsArchive,
+  downloadBlsArchiveToFile,
 } from '../integrations/bls/blsService.js';
 import {
   countCatalogItems,
@@ -27,6 +32,7 @@ import {
   deleteCatalogVersionItems,
   getCatalogSource,
   insertCatalogItems,
+  pruneCatalogVersionItems,
   pruneCatalogVersions,
   setCatalogSourceActive,
   upsertCatalogRelease,
@@ -52,6 +58,16 @@ import type { StandardNutrientField } from '../integrations/foodProviders/per100
  * per 100 g) and a components sheet (nutrient code, German/English name,
  * unit) that fills the source's nutrient dictionary. Missing values are
  * omitted from the item's nutrients, never written as 0.
+ *
+ * Memory: the archive is staged to a temporary file on disk (streamed download
+ * or the uploaded buffer written out once) and parsed from there — the ZIP
+ * central directory is read with small positioned reads, each XLSX entry is
+ * extracted to a temp file by streaming, and the sheet XML is tokenized row by
+ * row with the repo's own zero-dependency streaming parsers (no exceljs
+ * Row/Cell document objects, which churned hundreds of MB of heap). Rows are
+ * inserted in batches. Neither the archive nor any sheet is ever held in
+ * memory whole (the main sheet XML inflates to ~95 MB), which keeps the
+ * import's peak RSS close to the idle baseline.
  */
 
 const KIND = 'bls';
@@ -60,10 +76,29 @@ const LOCK_SCOPE = 'shared-catalog';
 const SOURCE_KEY = 'bls';
 const DISPLAY_NAME = 'German Federal Food Code (Bundeslebensmittelschlüssel)';
 const LICENSE = 'CC BY 4.0';
-const ATTRIBUTION =
-  'Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0';
+/** DOI of the 4.0 (2025) release; attached only when that release is imported. */
+const BLS_4_0_DOI = 'DOI: 10.25826/Data20251217-134202-0';
+/**
+ * CC BY 4.0 credit for the imported release, derived from the parsed version
+ * so a later release never keeps an earlier release's credit. The DOI is only
+ * known for the 4.0 (2025) release and is attached only for that one.
+ */
+function attributionForVersion(version: string): string {
+  const year = /\((\d{4})\)/.exec(version)?.[1];
+  const number = version.replace(/\s*\(\d{4}\)$/, '');
+  const base = `Max Rubner-Institut${year ? ` (${year})` : ''}: Bundeslebensmittelschlüssel (BLS), Version ${number} — Deutsche Nährstoffdatenbank. Karlsruhe.`;
+  return version === '4.0 (2025)' ? `${base} ${BLS_4_0_DOI}` : base;
+}
 const LANGUAGES = ['de', 'en'];
 const BATCH_SIZE = 100;
+/**
+ * Deliberate pause after each inserted batch (ms). Yielding to the event loop
+ * between batches lowers the allocation rate, so V8 grows its young
+ * generation less (smaller RSS ballooning) and gets idle windows to collect
+ * garbage. Costs a few seconds over the whole import — the full ~7k-food
+ * import stays well under a minute.
+ */
+const IMPORT_PACE_MS = 50;
 
 export interface BlsSyncOptions {
   /**
@@ -148,9 +183,9 @@ function deriveColumnMapping(
 }
 
 function findZipEntry(
-  entries: ZipEntry[],
+  entries: ZipFileEntry[],
   ...patterns: string[]
-): ZipEntry | undefined {
+): ZipFileEntry | undefined {
   return entries.find((entry) => {
     if (entry.isDirectory) return false;
     const norm = entry.path.toLowerCase().replace(/[\s_-]+/g, '');
@@ -160,10 +195,16 @@ function findZipEntry(
   });
 }
 
-/** 'BLS_4_0_Daten_2025_DE.xlsx' -> '4.0 (2025)'; unparseable -> '4.0'. */
+/**
+ * 'BLS_4_0_Daten_2025_DE.xlsx' or 'BLS_4_0_2025_DE.xlsx' -> '4.0 (2025)';
+ * unparseable -> '4.0'. Version parts are 1-3 digits, so a year that directly
+ * follows the version ('4_0_2025') is never read as a third version part.
+ */
 function parseBlsVersion(filePath: string): string {
   const fileName = filePath.split(/[\\/]/).pop() ?? filePath;
-  const versionMatch = /bls[_-]?(\d+(?:[_-]\d+)*)/i.exec(fileName);
+  const versionMatch = /bls[_-]?(\d{1,3}(?:[_-]\d{1,3})*)(?!\d)/i.exec(
+    fileName
+  );
   const yearMatch = /(?:19|20)\d{2}/.exec(fileName);
   const version = versionMatch ? versionMatch[1].replace(/[_-]/g, '.') : '4.0';
   return yearMatch ? `${version} (${yearMatch[0]})` : version;
@@ -287,9 +328,9 @@ function parseComponentsSheetHeader(
  * code -> { names: { de, en }, unit }.
  */
 async function readNutrientDictionary(
-  buffer: Buffer
+  xlsxFilePath: string
 ): Promise<Record<string, NutrientDictionaryEntry>> {
-  const workbook = await openXlsxWorkbook(buffer);
+  const workbook = await openXlsxWorkbook(xlsxFilePath);
   const dictionary: Record<string, NutrientDictionaryEntry> = {};
   let layout: ComponentsSheetLayout | null = null;
   for await (const row of workbook.rows) {
@@ -300,16 +341,21 @@ async function readNutrientDictionary(
     const code = cellText(row[layout.codeColumn]);
     if (!code) continue;
     const names: Record<string, string> = {};
-    const german = layout.germanNameColumn
-      ? cellText(row[layout.germanNameColumn])
-      : '';
-    const english = layout.englishNameColumn
-      ? cellText(row[layout.englishNameColumn])
-      : '';
+    // Column indices are `number | null`; check against null explicitly — a
+    // truthiness check would treat a column at index 0 as missing.
+    const german =
+      layout.germanNameColumn !== null
+        ? cellText(row[layout.germanNameColumn])
+        : '';
+    const english =
+      layout.englishNameColumn !== null
+        ? cellText(row[layout.englishNameColumn])
+        : '';
     if (german) names.de = german;
     if (english) names.en = english;
     if (Object.keys(names).length === 0) continue;
-    const unit = layout.unitColumn ? cellText(row[layout.unitColumn]) : '';
+    const unit =
+      layout.unitColumn !== null ? cellText(row[layout.unitColumn]) : '';
     dictionary[code] = unit ? { names, unit } : { names };
   }
   if (layout === null) {
@@ -325,13 +371,13 @@ interface ImportOutcome {
 
 async function executeBlsImport(
   userId: string,
-  zipBuffer: Buffer,
+  zipFilePath: string,
   sourceUrl: string | null,
   options: BlsSyncOptions,
   updateStatus: UpdateStatus,
   client: PoolClient
 ): Promise<ImportOutcome> {
-  const entries = parseZipArchive(zipBuffer);
+  const entries = openZipFile(zipFilePath);
   const xlsxEntries = entries.filter(
     (entry) => !entry.isDirectory && entry.path.toLowerCase().endsWith('.xlsx')
   );
@@ -346,10 +392,21 @@ async function executeBlsImport(
     );
   }
 
-  // Components first: the nutrient dictionary and the column mapping.
-  const nutrientDictionary = await readNutrientDictionary(
-    componentsEntry.getData()
+  // Extract both XLSX entries next to the archive: an XLSX is itself a ZIP
+  // whose central directory sits at the end of the file, so the workbook
+  // reader needs a seekable file. Extraction streams entry -> disk, so the
+  // ~13 MB main workbook never exists in memory whole.
+  const workDir = path.dirname(zipFilePath);
+  const componentsPath = path.join(workDir, 'components.xlsx');
+  const mainPath = path.join(workDir, 'main.xlsx');
+  await pipeline(
+    componentsEntry.openStream(),
+    fs.createWriteStream(componentsPath)
   );
+  await pipeline(mainEntry.openStream(), fs.createWriteStream(mainPath));
+
+  // Components first: the nutrient dictionary and the column mapping.
+  const nutrientDictionary = await readNutrientDictionary(componentsPath);
   const columnMapping = deriveColumnMapping(
     new Set(Object.keys(nutrientDictionary))
   );
@@ -373,19 +430,20 @@ async function executeBlsImport(
     };
     await upsertCatalogRelease(client, SOURCE_KEY, initial);
   }
-  // Clear stale rows of the target release (a previous import of it did not
-  // finish) and orphans of older crashed imports. The live release and the
-  // target release are kept; a same-version re-import additionally replaces
-  // its rows batch by batch below.
-  await pruneCatalogVersions(client, SOURCE_KEY, [
-    ...new Set(
-      [existingSource?.version, version].filter(
-        (keep): keep is string => typeof keep === 'string' && keep.length > 0
-      )
-    ),
-  ]);
+  // Clear orphans of crashed imports up front: only the live release is
+  // searchable, so every other row is invisible and can go now. This also
+  // clears rows of the target release left behind by a crashed earlier
+  // import, so the batch inserts below cannot collide with them. A
+  // same-version re-import keeps the live (= target) release and replaces
+  // its rows batch by batch below, so the catalog stays populated while it
+  // runs.
+  await pruneCatalogVersions(
+    client,
+    SOURCE_KEY,
+    existingSource?.version ? [existingSource.version] : []
+  );
 
-  const mainWorkbook = await openXlsxWorkbook(mainEntry.getData());
+  const mainWorkbook = await openXlsxWorkbook(mainPath);
   const maxFoods =
     typeof options.maxFoods === 'number' && options.maxFoods > 0
       ? options.maxFoods
@@ -394,6 +452,10 @@ async function executeBlsImport(
   let layout: MainSheetLayout | null = null;
   let processed = 0;
   let imported = 0;
+  let updated = 0;
+  // External ids this import actually wrote; the final switch uses them to
+  // remove live-release rows the new file no longer contains.
+  const seenExternalIds = new Set<string>();
   // Set when the row loop stops early at maxFoods: a truncated import never
   // goes live (the final release switch below is skipped entirely).
   let truncated = false;
@@ -406,10 +468,11 @@ async function executeBlsImport(
     }
     const items = batch;
     batch = [];
+    let replaced = 0;
     await client.query('BEGIN');
     try {
       if (replacesLiveRelease) {
-        await deleteCatalogVersionItems(
+        replaced = await deleteCatalogVersionItems(
           client,
           SOURCE_KEY,
           version,
@@ -423,10 +486,14 @@ async function executeBlsImport(
       await client.query('ROLLBACK').catch(() => {});
       throw error;
     }
-    imported += items.length;
+    updated += replaced;
+    imported += items.length - replaced;
     // The row count of a streamed sheet is only known once the stream ends,
     // so total/progress stay 0 until the final save; the counters count up live.
-    await updateStatus({ processed, imported });
+    await updateStatus({ processed, imported, updated });
+    if (IMPORT_PACE_MS > 0) {
+      await new Promise((resolve) => setTimeout(resolve, IMPORT_PACE_MS));
+    }
   };
 
   for await (const row of mainWorkbook.rows) {
@@ -442,6 +509,10 @@ async function executeBlsImport(
     const externalId = cellText(row[layout.codeColumn]);
     if (!externalId) continue;
     processed += 1;
+    // A duplicated BLS code within one file would collide with the primary
+    // key on insert (insertCatalogItems appends as-is); the first occurrence
+    // wins and later duplicates are skipped.
+    if (seenExternalIds.has(externalId)) continue;
     const germanName = cellText(row[layout.germanNameColumn]);
     const englishName = cellText(row[layout.englishNameColumn]);
     if (!germanName && !englishName) continue;
@@ -468,6 +539,7 @@ async function executeBlsImport(
       householdMeasures: [],
       groupCode: externalId.slice(0, 2) || null,
     });
+    seenExternalIds.add(externalId);
     if (maxFoods !== null && processed >= maxFoods) {
       truncated = true;
       await flushBatch();
@@ -482,15 +554,20 @@ async function executeBlsImport(
   if (layout === null) {
     throw new Error('Invalid BLS archive: the main sheet is empty');
   }
-  if (imported === 0) {
+  if (imported + updated === 0) {
     throw new Error('Invalid BLS archive: the main sheet has no food rows');
   }
+
+  const foodCount = imported + updated;
 
   // Final step: one transaction that switches the source row to the new
   // release (with its metadata) and removes the previous release's rows.
   // A truncated import (maxFoods) skips this entirely: the parsed rows stay
   // as invisible orphans of the target release (pruned at the next import
-  // start) and the live catalog is never replaced by a partial import. The
+  // start) and the release switch never happens, so a partial import never
+  // goes live. (A truncated same-version re-import has already replaced the
+  // first batches of the live release row-by-row — maxFoods is a test-only
+  // option, no route passes it.) The
   // upsert never writes is_active on conflict, so a hidden source stays
   // hidden across re-imports; only the first live release enables the
   // source and the seeded provider row (BLS ships disabled — a file import
@@ -498,8 +575,8 @@ async function executeBlsImport(
   if (!truncated) {
     const releaseMeta = {
       importedAt: new Date().toISOString(),
-      foodCount: imported,
-      attribution: ATTRIBUTION,
+      foodCount,
+      attribution: attributionForVersion(version),
       license: LICENSE,
       sourceUrl,
     };
@@ -515,6 +592,14 @@ async function executeBlsImport(
     try {
       await upsertCatalogRelease(client, SOURCE_KEY, sourceInput);
       await deleteCatalogReleaseItems(client, SOURCE_KEY, version);
+      // A same-version re-import replaced only the rows whose foods are in
+      // the new file; remove live-release rows the file no longer contains
+      // so a corrected re-release cannot leave ghost foods searchable. For
+      // any other import every row of the new release was written by this
+      // run (orphans were pruned at start), so this is a no-op.
+      await pruneCatalogVersionItems(client, SOURCE_KEY, version, [
+        ...seenExternalIds,
+      ]);
       if (!existingSource?.version) {
         // First live release: enable the catalog source and the seeded
         // provider row so BLS becomes searchable exactly when it has data.
@@ -542,39 +627,69 @@ async function executeBlsImport(
     total: processed,
     processed,
     imported,
-    updated: 0,
+    updated,
   });
   log(
     'info',
     truncated
-      ? `[BLS Bulk Import] Truncated import (maxFoods): parsed ${imported} of ${processed} food rows of release ${version}; the live release was left untouched (user ${userId})`
-      : `[BLS Bulk Import] Imported ${imported} of ${processed} food rows of release ${version} into the catalog (user ${userId})`
+      ? `[BLS Bulk Import] Truncated import (maxFoods): parsed ${foodCount} of ${processed} food rows of release ${version}; the live release was left untouched (user ${userId})`
+      : `[BLS Bulk Import] Imported ${foodCount} of ${processed} food rows of release ${version} into the catalog (user ${userId}; ${imported} added, ${updated} updated)`
   );
-  return { foodCount: imported, version };
+  return { foodCount, version };
 }
 
 /**
  * The error text persisted in the import status. The service's own errors
- * (invalid archive, shutdown) keep their specific message; a database or
- * driver error (pg errors carry a string `code`, e.g. 23503) is reduced to a
- * generic message — its details (SQL, constraint names) belong in the server
- * log, not in a status every admin reads.
+ * (invalid archive, shutdown) and app errors such as a URL the outbound
+ * policy refuses keep their specific message; a database or system error
+ * (utils/errors.ts isInternalError: a pg SQLSTATE error or a Node syscall
+ * error) is reduced to a generic message — its details (SQL, constraint
+ * names, hosts, paths) belong in the server log, not in a status every admin
+ * reads. A plain string `code` is not enough to tell: the outbound URL policy
+ * error carries one too.
  */
 function statusErrorMessage(error: unknown): string {
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    typeof (error as { code: unknown }).code === 'string'
-  ) {
+  if (isInternalError(error)) {
     log(
       'error',
-      '[BLS Bulk Import] Import failed with a database error:',
+      '[BLS Bulk Import] Import failed with a database or system error:',
       error
     );
-    return 'The import failed because of a database error; see the server log.';
+    return 'The import failed because of a database or system error; see the server log.';
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Stages the source archive as a file in a fresh temporary directory and
+ * returns its path. A URL download streams straight to disk; an uploaded
+ * buffer is written out once — so neither is held in memory while the import
+ * parses the file. The caller owns the returned directory and must remove it.
+ */
+async function stageBlsArchive(
+  source: { zip: Buffer } | { url: string }
+): Promise<{
+  zipFilePath: string;
+  sourceUrl: string | null;
+  tempDir: string;
+}> {
+  const tempDir = await fs.promises.mkdtemp(
+    path.join(os.tmpdir(), 'sparky-bls-import-')
+  );
+  try {
+    const zipFilePath = path.join(tempDir, 'archive.zip');
+    if ('zip' in source) {
+      await fs.promises.writeFile(zipFilePath, source.zip);
+      return { zipFilePath, sourceUrl: null, tempDir };
+    }
+    await downloadBlsArchiveToFile(source.url, zipFilePath);
+    return { zipFilePath, sourceUrl: source.url, tempDir };
+  } catch (error) {
+    await fs.promises
+      .rm(tempDir, { recursive: true, force: true })
+      .catch(() => {});
+    throw error;
+  }
 }
 
 /**
@@ -600,14 +715,14 @@ export async function startBlsImport(
   if (!job) return null;
 
   const done = (async () => {
+    let tempDir: string | null = null;
     try {
-      const zip =
-        'zip' in source ? source.zip : await downloadBlsArchive(source.url);
-      const sourceUrl = 'zip' in source ? null : source.url;
+      const staged = await stageBlsArchive(source);
+      tempDir = staged.tempDir;
       await executeBlsImport(
         userId,
-        zip,
-        sourceUrl,
+        staged.zipFilePath,
+        staged.sourceUrl,
         options,
         (patch) => job.save(Object.assign(status, patch)),
         job.client
@@ -620,6 +735,17 @@ export async function startBlsImport(
       });
       throw error;
     } finally {
+      if (tempDir) {
+        await fs.promises
+          .rm(tempDir, { recursive: true, force: true })
+          .catch((error) =>
+            log(
+              'error',
+              'Could not remove the BLS import temp directory:',
+              error
+            )
+          );
+      }
       await job
         .finish(status)
         .catch((error) =>
@@ -632,6 +758,50 @@ export async function startBlsImport(
 }
 
 /**
+ * Runs `work` while holding the shared catalog lock an import holds, on a
+ * system client; answers { busy: true } while an import (or another catalog
+ * mutation) holds it. If the unlock fails the connection is destroyed rather
+ * than returned to the pool, because a pooled connection would keep the
+ * session lock and block every later import (same rule as beginBulkImport).
+ */
+async function withCatalogLock<T>(
+  userId: string | undefined,
+  work: (client: PoolClient) => Promise<T>
+): Promise<T | { busy: true }> {
+  const client = await getSystemClient();
+  const key = bulkImportLockKey(KIND, userId ?? '', LOCK_SCOPE);
+  let destroy = false;
+  try {
+    let locked: boolean;
+    try {
+      const { rows }: { rows: { locked: boolean }[] } = await client.query(
+        'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
+        [key]
+      );
+      locked = rows[0]?.locked === true;
+    } catch (error) {
+      // The lock may or may not have been taken: never reuse this session.
+      destroy = true;
+      throw error;
+    }
+    if (!locked) {
+      return { busy: true };
+    }
+    try {
+      return await work(client);
+    } finally {
+      await client
+        .query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key])
+        .catch(() => {
+          destroy = true;
+        });
+    }
+  } finally {
+    client.release(destroy);
+  }
+}
+
+/**
  * Deletes the BLS catalog (source row; its items go with it via ON DELETE
  * CASCADE). The catalog is instance-wide shared reference data, so no per-user
  * rows are involved. Returns the food count of the release that was live, or
@@ -641,32 +811,25 @@ export async function startBlsImport(
 export async function deleteBlsCatalog(
   userId?: string
 ): Promise<{ deletedCount: number } | { busy: true }> {
-  const client = await getSystemClient();
-  const key = bulkImportLockKey(KIND, userId ?? '', LOCK_SCOPE);
-  try {
-    const { rows }: { rows: { locked: boolean }[] } = await client.query(
-      'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
-      [key]
+  return withCatalogLock(userId, async (client) => {
+    const source = await getCatalogSource(client, SOURCE_KEY);
+    const deletedCount = source?.version
+      ? await countCatalogItems(client, SOURCE_KEY, source.version)
+      : 0;
+    if (source) await deleteCatalogSource(client, SOURCE_KEY);
+    // The seeded provider row lives in public.external_data_providers and
+    // survives the catalog delete; deactivate it so BLS leaves the search
+    // source dropdown until the next import (the first live release
+    // re-activates it). Also done when the source row is already gone, so a
+    // provider row left active without a catalog is still cleaned up.
+    await client.query(
+      `UPDATE public.external_data_providers
+       SET is_active = FALSE, updated_at = now()
+       WHERE provider_type = $1`,
+      [SOURCE_KEY]
     );
-    if (!rows[0]?.locked) {
-      return { busy: true };
-    }
-    try {
-      const source = await getCatalogSource(client, SOURCE_KEY);
-      if (!source) return { deletedCount: 0 };
-      const deletedCount = source.version
-        ? await countCatalogItems(client, SOURCE_KEY, source.version)
-        : 0;
-      await deleteCatalogSource(client, SOURCE_KEY);
-      return { deletedCount };
-    } finally {
-      await client
-        .query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key])
-        .catch(() => {});
-    }
-  } finally {
-    client.release();
-  }
+    return { deletedCount };
+  });
 }
 
 /**
@@ -680,34 +843,23 @@ export async function deleteBlsCatalog(
 export async function setBlsCatalogVisibility(
   active: boolean,
   userId?: string
-): Promise<{ active: boolean } | { busy: true }> {
-  const client = await getSystemClient();
-  const key = bulkImportLockKey(KIND, userId ?? '', LOCK_SCOPE);
-  try {
-    const { rows }: { rows: { locked: boolean }[] } = await client.query(
-      'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
-      [key]
+): Promise<{ active: boolean } | { busy: true } | { noCatalog: true }> {
+  return withCatalogLock(userId, async (client) => {
+    if (active) {
+      // Showing a source with no live release would put BLS in the source
+      // dropdown with nothing to search (the state deleteBlsCatalog avoids).
+      const source = await getCatalogSource(client, SOURCE_KEY);
+      if (!source?.version) return { noCatalog: true as const };
+    }
+    await setCatalogSourceActive(client, SOURCE_KEY, active);
+    await client.query(
+      `UPDATE public.external_data_providers
+       SET is_active = $1, updated_at = now()
+       WHERE provider_type = $2`,
+      [active, SOURCE_KEY]
     );
-    if (!rows[0]?.locked) {
-      return { busy: true };
-    }
-    try {
-      await setCatalogSourceActive(client, SOURCE_KEY, active);
-      await client.query(
-        `UPDATE public.external_data_providers
-         SET is_active = $1, updated_at = now()
-         WHERE provider_type = $2`,
-        [active, SOURCE_KEY]
-      );
-      return { active };
-    } finally {
-      await client
-        .query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key])
-        .catch(() => {});
-    }
-  } finally {
-    client.release();
-  }
+    return { active };
+  });
 }
 
 /** Defensive read of release_meta.importedAt (JSONB is typed unknown). */

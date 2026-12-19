@@ -125,6 +125,7 @@ describe('catalogAdapter search', () => {
     vi.mocked(searchCatalogWithSource).mockResolvedValue({
       source: sourceRow(),
       items: [itemRow()],
+      totalMatches: 1,
     });
 
     await adapter.search(ctx('en'), 'Haferflocken', 1, 20);
@@ -134,7 +135,7 @@ describe('catalogAdapter search', () => {
       'bls',
       ['haferflocken'],
       'haferflocken',
-      100
+      200
     );
   });
 
@@ -142,6 +143,7 @@ describe('catalogAdapter search', () => {
     vi.mocked(searchCatalogWithSource).mockResolvedValue({
       source: sourceRow(),
       items: [itemRow()],
+      totalMatches: 1,
     });
 
     await adapter.search(ctx('en'), '  „Grütze“, (Hafer)!  ', 1, 20);
@@ -155,12 +157,12 @@ describe('catalogAdapter search', () => {
       'bls',
       ['grutze', 'hafer'],
       '„grutze“, (hafer)!',
-      100
+      200
     );
   });
 
   it('returns an empty result when the query is only punctuation', async () => {
-    const result = await adapter.search(ctx('en'), '!!! ,,', 1, 20);
+    const result = await adapter.search(ctx('en'), '!!! ,', 1, 20);
 
     expect(result.foods).toEqual([]);
     expect(searchCatalogWithSource).not.toHaveBeenCalled();
@@ -170,6 +172,7 @@ describe('catalogAdapter search', () => {
     vi.mocked(searchCatalogWithSource).mockResolvedValue({
       source: sourceRow(),
       items: [itemRow({ basis: '100ml' })],
+      totalMatches: 1,
     });
 
     const result = await adapter.search(ctx('en'), 'hafer', 1, 20);
@@ -190,6 +193,7 @@ describe('catalogAdapter search', () => {
     vi.mocked(searchCatalogWithSource).mockResolvedValue({
       source: sourceRow(),
       items: [itemRow({ names: { de: 'Haferflocken' } })],
+      totalMatches: 1,
     });
 
     const result = await adapter.search(ctx('en'), 'hafer', 1, 20);
@@ -202,6 +206,7 @@ describe('catalogAdapter search', () => {
     vi.mocked(searchCatalogWithSource).mockResolvedValue({
       source: sourceRow(),
       items: [itemRow({ names: { de: 'Haferflocken', en: 'Oat flakes' } })],
+      totalMatches: 1,
     });
 
     const result = await adapter.search(ctx('fr'), 'hafer', 1, 20);
@@ -214,6 +219,7 @@ describe('catalogAdapter search', () => {
     vi.mocked(searchCatalogWithSource).mockResolvedValue({
       source: sourceRow(),
       items: [itemRow({ names: { fr: 'Flocons d’avoine' } })],
+      totalMatches: 1,
     });
 
     const result = await adapter.search(ctx('en'), 'hafer', 1, 20);
@@ -229,6 +235,7 @@ describe('catalogAdapter search', () => {
         itemRow({ nutrients: 'not-a-number-map' }),
         itemRow({ external_id: 'X999', names: { de: 'Dinkel' } }),
       ],
+      totalMatches: 2,
     });
 
     const result = await adapter.search(ctx('en'), 'hafer', 1, 20);
@@ -250,6 +257,7 @@ describe('catalogAdapter search', () => {
         itemRow({ external_id: 'A2' }),
         itemRow({ external_id: 'A3' }),
       ],
+      totalMatches: 3,
     });
 
     const result = await adapter.search(ctx('en'), 'hafer', 2, 2);
@@ -272,6 +280,7 @@ describe('catalogAdapter search', () => {
         itemRow({ external_id: 'A2' }),
         itemRow({ external_id: 'A3' }),
       ],
+      totalMatches: 3,
     });
 
     const result = await adapter.search(ctx('en'), 'hafer', 5, 2);
@@ -296,6 +305,7 @@ describe('catalogAdapter search', () => {
         itemRow({ external_id: 'A2', names: { de: 'Haferflocken, fein' } }),
         itemRow({ external_id: 'A3', names: { de: 'Hafer' } }),
       ],
+      totalMatches: 3,
     });
 
     const result = await adapter.search(ctx('en'), 'hafer', 1, 2);
@@ -303,6 +313,75 @@ describe('catalogAdapter search', () => {
 
     expect(foods.map((f) => f.provider_external_id)).toEqual(['A3', 'A1']);
     expect(result.pagination.totalCount).toBe(3);
+  });
+
+  it('reports the true match count from SQL, not the candidate window size', async () => {
+    // The SQL window function counts all matches before LIMIT; the adapter
+    // must report that count rather than the number of candidates it received.
+    vi.mocked(searchCatalogWithSource).mockResolvedValue({
+      source: sourceRow(),
+      items: [itemRow({ external_id: 'A1' }), itemRow({ external_id: 'A2' })],
+      totalMatches: 261,
+    });
+
+    const result = await adapter.search(ctx('en'), 'milch', 1, 2);
+
+    expect(result.pagination.totalCount).toBe(261);
+    expect(result.pagination.hasMore).toBe(true);
+  });
+
+  it('serves matches past the ranked window in SQL order, so every match is reachable', async () => {
+    // 261 matches, page size 20: the first 200 rows are the ranked window;
+    // page 11 starts at row 200 and needs rows the window does not hold.
+    const rows = Array.from({ length: 220 }, (_, i) =>
+      itemRow({
+        external_id: `M${i}`,
+        names: { de: i === 210 ? 'Milch' : `Magermilch ${i}` },
+      })
+    );
+    vi.mocked(searchCatalogWithSource).mockResolvedValue({
+      source: sourceRow(),
+      items: rows,
+      totalMatches: 261,
+    });
+
+    const result = await adapter.search(ctx('en'), 'milch', 11, 20);
+    const foods = result.foods as MappedProviderFood[];
+
+    expect(searchCatalogWithSource).toHaveBeenCalledWith(
+      mockClient,
+      'bls',
+      ['milch'],
+      'milch',
+      220
+    );
+    // Rows past the window are not re-ranked: the exact match 'Milch' at row
+    // 210 stays in place instead of jumping into a page already served.
+    expect(foods.map((f) => f.provider_external_id)).toEqual(
+      rows.slice(200, 220).map((row) => row.external_id)
+    );
+    expect(result.pagination).toEqual({
+      page: 11,
+      pageSize: 20,
+      totalCount: 261,
+      hasMore: true,
+    });
+  });
+
+  it('reports no more pages once the last match is served', async () => {
+    const rows = Array.from({ length: 261 }, (_, i) =>
+      itemRow({ external_id: `M${i}`, names: { de: `Milch ${i}` } })
+    );
+    vi.mocked(searchCatalogWithSource).mockResolvedValue({
+      source: sourceRow(),
+      items: rows,
+      totalMatches: 261,
+    });
+
+    const result = await adapter.search(ctx('en'), 'milch', 14, 20);
+
+    expect((result.foods as MappedProviderFood[]).length).toBe(1);
+    expect(result.pagination.hasMore).toBe(false);
   });
 });
 

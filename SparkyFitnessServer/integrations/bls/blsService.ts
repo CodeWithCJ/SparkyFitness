@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { finished } from 'node:stream/promises';
 import { log } from '../../config/logging.js';
 import {
   createGuardedFetch,
@@ -7,7 +9,9 @@ import {
 /**
  * Download of the official Bundeslebensmittelschlüssel (BLS) release archive
  * (https://blsdb.de, Max Rubner-Institut). The archive is a ZIP of XLSX
- * files; the bulk import parses it from memory.
+ * files; the bulk import streams it to a temporary file on disk and parses
+ * it from there with bounded-memory readers, so the archive is never held
+ * in memory whole.
  *
  * The fetch mirrors integrations/cnf/cnfService.ts#cnfFetch — the closer of
  * the two guarded-download patterns in this codebase (the other is
@@ -52,14 +56,18 @@ async function blsFetch(url: string, signal?: AbortSignal): Promise<Response> {
 }
 
 /**
- * Downloads a BLS release archive (ZIP) into memory, following redirects and
- * refusing responses larger than MAX_ARCHIVE_BYTES. Throws on HTTP errors,
- * policy-blocked URLs, timeouts and oversized responses.
+ * Downloads a BLS release archive (ZIP) straight to a file on disk, following
+ * redirects and refusing responses larger than MAX_ARCHIVE_BYTES. The response
+ * body is written incrementally with backpressure, so a fast download cannot
+ * pile up in memory. Throws on HTTP errors, policy-blocked URLs, timeouts and
+ * oversized responses; a partial file may remain at destinationPath on
+ * failure (the caller removes its temporary directory).
  */
-export async function downloadBlsArchive(
+export async function downloadBlsArchiveToFile(
   url: string,
+  destinationPath: string,
   signal?: AbortSignal
-): Promise<Buffer> {
+): Promise<void> {
   log('info', `Downloading BLS archive from ${url}`);
   const response = await blsFetch(url, signal);
   if (!response.ok) {
@@ -71,25 +79,38 @@ export async function downloadBlsArchive(
       `BLS archive announces ${contentLength} bytes, over the ${MAX_ARCHIVE_BYTES} byte limit`
     );
   }
-  const chunks: Buffer[] = [];
+  if (!response.body) {
+    throw new Error('Downloaded BLS archive is empty');
+  }
+  const reader = response.body.getReader();
+  const output = fs.createWriteStream(destinationPath);
   let total = 0;
-  if (response.body) {
-    const reader = response.body.getReader();
+  try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
       if (total > MAX_ARCHIVE_BYTES) {
-        await reader.cancel().catch(() => {});
         throw new Error(
           `BLS archive exceeds the ${MAX_ARCHIVE_BYTES} byte download limit`
         );
       }
-      chunks.push(Buffer.from(value));
+      // The write callback fires once the chunk is flushed, which applies
+      // backpressure so at most one chunk waits in memory.
+      await new Promise<void>((resolve, reject) => {
+        output.write(Buffer.from(value), (error) =>
+          error ? reject(error) : resolve()
+        );
+      });
     }
+    output.end();
+    await finished(output);
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    output.destroy();
+    throw error;
   }
   if (total === 0) {
     throw new Error('Downloaded BLS archive is empty');
   }
-  return Buffer.concat(chunks, total);
 }

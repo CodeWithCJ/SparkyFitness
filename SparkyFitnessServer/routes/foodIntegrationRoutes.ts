@@ -1448,7 +1448,7 @@ router.delete('/bls', authenticate, isAdmin, async (req, res, next) => {
  *       400:
  *         description: Invalid request body
  *       409:
- *         description: A BLS import is currently running
+ *         description: A BLS import is currently running, or showing was requested while no catalog is imported
  */
 router.put('/bls/visibility', authenticate, isAdmin, async (req, res, next) => {
   try {
@@ -1466,6 +1466,11 @@ router.put('/bls/visibility', authenticate, isAdmin, async (req, res, next) => {
     if ('busy' in result) {
       return res.status(409).json({
         error: 'A BLS import is currently running. Try again when it finishes.',
+      });
+    }
+    if ('noCatalog' in result) {
+      return res.status(409).json({
+        error: 'No BLS catalog is imported yet. Run the import first.',
       });
     }
     res.json({

@@ -805,9 +805,6 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
-      exceljs:
-        specifier: ^4.4.0
-        version: 4.4.0
       express:
         specifier: ^5.3.0
         version: 5.3.0
@@ -929,6 +926,9 @@ importers:
       eslint-plugin-security:
         specifier: ^4.2.1
         version: 4.2.1
+      exceljs:
+        specifier: ^4.4.0
+        version: 4.4.0
       globals:
         specifier: ^17.14.0
         version: 17.14.0

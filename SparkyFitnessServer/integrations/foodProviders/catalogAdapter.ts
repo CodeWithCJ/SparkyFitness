@@ -321,52 +321,55 @@ export function createCatalogAdapter(
         // One JOINed statement reads the live source and its candidate items
         // in a single snapshot, so a release switch cannot commit between
         // the two reads. Null when the source is missing, hidden or has no
-        // live release.
-        const candidateLimit = Math.max(pageSize * 5, 50);
+        // live release. Rows come pre-ordered by relevance in SQL (see
+        // searchCatalogWithSource). The first `rankWindow` rows are re-ranked
+        // in JS; rows past it (only fetched for deep pages) follow in SQL
+        // order. The window size does not depend on the page, so every page
+        // sees the same order: no food repeats or goes missing across pages,
+        // and every match is reachable.
+        const rankWindow = Math.max(pageSize * 10, 200);
+        const start = (page - 1) * pageSize;
+        const fetchLimit = Math.max(rankWindow, start + pageSize);
         const joined = await searchCatalogWithSource(
           client,
           sourceKey,
           terms,
           normalizedQuery,
-          candidateLimit
+          fetchLimit
         );
         if (!joined) {
           return emptyResult(page, pageSize);
         }
-        const { source, items } = joined;
-        const mapped = items
-          .map((item) =>
-            mapSearchItem(item, source, ctx, providerType, sourceKey)
-          )
-          .filter((food): food is MappedProviderFood => food !== null);
-        // Rank the FULL candidate window before slicing the page, so page 1
-        // gets the best matches of the whole window, not just of its slice.
-        // The ranker reads name/brand only, so each food goes in wrapped in
+        const { source, items, totalMatches } = joined;
+        const toFoods = (rows: FoodCatalogItemRow[]) =>
+          rows
+            .map((item) =>
+              mapSearchItem(item, source, ctx, providerType, sourceKey)
+            )
+            .filter((food): food is MappedProviderFood => food !== null);
+        // Rank the FULL window before slicing the page, so page 1 gets the
+        // best matches of the whole window, not just of its slice. The
+        // ranker reads name/brand only, so each food goes in wrapped in
         // exactly that shape (MappedProviderFood itself has no index
         // signature and cannot be passed directly).
         const ranked = rankProviderMatches(
-          mapped.map((food) => ({
+          toFoods(items.slice(0, rankWindow)).map((food) => ({
             food,
             name: food.name,
             brand: food.brand,
           })),
           query
         ).map((entry) => entry.food);
-        const start = (page - 1) * pageSize;
-        const foods = ranked.slice(start, start + pageSize);
+        const ordered = ranked.concat(toFoods(items.slice(rankWindow)));
+        const foods = ordered.slice(start, start + pageSize);
         return {
           foods,
           pagination: {
             page,
             pageSize,
-            // Best known total: the candidate window is capped, so a query
-            // matching more rows than the cap reports the cap, not the true
-            // match count.
-            totalCount: mapped.length,
-            hasMore:
-              foods.length > 0 &&
-              (start + foods.length < mapped.length ||
-                items.length >= candidateLimit),
+            // True match count from the SQL window function.
+            totalCount: totalMatches,
+            hasMore: foods.length > 0 && start + pageSize < totalMatches,
           },
         };
       });

@@ -85,7 +85,16 @@ export function BlsBulkImportDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          // Keep the dialog open while an import runs (the Close button is
+          // disabled for the same reason); progress stays visible on the
+          // provider card either way.
+          if (!next && isRunning) return;
+          onOpenChange(next);
+        }}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>
@@ -118,7 +127,7 @@ export function BlsBulkImportDialog({
                   </span>
                 )}
               </div>
-              <Progress value={status?.progress ?? 0} />
+              {totalKnown && <Progress value={status?.progress ?? 0} />}
               <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
                 <div>
                   {totalKnown ? (

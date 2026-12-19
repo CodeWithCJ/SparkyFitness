@@ -10923,7 +10923,7 @@
       "aliasAdded": "Alias added",
       "willNowImportInto": "\"{{label}}\" will now import into {{name}}.",
       "failedToAddAliasPlease": "Failed to add alias. Please try again.",
-      "nutrientFieldsReportedBy": "Nutrient fields reported by {{providerLabel}} ( {{length}})",
+      "nutrientFieldsReportedBy": "Nutrient fields reported by {{providerLabel}} ({{length}})",
       "theseAreTheExactField": "These are the exact field names {{providerLabel}} uses. Add one as an alias so it imports into your custom nutrient. Matching ignores case and punctuation.",
       "viewThisFoodOn": "View this food on {{providerLabel}}",
       "standard": "Standard: {{standardLabel}}",

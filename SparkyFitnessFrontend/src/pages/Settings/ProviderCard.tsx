@@ -710,11 +710,15 @@ export const ProviderCard = ({
                 <>
                   <Loader2 className="h-4 w-4 animate-spin text-primary" />
                   <span>
-                    {t(
-                      'settings.providerCard.importing',
-                      'Importing ({{progress}}%)...',
-                      { progress: blsStatus.import.progress }
-                    )}
+                    {/* A streamed import learns its row count only at the
+                        end, so progress stays 0 while it runs: no "0%". */}
+                    {blsStatus.import.total > 0
+                      ? t(
+                          'settings.providerCard.importing',
+                          'Importing ({{progress}}%)...',
+                          { progress: blsStatus.import.progress }
+                        )
+                      : t('common.importing', 'Importing...')}
                   </span>
                 </>
               ) : (

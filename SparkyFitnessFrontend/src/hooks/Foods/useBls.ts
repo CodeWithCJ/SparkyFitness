@@ -38,6 +38,7 @@ const invalidateFoodSearchCaches = (queryClient: QueryClient) => {
 export function useBlsStatusQuery(options?: { enabled?: boolean }) {
   const queryClient = useQueryClient();
   const prevIsRunningRef = useRef<boolean | undefined>(undefined);
+  const lastInvalidatedRunRef = useRef<string | undefined>(undefined);
 
   const query = useQuery({
     queryKey: blsKeys.status,
@@ -52,18 +53,29 @@ export function useBlsStatusQuery(options?: { enabled?: boolean }) {
   // When a running import finishes, the catalog now feeds food search, so the
   // search caches refresh once rather than on every poll.
   useEffect(() => {
-    const isRunning = query.data?.import?.isRunning;
-    const status = query.data?.import?.status;
+    const importStatus = query.data?.import;
+    if (!importStatus) return;
+    const { isRunning, status, lastRunAt } = importStatus;
 
-    if (
+    const finishedNow =
       prevIsRunningRef.current === true &&
       isRunning === false &&
-      status === 'completed'
-    ) {
+      status === 'completed';
+    // A mount that first observes an already-completed import (navigated away
+    // mid-import and back afterwards) must invalidate as well: the search
+    // caches can predate the catalog change. Tracked per lastRunAt so one
+    // completion invalidates once per mount, not on every poll.
+    const finishedEarlier =
+      status === 'completed' &&
+      !!lastRunAt &&
+      lastInvalidatedRunRef.current !== lastRunAt;
+
+    if (finishedNow || finishedEarlier) {
       invalidateFoodSearchCaches(queryClient);
+      if (lastRunAt) lastInvalidatedRunRef.current = lastRunAt;
     }
     prevIsRunningRef.current = isRunning;
-  }, [query.data?.import?.isRunning, query.data?.import?.status, queryClient]);
+  }, [query.data?.import, queryClient]);
 
   return query;
 }

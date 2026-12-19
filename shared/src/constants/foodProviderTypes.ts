@@ -236,7 +236,7 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     licenseName: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     attributionText:
-      'Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0',
+      'Max Rubner-Institut: Bundeslebensmittelschlüssel (BLS) — Deutsche Nährstoffdatenbank. Karlsruhe. Licensed under CC BY 4.0; the imported release version is shown with the catalog status.',
   },
   cooktool: {
     id: 'cooktool',
