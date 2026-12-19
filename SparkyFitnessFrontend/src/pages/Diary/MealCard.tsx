@@ -248,6 +248,7 @@ interface MealCardProps {
   ) => Promise<void>;
   getEntryNutrition: (entry: FoodEntry | FoodEntryMeal) => MealTotals;
   copyTimeChoice?: CopyTimeChoice;
+  onEditCopyPreference?: () => void;
   onCopyClick: (mealType: string) => void;
   /** Copies one logged food; omitted where copying isn't offered. */
   onCopyEntry?: (entry: FoodEntry) => void;
@@ -272,6 +273,7 @@ const MealCard = ({
   onRemoveEntry,
   getEntryNutrition,
   copyTimeChoice,
+  onEditCopyPreference,
   onCopyClick,
   onCopyEntry,
   onCopyFamilyClick,
@@ -618,6 +620,7 @@ const MealCard = ({
                 mealType={meal.type}
                 targetDate={selectedDate}
                 choice={copyTimeChoice}
+                onEditPreference={onEditCopyPreference}
               />
               <Button
                 size="default"

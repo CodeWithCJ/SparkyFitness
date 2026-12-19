@@ -874,7 +874,8 @@ describe('DiaryScreen custom queries', () => {
   });
 });
 
-it('opens the original toast action after the first copy fills an empty day', () => {
+it('keeps the original toast action after filling an empty day and changing dates', () => {
+  configureFamilyUsers([]);
   configureConnection(true);
   configureOnlineData();
   mockUseSleepDay.mockReturnValue({
@@ -908,6 +909,7 @@ it('opens the original toast action after the first copy fills an empty day', ()
     </SafeAreaProvider>
   );
   expect(view.getByTestId('exercise-summary')).toBeTruthy();
+  act(() => useDiaryDateStore.getState().goToNextDay());
   act(() => changePreference?.());
   expect(view.getByText('copyFromYesterday.changePreference')).toBeTruthy();
 });

@@ -16,6 +16,7 @@ import { groupFoodEntriesByMealType } from '../utils/mealNutrition';
 
 type Props = React.ComponentProps<typeof FoodSummary> & {
   date: string;
+  onEditPreference?: () => void;
   offline?: boolean;
   onSearch: (id: string) => void;
 };
@@ -24,6 +25,7 @@ export default function DiaryMealSections({
   date,
   offline = false,
   onSearch,
+  onEditPreference,
   ...props
 }: Props) {
   const { t } = useTranslation();
@@ -35,21 +37,9 @@ export default function DiaryMealSections({
     startDate: previousDay,
     endDate: previousDay,
   });
-  const [draft, setDraft] = useState<{
-    id: string | null;
-    enabled: boolean;
-    skipPrompt: boolean;
-    date: string;
-  } | null>(null);
-  const openChoice = (id: string | null) =>
-    setDraft({
-      id,
-      enabled: copyTime.enabled,
-      skipPrompt: copyTime.skipPrompt,
-      date,
-    });
+  const [confirmMeal, setConfirmMeal] = useState<string | null>(null);
   const { copyFromYesterday, isPending } = useCopyFromYesterday(
-    copyTime.visible ? () => openChoice(null) : undefined
+    copyTime.visible ? onEditPreference : undefined
   );
   const queryClient = useQueryClient();
   const copying = useRef(false);
@@ -114,7 +104,7 @@ export default function DiaryMealSections({
               disabled={isPending || !copyTime.visible}
               onPress={() =>
                 !copyTime.skipPrompt
-                  ? openChoice(id)
+                  ? setConfirmMeal(id)
                   : copyMeal(id, copyTime.enabled)
               }
               className="ml-11 min-h-11 flex-row items-center gap-2 border-t border-border"
@@ -138,92 +128,112 @@ export default function DiaryMealSections({
           );
         }}
       />
-      {draft && draft.date === date && copyTime.visible && (
-        <Modal
-          transparent
-          animationType="slide"
-          onRequestClose={() => setDraft(null)}
-        >
-          <View className="flex-1 justify-end bg-black/50">
-            <ScrollView
-              className="max-h-[85%] rounded-t-3xl bg-surface"
-              contentContainerClassName="gap-4 px-5 pt-6 pb-12"
-            >
-              <Text className="text-lg font-semibold text-text-primary">
-                {draft.id
-                  ? t('copyFromYesterday.title', {
-                      defaultValue: 'Copy from yesterday',
-                    })
-                  : t('copyFromYesterday.changePreference', {
-                      defaultValue: 'Change preference',
-                    })}
-              </Text>
-              <CopyTimeToggle
-                visible
-                enabled={draft.enabled}
-                skipPrompt={false}
-                change={(enabled) => setDraft({ ...draft, enabled })}
-              />
-              <Text className="text-text-muted">
-                {!draft.id
-                  ? t('copyFromYesterday.future', {
-                      defaultValue: 'Changes apply to future copies only.',
-                    })
-                  : draft.enabled
-                    ? t('copyFromYesterday.nowHint', {
-                        defaultValue:
-                          'All copied foods will use the current time of day.',
-                      })
-                    : t('copyFromYesterday.originalHint', {
-                        defaultValue: 'Each food will keep its original time.',
-                      })}
-              </Text>
-              <Pressable
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: draft.skipPrompt }}
-                onPress={() =>
-                  setDraft({ ...draft, skipPrompt: !draft.skipPrompt })
-                }
-                className="flex-row gap-3 items-center py-2"
-              >
-                <View className="size-6 items-center justify-center rounded border border-text-muted">
-                  {draft.skipPrompt && (
-                    <Icon name="checkmark" size={18} color={accent} />
-                  )}
-                </View>
-                <Text className="flex-1 text-text-primary">
-                  {t('copyFromYesterday.remember', {
-                    defaultValue: 'Remember my choice and don’t ask again',
-                  })}
-                </Text>
-              </Pressable>
-              {draft.skipPrompt && (
-                <Text className="text-text-muted">
-                  {t('copyFromYesterday.resetHint', {
-                    defaultValue:
-                      'Saved on this device. Tap “Change preference” after copying to ask again.',
-                  })}
-                </Text>
-              )}
-              <Button
-                variant="primary"
-                onPress={() => {
-                  copyTime.change(draft.enabled, draft.skipPrompt);
-                  setDraft(null);
-                  if (draft.id) copyMeal(draft.id, draft.enabled);
-                }}
-              >
-                {draft.id
-                  ? t('copyMeal.copy', { defaultValue: 'Copy' })
-                  : t('common.save', { defaultValue: 'Save' })}
-              </Button>
-              <Button variant="secondary" onPress={() => setDraft(null)}>
-                {t('common.cancel', { defaultValue: 'Cancel' })}
-              </Button>
-            </ScrollView>
-          </View>
-        </Modal>
+      {confirmMeal && copyTime.visible && (
+        <YesterdayChoiceModal
+          choice={copyTime}
+          onClose={() => setConfirmMeal(null)}
+          onCopy={(enabled) => copyMeal(confirmMeal, enabled)}
+        />
       )}
     </>
+  );
+}
+
+export function YesterdayChoiceModal({
+  choice,
+  onCopy,
+  onClose,
+}: {
+  choice: ReturnType<typeof useCopyTime>;
+  onCopy?: (enabled: boolean) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const accent = useCSSVariable('--color-accent-primary') as string;
+  const [draft, setDraft] = useState({
+    enabled: choice.enabled,
+    skipPrompt: choice.skipPrompt,
+  });
+  return (
+    <Modal transparent animationType="slide" onRequestClose={() => onClose()}>
+      <View className="flex-1 justify-end bg-black/50">
+        <ScrollView
+          className="max-h-[85%] rounded-t-3xl bg-surface"
+          contentContainerClassName="gap-4 px-5 pt-6 pb-12"
+        >
+          <Text className="text-lg font-semibold text-text-primary">
+            {onCopy
+              ? t('copyFromYesterday.title', {
+                  defaultValue: 'Copy from yesterday',
+                })
+              : t('copyFromYesterday.changePreference', {
+                  defaultValue: 'Change preference',
+                })}
+          </Text>
+          <CopyTimeToggle
+            visible
+            enabled={draft.enabled}
+            skipPrompt={false}
+            change={(enabled) => setDraft({ ...draft, enabled })}
+          />
+          <Text className="text-text-muted">
+            {!onCopy
+              ? t('copyFromYesterday.future', {
+                  defaultValue: 'Changes apply to future copies only.',
+                })
+              : draft.enabled
+                ? t('copyFromYesterday.nowHint', {
+                    defaultValue:
+                      'All copied foods will use the current time of day.',
+                  })
+                : t('copyFromYesterday.originalHint', {
+                    defaultValue: 'Each food will keep its original time.',
+                  })}
+          </Text>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: draft.skipPrompt }}
+            onPress={() =>
+              setDraft({ ...draft, skipPrompt: !draft.skipPrompt })
+            }
+            className="flex-row gap-3 items-center py-2"
+          >
+            <View className="size-6 items-center justify-center rounded border border-text-muted">
+              {draft.skipPrompt && (
+                <Icon name="checkmark" size={18} color={accent} />
+              )}
+            </View>
+            <Text className="flex-1 text-text-primary">
+              {t('copyFromYesterday.remember', {
+                defaultValue: 'Remember my choice and don’t ask again',
+              })}
+            </Text>
+          </Pressable>
+          {draft.skipPrompt && (
+            <Text className="text-text-muted">
+              {t('copyFromYesterday.resetHint', {
+                defaultValue:
+                  'Saved on this device. Tap “Change preference” after copying to ask again.',
+              })}
+            </Text>
+          )}
+          <Button
+            variant="primary"
+            onPress={() => {
+              choice.change(draft.enabled, draft.skipPrompt);
+              onClose();
+              onCopy?.(draft.enabled);
+            }}
+          >
+            {onCopy
+              ? t('copyMeal.copy', { defaultValue: 'Copy' })
+              : t('common.save', { defaultValue: 'Save' })}
+          </Button>
+          <Button variant="secondary" onPress={() => onClose()}>
+            {t('common.cancel', { defaultValue: 'Cancel' })}
+          </Button>
+        </ScrollView>
+      </View>
+    </Modal>
   );
 }

@@ -1,3 +1,4 @@
+import { YesterdayChoiceDialog } from './CopyYesterdayButton';
 import { useCopyTime } from '@/hooks/Diary/useCopyTime';
 import { useState, useEffect, useMemo } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
@@ -131,6 +132,8 @@ const Diary = () => {
     useState<HTMLDivElement | null>(null);
 
   const currentUserId = activeUserId;
+  // A toast can outlive the meal card for the day that was copied.
+  const [editingCopyFor, setEditingCopyFor] = useState<string | null>(null);
   const copyTimeChoice = useCopyTime(activeUserId);
   const dateCopyChoice = useCopyTime(activeUserId, 'date');
   const { data: customNutrients, isLoading: customNutrientsLoading } =
@@ -528,6 +531,7 @@ const Diary = () => {
         render: () => (
           <MealCard
             copyTimeChoice={copyTimeChoice}
+            onEditCopyPreference={() => setEditingCopyFor(activeUserId)}
             meal={{
               ...getMealData(
                 mealTypeObj.name,
@@ -629,6 +633,7 @@ const Diary = () => {
     summaryData?.calorieBalance,
     calorieGoalPreference,
     visibleMealTypes,
+    activeUserId,
     copyTimeChoice,
     selectedDate,
     dayTotals,
@@ -649,6 +654,12 @@ const Diary = () => {
   if (loading) return <div>{t('common.loading', 'Loading...')}</div>;
   return (
     <div className="space-y-6">
+      {editingCopyFor && editingCopyFor === activeUserId && (
+        <YesterdayChoiceDialog
+          choice={copyTimeChoice}
+          onClose={() => setEditingCopyFor(null)}
+        />
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b">
         <div />
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto">
