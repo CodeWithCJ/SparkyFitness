@@ -6,8 +6,9 @@ from typing import Any, Optional
 # one: a scale or this app's own earlier sync put it there.
 SAME_WEIGHT_KG = 0.15
 
-# Body fat within this many percentage points counts as the same reading.
-SAME_FAT_PERCENT = 0.5
+# Body fat within this many percentage points (rounding only) counts as the
+# same reading, so an edited value is always sent again.
+SAME_FAT_PERCENT = 0.05
 
 # Garmin stamps a weigh-in with a time; a day's single entry gets this one.
 WEIGH_IN_TIME = "07:00:00"

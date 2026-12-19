@@ -18,7 +18,7 @@ Garmin Connect is a source of data for SparkyFitness, and it can also receive yo
 
 ## No duplicates
 
-Garmin is also a source for your weight. Before sending a day, SparkyFitness reads the weigh-ins Garmin already holds for it, and skips the day when one is within 0.15 kg of yours. A weight that came from Garmin is therefore never sent back.
+Garmin is also a source for your weight. Before sending a day, SparkyFitness reads the weigh-ins Garmin already holds for it, and skips the day when one is within 0.15 kg of yours. When the day has a body fat, Garmin's weigh-in must also hold that same body fat, otherwise the day is sent again. A weight that came from Garmin is normally not sent back, but a Garmin reading without body fat can be sent again once you add one.
 
 A weigh-in sent with a body fat percentage appears in Garmin as a body composition entry. Weigh-ins are stamped 07:00 on their day.
 

@@ -52,13 +52,24 @@ class WeightPushTests(unittest.TestCase):
     def test_skips_when_weight_and_body_fat_match(self):
         garmin = MagicMock()
         garmin.get_daily_weigh_ins.return_value = {
-            "dateWeightList": [{"weight": 80000, "bodyFat": 18.2}]
+            "dateWeightList": [{"weight": 80000, "bodyFat": 18.0}]
         }
         result = push_weigh_in(
             garmin,
             {"date": "2026-12-01", "weight_kg": 80.0, "body_fat_percentage": 18.0},
         )
         self.assertEqual(result, "already_on_garmin")
+
+    def test_sends_again_when_body_fat_edited_slightly(self):
+        garmin = MagicMock()
+        garmin.get_daily_weigh_ins.return_value = {
+            "dateWeightList": [{"weight": 80000, "bodyFat": 18.0}]
+        }
+        result = push_weigh_in(
+            garmin,
+            {"date": "2026-12-01", "weight_kg": 80.0, "body_fat_percentage": 18.2},
+        )
+        self.assertEqual(result, "sent")
 
     def test_sends_when_garmin_weight_differs(self):
         garmin = garmin_with([85000])
