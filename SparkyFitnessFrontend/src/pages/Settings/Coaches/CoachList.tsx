@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
+  FEATURE_CUSTOM_CATEGORIES,
   MAX_CUSTOM_COACHES,
   getBuiltinCoach,
   type CoachCondition,
@@ -260,8 +261,13 @@ function BuiltinSettings({ coach }: { coach: CoachView }) {
     typeof coach.settings['focus_habit_id'] === 'string'
       ? coach.settings['focus_habit_id']
       : NO_HABIT;
+  // Synced data of a feature (cycle, GLP-1 check-ins) is never a habit.
+  const featureOwned = new Set(
+    Object.values(FEATURE_CUSTOM_CATEGORIES).flatMap((names) => names ?? [])
+  );
   const habits = categories.filter(
-    (category) => category.data_type === 'boolean'
+    (category) =>
+      category.data_type === 'boolean' && !featureOwned.has(category.name)
   );
   return (
     <div className="flex flex-wrap items-end gap-4">

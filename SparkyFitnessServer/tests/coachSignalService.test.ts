@@ -262,6 +262,22 @@ describe('sleep and load', () => {
       -120
     );
   });
+
+  it('does not read a nap alone as last night', async () => {
+    mocks.getSleepHistory.mockResolvedValue([
+      {
+        entry_date: '2026-11-25',
+        duration_in_seconds: 1800,
+        bedtime: '2026-11-25T13:00:00Z',
+        wake_time: '2026-11-25T13:30:00Z',
+        timeAsleepHours: 0.5,
+      },
+      ...nights([7, 7, 7], 1),
+    ]);
+    expect(
+      (await getCoachSignals('u1', 'UTC', NOW)).sleep_minutes_vs_avg
+    ).toBeUndefined();
+  });
 });
 
 describe('weight trend', () => {
