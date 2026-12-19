@@ -8,7 +8,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.ceil
 import kotlin.math.round
+import kotlin.math.sqrt
 
 class WorkoutDomainTest {
 
@@ -210,6 +212,16 @@ class WorkoutDomainTest {
         run: Int? = null,
         drop: Boolean = false
     ) = RestStepFacts(entry, run, set, drop, own, before)
+
+    @Test
+    fun restRuleSkipsTheRestOnlyWhenTheNextSetIsTheOtherSide() {
+        val left = RestStepFacts("a", null, 1, false, 90, 90, "a-1", "a-2")
+        val right = RestStepFacts("a", null, 2, false, 90, 0, "a-2", null)
+        val nextLeft = RestStepFacts("a", null, 3, false, 90, 90, "a-3", "a-4")
+        assertEquals(0, RestRule.restAfter(left, right))
+        // The partner was already logged: the next set is the following round.
+        assertEquals(90, RestRule.restAfter(left, nextLeft))
+    }
 
     @Test
     fun `rest rule covers plain sets, exercise transitions, warmups, supersets, drops, fallback, and nextIndex`() {
@@ -614,5 +626,244 @@ class WorkoutDomainTest {
         assertEquals(listOf("sq-1", "sq-2", "sq-3", "cu-1", "cu-2"), dissolved.map { it.setId })
         assertEquals(null, dissolved[0].supersetRun)
         assertEquals(null, dissolved[0].supersetWith)
+    }
+
+    // ---- Round display top-row chord inset (#3902) ----
+
+    @Test
+    fun `roundScreenChordExtraInsetDp keeps top row inside circular bezel across round watch sizes`() {
+        // Pre-fix Pixel Watch 3 45mm geometry (456x456 px @ 320 dpi = 228 dp):
+        // ScreenScaffoldDefaults top = ceil(10%) = 23 dp, horiz = ceil(5.2%) + 10 dp = 22 dp.
+        val pw3Radius = 114f
+        val preFixDx = 22f - pw3Radius
+        val preFixDy = 23f - pw3Radius
+        assertTrue(
+            "Expected pre-fix corner (22, 23) to fall outside the 228 dp circle",
+            preFixDx * preFixDx + preFixDy * preFixDy > pw3Radius * pw3Radius
+        )
+
+        val diameters = listOf(192f, 204f, 227f, 228f, 240f)
+        val margin = 4f
+        for (d in diameters) {
+            val radius = d / 2f
+            val baseTop = ceil(d * 0.10f)
+            val baseHoriz = ceil(d * 0.052f)
+
+            for ((columnPad, extraTop, minSafeWidth) in listOf(
+                Triple(10f, 4f, 118f), // ActiveWorkoutView
+                Triple(6f, 0f, 108f)   // WatchRunActiveView
+            )) {
+                val y = baseTop + extraTop
+                val existing = baseHoriz + columnPad
+                val extra = roundScreenChordExtraInsetDp(
+                    screenWidthDp = d,
+                    screenHeightDp = d,
+                    topOffsetDp = y,
+                    existingHorizontalInsetDp = existing,
+                    edgeMarginDp = margin
+                )
+                assertTrue("Expected positive extra inset for d=$d, y=$y", extra > 0f)
+
+                val x = existing + extra
+                val chordInset = radius - sqrt(y * (d - y))
+                assertTrue(
+                    "Expected x=$x >= chordInset($chordInset) + margin($margin) for d=$d, y=$y",
+                    x >= chordInset + margin - 1e-3f
+                )
+                val dx = x - radius
+                val dy = y - radius
+                assertTrue(
+                    "Expected corner ($x, $y) inside circle for d=$d",
+                    dx * dx + dy * dy < radius * radius
+                )
+                val rightDx = (d - x) - radius
+                assertTrue(
+                    "Expected right corner (${d - x}, $y) inside circle for d=$d",
+                    rightDx * rightDx + dy * dy < radius * radius
+                )
+                val safeWidth = d - 2f * x
+                assertTrue(
+                    "Expected safeWidth=$safeWidth >= $minSafeWidth for d=$d, y=$y",
+                    safeWidth >= minSafeWidth
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `roundScreenChordExtraInsetDp returns zero at equator and for already-safe insets`() {
+        // Equator (y = R) only needs edgeMarginDp (4 dp), already covered by 22 dp.
+        assertEquals(
+            0f,
+            roundScreenChordExtraInsetDp(
+                screenWidthDp = 228f,
+                screenHeightDp = 228f,
+                topOffsetDp = 114f,
+                existingHorizontalInsetDp = 22f
+            ),
+            1e-4f
+        )
+        // Existing inset larger than required inset returns 0.
+        assertEquals(
+            0f,
+            roundScreenChordExtraInsetDp(
+                screenWidthDp = 228f,
+                screenHeightDp = 228f,
+                topOffsetDp = 27f,
+                existingHorizontalInsetDp = 60f
+            ),
+            1e-4f
+        )
+    }
+
+    @Test
+    fun `roundScreenChordExtraInsetDp clamps extreme and invalid bounds safely`() {
+        assertEquals(0f, roundScreenChordExtraInsetDp(0f, 228f, 23f, 22f), 1e-4f)
+        assertEquals(0f, roundScreenChordExtraInsetDp(228f, -10f, 23f, 22f), 1e-4f)
+        assertEquals(0f, roundScreenChordExtraInsetDp(Float.NaN, 228f, 23f, 22f), 1e-4f)
+        assertEquals(0f, roundScreenChordExtraInsetDp(228f, 228f, Float.POSITIVE_INFINITY, 22f), 1e-4f)
+
+        // At top edge (y = 0) required inset clamps to half width so start + end never exceeds screen width.
+        val extraAtTop = roundScreenChordExtraInsetDp(
+            screenWidthDp = 228f,
+            screenHeightDp = 228f,
+            topOffsetDp = 0f,
+            existingHorizontalInsetDp = 22f
+        )
+        assertEquals(114f - 22f, extraAtTop, 1e-3f)
+
+        // Non-square bounds with centered inscribed circle (240 x 200 -> diameter 200, x offset 20).
+        val wideExtra = roundScreenChordExtraInsetDp(
+            screenWidthDp = 240f,
+            screenHeightDp = 200f,
+            topOffsetDp = 20f,
+            existingHorizontalInsetDp = 20f,
+            edgeMarginDp = 4f
+        )
+        // At y = 20 on D = 200 (R = 100): chord inset = 100 - sqrt(3600) = 40; +20 center offset +4 margin = 64.
+        assertEquals(44f, wideExtra, 1e-3f)
+    }
+
+    // ---- Bezel and crown input ----
+
+    @Test
+    fun `set value wheels keep the Apple Watch crown's steps and limits`() {
+        val kg = setValueWheel("weight", lbs = false, bodyweight = false)
+        assertEquals(WheelRange(0.0, 700.0, 0.5), kg)
+        assertEquals(1401, kg.count)
+        assertEquals(3001, setValueWheel("weight", lbs = true, bodyweight = false).count)
+        val assisted = setValueWheel("weight", lbs = false, bodyweight = true)
+        assertEquals(-700.0, assisted.valueAt(0), 1e-9)
+        assertEquals(2801, assisted.count)
+        assertEquals(WheelRange(0.0, 200.0, 1.0), setValueWheel("reps", lbs = true, bodyweight = true))
+        assertEquals(1001, setValueWheel("distance", lbs = false, bodyweight = false).count)
+    }
+
+    @Test
+    fun `the keypad keeps a typed zero only for a carry distance or a bodyweight weight`() {
+        assertTrue(setValueAllowsZero("distance", bodyweight = false))
+        assertTrue(setValueAllowsZero("weight", bodyweight = true))
+        assertFalse(setValueAllowsZero("weight", bodyweight = false))
+        assertFalse(setValueAllowsZero("reps", bodyweight = true))
+    }
+
+    @Test
+    fun `wheel options land on whole steps without float dust`() {
+        val treadmill = WheelRange(0.05, 100.0, 0.05)
+        assertEquals(2000, treadmill.count)
+        assertEquals(0.15, treadmill.valueAt(2), 0.0)
+        assertEquals(100.0, treadmill.valueAt(treadmill.count - 1), 0.0)
+        val bodyFat = WheelRange(2.0, 65.0, 0.1)
+        assertEquals(631, bodyFat.count)
+        assertEquals(20.7, bodyFat.valueAt(187), 0.0)
+    }
+
+    @Test
+    fun `a value opens on its nearest option, clamped into the range`() {
+        val kg = setValueWheel("weight", lbs = false, bodyweight = false)
+        // 47.63 kg (105 lb typed on the phone) opens on 47.5.
+        assertEquals(47.5, kg.valueAt(kg.indexOf(47.63)), 1e-9)
+        assertEquals(0, kg.indexOf(-3.0))
+        assertEquals(kg.count - 1, kg.indexOf(750.0))
+        val assisted = setValueWheel("weight", lbs = false, bodyweight = true)
+        assertEquals(-1.0, assisted.valueAt(assisted.indexOf(-1.0)), 1e-9)
+        val reps = setValueWheel("reps", lbs = false, bodyweight = false)
+        assertEquals(8.0, reps.valueAt(reps.indexOf(8.0)), 0.0)
+    }
+
+    @Test
+    fun `a wheel never turned keeps a value between steps`() {
+        val pick = WheelPick(setValueWheel("weight", lbs = false, bodyweight = false), 47.63)
+        pick.onSelected(pick.initialIndex)
+        assertEquals(47.63, pick.value(pick.initialIndex), 0.0)
+    }
+
+    @Test
+    fun `a wheel turned away and back gives the option shown`() {
+        val pick = WheelPick(setValueWheel("weight", lbs = false, bodyweight = false), 47.63)
+        pick.onSelected(pick.initialIndex + 1) // 48.0
+        assertEquals(48.0, pick.value(pick.initialIndex + 1), 0.0)
+        pick.onSelected(pick.initialIndex) // back to 47.5
+        assertEquals(47.5, pick.value(pick.initialIndex), 0.0)
+    }
+
+    @Test
+    fun `set values open on the keypad unless the wheel is chosen`() {
+        fun keypadFirst(style: String?) = ContextPayloadMapper.parseContext(
+            JSONObject().apply { if (style != null) put("setInputStyle", style) },
+            WatchContext.empty
+        ).effectiveSetInputIsKeypad
+        assertTrue(keypadFirst(null))
+        assertTrue(keypadFirst("keypad"))
+        // What a phone app from before the Wear OS choice always sends.
+        assertTrue(keypadFirst("crown"))
+        assertFalse(keypadFirst("wheel"))
+    }
+
+    @Test
+    fun `only a bodyweight set's weight goes below zero`() {
+        // An assisted −10 kg nudged up one bezel step stays assisted.
+        assertEquals(-8.75, clampSetWeight(-10.0 + 1.25, bodyweight = true), 0.0)
+        assertEquals(0.0, clampSetWeight(-1.25, bodyweight = false), 0.0)
+        assertEquals(47.63, clampSetWeight(47.6299, bodyweight = false), 0.0)
+    }
+
+    @Test
+    fun `a bezel click is one step whatever its size`() {
+        val bezel = RotaryStepAccumulator(lowRes = true)
+        assertEquals(1, bezel.steps(96f, 24f))
+        assertEquals(1, bezel.steps(3f, 24f))
+        assertEquals(-1, bezel.steps(-180f, 24f))
+        assertEquals(0, bezel.steps(0f, 24f))
+    }
+
+    @Test
+    fun `a crown adds up small turns and starts afresh when turned back`() {
+        val crown = RotaryStepAccumulator(lowRes = false)
+        assertEquals(0, crown.steps(10f, 24f))
+        assertEquals(0, crown.steps(10f, 24f))
+        assertEquals(1, crown.steps(10f, 24f)) // 30 px: one step, 6 px left over
+        assertEquals(2, crown.steps(50f, 24f)) // 56 px: two steps, 8 px left over
+        // The 8 px left over clockwise is dropped, so the first step back needs a full 24 px.
+        assertEquals(0, crown.steps(-20f, 24f))
+        assertEquals(-1, crown.steps(-4f, 24f))
+        crown.steps(12f, 24f)
+        crown.reset()
+        assertEquals(0, crown.steps(12f, 24f))
+    }
+
+    @Test
+    fun `turning up at the top of a list leaves it only after a pause`() {
+        val edge = RotaryTopEdge(pauseMs = 300L)
+        // The first turn up at the top leaves.
+        assertTrue(edge.leavesTop(eventMs = 1_000L, deltaPx = -20f, atTop = true))
+        // A spin still going reaches the top and stops there.
+        assertFalse(edge.leavesTop(eventMs = 2_000L, deltaPx = -20f, atTop = false))
+        assertFalse(edge.leavesTop(eventMs = 2_100L, deltaPx = -20f, atTop = true))
+        assertFalse(edge.leavesTop(eventMs = 2_200L, deltaPx = -20f, atTop = true))
+        // A new turn after a pause leaves.
+        assertTrue(edge.leavesTop(eventMs = 2_600L, deltaPx = -20f, atTop = true))
+        // Turning down never leaves.
+        assertFalse(edge.leavesTop(eventMs = 5_000L, deltaPx = 20f, atTop = true))
     }
 }

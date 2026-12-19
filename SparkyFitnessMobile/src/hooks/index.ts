@@ -21,6 +21,7 @@ export { useMeasurements } from './useMeasurements';
 // the build over.
 export { useWatchCheckInBridge } from './useWatchCheckInBridge';
 export { useWatchWorkoutBridge } from './useWatchWorkoutBridge';
+export { usePhoneHeartRate } from './usePhoneHeartRate';
 export { useWatchSetTargetsSync } from './useWatchSetTargetsSync';
 export { useWatchRecordingBridge } from './useWatchRecordingBridge';
 export { useWatchRunBridge } from './useWatchRunBridge';
@@ -86,7 +87,11 @@ export { useMealTypes } from './useMealTypes';
 export { useDeleteFood } from './useDeleteFood';
 export { useCaffeineKinetics } from './useCaffeineKinetics';
 export { useBloodAlcohol } from './useBloodAlcohol';
-export { useFoodVariants } from './useFoodVariants';
+export {
+  useFoodVariants,
+  useSetDefaultFoodVariant,
+  useDeleteFoodVariant,
+} from './useFoodVariants';
 export type { StepsDataPoint, WeightDataPoint } from './useMeasurementsRange';
 export { useHealthTrends } from './useHealthTrends';
 export { useSuggestedExercises } from './useSuggestedExercises';

@@ -1,4 +1,5 @@
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import {
   resolveCalendarPresentation,
   appLocaleToDatepickerLocale,
@@ -108,12 +109,12 @@ describe('device-testing fix regression (calendar + meal types)', () => {
     test('PL system meal types render approved Polish labels', async () => {
       await i18n.changeLanguage('pl');
       const systemTypes: [string, string][] = [
-        ['breakfast', 'Śniadanie'],
-        ['lunch', 'Obiad'],
-        ['dinner', 'Kolacja'],
-        ['snacks', 'Przekąski'],
-        ['snack', 'Przekąski'],
-        ['other', 'Inne'],
+        ['breakfast', catalogText('pl', 'mealTypes.breakfast')],
+        ['lunch', catalogText('pl', 'mealTypes.lunch')],
+        ['dinner', catalogText('pl', 'mealTypes.dinner')],
+        ['snacks', catalogText('pl', 'mealTypes.snacks')],
+        ['snack', catalogText('pl', 'mealTypes.snacks')],
+        ['other', catalogText('pl', 'mealTypes.other')],
       ];
       for (const [raw, expected] of systemTypes) {
         expect(getMealTypeDisplayLabel(system(raw), i18n.t)).toBe(expected);

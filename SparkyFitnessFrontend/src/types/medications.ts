@@ -5,6 +5,7 @@
 import type {
   FoodVariantNutrientField,
   MedicationWithMeal,
+  CreateScheduleInput,
 } from '@workspace/shared';
 
 /**
@@ -39,13 +40,15 @@ export interface Medication {
   nutrients: MedicationNutrients;
   notes: string | null;
   source: string;
+  /** Set when the row came from a health store (Apple Health); the sync key. */
+  source_id?: string | null;
   prescriber?: string | null;
   pharmacy?: string | null;
   rx_number?: string | null;
   custom_fields: Record<string, unknown>;
   created_at: string;
   updated_at: string;
-  schedules?: MedicationSchedule[];
+  schedules?: MedicationSchedule[] | CreateScheduleInput[];
 }
 
 export interface MedicationSchedule {

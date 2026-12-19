@@ -15,6 +15,7 @@ import {
 import { cooktoolAdapter } from '../cooktool/cooktoolService.js';
 import { nutrientGraphAdapter } from '../nutrientgraph/nutrientGraphService.js';
 import { foodInfoAdapter } from '../foodinfo/foodInfoService.js';
+import { customFoodSourceAdapter } from './customFoodSourceAdapter.js';
 
 export const FOOD_PROVIDER_ADAPTERS: Record<
   FoodProviderType,
@@ -33,6 +34,7 @@ export const FOOD_PROVIDER_ADAPTERS: Record<
   cooktool: cooktoolAdapter,
   nutrientgraph: nutrientGraphAdapter,
   'food-info': foodInfoAdapter,
+  custom: customFoodSourceAdapter,
 };
 
 export function getFoodProviderAdapter(

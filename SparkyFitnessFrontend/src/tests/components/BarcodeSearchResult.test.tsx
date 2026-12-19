@@ -79,6 +79,29 @@ const renderResult = (initial = response(), accountId = 'account-a') => {
 describe('BarcodeSearchResult', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it('explains an unlinked store label code and offers no other sources', () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <BarcodeSearchResult
+          barcode="X00157JH7R"
+          accountId="account-a"
+          profileId="account-a"
+          response={{ source: 'not_found', food: null }}
+          onUseFood={jest.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    expect(
+      screen.getByText(/This code isn't linked to a food yet/)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Other sources' })
+    ).not.toBeInTheDocument();
+    expect(getBarcodeAlternatives).not.toHaveBeenCalled();
+  });
+
   it('keeps a local result available while lazily loading and switching sources', async () => {
     const alternative = candidate();
     jest.mocked(getBarcodeAlternatives).mockResolvedValue({

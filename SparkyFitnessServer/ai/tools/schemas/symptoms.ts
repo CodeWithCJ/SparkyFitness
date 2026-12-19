@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { dateSchema, optionalDateSchema } from './common.js';
+import { SYMPTOM_TREATMENTS_MAX } from '@workspace/shared';
+import { dateSchema, optionalDateSchema, withDayNote } from './common.js';
 
 const scaleTypeEnum = z.enum(['1-5', '1-10', 'none-severe', 'count', 'text']);
 const templateEnum = z.enum([
@@ -113,7 +114,7 @@ const logEntrySchema = z
       .describe('Optional custom symptom ID'),
     severity: z.number().min(0).max(10).optional().describe('Severity rating'),
     entry_date: optionalDateSchema.describe(
-      'Calendar date (YYYY-MM-DD), defaults to today'
+      withDayNote('Calendar date (YYYY-MM-DD), defaults to today')
     ),
     started_at: z
       .string()
@@ -152,6 +153,7 @@ const logEntrySchema = z
     context_text: z.string().max(2000).optional().describe('Notes or context'),
     treatments: z
       .array(logEntryTreatmentSchema)
+      .max(SYMPTOM_TREATMENTS_MAX)
       .optional()
       .describe('Treatments or medications taken'),
   })
@@ -183,7 +185,10 @@ const startEpisodeSchema = z
     triggers: z.array(z.string()).optional(),
     impact: z.enum(['none', 'mild', 'moderate', 'severe']).optional(),
     context_text: z.string().max(2000).optional(),
-    treatments: z.array(logEntryTreatmentSchema).optional(),
+    treatments: z
+      .array(logEntryTreatmentSchema)
+      .max(SYMPTOM_TREATMENTS_MAX)
+      .optional(),
   })
   .strict();
 
@@ -217,6 +222,7 @@ const endEpisodeSchema = z
       .describe('ISO timestamp when ended, defaults to now'),
     treatments: z
       .array(logEntryTreatmentSchema)
+      .max(SYMPTOM_TREATMENTS_MAX)
       .optional()
       .describe('Additional or updated treatments with effectiveness'),
   })
@@ -245,7 +251,9 @@ const markSymptomFreeSchema = z
   .object({
     action: z.literal('mark_symptom_free'),
     entry_date: optionalDateSchema.describe(
-      'Calendar date (YYYY-MM-DD) to mark as symptom-free, defaults to today'
+      withDayNote(
+        'Calendar date (YYYY-MM-DD) to mark as symptom-free, defaults to today'
+      )
     ),
   })
   .strict();
@@ -341,7 +349,7 @@ export const manageSymptomsInput = z.object({
   entry_date: z
     .string()
     .optional()
-    .describe('Date for the log or metric (YYYY-MM-DD)'),
+    .describe(withDayNote('Date for the log or metric (YYYY-MM-DD)')),
   started_at: flatDateTime()
     .optional()
     .describe('ISO timestamp when symptom/episode started'),
@@ -383,6 +391,7 @@ export const manageSymptomsInput = z.object({
         notes: z.string().max(500).optional(),
       })
     )
+    .max(SYMPTOM_TREATMENTS_MAX)
     .optional()
     .describe('Treatments or medications taken and effectiveness'),
   name: z.string().optional().describe('Name for definition or option'),

@@ -180,8 +180,8 @@ describe('registry-driven locale resource pipeline', () => {
     writeNative(
       root,
       'de',
-      '<resources><string name="goal">50%% des Ziels</string></resources>',
-      '"goal" = "50%% des Ziels";'
+      '<resources><string name="goal">50%% des Ziels</string></resources>', // i18n-literal-ok
+      '"goal" = "50%% des Ziels";' // i18n-literal-ok
     );
     const output = run(nativeValidator, ['--root', root]);
     expect(output).toContain('pl: 1/1 (0 missing)');

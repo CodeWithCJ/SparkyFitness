@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -26,6 +32,7 @@ import {
 } from '../hooks/useWorkoutPresetForm';
 import { type ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
+import { useGymMachines } from '../hooks/useGymMachines';
 import { type HeaderItem } from '../hooks/useScreenHeader';
 import {
   buildPresetExercisesPayload,
@@ -73,6 +80,9 @@ interface PresetFormBodyProps {
     field: 'weight' | 'reps' | 'duration' | 'distance',
     value: string
   ) => void;
+  switchExerciseUnit: ComponentProps<
+    typeof WorkoutFormExerciseList
+  >['switchExerciseUnit'];
   updateSetMeta: (
     exerciseClientId: string,
     setClientId: string,
@@ -144,6 +154,7 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
   distanceUnit,
   exerciseSetEditing,
   updateSetField,
+  switchExerciseUnit,
   updateSetMeta,
   removeSet,
   setExerciseRest,
@@ -162,6 +173,22 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
 }) => {
   const { t } = useTranslation();
   const { getImageSource } = useExerciseImageSource();
+  // Machines to link per exercise (#3990). The screen re-reads the list when
+  // it gains focus; only a read made after the form opened may tell a
+  // deleted machine from one this phone has not seen yet.
+  const [openedAt] = useState(() => Date.now());
+  const {
+    machines,
+    isLoading: machinesLoading,
+    isError: machinesError,
+    isFetching: machinesFetching,
+    isSuccess: machinesLoaded,
+    dataUpdatedAt: machinesUpdatedAt,
+    refetch: refetchMachines,
+  } = useGymMachines();
+  const loadedMachines = machinesLoading ? undefined : machines;
+  const machinesConfirmed =
+    machinesLoaded && !machinesFetching && machinesUpdatedAt >= openedAt;
 
   return (
     <View className="gap-4">
@@ -263,6 +290,28 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
 
       {/* Pull back part of FormScreenChrome's px-4 so the cards sit at the
           same 12px inset as the active workout screen (px-3). */}
+      {machinesError ? (
+        <View
+          className="flex-row items-center justify-between gap-2 rounded-lg bg-raised px-3 py-2"
+          testID="preset-form-machines-error"
+        >
+          <Text className="flex-1 text-sm text-icon-danger">
+            {t('machines.loadFailed', {
+              defaultValue: 'Could not load your machines.',
+            })}
+          </Text>
+          <Pressable
+            onPress={() => void refetchMachines()}
+            accessibilityRole="button"
+            hitSlop={8}
+          >
+            <Text className="text-sm font-semibold text-accent-primary">
+              {t('common.retry', { defaultValue: 'Retry' })}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <View className="-mx-1">
         <WorkoutFormExerciseList
           ref={listRef}
@@ -276,11 +325,14 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
           onDeactivateSet={exerciseSetEditing.deactivateSet}
           onRegisterAccessoryHandle={onRegisterAccessoryHandle}
           updateSetField={updateSetField}
+          switchExerciseUnit={switchExerciseUnit}
           updateSetMeta={updateSetMeta}
           removeSet={removeSet}
           onAddSet={exerciseSetEditing.handleAddSet}
           onRemoveExercise={exerciseSetEditing.handleRemoveExercise}
           setExerciseProgression={setExerciseProgression}
+          machines={loadedMachines}
+          machinesConfirmed={machinesConfirmed}
           setExerciseRest={setExerciseRest}
           onReplaceExercise={onReplaceExercise}
           onDuplicateExercise={onDuplicateExercise}
@@ -336,6 +388,7 @@ const CreatePresetMode: React.FC<CreatePresetModeProps> = ({
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseProgression,
@@ -531,6 +584,7 @@ const CreatePresetMode: React.FC<CreatePresetModeProps> = ({
         distanceUnit={distanceUnit}
         exerciseSetEditing={exerciseSetEditing}
         updateSetField={updateSetField}
+        switchExerciseUnit={switchExerciseUnit}
         updateSetMeta={updateSetMeta}
         removeSet={removeSet}
         setExerciseRest={setExerciseRest}
@@ -638,6 +692,7 @@ const EditPresetMode: React.FC<EditPresetModeProps> = ({
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseProgression,
@@ -822,6 +877,7 @@ const EditPresetMode: React.FC<EditPresetModeProps> = ({
         distanceUnit={distanceUnit}
         exerciseSetEditing={exerciseSetEditing}
         updateSetField={updateSetField}
+        switchExerciseUnit={switchExerciseUnit}
         updateSetMeta={updateSetMeta}
         removeSet={removeSet}
         setExerciseProgression={setExerciseProgression}

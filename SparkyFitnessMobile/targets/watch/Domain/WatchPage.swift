@@ -22,6 +22,7 @@ enum WatchPage: String, CaseIterable {
     var feature: String? {
         switch self {
         case .medications: return "medications"
+        case .fasting: return "fasting"
         default: return nil
         }
     }

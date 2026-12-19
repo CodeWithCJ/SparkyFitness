@@ -177,6 +177,12 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   const setTrainingLoadCardVisible = useAppPreferencesStore(
     (s) => s.setTrainingLoadCardVisible
   );
+  const dailyScoresCardVisible = useAppPreferencesStore(
+    (s) => s.dailyScoresCardVisible
+  );
+  const setDailyScoresCardVisible = useAppPreferencesStore(
+    (s) => s.setDailyScoresCardVisible
+  );
 
   const dashboardCardOrder = useAppPreferencesStore(
     (s) => s.dashboardCardOrder
@@ -220,6 +226,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     labResults: labResultsCardVisible,
     challenges: challengesCardVisible,
     trainingLoad: trainingLoadCardVisible,
+    dailyScores: dailyScoresCardVisible,
   };
 
   const setCardVisibility = useCallback(
@@ -282,6 +289,9 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
         case 'trainingLoad':
           setTrainingLoadCardVisible(isVisible);
           break;
+        case 'dailyScores':
+          setDailyScoresCardVisible(isVisible);
+          break;
       }
     },
     [
@@ -304,6 +314,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
       setLabResultsCardVisible,
       setChallengesCardVisible,
       setTrainingLoadCardVisible,
+      setDailyScoresCardVisible,
     ]
   );
 

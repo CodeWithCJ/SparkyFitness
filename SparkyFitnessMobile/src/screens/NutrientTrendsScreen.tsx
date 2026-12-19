@@ -27,11 +27,13 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   navigation,
 }) => {
   const { t } = useTranslation();
-  const { nutrientKey, nutrientLabel, unit, goal } = route.params;
+  const { nutrientKey, nutrientLabel, unit, goal, initialDay } = route.params;
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const [range, setRange] = useState<TrendRange>('7d');
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(
+    initialDay ?? null
+  );
 
   const handleRangeChange = (next: TrendRange) => {
     setRange(next);

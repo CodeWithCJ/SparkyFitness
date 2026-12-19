@@ -96,6 +96,27 @@ describe('exercise entry routes with an unknown exercise_id', () => {
     expect(res.body.error).toBe('Exercise not found.');
   });
 
+  it('POST /from-plan rejects sessions over the aggregate set budget', async () => {
+    const sets = Array.from({ length: 200 }, (_, index) => ({
+      set_number: index + 1,
+    }));
+    const res = await request(app)
+      .post('/exercise-entries/from-plan')
+      .send({
+        entry_date: '2026-10-15',
+        exercises: Array.from({ length: 11 }, () => ({
+          exercise_id: unknownExerciseId,
+          duration_minutes: 30,
+          calories_burned: 200,
+          sets,
+        })),
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('at most 2000 sets');
+    expect(exerciseService.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
   it('PUT returns 404 when the new exercise_id has no exercise', async () => {
     vi.mocked(exerciseService.updateExerciseEntry).mockRejectedValue(
       unknownExercise('Exercise not found.')

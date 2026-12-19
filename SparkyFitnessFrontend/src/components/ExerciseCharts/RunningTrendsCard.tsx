@@ -17,6 +17,9 @@ import {
   type RunningTrends,
 } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { axisLabelText } from '@/utils/chartUtils';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 
 interface RunningTrendsCardProps {
   trends: RunningTrends;
@@ -59,10 +62,14 @@ export const RunningTrendsCard = ({
     };
 
   const chartData = trends.weeks.map((week, index) => ({
-    week: formatWeekLabel(week.weekStart),
+    week: week.weekStart,
     distance: Number(toUnit(week.distanceMeters).toFixed(2)),
     isCurrent: index === trends.weeks.length - 1,
   }));
+  const formatWeek = (date: string | number) => {
+    const day = String(date);
+    return `${formatWeekLabel(day)}, ${day.slice(0, 4)}`;
+  };
 
   const percent = trends.weekVsAveragePercent;
   const efficiency = trends.efficiencyChangePercent;
@@ -97,13 +104,23 @@ export const RunningTrendsCard = ({
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="week" tick={{ fontSize: 10 }} interval={1} />
+              <YearBoundaryLines
+                points={dateAxisPoints(chartData.map((d) => d.week))}
+                mode="point"
+              />
+              <XAxis
+                dataKey="week"
+                tickFormatter={(date) => formatWeekLabel(String(date))}
+                tick={{ fontSize: 10 }}
+                interval={1}
+              />
               <YAxis
                 width={36}
                 tick={{ fontSize: 10 }}
                 tickFormatter={(value) => `${value}`}
               />
               <Tooltip
+                labelFormatter={(label) => formatWeek(axisLabelText(label))}
                 formatter={(value) => [`${value} ${unitLabel}`, unitLabel]}
                 contentStyle={{
                   backgroundColor: 'hsl(var(--background))',

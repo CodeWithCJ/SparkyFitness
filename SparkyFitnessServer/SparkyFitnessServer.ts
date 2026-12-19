@@ -18,7 +18,7 @@ import { installShutdownHandlers } from './utils/gracefulShutdown.js';
 import { watchAuthSchema } from './utils/authSchemaWatch.js';
 import { log } from './config/logging.js';
 import { authenticate, authenticateMcp } from './middleware/authMiddleware.js';
-import { isReadOnlyApiKeyAuthMutation } from './middleware/readOnlyApiKeyGuard.js';
+import { isApiKeyAuthRouteBlocked } from './middleware/readOnlyApiKeyGuard.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { applySignOutCookieCleanup } from './middleware/signOutCookieCleanup.js';
 import {
@@ -47,6 +47,7 @@ import v2ExerciseEntryRoutes from './routes/v2/exerciseEntryRoutes.js';
 // @ts-expect-error TS1192
 import v2ExerciseRoutes from './routes/v2/exerciseRoutes.js';
 import workoutCoachingRoutesV2 from './routes/v2/workoutCoachingRoutes.js';
+import workoutPresetRoutesV2 from './routes/v2/workoutPresetRoutes.js';
 import mealRoutes from './routes/mealRoutes.js';
 import foodEntryRoutes from './routes/foodEntryRoutes.js';
 import foodEntryMealRoutes from './routes/foodEntryMealRoutes.js';
@@ -93,6 +94,7 @@ import moodRoutes from './routes/moodRoutes.js';
 import fastingRoutes from './routes/fastingRoutes.js';
 import adaptiveTdeeRoutes from './routes/adaptiveTdeeRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import adminCustomFoodSourceRoutes from './routes/adminCustomFoodSourceRoutes.js';
 import globalSettingsRoutes from './routes/globalSettingsRoutes.js';
 import versionRoutes from './routes/versionRoutes.js';
 import announcementRoutes from './routes/announcementRoutes.js';
@@ -112,17 +114,27 @@ import mindfulnessRoutesV2 from './routes/v2/mindfulnessRoutes.js';
 import oralCareRoutesV2 from './routes/v2/oralCareRoutes.js';
 import labResultRoutesV2 from './routes/v2/labResultRoutes.js';
 import labReportRoutesV2 from './routes/v2/labReportRoutes.js';
+import immunizationRoutesV2 from './routes/v2/immunizationRoutes.js';
 import heartRateZoneRoutesV2 from './routes/v2/heartRateZoneRoutes.js';
 import recipeImportRoutesV2 from './routes/v2/recipeImportRoutes.js';
+import clinicalRecordRoutesV2 from './routes/v2/clinicalRecordRoutes.js';
 import runProgramRoutesV2 from './routes/v2/runProgramRoutes.js';
 import fitnessTestRoutesV2 from './routes/v2/fitnessTestRoutes.js';
 import runGoalRoutesV2 from './routes/v2/runGoalRoutes.js';
+import workoutSplitRoutesV2 from './routes/v2/workoutSplitRoutes.js';
+import workoutProgramRoutesV2 from './routes/v2/workoutProgramRoutes.js';
 import coachRoutesV2 from './routes/v2/coachRoutes.js';
 import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
+import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
+import gymMachineRoutesV2 from './routes/v2/gymMachineRoutes.js';
 import plateInventoryRoutesV2 from './routes/v2/plateInventoryRoutes.js';
+import customReportRoutesV2 from './routes/v2/customReportRoutes.js';
+import webhookRoutesV2 from './routes/v2/webhookRoutes.js';
 import actionTagRoutesV2 from './routes/v2/actionTagRoutes.js';
 import routeRoutesV2 from './routes/v2/routeRoutes.js';
 import challengeRoutesV2 from './routes/v2/challengeRoutes.js';
+import dailyCompletenessRoutesV2 from './routes/v2/dailyCompletenessRoutes.js';
+import journalRoutesV2 from './routes/v2/journalRoutes.js';
 import backupRoutes from './routes/backupRoutes.js';
 import errorHandler from './middleware/errorHandler.js';
 import reviewRoutes from './routes/reviewRoutes.js';
@@ -462,15 +474,17 @@ app.use(async (req, res, next) => {
       );
     }
 
-    // A read-only API key must not reach Better Auth's own mutations either
-    // (creating a new full-access key, changing the password, ...). These
-    // routes never pass through `authenticate`, so check here (issue #2678).
-    if (await isReadOnlyApiKeyAuthMutation(req)) {
+    // API keys of any scope must not reach Better Auth's account-level
+    // mutations, passkey registration, or admin routes. These routes never
+    // pass through `authenticate`, so check here.
+    if (await isApiKeyAuthRouteBlocked(req)) {
       log(
         'warn',
-        `[AUTH HANDLER] Read-only API key refused for ${req.method} ${req.path}`
+        `[AUTH HANDLER] API key refused for ${req.method} ${req.path}`
       );
-      return res.status(403).json({ error: 'This API key is read-only.' });
+      return res
+        .status(403)
+        .json({ error: 'API keys cannot perform account-level actions.' });
     }
 
     const handledMcpOAuthRequest = await interceptMcpOAuthAuthRequest(
@@ -551,6 +565,7 @@ const uploadsStaticOptions = {
 // through their authenticated, ownership-checked routes:
 //   GET /api/measurements/check-in-photos/file/:id   (check-in)
 //   GET /api/v2/pregnancy/photos/file/:id            (pregnancy)
+// Journal pictures are served only by GET /api/v2/journal/photos/file/:id.
 // Check-in is delegatable via the 'checkin' permission; pregnancy is
 // owner-only reproductive-health data and is never shared or delegated, so its
 // route deliberately carries no permission middleware.
@@ -560,6 +575,7 @@ const uploadsStaticOptions = {
 // both the behavior and the source ordering.
 const SENSITIVE_UPLOAD_SUBTREES = new Set([
   'check-in',
+  'journal',
   'pregnancy',
   'symptoms',
 ]);
@@ -578,9 +594,15 @@ app.use(['/uploads', '/api/uploads'], (req, res, next) => {
     return;
   }
   const normalized = path.posix.normalize(decodedPath.replace(/\\/g, '/'));
-  // Lowercased because Express routing and macOS/Windows filesystems are all
-  // case-insensitive, so /uploads/Pregnancy/... reaches the same bytes.
-  const firstSegment = normalized.split('/').filter(Boolean)[0]?.toLowerCase();
+  // Win32 / NTFS drops trailing dots and spaces from every path component, so
+  // 'journal.' and 'journal ' open the real 'journal' directory. Trim the first
+  // segment before matching, and lowercase because Express routing and
+  // macOS/Windows filesystems are case-insensitive.
+  const firstSegment = normalized
+    .split('/')
+    .filter(Boolean)[0]
+    ?.replace(/[. ]+$/, '')
+    .toLowerCase();
   // Request and restore staging (including a restore's kept copy of every
   // subtree above) is never served.
   if (
@@ -818,6 +840,7 @@ app.use('/api/v2/foods', v2FoodRoutes);
 app.use('/api/v2/exercise-entries', v2ExerciseEntryRoutes);
 app.use('/api/v2/exercises', v2ExerciseRoutes);
 app.use('/api/v2/workout-coaching', workoutCoachingRoutesV2);
+app.use('/api/v2/workout-presets', workoutPresetRoutesV2);
 app.use('/api/food-entries', foodEntryRoutes);
 app.use('/api/food-entry-meals', foodEntryMealRoutes);
 app.use('/api/meals', mealRoutes);
@@ -872,6 +895,7 @@ app.use('/api/integrations/intervals', intervalsRoutes);
 app.use('/api/integrations/zeppbridge', zeppBridgeRoutes);
 app.use('/api/mood', moodRoutes);
 app.use('/api/fasting', fastingRoutes);
+app.use('/api/admin/custom-food-source', adminCustomFoodSourceRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/admin/auth', (req, res, next) => adminAuthRoutes(req, res, next));
 app.use('/api/water-containers', waterContainerRoutes);
@@ -886,17 +910,27 @@ app.use('/api/v2/mindfulness', mindfulnessRoutesV2);
 app.use('/api/v2/oral-care', oralCareRoutesV2);
 app.use('/api/v2/lab-results', labResultRoutesV2);
 app.use('/api/v2/lab-reports', labReportRoutesV2);
+app.use('/api/v2/immunizations', immunizationRoutesV2);
 app.use('/api/v2/heart-rate-zones', heartRateZoneRoutesV2);
 app.use('/api/v2/recipe-imports', recipeImportRoutesV2);
+app.use('/api/v2/clinical-records', clinicalRecordRoutesV2);
 app.use('/api/v2/run-program', runProgramRoutesV2);
 app.use('/api/v2/fitness-tests', fitnessTestRoutesV2);
 app.use('/api/v2/run-goals', runGoalRoutesV2);
+app.use('/api/v2/workout-splits', workoutSplitRoutesV2);
+app.use('/api/v2/workout-programs', workoutProgramRoutesV2);
 app.use('/api/v2/coaches', coachRoutesV2);
 app.use('/api/v2/shoes', shoeRoutesV2);
+app.use('/api/v2/bikes', bikeRoutesV2);
+app.use('/api/v2/gym-machines', gymMachineRoutesV2);
 app.use('/api/v2/plate-inventory', plateInventoryRoutesV2);
+app.use('/api/v2/custom-reports', customReportRoutesV2);
+app.use('/api/v2/webhooks', webhookRoutesV2);
 app.use('/api/v2/action-tags', actionTagRoutesV2);
 app.use('/api/v2/routes', routeRoutesV2);
 app.use('/api/v2/challenges', challengeRoutesV2);
+app.use('/api/v2/daily-completeness', dailyCompletenessRoutesV2);
+app.use('/api/v2/journal', journalRoutesV2);
 app.use('/api/workout-presets', workoutPresetRoutes);
 app.use('/api/workout-plan-templates', workoutPlanTemplateRoutes);
 app.use('/api/review', reviewRoutes);

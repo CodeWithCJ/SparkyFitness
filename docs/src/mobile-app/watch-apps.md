@@ -34,19 +34,22 @@ Swipe between pages on the watch. Choose which pages show, and in what order, on
 | **Weight check-in** | Enter today's weight (and optional body fat %) from the wrist. |
 | **Weight trend** | A chart of your recent weight. On Wear OS, one body-fat reading enables the dual Weight + Body Fat % summary card and the **Weight** / **Body Fat** chart selector so smart-scale body fat stays visible even when the Weight check-in page is hidden, while the Body Fat trend curve requires at least two dated readings within the 14-day chart window. |
 | **Workout** | Start a saved workout preset or a walk or run, and log it live. |
-| **Fasting** | See the running fast, start a 16:8, 18:6 or 20:4 fast, or end it. |
+| **Fasting** | See the running fast, start a 16:8, 18:6 or 20:4 fast, or end it. While Fasting is turned off in the app's **Settings → Features**, this page leaves the watch (Goals shows if it was the only page), the phone stops sending your fast to the watch, the watch can't start or end a fast, and the Fasting complications show **Off** (this needs an up-to-date watch app). |
 | **Steps** | Today's steps against the goal. |
 
 The settings screen also picks which nutrients the Goals page lists, and:
 
-- **Ask for effort (RPE) after each set**: off by default. When on, logging a set holds it behind a quick effort rating (1–10 on Apple Watch, 5–10 on Wear OS, or 1–10 in the new workout view).
-- **Apple Watch only:** double-tap to tick a set (watchOS 11 and a watch that supports it), and a **Set input** choice between a keypad and adjusting weight and reps with the Digital Crown.
+- **Ask for effort (RPE) after each set**: on by default for new installs (an existing choice is kept). When on, logging a set holds it behind a quick effort rating (1–10 on Apple Watch, 5–10 on Wear OS, or 1–10 in the new workout view).
+- **Set input**: type weight and reps on a keypad, or adjust them without typing. On Apple Watch, tap a value and turn the Digital Crown, then tap it again to type. On Wear OS the choice is **Keypad** (the default) or **Wheel**: with Wheel, a tapped value opens a wheel you turn with the bezel, the crown or a swipe, with a keypad button for an exact value; this also applies to weight check-ins and the treadmill distance. Either way, on Wear OS the bezel or crown steps values, scrolls lists and moves through the workout pages.
+- **Apple Watch only:** double-tap to tick a set (watchOS 11 and a watch that supports it).
 
 ## Workouts
 
 Start a saved workout from the phone, or from the Workout page on the watch. The watch walks you through each set with its target weight and reps, runs the rest timer, shows your live heart rate and calories, and sends each logged set to the phone. Supersets, timed holds, carries and bodyweight exercises are supported; you can add or remove sets and exercises from the wrist. When the workout ends, the summary asks how hard it was. See [Workout effort](/features/exercises/workout-effort).
 
 Walks and runs can be recorded on the watch alone with **Cardio**: outdoors with the watch's GPS or indoors on a treadmill. Training-program workouts can be followed on the watch, with pace and heart-rate alerts and buzzing or spoken cues. See [GPS activity recording](/features/exercises/gps-activity-recording) for the full behavior, including the Apple Watch details.
+
+**Wear OS media controls and ongoing activity:** On supported Wear OS watches, start a workout first; while a workout is active, close any open workout sheet or prompt and swipe past the last Workout page (swipe left in LTR layouts, or right in RTL layouts) to open the watch's built-in system Media Controls for playback, track details, output switching, and volume, then swipe back to return straight to your workout. When notifications are enabled on Wear OS 4+, you can also tap the watch-face Ongoing Activity chip at any time during an active workout to jump back into SparkyFitness (otherwise return via the app launcher).
 
 **Apple Watch only:** a saved route can be followed (and kept on the watch) during an outdoor run. See [Following a Route on Apple Watch](/features/exercises/route-following-on-watch).
 
@@ -70,7 +73,7 @@ Add these to a watch face for a one-tap glance that opens the matching page.
 | **Calorie Goal** | Just calories, as a percentage of your goal. | Circular, corner |
 | **Protein Goal**, **Carbs Goal**, **Fat Goal** | One macro against its goal. | All four |
 | **Water Intake** | Today's water against your goal. | Circular |
-| **Fasting** | The running fast. | All four |
+| **Fasting** | The running fast, or **Off** while Fasting is turned off in the app's **Settings → Features**. | All four |
 | **Steps** | Today's steps against the goal. | All four |
 | **Custom Complication** | Anything you set up yourself, see below. | All four |
 
@@ -78,13 +81,13 @@ The four sizes are circular, corner, rectangular and inline.
 
 ### Change a built-in's colour and icon
 
-On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android) and scroll to **Built-in complications**. Tap Calorie Goal, Protein Goal, Carbs Goal, Fat Goal, Water Intake, Fasting or Steps, then pick a colour and an icon. **Put back the original look** undoes it. What each one shows stays the same, and a face that already uses it keeps working. On Apple Watch, Daily Energy Goal has a colour for each part it draws (the calorie ring, protein, carbs and fat) and no icon; **Put back the original colours** undoes it. For different numbers or layouts, make a custom complication instead.
+On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android) and scroll to **Built-in complications**. Tap Calorie Goal, Protein Goal, Carbs Goal, Fat Goal, Water Intake, Fasting or Steps, then pick a colour and an icon. **Put back the original look** undoes it. What each one shows stays the same, and a face that already uses it keeps working. While Fasting is turned off in the app's **Settings → Features**, Fasting is not listed there; the look you chose for it is kept. On Apple Watch, Daily Energy Goal has a colour for each part it draws (the calorie ring, protein, carbs and fat) and no icon; **Put back the original colours** undoes it. For different numbers or layouts, make a custom complication instead.
 
 ### Make your own (Apple Watch and Wear OS)
 
 On the phone, open **Settings → Apple Watch → Complications** (or **Settings → Wear OS → Complications** on Android). Add as many as you like, and for each one choose:
 
-- **What it shows.** Calories (eaten, left or burned), protein, carbs, fat, water, steps, fasting time, weight, body fat, any nutrient you show on the Goals page, sleep (time, score, deep, REM and light sleep, time in bed), resting heart rate, overnight HRV, blood oxygen, exercise minutes, exercise calories, and workouts today. Sleep and exercise appear once the phone has that day's data.
+- **What it shows.** Calories (eaten, left or burned), protein, carbs, fat, water, steps, fasting time, weight, body fat, any nutrient you show on the Goals page, sleep (time, score, deep, REM and light sleep, time in bed), resting heart rate, overnight HRV, blood oxygen, exercise minutes, exercise calories, and workouts today. Sleep and exercise appear once the phone has that day's data. While Fasting is turned off in the app, fasting time is not offered for a new value, and a complication that already shows it keeps it but shows **Off** for it on the watch (on Wear OS, a small image slot has no room for text, so when fasting is its only value with a ring it shows the complication's icon instead); its other values keep working.
 - **How it is written.** The value, the percentage of its goal, or what is left to reach it. A value with no goal, such as sleep time, can only show itself. The sleep score is out of 100, so it can show a percentage and fill a gauge.
 - **A gauge**, a **color** and an **icon**.
 - **More values.** A complication can show up to three values together: concentric rings in the circular/corner sizes (or small image slot on Wear OS), a row for each in the rectangular size, and the values joined on one line inline or in long-text slots. The editor previews the layouts as you change things.

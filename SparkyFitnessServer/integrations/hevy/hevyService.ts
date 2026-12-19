@@ -8,6 +8,7 @@ import { loadRawBundle, logRawResponse } from '../../utils/diagnosticLogger.js';
 import { setMockDataContext } from '../../utils/mockDataContext.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { describeError } from '../../utils/errors.js';
+import { attachHeartRateToImportedWorkouts } from '../../services/importedWorkoutHeartRate.js';
 import hevyDataProcessor from './hevyDataProcessor.js';
 import hevyExerciseRepository from './hevyExerciseRepository.js';
 import { reconcileHevyWorkouts } from './hevyWorkoutRepository.js';
@@ -366,6 +367,20 @@ async function syncHevyData(
     }
     // Only a live window covering the current local day can fulfill today's sync.
     const today = todayInZone(timezone);
+    // Hevy records no heart rate; fill it in from a tracker's stored readings.
+    // Re-run on every sync of these days, so readings that arrive later are
+    // picked up. Best effort: it never fails the sync.
+    const workoutDays = workouts
+      .map((workout) => instantToDay(new Date(workout.start_time), timezone))
+      .sort();
+    const heartRateFrom = firstDay ?? workoutDays[0];
+    if (heartRateFrom) {
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        heartRateFrom,
+        endDate ?? today
+      );
+    }
     const coversToday =
       (!firstDay || firstDay <= today) && (!endDate || endDate >= today);
     if (!replay && coversToday) await markProviderSynced(userId, provider.id);

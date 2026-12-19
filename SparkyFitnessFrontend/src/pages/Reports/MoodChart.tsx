@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { getTimeXAxisProps, prepareTimeChartData } from '@/utils/chartUtils';
 import { useIsMounted } from '@/hooks/useIsMounted';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 
 /** A built-in mood as "<emoji> <name>", or the raw tag for a user's own mood. */
 function moodTagLabel(tag: string): string {
@@ -150,6 +151,10 @@ const MoodChart = ({ data, title }: MoodChartProps) => {
                 margin={{ top: 20, right: 20, bottom: 20, left: 20 }}
               >
                 <CartesianGrid />
+                <YearBoundaryLines
+                  points={formattedData}
+                  mode={chartScaleMode}
+                />
                 <XAxis
                   {...getTimeXAxisProps({
                     chartScaleMode,

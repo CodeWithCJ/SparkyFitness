@@ -26,6 +26,28 @@ import {
   CoachSuggestionError,
   dismissSuggestion,
 } from '../../services/coachSuggestionService.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
+
+/** Per-user limit on routes that run full coach signal evaluation (previews
+ * and on-demand check-ins) so repeated requests cannot saturate the DB pool. */
+export const coachEvaluationLimiter = createUserRateLimiter(30, 60_000);
+
+function enforceCoachEvaluationLimit(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const retryAfter = coachEvaluationLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many requests. Please try again later.' });
+  }
+  return next();
+}
 
 /**
  * AI coaches (#2013): the person's "About me", check-in times, the coaches
@@ -160,25 +182,36 @@ router.put('/builtin/:key', async (req, res, next) => {
   }
 });
 
-router.post('/builtin/:key/preview', async (req, res, next) => {
-  try {
-    res.json(
-      await coachService.previewBuiltinCoach(req.userId, String(req.params.key))
-    );
-  } catch (error) {
-    const known = knownError(error);
-    if (known) return res.status(known.status).json(known.body);
-    next(error);
+router.post(
+  '/builtin/:key/preview',
+  enforceCoachEvaluationLimit,
+  async (req, res, next) => {
+    try {
+      res.json(
+        await coachService.previewBuiltinCoach(
+          req.userId,
+          String(req.params.key)
+        )
+      );
+    } catch (error) {
+      const known = knownError(error);
+      if (known) return res.status(known.status).json(known.body);
+      next(error);
+    }
   }
-});
+);
 
-router.post('/check-in-now', async (req, res, next) => {
-  try {
-    res.json(await runCheckinNow(req.userId));
-  } catch (error) {
-    next(error);
+router.post(
+  '/check-in-now',
+  enforceCoachEvaluationLimit,
+  async (req, res, next) => {
+    try {
+      res.json(await runCheckinNow(req.userId));
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 router.post('/reset-today', async (req, res, next) => {
   try {
@@ -251,7 +284,7 @@ router.delete('/custom/:id', async (req, res, next) => {
   }
 });
 
-router.post('/preview', async (req, res, next) => {
+router.post('/preview', enforceCoachEvaluationLimit, async (req, res, next) => {
   try {
     const parsed = previewCoachDraftBodySchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json(invalid(parsed.error));

@@ -390,3 +390,53 @@ describe('classifySleepDay', () => {
     expect(entries.map((e) => e.id)).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('classifySleepDay with one night from two sources (#4126)', () => {
+  const phone = buildSleepEntry({
+    id: 'phone',
+    entry_date: DAY,
+    bedtime: '2026-08-22T22:00:00+00:00',
+    wake_time: '2026-08-23T06:00:00+00:00',
+    duration_in_seconds: 8 * 3600,
+    deep_sleep_seconds: 0,
+    light_sleep_seconds: 0,
+    rem_sleep_seconds: 0,
+    awake_sleep_seconds: 0,
+    stage_events: [],
+  });
+  const watch = buildSleepEntry({
+    id: 'watch',
+    entry_date: DAY,
+    bedtime: '2026-08-22T22:30:00+00:00',
+    wake_time: '2026-08-23T06:00:00+00:00',
+    duration_in_seconds: 7.5 * 3600,
+    deep_sleep_seconds: 3600,
+    light_sleep_seconds: 14400,
+    rem_sleep_seconds: 5400,
+    awake_sleep_seconds: 600,
+    stage_events: [],
+  });
+
+  test('keeps the staged record and does not list the other as a nap', () => {
+    const { mainSleep, naps } = classifySleepDay([phone, watch], DAY);
+
+    expect(mainSleep?.id).toBe('watch');
+    expect(naps).toEqual([]);
+  });
+
+  test('keeps the night first when a later sleep outlasts its shorter record', () => {
+    const later = buildSleepEntry({
+      id: 'later',
+      entry_date: DAY,
+      bedtime: '2026-08-23T14:00:00+00:00',
+      wake_time: '2026-08-23T21:45:00+00:00',
+      duration_in_seconds: 7.75 * 3600,
+      stage_events: [],
+    });
+
+    const { mainSleep, naps } = classifySleepDay([later, watch, phone], DAY);
+
+    expect(mainSleep?.id).toBe('watch');
+    expect(naps.map((n) => n.id)).toEqual(['later']);
+  });
+});

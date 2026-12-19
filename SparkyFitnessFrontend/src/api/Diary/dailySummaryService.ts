@@ -1,5 +1,6 @@
 import { apiCall } from '../api';
-import { addDays, compareDays } from '@workspace/shared';
+import { compareDays } from '@workspace/shared';
+import { dateRangeWindows } from '../dateRangeWindows';
 import type {
   DailyCalorieBalanceRow,
   DailySummaryRangeResponse,
@@ -61,17 +62,9 @@ export const loadDailySummaryRange = async (
   if (compareDays(startDate, endDate) > 0) return { days: [] };
 
   const days: DailyCalorieBalanceRow[] = [];
-  let windowStart = startDate;
-
-  while (compareDays(windowStart, endDate) <= 0) {
-    const windowLast = addDays(windowStart, MAX_RANGE_DAYS - 1);
-    const windowEnd =
-      compareDays(windowLast, endDate) < 0 ? windowLast : endDate;
-
-    const chunk = await fetchWindow(windowStart, windowEnd, userId);
+  for (const window of dateRangeWindows(startDate, endDate, MAX_RANGE_DAYS)) {
+    const chunk = await fetchWindow(window.startDate, window.endDate, userId);
     days.push(...chunk.days);
-
-    windowStart = addDays(windowEnd, 1);
   }
 
   return { days };

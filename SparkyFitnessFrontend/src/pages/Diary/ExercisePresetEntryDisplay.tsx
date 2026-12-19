@@ -21,6 +21,7 @@ import {
   Layers,
   MapPin,
   Play,
+  Copy,
 } from 'lucide-react';
 import ExerciseEntryDisplay from './ExerciseEntryDisplay';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -33,9 +34,11 @@ import { Exercise, ExerciseEntry, PresetSessionEntry } from '@/types/exercises';
 import {
   earliestEntryTime,
   entryCaloriesCounted,
+  formatWorkoutAsText,
   isCalorieLinkWorkoutSource,
-  setsDurationMinutes,
+  workoutWeightUnit,
 } from '@workspace/shared';
+import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
   isPresetSessionConflictError,
@@ -105,8 +108,8 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   convertEnergy,
   getEnergyUnitString,
 }) => {
-  const { t } = useTranslation();
-  const { timeFormat } = usePreferences();
+  const { t, i18n } = useTranslation();
+  const { timeFormat, weightUnit, distanceUnit, formatDate } = usePreferences();
   const [isExpanded, setIsExpanded] = useState(false);
   // The feedback panel autosaves, so only people who can write the diary
   // get it (#1560); report-only viewers can't save and don't see it here.
@@ -139,6 +142,40 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   const isResumable =
     (sessionStatus === 'partial' || sessionStatus === 'in_progress') &&
     canGiveFeedback;
+
+  // #3693: the workout as plain text on the clipboard, in the person's units.
+  const handleCopyAsText = async () => {
+    const displayWeightUnit = workoutWeightUnit(weightUnit);
+    const text = formatWorkoutAsText(presetEntry, {
+      subtitle: presetEntry.entry_date
+        ? formatDate(presetEntry.entry_date)
+        : undefined,
+      weightUnit: displayWeightUnit,
+      distanceUnit,
+      locale: i18n.language,
+      labels: {
+        set: (number) =>
+          t('exerciseCard.workoutText.set', 'Set {{number}}', { number }),
+        warmup: t('exerciseCard.workoutText.warmup', 'Warm-up'),
+        reps: (count) =>
+          t('exerciseCard.workoutText.reps', '{{count}} reps', { count }),
+        weightUnit: displayWeightUnit,
+        distanceUnit: distanceUnit === 'miles' ? 'mi' : 'km',
+      },
+      formatDurationSeconds: formatSecondsClock,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({
+        title: t('exerciseCard.workoutTextCopied', 'Workout copied as text'),
+      });
+    } catch {
+      toast({
+        title: t('exerciseCard.workoutTextCopyFailed', 'Could not copy'),
+        variant: 'destructive',
+      });
+    }
+  };
 
   const handleResumeWorkout = useCallback(async () => {
     if (isResuming) return;
@@ -221,12 +258,10 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     ) ?? 0;
 
   const totalMinutes =
-    presetEntry.exercises?.reduce((sum, ex) => {
-      const setsDuration = setsDurationMinutes(ex.sets);
-      // Fall back to the entry-level duration when the sets carry no per-set
-      // timers (e.g. rep-based sets synced from Hevy).
-      return sum + (setsDuration > 0 ? setsDuration : ex.duration_minutes || 0);
-    }, 0) ?? 0;
+    presetEntry.exercises?.reduce(
+      (sum, ex) => sum + entryDurationMinutes(ex),
+      0
+    ) ?? 0;
 
   const avgHR = (() => {
     const withHR =
@@ -237,6 +272,26 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
             withHR.length
         )
       : 0;
+  })();
+
+  // What measured the heart rate, when the app recorded it during a live
+  // workout (synced workouts carry no source). Both are named if a workout
+  // used the watch for some exercises and headphones for others.
+  const hrSourceLabel = (() => {
+    const sources = new Set(
+      (presetEntry.exercises ?? [])
+        .filter((ex) => ex.avg_heart_rate && ex.hr_source)
+        .map((ex) => ex.hr_source)
+    );
+    const labels = [
+      sources.has('watch')
+        ? t('exerciseCard.heartRateSource.watch', 'Watch')
+        : null,
+      sources.has('headphones')
+        ? t('exerciseCard.heartRateSource.headphones', 'Headphones')
+        : null,
+    ].filter((label): label is string => label != null);
+    return labels.length > 0 ? labels.join(' + ') : undefined;
   })();
 
   // A strength session stores the person's rating on every exercise, so any
@@ -253,7 +308,8 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   const totalCalories = Math.round(
     convertEnergy(
       presetEntry.exercises?.reduce(
-        (sum, ex) => sum + entryCaloriesCounted(ex),
+        (sum, ex) =>
+          sum + (ex.calorie_counted === false ? 0 : entryCaloriesCounted(ex)),
         0
       ) ?? 0,
       'kcal',
@@ -454,6 +510,32 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label={t(
+                      'exerciseCard.copyWorkoutAsText',
+                      'Copy workout as text'
+                    )}
+                    onClick={handleCopyAsText}
+                    className="flex-shrink-0 h-8 w-8 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p>
+                    {t(
+                      'exerciseCard.copyWorkoutAsText',
+                      'Copy workout as text'
+                    )}
+                  </p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     onClick={() => handleDelete(presetEntry.id)}
                     className="flex-shrink-0 h-8 w-8 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
                   >
@@ -517,6 +599,7 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                 icon={<Activity className="w-3 h-3" />}
                 value={avgHR > 0 ? String(avgHR) : '—'}
                 label={t('common.avgHrUnit', 'Avg HR')}
+                sublabel={avgHR > 0 ? hrSourceLabel : undefined}
                 color="text-rose-500 dark:text-rose-400"
               />
               {effort != null && (
@@ -590,8 +673,10 @@ const StatCell: React.FC<{
   icon: React.ReactNode;
   value: string;
   label: string;
+  /** Smaller line under the label, such as where a figure came from. */
+  sublabel?: string;
   color: string;
-}> = ({ icon, value, label, color }) => (
+}> = ({ icon, value, label, sublabel, color }) => (
   <div className="flex flex-col items-center justify-center py-2.5 px-1 gap-0.5">
     <span className={`${color} flex items-center gap-1`}>
       {icon}
@@ -602,6 +687,11 @@ const StatCell: React.FC<{
     <span className="text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-wide font-medium">
       {label}
     </span>
+    {sublabel && (
+      <span className="text-[10px] text-gray-400 dark:text-gray-500 text-center leading-tight">
+        {sublabel}
+      </span>
+    )}
   </div>
 );
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   Platform,
@@ -11,14 +11,19 @@ import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { isShownByFeature } from '@workspace/shared';
 import ComplicationColorPicker from '../components/ComplicationColorPicker';
 import ComplicationIconPicker from '../components/ComplicationIconPicker';
+import FeaturesOffNotice from '../components/FeaturesOffNotice';
 import FooterActionBar from '../components/FooterActionBar';
 import Icon from '../components/Icon';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
 import WatchSymbol from '../components/WatchSymbol';
+import { BUILT_IN_COMPLICATION_FEATURES } from '../constants/watchPages';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useServerConnection } from '../hooks/useServerConnection';
 import { useWatchBuiltInStyles } from '../hooks/useWatchBuiltInStyles';
 import { useWatchComplicationList } from '../hooks/useWatchComplicationList';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -67,6 +72,18 @@ const WatchComplicationsScreen: React.FC<WatchComplicationsScreenProps> = ({
   const [dangerColor] = useCSSVariable(['--color-icon-danger']) as [string];
   const usesNativeHeader = useNativeIOSHeadersActive();
   const { list, isStarter, commit } = useWatchComplicationList();
+  const { isConnected } = useServerConnection();
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // The built-ins of features turned off in Settings → Features are left out;
+  // their stored look is kept for when the feature comes back. Complications
+  // of the wearer's own that show such a value stay listed.
+  const builtInKeys = useMemo(
+    () =>
+      BUILT_IN_KEYS.filter((key) =>
+        isShownByFeature(BUILT_IN_COMPLICATION_FEATURES[key], isFeatureOn)
+      ),
+    [isFeatureOn]
+  );
 
   const {
     styles: builtInStyles,
@@ -477,7 +494,7 @@ const WatchComplicationsScreen: React.FC<WatchComplicationsScreenProps> = ({
               'These come with the app. Change their colours and icons.',
           })}
         </Text>
-        {BUILT_IN_KEYS.map((key) => {
+        {builtInKeys.map((key) => {
           const look = resolveBuiltInLook(builtInStyles, key);
           const name = BUILT_IN_LABELS[key](t);
           const open = openBuiltIn === key;
@@ -639,6 +656,16 @@ const WatchComplicationsScreen: React.FC<WatchComplicationsScreenProps> = ({
             ) : null}
           </View>
         ) : null}
+        {builtInKeys.length < BUILT_IN_KEYS.length && (
+          <FeaturesOffNotice
+            className="mb-4"
+            onManage={
+              isConnected
+                ? () => navigation.navigate('FeatureSettings')
+                : undefined
+            }
+          />
+        )}
         <Button
           variant="outline"
           testID="watch-complications-reload"

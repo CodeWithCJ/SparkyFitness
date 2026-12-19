@@ -15,6 +15,9 @@ export const localizeSleepStage = (
 ): string => {
   const names: Record<SleepStageLane, string> = {
     awake: t('sleep.stage.awake', { defaultValue: 'Awake' }),
+    asleep: t('sleep.stage.asleep', {
+      defaultValue: 'Asleep (unspecified)',
+    }),
     rem: t('sleep.stage.rem', { defaultValue: 'REM' }),
     light: t('sleep.stage.light', { defaultValue: 'Light' }),
     deep: t('sleep.stage.deep', { defaultValue: 'Deep' }),

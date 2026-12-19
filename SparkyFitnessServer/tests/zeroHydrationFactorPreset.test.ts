@@ -109,6 +109,7 @@ describe('Zero Hydration Factor Preset (#1958, #1925, #2115)', () => {
       'food-entry-espresso-1',
       0,
       undefined,
+      null,
       null
     );
 

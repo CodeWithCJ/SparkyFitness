@@ -1,0 +1,34 @@
+# Check text files out with LF on every platform, whatever core.autocrlf says,
+# so Prettier, shell scripts and Docker builds see the same bytes as CI.
+* text=auto eol=lf
+
+# Windows batch files need CRLF line endings.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell scripts break with CRLF.
+*.sh text eol=lf
+
+# Binary files are never converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.eot binary
+*.zip binary
+*.gz binary
+*.tgz binary
+*.jar binary
+*.keystore binary
+*.jks binary
+*.mp3 binary
+*.mp4 binary
+*.wav binary
+*.fit binary

@@ -49,6 +49,8 @@ import SpO2Card from './SpO2Card';
 import { useSleepDebtQuery } from '@/hooks/SleepScience/useSleepScience';
 import { axisLabelText } from '@/utils/chartUtils';
 import { useIsMounted } from '@/hooks/useIsMounted';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 
 interface SpO2DataPoint {
   date: string;
@@ -93,7 +95,7 @@ const SleepAnalyticsCharts = ({
   heartRateData,
   latestSleepEntry,
 }: SleepAnalyticsChartsProps) => {
-  const { formatDateInUserTimezone, dateFormat, timezone } = usePreferences();
+  const { formatDateInUserTimezone, timezone } = usePreferences();
   const { resolvedTheme } = useTheme();
   const { t } = useTranslation();
   const { data: sleepDebtData } = useSleepDebtQuery();
@@ -122,7 +124,8 @@ const SleepAnalyticsCharts = ({
         (data.stagePercentages.deep || 0) +
         (data.stagePercentages.rem || 0) +
         (data.stagePercentages.light || 0) +
-        (data.stagePercentages.awake || 0);
+        (data.stagePercentages.awake || 0) +
+        (data.stagePercentages.unspecified || 0);
 
       // Consistency hours derive from the main sleep's recording zone
       // (profile timezone when absent) so travel weeks chart the wall clock
@@ -159,6 +162,7 @@ const SleepAnalyticsCharts = ({
         rem: data.stagePercentages.rem,
         light: data.stagePercentages.light,
         awake: data.stagePercentages.awake,
+        unspecified: data.stagePercentages.unspecified || 0,
         totalMinutes,
         sleepDebt: data.sleepDebt,
         sleepEfficiency: data.sleepEfficiency,
@@ -170,6 +174,8 @@ const SleepAnalyticsCharts = ({
       // Safe sorting for date strings
       return a.date.localeCompare(b.date);
     });
+  // The Asleep (unspecified) bar and legend entry only when a night has some.
+  const hasUnstagedSleep = chartData.some((day) => day.unspecified > 0);
 
   interface CustomTooltipProps {
     active?: boolean;
@@ -197,7 +203,7 @@ const SleepAnalyticsCharts = ({
           }}
         >
           <p className="font-semibold mb-2">
-            {formatDateInUserTimezone(label || '', dateFormat)}
+            {formatDateInUserTimezone(label || '', 'MMM dd, yyyy')}
           </p>
           <div className="space-y-1">
             {payload.map((entry, index: number) => {
@@ -366,6 +372,10 @@ const SleepAnalyticsCharts = ({
                       debounce={100}
                     >
                       <BarChart data={chartData} stackOffset="expand">
+                        <YearBoundaryLines
+                          points={dateAxisPoints(chartData.map((d) => d.date))}
+                          mode="point"
+                        />
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke={gridColor}
@@ -373,7 +383,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, dateFormat)
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -408,6 +418,18 @@ const SleepAnalyticsCharts = ({
                           name={t('sleepAnalyticsCharts.light', 'Light')}
                           isAnimationActive={false}
                         />
+                        {hasUnstagedSleep && (
+                          <Bar
+                            dataKey="unspecified"
+                            stackId="a"
+                            fill={SLEEP_STAGE_COLORS.asleep}
+                            name={t(
+                              'sleepAnalyticsCharts.asleep',
+                              'Asleep (unspecified)'
+                            )}
+                            isAnimationActive={false}
+                          />
+                        )}
                         <Bar
                           dataKey="awake"
                           stackId="a"
@@ -451,6 +473,10 @@ const SleepAnalyticsCharts = ({
                       debounce={100}
                     >
                       <LineChart data={chartData}>
+                        <YearBoundaryLines
+                          points={dateAxisPoints(chartData.map((d) => d.date))}
+                          mode="point"
+                        />
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke={gridColor}
@@ -458,7 +484,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, dateFormat)
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -483,7 +509,7 @@ const SleepAnalyticsCharts = ({
                           labelFormatter={(label) =>
                             formatDateInUserTimezone(
                               axisLabelText(label),
-                              dateFormat
+                              'MMM dd, yyyy'
                             )
                           }
                           formatter={(
@@ -559,6 +585,10 @@ const SleepAnalyticsCharts = ({
                       debounce={100}
                     >
                       <LineChart data={chartData}>
+                        <YearBoundaryLines
+                          points={dateAxisPoints(chartData.map((d) => d.date))}
+                          mode="point"
+                        />
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke={gridColor}
@@ -566,7 +596,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, dateFormat)
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -601,7 +631,7 @@ const SleepAnalyticsCharts = ({
                           labelFormatter={(label) =>
                             formatDateInUserTimezone(
                               axisLabelText(label),
-                              dateFormat
+                              'MMM dd, yyyy'
                             )
                           }
                           formatter={(
@@ -682,6 +712,10 @@ const SleepAnalyticsCharts = ({
                       debounce={100}
                     >
                       <LineChart data={chartData}>
+                        <YearBoundaryLines
+                          points={dateAxisPoints(chartData.map((d) => d.date))}
+                          mode="point"
+                        />
                         <CartesianGrid
                           strokeDasharray="3 3"
                           stroke={gridColor}
@@ -689,7 +723,7 @@ const SleepAnalyticsCharts = ({
                         <XAxis
                           dataKey="date"
                           tickFormatter={(tick) =>
-                            formatDateInUserTimezone(tick, dateFormat)
+                            formatDateInUserTimezone(tick, 'MMM dd')
                           }
                           stroke={tickColor}
                           tick={{ fill: tickColor }}
@@ -704,7 +738,7 @@ const SleepAnalyticsCharts = ({
                           labelFormatter={(label) =>
                             formatDateInUserTimezone(
                               axisLabelText(label),
-                              dateFormat
+                              'MMM dd, yyyy'
                             )
                           }
                           formatter={(
