@@ -189,6 +189,28 @@ describe('runCoachCheckins', () => {
     expect(chat.metadata.account_user_id).toBeUndefined();
   });
 
+  it('does not fire evening deficit rules during the 13:00 afternoon check-in', async () => {
+    // 2026-11-25 13:05 in Berlin (UTC+1) is 12:05 UTC.
+    const afternoonNow = new Date('2026-11-25T12:05:00Z');
+    mocks.repo.listCoaches.mockResolvedValue([
+      recoveryRow,
+      {
+        ...recoveryRow,
+        id: 'coach-2',
+        builtin_key: 'nutrition',
+        sort_order: 30,
+      },
+    ]);
+    mocks.getCoachSignals.mockResolvedValue({
+      hours_since_strength: 28,
+      protein_pct_of_goal: 19,
+    });
+    await runCoachCheckins(afternoonNow);
+    expect(mocks.repo.claimCheckin).toHaveBeenCalledOnce();
+    expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+    expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+  });
+
   it('stays quiet when nothing matches, and makes no AI call', async () => {
     mocks.getCoachSignals.mockResolvedValue({ protein_pct_of_goal: 95 });
     await runCoachCheckins(NOW);

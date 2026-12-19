@@ -11,6 +11,7 @@ import {
   instantToDay,
   isFeatureEnabledAnywhere,
   isPassiveEntry,
+  isPlannedEntryRow,
   localDateTimeToUtc,
   mergeBuiltinRules,
   slotPartOf,
@@ -492,6 +493,12 @@ async function runWorkoutScanForUser(
       isPassiveEntry({
         name: row.exercise_name,
         durationMinutes: row.duration_minutes,
+      }) ||
+      isPlannedEntryRow({
+        source: row.source ?? null,
+        edited: row.edited ?? false,
+        sets: row.sets ?? null,
+        session: row.session ?? null,
       })
     ) {
       continue;
