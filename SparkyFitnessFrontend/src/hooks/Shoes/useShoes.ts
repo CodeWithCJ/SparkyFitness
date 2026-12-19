@@ -34,6 +34,8 @@ export const useCreateShoeMutation = () => {
     mutationFn: (data: CreateShoeBody) => createShoe(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: shoeKeys.all });
+      // Linking a Garmin gear also links its runs, so refresh the diary.
+      queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     },
     meta: {
       successMessage: i18n.t('shoes.added', 'Shoe added.'),
@@ -49,6 +51,7 @@ export const useUpdateShoeMutation = () => {
       updateShoe(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: shoeKeys.all });
+      queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     },
     meta: {
       successMessage: i18n.t('shoes.updated', 'Shoe updated.'),
