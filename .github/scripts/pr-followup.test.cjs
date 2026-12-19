@@ -24,7 +24,7 @@ function makePr(overrides = {}) {
     created_at: ago(30),
     updated_at: ago(2),
     title: 'fix: something',
-    body: '## Description',
+    body: '## Description\n- [x] **[MANDATORY - ALL] Integrity & License**',
     user: { login: 'contributor', type: 'User' },
     author_association: 'CONTRIBUTOR',
     head: { sha: 'abc123', ref: 'fix/thing', repo: { full_name: 'contributor/repo' } },
@@ -576,6 +576,27 @@ test('an inactive PR with blockers is converted to draft after 24 hours', async 
   assert.deepEqual(result.results.errors, []);
 });
 
+test('a PR missing the mandatory license acknowledgment is not converted to draft', async () => {
+  const pr = makePr({
+    updated_at: ago(26),
+    body: '## Description\nNo checkbox here.',
+  });
+  const validation = validationComment(
+    ['**[MANDATORY]** Check the "Integrity & License" checkbox.'],
+    { updated_at: ago(25), created_at: ago(30) },
+  );
+  const result = await run({
+    pulls: [pr],
+    comments: { 42: [validation] },
+    commitDates: { abc123: ago(26) },
+    threads: [thread()],
+  });
+  assert.equal(result.calls.drafts.length, 0);
+  assert.deepEqual(result.results.drafted, []);
+  assert.equal(result.calls.comments.length, 1);
+  assert.match(result.calls.comments[0].body, /@contributor this PR has had no activity/);
+});
+
 test('a PR that changed just before draft conversion is skipped', async () => {
   const pr = makePr({ updated_at: ago(26) });
   const validation = validationComment(
@@ -1026,6 +1047,20 @@ test('a failed draft notice is reported without stopping other PRs', async () =>
   assert.equal(result.calls.comments.length, 0);
   assert.equal(result.results.errors.length, 2);
   assert.equal(result.failures.length, 1);
+});
+
+test('path-filtered CI workflows restart on ready_for_review', () => {
+  for (const file of [
+    'docs-test.yml',
+    'home-assistant.yml',
+    'helm-tests.yml',
+    'pr-validation-tests.yml',
+  ]) {
+    const config = load(
+      readFileSync(resolve(__dirname, '../workflows', file), 'utf8'),
+    );
+    assert.ok(config.on.pull_request.types.includes('ready_for_review'), file);
+  }
 });
 
 test('the follow-up workflow runs every 15 minutes with pinned actions and dry-run dispatch', () => {

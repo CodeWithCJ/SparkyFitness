@@ -87,6 +87,9 @@ test('the command workflow listens to open PR comments from people only', () => 
     job.if,
     /github\.event\.comment\.user\.login == github\.repository_owner/,
   );
+  assert.equal(workflow.concurrency, undefined);
+  assert.equal(job.concurrency.group, 'pr-commands-${{ github.event.issue.number }}');
+  assert.equal(job.concurrency['cancel-in-progress'], false);
   assert.equal(workflow.permissions.contents, 'read');
   assert.equal(workflow.permissions['pull-requests'], 'write');
   assert.equal(workflow.permissions.issues, 'write');
@@ -105,10 +108,16 @@ async function runCommand(overrides = {}) {
   const comments = [];
   const reactions = [];
   const warnings = [];
+  const failures = [];
+  let attempts = 0;
   const github = {
     rest: {
       issues: {
         createComment: async (params) => {
+          const index = attempts++;
+          if (overrides.commentErrorIndex === index) {
+            throw new Error('comment denied');
+          }
           comments.push(params);
           return {};
         },
@@ -140,6 +149,7 @@ async function runCommand(overrides = {}) {
   const core = {
     info() {},
     warning: (message) => warnings.push(message),
+    setFailed: (message) => failures.push(message),
   };
   const fakeProcess = { env: { GITHUB_WORKSPACE: resolve(__dirname, '../..') } };
   const run = new AsyncFunction(
@@ -151,7 +161,7 @@ async function runCommand(overrides = {}) {
     getCommandScript(),
   );
   await run(github, context, core, require, fakeProcess);
-  return { comments, reactions, warnings };
+  return { comments, reactions, warnings, failures };
 }
 
 test('/bot workflow script posts all commands and adds a +1 reaction', async () => {
@@ -200,4 +210,18 @@ test('the workflow script still posts commands when the reaction fails', async (
   assert.equal(result.reactions.length, 0);
   assert.equal(result.warnings.length, 1);
   assert.match(result.warnings[0], /reaction denied/);
+  assert.deepEqual(result.failures, []);
+});
+
+test('the workflow script continues after one bot command fails and reports what is missing', async () => {
+  const result = await runCommand({ body: '/bot', commentErrorIndex: 1 });
+  assert.deepEqual(
+    result.comments.map((c) => c.body),
+    ['@coderabbitai resume', '@strix'],
+  );
+  assert.equal(result.reactions.length, 1);
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], /Could not post "@coderabbitai review"/);
+  assert.equal(result.failures.length, 1);
+  assert.match(result.failures[0], /missing: @coderabbitai review/);
 });

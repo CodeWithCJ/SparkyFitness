@@ -794,42 +794,52 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
           continue;
         }
 
-        if (dryRun) {
+        // The license enforcer owns PRs that still miss the mandatory Integrity &
+        // License acknowledgment. Drafting them pauses its countdown and can hand
+        // them to the draft closer before that window ends.
+        const licenseMissing =
+          !policy.isChecked ||
+          !policy.isChecked(current.body || '', policy.LICENSE_ITEM);
+        if (licenseMissing) {
+          core.info(
+            `PR #${pr.number}: missing the mandatory Integrity & License checkbox; skipping draft conversion.`,
+          );
+        } else if (dryRun) {
           results.drafted.push(`#${pr.number} (dry run)`);
           core.info(`[dry run] Would convert PR #${pr.number} to draft.`);
           continue;
-        }
+        } else {
+          const freshDetails = {
+            ...details,
+            key: stateKey(current, fresh.validationComment),
+            requiredActions: fresh.requiredActions,
+            failedRuns: fresh.failedRuns,
+            threads: fresh.openThreads,
+            validationUrl: fresh.validationComment?.html_url || '',
+          };
 
-        const freshDetails = {
-          ...details,
-          key: stateKey(current, fresh.validationComment),
-          requiredActions: fresh.requiredActions,
-          failedRuns: fresh.failedRuns,
-          threads: fresh.openThreads,
-          validationUrl: fresh.validationComment?.html_url || '',
-        };
-
-        await github.graphql(CONVERT_TO_DRAFT_MUTATION, {
-          pullRequestId: current.node_id,
-        });
-
-        try {
-          await github.rest.issues.createComment({
-            owner,
-            repo,
-            issue_number: pr.number,
-            body: formatDraftNotice(freshDetails),
+          await github.graphql(CONVERT_TO_DRAFT_MUTATION, {
+            pullRequestId: current.node_id,
           });
-        } catch (error) {
-          results.errors.push(`#${pr.number} draft notice: ${error.message}`);
-          core.warning(
-            `PR #${pr.number}: converted to draft but the notice could not be posted: ${error.message}`,
-          );
-        }
 
-        results.drafted.push(`#${pr.number}`);
-        core.info(`Converted PR #${pr.number} to draft.`);
-        continue;
+          try {
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr.number,
+              body: formatDraftNotice(freshDetails),
+            });
+          } catch (error) {
+            results.errors.push(`#${pr.number} draft notice: ${error.message}`);
+            core.warning(
+              `PR #${pr.number}: converted to draft but the notice could not be posted: ${error.message}`,
+            );
+          }
+
+          results.drafted.push(`#${pr.number}`);
+          core.info(`Converted PR #${pr.number} to draft.`);
+          continue;
+        }
       }
 
       if (hasReminder(comments, key)) {

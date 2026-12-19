@@ -3,6 +3,7 @@ name: PR Validation Tests
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "package.json"
       - "pnpm-lock.yaml"

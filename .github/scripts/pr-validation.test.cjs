@@ -55,7 +55,15 @@ async function run(options = {}) {
   };
   const github = {
     rest: {
-      pulls: { listFiles: 'listFiles', update: write('updatePR') },
+      pulls: {
+        listFiles: 'listFiles',
+        get: async () => ({
+          data: {
+            body: 'latestBody' in options ? options.latestBody : options.body ?? body,
+          },
+        }),
+        update: write('updatePR'),
+      },
       issues: {
         addLabels: write('addLabels'),
         removeLabel: write('removeLabel'),
@@ -190,6 +198,15 @@ test('PRs update the existing validation comment when checks fail', async () => 
   assert.equal(comment.comment_id, 99);
   assert.match(comment.body, /no images or videos/);
   assert.ok(!result.writes.some((w) => w.name === 'createComment'));
+});
+
+test('a description edited during validation is not overwritten by the restore write', async () => {
+  const result = await run({
+    body: '## Description\nFix the backend import.',
+    latestBody:
+      '## Description\nFix the backend import.\n\n![after](https://example.com/a.png)',
+  });
+  assert.ok(!result.writes.some((w) => w.name === 'updatePR'));
 });
 
 test('a PR touching two SQL migrations fails with a clear message', async () => {

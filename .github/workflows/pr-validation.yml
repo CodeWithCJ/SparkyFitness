@@ -267,14 +267,33 @@ jobs:
                 ].join(', ')}._`,
               ].join('\n');
 
-              await github.rest.pulls.update({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                pull_number: pr.number,
-                body: `${body.trimEnd()}\n\n${restored}\n`,
-              });
+              // The event payload is a snapshot. If the author edited the description
+              // while this run was in flight, skip the write; that edit triggers a
+              // fresh validation run that restores with the current text.
+              let latestBody;
+              try {
+                const { data: latest } = await github.rest.pulls.get({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                });
+                latestBody = latest?.body ?? '';
+              } catch (error) {
+                core.warning(`Could not re-read the PR description before restoring checklist items: ${error.message}`);
+              }
 
-              core.notice(`Restored ${restoredItems.length + (typeMissing ? 1 : 0) + (aiMissing ? 1 : 0)} missing checklist item(s) to the PR description.`);
+              if (latestBody === undefined || latestBody !== body) {
+                core.info('PR description changed while validating; skipping checklist restore.');
+              } else {
+                await github.rest.pulls.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                  body: `${body.trimEnd()}\n\n${restored}\n`,
+                });
+
+                core.notice(`Restored ${restoredItems.length + (typeMissing ? 1 : 0) + (aiMissing ? 1 : 0)} missing checklist item(s) to the PR description.`);
+              }
             }
 
             // ---- Validation ----

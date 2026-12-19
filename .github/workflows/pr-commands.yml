@@ -11,13 +11,14 @@ permissions:
   pull-requests: write
   issues: write
 
-concurrency:
-  group: pr-commands-${{ github.event.issue.number }}
-  cancel-in-progress: false
-
 jobs:
   command:
     name: Handle /bot command
+    # Job-level concurrency: a skipped non-maintainer job never joins the queue,
+    # so it cannot replace a pending maintainer run.
+    concurrency:
+      group: pr-commands-${{ github.event.issue.number }}
+      cancel-in-progress: false
     # The job starts only for maintainer comments, so other commenters cannot
     # occupy the per-PR queue or replace a pending maintainer run. isMaintainer()
     # in the script checks the same rule again before posting anything.
@@ -54,24 +55,39 @@ jobs:
             if (!command) return;
 
             const issueNumber = context.payload.issue.number;
+            const failed = [];
+            let posted = 0;
             for (const body of commands.commandComments(command)) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issueNumber,
-                body,
-              });
+              try {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issueNumber,
+                  body,
+                });
+                posted += 1;
+              } catch (error) {
+                failed.push(body);
+                core.warning(`Could not post "${body}" on PR #${issueNumber}: ${error.message}`);
+              }
+            }
+            if (failed.length > 0) {
+              core.setFailed(
+                `Posted ${posted} of ${posted + failed.length} bot commands on PR #${issueNumber}; missing: ${failed.join(', ')}`,
+              );
             }
 
-            try {
-              await github.rest.reactions.createForIssueComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: comment.id,
-                content: '+1',
-              });
-            } catch (error) {
-              core.warning(`Could not react to the command comment: ${error.message}`);
+            if (posted > 0) {
+              try {
+                await github.rest.reactions.createForIssueComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: comment.id,
+                  content: '+1',
+                });
+              } catch (error) {
+                core.warning(`Could not react to the command comment: ${error.message}`);
+              }
             }
 
-            core.info(`Posted ${command} bot commands on PR #${issueNumber}.`);
+            core.info(`Posted ${posted} bot command(s) for ${command} on PR #${issueNumber}.`);
