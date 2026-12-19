@@ -10,6 +10,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /**
  * The bar and plates a person owns, as sent by the phone on a barbell exercise
@@ -45,6 +46,53 @@ object WeightRounding {
     return round(value * factor) / factor
   }
 }
+
+/** The numbers a wheel offers: [min] to [max] in steps of [step]. */
+data class WheelRange(val min: Double, val max: Double, val step: Double) {
+  val count: Int = Math.round((max - min) / step).toInt() + 1
+
+  fun valueAt(index: Int): Double = round((min + index * step) * 1_000_000.0) / 1_000_000.0
+
+  /** The option nearest [value], clamped into the range. */
+  fun indexOf(value: Double): Int = Math.round((value - min) / step).toInt().coerceIn(0, count - 1)
+}
+
+/**
+ * A wheel's result: [initialValue] itself until the wheel is turned, even between steps (47.63
+ * opens on 47.5), then the option shown.
+ */
+class WheelPick(private val range: WheelRange, private val initialValue: Double) {
+  val initialIndex: Int = range.indexOf(initialValue)
+  private var turned = false
+
+  fun onSelected(index: Int) {
+    if (index != initialIndex) turned = true
+  }
+
+  fun value(selectedIndex: Int): Double =
+    if (turned || selectedIndex != initialIndex) range.valueAt(selectedIndex) else initialValue
+}
+
+/**
+ * The wheel for a set's `weight`, `reps` or `distance` in the display unit, with the Apple Watch
+ * crown's steps and limits (`WorkoutView.swift`). Assisted bodyweight goes below zero.
+ */
+fun setValueWheel(field: String, lbs: Boolean, bodyweight: Boolean): WheelRange = when (field) {
+  "weight" -> {
+    val cap = if (lbs) 1500.0 else 700.0
+    WheelRange(if (bodyweight) -cap else 0.0, cap, 0.5)
+  }
+  "distance" -> WheelRange(0.0, 5000.0, 5.0)
+  else -> WheelRange(0.0, 200.0, 1.0)
+}
+
+/** Whether the keypad keeps a typed 0: a carry distance, or a bodyweight set's weight (body weight alone). */
+fun setValueAllowsZero(field: String, bodyweight: Boolean): Boolean =
+  field == "distance" || (field == "weight" && bodyweight)
+
+/** A set's weight to 0.01 of the display unit: below zero only as a bodyweight set's assistance. */
+fun clampSetWeight(value: Double, bodyweight: Boolean): Double =
+  ((if (bodyweight) value else max(0.0, value)) * 100.0).roundToInt() / 100.0
 
 /**
  * Bounded-knapsack plate calculator matching `WatchPlates.swift` and

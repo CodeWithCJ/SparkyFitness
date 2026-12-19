@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
   type WatchBodyFatPoint,
@@ -656,6 +656,7 @@ export function useWatchCheckInBridge(
   const watchSetInputStyle = useAppPreferencesStore(
     (s) => s.watchSetInputStyle
   );
+  const wearSetInputStyle = useAppPreferencesStore((s) => s.wearSetInputStyle);
   const focusHoldAtZero = useAppPreferencesStore((s) => s.focusHoldAtZero);
   const { t } = useTranslation();
   // Units for the custom nutrients the Goals page may list. Rides the same
@@ -1543,7 +1544,8 @@ export function useWatchCheckInBridge(
         ...(watchHiddenPages !== undefined && watchFeaturesOff !== undefined
           ? { hiddenPages: watchHiddenPages, offFeatures: watchFeaturesOff }
           : {}),
-        setInputStyle: watchSetInputStyle,
+        setInputStyle:
+          Platform.OS === 'android' ? wearSetInputStyle : watchSetInputStyle,
         holdAtZero: focusHoldAtZero,
         ...figures,
       };
@@ -1630,6 +1632,7 @@ export function useWatchCheckInBridge(
     watchHiddenPages,
     watchFeaturesOff,
     watchSetInputStyle,
+    wearSetInputStyle,
     focusHoldAtZero,
     summaryDate,
     figuresForSummaryDate,
