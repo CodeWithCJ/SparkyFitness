@@ -754,7 +754,10 @@ async function queryExerciseActivities(
         EXISTS (
           SELECT 1 FROM public.exercise_entry_gps_points g
           WHERE g.exercise_entry_id = exercise_entries.id
-            AND jsonb_array_length(g.points) > 0
+            -- An indoor track stores readings without lat/lon (see
+            -- keepTrackPoints); a track is all one kind, so its first point
+            -- says whether there is a route.
+            AND (g.points -> 0) ? 'lat'
         ) as has_gps_track
       FROM public.exercise_entries
       WHERE ${whereSql}

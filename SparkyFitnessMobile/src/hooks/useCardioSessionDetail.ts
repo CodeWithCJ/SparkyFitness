@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   addDays,
   buildWorkoutHeartRateSeries,
+  pointsWithCoordinates,
   type ExerciseEntryLaps,
 } from '@workspace/shared';
 import {
@@ -67,6 +68,12 @@ export function useCardioSessionDetail(
     () => gpsQuery.data?.points ?? [],
     [gpsQuery.data]
   );
+  // An indoor workout's track carries readings (heart rate, pace, cadence)
+  // but no GPS fixes: it draws no map and measures no route.
+  const route = useMemo(
+    () => pointsWithCoordinates(trackpoints),
+    [trackpoints]
+  );
   const trackHeartRate = useMemo(
     () => gpsHeartRateSeries(trackpoints),
     [trackpoints]
@@ -111,9 +118,7 @@ export function useCardioSessionDetail(
   );
 
   return {
-    route: trackpoints,
-    // Every stored reading, with or without a GPS fix: an indoor workout's
-    // track has heart rate, pace, cadence and power but no route.
+    route,
     track: trackpoints,
     distanceSeries: distanceQuery.data ?? null,
     heartRate,

@@ -25,16 +25,20 @@ export function buildGpx(options: {
   description?: string;
   points: readonly GpsTrackPoint[];
 }): string {
+  // An indoor track has readings but no fixes; it exports no trackpoints.
   const points = options.points
-    .map((point) => ({ point, at: Date.parse(point.t) }))
-    .filter(
-      ({ point, at }) =>
-        Number.isFinite(at) &&
-        Number.isFinite(point.lat) &&
-        Number.isFinite(point.lon) &&
-        Math.abs(point.lat) <= 90 &&
-        Math.abs(point.lon) <= 180
+    .flatMap((point) =>
+      typeof point.lat === 'number' &&
+      typeof point.lon === 'number' &&
+      Number.isFinite(point.lat) &&
+      Number.isFinite(point.lon) &&
+      Math.abs(point.lat) <= 90 &&
+      Math.abs(point.lon) <= 180
+        ? [{ point: { ...point, lat: point.lat, lon: point.lon } }]
+        : []
     )
+    .map(({ point }) => ({ point, at: Date.parse(point.t) }))
+    .filter(({ at }) => Number.isFinite(at))
     .sort((a, b) => a.at - b.at);
 
   const lines: string[] = [];
