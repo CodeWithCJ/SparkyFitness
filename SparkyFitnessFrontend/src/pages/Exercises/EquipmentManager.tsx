@@ -406,6 +406,7 @@ const EquipmentManager: React.FC = () => {
           onSubmit={handleSubmit}
           isSaving={createShoe.isPending || updateShoe.isPending}
           garminGear={garminGear}
+          canLinkGarmin={!isActingOnBehalf}
         />
         <BikeEquipment />
 

@@ -38,6 +38,8 @@ interface ShoeFormDialogProps {
   isSaving: boolean;
   /** Gear on the linked Garmin account; the picker shows only when there is some. */
   garminGear?: GarminGearListResponse;
+  /** False while someone acts on the owner's behalf: the Garmin link is the owner's alone. */
+  canLinkGarmin?: boolean;
 }
 
 const NO_GEAR = 'none';
@@ -57,6 +59,7 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
   onSubmit,
   isSaving,
   garminGear,
+  canLinkGarmin = true,
 }) => {
   const { t } = useTranslation();
   const { distanceUnit, convertDistance } = usePreferences();
@@ -75,6 +78,9 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
   const [retirementDistance, setRetirementDistance] = useState('');
   const [isDefault, setIsDefault] = useState(false);
   const [gearId, setGearId] = useState(NO_GEAR);
+  const showGearPicker =
+    canLinkGarmin &&
+    ((garminGear && garminGear.length > 0) || gearId !== NO_GEAR);
 
   useOnChange([open, shoe], () => {
     if (!open) return;
@@ -249,7 +255,7 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
               />
             </div>
           </div>
-          {((garminGear && garminGear.length > 0) || gearId !== NO_GEAR) && (
+          {showGearPicker && (
             <div className="space-y-2">
               <Label htmlFor="shoe-garmin-gear">
                 {t('shoes.garminGear', 'Garmin gear')}

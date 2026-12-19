@@ -263,6 +263,12 @@ async def get_gear(request_data: GearRequest):
             gear.extend(page or [])
             if not page or len(page) < GEAR_PAGE_SIZE:
                 break
+        else:
+            # Every page up to the cap was full: there may be more gear.
+            raise HTTPException(
+                status_code=502,
+                detail=f"Garmin gear list exceeds {GEAR_MAX_PAGES * GEAR_PAGE_SIZE} items.",
+            )
         return {
             "status": "success",
             "gear": gear,
