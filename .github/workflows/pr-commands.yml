@@ -1,0 +1,74 @@
+name: PR Bot Commands
+
+# Maintainers ask the review bots for a fresh review without hunting for the right
+# mentions. The rules and bot handles live on the default branch, never the PR head.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: pr-commands-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  command:
+    name: Handle /bot command
+    # The job only starts for a maintainer-looking command; isMaintainer() in the
+    # script owns the exact authorization rule so it lives in one place.
+    if: >-
+      github.event.issue.pull_request != null &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.user.type != 'Bot' &&
+      !endsWith(github.event.comment.user.login, '[bot]') &&
+      contains(github.event.comment.body, '/bot')
+    runs-on: ubuntu-latest
+    steps:
+      # Command rules come from the default branch, never the PR head.
+      - name: Check out command rules
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Post bot commands
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const commands = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-commands.cjs`);
+            const comment = context.payload.comment;
+
+            if (!commands.isMaintainer(comment, context.repo.owner)) {
+              core.info(`Ignoring comment from @${comment.user.login} (${comment.author_association}); maintainers only.`);
+              return;
+            }
+
+            const command = commands.parseCommand(comment.body);
+            if (!command) return;
+
+            const issueNumber = context.payload.issue.number;
+            for (const body of commands.commandComments(command)) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                body,
+              });
+            }
+
+            try {
+              await github.rest.reactions.createForIssueComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: comment.id,
+                content: '+1',
+              });
+            } catch (error) {
+              core.warning(`Could not react to the command comment: ${error.message}`);
+            }
+
+            core.info(`Posted ${command} bot commands on PR #${issueNumber}.`);

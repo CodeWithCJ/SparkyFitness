@@ -6,7 +6,7 @@
 > - Translations: only edit the English (`en`) files. Other languages are synced automatically and CI will reject changes to them.
 > - Backend: new files use TypeScript, new endpoints have Zod schemas and tests, and new user-specific tables get an entry in `rls_policies.sql`. Reviewers check these; CI does not.
 >
-> PRs that include tests and clear validation proof (screenshots or a screen recording) are highly preferred.
+> Validation proof (a screenshot or screen recording) is required for changes that affect web, mobile, server, MCP or chatbot behavior. Test output does not count; CI runs the tests.
 >
 > Note: Descriptions must be edited for conciseness. Do not paste raw generated summaries.
 >
@@ -49,9 +49,10 @@ Linked Issue: Closes #
 
 - [ ] **[MANDATORY for new feature] Alignment**: I have raised a GitHub issue and it was reviewed/approved by maintainers or it was approved on Discord.
 
-**UI changes (components, screens, pages):**
+**Changes to web, mobile, server, shared, MCP or chatbot behavior (tick exactly one; ticking both fails PR Checks):**
 
-- [ ] **[MANDATORY for UI changes] Validation proof**: I have attached screenshots or a screen recording showing the change working. This saves maintainers from re-testing by hand.
+- [ ] **[MANDATORY] Validation proof**: I have attached a screenshot or screen recording showing the change working. Test output does not count; CI runs the tests.
+- [ ] **[ONLY if no proof] No user-visible change**: This change has no visible effect (refactor, tests, dependency bump, invisible migration). Reason:
 
 **Mobile changes (`SparkyFitnessMobile/`):**
 
@@ -68,14 +69,9 @@ Pick **one**. This helps maintainers choose how closely to review.
 
 ## Validation Proof
 
-Attach screenshots or a screen recording of the change working (before/after for UI changes). Backend-only changes can paste test or request output instead.
+Attach screenshots or a screen recording of the change working. Required for changes to web, mobile, server, MCP or chatbot behavior. Test or CI output does not count. If the change has no visible effect, tick **No user-visible change** above and give a reason.
 
-<details>
-<summary>Click to expand</summary>
-
-Drag and drop your screenshots or recording here.
-
-</details>
+**Drag and drop your screenshots or recording here.** They show inline.
 
 ## Notes for Reviewers
 

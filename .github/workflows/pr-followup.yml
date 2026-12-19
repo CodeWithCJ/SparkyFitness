@@ -1,0 +1,56 @@
+name: PR Follow-up
+
+# Scheduled sweep for open, ready PRs from external contributors. A PR with open
+# blockers gets one reminder after 1 hour of inactivity. If the blockers are still
+# there after 24 hours of inactivity, the PR is converted to draft with a comment
+# explaining how to resubmit. Each sweep also maintains a "PR Readiness" commit
+# status on the PR head: failure for open blockers, pending while CI is running,
+# and success when ready for review, so it clears after threads are resolved. Rules
+# live in .github/scripts/pr-followup.cjs; manual dispatch from another branch is
+# skipped and the PR head is never checked out.
+on:
+  schedule:
+    - cron: '*/15 * * * *' # every 15 minutes
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Report what would happen without posting comments, updating statuses or converting PRs'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+  issues: write
+  statuses: write
+
+concurrency:
+  group: pr-followup
+  cancel-in-progress: false
+
+jobs:
+  followup:
+    name: Remind authors and draft inactive PRs
+    if: >-
+      github.repository == 'CodeWithCJ/SparkyFitness' &&
+      github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out follow-up rules
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Sweep open PRs
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const policy = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-policy.cjs`);
+            const followup = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-followup.cjs`);
+            const inputs = context.payload.inputs || {};
+            const dryRun = inputs.dry_run === true || String(inputs.dry_run) === 'true';
+            await followup.runFollowup({ github, context, core, policy, dryRun });
