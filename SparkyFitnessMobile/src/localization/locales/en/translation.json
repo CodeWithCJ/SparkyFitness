@@ -9890,16 +9890,48 @@
       "meals": "Meal calorie distribution",
       "presets": "Goal presets",
       "weekly": "Weekly plans",
-      "goalWeight": "Goal weight"
+      "goalWeight": "Goal weight",
+      "bodyFat": "Body fat goal"
     },
     "goalWeight": {
       "description": "Your target weight. Weight charts use it to show your progress.",
       "placeholder": "Goal weight ({{unit}})",
       "invalid": "Enter a weight above zero.",
-      "save": "Save goal weight",
       "clear": "Clear",
-      "saved": "Goal weight saved.",
-      "saveFailed": "Failed to save goal weight."
+      "dateLabel": "Target date (optional)",
+      "pickDate": "Pick a date",
+      "removeDate": "Remove date",
+      "dateHint": "Pick a day to see the weekly pace it needs. Your calorie goal only changes if you choose to use that pace.",
+      "saveHint": "Changes are saved with Save at the top.",
+      "dateNeedsWeight": "Enter a goal weight to go with the target date."
+    },
+    "goalWeightPlan": {
+      "reached": "You have reached {{goal}}.",
+      "datePassed": "Your target date ({{date}}) has passed. Pick a new date to see the pace it needs.",
+      "requiredLoss": "To reach {{goal}} by {{date}}: lose {{pace}} {{unit}} a week (about {{energy}} a day under maintenance).",
+      "requiredGain": "To reach {{goal}} by {{date}}: gain {{pace}} {{unit}} a week (about {{energy}} a day over maintenance).",
+      "setting": "Your {{mode}} setting: about {{pace}} {{unit}} a week, reaching {{goal}} around {{date}}.",
+      "settingNoReach": "Your {{mode}} setting does not move you toward this goal.",
+      "settingTooSlow": "Your {{mode}} setting moves toward this goal, but too slowly to reach it within two years.",
+      "noSetting": "Once there is a maintenance estimate and a calorie goal, this compares them with your date.",
+      "onCourse": "Your calorie goal is on course for this date.",
+      "onPath": "You are on the planned path.",
+      "ahead_one": "{{count}} day ahead of the planned path.",
+      "ahead_other": "{{count}} days ahead of the planned path.",
+      "behind_one": "{{count}} day behind the planned path.",
+      "behind_other": "{{count}} days behind the planned path.",
+      "wrongDirectionLoss": "Your calorie goal is not set to lose weight; this goal needs a loss.",
+      "wrongDirectionGain": "Your calorie goal is not set to gain weight; this goal needs a gain.",
+      "paceYellow": "This date needs {{percent}}% of your body weight a week, which is on the fast side.",
+      "paceRed": "This date needs {{percent}}% of your body weight a week, which is very fast. A later date is easier to keep up.",
+      "belowFloor": "This pace would put calories under the safe minimum.",
+      "belowFloorEarliest": "This pace would put calories under the safe minimum. The earliest date reachable above it is about {{date}}.",
+      "useLossPace": "Use lose {{pace}} {{unit}} a week",
+      "useGainPace": "Use gain {{pace}} {{unit}} a week",
+      "useHighCut": "Use {{mode}}",
+      "switchToMaintain": "Switch calorie goal to {{mode}}",
+      "belowFloorOff": "This pace would put calories under the standard safe minimum. Your safety floor is off, so nothing will hold it back.",
+      "useFastestAllowed": "Use the fastest allowed: lose {{pace}} {{unit}} a week"
     },
     "meals": {
       "mustBe100": "Meal percentages must total 100%.",
@@ -10030,6 +10062,13 @@
     "cyclingNoteTodayWithUnit": "Calorie cycling is on, so the calories below are your base target and each day is higher or lower. Today it is {{calories}} {{unit}}.",
     "cyclingPausedWeeklyPlan": "Calorie cycling is paused today by an active weekly goal plan. The calories below set today’s plan target directly.",
     "adjustedGoalFailed": "Could not load today’s adjusted goal target.",
+    "bodyFat": {
+      "description": "Your target body fat percentage, for body recomposition. The Body fat chart in Reports draws it as a goal line, projects when you will reach it and estimates the weight it means at your current lean mass.",
+      "methodNote": "Body fat readings vary a lot between methods (smart scales, calipers, tape formulas, DEXA) and even day to day on the same scale. Compare readings from one method, taken the same way.",
+      "placeholder": "Body fat goal (%)",
+      "invalid": "Enter a body fat goal from {{min}}% to {{max}}%.",
+      "clearHint": "Leave it empty and save to remove the goal."
+    },
     "macroCalorieMismatch": "Calories do not match macros (~{{expected}} {{unit}})."
   },
   "reports": {
@@ -10372,7 +10411,13 @@
     "insightWaistDown": "Your waist is down {{amount}}.",
     "insightWaistUp": "Your waist is up {{amount}}.",
     "insightToGoal": "You are {{amount}} from your goal weight.",
-    "insightSteps": "You averaged {{steps}} steps on the days you recorded them."
+    "insightSteps": "You averaged {{steps}} steps on the days you recorded them.",
+    "bodyFatGoal": "Body fat goal",
+    "bodyFatToGoal": "{{amount}} points to go",
+    "impliedGoalWeight": "Goal weight at this lean mass",
+    "impliedGoalWeightHint": "An estimate: your latest weight and body fat, with lean mass kept the same. Body fat readings vary by method.",
+    "bodyFatChartTitle": "Body fat",
+    "bodyFatChartEmpty": "No body fat readings for this period"
   },
   "substancesReport": {
     "title": "Caffeine and alcohol",
