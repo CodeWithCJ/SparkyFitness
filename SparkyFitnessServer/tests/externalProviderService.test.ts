@@ -922,6 +922,77 @@ describe('updateExternalDataProvider - mutual exclusion + invalidation', () => {
   });
 });
 
+describe('Garmin Personal API rows on the generic provider form', () => {
+  const GARMIN_ROW = 'prov-garmin-1';
+
+  beforeEach(() => {
+    vi.mocked(
+      externalProviderRepository.checkExternalDataProviderOwnership
+    ).mockResolvedValue(true);
+    vi.mocked(
+      externalProviderRepository.updateExternalDataProvider
+    ).mockResolvedValue({ id: GARMIN_ROW } as never);
+  });
+
+  const storedAs = (provider_type: string) =>
+    vi
+      .mocked(externalProviderRepository.getExternalDataProviderById)
+      .mockResolvedValue({
+        id: GARMIN_ROW,
+        provider_type,
+        is_public: false,
+      } as never);
+
+  it('cannot create one, since the key would be saved unchecked', async () => {
+    const promise = externalProviderService.createExternalDataProvider(OWNER, {
+      provider_name: 'garmin',
+      provider_type: 'garmin_personal',
+      app_key: 'unchecked-key',
+    } as never);
+    await expect(promise).rejects.toThrow(/Personal API key/);
+    await expect(promise).rejects.toMatchObject({ statusCode: 400 });
+    expect(
+      externalProviderRepository.createExternalDataProvider
+    ).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['garmin', 'garmin_personal'],
+    ['garmin_personal', 'garmin'],
+  ])('cannot switch a %s row to %s', async (from, to) => {
+    storedAs(from);
+    await expect(
+      externalProviderService.updateExternalDataProvider(OWNER, GARMIN_ROW, {
+        provider_type: to,
+      })
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(
+      externalProviderRepository.updateExternalDataProvider
+    ).not.toHaveBeenCalled();
+  });
+
+  it('cannot replace the key of a key row', async () => {
+    storedAs('garmin_personal');
+    await expect(
+      externalProviderService.updateExternalDataProvider(OWNER, GARMIN_ROW, {
+        app_key: 'unchecked-key',
+      })
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('still takes other edits to a key row', async () => {
+    storedAs('garmin_personal');
+    await externalProviderService.updateExternalDataProvider(
+      OWNER,
+      GARMIN_ROW,
+      { provider_type: 'garmin_personal', sync_frequency: 'daily' }
+    );
+    expect(
+      externalProviderRepository.updateExternalDataProvider
+    ).toHaveBeenCalled();
+  });
+});
+
 describe('deleteExternalDataProvider', () => {
   it('invalidates the OFF session cache after deletion', async () => {
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message

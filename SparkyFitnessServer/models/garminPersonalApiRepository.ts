@@ -1,0 +1,213 @@
+import { getClient } from '../db/poolManager.js';
+import { encrypt, decrypt, ENCRYPTION_KEY } from '../security/encryption.js';
+import { GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
+
+/**
+ * The person's Garmin connection, whichever way it was made. Both kinds are
+ * the one row named 'garmin' (unique per user), so connecting one way
+ * replaces the other.
+ */
+export interface GarminConnection {
+  providerType: string;
+  /** garminconnect's tokens, for a sign-in connection. */
+  garthDump: string | null;
+  /** The Personal API key, for a key connection. */
+  apiKey: string | null;
+  /** The 24-hour token Garmin traded the key for. */
+  accessToken: string | null;
+  tokenExpiresAt: Date | null;
+}
+
+export interface PersonalApiToken {
+  accessToken: string;
+  expiresAt: Date;
+}
+
+interface EncryptedColumn {
+  encrypted: string | null;
+  iv: string | null;
+  tag: string | null;
+}
+
+async function decryptColumn(column: EncryptedColumn): Promise<string | null> {
+  if (!column.encrypted || !column.iv || !column.tag) return null;
+  return decrypt(column.encrypted, column.iv, column.tag, ENCRYPTION_KEY);
+}
+
+const CONNECTION_COLUMNS = `provider_type, token_expires_at,
+  encrypted_garth_dump, garth_dump_iv, garth_dump_tag,
+  encrypted_app_key, app_key_iv, app_key_tag,
+  encrypted_access_token, access_token_iv, access_token_tag`;
+
+interface ConnectionRow {
+  provider_type: string;
+  token_expires_at: Date | null;
+  encrypted_garth_dump: string | null;
+  garth_dump_iv: string | null;
+  garth_dump_tag: string | null;
+  encrypted_app_key: string | null;
+  app_key_iv: string | null;
+  app_key_tag: string | null;
+  encrypted_access_token: string | null;
+  access_token_iv: string | null;
+  access_token_tag: string | null;
+}
+
+async function toConnection(row: ConnectionRow): Promise<GarminConnection> {
+  return {
+    providerType: row.provider_type,
+    tokenExpiresAt: row.token_expires_at,
+    garthDump: await decryptColumn({
+      encrypted: row.encrypted_garth_dump,
+      iv: row.garth_dump_iv,
+      tag: row.garth_dump_tag,
+    }),
+    apiKey: await decryptColumn({
+      encrypted: row.encrypted_app_key,
+      iv: row.app_key_iv,
+      tag: row.app_key_tag,
+    }),
+    accessToken: await decryptColumn({
+      encrypted: row.encrypted_access_token,
+      iv: row.access_token_iv,
+      tag: row.access_token_tag,
+    }),
+  };
+}
+
+/** The person's own active Garmin connection, or null. */
+export async function getGarminConnection(
+  userId: string
+): Promise<GarminConnection | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT ${CONNECTION_COLUMNS}
+       FROM external_data_providers
+       WHERE user_id = $1 AND provider_name = 'garmin' AND is_active = TRUE`,
+      [userId]
+    );
+    const rows = result.rows as ConnectionRow[];
+    return rows[0] ? toConnection(rows[0]) : null;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Hands the Personal API connection to `exchange` with the row locked, and
+ * stores the token it returns. Overlapping syncs then wait for one exchange
+ * and reuse its token instead of each trading the key again. `exchange`
+ * receives the stored connection and returns null to keep the stored token.
+ */
+export async function refreshPersonalApiToken(
+  userId: string,
+  exchange: (connection: GarminConnection) => Promise<PersonalApiToken | null>
+): Promise<PersonalApiToken | null> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    try {
+      const result = await client.query(
+        `SELECT ${CONNECTION_COLUMNS}
+         FROM external_data_providers
+         WHERE user_id = $1 AND provider_name = 'garmin'
+           AND provider_type = $2 AND is_active = TRUE
+         FOR UPDATE`,
+        [userId, GARMIN_PERSONAL_PROVIDER_TYPE]
+      );
+      const rows = result.rows as ConnectionRow[];
+      if (!rows[0]) return null;
+      const connection = await toConnection(rows[0]);
+      const token = await exchange(connection);
+      if (!token) {
+        return connection.accessToken && connection.tokenExpiresAt
+          ? {
+              accessToken: connection.accessToken,
+              expiresAt: connection.tokenExpiresAt,
+            }
+          : null;
+      }
+      const encrypted = await encrypt(token.accessToken, ENCRYPTION_KEY);
+      await client.query(
+        `UPDATE external_data_providers
+         SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
+             token_expires_at = $4, updated_at = NOW()
+         WHERE user_id = $5 AND provider_name = 'garmin' AND provider_type = $6`,
+        [
+          encrypted.encryptedText,
+          encrypted.iv,
+          encrypted.tag,
+          token.expiresAt,
+          userId,
+          GARMIN_PERSONAL_PROVIDER_TYPE,
+        ]
+      );
+      return token;
+    } finally {
+      // Commits even when the exchange throws: the transaction only holds the
+      // lock, as in withProviderTokenLock.
+      await client.query('COMMIT');
+    }
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Saves a Personal API connection, replacing a sign-in one if there is one:
+ * its garminconnect tokens are cleared, so a later refreshed-token save from a
+ * sync still running on them finds nothing to replace.
+ */
+export async function saveGarminPersonalApiConnection(
+  userId: string,
+  apiKey: string,
+  token: PersonalApiToken
+) {
+  const key = await encrypt(apiKey, ENCRYPTION_KEY);
+  const access = await encrypt(token.accessToken, ENCRYPTION_KEY);
+  const client = await getClient(userId);
+  try {
+    const { rows } = await client.query(
+      `INSERT INTO external_data_providers (
+         provider_name, provider_type, user_id, is_active, base_url, is_public,
+         encrypted_app_key, app_key_iv, app_key_tag,
+         encrypted_access_token, access_token_iv, access_token_tag,
+         token_expires_at, external_user_id, sync_frequency, created_at, updated_at
+       ) VALUES ('garmin', $1, $2, TRUE, 'https://connect.garmin.com', FALSE,
+         $3, $4, $5, $6, $7, $8, $9, $10, 'manual', NOW(), NOW())
+       ON CONFLICT (user_id, provider_name) DO UPDATE SET
+         provider_type = EXCLUDED.provider_type,
+         is_active = TRUE,
+         encrypted_app_key = EXCLUDED.encrypted_app_key,
+         app_key_iv = EXCLUDED.app_key_iv,
+         app_key_tag = EXCLUDED.app_key_tag,
+         encrypted_access_token = EXCLUDED.encrypted_access_token,
+         access_token_iv = EXCLUDED.access_token_iv,
+         access_token_tag = EXCLUDED.access_token_tag,
+         token_expires_at = EXCLUDED.token_expires_at,
+         encrypted_garth_dump = NULL,
+         garth_dump_iv = NULL,
+         garth_dump_tag = NULL,
+         updated_at = NOW()
+       RETURNING id, provider_name, provider_type, user_id, is_active,
+                 base_url, is_public, sync_frequency, sort_order,
+                 token_expires_at, external_user_id, created_at, updated_at`,
+      [
+        GARMIN_PERSONAL_PROVIDER_TYPE,
+        userId,
+        key.encryptedText,
+        key.iv,
+        key.tag,
+        access.encryptedText,
+        access.iv,
+        access.tag,
+        token.expiresAt,
+        `garmin_user_${userId}`,
+      ]
+    );
+    return rows[0];
+  } finally {
+    client.release();
+  }
+}

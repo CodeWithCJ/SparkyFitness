@@ -27,6 +27,7 @@ import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
 import { resolveCorosMcpUrl } from '../integrations/coros/corosConstants.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
   MCP_SERVER_PROVIDER_TYPE,
   ROUTING_PROVIDER_TYPE,
   WEATHER_PROVIDER_TYPE,
@@ -124,6 +125,30 @@ function refuseCustomFoodSourceOnUserPath(
   if (providerTypes.includes('custom')) {
     throw badRequest(
       'The custom food source can only be configured in Admin settings.'
+    );
+  }
+}
+
+// A Garmin Personal API key is checked by trading it with Garmin before it is
+// saved, which only POST /integrations/garmin/personal/connect does. The
+// generic form could otherwise save an unchecked key, or switch a row to or
+// from the key kind with the other kind's credentials left in it.
+function refuseGarminPersonalOnUserPath(
+  newType: string | null | undefined,
+  existingType?: string | null,
+  changesKey = false
+) {
+  const switchesKind =
+    newType !== undefined &&
+    newType !== null &&
+    newType !== existingType &&
+    (newType === GARMIN_PERSONAL_PROVIDER_TYPE ||
+      existingType === GARMIN_PERSONAL_PROVIDER_TYPE);
+  const replacesKey =
+    changesKey && existingType === GARMIN_PERSONAL_PROVIDER_TYPE;
+  if (switchesKind || replacesKey) {
+    throw badRequest(
+      'Connect Garmin with a Personal API key from the Garmin connection screen.'
     );
   }
 }
@@ -468,6 +493,7 @@ async function createExternalDataProvider(
   try {
     refuseMcpServerOnUserPath(providerData.provider_type);
     refuseCustomFoodSourceOnUserPath(providerData.provider_type);
+    refuseGarminPersonalOnUserPath(providerData.provider_type);
     providerData.user_id = authenticatedUserId;
     providerData.is_public = false; // Regular users cannot create global public providers
     await validateFoodProviderBaseUrl(
@@ -546,6 +572,11 @@ async function updateExternalDataProvider(
     refuseCustomFoodSourceOnUserPath(
       updateData.provider_type,
       existingProvider?.provider_type
+    );
+    refuseGarminPersonalOnUserPath(
+      updateData.provider_type,
+      existingProvider?.provider_type,
+      typeof updateData.app_key === 'string' && updateData.app_key !== ''
     );
 
     // Validate against the effective (post-update) provider type and base_url so

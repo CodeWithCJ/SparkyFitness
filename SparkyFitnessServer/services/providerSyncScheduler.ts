@@ -15,6 +15,7 @@ import liftosaurService from '../integrations/liftosaur/liftosaurService.js';
 import intervalsService from '../integrations/intervals/intervalsService.js';
 import zeppBridgeService from '../integrations/zeppbridge/zeppBridgeService.js';
 import { log } from '../config/logging.js';
+import { GARMIN_PROVIDER_TYPES } from '@workspace/shared';
 import { startProviderSync } from './providerSyncClaim.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import {
@@ -104,7 +105,7 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
   },
   {
     name: 'Garmin',
-    types: ['garmin'],
+    types: [...GARMIN_PROVIDER_TYPES],
     sync: async (p) => {
       const result = await garminService.syncGarminData(p.user_id, 'scheduled');
       const failedPhases = getGarminSyncPhaseErrors(result);
