@@ -166,10 +166,15 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
                   defaultValue:
                     'No AI service is set up yet. Add one below to use chat, photo logging and label scans.',
                 })
-            : t('aiServices.noneShared', {
-                defaultValue:
-                  'Your admin has not set up an AI service for this server yet.',
-              })}
+            : shared.length > 0
+              ? t('aiServices.noneSharedOff', {
+                  defaultValue:
+                    'Your admin has set up AI services, but all of them are turned off.',
+                })
+              : t('aiServices.noneShared', {
+                  defaultValue:
+                    'Your admin has not set up an AI service for this server yet.',
+                })}
         </Text>
       ) : (
         <View className="gap-3">

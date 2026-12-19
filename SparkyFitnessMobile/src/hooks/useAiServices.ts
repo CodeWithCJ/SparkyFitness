@@ -43,8 +43,11 @@ function accountIdentity(queryClient: QueryClient): string {
  * Tells a form when the account or server it was opened for is gone. An
  * identity change clears the query cache but leaves the screen mounted, so
  * `onChange` (reset the draft) runs from the cache itself, and the returned
- * check is true while the screen is on another account, or none yet: a typed
- * secret is never saved or tested under it.
+ * check is true only while the account is unknown (the cache was just
+ * cleared): a typed secret is never saved or tested then. Once the new
+ * account is known the form is treated as its own, so the reset and the
+ * parent's identity key (which remounts the form) are what keep the old
+ * account's draft from reaching it.
  */
 export function useAccountChangeGuard(onChange: () => void): () => boolean {
   const queryClient = useQueryClient();
