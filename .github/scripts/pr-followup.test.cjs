@@ -181,6 +181,15 @@ function makeGithub(state = {}) {
           },
         };
       }
+      if (query.includes('userContentEdits')) {
+        const edits =
+          (state.contentEdits && state.contentEdits[variables.number]) || [];
+        return {
+          repository: {
+            pullRequest: { userContentEdits: { nodes: edits } },
+          },
+        };
+      }
       if (query.includes('reviewThreads')) {
         const threads =
           typeof state.threads === 'function'
@@ -331,26 +340,20 @@ test('editing a human comment or review comment counts as activity, bot edits do
   assert.equal(editedReviewComment, NOW - 1.5 * HOUR);
 });
 
-test('human PR edits count as activity for the full draft window, bot edits do not', async () => {
+test('human PR edits from GraphQL content edits count as activity, bot edits do not', async () => {
   const last = followup.computeLastActivityMs({
     createdAt: ago(30),
     commitDate: ago(26),
     timelineEvents: [
       {
-        event: 'edited',
-        actor: { login: 'contributor', type: 'User' },
-        created_at: ago(2),
-      },
-      {
         event: 'labeled',
         actor: { login: 'github-actions[bot]', type: 'Bot' },
         created_at: ago(0.1),
       },
-      {
-        event: 'commented',
-        actor: { login: 'github-actions[bot]', type: 'Bot' },
-        created_at: ago(0.1),
-      },
+    ],
+    contentEdits: [
+      { editedAt: ago(2), editor: { __typename: 'User', login: 'contributor' } },
+      { editedAt: ago(0.1), editor: { __typename: 'Bot', login: 'coderabbitai' } },
     ],
   });
   assert.equal(last, NOW - 2 * HOUR);
@@ -360,19 +363,15 @@ test('human PR edits count as activity for the full draft window, bot edits do n
     ['**[MANDATORY]** Check the box.'],
     { updated_at: ago(25), created_at: ago(30) },
   );
-  const state = (timeline) => ({
+  const state = (edits) => ({
     pulls: [pr],
     comments: { 42: [validation] },
     commitDates: { abc123: ago(26) },
-    timeline: { 42: timeline },
+    contentEdits: { 42: edits },
   });
   const humanEdit = await run(
     state([
-      {
-        event: 'edited',
-        actor: { login: 'contributor', type: 'User' },
-        created_at: ago(2),
-      },
+      { editedAt: ago(2), editor: { __typename: 'User', login: 'contributor' } },
     ]),
   );
   assert.equal(humanEdit.calls.drafts.length, 0);
@@ -381,11 +380,7 @@ test('human PR edits count as activity for the full draft window, bot edits do n
 
   const botEdit = await run(
     state([
-      {
-        event: 'edited',
-        actor: { login: 'github-actions[bot]', type: 'Bot' },
-        created_at: ago(2),
-      },
+      { editedAt: ago(2), editor: { __typename: 'Bot', login: 'coderabbitai' } },
     ]),
   );
   assert.equal(botEdit.calls.drafts.length, 1);
@@ -788,6 +783,52 @@ test('PR Readiness contexts are scoped per PR when two PRs share a head SHA', as
     result.calls.statuses.map((status) => status.context).sort(),
     ['PR Readiness #42', 'PR Readiness #43'],
   );
+});
+
+test('PR Readiness ignores CI runs from before a ready_for_review resubmission', async () => {
+  const pr = makePr();
+  const validation = validationComment([]);
+  const resubmitted = {
+    42: [
+      {
+        event: 'ready_for_review',
+        created_at: ago(2),
+        actor: { login: 'contributor', type: 'User' },
+      },
+    ],
+  };
+  const oldRun = failedRun({
+    id: 1,
+    workflow_id: 100,
+    conclusion: 'success',
+    created_at: ago(5),
+  });
+  const pending = await run({
+    pulls: [pr],
+    comments: { 42: [validation] },
+    runs: [oldRun],
+    files: [{ filename: 'SparkyFitnessFrontend/src/a.tsx' }],
+    timeline: resubmitted,
+  });
+  assert.equal(pending.calls.statuses.length, 1);
+  assert.equal(pending.calls.statuses[0].state, 'pending');
+  assert.equal(pending.calls.statuses[0].description, 'Waiting: CI has not started');
+
+  const freshRun = failedRun({
+    id: 2,
+    workflow_id: 100,
+    conclusion: 'success',
+    created_at: ago(1),
+  });
+  const ready = await run({
+    pulls: [pr],
+    comments: { 42: [validation] },
+    runs: [oldRun, freshRun],
+    files: [{ filename: 'SparkyFitnessFrontend/src/a.tsx' }],
+    timeline: resubmitted,
+  });
+  assert.equal(ready.calls.statuses.length, 1);
+  assert.equal(ready.calls.statuses[0].state, 'success');
 });
 
 test('PR Readiness is red for validation errors, failed CI and unresolved threads', async () => {

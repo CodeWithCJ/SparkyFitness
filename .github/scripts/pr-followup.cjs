@@ -52,8 +52,6 @@ const CI_TRIGGER_PATTERNS = [
 // Human PR timeline events that count as activity. Bot actions (label adds,
 // checklist restores, the sweep's own comments) are filtered by actor.
 const ACTIVITY_EVENTS = new Set([
-  'edited',
-  'renamed',
   'labeled',
   'unlabeled',
   'milestoned',
@@ -86,6 +84,21 @@ const REVIEW_THREADS_QUERY = `
   }
 `;
 
+const PR_EDITS_QUERY = `
+  query($owner: String!, $repo: String!, $number: Int!) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $number) {
+        userContentEdits(first: 100) {
+          nodes {
+            editedAt
+            editor { __typename login }
+          }
+        }
+      }
+    }
+  }
+`;
+
 const CONVERT_TO_DRAFT_MUTATION = `
   mutation($pullRequestId: ID!) {
     convertPullRequestToDraft(input: { pullRequestId: $pullRequestId }) {
@@ -96,7 +109,8 @@ const CONVERT_TO_DRAFT_MUTATION = `
 
 function isBotUser(user) {
   if (!user) return false;
-  return user.type === 'Bot' || /\[bot\]$/i.test(String(user.login || ''));
+  if (user.__typename === 'Bot' || user.type === 'Bot') return true;
+  return /\[bot\]$/i.test(String(user.login || ''));
 }
 
 function toTime(value) {
@@ -180,6 +194,7 @@ function computeLastActivityMs({
   workflowRuns,
   validationComment,
   timelineEvents,
+  contentEdits,
 }) {
   let last = Math.max(toTime(createdAt), toTime(commitDate));
   for (const comment of comments || []) {
@@ -208,6 +223,12 @@ function computeLastActivityMs({
     if (!ACTIVITY_EVENTS.has(event.event)) continue;
     if (isBotUser(event.actor || event.user)) continue;
     last = Math.max(last, toTime(event.created_at), toTime(event.updated_at));
+  }
+  // The REST timeline omits body and title edits; GraphQL userContentEdits
+  // reports them with the editor, so bot edits can be ignored.
+  for (const edit of contentEdits || []) {
+    if (isBotUser(edit.editor)) continue;
+    last = Math.max(last, toTime(edit.editedAt));
   }
   return last;
 }
@@ -462,6 +483,11 @@ async function listReviewThreads(github, owner, repo, number) {
   return threads;
 }
 
+async function listContentEdits(github, owner, repo, number) {
+  const data = await github.graphql(PR_EDITS_QUERY, { owner, repo, number });
+  return data?.repository?.pullRequest?.userContentEdits?.nodes || [];
+}
+
 async function collectPrState(github, owner, repo, pr) {
   const [
     comments,
@@ -471,6 +497,7 @@ async function collectPrState(github, owner, repo, pr) {
     workflowRuns,
     threads,
     timelineEvents,
+    contentEdits,
   ] = await Promise.all([
     github.paginate(github.rest.issues.listComments, {
       owner,
@@ -499,10 +526,21 @@ async function collectPrState(github, owner, repo, pr) {
       issue_number: pr.number,
       per_page: 100,
     }),
+    listContentEdits(github, owner, repo, pr.number),
   ]);
 
+  // A PR marked ready again after being a draft gets fresh CI runs on the same
+  // head SHA. Ignore runs from before the last ready_for_review event so a
+  // prior green run cannot mark the resubmission ready before the new cycle starts.
+  const readyAt = (timelineEvents || [])
+    .filter((event) => event.event === 'ready_for_review')
+    .reduce((max, event) => Math.max(max, toTime(event.created_at)), 0);
+  const cycleRuns = readyAt
+    ? workflowRuns.filter((run) => toTime(run.created_at) >= readyAt)
+    : workflowRuns;
+
   let ciNotStarted = false;
-  if (workflowRuns.length === 0) {
+  if (cycleRuns.length === 0) {
     const files = await github.paginate(github.rest.pulls.listFiles, {
       owner,
       repo,
@@ -520,14 +558,14 @@ async function collectPrState(github, owner, repo, pr) {
   const requiredActions = validationStale
     ? []
     : parseRequiredActions(validationComment?.body);
-  const failedRuns = latestFailedWorkflowRuns(workflowRuns, pr.number);
+  const failedRuns = latestFailedWorkflowRuns(cycleRuns, pr.number);
   const openThreads = threadsNeedingAuthor(threads, pr.user?.login || '');
   const commitDate =
     commitResponse.data?.commit?.committer?.date ||
     commitResponse.data?.commit?.author?.date ||
     '';
   const { pending: pendingRuns, failed: ciFailed } = workflowReadiness(
-    workflowRuns,
+    cycleRuns,
     pr.number,
   );
   const readiness = readinessStatus({
@@ -547,6 +585,7 @@ async function collectPrState(github, owner, repo, pr) {
     workflowRuns,
     validationComment,
     timelineEvents,
+    contentEdits,
   });
   return {
     comments,

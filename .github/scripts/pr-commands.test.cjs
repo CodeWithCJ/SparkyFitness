@@ -79,6 +79,14 @@ test('the command workflow listens to open PR comments from people only', () => 
   assert.match(job.if, /github\.event\.comment\.user\.type != 'Bot'/);
   assert.match(job.if, /endsWith\(github\.event\.comment\.user\.login, '\[bot\]'\)/);
   assert.match(job.if, /contains\(github\.event\.comment\.body, '\/bot'\)/);
+  assert.match(
+    job.if,
+    /contains\(fromJSON\('\["OWNER","MEMBER","COLLABORATOR"\]'\), github\.event\.comment\.author_association\)/,
+  );
+  assert.match(
+    job.if,
+    /github\.event\.comment\.user\.login == github\.repository_owner/,
+  );
   assert.equal(workflow.permissions.contents, 'read');
   assert.equal(workflow.permissions['pull-requests'], 'write');
   assert.equal(workflow.permissions.issues, 'write');

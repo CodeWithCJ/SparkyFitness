@@ -18,13 +18,16 @@ concurrency:
 jobs:
   command:
     name: Handle /bot command
-    # The job only starts for a maintainer-looking command; isMaintainer() in the
-    # script owns the exact authorization rule so it lives in one place.
+    # The job starts only for maintainer comments, so other commenters cannot
+    # occupy the per-PR queue or replace a pending maintainer run. isMaintainer()
+    # in the script checks the same rule again before posting anything.
     if: >-
       github.event.issue.pull_request != null &&
       github.event.issue.state == 'open' &&
       github.event.comment.user.type != 'Bot' &&
       !endsWith(github.event.comment.user.login, '[bot]') &&
+      (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) ||
+        github.event.comment.user.login == github.repository_owner) &&
       contains(github.event.comment.body, '/bot')
     runs-on: ubuntu-latest
     steps:
