@@ -1952,7 +1952,11 @@ async function getRunCandidates(
 }
 
 export { getNutritionData };
-export { getTrainingLoadSessions, mergeLinkedWatchSessions };
+export {
+  getTrainingLoadSessions,
+  mergeLinkedWatchSessions,
+  dropLinkedLoggedRuns,
+};
 export { getDayWorkoutClocks, getWorkoutClocks };
 export type { WorkoutClockRow };
 export { getCalendarEntries };

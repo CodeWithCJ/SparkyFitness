@@ -88,6 +88,9 @@ describe('calorieLinkSideOf', () => {
     expect(isSyncedLinkableSource('manual')).toBe(false);
     expect(isSyncedLinkableSource('Hevy')).toBe(false);
     expect(isSyncedLinkableSource(null)).toBe(false);
+    expect(isSyncedLinkableSource('Workout Preset')).toBe(false);
+    expect(isSyncedLinkableSource('Workout Plan')).toBe(false);
+    expect(isSyncedLinkableSource(' workout plan ')).toBe(false);
   });
 });
 

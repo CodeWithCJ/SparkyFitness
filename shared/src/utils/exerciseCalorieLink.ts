@@ -42,6 +42,15 @@ export function isCalorieLinkWorkoutSource(
 }
 
 /**
+ * Sources the app writes itself (a preset session's child rows and a prefill
+ * plan's rows). They are not synced from a device, so they cannot be linked.
+ */
+const APP_WRITTEN_EXERCISE_SOURCES: readonly string[] = [
+  'workout preset',
+  'workout plan',
+];
+
+/**
  * A synced workout (not logged here, not Hevy). A single one can be linked to a
  * synced workout from another source, such as the same run from Apple Health
  * and Garmin; the server checks that it has a source id and no session.
@@ -49,7 +58,12 @@ export function isCalorieLinkWorkoutSource(
 export function isSyncedLinkableSource(
   source: string | null | undefined
 ): boolean {
-  return (source ?? '').trim() !== '' && !isCalorieLinkWorkoutSource(source);
+  const normalized = (source ?? '').trim().toLowerCase();
+  return (
+    normalized !== '' &&
+    !isCalorieLinkWorkoutSource(source) &&
+    !APP_WRITTEN_EXERCISE_SOURCES.includes(normalized)
+  );
 }
 
 export const CALORIE_LINK_ROLES = ['primary', 'secondary'] as const;

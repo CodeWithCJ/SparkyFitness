@@ -21,6 +21,9 @@
 --      SET calorie_link_role = NULL, calorie_link_id = NULL,
 --          calorie_link_resolution = NULL, calories_applied = NULL
 --    WHERE calorie_link_role IS NOT NULL;
+-- The CHECK is added NOT VALID so the migration does not scan exercise_entries
+-- under the table lock (the column is new, so every existing row is NULL). It
+-- still applies to every new and updated row.
 ALTER TABLE public.exercise_entries ADD COLUMN IF NOT EXISTS calorie_link_role text;
 ALTER TABLE public.exercise_entries DROP CONSTRAINT IF EXISTS chk_exercise_entries_calorie_link_role;
 ALTER TABLE public.exercise_entries
@@ -28,4 +31,4 @@ ALTER TABLE public.exercise_entries
   CHECK (
     calorie_link_role IS NULL
     OR (calorie_link_id IS NOT NULL AND calorie_link_role IN ('primary', 'secondary'))
-  );
+  ) NOT VALID;
