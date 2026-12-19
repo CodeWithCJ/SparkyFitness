@@ -28,6 +28,9 @@ import com.google.android.gms.wearable.Wearable
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.watchconnectivity.garmin.GARMIN_TYPE_REQUEST_CONTEXT
+import expo.modules.watchconnectivity.garmin.GarminLink
+import expo.modules.watchconnectivity.garmin.GarminOutboundMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -72,7 +75,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 private const val TAG = "WatchConnectivity"
 private const val WEAR_COMPANION_CAPABILITY = "sparky_wear_companion"
-private const val PREFS_NAME = "sparky_watch_connectivity"
+internal const val PREFS_NAME = "sparky_watch_connectivity"
 private const val TELEMETRY_OWNER_KEY = "sparky.watchTelemetryOwner"
 private const val PAIRED_CACHE_KEY = "sparky.watchPairedCache"
 private const val SERVER_URL_KEY = "sparky.serverBaseUrl"
@@ -1204,6 +1207,10 @@ internal object WatchConnectivityHub {
         purgeInboundQueueLocked(appCtx, retainOwnerId = "")
       }
     }
+    // The Garmin watches are not emptied here, nor on an owner revoke in
+    // setTelemetryOwner: JS also gets here when a read of the active server
+    // fails for a moment, and garminSync would not know the watches were
+    // emptied. A real account change clears them from JS (clearGarminAccount).
     scope.launch(start = CoroutineStart.UNDISPATCHED) {
       syncCredentialsTransport(appCtx, forcePublish = false)
     }
@@ -2806,6 +2813,20 @@ internal object WatchConnectivityHub {
       producerNodeId = producerNodeId,
       skipDirectSyncNoticePersist = skipDirectSyncNoticePersist
     ) != RouteOutcome.REJECTED
+  }
+
+  // Garmin messages arrive as maps from the Connect IQ SDK, already narrowed
+  // to GARMIN_INBOUND_TYPES. The only one, a request, asks JS for a fresh
+  // context push, which JS turns into its snapshot. Marked as Garmin's, so
+  // what answers a Wear OS request (the complication resend) leaves it alone,
+  // and without JS nothing Wear OS is replayed for it: GarminLink answers the
+  // watch from its own cache. A later write type gets its own handling here,
+  // with its owner check: the Wear OS router records ownership per Wear OS
+  // node and account generation, which a Garmin watch does not have.
+  fun handleGarminPayload(payload: Map<String, Any?>) {
+    if (payload["type"] == GARMIN_TYPE_REQUEST_CONTEXT) {
+      activeModule?.emitEvent("onContextRequest", mapOf("source" to "garmin"))
+    }
   }
 
   private fun inboundQueueFile(context: Context): File {
@@ -11495,6 +11516,22 @@ internal object WatchConnectivityHub {
     }
   }
 
+  /**
+   * The credentials generation, which every change of the signed-in server
+   * credentials or of the owner raises once it is recorded here (a sign-in, a
+   * sign-out, a server switch, recorded by the next credential sync).
+   * GarminLink stamps its snapshot cache with it, so a copy an account change
+   * failed to delete is not used once the change is recorded, after a
+   * restart too.
+   */
+  internal fun getCredentialsGeneration(context: Context): Long {
+    synchronized(credentialsStateLock) {
+      return context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getLong(CREDENTIALS_GENERATION_KEY, 0L)
+    }
+  }
+
   private fun hrQueueDir(context: Context): File {
     val dir = File(context.applicationContext.filesDir, "WatchHeartRateQueue")
     if (!dir.exists()) dir.mkdirs()
@@ -12077,9 +12114,15 @@ class WatchConnectivityModule : Module() {
       "onRunCue",
       "onRunFinished",
       "onRunEffort",
+      "onGarminStatusChange",
+      "onGarminResync",
       "onWatchServerSynced"
     )
 
+    // The Garmin link is not started here: JS starts it (`startGarmin`) only
+    // where the Garmin feature is on, so other installs never initialise the
+    // Connect IQ SDK and its exported broadcast receiver. A later process
+    // starts it before JS (WatchConnectivityPackage) until `stopGarmin`.
     OnCreate {
       WatchConnectivityHub.activeModule = this@WatchConnectivityModule
       val ctx = appContext.reactContext ?: return@OnCreate
@@ -12093,9 +12136,24 @@ class WatchConnectivityModule : Module() {
       if (ctx != null) {
         unregisterWearListeners(ctx)
       }
+      GarminLink.setResyncListening(this@WatchConnectivityModule, false)
       if (WatchConnectivityHub.activeModule === this@WatchConnectivityModule) {
         WatchConnectivityHub.activeModule = null
       }
+    }
+
+    // The module lives as long as the React instance, but JS listens for
+    // onGarminResync only while the Garmin feature is on (server reachable or
+    // not). An event emitted with no listener is lost, so then the link
+    // answers itself: a watch that asked gets the cached snapshot (or
+    // accountCleared), and a watch that connects, or the SDK getting ready,
+    // gets the cache only once JS has listened in this process.
+    OnStartObserving("onGarminResync") {
+      GarminLink.setResyncListening(this@WatchConnectivityModule, true)
+    }
+
+    OnStopObserving("onGarminResync") {
+      GarminLink.setResyncListening(this@WatchConnectivityModule, false)
     }
 
     Function("isSupported") {
@@ -12475,6 +12533,154 @@ class WatchConnectivityModule : Module() {
 
     AsyncFunction("takeDroppedHeartRateBatchCount") {
       WatchConnectivityHub.takeDroppedHeartRateBatchCount()
+    }
+
+    // Garmin Connect is installed, or the development simulator switch is on.
+    Function("isGarminAvailable") {
+      val ctx = appContext.reactContext ?: return@Function false
+      GarminLink.isAvailable(ctx)
+    }
+
+    // The development switch: talk to the Connect IQ simulator over ADB
+    // instead of watches through Garmin Connect. Always false in a build that
+    // is not debuggable.
+    Function("isGarminSimulator") {
+      val ctx = appContext.reactContext ?: return@Function false
+      GarminLink.isSimulatorOn(ctx)
+    }
+
+    // Sets that switch and resolves with the status like startGarmin, or
+    // rejects when it could not be stored. A link already started through
+    // Garmin Connect moves to the simulator only when the app process starts
+    // again (the SDK cannot close its ADB connection); one on the simulator
+    // stops sending to it at once when the switch goes off and holds its port;
+    // one not started yet in this process starts in the new mode.
+    AsyncFunction("setGarminSimulator") { on: Boolean, promise: Promise ->
+      val ctx = appContext.reactContext
+      if (ctx == null) {
+        promise.resolve(GarminLink.status())
+        return@AsyncFunction
+      }
+      GarminLink.setSimulator(
+        ctx,
+        on,
+        onStatus = { status -> promise.resolve(status) },
+        onError = { message -> promise.reject("ERR_GARMIN_SIMULATOR", message, null) }
+      )
+    }
+
+    // Starts the Garmin link if Garmin Connect is installed (checked again on
+    // every call), or the development simulator switch is on, and re-reads
+    // the paired watches; idempotent. Resolves with
+    // the status. Nothing below does anything for Garmin until the link is
+    // started, here or at a process start with the link turned on
+    // (WatchConnectivityPackage).
+    AsyncFunction("startGarmin") { promise: Promise ->
+      val ctx = appContext.reactContext
+      if (ctx == null) {
+        promise.resolve(GarminLink.status())
+        return@AsyncFunction
+      }
+      GarminLink.startFromJs(ctx) { status -> promise.resolve(status) }
+    }
+
+    // Turns the link off and forgets that startGarmin turned it on, so the
+    // next process start leaves the SDK alone. JS calls it where the Garmin
+    // feature is off, so a flag a development build left behind cannot keep
+    // the SDK running in a release install. A binder registration Garmin
+    // Connect may hold is unregistered first, so it can resolve only once the
+    // SDK has bound (at most the init watchdog). Keeps the snapshot cache.
+    AsyncFunction("stopGarmin") { promise: Promise ->
+      GarminLink.stop(appContext.reactContext) { promise.resolve() }
+    }
+
+    // Unavailable with no watches until the link is started; never starts it.
+    AsyncFunction("garminStatus") {
+      GarminLink.status()
+    }
+
+    // Sends one message to one Garmin watch as JS built it (plus the seq and
+    // origin every send carries); JS decides what
+    // each watch gets (services/garminSync.ts). Resolves with the
+    // GarminSendResult wire string; failed until the link is started.
+    AsyncFunction("sendGarminMessage") { deviceId: String, message: ReadableMap, promise: Promise ->
+      GarminLink.sendMessage(deviceId, message.toHashMap()) { result -> promise.resolve(result.wire) }
+    }
+
+    // The Garmin half of clearServerCredentials, for a sign-out or server
+    // switch that keeps the Wear OS credentials: deletes the cached snapshot,
+    // answers queued sends failed and sends accountCleared to every connected
+    // watch. Rejects when the stored snapshot could not be deleted; the
+    // watches are emptied all the same.
+    AsyncFunction("clearGarminAccount") { promise: Promise ->
+      val ctx = appContext.reactContext
+      if (ctx == null) {
+        promise.resolve()
+        return@AsyncFunction
+      }
+      GarminLink.clearAccount(ctx) { failure ->
+        if (failure == null) {
+          promise.resolve()
+        } else {
+          promise.reject("ERR_GARMIN_CACHE", failure.message, failure)
+        }
+      }
+    }
+
+    // The cached snapshot message as stored, or null when nothing is stored
+    // for this account. A copy that cannot be used (unreadable, or from before
+    // the current sign-in) rejects instead, so JS never mistakes it for a
+    // signed-out phone and empties a watch that should keep its figures.
+    AsyncFunction("getGarminSnapshotCache") { promise: Promise ->
+      val ctx = appContext.reactContext
+      if (ctx == null) {
+        promise.reject("ERR_GARMIN_CACHE", "React context unavailable", null)
+        return@AsyncFunction
+      }
+      GarminLink.readSnapshotCache(ctx) { message, unusable ->
+        if (unusable != null) {
+          promise.reject("ERR_GARMIN_CACHE", "The stored Garmin snapshot cannot be used: $unusable", null)
+        } else {
+          promise.resolve(message)
+        }
+      }
+    }
+
+    // Whether a message fits the Connect IQ cap as the link sends it
+    // (GarminWire's estimate, with room for seq and origin). JS asks before it
+    // caches a snapshot, so the copy the link replays on its own is one it
+    // can send.
+    Function("garminMessageFits") { message: ReadableMap ->
+      try {
+        GarminOutboundMessage.prepare(message.toHashMap()).fits()
+      } catch (_: Throwable) {
+        false
+      }
+    }
+
+    // The latest snapshot message, replayed natively only while nothing in JS
+    // listens for onGarminResync; null deletes it.
+    AsyncFunction("setGarminSnapshotCache") { message: ReadableMap?, promise: Promise ->
+      val ctx = appContext.reactContext
+      if (ctx == null) {
+        promise.reject("ERR_GARMIN_CACHE", "React context unavailable", null)
+        return@AsyncFunction
+      }
+      GarminLink.setSnapshotCache(ctx, message?.toHashMap()) { failure ->
+        if (failure == null) {
+          promise.resolve()
+        } else {
+          promise.reject("ERR_GARMIN_CACHE", failure.message, failure)
+        }
+      }
+    }
+
+    AsyncFunction("openGarminApp") { deviceId: String, promise: Promise ->
+      if (appContext.reactContext == null) {
+        promise.resolve("failed")
+        return@AsyncFunction
+      }
+      GarminLink.openApp(deviceId) { result -> promise.resolve(result) }
     }
 
     AsyncFunction("pendingDirectSyncNotices") {

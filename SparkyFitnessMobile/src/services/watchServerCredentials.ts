@@ -4,6 +4,7 @@ import { getAuthHeaders } from './api/authService';
 import {
   getActiveServerConfig,
   getActiveServerConfigId,
+  getSavedActiveServerConfigId,
   proxyHeadersToRecord,
   type ServerConfig,
 } from './storage';
@@ -11,6 +12,10 @@ import { normalizeUrl } from '../utils/serverUrl';
 
 let credentialSyncQueue: Promise<void> = Promise.resolve();
 let latestSyncTicket = 0;
+// Whether the native call of the last sync that wrote failed (it rejected).
+// A context push carries on regardless (the credential copy is best effort);
+// recordSignedInWatchAccount does not.
+let lastCredentialWriteFailed = false;
 
 /**
  * Syncs the active server's owner id and credentials to the Android native
@@ -67,8 +72,10 @@ export async function syncWatchServerCredentials(): Promise<string | null> {
       } else {
         await watch.clearServerCredentials?.();
       }
+      lastCredentialWriteFailed = false;
     } catch {
       // Best-effort credential cache for Android headless Wear OS service.
+      lastCredentialWriteFailed = true;
     }
     return workoutServerId;
   };
@@ -78,6 +85,34 @@ export async function syncWatchServerCredentials(): Promise<string | null> {
     () => undefined
   );
   return resultPromise;
+}
+
+/**
+ * For a reader that judges native data against the signed-in account (the
+ * Garmin snapshot cache): records the active server's owner and credentials
+ * natively, as a context push does, but only while one is signed in and
+ * readable, and never clears anything; then waits until every credential sync
+ * queued before it has run, so a superseded call does not leave the native
+ * side on the previous account. Answers the owner, or null when no active
+ * server is saved (signed out: the identity change already cleared things).
+ * Rejects when one is saved but cannot be read (a keychain failure), so that
+ * is never taken for signed out, and when the native call that records it
+ * failed, so a reader does not judge its data against an account that was
+ * not recorded.
+ */
+export async function recordSignedInWatchAccount(): Promise<string | null> {
+  const savedId = await getSavedActiveServerConfigId();
+  if (savedId === null) return null;
+  const activeCfg = await getActiveServerConfig();
+  if (activeCfg?.id !== savedId) {
+    throw new Error('The active server configuration could not be read');
+  }
+  await syncWatchServerCredentials();
+  await credentialSyncQueue;
+  if (lastCredentialWriteFailed) {
+    throw new Error('The watch account could not be recorded natively');
+  }
+  return savedId;
 }
 
 /**

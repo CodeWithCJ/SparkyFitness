@@ -221,6 +221,14 @@ The initial App Store submission stays manual (see `umbrel/README.md`): `submiss
 
 ---
 
+#### `android-native-tests.yml`
+
+**Purpose**: Run the Kotlin unit tests of the watch-connectivity module (the Garmin and Wear OS phone transports) and of the Wear OS app on pull requests
+
+**Triggers**: Pull requests to `main` that change `SparkyFitnessMobile/modules/*/android/**`, `SparkyFitnessMobile/targets/wearos/**`, `SparkyFitnessMobile/plugins/**`, `SparkyFitnessMobile/app.config.ts` or the workflow itself. Read-only token, no secrets and no environment: it runs prebuild without the Maps key, then `./gradlew :watch-connectivity:testDebugUnitTest :wearos:testDebugUnitTest`. `android.yml` runs the same tests again before a release. The Connect IQ watch app is not built here, because the SDK needs Garmin's SDK Manager and licence; its tests are run by hand as in `SparkyFitnessMobile/targets/garmin/README.md`.
+
+---
+
 #### `release-assets.yml`
 
 **Purpose**: Create release assets for published releases
