@@ -2385,7 +2385,7 @@ CREATE TABLE public.coach_profile (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT chk_coach_profile_diet_type CHECK (((diet_type IS NULL) OR (diet_type = ANY (ARRAY['omnivore'::text, 'vegetarian'::text, 'vegan'::text, 'pescatarian'::text, 'keto'::text, 'halal'::text, 'kosher'::text, 'other'::text])))),
     CONSTRAINT chk_coach_profile_lengths CHECK (((length(foods_avoid) <= 500) AND (length(foods_prefer) <= 500) AND (length(notes) <= 1000))),
-    CONSTRAINT chk_coach_profile_max_messages CHECK (((max_messages_per_day >= 1) AND (max_messages_per_day <= 5))),
+    CONSTRAINT chk_coach_profile_max_messages CHECK (((max_messages_per_day >= 1) AND (max_messages_per_day <= 50))),
     CONSTRAINT chk_coach_profile_pause_reason CHECK (((pause_reason IS NULL) OR (pause_reason = ANY (ARRAY['sick'::text, 'travel'::text, 'injury'::text, 'other'::text])))),
     CONSTRAINT chk_coach_profile_times CHECK (((cardinality(checkin_times) >= 1) AND (cardinality(checkin_times) <= 4))),
     CONSTRAINT chk_coach_profile_tone CHECK (((tone IS NULL) OR (tone = ANY (ARRAY['friendly'::text, 'direct'::text, 'encouraging'::text, 'neutral'::text]))))
