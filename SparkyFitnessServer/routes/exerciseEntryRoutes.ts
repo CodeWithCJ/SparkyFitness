@@ -1499,7 +1499,7 @@ router.post(
       if (status === 404 || message.startsWith('Exercise entry not found')) {
         return res.status(404).json({ error: message });
       }
-      if (status === 400 || status === 409) {
+      if (status === 400 || status === 409 || status === 413) {
         return res.status(status).json({ error: message });
       }
       next(error);
