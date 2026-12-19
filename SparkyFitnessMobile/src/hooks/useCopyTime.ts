@@ -13,18 +13,22 @@ export function useCopyTime(tool: CopyTimeTool) {
   const client = useQueryClient();
   const key = copyTimeStorageKey(tool, activeConfigId);
   const queryKey = ['copyTime', key];
-  const { data, isPending } = useQuery({
+  const preference = useQuery({
     queryKey,
     enabled: !!activeConfigId,
     staleTime: Infinity,
-    queryFn: async () =>
-      readCopyTimeChoice(await AsyncStorage.getItem(key).catch(() => null)),
+    queryFn: async () => readCopyTimeChoice(await AsyncStorage.getItem(key)),
   });
-  const visible = !!activeConfigId && !isPending;
+  const { data } = preference;
+  const visible = !!activeConfigId && preference.isSuccess;
+  const retry = isLoadingError
+    ? refetch
+    : preference.isError
+      ? preference.refetch
+      : undefined;
   return {
     visible,
-    // A failed background refresh still leaves a usable cached server id.
-    ...(isLoadingError && { retry: () => void refetch() }),
+    ...(retry && { retry: () => void retry() }),
     enabled: visible && !!data?.enabled,
     skipPrompt: !!data?.skipPrompt,
     change: (enabled: boolean, skipPrompt = !!data?.skipPrompt) => {

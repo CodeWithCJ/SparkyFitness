@@ -14,7 +14,11 @@ import {
 import { ToastAction } from '@/components/ui/toast';
 import { toast } from '@/hooks/use-toast';
 import { useCopyFoodEntriesFromYesterdayMutation } from '@/hooks/Diary/useFoodEntries';
-import { CopyTimeToggle, type CopyTimeChoice } from './CopyTimeToggle';
+import {
+  CopyTimeError,
+  CopyTimeToggle,
+  type CopyTimeChoice,
+} from './CopyTimeToggle';
 
 export function CopyYesterdayButton({
   name,
@@ -95,10 +99,14 @@ export function YesterdayChoiceDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState({
+  const [edits, setDraft] = useState<{
+    enabled: boolean;
+    skipPrompt: boolean;
+  } | null>(null);
+  const draft = edits ?? {
     enabled: choice.enabled,
     skipPrompt: !!choice.skipPrompt,
-  });
+  };
   return (
     <Dialog
       open
@@ -116,48 +124,61 @@ export function YesterdayChoiceDialog({
                   defaultValue: 'Copy {{meal}} from yesterday?',
                 })}
           </DialogTitle>
-          <DialogDescription>
-            {!onCopy
-              ? t('diary.copyFuture', 'Changes apply to future copies only.')
-              : draft.enabled
-                ? t(
-                    'diary.copyNowHint',
-                    'All copied foods will use the current time of day.'
-                  )
-                : t(
-                    'diary.copyOriginalHint',
-                    'Each food will keep its original time.'
-                  )}
-          </DialogDescription>
-        </DialogHeader>
-        <CopyTimeToggle
-          enabled={draft.enabled}
-          change={(enabled) => setDraft({ ...draft, enabled })}
-        />
-        <div className="space-y-2 border-t pt-4">
-          <label className="flex gap-2 items-center text-sm">
-            <Checkbox
-              checked={draft.skipPrompt}
-              onCheckedChange={(v) =>
-                setDraft({ ...draft, skipPrompt: v === true })
-              }
-            />
-            {t('diary.rememberCopy', 'Remember my choice and don’t ask again')}
-          </label>
-          {draft.skipPrompt && (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'diary.rememberCopyHint',
-                'Saved on this device. Select “Change preference” after copying to ask again.'
-              )}
-            </p>
+          {choice.retry ? (
+            <DialogDescription asChild>
+              <div>
+                <CopyTimeError retry={choice.retry} />
+              </div>
+            </DialogDescription>
+          ) : (
+            <DialogDescription>
+              {!onCopy
+                ? t('diary.copyFuture', 'Changes apply to future copies only.')
+                : draft.enabled
+                  ? t(
+                      'diary.copyNowHint',
+                      'All copied foods will use the current time of day.'
+                    )
+                  : t(
+                      'diary.copyOriginalHint',
+                      'Each food will keep its original time.'
+                    )}
+            </DialogDescription>
           )}
-        </div>
+        </DialogHeader>
+        {!choice.retry && (
+          <>
+            <CopyTimeToggle
+              enabled={draft.enabled}
+              change={(enabled) => setDraft({ ...draft, enabled })}
+            />
+            <div className="space-y-2 border-t pt-4">
+              <label className="flex gap-2 items-center text-sm">
+                <Checkbox
+                  checked={draft.skipPrompt}
+                  onCheckedChange={(v) =>
+                    setDraft({ ...draft, skipPrompt: v === true })
+                  }
+                />
+                {t('diary.rememberCopy', 'Don’t ask again on this device')}
+              </label>
+              {draft.skipPrompt && (
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    'diary.rememberCopyHint',
+                    'Select “Change preference” after copying to ask again.'
+                  )}
+                </p>
+              )}
+            </div>
+          </>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onClose()}>
             {t('common.cancel', 'Cancel')}
           </Button>
           <Button
+            disabled={!!choice.retry}
             onClick={() => {
               choice.change(draft.enabled, draft.skipPrompt);
               onClose();

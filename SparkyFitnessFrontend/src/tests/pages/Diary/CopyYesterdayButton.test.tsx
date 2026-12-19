@@ -68,3 +68,38 @@ it('edits future copies from the original toast after changing dates', () => {
   expect(mockCopy).toHaveBeenCalledTimes(2);
   localStorage.removeItem('diary.copyAtCurrentTime.shortcut');
 });
+
+it('retries a failed storage read and keeps the restored choice until the user confirms', () => {
+  mockCopy.mockClear();
+  const key = 'diary.copyAtCurrentTime.shortcut';
+  localStorage.setItem(key, 'true');
+  const read = jest
+    .spyOn(Storage.prototype, 'getItem')
+    .mockImplementationOnce(() => {
+      throw new Error('Storage unavailable');
+    });
+  try {
+    render(<Shortcut date="2026-12-14" />);
+    fireEvent.click(screen.getByTitle('Copy all from yesterday'));
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Could not load your saved copy preference.'
+    );
+    fireEvent.click(screen.getByText('Copy'));
+    expect(mockCopy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Retry'));
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect(
+      screen
+        .getByRole('checkbox', { name: 'Don’t ask again on this device' })
+        .getAttribute('aria-checked')
+    ).toBe('false');
+    expect(mockCopy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Copy'));
+    expect(mockCopy.mock.calls[0][0].useCurrentTime).toBe(true);
+  } finally {
+    read.mockRestore();
+    localStorage.removeItem(key);
+  }
+});

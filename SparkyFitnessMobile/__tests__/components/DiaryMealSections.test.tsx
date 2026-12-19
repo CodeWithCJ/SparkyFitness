@@ -141,7 +141,7 @@ it('confirms the inline shortcut before saving the local preference', () => {
     'valueChange',
     true
   );
-  fireEvent.press(view.getByText('Remember my choice and don’t ask again'));
+  fireEvent.press(view.getByText('Don’t ask again on this device'));
   fireEvent.press(view.getByText('Copy'));
   expect(mockChoice.change).toHaveBeenCalledWith(true, true);
   expect(mockCopy.mock.calls[0][0].useCurrentTime).toBe(true);

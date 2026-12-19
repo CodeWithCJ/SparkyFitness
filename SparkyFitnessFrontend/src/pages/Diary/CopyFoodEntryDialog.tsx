@@ -77,6 +77,7 @@ const CopyFoodEntryDialog = ({
 
   const isAllDayCopy = sourceMealType === 'all';
   const isSingleFood = foodName !== undefined;
+  const timeChoice = isSingleFood || isAllDayCopy ? undefined : copyTimeChoice;
   const [quickTarget, setQuickTarget] = useState<CopyQuickTarget | null>(null);
   // Single foods have their own Now shortcut.
   const quickTargets: CopyQuickTarget[] = isSingleFood
@@ -130,6 +131,7 @@ const CopyFoodEntryDialog = ({
     return formattedDate;
   };
   const handleCopyClick = () => {
+    if (timeChoice?.retry) return;
     if (selectedDate) {
       const formattedDate = targetDay(selectedDate);
       info(
@@ -272,14 +274,15 @@ const CopyFoodEntryDialog = ({
             </div>
           )}
         </div>
-        {copyTimeChoice && !isSingleFood && !isAllDayCopy && (
-          <CopyTimeToggle {...copyTimeChoice} shortcut={shortcut} />
-        )}
+        {timeChoice && <CopyTimeToggle {...timeChoice} shortcut={shortcut} />}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel', 'Cancel')}
           </Button>
-          <Button onClick={handleCopyClick} disabled={!selectedDate}>
+          <Button
+            onClick={handleCopyClick}
+            disabled={!selectedDate || !!timeChoice?.retry}
+          >
             {t('copyFoodEntryDialog.copyButton', 'Copy')}
           </Button>
         </DialogFooter>

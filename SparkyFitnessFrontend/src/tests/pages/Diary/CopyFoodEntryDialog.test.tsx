@@ -68,6 +68,28 @@ describe('CopyFoodEntryDialog', () => {
     expect(change).toHaveBeenCalledTimes(1);
   });
 
+  it('blocks a meal copy during a preference error without blocking a whole day', () => {
+    const retry = jest.fn();
+    const onCopy = jest.fn();
+    const props = {
+      isOpen: true,
+      onClose: jest.fn(),
+      onCopy,
+      copyTimeChoice: { enabled: false, change: jest.fn(), retry },
+    };
+    const view = render(
+      <CopyFoodEntryDialog {...props} sourceMealType="lunch" />
+    );
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy).toBeDisabled();
+    fireEvent.click(screen.getByText('Retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(onCopy).not.toHaveBeenCalled();
+    view.rerender(<CopyFoodEntryDialog {...props} sourceMealType="all" />);
+    expect(screen.queryByText('Retry')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+  });
+
   it('offers Now only when copying a single food', () => {
     renderDialog();
     expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
