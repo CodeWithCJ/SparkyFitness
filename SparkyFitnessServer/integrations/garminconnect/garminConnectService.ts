@@ -365,6 +365,26 @@ async function getDecryptedGarminTokens(userId: string): Promise<string> {
 }
 
 /**
+ * The tokens of the caller's own Garmin link, picked from their own providers
+ * so a public provider another account owns can never shadow it.
+ */
+async function getOwnGarminTokens(userId: string): Promise<string> {
+  const providers =
+    await externalProviderRepository.getExternalDataProvidersByUserId(
+      userId,
+      userId
+    );
+  const provider = providers.find(
+    (p: { provider_name: string; user_id: string; garth_dump?: string }) =>
+      p.provider_name === 'garmin' && p.user_id === userId
+  );
+  if (!provider || !provider.garth_dump) {
+    throw new Error('Garmin tokens not found for this user.');
+  }
+  return provider.garth_dump;
+}
+
+/**
  * Fetches a single chunk of Health and Wellness data from the Garmin microservice.
  */
 /**
@@ -809,7 +829,7 @@ async function fetchHeartRateZones(userId: string): Promise<unknown[]> {
 /** The gear (shoes, bikes, ...) on the person's Garmin account. */
 async function fetchGarminGear(userId: string): Promise<unknown[]> {
   try {
-    const tokens = await getDecryptedGarminTokens(userId);
+    const tokens = await getOwnGarminTokens(userId);
     const response = await postWithRetry<{
       gear?: unknown[];
       new_tokens?: GarminTokenPayload;
