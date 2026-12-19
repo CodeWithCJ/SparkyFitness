@@ -88,15 +88,18 @@ export const useRunningCriticalPower = () => {
     onSuccess: (_response, value, startedFor) => {
       // An answer that lands after the account changed is another account's.
       if (startedFor !== activeUserId.current) return;
-      queryClient.setQueryData(preferencesKeys.user(), (current: unknown) => {
-        // Nothing cached means the cache was cleared by a profile switch.
-        if (!current) return current;
-        // Only this field: the response is a whole row that may be older
-        // than another setting saved in the meantime.
-        return {
-          ...(current as object),
-          running_critical_power_watts: value,
-        };
+      const current = queryClient.getQueryData(preferencesKeys.user());
+      if (!current) {
+        // Nothing cached yet (the first read was cancelled) or the cache was
+        // cleared by a profile switch: read the saved row again.
+        void queryClient.invalidateQueries({ queryKey: preferencesKeys.user() });
+        return;
+      }
+      // Only this field: the response is a whole row that may be older than
+      // another setting saved in the meantime.
+      queryClient.setQueryData(preferencesKeys.user(), {
+        ...(current as object),
+        running_critical_power_watts: value,
       });
     },
   });
