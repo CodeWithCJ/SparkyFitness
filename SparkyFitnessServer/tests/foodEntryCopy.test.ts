@@ -1,3 +1,5 @@
+import { createMockDbClient } from './helpers/mockDbClient.js';
+import { getClient } from '../db/poolManager.js';
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import {
   copyAllFoodEntries,
@@ -10,6 +12,7 @@ import familyAccessRepository from '../models/familyAccessRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
 
+vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
 vi.mock('../models/familyAccessRepository');
 vi.mock('../models/foodRepository');
 vi.mock('../models/foodEntryMealRepository');
@@ -319,6 +322,8 @@ describe('foodEntryService symmetrical cross-user copy tests', () => {
   });
 });
 
+const client = createMockDbClient([]);
+
 describe('copy flows resolve custom meal types by name (shared service contract)', () => {
   const CUSTOM_MEAL_TYPE_ID = 'custom-second-breakfast-id';
   const CUSTOM_LUNCH_ID = 'custom-lunch-id';
@@ -359,6 +364,7 @@ describe('copy flows resolve custom meal types by name (shared service contract)
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getClient).mockResolvedValue(client);
     vi.mocked(foodRepository.getFoodEntryByDetails).mockResolvedValue(
       undefined
     );
@@ -400,13 +406,15 @@ describe('copy flows resolve custom meal types by name (shared service contract)
       CUSTOM_MEAL_TYPE_ID,
       '2026-06-10',
       'variant-xyz',
-      null
+      null,
+      client
     );
     expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({ meal_type_id: CUSTOM_MEAL_TYPE_ID }),
       ]),
-      'user-1'
+      'user-1',
+      { client }
     );
   });
 
@@ -510,7 +518,8 @@ describe('copy flows resolve custom meal types by name (shared service contract)
       expect.arrayContaining([
         expect.objectContaining({ meal_type_id: CUSTOM_LUNCH_ID }),
       ]),
-      'user-1'
+      'user-1',
+      { client }
     );
   });
 
@@ -550,13 +559,15 @@ describe('copy flows resolve custom meal types by name (shared service contract)
       SYSTEM_LUNCH_ID,
       '2026-06-10',
       'variant-xyz',
-      null
+      null,
+      client
     );
     expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({ meal_type_id: SYSTEM_LUNCH_ID }),
       ]),
-      'user-1'
+      'user-1',
+      { client }
     );
   });
 
@@ -596,7 +607,8 @@ describe('copy flows resolve custom meal types by name (shared service contract)
       CUSTOM_LUNCH_ID,
       '2026-06-10',
       'variant-xyz',
-      null
+      null,
+      client
     );
   });
 

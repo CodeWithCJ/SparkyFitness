@@ -92,7 +92,8 @@ async function resolveMealTypeIdWithClient(
 async function createFoodEntryMealWithClient(
   client: PoolClient,
   foodEntryMealData: FoodEntryMealInput,
-  createdByUserId: string
+  createdByUserId: string,
+  previousOccurrenceId: string | null = null
 ) {
   const mealTypeId = await resolveMealTypeIdWithClient(
     client,
@@ -103,19 +104,28 @@ async function createFoodEntryMealWithClient(
   // nutrition of its components is snapshotted: editing the template later
   // must not rewrite what past entries show. Ad-hoc logged meals have no
   // template and simply keep an empty array.
+  // A reused group may have committed after BEGIN. Append strictly after it,
+  // keeping PostgreSQL's microsecond precision even for groups in this copy.
   const result = await client.query(
-    `INSERT INTO food_entry_meals (
+    `WITH stamp AS (
+       SELECT GREATEST(CURRENT_TIMESTAMP, (
+         SELECT created_at + INTERVAL '1 microsecond'
+         FROM food_entry_meals WHERE id = $16 AND user_id = $1
+       )) AS ts
+     )
+     INSERT INTO food_entry_meals (
                 user_id, meal_template_id, meal_type_id, entry_date, entry_time, name, description, notes,
                 quantity, unit, legacy_serving_unit_math,
                 created_by_user_id, updated_by_user_id, images,
-                entry_total_servings, client_id
+                entry_total_servings, client_id, created_at, updated_at
             ) VALUES (
               $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
               COALESCE(
                 (SELECT m.images FROM meals m WHERE m.id = $2),
                 '[]'::jsonb
               ),
-              $14, $15
+              $14, $15,
+              (SELECT ts FROM stamp), (SELECT ts FROM stamp)
             )
             RETURNING *`,
     [
@@ -134,6 +144,7 @@ async function createFoodEntryMealWithClient(
       createdByUserId,
       foodEntryMealData.entry_total_servings ?? null,
       foodEntryMealData.client_id ?? null,
+      previousOccurrenceId,
     ]
   );
   return result.rows[0];
@@ -244,12 +255,16 @@ async function updateFoodEntryMeal(
     if (!providedClient) client.release();
   }
 }
-async function getFoodEntryMealById(foodEntryMealId: string, userId: string) {
+async function getFoodEntryMealById(
+  foodEntryMealId: string,
+  userId: string,
+  providedClient?: PoolClient
+) {
   log(
     'info',
     `getFoodEntryMealById in foodEntryMealRepository: foodEntryMealId: ${foodEntryMealId}, userId: ${userId}`
   );
-  const client = await getClient(userId);
+  const client = providedClient ?? (await getClient(userId));
   try {
     const result = await client.query(
       `SELECT
@@ -293,15 +308,19 @@ async function getFoodEntryMealById(foodEntryMealId: string, userId: string) {
     );
     throw error;
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
-async function getFoodEntryMealsByDate(userId: string, selectedDate: string) {
+async function getFoodEntryMealsByDate(
+  userId: string,
+  selectedDate: string,
+  providedClient?: PoolClient
+) {
   log(
     'debug',
     `getFoodEntryMealsByDate in foodEntryMealRepository: userId: ${userId}, selectedDate: ${selectedDate}`
   );
-  const client = await getClient(userId);
+  const client = providedClient ?? (await getClient(userId));
   try {
     const result = await client.query(
       `SELECT
@@ -346,7 +365,7 @@ async function getFoodEntryMealsByDate(userId: string, selectedDate: string) {
     );
     throw error;
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
 // Flat meal-container rows for a date range. Backs the chatbot
