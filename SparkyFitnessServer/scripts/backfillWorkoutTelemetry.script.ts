@@ -36,6 +36,7 @@ import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import {
   extractGarminLaps,
   extractGarminGpsPoints,
+  calibrateIndoorTelemetry,
   extractGarminHrZones,
   extractGarminTelemetryFields,
 } from '../services/garmin/garminTelemetryExtractors.js';
@@ -70,6 +71,8 @@ interface RawDetailRow {
   detail_data: unknown;
   user_id: string;
   entry_date: string | null;
+  // Kilometres, only selected for standalone activities.
+  distance?: string | number | null;
 }
 
 async function run() {
@@ -110,7 +113,7 @@ async function run() {
     const standaloneResult = await client.query(
       `SELECT ead.id, ead.exercise_entry_id, ead.exercise_preset_entry_id,
               ead.provider_name, ead.detail_type, ead.detail_data,
-              ee.user_id, ee.entry_date::text AS entry_date
+              ee.user_id, ee.entry_date::text AS entry_date, ee.distance
        FROM exercise_entry_activity_details ead
        JOIN exercise_entries ee ON ee.id = ead.exercise_entry_id
        WHERE ${standaloneWhere}
@@ -131,8 +134,15 @@ async function run() {
             ([, value]) => value !== null
           )
         );
-        const laps = extractGarminLaps(activityData);
-        const gpsPoints = extractGarminGpsPoints(activityData);
+        // Live sync calibrates an indoor activity's laps and per-second
+        // distance to the entry's total; writing the raw values back would
+        // undo that for a run synced after the fix.
+        const entryKm = Number(row.distance);
+        const { laps, points: gpsPoints } = calibrateIndoorTelemetry(
+          extractGarminLaps(activityData),
+          extractGarminGpsPoints(activityData),
+          row.distance != null && entryKm > 0 ? entryKm * 1000 : null
+        );
         const hrZones = extractGarminHrZones(activityData);
 
         if (!dryRun) {
