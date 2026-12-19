@@ -6806,6 +6806,14 @@
     "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
+    "changePreference": "Change preference",
+    "askAgain": "Ask again when copying from yesterday",
+    "future": "Changes apply to future copies only.",
+    "nowHint": "All copied foods will use the current time of day.",
+    "originalHint": "Each food will keep its original time.",
+    "remember": "Don’t ask again on this device",
+    "resetHint": "Tap “Change preference” after copying to ask again.",
+    "useCurrentTime": "Set eaten time to the current time of day",
     "title": "Copy from yesterday",
     "subtitle": "Bring yesterday’s meals into this day",
     "emptySource": "There is nothing to copy from yesterday.",
@@ -6814,6 +6822,7 @@
     "copying": "Copying...",
     "success": "Copied from yesterday",
     "failed": "Failed to copy from yesterday",
+    "preferenceError": "Could not load your saved copy preference.",
     "loadError": "Could not load yesterday’s meals."
   },
   "foodDelete": {

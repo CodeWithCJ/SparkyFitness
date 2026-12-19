@@ -1,3 +1,5 @@
+import { clockInZone, isValidTimeZone } from '@workspace/shared';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
 import {
@@ -1500,7 +1502,9 @@ async function copyFoodEntries(
   sourceDate: string,
   sourceMealType: string,
   targetDate: string,
-  targetMealType: string
+  targetMealType: string,
+  useCurrentTime = false,
+  copyTimezone?: string
 ) {
   try {
     log(
@@ -1523,6 +1527,16 @@ async function copyFoodEntries(
     );
     if (!targetMealTypeId) {
       throw new Error(`Invalid target meal type: ${targetMealType}`);
+    }
+    // Match grouped meals using the same time we write to their foods.
+    let copyTime: string | undefined;
+    if (useCurrentTime) {
+      // Mobile Diary dates follow the device clock. Web uses the owner’s zone.
+      const zone =
+        typeof copyTimezone === 'string' && isValidTimeZone(copyTimezone)
+          ? copyTimezone
+          : await loadUserTimezone(authenticatedUserId);
+      copyTime = `${clockInZone(zone)}:00`;
     }
     // 2. Fetch source entries by canonical id
     const sourceEntries = await foodRepository.getFoodEntriesByDateAndMealType(
@@ -1606,7 +1620,7 @@ async function copyFoodEntries(
           if (originalMeal) {
             const key = mealIdentityKey(
               originalMeal.name,
-              originalMeal.entry_time ?? null,
+              copyTime ?? originalMeal.entry_time ?? null,
               targetMealTypeId
             );
             // This source container's position among its same-key siblings, in
@@ -1625,7 +1639,7 @@ async function copyFoodEntries(
                   meal_template_id: originalMeal.meal_template_id,
                   meal_type_id: targetMealTypeId,
                   entry_date: targetDate,
-                  entry_time: originalMeal.entry_time ?? null,
+                  entry_time: copyTime ?? originalMeal.entry_time ?? null,
                   name: originalMeal.name,
                   description: originalMeal.description,
                   // The note travels with the meal container it describes.
@@ -1665,7 +1679,7 @@ async function copyFoodEntries(
           quantity: Number(entry.quantity ?? 0),
           unit: entry.unit,
           entry_date: targetDate,
-          entry_time: entry.entry_time ?? null,
+          entry_time: copyTime ?? entry.entry_time ?? null,
           variant_id: entry.variant_id,
           meal_plan_template_id: null,
           food_name: entry.food_name,
@@ -2272,7 +2286,9 @@ async function copyFoodEntriesFromYesterday(
   authenticatedUserId: string,
   actingUserId: string,
   mealType: string,
-  targetDate: string
+  targetDate: string,
+  useCurrentTime = false,
+  copyTimezone?: string
 ) {
   try {
     const [yearStr, monthStr, dayStr] = targetDate.split('-');
@@ -2296,7 +2312,9 @@ async function copyFoodEntriesFromYesterday(
       sourceDate,
       mealType,
       targetDate,
-      mealType
+      mealType,
+      useCurrentTime,
+      copyTimezone
     );
   } catch (error) {
     log(

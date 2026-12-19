@@ -10,6 +10,9 @@ import familyAccessRepository from '../models/familyAccessRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
 
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: async () => 'America/Los_Angeles',
+}));
 vi.mock('../models/familyAccessRepository');
 vi.mock('../models/foodRepository');
 vi.mock('../models/foodEntryMealRepository');
@@ -363,6 +366,53 @@ describe('copy flows resolve custom meal types by name (shared service contract)
       undefined
     );
   });
+
+  it.each([
+    ['2026-06-09', true, '20:45:00', undefined],
+    ['2026-06-09', false, '07:30:00', undefined],
+    ['2026-06-10', true, '20:45:00', undefined],
+    ['2026-06-08', true, '20:45:00', undefined],
+    ['2026-06-10', true, '12:45:00', 'Asia/Tokyo'],
+    ['2026-06-09', true, '12:45:00', 'Asia/Tokyo'],
+    ['2026-06-09', true, '20:45:00', 'invalid'],
+  ] as const)(
+    'copies to %s with useCurrentTime=%s and expected time %s in %s',
+    async (day, enabled, expected, zone) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-06-10T03:45:21Z'));
+        vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
+          { id: SYSTEM_LUNCH_ID, name: 'Lunch', user_id: null },
+        ]);
+        vi.mocked(
+          foodRepository.getFoodEntriesByDateAndMealType
+        ).mockResolvedValue(
+          ['a', 'b'].map((food_id) => ({
+            ...mockEntry,
+            food_id,
+            entry_time: '07:30:00',
+          }))
+        );
+        vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([]);
+        await copyFoodEntriesFromYesterday(
+          'user-1',
+          'user-1',
+          'Lunch',
+          day,
+          enabled,
+          zone
+        );
+        expect(
+          vi.mocked(foodRepository.bulkCreateFoodEntries).mock.calls[0]?.[0]
+        ).toEqual([
+          expect.objectContaining({ entry_date: day, entry_time: expected }),
+          expect.objectContaining({ entry_date: day, entry_time: expected }),
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
 
   it('copyFoodEntries resolves a custom type by its name and queries by canonical id', async () => {
     vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
