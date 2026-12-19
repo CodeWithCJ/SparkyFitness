@@ -408,12 +408,17 @@ export const processGpsPointsToChartData = (
   if (!firstPt) return [];
   const startTs = new Date(firstPt.t).getTime();
   const initialDist = firstPt.dist ?? 0;
+  // A point with no distance reading keeps the last measured one, so a gap
+  // never reads as a negative distance.
+  let lastRelDistance = 0;
 
   return points.map((pt) => {
     const currentTs = new Date(pt.t).getTime();
     const speed = pt.speed ?? 0;
     const paceMinutesPerKm = speed > 0 ? 1000 / (speed * 60) : 0;
-    const relDistance = (pt.dist ?? 0) - initialDist;
+    const relDistance =
+      typeof pt.dist === 'number' ? pt.dist - initialDist : lastRelDistance;
+    lastRelDistance = relDistance;
 
     return {
       timestamp: currentTs,

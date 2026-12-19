@@ -781,7 +781,8 @@ export function calibrateIndoorTelemetry(
     };
   };
   const scaleLap = scaleBy(lapFactor);
-  const scalePoint = scaleBy(pointFactor);
+  // Without any point distance the laps' factor is the only measurement.
+  const scalePoint = scaleBy(pointFactor ?? (pointMax > 0 ? null : lapFactor));
   return {
     factor: pointFactor ?? lapFactor ?? 1,
     laps: laps.map((lap) => ({
