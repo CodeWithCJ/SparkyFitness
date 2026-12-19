@@ -13816,6 +13816,7 @@
     "loading": "Loading AI services…",
     "title": "AI services",
     "noneEnabled": "No AI service is set up yet. Add one below to use chat, photo logging and label scans.",
+    "noneEnabledSaved": "None of your AI services is turned on. Turn one on below to use chat, photo logging and label scans.",
     "noneShared": "Your admin has not set up an AI service for this server yet.",
     "activeLabel": "Used for chat and AI features",
     "pickOne": "Pick a service",

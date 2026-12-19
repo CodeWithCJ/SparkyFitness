@@ -145,10 +145,15 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
       {enabled.length === 0 ? (
         <Text className="text-text-secondary text-sm">
           {allowed
-            ? t('aiServices.noneEnabled', {
-                defaultValue:
-                  'No AI service is set up yet. Add one below to use chat, photo logging and label scans.',
-              })
+            ? own.length > 0
+              ? t('aiServices.noneEnabledSaved', {
+                  defaultValue:
+                    'None of your AI services is turned on. Turn one on below to use chat, photo logging and label scans.',
+                })
+              : t('aiServices.noneEnabled', {
+                  defaultValue:
+                    'No AI service is set up yet. Add one below to use chat, photo logging and label scans.',
+                })
             : t('aiServices.noneShared', {
                 defaultValue:
                   'Your admin has not set up an AI service for this server yet.',
