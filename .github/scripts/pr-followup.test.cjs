@@ -676,7 +676,7 @@ test('recent human activity pauses the reminder and draft steps', async () => {
   assert.deepEqual(result.results.drafted, []);
 });
 
-test('draft, maintainer, bot, automation, and blocked-free PRs are skipped', async () => {
+test('draft, owner, bot, automation, and blocked-free PRs are skipped; member and collaborator PRs are tracked', async () => {
   const validation = validationComment([
     '**[MANDATORY]** Check the "Integrity & License" checkbox.',
   ]);
@@ -708,6 +708,8 @@ test('draft, maintainer, bot, automation, and blocked-free PRs are skipped', asy
     ],
     comments: {
       1: [validation],
+      3: [validationComment([])],
+      4: [validationComment([])],
       7: [validationComment([])],
     },
     threads: [],
@@ -717,12 +719,13 @@ test('draft, maintainer, bot, automation, and blocked-free PRs are skipped', asy
   const result = await run(state);
   assert.equal(result.calls.comments.length, 0);
   assert.equal(result.calls.drafts.length, 0);
-  assert.equal(result.results.skipped.length, 6);
+  assert.equal(result.results.skipped.length, 4);
   assert.deepEqual(result.results.reminders, []);
-  // Only PR #7 is tracked; draft, maintainer, bot and automation PRs get no status.
+  // PRs #3 (MEMBER), #4 (COLLABORATOR) and #7 (CONTRIBUTOR) are tracked;
+  // draft, owner, bot and automation PRs get no status.
   assert.deepEqual(
     result.calls.statuses.map((status) => status.sha),
-    ['sha7'],
+    ['sha3', 'sha4', 'sha7'],
   );
 });
 

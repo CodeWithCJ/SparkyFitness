@@ -18,7 +18,7 @@
 // after a review thread is resolved or CI passes without a new commit.
 
 const { createHash } = require('node:crypto');
-const { MAINTAINER_ASSOCIATIONS } = require('./pr-policy.cjs');
+const { EXEMPT_ASSOCIATIONS } = require('./pr-policy.cjs');
 
 const REMINDER_AFTER_MS = 60 * 60 * 1000;
 const DRAFT_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -150,10 +150,10 @@ function sanitizeActionLine(text) {
   return neutralizeText(text);
 }
 
-function isMaintainerPr(pr, repositoryOwner) {
+function isOwnerPr(pr, repositoryOwner) {
   const login = String(pr?.user?.login || '').toLowerCase();
   if (repositoryOwner && login === String(repositoryOwner).toLowerCase()) return true;
-  return MAINTAINER_ASSOCIATIONS.includes(pr?.author_association);
+  return EXEMPT_ASSOCIATIONS.includes(pr?.author_association);
 }
 
 function findValidationComment(comments) {
@@ -749,8 +749,8 @@ async function runFollowup({
       skip('automation');
       continue;
     }
-    if (isMaintainerPr(pr, owner) || policy.getExemption(pr).exempt) {
-      skip('maintainer or exempt');
+    if (isOwnerPr(pr, owner) || policy.getExemption(pr).exempt) {
+      skip('owner or exempt');
       continue;
     }
 
