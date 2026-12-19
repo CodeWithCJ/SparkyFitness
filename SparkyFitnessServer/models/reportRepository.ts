@@ -1020,7 +1020,7 @@ function mergeLinkedWatchSessions(
           ? primaryByKey.get(`${s.calorieLinkId}|${s.day}`)
           : undefined;
       const usableHeartRate = (x: LinkableLoadSession) =>
-        (x.zoneSeconds != null && x.zoneSeconds.length > 0) ||
+        (x.zoneSeconds?.length ?? 0) > 0 ||
         (x.avgHeartRate !== null && x.avgHeartRate > 0);
       if (
         primary === undefined ||
