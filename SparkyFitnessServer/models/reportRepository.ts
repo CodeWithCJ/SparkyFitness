@@ -998,14 +998,41 @@ function mergeLinkedWatchSessions(
       )
       .map((s) => `${s.calorieLinkId}|${s.day}`)
   );
-  const sessions = allSessions.filter(
-    (s) =>
-      !(
-        s.calorieLinkRole === 'primary' &&
-        s.calorieLinkId !== null &&
-        secondaryKeys.has(`${s.calorieLinkId}|${s.day}`)
-      )
-  );
+  const primaryByKey = new Map<string, LinkableLoadSession>();
+  for (const s of allSessions) {
+    if (s.calorieLinkRole === 'primary' && s.calorieLinkId !== null) {
+      primaryByKey.set(`${s.calorieLinkId}|${s.day}`, s);
+    }
+  }
+  const sessions = allSessions
+    .filter(
+      (s) =>
+        !(
+          s.calorieLinkRole === 'primary' &&
+          s.calorieLinkId !== null &&
+          secondaryKeys.has(`${s.calorieLinkId}|${s.day}`)
+        )
+    )
+    .map((s) => {
+      // The kept side takes the dropped side's heart rate when it has none.
+      const primary =
+        s.calorieLinkRole === 'secondary' && s.calorieLinkId !== null
+          ? primaryByKey.get(`${s.calorieLinkId}|${s.day}`)
+          : undefined;
+      if (
+        primary === undefined ||
+        s.zoneSeconds !== null ||
+        s.avgHeartRate !== null ||
+        (primary.zoneSeconds === null && primary.avgHeartRate === null)
+      ) {
+        return s;
+      }
+      return {
+        ...s,
+        zoneSeconds: primary.zoneSeconds,
+        avgHeartRate: primary.avgHeartRate,
+      };
+    });
   const groupKey = (s: LinkableLoadSession) =>
     s.calorieLinkId === null ? null : `${s.calorieLinkId}|${s.day}`;
   const isLoggedSide = (s: LinkableLoadSession) =>
@@ -1734,6 +1761,8 @@ interface RunCandidateRow {
 type LinkedRunCandidate = RunCandidateRow & {
   linkKey: string | null;
   logged: boolean;
+  /** The link between two synced workouts stores its sides as roles. */
+  roleBased?: boolean;
 };
 
 /**
@@ -1761,8 +1790,14 @@ function dropLinkedLoggedRuns(
       detailData: c.detailData,
       exerciseSourceId: c.exerciseSourceId,
     }).sport;
+  // The link says both rows of a role-based pair are one workout, so the
+  // sport does not split them; a logged-plus-synced link keeps the split.
   const groupOf = (c: LinkedRunCandidate) =>
-    c.linkKey === null ? null : `${c.linkKey}|${sportOf(c)}`;
+    c.linkKey === null
+      ? null
+      : c.roleBased
+        ? c.linkKey
+        : `${c.linkKey}|${sportOf(c)}`;
   const syncedGroups = new Set<string>();
   const loggedByGroup = new Map<string, LinkedRunCandidate[]>();
   for (const c of candidates) {
@@ -1776,7 +1811,8 @@ function dropLinkedLoggedRuns(
   }
   const out: RunCandidateRow[] = [];
   for (const candidate of candidates) {
-    const { linkKey: _linkKey, logged, ...row } = candidate;
+    const { linkKey: _linkKey, logged, roleBased: _roleBased, ...row } =
+      candidate;
     const group = groupOf(candidate);
     if (group !== null && logged && syncedGroups.has(group)) continue;
     const partners =
@@ -1864,6 +1900,7 @@ async function getRunCandidates(
         linkKey: row.calorie_link_id
           ? `${row.calorie_link_id}|${row.day}`
           : null,
+        roleBased: row.has_own_link && row.calorie_link_role !== null,
         logged: isLinkLoggedEntry(
           row.source,
           row.has_own_link,
