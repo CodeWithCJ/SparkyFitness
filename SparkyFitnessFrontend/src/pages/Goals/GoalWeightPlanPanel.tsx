@@ -125,11 +125,17 @@ export const GoalWeightPlanPanel = ({ data }: GoalWeightPlanPanelProps) => {
               defaultValue:
                 'Your {{mode}} setting: about {{pace}} {{unit}} a week, reaching {{goal}} around {{date}}.',
             })
-          : t('goals.goalsSettings.goalWeightPlan.settingNoReach', {
-              mode: modeLabel,
-              defaultValue:
-                'Your {{mode}} setting does not move you toward this goal.',
-            })
+          : plan.settingBeyondHorizon
+            ? t('goals.goalsSettings.goalWeightPlan.settingTooSlow', {
+                mode: modeLabel,
+                defaultValue:
+                  'Your {{mode}} setting moves toward this goal, but too slowly to reach it within two years.',
+              })
+            : t('goals.goalsSettings.goalWeightPlan.settingNoReach', {
+                mode: modeLabel,
+                defaultValue:
+                  'Your {{mode}} setting does not move you toward this goal.',
+              })
       );
     } else {
       lines.push(

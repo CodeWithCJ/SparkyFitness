@@ -166,8 +166,24 @@ export interface StoredGoalWeight {
   setOn: string | null;
 }
 
-/**
- * Reads the user's goal weight, target date and the day they were last set.
+interface GoalWeightRow {
+  target_weight: string | number | null;
+  target_weight_date: string | null;
+  target_weight_set_on: string | null;
+}
+
+function toStoredGoalWeight(row: GoalWeightRow | undefined): StoredGoalWeight {
+  const kg =
+    row?.target_weight === null || row?.target_weight === undefined
+      ? null
+      : Number(row.target_weight);
+  return {
+    targetWeightKg: kg !== null && Number.isFinite(kg) && kg > 0 ? kg : null,
+    targetDate: row?.target_weight_date ?? null,
+    setOn: row?.target_weight_set_on ?? null,
+  };
+}
+
  * @param userId - The UUID of the user.
  */
 async function getGoalWeight(userId: string): Promise<StoredGoalWeight> {
@@ -180,22 +196,7 @@ async function getGoalWeight(userId: string): Promise<StoredGoalWeight> {
          FROM onboarding_data WHERE user_id = $1`,
       [userId]
     );
-    const row = result.rows[0] as
-      | {
-          target_weight: string | number | null;
-          target_weight_date: string | null;
-          target_weight_set_on: string | null;
-        }
-      | undefined;
-    const kg =
-      row?.target_weight === null || row?.target_weight === undefined
-        ? null
-        : Number(row.target_weight);
-    return {
-      targetWeightKg: kg !== null && Number.isFinite(kg) && kg > 0 ? kg : null,
-      targetDate: row?.target_weight_date ?? null,
-      setOn: row?.target_weight_set_on ?? null,
-    };
+    return toStoredGoalWeight(result.rows[0] as GoalWeightRow | undefined);
   } finally {
     client.release();
   }
@@ -210,17 +211,18 @@ async function getGoalWeight(userId: string): Promise<StoredGoalWeight> {
  * @param targetWeightKg - Target weight in kg, or null to clear it.
  * @param targetDate - YYYY-MM-DD, null to clear, or undefined to keep the saved date.
  * @param today - Today in the user's timezone.
+ * @returns What this write saved, read from the same statement.
  */
 async function setTargetWeight(
   userId: string,
   targetWeightKg: number | null,
   targetDate?: string | null,
   today?: string
-) {
+): Promise<StoredGoalWeight> {
   const client = await getClient(userId);
   try {
     const keepDate = targetDate === undefined;
-    await client.query(
+    const result = await client.query(
       `INSERT INTO onboarding_data (user_id, target_weight, target_weight_date, target_weight_set_on)
        VALUES ($1, $2::numeric, CASE WHEN $2::numeric IS NULL THEN NULL ELSE $3::date END,
                CASE WHEN $2::numeric IS NULL THEN NULL ELSE $5::date END)
@@ -236,7 +238,10 @@ async function setTargetWeight(
              OR (NOT $4::boolean AND onboarding_data.target_weight_date IS DISTINCT FROM $3::date)
              OR onboarding_data.target_weight_set_on IS NULL
            THEN $5::date
-           ELSE onboarding_data.target_weight_set_on END`,
+           ELSE onboarding_data.target_weight_set_on END
+       RETURNING target_weight,
+                 TO_CHAR(target_weight_date, 'YYYY-MM-DD') AS target_weight_date,
+                 TO_CHAR(target_weight_set_on, 'YYYY-MM-DD') AS target_weight_set_on`,
       [
         userId,
         targetWeightKg,
@@ -245,6 +250,7 @@ async function setTargetWeight(
         today ?? null,
       ]
     );
+    return toStoredGoalWeight(result.rows[0] as GoalWeightRow | undefined);
   } catch (error) {
     log('error', 'Error in setTargetWeight repository:', error);
     throw error;

@@ -74,6 +74,8 @@ export const goalWeightPlanResponseSchema = z.object({
       fastestKgPerWeek: z.number().nullable().optional(),
       settingKgPerWeek: z.number().nullable(),
       settingReachDate: z.string().nullable(),
+      /** The setting heads toward the goal but needs over two years; optional for older servers. */
+      settingBeyondHorizon: z.boolean().optional(),
       highCutKgPerWeek: z.number().nullable(),
       schedule: z
         .object({ plannedKg: z.number(), daysAhead: z.number().int() })

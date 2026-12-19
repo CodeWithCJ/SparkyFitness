@@ -19,16 +19,23 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
  * explains it. Read-only: changing the goal is `sparky_manage_goals`.
  *
  * @param desiredKgPerWeek - Weekly change the person wants, negative for loss.
+ * @param options.adjusted - Judge the target the goal mode produces for today,
+ *   not the stored baseline (a goal mode is applied when goals are read).
  */
 async function getCalorieTargetReview(
   userId: string,
-  desiredKgPerWeek?: number | null
+  desiredKgPerWeek?: number | null,
+  options?: { adjusted?: boolean }
 ): Promise<CalorieTargetReview> {
   const timezone = await loadUserTimezone(userId);
   const today = todayInZone(timezone);
   const [tdee, goals, safetyFloor] = await Promise.all([
     adaptiveTdeeService.calculateAdaptiveTdee(userId, today),
-    goalService.getUserGoals(userId, today) as Promise<Record<string, unknown>>,
+    (options?.adjusted
+      ? goalService.getUserGoals(userId, today, undefined, true)
+      : goalService.getUserGoals(userId, today)) as Promise<
+      Record<string, unknown>
+    >,
     getEffectiveCalorieSafetyFloor(userId, today),
   ]);
   const target = Number(goals?.calories);

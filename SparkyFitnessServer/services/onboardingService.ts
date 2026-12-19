@@ -104,14 +104,14 @@ async function setTargetWeight(
 ) {
   try {
     const today = todayInZone(await loadUserTimezone(userId));
-    await onboardingRepository.setTargetWeight(
+    // The saved pair comes back from the same statement that wrote it, so an
+    // overlapping update cannot mix its date into this response.
+    return await onboardingRepository.setTargetWeight(
       userId,
       targetWeightKg,
       targetDate,
       today
     );
-    const saved = await onboardingRepository.getGoalWeight(userId);
-    return saved;
   } catch (error) {
     log('error', `Error saving target weight for user ${userId}:`, error);
     throw new Error('Failed to save target weight.', { cause: error });

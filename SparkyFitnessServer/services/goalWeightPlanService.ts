@@ -19,7 +19,7 @@ const TREND_LOOKBACK_DAYS = 365;
 /**
  * Where the goal weight and its target date stand against the saved calorie
  * goal. The pace the calorie goal gives is the same figure the calorie target
- * review uses (saved goal against the adaptive maintenance estimate), so it
+ * review uses (today's goal against the adaptive maintenance estimate), so it
  * covers every goal mode (Cut, High cut, weekly, manual). Read-only: applying a
  * pace is an ordinary preferences update made by the client.
  */
@@ -77,7 +77,8 @@ async function getGoalWeightPlan(
     : undefined;
 
   const [review, safetyFloor] = await Promise.all([
-    getCalorieTargetReview(userId),
+    // The pace the goal mode really gives, not the stored baseline.
+    getCalorieTargetReview(userId, undefined, { adjusted: true }),
     getEffectiveCalorieSafetyFloor(userId, today),
   ]);
   const maintenanceKcal =

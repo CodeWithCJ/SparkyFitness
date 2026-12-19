@@ -163,6 +163,33 @@ describe('buildGoalWeightPlan', () => {
     expect(plan.requiredKgPerWeek).toBe(-0.02);
     expect(plan.status).toBe('on_course');
   });
+  it('compares a slow goal before rounding the required pace', () => {
+    // 1 kg in 300 days is -0.0233 kg/week, which -0.02 only covers 86% of.
+    const plan = buildGoalWeightPlan({
+      ...base,
+      goalKg: 79,
+      targetDate: '2027-10-28',
+      settingKgPerWeek: -0.02,
+    });
+    expect(plan.status).toBe('needs_faster');
+  });
+
+  it('marks a setting that heads toward the goal but needs over two years', () => {
+    const plan = buildGoalWeightPlan({
+      ...base,
+      goalKg: 60,
+      targetDate: '2027-12-31',
+      settingKgPerWeek: -0.1,
+    });
+    expect(plan.settingReachDate).toBeNull();
+    expect(plan.settingBeyondHorizon).toBe(true);
+    expect(plan.status).toBe('needs_faster');
+    // A setting that moves away is not a horizon case.
+    expect(
+      buildGoalWeightPlan({ ...base, settingKgPerWeek: 0.25 })
+        .settingBeyondHorizon
+    ).toBe(false);
+  });
   it('says the date passed without moving it', () => {
     const plan = buildGoalWeightPlan({ ...base, today: '2027-02-01' });
     expect(plan.status).toBe('date_passed');

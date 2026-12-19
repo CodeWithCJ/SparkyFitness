@@ -202,11 +202,17 @@ const GoalWeightPlanCard: React.FC<GoalWeightPlanCardProps> = ({
                 defaultValue:
                   'Your {{mode}} setting: about {{pace}} {{unit}} a week, reaching {{goal}} around {{date}}.',
               })
-            : t('goals.goalWeightPlan.settingNoReach', {
-                mode,
-                defaultValue:
-                  'Your {{mode}} setting does not move you toward this goal.',
-              }),
+            : plan.settingBeyondHorizon
+              ? t('goals.goalWeightPlan.settingTooSlow', {
+                  mode,
+                  defaultValue:
+                    'Your {{mode}} setting moves toward this goal, but too slowly to reach it within two years.',
+                })
+              : t('goals.goalWeightPlan.settingNoReach', {
+                  mode,
+                  defaultValue:
+                    'Your {{mode}} setting does not move you toward this goal.',
+                }),
     });
     if (plan.status === 'on_course') {
       lines.push({
