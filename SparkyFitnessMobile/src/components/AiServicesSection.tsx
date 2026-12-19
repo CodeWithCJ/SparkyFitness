@@ -53,7 +53,7 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
     data: allowedData,
     isError: allowedFailed,
     refetch: refetchAllowed,
-  } = useUserAiConfigAllowed();
+  } = useUserAiConfigAllowed({ throwOnFailure: true });
   const allowed = allowedData ?? false;
   // A failed permission read is not a denial: offer a retry instead.
   const allowedUnknown = allowedFailed && allowedData === undefined;
