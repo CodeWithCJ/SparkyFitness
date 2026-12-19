@@ -78,8 +78,8 @@ describe.runIf(configured)('same-account meal copies', () => {
     }
   });
 
-  const copy = () =>
-    copyFoodEntries(owner, owner, '2026-10-01', type, '2026-10-02', type);
+  const copy = (targetDate = '2026-10-02') =>
+    copyFoodEntries(owner, owner, '2026-10-01', type, targetDate, type);
   const groups = async () =>
     (
       await pool.query<{
@@ -156,41 +156,45 @@ describe.runIf(configured)('same-account meal copies', () => {
     await checkCopyAndRetry();
   });
 
-  it('serializes two copies while the first has uncommitted groups', async () => {
-    // SHARE lets both calls read the source but holds the first bulk INSERT
-    // after group creation. Without serialization both inserts reach the gate.
-    const gate = await pool.connect();
-    const running: Promise<unknown[]>[] = [];
-    const waitForBlocked = (count: number) =>
-      vi.waitFor(
-        async () => {
-          const result = await pool.query(
-            `
+  it.each(['2026-10-02', '20261002'])(
+    'serializes a second copy targeting %s while the first has uncommitted groups',
+    async (secondDate) => {
+      // SHARE lets both calls read the source but holds the first bulk INSERT
+      // after group creation. Without serialization both inserts reach the gate.
+      const gate = await pool.connect();
+      const running: Promise<unknown[]>[] = [];
+      const waitForBlocked = (count: number) =>
+        vi.waitFor(
+          async () => {
+            const result = await pool.query(
+              `
         SELECT count(*)::int AS n FROM pg_stat_activity
         WHERE application_name = $1 AND cardinality(pg_blocking_pids(pid)) > 0`,
-            [schema]
-          );
-          expect(result.rows[0].n).toBe(count);
-        },
-        { timeout: 4000 }
-      );
-    try {
-      await gate.query('BEGIN');
-      await gate.query('LOCK TABLE food_entries IN SHARE MODE');
-      for (const count of [1, 2]) {
-        const pending = copy();
-        running.push(pending);
-        // Report a rejection through the awaited results even if the gate is closed.
-        void pending.catch(() => {});
-        await waitForBlocked(count);
+              [schema]
+            );
+            expect(result.rows[0].n).toBe(count);
+          },
+          { timeout: 4000 }
+        );
+      try {
+        await gate.query('BEGIN');
+        await gate.query('LOCK TABLE food_entries IN SHARE MODE');
+        for (const targetDate of ['2026-10-02', secondDate]) {
+          const pending = copy(targetDate);
+          running.push(pending);
+          // Report a rejection through the awaited results even if the gate is closed.
+          void pending.catch(() => {});
+          await waitForBlocked(running.length);
+        }
+      } finally {
+        await gate.query('ROLLBACK');
+        gate.release();
+        await Promise.allSettled(running);
       }
-    } finally {
-      await gate.query('ROLLBACK');
-      gate.release();
-      await Promise.allSettled(running);
-    }
-    const results = await Promise.all(running);
-    expect(results.map((rows) => rows.length)).toEqual([2, 0]);
-    await checkCopyAndRetry();
-  }, 15000);
+      const results = await Promise.all(running);
+      expect(results.map((rows) => rows.length)).toEqual([2, 0]);
+      await checkCopyAndRetry();
+    },
+    15000
+  );
 });

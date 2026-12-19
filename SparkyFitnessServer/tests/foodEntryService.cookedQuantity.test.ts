@@ -262,8 +262,8 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
   };
 
   const lock = [
-    'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-    ['meal-copy:user-1:2026-11-14:meal-breakfast'],
+    expect.stringContaining('pg_advisory_xact_lock'),
+    ['user-1', '2026-11-14', 'meal-breakfast'],
   ];
 
   function setupCopy() {

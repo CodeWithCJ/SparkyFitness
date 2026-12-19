@@ -1545,8 +1545,13 @@ async function copyFoodEntries(
     // Serialize copies into this owner's destination slot. The first lookup
     // must be a separate statement so it sees the preceding copy's commit.
     await client.query(
-      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-      [`meal-copy:${authenticatedUserId}:${targetDate}:${targetMealTypeId}`]
+      `SELECT pg_advisory_xact_lock(hashtextextended(
+         -- Hash the stored calendar day so equivalent inputs like 20261002
+         -- and 2026-10-02 acquire the same lock regardless of DateStyle.
+         'meal-copy:' || $1::text || ':' || to_char($2::date, 'YYYY-MM-DD') || ':' || $3::text,
+         0
+       ))`,
+      [authenticatedUserId, targetDate, targetMealTypeId]
     );
     // Map to keep track of duplicated food_entry_meals
     // Key: old_food_entry_meal_id, Value: new_food_entry_meal_id
