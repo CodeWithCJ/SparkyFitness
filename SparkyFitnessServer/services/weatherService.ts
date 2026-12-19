@@ -2,6 +2,10 @@ import http from 'node:http';
 import https from 'node:https';
 import axios from 'axios';
 import { z } from 'zod';
+import {
+  dewPointFromHumidity,
+  type WeatherConditionsHour,
+} from '@workspace/shared';
 import { log } from '../config/logging.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import { describeError } from '../utils/errors.js';
@@ -191,6 +195,93 @@ export async function fetchWeatherAt(
   } catch (error) {
     // Only the message: the request carries the provider's API key.
     log('warn', `Weather lookup failed: ${describeError(error)}`);
+    return null;
+  }
+}
+
+const conditionsSchema = z.object({
+  hourly: z.object({
+    time: z.array(z.string()),
+    temperature_2m: z.array(z.number().nullable()),
+    relative_humidity_2m: z.array(z.number().nullable()),
+    // A compatible server that does not know the variable leaves it out.
+    dew_point_2m: z.array(z.number().nullable()).optional(),
+  }),
+});
+
+/** Forecast hours returned after the current one. */
+export const CONDITIONS_HOURS_AHEAD = 12;
+
+/**
+ * The current hour and the next 12 at a place (temperature, dew point and
+ * humidity), from the forecast endpoint. The dew point is the provider's, or
+ * worked out from temperature and humidity when it gave none. Coordinates are
+ * rounded to two decimals as for the activity lookup. Returns null for
+ * anything that cannot be answered; it never throws.
+ */
+export async function fetchWeatherConditions(
+  endpoint: ProviderEndpoint & { apiKey?: string },
+  lat: number,
+  lon: number,
+  now: Date
+): Promise<WeatherConditionsHour[] | null> {
+  const startDay = now.toISOString().slice(0, 10);
+  const endDay = new Date(now.getTime() + MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
+  try {
+    const response = await axios.get(endpointUrls(endpoint.url).forecast, {
+      params: {
+        latitude: lat.toFixed(2),
+        longitude: lon.toFixed(2),
+        hourly: 'temperature_2m,relative_humidity_2m,dew_point_2m',
+        timezone: 'GMT',
+        start_date: startDay,
+        end_date: endDay,
+        ...(endpoint.apiKey ? { apikey: endpoint.apiKey } : {}),
+      },
+      timeout: REQUEST_TIMEOUT_MS,
+      maxRedirects: 0,
+      maxContentLength: MAX_RESPONSE_BYTES,
+      ...(endpoint.lookup
+        ? {
+            httpAgent: new http.Agent({ lookup: endpoint.lookup }),
+            httpsAgent: new https.Agent({ lookup: endpoint.lookup }),
+          }
+        : {}),
+    });
+    const parsed = conditionsSchema.safeParse(response.data);
+    if (!parsed.success) {
+      log('warn', 'Weather conditions returned an unexpected response.');
+      return null;
+    }
+    const { hourly } = parsed.data;
+    const first = hourly.time.indexOf(utcHourKey(now));
+    if (first < 0) return null;
+    const hours: WeatherConditionsHour[] = [];
+    for (
+      let i = first;
+      i < hourly.time.length && i <= first + CONDITIONS_HOURS_AHEAD;
+      i++
+    ) {
+      const temperature = hourly.temperature_2m[i] ?? null;
+      const humidity = hourly.relative_humidity_2m[i] ?? null;
+      const dewPoint =
+        hourly.dew_point_2m?.[i] ??
+        (temperature !== null && humidity !== null
+          ? dewPointFromHumidity(temperature, humidity)
+          : null);
+      hours.push({
+        time: `${hourly.time[i]}:00.000Z`,
+        temperatureCelsius: temperature,
+        dewPointCelsius: dewPoint,
+        humidityPercent: humidity,
+      });
+    }
+    return hours;
+  } catch (error) {
+    // Only the message: the request carries the provider's API key.
+    log('warn', `Weather conditions lookup failed: ${describeError(error)}`);
     return null;
   }
 }

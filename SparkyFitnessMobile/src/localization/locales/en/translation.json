@@ -9777,6 +9777,13 @@
       "title": "Warm-up and cool-down",
       "off": "Off"
     },
+    "heat": {
+      "title": "Adjust for heat",
+      "slower": "Hot and humid ({{temperature}}, dew point {{dewPoint}}): pace ranges {{percent}}% slower",
+      "asSet": "Hot and humid ({{temperature}}, dew point {{dewPoint}}): pace ranges as you set them",
+      "tooHot": "Too hot and humid for pace targets ({{temperature}}, dew point {{dewPoint}}): run by heart rate or effort, or move the run to a cooler time. Pace targets are off for this run.",
+      "tooHotKept": "Too hot and humid for pace targets ({{temperature}}, dew point {{dewPoint}}): run by heart rate or effort, or move the run to a cooler time."
+    },
     "paceBand": {
       "title": "Pace alert",
       "description": "Buzzes, and speaks with voice cues on, when you stay outside your pace range.",
@@ -10529,6 +10536,21 @@
       "easeLoad": "Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to bring it back toward your usual?",
       "easeBackAction": "Ease back in",
       "easeBackDismiss": "Not now",
+      "easeReadiness": {
+        "low": "Readiness is low today ({{score}}): {{reason}}. Make today's run {{percent}}% shorter?",
+        "moderate": "Readiness is moderate today ({{score}}): {{reason}}. Make today's run {{percent}}% shorter?",
+        "action": "Ease today",
+        "dismiss": "Keep the plan",
+        "reason": {
+          "sleep": "your recent sleep averaged {{slept}}, under your {{need}}",
+          "sleepShort": "your recent sleep was short",
+          "hrv": "your HRV is {{current}} ms against your usual {{baseline}} ms",
+          "hrvLow": "your HRV is below your usual",
+          "restingHeartRate": "your resting heart rate is {{current}} bpm against your usual {{baseline}} bpm",
+          "restingHeartRateHigh": "your resting heart rate is above your usual",
+          "form": "your training form is low"
+        }
+      },
       "scheduledToday": "Scheduled Today",
       "scheduled": "Scheduled",
       "upNext": "Up next",
