@@ -115,6 +115,9 @@ export async function queueRecordedRun(
     ) {
       return null;
     }
+    // With no signed-in account the upload would be parked as failed and never
+    // sent, so nothing is queued and the caller keeps the recording.
+    if (userId === null || userId === undefined) return null;
     // An earlier attempt that already created the entry hands its id on; a
     // recording from an older build has none of its own, so one is made now.
     const entryId =
