@@ -306,6 +306,9 @@ export async function getDailySummaryRange({
         measurements: { ...carried, bmr: bmrByDate.get(date) ?? null },
         extraGoalKcal: projectionExtraKcal(dayGoals),
         adaptiveTdeeKcal: adaptiveTdeeForEstimateOf(dayGoals),
+        includeExtraGoalKcalInEstimate: actorUserId === targetUserId,
+        includeAdaptiveTdeeInEstimate:
+          actorUserId === targetUserId || includeCheckin,
         ...deviceProjectionSnapshot,
       }),
     });

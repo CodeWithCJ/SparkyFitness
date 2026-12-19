@@ -431,6 +431,7 @@ async function getUserGoalsForRange(
       // Expose the settled Adaptive TDEE to the daily fat-loss estimate (#1992)
       // without adding it to the serialized goals response.
       if (
+        includeMacroCheckin &&
         adaptiveTdeeData &&
         isAdaptiveTdeeMature(
           adaptiveTdeeData.tdee,

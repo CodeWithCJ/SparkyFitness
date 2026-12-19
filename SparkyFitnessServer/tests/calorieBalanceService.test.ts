@@ -929,6 +929,53 @@ describe('daily fat-loss estimate (#1992)', () => {
     });
   });
 
+  test('withholds Adaptive TDEE and milk energy from restricted viewers', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2000,
+        exercise: { activeCalories: 0, otherCalories: 500, activitySteps: 0 },
+        extraGoalKcal: 500,
+        adaptiveTdeeKcal: 2600,
+        includeExtraGoalKcalInEstimate: false,
+        includeAdaptiveTdeeInEstimate: false,
+      })
+    );
+
+    // BMR 2000 + 500 activity - 2000 eaten = 500 deficit. Neither the 2600
+    // Adaptive TDEE nor the 500 milk energy may change what a family viewer sees.
+    expect(balance.fatLossEstimate).toEqual({
+      deficitKcal: 500,
+      fatChangeGrams: 83,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+  });
+
+  test('withholds milk energy from the Device Projection estimate for non-owners', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2000,
+        deviceTotalCalories: 2400,
+        extraGoalKcal: 500,
+        includeExtraGoalKcalInEstimate: false,
+        dayFraction: 1,
+        userPreferences: {
+          timezone: 'UTC',
+          activity_level: 'not_much',
+          calorie_goal_adjustment_mode: 'tdee',
+          include_bmr_in_net_calories: false,
+        },
+      })
+    );
+
+    expect(balance.fatLossEstimate).toEqual({
+      deficitKcal: 400,
+      fatChangeGrams: 67,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+  });
+
   test('is absent when no food is logged or BMR is unknown', () => {
     expect(
       computeCalorieBalance(inputs({ eatenCalories: 0 })).fatLossEstimate

@@ -33,7 +33,7 @@ The blue box lists what made up the burn:
 
 ## Estimated fat change
 
-When you have logged food and your burn is known, a line shows the day's estimated deficit and the body fat it roughly equals, such as `Estimated deficit: 320 kcal · ≈ 53 g body fat`. It includes resting burn. For today the line is a full-day estimate assuming you eat nothing more that day; a day with more food than burn shows only the estimated surplus. The estimate uses the settled Adaptive TDEE when available, else resting burn plus activity, and 6,000 kcal per kg, the same value as the app's other weight-change estimates. Hover or focus the **info** icon beside the line (tap it in the app) for these details. It is a rough estimate, not medical advice. The line is hidden on a day with no logged food.
+When you have logged food and your burn is known, a line shows the day's estimated deficit and the body fat it roughly equals, such as `Estimated deficit: 320 kcal · ≈ 53 g body fat`. It includes resting burn. For today the line is a full-day estimate assuming you eat nothing more that day; a day with more food than burn shows only the estimated surplus. The estimate uses the Device Projection burn when present (the same burn the Device Projection card shows), else the settled Adaptive TDEE when available, else resting burn plus activity. It uses 6,000 kcal per kg, the same value as the app's other weight-change estimates. Hover or focus the **info** icon beside the line (tap it in the app) for these details. It is a rough estimate, not medical advice. The line is hidden on a day with no logged food.
 
 ## How today's target is calculated
 

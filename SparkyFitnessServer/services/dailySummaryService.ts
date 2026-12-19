@@ -214,6 +214,9 @@ export async function getDailySummary({
     measurements,
     extraGoalKcal: projectionExtraKcal(adjustedGoals),
     adaptiveTdeeKcal: adaptiveTdeeForEstimateOf(adjustedGoals),
+    includeExtraGoalKcalInEstimate: actorUserId === targetUserId,
+    includeAdaptiveTdeeInEstimate:
+      actorUserId === targetUserId || includeCheckin,
     ...deviceProjectionSnapshot,
   });
   const bmrInputs = resolveBmrInputs(userProfile, measurements, date);

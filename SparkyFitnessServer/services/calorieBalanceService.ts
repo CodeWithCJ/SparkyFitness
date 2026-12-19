@@ -118,6 +118,16 @@ export interface CalorieBalanceInputs {
   extraGoalKcal?: number;
   /** Settled Adaptive TDEE for the day, when the goal used it (#1992 estimate). */
   adaptiveTdeeKcal?: number | null;
+  /**
+   * Whether the caller may see owner-only milk energy in the estimate. Defaults
+   * to true; family viewers must not infer it from the new balance (#1992).
+   */
+  includeExtraGoalKcalInEstimate?: boolean;
+  /**
+   * Whether the caller may use check-in-derived Adaptive TDEE in the estimate.
+   * Defaults to true; viewers without check-in access must not infer it (#1992).
+   */
+  includeAdaptiveTdeeInEstimate?: boolean;
 }
 
 const PROJECTION_EXTRA_KCAL = Symbol('projectionExtraKcal');
@@ -587,6 +597,8 @@ export function computeCalorieBalance({
   dayFraction,
   extraGoalKcal = 0,
   adaptiveTdeeKcal = null,
+  includeExtraGoalKcalInEstimate = true,
+  includeAdaptiveTdeeInEstimate = true,
 }: CalorieBalanceInputs): CalorieBalance {
   // 1. BMR
   let bmr = 0;
@@ -778,14 +790,22 @@ export function computeCalorieBalance({
   // activity. Device Projection and the fallback add unmeasured milk energy
   // (#1929); Adaptive TDEE already includes it as measured expenditure. Hidden
   // without a known BMR or any logged intake, because an empty day would read
-  // as a large deficit.
+  // as a large deficit. The estimate must not widen what a family viewer can
+  // infer: strip milk energy for non-owners and Adaptive TDEE unless the caller
+  // may read check-in data.
+  const estimateExtraGoalKcal = includeExtraGoalKcalInEstimate
+    ? extraGoalKcal
+    : 0;
+  const estimateAdaptiveTdeeKcal = includeAdaptiveTdeeInEstimate
+    ? adaptiveTdeeKcal
+    : null;
   const estimatedExpenditure =
     tdeeProjection && tdeeProjection.projectedBurn > 0
-      ? tdeeProjection.projectedBurn + extraGoalKcal
+      ? tdeeProjection.projectedBurn + estimateExtraGoalKcal
       : bmr > 0
-        ? adaptiveTdeeKcal && adaptiveTdeeKcal > 0
-          ? adaptiveTdeeKcal
-          : bmr + exerciseCaloriesBurned + extraGoalKcal
+        ? estimateAdaptiveTdeeKcal && estimateAdaptiveTdeeKcal > 0
+          ? estimateAdaptiveTdeeKcal
+          : bmr + exerciseCaloriesBurned + estimateExtraGoalKcal
         : 0;
   const fatLossEstimate =
     bmr > 0

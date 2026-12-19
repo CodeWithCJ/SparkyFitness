@@ -144,6 +144,18 @@ describe('goalService adaptive TDEE maturity', () => {
     expect(adaptiveTdeeForEstimateOf(immature[date])).toBeNull();
   });
 
+  it('does not attach Adaptive TDEE without check-in access', async () => {
+    mockAdaptive(RAW_MEASURED_TDEE, false, 14);
+    const restricted = await goalService.getUserGoalsForRange(
+      userId,
+      date,
+      date,
+      true,
+      { actorUserId: 'family-viewer', includeCheckin: false }
+    );
+    expect(adaptiveTdeeForEstimateOf(restricted[date])).toBeNull();
+  });
+
   it('ignores a fallback estimate however far back it goes', async () => {
     // isFallback means the value already IS bmr x multiplier, so the result is the
     // same either way — but consuming it as though it were measured would be wrong.
