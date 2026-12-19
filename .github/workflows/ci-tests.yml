@@ -3,6 +3,7 @@ name: CI Tests
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "SparkyFitnessFrontend/**"
       - "SparkyFitnessMobile/**"
@@ -25,10 +26,17 @@ permissions:
   # dorny/paths-filter lists a pull request's changed files through the API.
   pull-requests: read
 
+# A new push on a PR cancels the previous run; each push to main gets its own group.
+concurrency:
+  group: ci-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Detect which components changed
   changes:
     name: Detect Changes
+    # Draft PRs do not use runners; CI starts when the PR is marked ready for review.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}

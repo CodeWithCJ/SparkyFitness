@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "custom_components/**"
       - "hacs.json"
@@ -19,6 +20,10 @@ on:
       - ".github/workflows/home-assistant.yml"
 permissions:
   contents: read
+
+concurrency:
+  group: home-assistant-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   hassfest:
