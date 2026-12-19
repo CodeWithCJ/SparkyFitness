@@ -173,14 +173,18 @@ router.put('/assignments/:exerciseEntryId', async (req, res, next) => {
 // Registered before /:id so "garmin-gear" is never read as a shoe id.
 router.get('/garmin-gear', requireSelfActor, async (req, res, next) => {
   try {
-    const provider =
-      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+    // Only the caller's own Garmin link counts: the by-name lookup can return a
+    // public provider another account owns, ahead of the caller's own.
+    const ownProviders =
+      await externalProviderRepository.getExternalDataProvidersByUserId(
         req.userId,
-        'garmin'
+        req.userId
       );
-    // The lookup also returns public providers other accounts own: only the
-    // caller's own Garmin link counts.
-    if (!provider || provider.user_id !== req.userId) {
+    const provider = ownProviders.find(
+      (p: { provider_name: string; user_id: string }) =>
+        p.provider_name === 'garmin' && p.user_id === req.userId
+    );
+    if (!provider) {
       return res.status(400).json({ error: 'Garmin is not linked' });
     }
     res.json(await listGarminGear(req.userId));
