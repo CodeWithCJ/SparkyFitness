@@ -70,6 +70,7 @@ interface AddSheetProps {
   onAddMeasurements: () => void;
   onAddProgressPhotos: () => void;
   onAskSparky: () => void;
+  onAddJournal?: () => void;
   /** Starts the guided check-in. */
   onStartCheckIn?: () => void;
   onAddSymptoms?: () => void;
@@ -109,6 +110,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       onAddMeasurements,
       onAddProgressPhotos,
       onAskSparky,
+      onAddJournal,
       onStartCheckIn,
       onAddSymptoms,
       onAddMood,
@@ -623,6 +625,12 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         hint: t('addSheet.photosHint', { defaultValue: 'Visual' }),
         icon: ADD_MENU_ITEM_ICONS.progressPhotos,
         onPress: onAddProgressPhotos,
+      },
+      journal: onAddJournal && {
+        label: labelOf('journal'),
+        hint: t('addSheet.journalHint', { defaultValue: 'Reflect' }),
+        icon: ADD_MENU_ITEM_ICONS.journal,
+        onPress: onAddJournal,
       },
       wellness: onOpenCycle && {
         label: cycleLabel ?? labelOf('wellness'),

@@ -66,6 +66,7 @@ describe('FoodScanScreen', () => {
     dispatch: jest.fn(),
     isFocused: jest.fn(() => true),
     addListener: jest.fn(() => jest.fn()),
+    setOptions: jest.fn(),
   } as any;
 
   const mockRoute = {

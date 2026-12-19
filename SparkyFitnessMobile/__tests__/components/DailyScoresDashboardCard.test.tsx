@@ -6,6 +6,7 @@ import DailyScoresDashboardCard, {
 } from '../../src/components/DailyScoresDashboardCard';
 import { useDailyScores } from '../../src/hooks/useDailyScores';
 import { initializeI18n } from '../../src/localization/i18n';
+import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
 
 jest.mock('../../src/components/ProgressRing', () => {
   const { View } = require('react-native');
@@ -161,5 +162,24 @@ describe('DailyScoresDashboardCard', () => {
     });
     render(<DailyScoresDashboardCard />);
     expect(screen.getByText('Could not load your daily scores.')).toBeTruthy();
+  });
+
+  it("shows the Dashboard's day and opens the details on it", () => {
+    jest.mocked(useDailyScores).mockReturnValue({
+      scores: scores(),
+      isLoading: false,
+      isError: false,
+    });
+    useDiaryDateStore.getState().setSelectedDate('2026-11-02');
+    const navigate = jest.fn();
+    render(<DailyScoresDashboardCard navigation={{ navigate } as never} />);
+    expect(jest.mocked(useDailyScores)).toHaveBeenCalledWith(
+      '2026-11-02',
+      expect.any(Boolean)
+    );
+    fireEvent.press(screen.getByTestId('daily-scores-dashboard-card'));
+    expect(navigate).toHaveBeenCalledWith('DailyScoresDetail', {
+      date: '2026-11-02',
+    });
   });
 });

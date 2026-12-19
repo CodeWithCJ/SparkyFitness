@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
@@ -2530,5 +2530,45 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       };
       expect(latest.ackedClientIds ?? []).toContain('direct-med-offline-1');
     });
+  });
+});
+
+// Last in the file: rendering the bridge as Android leaves state behind that the
+// direct sync tests above trip over.
+describe('useWatchCheckInBridge and the set input choice', () => {
+  const originalOs = Platform.OS;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAppPreferencesStore.setState({
+      watchSetInputStyle: 'crown',
+      wearSetInputStyle: 'keypad',
+    });
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+  });
+
+  afterEach(() => {
+    cleanupActiveBridges();
+    Object.defineProperty(Platform, 'OS', {
+      value: originalOs,
+      configurable: true,
+    });
+  });
+
+  it('sends the Apple Watch choice on iOS', async () => {
+    renderBridge();
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('crown'));
+  });
+
+  it("sends Wear OS's own choice on Android, the keypad unless the wheel is picked", async () => {
+    Object.defineProperty(Platform, 'OS', {
+      value: 'android',
+      configurable: true,
+    });
+    renderBridge();
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('keypad'));
+
+    act(() => useAppPreferencesStore.getState().setWearSetInputStyle('wheel'));
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('wheel'));
   });
 });

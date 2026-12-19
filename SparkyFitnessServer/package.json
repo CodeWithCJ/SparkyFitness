@@ -46,6 +46,7 @@
     "date-fns": "^4.4.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
     "express-validator": "^7.3.2",
     "heic-convert": "^2.1.0",
     "http-proxy-agent": "^9.1.0",

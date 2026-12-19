@@ -20,6 +20,7 @@ import {
   type WatchSetInputStyle,
   type WatchWorkoutCountdown,
   type WatchWorkoutTopLine,
+  type WearSetInputStyle,
 } from '../constants/watchPages';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
@@ -120,6 +121,10 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
   );
   const setWatchSetInputStyle = useAppPreferencesStore(
     (s) => s.setWatchSetInputStyle
+  );
+  const wearSetInputStyle = useAppPreferencesStore((s) => s.wearSetInputStyle);
+  const setWearSetInputStyle = useAppPreferencesStore(
+    (s) => s.setWearSetInputStyle
   );
 
   const { isEnabled: isFeatureOn } = useMobileFeatures();
@@ -272,6 +277,38 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
               ]}
               activeKey={watchSetInputStyle}
               onSelect={setWatchSetInputStyle}
+            />
+          </>
+        )}
+
+        {isAndroid && (
+          <>
+            <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
+              {t('watchSettings.setInputTitle', { defaultValue: 'Set input' })}
+            </Text>
+            <Text className="text-text-secondary text-sm mb-4">
+              {t('watchSettings.setInputDescriptionWearOs', {
+                defaultValue:
+                  'How you enter weight and reps on the watch during a workout: type them on a keypad, or pick them on a wheel you turn with the bezel, the crown or a swipe, 0.5 at a time for weight. The wheel has a keypad button for an exact value.',
+              })}
+            </Text>
+            <SegmentedControl<WearSetInputStyle>
+              segments={[
+                {
+                  key: 'keypad',
+                  label: t('watchSettings.setInputKeypad', {
+                    defaultValue: 'Keypad',
+                  }),
+                },
+                {
+                  key: 'wheel',
+                  label: t('watchSettings.setInputWheel', {
+                    defaultValue: 'Wheel',
+                  }),
+                },
+              ]}
+              activeKey={wearSetInputStyle}
+              onSelect={setWearSetInputStyle}
             />
           </>
         )}

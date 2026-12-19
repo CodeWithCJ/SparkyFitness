@@ -127,12 +127,21 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const { date, photo, photos } = route.params;
   const mealTypeId = route.params.mealTypeId;
+  const scaleContext = route.params.scaleContext;
 
   // The scan screen hands off one or more photos; the user composes the rest
   // of the image set here.
   const [images, setImages] = useState<StagedImage[]>(
     photos && photos.length > 0 ? photos : photo ? [photo] : []
   );
+  const initialPhotoUri =
+    photos && photos.length > 0 ? photos[0]?.uri : photo?.uri;
+  // AR scale belongs to the original AR capture; drop it if that photo is
+  // removed so it cannot be sent with an unrelated image.
+  const activeScaleContext =
+    scaleContext && images.some((img) => img.uri === initialPhotoUri)
+      ? scaleContext
+      : undefined;
   const sheetRef = useRef<ActionSheetRef>(null);
   // The source picked in the sheet. The picker is launched from the sheet's
   // onDismiss, never while the sheet is still closing: iOS will not present the
@@ -454,6 +463,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
         description: payloadDescription,
         totalWeight: payloadWeight,
         weightUnit: payloadWeight !== undefined ? weightUnit : undefined,
+        scaleContext: activeScaleContext,
         signal: controller.signal,
       },
       {
@@ -467,6 +477,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
               description: payloadDescription,
               totalWeight: payloadWeight,
               weightUnit: payloadWeight !== undefined ? weightUnit : undefined,
+              scaleContext: activeScaleContext,
             },
             mealTypeId: mealTypeId ?? undefined,
           });

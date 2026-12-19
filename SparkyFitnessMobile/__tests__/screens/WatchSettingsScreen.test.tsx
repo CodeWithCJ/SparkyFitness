@@ -476,6 +476,14 @@ describe('WatchSettingsScreen', () => {
       expect(newWorkoutToggle).toBeTruthy();
       expect(screen.queryByText('Countdown sound & haptic')).toBeNull();
 
+      // Wear OS has its own set input, Keypad by default; the Apple Watch one is left alone.
+      expect(prefs().wearSetInputStyle).toBe('keypad');
+      fireEvent.press(screen.getByText('Wheel'));
+      expect(prefs().wearSetInputStyle).toBe('wheel');
+      fireEvent.press(screen.getByText('Keypad'));
+      expect(prefs().wearSetInputStyle).toBe('keypad');
+      expect(prefs().watchSetInputStyle).toBe('crown');
+
       fireEvent(newWorkoutToggle, 'valueChange', true);
       expect(prefs().watchNewWorkout).toBe(true);
       expect(screen.getByText('Top line')).toBeTruthy();

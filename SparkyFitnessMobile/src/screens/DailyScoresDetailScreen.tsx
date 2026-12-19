@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Linking,
@@ -16,7 +16,13 @@ import StatusView from '../components/StatusView';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useDailyScores } from '../hooks/useDailyScores';
-import { formatLocalizedNumber } from '../localization';
+import { useDailyScoresRange } from '../hooks/useDailyScoresRange';
+import DailyScoreTrendChart, {
+  type DailyScoreTrendRange,
+} from '../components/DailyScoreTrendChart';
+import { useToday } from '../hooks/useDeviceClock';
+import { formatDateLabel } from '../utils/dateUtils';
+import { formatLocalizedNumber, useAppLocale } from '../localization';
 import {
   DAILY_SCORE_COLOR_VARS,
   recoveryHeroLabel,
@@ -110,6 +116,9 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   route,
 }) => {
   const { t } = useTranslation();
+  const today = useToday();
+  const date = route.params?.date ?? today;
+  const dateLocale = useAppLocale();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const textMuted = useCSSVariable('--color-text-muted') as string;
@@ -129,11 +138,31 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   );
 
   const header = useScreenHeader({
-    title: t('screens.dailyScores', { defaultValue: 'Daily Scores' }),
+    title:
+      date === today
+        ? t('screens.dailyScores', { defaultValue: 'Daily Scores' })
+        : t('screens.dailyScoresForDay', {
+            day: formatDateLabel(date, t, dateLocale),
+            defaultValue: 'Daily Scores · {{day}}',
+          }),
     left: { kind: 'back' },
   });
 
-  const { scores, isLoading, isError } = useDailyScores(true);
+  const { scores, isLoading, isError } = useDailyScores(date);
+  const [trendRange, setTrendRange] = useState<DailyScoreTrendRange>('7d');
+  const history = useDailyScoresRange(date, trendRange === '7d' ? 7 : 30);
+  const trendPoints = useMemo(
+    () =>
+      (history.days ?? []).map((day) => ({
+        day: day.date,
+        score: day[tab].score,
+      })),
+    [history.days, tab]
+  );
+  const trendSegments: Segment<DailyScoreTrendRange>[] = [
+    { key: '7d', label: t('ranges.7d', { defaultValue: '7d' }) },
+    { key: '30d', label: t('ranges.30d', { defaultValue: '30d' }) },
+  ];
 
   const segments: Segment<DailyScoreTone>[] = [
     {
@@ -307,7 +336,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
           <Text className="text-sm text-text-secondary mt-1">
             {t('dailyScores.dialogHint', {
               defaultValue:
-                "A closer look at today's contributors. Every score is relative to your own recent history.",
+                'A closer look at what contributed. Every score is relative to your own recent history.',
             })}
           </Text>
         </View>
@@ -317,6 +346,31 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
             segments={segments}
             activeKey={tab}
             onSelect={setTab}
+          />
+        </View>
+
+        <View
+          testID="daily-scores-trend"
+          className="bg-surface rounded-xl p-4 mb-4 shadow-sm"
+        >
+          <View className="flex-row items-center justify-between mb-2 gap-3">
+            <Text className="text-text-primary text-base font-semibold flex-1">
+              {t('dailyScores.trend.title', { defaultValue: 'History' })}
+            </Text>
+            <View className="w-28">
+              <SegmentedControl
+                segments={trendSegments}
+                activeKey={trendRange}
+                onSelect={setTrendRange}
+              />
+            </View>
+          </View>
+          <DailyScoreTrendChart
+            points={trendPoints}
+            color={scoreColors[tab]}
+            range={trendRange}
+            isLoading={history.isLoading}
+            isError={history.isError}
           />
         </View>
 
@@ -415,7 +469,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                 <Text className="text-sm text-text-secondary mb-3">
                   {t('dailyScores.strainNoData', {
                     defaultValue:
-                      'No workouts or heart rate recorded for today.',
+                      'No workouts or heart rate recorded for this day.',
                   })}
                 </Text>
               ) : (

@@ -12,6 +12,7 @@ import ProgressRing from './ProgressRing';
 import { formatLocalizedNumber } from '../localization';
 import { useDailyScores } from '../hooks/useDailyScores';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
   DAILY_SCORE_COLOR_VARS,
   recoverySubLabel,
@@ -152,7 +153,8 @@ interface DailyScoresDashboardCardProps {
 }
 
 /**
- * The Dashboard's Recovery, Strain and Sleep rings for today. A failed first
+ * The Dashboard's Recovery, Strain and Sleep rings for the day the Dashboard
+ * shows, so going back a day there shows that day's scores. A failed first
  * request says so; while it loads nothing is drawn, so the card does not flash.
  */
 const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
@@ -160,7 +162,8 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
 }) => {
   const { t } = useTranslation();
   const visible = useAppPreferencesStore((s) => s.dailyScoresCardVisible);
-  const { scores, isError } = useDailyScores(visible);
+  const date = useDiaryDateStore((s) => s.selectedDate);
+  const { scores, isError } = useDailyScores(date, visible);
 
   if (!scores && isError) {
     return (
@@ -184,7 +187,9 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
     <DailyScoresView
       scores={scores}
       onPressDetails={
-        navigation ? () => navigation.navigate('DailyScoresDetail') : undefined
+        navigation
+          ? () => navigation.navigate('DailyScoresDetail', { date })
+          : undefined
       }
     />
   );

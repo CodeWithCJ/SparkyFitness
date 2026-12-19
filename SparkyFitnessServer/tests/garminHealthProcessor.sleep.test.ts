@@ -25,6 +25,11 @@ vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+const storeSleepDeviceDetails = vi.fn().mockResolvedValue(undefined);
+vi.mock('../services/sleepNightService.js', () => ({
+  storeSleepDeviceDetails: (...args: unknown[]) =>
+    storeSleepDeviceDetails(...args),
+}));
 
 import { processGarminSleepData } from '../services/garmin/garminHealthProcessor.js';
 
@@ -41,6 +46,7 @@ beforeEach(() => {
   processSleepEntry.mockReset();
   processSleepEntry.mockResolvedValue({ id: 'sleep-1' });
   deleteSleepEntriesByEntrySourceAndDate.mockClear();
+  storeSleepDeviceDetails.mockClear();
 });
 
 describe('processGarminSleepData', () => {
@@ -54,6 +60,27 @@ describe('processGarminSleepData', () => {
     );
     expect(processSleepEntry).toHaveBeenCalledWith('user-1', 'user-1', night());
     expect(result.processed).toHaveLength(1);
+    expect(storeSleepDeviceDetails).not.toHaveBeenCalled();
+  });
+
+  it('stores the device details on the new night, not through the upsert', async () => {
+    const details = { nap_seconds: 900 };
+    const series = { movement: [{ t: '2026-10-15T01:00:00Z', v: 1 }] };
+    await processGarminSleepData(
+      'user-1',
+      'user-1',
+      [night({ device_details: details, overnight_series: series })],
+      '2026-10-15',
+      '2026-10-15'
+    );
+    expect(processSleepEntry).toHaveBeenCalledWith('user-1', 'user-1', night());
+    expect(storeSleepDeviceDetails).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      'sleep-1',
+      details,
+      series
+    );
   });
 
   it('fails a night without a valid bedtime or wake time on its own, and still processes the rest', async () => {

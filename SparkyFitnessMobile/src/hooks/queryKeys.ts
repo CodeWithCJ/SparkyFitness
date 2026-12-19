@@ -5,6 +5,15 @@ import type {
 
 export const serverConnectionQueryKey = ['serverConnection'] as const;
 
+/** Journal timeline, drafts, calendar and insights. */
+export const journalRootQueryKey = ['journal'] as const;
+export const journalListQueryKey = (filters: object) =>
+  [...journalRootQueryKey, 'list', filters] as const;
+export const journalStatsQueryKey = (today: string) =>
+  [...journalRootQueryKey, 'stats', today] as const;
+export const journalPromptsQueryKey = () =>
+  [...journalRootQueryKey, 'prompts'] as const;
+
 /** What the phone holds for offline use (its own file, not a server read). */
 export const offlineStatusQueryKey = ['offlineStatus'] as const;
 export const keptExercisesQueryKey = ['keptExercises'] as const;
@@ -159,6 +168,22 @@ export const adaptiveTdeeRangeQueryKeyRoot = ['adaptiveTdeeRange'] as const;
 export const adaptiveTdeeRangeQueryKey = (startDate: string, endDate: string) =>
   [...adaptiveTdeeRangeQueryKeyRoot, startDate, endDate] as const;
 
+export const customReportsQueryKey = ['customReports'] as const;
+
+export const customReportDataQueryKeyRoot = ['customReportData'] as const;
+
+export const customReportDataQueryKey = (
+  metrics: readonly string[],
+  startDate: string,
+  endDate: string
+) =>
+  [
+    ...customReportDataQueryKeyRoot,
+    metrics.join(','),
+    startDate,
+    endDate,
+  ] as const;
+
 export const vo2MaxRangeQueryKeyRoot = ['vo2MaxRange'] as const;
 
 export const vo2MaxRangeQueryKey = (startDate: string, endDate: string) =>
@@ -197,6 +222,9 @@ export const skinTemperatureQueryKey = (startDate: string, endDate: string) =>
 export const sleepDayQueryKeyRoot = ['sleep'] as const;
 export const sleepDayQueryKey = (day: string) =>
   [...sleepDayQueryKeyRoot, 'day', day] as const;
+/** One night's device details and overnight series, by sleep entry id. */
+export const sleepNightQueryKey = (entryId: string) =>
+  [...sleepDayQueryKeyRoot, 'night', entryId] as const;
 
 // --- Check-in progress photos ---
 /** Root, so an upload/delete can invalidate the gallery and every per-day list. */
@@ -454,6 +482,9 @@ export const dailyScoresRootQueryKey = ['dailyScores'] as const;
 export const dailyScoresQueryKey = (date: string) =>
   [...dailyScoresRootQueryKey, date] as const;
 
+export const dailyScoresRangeQueryKey = (start: string, end: string) =>
+  [...dailyScoresRootQueryKey, 'range', start, end] as const;
+
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
 
@@ -463,6 +494,9 @@ export const runEstimatesQueryKey = (today: string) =>
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;
+export const watchTrainingRootQueryKey = ['watchTraining'] as const;
+export const watchTrainingQueryKey = (start: string, end: string) =>
+  [...watchTrainingRootQueryKey, start, end] as const;
 export const trainingCalendarRootQueryKey = ['trainingCalendar'] as const;
 export const trainingCalendarQueryKey = (start: string, end: string) =>
   [...trainingCalendarRootQueryKey, start, end] as const;
@@ -481,7 +515,7 @@ export const personalRecordsQueryKey = (unitSystem: 'metric' | 'imperial') =>
   ['personalRecords', unitSystem] as const;
 
 export const cardioSessionDetailQueryKey = (
-  part: 'entry' | 'gps' | 'hrZones' | 'distanceSeries',
+  part: 'entry' | 'gps' | 'hrZones' | 'distanceSeries' | 'laps',
   exerciseEntryId: string
 ) => ['cardioSessionDetail', part, exerciseEntryId] as const;
 
@@ -628,3 +662,9 @@ export const bloodPressureRangeQueryKey = (
   startDate: string,
   endDate: string
 ) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;
+
+export const garminLinkedQueryKey = ['garminLinked'] as const;
+
+export const powerCurveRootQueryKey = ['powerCurve'] as const;
+export const powerCurveQueryKey = (today: string, days: number) =>
+  [...powerCurveRootQueryKey, today, days] as const;

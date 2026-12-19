@@ -8,6 +8,7 @@ import {
   formatDuration,
   getFirstImage,
   getSessionCalories,
+  isSessionCalorieExcluded,
   getWorkoutSummary as getWorkoutSummaryWithTranslation,
   buildSessionSubtitle as buildSessionSubtitleWithTranslation,
   exerciseOffersSides,
@@ -636,6 +637,71 @@ describe('workoutSession', () => {
     it('returns 0 for preset sessions with no exercises', () => {
       const session = makePreset({ exercises: [] });
       expect(getSessionCalories(session)).toBe(0);
+    });
+  });
+
+  describe('calorie burn deduplication', () => {
+    it('excludes sessions the server marked as not counted from exercise stats', () => {
+      const sessions: ExerciseSessionResponse[] = [
+        makeIndividual({ calories_burned: 300, duration_minutes: 30 }),
+        makeIndividual({
+          calories_burned: 250,
+          duration_minutes: 25,
+          calorie_counted: false,
+          deduplicated_by: 'garmin-1',
+        } as Partial<ExerciseSessionResponse>),
+      ];
+      const stats = calculateExerciseStats(sessions);
+      expect(stats.caloriesBurned).toBe(300);
+      expect(stats.otherExerciseCalories).toBe(300);
+      expect(stats.durationMinutes).toBe(55);
+    });
+
+    it('excludes suppressed preset exercises from exercise stats', () => {
+      const sessions: ExerciseSessionResponse[] = [
+        makePreset({
+          total_duration_minutes: 40,
+          exercises: [
+            presetExercise({
+              exercise_id: 'ex-1',
+              calories_burned: 200,
+            }),
+            presetExercise({
+              id: 'entry-2',
+              exercise_id: 'ex-2',
+              calories_burned: 150,
+              calorie_counted: false,
+            } as Partial<ReturnType<typeof presetExercise>>),
+          ],
+        }),
+      ];
+      const stats = calculateExerciseStats(sessions);
+      expect(stats.caloriesBurned).toBe(200);
+      expect(stats.otherExerciseCalories).toBe(200);
+      expect(stats.durationMinutes).toBe(40);
+      expect(isSessionCalorieExcluded(sessions[0]!)).toBe(false);
+    });
+
+    it('marks a session as excluded when the server marked it not counted', () => {
+      const individual = makeIndividual({
+        calories_burned: 300,
+        calorie_counted: false,
+      } as Partial<ExerciseSessionResponse>);
+      const preset = makePreset({
+        exercises: [
+          presetExercise({
+            exercise_id: 'ex-1',
+            calories_burned: 200,
+            calorie_counted: false,
+          } as Partial<ReturnType<typeof presetExercise>>),
+        ],
+      });
+
+      expect(isSessionCalorieExcluded(individual)).toBe(true);
+      expect(isSessionCalorieExcluded(preset)).toBe(true);
+      expect(
+        isSessionCalorieExcluded(makeIndividual({ calories_burned: 300 }))
+      ).toBe(false);
     });
   });
 

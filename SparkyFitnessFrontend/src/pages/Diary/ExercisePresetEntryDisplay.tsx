@@ -308,7 +308,8 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   const totalCalories = Math.round(
     convertEnergy(
       presetEntry.exercises?.reduce(
-        (sum, ex) => sum + entryCaloriesCounted(ex),
+        (sum, ex) =>
+          sum + (ex.calorie_counted === false ? 0 : entryCaloriesCounted(ex)),
         0
       ) ?? 0,
       'kcal',

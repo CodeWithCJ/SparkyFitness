@@ -4,7 +4,9 @@
  * preset's plan and its progression, deload, adaptive, ramp and warm-up
  * settings, and the linked machine's weight stack. Pure and unit-aware;
  * weights are kg. The mobile app's live workout reads its placeholders from
- * here (re-exported by `SparkyFitnessMobile/src/utils/workoutSession.ts`).
+ * here (re-exported by `SparkyFitnessMobile/src/utils/workoutSession.ts`), the
+ * web workout player fills its sets from it and the server's suggested-targets
+ * endpoint answers with it.
  */
 import type { ExerciseRecentSessionSet } from '../schemas/api/ExerciseEntries.api.zod.ts';
 import type { PresetExerciseMachine } from '../schemas/api/GymMachines.api.zod.ts';
@@ -51,7 +53,7 @@ function weightToKg(value: number, unit: 'kg' | 'lbs'): number {
  * numeric(6,2) kg, so 90 lb reads back as 89.99… lb and 5 lb as 4.997… lb.
  * One decimal restores a pound value, two a kilogram one.
  */
-function storedWeightInUnit(kg: number, unit: 'kg' | 'lbs'): number {
+export function storedWeightInUnit(kg: number, unit: 'kg' | 'lbs'): number {
   const factor = unit === 'lbs' ? 10 : 100;
   const value = unit === 'lbs' ? kg * LB_PER_KG : kg;
   return Math.round(value * factor) / factor;
@@ -663,6 +665,20 @@ export function liveAdaptiveAdjustment(
 }
 
 /**
+ * {@link resolveLiveAssumedSetValues} with what decided the values: the
+ * progression engine's result, the adaptive adjustment that was applied (a
+ * deload leaves coaching out), the kg step that went onto the working sets
+ * and the deload factor.
+ */
+export interface LiveSetTargets {
+  values: AssumedSetValues[];
+  progression: ProgressionEvaluationResult | null;
+  adaptive: AdaptiveAdjustment;
+  progressionIncrementKg: number | null;
+  progressionLoadFactor: number | null;
+}
+
+/**
  * {@link resolveAssumedSetValues} for one live session exercise with its
  * progression bump and ramp applied — the single resolution the live row, a
  * no-typing completion, the HUD and the rest notification all share, so what
@@ -673,11 +689,26 @@ export function resolveLiveAssumedSetValues(
   exercise: SetTargetExercise,
   previousSets: readonly ExerciseRecentSessionSet[] | undefined,
   sources: LiveAssumeSources,
+  earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[]
+): AssumedSetValues[] {
+  return resolveLiveSetTargets(exercise, previousSets, sources, earlierSessions)
+    .values;
+}
+
+/**
+ * {@link resolveLiveAssumedSetValues} together with what decided the values
+ * ({@link LiveSetTargets}), for a client that explains them (the server's
+ * suggested-targets endpoint).
+ */
+export function resolveLiveSetTargets(
+  exercise: SetTargetExercise,
+  previousSets: readonly ExerciseRecentSessionSet[] | undefined,
+  sources: LiveAssumeSources,
   earlierSessions: readonly (readonly ExerciseRecentSessionSet[])[] = historyForExercise(
     sources.earlierSessionSets ?? {},
     exercise.exercise_id
   ) ?? []
-): AssumedSetValues[] {
+): LiveSetTargets {
   const weightUnit = exerciseWeightUnit(
     sources.exerciseUnits,
     String(exercise.id),
@@ -721,7 +752,7 @@ export function resolveLiveAssumedSetValues(
     (sources.workoutFormat ?? 'standard') === 'standard'
       ? (config?.ramp_increment ?? null)
       : null;
-  return resolveAssumedSetValues(
+  const values = resolveAssumedSetValues(
     exercise.sets,
     previousSets,
     sources.plannedSetValues,
@@ -739,6 +770,13 @@ export function resolveLiveAssumedSetValues(
       machineStack: config?.machine?.weight_stack ?? null,
     }
   );
+  return {
+    values,
+    progression,
+    adaptive,
+    progressionIncrementKg,
+    progressionLoadFactor,
+  };
 }
 
 /**

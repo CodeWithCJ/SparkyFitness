@@ -158,6 +158,39 @@ describe('buildSuggestion', () => {
     expect(coachTemplateKey(WEEKLY, built.facts)).toBe(`${WEEKLY}_no_target`);
   });
 
+  it("quotes the weekly weight change in the person's weight unit", async () => {
+    const review = {
+      status: 'on_track',
+      daysLogged: 25,
+      observedKgPerWeek: -0.52,
+      impliedKgPerWeek: -0.75,
+      adherencePercent: 111,
+      currentTargetKcal: 2001,
+      suggestion: null,
+    };
+    mocks.getCalorieTargetReview.mockResolvedValue(review);
+    mocks.getUserPreferences.mockResolvedValue({
+      goal_mode: 'cut',
+      default_weight_unit: 'lbs',
+    });
+    const lbs = await buildSuggestion('u1', 'UTC', 'calorie_target');
+    expect(lbs.facts).toEqual({
+      days_logged: 25,
+      observed_lbs_per_week: -1.15,
+      expected_lbs_per_week: -1.65,
+      followed_target_percent: 111,
+    });
+
+    mocks.getUserPreferences.mockResolvedValue({
+      goal_mode: 'cut',
+      default_weight_unit: 'kg',
+    });
+    const kg = await buildSuggestion('u1', 'UTC', 'calorie_target');
+    expect(kg.facts.observed_kg_per_week).toBe(-0.52);
+    expect(kg.facts.expected_kg_per_week).toBe(-0.75);
+    expect(kg.facts).not.toHaveProperty('observed_lbs_per_week');
+  });
+
   it('never offers a target below the floor, or a trivial change', async () => {
     const review = {
       status: 'off_track',

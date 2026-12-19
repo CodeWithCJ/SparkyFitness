@@ -64,6 +64,7 @@ const navigation = {
       blurListeners.delete(listener);
     };
   }),
+  setOptions: jest.fn(),
 };
 const blur = () => act(() => blurListeners.forEach((listener) => listener()));
 const makeScreen = (params?: Props['route']['params']) => (

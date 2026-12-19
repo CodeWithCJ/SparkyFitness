@@ -30,12 +30,14 @@ import LabResultAddScreen from '../screens/LabResultAddScreen';
 import LabResultDetailScreen from '../screens/LabResultDetailScreen';
 import LabResultsScreen from '../screens/LabResultsScreen';
 import WorkoutProgramImportScreen from '../screens/WorkoutProgramImportScreen';
+import WorkoutFinderScreen from '../screens/WorkoutFinderScreen';
 import WorkoutSplitImportScreen from '../screens/WorkoutSplitImportScreen';
 import WorkoutSplitsScreen from '../screens/WorkoutSplitsScreen';
 import ChallengesScreen from '../screens/ChallengesScreen';
 import ChallengeDetailScreen from '../screens/ChallengeDetailScreen';
 import ChallengeJoinScreen from '../screens/ChallengeJoinScreen';
 import RunProgramRaceScreen from '../screens/RunProgramRaceScreen';
+import RunProgramBrowseScreen from '../screens/RunProgramBrowseScreen';
 import FitnessTestScreen from '../screens/FitnessTestScreen';
 import FitnessTestResultScreen from '../screens/FitnessTestResultScreen';
 import RunProgramEditScreen from '../screens/RunProgramEditScreen';
@@ -160,6 +162,8 @@ import SleepAnalyticsScreen from '../screens/SleepAnalyticsScreen';
 import MoodReportScreen from '../screens/MoodReportScreen';
 import HeartRateReportScreen from '../screens/HeartRateReportScreen';
 import CompareReportScreen from '../screens/CompareReportScreen';
+import CustomReportsScreen from '../screens/CustomReportsScreen';
+import CustomReportEditScreen from '../screens/CustomReportEditScreen';
 import HydrationReportScreen from '../screens/HydrationReportScreen';
 import OralCareReportScreen from '../screens/OralCareReportScreen';
 import SubstancesReportScreen from '../screens/SubstancesReportScreen';
@@ -173,6 +177,7 @@ import FamilyMembersScreen from '../screens/FamilyMembersScreen';
 import FamilyDiaryScreen from '../screens/FamilyDiaryScreen';
 import FamilyMealDetailScreen from '../screens/FamilyMealDetailScreen';
 import FamilyCopyReviewScreen from '../screens/FamilyCopyReviewScreen';
+import JournalScreen from '../screens/JournalScreen';
 import { withErrorBoundary } from '../components/ScreenErrorBoundary';
 
 // Onboarding — no Go Back (initial route for new users)
@@ -200,8 +205,10 @@ export const SafePersonalRecords = withErrorBoundary(PersonalRecordsScreen, 'Per
 export const SafeTrainingCalendar = withErrorBoundary(TrainingCalendarScreen, 'TrainingCalendar', { canGoBack: true });
 export const SafeRunPrograms = withErrorBoundary(RunProgramsScreen, 'RunPrograms', { canGoBack: true });
 export const SafeWorkoutSplits = withErrorBoundary(WorkoutSplitsScreen, 'WorkoutSplits', { canGoBack: true });
+export const SafeWorkoutFinder = withErrorBoundary(WorkoutFinderScreen, 'WorkoutFinder', { canGoBack: true });
 export const SafeWorkoutSplitImport = withErrorBoundary(WorkoutSplitImportScreen, 'WorkoutSplitImport', { canGoBack: true });
 export const SafeWorkoutProgramImport = withErrorBoundary(WorkoutProgramImportScreen, 'WorkoutProgramImport', { canGoBack: true });
+export const SafeRunProgramBrowse = withErrorBoundary(RunProgramBrowseScreen, 'RunProgramBrowse', { canGoBack: true });
 export const SafeRunProgramRace = withErrorBoundary(RunProgramRaceScreen, 'RunProgramRace', { canGoBack: true });
 export const SafeFitnessTest = withErrorBoundary(FitnessTestScreen, 'FitnessTest', { canGoBack: true });
 export const SafeFitnessTestResult = withErrorBoundary(FitnessTestResultScreen, 'FitnessTestResult', { canGoBack: true });
@@ -331,6 +338,8 @@ export const SafeMeasurementsReport = withErrorBoundary(MeasurementsReportScreen
 export const SafeMoodReport = withErrorBoundary(MoodReportScreen, 'MoodReport', { canGoBack: true });
 export const SafeHeartRateReport = withErrorBoundary(HeartRateReportScreen, 'HeartRateReport', { canGoBack: true });
 export const SafeCompareReport = withErrorBoundary(CompareReportScreen, 'CompareReport', { canGoBack: true });
+export const SafeCustomReports = withErrorBoundary(CustomReportsScreen, 'CustomReports', { canGoBack: true });
+export const SafeCustomReportEdit = withErrorBoundary(CustomReportEditScreen, 'CustomReportEdit', { canGoBack: true });
 export const SafeRunSummary = withErrorBoundary(RunSummaryScreen, 'RunSummary', { canGoBack: true });
 export const SafeCardioSession = withErrorBoundary(CardioSessionScreen, 'CardioSession', { canGoBack: true });
 export const SafeActivityShare = withErrorBoundary(ActivityShareScreen, 'ActivityShare', { canGoBack: true });
@@ -355,6 +364,7 @@ export const SafeGlp1Tracker = withErrorBoundary(Glp1TrackerScreen, 'Glp1Tracker
 export const SafeGlp1PenForm = withErrorBoundary(Glp1PenFormScreen, 'Glp1PenForm', { canGoBack: true });
 export const SafeGlp1TitrationForm = withErrorBoundary(Glp1TitrationFormScreen, 'Glp1TitrationForm', { canGoBack: true });
 
+export const SafeJournal = withErrorBoundary(JournalScreen, 'Journal', { canGoBack: true });
 export const SafeMoodLog = withErrorBoundary(MoodLogScreen, 'MoodLog', { canGoBack: true });
 export const SafeMoodDay = withErrorBoundary(MoodDayScreen, 'MoodDay', { canGoBack: true });
 export const SafeSymptomLog = withErrorBoundary(SymptomLogScreen, 'SymptomLog', { canGoBack: true });

@@ -5,6 +5,7 @@ import { compareDays } from '@workspace/shared';
 import type {
   AlcoholWeekResponse,
   HydrationNutritionRangeResponse,
+  DailyScoresRangeResponse,
   DailyScoresResponse,
   FitnessFatigueResponse,
   RunningEstimatesResponse,
@@ -88,6 +89,19 @@ export const getDailyScores = async (
   if (userId) params.append('userId', userId);
   const query = params.toString();
   return apiCall(`/reports/daily-scores${query ? `?${query}` : ''}`, {
+    method: 'GET',
+  });
+};
+
+/** Recovery, Strain and Sleep for every day from `start` to `end` (at most 31 days). */
+export const getDailyScoresRange = async (
+  start: string,
+  end: string,
+  userId?: string
+): Promise<DailyScoresRangeResponse> => {
+  const params = new URLSearchParams({ start, end });
+  if (userId) params.append('userId', userId);
+  return apiCall(`/reports/daily-scores/range?${params.toString()}`, {
     method: 'GET',
   });
 };

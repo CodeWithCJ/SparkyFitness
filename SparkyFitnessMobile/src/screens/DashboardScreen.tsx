@@ -35,13 +35,20 @@ import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
+import ActionSheet, {
+  type ActionSheetItem,
+  type ActionSheetRef,
+} from '../components/ActionSheet';
 import CalorieRingCard from '../components/CalorieRingCard';
 import CycleCard from '../components/CycleCard';
 import DateNavigator from '../components/DateNavigator';
+import FamilyDashboardView from '../components/FamilyDashboardView';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
+import { useCustomReportList } from '../hooks/useCustomReports';
+import { selectPinnedCustomReports } from '../utils/pinnedCustomReports';
 import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
 import HydrationGauge from '../components/HydrationGauge';
 import CustomWaterAmountSheet, {
@@ -82,6 +89,7 @@ import {
   useCustomNutrients,
   useDailySummary,
   useBloodAlcohol,
+  useFamilyUsers,
   useCaffeineKinetics,
   useHealthTrends,
   useMeasurements,
@@ -92,6 +100,7 @@ import {
   useWaterIntakeMutation,
   useWidgetSync,
 } from '../hooks';
+import { familyDiaryUserName } from '../utils/familyDiary';
 import { useCheckInPhotoDates } from '../hooks/useCheckInPhotos';
 import { invalidateIntakeKinetics } from '../hooks/invalidateIntakeKinetics';
 import {
@@ -105,7 +114,10 @@ import {
   trainingLoadRootQueryKey,
   dailyScoresRootQueryKey,
   waterContainersQueryKey,
+  customReportsQueryKey,
+  customReportDataQueryKeyRoot,
   externalProvidersQueryKey,
+  familyUsersQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -247,6 +259,61 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const dateFutureColor =
     (useCSSVariable('--color-date-future') as string) || '#0ea5e9';
 
+  const {
+    isConnected,
+    isLoading: isConnectionLoading,
+    status: connectionStatus,
+    refetch: recheckConnection,
+  } = useServerConnection();
+  // With the server away the Dashboard shows what the phone holds: the day's
+  // totals (the last copy plus what is waiting to upload) and the water card.
+  const isOffline = !isConnectionLoading && connectionStatus === 'unreachable';
+  const familySheetRef = useRef<ActionSheetRef>(null);
+  const [viewingFamilyUserId, setViewingFamilyUserId] = useState<string | null>(
+    null
+  );
+  const { data: familyUsers = [] } = useFamilyUsers({
+    enabled: isConnected,
+    refetchOnFocus: true,
+  });
+  const hasFamilyUsers = isConnected && familyUsers.length > 0;
+  // Derived from the live member list, so a member whose access was revoked
+  // drops out of the toggle without an effect.
+  const viewingFamilyUser =
+    familyUsers.find((user) => user.userId === viewingFamilyUserId) ?? null;
+  const unnamedMember = t('familyDiary.unnamedMember', {
+    defaultValue: 'Family member',
+  });
+  const familyToggleLabel = viewingFamilyUser
+    ? t('dashboard.showMyDashboard', { defaultValue: 'Show my dashboard' })
+    : t('dashboard.showFamilyDashboard', {
+        defaultValue: 'Show family dashboard',
+      });
+  const familySheetItems: ActionSheetItem[] = [
+    {
+      key: 'self',
+      label: t('dashboard.myDashboard', { defaultValue: 'My dashboard' }),
+      onPress: () => setViewingFamilyUserId(null),
+    },
+    ...familyUsers.map((user) => ({
+      key: user.userId,
+      label: familyDiaryUserName(user, unnamedMember),
+      icon: 'people' as const,
+      onPress: () => setViewingFamilyUserId(user.userId),
+    })),
+  ];
+  // One member: the button toggles straight between you and them, like the
+  // web. Several: it asks which profile to show.
+  const toggleFamilyDashboard = useCallback(() => {
+    if (viewingFamilyUser) {
+      setViewingFamilyUserId(null);
+    } else if (familyUsers.length === 1) {
+      setViewingFamilyUserId(familyUsers[0].userId);
+    } else {
+      familySheetRef.current?.present();
+    }
+  }, [familyUsers, viewingFamilyUser]);
+
   const syncNativeHeaderDatePicker = useCallback(() => {
     if (!usesNativeTabs) return;
     // Beside a vertical bar, wait for the first measurement: setting all three
@@ -295,9 +362,23 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         dateLabel: `${formatDateLabel(selectedDate, t, dateLocale)} ▾`,
         t,
         locale: dateLocale,
+        leadingAction: hasFamilyUsers
+          ? {
+              sfSymbol: viewingFamilyUser
+                ? 'person.2.circle.fill'
+                : 'person.2.fill',
+              onPress: toggleFamilyDashboard,
+              accessibilityLabel: familyToggleLabel,
+              identifier: 'family-dashboard',
+            }
+          : undefined,
       }
     );
   }, [
+    familyToggleLabel,
+    hasFamilyUsers,
+    toggleFamilyDashboard,
+    viewingFamilyUser,
     dateFutureColor,
     dateLocale,
     datePastColor,
@@ -313,15 +394,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     dateColumnCollapsed,
   ]);
 
-  const {
-    isConnected,
-    isLoading: isConnectionLoading,
-    status: connectionStatus,
-    refetch: recheckConnection,
-  } = useServerConnection();
-  // With the server away the Dashboard shows what the phone holds: the day's
-  // totals (the last copy plus what is waiting to upload) and the water card.
-  const isOffline = !isConnectionLoading && connectionStatus === 'unreachable';
   const { summary, isLoading, isError, refetch } = useDailySummary({
     date: selectedDate,
     enabled: isConnected || isOffline,
@@ -410,6 +482,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const healthTrendOrder = useAppPreferencesStore((s) => s.healthTrendOrder);
   const hiddenHealthTrends = useAppPreferencesStore(
     (s) => s.hiddenHealthTrends
+  );
+  const pinnedCustomReportIds = useAppPreferencesStore(
+    (s) => s.pinnedCustomReportIds
+  );
+  const { reports: savedCustomReports } = useCustomReportList({
+    enabled: isConnected && pinnedCustomReportIds.length > 0,
+  });
+  const pinnedCustomReports = useMemo(
+    () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
+    [savedCustomReports, pinnedCustomReportIds]
   );
   const { isEnabled: isFeatureOn } = useMobileFeatures();
   // A graph of a feature turned off in Settings → Features leaves the pager (and is not
@@ -614,6 +696,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       invalidateIntakeKinetics(queryClient),
       // HydrationCard water containers / quick-add drinks can change on web or another device.
       queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
+      // Sharing can be granted on the website: rediscover family members.
+      queryClient.invalidateQueries({ queryKey: familyUsersQueryKey }),
+      // Pinned custom charts read saved reports and their data, which can change on the web.
+      queryClient.invalidateQueries({ queryKey: customReportsQueryKey }),
+      queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot }),
       // The + sheet's Sync items follow the connected providers, which can be
       // connected or removed on the website.
       queryClient.invalidateQueries({ queryKey: externalProvidersQueryKey }),
@@ -766,6 +853,17 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           )}
           <ServerStatusView />
         </View>
+      );
+    }
+
+    if (viewingFamilyUser) {
+      return (
+        <FamilyDashboardView
+          familyUser={viewingFamilyUser}
+          scrollRef={scrollViewRef}
+          date={selectedDate}
+          bottomPadding={80 + activeWorkoutBarPadding}
+        />
       );
     }
 
@@ -1203,7 +1301,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                         style={{ marginLeft: 2 }}
                       />
                     </Pressable>
-                    {visibleTrends.length > 0 && (
+                    {(visibleTrends.length > 0 ||
+                      pinnedCustomReports.length > 0) && (
                       <SegmentedControl
                         segments={RANGE_SEGMENTS(t)}
                         activeKey={trendsRange}
@@ -1229,6 +1328,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       weightTrendOptions={weightTrendOptions}
                       calorieGoals={trends.calories.calorieGoals}
                       visibleTrends={visibleTrends}
+                      customReports={pinnedCustomReports}
                       activePage={chartPage}
                       onPageSelected={setChartPage}
                     />
@@ -1299,6 +1399,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
             own queries, so it needs nothing from the rendered state. */}
         <HydrationReminderReconciler />
         {renderedContent}
+        <ActionSheet
+          ref={familySheetRef}
+          title={t('dashboard.chooseProfile', {
+            defaultValue: 'Choose dashboard',
+          })}
+          items={familySheetItems}
+        />
         <CalendarSheet
           ref={calendarRef}
           selectedDate={selectedDate}
@@ -1325,9 +1432,25 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           onNextDay={goToNextDay}
           onToday={goToToday}
           onDatePress={openCalendar}
+          action={
+            hasFamilyUsers
+              ? {
+                  icon: 'people',
+                  accessibilityLabel: familyToggleLabel,
+                  onPress: toggleFamilyDashboard,
+                }
+              : undefined
+          }
         />
       ) : null}
       {renderedContent}
+      <ActionSheet
+        ref={familySheetRef}
+        title={t('dashboard.chooseProfile', {
+          defaultValue: 'Choose dashboard',
+        })}
+        items={familySheetItems}
+      />
       <CalendarSheet
         ref={calendarRef}
         selectedDate={selectedDate}

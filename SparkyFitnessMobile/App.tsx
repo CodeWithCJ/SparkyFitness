@@ -69,6 +69,7 @@ import {
   SafeWatchRunLive,
   SafeRunPrograms,
   SafeWorkoutSplits,
+  SafeWorkoutFinder,
   SafeWorkoutSplitImport,
   SafeWorkoutProgramImport,
   SafeRunProgramEdit,
@@ -77,6 +78,7 @@ import {
   SafeRouteDraw,
   SafeRouteGenerate,
   SafeRunProgramRace,
+  SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
   SafeRunProgramWorkout,
@@ -134,6 +136,7 @@ import {
   SafeProgressPhotoTimelapse,
   SafeChat,
   SafeChatSettings,
+  SafeJournal,
   SafeCalorieSettings,
   SafeGoals,
   SafeWeeklyGoalPlanEdit,
@@ -186,6 +189,8 @@ import {
   SafeMoodReport,
   SafeHeartRateReport,
   SafeCompareReport,
+  SafeCustomReports,
+  SafeCustomReportEdit,
   SafeHydrationReport,
   SafeOralCareReport,
   SafeSubstancesReport,
@@ -474,6 +479,7 @@ function AppContent() {
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
+    handleAddJournal,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,
@@ -747,6 +753,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.workoutSplits', { defaultValue: 'Workout programs' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="WorkoutFinder"
+            component={SafeWorkoutFinder}
+            options={createStackScreenOptions(t('workoutSplits.finder.title', { defaultValue: 'Find my program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
+          />
+          <Stack.Screen
             name="WorkoutSplitImport"
             component={SafeWorkoutSplitImport}
             options={createStackScreenOptions(t('workoutSplits.import.screenTitle', { defaultValue: 'Add program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
@@ -755,6 +766,11 @@ function AppContent() {
             name="WorkoutProgramImport"
             component={SafeWorkoutProgramImport}
             options={createStackScreenOptions(t('workoutPrograms.import.screenTitle', { defaultValue: 'Add workouts' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RunProgramBrowse"
+            component={SafeRunProgramBrowse}
+            options={createStackScreenOptions(t('screens.runProgramBrowse', { defaultValue: 'All programs' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
           />
           <Stack.Screen
             name="RunProgramRace"
@@ -1087,6 +1103,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.sparky', { defaultValue: 'Sparky' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="Journal"
+            component={SafeJournal}
+            options={createStackScreenOptions(t('navigation.journal', { defaultValue: 'Journal' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="MealAdd"
             component={SafeMealAdd}
             options={({ route }) => createStackScreenOptions(
@@ -1167,6 +1188,16 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.compareReport', { defaultValue: 'Compare' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="CustomReports"
+            component={SafeCustomReports}
+            options={createStackScreenOptions(t('screens.customReports', { defaultValue: 'Custom charts' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="CustomReportEdit"
+            component={SafeCustomReportEdit}
+            options={createStackScreenOptions(t('customReports.edit.editTitle', { defaultValue: 'Edit report' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="HydrationReport"
             component={SafeHydrationReport}
             options={createStackScreenOptions(t('screens.hydrationReport', { defaultValue: 'Hydration' }), { headerBackButtonDisplayMode: 'minimal' })}
@@ -1194,7 +1225,13 @@ function AppContent() {
           <Stack.Screen
             name="CardioSession"
             component={SafeCardioSession}
-            options={createStackScreenOptions(t('screens.cardioSession', { defaultValue: 'Cardio Session' }), { headerBackButtonDisplayMode: 'minimal' })}
+            options={createStackScreenOptions(t('screens.cardioSession', { defaultValue: 'Cardio Session' }), {
+              headerBackButtonDisplayMode: 'minimal',
+              // iOS 26 defaults the pop gesture to full-screen swipes, which
+              // takes over a sideways drag across the charts. Edge-only keeps
+              // press-and-drag scrubbing on the charts.
+              fullScreenGestureEnabled: false,
+            })}
           />
           <Stack.Screen
             name="ActivityShare"
@@ -1301,7 +1338,13 @@ function AppContent() {
           <Stack.Screen
             name="SleepDetail"
             component={SafeSleepDetail}
-            options={createStackScreenOptions(t('screens.sleep', { defaultValue: 'Sleep' }), { headerBackTitle: t('navigation.diary', { defaultValue: 'Diary' }) })}
+            options={createStackScreenOptions(t('screens.sleep', { defaultValue: 'Sleep' }), {
+              headerBackTitle: t('navigation.diary', { defaultValue: 'Diary' }),
+              // iOS 26 defaults the pop gesture to full-screen swipes; keep it
+              // edge-only so press-and-hold scrubbing on the overnight charts
+              // doesn't start going back.
+              fullScreenGestureEnabled: false,
+            })}
           />
           <Stack.Screen
             name="Logs"
@@ -1767,6 +1810,7 @@ function AppContent() {
           onCopyFromYesterday={handleCopyFromYesterday}
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}
+          onAddJournal={handleAddJournal}
           onStartCheckIn={handleStartCheckIn}
           onOpenCycle={handleOpenCycle}
           cycleLabel={cycleSheetLabel}

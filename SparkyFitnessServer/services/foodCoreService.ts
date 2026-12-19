@@ -2,7 +2,7 @@ import foodRepository from '../models/foodRepository.js';
 import preferenceService from './preferenceService.js';
 import externalProviderService from './externalProviderService.js';
 import { log } from '../config/logging.js';
-import { isGtinBarcode } from '@workspace/shared';
+import { FOOD_IMPORT_MAX_ROWS, isGtinBarcode } from '@workspace/shared';
 import { signedInUserIdOr } from '../db/poolManager.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { describeError } from '../utils/errors.js';
@@ -23,7 +23,7 @@ import {
   mapFatSecretFood,
 } from '../integrations/fatsecret/fatsecretService.js';
 import { searchYazioByBarcode } from '../integrations/yazio/yazioService.js';
-import { sanitizeBoolean, sanitizeNumeric } from '../models/food.js';
+import { parseNumeric, sanitizeBoolean } from '../models/food.js';
 import type {
   BulkImportFoodData,
   FoodInput,
@@ -35,6 +35,7 @@ import {
   removeEntityImageDir,
 } from '../middleware/imageUpload.js';
 import { resolveImageInput, toImageArray } from '../utils/imageLocalizer.js';
+import { createImportSlotLimiter } from '../utils/importSlotLimiter.js';
 import { resolveTemplateStartDay } from '../utils/timezoneLoader.js';
 import {
   alcoholGramsForServing,
@@ -285,7 +286,7 @@ const isUnset = (value: unknown): boolean =>
 // Parsed exactly as the save parses it, so the check sees the stored number.
 const finiteNumber = (value: unknown): number | null => {
   if (isUnset(value)) return null;
-  const n = sanitizeNumeric(value as NutrientValue);
+  const n = parseNumeric(value as NutrientValue);
   return n !== null && Number.isFinite(n) ? n : null;
 };
 const positiveNumber = (value: unknown): number | null => {
@@ -1203,16 +1204,32 @@ async function getFoodDeletionImpact(
     throw error;
   }
 }
-async function importFoodsInBulk(
+const foodImportSlots = createImportSlotLimiter({
+  maxGlobal: 2,
+  maxPerUser: 1,
+  busyMessage:
+    'Another food import is already running. Please try again shortly.',
+});
+
+function foodImportError(message: string, status: number): Error {
+  const error = new Error(message) as Error & { status?: number };
+  error.status = status;
+  return error;
+}
+
+function withFoodImportSlot<T>(
+  userId: string,
+  run: (release: () => void) => Promise<T>
+): Promise<T> {
+  return foodImportSlots.run(userId, run);
+}
+
+async function importFoodsInBulkUnlocked(
   authenticatedUserId: string,
   foodDataArray: BulkImportFoodData[],
-  overwrite = false
+  overwrite: boolean
 ) {
   try {
-    if (!foodDataArray) {
-      log('error', 'importFoodsInBulk: No food data provided.');
-      throw new Error('No food data provided.');
-    }
     return await foodRepository.createFoodsInBulk(
       authenticatedUserId,
       // The bulk insert never writes a grade; provider_type is import-only.
@@ -1231,6 +1248,30 @@ async function importFoodsInBulk(
     );
     throw error;
   }
+}
+
+async function importFoodsInBulk(
+  authenticatedUserId: string,
+  foodDataArray: BulkImportFoodData[],
+  overwrite = false
+) {
+  if (!Array.isArray(foodDataArray)) {
+    throw foodImportError('Food data must be an array.', 400);
+  }
+  if (foodDataArray.length > FOOD_IMPORT_MAX_ROWS) {
+    throw foodImportError(
+      `Too many foods in one request (maximum ${FOOD_IMPORT_MAX_ROWS}).`,
+      400
+    );
+  }
+  for (const food of foodDataArray) {
+    if (!food || typeof food !== 'object' || Array.isArray(food)) {
+      throw foodImportError('Each food must be an object.', 400);
+    }
+  }
+  return withFoodImportSlot(signedInUserIdOr(authenticatedUserId), () =>
+    importFoodsInBulkUnlocked(authenticatedUserId, foodDataArray, overwrite)
+  );
 }
 async function getFoodsNeedingReview(authenticatedUserId: string) {
   try {

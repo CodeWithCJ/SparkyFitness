@@ -367,7 +367,6 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     minW: 4,
     minH: 7,
   });
-
   // sm / xs: single column, everything stacked.
   const stacked = (cols: number): WidgetLayout[] => {
     const out: WidgetLayout[] = [];

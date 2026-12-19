@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  customReportDataQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   exerciseHistoryQueryKey,
   exerciseHistoryResetQueryKey,
@@ -15,12 +16,16 @@ import {
   fitnessFatigueRootQueryKey,
   dailyScoresRootQueryKey,
   mobilitySessionsRootQueryKey,
+  powerCurveRootQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
   queryClient: QueryClient,
   entryDate: string
 ) {
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   void queryClient.invalidateQueries({
     queryKey: [...workoutLocationsQueryKey],
@@ -76,6 +81,7 @@ export function invalidateExerciseCache(
     fitnessFatigueRootQueryKey,
     dailyScoresRootQueryKey,
     trainingCalendarRootQueryKey,
+    powerCurveRootQueryKey,
   ]) {
     void queryClient.invalidateQueries({ queryKey: [...queryKey] });
   }

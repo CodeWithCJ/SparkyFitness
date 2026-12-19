@@ -369,6 +369,10 @@ export function useAddSheetActions({
     navigateFromSheet('Chat');
   }, [navigateFromSheet]);
 
+  const handleAddJournal = useCallback(() => {
+    navigateFromSheet('Journal');
+  }, [navigateFromSheet]);
+
   // Cycle can be on before its setup is done (Settings → Features turns it on
   // without it), so the row sends that person to the setup, as the Dashboard
   // card and the hub do, instead of logging without a mode or lengths.
@@ -458,6 +462,7 @@ export function useAddSheetActions({
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
+    handleAddJournal,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,

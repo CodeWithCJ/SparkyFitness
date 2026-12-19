@@ -445,4 +445,23 @@ describe('workoutPresetRoutes request validation', () => {
     expect(statusCode).toBe(400);
     expect(body?.error).toBe('Invalid workout preset payload.');
   });
+
+  it('rejects a preset whose exercises exceed the total set budget', async () => {
+    const sets = Array.from({ length: 200 }, (_, index) => ({
+      set_number: index + 1,
+      reps: 5,
+    }));
+    const body = {
+      name: 'Too Many Sets',
+      exercises: Array.from({ length: 11 }, () => ({
+        exercise_id: EXERCISE_ID,
+        sets,
+      })),
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(400);
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
 });

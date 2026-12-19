@@ -1,7 +1,10 @@
 import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
-import { normalizeBarcode } from '../utils/foodUtils.js';
+import {
+  assertCustomNutrientAmounts,
+  normalizeBarcode,
+} from '../utils/foodUtils.js';
 import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   buildSqlSearch,
@@ -9,11 +12,18 @@ import {
 } from '../utils/dbSearchHelper.js';
 import { isValidProviderType } from '../constants/foodProviders.js';
 import {
+  isRemoteImage,
   localizeImages,
   toImageArray,
   resolveImageInput,
 } from '../utils/imageLocalizer.js';
 import {
+  FOOD_IMPORT_MAX_IMAGES,
+  FOOD_IMPORT_MAX_IMAGES_PER_FOOD,
+  FOOD_IMPORT_MAX_ROWS,
+  FOOD_IMPORT_MAX_TOTAL_VARIANTS,
+  FOOD_IMPORT_MAX_VARIANTS_PER_FOOD,
+  FOOD_VARIANT_NUTRIENT_FIELDS,
   NUTRI_SCORE_CATEGORIES,
   NUTRI_SCORE_GRADES,
   sanitizeNotes,
@@ -141,7 +151,7 @@ function sanitizeGlycemicIndex(gi: string | null | undefined) {
   }
   return gi;
 }
-function sanitizeNumeric(value: NutrientValue) {
+function parseNumeric(value: NutrientValue) {
   if (
     value === null ||
     value === undefined ||
@@ -158,17 +168,32 @@ function sanitizeNumeric(value: NutrientValue) {
   const num = parseFloat(String(sanitizedValue));
   return isNaN(num) ? null : num;
 }
-/** A negative would hit the CHECK constraint and surface as a 500 instead of a 400. */
-function sanitizeAddedSugars(value: NutrientValue) {
-  const grams = sanitizeNumeric(value);
-  if (grams !== null && grams < 0) {
-    throw new ValidationError('added_sugars cannot be negative.');
+/**
+ * For nutrients, serving sizes and quantities. parseFloat('1e999') is
+ * Infinity, and an infinite or negative value on a shared food or meal flows
+ * into every diary that logs it; the database CHECKs would answer a 500.
+ */
+function sanitizeNumeric(value: NutrientValue, field = 'Nutrient values') {
+  const num = parseNumeric(value);
+  if (num !== null && !(Number.isFinite(num) && num >= 0)) {
+    throw new ValidationError(`${field} must be finite and non-negative.`);
   }
-  // parseFloat('1e999') is Infinity, which would flow into every diary that logs the food.
-  if (grams !== null && !Number.isFinite(grams)) {
-    throw new ValidationError('added_sugars must be a finite number.');
+  return num;
+}
+const NUTRIENT_INPUT_FIELDS = [
+  ...FOOD_VARIANT_NUTRIENT_FIELDS,
+  'water_ml',
+  'abv_percent',
+  'serving_size',
+] as const;
+/** Sanitizes, in place, every nutrient a payload carries; absent keys stay absent. */
+function sanitizeNutrientFields(data: Record<string, NutrientValue>) {
+  for (const field of NUTRIENT_INPUT_FIELDS) {
+    if (data[field] !== undefined) {
+      data[field] = sanitizeNumeric(data[field], field);
+    }
   }
-  return grams;
+  assertCustomNutrientAmounts(data.custom_nutrients);
 }
 const HEALTH_SCORE_INPUT_KEYS = [
   'fruit_veg_legume_percent',
@@ -178,7 +203,7 @@ const HEALTH_SCORE_INPUT_KEYS = [
 
 /** Rejects out-of-range values with a 400 instead of a CHECK-constraint 500. */
 function sanitizeFruitVegLegumePercent(value: NutrientValue) {
-  const percent = sanitizeNumeric(value);
+  const percent = parseNumeric(value);
   if (percent !== null && (percent < 0 || percent > 100)) {
     throw new ValidationError(
       'fruit_veg_legume_percent must be between 0 and 100.'
@@ -376,7 +401,7 @@ async function createFoodWithClient(client: PoolClient, foodData: FoodInput) {
       foodData.ai_confidence ?? null,
       foodData.allergens ?? null,
       foodData.traces ?? null,
-      sanitizeAddedSugars(foodData.added_sugars),
+      sanitizeNumeric(foodData.added_sugars),
     ]
   );
   const newVariantId = variantResult.rows[0].id;
@@ -1614,6 +1639,14 @@ async function createFoodsInBulk(
   foodDataArray: BulkImportFoodData[],
   overwrite = false
 ) {
+  if (!Array.isArray(foodDataArray)) {
+    throw new ValidationError('Food data must be an array.');
+  }
+  if (foodDataArray.length > FOOD_IMPORT_MAX_ROWS) {
+    throw new ValidationError(
+      `Too many foods in one request (maximum ${FOOD_IMPORT_MAX_ROWS}).`
+    );
+  }
   class DuplicateFoodError extends Error {
     duplicates: DuplicateFoodRow[];
     constructor(message: string, duplicates: DuplicateFoodRow[]) {
@@ -1673,6 +1706,38 @@ async function createFoodsInBulk(
       createdVariants: 0,
     };
   }
+  if (foodsToCreate.length > FOOD_IMPORT_MAX_ROWS) {
+    throw new ValidationError(
+      `Too many foods in one request (maximum ${FOOD_IMPORT_MAX_ROWS}).`
+    );
+  }
+  let totalVariantCount = 0;
+  let totalImageCount = 0;
+  for (const food of foodsToCreate) {
+    if (food.variants.length > FOOD_IMPORT_MAX_VARIANTS_PER_FOOD) {
+      throw new ValidationError(
+        `Food "${food.name}" has too many variants (maximum ${FOOD_IMPORT_MAX_VARIANTS_PER_FOOD}).`
+      );
+    }
+    totalVariantCount += food.variants.length;
+    const imageCount = (food.images ?? []).filter(isRemoteImage).length;
+    if (imageCount > FOOD_IMPORT_MAX_IMAGES_PER_FOOD) {
+      throw new ValidationError(
+        `Food "${food.name}" lists too many images (maximum ${FOOD_IMPORT_MAX_IMAGES_PER_FOOD}).`
+      );
+    }
+    totalImageCount += imageCount;
+  }
+  if (totalVariantCount > FOOD_IMPORT_MAX_TOTAL_VARIANTS) {
+    throw new ValidationError(
+      `Too many food variants in one request (maximum ${FOOD_IMPORT_MAX_TOTAL_VARIANTS}).`
+    );
+  }
+  if (totalImageCount > FOOD_IMPORT_MAX_IMAGES) {
+    throw new ValidationError(
+      `Too many remote images in one request (maximum ${FOOD_IMPORT_MAX_IMAGES}).`
+    );
+  }
   // 2. Pre-flight Duplicate Check before starting the db transaction
   const potentialDuplicates = foodsToCreate.map((food) => [
     userId,
@@ -1715,102 +1780,158 @@ async function createFoodsInBulk(
     );
   }
   // 3. Database Transaction starts here for Bulk Insert
-  const client = await getClient(userId); // User-specific operation
+  const txClient = await getClient(userId); // User-specific operation
+  let client: PoolClient | null = txClient;
   try {
-    await client.query('BEGIN');
+    await txClient.query('BEGIN');
     let totalFoodsCreated = 0;
     let totalFoodsUpdated = 0;
     let totalVariantsCreated = 0;
     // Downloads are deferred until after COMMIT so network latency never holds
     // the bulk transaction open.
     const pendingImageLocalization: { foodId: string; images: unknown }[] = [];
-    for (const food of foodsToCreate) {
+    const pendingVariantInserts: {
+      foodId: string;
+      variant: BulkImportFoodData;
+      isDefault: boolean;
+    }[] = [];
+    const pendingVariantIndexByKey = new Map<string, number>();
+    const OVERWRITE_NUTRIENT_FIELDS: (keyof BulkImportFoodData)[] = [
+      'calories',
+      'protein',
+      'carbs',
+      'fat',
+      'saturated_fat',
+      'polyunsaturated_fat',
+      'monounsaturated_fat',
+      'trans_fat',
+      'cholesterol',
+      'sodium',
+      'potassium',
+      'dietary_fiber',
+      'sugars',
+      'vitamin_a',
+      'vitamin_c',
+      'calcium',
+      'iron',
+      'caffeine_mg',
+      'water_ml',
+      'alcohol_g',
+      'abv_percent',
+    ];
+    const mergePendingVariant = (
+      target: BulkImportFoodData,
+      incoming: BulkImportFoodData
+    ): BulkImportFoodData => {
+      const merged: BulkImportFoodData = { ...target };
+      for (const field of OVERWRITE_NUTRIENT_FIELDS) {
+        if (sanitizeNumeric(incoming[field] as NumericInput) !== null) {
+          (merged as unknown as Record<string, unknown>)[field] =
+            incoming[field];
+        }
+      }
+      if (sanitizeGlycemicIndex(incoming.glycemic_index) !== null) {
+        merged.glycemic_index = incoming.glycemic_index;
+      }
+      if (
+        incoming.custom_nutrients !== undefined &&
+        incoming.custom_nutrients !== null
+      ) {
+        merged.custom_nutrients = incoming.custom_nutrients;
+      }
+      if (sanitizeNumeric(incoming.added_sugars) !== null) {
+        merged.added_sugars = incoming.added_sugars;
+      }
+      return merged;
+    };
+    const queuePendingVariant = ({
+      foodId,
+      variant,
+      isDefault,
+    }: {
+      foodId: string;
+      variant: BulkImportFoodData;
+      isDefault: boolean;
+    }) => {
+      const key = `${foodId}|${sanitizeNumeric(variant.serving_size) ?? ''}|${variant.serving_unit ?? ''}`;
+      const existingIndex = pendingVariantIndexByKey.get(key);
+      if (existingIndex !== undefined) {
+        const existing = pendingVariantInserts[existingIndex]!;
+        existing.variant = mergePendingVariant(existing.variant, variant);
+        existing.isDefault = existing.isDefault || isDefault;
+        return;
+      }
+      pendingVariantIndexByKey.set(key, pendingVariantInserts.length);
+      pendingVariantInserts.push({ foodId, variant, isDefault });
+    };
+    const existingFoodsToUpdate = foodsToCreate.filter((food) =>
+      existingFoodIdByKey.has(`${food.name}|${brandKey(food.brand)}`)
+    );
+    const newFoods = foodsToCreate.filter(
+      (food) => !existingFoodIdByKey.has(`${food.name}|${brandKey(food.brand)}`)
+    );
+
+    // Overwrite path: update existing foods in place, preserving lock order.
+    for (const food of existingFoodsToUpdate) {
       const existingFoodId = existingFoodIdByKey.get(
         `${food.name}|${brandKey(food.brand)}`
+      )!;
+      await lockServingsThenFood(txClient, existingFoodId);
+      const gradedBefore = await gradedInputsSnapshot(txClient, existingFoodId);
+      await txClient.query(
+        `UPDATE foods SET
+           is_custom = $2,
+           shared_with_public = $3,
+           is_quick_food = $4,
+           provider_verified = CASE WHEN $5 THEN TRUE ELSE provider_verified END,
+           -- A missing or blank column arrives as null and keeps the stored
+           -- value, like the variant nutrients below.
+           fruit_veg_legume_percent = COALESCE($6, fruit_veg_legume_percent),
+           nutri_score_category = COALESCE($7, nutri_score_category),
+           updated_at = now()
+         WHERE id = $1`,
+        [
+          existingFoodId,
+          sanitizeBoolean(food.is_custom) ?? true,
+          sanitizeBoolean(food.shared_with_public) ?? false,
+          sanitizeBoolean(food.is_quick_food) ?? false,
+          sanitizeBoolean(food.provider_verified) ?? false,
+          food.fruit_veg_legume_percent,
+          food.nutri_score_category,
+        ]
       );
-      let foodId: string;
-      let gradedBefore: string | null = null;
-      if (existingFoodId) {
-        // Overwrite path: update the existing food record in place.
-        await lockServingsThenFood(client, existingFoodId);
-        gradedBefore = await gradedInputsSnapshot(client, existingFoodId);
-        await client.query(
-          `UPDATE foods SET
-             is_custom = $2,
-             shared_with_public = $3,
-             is_quick_food = $4,
-             provider_verified = CASE WHEN $5 THEN TRUE ELSE provider_verified END,
-             -- A missing or blank column arrives as null and keeps the stored
-             -- value, like the variant nutrients below.
-             fruit_veg_legume_percent = COALESCE($6, fruit_veg_legume_percent),
-             nutri_score_category = COALESCE($7, nutri_score_category),
-             updated_at = now()
-           WHERE id = $1`,
-          [
-            existingFoodId,
-            sanitizeBoolean(food.is_custom) ?? true,
-            sanitizeBoolean(food.shared_with_public) ?? false,
-            sanitizeBoolean(food.is_quick_food) ?? false,
-            sanitizeBoolean(food.provider_verified) ?? false,
-            food.fruit_veg_legume_percent,
-            food.nutri_score_category,
-          ]
+      totalFoodsUpdated++;
+      const lastDefaultVariantIndex = food.variants.reduce(
+        (last, variant, index) =>
+          (sanitizeBoolean(variant.is_default) ?? true) ? index : last,
+        -1
+      );
+      if (lastDefaultVariantIndex >= 0) {
+        // Keep a single default variant per food.
+        await txClient.query(
+          'UPDATE food_variants SET is_default = FALSE WHERE food_id = $1',
+          [existingFoodId]
         );
-        foodId = existingFoodId;
-        totalFoodsUpdated++;
-      } else {
-        const foodResult = await client.query(
-          `INSERT INTO foods (name, brand, is_custom, user_id, shared_with_public, is_quick_food,barcode,provider_external_id,provider_type,provider_verified, images,
-             fruit_veg_legume_percent, nutri_score_category, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, now(), now())
-           RETURNING id`,
-          [
-            food.name,
-            food.brand,
-            sanitizeBoolean(food.is_custom) ?? true,
-            food.user_id,
-            sanitizeBoolean(food.shared_with_public) ?? false,
-            sanitizeBoolean(food.is_quick_food) ?? false,
-            (food.barcode && normalizeBarcode(food.barcode)) || null,
-            food.provider_external_id || null,
-            food.provider_type || null,
-            sanitizeBoolean(food.provider_verified) ?? false,
-            JSON.stringify(resolveImageInput(food)),
-            food.fruit_veg_legume_percent,
-            food.nutri_score_category,
-          ]
-        );
-        foodId = foodResult.rows[0].id;
-        pendingImageLocalization.push({ foodId, images: food.images });
-        totalFoodsCreated++;
       }
-      for (const variant of food.variants) {
-        const variantIsDefault = sanitizeBoolean(variant.is_default) ?? true;
+      for (const [variantIndex, variant] of food.variants.entries()) {
+        assertCustomNutrientAmounts(variant.custom_nutrients);
+        const variantIsDefault = variantIndex === lastDefaultVariantIndex;
         // When overwriting, reuse a variant with the same serving so existing
         // diary entries (which reference the variant id) keep their nutrition.
-        const existingVariant = existingFoodId
-          ? (
-              await client.query(
-                `SELECT id FROM food_variants
-                 WHERE food_id = $1 AND serving_size = $2 AND serving_unit = $3
-                 LIMIT 1`,
-                [
-                  foodId,
-                  sanitizeNumeric(variant.serving_size),
-                  variant.serving_unit,
-                ]
-              )
-            ).rows[0]
-          : null;
-        if (variantIsDefault) {
-          // Keep a single default variant per food.
-          await client.query(
-            'UPDATE food_variants SET is_default = FALSE WHERE food_id = $1',
-            [foodId]
-          );
-        }
+        const existingVariant = (
+          await txClient.query(
+            `SELECT id FROM food_variants
+             WHERE food_id = $1 AND serving_size = $2 AND serving_unit = $3
+             LIMIT 1`,
+            [
+              existingFoodId,
+              sanitizeNumeric(variant.serving_size),
+              variant.serving_unit,
+            ]
+          )
+        ).rows[0];
         if (existingVariant) {
-          await client.query(
+          await txClient.query(
             // COALESCE, not bare assignment: a nutrient the CSV never carried
             // arrives here as undefined (the importer omits unmapped columns
             // rather than asserting zero for them), and sanitizeNumeric turns
@@ -1875,87 +1996,215 @@ async function createFoodsInBulk(
               sanitizeNumeric(variant.water_ml),
               sanitizeNumeric(variant.alcohol_g),
               sanitizeNumeric(variant.abv_percent),
-              sanitizeAddedSugars(variant.added_sugars),
+              sanitizeNumeric(variant.added_sugars),
             ]
           );
+          totalVariantsCreated++;
         } else {
-          await client.query(
-            `INSERT INTO food_variants (
-              food_id, serving_size, serving_unit, is_default, calories, protein, carbs, fat,
-              saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
-              cholesterol, sodium, potassium, dietary_fiber, sugars,
-              vitamin_a, vitamin_c, calcium, iron, glycemic_index, custom_nutrients,
-              source, ai_confidence, allergens, traces, caffeine_mg, water_ml, alcohol_g, abv_percent, added_sugars, created_at, updated_at
-            ) VALUES (
-              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-              $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, now(), now()
-            )`,
-            [
-              foodId,
-              sanitizeNumeric(variant.serving_size),
-              variant.serving_unit,
-              variantIsDefault,
-              sanitizeNumeric(variant.calories),
-              sanitizeNumeric(variant.protein),
-              sanitizeNumeric(variant.carbs),
-              sanitizeNumeric(variant.fat),
-              sanitizeNumeric(variant.saturated_fat),
-              sanitizeNumeric(variant.polyunsaturated_fat),
-              sanitizeNumeric(variant.monounsaturated_fat),
-              sanitizeNumeric(variant.trans_fat),
-              sanitizeNumeric(variant.cholesterol),
-              sanitizeNumeric(variant.sodium),
-              sanitizeNumeric(variant.potassium),
-              sanitizeNumeric(variant.dietary_fiber),
-              sanitizeNumeric(variant.sugars),
-              sanitizeNumeric(variant.vitamin_a),
-              sanitizeNumeric(variant.vitamin_c),
-              sanitizeNumeric(variant.calcium),
-              sanitizeNumeric(variant.iron),
-              sanitizeGlycemicIndex(variant.glycemic_index),
-              variant.custom_nutrients ?? {},
-              variant.source ?? 'manual',
-              variant.ai_confidence ?? null,
-              variant.allergens ?? null,
-              variant.traces ?? null,
-              sanitizeNumeric(variant.caffeine_mg),
-              sanitizeNumeric(variant.water_ml),
-              sanitizeNumeric(variant.alcohol_g),
-              sanitizeNumeric(variant.abv_percent),
-              sanitizeAddedSugars(variant.added_sugars),
-            ]
-          );
+          queuePendingVariant({
+            foodId: existingFoodId,
+            variant,
+            isDefault: variantIsDefault,
+          });
+          totalVariantsCreated++;
         }
-        totalVariantsCreated++;
       }
       // An overwrite that left every scoring input as it was keeps the grade.
       if (
         gradedBefore !== null &&
-        (await gradedInputsSnapshot(client, foodId)) !== gradedBefore
+        (await gradedInputsSnapshot(txClient, existingFoodId)) !== gradedBefore
       ) {
-        await clearProviderGrade(client, foodId);
+        await clearProviderGrade(txClient, existingFoodId);
       }
     }
-    await client.query('COMMIT');
+
+    // New foods: batch insert in chunks, then batch insert their variants.
+    const FOOD_INSERT_BATCH_SIZE = 100;
+    for (let i = 0; i < newFoods.length; i += FOOD_INSERT_BATCH_SIZE) {
+      const batch = newFoods.slice(i, i + FOOD_INSERT_BATCH_SIZE);
+      const values: unknown[] = [];
+      let paramIndex = 1;
+      const rows = batch.map((food) => {
+        const placeholders = Array.from(
+          { length: 13 },
+          () => `$${paramIndex++}`
+        );
+        placeholders[10] = `${placeholders[10]}::jsonb`;
+        values.push(
+          food.name,
+          food.brand,
+          sanitizeBoolean(food.is_custom) ?? true,
+          food.user_id,
+          sanitizeBoolean(food.shared_with_public) ?? false,
+          sanitizeBoolean(food.is_quick_food) ?? false,
+          (food.barcode && normalizeBarcode(food.barcode)) || null,
+          food.provider_external_id || null,
+          food.provider_type || null,
+          sanitizeBoolean(food.provider_verified) ?? false,
+          JSON.stringify(resolveImageInput(food)),
+          food.fruit_veg_legume_percent,
+          food.nutri_score_category
+        );
+        return `(${placeholders.join(', ')}, now(), now())`;
+      });
+      const result = await txClient.query(
+        `INSERT INTO foods (name, brand, is_custom, user_id, shared_with_public, is_quick_food,barcode,provider_external_id,provider_type,provider_verified, images,
+           fruit_veg_legume_percent, nutri_score_category, created_at, updated_at)
+         VALUES ${rows.join(', ')}
+         RETURNING id, name, brand`,
+        values
+      );
+      const insertedRows = result.rows as {
+        id: string;
+        name?: string;
+        brand?: string | null;
+      }[];
+      if (insertedRows.length !== batch.length) {
+        throw new Error('Bulk food insert did not return every created food.');
+      }
+      const hasNames = insertedRows.every(
+        (row) => typeof row.name === 'string'
+      );
+      batch.forEach((food, index) => {
+        const row = hasNames
+          ? insertedRows.find(
+              (candidate) =>
+                candidate.name === food.name &&
+                brandKey(candidate.brand) === brandKey(food.brand)
+            )
+          : insertedRows[index];
+        if (!row?.id) {
+          throw new Error('Bulk food insert did not return an id.');
+        }
+        const foodId = row.id;
+        pendingImageLocalization.push({ foodId, images: food.images });
+        totalFoodsCreated++;
+        const lastDefaultIndex = food.variants.reduce(
+          (last, variant, variantIndex) =>
+            (sanitizeBoolean(variant.is_default) ?? true) ? variantIndex : last,
+          -1
+        );
+        food.variants.forEach((variant, variantIndex) => {
+          assertCustomNutrientAmounts(variant.custom_nutrients);
+          queuePendingVariant({
+            foodId,
+            variant,
+            isDefault: variantIndex === lastDefaultIndex,
+          });
+          totalVariantsCreated++;
+        });
+      });
+    }
+
+    // Batch insert new variants in chunks.
+    const VARIANT_INSERT_BATCH_SIZE = 200;
+    for (
+      let i = 0;
+      i < pendingVariantInserts.length;
+      i += VARIANT_INSERT_BATCH_SIZE
+    ) {
+      const batch = pendingVariantInserts.slice(
+        i,
+        i + VARIANT_INSERT_BATCH_SIZE
+      );
+      const values: unknown[] = [];
+      let paramIndex = 1;
+      const rows = batch.map(({ foodId, variant, isDefault }) => {
+        const placeholders = Array.from(
+          { length: 32 },
+          () => `$${paramIndex++}`
+        );
+        values.push(
+          foodId,
+          sanitizeNumeric(variant.serving_size),
+          variant.serving_unit,
+          isDefault,
+          sanitizeNumeric(variant.calories),
+          sanitizeNumeric(variant.protein),
+          sanitizeNumeric(variant.carbs),
+          sanitizeNumeric(variant.fat),
+          sanitizeNumeric(variant.saturated_fat),
+          sanitizeNumeric(variant.polyunsaturated_fat),
+          sanitizeNumeric(variant.monounsaturated_fat),
+          sanitizeNumeric(variant.trans_fat),
+          sanitizeNumeric(variant.cholesterol),
+          sanitizeNumeric(variant.sodium),
+          sanitizeNumeric(variant.potassium),
+          sanitizeNumeric(variant.dietary_fiber),
+          sanitizeNumeric(variant.sugars),
+          sanitizeNumeric(variant.vitamin_a),
+          sanitizeNumeric(variant.vitamin_c),
+          sanitizeNumeric(variant.calcium),
+          sanitizeNumeric(variant.iron),
+          sanitizeGlycemicIndex(variant.glycemic_index),
+          variant.custom_nutrients ?? {},
+          variant.source ?? 'manual',
+          variant.ai_confidence ?? null,
+          variant.allergens ?? null,
+          variant.traces ?? null,
+          sanitizeNumeric(variant.caffeine_mg),
+          sanitizeNumeric(variant.water_ml),
+          sanitizeNumeric(variant.alcohol_g),
+          sanitizeNumeric(variant.abv_percent),
+          sanitizeNumeric(variant.added_sugars)
+        );
+        return `(${placeholders.join(', ')}, now(), now())`;
+      });
+      await txClient.query(
+        `INSERT INTO food_variants (
+          food_id, serving_size, serving_unit, is_default, calories, protein, carbs, fat,
+          saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
+          cholesterol, sodium, potassium, dietary_fiber, sugars,
+          vitamin_a, vitamin_c, calcium, iron, glycemic_index, custom_nutrients,
+          source, ai_confidence, allergens, traces, caffeine_mg, water_ml, alcohol_g, abv_percent, added_sugars, created_at, updated_at
+        ) VALUES ${rows.join(', ')}`,
+        values
+      );
+    }
+    await txClient.query('COMMIT');
+    txClient.release();
+    client = null;
 
     // Pull provider-hosted images local, in small batches so a large import
-    // doesn't open hundreds of simultaneous outbound connections.
+    // doesn't open hundreds of simultaneous outbound connections. The
+    // transaction client is already released, so network latency never holds
+    // a pooled connection open.
     const IMAGE_BATCH_SIZE = 4;
+    const IMAGE_PHASE_DEADLINE_MS = 30_000;
+    const IMAGE_PHASE_MAX_BYTES = 50 * 1024 * 1024;
+    const deadlineAt = Date.now() + IMAGE_PHASE_DEADLINE_MS;
+    const imageBudget = { remainingBytes: IMAGE_PHASE_MAX_BYTES };
+    const localizedUpdates: {
+      foodId: string;
+      originalImages: unknown;
+      images: string[];
+    }[] = [];
     for (
       let i = 0;
       i < pendingImageLocalization.length;
       i += IMAGE_BATCH_SIZE
     ) {
+      if (Date.now() >= deadlineAt || imageBudget.remainingBytes <= 0) {
+        log(
+          'warn',
+          '[food] Bulk image localization stopped early: image phase budget reached.'
+        );
+        break;
+      }
       const batch = pendingImageLocalization.slice(i, i + IMAGE_BATCH_SIZE);
       await Promise.all(
         batch.map(async ({ foodId, images }) => {
           try {
-            const localized = await localizeImages(images, foodId, 'foods');
+            const localized = await localizeImages(images, foodId, 'foods', {
+              deadlineAt,
+              budget: imageBudget,
+            });
             if (localized) {
-              await client.query(
-                'UPDATE foods SET images = $1::jsonb WHERE id = $2',
-                [JSON.stringify(localized), foodId]
-              );
+              localizedUpdates.push({
+                foodId,
+                originalImages: images,
+                images: localized,
+              });
             }
           } catch (imageError) {
             const message =
@@ -1970,6 +2219,48 @@ async function createFoodsInBulk(
         })
       );
     }
+    if (localizedUpdates.length > 0) {
+      let imageClient: PoolClient | null = null;
+      try {
+        const writeClient = await getClient(userId);
+        imageClient = writeClient;
+        for (const { foodId, originalImages, images } of localizedUpdates) {
+          try {
+            const write = await writeClient.query(
+              'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
+              [
+                JSON.stringify(images),
+                foodId,
+                JSON.stringify(toImageArray(originalImages)),
+              ]
+            );
+            if (write.rowCount === 0) {
+              log(
+                'debug',
+                `[food] Images for ${foodId} changed before localization finished; keeping the newer value.`
+              );
+            }
+          } catch (writeError) {
+            const message =
+              writeError instanceof Error
+                ? writeError.message
+                : String(writeError);
+            log(
+              'warn',
+              `[food] Bulk image write-back failed for ${foodId}: ${message}`
+            );
+          }
+        }
+      } catch (clientError) {
+        const message =
+          clientError instanceof Error
+            ? clientError.message
+            : String(clientError);
+        log('warn', `[food] Bulk image write-back skipped: ${message}`);
+      } finally {
+        imageClient?.release();
+      }
+    }
 
     return {
       message: 'Food data imported successfully.',
@@ -1978,11 +2269,13 @@ async function createFoodsInBulk(
       createdVariants: totalVariantsCreated,
     };
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (client) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
     console.error('Error during bulk food import:', error);
     throw error;
   } finally {
-    client.release();
+    if (client) client.release();
   }
 }
 async function getFoodsNeedingReview(userId: string) {
@@ -2108,6 +2401,7 @@ async function updateFoodVariantNutrition(
   userId: string,
   nutritionData: FoodVariantInput
 ) {
+  assertCustomNutrientAmounts(nutritionData.custom_nutrients);
   const client = await getClient(userId);
   try {
     // One transaction with the grade clear, as in updateFoodVariant.
@@ -2173,7 +2467,7 @@ async function updateFoodVariantNutrition(
         sanitizeNumeric(nutritionData.caffeine_mg),
         sanitizeNumeric(nutritionData.water_ml),
         sanitizeNumeric(nutritionData.alcohol_g),
-        sanitizeAddedSugars(nutritionData.added_sugars),
+        sanitizeNumeric(nutritionData.added_sugars),
         nutritionData.added_sugars !== undefined,
       ]
     );
@@ -2214,7 +2508,7 @@ async function backfillMissingComposition(
   // serving when both servings share a unit.
   const addedSugars =
     servingSize > 0 && servingUnit
-      ? sanitizeAddedSugars(composition.added_sugars)
+      ? sanitizeNumeric(composition.added_sugars)
       : null;
   if (fruitVegLegumePercent === null && addedSugars === null) {
     return false;
@@ -2311,8 +2605,9 @@ async function restoreProviderGrade(
 
 export { backfillMissingComposition };
 export { sanitizeGlycemicIndex };
+export { parseNumeric };
 export { sanitizeNumeric };
-export { sanitizeAddedSugars };
+export { sanitizeNutrientFields };
 export { sanitizeBoolean };
 export { searchFoods };
 export { createFood };

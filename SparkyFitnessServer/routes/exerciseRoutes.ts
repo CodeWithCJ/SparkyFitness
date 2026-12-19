@@ -14,6 +14,8 @@ import {
   type ExerciseWriteArrayFields,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
+import { createResponseAbortSignal } from '../utils/responseAbortSignal.js';
 
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
@@ -68,6 +70,24 @@ const csvUpload = multer({
   storage,
   limits: { fileSize: MAX_EXERCISE_CSV_BYTES, files: 1 },
 });
+const exerciseImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
+const enforceExerciseImportRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = exerciseImportRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many exercise import requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
 const uploadExerciseCsv: express.RequestHandler = (req, res, next) => {
   csvUpload.single('file')(req, res, (err: unknown) => {
     if (err instanceof multer.MulterError) {
@@ -1138,8 +1158,10 @@ router.post(
 router.post(
   '/import',
   authenticate,
+  enforceExerciseImportRateLimit,
   uploadExerciseCsv,
   async (req, res, next) => {
+    const { signal, cleanup } = createResponseAbortSignal(res);
     try {
       const file = (req as express.Request & { file?: { path: string } }).file;
       if (!file) {
@@ -1147,11 +1169,14 @@ router.post(
       }
       const result = await exerciseService.importExercisesFromCSV(
         req.userId,
-        file.path
+        file.path,
+        { signal }
       );
       res.status(201).json(result);
     } catch (error) {
       next(error);
+    } finally {
+      cleanup();
     }
   }
 );
@@ -1204,37 +1229,46 @@ router.post(
  *       500:
  *         description: Server error.
  */
-router.post('/import-json', authenticate, async (req, res, next) => {
-  try {
-    const { exercises } = req.body;
-    if (!exercises || !Array.isArray(exercises)) {
-      return res.status(400).json({
-        error: 'Invalid data format. Expected an array of exercises.',
-      });
-    }
-    if (exercises.length > EXERCISE_IMPORT_MAX_ROWS) {
-      return res.status(400).json({
-        error: `Too many exercises in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`,
-      });
-    }
-    const result = await exerciseService.importExercisesFromJson(
-      req.userId,
-      exercises
-    );
-    res.status(201).json(result);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.status === 409) {
-      return (
-        res
-          .status(409)
-          // @ts-expect-error TS(2571): Object is of type 'unknown'.
-          .json({ error: error.message, duplicates: error.data.duplicates })
+router.post(
+  '/import-json',
+  authenticate,
+  enforceExerciseImportRateLimit,
+  async (req, res, next) => {
+    const { signal, cleanup } = createResponseAbortSignal(res);
+    try {
+      const { exercises } = req.body;
+      if (!exercises || !Array.isArray(exercises)) {
+        return res.status(400).json({
+          error: 'Invalid data format. Expected an array of exercises.',
+        });
+      }
+      if (exercises.length > EXERCISE_IMPORT_MAX_ROWS) {
+        return res.status(400).json({
+          error: `Too many exercises in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`,
+        });
+      }
+      const result = await exerciseService.importExercisesFromJson(
+        req.userId,
+        exercises,
+        { signal }
       );
+      res.status(201).json(result);
+    } catch (error) {
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error.status === 409) {
+        return (
+          res
+            .status(409)
+            // @ts-expect-error TS(2571): Object is of type 'unknown'.
+            .json({ error: error.message, duplicates: error.data.duplicates })
+        );
+      }
+      next(error);
+    } finally {
+      cleanup();
     }
-    next(error);
   }
-});
+);
 // Endpoint to update an exercise
 /**
  * @swagger

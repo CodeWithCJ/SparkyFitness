@@ -25,6 +25,8 @@ export interface ProjectedRoute {
   d: string;
   start: { x: number; y: number };
   end: { x: number; y: number };
+  /** Places any other point (a marker) in the same box. */
+  project: (point: LatLon) => { x: number; y: number };
 }
 
 type LatLon = Pick<GpsTrackPoint, 'lat' | 'lon'>;
@@ -186,6 +188,10 @@ export function projectRoute(
     d,
     start: projected[0] ?? { x: 0, y: 0 },
     end: projected[projected.length - 1] ?? { x: 0, y: 0 },
+    project: (point) => ({
+      x: offsetX + (point.lon * lonScale - minX) * scale,
+      y: offsetY + (-point.lat - minY) * scale,
+    }),
   };
 }
 

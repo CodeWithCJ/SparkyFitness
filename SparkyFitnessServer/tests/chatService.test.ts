@@ -2130,6 +2130,52 @@ describe('chatService', () => {
         );
         expect(writeExecute).toHaveBeenCalledTimes(1);
       });
+      // Prose about a call inside the model's own earlier reply taught it to
+      // write that prose instead of calling the tool.
+      it('replays an earlier outside call as a call whose result is not shown', async () => {
+        const model = scripted([doneStep]);
+        await run([...tainted, { role: 'user', content: 'Search again.' }]);
+        const prompt = model.doStreamCalls[0].prompt;
+        expect(prompt.map((message) => message.role)).toEqual([
+          'system',
+          'user',
+          'assistant',
+          'tool',
+          'user',
+        ]);
+        expect(prompt[2].content).toEqual([
+          expect.objectContaining({
+            type: 'tool-call',
+            toolName: 'mcp_notes__search',
+          }),
+        ]);
+        const result = JSON.stringify(prompt[3].content);
+        expect(result).toContain('is no longer shown');
+        expect(result).not.toContain('notes found');
+        expect(JSON.stringify(prompt)).not.toContain(
+          'Earlier this conversation'
+        );
+      });
+      // An outside tool answers arguments that are not an object with a
+      // message, so the call is saved as finished; Gemini refuses such a call.
+      it('keeps an earlier outside call whose arguments are not an object as a note', async () => {
+        const model = scripted([doneStep]);
+        await run([
+          userMessage,
+          { role: 'assistant', parts: [{ ...outsidePart, input: ['notes'] }] },
+          { role: 'user', content: 'Search again.' },
+        ]);
+        const prompt = model.doStreamCalls[0].prompt;
+        expect(prompt.map((message) => message.role)).toEqual([
+          'system',
+          'user',
+          'assistant',
+          'user',
+        ]);
+        expect(JSON.stringify(prompt)).toContain(
+          'Earlier this conversation you called mcp_notes__search'
+        );
+      });
       it.each([true, false])(
         'includes the outside-data system instruction only with outside tools (%s)',
         async (hasOutside) => {

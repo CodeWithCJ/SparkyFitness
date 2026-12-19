@@ -522,4 +522,29 @@ describe('update_food wrappers', () => {
       ])
     ).toBe(true);
   });
+
+  it('asks before a goal direction reset, not before other direction edits', () => {
+    const reset = {
+      action: 'set_goals',
+      goal_directions: { calories: 'default', protein: 'minimum' },
+    };
+    expect(isDestructiveToolCall('sparky_manage_goals', reset)).toBe(true);
+    // A wrapper the handler lifts still gets the card.
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', { set_goals: reset })
+    ).toBe(true);
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', {
+        action: 'set_goals',
+        calories: 1900,
+        goal_directions: {
+          calories: 'maximum',
+          carbs: { direction: 'target', min: 180, max: 220 },
+        },
+      })
+    ).toBe(false);
+    expect(
+      isDestructiveToolCall('sparky_manage_goals', { action: 'get_goals' })
+    ).toBe(false);
+  });
 });

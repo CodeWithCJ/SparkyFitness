@@ -5,6 +5,10 @@
  * sparky_get_nutrition_summary, a device's daily "Active Calories" row is not a
  * workout, and the daily steps total comes back as a number.
  *
+ * The trailing windows behind sparky_analyze_trends and sparky_detect_patterns
+ * cover exactly `days` days ending on the caller's today, so planned
+ * (future-dated) food and weight do not count.
+ *
  * Skipped unless a test database is reachable.
  */
 
@@ -289,5 +293,104 @@ describe.runIf(RUN)('chatbot coach and exercise aggregates', () => {
     expect(runDay.distance).toBe(3.01);
     expect(runDay.duration_minutes).toBe(35.5);
     expect(runDay.calories_burned).toBe(300);
+  });
+});
+
+describe.runIf(RUN)('coach trailing windows end on today', () => {
+  const db = ownerClient();
+  const userId = randomUUID();
+  const today = '2026-06-10';
+
+  const cleanUp = async () => {
+    await db.query('DELETE FROM public.food_entries WHERE user_id = $1', [
+      userId,
+    ]);
+    await db.query(
+      'DELETE FROM public.check_in_measurements WHERE user_id = $1',
+      [userId]
+    );
+    await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
+  };
+
+  beforeAll(async () => {
+    await db.connect();
+    const mealType = await db.query(
+      'SELECT id FROM public.meal_types WHERE user_id IS NULL ORDER BY name LIMIT 1'
+    );
+    if (!mealType.rows[0]) {
+      throw new Error('No default meal type seeded; run the migrations first.');
+    }
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [userId, `coach-windows-${userId}@example.test`]
+    );
+
+    try {
+      // A 7-day window ending on 2026-06-10 starts on 2026-06-04, so
+      // 2026-06-03 is one day too early. Tomorrow is a planned meal.
+      for (const entryDate of [
+        '2026-06-03',
+        '2026-06-04',
+        '2026-06-09',
+        today,
+        '2026-06-11',
+      ]) {
+        await db.query(
+          `INSERT INTO public.food_entries
+             (user_id, meal_type_id, entry_date, food_name, quantity, unit,
+              serving_size, serving_unit, calories, protein, carbs, fat)
+           VALUES ($1, $2, $3, 'Test food', 100, 'g', 100, 'g', 500, 20, 60, 10)`,
+          [userId, mealType.rows[0].id, entryDate]
+        );
+      }
+      for (const [entryDate, weight] of [
+        ['2026-06-03', 82],
+        ['2026-06-09', 80],
+        ['2026-06-11', 75],
+      ] as const) {
+        await db.query(
+          `INSERT INTO public.check_in_measurements (user_id, entry_date, weight)
+           VALUES ($1, $2, $3)`,
+          [userId, entryDate, weight]
+        );
+      }
+    } catch (error) {
+      await cleanUp();
+      throw error;
+    }
+  });
+
+  afterAll(async () => {
+    try {
+      await cleanUp();
+    } finally {
+      await db.end();
+      await endPool();
+    }
+  });
+
+  const dates = (rows: { entry_date: string }[]) =>
+    rows.map((r) => r.entry_date).sort();
+
+  it('keeps the trend series to the last 7 days, without future-dated food and weight', async () => {
+    const calories = await coachRepository.getDailyCalorieSeries(
+      userId,
+      7,
+      today
+    );
+    expect(dates(calories)).toEqual(['2026-06-04', '2026-06-09', today]);
+
+    const weights = await coachRepository.getWeightSeries(userId, 7, today);
+    expect(weights).toHaveLength(1);
+    expect(Number(weights[0].weight)).toBe(80);
+  });
+
+  it('keeps the pattern detection rows to the last 7 days, without future-dated food', async () => {
+    const rows = await coachRepository.getDailyCorrelationRows(
+      userId,
+      7,
+      today
+    );
+    expect(dates(rows)).toEqual(['2026-06-04', '2026-06-09', today]);
   });
 });

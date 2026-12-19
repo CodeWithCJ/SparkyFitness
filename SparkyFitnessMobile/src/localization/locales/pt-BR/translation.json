@@ -345,7 +345,8 @@
     "overnightBodyTemperature": "Temperatura corporal noturna",
     "toothbrushing": "Escovação de dentes",
     "exercise": "Exercício",
-    "waistCircumference": "Circunferência da cintura"
+    "waistCircumference": "Circunferência da cintura",
+    "medications": "Medicamentos"
   },
   "mindfulness": {
     "timer": {
@@ -599,7 +600,8 @@
       "notes": "Notas",
       "delete": "Excluir medicamento",
       "logged": "Registrada",
-      "today": "hoje"
+      "today": "hoje",
+      "importedFromAppleHealth": "Importado do Apple Health. A sincronização é de mão única: as alterações feitas aqui não atualizam o Apple Health."
     },
     "dose": {
       "log": "Registrar",
@@ -627,7 +629,8 @@
       "title": "Medicamentos",
       "viewAll": "Ver todos",
       "viewAllA11y": "Ver todos os medicamentos",
-      "medicationA11y": "{{name}}{{summary}}"
+      "medicationA11y": "{{name}}{{summary}}",
+      "fromAppleHealth": "Apple Health"
     },
     "types": {
       "daily": "Diário",
@@ -1031,7 +1034,6 @@
   "mealBuilder": {
     "totalServings": "Total de porções",
     "linkedMeal": "Refeição vinculada",
-    "linkedMealWebEdit": "Edite este ingrediente (sub-refeição) no app web.",
     "editTitle": "Editar refeição",
     "createTitle": "Criar refeição",
     "loading": "Carregando refeição...",
@@ -1872,7 +1874,11 @@
       "addSetLabel": "Adicionar série",
       "heartRateFor": "Frequência cardíaca média em {{name}}",
       "liveHeartRateFor": "Frequência cardíaca atual em {{name}}",
-      "heartRateUnit": "bpm"
+      "heartRateUnit": "bpm",
+      "heartRateSource": {
+        "watch": "Relógio",
+        "headphones": "Fones de ouvido"
+      }
     },
     "nextSet": "Próxima série",
     "now": {
@@ -2253,7 +2259,9 @@
       "bloodPressure": "Pressão arterial",
       "bloodPressureSubtitle": "Medições, médias e tendência",
       "immunizations": "Vacinas",
-      "immunizationsSubtitle": "Vacinas que você tomou e quando é a próxima dose"
+      "immunizationsSubtitle": "Vacinas que você tomou e quando é a próxima dose",
+      "workoutSplits": "Programas de treino",
+      "workoutSplitsSubtitle": "Divisões prontas, como corpo inteiro, superiores/inferiores e empurrar/puxar/pernas"
     },
     "sleep": "Sono",
     "healthTrendsSettings": "Tendências de saúde",
@@ -2317,7 +2325,8 @@
     "immunizationAdd": "Adicionar vacina",
     "immunizationEdit": "Editar vacina",
     "immunizationImport": "Importar documento",
-    "dailyScores": "Pontuações diárias"
+    "dailyScores": "Pontuações diárias",
+    "workoutSplits": "Programas de treino"
   },
   "healthCategories": {
     "Common": "Comuns",
@@ -2333,7 +2342,8 @@
     "Apple": "Apple",
     "unknown": "Outros",
     "Hygiene": "Higiene",
-    "Exercise": "Exercício"
+    "Exercise": "Exercício",
+    "Medications": "Medicamentos"
   },
   "healthSync": {
     "appleHealth": "Apple Health",
@@ -2366,7 +2376,8 @@
       "healthAppUnavailableMessage": "Instale o app Saúde da Apple para sincronizar seus dados de saúde.",
       "permissionErrorTitle": "Erro de permissão",
       "permissionErrorMessage": "Ocorreu um erro inesperado ao pedir as permissões de saúde: {{error}}"
-    }
+    },
+    "serverUpdateRequired": "Atualize seu servidor"
   },
   "auth": {
     "frontendUrl": "URL do servidor",
@@ -2465,6 +2476,16 @@
         "noPrivateKey": "Este arquivo tem um certificado, mas nenhuma chave privada. Exporte de novo incluindo a chave.",
         "storage": "Não foi possível salvar o certificado neste aparelho."
       }
+    },
+    "forgotPassword": "Esqueceu a senha?",
+    "forgotPasswordScreen": {
+      "title": "Redefinir senha",
+      "intro": "Digite o endereço de e-mail da sua conta. Enviaremos um link para você definir uma nova senha.",
+      "send": "Enviar link de redefinição",
+      "emailRequired": "Digite seu endereço de e-mail.",
+      "sendFailed": "Não foi possível enviar o link de redefinição. Confira o endereço do servidor e tente novamente.",
+      "sent": "Se existir uma conta para {{email}}, enviamos um link para redefinir a senha. Abra o link, defina uma nova senha e depois entre aqui com ela.",
+      "backToSignIn": "Voltar ao login"
     }
   },
   "onboarding": {
@@ -2970,7 +2991,10 @@
     "treadmillStrideSubtitle": "Veja e defina a passada usada para estimar a distância indoor, e corrija uma esteira que marca a mais ou a menos.",
     "variationSuggestions": "Sugestões de variação",
     "variationSuggestionsSubtitle": "Sugere trocar um exercício que você fez na maioria dos treinos recentes.",
-    "variationSuggestionsAccessibility": "Sugestões de variação"
+    "variationSuggestionsAccessibility": "Sugestões de variação",
+    "headphoneHeartRate": "Frequência cardíaca pelos fones",
+    "headphoneHeartRateSubtitle": "Mostra a frequência cardíaca dos AirPods Pro 3 durante um treino de força. Abre uma sessão de treino no seu iPhone; com um Apple Watch emparelhado, ela só começa se o relógio não enviar nada.",
+    "headphoneHeartRateAccessibility": "Frequência cardíaca pelos fones"
   },
   "restPeriod": {
     "title": "Tempo de descanso",
@@ -3489,6 +3513,11 @@
       "total": "Carga total",
       "per_hand": "Peso por mão",
       "per_side": "Repetições por lado"
+    },
+    "categoryMobility": "Mobilidade",
+    "bodyweightPercentage": {
+      "label": "% do peso corporal",
+      "help": "Porcentagem do seu peso corporal movimentada (ex.: 65% em flexões de braço)."
     }
   },
   "cycleCard": {
@@ -3698,7 +3727,8 @@
     "remaining": "faltam {{value}} g",
     "over": "{{value}} g acima",
     "met": "atingida",
-    "goalSeparator": " / {{value}}"
+    "goalSeparator": " / {{value}}",
+    "netCarbsAmount": "carboidratos líquidos"
   },
   "foodSummary": {
     "tapToAddFood": "Toque para adicionar um alimento",
@@ -5089,7 +5119,8 @@
     },
     "nutritionLineWithUnit": "{{calories}} {{unit}} · {{protein}} g P · {{carbs}} g C · {{fat}} g G",
     "mealTypeNutritionAccessibilityWithUnit": "Total de {{mealType}}: {{calories}} {{unit}}, {{protein}} g de proteína, {{carbs}} g de carboidratos, {{fat}} g de gordura",
-    "caloriesValueWithUnit": "{{value}} {{unit}}"
+    "caloriesValueWithUnit": "{{value}} {{unit}}",
+    "netCarbsLabel": "Carboidratos líquidos"
   },
   "mealDetail": {
     "sharedPublicly": "Refeição compartilhada publicamente",
@@ -5137,7 +5168,8 @@
     "quantity": "Quantidade",
     "changeUnit": "Trocar unidade",
     "selectUnit": "Selecionar unidade",
-    "savedPortions": "Porções salvas"
+    "savedPortions": "Porções salvas",
+    "netCarbs": "carboidratos líquidos"
   },
   "dailyNutritionDetails": {
     "title": "Detalhes nutricionais",
@@ -5460,7 +5492,8 @@
     },
     "foodResultCard": {
       "tapForFullNutrition": "Toque para ver a informação nutricional completa",
-      "tapForNutrition": "Toque para ver a informação nutricional"
+      "tapForNutrition": "Toque para ver a informação nutricional",
+      "otherUnits": "Outras unidades: {{units}}"
     }
   },
   "editBarcode": {
@@ -5508,7 +5541,8 @@
       "avgHeartRate": "FC média",
       "maxHeartRate": "FC máx.",
       "effort": "Esforço",
-      "energy": "Energia"
+      "energy": "Energia",
+      "avgHeartRateFrom": "FC média · {{source}}"
     },
     "errors": {
       "needsExercise": "O treino precisa de um exercício",
@@ -5559,7 +5593,8 @@
       "steps": "Passos",
       "pace": "Ritmo",
       "caloriesCounted": "Contado no total do dia",
-      "effort": "Esforço"
+      "effort": "Esforço",
+      "avgHeartRateFrom": "Frequência cardíaca média · {{source}}"
     },
     "labels": {
       "sets": "Séries",
@@ -5637,6 +5672,14 @@
     "shareExercises": {
       "title": "Compartilhar novos exercícios publicamente",
       "description": "Quando ativado, a opção de compartilhar já vem ligada em cada exercício novo. Você ainda pode mudá-la em cada exercício."
+    },
+    "carbBasis": {
+      "title": "Carboidratos no padrão Reino Unido/UE (sem fibras)",
+      "description": "Exibe e registra os carboidratos sem as fibras alimentares (padrão dos rótulos do Reino Unido/UE)."
+    },
+    "servingUnit": {
+      "title": "Porções de alimentos em unidades imperiais (oz)",
+      "description": "Usa oz / fl oz como padrão nas porções de alimentos por massa/volume, em vez de g / ml."
     }
   },
   "workoutComplete": {
@@ -5649,7 +5692,8 @@
       "avgHeartRate": "FC média",
       "maxHeartRate": "FC máx.",
       "distance": "Distância",
-      "averageRpe": "PSE média"
+      "averageRpe": "PSE média",
+      "avgHeartRateFrom": "FC média · {{source}}"
     },
     "units": {
       "bpm": "bpm"
@@ -7046,9 +7090,6 @@
     "primary": "Recipiente principal",
     "hydrationFactor": "Fator de hidratação",
     "hydrationFactorHint": "Muda só quanto conta como água: 1 para água, cerca de 0,9 para café ou chá, 0 para uma bebida que não deve contar como água. Calorias, cafeína e álcool contam sempre por inteiro.",
-    "linkedFood": "Alimento vinculado",
-    "selectFood": "Selecione um alimento (opcional)",
-    "unlinkFood": "Desvincular alimento",
     "linkedMealType": "Refeição",
     "noMealType": "Nenhuma (usar o horário do dia)",
     "delete": "Excluir recipiente",
@@ -7529,7 +7570,10 @@
     "energy": "{{value}} {{unit}}",
     "brushes_one": "{{count}} escovação",
     "brushes_many": "{{count}} escovações",
-    "brushes_other": "{{count}} escovações"
+    "brushes_other": "{{count}} escovações",
+    "doses_one": "{{count}} dose",
+    "doses_other": "{{count}} doses",
+    "doses_many": "{{count}} doses"
   },
   "sleep": {
     "wakeUp": "Despertar",
@@ -7560,7 +7604,8 @@
       "rem": "REM",
       "light": "Leve",
       "deep": "Profundo",
-      "other": "Outro"
+      "other": "Outro",
+      "asleep": "Dormindo (não especificado)"
     },
     "biometrics": "Dados da noite",
     "averageSpo2": "SpO2 média",
@@ -7846,7 +7891,8 @@
     },
     "views": {
       "strength": "Força",
-      "cardio": "Cardio"
+      "cardio": "Cardio",
+      "mobility": "Mobilidade"
     },
     "cardio": {
       "hint": "Toque num treino para ver o percurso e a frequência cardíaca.",
@@ -7942,7 +7988,9 @@
         "runTitle": "Trechos mais rápidos desta corrida",
         "fastest": "Melhor tempo em {{distance}}",
         "bestEver": "Sua melhor marca"
-      }
+      },
+      "noRouteStored": "Nenhum trajeto de GPS salvo. Treinos indoor não têm trajeto, e um treino sincronizado de outro app só tem se esse app o compartilhou.",
+      "avgHeartRateFrom": "Frequência cardíaca média · {{source}}"
     },
     "consistency": {
       "title": "Constância nos treinos",
@@ -8123,6 +8171,11 @@
       "zone3Steady_one": "Ritmo de limiar estável em {{count}} mês",
       "zone3Steady_many": "Ritmo de limiar estável em {{count}} meses",
       "zone3Steady_other": "Ritmo de limiar estável em {{count}} meses"
+    },
+    "mobility": {
+      "duration": "{{value}} min",
+      "empty": "Nenhuma sessão de mobilidade neste período",
+      "loadFailed": "Falha ao carregar as sessões de mobilidade"
     }
   },
   "aiSettings": {
@@ -8462,7 +8515,11 @@
     "saved": "Configurações de jejum salvas",
     "saveFailed": "Falha ao salvar as configurações de jejum",
     "calorieThresholdWithUnit": "Limite de calorias ({{unit}})",
-    "calorieThresholdRangeWithUnit": "Digite um número inteiro de 0 a {{max}}."
+    "calorieThresholdRangeWithUnit": "Digite um número inteiro de 0 a {{max}}.",
+    "mealDuration": "Duração da refeição",
+    "mealDurationHint": "Quanto tempo você costuma levar para comer. O jejum automático começa depois desse tempo, contado a partir do último alimento registrado, e a refeição mantém o próprio horário.",
+    "mealDurationOff": "Desligada",
+    "mealDurationMinutes": "{{minutes}} min"
   },
   "fastingReport": {
     "range": {
@@ -11242,7 +11299,9 @@
     "emptySubtitle": "As bebidas registradas pelos botões de água, por uma bebida predefinida, pelo relógio ou por um app sincronizado aparecem aqui.",
     "history": "Histórico",
     "linkedDrink": "Vinculado a um alimento registrado",
-    "loadFailedSubtitle": "Confira sua conexão e tente novamente."
+    "loadFailedSubtitle": "Confira sua conexão e tente novamente.",
+    "editTime": "Editar o horário de {{name}}, atualmente {{time}}",
+    "updateTimeFailed": "Não foi possível atualizar o horário da bebida"
   },
   "measurementTimeline": {
     "glucose": "Glicemia (CGM)",
@@ -11539,7 +11598,8 @@
     "hideOtherMatches": "Ocultar outras correspondências",
     "showOtherMatches_one": "{{count}} outra correspondência",
     "showOtherMatches_many": "{{count}} outras correspondências",
-    "showOtherMatches_other": "{{count}} outras correspondências"
+    "showOtherMatches_other": "{{count}} outras correspondências",
+    "searchMacrosNetCarbs": "Proteína {{protein}} g · Carboidratos líquidos {{carbs}} g · Gordura {{fat}} g"
   },
   "oralCareReport": {
     "title": "Saúde bucal",
@@ -12946,7 +13006,32 @@
     "editSettingsFor": "Editar ajustes de {{name}}",
     "settingsTitle": "Ajustes da máquina",
     "settingsSaveFailed": "Não foi possível salvar os ajustes",
-    "settingsHint": "Os ajustes ficam salvos na máquina, então todo treino que a usa mostra a alteração."
+    "settingsHint": "Os ajustes ficam salvos na máquina, então todo treino que a usa mostra a alteração.",
+    "stack": {
+      "title": "Coluna de pesos",
+      "hint": "Os pesos impressos na máquina. Assim, as sugestões para os exercícios vinculados a ela usam somente esses pesos.",
+      "from": "De",
+      "step": "Passo",
+      "to": "Até",
+      "rangeFieldLabel": "Faixa {{number}}: {{field}}",
+      "removeRange": "Remover faixa {{number}}",
+      "addOns": "Pesos adicionais",
+      "addOnsHint": "Pesos pequenos que você pode somar a qualquer posição, como uma anilha de 2,5 kg.",
+      "addOnLabel": "Peso adicional {{number}}",
+      "removeAddOn": "Remover peso adicional {{number}}",
+      "issueIncomplete": "Preencha “De”, “Passo” e “Até” em cada faixa (um peso único não precisa de passo).",
+      "issueRangeOrder": "Uma faixa não pode terminar abaixo de onde começa.",
+      "issueRangeEnd": "A faixa {{number}} não termina em um dos seus passos. Termine em {{below}} ou {{above}} {{unit}}. Para pesos acima disso, adicione outra faixa.",
+      "issueRangeOverlap": "As faixas {{first}} e {{second}} se sobrepõem. Cada faixa precisa começar acima do fim da faixa anterior.",
+      "issueTooMany": "São mais posições do que uma coluna de pesos pode ter. Confira o passo.",
+      "issueInvalid": "Digite cada peso como um número maior que 0.",
+      "preview_one": "{{weights}} {{unit}} · {{count}} peso",
+      "preview_other": "{{weights}} {{unit}} · {{count}} pesos",
+      "preview_many": "{{weights}} {{unit}} · {{count}} pesos",
+      "span": "Coluna de {{lightest}}–{{heaviest}} {{unit}}",
+      "addRange": "+ Adicionar faixa",
+      "addAddOn": "+ Adicionar peso adicional"
+    }
   },
   "fastingOutcome": {
     "title": "Como foi?",
@@ -13064,5 +13149,162 @@
       "barTape": "Fita de guidão",
       "custom": "Personalizado"
     }
+  },
+  "workoutSplits": {
+    "card": {
+      "add": "Adicionar aos meus treinos",
+      "hideSessions": "Ocultar sessões",
+      "showSessions": "Mostrar sessões",
+      "summary": "{{days}} dias por semana, {{sessions}} sessões em rodízio"
+    },
+    "filters": {
+      "any": "Qualquer",
+      "days": "Dias por semana",
+      "goal": "Meta",
+      "level": "Nível",
+      "venue": "Onde eu treino"
+    },
+    "goal": {
+      "muscle": "Ganhar massa muscular",
+      "strength": "Ganhar força"
+    },
+    "import": {
+      "activate": "Tornar meu plano ativo",
+      "add": "Adicionar programa",
+      "disclaimer": "Entendo que devo consultar um médico ou profissional de saúde antes de começar um novo programa de treino, principalmente se eu tiver algum problema de saúde ou lesão. Um programa não substitui a orientação médica, e sou responsável pela minha própria saúde.",
+      "message": "Isso adiciona os exercícios do programa à sua biblioteca, um treino predefinido para cada sessão e um plano que segue as sessões em ordem. Você define as cargas iniciais ao registrar o primeiro treino.",
+      "planName": "Nome do plano",
+      "success": "Programa adicionado. Os treinos estão nos seus treinos predefinidos e planos.",
+      "screenTitle": "Adicionar programa",
+      "disclaimerAccept": "Aceitar o aviso médico",
+      "error": "Não foi possível adicionar o programa",
+      "errorHint": "O banco de dados de exercícios pode estar inacessível. Tente novamente.",
+      "unknown": "Este programa não está disponível.",
+      "goBack": "Voltar"
+    },
+    "level": {
+      "beginner": "Iniciante",
+      "intermediate": "Intermediário"
+    },
+    "page": {
+      "intro": "Divisões de treino de força prontas para quem está começando. Cada exercício tem uma faixa de repetições: ao atingir o máximo em todas as séries, a próxima sessão sugere um pouco mais de carga. Adicione uma e depois mude o que quiser.",
+      "none": "Nenhum programa corresponde a esses filtros. Tente outra combinação."
+    },
+    "sessions": {
+      "arms": "Braços",
+      "back": "Costas",
+      "chest": "Peito",
+      "full_body_a": "Corpo inteiro A",
+      "full_body_b": "Corpo inteiro B",
+      "legs": "Pernas",
+      "legs_a": "Pernas A",
+      "legs_b": "Pernas B",
+      "lower_a": "Inferiores A",
+      "lower_b": "Inferiores B",
+      "pull_a": "Puxar A",
+      "pull_b": "Puxar B",
+      "push_a": "Empurrar A",
+      "push_b": "Empurrar B",
+      "shoulders": "Ombros",
+      "upper_a": "Superiores A",
+      "upper_b": "Superiores B",
+      "workout_a": "Treino A",
+      "workout_b": "Treino B"
+    },
+    "splits": {
+      "body_part_5": {
+        "description": "Um dia para cada grupo: peito, costas, ombros, braços e pernas, cinco dias por semana, com mais séries para cada músculo no seu dia.",
+        "name": "Divisão por grupo muscular, 5 dias"
+      },
+      "full_body_3": {
+        "description": "Três dias de corpo inteiro por semana, alternando duas sessões. Volume leve com halteres, polias e alguns exercícios com barra, uma boa forma de aprender os movimentos.",
+        "name": "Corpo inteiro, 3 dias"
+      },
+      "full_body_3_garage": {
+        "description": "Três dias de corpo inteiro por semana, alternando duas sessões com barra. Requer barra, rack de agachamento, banco, halteres e barra fixa.",
+        "name": "Corpo inteiro, 3 dias"
+      },
+      "full_body_3_home": {
+        "description": "Três dias de corpo inteiro por semana, alternando duas sessões. Requer halteres, banco e barra fixa.",
+        "name": "Corpo inteiro, 3 dias"
+      },
+      "linear_5x5": {
+        "description": "Duas sessões que se alternam em três dias por semana: agachamento, supino ou desenvolvimento, e remada ou levantamento terra, em cinco séries de cinco, aumentando a carga a cada sessão. Requer barra, rack e banco.",
+        "name": "5x5 linear"
+      },
+      "push_pull_legs_3": {
+        "description": "Empurrar, puxar e pernas uma vez cada, três dias por semana. Usa barras, halteres, máquinas e polias.",
+        "name": "Empurrar / puxar / pernas, 3 dias"
+      },
+      "push_pull_legs_3_garage": {
+        "description": "Empurrar, puxar e pernas uma vez cada, três dias por semana. Requer barra, rack de agachamento, banco, halteres e barra fixa.",
+        "name": "Empurrar / puxar / pernas, 3 dias"
+      },
+      "push_pull_legs_3_home": {
+        "description": "Empurrar, puxar e pernas uma vez cada, três dias por semana. Requer halteres, banco e barra fixa.",
+        "name": "Empurrar / puxar / pernas, 3 dias"
+      },
+      "push_pull_legs_6": {
+        "description": "Empurrar, puxar e pernas duas vezes por semana, com uma variação diferente a cada vez, seis dias por semana. Para quem já tem alguma experiência de treino.",
+        "name": "Empurrar / puxar / pernas, 6 dias"
+      },
+      "upper_lower_4": {
+        "description": "Superiores, inferiores e depois ambos de novo com exercícios diferentes, quatro dias por semana. Usa barras, halteres, máquinas e polias.",
+        "name": "Superiores / inferiores, 4 dias"
+      },
+      "upper_lower_4_garage": {
+        "description": "Superiores e inferiores, quatro dias por semana, com base nos exercícios com barra. Requer barra, rack de agachamento, banco, halteres e barra fixa.",
+        "name": "Superiores / inferiores, 4 dias"
+      },
+      "upper_lower_4_home": {
+        "description": "Superiores e inferiores, quatro dias por semana. Requer halteres, banco e barra fixa.",
+        "name": "Superiores / inferiores, 4 dias"
+      }
+    },
+    "target": {
+      "hold": "{{sets}} x {{seconds}} s",
+      "reps": "{{sets}} x {{reps}}"
+    },
+    "venue": {
+      "garage": "Academia na garagem",
+      "gym": "Academia",
+      "home": "Em casa"
+    }
+  },
+  "workoutPrograms": {
+    "import": {
+      "open": "Adicionar de um arquivo",
+      "invalid": "Este não é um arquivo de treino do SparkyFitness.",
+      "add": "Adicionar treinos",
+      "success": "Treinos adicionados. Eles estão nos seus treinos predefinidos e planos.",
+      "fromFile": "Importar de arquivo",
+      "screenTitle": "Adicionar treinos",
+      "message": "Os exercícios são adicionados à sua biblioteca, e os treinos viram seus próprios treinos predefinidos e seu plano, que você pode alterar depois.",
+      "presetLine_one": "{{name}} ({{count}} exercício)",
+      "presetLine_other": "{{name}} ({{count}} exercícios)",
+      "presetLine_many": "{{name}} ({{count}} exercícios)",
+      "error": "Não foi possível adicionar os treinos",
+      "readFailed": "Não foi possível abrir o arquivo"
+    },
+    "share": {
+      "action": "Compartilhar como arquivo",
+      "named": "Compartilhar {{name}} como arquivo",
+      "error": "Não foi possível compartilhar o treino"
+    }
+  },
+  "changePassword": {
+    "title": "Alterar senha",
+    "current": "Senha atual",
+    "new": "Nova senha",
+    "confirm": "Confirme a nova senha",
+    "save": "Alterar senha",
+    "success": "Senha alterada",
+    "currentRequired": "Digite sua senha atual.",
+    "tooShort": "A nova senha deve ter pelo menos {{min}} caracteres.",
+    "mismatch": "As novas senhas não coincidem.",
+    "wrongCurrent": "A senha atual está incorreta.",
+    "noPassword": "Esta conta ainda não tem senha. O acesso é feito de outra forma, por exemplo, com SSO ou uma chave de acesso.",
+    "failed": "Não foi possível alterar a senha. Tente novamente.",
+    "signInAgain": "Entre novamente com a nova senha."
   }
 }

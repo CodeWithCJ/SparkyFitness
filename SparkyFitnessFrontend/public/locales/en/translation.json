@@ -391,7 +391,16 @@
     "empty": "No wearable data synced for this day.",
     "skinTemp": "Skin Temperature",
     "weekly": "weekly",
-    "low2": "(low: {{val}})"
+    "low2": "(low: {{val}})",
+    "runningFitness": "Running fitness",
+    "race5k": "5K",
+    "race10k": "10K",
+    "raceHalf": "Half",
+    "raceMarathon": "Marathon",
+    "enduranceScore": "Endurance",
+    "hillScore": "Hill",
+    "lactateThreshold": "Lactate threshold",
+    "bpmUnit": "bpm"
   },
   "foodCsvImport": {
     "title": "Import Food Data",
@@ -1196,7 +1205,8 @@
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Lab results",
     "immunizations": "Immunizations",
-    "challenges": "Challenges"
+    "challenges": "Challenges",
+    "journal": "Journal"
   },
   "nutrition": {
     "calories": "Calories",
@@ -1233,6 +1243,11 @@
     "autoCalculateApplySelected": "Auto-calculate Selected ({{count}})"
   },
   "calculationSettings": {
+    "calorieBurnDedupMode": "Calorie burn deduplication",
+    "calorieBurnDedupModeHint": "When the same workout is logged here and synced from a watch or health app, count only the chosen source. Off adds both.",
+    "calorieBurnDedupModeOff": "Off",
+    "calorieBurnDedupModePreferSparky": "Prefer SparkyFitness logged workouts",
+    "calorieBurnDedupModePreferWearable": "Prefer wearable / synced workouts",
     "showNetCarbs": "Show net carbs (carbs minus fiber)",
     "showNetCarbsHint": "When enabled, carbohydrate summaries display total carbs minus dietary fiber.",
     "bmrAlgorithm": "BMR Algorithm",
@@ -1778,7 +1793,8 @@
       "validationError": "Row {{rowNum}}: Missing required 'entry_date' or 'exercise_name'. Skipping row.",
       "copiedToClipboard": "'{{value}}' copied to clipboard.",
       "importError": "Failed to import exercise history. Please try again.",
-      "partialImportError": "Some entries could not be imported: {{details}}"
+      "partialImportError": "Some entries could not be imported: {{details}}",
+      "partialBatchesImported": "{{completed}} of {{total}} entries were already imported from earlier batches."
     },
     "exerciseSearch": {
       "add": "Add",
@@ -1891,9 +1907,14 @@
   },
   "workoutPresetsManager": {
     "addPresetButton": "Add Preset",
+    "garminError": "Could not send the workout to Garmin Connect.",
+    "garminSent": "Sent to Garmin Connect",
+    "garminSentHint": "{{name}} will reach your watch with its next sync, under Training → Workouts.",
+    "garminSentUnmatched": "{{name}} will reach your watch with its next sync. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
     "noPresetsFound": "No workout presets found. Create one to get started!",
     "logPresetToDiaryTooltip": "Log preset to diary",
     "makePresetPrivateTooltip": "Make this preset private",
+    "sendToGarmin": "Send to Garmin",
     "sharePresetTooltip": "Share this preset with the community",
     "editPresetTooltip": "Edit this preset",
     "deletePresetTooltip": "Delete this preset",
@@ -1919,6 +1940,12 @@
     "stats": "Stats"
   },
   "workoutPlansManager": {
+    "garminError": "Could not send the plan to Garmin Connect.",
+    "garminNothing": "No workout to send",
+    "garminSent": "Sent to Garmin Connect",
+    "garminSentHint": "{{days}} workouts from {{from}} to {{to}} are on your Garmin calendar and will reach your watch with its next sync.",
+    "garminSentUnmatched": "{{days}} workouts from {{from}} to {{to}} are on your Garmin calendar. Garmin has no exact match for: {{exercises}}. They are sent as generic steps with their names as notes.",
+    "sendToGarmin": "Send next 4 weeks to Garmin",
     "addPlanButton": "Add Plan",
     "noPlansFound": "No workout plans found. Create one to get started!",
     "editPlanTooltip": "Edit Workout Plan",
@@ -1959,6 +1986,10 @@
     "currentOfTotal": "({{current}} of {{total}})"
   },
   "exerciseCard": {
+    "calorieBurnExcluded": {
+      "badge": "Not counted",
+      "tooltip": "Excluded from daily burn because it overlaps with another workout."
+    },
     "workoutLocation": "Gym / Location",
     "title": "Exercise",
     "addExercise": "Add Exercise",
@@ -3752,6 +3783,8 @@
       "abv": "{{abvPercent}}% ABV"
     },
     "heartRateZones": {
+      "importGarmin": "Import from Garmin",
+      "garminFailed": "Could not read heart rate zones from Garmin Connect.",
       "title": "Heart Rate Zones",
       "description": "Max and resting heart rate, and how your five zones are worked out",
       "loading": "Loading your heart rate zones…",
@@ -3956,6 +3989,60 @@
     }
   },
   "admin": {
+    "customFoodSource": {
+      "title": "Custom Food Source",
+      "configured": "Active",
+      "description": "Configure one instance-wide HTTP/JSON food search source for everyone. Only admins can change it.",
+      "loading": "Loading...",
+      "loadError": "Could not load the custom food source.",
+      "name": "Display name",
+      "nameRequired": "Enter a display name.",
+      "searchUrl": "Search URL template",
+      "searchUrlHint": "Use an http(s) URL and include the double-brace query placeholder for the search text:",
+      "urlRequired": "Enter an http(s) URL template that includes the query placeholder.",
+      "method": "HTTP method",
+      "nutritionBasis": "Nutrition basis",
+      "perServing": "Per serving",
+      "per100g": "Per 100 g",
+      "bodyTemplate": "Request body template (POST)",
+      "bodyTemplateHint": "Optional JSON body for POST requests. The query placeholder is replaced with the URL-encoded search text.",
+      "headers": "Headers",
+      "addHeader": "Add header",
+      "savedMasked": "Saved header values are hidden. Leave them unchanged to keep them, or replace them to change the secret.",
+      "noHeaders": "No custom headers.",
+      "headerName": "Header name",
+      "headerValue": "Header value",
+      "removeHeader": "Remove header",
+      "responseMapping": "Response mapping",
+      "resultsPath": "Results path",
+      "resultsPathHint": "Dot-path to the results array. Leave empty for a root array or a top-level \"items\" array.",
+      "fieldId": "ID",
+      "fieldName": "Name",
+      "fieldBrand": "Brand",
+      "fieldCalories": "Calories",
+      "fieldProtein": "Protein",
+      "fieldCarbs": "Carbs",
+      "fieldFat": "Fat",
+      "fieldFiber": "Fiber",
+      "fieldSugar": "Sugar",
+      "fieldServingSize": "Serving size",
+      "fieldServingUnit": "Serving unit",
+      "sampleQuery": "Sample search",
+      "testing": "Testing...",
+      "testSearch": "Test Search",
+      "saving": "Saving...",
+      "save": "Save",
+      "delete": "Remove source",
+      "confirmDelete": "Confirm remove",
+      "cancel": "Cancel",
+      "previewTitle": "Preview",
+      "previewSummary": "{{raw}} items returned, {{mapped}} mapped, {{skipped}} skipped.",
+      "noResults": "No matching foods were returned.",
+      "saveSuccess": "Custom food source saved.",
+      "saveError": "Could not save the custom food source.",
+      "deleteSuccess": "Custom food source removed.",
+      "deleteError": "Could not remove the custom food source."
+    },
     "authenticationSettings": {
       "title": "Authentication Settings",
       "description": "Manage authentication methods and OIDC providers.",
@@ -4487,6 +4574,29 @@
     "apply": "Apply"
   },
   "diary": {
+    "completeness": {
+      "title": "Day completeness",
+      "loadError": "Failed to load daily completeness.",
+      "saveError": "Failed to update daily completeness.",
+      "clearError": "Failed to clear daily completeness.",
+      "categories": {
+        "food": "Food",
+        "drinks": "Drinks",
+        "medication": "Medication",
+        "supplements": "Supplements"
+      },
+      "statuses": {
+        "complete": "Complete",
+        "completeNone": "None today",
+        "partial": "Partial"
+      },
+      "unconfirmedLogged": "Unconfirmed — entries logged",
+      "unconfirmedEmpty": "Unconfirmed — nothing logged",
+      "clear": "Clear",
+      "pillAria": "{{category}}: {{current}}. Click to set {{next}}.",
+      "shortNone": "None",
+      "shortPartial": "Partial"
+    },
     "nutritionSummary": "Nutrition Summary",
     "dailyEnergyGoal": "Daily Energy Goal",
     "waterIntake": "Water Intake",
@@ -9117,7 +9227,7 @@
   "editFoodEntry": {
     "title": "Edit Food Entry",
     "description": "Edit the quantity and serving unit for your food entry.",
-    "latestVariantNote": "Note: Updating this entry will use the latest available variant details for the food, not the original snapshot.",
+    "latestVariantNote": "Note: The quantity, unit or serving changed, so saving refreshes this entry's nutrition from the food's current details instead of the logged values.",
     "deletedFoodNote": "This food is no longer in your food database. Showing details saved in this diary entry.",
     "quantity": "Quantity",
     "unit": "Unit",
@@ -11059,6 +11169,14 @@
       "regularity": "How steady the middle of your sleep is over the last week. Full within 30 minutes, zero at 90 minutes or more.",
       "interruptions": "Time awake after falling asleep and how often you woke. If your source does not report those, sleep efficiency is used instead.",
       "stages": "The share of deep and REM sleep. It counts for little, because wearables measure sleep stages only roughly."
+    },
+    "trend": {
+      "title": "History",
+      "rangeLabel": "Days shown",
+      "sevenDays": "7 days",
+      "thirtyDays": "30 days",
+      "loadFailed": "Could not load your score history.",
+      "empty": "No scores for this period yet."
     }
   },
   "runEstimates": {
@@ -11225,11 +11343,24 @@
   },
   "trainingPrograms": {
     "banner": {
+      "garminError": "Could not send the workout to Garmin Connect.",
+      "garminNothing": "No workout to send",
+      "garminSent": "Sent to Garmin Connect",
+      "garminSentHint": "{{name}} will reach your watch with its next sync, under Training → Workouts.",
       "markDone": "Mark as done",
       "open": "Open program",
       "program": "Training program: {{name}}",
       "scheduled": "Scheduled",
       "scheduledToday": "Scheduled Today",
+      "sendToGarmin": "Send to Garmin",
+      "garminWeekSent": "Sent to Garmin Connect",
+      "garminWeekSentHint_other": "{{count}} workouts are on your Garmin calendar and will reach your watch with its next sync.",
+      "garminWeekSentHint_one": "{{count}} workout is on your Garmin calendar and will reach your watch with its next sync.",
+      "sendWeek": "Send week to Garmin",
+      "alreadySent": "This program is already on your Garmin calendar.",
+      "sendWeekHint": "Puts the workouts your program schedules in the next 7 days on your Garmin calendar. Sending again replaces them instead of adding copies.",
+      "sendTreadmill": "Send indoor run to Garmin",
+      "sendTreadmillHint": "Leaves pace targets off and keeps heart-rate targets. Indoors the watch estimates pace from its accelerometer, which is rough until it has calibrated on a few outdoor runs, and less accurate if you hold the handrails.",
       "title": "{{title}} · {{minutes}} min",
       "upNext": "Up next"
     },
@@ -11243,6 +11374,9 @@
       "legendDone": "Done",
       "legendNext": "Next",
       "moves": "A workout you miss is not skipped: the dates after it move along.",
+      "sendAllToGarmin": "Send all to Garmin",
+      "sentThrough": "Sent to Garmin through {{date}}. Sending again replaces them.",
+      "sendAllToGarminTreadmill": "Send all indoor runs to Garmin",
       "noWorkoutsDay": "No workouts on this day.",
       "notScheduled": "Not scheduled",
       "showLess": "Show fewer",
@@ -11323,7 +11457,8 @@
       "back": "Exercises",
       "intro": "Follow a plan that builds up week by week. Pick a program to see what it involves, then start it when you are ready.",
       "ownOnly": "Training programs are personal. Switch back to your own account to see yours.",
-      "title": "Training programs"
+      "title": "Training programs",
+      "browseIntro": "Browsing a program below never changes the one you are following."
     },
     "picker": {
       "current": "Current program",
@@ -11333,7 +11468,12 @@
       "start": "Start program",
       "weeksRuns": "{{weeks}} weeks, {{runs}} workouts a week",
       "runsPerWeekOption_one": "{{count}} run a week",
-      "runsPerWeekOption_other": "{{count}} runs a week"
+      "runsPerWeekOption_other": "{{count}} runs a week",
+      "showWeeks": "Show every week",
+      "hideWeeks": "Hide the weeks",
+      "week": "Week {{week}}",
+      "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
+      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk"
     },
     "programs": {
       "advancedMarathon": {
@@ -13146,11 +13286,13 @@
     "card": {
       "add": "Add to my workouts",
       "hideSessions": "Hide sessions",
+      "minutes": "about {{minutes}} min",
       "showSessions": "Show sessions",
       "summary": "{{days}} days a week, {{sessions}} sessions in rotation"
     },
     "entry": {
       "description": "New to strength training? Pick a split such as full body, upper/lower or push/pull/legs and add it to your presets and plans in one step.",
+      "finder": "Find my program",
       "open": "Browse programs",
       "title": "Ready-made workout programs"
     },
@@ -13160,6 +13302,31 @@
       "goal": "Goal",
       "level": "Level",
       "venue": "Where I train"
+    },
+    "finder": {
+      "back": "Workout programs",
+      "balanced": "Balanced program",
+      "beginnerYears": "Beginner, up to a year",
+      "bestMatch": "Best match.",
+      "differs": "Closest match: {{differences}}.",
+      "differsDays": "{{days}} days a week",
+      "differsGoal": "a {{goal}} program",
+      "differsLevel": "a {{level}} program",
+      "experience": "Training experience",
+      "focus": "Muscle to focus on",
+      "intermediateYears": "Intermediate, over a year",
+      "intro": "Answer a few questions and get the closest ready-made program, fitted to how long you want to train and a muscle you want to give extra attention.",
+      "matches": "Matches everything you asked for.",
+      "minutes": "Workout length",
+      "minutesOption": "{{minutes}} minutes",
+      "title": "Find my program"
+    },
+    "focus": {
+      "arms": "Arms",
+      "chest": "Chest",
+      "core": "Core",
+      "legs": "Legs",
+      "shoulders": "Shoulders"
     },
     "goal": {
       "muscle": "Build muscle",
@@ -13181,6 +13348,7 @@
     },
     "page": {
       "back": "Exercises",
+      "finder": "Find my program",
       "intro": "Ready-made strength splits for getting started. Each exercise has a rep range: reach the top on every set and the next session suggests a little more weight. Add one and change anything you like afterwards.",
       "none": "No program matches those filters. Try a different one.",
       "ownOnly": "Adding a program changes your own library and plans. Switch back to your own account to add one.",
@@ -13349,5 +13517,227 @@
     "save": "Save",
     "skip": "Skip",
     "saveFailed": "Couldn't save the unit"
+  },
+  "journal": {
+    "ownerOnly": "Journal is private. It is only available on your own account.",
+    "promptCustomize": "Customize",
+    "promptEmpty": "No prompts yet. Add your own questions.",
+    "startPage": "Start a page",
+    "startPageHint": "How would you like to begin?",
+    "searchThoughts": "Search your thoughts...",
+    "filters": "Filters",
+    "filtersStatus": "Show",
+    "filtersPublished": "Published",
+    "clearDateFilter": "Clear date filter",
+    "overviewLabel": "Journal overview",
+    "privacyTitle": "Your space. Your story.",
+    "privacyHint": "Your journal is personal and private. A little honesty goes a long way.",
+    "overview": {
+      "statsLabel": "Journal stats",
+      "streak": "Streak",
+      "entries": "Entries",
+      "daysUnit": "days"
+    },
+    "nav": {
+      "journal": "Journal",
+      "calendar": "Calendar",
+      "insights": "Insights",
+      "drafts": "Drafts"
+    },
+    "navLabel": "Journal views",
+    "newEntry": "New entry",
+    "searchLabel": "Search entries",
+    "searchPlaceholder": "Search entries...",
+    "categoryFilter": "Filter by entry type",
+    "allTypes": "All types",
+    "clearTypeFilter": "Clear type filter",
+    "clearTag": "Remove tag filter",
+    "clearFilters": "Clear filters",
+    "tagsTitle": "Tags",
+    "loading": "Loading entries...",
+    "loadingMore": "Loading more...",
+    "loadingInsights": "Loading insights...",
+    "loadMore": "Load more",
+    "loadError": "Failed to load journal entries.",
+    "statsLoadError": "Failed to load journal insights.",
+    "retry": "Try again",
+    "empty": "No journal entries yet.",
+    "emptyHint": "Write about your day, how you feel or a small win.",
+    "emptyFiltered": "No entries match your search or filters.",
+    "emptyFilteredHint": "Try another search or clear the filters.",
+    "draftsEmpty": "No drafts.",
+    "draftsEmptyHint": "Entries saved as drafts appear here until you finish them.",
+    "selectedDay": "Entries on this day",
+    "noEntriesOnDay": "No entries saved on this day.",
+    "writeForDay": "Write for this day",
+    "today": "Today",
+    "untitled": "Untitled entry",
+    "draft": "Draft",
+    "entryActions": "Actions for {{title}}",
+    "viewEntry": "View entry",
+    "editEntry": "Edit entry",
+    "duplicate": "Duplicate",
+    "delete": "Delete",
+    "close": "Close",
+    "cancel": "Cancel",
+    "saved": "Entry saved",
+    "saveError": "Failed to save the journal entry.",
+    "updateError": "Failed to update the journal entry.",
+    "deleteError": "Failed to delete the journal entry.",
+    "photoUploadError": "Failed to upload the picture.",
+    "entryCountOne": "1 entry",
+    "entryCountMany": "{{count}} entries",
+    "wordCountOne": "1 word",
+    "wordCountMany": "{{count}} words",
+    "pictureCountOne": "1 picture",
+    "pictureCountMany": "{{count}} pictures",
+    "pictureAlt": "Journal picture",
+    "tagTooLong": "Tags can have up to {{max}} characters.",
+    "tooManyTags": "An entry can have up to {{max}} tags.",
+    "discardConfirm": "Close this entry? Your unsaved changes will be lost.",
+    "deleteConfirmTitle": "Delete this entry?",
+    "deleteConfirmDescription": "This entry and its pictures will be removed. This cannot be undone.",
+    "categories": {
+      "reflection": "Daily Reflection",
+      "fitness": "Fitness Journey",
+      "nutrition": "Nutrition",
+      "wellness": "Mental Wellness",
+      "general": "General Notes"
+    },
+    "calendar": {
+      "title": "Journal calendar",
+      "previousMonth": "Previous month",
+      "nextMonth": "Next month",
+      "weekdays": {
+        "mon": "M",
+        "tue": "T",
+        "wed": "W",
+        "thu": "T",
+        "fri": "F",
+        "sat": "S",
+        "sun": "S"
+      }
+    },
+    "prompts": {
+      "customizeTitle": "Customize reflection prompts",
+      "customizeHint": "Add, change or remove the questions you see in the editor. Changes apply to your account.",
+      "promptLabel": "Prompt {{number}}",
+      "promptPlaceholder": "Write a question...",
+      "removePrompt": "Remove prompt {{number}}",
+      "addPrompt": "Add prompt",
+      "resetDefaults": "Reset to defaults",
+      "save": "Save prompts",
+      "saving": "Saving...",
+      "tooMany": "You can have up to {{max}} prompts.",
+      "tooLong": "Each prompt can have up to {{max}} characters.",
+      "emptyList": "No prompts yet. Add your own question below.",
+      "loadError": "Failed to load reflection prompts.",
+      "saveError": "Failed to save your prompts.",
+      "whatWentWell": "What went well today?",
+      "grateful": "What am I grateful for today?",
+      "fitnessProgress": "How did I feel about my fitness progress?",
+      "challenged": "What challenged me today?",
+      "better": "What could I have done better?",
+      "goals": "Did I achieve my health goals today?",
+      "improveTomorrow": "What is one thing I want to improve tomorrow?"
+    },
+    "starters": {
+      "gratitude": {
+        "name": "Gratitude list",
+        "hint": "Three good things"
+      },
+      "dayPlan": {
+        "name": "Plan for the day",
+        "hint": "A simple checklist"
+      }
+    },
+    "insights": {
+      "total": "Total entries",
+      "thisWeek": "This week",
+      "streak": "Day streak",
+      "words": "Words written",
+      "entryTypes": "Entry types",
+      "kindsOfEntries": "Kinds of entries",
+      "topTags": "Top tags",
+      "empty": "Save an entry to see it here."
+    },
+    "yourDay": {
+      "title": "Your day",
+      "hint": "A snapshot of what you logged on this date.",
+      "nutrition": "Nutrition",
+      "exerciseOne": "1 exercise session",
+      "exerciseMany": "{{count}} exercise sessions",
+      "water": "Water",
+      "empty": "Nothing logged for this day yet."
+    },
+    "toolbar": {
+      "bold": "Bold",
+      "italic": "Italic",
+      "strike": "Strikethrough",
+      "heading": "Heading",
+      "quote": "Quote",
+      "bullets": "Bulleted list",
+      "numbers": "Numbered list",
+      "checklist": "Checklist",
+      "divider": "Divider line",
+      "addLink": "Add link",
+      "addPicture": "Add picture",
+      "choosePictures": "Choose pictures"
+    },
+    "editor": {
+      "newTitle": "New journal entry",
+      "editTitle": "Edit your entry",
+      "subtitle": "Your thoughts belong here. There is no right way to write.",
+      "contentLabel": "Journal content",
+      "formatting": "Formatting",
+      "titleLabel": "Entry title",
+      "titlePlaceholder": "Give your day a title...",
+      "preview": "Preview",
+      "keepWriting": "Keep writing",
+      "previewLabel": "Entry preview",
+      "nothingWritten": "Nothing written yet.",
+      "pictureWidth": "Picture width",
+      "linkAddress": "Link address",
+      "linkPlaceholder": "Paste or type a web address...",
+      "insertLink": "Insert link",
+      "linkInvalid": "Please use a web address starting with https:// or http://.",
+      "uploading": "Adding picture...",
+      "promptsTitle": "Reflection prompts",
+      "promptsHint": "Need a little inspiration?",
+      "detailsLabel": "Entry details",
+      "tagsTitle": "Tags",
+      "customTag": "Custom tag",
+      "addTag": "Add a tag...",
+      "add": "Add",
+      "removeTag": "Remove tag {{tag}}",
+      "dateLabel": "Date",
+      "timeLabel": "Time",
+      "typeLabel": "Entry type",
+      "typePlaceholder": "Pick a type or type your own...",
+      "typeHint": "Choose a standard type or type any name you like.",
+      "typeTooLong": "Entry types can have up to {{max}} characters.",
+      "noPrompts": "No prompts yet.",
+      "tipsTitle": "Formatting tips",
+      "tipsFormatting": "Select text, then tap a toolbar button. You can also type **bold**, *italic*, # Heading, - list or - [ ] to-do.",
+      "tipsPictures": "Paste a picture with Ctrl/Cmd + V or use Add picture. Select a picture to drag a corner or use the width slider. Press Backspace to remove it.",
+      "privateNote": "Personal and private. Only you can read it.",
+      "deleteEntry": "Delete entry",
+      "cancel": "Cancel",
+      "saveDraft": "Save as Draft",
+      "saveEntry": "Save Entry",
+      "emptyError": "Add a title or some text before saving.",
+      "titleTooLong": "Titles can have up to {{max}} characters.",
+      "textTooLong": "Entry text is too long. Keep it under {{max}} characters.",
+      "dateError": "Choose a date and time for this entry.",
+      "photoUploadWaiting": "Please wait for the current picture to finish adding.",
+      "photoInvalid": "Pictures need to be JPG, PNG, GIF or WebP.",
+      "photoTooLarge": "Pictures must be 10 MB or smaller.",
+      "maxPhotos": "An entry can hold up to {{max}} pictures."
+    },
+    "photoUploadWaiting": "Please wait for the current picture to finish adding.",
+    "photoInvalid": "Pictures need to be JPG, PNG, GIF or WebP.",
+    "maxPhotos": "An entry can hold up to {{max}} pictures.",
+    "photoTooLarge": "Pictures must be 10 MB or smaller.",
+    "linkInvalid": "Please use a web address starting with https:// or http://."
   }
 }

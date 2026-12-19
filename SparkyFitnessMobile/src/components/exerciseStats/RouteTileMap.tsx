@@ -14,6 +14,7 @@ const PREVIEW_PADDING = { top: 18, right: 18, bottom: 26, left: 18 };
 interface RouteTileMapProps {
   points: readonly Pick<GpsTrackPoint, 'lat' | 'lon'>[];
   accessibilityLabel: string;
+  highlight?: { lat: number; lon: number } | null;
 }
 
 /**
@@ -29,15 +30,17 @@ interface RouteTileMapProps {
 const RouteTileMap: React.FC<RouteTileMapProps> = ({
   points,
   accessibilityLabel,
+  highlight,
 }) => {
   const { t } = useTranslation();
   const { theme } = useUniwind();
   const isDark = theme === 'dark' || theme === 'amoled';
-  const [routeColor, startColor, finishColor] = useCSSVariable([
+  const [routeColor, startColor, finishColor, markerColor] = useCSSVariable([
     '--color-accent-primary',
     '--color-icon-success',
     '--color-heart-rate',
-  ]) as [string, string, string];
+    '--color-text-primary',
+  ]) as [string, string, string, string];
 
   const mapRef = useRef<MapSurfaceHandle>(null);
   const [mapFailed, setMapFailed] = useState(false);
@@ -56,7 +59,11 @@ const RouteTileMap: React.FC<RouteTileMapProps> = ({
 
   if (mapFailed) {
     return (
-      <RouteLine points={points} accessibilityLabel={accessibilityLabel} />
+      <RouteLine
+        points={points}
+        accessibilityLabel={accessibilityLabel}
+        highlight={highlight}
+      />
     );
   }
 
@@ -95,6 +102,16 @@ const RouteTileMap: React.FC<RouteTileMapProps> = ({
             shape: 'ring',
           },
           { point: coordinates[0], color: startColor, shape: 'dot' },
+          ...(highlight
+            ? [
+                {
+                  point: { lat: highlight.lat, lon: highlight.lon },
+                  color: markerColor,
+                  shape: 'dot' as const,
+                  size: 12,
+                },
+              ]
+            : []),
         ]}
       />
       {showOsmCredit ? (
