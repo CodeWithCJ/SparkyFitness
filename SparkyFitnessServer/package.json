@@ -1,6 +1,6 @@
 {
   "name": "sparkyfitnessserver",
-  "version": "1.13.2",
+  "version": "1.14.0",
   "main": "SparkyFitnessServer.js",
   "type": "module",
   "scripts": {
