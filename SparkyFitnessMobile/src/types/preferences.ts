@@ -36,6 +36,9 @@ export interface UserPreferences {
   front_of_pack_region?: FrontOfPackRegion;
   /** Regional label, off unless the user turns it on. */
   default_temperature_unit?: TemperatureUnit;
+  /** The runner's own critical power in watts (50 to 600); null or absent
+   *  means power zones are estimated from the run. */
+  running_critical_power_watts?: number | null;
   /** How the weight trend on charts is smoothed. Display only; absent from servers older
    *  than the setting, which read as the long-standing 7-day average. */
   weight_trend_smoothing?: WeightTrendMethod;
