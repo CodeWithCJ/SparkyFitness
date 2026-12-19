@@ -342,15 +342,11 @@ export function extractGarminGpsPoints(
     // Connect's REST payload shapes.
     // Every present descriptor, in priority order: a row whose preferred
     // cadence is null falls back to the next one.
-    const cadIdxs = [
-      'directDoubleCadence',
-      'directCadence',
-      'directRunCadence',
-      'directBikeCadence',
-      'cadence',
-    ]
-      .map((key) => getMetricIdx(key))
-      .filter((idx) => idx >= 0);
+    const cadIdxs: number[] = [];
+    for (const key of CADENCE_KEYS) {
+      const idx = getMetricIdx(key);
+      if (idx >= 0) cadIdxs.push(idx);
+    }
     const cadenceOf = (metrics: unknown[]): number | null => {
       for (const idx of cadIdxs) {
         const value = int(metrics[idx]);
@@ -709,6 +705,16 @@ export function findGroupForTimestamp<
   return match ?? groups[0];
 }
 
+// Cadence descriptors in priority order. directDoubleCadence is what our own
+// FIT importer emits; the rest cover Garmin Connect's REST payload shapes.
+const CADENCE_KEYS = [
+  'directDoubleCadence',
+  'directCadence',
+  'directRunCadence',
+  'directBikeCadence',
+  'cadence',
+];
+
 // Below this the watch's own figures already match its total (rounding).
 const CALIBRATION_TOLERANCE = 0.005;
 // Outside this the totals disagree for some other reason than calibration
@@ -750,10 +756,7 @@ export function calibrateIndoorTelemetry(
       pointMax = Math.max(pointMax, dist);
     }
   }
-  const lapSum = laps.reduce(
-    (sum, lap) => sum + (lap.distance_meters ?? 0),
-    0
-  );
+  const lapSum = laps.reduce((sum, lap) => sum + (lap.distance_meters ?? 0), 0);
 
   // Laps and the point stream come from separate Garmin requests and need not
   // agree, so each is corrected against its own measurement. The bounds are
