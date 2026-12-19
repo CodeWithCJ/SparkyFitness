@@ -31,9 +31,9 @@ describe('running critical power preference', () => {
       [updateSql, updateParams],
       [upsertSql, upsertParams],
     ] as const) {
-      expect(sql).toContain('running_critical_power_watts = CASE WHEN $66');
-      expect(params[64]).toBe(280);
-      expect(params[65]).toBe(true);
+      expect(sql).toContain('running_critical_power_watts = CASE WHEN $88');
+      expect(params[86]).toBe(280);
+      expect(params[87]).toBe(true);
     }
   });
 
@@ -43,10 +43,10 @@ describe('running critical power preference', () => {
     });
     await preferenceRepository.updateUserPreferences('user-1', {});
     const [[, cleared], [, omitted]] = query.mock.calls;
-    expect(cleared[64]).toBeNull();
-    expect(cleared[65]).toBe(true);
-    expect(omitted[64]).toBeNull();
-    expect(omitted[65]).toBe(false);
+    expect(cleared[86]).toBeNull();
+    expect(cleared[87]).toBe(true);
+    expect(omitted[86]).toBeNull();
+    expect(omitted[87]).toBe(false);
   });
 
   it.each([49, 601, 280.5])('rejects %s watts', async (watts) => {
