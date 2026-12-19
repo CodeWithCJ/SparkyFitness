@@ -91,8 +91,10 @@ const RunningPowerCard: React.FC<RunningPowerCardProps> = ({ points }) => {
       // the saved copy rather than refetching, which offline could bring back
       // an older snapshot and recompute the zones from it.
       await client.cancelQueries({ queryKey: preferencesQueryKey });
+      // The account can change while the cancel is awaited.
+      if (accountGeneration() !== generation) return;
       client.setQueryData(preferencesQueryKey, saved);
-      if (saved) await rememberPreferences(saved, serverConfigId);
+      if (saved) await rememberPreferences(saved, serverConfigId, generation);
     },
     onError: () =>
       Toast.show({

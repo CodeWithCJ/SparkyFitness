@@ -3,6 +3,7 @@ import {
   CACHE_COLLECTIONS,
   SINGLE_DOCUMENT_KEY,
 } from '../../offline/collections';
+import { accountGeneration } from '../../offline/accountGeneration';
 import { getOfflineDb } from '../../offline/db';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { apiFetch } from './apiClient';
@@ -126,16 +127,17 @@ export const fetchMoveRingActiveCaloriesSetting = async (): Promise<boolean> =>
  */
 export const rememberPreferences = async (
   value: UserPreferences,
-  serverConfigId: string | null
+  serverConfigId: string | null,
+  generation: number
 ): Promise<void> => {
   try {
-    if (!serverConfigId) return;
-    await putCacheRows(
-      await getOfflineDb(),
-      serverConfigId,
-      CACHE_COLLECTIONS.preferences,
-      [{ key: SINGLE_DOCUMENT_KEY, payload: value }]
-    );
+    if (!serverConfigId || accountGeneration() !== generation) return;
+    const db = await getOfflineDb();
+    // The account can change while the file opens; checked again at the write.
+    if (accountGeneration() !== generation) return;
+    await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.preferences, [
+      { key: SINGLE_DOCUMENT_KEY, payload: value },
+    ]);
   } catch {
     // Saving for later is a bonus.
   }
