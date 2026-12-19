@@ -314,11 +314,13 @@ async function getCalorieLinkSuggestions(
     // so sum the link's own rows rather than only the opened entry.
     let customCalories = 0;
     if (linkId && workout.some((r) => r.calorie_link_resolution === 'custom')) {
-      const linkRows = await client.query<{
-        source: string | null;
-        calorie_link_role: string | null;
-        calories_applied: number | null;
-      }>(
+      const linkRows: {
+        rows: {
+          source: string | null;
+          calorie_link_role: string | null;
+          calories_applied: number | null;
+        }[];
+      } = await client.query(
         `SELECT source, calorie_link_role,
                 calories_applied::float8 AS calories_applied
          FROM exercise_entries
