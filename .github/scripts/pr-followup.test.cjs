@@ -1082,12 +1082,59 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.equal(checkout.with['persist-credentials'], false);
   assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
   assert.equal(checkout.with.ref, '${{ github.sha }}');
+  const tokenStep = job.steps.find((step) =>
+    step.uses.startsWith('actions/create-github-app-token@'),
+  );
+  assert.ok(tokenStep);
+  assert.match(tokenStep.uses, /@[0-9a-f]{40}$/);
+  assert.equal(tokenStep.with['permission-pull-requests'], 'write');
   const scriptStep = job.steps.find((step) => step.uses.startsWith('actions/github-script@'));
   assert.match(checkout.uses, /@[0-9a-f]{40}$/);
   assert.match(scriptStep.uses, /@[0-9a-f]{40}$/);
+  assert.equal(scriptStep.env.DRAFT_TOKEN, '${{ steps.app_token.outputs.token }}');
   assert.match(scriptStep.with.script, /pr-followup\.cjs/);
   assert.match(scriptStep.with.script, /pr-policy\.cjs/);
   assert.match(scriptStep.with.script, /dryRun/);
+  assert.match(scriptStep.with.script, /draftToken/);
+});
+
+test('draft conversion uses draftToken via GraphQL when provided', async () => {
+  const pr = makePr({ updated_at: ago(26) });
+  const requests = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          convertPullRequestToDraft: {
+            pullRequest: { id: 'PR_kwDOtest42', isDraft: true },
+          },
+        },
+      }),
+    };
+  };
+  try {
+    const { results, calls, failures } = await run(
+      {
+        pulls: [pr],
+        commitDates: { abc123: ago(26) },
+        threads: [thread()],
+      },
+      { draftToken: 'app-token-123' },
+    );
+    assert.deepEqual(failures, []);
+    assert.deepEqual(results.drafted, ['#42']);
+    assert.deepEqual(calls.drafts, []);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].init.headers.authorization, 'Bearer app-token-123');
+    const body = JSON.parse(requests[0].init.body);
+    assert.equal(body.variables.pullRequestId, 'PR_kwDOtest42');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 test('the workflow script reads dry_run and calls runFollowup', async () => {
