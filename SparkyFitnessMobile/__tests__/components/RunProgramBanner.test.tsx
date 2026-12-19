@@ -236,6 +236,19 @@ test('reloads the program when an ease fails, so a saved edit is not offered aga
   expect(refetch).toHaveBeenCalled();
 });
 
+test('withdraws the ease offer when the reload after a failure fails too', async () => {
+  const refetch = jest.fn(() => Promise.resolve({ isError: true }));
+  mockedProgram.mockReturnValue(program({ doneDay: daysAgo(15), refetch }));
+  jest.mocked(adjustProgramRunning).mockRejectedValueOnce(new Error('lost'));
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  await act(async () => {
+    fireEvent.press(screen.getByText('Ease back in'));
+  });
+  expect(screen.queryByText('Ease back in')).toBeNull();
+});
+
 test('keeps the ease offer disabled until the reload after a failure finishes', async () => {
   let finishReload: () => void = () => undefined;
   const refetch = jest.fn(

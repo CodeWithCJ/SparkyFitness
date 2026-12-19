@@ -234,10 +234,13 @@ const RunProgramBanner: React.FC<{
       // The server may have saved the edit before the reply was lost: reload
       // the program so an applied edit is not offered, and so retried, again.
       // The offer stays disabled (easing) until that reload has finished.
+      // If the reload fails too, the cached program may be out of date, so the
+      // offer is withdrawn until the card is shown again.
       try {
-        await refetch();
+        const reloaded = (await refetch()) as { isError?: boolean } | undefined;
+        if (reloaded?.isError) setEaseDismissed(true);
       } catch {
-        // The reload failing leaves the offer as it was.
+        setEaseDismissed(true);
       }
     } finally {
       setEasing(false);
