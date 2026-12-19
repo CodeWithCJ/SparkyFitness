@@ -7,7 +7,7 @@ function getDefaultModel(serviceType?: string | null): string {
   switch (serviceType) {
     case 'openai':
     case 'openai_compatible':
-      return 'gpt-4o-mini';
+      return 'gpt-6-luna';
     case 'opencode_go':
       return 'glm-5.3-flash';
     case 'anthropic':
@@ -29,7 +29,7 @@ function getDefaultModel(serviceType?: string | null): string {
     case 'ollama':
       return 'llama3.2';
     default:
-      return 'gpt-4o-mini';
+      return 'gpt-6-luna';
   }
 }
 
@@ -37,7 +37,7 @@ function getDefaultVisionModel(serviceType?: string | null): string {
   switch (serviceType) {
     case 'openai':
     case 'openai_compatible':
-      return 'gpt-4.1-mini';
+      return 'gpt-6-luna';
     case 'opencode_go':
       return 'glm-5.3-flash';
     case 'anthropic':
@@ -59,7 +59,7 @@ function getDefaultVisionModel(serviceType?: string | null): string {
     case 'ollama':
       return 'gemma4';
     default:
-      return 'gpt-4o-mini';
+      return 'gpt-6-luna';
   }
 }
 // Resolves the base URL for OpenAI-compatible providers. The AI SDK (chat
