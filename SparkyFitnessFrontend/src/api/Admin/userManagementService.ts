@@ -59,6 +59,25 @@ export const userManagementService = {
     await api.post(`/admin/users/${userId}/mfa/reset`);
   },
 
+  // Resets the account's sample records: it clears the account's food, water,
+  // workout, sleep, weight, medication, cycle and fasting records first, then
+  // writes a fresh three-week set. The account, its login and its settings
+  // stay, except cycle setup and display choices, which go back to defaults.
+  seedSampleData: async (
+    userId: string
+  ): Promise<{ days: number; foodEntries: number }> => {
+    return (await api.post(`/admin/users/${userId}/seed-sample-data`)) as {
+      days: number;
+      foodEntries: number;
+    };
+  },
+
+  // Clears the account's food, water, workout, sleep, weight and medication
+  // records. It cannot tell seeded records from the person's own.
+  removeSampleData: async (userId: string): Promise<void> => {
+    await api.delete(`/admin/users/${userId}/sample-data`);
+  },
+
   getUserProfile: async (): Promise<UserProfile> => {
     try {
       const response = await api.get(`/identity/profiles`);

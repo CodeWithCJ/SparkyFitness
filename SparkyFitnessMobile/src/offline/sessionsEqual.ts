@@ -102,6 +102,9 @@ export function serverSessionMatchesSent(
         sameNumber(storedSet.duration, sentSet.duration) &&
         sameNumber(storedSet.distance, sentSet.distance) &&
         sameInstant(storedSet.completed_at, sentSet.completed_at) &&
+        // Only when sent: an omitted start leaves the server's value alone.
+        (sentSet.started_at === undefined ||
+          sameInstant(storedSet.started_at, sentSet.started_at)) &&
         (storedSet.set_type ?? null) === (sentSet.set_type ?? null)
       );
     });

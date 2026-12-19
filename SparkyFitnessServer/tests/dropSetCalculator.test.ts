@@ -4,6 +4,8 @@ import {
   calculateDropSetWeightsKg,
   findDropSetBaseIndex,
   isWarmupOrDropSetType,
+  isWarmupSetType,
+  setTypeKind,
 } from '@workspace/shared';
 
 describe('calculateDropSetWeights', () => {
@@ -80,5 +82,49 @@ describe('isWarmupOrDropSetType', () => {
     for (const type of ['normal', 'Working Set', 'failure', null]) {
       expect(isWarmupOrDropSetType(type)).toBe(false);
     }
+  });
+});
+
+// Mobile stores 'warmup' / 'drop' / 'failure', the web preset editor
+// 'Warm-up' / 'Drop Set' / 'Failure', and MCP tools 'Warmup' / 'Drop Set' /
+// 'Failure' (#4130).
+describe('setTypeKind', () => {
+  it.each([
+    ['warmup', 'warmup'],
+    ['Warmup', 'warmup'],
+    ['Warm-up', 'warmup'],
+    ['WARM UP', 'warmup'],
+    ['Warm-up Set', 'warmup'],
+    ['drop', 'drop'],
+    ['Drop Set', 'drop'],
+    ['dropset', 'drop'],
+    ['failure', 'failure'],
+    ['Failure', 'failure'],
+  ] as const)('reads %j as %j', (input, kind) => {
+    expect(setTypeKind(input)).toBe(kind);
+  });
+
+  it.each([
+    'normal',
+    'Normal',
+    'Working Set',
+    'AMRAP',
+    'Back-off',
+    'Rest-Pause',
+    '',
+    'unknown',
+    null,
+    undefined,
+  ])('reads %j as a working set (null)', (input) => {
+    expect(setTypeKind(input)).toBeNull();
+  });
+
+  // A set the phone shows as W must never count as a working set in
+  // progression or stats.
+  it('agrees with the warm-up and drop predicates on suffixed spellings', () => {
+    expect(isWarmupSetType('Warm-up Set')).toBe(true);
+    expect(isWarmupOrDropSetType('Warm-up Set')).toBe(true);
+    expect(isWarmupOrDropSetType('Warmup')).toBe(true);
+    expect(isWarmupOrDropSetType('Failure')).toBe(false);
   });
 });

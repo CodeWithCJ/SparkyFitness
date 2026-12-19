@@ -26,6 +26,7 @@ import {
   GRID_ROW_HEIGHT,
   applyAutoHeights,
   areLayoutsEqual,
+  effectiveHiddenKeys,
   evaluateMeasurement,
   mergePositions,
   pxToRows,
@@ -40,6 +41,13 @@ export interface Widget {
   title: string;
   icon: ComponentType<{ className?: string }>;
   render: () => ReactNode;
+  /**
+   * Show the widget without its frame outside edit mode, so neighbouring
+   * widgets can read as one piece (the diary's meal timeline).
+   */
+  seamless?: boolean;
+  /** With `seamless`, whether to draw the timeline rail (default true). */
+  rail?: boolean;
 }
 
 interface WidgetGridProps {
@@ -50,6 +58,8 @@ interface WidgetGridProps {
   generateDefaultLayouts: (widgetKeys: string[]) => DashboardLayouts;
   /** Widget keys to treat as hidden when no saved layout row exists yet. */
   defaultHidden?: string[];
+  /** Keys hidden until the saved layout has placed them (a widget added after people customised the page). */
+  hiddenByDefault?: string[];
   /** Optional container to render the toolbar controls inside via portal */
   toolbarContainer?: HTMLElement | null;
 }
@@ -90,6 +100,7 @@ const WidgetGridInner = ({
   widgets,
   generateDefaultLayouts,
   defaultHidden,
+  hiddenByDefault,
   toolbarContainer,
 }: WidgetGridProps) => {
   const { t } = useTranslation();
@@ -123,8 +134,9 @@ const WidgetGridInner = ({
   );
 
   const hidden = useMemo(
-    () => saved?.hidden ?? defaultHidden ?? EMPTY_HIDDEN,
-    [saved, defaultHidden]
+    () =>
+      effectiveHiddenKeys(saved, defaultHidden, hiddenByDefault, EMPTY_HIDDEN),
+    [saved, defaultHidden, hiddenByDefault]
   );
 
   const [layouts, setLayouts] = useState<DashboardLayouts>(() =>
@@ -290,6 +302,7 @@ const WidgetGridInner = ({
       <Button
         variant={effectiveEditMode ? 'default' : 'outline'}
         size="sm"
+        disabled={isLoading}
         onClick={() => setEditMode((v) => !v)}
       >
         <Pencil className="mr-2 h-4 w-4" />
@@ -341,6 +354,8 @@ const WidgetGridInner = ({
                     widgetKey={w.key}
                     title={w.title}
                     editMode={effectiveEditMode}
+                    seamless={w.seamless}
+                    rail={w.rail}
                     isMax={maximized === w.key}
                     onToggleMax={() =>
                       setMaximized((cur) => (cur === w.key ? null : w.key))
@@ -394,6 +409,7 @@ export default function WidgetGrid({
   widgets,
   generateDefaultLayouts,
   defaultHidden,
+  hiddenByDefault,
   toolbarContainer,
 }: WidgetGridProps) {
   const { saved, reset } = useDashboardLayout(pageKey);
@@ -410,8 +426,9 @@ export default function WidgetGrid({
   };
 
   const fallbackHiddenSet = useMemo(
-    () => new Set(saved?.hidden ?? defaultHidden ?? []),
-    [saved?.hidden, defaultHidden]
+    () =>
+      new Set(effectiveHiddenKeys(saved, defaultHidden, hiddenByDefault, [])),
+    [saved, defaultHidden, hiddenByDefault]
   );
   const fallbackWidgets = useMemo(
     () => widgets.filter((w) => !fallbackHiddenSet.has(w.key)),
@@ -449,6 +466,7 @@ export default function WidgetGrid({
         widgets={widgets}
         generateDefaultLayouts={generateDefaultLayouts}
         defaultHidden={defaultHidden}
+        hiddenByDefault={hiddenByDefault}
         toolbarContainer={toolbarContainer}
       />
     </GridErrorBoundary>

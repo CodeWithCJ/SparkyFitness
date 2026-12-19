@@ -64,6 +64,7 @@ const navigation = {
       blurListeners.delete(listener);
     };
   }),
+  setOptions: jest.fn(),
 };
 const blur = () => act(() => blurListeners.forEach((listener) => listener()));
 const makeScreen = (params?: Props['route']['params']) => (
@@ -282,7 +283,7 @@ describe('FoodScan barcode recovery', () => {
       const screen = render(makeScreen());
       fireEvent.press(screen.getByText('Type Barcode Instead'));
       fireEvent.changeText(
-        screen.getByPlaceholderText('Barcode number'),
+        screen.getByPlaceholderText('Barcode or label code'),
         '012345678905'
       );
       act(() => {

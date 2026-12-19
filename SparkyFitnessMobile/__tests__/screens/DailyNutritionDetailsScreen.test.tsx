@@ -19,6 +19,17 @@ jest.mock('../../src/hooks/useNutrientDisplayPreferences', () => ({
   useNutrientDisplayPreferences: () => ({ preferences: [] }),
 }));
 
+jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    carbDisplayBasis: 'total',
+    foodServingUnit: 'metric',
+  }),
+}));
+
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: null }),
+}));
+
 jest.mock('../../src/hooks/useCustomNutrients', () => ({
   useCustomNutrients: () => ({ customNutrients: [] }),
 }));

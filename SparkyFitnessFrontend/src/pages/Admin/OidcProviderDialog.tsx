@@ -207,6 +207,31 @@ export const ProviderDialog: React.FC<{
                     {t('admin.oidcSettings.autoRegister', 'Auto Register')}
                   </Label>
                 </div>
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="trust_email_verified"
+                    checked={
+                      (
+                        editedProvider as {
+                          trust_email_verified?: boolean;
+                        }
+                      ).trust_email_verified || false
+                    }
+                    onCheckedChange={(c) =>
+                      handleSwitchChange(
+                        'trust_email_verified' as keyof typeof editedProvider,
+                        c
+                      )
+                    }
+                    disabled={editedProvider.is_env_configured}
+                  />
+                  <Label htmlFor="trust_email_verified">
+                    {t(
+                      'admin.oidcSettings.trustEmailVerified',
+                      'Trust emails from this provider'
+                    )}
+                  </Label>
+                </div>
               </div>
               <div>
                 <Label htmlFor="logo_file">

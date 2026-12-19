@@ -1,5 +1,8 @@
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import type { MenstruationStatus } from '@workspace/shared';
+import { clearApiKeySessionCache } from '../utils/apiKeySessionCache.js';
+import { isAccountBanned } from '../utils/accountBan.js';
 
 async function createUser(
   userId: string,
@@ -12,7 +15,7 @@ async function createUser(
     await client.query('BEGIN'); // Start transaction for atomicity
     // Insert into "user"
     await client.query(
-      'INSERT INTO "user" (id, email, name, image, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())',
+      'INSERT INTO "user" (id, email, name, image, email_verified, created_at, updated_at) VALUES ($1, $2, $3, $4, true, now(), now())',
       [userId, email, full_name, null]
     );
     // Insert into "account" for email/password.
@@ -95,16 +98,7 @@ async function findAuthIdentityById(userId: string) {
       [userId]
     );
     const user = result.rows[0];
-    if (!user) return null;
-    const banExpiresAt = user.ban_expires
-      ? new Date(user.ban_expires).getTime()
-      : null;
-    if (
-      user.banned === true &&
-      (banExpiresAt === null || banExpiresAt > Date.now())
-    ) {
-      return null;
-    }
+    if (!user || isAccountBanned(user)) return null;
     return user;
   } finally {
     client.release();
@@ -162,7 +156,7 @@ async function getUserProfile(userId: string) {
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      `SELECT p.id, p.full_name, p.phone_number, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.bio, p.avatar_url, p.gender, o.target_weight
+      `SELECT p.id, p.full_name, p.phone_number, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.bio, p.avatar_url, p.gender, p.menstruation_status, o.target_weight
        FROM profiles p
        LEFT JOIN onboarding_data o ON p.id = o.user_id
        WHERE p.id = $1`,
@@ -180,10 +174,13 @@ async function updateUserProfile(
   date_of_birth: string | Date | null | undefined,
   bio: string | null | undefined,
   avatar_url: string | null | undefined,
-  gender: string | null | undefined
+  gender: string | null | undefined,
+  menstruation_status?: MenstruationStatus | null
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
+    // menstruation_status: undefined keeps the stored value (callers such as
+    // the avatar upload send no status), null clears it.
     const result = await client.query(
       `UPDATE profiles
        SET full_name = COALESCE($2, full_name),
@@ -192,10 +189,21 @@ async function updateUserProfile(
            bio = COALESCE($5, bio),
            avatar_url = COALESCE($6, avatar_url),
            gender = COALESCE($7, gender),
+           menstruation_status = CASE WHEN $9::boolean THEN $8 ELSE menstruation_status END,
            updated_at = now()
         WHERE id = $1
         RETURNING *`,
-      [userId, full_name, phone_number, date_of_birth, bio, avatar_url, gender]
+      [
+        userId,
+        full_name,
+        phone_number,
+        date_of_birth,
+        bio,
+        avatar_url,
+        gender,
+        menstruation_status ?? null,
+        menstruation_status !== undefined,
+      ]
     );
     return result.rows[0];
   } finally {
@@ -487,17 +495,39 @@ async function updateUserStatus(userId: string, isActive: boolean) {
   const client = await getSystemClient(); // System client for updating user status (admin operation)
   try {
     const banned = !isActive;
+    await client.query('BEGIN');
     const result = await client.query(
-      'UPDATE "user" SET banned = $1, updated_at = now() WHERE id = $2 RETURNING id',
+      'UPDATE "user" SET banned = $1, ban_expires = NULL, updated_at = now() WHERE id = $2 RETURNING id',
       [banned, userId]
     );
+    if (result.rowCount > 0 && banned) {
+      // Deactivation must cut off live credentials immediately: delete
+      // sessions (including impersonation sessions this account started) and
+      // Better Auth API keys (keyed by reference_id = user id).
+      await client.query(
+        'DELETE FROM "session" WHERE user_id = $1 OR impersonated_by = $1',
+        [userId]
+      );
+      await client.query('DELETE FROM public.api_key WHERE reference_id = $1', [
+        userId,
+      ]);
+    }
+    await client.query('COMMIT');
+    if (result.rowCount > 0) clearApiKeySessionCache();
     return result.rowCount > 0;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
 }
+// Admin rename (PUT /api/admin/users/:userId/full-name, behind isAdmin). The
+// profiles row belongs to another account, and its modify policy only lets an
+// account change its own row, so this bypasses RLS like the other admin user
+// actions.
 async function updateUserFullName(userId: string, fullName: string) {
-  const client = await getClient(userId); // User-specific operation
+  const client = await getSystemClient(); // System client for renaming a user (admin operation)
   try {
     const result = await client.query(
       'UPDATE profiles SET full_name = $1, updated_at = now() WHERE id = $2 RETURNING id',

@@ -292,9 +292,17 @@ describe('the food library on the phone', () => {
       serve([
         { ...food('a', 'Apple'), barcode: ' 5000000000017 ' } as FoodItem,
         food('b', 'Bread'),
+        { ...food('c', 'Label food'), barcode: 'X00157JH7R' } as FoodItem,
       ]);
       await refreshFoodLibrary(db, 's1');
       mockApiFetch.mockRejectedValue(new TypeError('Network request failed'));
+    });
+
+    it('finds a store label code from the phone however it is typed', async () => {
+      const result = await lookupBarcodeV2('x00157jh7r');
+
+      expect(result.source).toBe('local');
+      expect(result.food).toMatchObject({ id: 'c', barcode: 'X00157JH7R' });
     });
 
     it('searches the kept foods', async () => {

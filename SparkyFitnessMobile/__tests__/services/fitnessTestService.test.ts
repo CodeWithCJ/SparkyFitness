@@ -32,7 +32,7 @@ test('saves the measurements and refreshes the list', async () => {
   queryClient.setQueryData(fitnessTestsQueryKey, []);
   const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
   expect(await saveFitnessTest(body)).toBe(saved);
-  expect(createFitnessTest).toHaveBeenCalledWith(body);
+  expect(createFitnessTest).toHaveBeenCalledWith(body, undefined);
   expect(invalidate).toHaveBeenCalledWith({ queryKey: fitnessTestsQueryKey });
 });
 

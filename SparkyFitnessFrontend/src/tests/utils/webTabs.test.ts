@@ -24,10 +24,12 @@ const ids = (
 describe('visibleModuleTabs', () => {
   it('shows every module tab when nothing is hidden and every feature is on', () => {
     expect(ids(none)).toEqual([
+      'journal',
       'checkin',
       'cycle',
       'medications',
       'labs',
+      'immunizations',
       'reports',
       'foods',
       'exercises',
@@ -52,6 +54,16 @@ describe('visibleModuleTabs', () => {
     expect(ids(none, labsOff)).toContain('medications');
   });
 
+  it('shows the medications tab and its + menu entry only while its feature is on', () => {
+    const medicationsOff = (key: FeatureKey) => key !== 'medications';
+    const tabs = visibleModuleTabs(t, none, medicationsOff, cycleSettings);
+    expect(tabs.map((tab) => tab.id)).not.toContain('medications');
+    expect(
+      tabs.filter((tab) => tab.inPlusMenu).map((tab) => tab.id)
+    ).not.toContain('medications');
+    expect(ids(none, medicationsOff)).toContain('labs');
+  });
+
   it('names the cycle tab from its settings, also before they load', () => {
     const cycleTab = (settings: Parameters<typeof visibleModuleTabs>[3]) =>
       visibleModuleTabs(t, none, allOn, settings).find(
@@ -65,9 +77,11 @@ describe('visibleModuleTabs', () => {
 
   it('leaves out the tabs the person hid', () => {
     expect(ids(new Set<WebHideableTabId>(['labs', 'reports']))).toEqual([
+      'journal',
       'checkin',
       'cycle',
       'medications',
+      'immunizations',
       'foods',
       'exercises',
       'goals',
@@ -117,6 +131,7 @@ describe('visibleModuleTabs', () => {
 describe('webTabFeature', () => {
   it('names the feature a tab belongs to', () => {
     expect(webTabFeature('labs')).toBe('labResults');
+    expect(webTabFeature('medications')).toBe('medications');
     expect(webTabFeature('goals')).toBeUndefined();
   });
 });
@@ -124,6 +139,29 @@ describe('webTabFeature', () => {
 describe('choiceFeatureLabel', () => {
   it('names a feature like its tab', () => {
     expect(choiceFeatureLabel(t, 'labResults')).toBe('Lab results');
+    expect(choiceFeatureLabel(t, 'medications')).toBe('Medications');
+  });
+
+  it('names oral care, which has no tab of its own', () => {
+    expect(choiceFeatureLabel(t, 'oralCare')).toBe('Oral care');
+  });
+
+  it('names fasting like its report, as its Check-In tab is shared with mood', () => {
+    expect(choiceFeatureLabel(t, 'fasting')).toBe('Fasting');
+  });
+
+  it('names mindfulness like its Check-In tab', () => {
+    expect(choiceFeatureLabel(t, 'mindfulness')).toBe('Mindfulness');
+    const keyOf = ((key: string) => key) as unknown as TFunction;
+    expect(choiceFeatureLabel(keyOf, 'mindfulness')).toBe(
+      'checkIn.tabs.mindfulness'
+    );
+  });
+
+  it('names symptoms like its Check-In tab, as it has no module tab', () => {
+    expect(choiceFeatureLabel(t, 'symptoms')).toBe('Symptoms');
+    const keyOf = ((key: string) => key) as unknown as TFunction;
+    expect(choiceFeatureLabel(keyOf, 'symptoms')).toBe('checkIn.tabs.symptoms');
   });
 });
 

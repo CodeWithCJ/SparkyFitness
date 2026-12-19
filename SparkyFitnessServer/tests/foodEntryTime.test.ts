@@ -87,5 +87,25 @@ describe('foodEntryRepository time-of-day tests', () => {
       expect(updateCall).toBeDefined();
       expect(updateCall![1][33]).toBe('18:45'); // Index 33 is $34
     });
+
+    it('leaves the snapshot columns as stored when no snapshot is passed', async () => {
+      mockClient.query.mockResolvedValue({ rows: [{ id: 'entry-1' }] });
+
+      await foodEntryRepository.updateFoodEntry(
+        'entry-1',
+        'user-1',
+        'user-1',
+        { images: ['/uploads/food_entries/photo.jpg'] },
+        undefined
+      );
+
+      const [sql, params] = mockClient.query.mock.calls.find(
+        (call: unknown[]) => String(call[0]).includes('UPDATE food_entries SET')
+      );
+      expect(sql).toContain(
+        'calories = CASE WHEN $42 THEN $11 ELSE calories END'
+      );
+      expect(params[41]).toBe(false);
+    });
   });
 });

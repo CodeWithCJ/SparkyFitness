@@ -30,6 +30,7 @@ import Icon from '../components/Icon';
 import SafeImage from '../components/SafeImage';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import ExerciseHistoryList from '../components/ExerciseHistoryList';
+import ExerciseTrendCard from '../components/ExerciseTrendCard';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { cardioSessionFromDiaryEntry } from '../utils/cardioSession';
 import ActionSheet, {
@@ -72,12 +73,16 @@ import {
 import { formatDateLabel } from '../utils/dateUtils';
 import { createInFlightGuard } from '../utils/duplicatePress';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
-import type { ExerciseSessionResponse } from '@workspace/shared';
+import {
+  isBodyweightModality,
+  type ExerciseSessionResponse,
+} from '@workspace/shared';
 import type { Exercise } from '../types/exercise';
 import type { RootStackScreenProps } from '../types/navigation';
 import { localizeExerciseTaxonomyValue } from '../localization/exerciseTaxonomy';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
+import LinkifiedText from '../components/LinkifiedText';
 
 type ExerciseDetailScreenProps = RootStackScreenProps<'ExerciseDetail'>;
 
@@ -219,6 +224,14 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
   const { data: stats } = useExerciseStats(historyAvailable ? item.id : null);
   const bestSet = stats?.bestSet ?? null;
   const lastSet = stats?.lastSet ?? null;
+  // The trend is for lifts with a load (weight × reps, or body weight ±
+  // added) once two sessions exist, at any time: recentSessions holds up to
+  // the last six.
+  const trendModality = resolveSnapshotModality(exercise);
+  const showTrend =
+    historyAvailable &&
+    (stats?.recentSessions.length ?? 0) >= 2 &&
+    (trendModality === 'weight_reps' || isBodyweightModality(trendModality));
 
   const canManageExercise = !!(
     isConnected &&
@@ -763,9 +776,9 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
                       <Text className="text-text-secondary text-base font-semibold w-6">
                         {index + 1}.
                       </Text>
-                      <Text className="text-text-primary text-base flex-1 leading-6">
+                      <LinkifiedText className="text-text-primary text-base flex-1 leading-6">
                         {step}
-                      </Text>
+                      </LinkifiedText>
                     </View>
                   ))}
                 </View>
@@ -786,7 +799,7 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
                       defaultValue: 'Description',
                     })}
                   </Text>
-                  <Text
+                  <LinkifiedText
                     className="text-text-primary text-base mt-1 leading-6"
                     numberOfLines={
                       descriptionIsLong && !descriptionExpanded
@@ -795,7 +808,7 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
                     }
                   >
                     {description}
-                  </Text>
+                  </LinkifiedText>
                   {descriptionIsLong ? (
                     <Text className="text-accent-primary text-sm font-medium mt-2">
                       {descriptionExpanded
@@ -866,6 +879,13 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
                     />
                   ) : null}
                 </View>
+              ) : null}
+
+              {showTrend ? (
+                <ExerciseTrendCard
+                  exerciseId={item.id}
+                  weightUnit={weightUnit}
+                />
               ) : null}
 
               {equipmentText.length > 0 ||

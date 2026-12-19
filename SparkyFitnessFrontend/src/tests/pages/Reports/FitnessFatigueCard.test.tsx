@@ -39,7 +39,7 @@ const response = (
   readiness: {
     score: 82,
     level: 'high',
-    factors: { form: 90, sleep: 75 },
+    factors: { hrv: 90, sleep: 75 },
     weakest: null,
     ...readiness,
   },
@@ -50,8 +50,9 @@ describe('FitnessFatigueCard', () => {
     render(<FitnessFatigueCard data={response()} />);
     expect(screen.getByText('82')).toBeInTheDocument();
     expect(screen.getByText('Ready for a hard session.')).toBeInTheDocument();
-    expect(screen.getByText('Training form')).toBeInTheDocument();
+    expect(screen.getByText('HRV')).toBeInTheDocument();
     expect(screen.getByText('Sleep')).toBeInTheDocument();
+    expect(screen.getByText(/not a medical measurement/)).toBeInTheDocument();
     expect(screen.getAllByTestId('form-bar')).toHaveLength(28);
     expect(screen.getByText(/Fresh:/)).toBeInTheDocument();
   });
@@ -69,18 +70,56 @@ describe('FitnessFatigueCard', () => {
     expect(screen.getByText(/Tired:/)).toBeInTheDocument();
   });
 
-  it('explains there is nothing to go on yet', () => {
+  it('asks for a watch or ring when there is no HRV or resting heart rate', () => {
     render(
       <FitnessFatigueCard
         data={response(
-          { score: null, level: 'noData', factors: {} },
+          { score: null, level: 'noData', factors: { sleep: 90 } },
           { points: [], today: null, status: 'noData' }
         )}
       />
     );
     expect(screen.getByText('–')).toBeInTheDocument();
-    expect(screen.getByText(/Not enough to go on yet/)).toBeInTheDocument();
+    expect(screen.getByText(/needs overnight HRV/)).toBeInTheDocument();
     expect(screen.queryAllByTestId('form-bar')).toHaveLength(0);
+  });
+
+  it('says it is learning the usual range, and lists the learning measure', () => {
+    render(
+      <FitnessFatigueCard
+        data={response({
+          score: null,
+          level: 'noData',
+          factors: {},
+          learning: ['hrv'],
+          vitals: {
+            hrv: { current: 52, baseline: 60, nights: 9, recentNights: 4 },
+          },
+        })}
+      />
+    );
+    expect(screen.getByText(/Learning your usual range/)).toBeInTheDocument();
+    expect(screen.getByText('Learning')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '52 ms over the last 4 nights; your usual so far is 60 ms (from 9 nights)'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('explains a warning cap and the overreaching pattern', () => {
+    render(
+      <FitnessFatigueCard
+        data={response({
+          score: 69,
+          level: 'moderate',
+          warnings: ['respiration'],
+          overreachingPattern: true,
+        })}
+      />
+    );
+    expect(screen.getByText(/breathing rate last night/)).toBeInTheDocument();
+    expect(screen.getByText(/sign of overreaching/)).toBeInTheDocument();
   });
 
   it('renders nothing before the data loads', () => {
@@ -88,22 +127,32 @@ describe('FitnessFatigueCard', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('shows the HRV reading against the usual one, and nothing without it', () => {
+  it('shows the 7-night HRV against the usual range and last night, and nothing without it', () => {
     const { rerender } = render(
       <FitnessFatigueCard
         data={response({
-          factors: { form: 90, hrv: 0 },
-          vitals: { hrv: { current: 41, baseline: 68, nights: 9 } },
+          factors: { hrv: 0 },
+          vitals: {
+            hrv: {
+              current: 41,
+              baseline: 68,
+              nights: 40,
+              recentNights: 6,
+              lastNight: 38,
+              usualLow: 64.7,
+              usualHigh: 71.5,
+            },
+          },
         })}
       />
     );
     expect(
-      screen.getByText('41 ms against your usual 68 ms (median of 9 nights)')
+      screen.getByText(
+        '41 ms over the last 6 nights; your usual is 64.7 to 71.5 ms (from 40 nights) · last night 38 ms'
+      )
     ).toBeInTheDocument();
 
-    rerender(
-      <FitnessFatigueCard data={response({ factors: { form: 90, hrv: 0 } })} />
-    );
-    expect(screen.queryByText(/against your usual/)).not.toBeInTheDocument();
+    rerender(<FitnessFatigueCard data={response({ factors: { hrv: 0 } })} />);
+    expect(screen.queryByText(/ms over the last/)).not.toBeInTheDocument();
   });
 });

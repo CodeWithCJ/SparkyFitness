@@ -74,6 +74,12 @@ class FreeExerciseDBService {
    * @returns {Promise<object|null>} The exercise data or null if not found.
    */
   async getExerciseById(exerciseId: string) {
+    // Every dataset id has this shape. Anything else (a path such as
+    // '../../owner/repo/...') would point the GitHub URL below at another
+    // repository, so it is treated as not in the dataset.
+    if (!REMEMBERABLE_EXERCISE_ID.test(exerciseId)) {
+      return null;
+    }
     const cacheKey = `exercise_${exerciseId}`;
     if (missingExerciseCache.has(cacheKey)) {
       return null;
@@ -188,9 +194,11 @@ class FreeExerciseDBService {
     limit = 50,
     offset = 0
   ) {
+    // The dataset is read before the try: getAllExercises() already falls back
+    // to a stale cache, so only a cold-start download that failed reaches here,
+    // and that is a failure to report, not an empty result.
+    const allExercises = await this.getAllExercises();
     try {
-      const allExercises = await this.getAllExercises();
-
       // 1. Filter by equipment and muscle group first
       const preFiltered = allExercises.filter((exercise) => {
         const matchesEquipment =

@@ -23,6 +23,55 @@ export interface TandoorPropertyType {
   fdc_id?: number | null;
 }
 
+export interface TandoorUnit {
+  id?: number;
+  name?: string;
+  plural_name?: string | null;
+  base_unit?: string | null;
+}
+
+export interface TandoorFood {
+  id?: number;
+  name?: string;
+  full_name?: string | null;
+}
+
+export interface TandoorConversion {
+  food?: string | null;
+  unit?: string | null;
+  amount?: number | string | null;
+}
+
+export interface TandoorIngredient {
+  id?: number;
+  food?: TandoorFood | null;
+  unit?: TandoorUnit | null;
+  amount?: number | string | null;
+  conversions?: TandoorConversion[] | null;
+  note?: string | null;
+  order?: number;
+  is_header?: boolean;
+  no_amount?: boolean;
+  original_text?: string | null;
+}
+
+export interface TandoorStep {
+  id?: number;
+  name?: string | null;
+  ingredients?: TandoorIngredient[];
+  step_recipe?: number | null;
+  step_recipe_data?: { id?: number; name?: string } | null;
+}
+
+export class TandoorRecipeTooLargeError extends Error {
+  constructor() {
+    super(
+      'This Tandoor recipe has more than 100 ingredients. Split it into smaller recipes before importing.'
+    );
+    this.name = 'TandoorRecipeTooLargeError';
+  }
+}
+
 export interface TandoorRecipe {
   id: number;
   name: string;
@@ -34,6 +83,7 @@ export interface TandoorRecipe {
   source_url?: string | null;
   servings?: number | string | null;
   servings_text?: string[] | null;
+  steps?: TandoorStep[];
   nutrition?:
     | Record<string, number | null>
     | Array<{ name: string; value: number | string | null }>
@@ -98,6 +148,8 @@ function extractTandoorProviderNutrients(
 export interface SparkyFoodMapping {
   food: {
     name: string;
+    recipe_has_nutrition?: boolean;
+    recipe_servings?: number | null;
     brand: string | null;
     is_custom: boolean;
     user_id: string;
@@ -166,16 +218,29 @@ class TandoorService {
     this.networkPolicy = networkPolicy;
   }
 
-  async searchRecipes(
+  async searchRecipesPaginated(
     query: string,
+    page = 1,
     options: RequestInit = {}
-  ): Promise<TandoorRecipe[]> {
+  ): Promise<{
+    items: TandoorRecipe[];
+    pagination: {
+      page: number;
+      pageSize: number;
+      totalCount: number;
+      hasMore: boolean;
+    };
+  }> {
+    const pageSize = 10;
     if (!this.accessToken) {
       throw new Error('Tandoor API key not provided.');
     }
     const url = new URL(`${this.baseUrl}/api/recipe/`);
-    url.searchParams.append('query', query);
-    url.searchParams.append('page_size', '10'); // Limit results to 10
+    if (query) {
+      url.searchParams.append('query', query);
+    }
+    url.searchParams.append('page', String(page));
+    url.searchParams.append('page_size', String(pageSize));
     try {
       const authHeader =
         typeof this.accessToken === 'string' &&
@@ -223,7 +288,10 @@ class TandoorService {
           'error',
           `Tandoor search returned non-JSON response. Raw body: ${raw.substring(0, 2000)}`
         );
-        return [];
+        return {
+          items: [],
+          pagination: { page, pageSize, totalCount: 0, hasMore: false },
+        };
       }
       const data = await response.json();
       // Log the top-level keys / type to help debugging different API shapes
@@ -241,36 +309,59 @@ class TandoorService {
         log('debug', 'Tandoor search response could not be inspected');
       }
       // Support multiple response shapes:
-      // - paginated: { results: [...] }
+      // - paginated: { count, next, results: [...] }
       // - direct array: [ {...}, ... ]
       // - possible alternate keys: { recipes: [...] }
       let results: TandoorRecipe[] = [];
+      let totalCount = 0;
+      let hasMore = false;
       if (Array.isArray(data)) {
         results = data;
+        totalCount = results.length;
       } else if (data && Array.isArray(data.results)) {
         results = data.results;
+        totalCount =
+          typeof data.count === 'number' ? data.count : results.length;
+        hasMore = Boolean(data.next) || page * pageSize < totalCount;
       } else if (data && Array.isArray(data.recipes)) {
         results = data.recipes;
+        totalCount = results.length;
       } else if (data && Array.isArray(data.objects)) {
         results = data.objects;
+        totalCount = results.length;
       } else {
         // As a last resort, try to find the first array-valued property
         if (data && typeof data === 'object') {
           for (const k of Object.keys(data)) {
             if (Array.isArray(data[k])) {
               results = data[k];
+              totalCount = results.length;
               break;
             }
           }
         }
       }
       log('debug', `Found ${results.length} recipes for query: ${query}`);
-      return results;
+      return {
+        items: results,
+        pagination: { page, pageSize, totalCount, hasMore },
+      };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       log('error', `Error during Tandoor recipe search: ${msg}`);
-      return [];
+      return {
+        items: [],
+        pagination: { page, pageSize, totalCount: 0, hasMore: false },
+      };
     }
+  }
+
+  async searchRecipes(
+    query: string,
+    options: RequestInit = {}
+  ): Promise<TandoorRecipe[]> {
+    const { items } = await this.searchRecipesPaginated(query, 1, options);
+    return items;
   }
 
   async getPropertyTypes(
@@ -351,6 +442,77 @@ class TandoorService {
     return this.propertyTypesPromise;
   }
 
+  async getRecipeDetailsStrict(
+    id: string | number,
+    options: RequestInit = {}
+  ): Promise<TandoorRecipe> {
+    if (!this.accessToken) {
+      throw new Error('Tandoor API key not provided.');
+    }
+    const url = `${this.baseUrl}/api/recipe/${encodeURIComponent(id)}/`;
+    const authHeader =
+      typeof this.accessToken === 'string' &&
+      (this.accessToken.startsWith('Bearer ') ||
+        this.accessToken.startsWith('Token '))
+        ? this.accessToken
+        : `Bearer ${this.accessToken}`;
+    const response = await resolveFoodFetch(this.networkPolicy)(url, {
+      method: 'GET',
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        Authorization: authHeader,
+        Accept: 'application/json',
+        ...options.headers,
+      } as HeadersInit,
+    });
+    if (!response.ok) {
+      const errorData = await response.text();
+      throw new Error(
+        `Get recipe details failed: ${response.status} ${response.statusText} - ${errorData}`
+      );
+    }
+    const data: TandoorRecipe = await response.json();
+    log('debug', `Successfully retrieved details for recipe: ${id}`);
+
+    // Enrich food_properties with open_data_slug and fdc_id from property-type details
+    try {
+      const ptMap = await this.getPropertyTypes(options);
+      if (
+        ptMap &&
+        ptMap.size > 0 &&
+        data &&
+        data.food_properties &&
+        typeof data.food_properties === 'object'
+      ) {
+        for (const key of Object.keys(data.food_properties)) {
+          const prop = data.food_properties[key];
+          if (prop) {
+            const ptId = prop.id || Number(key);
+            if (ptId) {
+              const cachedPt = ptMap.get(ptId);
+              if (cachedPt) {
+                if (cachedPt.open_data_slug) {
+                  prop.open_data_slug = cachedPt.open_data_slug;
+                }
+                if (cachedPt.fdc_id) {
+                  prop.fdc_id = cachedPt.fdc_id;
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (enrichError) {
+      const msg =
+        enrichError instanceof Error
+          ? enrichError.message
+          : String(enrichError);
+      log('warn', `[Tandoor] Failed to enrich recipe food properties: ${msg}`);
+    }
+
+    return data;
+  }
+
   async getRecipeDetails(
     id: string | number,
     options: RequestInit = {}
@@ -358,71 +520,8 @@ class TandoorService {
     if (!this.accessToken) {
       throw new Error('Tandoor API key not provided.');
     }
-    const url = `${this.baseUrl}/api/recipe/${encodeURIComponent(id)}/`;
     try {
-      const authHeader =
-        typeof this.accessToken === 'string' &&
-        (this.accessToken.startsWith('Bearer ') ||
-          this.accessToken.startsWith('Token '))
-          ? this.accessToken
-          : `Bearer ${this.accessToken}`;
-      const response = await resolveFoodFetch(this.networkPolicy)(url, {
-        method: 'GET',
-        headers: {
-          Authorization: authHeader,
-          Accept: 'application/json',
-          ...options.headers,
-        } as HeadersInit,
-      });
-      if (!response.ok) {
-        const errorData = await response.text();
-        throw new Error(
-          `Get recipe details failed: ${response.status} ${response.statusText} - ${errorData}`
-        );
-      }
-      const data: TandoorRecipe = await response.json();
-      log('debug', `Successfully retrieved details for recipe: ${id}`);
-
-      // Enrich food_properties with open_data_slug and fdc_id from property-type details
-      try {
-        const ptMap = await this.getPropertyTypes(options);
-        if (
-          ptMap &&
-          ptMap.size > 0 &&
-          data &&
-          data.food_properties &&
-          typeof data.food_properties === 'object'
-        ) {
-          for (const key of Object.keys(data.food_properties)) {
-            const prop = data.food_properties[key];
-            if (prop) {
-              const ptId = prop.id || Number(key);
-              if (ptId) {
-                const cachedPt = ptMap.get(ptId);
-                if (cachedPt) {
-                  if (cachedPt.open_data_slug) {
-                    prop.open_data_slug = cachedPt.open_data_slug;
-                  }
-                  if (cachedPt.fdc_id) {
-                    prop.fdc_id = cachedPt.fdc_id;
-                  }
-                }
-              }
-            }
-          }
-        }
-      } catch (enrichError) {
-        const msg =
-          enrichError instanceof Error
-            ? enrichError.message
-            : String(enrichError);
-        log(
-          'warn',
-          `[Tandoor] Failed to enrich recipe food properties: ${msg}`
-        );
-      }
-
-      return data;
+      return await this.getRecipeDetailsStrict(id, options);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       log('error', `Error during Tandoor recipe details retrieval: ${msg}`);
@@ -745,6 +844,15 @@ class TandoorService {
     return {
       food: {
         name: tandoorRecipe.name,
+        recipe_has_nutrition:
+          calories !== null ||
+          protein !== null ||
+          carbs !== null ||
+          fat !== null,
+        recipe_servings:
+          Number(tandoorRecipe.servings) > 0
+            ? Number(tandoorRecipe.servings)
+            : null,
         brand: (() => {
           const s = tandoorRecipe.source_url;
           if (!s || typeof s !== 'string') return null;

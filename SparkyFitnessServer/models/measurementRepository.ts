@@ -1033,10 +1033,18 @@ async function getLatestManualCustomEntriesOnOrBeforeDate(
 async function getCustomMeasurementEntriesByDateRange(
   userId: string,
   startDate: string,
-  endDate: string
+  endDate: string,
+  actingUserId: string | null = null,
+  source?: string
 ) {
-  const client = await getClient(userId);
+  const client = await getClient(userId, actingUserId);
   try {
+    const params: unknown[] = [userId, startDate, endDate];
+    let sourceClause = '';
+    if (source) {
+      params.push(source);
+      sourceClause = ` AND cm.source = $${params.length}`;
+    }
     const result = await client.query(
       `SELECT cm.id, cm.category_id, cm.value, cm.notes, cm.source,
               cm.entry_date::TEXT, cm.entry_hour, cm.entry_timestamp,
@@ -1050,9 +1058,9 @@ async function getCustomMeasurementEntriesByDateRange(
        FROM custom_measurements cm
        JOIN custom_categories cc ON cm.category_id = cc.id
        WHERE cm.user_id = $1
-         AND cm.entry_date BETWEEN $2 AND $3
+         AND cm.entry_date BETWEEN $2 AND $3${sourceClause}
        ORDER BY cm.entry_date ASC, cm.entry_timestamp ASC, cm.id ASC`,
-      [userId, startDate, endDate]
+      params
     );
     return result.rows;
   } finally {
@@ -1066,13 +1074,14 @@ async function getCheckInMeasurementsByDateRange(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   startDate: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  endDate: any
+  endDate: any,
+  actingUserId: string | null = null
 ) {
   log(
     'debug',
     `[measurementRepository] getCheckInMeasurementsByDateRange called for userId: ${userId}, startDate: ${startDate}, endDate: ${endDate}`
   );
-  const client = await getClient(userId); // User-specific operation
+  const client = await getClient(userId, actingUserId); // User-specific operation
   try {
     const result = await client.query(
       'SELECT *, entry_date::TEXT, updated_at FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY check_in_measurements.entry_date DESC, updated_at DESC',
@@ -1088,20 +1097,16 @@ async function getCheckInMeasurementsByDateRange(
   }
 }
 async function getCustomMeasurementsByDateRange(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  categoryId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  startDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  endDate: any,
-  source = null
+  userId: string,
+  categoryId: string,
+  startDate: string,
+  endDate: string,
+  source: string | null = null
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
     let query =
-      'SELECT category_id, entry_date AS date, entry_hour AS hour, value, entry_timestamp AS timestamp FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4';
+      'SELECT category_id, entry_date, entry_timestamp, entry_date AS date, entry_hour AS hour, value, entry_timestamp AS timestamp FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4';
     const queryParams = [userId, categoryId, startDate, endDate];
     if (source) {
       query += ' AND source = $5';
@@ -1710,6 +1715,24 @@ async function getCustomMeasurementOwnerId(id: any, userId: any) {
     client.release();
   }
 }
+async function getCustomMeasurementCategoryName(
+  id: string,
+  userId: string
+): Promise<string | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT cc.name
+       FROM custom_measurements cm
+       LEFT JOIN custom_categories cc ON cc.id = cm.category_id
+       WHERE cm.id = $1 AND cm.user_id = $2`,
+      [id, userId]
+    );
+    return result.rows[0]?.name ?? null;
+  } finally {
+    client.release();
+  }
+}
 async function getMostRecentMeasurement(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -1769,6 +1792,7 @@ export { upsertCustomMeasurement };
 export { lockCustomMeasurementDaysWithClient };
 export { deleteCustomMeasurement };
 export { getCustomMeasurementOwnerId };
+export { getCustomMeasurementCategoryName };
 export { getLatestMeasurement };
 export { getLatestCheckInMeasurementsOnOrBeforeDate };
 export { getExternalBmrForDate };
@@ -1812,15 +1836,17 @@ async function insertWaterIntakeLog(
   hydrationFactor: number | null = null,
   client?: PoolClient,
   // Mobile offline-queue idempotency key (water_intake_entries.client_id).
-  clientId: string | null = null
+  clientId: string | null = null,
+  // #2898: the meal a meal-linked drink logged.
+  foodEntryMealId: string | null = null
 ) {
   const ownClient = !client;
   const activeClient = client ?? (await getClient(actingUserId));
   try {
     const result = await activeClient.query(
       `INSERT INTO water_intake_entries
-        (user_id, entry_date, water_ml, container_id, container_name, source, created_at, created_by_user_id, logged_at, food_entry_id, hydration_factor, client_id)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, COALESCE($8, NOW()), $9, $10, $11)
+        (user_id, entry_date, water_ml, container_id, container_name, source, created_at, created_by_user_id, logged_at, food_entry_id, hydration_factor, client_id, food_entry_meal_id)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, COALESCE($8, NOW()), $9, $10, $11, $12)
        RETURNING *`,
       [
         userId,
@@ -1834,6 +1860,7 @@ async function insertWaterIntakeLog(
         foodEntryId,
         hydrationFactor,
         clientId,
+        foodEntryMealId,
       ]
     );
     return result.rows[0];
@@ -2262,11 +2289,11 @@ async function getWaterIntakeLogByDate(
   try {
     const result = await client.query(
       source
-        ? `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, hydration_factor
+        ? `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, food_entry_meal_id, hydration_factor, client_id
            FROM water_intake_entries
            WHERE user_id = $1 AND entry_date = $2 AND source = $3
            ORDER BY logged_at DESC`
-        : `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, hydration_factor
+        : `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, food_entry_meal_id, hydration_factor, client_id
            FROM water_intake_entries
            WHERE user_id = $1 AND entry_date = $2
            ORDER BY logged_at DESC`,
@@ -2289,7 +2316,7 @@ async function deleteWaterIntakeLog(
   const activeClient = client ?? (await getClient(userId));
   try {
     const result = await activeClient.query(
-      'DELETE FROM water_intake_entries WHERE id = $1 AND user_id = $2 RETURNING id, water_ml, entry_date, source, food_entry_id',
+      'DELETE FROM water_intake_entries WHERE id = $1 AND user_id = $2 RETURNING id, water_ml, entry_date, source, food_entry_id, food_entry_meal_id',
       [id, userId]
     );
     return result.rows[0] || null;
@@ -2444,7 +2471,28 @@ async function getCustomMeasurementTimelineEntries(
   }
 }
 
+/**
+ * The earliest day the person has a check-in or a custom measurement, or null.
+ * Read as text so no Date conversion can shift the day; LEAST skips a table with no rows.
+ */
+async function getFirstMeasurementDay(userId: string): Promise<string | null> {
+  const client = await getClient(userId); // User-specific operation
+  try {
+    const result = await client.query(
+      `SELECT TO_CHAR(LEAST(
+         (SELECT MIN(entry_date) FROM check_in_measurements WHERE user_id = $1),
+         (SELECT MIN(entry_date) FROM custom_measurements WHERE user_id = $1)
+       ), 'YYYY-MM-DD') AS day`,
+      [userId]
+    );
+    return result.rows[0]?.day ?? null;
+  } finally {
+    client.release();
+  }
+}
+
 export default {
+  getFirstMeasurementDay,
   upsertStepData,
   upsertWaterData,
   incrementWaterData,
@@ -2488,6 +2536,7 @@ export default {
   bulkUpsertCustomMeasurements,
   deleteCustomMeasurement,
   getCustomMeasurementOwnerId,
+  getCustomMeasurementCategoryName,
   getLatestMeasurement,
   getLatestCheckInMeasurementsOnOrBeforeDate,
   getExternalBmrForDate,

@@ -23,6 +23,7 @@ export const FOOD_PROVIDER_TYPES = [
   'cooktool',
   'nutrientgraph',
   'food-info',
+  'custom',
 ] as const;
 
 export type FoodProviderType = (typeof FOOD_PROVIDER_TYPES)[number];
@@ -39,6 +40,8 @@ export interface FoodProviderMetadata {
   needsDetailFetch: boolean;
   supportsBarcode: boolean;
   supportsBulkImport: boolean;
+  supportsRecipeImport?: boolean;
+  supportsRecipeNutritionSync?: boolean;
   pageSizeFromDisplayLimit?: boolean;
   allowsEmptyQuery?: boolean;
   portalUrl?: string;
@@ -116,6 +119,8 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     needsDetailFetch: false,
     supportsBarcode: false,
     supportsBulkImport: false,
+    supportsRecipeImport: true,
+    supportsRecipeNutritionSync: true,
     allowsEmptyQuery: true,
   },
   tandoor: {
@@ -127,6 +132,9 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     needsDetailFetch: false,
     supportsBarcode: false,
     supportsBulkImport: false,
+    supportsRecipeImport: true,
+    supportsRecipeNutritionSync: false,
+    allowsEmptyQuery: true,
   },
   yazio: {
     id: 'yazio',
@@ -149,6 +157,9 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     needsDetailFetch: false,
     supportsBarcode: false,
     supportsBulkImport: false,
+    supportsRecipeImport: true,
+    supportsRecipeNutritionSync: false,
+    allowsEmptyQuery: true,
   },
   swissfood: {
     id: 'swissfood',
@@ -245,6 +256,18 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     apiKeyUrl: 'https://food-info.org/developer',
     termsUrl: 'https://food-info.org/terms',
     portalUrl: 'https://food-info.org/developer',
+  },
+  // Instance-wide HTTP/JSON source configured by an admin (#2455). Credentials
+  // live in the admin config, not on each user's provider row.
+  custom: {
+    id: 'custom',
+    displayName: 'Custom Food Source',
+    shortName: 'Custom',
+    isPublic: false,
+    credentials: 'custom',
+    needsDetailFetch: false,
+    supportsBarcode: false,
+    supportsBulkImport: false,
   },
 };
 

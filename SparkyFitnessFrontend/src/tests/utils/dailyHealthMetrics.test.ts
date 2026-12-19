@@ -71,4 +71,39 @@ describe('selectDisplayableHealthMetrics', () => {
       ])
     ).toBeUndefined();
   });
+
+  it('ignores Polar unavailable training load sentinels (0 strain with -1 ratio/tolerance)', () => {
+    expect(
+      selectDisplayableHealthMetrics([
+        row({
+          source_provider: 'polar',
+          acute_training_load: 0,
+          chronic_training_load: -1,
+          acwr_ratio: -1,
+        }),
+      ])
+    ).toBeUndefined();
+  });
+
+  it('counts a row holding only running fitness figures as displayable', () => {
+    const selected = selectDisplayableHealthMetrics([
+      row({ source_provider: 'healthkit' }),
+      row({
+        source_provider: 'garmin',
+        race_prediction_5k_seconds: 1500,
+      } as Partial<DailyHealthMetrics>),
+    ]);
+
+    expect(selected?.source_provider).toBe('garmin');
+    expect(
+      selectDisplayableHealthMetrics([
+        row({ hill_score: 0 } as Partial<DailyHealthMetrics>),
+      ])
+    ).toBeDefined();
+    expect(
+      selectDisplayableHealthMetrics([
+        row({ lactate_threshold_bpm: 165 } as Partial<DailyHealthMetrics>),
+      ])
+    ).toBeDefined();
+  });
 });

@@ -90,10 +90,14 @@ const useCycleHubSymptomsFilter = () =>
     ? withoutCycleHubSymptoms<SymptomEntryResponse>
     : undefined;
 
-export const useSymptomEntries = (filters?: SymptomEntryFilters) =>
+export const useSymptomEntries = (
+  filters?: SymptomEntryFilters,
+  options?: { enabled?: boolean }
+) =>
   useQuery({
     queryKey: symptomKeys.entries(filters),
     queryFn: () => symptomService.listSymptomEntries(filters),
+    enabled: options?.enabled ?? true,
     select: useCycleHubSymptomsFilter(),
     meta: {
       errorMessage: i18n.t(

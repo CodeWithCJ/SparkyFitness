@@ -9,6 +9,7 @@ import {
   CACHE_COLLECTIONS,
   SINGLE_DOCUMENT_KEY,
 } from '../../offline/collections';
+import type { ServerConfig } from '../storage';
 
 const SERVICE = 'Fitness Test API';
 
@@ -30,7 +31,8 @@ export const fetchFitnessTests = (): Promise<FitnessTestListResponse> =>
 
 /** Saves a test; the server works the result and paces out from the measurements. */
 export const createFitnessTest = (
-  body: CreateFitnessTestBody
+  body: CreateFitnessTestBody,
+  serverConfig?: ServerConfig
 ): Promise<FitnessTestResponse> =>
   apiFetch<FitnessTestResponse>({
     endpoint: '/api/v2/fitness-tests',
@@ -38,6 +40,7 @@ export const createFitnessTest = (
     operation: 'save fitness test',
     method: 'POST',
     body,
+    serverConfig,
   });
 
 export const deleteFitnessTest = (id: string): Promise<void> =>

@@ -49,10 +49,10 @@ const translations = {
   },
   pl: {
     common: {
-      back: 'Cofnij',
-      close: 'Zamknij',
-      save: 'Zapisz',
-      saving: 'Zapisywanie…',
+      back: 'T:back',
+      close: 'T:close',
+      save: 'T:save',
+      saving: 'T:saving',
     },
   },
 };
@@ -288,7 +288,7 @@ describe('useAppBootstrap', () => {
     rerender(<TestApp lang="pl" />);
 
     await waitFor(() => {
-      expect(getByText('Zapisz')).toBeTruthy();
+      expect(getByText('T:save')).toBeTruthy();
     });
 
     expect(screenMountCount).toBe(1);

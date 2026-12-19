@@ -8,6 +8,7 @@ import {
   mealWidgetKey,
   MEASURE_WINDOW_MS,
   reconcileLayouts,
+  effectiveHiddenKeys,
   stabilizeGridWidth,
   type DashboardLayouts,
   type MeasureGuard,
@@ -21,6 +22,8 @@ describe('buildWidgetKeys', () => {
       'nutrition',
       'water',
       'healthMetrics',
+      'dailyScores',
+      'weight',
       'meal:a',
       'meal:b',
       'exercise',
@@ -260,5 +263,51 @@ describe('evaluateMeasurement', () => {
   it('does not trip when changes are spread across windows', () => {
     const spread = Array.from({ length: 30 }, (_, i) => i + 1);
     expect(run(spread, MEASURE_WINDOW_MS + 1)).toEqual(spread);
+  });
+});
+
+describe('effectiveHiddenKeys', () => {
+  const placed = (keys: string[]) => ({
+    lg: keys.map((i) => ({ i, x: 0, y: 0, w: 1, h: 1 })),
+  });
+
+  it('uses the page default when no row is saved', () => {
+    expect(effectiveHiddenKeys(null, ['weight'], ['weight'], [])).toEqual([
+      'weight',
+    ]);
+  });
+
+  it('hides a by-default key that a saved layout never placed', () => {
+    const saved = { layout: placed(['energy']), hidden: ['water'] };
+    expect(effectiveHiddenKeys(saved, ['weight'], ['weight'], [])).toEqual([
+      'water',
+      'weight',
+    ]);
+  });
+
+  it('leaves it shown once the layout places it and it is not in the hidden list', () => {
+    const saved = { layout: placed(['energy', 'weight']), hidden: [] };
+    expect(effectiveHiddenKeys(saved, ['weight'], ['weight'], [])).toEqual([]);
+  });
+
+  it('survives a malformed saved breakpoint', () => {
+    const bad = [{ lg: {} }, { lg: [null] }, { lg: 'x' }, { lg: [{ i: 5 }] }];
+    for (const layout of bad) {
+      expect(
+        effectiveHiddenKeys(
+          { layout: layout as never, hidden: [] },
+          undefined,
+          ['weight'],
+          []
+        )
+      ).toEqual(['weight']);
+    }
+  });
+
+  it('does not duplicate a key already hidden', () => {
+    const saved = { layout: placed(['energy']), hidden: ['weight'] };
+    expect(effectiveHiddenKeys(saved, undefined, ['weight'], [])).toEqual([
+      'weight',
+    ]);
   });
 });

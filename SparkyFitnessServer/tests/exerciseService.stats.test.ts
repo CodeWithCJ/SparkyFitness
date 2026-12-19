@@ -1,6 +1,7 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import exerciseService from '../services/exerciseService.js';
+import { PROGRESSION_HISTORY_SESSIONS } from '@workspace/shared';
 
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
@@ -87,7 +88,7 @@ describe('exerciseService.getExerciseStats', () => {
       userId,
       exerciseId,
       null,
-      undefined,
+      PROGRESSION_HISTORY_SESSIONS,
       null
     );
 
@@ -191,7 +192,7 @@ describe('exerciseService.getExerciseStats', () => {
       userId,
       exerciseId,
       excludePresetEntryId,
-      undefined,
+      PROGRESSION_HISTORY_SESSIONS,
       null
     );
   });
@@ -219,7 +220,7 @@ describe('exerciseService.getExerciseStats', () => {
       userId,
       exerciseId,
       null,
-      undefined,
+      PROGRESSION_HISTORY_SESSIONS,
       presetId
     );
   });
@@ -450,8 +451,20 @@ describe('exerciseService.getExerciseStatsBatch', () => {
     const recentCalls = vi.mocked(exerciseEntryDb.getRecentSessionsForExercise)
       .mock.calls;
     expect(recentCalls).toHaveLength(2);
-    expect(recentCalls[0]).toEqual([userId, exerciseA, null, undefined, 42]);
-    expect(recentCalls[1]).toEqual([userId, exerciseB, null, undefined, null]);
+    expect(recentCalls[0]).toEqual([
+      userId,
+      exerciseA,
+      null,
+      PROGRESSION_HISTORY_SESSIONS,
+      42,
+    ]);
+    expect(recentCalls[1]).toEqual([
+      userId,
+      exerciseB,
+      null,
+      PROGRESSION_HISTORY_SESSIONS,
+      null,
+    ]);
   });
 
   it('keeps the same exercise under two presets as two answers', async () => {

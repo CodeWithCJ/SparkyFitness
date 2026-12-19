@@ -88,12 +88,14 @@ async function getExternalDataProviders(
   targetUserId: string,
   authenticatedUserId?: string
 ) {
+  const actorUserId = authenticatedUserId ?? targetUserId;
   const client = await getClient(targetUserId, authenticatedUserId ?? null);
   try {
     const result = await client.query(
       `SELECT edp.id, edp.user_id, edp.provider_name, edp.provider_type, edp.is_active, edp.base_url, 
               edp.is_public,
               edp.encrypted_access_token, edp.sync_frequency, edp.sort_order,
+              CASE WHEN edp.user_id = $3 THEN edp.last_sync_at END AS last_sync_at,
               edp.encrypted_app_id, edp.app_id_iv, edp.app_id_tag,
               edp.encrypted_app_key, edp.app_key_iv, edp.app_key_tag,
               ept.is_strictly_private, ept.categories, ept.required_fields, ept.field_labels, ept.supports_barcode
@@ -106,7 +108,7 @@ async function getExternalDataProviders(
        )
        AND edp.provider_type <> $2
        ORDER BY edp.sort_order ASC NULLS LAST, edp.created_at DESC`,
-      [targetUserId, MCP_SERVER_PROVIDER_TYPE]
+      [targetUserId, MCP_SERVER_PROVIDER_TYPE, actorUserId]
     );
     // log('debug', `getExternalDataProviders: Raw query results for user ${userId}:`, result.rows);
     const providers = await Promise.all(
@@ -739,14 +741,21 @@ async function getProvidersByType(providerType: any) {
  * no sync holds it or the holder's claim is older than the expiry, which frees
  * rows a crashed server left claimed. Concurrent claims serialize on the row
  * lock, so only one of them can set sync_started_at.
+ *
+ * With a cooldown, a row is also refused while its last sync or last claimed
+ * attempt (sync_attempted_at, which this claim then sets) is that recent, so
+ * the limit holds across restarts and server instances. Without one, as for
+ * scheduled syncs, sync_attempted_at is neither checked nor changed.
+ * `running` counts matched rows another sync holds.
  */
 async function claimProviderSyncRows(
   target:
     | { userId: string; providerId: string }
     | { userId: string; providerType: string },
   claimedAt: Date,
-  expiryMinutes: number
-): Promise<{ matched: number; claimedIds: string[] }> {
+  expiryMinutes: number,
+  cooldownMinutes?: number
+): Promise<{ matched: number; claimedIds: string[]; running: number }> {
   // Always scoped to the user: provider ids can come from a request body, and
   // this runs as the system client, so an id alone could claim another user's row.
   const [where, params] =
@@ -761,23 +770,32 @@ async function claimProviderSyncRows(
   try {
     const result = await client.query(
       `WITH target AS (
-         SELECT id FROM external_data_providers WHERE ${where}
+         SELECT id, sync_started_at FROM external_data_providers WHERE ${where}
        ),
        claimed AS (
          UPDATE external_data_providers
-         SET sync_started_at = $${n + 1}
+         SET sync_started_at = $${n + 1},
+             sync_attempted_at = CASE WHEN $${n + 3}::int IS NULL
+               THEN sync_attempted_at ELSE $${n + 1}::timestamptz END
          WHERE id IN (SELECT id FROM target)
            AND (sync_started_at IS NULL
              OR sync_started_at < $${n + 1}::timestamptz - make_interval(mins => $${n + 2}))
+           AND ($${n + 3}::int IS NULL
+             OR GREATEST(sync_attempted_at, last_sync_at) IS NULL
+             OR GREATEST(sync_attempted_at, last_sync_at)
+               < $${n + 1}::timestamptz - make_interval(mins => $${n + 3}::int))
          RETURNING id
        )
        SELECT (SELECT count(*)::int FROM target) AS matched,
-              COALESCE((SELECT array_agg(id::text) FROM claimed), '{}') AS claimed_ids`,
-      [...params, claimedAt, expiryMinutes]
+              COALESCE((SELECT array_agg(id::text) FROM claimed), '{}') AS claimed_ids,
+              (SELECT count(*)::int FROM target
+                WHERE sync_started_at >= $${n + 1}::timestamptz - make_interval(mins => $${n + 2})) AS running`,
+      [...params, claimedAt, expiryMinutes, cooldownMinutes ?? null]
     );
     return {
       matched: result.rows[0].matched,
       claimedIds: result.rows[0].claimed_ids,
+      running: result.rows[0].running,
     };
   } finally {
     client.release();
@@ -845,6 +863,36 @@ async function getActiveProvidersByTypes(
        AND edp.is_active = TRUE
        AND edp.provider_type = ANY($2::text[])
        ORDER BY edp.sort_order ASC NULLS LAST, edp.created_at DESC`,
+      [userId, providerTypes]
+    );
+    return result.rows;
+  } finally {
+    client.release();
+  }
+}
+
+export interface SyncConnection {
+  id: string;
+  user_id: string;
+  provider_type: string;
+  is_active: boolean;
+  sync_frequency: string | null;
+  last_sync_at: Date | string | null;
+}
+
+// The user's own active connections of the given types, for starting a sync.
+// Selects no credential column, so none can reach the caller.
+async function getSyncConnections(
+  userId: string,
+  providerTypes: string[]
+): Promise<SyncConnection[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT id, user_id, provider_type, is_active, sync_frequency, last_sync_at
+       FROM external_data_providers
+       WHERE user_id = $1 AND is_active = TRUE AND provider_type = ANY($2::text[])
+       ORDER BY created_at, id`,
       [userId, providerTypes]
     );
     return result.rows;
@@ -1013,6 +1061,22 @@ async function getExternalProviderTypes() {
   }
 }
 // ─── Admin global provider CRUD ───────────────────────────────────────────────
+
+async function getGlobalCustomProvider() {
+  const client = await getSystemClient();
+  try {
+    const result = await client.query(
+      `SELECT id, provider_name, provider_type, user_id, is_active, is_public
+       FROM external_data_providers
+       WHERE provider_type = 'custom' AND is_public = TRUE
+       ORDER BY created_at ASC
+       LIMIT 1`
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
+}
 
 async function getGlobalExternalDataProviders() {
   const client = await getSystemClient();
@@ -1318,6 +1382,7 @@ export { withProviderTokenLock };
 export { replaceGarminTokensIfUnchanged };
 export { getProvidersByType };
 export { getExternalProviderTypes };
+export { getGlobalCustomProvider };
 export { getGlobalExternalDataProviders };
 export { createGlobalExternalDataProvider };
 export { updateGlobalExternalDataProvider };
@@ -1342,7 +1407,9 @@ export default {
   withProviderTokenLock,
   replaceGarminTokensIfUnchanged,
   getProvidersByType,
+  getSyncConnections,
   getExternalProviderTypes,
+  getGlobalCustomProvider,
   getGlobalExternalDataProviders,
   createGlobalExternalDataProvider,
   updateGlobalExternalDataProvider,

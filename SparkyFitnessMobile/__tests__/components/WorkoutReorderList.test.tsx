@@ -12,6 +12,7 @@ import {
 import { moveSessionExerciseItem } from '../../src/utils/workoutSession';
 import type { WorkoutCardExercise } from '../../src/utils/workoutSession';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 const insets = { top: 47, bottom: 34, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
@@ -190,7 +191,9 @@ describe('WorkoutReorderContent', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('1 seria')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_one', { count: 1 }))
+      ).toBeTruthy();
     });
 
     it('PL: 2 serie (few)', async () => {
@@ -198,7 +201,9 @@ describe('WorkoutReorderContent', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('2 serie')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_few', { count: 2 }))
+      ).toBeTruthy();
     });
 
     it('PL: 3 serie (few)', async () => {
@@ -206,7 +211,9 @@ describe('WorkoutReorderContent', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('3 serie')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_few', { count: 3 }))
+      ).toBeTruthy();
     });
 
     it('PL: 5 serii (many)', async () => {
@@ -214,7 +221,9 @@ describe('WorkoutReorderContent', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('5 serii')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_many', { count: 5 }))
+      ).toBeTruthy();
     });
 
     it('PL: 12 serii (many)', async () => {
@@ -222,7 +231,9 @@ describe('WorkoutReorderContent', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('12 serii')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_many', { count: 12 }))
+      ).toBeTruthy();
     });
 
     it('PL: 22 serie (few)', async () => {
@@ -230,7 +241,9 @@ describe('WorkoutReorderContent', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('22 serie')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_few', { count: 22 }))
+      ).toBeTruthy();
     });
 
     it('PL: 25 serii (many)', async () => {
@@ -238,7 +251,9 @@ describe('WorkoutReorderContent', () => {
       await act(async () => {
         await i18n.changeLanguage('pl');
       });
-      expect(getByText('25 serii')).toBeTruthy();
+      expect(
+        getByText(catalogText('pl', 'workoutReorder.sets_many', { count: 25 }))
+      ).toBeTruthy();
       await act(async () => {
         await i18n.changeLanguage('en');
       });

@@ -10,6 +10,9 @@ import type { RecordZone } from '@workspace/shared';
  */
 export const SLEEP_STAGE_LANES = [
   'awake',
+  // Asleep, stage unspecified (#4126): a source said the person slept but not
+  // which stage. Charts show its lane only on nights that have it.
+  'asleep',
   'rem',
   'light',
   'deep',
@@ -148,7 +151,10 @@ export interface SleepEntry {
   duration_in_seconds: number;
   /** Seconds actually asleep. Null for sources that do not report it. */
   time_asleep_in_seconds: number | null;
+  /** What the device reported; null when it gave no score. */
   sleep_score: number | null;
+  /** Sparky's own score, worked out the same way for every source (null on an older server). */
+  sparky_sleep_score?: number | null;
   source: string;
   deep_sleep_seconds: number | null;
   light_sleep_seconds: number | null;

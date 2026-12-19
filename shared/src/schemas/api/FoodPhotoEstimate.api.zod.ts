@@ -7,6 +7,18 @@ export const foodPhotoEstimateConfidenceSchema = z.enum([
 ]);
 
 /**
+ * Real-world table-plane size measured by the iOS ARKit camera module (#3131).
+ * Sent with a food-photo estimate so the vision model can calibrate plate size.
+ */
+export const foodPhotoScaleContextSchema = z.object({
+  frameWidthCm: z.number().finite().positive(),
+  frameHeightCm: z.number().finite().positive(),
+  cameraDistanceCm: z.number().finite().positive().optional(),
+});
+
+export type FoodPhotoScaleContext = z.infer<typeof foodPhotoScaleContextSchema>;
+
+/**
  * The micronutrients the estimate carries alongside the core macros.
  *
  * Every one is optional — never `.default()`, which would make the PARSED type

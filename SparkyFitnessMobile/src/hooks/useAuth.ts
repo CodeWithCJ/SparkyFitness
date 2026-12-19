@@ -1,5 +1,6 @@
 import { beginAccountChange } from '../offline/accountGeneration';
-import { notifyDiaryDaySaved } from '../offline/events';
+import { useManualSyncStatusStore } from '../stores/manualSyncStatusStore';
+import { notifyAccountChanged, notifyDiaryDaySaved } from '../offline/events';
 import { clearAllOfflineImages } from '../offline/offlineImages';
 import { useState, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -22,6 +23,9 @@ import { addLog } from '../services/LogService';
 import { clearBackgroundWater } from '../services/backgroundWater';
 import { refreshClientCertificateHosts } from '../services/clientCertificate';
 import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncService';
+import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
+import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
+import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import {
   cancelChallengeWeekNotifications,
   dismissDeliveredChallengeWeekNotifications,
@@ -61,7 +65,10 @@ export function useAuth() {
     });
     // A deleted config's saved watch telemetry and queued batches can never
     // be posted again.
-    setOnServerConfigDeleted(deleteWatchTelemetryForConfig);
+    setOnServerConfigDeleted(async (id) => {
+      await deleteWatchTelemetryForConfig(id);
+      useManualSyncStatusStore.getState().clearServer(id);
+    });
     // The TLS client certificate is only ever shown to the saved servers, so
     // the native side is told whenever that list changes, and once at start.
     const syncClientCertificateHosts = () => {
@@ -79,6 +86,7 @@ export function useAuth() {
       // before the switch, and the active one. The reader is retried until it
       // succeeds; restore waits until the ids are read and purged.
       notifyWatchTelemetryAccountSwitch(takeIdentityChangeServerConfigIds);
+      useManualSyncStatusStore.getState().clearAll();
       queryClient.clear();
       // The challenge week notices carry the previous account's challenge
       // names, members and totals, and no account to tell them apart. With
@@ -90,6 +98,33 @@ export function useAuth() {
       void enqueueChallengeWeekNotificationTask(async () => {
         await cancelChallengeWeekNotifications();
         await dismissDeliveredChallengeWeekNotifications();
+      });
+      // Medication reminders carry the previous account's medication names
+      // too, and while the new account's feature choices are not known yet
+      // the reconciler leaves the active server's reminders as they are, so
+      // two accounts on one server would keep the old one's. They go here, in
+      // the reminders' own queue, before any await; the new account's
+      // reconcile comes after (the reconciler is told below).
+      void cancelMedicationRemindersForAccountChange().catch((err: unknown) => {
+        addLog(`Failed to cancel the medication reminders: ${err}`, 'WARNING');
+      });
+      // Vaccine reminders name the previous account's vaccines and are kept
+      // while the new account's records load, so they go here too, in their
+      // own queue, before any await.
+      void cancelImmunizationRemindersForAccountChange().catch(
+        (err: unknown) => {
+          addLog(`Failed to cancel the vaccine reminders: ${err}`, 'WARNING');
+        }
+      );
+      // The ongoing symptom episode nudges name the previous account's
+      // symptoms and carry only the server, so they go here too, with the
+      // lists the Symptoms switch held back, in their own queue before any
+      // await.
+      void cancelSymptomNudgesForAccountChange().catch((err: unknown) => {
+        addLog(
+          `Failed to cancel the symptom episode nudges: ${err}`,
+          'WARNING'
+        );
       });
       // Data saved for offline use belongs to the previous account too; the
       // next refresh downloads the new one's. Waiting uploads are kept and
@@ -150,6 +185,12 @@ export function useAuth() {
           'ERROR'
         );
       }
+      // The cache cleared above does not tell the observers already mounted.
+      // Those outside the screens (the medication reminder reconciler, which
+      // has no focus to refetch on) render again on this and read the new
+      // account, so its reminders are scheduled again after the cancel above
+      // without waiting for the app to come back to the foreground.
+      notifyAccountChanged();
       // The image caches go too, but for data at rest rather than for what the
       // next account can see: every server-backed image URI carries a uuid --
       // `check-in-photos/file/{uuid}` and `/uploads/{domain}/{id}/{uuid}-name`

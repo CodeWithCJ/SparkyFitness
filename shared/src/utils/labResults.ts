@@ -1,5 +1,6 @@
 import {
   LAB_MARKER_PRESETS,
+  foldLabMarkerName,
   labPresetRange,
   labRangeStatus,
 } from '../constants/labMarkers.ts';
@@ -378,9 +379,9 @@ export const buildLabPickerOptions = (
   query: string,
   labels: LabMarkerLabels = {}
 ): LabPickerOption[] => {
-  const needle = query.trim().toLowerCase();
+  const needle = foldLabMarkerName(query);
   const matches = (text: string) =>
-    needle === '' || text.toLowerCase().includes(needle);
+    needle === '' || foldLabMarkerName(text).includes(needle);
 
   const custom = markers
     .filter((m) => m.markerId !== null && matches(m.name))

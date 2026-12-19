@@ -158,6 +158,29 @@ export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
 };
 
 /**
+ * Replaces the stored session token of one server and changes nothing else.
+ * Unlike saveServerConfig, it leaves the active server as it is, so a late
+ * response for one server cannot switch the user back to it.
+ */
+export const saveSessionToken = async (
+  configId: string,
+  sessionToken: string
+): Promise<void> => {
+  try {
+    await SecureStore.setItemAsync(
+      sessionTokenSecureStoreKey(configId),
+      sessionToken,
+      secureStoreOptions
+    );
+    activeServerConfigCache = undefined;
+  } catch (e) {
+    const message = getErrorMessage(e);
+    addLog(`[Storage] Failed to save session token: ${message}`, 'ERROR');
+    throw e;
+  }
+};
+
+/**
  * The active config's id alone, without hydrating any config.
  *
  * getActiveServerConfig has to read three SecureStore entries per saved server
@@ -170,6 +193,22 @@ export const getActiveServerConfigId = async (): Promise<string | null> => {
     return activeServerConfigCache?.id ?? null;
   }
   return AsyncStorage.getItem(ACTIVE_SERVER_CONFIG_ID_KEY);
+};
+
+/**
+ * The active server's id when it names a saved server, read from AsyncStorage
+ * alone (no keys or tokens), so a failed keychain read does not make it look
+ * like none. Null when none is active, or when the stored id names a server
+ * that is no longer saved (a delete cut short before it cleared the id). A
+ * storage failure rejects instead of reading as "none".
+ */
+export const getSavedActiveServerConfigId = async (): Promise<
+  string | null
+> => {
+  const activeId = await getActiveServerConfigId();
+  if (activeId === null) return null;
+  const saved = await getRawStoredConfigs();
+  return saved.some((entry) => entry.id === activeId) ? activeId : null;
 };
 
 /**

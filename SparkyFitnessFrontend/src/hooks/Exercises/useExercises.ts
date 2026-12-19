@@ -27,6 +27,7 @@ import {
   BODY_MAP_SVG_VERSION,
 } from '@/api/Exercises/exerciseService';
 import type { BodyFigure } from '@workspace/shared';
+import type { HistoryImportEntry } from '@/types/exercises';
 import i18n from '@/i18n';
 import {
   getActivityDetails,
@@ -244,7 +245,9 @@ export const useImportExercisesJsonMutation = () => {
 
   return useMutation({
     mutationFn: importExercisesFromJson,
-    onSuccess: () => {
+    // Settled, not success: a large file goes in several requests, and rows
+    // from earlier ones are saved even when a later one fails.
+    onSettled: () => {
       return queryClient.invalidateQueries({ queryKey: exerciseKeys.lists() });
     },
     meta: {
@@ -261,12 +264,18 @@ export const useImportExerciseHistoryMutation = () => {
   const { t } = useTranslation();
 
   return useMutation({
-    mutationFn: importExerciseHistory,
+    mutationFn: (vars: {
+      entries: HistoryImportEntry[];
+      ownerUserId?: string | null;
+    }) => importExerciseHistory(vars.entries, vars.ownerUserId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: exerciseKeys.all });
       queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     },
     meta: {
+      // Batch retries are handled by the import loop; only its outer catch
+      // raising a terminal failure should toast.
+      silentError: true,
       successMessage: t(
         'exercise.importHistoryCSV.importSuccess',
         'Historical exercise entries imported successfully.'

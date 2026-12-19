@@ -5,6 +5,7 @@ import {
   ADD_MENU_ROW_STYLES,
   ADD_MENU_ITEM_KEYS,
   DEFAULT_ADD_MENU_CARDS,
+  isAddMenuOptInItem,
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
@@ -25,9 +26,11 @@ export function resolveAddMenuCards(
     if (cards.length >= ADD_MENU_CARD_COUNT) break;
     if (isKey(key) && !cards.includes(key)) cards.push(key);
   }
+  // An empty slot is never filled with an opt-in item: it stays off until the
+  // person puts it there.
   for (const key of [...DEFAULT_ADD_MENU_CARDS, ...ADD_MENU_ITEM_KEYS]) {
     if (cards.length >= ADD_MENU_CARD_COUNT) break;
-    if (!cards.includes(key)) cards.push(key);
+    if (!cards.includes(key) && !isAddMenuOptInItem(key)) cards.push(key);
   }
   return cards;
 }
@@ -144,4 +147,19 @@ export function chunkIntoLines<T>(items: readonly T[]): T[][] {
     lines.push(items.slice(start, start + ADD_MENU_LINE_SIZE));
   }
   return lines;
+}
+
+/**
+ * Whether the person has this item turned on. Most items show unless hidden;
+ * an opt-in item (the sync items) shows only after being turned on. The sheet,
+ * its settings and the preview all ask this, so they agree.
+ */
+export function isAddMenuItemShown(
+  key: AddMenuItemKey,
+  hidden: readonly AddMenuItemKey[],
+  shownOptIn: readonly AddMenuItemKey[]
+): boolean {
+  return isAddMenuOptInItem(key)
+    ? shownOptIn.includes(key)
+    : !hidden.includes(key);
 }

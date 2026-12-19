@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { Battery } from 'lucide-react';
 import BodyBatteryGauge from './BodyBatteryGauge';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -212,6 +213,7 @@ const BodyBatteryCard: React.FC<BodyBatteryCardProps> = ({
                     vertical={false}
                     stroke="hsl(var(--border))"
                   />
+                  <YearBoundaryLines points={chartData} mode={chartScaleMode} />
                   <XAxis
                     {...getTimeXAxisProps({
                       chartScaleMode,

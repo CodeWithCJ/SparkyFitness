@@ -2,10 +2,18 @@ import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
-import { useSymptomDefinitions } from '../hooks/useSymptoms';
-import { BUILT_IN_SYMPTOM_DEFINITIONS } from '@workspace/shared';
+import { useSymptomActions, useSymptomDefinitions } from '../hooks/useSymptoms';
+import {
+  BUILT_IN_SYMPTOM_DEFINITIONS,
+  buildSymptomChoices,
+  definitionBodyFromChoice,
+  sortSymptomChoices,
+  type SymptomChoice,
+} from '@workspace/shared';
 import {
   getBuiltInSymptomLabels,
+  getSymptomCategoryLabel,
+  getSymptomScaleLabel,
   translateBuiltInSymptomLabel,
 } from '../utils/symptomLabels';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -16,7 +24,26 @@ type Props = NativeStackScreenProps<RootStackParamList, 'ManageSymptoms'>;
 export default function ManageSymptomsScreen({ navigation }: Props) {
   const { t } = useTranslation();
   const builtInLabels = getBuiltInSymptomLabels(t);
-  const { definitions } = useSymptomDefinitions();
+  const { definitions, isLoaded } = useSymptomDefinitions();
+  const { saveDefinition, updateDefinition } = useSymptomActions();
+  const builtInNames = new Set(BUILT_IN_SYMPTOM_DEFINITIONS.map((d) => d.name));
+  const choices = sortSymptomChoices(buildSymptomChoices(definitions));
+  const hidden = definitions.filter((d) => d.is_archived);
+
+  const labelFor = (c: { name: string; displayName: string }) =>
+    builtInNames.has(c.name)
+      ? translateBuiltInSymptomLabel(builtInLabels, c.displayName)
+      : c.displayName;
+
+  const hide = (c: SymptomChoice) =>
+    c.definitionId
+      ? updateDefinition.mutate({
+          id: c.definitionId,
+          body: { is_archived: true },
+        })
+      : saveDefinition.mutate(
+          definitionBodyFromChoice(c, { is_archived: true })
+        );
 
   const header = useScreenHeader({
     title: t('symptoms.manageTitle', { defaultValue: 'Manage Symptoms' }),
@@ -38,105 +65,113 @@ export default function ManageSymptomsScreen({ navigation }: Props) {
       {header}
 
       <ScrollView className="flex-1 px-4 py-4 space-y-5">
-        {/* Custom Definitions */}
         <View className="space-y-3">
           <Text className="text-xs font-bold text-text-muted uppercase tracking-wider">
-            {t('symptoms.yourCustomSymptoms', {
-              defaultValue: 'Your Custom Symptoms',
-            })}
+            {t('symptoms.yourSymptoms', { defaultValue: 'Your Symptoms' })}
           </Text>
-
-          {definitions.length === 0 ? (
-            <View className="bg-surface border border-border rounded-2xl p-6 items-center space-y-2">
-              <Text className="text-sm font-semibold text-text-muted text-center">
-                {t('symptoms.noCustomSymptoms', {
-                  defaultValue: 'No custom symptoms created yet.',
-                })}
-              </Text>
-              <TouchableOpacity
-                onPress={() => navigation.navigate('SymptomDefinitionEditor')}
-                className="bg-accent-primary/10 border border-accent-primary/20 px-4 py-2 rounded-xl"
+          {choices.map((c) => {
+            const name = labelFor(c);
+            const builtIn = builtInNames.has(c.name);
+            return (
+              <View
+                key={c.name}
+                className="bg-surface border border-border rounded-2xl flex-row items-center"
               >
-                <Text className="text-xs font-semibold text-accent-primary">
-                  {t('symptoms.createFirst', {
-                    defaultValue: '+ Create Custom Symptom',
-                  })}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            definitions.map((def) => (
-              <TouchableOpacity
-                key={def.id}
-                onPress={() =>
-                  navigation.navigate('SymptomDefinitionEditor', {
-                    definitionId: def.id,
-                  })
-                }
-                className="bg-surface border border-border rounded-2xl p-4 flex-row items-center justify-between"
-              >
-                <View className="space-y-1 flex-1">
+                <TouchableOpacity
+                  disabled={!c.definitionId}
+                  onPress={() =>
+                    c.definitionId &&
+                    navigation.navigate('SymptomDefinitionEditor', {
+                      definitionId: c.definitionId,
+                    })
+                  }
+                  className="flex-1 p-4 space-y-1"
+                >
                   <View className="flex-row items-center space-x-2">
-                    {def.is_pinned && (
+                    {c.isPinned && (
                       <Icon name="star" size={14} color="#f59e0b" />
                     )}
                     <Text className="text-base font-bold text-text-primary">
-                      {def.name}
+                      {name}
                     </Text>
+                    {builtIn && (
+                      <View className="bg-raised px-2 py-0.5 rounded-md">
+                        <Text className="text-[10px] font-semibold text-text-muted uppercase">
+                          {t('common.builtIn', { defaultValue: 'Built-in' })}
+                        </Text>
+                      </View>
+                    )}
                   </View>
                   <Text className="text-xs text-text-muted">
-                    {t('symptoms.template', {
-                      defaultValue: 'Template (Pre-configured Sections)',
-                    })}
-                    : {def.template} ·{' '}
-                    {t('symptoms.scaleType', {
-                      defaultValue: 'Severity Scale',
-                    })}
-                    : {def.scale_type}
-                    {def.is_episodic
+                    {getSymptomCategoryLabel(t, c.category)} ·{' '}
+                    {getSymptomScaleLabel(t, c.scaleType)}
+                    {c.isEpisodic
                       ? ` · ${t('symptoms.isEpisodic', { defaultValue: 'Duration-based episodes' })}`
                       : ''}
                   </Text>
-                </View>
-                <Icon name="chevron-forward" size={18} color="#94a3b8" />
-              </TouchableOpacity>
-            ))
-          )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  // A built-in with no saved definition is hidden by saving
+                  // it, which would overwrite a saved one the app has not
+                  // loaded yet.
+                  disabled={!c.definitionId && !isLoaded}
+                  onPress={() => hide(c)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('symptoms.hideA11y', {
+                    defaultValue: 'Hide {{name}}',
+                    name,
+                  })}
+                  className="px-4 py-3"
+                >
+                  <Text className="text-xs font-semibold text-accent-primary">
+                    {t('symptoms.hide', { defaultValue: 'Hide' })}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })}
         </View>
 
-        {/* Built-in Presets */}
-        <View className="space-y-3">
-          <Text className="text-xs font-bold text-text-muted uppercase tracking-wider">
-            {t('symptoms.builtInTemplates', {
-              defaultValue: 'Standard Templates',
+        {hidden.length > 0 && (
+          <View className="space-y-3">
+            <Text className="text-xs font-bold text-text-muted uppercase tracking-wider">
+              {t('symptoms.hiddenSection', { defaultValue: 'Hidden' })}
+            </Text>
+            {hidden.map((d) => {
+              const name = labelFor({
+                name: d.name,
+                displayName: d.display_name || d.name,
+              });
+              return (
+                <View
+                  key={d.id}
+                  className="bg-surface border border-border rounded-2xl p-4 flex-row items-center justify-between"
+                >
+                  <Text className="text-base text-text-muted flex-1">
+                    {name}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      updateDefinition.mutate({
+                        id: d.id,
+                        body: { is_archived: false },
+                      })
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={t('symptoms.showA11y', {
+                      defaultValue: 'Show {{name}}',
+                      name,
+                    })}
+                  >
+                    <Text className="text-xs font-semibold text-accent-primary">
+                      {t('symptoms.show', { defaultValue: 'Show' })}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              );
             })}
-          </Text>
-          <View className="bg-surface border border-border rounded-2xl p-3 space-y-2">
-            {BUILT_IN_SYMPTOM_DEFINITIONS.map((builtIn) => (
-              <View
-                key={builtIn.name}
-                className="py-2.5 px-2 border-b border-border/40 last:border-b-0 flex-row justify-between items-center"
-              >
-                <View>
-                  <Text className="text-sm font-semibold text-text-primary">
-                    {translateBuiltInSymptomLabel(
-                      builtInLabels,
-                      builtIn.displayName
-                    )}
-                  </Text>
-                  <Text className="text-xs text-text-muted">
-                    {builtIn.category}
-                  </Text>
-                </View>
-                <View className="bg-raised px-2 py-0.5 rounded-md">
-                  <Text className="text-[10px] font-semibold text-text-muted uppercase">
-                    {t('common.builtIn', { defaultValue: 'Built-in' })}
-                  </Text>
-                </View>
-              </View>
-            ))}
           </View>
-        </View>
+        )}
 
         <View className="h-16" />
       </ScrollView>
