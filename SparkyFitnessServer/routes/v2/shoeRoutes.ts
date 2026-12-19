@@ -265,6 +265,15 @@ router.get('/:id', async (req, res, next) => {
  *       500:
  *         description: Internal server error
  */
+// The Garmin gear link belongs to the account owner. Someone acting on the
+// owner's behalf keeps their diary-write access to the other shoe fields, but a
+// gear link in their body is ignored (an update leaves the stored link alone).
+function isActingForOwner(req: express.Request): boolean {
+  const actorUserId =
+    req.originalUserId || req.authenticatedUserId || req.userId;
+  return actorUserId !== req.userId;
+}
+
 // POST /api/v2/shoes
 router.post('/', async (req, res, next) => {
   try {
@@ -276,9 +285,12 @@ router.post('/', async (req, res, next) => {
         details: parsed.error.format(),
       });
     }
+    const body = isActingForOwner(req)
+      ? { ...parsed.data, garmin_gear_uuid: null }
+      : parsed.data;
     const created = await createShoe(
       req.userId,
-      parsed.data,
+      body,
       authenticatedUserId
     );
     res.status(201).json(created);
@@ -345,10 +357,12 @@ router.put('/:id', async (req, res, next) => {
         details: parsed.error.format(),
       });
     }
+    const withoutGearLink = { ...parsed.data };
+    delete withoutGearLink.garmin_gear_uuid;
     const updated = await updateShoe(
       req.userId,
       req.params.id,
-      parsed.data,
+      isActingForOwner(req) ? withoutGearLink : parsed.data,
       authenticatedUserId
     );
     if (!updated) {
