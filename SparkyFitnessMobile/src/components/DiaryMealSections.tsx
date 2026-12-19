@@ -1,4 +1,4 @@
-import CopyTimeToggle from './CopyTimeToggle';
+import CopyTimeToggle, { CopyTimeError } from './CopyTimeToggle';
 import { useCopyTime } from '../hooks/useCopyTime';
 import { useRef, useState } from 'react';
 import Button from './ui/Button';
@@ -90,6 +90,7 @@ export default function DiaryMealSections({
             !group.entries.length &&
             sourceGroups.find((sourceMeal) => sourceMeal.mealTypeId === id);
           if (!previous) return null;
+          if (copyTime.retry) return <CopyTimeError retry={copyTime.retry} />;
           const names = previous.entries
             .map((entry) => entry.food_name)
             .filter(Boolean)

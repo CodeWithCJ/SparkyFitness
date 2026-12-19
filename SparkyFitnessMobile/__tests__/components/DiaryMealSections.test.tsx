@@ -7,6 +7,7 @@ import { useFoodEntriesRange } from '../../src/hooks/useFoodEntriesRange';
 
 const mockCopy = jest.fn();
 const mockChoice = {
+  retry: undefined as (() => void) | undefined,
   visible: true,
   enabled: false,
   skipPrompt: true,
@@ -144,4 +145,34 @@ it('confirms the inline shortcut before saving the local preference', () => {
   fireEvent.press(view.getByText('Copy'));
   expect(mockChoice.change).toHaveBeenCalledWith(true, true);
   expect(mockCopy.mock.calls[0][0].useCurrentTime).toBe(true);
+});
+
+it('offers retry in place of a blocked yesterday shortcut', () => {
+  const retry = jest.fn();
+  jest.mocked(useFoodEntriesRange).mockReturnValue({
+    data: [oats],
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  mockChoice.visible = false;
+  mockChoice.retry = retry;
+  try {
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DiaryMealSections
+          foodEntries={[]}
+          mealTypes={types}
+          date="2026-03-01"
+          onSearch={jest.fn()}
+        />
+      </QueryClientProvider>
+    );
+    expect(view.queryByText('Copy from yesterday')).toBeNull();
+    fireEvent.press(view.getByText('Retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  } finally {
+    mockChoice.visible = true;
+    mockChoice.retry = undefined;
+  }
 });
