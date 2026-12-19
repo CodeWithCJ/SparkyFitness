@@ -332,19 +332,18 @@ test('a deleted PR Type group is restored, keeping a ticked option as is', async
   );
 });
 
-test('a feat: title requires Alignment even if the PR Type section is deleted', async () => {
+test('a feat: title restores Alignment when deleted without failing validation', async () => {
   const result = await run({ title: 'feat: new thing' });
-  assert.equal(result.failures.length, 1);
-  assert.match(result.summary, /Alignment/);
+  assert.deepEqual(result.failures, []);
   const restored = result.writes.find((w) => w.name === 'updatePR').params;
   assert.match(restored.body, /- \[ \] \*\*\[MANDATORY for new feature\] Alignment/);
   assert.match(restored.body, /_Added back: Alignment, PR Type, AI assistance\._/);
 
-  const ticked = await run({
+  const unticked = await run({
     title: 'feat: new thing',
-    body: `${body}\n- [x] **[MANDATORY for new feature] Alignment**: ok`,
+    body: `${body}\n- [ ] **[MANDATORY for new feature] Alignment**: ok`,
   });
-  assert.deepEqual(ticked.failures, []);
+  assert.deepEqual(unticked.failures, []);
 });
 
 test('a partial issue link is accepted as a linked issue', async () => {

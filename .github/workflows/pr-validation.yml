@@ -311,10 +311,8 @@ jobs:
               errors.push('**[MANDATORY]** Check the "Integrity & License" checkbox.');
             }
 
-            // New features
-            if (requiresAlignment && !checked('[MANDATORY for new feature] Alignment')) {
-              errors.push('**[MANDATORY for new features]** Check the "Alignment" checkbox.');
-            }
+            // Alignment is restored if deleted on new-feature PRs, but leaving it unticked
+            // does not fail PR Checks.
 
             // Typecheck, lint, format, knip and tests are enforced by ci-tests.yml, so the
             // template no longer asks contributors to attest to them.

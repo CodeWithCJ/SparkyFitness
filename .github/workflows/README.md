@@ -35,7 +35,7 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 - Analyzes changed files to detect Frontend, Backend, Mobile, and Shared changes
 - Validates required checkboxes based on change type:
   - **All PRs**: Integrity & License checkbox
-  - **New Features**: Alignment checkbox (issue approval)
+  - **New Features**: restores the Alignment checkbox if deleted (does not fail PR Checks)
   - **Mobile Changes**: Tested on device or emulator checkbox
   - **Web, mobile, server and shared changes**: exactly one of **Validation proof** (ticked, with an image or video in the body) or **No user-visible change** (ticked, with a reason of at least 10 characters after `Reason:`). Test output does not count.
   - **AI assistance**: exactly one of four review-depth options. The last two (partly understood / tested only) add the neutral `needs-extra-review` label, which is add-only. Owner and bots are exempt.
@@ -63,7 +63,6 @@ hasSharedChanges = files in shared/
 
 - ❌ **ERRORS** (fail the check):
   - Missing "Integrity & License" checkbox (ALL)
-  - Missing "Alignment" checkbox (NEW FEATURES)
   - Missing "Tested on device or emulator" checkbox (MOBILE)
   - Missing or unknown PR title prefix
   - More than one SQL migration file in the PR
