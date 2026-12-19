@@ -226,7 +226,12 @@ const RunProgramBanner: React.FC<{
       addLog(`[Run Program] Could not ease back in: ${error}`, 'WARNING');
       // The server may have saved the edit before the reply was lost: reload
       // the program so an applied edit is not offered, and so retried, again.
-      void refetch();
+      // The offer stays disabled (easing) until that reload has finished.
+      try {
+        await refetch();
+      } catch {
+        // The reload failing leaves the offer as it was.
+      }
       Toast.show({
         type: 'error',
         text1: t('recordActivity.program.errors.update', {
