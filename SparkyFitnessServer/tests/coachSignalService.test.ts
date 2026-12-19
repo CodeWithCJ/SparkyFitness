@@ -276,7 +276,7 @@ describe('sleep and load', () => {
     ]);
     expect(
       (await getCoachSignals('u1', 'UTC', NOW)).sleep_minutes_vs_avg
-    ).toBeUndefined();
+    ).toBeNull();
   });
 });
 

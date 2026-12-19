@@ -208,7 +208,9 @@ export function nightlySleepHours(
       const main = mainSleepEntry(byDay.get(day) ?? []);
       return Number(main?.timeAsleepHours ?? main?.sleepDurationHours);
     })
-    .filter((value) => Number.isFinite(value) && value > 0);
+    .filter(
+      (value) => Number.isFinite(value) && value >= MIN_MAIN_SLEEP_HOURS
+    );
 }
 
 async function sleepAndLoad(
