@@ -973,6 +973,10 @@ export const attachExerciseEntryGpsTrackRequestSchema = z
           // Reject a bad instant here. The service used to drop it and still
           // save the rest, which stored a shorter route than the client sent.
           t: z.iso.datetime(),
+          // A phone-recorded route always has fixes; only stored indoor
+          // tracks from device sync leave lat/lon off.
+          lat: z.number(),
+          lon: z.number(),
         })
       )
       .min(2)
