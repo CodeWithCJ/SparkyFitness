@@ -28,6 +28,10 @@ export const dailySummaryQueryKey = (date: string) =>
 /** Prefix for every date, so a mutation that moves a day's totals can invalidate without knowing which day. */
 export const dailySummaryRootQueryKey = ['dailySummary'] as const;
 
+export const dailySummaryRangeRootQueryKey = ['dailySummary', 'range'] as const;
+export const dailySummaryRangeQueryKey = (startDate: string, endDate: string) =>
+  [...dailySummaryRangeRootQueryKey, startDate, endDate] as const;
+
 export const familyUsersQueryKey = ['familyDiaryUsers'] as const;
 export const familyCopySourceRootQueryKey = ['familyCopySource'] as const;
 export const familyCopySourceQueryKey = (date: string) =>
