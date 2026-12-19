@@ -18,7 +18,6 @@ class WeighInItem(BaseModel):
     body_fat_percentage: float | None = None
     # What this app last sent for the day, when it sent one.
     previous_weight_kg: float | None = None
-    previous_body_fat_percentage: float | None = None
 
 
 class PushWeightRequest(BaseModel):

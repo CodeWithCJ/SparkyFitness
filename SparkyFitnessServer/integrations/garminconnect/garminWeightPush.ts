@@ -41,7 +41,6 @@ export async function pushWeight(
       weight_kg: w.weight_kg,
       body_fat_percentage: w.body_fat_percentage,
       previous_weight_kg: w.previous_weight_kg ?? null,
-      previous_body_fat_percentage: w.previous_body_fat_percentage ?? null,
     }))
   );
   // Logged only for days Garmin answered for, after it accepted or had them.
