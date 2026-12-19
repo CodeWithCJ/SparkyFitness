@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, ScrollView, Text, View } from 'react-native';
+import { ApiError } from '../services/api/errors';
 import { createInFlightGuard } from '../utils/duplicatePress';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -96,7 +97,11 @@ const AiServiceForm: React.FC<{
   const problem = aiServiceDraftProblem(draft, isEdit);
 
   const showError = (error: unknown, fallback: string) => {
-    addLog('AI service change failed', 'ERROR', [String(error)]);
+    // An ApiError's message embeds the response body, which can echo secrets,
+    // so only its status is logged.
+    const detail =
+      error instanceof ApiError ? `HTTP ${error.statusCode}` : 'request failed';
+    addLog('AI service change failed', 'ERROR', [detail]);
     Toast.show({
       type: 'error',
       text1: t('common.error', { defaultValue: 'Error' }),
