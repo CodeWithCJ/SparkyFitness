@@ -88,14 +88,34 @@ function toTime(value) {
 
 /**
  * Neutralize contributor-controlled text before it enters a bot comment.
- * Escapes characters that start markdown links, HTML, code spans or emphasis,
- * and breaks @mentions so a PR cannot make the bot ping other users.
+ * Breaks HTML entities, angle brackets, @mentions and bare-URL autolinks
+ * with zero-width spaces, so the text stays inert without escaping markdown.
  */
-function escapeMarkdown(text) {
+function neutralizeText(text) {
   return String(text || '')
     .replace(/[\r\n]+/g, ' ')
-    .replace(/([\\`\[\]<>|])/g, '\\$1')
-    .replace(/@/g, '@\u200b');
+    .replace(/&(?=#\d+;|#x[0-9a-f]+;|[a-z][a-z0-9]+;)/gi, '&\u200b')
+    .replace(/</g, '<\u200b')
+    .replace(/@/g, '@\u200b')
+    .replace(/www\./gi, 'www\u200b.')
+    .replace(/:\/\//g, ':\u200b//');
+}
+
+/**
+ * Escape contributor-controlled text used inside a markdown link label.
+ * Escapes characters that could close or alter the label.
+ */
+function escapeMarkdown(text) {
+  return neutralizeText(text).replace(/([\\`\[\]<>|])/g, '\\$1');
+}
+
+/**
+ * Neutralize a Required Actions line while keeping its own markdown (bold
+ * text and code spans) intact. Changed file names stay inside the code spans
+ * PR Checks wraps them in, so links and mentions cannot become active.
+ */
+function sanitizeActionLine(text) {
+  return neutralizeText(text);
 }
 
 function isMaintainerPr(pr, repositoryOwner) {
@@ -307,7 +327,7 @@ function blockerLines({ requiredActions, failedRuns, threads, validationUrl, prU
   if (requiredActions.length > 0) {
     const link = validationUrl ? ` ([details](${validationUrl}))` : '';
     lines.push(`**Required checklist fixes**${link}:`);
-    for (const action of requiredActions) lines.push(`- ${escapeMarkdown(action)}`);
+    for (const action of requiredActions) lines.push(`- ${sanitizeActionLine(action)}`);
     lines.push('');
   }
   if (failedRuns.length > 0) {
@@ -795,6 +815,7 @@ module.exports = {
   findValidationComment,
   parseRequiredActions,
   escapeMarkdown,
+  sanitizeActionLine,
   computeLastActivityMs,
   latestWorkflowRuns,
   latestFailedWorkflowRuns,

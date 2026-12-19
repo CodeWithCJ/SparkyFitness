@@ -66,8 +66,10 @@ async function run(options = {}) {
         listComments: async () => ({ data: options.comments || [] }),
       },
     },
-    paginate: async () =>
-      options.files || [{ filename: 'SparkyFitnessServer/models/exercise.ts' }],
+    paginate: async (method) => {
+      if (method === github.rest.issues.listComments) return options.comments || [];
+      return options.files || [{ filename: 'SparkyFitnessServer/models/exercise.ts' }];
+    },
   };
   const context = {
     eventName: 'pull_request_target',

@@ -335,22 +335,47 @@ test('run names and required actions cannot inject markdown or mentions into bot
   const result = await run({
     pulls: [pr],
     comments: { 42: [validation] },
-    runs: [failedRun({ name: 'CI ](https://evil.example) @maintainer' })],
+    runs: [
+      failedRun({
+        name: 'CI ](https://evil.example) @maintainer &commat;user',
+      }),
+    ],
   });
   assert.equal(result.calls.comments.length, 1);
   const body = result.calls.comments[0].body;
   assert.ok(
     body.includes(
-      '- **\\[MANDATORY\\]** Remove \\`bad\\](https://evil.example)\\` and @\u200bmaintainer',
+      '- **[MANDATORY]** Remove `bad](https:\u200b//evil.example)` and @\u200bmaintainer',
     ),
   );
   assert.ok(
     body.includes(
-      '- [CI \\](https://evil.example) @\u200bmaintainer (failure)]',
+      '- [CI \\](https:\u200b//evil.example) @\u200bmaintainer &\u200bcommat;user (failure)]',
     ),
   );
   assert.ok(!body.includes('@maintainer'));
   assert.ok(!body.includes('[CI ](https://evil.example)'));
+  assert.ok(!body.includes('&commat;'));
+});
+
+test('required actions keep file names inert inside code spans', async () => {
+  const pr = makePr();
+  const validation = validationComment([
+    '**Remove changes to:** `SparkyFitnessFrontend/public/locales/fr/ www.example.org/verify &#64;user .json`',
+  ]);
+  const result = await run({
+    pulls: [pr],
+    comments: { 42: [validation] },
+  });
+  assert.equal(result.calls.comments.length, 1);
+  const body = result.calls.comments[0].body;
+  assert.ok(
+    body.includes(
+      '`SparkyFitnessFrontend/public/locales/fr/ www\u200b.example.org/verify &\u200b#64;user .json`',
+    ),
+  );
+  assert.ok(!body.includes('www.example.org'));
+  assert.ok(!body.includes('&#64;user'));
 });
 
 test('latestFailedWorkflowRuns keeps the latest run per workflow and PR only', () => {
