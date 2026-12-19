@@ -546,6 +546,7 @@ private struct CoachMessage {
     let coachId: String
     let name: String
     let text: String
+    let createdAt: Date?
 
     init?(_ object: [String: Any]) {
         guard let coachId = object["coach_id"] as? String,
@@ -553,6 +554,9 @@ private struct CoachMessage {
               !text.isEmpty else { return nil }
         self.coachId = coachId
         self.text = text
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        createdAt = (object["created_at"] as? String).flatMap(formatter.date(from:))
         if let own = object["coach_name"] as? String, !own.isEmpty {
             name = own
         } else if let key = object["builtin_key"] as? String,
@@ -579,10 +583,15 @@ private enum CoachCall {
 
     /// Reads up to `maxCoachMessagesSpoken` messages out and marks a coach's
     /// thread read only when every unread message of it was among them, so
-    /// nothing unheard is hidden from the app.
-    static func speak(_ config: ShortcutConfig, _ messages: [CoachMessage]) async -> String {
-        let spoken = Array(messages.prefix(maxCoachMessagesSpoken))
-        let left = messages.count - spoken.count
+    /// nothing unheard is hidden from the app. `messages` is the whole unread
+    /// list; with `since`, only the newer ones are read out, and an older
+    /// unread message of a coach keeps its thread unread.
+    static func speak(_ config: ShortcutConfig, _ messages: [CoachMessage], since: Date? = nil) async -> String {
+        let candidates = since.map { cutoff in
+            messages.filter { ($0.createdAt ?? .distantPast) >= cutoff }
+        } ?? messages
+        let spoken = Array(candidates.prefix(maxCoachMessagesSpoken))
+        let left = candidates.count - spoken.count
         for coachId in Set(spoken.map(\.coachId)) {
             let heard = spoken.filter { $0.coachId == coachId }.count
             let total = messages.filter { $0.coachId == coachId }.count
@@ -640,15 +649,18 @@ struct CheckInWithCoachesIntent: AppIntent {
                     return .result(dialog: "Your coaches have nothing new to say right now.")
                 }
             }
-            // A minute early, so a server clock a little behind the phone's
-            // still finds them. Anything older it picks up is unread anyway.
-            let messages = try await CoachCall.unread(config, since: started.addingTimeInterval(-60))
-            if messages.isEmpty {
+            // The whole unread list, so a thread is marked read only when
+            // nothing older is left in it. Only messages from a minute before
+            // the request are read out (a server clock a little behind the
+            // phone's still finds them).
+            let cutoff = started.addingTimeInterval(-60)
+            let messages = try await CoachCall.unread(config)
+            if !messages.contains(where: { ($0.createdAt ?? .distantPast) >= cutoff }) {
                 return .result(dialog: sent == 1
                     ? "Your coaches sent 1 message. It is in the app."
                     : "Your coaches sent \(sent) messages. They are in the app.")
             }
-            let text = await CoachCall.speak(config, messages)
+            let text = await CoachCall.speak(config, messages, since: cutoff)
             return .result(dialog: IntentDialog(stringLiteral: text))
         } catch ShortcutCall.Failure.timedOut {
             return .result(dialog: "Your coaches are still looking. Ask me to read your coach messages in a minute.")
