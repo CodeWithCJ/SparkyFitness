@@ -131,9 +131,8 @@ const freshProgram = async (): Promise<RunProgramResponse | null> => {
   // A change made meanwhile is newer than this answer: keep and use that one.
   if (revision !== programRevision) {
     return (
-      queryClient.getQueryData<RunProgramResponse | null>(
-        runProgramQueryKey
-      ) ?? null
+      queryClient.getQueryData<RunProgramResponse | null>(runProgramQueryKey) ??
+      null
     );
   }
   queryClient.setQueryData(runProgramQueryKey, program);
