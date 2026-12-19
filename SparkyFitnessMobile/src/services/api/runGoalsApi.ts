@@ -4,6 +4,7 @@ import type {
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 import { cachedRead } from '../../offline/cachedRead';
+import { accountGeneration } from '../../offline/accountGeneration';
 import { writeCacheDocument } from '../../offline/writeThrough';
 import {
   CACHE_COLLECTIONS,
@@ -31,6 +32,7 @@ export const fetchRunGoals = (): Promise<GetRunGoalsResponse> =>
 export const saveRunGoals = async (
   body: UpsertRunGoalsBody
 ): Promise<GetRunGoalsResponse> => {
+  const askedUnder = accountGeneration();
   const saved = await apiFetch<GetRunGoalsResponse>({
     endpoint: '/api/v2/run-goals',
     serviceName: SERVICE,
@@ -41,6 +43,7 @@ export const saveRunGoals = async (
   // The saved copy follows what the server accepted, so an offline read does
   // not bring the older goal back.
   await writeCacheDocument(
+    askedUnder,
     CACHE_COLLECTIONS.runGoals,
     SINGLE_DOCUMENT_KEY,
     saved

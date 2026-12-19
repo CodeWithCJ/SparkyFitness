@@ -113,12 +113,13 @@ async function applySchedule(change: ProgramScheduleChange): Promise<void> {
 }
 
 /** The stored program as the server has it now, not as this device last saw it. */
-const freshProgram = (): Promise<RunProgramResponse | null> =>
-  queryClient.fetchQuery({
-    queryKey: runProgramQueryKey,
-    queryFn: loadFromServer,
-    staleTime: 0,
-  });
+const freshProgram = async (): Promise<RunProgramResponse | null> => {
+  // Read directly: a query with this key may already be a display read that
+  // answers from the phone's copy, and a change must not build on that.
+  const program = await loadFromServer();
+  queryClient.setQueryData(runProgramQueryKey, program);
+  return program;
+};
 
 const syncedToolCalls = new Set<string>();
 

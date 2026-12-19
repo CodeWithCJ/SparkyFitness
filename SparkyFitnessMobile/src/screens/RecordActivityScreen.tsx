@@ -140,6 +140,7 @@ import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useRecordingCaloriesPerHour } from '../hooks/useRecordingCaloriesPerHour';
 import { estimateRecordingKcal } from '../utils/recordingCalories';
 import { saveRecordedActivity } from '../services/gpsRecordingSave';
+import { accountGeneration } from '../offline/accountGeneration';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import { queueRecordedRun } from '../offline/runHandOver';
 import { serverMayBeDown } from '../utils/serverErrors';
@@ -1195,6 +1196,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
     try {
       // Refused while the recording bar is discarding this recording.
       beginRecordingSave(session.id);
+      // A run is never queued under an account that signed in after it began.
+      const askedUnder = accountGeneration();
       const savedIndoorDistanceKm = session.indoor
         ? testToSave?.type === '5k' && indoorDistanceKm === null
           ? FIVE_K_METERS / METERS_PER_KM
@@ -1260,9 +1263,13 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                   }
                 : null,
           })) != null;
+        const sameAccount = () => accountGeneration() === askedUnder;
         const queued = session.entryClientId
-          ? serverMayBeDown(error) && (await queueRun())
-          : await queueAfterConnectionFailure(error, queueRun);
+          ? serverMayBeDown(error) && sameAccount() && (await queueRun())
+          : await queueAfterConnectionFailure(
+              error,
+              async () => sameAccount() && (await queueRun())
+            );
         if (!queued) throw error;
         await finishQueuedRun();
         return;

@@ -243,7 +243,9 @@ export async function updateOutboxRow(
   now: number = Date.now(),
   options: { onlyIfStatus?: OutboxStatus; onlyIfUpdatedAt?: number } = {}
 ): Promise<boolean> {
-  const sets: string[] = ['updated_at = ?'];
+  // Strictly increasing, so two writes in one millisecond still differ and a
+  // conditional write can tell the row changed.
+  const sets: string[] = ['updated_at = MAX(?, updated_at + 1)'];
   const params: SqlParam[] = [now];
   const set = (column: string, value: SqlParam) => {
     sets.push(`${column} = ?`);

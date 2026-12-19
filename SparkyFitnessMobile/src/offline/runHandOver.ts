@@ -319,7 +319,14 @@ export async function noteZonesForQueuedRun(
         undefined,
         { onlyIfUpdatedAt: row.updatedAt }
       );
-      if (written) return { outcome: 'queued' };
+      if (written) {
+        // An attempt that has the entry is past the point of reading the row
+        // again, so the caller posts these zones to the entry itself.
+        const entryId = payload.progress?.entryId;
+        return row.status === 'sending' && entryId
+          ? { outcome: 'on_server', entryId }
+          : { outcome: 'queued' };
+      }
     }
     return { outcome: 'none' };
   } catch (error) {

@@ -11,6 +11,7 @@ import type {
   UpsertRunProgramBody,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
+import { accountGeneration } from '../../offline/accountGeneration';
 import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import {
   CACHE_COLLECTIONS,
@@ -32,14 +33,25 @@ export const fetchRunProgramFromServer = (): Promise<GetRunProgramResponse> =>
     operation: 'fetch run program',
   });
 
+/**
+ * Counts the answers kept after a change. A read that began before one and
+ * ends after it carries the older state and must not replace the kept copy.
+ */
+let programWrites = 0;
+let customProgramWrites = 0;
+
 /** Answers from the phone's copy when the server cannot be reached. */
-export const fetchRunProgram = (): Promise<GetRunProgramResponse> =>
-  withOfflineFallback<GetRunProgramResponse>({
+export const fetchRunProgram = (): Promise<GetRunProgramResponse> => {
+  const seen = programWrites;
+  return withOfflineFallback<GetRunProgramResponse>({
     fetch: fetchRunProgramFromServer,
+    // Not after a change was kept meanwhile: this answer is the older one.
     store: (db, serverConfigId, value) =>
-      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.runProgram, [
-        { key: SINGLE_DOCUMENT_KEY, payload: value },
-      ]),
+      programWrites !== seen
+        ? Promise.resolve()
+        : putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.runProgram, [
+            { key: SINGLE_DOCUMENT_KEY, payload: value },
+          ]),
     read: async (db, serverConfigId) => {
       const row = await getCacheRow(
         db,
@@ -50,26 +62,34 @@ export const fetchRunProgram = (): Promise<GetRunProgramResponse> =>
       return row ? (row.payload as GetRunProgramResponse) : null;
     },
   });
+};
 
 /** Keeps the phone's copy at the state the server just answered with. */
-async function rememberProgram(
-  response: GetRunProgramResponse
-): Promise<GetRunProgramResponse> {
-  await writeCacheDocument(
-    CACHE_COLLECTIONS.runProgram,
-    SINGLE_DOCUMENT_KEY,
-    response
-  );
-  return response;
-}
+const rememberProgram =
+  (askedUnder: number) =>
+  async (response: GetRunProgramResponse): Promise<GetRunProgramResponse> => {
+    programWrites += 1;
+    await writeCacheDocument(
+      askedUnder,
+      CACHE_COLLECTIONS.runProgram,
+      SINGLE_DOCUMENT_KEY,
+      response
+    );
+    return response;
+  };
 
 /** The saved list of the person's own programs is stale after a change. */
-async function forgetCustomPrograms<T>(value: T): Promise<T> {
-  await removeCacheDocuments(CACHE_COLLECTIONS.customRunPrograms, [
-    SINGLE_DOCUMENT_KEY,
-  ]);
-  return value;
-}
+const forgetCustomPrograms =
+  (askedUnder: number) =>
+  async <T>(value: T): Promise<T> => {
+    customProgramWrites += 1;
+    await removeCacheDocuments(
+      askedUnder,
+      CACHE_COLLECTIONS.customRunPrograms,
+      [SINGLE_DOCUMENT_KEY]
+    );
+    return value;
+  };
 
 /** Starts the program, switches it on or off, or moves within it. */
 export const saveRunProgram = (
@@ -81,7 +101,7 @@ export const saveRunProgram = (
     operation: 'save run program',
     method: 'PUT',
     body,
-  }).then(rememberProgram);
+  }).then(rememberProgram(accountGeneration()));
 
 /** Marks workout `index` done; the server only moves on if it was due. */
 export const markRunProgramWorkoutDone = (
@@ -93,7 +113,7 @@ export const markRunProgramWorkoutDone = (
     operation: 'complete run program workout',
     method: 'POST',
     body,
-  }).then(rememberProgram);
+  }).then(rememberProgram(accountGeneration()));
 
 /** Records how hard a finished workout felt (1 to 10). */
 export const rateRunProgramWorkout = (
@@ -105,7 +125,7 @@ export const rateRunProgramWorkout = (
     operation: 'rate run program workout',
     method: 'POST',
     body,
-  }).then(rememberProgram);
+  }).then(rememberProgram(accountGeneration()));
 
 /** Eases or lengthens the running in the next few workouts. */
 export const adjustRunProgramRunning = (
@@ -117,7 +137,7 @@ export const adjustRunProgramRunning = (
     operation: 'adjust run program',
     method: 'POST',
     body,
-  }).then(rememberProgram);
+  }).then(rememberProgram(accountGeneration()));
 /** Previews (or, with `confirmed`, applies) rebuilding the rest of the plan to finish on the goal day. */
 export const realignRunProgram = (
   body: RealignRunProgramBody
@@ -140,13 +160,20 @@ export const fetchCustomRunProgramsFromServer =
     });
 
 export const fetchCustomRunPrograms =
-  (): Promise<ListCustomRunProgramsResponse> =>
-    withOfflineFallback<ListCustomRunProgramsResponse>({
+  (): Promise<ListCustomRunProgramsResponse> => {
+    const seen = customProgramWrites;
+    return withOfflineFallback<ListCustomRunProgramsResponse>({
       fetch: fetchCustomRunProgramsFromServer,
+      // Not after a change meanwhile: this answer is the older list.
       store: (db, serverConfigId, value) =>
-        putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.customRunPrograms, [
-          { key: SINGLE_DOCUMENT_KEY, payload: value },
-        ]),
+        customProgramWrites !== seen
+          ? Promise.resolve()
+          : putCacheRows(
+              db,
+              serverConfigId,
+              CACHE_COLLECTIONS.customRunPrograms,
+              [{ key: SINGLE_DOCUMENT_KEY, payload: value }]
+            ),
       read: async (db, serverConfigId) => {
         const row = await getCacheRow(
           db,
@@ -157,6 +184,7 @@ export const fetchCustomRunPrograms =
         return row ? (row.payload as ListCustomRunProgramsResponse) : null;
       },
     });
+  };
 
 export const createCustomRunProgram = (
   body: CustomRunProgramInput
@@ -167,7 +195,7 @@ export const createCustomRunProgram = (
     operation: 'create custom run program',
     method: 'POST',
     body,
-  }).then(forgetCustomPrograms);
+  }).then(forgetCustomPrograms(accountGeneration()));
 
 export const updateCustomRunProgram = (
   id: string,
@@ -179,7 +207,7 @@ export const updateCustomRunProgram = (
     operation: 'update custom run program',
     method: 'PUT',
     body,
-  }).then(forgetCustomPrograms);
+  }).then(forgetCustomPrograms(accountGeneration()));
 
 export const deleteCustomRunProgram = (id: string): Promise<void> =>
   apiFetch<void>({
@@ -187,4 +215,4 @@ export const deleteCustomRunProgram = (id: string): Promise<void> =>
     serviceName: SERVICE,
     operation: 'delete custom run program',
     method: 'DELETE',
-  }).then(forgetCustomPrograms);
+  }).then(forgetCustomPrograms(accountGeneration()));
