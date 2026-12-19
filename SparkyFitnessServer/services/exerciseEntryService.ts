@@ -942,7 +942,9 @@ async function setExerciseEntryDistance(
         `UPDATE exercise_entry_laps SET
            distance_meters = ROUND(distance_meters * $2::numeric, 2),
            avg_speed_mps = CASE WHEN duration_seconds > 0
-             THEN ROUND(distance_meters * $2::numeric / duration_seconds, 2) END
+             THEN ROUND(distance_meters * $2::numeric / duration_seconds, 2) END,
+           max_speed_mps = ROUND(max_speed_mps * $2::numeric, 2),
+           avg_moving_speed_mps = ROUND(avg_moving_speed_mps * $2::numeric, 2)
          WHERE exercise_entry_id = $1 AND distance_meters IS NOT NULL`,
         [exerciseEntryId, body.distance_km / previousKm]
       );
