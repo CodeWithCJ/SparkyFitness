@@ -86,6 +86,25 @@ export async function resolveRecordingExercise(
   });
 }
 
+/**
+ * Calories per hour the server will apply to a recording of `activity`: a
+ * saved entry with no calories of its own is worth the logged exercise's
+ * `calories_per_hour` times its minutes for a cardio exercise with a rate.
+ * Older servers do not trim the category before applying that rate, so omit
+ * the estimate for padded categories as well as non-cardio exercises.
+ * With no exercise yet, the one created at save carries the fallback rate.
+ */
+export async function recordingCaloriesPerHour(
+  activity: DiaryActivity
+): Promise<number | null> {
+  const exercise = await findRecordingExercise(activity);
+  if (!exercise) return FALLBACK_CALORIES_PER_HOUR[activity];
+  const cardio = exercise.category?.toLowerCase() === 'cardio';
+  return cardio && exercise.calories_per_hour > 0
+    ? exercise.calories_per_hour
+    : null;
+}
+
 const pad = (value: number) => String(value).padStart(2, '0');
 
 /**
