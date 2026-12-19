@@ -6,6 +6,19 @@
 -- Two synced entries have no such difference, so the link stores it:
 -- 'primary' is the side `sparkyfitness`, `average` and `custom` count,
 -- 'secondary' the side `synced` counts. Cleared with the link.
+--
+-- Operators, rolling upgrades: the constraint below needs the role cleared
+-- whenever calorie_link_id is. Servers from before this change clear the link
+-- id on unlink and delete without clearing the role, so on a row that holds a
+-- role (only a link between two synced workouts made by the new server) the
+-- old server's unlink, delete or provider cleanup fails until the old
+-- replicas are gone. Finish the rollout (do not run old and new servers side
+-- by side for long) and do not roll back to an older server once such a link
+-- has been saved without first clearing it:
+--   UPDATE public.exercise_entries
+--      SET calorie_link_role = NULL, calorie_link_id = NULL,
+--          calorie_link_resolution = NULL, calories_applied = NULL
+--    WHERE calorie_link_role IS NOT NULL;
 ALTER TABLE public.exercise_entries ADD COLUMN IF NOT EXISTS calorie_link_role text;
 ALTER TABLE public.exercise_entries DROP CONSTRAINT IF EXISTS chk_exercise_entries_calorie_link_role;
 ALTER TABLE public.exercise_entries
