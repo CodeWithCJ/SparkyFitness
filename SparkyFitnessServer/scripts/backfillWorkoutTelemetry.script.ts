@@ -141,7 +141,7 @@ async function run() {
         const { laps, points: gpsPoints } = calibrateIndoorTelemetry(
           extractGarminLaps(activityData),
           extractGarminGpsPoints(activityData),
-          row.distance != null && entryKm > 0 ? entryKm * 1000 : null
+          Number.isFinite(entryKm) && entryKm > 0 ? entryKm * 1000 : null
         );
         const hrZones = extractGarminHrZones(activityData);
 
