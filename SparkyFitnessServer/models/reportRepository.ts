@@ -1019,11 +1019,13 @@ function mergeLinkedWatchSessions(
         s.calorieLinkRole === 'secondary' && s.calorieLinkId !== null
           ? primaryByKey.get(`${s.calorieLinkId}|${s.day}`)
           : undefined;
+      const usableHeartRate = (x: LinkableLoadSession) =>
+        (x.zoneSeconds !== null && x.zoneSeconds.length > 0) ||
+        (x.avgHeartRate !== null && x.avgHeartRate > 0);
       if (
         primary === undefined ||
-        s.zoneSeconds !== null ||
-        s.avgHeartRate !== null ||
-        (primary.zoneSeconds === null && primary.avgHeartRate === null)
+        usableHeartRate(s) ||
+        !usableHeartRate(primary)
       ) {
         return s;
       }
@@ -1790,14 +1792,32 @@ function dropLinkedLoggedRuns(
       detailData: c.detailData,
       exerciseSourceId: c.exerciseSourceId,
     }).sport;
-  // The link says both rows of a role-based pair are one workout, so the
-  // sport does not split them; a logged-plus-synced link keeps the split.
+  // Sport does not split a link between two synced workouts: both rows are
+  // one workout, so one candidate stays, preferring the one read as running
+  // (the consumers keep only runs), then the synced side. It takes the other
+  // row's VO2 exclusion and, when it has none, its heart rate.
+  const roleGroups = new Map<string, LinkedRunCandidate[]>();
+  for (const c of candidates) {
+    if (c.roleBased && c.linkKey !== null) {
+      roleGroups.set(c.linkKey, [...(roleGroups.get(c.linkKey) ?? []), c]);
+    }
+  }
+  const roleDropped = new Set<LinkedRunCandidate>();
+  const roleKeeper = new Map<LinkedRunCandidate, LinkedRunCandidate[]>();
+  for (const rows of roleGroups.values()) {
+    if (rows.length < 2) continue;
+    const isRun = (c: LinkedRunCandidate) => sportOf(c) === 'running';
+    const keeper = [...rows].sort(
+      (a, b) =>
+        Number(isRun(b)) - Number(isRun(a)) ||
+        Number(a.logged) - Number(b.logged)
+    )[0]!;
+    const others = rows.filter((c) => c !== keeper);
+    for (const c of others) roleDropped.add(c);
+    roleKeeper.set(keeper, others);
+  }
   const groupOf = (c: LinkedRunCandidate) =>
-    c.linkKey === null
-      ? null
-      : c.roleBased
-        ? c.linkKey
-        : `${c.linkKey}|${sportOf(c)}`;
+    c.linkKey === null || c.roleBased ? null : `${c.linkKey}|${sportOf(c)}`;
   const syncedGroups = new Set<string>();
   const loggedByGroup = new Map<string, LinkedRunCandidate[]>();
   for (const c of candidates) {
@@ -1817,6 +1837,19 @@ function dropLinkedLoggedRuns(
       roleBased: _roleBased,
       ...row
     } = candidate;
+    if (roleDropped.has(candidate)) continue;
+    const roleOthers = roleKeeper.get(candidate);
+    if (roleOthers !== undefined) {
+      out.push({
+        ...row,
+        excludeFromVo2:
+          row.excludeFromVo2 || roleOthers.some((p) => p.excludeFromVo2),
+        avgHeartRate: hasHeartRate(row)
+          ? row.avgHeartRate
+          : (roleOthers.find(hasHeartRate)?.avgHeartRate ?? row.avgHeartRate),
+      });
+      continue;
+    }
     const group = groupOf(candidate);
     if (group !== null && logged && syncedGroups.has(group)) continue;
     const partners =
