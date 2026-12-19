@@ -318,7 +318,6 @@ Our PR validation workflow automatically checks your submission:
 
 **What it validates:**
 - ✅ Integrity & License checkbox (MANDATORY for all PRs)
-- ✅ Alignment checkbox (MANDATORY for new features)
 - ✅ Mobile "Tested on device or emulator" checkbox (MANDATORY for Mobile changes)
 - ✅ Validation proof (web, mobile, server, shared): a screenshot or recording is attached, or "No user-visible change" has a reason
 - ✅ AI assistance: pick exactly one option (helps maintainers choose review depth)
