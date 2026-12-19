@@ -24,7 +24,6 @@ import {
   extractGarminHrZones,
   extractGarminTelemetryFields,
   findGroupForTimestamp,
-  isValidCoordinate,
   ExtractedLap,
   ExtractedGpsPoint,
   UnknownRecord,

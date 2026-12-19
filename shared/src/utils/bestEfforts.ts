@@ -261,7 +261,10 @@ export function bestEffortsFromSamples(
   return efforts;
 }
 
-const hasFix = (p: { lat?: number; lon?: number }): p is { lat: number; lon: number } =>
+const hasFix = (p: {
+  lat?: number;
+  lon?: number;
+}): p is { lat: number; lon: number } =>
   typeof p.lat === 'number' &&
   typeof p.lon === 'number' &&
   Number.isFinite(p.lat) &&
