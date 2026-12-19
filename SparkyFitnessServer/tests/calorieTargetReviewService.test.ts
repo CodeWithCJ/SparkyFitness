@@ -65,6 +65,7 @@ describe('getCalorieTargetReview', () => {
       -0.5
     );
     expect(review.status).toBe('learning');
+    expect(review.options).toEqual([]);
     expect(review.observedKgPerWeek).toBe(-0.49);
   });
 

@@ -62,7 +62,7 @@ async function getCalorieTargetReview(
     observedSpan > 0
       ? observedSpan
       : (tdee.daysInWindow ?? ADAPTIVE_TDEE_ESTIMATE_WINDOW_DAYS);
-  return reviewCalorieTarget({
+  const review = reviewCalorieTarget({
     maintenanceKcal: tdee.tdee,
     // Sparse/stale evidence and an unfinished learning window cannot reliably
     // judge a target. Ordinary filtering and weekly logging are not failures.
@@ -86,6 +86,8 @@ async function getCalorieTargetReview(
     // the review does not warn about a level the engine would never apply.
     floorKcal: safetyFloor.enforcedKcal,
   });
+  // Without the floor no pace option can be shown as clear of it.
+  return floorUnknown ? { ...review, options: [] } : review;
 }
 
 export { getCalorieTargetReview };
