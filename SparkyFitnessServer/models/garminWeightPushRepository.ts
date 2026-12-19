@@ -6,7 +6,6 @@ export interface WeighIn {
   body_fat_percentage: number | null;
   /** What was last sent for the day, when something was. */
   previous_weight_kg?: number | null;
-  previous_body_fat_percentage?: number | null;
 }
 
 export async function getPushSetting(userId: string): Promise<boolean> {
@@ -61,8 +60,7 @@ export async function getWeighInsToPush(
       `SELECT to_char(m.entry_date, 'YYYY-MM-DD') AS entry_date,
               m.weight::float8 AS weight_kg,
               m.body_fat_percentage::float8 AS body_fat_percentage,
-              p.weight_kg::float8 AS previous_weight_kg,
-              p.body_fat_percentage::float8 AS previous_body_fat_percentage
+              p.weight_kg::float8 AS previous_weight_kg
        FROM check_in_measurements m
        LEFT JOIN garmin_weight_pushes p
          ON p.user_id = m.user_id AND p.entry_date = m.entry_date

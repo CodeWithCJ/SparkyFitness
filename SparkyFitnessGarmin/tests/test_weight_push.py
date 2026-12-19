@@ -100,10 +100,24 @@ class WeightPushTests(unittest.TestCase):
                 "weight_kg": 80.0,
                 "body_fat_percentage": 18.02,
                 "previous_weight_kg": 80.0,
-                "previous_body_fat_percentage": 18.0,
             },
         )
         self.assertEqual(result, "sent")
+
+    def test_skips_a_body_fat_that_float_math_would_miss(self):
+        # int(18.4 * 100) is 1839 but round(18.4 * 100) is 1840: Garmin holds
+        # either the truncated echo (18.39) or its own reading (18.4).
+        for held in (18.39, 18.4):
+            garmin = MagicMock()
+            garmin.get_daily_weigh_ins.return_value = {
+                "dateWeightList": [{"weight": 80000, "bodyFat": held}]
+            }
+            result = push_weigh_in(
+                garmin,
+                {"date": "2026-12-01", "weight_kg": 80.0, "body_fat_percentage": 18.4},
+            )
+            self.assertEqual(result, "already_on_garmin")
+            garmin.add_body_composition.assert_not_called()
 
     def test_skips_an_edit_garmin_already_holds(self):
         garmin = garmin_with([80100])
