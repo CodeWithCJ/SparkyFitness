@@ -135,6 +135,8 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
         iron: variant.iron,
         glycemic_index: variant.glycemic_index,
         custom_nutrients: { zinc: '1.3mg' },
+        allergens: null,
+        traces: null,
       },
       // Defaults to syncing photos, matching the route default.
       true
