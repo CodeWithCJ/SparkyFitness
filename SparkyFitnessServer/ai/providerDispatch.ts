@@ -771,6 +771,9 @@ function buildOpenAiFamilyRequest(ctx: BuildContext): BuiltRequest {
         'HTTP-Referer': 'https://sparky-fitness.com',
         'X-Title': 'Sparky Fitness',
       }),
+      ...(ctx.provider.service_type === 'perplexity' && {
+        'X-Pplx-Integration': 'sparky-fitness',
+      }),
       // Local/self-hosted types may have no key; send the chat path's `no-key`
       // sentinel so a keyless server sees the same header from both paths.
       Authorization: `Bearer ${ctx.provider.api_key || 'no-key'}`,
