@@ -214,7 +214,7 @@ export function buildGoalWeightPlan(
       // is worked out from that same pace.
       const limited = Math.max(fastest, -MAX_GOAL_MODE_WEEKLY_CHANGE_KG);
       fastestKgPerWeek = round2(limited);
-      earliestDate = reachDate(today, remainingKg, limited);
+      earliestDate = reachDate(today, remainingKg, fastestKgPerWeek);
     }
   }
 

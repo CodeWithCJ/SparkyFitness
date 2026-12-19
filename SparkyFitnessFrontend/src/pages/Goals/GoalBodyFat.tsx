@@ -35,13 +35,16 @@ export const GoalBodyFat = () => {
 
   const handleSave = async () => {
     if (!isValid) return;
+    const submitted = value;
     await saveTargetBodyFat(roundBodyFatPercent(parsed));
-    setDraft(null);
+    // Keep anything typed while the save was pending.
+    setDraft((current) => (current === submitted ? null : current));
   };
 
   const handleClear = async () => {
+    const submitted = draft;
     await saveTargetBodyFat(null);
-    setDraft(null);
+    setDraft((current) => (current === submitted ? null : current));
   };
 
   return (
