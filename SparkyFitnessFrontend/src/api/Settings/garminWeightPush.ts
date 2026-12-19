@@ -15,9 +15,14 @@ export const setGarminWeightPush = async (
   apiCall('/integrations/garmin/weight-push', {
     method: 'PUT',
     body: { enabled },
+    suppressErrorToast: true,
   });
 
 export const runGarminWeightPush = async (): Promise<{
   sent: number;
   alreadyOnGarmin: number;
-}> => apiCall('/integrations/garmin/weight-push/run', { method: 'POST' });
+}> =>
+  apiCall('/integrations/garmin/weight-push/run', {
+    method: 'POST',
+    suppressErrorToast: true,
+  });

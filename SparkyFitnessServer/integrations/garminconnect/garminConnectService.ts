@@ -1061,11 +1061,16 @@ async function pushWeighIns(
     const response = await postWithRetry<{
       results?: WeighInResult[];
       new_tokens?: GarminTokenPayload;
-    }>(`${GARMIN_MICROSERVICE_URL}/data/push_weight`, {
-      user_id: userId,
-      tokens,
-      entries,
-    });
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/data/push_weight`,
+      {
+        user_id: userId,
+        tokens,
+        entries,
+      },
+      // A write is never retried: the first attempt may still be running.
+      0
+    );
     if (response.data.new_tokens) {
       // Garmin has accepted the weigh-ins by now; a failure to keep refreshed
       // tokens must not turn into a failed send.

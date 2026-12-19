@@ -8,7 +8,7 @@ Garmin Connect is a source of data for SparkyFitness, and it can also receive yo
 
 1. Open **Settings** > **Developer & Integrations** > **Food & Exercise Data Providers** and find your Garmin Connect account.
 2. Switch on **Send my weight and body fat to Garmin Connect**.
-3. Optionally press **Send now** to send the last three days straight away.
+3. Optionally press **Send now** to send the last three days straight away. Send now is something only you can do, and it is shown only while the setting is on.
 
 ## What is sent
 
