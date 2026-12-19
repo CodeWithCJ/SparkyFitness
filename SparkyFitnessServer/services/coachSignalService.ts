@@ -175,6 +175,8 @@ interface SleepHistoryNight {
 /** Shortest record that counts as a night rather than a nap. */
 const MIN_MAIN_SLEEP_HOURS = 3;
 
+const isNight = (hours: number) => hours >= MIN_MAIN_SLEEP_HOURS;
+
 /** Hours asleep per night, newest first, from the night that ended today
  * back: one value per wake-up day (its main sleep, never a nap), and none at
  * all when last night is not recorded yet, so an older night is never read
@@ -208,9 +210,7 @@ export function nightlySleepHours(
       const main = mainSleepEntry(byDay.get(day) ?? []);
       return Number(main?.timeAsleepHours ?? main?.sleepDurationHours);
     })
-    .filter(
-      (value) => Number.isFinite(value) && value >= MIN_MAIN_SLEEP_HOURS
-    );
+    .filter(isNight);
 }
 
 async function sleepAndLoad(
