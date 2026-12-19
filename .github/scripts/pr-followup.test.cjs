@@ -109,6 +109,9 @@ function makeGithub(state = {}) {
       if (method === github.rest.pulls.listFiles) {
         return state.files ? state.files[params.pull_number] || state.files : [];
       }
+      if (method === github.rest.issues.listEventsForTimeline) {
+        return (state.timeline && state.timeline[params.issue_number]) || [];
+      }
       throw new Error(`Unexpected paginate call for ${method.name}`);
     },
     rest: {
@@ -127,6 +130,7 @@ function makeGithub(state = {}) {
       },
       issues: {
         listComments: commentsList,
+        listEventsForTimeline: async () => ({}),
         createComment: async (params) => {
           if (state.commentError) throw state.commentError;
           calls.comments.push(params);
@@ -327,6 +331,67 @@ test('editing a human comment or review comment counts as activity, bot edits do
   assert.equal(editedReviewComment, NOW - 1.5 * HOUR);
 });
 
+test('human PR edits count as activity for the full draft window, bot edits do not', async () => {
+  const last = followup.computeLastActivityMs({
+    createdAt: ago(30),
+    commitDate: ago(26),
+    timelineEvents: [
+      {
+        event: 'edited',
+        actor: { login: 'contributor', type: 'User' },
+        created_at: ago(2),
+      },
+      {
+        event: 'labeled',
+        actor: { login: 'github-actions[bot]', type: 'Bot' },
+        created_at: ago(0.1),
+      },
+      {
+        event: 'commented',
+        actor: { login: 'github-actions[bot]', type: 'Bot' },
+        created_at: ago(0.1),
+      },
+    ],
+  });
+  assert.equal(last, NOW - 2 * HOUR);
+
+  const pr = makePr({ updated_at: ago(26) });
+  const validation = validationComment(
+    ['**[MANDATORY]** Check the box.'],
+    { updated_at: ago(25), created_at: ago(30) },
+  );
+  const state = (timeline) => ({
+    pulls: [pr],
+    comments: { 42: [validation] },
+    commitDates: { abc123: ago(26) },
+    timeline: { 42: timeline },
+  });
+  const humanEdit = await run(
+    state([
+      {
+        event: 'edited',
+        actor: { login: 'contributor', type: 'User' },
+        created_at: ago(2),
+      },
+    ]),
+  );
+  assert.equal(humanEdit.calls.drafts.length, 0);
+  assert.deepEqual(humanEdit.results.drafted, []);
+  assert.equal(humanEdit.calls.comments.length, 1);
+
+  const botEdit = await run(
+    state([
+      {
+        event: 'edited',
+        actor: { login: 'github-actions[bot]', type: 'Bot' },
+        created_at: ago(2),
+      },
+    ]),
+  );
+  assert.equal(botEdit.calls.drafts.length, 1);
+  assert.deepEqual(botEdit.results.drafted, ['#42']);
+});
+
 test('run names and required actions cannot inject markdown or mentions into bot comments', async () => {
   const pr = makePr();
   const validation = validationComment([
@@ -374,7 +439,7 @@ test('required actions keep file names inert inside code spans', async () => {
       '`SparkyFitnessFrontend/public/locales/fr/ www\u200b.example.org/verify &\u200b#64;user .json`',
     ),
   );
-  assert.ok(!body.includes('www.example.org'));
+  assert.doesNotMatch(body, /www\.example\.org/);
   assert.ok(!body.includes('&#64;user'));
 });
 
@@ -686,7 +751,7 @@ test('PR Readiness is green for a clean PR and is not rewritten when unchanged',
   assert.equal(result.calls.statuses.length, 1);
   const status = result.calls.statuses[0];
   assert.equal(status.sha, 'abc123');
-  assert.equal(status.context, 'PR Readiness');
+  assert.equal(status.context, 'PR Readiness #42');
   assert.equal(status.state, 'success');
   assert.equal(status.description, 'Ready for review');
   assert.equal(status.target_url, pr.html_url);
@@ -696,11 +761,33 @@ test('PR Readiness is green for a clean PR and is not rewritten when unchanged',
     pulls: [pr],
     comments: { 42: [validationComment([])] },
     currentStatuses: [
-      { context: 'PR Readiness', state: 'success', description: 'Ready for review' },
+      {
+        context: 'PR Readiness #42',
+        state: 'success',
+        description: 'Ready for review',
+      },
     ],
   });
   assert.equal(unchanged.calls.statuses.length, 0);
   assert.deepEqual(unchanged.results.readiness, []);
+});
+
+test('PR Readiness contexts are scoped per PR when two PRs share a head SHA', async () => {
+  const prA = makePr({ number: 42, head: { sha: 'same123' } });
+  const prB = makePr({
+    number: 43,
+    head: { sha: 'same123' },
+    html_url: 'https://github.com/owner/repo/pull/43',
+  });
+  const result = await run({
+    pulls: [prA, prB],
+    comments: { 42: [validationComment([])], 43: [validationComment([])] },
+    files: [{ filename: 'README.md' }],
+  });
+  assert.deepEqual(
+    result.calls.statuses.map((status) => status.context).sort(),
+    ['PR Readiness #42', 'PR Readiness #43'],
+  );
 });
 
 test('PR Readiness is red for validation errors, failed CI and unresolved threads', async () => {
@@ -752,7 +839,7 @@ test('PR Readiness clears to green after threads resolve and CI passes', async (
     threads: [thread({ isResolved: true })],
     currentStatuses: [
       {
-        context: 'PR Readiness',
+        context: 'PR Readiness #42',
         state: 'failure',
         description: 'Not ready: 1 unresolved thread',
       },

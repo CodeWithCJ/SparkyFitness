@@ -8,10 +8,11 @@
 // After 1 hour without activity it posts one reminder tagging the author. After
 // 24 hours without activity it converts the PR to draft and posts one comment
 // explaining how to resubmit. Draft PRs are skipped so a draft is never processed
-// twice. Activity is the latest head commit, human comment, human review or PR
-// Checks comment update; bot comments do not count as activity.
+// twice. Activity is the latest head commit, human comment, human review, human
+// PR edit (title, body, labels) or PR Checks comment update; bot comments and
+// bot edits do not count as activity.
 //
-// It also keeps a "PR Readiness" commit status on each scanned PR's head commit:
+// It also keeps a "PR Readiness #<number>" commit status on each scanned PR's head commit:
 // failure while blockers remain, pending while PR Checks or CI are still missing
 // or running, and success once ready. Every sweep recomputes it, so it clears
 // after a review thread is resolved or CI passes without a new commit.
@@ -29,6 +30,9 @@ const REMINDER_MARKER = '<!-- pr-hygiene-reminder';
 const DRAFT_MARKER = '<!-- pr-hygiene-draft';
 const SUCCESS_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 const READINESS_CONTEXT = 'PR Readiness';
+// The context includes the PR number so two PRs that share a head SHA do not
+// overwrite each other's status.
+const readinessContext = (prNumber) => `${READINESS_CONTEXT} #${prNumber}`;
 const READINESS_DESCRIPTION_MAX = 140;
 const PAGE_LIMIT = 20;
 const VALIDATION_SHA_RE = /<!--\s*pr-validation-sha\s+([0-9a-f]+)\s*-->/i;
@@ -45,6 +49,20 @@ const CI_TRIGGER_PATTERNS = [
   /^\.github\/workflows\/(?:ci-tests|docs-test|docs-deploy|home-assistant|pr-validation-tests|pr-validation|pr-commands|pr-followup|helm-tests|sync-translations)\.yml$/,
   /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/,
 ];
+// Human PR timeline events that count as activity. Bot actions (label adds,
+// checklist restores, the sweep's own comments) are filtered by actor.
+const ACTIVITY_EVENTS = new Set([
+  'edited',
+  'renamed',
+  'labeled',
+  'unlabeled',
+  'milestoned',
+  'demilestoned',
+  'base_ref_changed',
+  'head_ref_force_pushed',
+  'ready_for_review',
+  'convert_to_draft',
+]);
 
 const REVIEW_THREADS_QUERY = `
   query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
@@ -161,6 +179,7 @@ function computeLastActivityMs({
   reviewComments,
   workflowRuns,
   validationComment,
+  timelineEvents,
 }) {
   let last = Math.max(toTime(createdAt), toTime(commitDate));
   for (const comment of comments || []) {
@@ -184,6 +203,11 @@ function computeLastActivityMs({
       last,
       toTime(validationComment.updated_at || validationComment.created_at),
     );
+  }
+  for (const event of timelineEvents || []) {
+    if (!ACTIVITY_EVENTS.has(event.event)) continue;
+    if (isBotUser(event.actor || event.user)) continue;
+    last = Math.max(last, toTime(event.created_at), toTime(event.updated_at));
   }
   return last;
 }
@@ -446,6 +470,7 @@ async function collectPrState(github, owner, repo, pr) {
     commitResponse,
     workflowRuns,
     threads,
+    timelineEvents,
   ] = await Promise.all([
     github.paginate(github.rest.issues.listComments, {
       owner,
@@ -468,6 +493,12 @@ async function collectPrState(github, owner, repo, pr) {
     github.rest.repos.getCommit({ owner, repo, ref: pr.head.sha }),
     listWorkflowRuns(github, owner, repo, pr.head.sha),
     listReviewThreads(github, owner, repo, pr.number),
+    github.paginate(github.rest.issues.listEventsForTimeline, {
+      owner,
+      repo,
+      issue_number: pr.number,
+      per_page: 100,
+    }),
   ]);
 
   let ciNotStarted = false;
@@ -515,6 +546,7 @@ async function collectPrState(github, owner, repo, pr) {
     reviewComments,
     workflowRuns,
     validationComment,
+    timelineEvents,
   });
   return {
     comments,
@@ -546,13 +578,14 @@ async function syncReadinessStatus({
     );
     return;
   }
+  const context = readinessContext(pr.number);
   const { data } = await github.rest.repos.getCombinedStatusForRef({
     owner,
     repo,
     ref: sha,
   });
   const current = (data?.statuses || []).find(
-    (status) => status.context === READINESS_CONTEXT,
+    (status) => status.context === context,
   );
   if (
     current &&
@@ -565,7 +598,7 @@ async function syncReadinessStatus({
     owner,
     repo,
     sha,
-    context: READINESS_CONTEXT,
+    context,
     state: readiness.state,
     description: readiness.description,
     target_url: pr.html_url || `https://github.com/${owner}/${repo}/pull/${pr.number}`,

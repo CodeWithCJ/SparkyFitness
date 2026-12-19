@@ -487,7 +487,7 @@ jobs:
 
             message += '### 💬 Review conversations & bot commands\n\n';
             message += 'GitHub blocks merge until all review conversations are resolved. The merge box shows the live state.\n\n';
-            message += 'The `PR Readiness` status shows when this PR is ready for maintainer review. It is red while PR Checks has required actions, CI failed or a review conversation waits for a reply, and yellow while CI is still running.\n\n';
+            message += 'The `PR Readiness #<number>` status shows when this PR is ready for maintainer review. It is red while PR Checks has required actions, CI failed or a review conversation waits for a reply, and yellow while CI is still running.\n\n';
             message += 'Maintainers: comment `/bot` to resume CodeRabbit and request an incremental review (and restart Strix), or `/bot-full` for a full CodeRabbit review and a Strix restart.\n\n';
             message += 'If required actions remain and the PR has no activity, `pr-followup.yml` reminds the author after 1 hour and converts the PR to draft after 24 hours.\n\n';
 

@@ -48,7 +48,7 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 - Updates the same comment on subsequent PR events (no spam)
 - Its required actions are read by `pr-followup.yml`, which reminds the author after 1 hour of inactivity and converts the PR to draft after 24 hours
 
-Policy rules are always loaded from the PR base, never the PR head. Conversation resolution is enforced by the `main` ruleset (`required_review_thread_resolution`), so this workflow does not fail on open threads and does not run when a thread is resolved. Maintainers can use the `PR Readiness` commit status (maintained by `pr-followup.yml`) to see when open threads, CI and PR Checks are clear.
+Policy rules are always loaded from the PR base, never the PR head. Conversation resolution is enforced by the `main` ruleset (`required_review_thread_resolution`), so this workflow does not fail on open threads and does not run when a thread is resolved. Maintainers can use the `PR Readiness #<number>` commit status (maintained by `pr-followup.yml`) to see when open threads, CI and PR Checks are clear.
 
 **Change Detection Logic**:
 
@@ -326,7 +326,7 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 #### `pr-followup.yml`
 
-**Purpose**: Remind authors of ready external-contributor PRs that have open blockers, convert the PR to draft if it stays inactive, and keep a `PR Readiness` commit status on each tracked PR.
+**Purpose**: Remind authors of ready external-contributor PRs that have open blockers, convert the PR to draft if it stays inactive, and keep a `PR Readiness #<number>` commit status on each tracked PR.
 
 **Triggers**: Every 15 minutes, and manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs.
 
@@ -339,12 +339,12 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 **What it does**:
 
 - Scans open, non-draft PRs. Skips bots, automation branches, and PRs from the owner, members, or collaborators.
-- Maintains a `PR Readiness` commit status on the head commit of every scanned PR. Drafts are skipped on later sweeps, so a PR converted to draft keeps the status from that sweep until it is marked ready for review again. Bot, maintainer and exempt PRs get no status.
+- Maintains a `PR Readiness #<number>` commit status on the head commit of every scanned PR. The PR number in the context keeps the status of two PRs that share a head SHA apart. Drafts are skipped on later sweeps, so a PR converted to draft keeps the status from that sweep until it is marked ready for review again. Bot, maintainer and exempt PRs get no status.
   - **failure** when PR Checks has required actions, a CI run on the head ended without success, or an unresolved review thread waits for the author (the last comment is from a bot or reviewer).
   - **pending** when PR Checks has not commented on this head commit, expected CI has not started, or a CI run on the head is still running or waiting for approval.
   - **success** (`Ready for review`) when none of those apply.
   - The status is written only when its state or description changes. Every sweep recomputes it, so resolving a thread or a passing CI run turns it green after the next sweep. It is informational and not a required check; the `main` ruleset still blocks merge on unresolved threads.
-- Measures inactivity from the latest head commit, human issue comment, human review, human review comment, PR Checks comment update, or PR workflow run update. Bot issue and review comments do not count.
+- Measures inactivity from the latest head commit, human issue comment, human review, human review comment, human PR timeline edit (title, body, labels), PR Checks comment update, or PR workflow run update. Bot issue comments, bot reviews and bot edits do not count.
 - After **1 hour** of inactivity: posts one reminder that tags the author and lists every blocker. One reminder is kept per head commit and PR Checks state, so later runs do not repeat it while the state is unchanged. The reminder says maintainers may wait to review the PR until the items are fixed.
 - After **24 hours** of inactivity: before converting, it re-reads the PR and all blockers and skips the run if the head changed, the PR was updated in the last hour, the PR is no longer open or ready, or any blocker cleared. Otherwise it converts the PR to **draft** (`convertPullRequestToDraft`) and tags the author. The comment lists the blockers and says to fix them, then click **Ready for review** to resubmit.
 - Draft PRs are skipped, so each resubmission starts a fresh cycle. `ci-tests.yml` also skips drafts, so CI runs again when the author clicks **Ready for review**. Existing draft closure after 7 days without commits still applies.

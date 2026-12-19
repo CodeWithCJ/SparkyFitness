@@ -47,7 +47,7 @@ Your PR will be automatically checked by our GitHub Actions workflow:
 - **Review conversations**: The `main` ruleset blocks merge until all review conversations are resolved. Maintainers can comment `/bot` or `/bot-full` on a PR to ask CodeRabbit and Strix for a fresh review.
 - **Validation Comments**: You'll receive an automated comment on your PR with validation results and specific guidance on what needs to be fixed.
 - **Inactive PRs**: If required checklist items, failing CI, or open review conversations remain and the PR has no activity for 1 hour, a reminder tags you. If they remain after 24 hours of inactivity, the PR is converted to draft and you are tagged. Fix the items, then click **Ready for review** to resubmit.
-- **PR Readiness**: The `PR Readiness` status shows when PR Checks, CI and review conversations are clear. It is informational, not a required check. Draft PRs are skipped; a PR converted to draft keeps its last status until it is marked ready again.
+- **PR Readiness**: The `PR Readiness #<number>` status shows when PR Checks, CI and review conversations are clear. It is informational, not a required check. Draft PRs are skipped; a PR converted to draft keeps its last status until it is marked ready again.
 
 **Important**: Do not remove checkboxes from the PR template. The validation workflow checks for their presence and will fail if required checkboxes are missing or unchecked.
 

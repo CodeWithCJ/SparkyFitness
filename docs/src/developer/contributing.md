@@ -305,7 +305,7 @@ Any additional information or context about the changes.
    - Posts validation results as a comment on your PR
    - Review conversations are enforced by the repository ruleset; the workflow does not run when a review is added or a thread is resolved
    - **Important**: Do not remove checkboxes from the PR template - the validation will fail
-2. **Inactive PR follow-up**: If required checklist items, failing CI, or open review conversations remain and the PR has no activity for 1 hour, a reminder tags you. After 24 hours of inactivity the PR is converted to draft. Fix the items, then click **Ready for review** to resubmit. The `PR Readiness` status shows when PR Checks, CI and review conversations are clear; draft PRs are skipped, and a PR converted to draft keeps its last status until it is marked ready again.
+2. **Inactive PR follow-up**: If required checklist items, failing CI, or open review conversations remain and the PR has no activity for 1 hour, a reminder tags you. After 24 hours of inactivity the PR is converted to draft. Fix the items, then click **Ready for review** to resubmit. The `PR Readiness #<number>` status shows when PR Checks, CI and review conversations are clear; draft PRs are skipped, and a PR converted to draft keeps its last status until it is marked ready again.
 3. **Automated Tests**: CI tests run for changed components (Frontend, Backend, Mobile)
 4. **Code Review**: Address feedback from reviewers promptly
 5. **Testing**: Reviewers will test your changes
