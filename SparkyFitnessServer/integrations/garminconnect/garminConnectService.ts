@@ -801,6 +801,31 @@ async function fetchHeartRateZones(userId: string): Promise<unknown[]> {
   }
 }
 
+/** The gear (shoes, bikes, ...) on the person's Garmin account. */
+async function fetchGarminGear(userId: string): Promise<unknown[]> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    const response = await postWithRetry<{
+      gear?: unknown[];
+      new_tokens?: GarminTokenPayload;
+    }>(`${GARMIN_MICROSERVICE_URL}/data/gear`, {
+      user_id: userId,
+      tokens,
+    });
+    if (response.data.new_tokens) {
+      await saveRefreshedGarminTokens(userId, tokens, response.data.new_tokens);
+    }
+    return response.data.gear ?? [];
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error fetching gear for user ${userId}:`, errorData);
+    throw garminServiceError(
+      `Failed to read gear from Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
 /**
  * One request to the microservice's root route. Never throws: any failure,
  * including a timeout, reads as unreachable.
@@ -1051,6 +1076,7 @@ export {
   syncGarminHealthAndWellness,
   fetchGarminActivitiesAndWorkouts,
   fetchGarminNutritionDiary,
+  fetchGarminGear,
   fetchHeartRateZones,
   pushRunWorkout,
   pushRunWeek,
@@ -1072,6 +1098,7 @@ export default {
   syncGarminHealthAndWellness,
   fetchGarminActivitiesAndWorkouts,
   fetchGarminNutritionDiary,
+  fetchGarminGear,
   fetchHeartRateZones,
   pushRunWorkout,
   pushRunWeek,

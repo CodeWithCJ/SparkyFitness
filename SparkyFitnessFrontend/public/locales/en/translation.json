@@ -11214,6 +11214,9 @@
     }
   },
   "shoes": {
+    "garminGear": "Garmin gear",
+    "garminGearHint": "Garmin runs that used this gear are linked to this pair.",
+    "garminGearNone": "Not linked",
     "title": "Shoes",
     "subtitle": "Keep track of the mileage on each pair of running shoes.",
     "shoe": "Shoe",

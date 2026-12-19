@@ -16,6 +16,17 @@ vi.mock('../models/shoeRepository.js', () => ({
   assignShoeToExerciseEntry: vi.fn(),
 }));
 
+const { mockGetProvider, mockListGear } = vi.hoisted(() => ({
+  mockGetProvider: vi.fn(),
+  mockListGear: vi.fn(),
+}));
+vi.mock('../models/externalProviderRepository.js', () => ({
+  default: { getExternalDataProviderByUserIdAndProviderName: mockGetProvider },
+}));
+vi.mock('../services/garminGearService.js', () => ({
+  listGarminGear: mockListGear,
+}));
+
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (
     req: express.Request,
@@ -188,5 +199,33 @@ describe('Shoe Routes (v2)', () => {
         .send({ shoe_id: SHOE_ID });
       expect(missing.statusCode).toBe(404);
     });
+  });
+
+  it('lists Garmin gear for a linked account', async () => {
+    mockGetProvider.mockResolvedValue({ id: 'p1' });
+    mockListGear.mockResolvedValue([
+      { uuid: 'a-1', name: 'Trainer', type: 'Shoes', retired: false },
+    ]);
+    const res = await request(app).get('/api/v2/shoes/garmin-gear');
+    expect(res.statusCode).toBe(200);
+    expect(res.body[0].uuid).toBe('a-1');
+    expect(mockListGear).toHaveBeenCalledWith('test-user-id');
+  });
+
+  it('answers 400 for Garmin gear when Garmin is not linked', async () => {
+    mockGetProvider.mockResolvedValue(null);
+    const res = await request(app).get('/api/v2/shoes/garmin-gear');
+    expect(res.statusCode).toBe(400);
+    expect(mockListGear).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the Garmin gear is already linked to another pair', async () => {
+    vi.mocked(shoeRepo.updateShoe).mockRejectedValue(
+      Object.assign(new Error('duplicate'), { code: '23505' })
+    );
+    const res = await request(app)
+      .put(`/api/v2/shoes/${SHOE_ID}`)
+      .send({ garmin_gear_uuid: 'abc' });
+    expect(res.statusCode).toBe(409);
   });
 });

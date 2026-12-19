@@ -9,10 +9,14 @@ import {
   assignShoeToEntry,
   createShoe,
   deleteShoe,
+  fetchGarminGear,
   fetchShoes,
   updateShoe,
 } from '@/api/Shoes/shoeService';
 import { shoeKeys } from '@/api/keys/shoes';
+import { garminKeys } from '@/api/keys/integrations';
+import { fetchGarminStatus } from '@/api/Settings/externalProviderService';
+import { useAuth } from '@/hooks/useAuth';
 import { exerciseEntryKeys } from '@/api/keys/exercises';
 
 export const useShoes = (status?: ShoeStatus) =>
@@ -90,5 +94,25 @@ export const useAssignShoeMutation = () => {
         'Failed to update the shoe for this run.'
       ),
     },
+  });
+};
+
+/**
+ * The gear on the person's Garmin account, only while a Garmin account is
+ * linked and `enabled` (the dialog is open). Undefined when it can't be read:
+ * the shoe form then simply has no Garmin picker.
+ */
+export const useGarminGear = (enabled: boolean) => {
+  const { user } = useAuth();
+  const { data: status } = useQuery({
+    queryKey: garminKeys.status,
+    queryFn: fetchGarminStatus,
+    enabled: !!user && enabled,
+  });
+  return useQuery({
+    queryKey: shoeKeys.garminGear(),
+    queryFn: fetchGarminGear,
+    enabled: enabled && Boolean(status?.isLinked),
+    retry: false,
   });
 };

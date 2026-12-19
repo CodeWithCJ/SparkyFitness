@@ -27,6 +27,15 @@ A shoe you change or remove on a run stays that way when the run syncs again. Ga
 
 A pair's mileage is its starting mileage plus the distance of every run linked to it. Changing or removing the link, editing the distance, or deleting the run updates the total.
 
+## Linking a pair to Garmin gear
+
+If you keep your shoes as gear in Garmin Connect, link the pair so Garmin runs land on it by themselves. On the web, open the pair in **Equipment**, pick the gear under **Garmin gear** and save (the picker appears when a Garmin account is linked and has gear).
+
+- A Garmin run that used that gear is linked to the pair when it syncs, ahead of your default pair, so a re-sync puts the shoe back too.
+- Garmin runs already in your diary that used the gear and have no shoe yet are linked when you save. A shoe you set on a run yourself is never replaced.
+- A piece of gear can belong to one pair only. Linking it to a second pair is refused.
+- Only the account owner can read the Garmin gear list; family members acting on your behalf don't see the picker.
+
 ## Wear and retirement
 
 Each card shows a progress bar, the number of runs and the date of the last run. Once the total reaches the **Retire at** distance the card shows a **Worn out** badge and asks whether to retire the pair, with a one-tap **Retire** button.

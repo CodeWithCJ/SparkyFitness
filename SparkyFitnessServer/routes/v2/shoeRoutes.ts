@@ -5,6 +5,9 @@ import {
   shoeStatusSchema,
   updateShoeBodySchema,
 } from '@workspace/shared';
+import externalProviderRepository from '../../models/externalProviderRepository.js';
+import { listGarminGear } from '../../services/garminGearService.js';
+import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
@@ -18,6 +21,17 @@ import {
 } from '../../models/shoeRepository.js';
 
 const router = express.Router();
+
+const PG_UNIQUE_VIOLATION = '23505';
+const GEAR_TAKEN_ERROR = 'That Garmin gear is already linked to another pair';
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: string }).code === PG_UNIQUE_VIOLATION
+  );
+}
 
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
@@ -139,6 +153,42 @@ router.put('/assignments/:exerciseEntryId', async (req, res, next) => {
 
 /**
  * @swagger
+ * /v2/shoes/garmin-gear:
+ *   get:
+ *     summary: List the gear on the linked Garmin account
+ *     tags: [Fitness & Workouts]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: Garmin gear (id, name, type, retired) to link a shoe to
+ *       400:
+ *         description: Garmin is not linked
+ *       403:
+ *         description: Only the account owner can read their Garmin gear
+ *       500:
+ *         description: Internal server error
+ */
+// GET /api/v2/shoes/garmin-gear
+// Registered before /:id so "garmin-gear" is never read as a shoe id.
+router.get('/garmin-gear', requireSelfActor, async (req, res, next) => {
+  try {
+    const provider =
+      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+        req.userId,
+        'garmin'
+      );
+    if (!provider) {
+      return res.status(400).json({ error: 'Garmin is not linked' });
+    }
+    res.json(await listGarminGear(req.userId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
  * /v2/shoes/{id}:
  *   get:
  *     summary: Get one running shoe
@@ -233,6 +283,9 @@ router.post('/', async (req, res, next) => {
     );
     res.status(201).json(created);
   } catch (error) {
+    if (isUniqueViolation(error)) {
+      return res.status(409).json({ error: GEAR_TAKEN_ERROR });
+    }
     next(error);
   }
 });
@@ -303,6 +356,9 @@ router.put('/:id', async (req, res, next) => {
     }
     res.json(updated);
   } catch (error) {
+    if (isUniqueViolation(error)) {
+      return res.status(409).json({ error: GEAR_TAKEN_ERROR });
+    }
     next(error);
   }
 });
