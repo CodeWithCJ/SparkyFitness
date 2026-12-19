@@ -771,7 +771,11 @@ export function calibrateIndoorTelemetry(
     return factor;
   };
   const pointFactor = factorFor(pointMax);
-  const lapFactor = factorFor(lapSum);
+  // A lap with no distance makes the sum a partial total, not a measurement.
+  const lapsComplete = laps.every(
+    (lap) => typeof lap.distance_meters === 'number'
+  );
+  const lapFactor = lapsComplete ? factorFor(lapSum) : null;
   if (pointFactor === null && lapFactor === null) return unchanged;
 
   const scaleBy = (factor: number | null) => {
@@ -782,14 +786,7 @@ export function calibrateIndoorTelemetry(
   };
   const scaleLap = scaleBy(lapFactor);
   // Without any point distance the laps' factor is the only measurement.
-  // An incomplete lap total (a lap with no distance) is not a measurement of
-  // the point stream.
-  const lapsComplete = laps.every(
-    (lap) => typeof lap.distance_meters === 'number'
-  );
-  const scalePoint = scaleBy(
-    pointFactor ?? (pointMax > 0 || !lapsComplete ? null : lapFactor)
-  );
+  const scalePoint = scaleBy(pointFactor ?? (pointMax > 0 ? null : lapFactor));
   return {
     factor: pointFactor ?? lapFactor ?? 1,
     laps: laps.map((lap) => ({

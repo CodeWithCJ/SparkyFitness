@@ -39,6 +39,7 @@ import {
   calibrateIndoorTelemetry,
   extractGarminHrZones,
   extractGarminTelemetryFields,
+  isValidCoordinate,
 } from '../services/garmin/garminTelemetryExtractors.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -138,11 +139,30 @@ async function run() {
         // distance to the entry's total; writing the raw values back would
         // undo that for a run synced after the fix.
         const entryKm = Number(row.distance);
-        const { laps, points: gpsPoints } = calibrateIndoorTelemetry(
+        const calibration = calibrateIndoorTelemetry(
           extractGarminLaps(activityData),
           extractGarminGpsPoints(activityData),
           Number.isFinite(entryKm) && entryKm > 0 ? entryKm * 1000 : null
         );
+        const { laps, points: gpsPoints } = calibration;
+        // Calibration only acts within the watch's own range. An indoor
+        // entry it leaves alone may carry a manual distance correction
+        // beyond that range, so the raw archive must not replace the laps
+        // and track already stored for it.
+        const indoor =
+          gpsPoints.length > 0 &&
+          !gpsPoints.some((p) => isValidCoordinate(p.latitude, p.longitude));
+        let keepStored = false;
+        if (indoor && calibration.factor === 1) {
+          const stored = await client.query(
+            `SELECT 1 FROM exercise_entry_gps_points WHERE exercise_entry_id = $1
+             UNION ALL
+             SELECT 1 FROM exercise_entry_laps WHERE exercise_entry_id = $1
+             LIMIT 1`,
+            [row.exercise_entry_id]
+          );
+          keepStored = stored.rows.length > 0;
+        }
         const hrZones = extractGarminHrZones(activityData);
 
         if (!dryRun) {
@@ -151,7 +171,7 @@ async function run() {
             row.user_id,
             telemetryFields
           );
-          if (laps.length > 0) {
+          if (laps.length > 0 && !keepStored) {
             const written =
               await workoutTelemetryRepo.bulkInsertExerciseEntryLaps(
                 row.user_id,
@@ -165,7 +185,7 @@ async function run() {
               );
             lapsWritten += written.length;
           }
-          if (gpsPoints.length > 0) {
+          if (gpsPoints.length > 0 && !keepStored) {
             const written =
               await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
                 row.user_id,

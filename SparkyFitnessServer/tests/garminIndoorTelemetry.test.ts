@@ -152,6 +152,16 @@ describe('calibrateIndoorTelemetry', () => {
     expect(result.factor).toBeCloseTo(4506 / 4625.4);
   });
 
+  it('does not scale laps from a total that is missing a lap distance', () => {
+    const partial = [
+      lapAt(1000, 2.5),
+      { ...lapAt(1000, 2.5), distance_meters: null },
+    ];
+    const result = calibrateIndoorTelemetry(partial, points, 4506);
+    expect(result.laps[0].distance_meters).toBe(1000);
+    expect(result.laps[0].avg_speed_mps).toBe(2.5);
+  });
+
   it('leaves laps alone when the activity has no readings at all', () => {
     const result = calibrateIndoorTelemetry(laps, [], 4506);
     expect(result.factor).toBe(1);
