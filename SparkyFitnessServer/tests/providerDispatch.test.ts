@@ -1234,6 +1234,53 @@ describe('dispatchAiRequest — extraction & success', () => {
   });
 });
 
+// Mistral reasoning models return `message.content` as chunks: `thinking`
+// chunks first, then the answer in `text` chunks.
+describe('dispatchAiRequest — OpenAI-family content chunks', () => {
+  const mistral = makeProvider({
+    service_type: 'mistral',
+    api_key: 'mistral-key',
+    model_name: 'mistral-large-latest',
+  });
+  const thinking = {
+    type: 'thinking',
+    thinking: [{ type: 'text', text: 'The user wants JSON.' }],
+  };
+
+  it('reads the answer from text chunks past thinking chunks', async () => {
+    mockFetch(
+      openAiBody([thinking, { type: 'text', text: JSON.stringify(SAMPLE) }])
+    );
+    const result = await dispatchAiRequest(baseRequest({ provider: mistral }));
+    expect(result).toMatchObject({ ok: true, json: SAMPLE });
+  });
+
+  it('joins several text chunks', async () => {
+    mockFetch(
+      openAiBody([
+        thinking,
+        { type: 'text', text: 'O' },
+        { type: 'text', text: 'K' },
+      ])
+    );
+    const result = await dispatchAiRequest(
+      baseRequest({
+        provider: mistral,
+        jsonSchema: undefined,
+        schemaName: undefined,
+      })
+    );
+    expect(result).toMatchObject({ ok: true, text: 'OK' });
+  });
+
+  it('maps chunks with no answer text → no_content', async () => {
+    mockFetch(openAiBody([thinking]));
+    const result = await dispatchAiRequest(baseRequest({ provider: mistral }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.category).toBe('no_content');
+  });
+});
+
 describe('dispatchAiRequest — anthropic JSON output extraction', () => {
   const anthropicReq = (body: unknown) => {
     mockFetch(body);
