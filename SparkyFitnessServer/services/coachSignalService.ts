@@ -187,6 +187,7 @@ export function nightlySleepHours(
   today: string,
   tz: string
 ): number[] {
+  const isUpToToday = (day: string) => day <= today;
   const byDay = new Map<string, SleepHistoryNight[]>();
   for (const night of history) {
     const wake = night.wake_time ? new Date(night.wake_time) : null;
@@ -197,7 +198,8 @@ export function nightlySleepHours(
     if (!day) continue;
     byDay.set(day, [...(byDay.get(day) ?? []), night]);
   }
-  const days = [...byDay.keys()].sort().reverse();
+  // A record dated after today (a manual entry) is not a night yet.
+  const days = [...byDay.keys()].filter(isUpToToday).sort().reverse();
   if (days[0] !== today) return [];
   // A short record alone (an afternoon nap) is not last night yet.
   const todayMain = mainSleepEntry(byDay.get(today) ?? []);
