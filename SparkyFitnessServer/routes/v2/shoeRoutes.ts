@@ -178,7 +178,9 @@ router.get('/garmin-gear', requireSelfActor, async (req, res, next) => {
         req.userId,
         'garmin'
       );
-    if (!provider) {
+    // The lookup also returns public providers other accounts own: only the
+    // caller's own Garmin link counts.
+    if (!provider || provider.user_id !== req.userId) {
       return res.status(400).json({ error: 'Garmin is not linked' });
     }
     res.json(await listGarminGear(req.userId));
@@ -288,11 +290,7 @@ router.post('/', async (req, res, next) => {
     const body = isActingForOwner(req)
       ? { ...parsed.data, garmin_gear_uuid: null }
       : parsed.data;
-    const created = await createShoe(
-      req.userId,
-      body,
-      authenticatedUserId
-    );
+    const created = await createShoe(req.userId, body, authenticatedUserId);
     res.status(201).json(created);
   } catch (error) {
     if (isUniqueViolation(error)) {
