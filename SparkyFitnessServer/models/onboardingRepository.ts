@@ -159,20 +159,91 @@ async function setOnboardingSkipped(userId: string) {
     client.release();
   }
 }
+/** The saved goal weight with its optional target date, as calendar days. */
+export interface StoredGoalWeight {
+  targetWeightKg: number | null;
+  targetDate: string | null;
+  setOn: string | null;
+}
+
 /**
- * Sets or clears only the user's target weight, creating the onboarding row when the
- * user skipped onboarding.
+ * Reads the user's goal weight, target date and the day they were last set.
  * @param userId - The UUID of the user.
- * @param targetWeightKg - Target weight in kg, or null to clear it.
  */
-async function setTargetWeight(userId: string, targetWeightKg: number | null) {
+async function getGoalWeight(userId: string): Promise<StoredGoalWeight> {
   const client = await getClient(userId);
   try {
+    const result = await client.query(
+      `SELECT target_weight,
+              TO_CHAR(target_weight_date, 'YYYY-MM-DD') AS target_weight_date,
+              TO_CHAR(target_weight_set_on, 'YYYY-MM-DD') AS target_weight_set_on
+         FROM onboarding_data WHERE user_id = $1`,
+      [userId]
+    );
+    const row = result.rows[0] as
+      | {
+          target_weight: string | number | null;
+          target_weight_date: string | null;
+          target_weight_set_on: string | null;
+        }
+      | undefined;
+    const kg =
+      row?.target_weight === null || row?.target_weight === undefined
+        ? null
+        : Number(row.target_weight);
+    return {
+      targetWeightKg: kg !== null && Number.isFinite(kg) && kg > 0 ? kg : null,
+      targetDate: row?.target_weight_date ?? null,
+      setOn: row?.target_weight_set_on ?? null,
+    };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Sets or clears the user's target weight and, when given, its target date,
+ * creating the onboarding row when the user skipped onboarding. Clearing the
+ * weight clears the date. `target_weight_set_on` moves to `today` only when the
+ * weight or the date actually changes, so re-saving keeps the planned path.
+ * @param userId - The UUID of the user.
+ * @param targetWeightKg - Target weight in kg, or null to clear it.
+ * @param targetDate - YYYY-MM-DD, null to clear, or undefined to keep the saved date.
+ * @param today - Today in the user's timezone.
+ */
+async function setTargetWeight(
+  userId: string,
+  targetWeightKg: number | null,
+  targetDate?: string | null,
+  today?: string
+) {
+  const client = await getClient(userId);
+  try {
+    const keepDate = targetDate === undefined;
     await client.query(
-      `INSERT INTO onboarding_data (user_id, target_weight)
-       VALUES ($1, $2)
-       ON CONFLICT (user_id) DO UPDATE SET target_weight = EXCLUDED.target_weight`,
-      [userId, targetWeightKg]
+      `INSERT INTO onboarding_data (user_id, target_weight, target_weight_date, target_weight_set_on)
+       VALUES ($1, $2::numeric, CASE WHEN $2::numeric IS NULL THEN NULL ELSE $3::date END,
+               CASE WHEN $2::numeric IS NULL THEN NULL ELSE $5::date END)
+       ON CONFLICT (user_id) DO UPDATE SET
+         target_weight = EXCLUDED.target_weight,
+         target_weight_date = CASE
+           WHEN EXCLUDED.target_weight IS NULL THEN NULL
+           WHEN $4::boolean THEN onboarding_data.target_weight_date
+           ELSE $3::date END,
+         target_weight_set_on = CASE
+           WHEN EXCLUDED.target_weight IS NULL THEN NULL
+           WHEN onboarding_data.target_weight IS DISTINCT FROM EXCLUDED.target_weight
+             OR (NOT $4::boolean AND onboarding_data.target_weight_date IS DISTINCT FROM $3::date)
+             OR onboarding_data.target_weight_set_on IS NULL
+           THEN $5::date
+           ELSE onboarding_data.target_weight_set_on END`,
+      [
+        userId,
+        targetWeightKg,
+        keepDate ? null : targetDate,
+        keepDate,
+        today ?? null,
+      ]
     );
   } catch (error) {
     log('error', 'Error in setTargetWeight repository:', error);
@@ -181,14 +252,44 @@ async function setTargetWeight(userId: string, targetWeightKg: number | null) {
     client.release();
   }
 }
+/**
+ * Sets or clears only the user's target body fat %, creating the onboarding row
+ * when the user skipped onboarding (as `setTargetWeight` does).
+ * @param userId - The UUID of the user.
+ * @param targetBodyFatPercent - Target body fat in percent, or null to clear it.
+ */
+async function setTargetBodyFat(
+  userId: string,
+  targetBodyFatPercent: number | null
+) {
+  const client = await getClient(userId);
+  try {
+    await client.query(
+      `INSERT INTO onboarding_data (user_id, target_body_fat_percentage)
+       VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE
+         SET target_body_fat_percentage = EXCLUDED.target_body_fat_percentage`,
+      [userId, targetBodyFatPercent]
+    );
+  } catch (error) {
+    log('error', 'Error in setTargetBodyFat repository:', error);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 export { saveOnboardingData };
 export { setTargetWeight };
+export { setTargetBodyFat };
+export { getGoalWeight };
 export { getOnboardingStatus };
 export { resetOnboardingStatus };
 export { setOnboardingSkipped };
 export default {
   saveOnboardingData,
   setTargetWeight,
+  setTargetBodyFat,
+  getGoalWeight,
   getOnboardingStatus,
   resetOnboardingStatus,
   setOnboardingSkipped,
