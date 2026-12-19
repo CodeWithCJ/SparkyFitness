@@ -28,6 +28,7 @@ async function getCalorieTargetReview(
   desiredKgPerWeek?: number | null,
   options?: { adjusted?: boolean }
 ): Promise<CalorieTargetReview> {
+  let floorUnknown = false;
   const timezone = await loadUserTimezone(userId);
   const today = todayInZone(timezone);
   const [tdee, goals, safetyFloor] = await Promise.all([
@@ -37,14 +38,16 @@ async function getCalorieTargetReview(
       : goalService.getUserGoals(userId, today)) as Promise<
       Record<string, unknown>
     >,
-    // The floor only adds a warning to the review: if its lookup fails, the
-    // review is still worth returning, just without a floor claim.
+    // If the floor lookup fails the review is still returned, but as one that
+    // cannot judge a target: a null floor means a confirmed disabled floor, so
+    // a failure must not read as one and let an unchecked target pass.
     getEffectiveCalorieSafetyFloor(userId, today).catch((error) => {
       log(
         'warn',
         `Calorie target review: safety floor lookup failed for user ${userId}:`,
         error
       );
+      floorUnknown = true;
       return { enforcedKcal: null };
     }),
   ]);
@@ -64,6 +67,7 @@ async function getCalorieTargetReview(
     // Sparse/stale evidence and an unfinished learning window cannot reliably
     // judge a target. Ordinary filtering and weekly logging are not failures.
     maintenanceReliable:
+      !floorUnknown &&
       isAdaptiveTdeeMature(tdee.tdee, tdee.isFallback, tdee.daysOfData) &&
       !tdee.wasClamped &&
       tdee.confidence !== 'LOW' &&
@@ -77,7 +81,7 @@ async function getCalorieTargetReview(
     averageIntakeKcal: tdee.avgIntake ?? null,
     dailyWeightChangeKg: tdee.dailyWeightChangeKg ?? null,
     currentTargetKcal: Number.isFinite(target) && target > 0 ? target : null,
-    desiredKgPerWeek,
+    desiredKgPerWeek: floorUnknown ? undefined : desiredKgPerWeek,
     // The floor the engine holds the target at; none when it is turned off, so
     // the review does not warn about a level the engine would never apply.
     floorKcal: safetyFloor.enforcedKcal,
