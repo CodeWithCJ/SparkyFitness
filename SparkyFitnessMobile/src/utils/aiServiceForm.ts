@@ -49,7 +49,9 @@ export const NEW_AI_SERVICE_DRAFT: AiServiceDraft = {
   chatToolProfile: 'full',
   supportsAudioInput: false,
   systemPrompt: '',
-  enabled: true,
+  // Like the web form, a new service starts off, so saving it never changes
+  // which service chat falls back to until the person turns it on.
+  enabled: false,
 };
 
 export function draftFromService(

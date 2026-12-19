@@ -109,7 +109,7 @@ describe('AiServiceFormScreen', () => {
         service_name: 'Work',
         service_type: 'openai',
         api_key: 'sk-1',
-        is_active: true,
+        is_active: false,
       }),
       expect.any(Object)
     );
