@@ -68,6 +68,7 @@ jest.mock('../../src/hooks/useAiServices', () => ({
     isError: false,
     refetch: jest.fn(),
   }),
+  useAccountChangeGuard: () => () => false,
   useSaveAiService: () => ({ mutate: mockSave, isPending: false }),
   useDeleteAiService: () => ({ mutate: mockDelete, isPending: false }),
   useTestAiService: () => ({

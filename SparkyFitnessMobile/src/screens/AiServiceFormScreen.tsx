@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { createInFlightGuard } from '../utils/duplicatePress';
@@ -17,6 +17,7 @@ import Switch from '../components/ui/Switch';
 import Button from '../components/ui/Button';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
+  useAccountChangeGuard,
   useAiServices,
   useDeleteAiService,
   useSaveAiService,
@@ -88,6 +89,10 @@ const AiServiceForm: React.FC<{
     testMutation.reset();
   };
 
+  const resetDraft = useCallback(() => {
+    setDraft(service ? draftFromService(service) : NEW_AI_SERVICE_DRAFT);
+  }, [service]);
+  const accountChanged = useAccountChangeGuard(resetDraft);
   const saveMutation = useSaveAiService();
   const saveGuard = useRef(createInFlightGuard()).current;
   const deleteMutation = useDeleteAiService();
@@ -110,6 +115,10 @@ const AiServiceForm: React.FC<{
   };
 
   const handleSave = () => {
+    if (accountChanged()) {
+      resetDraft();
+      return;
+    }
     if (problem || busy || !saveGuard.tryEnter()) return;
     saveMutation.mutate(aiServiceSaveRequest(draft, service?.id), {
       onSuccess: onDone,
@@ -519,9 +528,13 @@ const AiServiceForm: React.FC<{
       <View className="gap-2">
         <Button
           variant="outline"
-          onPress={() =>
-            testMutation.mutate(aiServiceTestRequest(draft, service?.id))
-          }
+          onPress={() => {
+            if (accountChanged()) {
+              resetDraft();
+              return;
+            }
+            testMutation.mutate(aiServiceTestRequest(draft, service?.id));
+          }}
           disabled={testMutation.isPending || busy}
           testID="ai-service-test"
         >

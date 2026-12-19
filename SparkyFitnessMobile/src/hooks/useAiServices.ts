@@ -1,5 +1,10 @@
-import { useCallback } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef } from 'react';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import type {
   CreateAiServiceSettingsRequest,
   TestAiServiceConnectionRequest,
@@ -27,6 +32,39 @@ export function useAiServices({ enabled = true } = {}) {
     queryFn: () => fetchAiServices(),
     enabled,
   });
+}
+
+function accountIdentity(queryClient: QueryClient): string {
+  const config = serverOnScreen(queryClient);
+  return config ? `${config.id}:${config.sessionToken ?? ''}` : '';
+}
+
+/**
+ * Tells a form when the account or server it was opened for is gone. An
+ * identity change clears the query cache but leaves the screen mounted, so
+ * `onChange` (reset the draft) runs from the cache itself, and the returned
+ * check is true while the screen is on another account, or none yet: a typed
+ * secret is never saved or tested under it.
+ */
+export function useAccountChangeGuard(onChange: () => void): () => boolean {
+  const queryClient = useQueryClient();
+  const opened = useRef(accountIdentity(queryClient));
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe(() => {
+        const now = accountIdentity(queryClient);
+        if (now === opened.current) return;
+        // Once the new account is known the form belongs to it.
+        if (now !== '') opened.current = now;
+        onChangeRef.current();
+      }),
+    [queryClient]
+  );
+  return () => accountIdentity(queryClient) !== opened.current;
 }
 
 /** A stable callback that marks every AI read and the preferences stale. */
