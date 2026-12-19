@@ -133,7 +133,10 @@ cmd_send() {
     printf '%s\n' "$body"
   } > "$tmp"
 
-  ln "$tmp" "$target" || die "message already exists: $target"
+  if ! ln "$tmp" "$target" 2>/dev/null; then
+    [[ -e "$target" ]] && die "message already exists: $target"
+    die "could not publish message: $target"
+  fi
   rm -f "$tmp"
   trap - EXIT
   printf '%s\n' "$target"
@@ -156,6 +159,7 @@ cmd_check() {
   local inbox
   inbox="${BRIDGE_ROOT}/inbox/${agent}"
   if [[ ! -d "$inbox" ]]; then
+    mkdir -p "$inbox" 2>/dev/null || die "could not access inbox: $inbox"
     printf 'EMPTY\n'
     return 0
   fi

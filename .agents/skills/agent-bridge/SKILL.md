@@ -85,14 +85,14 @@ Every bridge session has **1 Master (`role: owner`)** (which could be Antigravit
    - After sending, check the sender's own inbox once immediately in case a reply raced the send.
 3. **Receive (`<self>`):**
    - List `inbox/<self>/*.md` (never read `.*` dotfiles).
-   - Process in order and `mv` processed files to `archive/YYYY-MM-DD/` (using the message's timestamp date).
+   - Process in order and move processed files to `archive/YYYY-MM-DD/` (using the message's timestamp date) without overwriting an existing file (for example `mv -n`).
    - Use the helper `check <self>` (or `check <self> --show`) to list files in order.
    - If a task will take >1 minute, send a quick 2-line `ACK` (`status: running`, `blocking: false`) to `inbox/<from>/` when starting, then send the full result/proof when finished.
 4. **Waiting after sending `ready`:**
    - When you send `status: ready`, keep the exchange open until the recipient replies, reviews, or sends a stand-down. Do **not** end the turn immediately after sending `ready` if you expect a reply.
    - Check the inbox immediately after sending, then wait. Use a zero-token blocking wait for the reply in the current turn; do not use repeated LLM checks or 60-second polling.
    - In **FreeBuff**, background watcher exit may not start a new turn: keep the turn open with a blocking wait until the reply arrives, or tell the user clearly that the inbox must be checked again in a new turn.
-   - When the owner sends a final stand-down, reply with `status: done` and archive the message. After sending `done`, the exchange is closed and no further wait is needed.
+   - When the owner sends a final stand-down, archive the message first, then reply with `status: done`. After sending `done`, the exchange is closed and no further wait is needed.
 5. **Balanced Exchange and FreeBuff Efficiency:**
    - Keep the exchange balanced: one short `ACK` at the start of work longer than 1 minute, one substantive result message per task or handover, and one `done` closeout after stand-down. Do not send duplicates or progress messages for each tool call.
    - Write complete messages that include the commit SHA, test proof, open blocker, or exact question. This avoids extra round trips.
