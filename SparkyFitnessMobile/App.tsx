@@ -1225,7 +1225,13 @@ function AppContent() {
           <Stack.Screen
             name="CardioSession"
             component={SafeCardioSession}
-            options={createStackScreenOptions(t('screens.cardioSession', { defaultValue: 'Cardio Session' }), { headerBackButtonDisplayMode: 'minimal' })}
+            options={createStackScreenOptions(t('screens.cardioSession', { defaultValue: 'Cardio Session' }), {
+              headerBackButtonDisplayMode: 'minimal',
+              // iOS 26 defaults the pop gesture to full-screen swipes, which
+              // takes over a sideways drag across the charts. Edge-only keeps
+              // press-and-drag scrubbing on the charts.
+              fullScreenGestureEnabled: false,
+            })}
           />
           <Stack.Screen
             name="ActivityShare"

@@ -5,6 +5,7 @@ import type {
   ExercisePRMatrixResponse,
   ExerciseEntryGpsPoints,
   ExerciseEntryHrZones,
+  ExerciseEntryLaps,
   ExerciseEntryResponse,
   HealthMetricSamples,
   PowerCurveResponse,
@@ -106,6 +107,18 @@ export const fetchWorkoutHrZones = async (
     endpoint: `/api/generic-health/workout-hr-zones/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'fetch workout heart-rate zones',
+  });
+  return response?.data ?? [];
+};
+
+/** A workout's stored laps (Garmin, FIT, Strava and others), oldest first. */
+export const fetchWorkoutLaps = async (
+  id: string
+): Promise<ExerciseEntryLaps[]> => {
+  const response = await apiFetch<{ data: ExerciseEntryLaps[] }>({
+    endpoint: `/api/generic-health/workout-laps/${encodeURIComponent(id)}`,
+    serviceName: SERVICE,
+    operation: 'fetch workout laps',
   });
   return response?.data ?? [];
 };

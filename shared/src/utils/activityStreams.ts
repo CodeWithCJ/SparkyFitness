@@ -1,3 +1,4 @@
+import { gradeAdjustedSpeeds } from './activityEffort.ts';
 import { haversineMeters } from './routeGeometry.ts';
 
 /**
@@ -14,6 +15,7 @@ import { haversineMeters } from './routeGeometry.ts';
 /** Metrics a track can chart, in the order they are shown. */
 export const ACTIVITY_STREAM_METRICS = [
   'pace',
+  'gradeAdjustedPace',
   'heartRate',
   'elevation',
   'cadence',
@@ -47,12 +49,31 @@ export interface ActivityStreamPoint {
   distanceMeters: number | null;
   /** Metres per second; see `activityStreamPace` for pace. */
   speed: number | null;
+  /**
+   * Speed on the flat for the same effort on this point's grade (metres per
+   * second). Only filled when built with `gradeAdjust`.
+   */
+  gradeAdjustedSpeed: number | null;
   heartRate: number | null;
   /** Metres. */
   elevation: number | null;
   cadence: number | null;
   /** Watts. */
   power: number | null;
+  /** Position at the end of the point's time span, for a marker on the route. */
+  lat: number | null;
+  lon: number | null;
+  /**
+   * Elapsed seconds of the first and last raw sample an averaged chart bucket
+   * stands for; absent on a point that is a single raw sample (its own
+   * `elapsedSeconds`). A bucket is timestamped at its centre, so effort
+   * measures read the recorded span from these instead.
+   */
+  spanStart?: number;
+  spanEnd?: number;
+  /** The same for just the samples in the bucket that have a heart rate. */
+  heartRateSpanStart?: number;
+  heartRateSpanEnd?: number;
 }
 
 export interface ActivityStreams {
@@ -61,6 +82,8 @@ export interface ActivityStreams {
   available: ActivityStreamMetric[];
   /** Wall-clock length of the track in seconds. */
   durationSeconds: number;
+  /** Epoch milliseconds of the first sample, where `elapsedSeconds` is 0. */
+  startTime: number | null;
   /**
    * Lowest, highest and mean reading of each measured metric over the raw
    * samples, so a short peak is not averaged away by the chart buckets.
@@ -81,6 +104,11 @@ export interface ActivityStreamRange {
 export interface BuildActivityStreamsOptions {
   /** Most points returned; longer tracks are averaged into time buckets. */
   maxPoints?: number;
+  /**
+   * Fill `gradeAdjustedSpeed` from the track's height and distance. Meant for
+   * running, walking and hiking; the cost model is for moving on foot.
+   */
+  gradeAdjust?: boolean;
 }
 
 /** Keeps the chart paths light on long sessions sampled every second. */
@@ -102,6 +130,8 @@ interface ParsedSample {
   elevation: number | null;
   cadence: number | null;
   power: number | null;
+  lat: number | null;
+  lon: number | null;
 }
 
 const finite = (value: number | null | undefined): number | null =>
@@ -157,6 +187,8 @@ function parseSamples(track: readonly ActivityTrackSample[]): ParsedSample[] {
       elevation: finite(sample.alt),
       cadence: nonNegative(sample.cad),
       power: nonNegative(sample.power),
+      lat: hasPosition(sample) ? sample.lat : null,
+      lon: hasPosition(sample) ? sample.lon : null,
     });
   }
   return parsed;
@@ -207,14 +239,18 @@ function averageBucket(
   const pick = (read: (s: ParsedSample) => number | null) =>
     mean(bucket.map(read).filter((value): value is number => value != null));
   const lastMeters = [...bucket].reverse().find((s) => s.meters != null);
+  const lastPosition = [...bucket].reverse().find((s) => s.lat != null);
   return {
     elapsedSeconds: (pick((s) => s.t) ?? start) / 1000 - start / 1000,
     distanceMeters: lastMeters?.meters ?? null,
     speed: pick((s) => s.speed),
+    gradeAdjustedSpeed: null,
     heartRate: pick((s) => s.heartRate),
     elevation: pick((s) => s.elevation),
     cadence: pick((s) => s.cadence),
     power: pick((s) => s.power),
+    lat: lastPosition?.lat ?? null,
+    lon: lastPosition?.lon ?? null,
   };
 }
 
@@ -227,10 +263,13 @@ function breakPoint(
     elapsedSeconds,
     distanceMeters,
     speed: null,
+    gradeAdjustedSpeed: null,
     heartRate: null,
     elevation: null,
     cadence: null,
     power: null,
+    lat: null,
+    lon: null,
   };
 }
 
@@ -247,14 +286,16 @@ function availableMetrics(
   };
   const elevations = values('elevation');
   const result: ActivityStreamMetric[] = [];
-  if (charted('speed')) result.push('pace');
-  if (charted('heartRate')) result.push('heartRate');
-  if (
+  const hilly =
     elevations.length >= 2 &&
-    Math.max(...elevations) - Math.min(...elevations) >= MIN_ELEVATION_RANGE_M
-  ) {
-    result.push('elevation');
+    Math.max(...elevations) - Math.min(...elevations) >= MIN_ELEVATION_RANGE_M;
+  if (charted('speed')) result.push('pace');
+  // On flat ground it is the pace line again.
+  if (hilly && charted('speed') && charted('gradeAdjustedSpeed')) {
+    result.push('gradeAdjustedPace');
   }
+  if (charted('heartRate')) result.push('heartRate');
+  if (hilly) result.push('elevation');
   if (charted('cadence')) result.push('cadence');
   if (charted('power')) result.push('power');
   return result;
@@ -279,7 +320,13 @@ export function buildActivityStreams(
   const first = samples[0];
   const lastSample = samples[samples.length - 1];
   if (!first || !lastSample || samples.length < 2) {
-    return { points: [], available: [], durationSeconds: 0, ranges: {} };
+    return {
+      points: [],
+      available: [],
+      durationSeconds: 0,
+      startTime: null,
+      ranges: {},
+    };
   }
   fillSpeed(samples);
 
@@ -345,14 +392,33 @@ export function buildActivityStreams(
       (buckets[index] as ParsedSample[]).push(sample);
     }
     for (const bucket of buckets) {
-      if (bucket.length > 0) points.push(averageBucket(bucket, start));
+      if (bucket.length === 0) continue;
+      const point = averageBucket(bucket, start);
+      point.spanStart = ((bucket[0] as ParsedSample).t - start) / 1000;
+      point.spanEnd =
+        ((bucket[bucket.length - 1] as ParsedSample).t - start) / 1000;
+      const withHeart = bucket.filter((sample) => sample.heartRate != null);
+      if (withHeart.length > 0) {
+        point.heartRateSpanStart =
+          ((withHeart[0] as ParsedSample).t - start) / 1000;
+        point.heartRateSpanEnd =
+          ((withHeart[withHeart.length - 1] as ParsedSample).t - start) / 1000;
+      }
+      points.push(point);
     }
   });
+
+  if (options.gradeAdjust) {
+    gradeAdjustedSpeeds(points).forEach((speed, i) => {
+      (points[i] as ActivityStreamPoint).gradeAdjustedSpeed = speed;
+    });
+  }
 
   return {
     points,
     available: availableMetrics(points),
     durationSeconds,
+    startTime: start,
     ranges: sampleRanges(samples),
   };
 }
@@ -396,4 +462,63 @@ function sampleRanges(
     if (count > 0) ranges[key] = { min, max, average: sum / count };
   }
   return ranges;
+}
+
+/** A heart-rate reading stored apart from the track: epoch milliseconds, bpm. */
+export interface HeartRateSampleLike {
+  timestamp: number;
+  bpm: number;
+}
+
+/** A stored heart-rate reading this far from a trackpoint does not belong to it. */
+const HEART_RATE_MATCH_SECONDS = 30;
+
+/**
+ * A track with heart rate filled in from readings stored apart from it, for
+ * sessions whose watch saved heart rate separately from the route (or saved
+ * no track at all: the readings then become the track, so the charts,
+ * scrubbing and laps still work on heart rate alone).
+ *
+ * A track that already carries heart rate is returned as is. Otherwise each
+ * trackpoint takes the nearest reading within `HEART_RATE_MATCH_SECONDS`.
+ */
+export function withHeartRateSamples(
+  track: readonly ActivityTrackSample[],
+  samples: readonly HeartRateSampleLike[]
+): readonly ActivityTrackSample[] {
+  const readings = samples
+    .filter((s) => Number.isFinite(s.timestamp) && s.bpm > 0)
+    .slice()
+    .sort((a, b) => a.timestamp - b.timestamp);
+  if (readings.length === 0) return track;
+  if (track.some((point) => positive(point.hr) != null)) return track;
+  if (track.length === 0) {
+    return readings.map((s) => ({
+      t: new Date(s.timestamp).toISOString(),
+      hr: s.bpm,
+    }));
+  }
+
+  const limitMs = HEART_RATE_MATCH_SECONDS * 1000;
+  return track.map((point) => {
+    const t = Date.parse(point.t);
+    if (!Number.isFinite(t)) return point;
+    // First reading at or after t; the nearest is it or the one before.
+    let lo = 0;
+    let hi = readings.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((readings[mid] as HeartRateSampleLike).timestamp < t) lo = mid + 1;
+      else hi = mid;
+    }
+    const after = readings[lo];
+    const before = readings[lo - 1];
+    const nearest =
+      after && (!before || after.timestamp - t < t - before.timestamp)
+        ? after
+        : before;
+    return nearest && Math.abs(nearest.timestamp - t) <= limitMs
+      ? { ...point, hr: nearest.bpm }
+      : point;
+  });
 }

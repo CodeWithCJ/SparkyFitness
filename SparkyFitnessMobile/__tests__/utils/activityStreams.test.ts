@@ -1,6 +1,7 @@
 import {
   activityStreamPace,
   buildActivityStreams,
+  withHeartRateSamples,
   type ActivityTrackSample,
 } from '@workspace/shared';
 
@@ -29,7 +30,13 @@ describe('buildActivityStreams', () => {
     expect(buildActivityStreams([]).points).toEqual([]);
     expect(
       buildActivityStreams([{ t: at(0), hr: 120 }, { t: 'not a date' }])
-    ).toEqual({ points: [], available: [], durationSeconds: 0, ranges: {} });
+    ).toEqual({
+      points: [],
+      available: [],
+      durationSeconds: 0,
+      startTime: null,
+      ranges: {},
+    });
   });
 
   it('keeps one point per sample on a short track and lists every metric', () => {
@@ -51,6 +58,31 @@ describe('buildActivityStreams', () => {
       cadence: 170,
       power: 250,
     });
+  });
+
+  it("records the start time and each point's position", () => {
+    const streams = buildActivityStreams([
+      { t: at(0), lat: 51, lon: 0 },
+      { t: at(1), hr: 120 },
+      { t: at(2), lat: 51.001, lon: 0.001 },
+    ]);
+    expect(streams.startTime).toBe(START);
+    expect(streams.points.map((p) => [p.lat, p.lon])).toEqual([
+      [51, 0],
+      [null, null],
+      [51.001, 0.001],
+    ]);
+  });
+
+  it('keeps the last position in a bucket', () => {
+    const track = steadyRun(1200).map((sample, i) => ({
+      ...sample,
+      lat: 51 + i / 100000,
+      lon: 0,
+    }));
+    const { points } = buildActivityStreams(track, { maxPoints: 100 });
+    // 1200 s in 100 buckets: the first bucket holds seconds 0-11.
+    expect(points[0]?.lat).toBeCloseTo(51 + 11 / 100000, 8);
   });
 
   it('sorts samples and drops repeated instants', () => {
@@ -93,10 +125,13 @@ describe('buildActivityStreams', () => {
       elapsedSeconds: 151,
       distanceMeters: 3,
       speed: null,
+      gradeAdjustedSpeed: null,
       heartRate: null,
       elevation: null,
       cadence: null,
       power: null,
+      lat: null,
+      lon: null,
     });
   });
 
@@ -238,5 +273,38 @@ describe('ranges', () => {
       { t: at(2), power: 300 },
     ]);
     expect(ranges).toEqual({ power: { min: 100, max: 300, average: 200 } });
+  });
+});
+
+describe('withHeartRateSamples', () => {
+  const samples = [
+    { timestamp: START, bpm: 120 },
+    { timestamp: START + 10_000, bpm: 130 },
+    { timestamp: START + 300_000, bpm: 160 },
+  ];
+
+  it('fills a track without heart rate from the nearest stored reading', () => {
+    const track = [
+      { t: at(0), dist: 0 },
+      { t: at(8), dist: 24 },
+      { t: at(100), dist: 300 },
+    ];
+    expect(withHeartRateSamples(track, samples).map((p) => p.hr)).toEqual([
+      120,
+      130,
+      // 90 s from any reading: left without.
+      undefined,
+    ]);
+  });
+
+  it('keeps a track that has its own heart rate', () => {
+    const track = steadyRun(60);
+    expect(withHeartRateSamples(track, samples)).toBe(track);
+  });
+
+  it('makes the readings the track when there is none', () => {
+    const streams = buildActivityStreams(withHeartRateSamples([], samples));
+    expect(streams.available).toEqual(['heartRate']);
+    expect(streams.startTime).toBe(START);
   });
 });

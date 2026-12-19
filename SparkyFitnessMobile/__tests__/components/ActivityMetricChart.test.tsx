@@ -68,4 +68,27 @@ describe('ActivityMetricChart', () => {
     expect(screen.getByText('Pace')).toBeTruthy();
     expect(screen.getByText('Heart Rate')).toBeTruthy();
   });
+
+  it('shares one scale with an overlay in the same unit', () => {
+    const chart = render(
+      <ActivityMetricChart
+        x={[0, 1, 2]}
+        formatX={String}
+        xAxisCaption="Minutes from start"
+        labelColor="#999"
+        primary={{ ...pace, unit: 'pace' }}
+        overlay={{
+          ...pace,
+          label: 'Grade-adjusted pace',
+          values: [280, 400, 340],
+          unit: 'pace',
+        }}
+      />
+    ).getByTestId('cartesian-chart');
+    expect(chart.props.yAxis).toHaveLength(1);
+    expect(chart.props.yAxis[0].yKeys).toEqual(['primary', 'overlay']);
+    const [low, high] = chart.props.yAxis[0].domain;
+    expect(low).toBeLessThanOrEqual(-400);
+    expect(high).toBeGreaterThanOrEqual(-280);
+  });
 });

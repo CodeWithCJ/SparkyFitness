@@ -24,6 +24,11 @@ interface HeartRateZoneLineProps extends Omit<LineProps, 'color' | 'children'> {
   yScale: (bpm: number) => number;
   /** Draw a dotted line, in the zone's color, where each zone starts. */
   showZoneLines?: boolean;
+  /**
+   * The points whose lowest and highest reading set the gradient, when `points`
+   * is one stretch of a longer series, so every stretch is colored alike.
+   */
+  rangePoints?: LineProps['points'];
 }
 
 /**
@@ -38,19 +43,22 @@ const HeartRateZoneLine: React.FC<HeartRateZoneLineProps> = ({
   yScale,
   showZoneLines = true,
   points,
+  rangePoints = points,
   ...lineProps
 }) => {
+  // A lone reading takes its own zone's color, not the series' gradient's.
+  const colorPoints = points.length < 2 ? points : rangePoints;
   const range = useMemo(() => {
     let min = Infinity;
     let max = -Infinity;
-    points.forEach((point) => {
+    colorPoints.forEach((point) => {
       const value = point.yValue;
       if (typeof value !== 'number' || !Number.isFinite(value)) return;
       if (value < min) min = value;
       if (value > max) max = value;
     });
     return Number.isFinite(min) ? { min, max } : null;
-  }, [points]);
+  }, [colorPoints]);
 
   const stops = useMemo(
     () => (range ? zoneGradientStops(range.min, range.max, bands) : []),

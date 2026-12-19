@@ -1,12 +1,17 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { addDays, buildWorkoutHeartRateSeries } from '@workspace/shared';
+import {
+  addDays,
+  buildWorkoutHeartRateSeries,
+  type ExerciseEntryLaps,
+} from '@workspace/shared';
 import {
   fetchExerciseEntry,
   fetchExerciseEntryDistanceSeries,
   fetchHeartRateSamples,
   fetchWorkoutGpsPoints,
   fetchWorkoutHrZones,
+  fetchWorkoutLaps,
 } from '../services/api/exerciseStatsApi';
 import {
   cardioSessionDetailQueryKey,
@@ -15,6 +20,8 @@ import {
 import { usePreferences } from './usePreferences';
 import { getDeviceTimezone } from '../utils/dateUtils';
 import { gpsHeartRateSeries, heartRateZoneRows } from '../utils/cardioSession';
+
+const EMPTY_LAPS: ExerciseEntryLaps[] = [];
 
 /** The stored GPS track of one workout; shared by the session and share screens. */
 export function useWorkoutRoute(exerciseEntryId: string) {
@@ -25,7 +32,7 @@ export function useWorkoutRoute(exerciseEntryId: string) {
 }
 
 /**
- * Route, heart rate, and heart-rate zones for one cardio session.
+ * Route, heart rate, heart-rate zones and laps for one cardio session.
  *
  * Heart rate comes from the trackpoints when they carry it. Otherwise it is
  * read from the day's stored samples, tagged with the workout or inside its
@@ -49,6 +56,11 @@ export function useCardioSessionDetail(
   const zonesQuery = useQuery({
     queryKey: cardioSessionDetailQueryKey('hrZones', exerciseEntryId),
     queryFn: () => fetchWorkoutHrZones(exerciseEntryId),
+  });
+
+  const lapsQuery = useQuery({
+    queryKey: cardioSessionDetailQueryKey('laps', exerciseEntryId),
+    queryFn: () => fetchWorkoutLaps(exerciseEntryId),
   });
 
   const trackpoints = useMemo(
@@ -100,9 +112,13 @@ export function useCardioSessionDetail(
 
   return {
     route: trackpoints,
+    // Every stored reading, with or without a GPS fix: an indoor workout's
+    // track has heart rate, pace, cadence and power but no route.
+    track: trackpoints,
     distanceSeries: distanceQuery.data ?? null,
     heartRate,
     zones,
+    laps: lapsQuery.data ?? EMPTY_LAPS,
     isRouteLoading: gpsQuery.isLoading,
     isHeartRateLoading:
       gpsQuery.isLoading ||
