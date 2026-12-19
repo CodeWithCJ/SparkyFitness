@@ -1041,9 +1041,10 @@ async function getFoodEntryByDetails(
   mealType: string,
   entryDate: string,
   variantId: string | null,
-  foodEntryMealId = null
+  foodEntryMealId: string | null = null,
+  providedClient?: PoolClient
 ) {
-  const client = await getClient(userId); // User-specific operation
+  const client = providedClient ?? (await getClient(userId)); // User-specific operation
   try {
     const result = await client.query(
       `SELECT fe.id 
@@ -1062,7 +1063,7 @@ async function getFoodEntryByDetails(
     );
     return result.rows[0]; // Returns the entry if found, otherwise undefined
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
 

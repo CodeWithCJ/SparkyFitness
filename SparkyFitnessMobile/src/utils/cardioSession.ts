@@ -6,7 +6,7 @@ import type {
   IndividualSessionResponse,
   WorkoutHeartRatePoint,
 } from '@workspace/shared';
-import { canEditGroupedWorkout } from '@workspace/shared';
+import { canEditGroupedWorkout, hasCoordinates } from '@workspace/shared';
 import {
   computeSplits,
   haversineMeters,
@@ -29,7 +29,9 @@ export interface ProjectedRoute {
   project: (point: LatLon) => { x: number; y: number };
 }
 
-type LatLon = Pick<GpsTrackPoint, 'lat' | 'lon'>;
+type LatLon = { lat: number; lon: number };
+/** A point that may lack a fix: an indoor track carries readings only. */
+type MaybeLatLon = Pick<GpsTrackPoint, 'lat' | 'lon'>;
 
 /**
  * The fixes worth drawing, in order: finite, on the globe (maps clamp or
@@ -37,9 +39,11 @@ type LatLon = Pick<GpsTrackPoint, 'lat' | 'lon'>;
  * (what a sensor reports before it has a fix, not a place), and thinned to
  * at most MAX_ROUTE_POINTS while keeping the last one.
  */
-export function usableRoutePoints(points: readonly LatLon[]): LatLon[] {
+export function usableRoutePoints(points: readonly MaybeLatLon[]): LatLon[] {
   const usable = points.filter(
-    (p) =>
+    (p): p is LatLon =>
+      typeof p.lat === 'number' &&
+      typeof p.lon === 'number' &&
       Number.isFinite(p.lat) &&
       Number.isFinite(p.lon) &&
       Math.abs(p.lat) <= 90 &&
@@ -74,7 +78,7 @@ const MAX_LATITUDE_DELTA = 179;
  * first frame. Returns null for fewer than two usable points.
  */
 export function routeRegion(
-  points: readonly LatLon[],
+  points: readonly MaybeLatLon[],
   margin = 1.3
 ): RouteRegion | null {
   const usable = usableRoutePoints(points);
@@ -144,7 +148,7 @@ export function longitudeSpan(lons: readonly number[]): LongitudeArc {
  * Returns null for fewer than two usable points.
  */
 export function projectRoute(
-  points: readonly LatLon[],
+  points: readonly MaybeLatLon[],
   width: number,
   height: number,
   padding = 12
@@ -415,7 +419,7 @@ export function paceSeriesFromTrack(
     if (samples.length > 0 && t <= samples[samples.length - 1].t) continue;
     if (typeof point.dist === 'number' && Number.isFinite(point.dist)) {
       running = point.dist;
-    } else if (previous) {
+    } else if (previous && hasCoordinates(previous) && hasCoordinates(point)) {
       running += haversineMeters(previous, point);
     }
     previous = point;
@@ -504,7 +508,8 @@ export function splitsFromTrack(
   const fixes: RecordedPoint[] = [];
   for (const point of points) {
     const t = Date.parse(point.t);
-    if (!Number.isFinite(t)) continue;
+    // An indoor track has no fixes to measure splits along.
+    if (!Number.isFinite(t) || !hasCoordinates(point)) continue;
     // Out of order or repeated: keep the first.
     if (fixes.length > 0 && t <= fixes[fixes.length - 1].t) continue;
     fixes.push({

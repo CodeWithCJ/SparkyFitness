@@ -7,6 +7,7 @@ import { accountGeneration } from '../../offline/accountGeneration';
 import { getOfflineDb } from '../../offline/db';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { apiFetch } from './apiClient';
+import type { ServerConfig } from '../storage';
 import { UserPreferences } from '../../types/preferences';
 import type { ServerConfig } from '../storage';
 import { isValidTimeZone } from '@workspace/shared';
@@ -155,6 +156,7 @@ export const updatePreferences = async (
     operation: 'update preferences',
     method: 'PUT',
     body: data,
+    serverConfig,
   });
 };
 

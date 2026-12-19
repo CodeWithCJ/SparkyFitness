@@ -11,6 +11,7 @@ import { log } from '../config/logging.js';
 import { scheduledJobsDisabled } from '../utils/scheduledJobs.js';
 import { backfillSleepScores } from '../models/sleepScoreRepository.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
+import { runNightlyWeightPush } from '../integrations/garminconnect/garminWeightPush.js';
 import { runNightlyNutritionPush } from '../integrations/intervals/intervalsNutritionPush.js';
 import {
   finalizePeriods,
@@ -129,6 +130,9 @@ export async function scheduleBackgroundJobs(): Promise<void> {
       noOverlap: true,
     }
   );
+  scheduleJob('garmin-weight-push', '50 23 * * *', runNightlyWeightPush, {
+    noOverlap: true,
+  });
   scheduleDemoMidnightReset();
   scheduleChallengeJobs();
   scheduleSleepScoreBackfill();

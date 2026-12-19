@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
+import { pointsWithCoordinates } from '@workspace/shared';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useWorkoutRoute } from '../hooks/useCardioSessionDetail';
 import { getAppLocale } from '../localization';
@@ -100,7 +101,7 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
   });
 
   const routeQuery = useWorkoutRoute(session.id);
-  const points = routeQuery.data?.points ?? [];
+  const points = pointsWithCoordinates(routeQuery.data?.points ?? []);
   const temperatureUnit = useTemperatureUnit();
   const energyUnit = useEnergyUnit();
   const stats = sessionStats(

@@ -1,5 +1,5 @@
 import type { GpsTrackPoint } from '../schemas/database/ExerciseEntryGpsPoints.zod.ts';
-import { haversineMeters } from './routeGeometry.ts';
+import { haversineMeters, hasCoordinates } from './routeGeometry.ts';
 import { RACE_DISTANCE_METERS } from './raceTimePredictions.ts';
 
 /**
@@ -273,6 +273,8 @@ export function effortSamplesFromGpsTrack(
   points: readonly Pick<GpsTrackPoint, 't' | 'lat' | 'lon' | 'dist'>[],
   maxSpeedMps = Number.POSITIVE_INFINITY
 ): EffortSample[] {
+  // An indoor track has readings but no fixes: it is measured by the device's
+  // own distance, and measures nothing without it.
   const timed = points
     .map((p) => ({
       ms: Date.parse(p.t),
@@ -280,12 +282,7 @@ export function effortSamplesFromGpsTrack(
       lon: p.lon,
       dist: p.dist,
     }))
-    .filter(
-      (p) =>
-        Number.isFinite(p.ms) &&
-        Number.isFinite(p.lat) &&
-        Number.isFinite(p.lon)
-    )
+    .filter((p) => Number.isFinite(p.ms))
     .sort((a, b) => a.ms - b.ms)
     .filter(
       (p, i, all) => i === 0 || p.ms !== (all[i - 1] as { ms: number }).ms
@@ -300,6 +297,8 @@ export function effortSamplesFromGpsTrack(
       (i === 0 || p.dist >= ((timed[i - 1] as { dist: number }).dist ?? 0))
   );
 
+  if (!deviceDistance && !timed.some(hasCoordinates)) return [];
+
   const samples: EffortSample[] = [];
   let meters = 0;
   timed.forEach((p, i) => {
@@ -307,6 +306,10 @@ export function effortSamplesFromGpsTrack(
     if (deviceDistance) {
       meters = (p.dist as number) - (first.dist as number);
     } else if (before) {
+      if (!hasCoordinates(before) || !hasCoordinates(p)) {
+        samples.push({ seconds: p.ms / 1000, meters });
+        return;
+      }
       const leg = haversineMeters(before, p);
       // A leg faster than the sport can go is a GPS jump (a jump and its
       // return would both count as distance), so its distance is dropped.

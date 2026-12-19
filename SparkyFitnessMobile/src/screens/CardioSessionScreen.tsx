@@ -185,10 +185,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const unitMeters = distanceUnit === 'miles' ? METERS_PER_MILE : METERS_PER_KM;
   const paceSeries = React.useMemo(
     () =>
-      detail.route.length > 0
-        ? paceSeriesFromTrack(detail.route, unitMeters)
+      // The whole track, not only the route: an indoor run's readings carry
+      // the watch's own distance.
+      detail.track.length > 0
+        ? paceSeriesFromTrack(detail.track, unitMeters)
         : paceSeriesFromDistance(detail.distanceSeries ?? [], unitMeters),
-    [detail.route, detail.distanceSeries, unitMeters]
+    [detail.track, detail.distanceSeries, unitMeters]
   );
   const splits = React.useMemo(
     () =>

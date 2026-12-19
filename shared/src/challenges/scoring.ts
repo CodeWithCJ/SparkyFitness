@@ -36,8 +36,9 @@ import {
 import { resolveExerciseCalories } from '../utils/calorieCalculations.ts';
 import {
   calorieLinkFixedSide,
-  isCalorieLinkWorkoutSource,
+  calorieLinkSideOf,
   type CalorieLinkResolution,
+  type CalorieLinkRole,
 } from '../utils/exerciseCalorieLink.ts';
 import { heartRateZoneFor } from '../utils/heartRateZones.ts';
 import { weekStartOf } from '../utils/trainingConsistency.ts';
@@ -93,6 +94,8 @@ export interface ChallengeEntry {
   calorieLinkId?: string | null;
   /** How that link was resolved (`calorie_link_resolution`); see calorieLinkSideCounts. */
   calorieLinkResolution?: CalorieLinkResolution | null;
+  /** `calorie_link_role`: the side of a link between two synced workouts. */
+  calorieLinkRole?: CalorieLinkRole | null;
   /**
    * The sources of the link's other sides, whatever their dates, so a side
    * whose partner falls outside the scored days is still read as half of a
@@ -680,7 +683,12 @@ function calorieLinkSideCounts(e: ChallengeEntry): boolean {
   if (!resolution) return num(e.activeCalories) !== 0;
   const fixed = calorieLinkFixedSide(resolution);
   if (fixed)
-    return isCalorieLinkWorkoutSource(e.source) === (fixed === 'manual');
+    return (
+      calorieLinkSideOf({
+        source: e.source,
+        calorie_link_role: e.calorieLinkRole,
+      }) === fixed
+    );
   // `higher` and `lower` type no figure: the kept side is its own estimate
   return e.caloriesEstimate === undefined || num(e.activeCalories) !== 0;
 }

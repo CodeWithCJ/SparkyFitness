@@ -189,10 +189,15 @@ const LinkSyncedWorkoutSheet = forwardRef<
           value: preview.sparkyfitness,
         });
       case 'synced':
-        return t('calorieLink.synced', {
-          defaultValue: 'The synced workout ({{value}})',
-          value: preview.synced,
-        });
+        return data?.anchor_synced
+          ? t('calorieLink.otherWorkout', {
+              defaultValue: 'The other workout ({{value}})',
+              value: preview.synced,
+            })
+          : t('calorieLink.synced', {
+              defaultValue: 'The synced workout ({{value}})',
+              value: preview.synced,
+            });
       case 'higher':
         return t('calorieLink.higher', {
           defaultValue: 'The higher of the two ({{value}})',
@@ -292,13 +297,22 @@ const LinkSyncedWorkoutSheet = forwardRef<
     >
       <BottomSheetScrollView contentContainerClassName="px-6 pb-safe-or-8">
         <Text className="text-lg font-semibold text-text-primary text-center mb-2">
-          {t('calorieLink.title', { defaultValue: 'Link a synced workout' })}
+          {data?.anchor_synced
+            ? t('calorieLink.titleSynced', {
+                defaultValue: 'Link the same workout from another source',
+              })
+            : t('calorieLink.title', { defaultValue: 'Link a synced workout' })}
         </Text>
         <Text className="text-sm text-text-muted text-center mb-4">
-          {t('calorieLink.description', {
-            defaultValue:
-              'If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.',
-          })}
+          {data?.anchor_synced
+            ? t('calorieLink.descriptionSynced', {
+                defaultValue:
+                  'If another app or device synced this workout too, link the two so its calories count once. Both estimates are kept.',
+              })
+            : t('calorieLink.description', {
+                defaultValue:
+                  'If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.',
+              })}
         </Text>
 
         {isLoading && (
@@ -317,9 +331,14 @@ const LinkSyncedWorkoutSheet = forwardRef<
         )}
         {data && data.candidates.length === 0 && (
           <Text className="text-sm text-text-muted text-center">
-            {t('calorieLink.none', {
-              defaultValue: 'No synced workouts found for this day.',
-            })}
+            {data.anchor_synced
+              ? t('calorieLink.noneSynced', {
+                  defaultValue:
+                    'No workouts from another source found for this day.',
+                })
+              : t('calorieLink.none', {
+                  defaultValue: 'No synced workouts found for this day.',
+                })}
           </Text>
         )}
 

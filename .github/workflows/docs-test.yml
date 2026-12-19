@@ -5,12 +5,17 @@ on:
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "docs/**"
       - ".github/workflows/docs-deploy.yml"
       - ".github/workflows/docs-test.yml"
 permissions:
   contents: read
+
+concurrency:
+  group: docs-test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

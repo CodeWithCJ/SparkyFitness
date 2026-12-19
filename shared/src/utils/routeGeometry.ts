@@ -430,3 +430,59 @@ export function filterGpsTrackOutliers<T extends { lat: number; lon: number }>(
     (p) => haversineMeters(medianPoint, p) <= maxRadiusMeters
   );
 }
+
+/** A point that may or may not carry a GPS fix. */
+export interface MaybeLatLon {
+  lat?: number;
+  lon?: number;
+}
+
+/** Whether a point has a usable GPS fix (finite, in range, not Null Island). */
+export function hasCoordinates<T extends MaybeLatLon>(
+  point: T
+): point is T & LatLon {
+  const { lat, lon } = point;
+  return (
+    typeof lat === 'number' &&
+    typeof lon === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    !(lat === 0 && lon === 0) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
+
+/** The points of a track that carry a GPS fix, for maps and GPS distance. */
+export function pointsWithCoordinates<T extends MaybeLatLon>(
+  points: readonly T[]
+): (T & LatLon)[] {
+  return points.filter(hasCoordinates);
+}
+
+/**
+ * The points of a stored workout track worth keeping.
+ *
+ * A track with any real GPS fix is an outdoor route: it keeps only its fixed
+ * points, minus outliers (filterGpsTrackOutliers), exactly as before indoor
+ * tracks were stored. A track with no fix at all is an indoor workout
+ * (treadmill, trainer, pool): it keeps every point that carries some other
+ * reading, with lat/lon left off, so its heart rate, pace, cadence and power
+ * still reach the charts while maps and GPS distance see no route.
+ */
+export function keepTrackPoints<T extends MaybeLatLon>(
+  points: readonly T[],
+  maxRadiusMeters?: number
+): T[] {
+  const fixed = pointsWithCoordinates(points);
+  if (fixed.length > 0) return filterGpsTrackOutliers(fixed, maxRadiusMeters);
+  return points.flatMap((point) => {
+    const { lat: _lat, lon: _lon, ...rest } = point;
+    const hasReading = Object.entries(rest).some(
+      ([key, value]) => key !== 't' && typeof value === 'number'
+    );
+    return hasReading ? [rest as T] : [];
+  });
+}

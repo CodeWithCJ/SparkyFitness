@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { goalKeys } from '@/api/keys/goals';
 import { dailyProgressKeys, waterIntakeKeys } from '@/api/keys/diary';
+import { onboardingKeys } from '@/api/keys/onboarding';
 import { reportKeys } from '@/api/keys/reports';
 import type { QueryClient } from '@tanstack/react-query';
 
@@ -80,6 +81,10 @@ export const useSaveGoalsMutation = () => {
       cascade: boolean;
     }) => saveGoals(date, goals, cascade),
     onSuccess: () => {
+      // The goal weight plan reads the calorie goal's pace.
+      void queryClient.invalidateQueries({
+        queryKey: onboardingKeys.goalWeightPlan(),
+      });
       return queryClient.invalidateQueries({
         queryKey: goalKeys.daily.all(),
       });

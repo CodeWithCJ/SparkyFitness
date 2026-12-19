@@ -43,6 +43,14 @@ let mockCalorieCycling: unknown = undefined;
 let mockRemaining = 1300;
 let mockBurned = 0;
 let mockBmr = 1800;
+let mockFatLossEstimate:
+  | {
+      deficitKcal: number;
+      fatChangeGrams: number;
+      kcalPerKg: number;
+      isPartialDay: boolean;
+    }
+  | undefined;
 const defaultCalorieInputs: CalorieInputs = {
   rules: CALORIE_RULE_DEFAULTS,
   age: 36,
@@ -142,6 +150,9 @@ jest.mock('@/hooks/Diary/useDailyProgress', () => ({
         remaining: mockRemaining,
         progress: 43,
         exerciseSource: 'none',
+        ...(mockFatLossEstimate
+          ? { fatLossEstimate: mockFatLossEstimate }
+          : {}),
       },
       calorieInputs: mockCalorieInputs,
       calorieCycling: mockCalorieCycling,
@@ -182,6 +193,7 @@ beforeEach(() => {
   mockRemaining = 1300;
   mockBurned = 0;
   mockBmr = 1800;
+  mockFatLossEstimate = undefined;
   mockWeeklyGoalPlans = [];
 });
 
@@ -967,5 +979,87 @@ describe('DailyProgress effective goal (#2752)', () => {
     );
     expect(screen.getByTestId('daily-progress-goal')).toHaveTextContent('2300');
     expect(screen.queryByTestId('daily-progress-goal-breakdown')).toBeNull();
+  });
+});
+
+describe('DailyProgress fat-loss estimate (#1992)', () => {
+  it('shows the deficit and rough body-fat estimate', async () => {
+    mockFatLossEstimate = {
+      deficitKcal: 500,
+      fatChangeGrams: 83,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    };
+    render(
+      <MemoryRouter>
+        <DailyProgress selectedDate="2026-10-22" />
+      </MemoryRouter>
+    );
+    expect(screen.getByTestId('daily-fat-loss-estimate')).toHaveTextContent(
+      'Estimated deficit: 500 kcal · ≈ 83 g body fat'
+    );
+    expect(screen.queryByText(/Includes resting burn/)).toBeNull();
+    const infoButton = screen.getByRole('button', {
+      name: 'About this estimate',
+    });
+    fireEvent.click(infoButton);
+    await waitFor(() =>
+      expect(screen.getByText(/Includes resting burn/)).toBeInTheDocument()
+    );
+    expect(
+      screen.getByText(
+        'Includes resting burn. Rough estimate using 6,000 kcal per kg. Not medical advice.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the explanation behind the info button on today too', async () => {
+    mockFatLossEstimate = {
+      deficitKcal: 500,
+      fatChangeGrams: 83,
+      kcalPerKg: 6000,
+      isPartialDay: true,
+    };
+    render(
+      <MemoryRouter>
+        <DailyProgress selectedDate="2026-10-22" />
+      </MemoryRouter>
+    );
+    expect(screen.queryByText(/Full-day estimate/)).toBeNull();
+    const infoButton = screen.getByRole('button', {
+      name: 'About this estimate',
+    });
+    fireEvent.click(infoButton);
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Full-day estimate if you eat nothing more today/)
+      ).toBeInTheDocument()
+    );
+  });
+
+  it('shows only the surplus on a surplus day', () => {
+    mockFatLossEstimate = {
+      deficitKcal: -300,
+      fatChangeGrams: -50,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    };
+    render(
+      <MemoryRouter>
+        <DailyProgress selectedDate="2026-10-22" />
+      </MemoryRouter>
+    );
+    const box = screen.getByTestId('daily-fat-loss-estimate');
+    expect(box).toHaveTextContent('Estimated surplus: 300 kcal');
+    expect(box).not.toHaveTextContent('body fat');
+  });
+
+  it('hides the estimate when the server omits it', () => {
+    render(
+      <MemoryRouter>
+        <DailyProgress selectedDate="2026-10-22" />
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('daily-fat-loss-estimate')).toBeNull();
   });
 });

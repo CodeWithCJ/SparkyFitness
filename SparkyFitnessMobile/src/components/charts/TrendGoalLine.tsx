@@ -11,15 +11,23 @@ type TrendGoalLineProps = {
   yScale: Scale;
   goals: (number | null | undefined)[];
   color: string;
+  /** Bars: step where the day's slot begins, halfway from the previous bar, rather than
+   * at the middle of the day's own bar. */
+  stepAtDayStart?: boolean;
 };
 
 const GOAL_LINE_STROKE_WIDTH = 1.5;
 const GOAL_LINE_DASH_INTERVALS = [6, 4];
 
+type GoalEntry = { point: PointsArray[number]; x: number; goal: number };
+
 /**
  * Builds the dashed goal line's own point series from the chart's plotted points and a
  * resolved goal value per point: each plotted x position gets the goal that was in effect
- * for that day, stepping to a new value exactly where it changed. Returns `null` when no
+ * for that day, stepping to a new value at that day's point, or with `stepAtDayStart` at
+ * the start of its slot, halfway from the previous point (where a bar chart's day begins;
+ * `buildCaloriesGoalSegments` in caloriesStackLayout.ts draws the same rule for the
+ * calories chart, so change both together). Returns `null` when no
  * day has a usable (positive) goal, matching `TrendGoalLine`'s "draw nothing" rule.
  *
  * Two synthetic points are added at the chart's left/right edges, holding the first and
@@ -30,13 +38,17 @@ export const buildGoalLinePoints = (
   points: PointsArray,
   goals: (number | null | undefined)[],
   yScale: Scale,
-  chartBounds: ChartBounds
+  chartBounds: ChartBounds,
+  { stepAtDayStart = false }: { stepAtDayStart?: boolean } = {}
 ): PointsArray | null => {
+  const stepX = (index: number) =>
+    stepAtDayStart && index > 0
+      ? (points[index - 1].x + points[index].x) / 2
+      : points[index].x;
   const resolved = points
-    .map((point, index) => ({ point, goal: goals[index] }))
+    .map((point, index) => ({ point, x: stepX(index), goal: goals[index] }))
     .filter(
-      (entry): entry is { point: PointsArray[number]; goal: number } =>
-        entry.goal != null && entry.goal > 0
+      (entry): entry is GoalEntry => entry.goal != null && entry.goal > 0
     );
 
   if (resolved.length === 0) {
@@ -53,8 +65,8 @@ export const buildGoalLinePoints = (
       xValue: '',
       yValue: firstGoal,
     },
-    ...resolved.map(({ point, goal }) => ({
-      x: point.x,
+    ...resolved.map(({ point, x, goal }) => ({
+      x,
       y: yScale(goal),
       xValue: point.xValue,
       yValue: goal,
@@ -75,8 +87,11 @@ const TrendGoalLine: React.FC<TrendGoalLineProps> = ({
   yScale,
   goals,
   color,
+  stepAtDayStart = false,
 }) => {
-  const goalPoints = buildGoalLinePoints(points, goals, yScale, chartBounds);
+  const goalPoints = buildGoalLinePoints(points, goals, yScale, chartBounds, {
+    stepAtDayStart,
+  });
 
   if (goalPoints == null) {
     return null;

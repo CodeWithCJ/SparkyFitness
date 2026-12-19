@@ -4,6 +4,7 @@ import type { ReactTestInstance } from 'react-test-renderer';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import type { HeatConditions } from '../../src/hooks/useHeatConditions';
 import RecordActivityScreen from '../../src/screens/RecordActivityScreen';
 import {
   RecordingPermissionError,
@@ -124,6 +125,10 @@ jest.mock('../../src/hooks/useHeartRateZones', () => ({
 const mockSuggestedRanges = jest.fn(() => ({ pace: null, heartRate: null }));
 jest.mock('../../src/hooks/useSuggestedRanges', () => ({
   useSuggestedRanges: () => mockSuggestedRanges(),
+}));
+const mockHeat = jest.fn((): HeatConditions | null => null);
+jest.mock('../../src/hooks/useHeatConditions', () => ({
+  useHeatConditions: (enabled: boolean) => (enabled ? mockHeat() : null),
 }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: jest.fn(() => null),
@@ -255,6 +260,7 @@ describe('RecordActivityScreen', () => {
     mockRoutes.mockReturnValue({ routes: [] });
     mockRoute.mockReturnValue({ route: undefined });
     mockSuggestedRanges.mockReturnValue({ pace: null, heartRate: null });
+    mockHeat.mockReturnValue(null);
     jest.mocked(useIndoorDistanceEstimate).mockReturnValue(null);
     useLiveHeartRateStore.setState({ reading: null });
     mockedProgram.mockReturnValue({
@@ -830,6 +836,92 @@ describe('RecordActivityScreen', () => {
     expect(startRecording).toHaveBeenCalledWith(
       expect.objectContaining({ paceBand: undefined })
     );
+  });
+
+  describe('heat and humidity', () => {
+    const hot: HeatConditions = {
+      temperatureCelsius: 29,
+      dewPointCelsius: 21,
+      adjustment: { kind: 'adjust', percent: 6, sumF: 154 },
+    };
+    const tooHot: HeatConditions = {
+      temperatureCelsius: 36,
+      dewPointCelsius: 28,
+      adjustment: { kind: 'noPaceTargets', sumF: 182 },
+    };
+    const startedBand = () =>
+      jest.mocked(startRecording).mock.calls[0][0].paceBand;
+
+    it('slows the pace range by the heat line, on by default', async () => {
+      mockHeat.mockReturnValue(hot);
+      state(null);
+      const screen = await renderScreen();
+      expect(
+        screen.getByText(
+          'Hot and humid (29°C, dew point 21°C): pace ranges 6% slower'
+        )
+      ).toBeTruthy();
+      expect(screen.getByTestId('heat-pace-switch').props.value).toBe(true);
+      fireEvent(screen.getByTestId('pace-alert-switch'), 'valueChange', true);
+      fireEvent.press(screen.getByText('Start'));
+      await waitFor(() => expect(startRecording).toHaveBeenCalled());
+      // 5:00-5:30/km slowed by 6%.
+      expect(startedBand()).toEqual({
+        minSecondsPerKm: 318,
+        maxSecondsPerKm: 350,
+      });
+    });
+
+    it('keeps the range as set when switched off for the run', async () => {
+      mockHeat.mockReturnValue(hot);
+      state(null);
+      const screen = await renderScreen();
+      fireEvent(screen.getByTestId('heat-pace-switch'), 'valueChange', false);
+      expect(screen.getByText(/pace ranges as you set them/)).toBeTruthy();
+      fireEvent(screen.getByTestId('pace-alert-switch'), 'valueChange', true);
+      fireEvent.press(screen.getByText('Start'));
+      await waitFor(() => expect(startRecording).toHaveBeenCalled());
+      expect(startedBand()).toEqual({
+        minSecondsPerKm: 300,
+        maxSecondsPerKm: 330,
+      });
+    });
+
+    it('says to run by heart rate or effort when too hot, with the pace alert off', async () => {
+      mockHeat.mockReturnValue(tooHot);
+      state(null);
+      const screen = await renderScreen();
+      expect(screen.getByText(/run by heart rate or effort/)).toBeTruthy();
+      expect(screen.getByTestId('pace-alert-switch').props.value).toBe(false);
+      // Turning the alert on anyway keeps the ranges as set.
+      fireEvent(screen.getByTestId('pace-alert-switch'), 'valueChange', true);
+      expect(screen.getByTestId('heat-pace-switch').props.value).toBe(false);
+      // And turning the heat switch back on turns the alert off again.
+      fireEvent(screen.getByTestId('heat-pace-switch'), 'valueChange', true);
+      expect(screen.getByTestId('pace-alert-switch').props.value).toBe(false);
+      fireEvent.press(screen.getByText('Start'));
+      await waitFor(() => expect(startRecording).toHaveBeenCalled());
+      expect(startedBand()).toBeUndefined();
+    });
+
+    it('shows nothing without heat data, on a mild day or indoors', async () => {
+      state(null);
+      const screen = await renderScreen();
+      expect(screen.queryByTestId('heat-pace-switch')).toBeNull();
+
+      mockHeat.mockReturnValue({
+        ...hot,
+        adjustment: { kind: 'adjust', percent: 0, sumF: 95 },
+      });
+      screen.rerender(renderUi());
+      expect(screen.queryByTestId('heat-pace-switch')).toBeNull();
+
+      mockHeat.mockReturnValue(hot);
+      screen.rerender(renderUi());
+      expect(screen.getByTestId('heat-pace-switch')).toBeTruthy();
+      fireEvent.press(screen.getByText('Indoor'));
+      expect(screen.queryByTestId('heat-pace-switch')).toBeNull();
+    });
   });
 
   it('marks a lap while recording, but not while paused', async () => {
