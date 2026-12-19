@@ -25,6 +25,13 @@ jest.mock('../../src/services/api/dailySummaryApi', () => ({
   fetchDailySummaryRange: jest.fn(),
 }));
 
+// The device clock is read through a hook, so a test moves the day by changing what the
+// mock returns instead of faking the system time.
+let mockToday = getTodayDate();
+jest.mock('../../src/hooks/useDeviceClock', () => ({
+  useToday: () => mockToday,
+}));
+
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: jest.fn((callback) => {
     callback();
@@ -71,6 +78,7 @@ describe('useCaloriesRange', () => {
     mockFetchNutritionTrends.mockResolvedValue([]);
     mockFetchGoalsRange.mockResolvedValue({});
     mockFetchDailySummaryRange.mockResolvedValue({ days: [] });
+    mockToday = today;
     queryClient = createTestQueryClient();
   });
 
@@ -294,6 +302,28 @@ describe('useCaloriesRange', () => {
     });
     await waitFor(() => {
       expect(result.current.calorieGoals[6]).toBe(1800);
+    });
+  });
+  test('moves its window to the new day while the screen stays open', async () => {
+    const { rerender } = renderHook(() => useCaloriesRange({ range: '7d' }), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    await waitFor(() => {
+      expect(mockFetchDailySummaryRange).toHaveBeenCalledWith(
+        addDays(today, -6),
+        today
+      );
+    });
+
+    mockToday = addDays(today, 1);
+    rerender({});
+
+    const start = addDays(today, -5);
+    const end = addDays(today, 1);
+    await waitFor(() => {
+      expect(mockFetchDailySummaryRange).toHaveBeenCalledWith(start, end);
+      expect(mockFetchNutritionTrends).toHaveBeenCalledWith(start, end);
+      expect(mockFetchGoalsRange).toHaveBeenCalledWith(start, end, true);
     });
   });
 });

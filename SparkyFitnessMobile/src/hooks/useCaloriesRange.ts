@@ -4,12 +4,13 @@ import { fetchNutritionTrends } from '../services/api/reportsApi';
 import { fetchGoalsRange } from '../services/api/goalsApi';
 import { fetchDailySummaryRange } from '../services/api/dailySummaryApi';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { useToday } from './useDeviceClock';
 import {
   nutritionTrendsQueryKey,
   goalsRangeQueryKey,
   dailySummaryRangeQueryKey,
 } from './queryKeys';
-import { getTodayDate, addDays } from '../utils/dateUtils';
+import { addDays } from '../utils/dateUtils';
 import { average } from '../utils/mathUtils';
 import {
   RANGE_DAYS,
@@ -39,7 +40,7 @@ export function useCaloriesRange({
   range,
   enabled = true,
 }: UseCaloriesRangeOptions) {
-  const today = getTodayDate();
+  const today = useToday();
   const days = RANGE_DAYS[range];
   const startDate = addDays(today, -(days - 1));
 
