@@ -98,6 +98,10 @@ const SECTION_LABELS: Record<
     t('reportsSettings.sections.trainingConsistency', {
       defaultValue: 'Training consistency',
     }),
+  'exercise.volume': (t) =>
+    t('reportsSettings.sections.strengthVolume', {
+      defaultValue: 'Weekly muscle volume',
+    }),
   'exercise.load': (t) =>
     t('reportsSettings.sections.trainingLoad', {
       defaultValue: 'Training load',
@@ -158,6 +162,10 @@ const SECTION_LABELS: Record<
     t('reportsSettings.sections.overview', { defaultValue: 'Key figures' }),
   'measurements.weightChart': (t) =>
     t('reportsSettings.sections.weightChart', { defaultValue: 'Weight chart' }),
+  'measurements.expenditureChart': (t) =>
+    t('reportsSettings.sections.expenditureChart', {
+      defaultValue: 'Expenditure chart',
+    }),
   'measurements.weight': (t) =>
     t('reportsSettings.sections.weightSummary', {
       defaultValue: 'Weight summary',

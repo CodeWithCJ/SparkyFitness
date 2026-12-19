@@ -175,4 +175,72 @@ describe('sparky_get_dashboard', () => {
       '- Target Status: 200 kcal needed to reach minimum floor'
     );
   });
+  it('words a chosen maximum as a limit with what is left', async () => {
+    svc.getDashboardStats.mockResolvedValue({
+      ...STATS,
+      eaten: 1286,
+      goal: 1950,
+      remaining: 664,
+      calorieGoalType: { goalType: 'maximum' },
+    });
+
+    const result = await tools.sparky_get_dashboard.execute!(
+      { action: 'daily_summary', date: '2026-02-01' },
+      opts
+    );
+
+    expect(result).toContain('- Goal: Limit 1950 kcal');
+    expect(result).toContain('- Target Status: 664 kcal left under the limit');
+    expect(result).not.toMatch(/floor|needed to reach/i);
+  });
+
+  it('words a chosen maximum that was passed as over the limit', async () => {
+    svc.getDashboardStats.mockResolvedValue({
+      ...STATS,
+      eaten: 2697,
+      goal: 1950,
+      remaining: -747,
+      calorieGoalType: { goalType: 'maximum' },
+    });
+
+    const result = await tools.sparky_get_dashboard.execute!(
+      { action: 'daily_summary', date: '2026-02-01' },
+      opts
+    );
+
+    expect(result).toContain('- Goal: Limit 1950 kcal');
+    expect(result).toContain('- Target Status: over the limit by 747 kcal');
+    expect(result).not.toMatch(/floor|needed to reach|Reached/i);
+  });
+
+  it('leaves out the limit status when remaining is not a number', async () => {
+    svc.getDashboardStats.mockResolvedValue({
+      ...STATS,
+      remaining: undefined,
+      calorieGoalType: { goalType: 'maximum' },
+    });
+
+    const result = await tools.sparky_get_dashboard.execute!(
+      { action: 'daily_summary', date: '2026-02-01' },
+      opts
+    );
+
+    expect(result).toContain('- Goal: Limit 2000 kcal');
+    expect(result).not.toMatch(/NaN|Target Status/);
+  });
+
+  it('rounds the limit status', async () => {
+    svc.getDashboardStats.mockResolvedValue({
+      ...STATS,
+      remaining: -746.9999999,
+      calorieGoalType: { goalType: 'maximum' },
+    });
+
+    const result = await tools.sparky_get_dashboard.execute!(
+      { action: 'daily_summary', date: '2026-02-01' },
+      opts
+    );
+
+    expect(result).toContain('- Target Status: over the limit by 747 kcal');
+  });
 });

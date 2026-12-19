@@ -1,10 +1,15 @@
 import { loadDailySummaryRange } from '@/api/Diary/dailySummaryService';
+import { addDays, type TrainingConsistencyModality } from '@workspace/shared';
 import { fetchCustomEntries } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
 import { reportKeys } from '@/api/keys/reports';
+import { getAdaptiveTdeeRange } from '@/api/Reports/adaptiveTdeeRangeService';
 import {
   getExerciseDashboardData,
   getTrainingConsistency,
+  getStrengthVolume,
+  getDailyScores,
+  getDailyScoresRange,
   getFitnessFatigue,
   getRunEstimates,
   getAlcoholWeekReport,
@@ -21,8 +26,11 @@ import { useTranslation } from 'react-i18next';
 import { useCustomCategories } from '../CheckIn/useCheckIn';
 import {
   RAW_STRESS_DATA_CATEGORY_NAME,
+  todayInZone,
+  weekStartOf,
   type DailyCalorieBalanceRow,
 } from '@workspace/shared';
+import { usePreferences } from '@/contexts/PreferencesContext';
 
 export const useRawStressData = (userId?: string | null) => {
   const { data: categories } = useCustomCategories(userId);
@@ -101,6 +109,34 @@ export const useCalorieBalanceRange = (
   });
 };
 
+/**
+ * The adaptive TDEE estimate across the report's range, for the expenditure chart.
+ *
+ * Kept for a minute: logging a weigh-in or a meal changes the whole curve, and the
+ * route recomputes every day, so it is not worth asking again on each focus.
+ */
+export const useAdaptiveTdeeRange = (
+  startDate: string,
+  endDate: string,
+  userId: string | null,
+  enabled: boolean = true
+) => {
+  const { t } = useTranslation();
+
+  return useQuery({
+    queryKey: reportKeys.adaptiveTdeeRange(startDate, endDate, userId!),
+    queryFn: () => getAdaptiveTdeeRange(startDate, endDate),
+    enabled: Boolean(startDate && endDate) && !!userId && enabled,
+    staleTime: 60_000,
+    meta: {
+      errorMessage: t(
+        'reports.expenditure.loadFailed',
+        "Couldn't load your expenditure estimate."
+      ),
+    },
+  });
+};
+
 export const useExerciseDashboardData = (
   startDate: string,
   endDate: string,
@@ -138,16 +174,52 @@ export const useExerciseDashboardData = (
   });
 };
 
-export const useTrainingConsistency = (userId?: string | null) => {
+export const useTrainingConsistency = (
+  userId?: string | null,
+  modality: TrainingConsistencyModality = 'all'
+) => {
   const { t } = useTranslation();
   return useQuery({
-    queryKey: reportKeys.trainingConsistency(userId ?? undefined),
-    queryFn: () => getTrainingConsistency(userId ?? undefined),
+    queryKey: reportKeys.trainingConsistency(userId ?? undefined, modality),
+    queryFn: () => getTrainingConsistency(userId ?? undefined, modality),
     enabled: !!userId,
     meta: {
       errorMessage: t(
         'trainingConsistency.loadFailed',
         'Failed to load training consistency.'
+      ),
+    },
+  });
+};
+
+export const useDailyScores = (date: string, userId?: string | null) => {
+  const { t } = useTranslation();
+  return useQuery({
+    queryKey: reportKeys.dailyScores(date, userId ?? undefined),
+    queryFn: () => getDailyScores(date, userId ?? undefined),
+    enabled: !!userId && !!date,
+    meta: {
+      errorMessage: t('dailyScores.loadFailed', 'Failed to load daily scores.'),
+    },
+  });
+};
+
+/** The scores of the `days` days ending on `end`, for the history chart. */
+export const useDailyScoresRange = (
+  end: string,
+  days: number,
+  userId?: string | null
+) => {
+  const { t } = useTranslation();
+  const start = addDays(end, -(days - 1));
+  return useQuery({
+    queryKey: reportKeys.dailyScoresRange(start, end, userId ?? undefined),
+    queryFn: () => getDailyScoresRange(start, end, userId ?? undefined),
+    enabled: !!userId && !!end,
+    meta: {
+      errorMessage: t(
+        'dailyScores.trend.loadFailed',
+        'Could not load your score history.'
       ),
     },
   });
@@ -178,6 +250,25 @@ export const useRunEstimates = (userId?: string | null) => {
       errorMessage: t(
         'runEstimates.loadFailed',
         'Failed to load running estimates.'
+      ),
+    },
+  });
+};
+
+export const useStrengthVolume = (userId?: string | null) => {
+  const { t } = useTranslation();
+  const { timezone, firstDayOfWeek } = usePreferences();
+  // The week is part of the key so the card refreshes when the calendar week
+  // turns over, not only on a focus or a mutation.
+  const weekStart = weekStartOf(todayInZone(timezone), firstDayOfWeek);
+  return useQuery({
+    queryKey: reportKeys.strengthVolume(userId ?? undefined, weekStart),
+    queryFn: () => getStrengthVolume(userId ?? undefined),
+    enabled: !!userId,
+    meta: {
+      errorMessage: t(
+        'strengthVolume.loadFailed',
+        'Failed to load weekly muscle volume.'
       ),
     },
   });

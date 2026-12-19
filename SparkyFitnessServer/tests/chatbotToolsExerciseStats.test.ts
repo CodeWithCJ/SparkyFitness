@@ -8,6 +8,10 @@ import {
   vi,
 } from 'vitest';
 
+vi.mock('../services/reportService.js', () => ({
+  default: { getStrengthVolume: vi.fn() },
+}));
+
 vi.mock('../services/exerciseStatsService.js', () => ({
   default: {
     getExerciseStatsSummary: vi.fn(),
@@ -45,6 +49,7 @@ vi.mock('../config/logging.js', () => ({
   log: vi.fn(),
 }));
 
+import reportService from '../services/reportService.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import trainingReviewService from '../services/trainingReviewService.js';
 import runReviewService from '../services/runReviewService.js';
@@ -75,6 +80,35 @@ describe('sparky_get_exercise_stats', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  it.each(['mobility', 'cardio'])(
+    'queries the same %s group for an MCP summary and activity list',
+    async (activityGroup) => {
+      svc.getExerciseStatsSummary.mockRejectedValueOnce(new Error('stop'));
+      svc.queryExerciseActivities.mockResolvedValueOnce({
+        items: [],
+        totalCount: 0,
+        page: 1,
+        totalPages: 0,
+      });
+      await getTool().execute!(
+        { action: 'stats_summary', category: activityGroup.toUpperCase() },
+        opts
+      );
+      await getTool().execute!(
+        { action: 'query_activities', category: activityGroup },
+        opts
+      );
+      expect(svc.getExerciseStatsSummary).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ activityGroup })
+      );
+      expect(svc.queryExerciseActivities).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({ activityGroup })
+      );
+    }
+  );
 
   it('renders a stats summary (inferred from {})', async () => {
     svc.getExerciseStatsSummary.mockResolvedValue({
@@ -267,6 +301,50 @@ describe('sparky_get_exercise_stats', () => {
       '# Matched Courses\n\n' +
         '**River Loop** (4 activities) — avg 5.0 km, best pace 5:00/km\n  ID: c1'
     );
+  });
+
+  it('renders weekly hard sets and a deload suggestion as advice only', async () => {
+    (
+      reportService as unknown as {
+        getStrengthVolume: ReturnType<typeof vi.fn>;
+      }
+    ).getStrengthVolume.mockResolvedValue({
+      today: '2026-10-02',
+      firstDayOfWeek: 1,
+      thisWeekStart: '2026-09-28',
+      lastWeekStart: '2026-09-21',
+      range: { min: 10, max: 20 },
+      muscles: [
+        {
+          muscle: 'Chest',
+          thisWeek: 12,
+          lastWeek: 8,
+          thisWeekStatus: 'inRange',
+          lastWeekStatus: 'under',
+        },
+      ],
+      deload: {
+        status: 'suggest',
+        score: 2,
+        reasons: [{ code: 'e1rm_dropping', items: ['Squat'], value: 10 }],
+        plan: {
+          weekStart: '2026-10-05',
+          setsPercent: { min: 50, max: 60 },
+          loadPercent: { min: 90, max: 100 },
+          muscleTargets: [],
+        },
+      },
+    });
+    const result = (await getTool().execute!(
+      { action: 'strength_volume' },
+      opts
+    )) as string;
+    expect(result).toContain(
+      '- Chest: 12 this week (inRange), 8 last week (under)'
+    );
+    expect(result).toContain('50-60% of sets and 90-100% of working loads');
+    expect(result).toContain('- e1rm_dropping (Squat)');
+    expect(result).toContain('advice only');
   });
 
   it('returns DB_ERROR when the service throws', async () => {

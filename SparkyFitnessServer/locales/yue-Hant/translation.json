@@ -19,6 +19,13 @@
       "actionPrompt": "請撳下面條連結登入：",
       "expiry": "呢條連結會於 {{expiresInMinutes}} 分鐘後失效，而且只可以用一次。",
       "ignoreNotice": "如果您冇提出呢個要求，請忽略呢封電郵。"
+    },
+    "emailVerification": {
+      "subject": "驗證您嘅 SparkyFitness 電郵地址",
+      "intro": "請驗證您 SparkyFitness 帳戶嘅電郵地址.",
+      "actionPrompt": "撳下面條連結驗證您嘅電郵地址：",
+      "expiry": "呢條連結會喺 {{expiresInMinutes}} 分鐘後失效.",
+      "ignoreNotice": "如果您冇開過帳戶，可以放心忽略呢封電郵."
     }
   }
 }

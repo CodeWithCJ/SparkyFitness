@@ -1,5 +1,6 @@
 import { HealthMetric } from '../HealthMetrics';
 import { SleepStageEvent } from './mobileHealthData';
+import { SYNCED_MEDICATION_SOURCE } from '@workspace/shared';
 import type { RecordSyncError } from '../services/api/healthDataApi';
 import type {
   AppleWorkoutZoneDuration,
@@ -34,14 +35,21 @@ export interface HKSleepRecord {
 
 /** Sleep stage type including 'in_bed' (the output shape stored in stage_events) */
 export type SleepStageType =
-  'awake' | 'rem' | 'light' | 'deep' | 'in_bed' | 'unknown';
+  | 'awake'
+  | 'rem'
+  | 'light'
+  | 'deep'
+  // Asleep, stage unspecified (#4126): counted as time asleep, never as light.
+  | 'asleep'
+  | 'in_bed'
+  | 'unknown';
 
 /**
  * Internal sleep stage classification used only during HealthKit overlap resolution.
  * Splits Apple-Watch 'core' from generic 'asleep' so 'awake' can rank between them
  * (the common Watch-vs-AutoSleep conflict is Watch=awake vs AutoSleep=generic-asleep,
- * where the Watch's awake must win). Both 'core' and 'asleep_generic' map to the same
- * output 'light' stage. See mapHealthKitSleepStage / SLEEP_STAGE_RANK in dataAggregation.ts.
+ * where the Watch's awake must win). 'core' is stored as 'light' and 'asleep_generic'
+ * as 'asleep' (asleep, stage unspecified, #4126). See mapHealthKitSleepStage / SLEEP_STAGE_RANK in dataAggregation.ts.
  */
 export type InternalSleepStage =
   'deep' | 'rem' | 'core' | 'awake' | 'asleep_generic' | 'in_bed' | 'unknown';
@@ -345,6 +353,43 @@ export interface TransformedToothbrushingSession extends RecordTimezoneMetadata 
   value: number;
 }
 
+/** One medication in the person's Apple Health list (#2564). */
+export interface TransformedMedication {
+  type: 'Medication';
+  source: typeof SYNCED_MEDICATION_SOURCE;
+  /** Apple's concept id; the server's sync key. */
+  source_id: string;
+  name: string;
+  nickname: string | null;
+  general_form: string;
+  rxnorm_rxcui: string | null;
+  /** Apple keeps a reminder schedule; the times are never shared. */
+  has_schedule: boolean;
+  /** Archived (stopped) in Apple Health. */
+  is_archived: boolean;
+  /** Import time: Apple's medication list has no date of its own. */
+  timestamp: string;
+}
+
+/** One logged, skipped or snoozed dose from Apple Health (#2564). */
+export interface TransformedMedicationDose extends RecordTimezoneMetadata {
+  type: 'MedicationDose';
+  source: typeof SYNCED_MEDICATION_SOURCE;
+  /** The dose event's provider record id; the server's dedupe key. */
+  source_id: string;
+  /** Concept id of the medication this dose belongs to. */
+  medication_source_id: string;
+  medication_name: string | null;
+  /** Apple's log status: taken, skipped, snoozed, not_logged, ... */
+  log_status: string;
+  schedule_type: 'scheduled' | 'as_needed';
+  scheduled_for: string | null;
+  taken_at: string;
+  dose_quantity: number | null;
+  dose_unit: string | null;
+  timestamp: string;
+}
+
 /** Deletion entry for provider-managed samples (e.g. HealthKit dietary water, Health Connect hydration). */
 export interface TransformedDeletionEntry {
   type: string;
@@ -361,6 +406,8 @@ export type TransformOutput =
   | TransformedNutritionEntry
   | TransformedMindfulnessSession
   | TransformedToothbrushingSession
+  | TransformedMedication
+  | TransformedMedicationDose
   | TransformedDeletionEntry;
 
 // ==========================================

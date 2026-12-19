@@ -8,6 +8,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   getConversionFactor,
+  isRecipeImportProviderType,
   recipeImportNutritionGaps,
 } from '@workspace/shared';
 import type {
@@ -61,20 +62,26 @@ export function useRecipeImportBrowserQueries(
     enabled: allowed,
     retry: false,
   });
+  const selectedProvider = (providers.data ?? []).find(
+    (provider) =>
+      provider.id === providerId &&
+      isRecipeImportProviderType(provider.provider_type) &&
+      provider.is_active &&
+      'user_id' in provider &&
+      provider.user_id === ownerId
+  );
   const recipes = useQuery({
-    queryKey: ['recipe-import-recipes', ownerId, providerId, search, page],
-    queryFn: () => browseRecipes(providerId, search, page),
-    enabled:
-      allowed &&
-      !!providerId &&
-      (providers.data ?? []).some(
-        (provider) =>
-          provider.id === providerId &&
-          provider.provider_type === 'mealie' &&
-          provider.is_active &&
-          'user_id' in provider &&
-          provider.user_id === ownerId
-      ),
+    queryKey: [
+      'recipe-import-recipes',
+      ownerId,
+      providerId,
+      selectedProvider?.provider_type,
+      search,
+      page,
+    ],
+    queryFn: () =>
+      browseRecipes(providerId, search, page, selectedProvider?.provider_type),
+    enabled: allowed && !!providerId && !!selectedProvider,
     retry: false,
   });
   const initialPreview = useQuery({
@@ -91,7 +98,7 @@ export function useRecipeImportBrowserQueries(
       (providers.data ?? []).some(
         (provider) =>
           provider.id === initialRecipe.providerId &&
-          provider.provider_type === 'mealie' &&
+          isRecipeImportProviderType(provider.provider_type) &&
           provider.is_active &&
           'user_id' in provider &&
           provider.user_id === ownerId

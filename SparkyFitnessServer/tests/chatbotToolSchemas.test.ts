@@ -4,10 +4,13 @@ import { zodSchema } from 'ai';
 import { z } from 'zod';
 import {
   DAY_TIMEZONE_NOTE,
+  MAX_TOOL_DATE_RANGE_DAYS,
   dateSchema,
   optionalDateSchema,
+  toolDateRangeError,
   withDayNote,
 } from '../ai/tools/schemas/common.js';
+import { exerciseDateRangeSchema } from '../ai/tools/exerciseTools.js';
 import { manageFoodInput, manageFoodSchema } from '../ai/tools/schemas/food.js';
 import {
   manageExerciseInput,
@@ -128,6 +131,39 @@ describe('update_existing_entries through the published food schema', () => {
   );
 });
 
+describe('added_sugars in the food schemas', () => {
+  const FOOD_ID = '00000000-0000-4000-8000-000000000001';
+  const addedSugarsOf = (value: unknown) => {
+    const result = manageFoodSchema.safeParse({
+      action: 'update_food_variant',
+      food_id: FOOD_ID,
+      added_sugars: value,
+    });
+    return result.success && 'added_sugars' in result.data
+      ? result.data.added_sugars
+      : 'refused';
+  };
+
+  it.each([null, '', '  '])('reads %j as unknown, not 0 g', (value) => {
+    expect(addedSugarsOf(value)).toBeUndefined();
+    expect(
+      manageFoodInput.safeParse({ action: 'create_food', added_sugars: value })
+        .data?.added_sugars
+    ).toBeUndefined();
+  });
+
+  it.each([
+    [0, 0],
+    ['4.5', 4.5],
+  ])('keeps %j as %j', (value, expected) => {
+    expect(addedSugarsOf(value)).toBe(expected);
+  });
+
+  it.each([true, [3], -1])('refuses %j', (value) => {
+    expect(addedSugarsOf(value)).toBe('refused');
+  });
+});
+
 describe('published (flat) chatbot tool schemas', () => {
   const flatCases: Array<{
     name: string;
@@ -161,6 +197,11 @@ describe('published (flat) chatbot tool schemas', () => {
         'meal_id',
         'meal_name',
         'search_type',
+        'sort',
+        'used_only',
+        'days',
+        'keep_food_id',
+        'remove_food_ids',
         'limit',
         'offset',
         'calories',
@@ -182,6 +223,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'iron',
         'caffeine_mg',
         'alcohol_g',
+        'added_sugars',
         'water_ml',
         'gi',
         'entry_id',
@@ -217,6 +259,9 @@ describe('published (flat) chatbot tool schemas', () => {
         'log_water',
         'get_nutritional_summary',
         'get_water_history',
+        'list_frequent_foods',
+        'find_duplicate_foods',
+        'merge_foods',
       ],
     },
     {
@@ -225,12 +270,17 @@ describe('published (flat) chatbot tool schemas', () => {
       properties: [
         'action',
         'exercise_id',
+        'free_exercise_db_id',
         'exercise_name',
         'exercises',
         'name',
         'searchTerm',
         'muscleGroup',
         'equipment',
+        'primary_muscles',
+        'secondary_muscles',
+        'keep_exercise_id',
+        'remove_exercise_ids',
         'alternative_mode',
         'avoid_muscles',
         'scope',
@@ -244,6 +294,12 @@ describe('published (flat) chatbot tool schemas', () => {
         'description',
         'modality',
         'health_activity_type',
+        'force',
+        'level',
+        'mechanic',
+        'instructions',
+        'images',
+        'shared_with_public',
         'entry_date',
         'entry_time',
         'duration_minutes',
@@ -269,6 +325,8 @@ describe('published (flat) chatbot tool schemas', () => {
       actions: [
         'search_exercises',
         'create_exercise',
+        'update_exercise',
+        'merge_exercises',
         'log_exercise',
         'list_exercise_diary',
         'get_workout_presets',
@@ -286,6 +344,8 @@ describe('published (flat) chatbot tool schemas', () => {
         'suggest_alternatives',
         'rate_workout',
         'get_workout_coaching',
+        'search_free_exercise_db',
+        'import_free_exercise_db',
       ],
     },
     {
@@ -363,6 +423,10 @@ describe('published (flat) chatbot tool schemas', () => {
         'source',
         'start_date',
         'end_date',
+        'metrics',
+        'include_custom',
+        'limit',
+        'offset',
       ],
       actions: [
         'log_biometrics',
@@ -379,6 +443,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'get_oral_care_summary',
         'log_blood_pressure',
         'get_blood_pressure_summary',
+        'list_immunizations',
       ],
     },
     {
@@ -410,7 +475,9 @@ describe('published (flat) chatbot tool schemas', () => {
         'iron',
         'caffeine_mg',
         'alcohol_g',
+        'added_sugars',
         'custom_nutrients',
+        'goal_directions',
       ],
       actions: ['get_goals', 'set_goals', 'list_goal_timeline'],
     },
@@ -705,6 +772,20 @@ describe('strict discriminated-union validation schemas', () => {
     ).toBe(true);
   });
 
+  it('manageFoodSchema accepts entry_time on update_entry and rejects a bad one', () => {
+    const base = {
+      action: 'update_entry',
+      entry_id: '33333333-3333-4333-8333-333333333333',
+      entry_type: 'food_entry',
+    };
+    expect(
+      manageFoodSchema.safeParse({ ...base, entry_time: '08:30' }).success
+    ).toBe(true);
+    expect(
+      manageFoodSchema.safeParse({ ...base, entry_time: '8:30am' }).success
+    ).toBe(false);
+  });
+
   it('manageFoodSchema accepts food_name in place of entry_id for delete_entry and update_entry', () => {
     expect(
       manageFoodSchema.safeParse({
@@ -796,6 +877,87 @@ describe('strict discriminated-union validation schemas', () => {
   it('manageFoodSchema rejects an unknown action', () => {
     const result = manageFoodSchema.safeParse({ action: 'bogus' });
     expect(result.success).toBe(false);
+  });
+
+  it('manageExerciseSchema takes a null activity type as Automatic', () => {
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'update_exercise',
+        exercise_id: '11111111-1111-4111-8111-111111111111',
+        health_activity_type: null,
+      }).success
+    ).toBe(true);
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'create_exercise',
+        name: 'Chin Up',
+        health_activity_type: null,
+      }).success
+    ).toBe(true);
+  });
+
+  it('manageExerciseSchema refuses a cut-off JSON muscle list', () => {
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'update_exercise',
+        exercise_id: '11111111-1111-4111-8111-111111111111',
+        primary_muscles: '["lats",',
+      }).success
+    ).toBe(false);
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'update_exercise',
+        exercise_id: '11111111-1111-4111-8111-111111111111',
+        primary_muscles: 'lats, biceps',
+      }).success
+    ).toBe(true);
+  });
+
+  it('manageExerciseSchema takes an equipment list for the search and alternatives filters', () => {
+    const search = manageExerciseSchema.safeParse({
+      action: 'search_exercises',
+      searchTerm: 'row',
+      equipment: ['barbell'],
+    });
+    expect(search.success && search.data).toMatchObject({
+      equipment: ['barbell'],
+    });
+    const alternatives = manageExerciseSchema.safeParse({
+      action: 'suggest_alternatives',
+      exercise_name: 'Bench Press',
+      equipment: ['dumbbell', 'bands'],
+    });
+    expect(alternatives.success && alternatives.data).toMatchObject({
+      equipment: 'dumbbell, bands',
+    });
+    // An empty list is no equipment at all, not no filter.
+    const none = manageExerciseSchema.safeParse({
+      action: 'suggest_alternatives',
+      exercise_name: 'Bench Press',
+      equipment: [],
+    });
+    expect(none.success && none.data).toMatchObject({
+      equipment: 'body only',
+    });
+  });
+
+  it('manageExerciseSchema refuses a cut-off ID list for merge_exercises', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const other = '22222222-2222-4222-8222-222222222222';
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'merge_exercises',
+        keep_exercise_id: other,
+        remove_exercise_ids: `["${id}",`,
+      }).success
+    ).toBe(false);
+    expect(
+      manageExerciseSchema.safeParse({
+        action: 'merge_exercises',
+        keep_exercise_id: other,
+        remove_exercise_ids: `[${id}]`,
+      }).success
+    ).toBe(true);
   });
 
   it('manageExerciseSchema accepts sets as an array or a JSON string', () => {
@@ -915,6 +1077,118 @@ describe('strict discriminated-union validation schemas', () => {
       plan_name: 'Updated Plan Name',
     });
     expect(result.success).toBe(true);
+  });
+
+  it('manageWorkoutPlansSchema rejects workout plan date ranges wider than the shared maximum', () => {
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'create_workout_plan',
+        plan_name: 'Too Long',
+        start_date: '2020-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(false);
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'update_workout_plan',
+        plan_id: 12,
+        confirmed: true,
+        start_date: '2020-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(false);
+    // Partial bounds (omitted start or end) are validated by the
+    // timezone-aware service against the stored plan, not against UTC today.
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'create_workout_plan',
+        plan_name: 'Far Future',
+        end_date: '2099-12-31',
+      }).success
+    ).toBe(true);
+    expect(
+      manageWorkoutPlansSchema.safeParse({
+        action: 'update_workout_plan',
+        plan_id: 12,
+        confirmed: true,
+        end_date: '2099-12-31',
+      }).success
+    ).toBe(true);
+  });
+});
+
+describe('ranged tool date limits', () => {
+  it('rejects date ranges wider than the shared maximum', () => {
+    const start = '2020-01-01';
+    const end = '2026-12-31';
+    expect(toolDateRangeError(start, end)).toContain(
+      String(MAX_TOOL_DATE_RANGE_DAYS)
+    );
+    expect(
+      dailyReportSchema.safeParse({ start_date: start, end_date: end }).success
+    ).toBe(false);
+    expect(
+      GetHealthSummarySchema.safeParse({ start_date: start, end_date: end })
+        .success
+    ).toBe(false);
+    expect(
+      exerciseDateRangeSchema.safeParse({ start_date: start, end_date: end })
+        .success
+    ).toBe(false);
+  });
+
+  it('accepts a range within the maximum and rejects reversed ranges', () => {
+    expect(
+      dailyReportSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(
+      GetHealthSummarySchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(
+      exerciseDateRangeSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(toolDateRangeError('2026-12-31', '2026-01-01')).toContain(
+      'on or before'
+    );
+  });
+
+  it('defers range checks for keywords and timestamps normalized in execute', () => {
+    expect(
+      exerciseDateRangeSchema.safeParse({
+        start_date: '2026-01-01',
+        end_date: 'yesterday',
+      }).success
+    ).toBe(true);
+    expect(
+      dailyReportSchema.safeParse({
+        start_date: '2026-01-01T00:00:00Z',
+        end_date: '2026-12-31',
+      }).success
+    ).toBe(true);
+    expect(toolDateRangeError('2026-01-01', 'yesterday')).toBeNull();
+    expect(toolDateRangeError('2026-01-01', '2026-01-01t00:00:00')).toBeNull();
+  });
+
+  it('requires canonical dates once normalization has run', () => {
+    expect(
+      toolDateRangeError('2026-01-01', 'yesterday', undefined, {
+        allowDeferred: false,
+      })
+    ).toContain('YYYY-MM-DD');
+    expect(
+      toolDateRangeError('2026-01-01', '2026-01-01', undefined, {
+        allowDeferred: false,
+      })
+    ).toBeNull();
   });
 });
 

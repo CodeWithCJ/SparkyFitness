@@ -176,6 +176,84 @@ describe('POST /food-crud/estimate-food-photo', () => {
     expect(res.body.code).toBe('INVALID_REQUEST');
   });
 
+  it.each([
+    ['negative width', { frameWidthCm: -10, frameHeightCm: 30 }],
+    ['string width', { frameWidthCm: '42', frameHeightCm: 30 }],
+    ['missing height', { frameWidthCm: 42 }],
+    [
+      'negative distance',
+      { frameWidthCm: 42, frameHeightCm: 30, cameraDistanceCm: -5 },
+    ],
+    ['absurd width', { frameWidthCm: 20000, frameHeightCm: 30 }],
+    ['non-object', 'not-an-object'],
+  ])(
+    'returns 400 INVALID_REQUEST when scaleContext is invalid: %s',
+    async (_label, scaleContext) => {
+      const res = await request(app)
+        .post('/food-crud/estimate-food-photo')
+        .send({ image: 'aGVsbG8=', mime_type: 'image/jpeg', scaleContext });
+      expect(res.statusCode).toBe(400);
+      expect(res.body.code).toBe('INVALID_REQUEST');
+      expect(
+        foodPhotoEstimationService.estimateFoodPhotoNutrition
+      ).not.toHaveBeenCalled();
+    }
+  );
+
+  it('passes a valid AR scaleContext to the service', async () => {
+    // @ts-expect-error mocked
+    foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({
+      success: true,
+      estimate: sampleEstimate,
+    });
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({
+        image: 'aGVsbG8=',
+        mime_type: 'image/jpeg',
+        scaleContext: {
+          frameWidthCm: 42,
+          frameHeightCm: 31.5,
+          cameraDistanceCm: 60,
+        },
+      });
+    expect(res.statusCode).toBe(200);
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scaleContext: {
+          frameWidthCm: 42,
+          frameHeightCm: 31.5,
+          cameraDistanceCm: 60,
+        },
+      })
+    );
+  });
+
+  it('accepts a scaleContext without cameraDistanceCm', async () => {
+    // @ts-expect-error mocked
+    foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({
+      success: true,
+      estimate: sampleEstimate,
+    });
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({
+        image: 'aGVsbG8=',
+        mime_type: 'image/jpeg',
+        scaleContext: { frameWidthCm: 40, frameHeightCm: 30 },
+      });
+    expect(res.statusCode).toBe(200);
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scaleContext: { frameWidthCm: 40, frameHeightCm: 30 },
+      })
+    );
+  });
+
   it('returns 200 with the estimate on success', async () => {
     // @ts-expect-error mocked
     foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({

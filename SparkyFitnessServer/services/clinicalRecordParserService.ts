@@ -12,13 +12,15 @@ import {
   BLOOD_PRESSURE_CATEGORIES,
   type ParsedVital,
   type ParsedLab,
+  type ParsedImmunization,
 } from '@workspace/shared';
 
-export type { ParsedVital, ParsedLab };
+export type { ParsedVital, ParsedLab, ParsedImmunization };
 
 export interface ClinicalRecordPackage {
   vitals: ParsedVital[];
   labs: ParsedLab[];
+  immunizations: ParsedImmunization[];
   sourceDocuments: string[];
 }
 
@@ -393,8 +395,210 @@ function findSectionObservations(
   return result;
 }
 
+const CVX_CODE_SYSTEM = '2.16.840.1.113883.12.292';
+/** C-CDA template for one Immunization Activity entry. */
+const IMMUNIZATION_ACTIVITY_TEMPLATE = '2.16.840.1.113883.10.20.22.4.52';
+/** LOINC "Dose number" observation inside an immunization activity. */
+const DOSE_NUMBER_LOINC = '30973-2';
+
 /**
- * Extracts vitals and labs from a single C-CDA XML document.
+ * The nodes of one local name inside a section, not looking into a nested
+ * section and not into a node already found (an immunization activity's own
+ * entry relationships are read from the node itself).
+ */
+function findSectionNodes(sectionNode: XmlNode, localName: string): XmlNode[] {
+  const wanted = localName.toLowerCase();
+  const result: XmlNode[] = [];
+  function walk(curr: XmlNode) {
+    for (const child of curr.children) {
+      const local = child.localName.toLowerCase();
+      if (local === 'section') continue;
+      if (local === wanted) {
+        result.push(child);
+        continue;
+      }
+      walk(child);
+    }
+  }
+  walk(sectionNode);
+  return result;
+}
+
+/**
+ * The text of every narrative element that carries an ID (`<content ID="x">`),
+ * which an entry's `<reference value="#x"/>` points to. A document may write a
+ * vaccine's name only as such a pointer, with no display name on its code.
+ */
+function narrativeTextById(root: XmlNode): Map<string, string> {
+  const byId = new Map<string, string>();
+  const stack: XmlNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop() as XmlNode;
+    const id = node.attributes['ID'] || node.attributes['id'];
+    if (id && node.localName.toLowerCase() !== 'id') {
+      const text = getElementText(node).replace(/\s+/g, ' ').trim();
+      if (text !== '' && !byId.has(id)) byId.set(id, text);
+    }
+    for (const child of node.children) stack.push(child);
+  }
+  return byId;
+}
+
+/** The text an `originalText` holds, or the narrative it points to. */
+function originalTextOf(
+  node: XmlNode | undefined,
+  narrative: ReadonlyMap<string, string>
+): string {
+  const original = node && findFirstChildByLocalName(node, 'originalText');
+  if (!original) return '';
+  const direct = getElementText(original).replace(/\s+/g, ' ').trim();
+  if (direct !== '') return direct;
+  const pointer = findFirstChildByLocalName(original, 'reference')?.attributes[
+    'value'
+  ];
+  return pointer?.startsWith('#')
+    ? (narrative.get(pointer.slice(1)) ?? '')
+    : '';
+}
+
+const trimmedText = (node?: XmlNode): string =>
+  node ? getElementText(node).replace(/\s+/g, ' ').trim() : '';
+
+const clip = (value: string, max: number): string | undefined => {
+  const text = value.trim().slice(0, max).trim();
+  return text === '' ? undefined : text;
+};
+
+function personName(nameNode?: XmlNode): string {
+  if (!nameNode) return '';
+  const parts = [
+    ...findChildrenByLocalName(nameNode, 'prefix'),
+    ...findChildrenByLocalName(nameNode, 'given'),
+    ...findChildrenByLocalName(nameNode, 'family'),
+  ].map((part) => trimmedText(part));
+  const joined = parts.filter(Boolean).join(' ');
+  return joined !== '' ? joined : trimmedText(nameNode);
+}
+
+/**
+ * One C-CDA Immunization Activity (a completed substanceAdministration) as a
+ * vaccine record. Returns null for one that was refused or never given, has no
+ * readable name, or has no usable date. The date is the calendar day as
+ * written, so no time zone moves it.
+ */
+function parseImmunizationActivity(
+  node: XmlNode,
+  defaultTzOrOffset: string | undefined,
+  narrative: ReadonlyMap<string, string>
+): ParsedImmunization | null {
+  if (node.attributes['negationInd'] === 'true') return null;
+  const mood = node.attributes['moodCode'];
+  if (mood && mood.toUpperCase() !== 'EVN') return null;
+  const status = findFirstChildByLocalName(node, 'statusCode')?.attributes[
+    'code'
+  ];
+  if (status && status.toLowerCase() !== 'completed') return null;
+
+  const effective = findFirstChildByLocalName(node, 'effectiveTime');
+  const rawDate =
+    effective?.attributes['value'] ||
+    (effective &&
+      findFirstChildByLocalName(effective, 'low')?.attributes['value']) ||
+    (effective &&
+      findFirstChildByLocalName(effective, 'center')?.attributes['value']) ||
+    '';
+  const parsedTime = parseHl7Timestamp(rawDate, defaultTzOrOffset);
+  if (!parsedTime) return null;
+
+  const material = findDescendantsByLocalName(node, 'manufacturedMaterial')[0];
+  if (!material) return null;
+  const codeNode = findFirstChildByLocalName(material, 'code');
+  const translations = codeNode
+    ? findChildrenByLocalName(codeNode, 'translation')
+    : [];
+  const isCvx = (n?: XmlNode) =>
+    n?.attributes['codeSystem'] === CVX_CODE_SYSTEM ||
+    /cvx/i.test(n?.attributes['codeSystemName'] ?? '');
+  const cvxNode = [codeNode, ...translations].find(
+    (n) => isCvx(n) && n?.attributes['code']
+  );
+
+  const name =
+    codeNode?.attributes['displayName'] ||
+    originalTextOf(codeNode, narrative) ||
+    translations.find((t) => t.attributes['displayName'])?.attributes[
+      'displayName'
+    ] ||
+    translations
+      .map((t) => originalTextOf(t, narrative))
+      .find((text) => text !== '') ||
+    trimmedText(findFirstChildByLocalName(material, 'name'));
+  const vaccineName = clip(name ?? '', 200);
+  if (!vaccineName) return null;
+
+  const asDose = (raw: string | undefined): number | undefined => {
+    const value = Number(raw);
+    return Number.isInteger(value) && value >= 1 && value <= 20
+      ? value
+      : undefined;
+  };
+  let doseNumber: number | undefined;
+  let seriesNumber: number | undefined;
+  for (const relation of findChildrenByLocalName(node, 'entryRelationship')) {
+    // The administration's order in its series: entryRelationship/sequenceNumber.
+    const sequence = asDose(
+      findFirstChildByLocalName(relation, 'sequenceNumber')?.attributes['value']
+    );
+    if (sequence !== undefined) seriesNumber = sequence;
+    for (const obs of findDescendantsByLocalName(relation, 'observation')) {
+      if (
+        findFirstChildByLocalName(obs, 'code')?.attributes['code'] !==
+        DOSE_NUMBER_LOINC
+      ) {
+        continue;
+      }
+      const dose = asDose(
+        findFirstChildByLocalName(obs, 'value')?.attributes['value']
+      );
+      if (dose !== undefined) doseNumber = dose;
+    }
+  }
+  // The LOINC dose observation wins; the series number fills in when absent.
+  doseNumber ??= seriesNumber;
+
+  const performer = findChildrenByLocalName(node, 'performer')[0];
+  const organization = performer
+    ? findDescendantsByLocalName(performer, 'representedOrganization')[0]
+    : undefined;
+  const person = performer
+    ? findDescendantsByLocalName(performer, 'assignedPerson')[0]
+    : undefined;
+  const administeredBy =
+    trimmedText(
+      organization && findFirstChildByLocalName(organization, 'name')
+    ) || personName(person && findFirstChildByLocalName(person, 'name'));
+
+  return {
+    vaccineName,
+    vaccineCode: clip(cvxNode?.attributes['code'] ?? '', 40),
+    administeredOn: parsedTime.isoDate,
+    doseNumber,
+    lotNumber: clip(
+      trimmedText(findDescendantsByLocalName(node, 'lotNumberText')[0]),
+      80
+    ),
+    administeredBy: clip(administeredBy, 200),
+    site: clip(
+      findFirstChildByLocalName(node, 'approachSiteCode')?.attributes[
+        'displayName'
+      ] ?? '',
+      80
+    ),
+  };
+}
+
+/**
+ * Extracts vitals, labs and immunizations from a single C-CDA XML document.
  */
 export function extractCcdaXml(
   xmlContent: string,
@@ -402,10 +606,13 @@ export function extractCcdaXml(
 ): {
   vitals: ParsedVital[];
   labs: ParsedLab[];
+  immunizations: ParsedImmunization[];
 } {
   const root = parseXml(xmlContent);
   const vitals: ParsedVital[] = [];
   const labs: ParsedLab[] = [];
+  const immunizations: ParsedImmunization[] = [];
+  const readImmunizationSections = new Set<unknown>();
 
   // Look for document-level effectiveTime offset
   let docOffset: string | undefined;
@@ -431,6 +638,7 @@ export function extractCcdaXml(
   const defaultTzOrOffset = explicitUserTz || docOffset || userTimezone;
 
   const sections = findDescendantsByLocalName(root, 'section');
+  const narrative = narrativeTextById(root);
 
   for (const sec of sections) {
     const titleNode = findFirstChildByLocalName(sec, 'title');
@@ -465,6 +673,24 @@ export function extractCcdaXml(
         !title.includes('surgical') &&
         !title.includes('imaging') &&
         !title.includes('pathology'));
+
+    const isImmunizations =
+      sectionCode === '11369-6' ||
+      templateIds.includes('2.16.840.1.113883.10.20.22.2.2') ||
+      templateIds.includes('2.16.840.1.113883.10.20.22.2.2.1') ||
+      (!hasSectionCodeOrDirectTemplate && title.includes('immuniz'));
+
+    if (isImmunizations) {
+      readImmunizationSections.add(sec);
+      for (const activity of findSectionNodes(sec, 'substanceAdministration')) {
+        const parsed = parseImmunizationActivity(
+          activity,
+          defaultTzOrOffset,
+          narrative
+        );
+        if (parsed) immunizations.push(parsed);
+      }
+    }
 
     if (isVitals) {
       const observations = findSectionObservations(sec);
@@ -638,7 +864,42 @@ export function extractCcdaXml(
     }
   }
 
-  return { vitals, labs };
+  // A document can file its vaccines under a section this does not recognise
+  // (another code or title, or none at all). When the sections gave none, read
+  // any entry that declares itself an Immunization Activity, except inside a
+  // medications section, which is never a vaccine record. Sections the loop
+  // above already read are skipped, so one vaccine is never added twice and a
+  // vaccine in an unrecognised section is found even beside a recognised one.
+  {
+    for (const sec of sections) {
+      if (readImmunizationSections.has(sec)) continue;
+      const sectionCode =
+        findFirstChildByLocalName(sec, 'code')?.attributes['code'] || '';
+      const templateIds = findChildrenByLocalName(sec, 'templateId').map(
+        (t) => t.attributes['root'] || ''
+      );
+      const isMedications =
+        sectionCode === '10160-0' ||
+        templateIds.includes('2.16.840.1.113883.10.20.22.2.1') ||
+        templateIds.includes('2.16.840.1.113883.10.20.22.2.1.1');
+      if (isMedications) continue;
+      for (const activity of findSectionNodes(sec, 'substanceAdministration')) {
+        const isImmunizationActivity = findChildrenByLocalName(
+          activity,
+          'templateId'
+        ).some((t) => t.attributes['root'] === IMMUNIZATION_ACTIVITY_TEMPLATE);
+        if (!isImmunizationActivity) continue;
+        const parsed = parseImmunizationActivity(
+          activity,
+          defaultTzOrOffset,
+          narrative
+        );
+        if (parsed) immunizations.push(parsed);
+      }
+    }
+  }
+
+  return { vitals, labs, immunizations };
 }
 
 /**
@@ -659,6 +920,7 @@ export function parseClinicalRecordBuffer(
   const pkg: ClinicalRecordPackage = {
     vitals: [],
     labs: [],
+    immunizations: [],
     sourceDocuments: [],
   };
 
@@ -703,6 +965,7 @@ export function parseClinicalRecordBuffer(
         const extracted = extractCcdaXml(data.toString('utf-8'), userTimezone);
         pkg.vitals.push(...extracted.vitals);
         pkg.labs.push(...extracted.labs);
+        pkg.immunizations.push(...extracted.immunizations);
         pkg.sourceDocuments.push(entry.path);
       } catch (err) {
         if (err instanceof Error && err.message.includes('exceeds maximum')) {
@@ -711,7 +974,10 @@ export function parseClinicalRecordBuffer(
         // Ignore non-C-CDA or metadata XML entries inside archive
       }
 
-      if (pkg.vitals.length + pkg.labs.length > MAX_EXTRACTED_RECORDS) {
+      if (
+        pkg.vitals.length + pkg.labs.length + pkg.immunizations.length >
+        MAX_EXTRACTED_RECORDS
+      ) {
         throw new Error(
           `Archive contains more than ${MAX_EXTRACTED_RECORDS} clinical records`
         );
@@ -722,6 +988,7 @@ export function parseClinicalRecordBuffer(
     const extracted = extractCcdaXml(content, userTimezone);
     pkg.vitals.push(...extracted.vitals);
     pkg.labs.push(...extracted.labs);
+    pkg.immunizations.push(...extracted.immunizations);
     pkg.sourceDocuments.push(filename || 'document.xml');
   }
 
@@ -740,6 +1007,15 @@ export function parseClinicalRecordBuffer(
     const key = `${l.markerName}_${l.entryDate}_${l.valueNumeric ?? ''}_${l.valueText ?? ''}_${l.unit ?? ''}_${l.recordedAt}`;
     if (seenLabs.has(key)) return false;
     seenLabs.add(key);
+    return true;
+  });
+
+  // Deduplicate immunizations (the same document often appears twice in an export)
+  const seenImmunizations = new Set<string>();
+  pkg.immunizations = pkg.immunizations.filter((i) => {
+    const key = `${i.vaccineName.toLowerCase()}_${i.administeredOn}_${i.lotNumber ?? ''}_${i.doseNumber ?? ''}`;
+    if (seenImmunizations.has(key)) return false;
+    seenImmunizations.add(key);
     return true;
   });
 

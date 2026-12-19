@@ -15,6 +15,7 @@ const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD');
 const uuid = z.string().uuid();
 const optionalNullableString = z.string().nullable().optional();
 const stringList = z.array(z.string().min(1).max(120)).max(60);
+export const SYMPTOM_TREATMENTS_MAX = 20;
 
 // --- Definitions -------------------------------------------------------------
 
@@ -162,7 +163,10 @@ const entryFields = {
   bristol_type: z.number().int().min(1).max(7).nullable().optional(),
   source: z.string().max(50).optional(),
   custom_fields: customFieldValues.nullable().optional(),
-  treatments: z.array(symptomTreatmentInputSchema).max(20).optional(),
+  treatments: z
+    .array(symptomTreatmentInputSchema)
+    .max(SYMPTOM_TREATMENTS_MAX)
+    .optional(),
 };
 
 export const createSymptomEntryBodySchema = z.object(entryFields);
@@ -171,7 +175,10 @@ export const updateSymptomEntryBodySchema = z.object(entryFields).partial();
 
 export const endSymptomEpisodeBodySchema = z.object({
   ended_at: optionalNullableString,
-  treatments: z.array(symptomTreatmentInputSchema).max(20).optional(),
+  treatments: z
+    .array(symptomTreatmentInputSchema)
+    .max(SYMPTOM_TREATMENTS_MAX)
+    .optional(),
 });
 
 export const addSymptomSeverityBodySchema = z.object({

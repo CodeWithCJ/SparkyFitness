@@ -649,4 +649,29 @@ describe('Phase 1 amount and multiplier adjustments', () => {
     );
     expect(measurementService.logWaterIntakeAmount).not.toHaveBeenCalled();
   });
+
+  it('counts whole drinks for an ml override on a meal-linked container', async () => {
+    vi.mocked(waterContainerRepository.getWaterContainerById).mockResolvedValue(
+      {
+        id: 7,
+        name: 'Shake',
+        volume: 400,
+        unit: 'ml',
+        servings_per_container: 1,
+        linked_meal_id: MEAL_ID,
+      } as never
+    );
+    vi.mocked(repo.getActionTagByCode).mockResolvedValue(
+      tag({ allow_amount_adjustment: true })
+    );
+
+    const result = await scanActionTag(USER, USER, {
+      ...BODY,
+      confirmed: true,
+      water_ml_override: 800,
+    });
+
+    expect(result.summary).toBe('2 × Shake');
+    expect(measurementService.logWaterIntakeAmount).not.toHaveBeenCalled();
+  });
 });

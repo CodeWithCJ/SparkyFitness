@@ -22,6 +22,12 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams('date=2026-11-29')],
 }));
 
+// The load pass reads the plate inventory for a barbell's empty bar; the
+// standard set stands in for it here.
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  useLoadPlateInventory: () => async () => null,
+}));
+
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'user-1' }),
 }));
@@ -83,6 +89,11 @@ jest.mock('@/utils/workoutSounds', () => ({
 
 let mockSignals: unknown[] = [];
 jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({ data: undefined }),
+  fetchWorkoutCoachingSettings: async () => ({
+    adaptive_suggestions: true,
+    variation_suggestions: true,
+  }),
   fetchWorkoutCoachingSignals: jest.fn(async () => ({
     signals: mockSignals,
   })),
@@ -190,8 +201,9 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
       greyskullSession('2026-11-25', 62.5, [5, 5, 4]),
     ];
     start(presetWith({ failures_allowed: 1, deload_percent: 10 }));
-    // 62.5 x 0.9 = 56.25, rounded down to 55; the warm-up is left alone.
-    await waitFor(() => expect(weights()).toEqual(['40', '55', '55', '55']));
+    // 62.5 x 0.9 = 56.25, rounded down to 55. The saved warm-up (40 before
+    // 60, so 2/3) follows it (#3835): 36.7, rounded to 37.5.
+    await waitFor(() => expect(weights()).toEqual(['37.5', '55', '55', '55']));
   });
 
   it('holds the weight while the misses are within the failures allowed', async () => {
@@ -200,15 +212,18 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
       greyskullSession('2026-11-25', 60, [5, 5, 8]),
     ];
     start(presetWith({ failures_allowed: 1 }));
-    // Nothing changes, so the preset's planned weights stay.
-    await waitFor(() => expect(weights()).toEqual(['40', '60', '60', '60']));
+    // Held at last time's 62.5 (#4172: as on mobile, not the preset's 60);
+    // the saved warm-up keeps its 2/3 share (41.7, rounded to 42.5).
+    await waitFor(() =>
+      expect(weights()).toEqual(['42.5', '62.5', '62.5', '62.5'])
+    );
   });
 
   it('does not let a "too easy" signal raise the weight during a hold', async () => {
     mockRecentSessions = [greyskullSession('2026-11-27', 60, [5, 5, 3])];
     mockSignals = [tooEasySignal];
     start(presetWith({ failures_allowed: 1 }));
-    // Without the hold, coaching would add 2.5 kg to the planned 60.
+    // Without the hold, coaching would add 2.5 kg to last time's 60.
     await waitFor(() => expect(weights()).toEqual(['40', '60', '60', '60']));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(weights()).toEqual(['40', '60', '60', '60']);
@@ -217,8 +232,9 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
   it('adds the bonus increment after a big AMRAP set', async () => {
     mockRecentSessions = [greyskullSession('2026-11-27', 62.5, [5, 5, 11])];
     start(presetWith({ amrap_bonus_reps: 10 }));
+    // The warm-up keeps its 2/3 share of the working weight (#3835).
     await waitFor(() =>
-      expect(weights()).toEqual(['40', '67.5', '67.5', '67.5'])
+      expect(weights()).toEqual(['45', '67.5', '67.5', '67.5'])
     );
   });
 
@@ -279,6 +295,7 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
   it('keeps the usual increase with the options left empty', async () => {
     mockRecentSessions = [greyskullSession('2026-11-27', 62.5, [5, 5, 11])];
     start(presetWith({}));
-    await waitFor(() => expect(weights()).toEqual(['40', '65', '65', '65']));
+    // The warm-up keeps its 2/3 share of the working weight (#3835).
+    await waitFor(() => expect(weights()).toEqual(['42.5', '65', '65', '65']));
   });
 });

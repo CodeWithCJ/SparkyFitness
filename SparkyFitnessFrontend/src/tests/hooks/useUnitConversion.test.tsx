@@ -253,7 +253,7 @@ describe('useUnitConversion', () => {
     );
   });
 
-  it('requires a positive factor before building a custom unit variant', () => {
+  it('requires a positive factor before building a non-convertible unit variant', () => {
     const gramsVariant = createVariant({
       id: 'grams',
       serving_size: 10,
@@ -269,8 +269,7 @@ describe('useUnitConversion', () => {
     );
 
     act(() => {
-      result.current.handleUnitChange('__custom__');
-      result.current.setPendingUnit('scoop');
+      result.current.handleUnitChange('scoop');
     });
 
     expect(result.current.buildConvertedVariant()).toBeNull();
@@ -282,6 +281,40 @@ describe('useUnitConversion', () => {
     expect(result.current.buildConvertedVariant()).toMatchObject({
       serving_unit: 'scoop',
       serving_size: 1,
+    });
+  });
+
+  it('keeps unknown Nutri-Score inputs unknown and a known 0 as 0 in a new unit', () => {
+    const gramsVariant = createVariant({
+      id: 'grams',
+      serving_size: 100,
+      serving_unit: 'g',
+      saturated_fat: null,
+      sodium: null,
+      sugars: 0,
+      added_sugars: null,
+    });
+
+    const { result } = renderHook(() =>
+      useUnitConversion({
+        variants: [gramsVariant],
+        selectedVariant: gramsVariant,
+        onVariantSelect,
+      })
+    );
+
+    act(() => {
+      result.current.handleUnitChange('scoop');
+    });
+    act(() => {
+      result.current.setConversionFactor(30);
+    });
+
+    expect(result.current.buildConvertedVariant()).toMatchObject({
+      saturated_fat: null,
+      sodium: null,
+      sugars: 0,
+      added_sugars: null,
     });
   });
 

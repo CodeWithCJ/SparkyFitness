@@ -12,6 +12,7 @@ vi.mock('../services/oralCareService.js', () => ({
   getHistory: vi.fn(),
   getSessions: vi.fn(),
   createSession: vi.fn(),
+  createSessionWithStatus: vi.fn(),
   updateSession: vi.fn(),
   deleteSession: vi.fn(),
   getSettings: vi.fn(),
@@ -121,20 +122,46 @@ describe('oral care routes', () => {
   });
 
   it('logs a brush and defaults the type and provider', async () => {
-    vi.mocked(oralCareService.createSession).mockResolvedValue(
-      savedSession as never
-    );
+    vi.mocked(oralCareService.createSessionWithStatus).mockResolvedValue({
+      session: savedSession as never,
+      created: true,
+    });
     const res = await request(app).post('/api/v2/oral-care/entries').send({
       entry_date: '2026-11-08',
       start_time: '2026-11-08T08:00:00.000Z',
       duration_seconds: 120,
     });
     expect(res.statusCode).toBe(201);
-    expect(oralCareService.createSession).toHaveBeenCalledWith(
+    expect(oralCareService.createSessionWithStatus).toHaveBeenCalledWith(
       'owner',
       'owner',
       expect.objectContaining({ care_type: 'brushing', provider: 'manual' })
     );
+  });
+
+  it('returns 200 when replaying an existing external_id and 409 on concurrent removal', async () => {
+    vi.mocked(oralCareService.createSessionWithStatus).mockResolvedValueOnce({
+      session: savedSession as never,
+      created: false,
+    });
+    const replay = await request(app).post('/api/v2/oral-care/entries').send({
+      entry_date: '2026-11-08',
+      external_id: 'notif:oral_care_0:1700000000000',
+    });
+    expect(replay.statusCode).toBe(200);
+
+    const conflictErr = new Error(
+      'Oral care session conflict: existing row was removed concurrently'
+    ) as Error & { statusCode: number };
+    conflictErr.statusCode = 409;
+    vi.mocked(oralCareService.createSessionWithStatus).mockRejectedValueOnce(
+      conflictErr
+    );
+    const conflict = await request(app).post('/api/v2/oral-care/entries').send({
+      entry_date: '2026-11-08',
+      external_id: 'notif:oral_care_0:1700000000000',
+    });
+    expect(conflict.statusCode).toBe(409);
   });
 
   it('requires a name for an "other" session and refuses one otherwise', async () => {
@@ -148,7 +175,7 @@ describe('oral care routes', () => {
       custom_label: 'Water flosser',
     });
     expect(extra.statusCode).toBe(400);
-    expect(oralCareService.createSession).not.toHaveBeenCalled();
+    expect(oralCareService.createSessionWithStatus).not.toHaveBeenCalled();
   });
 
   it('does not let a client claim a health-store provider', async () => {

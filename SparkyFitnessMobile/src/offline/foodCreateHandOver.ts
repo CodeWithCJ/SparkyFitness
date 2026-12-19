@@ -91,6 +91,7 @@ export function foodFromWaiting(
       caffeine_mg: food.caffeine_mg,
       water_ml: food.water_ml,
       alcohol_g: food.alcohol_g,
+      added_sugars: food.added_sugars,
       is_default: true,
       custom_nutrients: food.custom_nutrients,
     },
@@ -164,6 +165,18 @@ export function isQueueableFoodCreate(input: {
     !food.image_url &&
     !food.image_source_url
   );
+}
+
+/**
+ * Whether saving a food has to reach the server, because a share choice the person made
+ * (#2435) can only be applied to a food the server matches by barcode while online: a food
+ * waiting on the phone is replayed as a plain create, which keeps the matched food's sharing.
+ */
+export function sharingNeedsServer(
+  food: SaveFoodPayload,
+  explicitSharing: boolean | undefined
+): boolean {
+  return explicitSharing !== undefined && Boolean(food.barcode);
 }
 
 /**

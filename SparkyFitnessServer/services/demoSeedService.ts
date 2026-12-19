@@ -15,6 +15,10 @@ import {
 } from '../middleware/demoGuardMiddleware.js';
 
 import { createDefaultNutrientPreferencesForUser } from './nutrientDisplayPreferenceService.js';
+import {
+  lockWaterAggregates,
+  recomputeWaterAggregate,
+} from '../models/measurementRepository.js';
 
 import crypto from 'crypto';
 
@@ -253,7 +257,7 @@ async function removeDemoUploadedFiles(
  * Helper to wipe prior demo user records before re-populating.
  * Scoped strictly to the demo user's ID.
  */
-async function cleanDemoUserData(
+export async function cleanDemoUserData(
   client: PoolClient,
   userId: string
 ): Promise<void> {
@@ -317,7 +321,21 @@ async function cleanDemoUserData(
   await client.query('DELETE FROM exercise_entries WHERE user_id = $1', [
     userId,
   ]);
-  await client.query('DELETE FROM exercises WHERE user_id = $1', [userId]);
+  // A public exercise of this account can sit in another account's preset, and
+  // the preset row would cascade away with it. Keep the exercise while it is in
+  // use somewhere else, and drop it on the next reset after that use is gone.
+  await client.query(
+    `DELETE FROM exercises e
+      WHERE e.user_id = $1
+        AND NOT EXISTS (
+          SELECT 1
+            FROM workout_preset_exercises wpe
+            JOIN workout_presets wp ON wp.id = wpe.workout_preset_id
+           WHERE wpe.exercise_id = e.id
+             AND wp.user_id <> $1
+        )`,
+    [userId]
+  );
   await client.query('DELETE FROM water_intake_entries WHERE user_id = $1', [
     userId,
   ]);
@@ -329,16 +347,61 @@ async function cleanDemoUserData(
   await client.query('DELETE FROM food_entry_meals WHERE user_id = $1', [
     userId,
   ]);
+  // No separate food_variants delete: fk_food_variants_food_id cascades with
+  // the food, and a variant of a food kept for another account must stay.
+  // The saved meals go with their ingredients, before the foods they point at.
+  await client.query('DELETE FROM meals WHERE user_id = $1', [userId]);
+
+  // Same for a public food that another account put in one of its meals.
   await client.query(
-    'DELETE FROM food_variants WHERE food_id IN (SELECT id FROM foods WHERE user_id = $1)',
+    `DELETE FROM foods f
+      WHERE f.user_id = $1
+        AND NOT EXISTS (
+          SELECT 1
+            FROM meal_foods mf
+            JOIN meals m ON m.id = mf.meal_id
+           WHERE mf.food_id = f.id
+             AND m.user_id <> $1
+        )`,
     [userId]
   );
-  await client.query('DELETE FROM foods WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM user_goals WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM check_in_measurements WHERE user_id = $1', [
     userId,
   ]);
   await client.query('DELETE FROM fasting_logs WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM symptom_entries WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM mindfulness_sessions WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM oral_care_sessions WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM immunizations WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM lab_results WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM lab_reports WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM mood_entries WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM vitals_entries WHERE user_id = $1', [userId]);
+  await client.query('DELETE FROM health_metric_samples WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM daily_health_metrics WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM custom_measurements WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM custom_categories WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM food_entry_meals WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM workout_presets WHERE user_id = $1', [
+    userId,
+  ]);
 }
 
 /**
@@ -357,6 +420,8 @@ async function createCustomFoodWithVariant(
     fat: number;
     dietaryFiber: number;
     sugars: number;
+    /** Grams of alcohol per serving; drinks only. */
+    alcoholGrams?: number;
   }
 ): Promise<string> {
   const foodRes = await client.query(
@@ -370,9 +435,9 @@ async function createCustomFoodWithVariant(
   await client.query(
     `INSERT INTO food_variants (
        id, food_id, serving_size, serving_unit, calories, protein, carbs, fat,
-       dietary_fiber, sugars, is_default, source, created_at, updated_at
+       dietary_fiber, sugars, alcohol_g, is_default, source, created_at, updated_at
      )
-     VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, true, 'manual', NOW(), NOW())`,
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, 'manual', NOW(), NOW())`,
     [
       foodId,
       data.servingSize,
@@ -383,6 +448,7 @@ async function createCustomFoodWithVariant(
       data.fat,
       data.dietaryFiber,
       data.sugars,
+      data.alcoholGrams ?? 0,
     ]
   );
 
@@ -523,11 +589,14 @@ export async function seedDemoUser(): Promise<string> {
 /**
  * Populates sample data (nutrition, workouts, fasting, measurements, sleep, water) relative to today.
  */
-async function populateDemoDataForUser(
+export async function populateDemoDataForUser(
   userId: string,
-  client: PoolClient
+  client: PoolClient,
+  // A caller that already picked the day passes it in, so the inserts, the
+  // water locks and the backfill all use one date even across UTC midnight.
+  day?: string
 ): Promise<void> {
-  const today = todayInZone('UTC');
+  const today = day ?? todayInZone('UTC');
   const yesterday = addDays(today, -1);
 
   // Fetch standard meal types (Breakfast, Lunch, Dinner, Snack)
@@ -662,16 +731,53 @@ async function populateDemoDataForUser(
     sugars: 20,
   });
 
+  const foodPaleAleId = await createCustomFoodWithVariant(client, userId, {
+    name: 'Pale Ale (330 ml)',
+    servingSize: 330,
+    servingUnit: 'ml',
+    calories: 145,
+    protein: 1.5,
+    carbs: 11,
+    fat: 0,
+    dietaryFiber: 0,
+    sugars: 0,
+    alcoholGrams: 13,
+  });
+
+  const foodWineId = await createCustomFoodWithVariant(client, userId, {
+    name: 'Red Wine (150 ml)',
+    servingSize: 150,
+    servingUnit: 'ml',
+    calories: 125,
+    protein: 0.1,
+    carbs: 4,
+    fat: 0,
+    dietaryFiber: 0,
+    sugars: 0.5,
+    alcoholGrams: 15,
+  });
+
+  // The beer is logged 45 minutes before the seed runs, so the blood alcohol
+  // card shows a real "estimated now" instead of a drink still in the future.
+  // A run just after midnight would land on the day before, so it is clamped
+  // to the first minute of today, which is never in the future.
+  const beerAt = new Date(Date.now() - 45 * 60 * 1000);
+  const beerTime =
+    beerAt.toISOString().slice(0, 10) === today
+      ? beerAt.toISOString().slice(11, 16)
+      : '00:00';
+
   // 4. Today's Nutrition & Water
   await client.query(
     `INSERT INTO food_entries (
        id, user_id, food_id, meal_type_id, food_name, calories, protein, carbs, fat,
-       dietary_fiber, sugars, caffeine_mg, quantity, serving_size, serving_unit, entry_date, entry_time, images, created_at
+       dietary_fiber, sugars, caffeine_mg, quantity, serving_size, serving_unit, entry_date, entry_time, images, created_at, alcohol_g
      )
      VALUES
-     (gen_random_uuid(), $1, $2, $3, 'Oatmeal with Blueberries & Almond Butter', 420, 14, 58, 16, 7, 12, 0, 80, 80, 'g', $6, '08:15', '[]', NOW()),
-     (gen_random_uuid(), $1, $4, $5, 'Grilled Chicken Breast with Jasmine Rice & Broccoli', 650, 52, 68, 14, 5, 2, 0, 350, 350, 'g', $6, '12:45', '[]', NOW()),
-     (gen_random_uuid(), $1, $7, $8, 'Double Espresso & Fresh Apple', 100, 1, 25, 0.2, 4, 19, 126, 180, 180, 'g', $6, '15:30', '[]', NOW())`,
+     (gen_random_uuid(), $1, $2, $3, 'Oatmeal with Blueberries & Almond Butter', 420, 14, 58, 16, 7, 12, 0, 80, 80, 'g', $6, '08:15', '[]', NOW(), 0),
+     (gen_random_uuid(), $1, $4, $5, 'Grilled Chicken Breast with Jasmine Rice & Broccoli', 650, 52, 68, 14, 5, 2, 0, 350, 350, 'g', $6, '12:45', '[]', NOW(), 0),
+     (gen_random_uuid(), $1, $7, $8, 'Double Espresso & Fresh Apple', 100, 1, 25, 0.2, 4, 19, 126, 180, 180, 'g', $6, '15:30', '[]', NOW(), 0),
+     (gen_random_uuid(), $1, $10, $9, 'Pale Ale (330 ml)', 145, 1.5, 11, 0, 0, 0, 0, 330, 330, 'ml', $6, $11, '[]', NOW(), 13)`,
     [
       userId,
       foodOatmealId,
@@ -681,6 +787,9 @@ async function populateDemoDataForUser(
       today,
       foodEspressoId,
       snackId,
+      dinnerId,
+      foodPaleAleId,
+      beerTime,
     ]
   );
 
@@ -714,13 +823,14 @@ async function populateDemoDataForUser(
   await client.query(
     `INSERT INTO food_entries (
        id, user_id, food_id, meal_type_id, food_name, calories, protein, carbs, fat,
-       dietary_fiber, sugars, caffeine_mg, quantity, serving_size, serving_unit, entry_date, entry_time, images, created_at
+       dietary_fiber, sugars, caffeine_mg, quantity, serving_size, serving_unit, entry_date, entry_time, images, created_at, alcohol_g
      )
      VALUES
-     (gen_random_uuid(), $1, $2, $3, 'Avocado Toast with 2 Poached Eggs', 510, 22, 45, 28, 8, 3, 0, 220, 220, 'g', $10, '08:30', '[]', NOW()),
-     (gen_random_uuid(), $1, $4, $5, 'Fresh Salmon Poke Bowl', 720, 44, 75, 26, 6, 8, 0, 400, 400, 'g', $10, '13:00', '[]', NOW()),
-     (gen_random_uuid(), $1, $6, $7, 'Lean Flank Steak with Roasted Sweet Potatoes', 680, 48, 55, 22, 6, 6, 0, 380, 380, 'g', $10, '19:15', '[]', NOW()),
-     (gen_random_uuid(), $1, $8, $9, 'Greek Yogurt with Raw Honey', 220, 18, 24, 4, 0, 20, 0, 170, 170, 'g', $10, '21:00', '[]', NOW())`,
+     (gen_random_uuid(), $1, $2, $3, 'Avocado Toast with 2 Poached Eggs', 510, 22, 45, 28, 8, 3, 0, 220, 220, 'g', $10, '08:30', '[]', NOW(), 0),
+     (gen_random_uuid(), $1, $4, $5, 'Fresh Salmon Poke Bowl', 720, 44, 75, 26, 6, 8, 0, 400, 400, 'g', $10, '13:00', '[]', NOW(), 0),
+     (gen_random_uuid(), $1, $6, $7, 'Lean Flank Steak with Roasted Sweet Potatoes', 680, 48, 55, 22, 6, 6, 0, 380, 380, 'g', $10, '19:15', '[]', NOW(), 0),
+     (gen_random_uuid(), $1, $8, $9, 'Greek Yogurt with Raw Honey', 220, 18, 24, 4, 0, 20, 0, 170, 170, 'g', $10, '21:00', '[]', NOW(), 0),
+     (gen_random_uuid(), $1, $11, $7, 'Red Wine (150 ml)', 125, 0.1, 4, 0, 0, 0.5, 0, 150, 150, 'ml', $10, '20:15', '[]', NOW(), 15)`,
     [
       userId,
       foodAvocadoId,
@@ -732,6 +842,7 @@ async function populateDemoDataForUser(
       foodYogurtId,
       snackId,
       yesterday,
+      foodWineId,
     ]
   );
 
@@ -1214,8 +1325,10 @@ async function populateDemoDataForUser(
     [userId, activeFastStart, activeFastTarget]
   );
 
-  // 8. 7 Days of Sleep Data & Stage Breakdowns (Hypnogram)
-  for (let i = 7; i >= 1; i--) {
+  // 8. Sixty nights of sleep, tonight included, with overnight HRV and resting
+  // heart rate. Recovery judges the last seven nights against a baseline of the
+  // 14 nights before them, so fewer than 21 nights leaves it on "Learning".
+  for (let i = 59; i >= 0; i--) {
     const sleepDay = addDays(today, -i);
     const bedtime = new Date(`${addDays(sleepDay, -1)}T22:45:00Z`);
     const wakeTime = new Date(`${sleepDay}T06:45:00Z`);
@@ -1226,17 +1339,19 @@ async function populateDemoDataForUser(
     const awakeSeconds = 1800; // 0.5h
     const timeAsleepSeconds = durationSeconds - awakeSeconds;
     const sleepScore = 80 + (i % 8);
+    const restingHeartRate = 51 + (i % 5);
+    const overnightHrv = 62 + ((i * 7) % 11);
 
     const sleepRes = await client.query(
       `INSERT INTO sleep_entries (
          id, user_id, entry_date, bedtime, wake_time, duration_in_seconds,
-         time_asleep_in_seconds, sleep_score, source, deep_sleep_seconds,
+         time_asleep_in_seconds, sleep_score, sparky_sleep_score, source, deep_sleep_seconds,
          light_sleep_seconds, rem_sleep_seconds, awake_sleep_seconds,
          average_spo2_value, lowest_spo2_value, highest_spo2_value,
-         resting_heart_rate, record_timezone, created_at, updated_at
+         resting_heart_rate, avg_overnight_hrv, record_timezone, created_at, updated_at
        )
        VALUES (
-         gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 'Garmin', $8, $9, $10, $11, 96, 91, 99, 52, 'UTC', NOW(), NOW()
+         gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $7, 'Garmin', $8, $9, $10, $11, 96, 91, 99, $12, $13, 'UTC', NOW(), NOW()
        )
        RETURNING id`,
       [
@@ -1251,6 +1366,8 @@ async function populateDemoDataForUser(
         lightSeconds,
         remSeconds,
         awakeSeconds,
+        restingHeartRate,
+        overnightHrv,
       ]
     );
     const sleepEntryId = sleepRes.rows[0].id;
@@ -1288,14 +1405,34 @@ async function populateDemoDataForUser(
     const weight = Number((baseWeight + fluctuation).toFixed(1));
     const steps = 8200 + ((i * 313) % 3500);
     const bodyFat = Number((18.8 - (30 - i) * (1.2 / 30)).toFixed(1));
+    // Tape measurements follow the weight line; every eighth day is left empty,
+    // as a real scale-and-tape week looks.
+    const taped = i % 8 !== 3;
+    const waist = Number((88 - (30 - i) * (2 / 30)).toFixed(1));
+    const neck = Number((38.6 - (30 - i) * (0.4 / 30)).toFixed(1));
+    const hips = Number((102.4 - (30 - i) * (1.6 / 30)).toFixed(1));
+    const muscle = Number((34.4 + (30 - i) * (0.5 / 30)).toFixed(1));
 
     await client.query(
       `INSERT INTO check_in_measurements (
-         id, user_id, entry_date, weight, height, body_fat_percentage, steps, bmr, created_at, updated_at
+         id, user_id, entry_date, weight, height, body_fat_percentage, steps, bmr,
+         neck, waist, hips, muscle_mass_kg, bone_mass_kg, body_water_percentage,
+         resting_heart_rate, created_at, updated_at
        )
-       VALUES (gen_random_uuid(), $1, $2, $3, 180, $4, $5, 1780, NOW(), NOW())
+       VALUES (gen_random_uuid(), $1, $2, $3, 180, $4, $5, 1780,
+         $6, $7, $8, $9, 3.2, 55.4, 58, NOW(), NOW())
        ON CONFLICT DO NOTHING`,
-      [userId, day, weight, bodyFat, steps]
+      [
+        userId,
+        day,
+        weight,
+        bodyFat,
+        steps,
+        taped ? neck : null,
+        taped ? waist : null,
+        taped ? hips : null,
+        taped ? muscle : null,
+      ]
     );
   }
 
@@ -1537,6 +1674,11 @@ async function populateDemoDataForUser(
       ]
     );
   }
+
+  // 13. The feature-specific records: mood, oral care, immunizations, labs,
+  // symptoms, mindfulness, vitals, health samples, custom measurements, a
+  // saved meal and workout presets.
+  await populateExtraSampleDataForUser(client, userId, today);
 }
 
 /**
@@ -1561,6 +1703,11 @@ export async function resetDemoUserData(): Promise<void> {
     const userId = user.id;
     await client.query('BEGIN');
     await lockDemoAccount(client);
+    // A sample reset or removal on this account takes the same per-account
+    // lock, so the daily reset cannot interleave with one.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `sparkyfitness:sample:${userId}`,
+    ]);
     // Also false when a purge removed the account while this waited.
     if (!(await hasDemoMarker(client, userId))) {
       await client.query('ROLLBACK');
@@ -1664,5 +1811,434 @@ export function scheduleDemoMidnightReset(): void {
       }
     },
     { timezone: 'UTC' }
+  );
+}
+
+/**
+ * Replaces the sample data of one account: it clears the account's records
+ * first, then writes a fresh set and spreads the food and water across the days
+ * before today, so trends and reports have history. One transaction, so a
+ * failure leaves the account as it was.
+ */
+export async function seedSampleDataForUser(
+  userId: string,
+  days = 21
+): Promise<{ days: number; foodEntries: number }> {
+  const client = await getSystemClient();
+  try {
+    await client.query('BEGIN');
+    // A removal and a reset on the same account take turns, so one of them
+    // cannot delete rows the other is still writing.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `sparkyfitness:sample:${userId}`,
+    ]);
+
+    const today = todayInZone('UTC');
+
+    // A hydration request takes these same locks part way through its own
+    // transaction. Take every one this run will touch first, in the order the
+    // repository uses, so the cleanup below cannot deadlock against one.
+    await lockWaterAggregates(
+      client,
+      userId,
+      Array.from({ length: days + 1 }, (_, offset) => ({
+        entryDate: addDays(today, -offset),
+        source: 'manual',
+      }))
+    );
+
+    // Start from a clean account, so a second run does not stack a second set
+    // of records on the first.
+    await cleanDemoUserData(client, userId);
+    await populateDemoDataForUser(userId, client, today);
+
+    const template = await client.query(
+      // Alcohol is left out: the beer of today would otherwise land on every
+      // backfilled day, and the weekly alcohol card would show a daily drinker.
+      `SELECT food_id, meal_type_id, food_name, calories, protein, carbs, fat,
+              dietary_fiber, sugars, caffeine_mg, quantity, serving_size,
+              serving_unit, entry_time
+         FROM food_entries
+        WHERE user_id = $1 AND entry_date = $2
+          AND COALESCE(alcohol_g, 0) = 0`,
+      [userId, today]
+    );
+
+    let foodEntries = 0;
+    const drinks = [500, 500, 750];
+    const times = ['08:30', '13:00', '18:45'];
+
+    for (let back = 1; back <= days; back++) {
+      const day = addDays(today, -back);
+      // Vary the portions a little, so the charts show a real week. Only the
+      // quantity moves: the readers scale nutrition by quantity / serving_size,
+      // so scaling the snapshot as well would count the change twice.
+      const factor = 0.85 + ((back * 7) % 5) * 0.05;
+
+      for (const row of template.rows) {
+        await client.query(
+          `INSERT INTO food_entries (
+             id, user_id, food_id, meal_type_id, food_name, calories, protein, carbs, fat,
+             dietary_fiber, sugars, caffeine_mg, quantity, serving_size, serving_unit,
+             entry_date, entry_time, images, created_at
+           )
+           VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, '[]', NOW())`,
+          [
+            userId,
+            row.food_id,
+            row.meal_type_id,
+            row.food_name,
+            row.calories,
+            row.protein,
+            row.carbs,
+            row.fat,
+            row.dietary_fiber,
+            row.sugars,
+            row.caffeine_mg,
+            Number((row.quantity * factor).toFixed(0)),
+            row.serving_size,
+            row.serving_unit,
+            day,
+            row.entry_time,
+          ]
+        );
+        foodEntries += 1;
+      }
+
+      let dayWater = 0;
+      for (let d = 0; d < drinks.length; d++) {
+        const amount = drinks[d] + ((back * 137) % 400);
+        dayWater += amount;
+        await client.query(
+          `INSERT INTO water_intake_entries (
+             id, user_id, entry_date, water_ml, container_name, source,
+             created_at, created_by_user_id, logged_at
+           )
+           VALUES (gen_random_uuid(), $1, $2, $3, 'Bottle', 'manual', NOW(), $1, $4)`,
+          [userId, day, amount, new Date(`${day}T${times[d]}:00Z`)]
+        );
+      }
+
+      // The daily hydration card reads the aggregate, so rebuild it from the
+      // whole ledger of this day. The day may already hold today's drinks.
+      if (dayWater > 0) {
+        await recomputeWaterAggregate(client, userId, userId, day, 'manual');
+      }
+    }
+
+    await client.query('COMMIT');
+    return { days, foodEntries };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Removes the food, water, workouts, sleep, weight, medications, cycle,
+ * fasting and goal records of one account. It is the undo for
+ * `seedSampleDataForUser`, and it cannot tell seeded records from the
+ * person's own, so it clears all of them for that account.
+ */
+export async function removeSampleDataForUser(userId: string): Promise<void> {
+  const client = await getSystemClient();
+  try {
+    await client.query('BEGIN');
+    // Wait for a reset of the same account to finish first (see above).
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `sparkyfitness:sample:${userId}`,
+    ]);
+    await cleanDemoUserData(client, userId);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * The feature-specific records the daily demo set does not cover: mood, oral
+ * care, immunizations, lab results, symptoms, mindfulness, blood pressure and
+ * glucose, custom measurements, a saved meal, workout presets and a day of
+ * heart-rate samples. Enough for every screen to show something real.
+ */
+async function populateExtraSampleDataForUser(
+  client: PoolClient,
+  userId: string,
+  today: string
+): Promise<void> {
+  const at = (day: string, time: string) => new Date(`${day}T${time}:00Z`);
+
+  // Mood: one check-in today, unless the account already has one today.
+  await client.query(
+    `INSERT INTO mood_entries (user_id, mood_value, energy_value, focus_value, mood_tags, notes,
+       entry_date, entry_timestamp, source, created_by_user_id, updated_by_user_id)
+     SELECT $1, 4, 4, 4, ARRAY['calm','motivated'], 'Slept well, good energy', $2, $3, 'manual', $1, $1
+      WHERE NOT EXISTS (
+        SELECT 1 FROM mood_entries WHERE user_id = $1 AND entry_date = $2 AND source = 'manual'
+      )`,
+    [userId, today, at(today, '09:15')]
+  );
+
+  // Oral care: brushing twice a day for three days.
+  for (let back = 0; back <= 2; back++) {
+    const day = addDays(today, -back);
+    for (const time of ['07:20', '22:10']) {
+      const start = at(day, time);
+      await client.query(
+        `INSERT INTO oral_care_sessions (user_id, entry_date, start_time, end_time, duration_seconds,
+           care_type, provider, created_by_user_id, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, 120, 'brushing', 'manual', $1, $1)`,
+        [userId, day, start, new Date(start.getTime() + 120000)]
+      );
+    }
+  }
+  await client.query(
+    `INSERT INTO oral_care_sessions (user_id, entry_date, start_time, end_time, duration_seconds,
+       care_type, provider, created_by_user_id, updated_by_user_id)
+     VALUES ($1, $2, $3, $4, 60, 'flossing', 'manual', $1, $1)`,
+    [userId, today, at(today, '22:15'), at(today, '22:16')]
+  );
+
+  // Immunizations.
+  for (const [name, offset, dose] of [
+    ['Influenza (quadrivalent)', -120, 1],
+    ['COVID-19 booster', -300, 3],
+    ['Tetanus, diphtheria, pertussis', -900, 1],
+  ] as const) {
+    await client.query(
+      `INSERT INTO immunizations (user_id, vaccine_name, administered_on, dose_number, site, source,
+         created_by_user_id, updated_by_user_id)
+       VALUES ($1, $2, $3, $4, 'left arm', 'manual', $1, $1)`,
+      [userId, name, addDays(today, offset), dose]
+    );
+  }
+
+  // Lab results: one report with four markers.
+  const report = await client.query(
+    `INSERT INTO lab_reports (user_id, lab_name, collected_on, created_by_user_id, updated_by_user_id)
+     VALUES ($1, 'City Diagnostics', $2, $1, $1) RETURNING id`,
+    [userId, addDays(today, -10)]
+  );
+  const reportId = report.rows[0].id;
+  for (const row of [
+    ['hba1c', 5.2, '%', 4, 5.6],
+    ['fasting_glucose', 92, 'mg/dL', 70, 99],
+    ['total_cholesterol', 178, 'mg/dL', null, 200],
+    ['vitamin_d', 34, 'ng/mL', 30, 100],
+  ] as const) {
+    await client.query(
+      `INSERT INTO lab_results (user_id, marker_key, entry_date, value_numeric, unit,
+         ref_range_low, ref_range_high, lab_name, source, report_id,
+         created_by_user_id, updated_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'City Diagnostics', 'manual', $8, $1, $1)`,
+      [
+        userId,
+        row[0],
+        addDays(today, -10),
+        row[1],
+        row[2],
+        row[3],
+        row[4],
+        reportId,
+      ]
+    );
+  }
+
+  // Symptoms: a headache today and a sore back three days ago.
+  for (const [name, offset, severity, label, location] of [
+    ['Headache', 0, 3, 'mild', 'head'],
+    ['Lower back pain', -3, 5, 'moderate', 'lower back'],
+  ] as const) {
+    const day = addDays(today, offset);
+    await client.query(
+      `INSERT INTO symptom_entries (user_id, symptom_name_snapshot, severity, severity_label,
+         logged_at, entry_date, body_location, body_locations, source)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::text, ARRAY[$7::text], 'manual')`,
+      [
+        userId,
+        name,
+        severity,
+        label,
+        at(day, offset === 0 ? '15:30' : '18:10'),
+        day,
+        location,
+      ]
+    );
+  }
+
+  // Mindfulness: short sessions on three days.
+  for (let back = 0; back <= 2; back++) {
+    const day = addDays(today, -back);
+    const start = at(day, '20:30');
+    await client.query(
+      `INSERT INTO mindfulness_sessions (user_id, entry_date, start_time, end_time,
+         duration_seconds, session_type, provider, notes, created_by_user_id, updated_by_user_id)
+       VALUES ($1, $2, $3, $4, 600, 'meditation', 'manual', 'Evening breathing', $1, $1)`,
+      [userId, day, start, new Date(start.getTime() + 600000)]
+    );
+  }
+
+  // Blood pressure and glucose on two days.
+  for (let back = 0; back <= 1; back++) {
+    const day = addDays(today, -back);
+    await client.query(
+      `INSERT INTO vitals_entries (user_id, entry_date, timestamp, systolic_mmhg, diastolic_mmhg,
+         pulse_bpm, arm, source_provider)
+       VALUES ($1, $2, $3, $4, $5, 68, 'left', 'manual')
+       ON CONFLICT DO NOTHING`,
+      [userId, day, at(day, '08:00'), 118 + back, 76]
+    );
+    await client.query(
+      `INSERT INTO vitals_entries (user_id, entry_date, timestamp, blood_glucose_mgdl, meal_context,
+         source_provider)
+       VALUES ($1, $2, $3, $4, 'fasting', 'manual')
+       ON CONFLICT DO NOTHING`,
+      [userId, day, at(day, '07:30'), 92 + back]
+    );
+  }
+
+  // Today's wearable summary: the tiles the Diary card draws.
+  await client.query(
+    `INSERT INTO daily_health_metrics (
+       user_id, entry_date, source_provider, device_name, total_steps, step_goal,
+       active_calories, total_calories, resting_heart_rate, heart_rate_recovery_1min,
+       vo2_max, fitness_age, body_battery_highest, body_battery_lowest,
+       body_battery_charged, body_battery_drained, avg_stress_level, max_stress_level,
+       training_readiness_score, recovery_time_hours, acute_training_load,
+       weekly_training_load, chronic_training_load, acwr_ratio
+     )
+     VALUES ($1, $2, 'Garmin', 'Sample watch', 8420, 8000, 615, 2204, 52, 28,
+       47.5, 31.5, 82, 24, 58, 41, 31, 68, 74, 14, 170, 158, 150, 1.13)
+     ON CONFLICT DO NOTHING`,
+    [userId, today]
+  );
+
+  // Heart-rate samples for the wearable summary, and a glucose track.
+  const hrSamples = ['07:00', '09:00', '12:00', '15:00', '18:00', '21:00'].map(
+    (time, i) => ({
+      t: at(today, time).toISOString(),
+      bpm: 62 + i * 4,
+      context: 'resting',
+    })
+  );
+  await client.query(
+    `INSERT INTO health_metric_samples (user_id, metric, entry_date, source_provider, device_name, samples)
+     VALUES ($1, 'heart_rate', $2, 'manual', 'Sample watch', $3::jsonb)
+     ON CONFLICT DO NOTHING`,
+    [userId, today, JSON.stringify(hrSamples)]
+  );
+  await client.query(
+    `INSERT INTO health_metric_samples (user_id, metric, entry_date, source_provider, device_name, samples)
+     VALUES ($1, 'blood_glucose', $2, 'manual', 'Sample meter', $3::jsonb)
+     ON CONFLICT DO NOTHING`,
+    [
+      userId,
+      today,
+      JSON.stringify([
+        { t: at(today, '07:30').toISOString(), mmol_l: 5.1 },
+        { t: at(today, '13:00').toISOString(), mmol_l: 6.4 },
+      ]),
+    ]
+  );
+
+  // Custom measurement: waist circumference over the past week.
+  const inserted = await client.query(
+    `INSERT INTO custom_categories (user_id, name, display_name, measurement_type,
+       frequency, data_type)
+     SELECT $1, 'waist', 'Waist', 'cm', 'All', 'numeric'
+      WHERE NOT EXISTS (
+        SELECT 1 FROM custom_categories WHERE user_id = $1 AND name = 'waist'
+      )
+     RETURNING id`,
+    [userId]
+  );
+  const categoryId =
+    inserted.rows[0]?.id ??
+    (
+      await client.query(
+        "SELECT id FROM custom_categories WHERE user_id = $1 AND name = 'waist' LIMIT 1",
+        [userId]
+      )
+    ).rows[0].id;
+  for (let back = 0; back <= 6; back += 2) {
+    const day = addDays(today, -back);
+    await client.query(
+      `INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_timestamp)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [userId, categoryId, 84 + back * 0.2, day, at(day, '07:45')]
+    );
+  }
+
+  // Workout presets, each with one of the account's exercises, so opening a
+  // preset shows a plan instead of an empty list.
+  for (const [name, description] of [
+    ['Push day', 'Bench, overhead press and triceps'],
+    ['Full body', 'Squat, row and plank'],
+  ] as const) {
+    await client.query(
+      `INSERT INTO workout_presets (user_id, name, description, is_public)
+       VALUES ($1, $2, $3, false)`,
+      [userId, name, description]
+    );
+  }
+
+  // The preset rows hold the exercise; each set is a row of the child table.
+  await client.query(
+    `WITH inserted AS (
+       INSERT INTO workout_preset_exercises (workout_preset_id, exercise_id)
+       SELECT p.id, e.id
+         FROM workout_presets p
+         JOIN LATERAL (
+           SELECT id FROM exercises
+            WHERE user_id = $1
+            ORDER BY name
+            LIMIT 1
+         ) e ON true
+        WHERE p.user_id = $1
+       RETURNING id
+     )
+     INSERT INTO workout_preset_exercise_sets (
+       workout_preset_exercise_id, set_number, set_type, reps
+     )
+     SELECT id, s, 'Working Set', 10 FROM inserted, generate_series(1, 3) AS s`,
+    [userId]
+  );
+
+  // A saved meal with two of the account's own foods, so the saved-meal
+  // library is not empty on a fresh account.
+  // Each ingredient takes the food's default variant and copies that variant's
+  // nutrition and serving metadata. The quantity is one full serving, because
+  // the meal reader scales nutrition by quantity / serving_size. Without both
+  // the meal returns NULL nutrients, or one gram's worth of them.
+  await client.query(
+    `WITH meal AS (
+       INSERT INTO meals (user_id, name, description)
+       VALUES ($1, 'Chicken rice bowl', 'A saved lunch from the sample set')
+       RETURNING id
+     )
+     INSERT INTO meal_foods (
+       meal_id, food_id, variant_id, quantity, unit,
+       serving_size, serving_unit, calories, protein, carbs, fat,
+       dietary_fiber, sugars, alcohol_g
+     )
+     SELECT meal.id, f.id, fv.id, fv.serving_size, fv.serving_unit,
+            fv.serving_size, fv.serving_unit, fv.calories, fv.protein,
+            fv.carbs, fv.fat, fv.dietary_fiber, fv.sugars, fv.alcohol_g
+       FROM meal
+       JOIN (
+         SELECT id FROM foods WHERE user_id = $1 ORDER BY name LIMIT 2
+       ) f ON true
+       JOIN LATERAL (
+         SELECT * FROM food_variants
+          WHERE food_id = f.id
+          ORDER BY is_default DESC, created_at
+          LIMIT 1
+       ) fv ON true`,
+    [userId]
   );
 }

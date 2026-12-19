@@ -56,7 +56,9 @@ let mockCycleOn = false;
 let mockMedicationsOn = true;
 let mockLabResultsOn = true;
 let mockOralCareOn = true;
+let mockFastingOn = true;
 let mockMindfulnessOn = true;
+let mockSymptomsOn = true;
 let mockDiscreet = false;
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: () => ({
@@ -69,9 +71,13 @@ jest.mock('../../src/hooks/useMobileFeatures', () => ({
             ? mockLabResultsOn
             : key === 'oralCare'
               ? mockOralCareOn
-              : key === 'mindfulness'
-                ? mockMindfulnessOn
-                : true,
+              : key === 'fasting'
+                ? mockFastingOn
+                : key === 'mindfulness'
+                  ? mockMindfulnessOn
+                  : key === 'symptoms'
+                    ? mockSymptomsOn
+                    : true,
   }),
 }));
 jest.mock('../../src/hooks/useDiscreetMode', () => ({
@@ -119,7 +125,9 @@ describe('DashboardSettingsScreen', () => {
     mockMedicationsOn = true;
     mockLabResultsOn = true;
     mockOralCareOn = true;
+    mockFastingOn = true;
     mockMindfulnessOn = true;
+    mockSymptomsOn = true;
     mockDiscreet = false;
   });
 
@@ -187,6 +195,38 @@ describe('DashboardSettingsScreen', () => {
     );
   });
 
+  test('leaves out the Fasting card while fasting is off, and keeps its choices', () => {
+    mockCycleOn = true;
+    mockFastingOn = false;
+    useAppPreferencesStore.setState({ fastingCardVisible: false });
+    renderScreen();
+
+    expect(orderedRowKeys()).toEqual(
+      DASHBOARD_CARD_KEYS.filter((key) => key !== 'fasting')
+    );
+    expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
+    const state = useAppPreferencesStore.getState();
+    expect(state.fastingCardVisible).toBe(false);
+    expect(state.dashboardCardOrder.indexOf('fasting')).toBe(
+      DASHBOARD_CARD_KEYS.indexOf('fasting')
+    );
+  });
+
+  test('the Fasting card keeps its place while the cards around it move', () => {
+    mockCycleOn = true;
+    mockFastingOn = false;
+    renderScreen();
+
+    // Fasting sits between Blood alcohol and Cycle, and is off.
+    moveRow('cycle', 'decrement');
+
+    const order = useAppPreferencesStore.getState().dashboardCardOrder;
+    expect(order.indexOf('fasting')).toBe(
+      DASHBOARD_CARD_KEYS.indexOf('fasting')
+    );
+    expect(order.indexOf('cycle')).toBeLessThan(order.indexOf('bloodAlcohol'));
+  });
+
   test('leaves out the Mindfulness card while mindfulness is off, and keeps its choices (#3487)', () => {
     mockCycleOn = true;
     mockMindfulnessOn = false;
@@ -202,6 +242,38 @@ describe('DashboardSettingsScreen', () => {
     expect(state.dashboardCardOrder.indexOf('mindfulness')).toBe(
       DASHBOARD_CARD_KEYS.indexOf('mindfulness')
     );
+  });
+
+  test('leaves out the Symptoms card while symptoms is off, and keeps its choices (#3487)', () => {
+    mockCycleOn = true;
+    mockSymptomsOn = false;
+    useAppPreferencesStore.setState({ symptomsCardVisible: false });
+    renderScreen();
+
+    expect(orderedRowKeys()).toEqual(
+      DASHBOARD_CARD_KEYS.filter((key) => key !== 'symptoms')
+    );
+    expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
+    const state = useAppPreferencesStore.getState();
+    expect(state.symptomsCardVisible).toBe(false);
+    expect(state.dashboardCardOrder.indexOf('symptoms')).toBe(
+      DASHBOARD_CARD_KEYS.indexOf('symptoms')
+    );
+  });
+
+  test('the Symptoms card keeps its place while the cards around it move (#3487)', () => {
+    mockCycleOn = true;
+    mockSymptomsOn = false;
+    renderScreen();
+
+    // Symptoms sits between Medications and Mood, and is off.
+    moveRow('mood', 'decrement');
+
+    const order = useAppPreferencesStore.getState().dashboardCardOrder;
+    expect(order.indexOf('symptoms')).toBe(
+      DASHBOARD_CARD_KEYS.indexOf('symptoms')
+    );
+    expect(order.indexOf('mood')).toBeLessThan(order.indexOf('medications'));
   });
 
   test('the Medications card keeps its place while the cards around it move', () => {
@@ -297,7 +369,7 @@ describe('DashboardSettingsScreen', () => {
     moveRow('calorieRing', 'increment');
 
     const state = useAppPreferencesStore.getState();
-    expect(state.dashboardCardOrder[0]).toBe('askSparky');
+    expect(state.dashboardCardOrder[0]).toBe('dailyScores');
     expect(state.dashboardCardOrder[1]).toBe('calorieRing');
   });
 });

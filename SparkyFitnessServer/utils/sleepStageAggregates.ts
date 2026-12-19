@@ -21,16 +21,21 @@ export const SLEEP_STAGE_MERGE_WINDOW_TYPES = new Set([
   'rem',
   'light',
   'deep',
+  'asleep',
 ]);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function sumAsleepSeconds(stages: any[]): number {
   if (!Array.isArray(stages)) return 0;
   return stages.reduce((sum, stage) => {
+    // `asleep` is sleep a source did not stage (Health Connect SLEEPING,
+    // HealthKit asleepUnspecified, a session sent without stages, #4126): it
+    // counts as time asleep but never as deep, light or REM.
     if (
       stage.stage_type === 'deep' ||
       stage.stage_type === 'light' ||
-      stage.stage_type === 'rem'
+      stage.stage_type === 'rem' ||
+      stage.stage_type === 'asleep'
     ) {
       return sum + (Math.round(Number(stage.duration_in_seconds)) || 0);
     }

@@ -298,6 +298,36 @@ const WorkoutLiveActivity = (props: WorkoutLiveActivityProps) => {
     );
   };
 
+  // The system renders the compact slots in a reduced width on the iPhone Duo's
+  // vertical status column (isDynamicIslandLimitedInWidth, iOS 27+), where the
+  // capped timer above wraps mid-number ("48:4" over "5"). This variant drops the
+  // width cap and squeezes the digits onto one line instead. It reads the
+  // system's own flag, not the clock, so it never depends on when the layout was
+  // last drawn: the OS ticks the text and it fits at "9:03", "12:11" and
+  // "1:02:03" alike.
+  const limitedTimer = () => {
+    const modifiers = [
+      monospacedDigit(),
+      lineLimit(1),
+      minimumScaleFactor(0.5),
+    ];
+    if (restInterval) {
+      return (
+        <Text timerInterval={restInterval} countsDown modifiers={modifiers} />
+      );
+    }
+    if (props.phase === 'complete') {
+      return <Text modifiers={modifiers}>{props.elapsedLabel ?? ''}</Text>;
+    }
+    return (
+      <Text
+        date={new Date(props.startedAt)}
+        dateStyle="timer"
+        modifiers={modifiers}
+      />
+    );
+  };
+
   // Phase controls (iOS 17+). A press runs a LiveActivityIntent in the app
   // process; workoutLiveActivity.ios.ts matches on these target strings and
   // pushes the repaint, so the targets must stay in sync with that file.
@@ -550,6 +580,7 @@ const WorkoutLiveActivity = (props: WorkoutLiveActivityProps) => {
     ),
     compactLeading: appIcon(24),
     compactTrailing: compactTimer(),
+    compactTrailingLimited: limitedTimer(),
     minimal: appIcon(22) ?? icon(),
     expandedLeading: (
       <HStack spacing={6} modifiers={[padding({ leading: 12 })]}>

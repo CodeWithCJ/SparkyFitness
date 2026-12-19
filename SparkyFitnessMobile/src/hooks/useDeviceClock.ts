@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
+import { todayInZone } from '@workspace/shared';
+
 import { getDeviceTimezone, getTodayDate } from '../utils/dateUtils';
 
 const CLOCK_POLL_MS = 30_000;
@@ -68,4 +70,15 @@ export function useToday(): string {
  */
 export function useDeviceTimezone(): string {
   return useSyncExternalStore(subscribeToDeviceClock, getDeviceTimezone);
+}
+
+/**
+ * Today's date (YYYY-MM-DD) in the given time zone, moved on when midnight
+ * passes there while the app stays open. For data the server works out in
+ * the account's zone, which can differ from the device's (see `useToday`).
+ */
+export function useTodayInZone(timezone: string): string {
+  return useSyncExternalStore(subscribeToDeviceClock, () =>
+    todayInZone(timezone)
+  );
 }

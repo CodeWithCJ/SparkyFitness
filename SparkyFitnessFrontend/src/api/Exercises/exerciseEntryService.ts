@@ -17,6 +17,7 @@ import {
   calorieLinkSuggestionsResponseSchema,
   CalorieLinkSuggestionsResponse,
   SetCalorieLinkRequest,
+  ExerciseStatsResponse,
 } from '@workspace/shared';
 import z from 'zod';
 
@@ -334,10 +335,20 @@ export const getActivityDetails = async (
     }
   );
 };
-export async function fetchExerciseProgressionStats(exerciseId: string) {
-  const response = await fetch(`/api/v2/exercises/${exerciseId}/stats`, {
-    credentials: 'include',
-  });
+/**
+ * An exercise's progression stats. With `presetId`, the recent sessions are
+ * those of that preset only, as the mobile app reads them for a workout
+ * started from a preset.
+ */
+export async function fetchExerciseProgressionStats(
+  exerciseId: string,
+  presetId?: number
+): Promise<ExerciseStatsResponse | null> {
+  const query = presetId != null ? `?presetId=${presetId}` : '';
+  const response = await fetch(
+    `/api/v2/exercises/${exerciseId}/stats${query}`,
+    { credentials: 'include' }
+  );
   if (!response.ok) return null;
   return response.json();
 }

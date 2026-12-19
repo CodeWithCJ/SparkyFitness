@@ -1,6 +1,8 @@
 # Check-In
 
-The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into seven tabs.
+![The Check-In page with its eight tabs](/screenshots/check-in/check-in.png)
+
+The Check-In page in SparkyFitness allows you to quickly log your daily progress, including meals, exercises, and other key metrics. The page is split into eight tabs.
 
 ## Measurements tab
 
@@ -18,6 +20,8 @@ The top of this tab has two cards side by side:
 
 Fasting behavior (the calorie threshold, pre-goal warning, and alerts) is configured under **Settings → Nutrition & Diet → Intermittent Fasting**. Your fasting history and stats live in [Reports](/features/reports).
 
+While Fasting is turned off on the website (**Settings → Features**), this tab is called **Mood** and holds only your mood check-ins: the fasting card and **Recent Fasts** leave. Its address stays the same, a fast that is running keeps running, and someone acting for you still sees the tab as **Fasting & Mood**.
+
 **Mood card**: answer "How are you feeling today?":
 
 - Set your **Overall mood** with the slider (or tap the emoji face under it): 15 built-in moods from *Sad* to *Excited*
@@ -30,9 +34,9 @@ Your mood over time is available through [Reports](/features/reports).
 
 ### Several check-ins a day
 
-On the web Check-In page, open the **Fasting & Mood** tab. The left card is the composer, titled **New check-in** (or **Edit check-in** while you change one). It has a Time field, the mood picker, Energy, Focus, tags and a Journal. The Time field starts at the current time when you are on today, and stays on it until you set it yourself; on any other day it starts at 12:00. Every field is optional, but saving a check-in requires at least one content field: mood, energy, focus, tags, or a note (setting the time alone does not allow saving).
+On the web Check-In page, open the **Fasting & Mood** tab (**Mood** while Fasting is turned off). The left card is the composer, titled **New check-in** (or **Edit check-in** while you change one). It has a Time field, the mood picker, Energy, Focus, tags and a Journal. The Time field starts at the current time when you are on today, and stays on it until you set it yourself; on any other day it starts at 12:00. Every field is optional, but saving a check-in requires at least one content field: mood, energy, focus, tags, or a note (setting the time alone does not allow saving).
 
-The right side lists the day's check-ins in time order, with the day's average mood, energy and focus above the list. Each check-in has an edit button and a delete button, and deleting asks you to confirm. A check-in without a mood is listed without a face and is left out of the average mood. The fasting card sits under the list.
+The right side lists the day's check-ins in time order, with the day's average mood, energy and focus above the list. Each check-in has an edit button and a delete button, and deleting asks you to confirm. A check-in without a mood is listed without a face and is left out of the average mood. The fasting card sits under the list while Fasting is on.
 
 Moods imported from Garmin or a file are not listed here and can't be edited. In Reports, the mood chart shows one value per day: the average of the moods you logged that day, or the Garmin or imported mood when you logged none. Its tooltip shows how many check-ins the day has.
 
@@ -94,6 +98,8 @@ Upload **progress photos** to track your progress over time:
 
 A quick way to log symptoms and episodes from your daily check-in. For templates, severity scales, location maps, triggers, and clinician-ready exports, see [Symptom & Episode Tracking](/features/symptom-tracking).
 
+While Symptoms is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
 ## Guided check-in (mobile app)
 
 In the mobile app, **Daily Check-In** in the **+** menu walks you through your daily check-in for the day the Diary is on, one screen after another:
@@ -107,3 +113,7 @@ Each screen shows **Step N of 3**. **Save & continue** saves the step and opens 
 The check-in keeps to logging the day, so the photos step leaves out **Compare**, **Time-lapse** and the **Log weight** shortcuts (weight has its own step). Open Progress Photos from the Add menu for those.
 
 Like any other item in the **+** menu, you can move or hide **Daily Check-In** in **Settings → Quick Actions**.
+
+If a tab is missing, check **Settings → Profile & Account → Features**.
+
+Next step: [Measurements](/features/measurements) to carry on from here.

@@ -22,6 +22,7 @@ import {
   useSheetBackdrop,
   useSheetHardwareBack,
 } from './ui/sheetChrome';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 export interface ActionSheetItem {
   key: string;
@@ -97,6 +98,7 @@ const ActionSheet = React.forwardRef<ActionSheetRef, ActionSheetProps>(
     const [isOpen, setIsOpen] = useState(false);
     const { height: windowHeight } = useWindowDimensions();
     const sheetInsets = useSafeAreaInsets();
+    const side = useSideInsets();
     // Never taller than the space between the status area and the bottom
     // edge, which is short in the Duo's wide pose.
     const maxSheetHeight = Math.min(
@@ -250,6 +252,10 @@ const ActionSheet = React.forwardRef<ActionSheetRef, ActionSheetProps>(
       <BottomSheetModal
         ref={modalRef}
         enableDynamicSizing
+        style={{
+          marginLeft: side.left,
+          marginRight: side.right,
+        }}
         maxDynamicContentSize={maxSheetHeight}
         backdropComponent={renderBackdrop}
         containerComponent={sheetContainer}

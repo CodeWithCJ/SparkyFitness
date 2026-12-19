@@ -3,6 +3,7 @@ import type { FeatureKey } from '@workspace/shared';
 
 export const DASHBOARD_CARD_KEYS = [
   'calorieRing',
+  'dailyScores',
   'askSparky',
   'macros',
   'exercise',
@@ -37,6 +38,8 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   medications: 'medications',
   labResults: 'labResults',
   oralCare: 'oralCare',
+  symptoms: 'symptoms',
+  fasting: 'fasting',
   mindfulness: 'mindfulness',
 };
 
@@ -85,6 +88,8 @@ export const DASHBOARD_CARD_TITLES: Record<
     t('dashboardSettings.labResults', { defaultValue: 'Lab Results' }),
   challenges: (t) =>
     t('dashboardSettings.challenges', { defaultValue: 'Challenges' }),
+  dailyScores: (t) =>
+    t('dashboardSettings.dailyScores', { defaultValue: 'Daily Scores' }),
 };
 
 export const DASHBOARD_CARD_SUBTITLES: Record<
@@ -169,5 +174,10 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
   challenges: (t) =>
     t('dashboardSettings.challengesSubtitle', {
       defaultValue: 'Show your place in the challenges you are in',
+    }),
+  dailyScores: (t) =>
+    t('dashboardSettings.dailyScoresSubtitle', {
+      defaultValue:
+        'Show Recovery, Strain and Sleep scores against your own history',
     }),
 };

@@ -17,6 +17,12 @@ export interface FastingLog {
   duration_minutes: number | null;
   fasting_type: string | null;
   status: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | null;
+  /** Optional context about how the fast ended (#2521). */
+  outcome?: string | null;
+  end_reason?: string | null;
+  secondary_reasons?: string[] | null;
+  difficulty?: number | null;
+  notes?: string | null;
   created_at: string | null;
   updated_at: string | null;
   is_auto_calculated?: boolean;
@@ -50,6 +56,8 @@ export interface FastingPreferences {
   calorie_threshold: number;
   pre_end_alert_minutes: number;
   eating_window_alert: boolean;
+  /** Minutes after a meal before an automatic fast starts (#4046); missing on older servers. */
+  meal_duration_minutes?: number;
 }
 
 export type FastingPreferencesUpdate = Partial<

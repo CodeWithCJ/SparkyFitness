@@ -1,10 +1,10 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
   type WatchContextPayload,
 } from '../../modules/watch-connectivity';
-import type { FeatureChoicesResponse } from '@workspace/shared';
+import { todayInZone, type FeatureChoicesResponse } from '@workspace/shared';
 import { useWatchCheckInBridge } from '../../src/hooks/useWatchCheckInBridge';
 import { queryClient } from '../../src/hooks/queryClient';
 import { useDailySummary } from '../../src/hooks/useDailySummary';
@@ -63,6 +63,7 @@ jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     updateContext: jest.fn(() => Promise.resolve()),
     addListener: jest.fn((name: string, fn: (payload: unknown) => void) => {
       mockWatchListeners.set(name, fn);
@@ -255,6 +256,47 @@ describe('useWatchCheckInBridge and the Medications switch', () => {
     cleanupActiveBridges();
   });
 
+  it('rolls onto the new day when a timezone change moves the date', async () => {
+    const localization = jest.requireMock('expo-localization') as {
+      getCalendars?: jest.Mock;
+    };
+    const previous = localization.getCalendars;
+    const zone = { current: 'Pacific/Pago_Pago' }; // UTC-11
+    localization.getCalendars = jest.fn(() => [{ timeZone: zone.current }]);
+    try {
+      mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+      const { rerender } = renderBridgeWithHandle({ feature_choices: {} });
+      await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+      const before = todayInZone('Pacific/Pago_Pago');
+      expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+        date: before,
+      });
+
+      // UTC+14 is 25 hours ahead, so its date is always a later one.
+      zone.current = 'Pacific/Kiritimati';
+      const after = todayInZone('Pacific/Kiritimati');
+      expect(after).not.toBe(before);
+      act(() => rerender(undefined));
+
+      await waitFor(() =>
+        expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+          date: after,
+        })
+      );
+
+      // And back again: the day follows each change, not just the first.
+      zone.current = 'Pacific/Pago_Pago';
+      act(() => rerender(undefined));
+      await waitFor(() =>
+        expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+          date: before,
+        })
+      );
+    } finally {
+      localization.getCalendars = previous;
+    }
+  });
+
   it('hides the Medications page and reads no doses while it is off', async () => {
     const off = { feature_choices: { mobile: { medications: false } } };
     mockFetchChoices.mockResolvedValue(off);
@@ -327,6 +369,91 @@ describe('useWatchCheckInBridge and the Medications switch', () => {
     expect(lastContext()).not.toHaveProperty('hiddenPages');
     expect(lastContext()).not.toHaveProperty('offFeatures');
     expect(lastContext().pageOrder).toBeDefined();
+  });
+});
+
+describe('useWatchCheckInBridge and the Fasting switch', () => {
+  const runningFast = {
+    id: 'f-running',
+    start_time: '2026-11-25T10:00:00.000Z',
+    target_end_time: '2026-11-26T02:00:00.000Z',
+    fasting_type: '16:8 Leangains',
+  } as unknown as FastingLog;
+  const fastingOff = { feature_choices: { mobile: { fasting: false } } };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAppPreferencesStore.setState({ hiddenWatchPages: ['trend'] });
+    // A fast the app read before the switch went off is still cached.
+    mockUseCurrentFast.mockReturnValue({
+      data: runningFast,
+      dataUpdatedAt: 1000,
+    } as unknown as ReturnType<typeof useCurrentFast>);
+  });
+
+  afterEach(() => {
+    cleanupActiveBridges();
+  });
+
+  it('hides the Fasting page and tells the watch there is no fast while it is off', async () => {
+    mockFetchChoices.mockResolvedValue(fastingOff);
+    renderBridge(fastingOff);
+
+    await waitFor(() => expect(lastContext().offFeatures).toEqual(['fasting']));
+    expect(lastContext().hiddenPages).toEqual(['trend', 'fasting']);
+    // Known, and none: a push that left both out would let the watches keep
+    // the cached fast running on the page and the complications.
+    expect(lastContext().fastKnown).toBe(true);
+    expect(lastContext().fast).toBeNull();
+    // The current fast is not read while it is off.
+    expect(mockUseCurrentFast).toHaveBeenLastCalledWith({ enabled: false });
+    // The stored setting is left alone.
+    expect(useAppPreferencesStore.getState().hiddenWatchPages).toEqual([
+      'trend',
+    ]);
+  });
+
+  it('sends the running fast while it is on', async () => {
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+    renderBridge({ feature_choices: {} });
+
+    await waitFor(() => expect(lastContext().offFeatures).toEqual([]));
+    expect(lastContext().fastKnown).toBe(true);
+    expect(lastContext().fast).toEqual(
+      expect.objectContaining({ id: 'f-running' })
+    );
+    expect(mockUseCurrentFast).toHaveBeenLastCalledWith({ enabled: true });
+  });
+
+  it('drops the fast from the watch when it is turned off', async () => {
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+    const client = renderBridge({ feature_choices: {} });
+    await waitFor(() =>
+      expect(lastContext().fast).toEqual(
+        expect.objectContaining({ id: 'f-running' })
+      )
+    );
+
+    act(() => {
+      client.setQueryData(featureChoicesQueryKey, fastingOff);
+    });
+
+    await waitFor(() => expect(lastContext().fast).toBeNull());
+    expect(lastContext().fastKnown).toBe(true);
+    expect(lastContext().offFeatures).toEqual(['fasting']);
+  });
+
+  it('sends the fast as before while the choices are not known', async () => {
+    mockFetchChoices.mockReturnValue(new Promise(() => {}));
+    renderBridge();
+
+    await waitFor(() =>
+      expect(lastContext().fast).toEqual(
+        expect.objectContaining({ id: 'f-running' })
+      )
+    );
+    expect(lastContext()).not.toHaveProperty('offFeatures');
+    expect(mockUseCurrentFast).toHaveBeenLastCalledWith({ enabled: true });
   });
 });
 
@@ -751,6 +878,153 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       )
     );
     expect(lastContext().ackedClientIds).not.toContain('direct-fast-failed');
+  });
+
+  it('holds a direct fasting ack while Fasting is off and gives it once a fast read after the write is on screen', async () => {
+    // The fast cached from before Fasting was turned off.
+    mockUseCurrentFast.mockReturnValue({
+      data: null,
+      dataUpdatedAt: 3000,
+    } as unknown as ReturnType<typeof useCurrentFast>);
+    const invalidateSpy = jest
+      .spyOn(queryClient, 'invalidateQueries')
+      .mockResolvedValue(undefined);
+    const cancelSpy = jest
+      .spyOn(queryClient, 'cancelQueries')
+      .mockResolvedValue(undefined);
+    // While Fasting is off nothing reads the current fast, so no query of it
+    // is active.
+    const cache = queryClient.getQueryCache();
+    const originalFindAll = cache.findAll.bind(cache);
+    jest.spyOn(cache, 'findAll').mockImplementation((filters) => {
+      if (
+        JSON.stringify(filters?.queryKey) ===
+        JSON.stringify(fastingCurrentQueryKey)
+      ) {
+        return [];
+      }
+      return originalFindAll(filters);
+    });
+
+    const off = { feature_choices: { mobile: { fasting: false } } };
+    mockFetchChoices.mockResolvedValue(off);
+    const client = renderBridge(off);
+    await waitFor(() => expect(lastContext().offFeatures).toEqual(['fasting']));
+
+    // A fast the Wear OS watch wrote to the server itself is still refreshed.
+    const wroteAt = Date.now();
+    act(() => {
+      mockWatchListeners.get('onWatchServerSynced')?.({
+        domain: 'fasting',
+        ownerId: 'server-a',
+        clientId: 'direct-fast-off',
+      });
+    });
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith(
+        { queryKey: fastingRootQueryKey },
+        { throwOnError: true }
+      )
+    );
+
+    const callsBeforeRequest = watch.updateContext.mock.calls.length;
+    await act(async () => {
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      mockWatchListeners.get('onContextRequest')?.({});
+    });
+    await waitFor(() =>
+      expect(watch.updateContext.mock.calls.length).toBeGreaterThan(
+        callsBeforeRequest
+      )
+    );
+    expect(await AsyncStorage.getItem('sparky.watch.ackState.v1')).toContain(
+      'direct-fast-off'
+    );
+    // A read of the fast started before the write is dropped, so it cannot
+    // confirm the write by ending after it.
+    expect(cancelSpy).toHaveBeenCalledWith({
+      queryKey: fastingCurrentQueryKey,
+    });
+    // The push says there is no fast, so it cannot confirm the watch's write.
+    expect(lastContext().fastKnown).toBe(true);
+    expect(lastContext().fast).toBeNull();
+    expect(lastContext().ackedClientIds).not.toContain('direct-fast-off');
+
+    // Fasting is turned back on: the fast on screen is still the one cached
+    // before the write, so it cannot confirm the write either.
+    const callsBeforeOn = watch.updateContext.mock.calls.length;
+    act(() => {
+      client.setQueryData(featureChoicesQueryKey, { feature_choices: {} });
+    });
+    await waitFor(() =>
+      expect(watch.updateContext.mock.calls.length).toBeGreaterThan(
+        callsBeforeOn
+      )
+    );
+    expect(lastContext().offFeatures).toEqual([]);
+    expect(lastContext().ackedClientIds).not.toContain('direct-fast-off');
+
+    // The fast read once it is on, after the write, confirms it.
+    mockUseCurrentFast.mockReturnValue({
+      data: null,
+      dataUpdatedAt: wroteAt + 60_000,
+    } as unknown as ReturnType<typeof useCurrentFast>);
+    act(() => {
+      client.setQueryData(featureChoicesQueryKey, {
+        feature_choices: { web: { fasting: true } },
+      });
+    });
+    await waitFor(() =>
+      expect(lastContext().ackedClientIds).toContain('direct-fast-off')
+    );
+  });
+
+  it('keeps the fast marked for a new read when a read still on its way is dropped for a direct write while Fasting is off', async () => {
+    // A read of the fast started while Fasting was on and is still on its
+    // way; nothing reads the fast any more (no active query).
+    queryClient.setQueryData(fastingCurrentQueryKey, null);
+    void queryClient
+      .fetchQuery({
+        queryKey: fastingCurrentQueryKey,
+        queryFn: () => new Promise<null>(() => {}),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    expect(queryClient.getQueryState(fastingCurrentQueryKey)?.fetchStatus).toBe(
+      'fetching'
+    );
+
+    try {
+      const off = { feature_choices: { mobile: { fasting: false } } };
+      mockFetchChoices.mockResolvedValue(off);
+      renderBridge(off);
+      await waitFor(() =>
+        expect(lastContext().offFeatures).toEqual(['fasting'])
+      );
+
+      act(() => {
+        mockWatchListeners.get('onWatchServerSynced')?.({
+          domain: 'fasting',
+          ownerId: 'server-a',
+          clientId: 'direct-fast-in-flight',
+        });
+      });
+      await waitFor(async () =>
+        expect(
+          await AsyncStorage.getItem('sparky.watch.ackState.v1')
+        ).toContain('direct-fast-in-flight')
+      );
+
+      // The read was dropped, which put back the state from before it; the
+      // fast is still marked, so turning Fasting back on reads it and the
+      // held ack can be given.
+      const state = queryClient.getQueryState(fastingCurrentQueryKey);
+      expect(state?.fetchStatus).toBe('idle');
+      expect(state?.isInvalidated).toBe(true);
+    } finally {
+      queryClient.removeQueries({ queryKey: fastingCurrentQueryKey });
+    }
   });
 
   it('persists direct acks with provenance separately from ackedClientIds and re-gates hydrated direct acks across restarts', async () => {
@@ -1988,10 +2262,13 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
     jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
     renderBridgeWithHandle({ feature_choices: {} });
     await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
-    const appStateChangeListener = (
+    // Every 'change' listener, not the first: the shared device clock registers one
+    // too, ahead of the bridge's own.
+    const appStateChangeListeners = (
       AppState.addEventListener as jest.Mock
-    ).mock.calls.find(([type]) => type === 'change')?.[1] as
-      ((state: string) => void) | undefined;
+    ).mock.calls
+      .filter(([type]) => type === 'change')
+      .map(([, listener]) => listener as (state: string) => void);
 
     let resolveRange!: (
       rows: Awaited<ReturnType<typeof fetchMeasurementsRange>>
@@ -2045,7 +2322,7 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       });
       watch.updateContext.mockClear();
       act(() => {
-        appStateChangeListener?.('active');
+        appStateChangeListeners.forEach((listener) => listener('active'));
       });
       await waitFor(() =>
         expect(lastContext().ackedClientIds).toContain('bg-direct-water')
@@ -2121,5 +2398,177 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       expect.stringContaining('tap-queued-err-1'),
       'WARNING'
     );
+  });
+
+  it('skips outbound context pushes when outboundEnabled is false while keeping inbound listeners', async () => {
+    const queryClient = createTestQueryClient();
+    const { rerender } = renderHook(
+      ({ outbound }: { outbound: boolean }) =>
+        useWatchCheckInBridge(true, outbound),
+      {
+        initialProps: { outbound: false },
+        wrapper: createQueryWrapper(queryClient),
+      }
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(watch.updateContext).not.toHaveBeenCalled();
+    expect(mockWatchListeners.has('onContextRequest')).toBe(true);
+
+    // Events arriving while outbound is disabled must not bypass outbound gating.
+    act(() => {
+      mockWatchListeners.get('onContextRequest')?.(undefined);
+      mockWatchListeners.get('onReachabilityChange')?.({ isReachable: true });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(watch.updateContext).not.toHaveBeenCalled();
+
+    rerender({ outbound: true });
+    await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+  });
+
+  it('cancels an in-flight context push if outboundEnabled becomes false before publication', async () => {
+    const resolvers: ((
+      rows: Awaited<ReturnType<typeof fetchMeasurementsRange>>
+    ) => void)[] = [];
+    mockFetchMeasurementsRange.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+
+    try {
+      const queryClient = createTestQueryClient();
+      const { rerender } = renderHook(
+        ({ outbound }: { outbound: boolean }) =>
+          useWatchCheckInBridge(true, outbound),
+        {
+          initialProps: { outbound: true },
+          wrapper: createQueryWrapper(queryClient),
+        }
+      );
+
+      await waitFor(() => expect(resolvers.length).toBeGreaterThan(0));
+
+      rerender({ outbound: false });
+
+      await act(async () => {
+        for (const resolve of resolvers) resolve([]);
+        await Promise.resolve();
+      });
+
+      expect(watch.updateContext).not.toHaveBeenCalled();
+    } finally {
+      mockFetchMeasurementsRange.mockResolvedValue([]);
+    }
+  });
+
+  it('withholds a direct medication ack recorded while outbound is disabled until fresh entries arrive', async () => {
+    const today = getTodayDate();
+    const queryClient = createTestQueryClient();
+    const staleAt = Date.now() - 60_000;
+    queryClient.setQueryData(
+      medicationEntriesQueryKey({ fromDate: today, toDate: today }),
+      [],
+      { updatedAt: staleAt }
+    );
+    let resolveFreshEntries!: (
+      entries: Awaited<ReturnType<typeof listEntries>>
+    ) => void;
+    jest.mocked(listEntries).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFreshEntries = resolve;
+        })
+    );
+
+    const { rerender } = renderHook(
+      ({ outbound }: { outbound: boolean }) =>
+        useWatchCheckInBridge(true, outbound),
+      {
+        initialProps: { outbound: false },
+        wrapper: createQueryWrapper(queryClient),
+      }
+    );
+
+    act(() => {
+      mockWatchListeners.get('onWatchServerSynced')?.({
+        domain: 'medications',
+        ownerId: 'server-a',
+        entryDate: today,
+        clientId: 'direct-med-offline-1',
+      });
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    rerender({ outbound: true });
+    await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+    // While the refetch is still pending, stale cached entries must NOT carry the ack.
+    const beforeFresh = watch.updateContext.mock.calls.at(-1)?.[0] as {
+      ackedClientIds?: string[];
+    };
+    expect(beforeFresh.ackedClientIds ?? []).not.toContain(
+      'direct-med-offline-1'
+    );
+
+    await act(async () => {
+      resolveFreshEntries([]);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      const latest = watch.updateContext.mock.calls.at(-1)?.[0] as {
+        ackedClientIds?: string[];
+      };
+      expect(latest.ackedClientIds ?? []).toContain('direct-med-offline-1');
+    });
+  });
+});
+
+// Last in the file: rendering the bridge as Android leaves state behind that the
+// direct sync tests above trip over.
+describe('useWatchCheckInBridge and the set input choice', () => {
+  const originalOs = Platform.OS;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAppPreferencesStore.setState({
+      watchSetInputStyle: 'crown',
+      wearSetInputStyle: 'keypad',
+    });
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+  });
+
+  afterEach(() => {
+    cleanupActiveBridges();
+    Object.defineProperty(Platform, 'OS', {
+      value: originalOs,
+      configurable: true,
+    });
+  });
+
+  it('sends the Apple Watch choice on iOS', async () => {
+    renderBridge();
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('crown'));
+  });
+
+  it("sends Wear OS's own choice on Android, the keypad unless the wheel is picked", async () => {
+    Object.defineProperty(Platform, 'OS', {
+      value: 'android',
+      configurable: true,
+    });
+    renderBridge();
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('keypad'));
+
+    act(() => useAppPreferencesStore.getState().setWearSetInputStyle('wheel'));
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('wheel'));
   });
 });

@@ -100,7 +100,7 @@ function errorMessage(error: unknown): string {
 }
 
 /** First and last day (user timezone) of the fetched workouts, if any. */
-function fetchedDayRange(
+export function fetchedDayRange(
   workouts: LiftohistoryWorkout[],
   timezone: string
 ): LiftosaurCleanupRange | null {

@@ -322,6 +322,65 @@ describe('WatchSettingsScreen', () => {
     });
   });
 
+  describe('with Fasting turned off in Settings → Features', () => {
+    beforeEach(() => {
+      mockOffFeatures = ['fasting'];
+    });
+
+    test('leaves its page out and says some features are off', () => {
+      renderScreen();
+
+      expect(orderedRowKeys()).not.toContain('fasting');
+      expect(orderedRowKeys()).toHaveLength(WATCH_PAGE_KEYS.length - 1);
+      expect(screen.getAllByTestId('features-off-notice')).toHaveLength(1);
+    });
+
+    test('leaves both pages out under one notice when Medications is off too', () => {
+      mockOffFeatures = ['medications', 'fasting'];
+      renderScreen();
+
+      expect(orderedRowKeys()).toEqual([
+        'goals',
+        'water',
+        'entry',
+        'trend',
+        'workout',
+        'steps',
+      ]);
+      expect(screen.getAllByTestId('features-off-notice')).toHaveLength(1);
+    });
+
+    test('a drag keeps the hidden page where it was', () => {
+      renderScreen();
+
+      fireEvent(
+        screen.getByTestId('watch-page-drag-handle-workout'),
+        'accessibilityAction',
+        { nativeEvent: { actionName: 'increment' } }
+      );
+
+      expect(useAppPreferencesStore.getState().watchPageOrder).toEqual([
+        'goals',
+        'water',
+        'medications',
+        'entry',
+        'trend',
+        'steps',
+        'fasting',
+        'workout',
+      ]);
+    });
+
+    test('does not change the stored pages', () => {
+      useAppPreferencesStore.setState({ hiddenWatchPages: ['trend'] });
+      renderScreen();
+
+      expect(useAppPreferencesStore.getState().hiddenWatchPages).toEqual([
+        'trend',
+      ]);
+    });
+  });
+
   test('shows no notice while every feature is on', () => {
     renderScreen();
 
@@ -416,6 +475,14 @@ describe('WatchSettingsScreen', () => {
       const newWorkoutToggle = screen.getByTestId('watch-new-workout-switch');
       expect(newWorkoutToggle).toBeTruthy();
       expect(screen.queryByText('Countdown sound & haptic')).toBeNull();
+
+      // Wear OS has its own set input, Keypad by default; the Apple Watch one is left alone.
+      expect(prefs().wearSetInputStyle).toBe('keypad');
+      fireEvent.press(screen.getByText('Wheel'));
+      expect(prefs().wearSetInputStyle).toBe('wheel');
+      fireEvent.press(screen.getByText('Keypad'));
+      expect(prefs().wearSetInputStyle).toBe('keypad');
+      expect(prefs().watchSetInputStyle).toBe('crown');
 
       fireEvent(newWorkoutToggle, 'valueChange', true);
       expect(prefs().watchNewWorkout).toBe(true);

@@ -89,6 +89,46 @@ describe('run program routes', () => {
     expect(res.body).toEqual({ program: null });
   });
 
+  it('returns only the next workout, compact', async () => {
+    const steps = [
+      { kind: 'warmup' as const, seconds: 300 },
+      { kind: 'work' as const, seconds: 60 },
+    ];
+    vi.mocked(getRunProgram).mockResolvedValue({
+      ...program,
+      next_index: 1,
+      workouts: [
+        { week: 0, day: 1, plan: { style: 'runWalk', steps } },
+        { week: 0, day: 3, plan: { style: 'runWalk', steps }, title: 'Tempo' },
+      ],
+    });
+    const res = await request(app).get('/api/v2/run-program/next');
+    expect(res.status).toBe(200);
+    expect(res.body.workout).toEqual({
+      program_id: 'beginner5k',
+      program_name: null,
+      activity: 'run',
+      index: 1,
+      total: 2,
+      week: 0,
+      day: 3,
+      title: 'Tempo',
+      style: 'runWalk',
+      steps,
+    });
+  });
+
+  it('returns no workout when there is no enabled or unfinished program', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(null);
+    expect((await request(app).get('/api/v2/run-program/next')).body).toEqual({
+      workout: null,
+    });
+    vi.mocked(getRunProgram).mockResolvedValue({ ...program, enabled: false });
+    expect((await request(app).get('/api/v2/run-program/next')).body).toEqual({
+      workout: null,
+    });
+  });
+
   it('starts a program', async () => {
     vi.mocked(upsertRunProgram).mockResolvedValue(program);
     const res = await request(app)

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   getUserPreferences: vi.fn(),
   getRunProgram: vi.fn(),
   resolveZonesForUser: vi.fn(),
+  getDailyWalkingLoads: vi.fn(),
 }));
 
 vi.mock('../models/reportRepository.js', () => ({
@@ -37,6 +38,9 @@ vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn(async () => 'UTC'),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../services/walkingLoadService.js', () => ({
+  getDailyWalkingLoads: mocks.getDailyWalkingLoads,
+}));
 vi.mock('@workspace/shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@workspace/shared')>()),
   todayInZone: () => '2026-10-14',
@@ -71,6 +75,7 @@ beforeEach(() => {
     floors: [95, 114, 133, 152, 171],
   });
   mocks.getTrainingLoadSessions.mockResolvedValue([]);
+  mocks.getDailyWalkingLoads.mockResolvedValue([]);
   mocks.getPlanTemplatesForCalendar.mockResolvedValue([]);
   mocks.getEntryDays.mockResolvedValue(new Map([[ENTRY_ID, '2026-10-12']]));
   mocks.getCalendarEntries.mockImplementation(
@@ -133,5 +138,20 @@ describe('getTrainingCalendar boundaries', () => {
     expect(narrow.planned.every((p) => p.day <= '2026-10-11')).toBe(true);
     expect(narrow.completed).toEqual([]);
     expect(narrow.weeks.reduce((n, w) => n + w.completedSessions, 0)).toBe(0);
+  });
+
+  it('counts walking outside workouts in the form, as the Reports form does', async () => {
+    mocks.getDailyWalkingLoads.mockResolvedValue([
+      { day: '2026-10-14', load: 200 },
+    ]);
+    const calendar = await getTrainingCalendar(
+      'u',
+      'u',
+      '2026-10-09',
+      '2026-10-14'
+    );
+    const [, start, end, timezone] = mocks.getDailyWalkingLoads.mock.calls[0]!;
+    expect([start, end, timezone]).toEqual(['2026-04-24', '2026-10-14', 'UTC']);
+    expect(calendar.fitnessFatigue.today?.load).toBe(200);
   });
 });

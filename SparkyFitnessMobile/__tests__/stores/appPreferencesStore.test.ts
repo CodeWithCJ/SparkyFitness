@@ -28,6 +28,8 @@ describe('appPreferencesStore', () => {
       expect(state.diarySummaryVisible).toBe(false);
       expect(state.diarySummaryExpanded).toBe(false);
       expect(state.defaultRestSec).toBe(90);
+      expect(state.watchRpeEnabled).toBe(true);
+      expect(state.focusCelebrateRecords).toBe(true);
       expect(state.languagePreference).toBe('system');
       expect(state.restTimerSoundEnabled).toBe(true);
     });
@@ -95,6 +97,56 @@ describe('appPreferencesStore', () => {
       useAppPreferencesStore.getState().resetAddMenu();
 
       expect(useAppPreferencesStore.getState().addMenuRowStyles).toEqual({});
+    });
+  });
+
+  describe('opt-in sync items in the add menu (#3621)', () => {
+    it('starts with none turned on', () => {
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
+
+    it('turns a sync item on and off through the same switch the rows use', () => {
+      const { setAddMenuItemHidden } = useAppPreferencesStore.getState();
+      setAddMenuItemHidden('sync:garmin', false);
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual([
+        'sync:garmin',
+      ]);
+      // The hidden list is for the items that show by default.
+      expect(useAppPreferencesStore.getState().hiddenAddMenuItems).toEqual([]);
+
+      setAddMenuItemHidden('sync:garmin', true);
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
+
+    it('still hides an ordinary item through the hidden list', () => {
+      useAppPreferencesStore.getState().setAddMenuItemHidden('mood', true);
+      expect(useAppPreferencesStore.getState().hiddenAddMenuItems).toEqual([
+        'mood',
+      ]);
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
+    });
+
+    it('turns on a sync item given a card, and a card slot is never filled with one', () => {
+      useAppPreferencesStore
+        .getState()
+        .setAddMenuCards(['sync:hevy', 'food', 'exercise', 'measurements']);
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual([
+        'sync:hevy',
+      ]);
+    });
+
+    it('is cleared by resetting the menu', () => {
+      useAppPreferencesStore.getState().setAddMenuItemHidden('syncAll', false);
+      useAppPreferencesStore.getState().resetAddMenu();
+      expect(useAppPreferencesStore.getState().shownOptInAddMenuItems).toEqual(
+        []
+      );
     });
   });
 
@@ -294,6 +346,7 @@ describe('appPreferencesStore', () => {
       const state = useAppPreferencesStore.getState();
       expect(state.dashboardCardOrder).toEqual([
         'calorieRing',
+        'dailyScores',
         'askSparky',
         'macros',
         'exercise',

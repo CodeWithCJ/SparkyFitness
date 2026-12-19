@@ -1,6 +1,12 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, View, Text, TouchableOpacity } from 'react-native';
+import {
+  Platform,
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
@@ -79,7 +85,8 @@ const FoodPhotoIntroScreen: React.FC<Props> = ({ navigation, route }) => {
         </View>
       )}
 
-      <View className="flex-1 px-6">
+      {/* Scrolls in a short landscape window; the buttons stay below it. */}
+      <ScrollView className="flex-1" contentContainerClassName="px-6 pb-2">
         <Text className="text-text-primary text-2xl font-semibold">
           {t('foodPhotoIntro.title', {
             defaultValue: 'Estimate nutrition from a photo',
@@ -131,7 +138,7 @@ const FoodPhotoIntroScreen: React.FC<Props> = ({ navigation, route }) => {
               "Photo estimates are a starting point. You'll be able to edit everything before it's logged.",
           })}
         </Bullet>
-      </View>
+      </ScrollView>
 
       <View
         className="px-6 gap-3"

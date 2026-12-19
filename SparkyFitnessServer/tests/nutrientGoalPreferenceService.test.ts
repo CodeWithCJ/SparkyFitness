@@ -9,6 +9,7 @@ vi.mock('../models/nutrientGoalPreferenceRepository.js', () => ({
     upsertNutrientGoalPreference: vi.fn(),
     deleteNutrientGoalPreference: vi.fn(),
     renameNutrientGoalPreferenceKey: vi.fn(),
+    setNutrientGoalPreferences: vi.fn(),
   },
 }));
 
@@ -322,5 +323,119 @@ describe('nutrientGoalPreferenceService', () => {
 
       expect(repo.renameNutrientGoalPreferenceKey).not.toHaveBeenCalled();
     });
+  });
+
+  describe('setGoalPreferences', () => {
+    it('writes every change in one repository call, default as a reset', async () => {
+      customNutrients.getCustomNutrients.mockResolvedValue([
+        { name: 'Magnesium' },
+      ]);
+
+      await nutrientGoalPreferenceService.setGoalPreferences('user-1', [
+        { nutrientKey: 'calories', goalType: 'maximum' },
+        { nutrientKey: 'sodium', goalType: 'default' },
+        {
+          nutrientKey: 'carbs',
+          goalType: 'target',
+          targetMin: 180,
+          targetMax: 220,
+        },
+        { nutrientKey: 'Magnesium', goalType: 'minimum', targetMin: 5 },
+      ]);
+
+      expect(repo.setNutrientGoalPreferences).toHaveBeenCalledTimes(1);
+      expect(repo.setNutrientGoalPreferences).toHaveBeenCalledWith('user-1', [
+        {
+          nutrientKey: 'Magnesium',
+          goalType: 'minimum',
+          targetMin: null,
+          targetMax: null,
+        },
+        {
+          nutrientKey: 'calories',
+          goalType: 'maximum',
+          targetMin: null,
+          targetMax: null,
+        },
+        {
+          nutrientKey: 'carbs',
+          goalType: 'target',
+          targetMin: 180,
+          targetMax: 220,
+        },
+        {
+          nutrientKey: 'sodium',
+          goalType: null,
+          targetMin: null,
+          targetMax: null,
+        },
+      ]);
+      expect(customNutrients.getCustomNutrients).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses every unknown key, water included, before writing anything', async () => {
+      customNutrients.getCustomNutrients.mockResolvedValue([]);
+
+      await expect(
+        nutrientGoalPreferenceService.setGoalPreferences('user-1', [
+          { nutrientKey: 'calories', goalType: 'maximum' },
+          { nutrientKey: 'water_ml', goalType: 'minimum' },
+          { nutrientKey: 'fiber', goalType: 'minimum' },
+        ])
+      ).rejects.toThrow(/water_ml, fiber/);
+      expect(repo.setNutrientGoalPreferences).not.toHaveBeenCalled();
+    });
+
+    it('refuses a target without a valid band', async () => {
+      customNutrients.getCustomNutrients.mockResolvedValue([]);
+
+      await expect(
+        nutrientGoalPreferenceService.setGoalPreferences('user-1', [
+          {
+            nutrientKey: 'calories',
+            goalType: 'target',
+            targetMin: 2200,
+            targetMax: 1800,
+          },
+        ])
+      ).rejects.toThrow(/targetMin <= targetMax/);
+      expect(repo.setNutrientGoalPreferences).not.toHaveBeenCalled();
+    });
+
+    it('refuses the same nutrient twice', async () => {
+      customNutrients.getCustomNutrients.mockResolvedValue([]);
+
+      await expect(
+        nutrientGoalPreferenceService.setGoalPreferences('user-1', [
+          {
+            nutrientKey: 'calories',
+            goalType: 'target',
+            targetMin: 1,
+            targetMax: 2,
+          },
+          { nutrientKey: 'calories', goalType: 'maximum' },
+        ])
+      ).rejects.toThrow(/more than once/);
+    });
+
+    it('does nothing for an empty list', async () => {
+      await nutrientGoalPreferenceService.setGoalPreferences('user-1', []);
+      expect(repo.setNutrientGoalPreferences).not.toHaveBeenCalled();
+      expect(customNutrients.getCustomNutrients).not.toHaveBeenCalled();
+    });
+  });
+
+  it('writes the changes in key order, so concurrent calls lock rows alike', async () => {
+    customNutrients.getCustomNutrients.mockResolvedValue([]);
+    await nutrientGoalPreferenceService.setGoalPreferences('user-1', [
+      { nutrientKey: 'sodium', goalType: 'maximum' },
+      { nutrientKey: 'calories', goalType: 'maximum' },
+      { nutrientKey: 'protein', goalType: 'minimum' },
+    ]);
+    expect(
+      repo.setNutrientGoalPreferences.mock.calls[0][1].map(
+        (w: { nutrientKey: string }) => w.nutrientKey
+      )
+    ).toEqual(['calories', 'protein', 'sodium']);
   });
 });

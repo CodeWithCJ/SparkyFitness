@@ -14,7 +14,10 @@ import { useCheckInPhotoDates } from '@/hooks/CheckIn/useCheckInPhotos';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EditFastDialog } from '../Fasting/EditFastDialog';
-import { useUpdateFastMutation } from '@/hooks/Fasting/useFasting';
+import {
+  useAddManualFastMutation,
+  useUpdateFastMutation,
+} from '@/hooks/Fasting/useFasting';
 import { FastingLog } from '@/types/fasting';
 import { CombinedMeasurement } from '@/types/checkin';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -24,6 +27,7 @@ import {
   Moon,
   Camera,
   HeartPulse,
+  Smile,
   Sparkles,
   Gauge,
   type LucideIcon,
@@ -99,6 +103,8 @@ const CheckIn = () => {
   const [editingFast, setEditingFast] = useState<FastingLog | null>(null);
   const [isEditFastOpen, setIsEditFastOpen] = useState(false);
   const { mutateAsync: updateFast } = useUpdateFastMutation();
+  const { mutateAsync: addManualFast } = useAddManualFastMutation();
+  const [isAddPastFastOpen, setIsAddPastFastOpen] = useState(false);
 
   const handleEditFastClick = (measurement: CombinedMeasurement) => {
     if (measurement.originalFast) {
@@ -109,6 +115,10 @@ const CheckIn = () => {
 
   const activeTab = searchParams.get('tab') || 'measurements';
   const { isShown } = useWebFeatures();
+  // Mood shares the fasting tab, so the tab stays while fasting is off
+  // (Settings > Features): it is then named Mood and holds only the check-ins.
+  // Its id and `?tab=fasting` never change.
+  const showFasting = isShown('fasting');
 
   // A tab of an optional feature names it in `feature`; its button leaves
   // while that feature is off (Settings > Features).
@@ -125,8 +135,10 @@ const CheckIn = () => {
     },
     {
       id: 'fasting',
-      label: t('checkIn.tabs.fasting', 'Fasting & Mood'),
-      icon: Timer,
+      label: showFasting
+        ? t('checkIn.tabs.fasting', 'Fasting & Mood')
+        : t('checkIn.tabs.mood', 'Mood'),
+      icon: showFasting ? Timer : Smile,
     },
     {
       id: 'mindfulness',
@@ -160,6 +172,7 @@ const CheckIn = () => {
       id: 'symptoms',
       label: t('checkIn.tabs.symptoms', 'Symptoms'),
       icon: HeartPulse,
+      feature: 'symptoms',
     },
   ];
 
@@ -235,22 +248,26 @@ const CheckIn = () => {
             onCreateCheckin={handleCreateMoodCheckin}
             onUpdateCheckin={handleUpdateMoodCheckin}
             onDeleteCheckin={handleDeleteMoodCheckin}
+            showFasting={showFasting}
           />
-          <RecentActivity
-            convertMeasurement={convertMeasurement}
-            convertWeight={convertWeight}
-            handleDeleteMeasurementClick={handleDeleteMeasurementClick}
-            recentMeasurements={recentMeasurements.filter(
-              (m) => m.type === 'fasting'
-            )}
-            shouldConvertCustomMeasurement={shouldConvertCustomMeasurement}
-            handleEditFastClick={handleEditFastClick}
-            title={t('checkIn.recentFasts', 'Recent Fasts')}
-            description={t(
-              'checkIn.recentFastsDescription',
-              'Your latest fasting logs and status.'
-            )}
-          />
+          {showFasting && (
+            <RecentActivity
+              convertMeasurement={convertMeasurement}
+              convertWeight={convertWeight}
+              handleDeleteMeasurementClick={handleDeleteMeasurementClick}
+              recentMeasurements={recentMeasurements.filter(
+                (m) => m.type === 'fasting'
+              )}
+              shouldConvertCustomMeasurement={shouldConvertCustomMeasurement}
+              handleEditFastClick={handleEditFastClick}
+              onAddPastFast={() => setIsAddPastFastOpen(true)}
+              title={t('checkIn.recentFasts', 'Recent Fasts')}
+              description={t(
+                'checkIn.recentFastsDescription',
+                'Your latest fasting logs and status.'
+              )}
+            />
+          )}
         </TabsContent>
 
         <TabsContent
@@ -350,25 +367,39 @@ const CheckIn = () => {
         </TabsContent>
 
         <TabsContent value="symptoms" className="focus-visible:outline-none">
-          <SymptomsPanel
-            selectedDate={selectedDate}
-            onDateChange={(dateString) => {
-              setSelectedDate(dateString);
-              setSearchParams((prev) => {
-                prev.set('date', dateString);
-                return prev;
-              });
-            }}
-          />
+          <FeatureRoute feature="symptoms">
+            <SymptomsPanel
+              selectedDate={selectedDate}
+              onDateChange={(dateString) => {
+                setSelectedDate(dateString);
+                setSearchParams((prev) => {
+                  prev.set('date', dateString);
+                  return prev;
+                });
+              }}
+            />
+          </FeatureRoute>
         </TabsContent>
       </Tabs>
 
-      <EditFastDialog
-        isOpen={isEditFastOpen}
-        onClose={() => setIsEditFastOpen(false)}
-        fast={editingFast}
-        onSave={updateFast}
-      />
+      {showFasting && (
+        <EditFastDialog
+          isOpen={isEditFastOpen}
+          onClose={() => setIsEditFastOpen(false)}
+          fast={editingFast}
+          onSave={updateFast}
+        />
+      )}
+      {showFasting && (
+        <EditFastDialog
+          mode="create"
+          isOpen={isAddPastFastOpen}
+          onClose={() => setIsAddPastFastOpen(false)}
+          fast={null}
+          onSave={updateFast}
+          onCreate={addManualFast}
+        />
+      )}
     </div>
   );
 };

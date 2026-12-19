@@ -9,6 +9,8 @@ import {
 import { ApiError } from '../../src/services/api/errors';
 import { cancelFastGoalNotification } from '../../src/hooks/useFasting';
 import { addLog } from '../../src/services/LogService';
+import { queryClient } from '../../src/hooks/queryClient';
+import { featureChoicesQueryKey } from '../../src/hooks/queryKeys';
 import {
   getActiveServerConfig,
   getActiveServerConfigId,
@@ -148,6 +150,38 @@ describe('useWatchFastingBridge', () => {
     await waitFor(() => expect(mockSendAck).toHaveBeenCalledTimes(4));
     expect(mockSendAck).toHaveBeenLastCalledWith('c3-start', true);
     expect(startFast).toHaveBeenCalledTimes(1);
+  });
+
+  it('still starts and ends a fast the watch asks for while Fasting is off in the app', async () => {
+    // The switch hides the watch page only: a request already on its way, or
+    // made from a page drawn before the switch went off, is still handled.
+    queryClient.setQueryData(featureChoicesQueryKey, {
+      feature_choices: { mobile: { fasting: false } },
+    });
+    try {
+      (fetchCurrentFast as jest.Mock).mockResolvedValue(null);
+      renderHook(() => useWatchFastingBridge(true));
+      mockListeners.get('onFastStartRequested')?.({
+        presetId: '16-8',
+        clientId: 'c-off-start',
+      });
+      await waitFor(() =>
+        expect(mockSendAck).toHaveBeenCalledWith('c-off-start', true)
+      );
+      expect(startFast).toHaveBeenCalledTimes(1);
+
+      (fetchCurrentFast as jest.Mock).mockResolvedValue({
+        id: 'f-off',
+        start_time: '2026-01-01T00:00:00Z',
+      });
+      mockListeners.get('onFastEndRequested')?.({ clientId: 'c-off-end' });
+      await waitFor(() =>
+        expect(mockSendAck).toHaveBeenCalledWith('c-off-end', true)
+      );
+      expect(endFast).toHaveBeenCalledTimes(1);
+    } finally {
+      queryClient.removeQueries({ queryKey: featureChoicesQueryKey });
+    }
   });
 
   it('nacks when the server rejects with a permanent 4xx error', async () => {

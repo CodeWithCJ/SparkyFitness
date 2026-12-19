@@ -1,6 +1,10 @@
-# Manual Backup and Restore for SparkyFitness
+# Manual Backup and Restore
 
-This document provides instructions for performing manual backup and restore operations for SparkyFitness, primarily for disaster recovery scenarios where the in-app restore might not be feasible.
+![The Admin tab, where backups are managed](/screenshots/settings/admin.png)
+
+Back up the database and the uploads by hand, and put them back on the host when the app cannot do it for you.
+
+Use this page when the server will not start, or when you move to a new machine. The owner's normal path is **Admin → Backup Settings**, where **Run Manual Backup Now** makes an archive and **Available Backups** lists them with a **Restore** button. The steps below work on the host instead.
 
 ## 1. Manual Backup
 
@@ -14,6 +18,8 @@ All backup files are stored in a Docker volume mounted to the `SparkyFitnessServ
 A backup is built in the `.tmp` folder inside the backup directory and only moved into the backup directory once it is complete, so a backup that fails or is cut off never shows up as a backup. If the server is killed while a backup runs, its unfinished files stay in `.tmp`; the next backup clears anything there that is more than a day old, and you can delete the rest while no backup is running.
 
 **How a restore from the admin page works:**
+
+In **Backup Settings → Available Backups**, choose **Restore** next to the backup you want and confirm the file name. The server uses that archive directly. Use the **Restore Backup** upload field in Backup Settings for an archive stored on another device.
 
 The server loads the archive beside your data: the database into a new database named after yours with `_restore_` and a random suffix added, and the uploads into a folder under `uploads/_staging`. It then brings that copy up to the running version's database schema, as a server start would. The app keeps showing your current data meanwhile, but every server instance refuses new changes (`503`, with `Retry-After`) and stops scheduled jobs from using the database until the restore is done. A request already running when the restore started can still save a change until the swap; that change stays only in the kept previous database. A refused change is not saved; make it again once the restore has finished. If the server stops during a restore, the next restore first drops the copy it left behind.
 
@@ -150,4 +156,8 @@ This process is for situations where the SparkyFitness application or its Docker
     docker compose up -d
     ```
 
-Your SparkyFitness instance should now be restored to the state of your chosen backup.
+Your SparkyFitness instance should now be restored to the state of your chosen backup. Open the app and check that your diary shows the expected day.
+
+If the app starts but shows a database error, check three things: the dump file you extracted is the one you meant to use, the database was created with the same name as `DB_NAME`, and the uploads volume is the one the server mounts.
+
+Next step: [Admin Settings](/features/settings/admin) to carry on from here.

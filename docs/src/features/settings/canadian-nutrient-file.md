@@ -1,10 +1,36 @@
 # Canadian Nutrient File (Health Canada)
 
-The Canadian Nutrient File (CNF) is the authoritative Canadian food composition database maintained and published by Health Canada. It contains nutritional data for approximately 5,700 foods and up to 152 nutritional components per item.
+![The Add New Data Provider form with the Canadian Nutrient File chosen](/screenshots/settings/providers/canadian-nutrient-file.png)
 
-SparkyFitness provides native support for the Canadian Nutrient File with both **live on-demand search** and **high-speed offline bulk catalog import**.
+Food data from Health Canada: about 5,700 foods, with up to 152 nutrients each.
 
----
+**No account.** The file is public, so there is no key to enter. It is a global provider, and every user can search it at once.
+
+## Search a food
+
+Results from the file appear in the food search under **Canadian Nutrient File**, on the web and in the app. Pick a food and its nutrients, its portions (100 g, 1 cup, 1 slice) and its vitamins come with it. A copy is saved in your library.
+
+If a search finds nothing, check the provider is on and press **Sync**.
+
+## Import the whole catalog
+
+The provider card is for admins, and it carries **Bulk Import / Sync**. The dialog is **Canadian Nutrient File Bulk Import & Sync**:
+
+| Control | What it does |
+| --- | --- |
+| Sync Scope | **Sync library only** adds and updates library foods. **Sync library & past entries** also rewrites the nutrients of diary entries already logged |
+| Catalog Language | English (default) or Français |
+| Source | Download the official Health Canada archive, or upload a `cnf-fcen-csv.zip` |
+| Download Official CNF ZIP (26 MB) | Fetches the archive, so you can upload it yourself |
+| Sample Import | Imports the first 10 foods, to check portions and nutrients before the full run |
+| Start Import / Sync | Runs in the background, with progress on the card |
+| Clear CNF Library | Deletes the imported foods. Your diary entries stay |
+
+## Custom nutrients
+
+A file nutrient with the same name or alias as one of your **Settings → Custom Nutrients** fills that value too.
+
+*Contains information published by Health Canada under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada). Health Canada does not endorse SparkyFitness.*
 
 ## Key Capabilities
 
@@ -16,19 +42,13 @@ SparkyFitness provides native support for the Canadian Nutrient File with both *
 * **Automatic Micronutrient Mapping**: Extracts detailed vitamins, minerals, and fatty acid profiles and maps them to your SparkyFitness custom nutrient definitions.
 * **Past Diary Sync Option**: Sync new CNF nutrient mappings to past diary entries while preserving diary history.
 
----
-
 ## Availability
 
 ::: tip No Setup Required for Users
 The Canadian Nutrient File is included as a **default global provider** on every SparkyFitness instance. All users can immediately search and log CNF foods from both the Web and Mobile apps without any configuration. There is nothing to set up, no API keys to enter, and no per-user provider to add.
 :::
 
-If your administrator has not yet enabled the CNF provider, they can add it under **Administration → Global Data Providers** or **Settings → External Providers** as an admin. Once added, it becomes available to every user on the server.
-
----
-
-## Using the Canadian Nutrient File
+If your administrator has not yet enabled the CNF provider, they can add it under **Administration → Global Data Providers** or **Settings → Developer & Integrations → Food & Exercise Data Providers** as an admin. Once added, it becomes available to every user on the server.
 
 ### Live Online Search
 
@@ -39,8 +59,6 @@ Once the provider is active, Canadian Nutrient File results stream in automatica
 
 Selecting a food from the online results automatically pulls its complete nutritional profile, portion sizes, and micronutrients into your diary entry and saves a snapshot into your library.
 
----
-
 ## Bulk Catalog Import & Offline Library (Admin Only)
 
 ::: warning Admin Only
@@ -49,7 +67,7 @@ The bulk catalog import is an **administrator-only** feature. Regular users do n
 
 ### Opening the Import Dialog
 
-1. Go to **Settings → External Providers**.
+1. Go to **Settings → Developer & Integrations → Food & Exercise Data Providers**.
 2. Locate the **Canadian Nutrient File** provider card.
 3. Click the **CNF Bulk Import** button (download icon).
 
@@ -70,8 +88,6 @@ The bulk catalog import is an **administrator-only** feature. Regular users do n
 
 If you wish to remove imported CNF foods, click **Clear CNF Library** in the import dialog. In accordance with SparkyFitness library delete policies, all personal diary logs and meal history referencing these foods are safely preserved as self-contained snapshots.
 
----
-
 ## Micronutrient & Custom Nutrient Matching
 
 Canadian Nutrient File items include rich micronutrient profiles reported by Health Canada laboratories. When imported or searched, SparkyFitness extracts and maps:
@@ -86,8 +102,6 @@ Canadian Nutrient File items include rich micronutrient profiles reported by Hea
 
 If you have configured custom nutrients under **Settings → Custom Nutrients**, any CNF nutrient matching your custom nutrient's name or alias will be populated automatically.
 
----
-
 ## Licensing & Attribution
 
 The Canadian Nutrient File is published by Health Canada under the **Open Government Licence – Canada (OGL-Canada-2.0)**.
@@ -99,3 +113,5 @@ The Canadian Nutrient File is published by Health Canada under the **Open Govern
 ::: tip Non-Endorsement
 Use of this data does not imply that Health Canada endorses SparkyFitness or your use of the dataset.
 :::
+
+Next step: [External Providers](/features/settings/external-providers) to carry on from here.

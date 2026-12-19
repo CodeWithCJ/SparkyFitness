@@ -17,6 +17,15 @@ import { ensureTimezoneBootstrapped } from '../../src/services/api/preferencesAp
 import { CalorieWidgetBridge } from '../../src/services/CalorieWidgetBridge';
 import { fetchFeatureChoices } from '../../src/services/api/featureChoicesApi';
 import { reconcileOralCareReminders } from '../../src/services/oralCareReminderService';
+import {
+  hasStoredFastGoalNotification,
+  stopFastGoalNotifications,
+} from '../../src/hooks/useFasting';
+import { noteFastingSeenOffInBackground } from '../../src/hooks/fastingReadGate';
+import {
+  hasScheduledSymptomNudges,
+  stopSymptomNudges,
+} from '../../src/services/symptomReminderService';
 import * as i18nModule from '../../src/localization/i18n';
 import {
   listEntries,
@@ -83,6 +92,20 @@ jest.mock('../../src/services/medicationReminderService', () => ({
 
 jest.mock('../../src/services/oralCareReminderService', () => ({
   reconcileOralCareReminders: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('../../src/hooks/useFasting', () => ({
+  hasStoredFastGoalNotification: jest.fn(() => Promise.resolve(false)),
+  stopFastGoalNotifications: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('../../src/hooks/fastingReadGate', () => ({
+  noteFastingSeenOffInBackground: jest.fn(),
+}));
+
+jest.mock('../../src/services/symptomReminderService', () => ({
+  hasScheduledSymptomNudges: jest.fn(() => Promise.resolve(false)),
+  stopSymptomNudges: jest.fn(() => Promise.resolve()),
 }));
 
 jest.mock('../../src/services/medicationNotificationHandler', () => ({
@@ -2103,6 +2126,330 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       expect(mockFetchChoices).toHaveBeenCalledTimes(1);
       expect(mockReconcileBrushing).toHaveBeenCalledTimes(1);
       expect(mockReconcileMedications).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Fasting goal alerts and the Fasting switch (#3487)', () => {
+    const mockFetchChoices = jest.mocked(fetchFeatureChoices);
+    const mockHasStored = jest.mocked(hasStoredFastGoalNotification);
+    const mockStop = jest.mocked(stopFastGoalNotifications);
+    const mockNoteOff = jest.mocked(noteFastingSeenOffInBackground);
+    const mockReconcileBrushing = jest.mocked(reconcileOralCareReminders);
+    const fastingOff = { feature_choices: { mobile: { fasting: false } } };
+    // Only the alert preferences on: no medication or brushing reminders, so
+    // any read of the choices is for fasting.
+    const alertsOnly = {
+      notificationsEnabled: true,
+      fastingGoalNotificationsEnabled: true,
+      medicationRemindersEnabled: false,
+      oralCareRemindersEnabled: false,
+    };
+
+    beforeEach(() => {
+      __resetAppPreferencesStoreForTests();
+      queryClient.clear();
+      storage.loadLastSyncedTime.mockResolvedValue(
+        new Date('2024-01-15T08:00:00Z').toISOString()
+      );
+      healthService.loadHealthPreference.mockImplementation((key: string) =>
+        Promise.resolve(key === 'isStepsSyncEnabled')
+      );
+      healthService.getAggregatedStepsByDate.mockResolvedValue([]);
+      mockHasStored.mockResolvedValue(true);
+      mockStop.mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      queryClient.clear();
+      mockHasStored.mockResolvedValue(false);
+    });
+
+    test('stops them, clearing those shown, while fasting is off in the app', async () => {
+      useAppPreferencesStore.setState(alertsOnly);
+      mockFetchChoices.mockResolvedValue(fastingOff);
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).toHaveBeenCalledTimes(1);
+      // The app, if open, schedules nothing until it has read fasting on
+      // again and then the fast.
+      expect(mockNoteOff).toHaveBeenCalledTimes(1);
+      expect(mockNoteOff.mock.invocationCallOrder[0]).toBeLessThan(
+        mockStop.mock.invocationCallOrder[0]
+      );
+      // The preferences are never written.
+      expect(useAppPreferencesStore.getState()).toMatchObject(alertsOnly);
+    });
+
+    test('never schedules them: fasting on leaves them to the app', async () => {
+      useAppPreferencesStore.setState(alertsOnly);
+      mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).not.toHaveBeenCalled();
+      expect(mockNoteOff).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['the read fails', () => Promise.reject(new Error('offline'))],
+      ['the answer is empty', () => Promise.resolve(undefined as never)],
+    ])('leaves them as they are when %s', async (_label, answer) => {
+      useAppPreferencesStore.setState(alertsOnly);
+      mockFetchChoices.mockImplementation(answer);
+
+      await triggerManualSync();
+
+      expect(mockStop).not.toHaveBeenCalled();
+    });
+
+    test('does not read the choices for them when no alert is on record', async () => {
+      useAppPreferencesStore.setState(alertsOnly);
+      mockHasStored.mockResolvedValue(false);
+      mockFetchChoices.mockResolvedValue(fastingOff);
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).not.toHaveBeenCalled();
+      expect(mockStop).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['the fasting goal alerts', { fastingGoalNotificationsEnabled: false }],
+      ['notifications', { notificationsEnabled: false }],
+    ])(
+      'does not read the choices for them with %s off in the app',
+      async (_label, off) => {
+        useAppPreferencesStore.setState({ ...alertsOnly, ...off });
+        mockFetchChoices.mockResolvedValue(fastingOff);
+
+        await triggerManualSync();
+
+        expect(mockFetchChoices).not.toHaveBeenCalled();
+        expect(mockStop).not.toHaveBeenCalled();
+      }
+    );
+
+    test('leaves them to the app when it learned otherwise while the choices were read', async () => {
+      useAppPreferencesStore.setState(alertsOnly);
+      mockFetchChoices.mockImplementation(async () => {
+        jest.setSystemTime(Date.now() + 1_000);
+        queryClient.setQueryData(featureChoicesQueryKey, {
+          feature_choices: {},
+        });
+        return fastingOff;
+      });
+
+      await triggerManualSync();
+
+      expect(mockStop).not.toHaveBeenCalled();
+      expect(mockNoteOff).not.toHaveBeenCalled();
+    });
+
+    test('leaves them to the app when the account changes while the choices are read', async () => {
+      useAppPreferencesStore.setState(alertsOnly);
+      mockFetchChoices.mockImplementation(async () => {
+        // The person signs in to another account meanwhile.
+        bumpAccountGeneration();
+        return fastingOff;
+      });
+
+      await triggerManualSync();
+
+      expect(mockStop).not.toHaveBeenCalled();
+      expect(mockNoteOff).not.toHaveBeenCalled();
+    });
+
+    test('reads the choices once for brushing reminders and fasting alerts', async () => {
+      useAppPreferencesStore.setState({
+        ...alertsOnly,
+        oralCareRemindersEnabled: true,
+        oralCareReminderTimes: ['07:30'],
+      });
+      mockFetchChoices.mockResolvedValue(fastingOff);
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).toHaveBeenCalledTimes(1);
+      // Oral care stays on: only fasting was turned off.
+      expect(mockReconcileBrushing).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'on' })
+      );
+    });
+
+    test('still stops them when the brushing pass fails', async () => {
+      useAppPreferencesStore.setState({
+        ...alertsOnly,
+        oralCareRemindersEnabled: true,
+      });
+      mockFetchChoices.mockResolvedValue(fastingOff);
+      mockReconcileBrushing.mockRejectedValueOnce(new Error('boom'));
+
+      await triggerManualSync();
+
+      expect(mockStop).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Symptom nudges and the Symptoms switch (#3487)', () => {
+    const mockFetchChoices = jest.mocked(fetchFeatureChoices);
+    const mockHasNudge = jest.mocked(hasScheduledSymptomNudges);
+    const mockStop = jest.mocked(stopSymptomNudges);
+    const mockReconcileBrushing = jest.mocked(reconcileOralCareReminders);
+    const symptomsOff = { feature_choices: { mobile: { symptoms: false } } };
+    // No medication or brushing reminders and no fasting goal alert: any
+    // read of the choices is for the nudges.
+    const nudgesOnly = {
+      notificationsEnabled: true,
+      medicationRemindersEnabled: false,
+      oralCareRemindersEnabled: false,
+      fastingGoalNotificationsEnabled: false,
+    };
+
+    beforeEach(() => {
+      __resetAppPreferencesStoreForTests();
+      queryClient.clear();
+      storage.loadLastSyncedTime.mockResolvedValue(
+        new Date('2024-01-15T08:00:00Z').toISOString()
+      );
+      healthService.loadHealthPreference.mockImplementation((key: string) =>
+        Promise.resolve(key === 'isStepsSyncEnabled')
+      );
+      healthService.getAggregatedStepsByDate.mockResolvedValue([]);
+      // A nudge is scheduled for an ongoing episode.
+      mockHasNudge.mockResolvedValue(true);
+      mockStop.mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      queryClient.clear();
+      mockHasNudge.mockResolvedValue(false);
+    });
+
+    test('stops them, clearing those shown, while symptoms is off in the app', async () => {
+      useAppPreferencesStore.setState(nudgesOnly);
+      mockFetchChoices.mockResolvedValue(symptomsOff);
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).toHaveBeenCalledTimes(1);
+      // The preferences are never written.
+      expect(useAppPreferencesStore.getState()).toMatchObject(nudgesOnly);
+    });
+
+    test('stops them with notifications off in the app too, as scheduling one never asked', async () => {
+      useAppPreferencesStore.setState({
+        ...nudgesOnly,
+        notificationsEnabled: false,
+      });
+      mockFetchChoices.mockResolvedValue(symptomsOff);
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).toHaveBeenCalledTimes(1);
+    });
+
+    test('never brings them back: symptoms on leaves them to the app', async () => {
+      useAppPreferencesStore.setState(nudgesOnly);
+      mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['the read fails', () => Promise.reject(new Error('offline'))],
+      ['the answer is empty', () => Promise.resolve(undefined as never)],
+    ])('leaves them as they are when %s', async (_label, answer) => {
+      useAppPreferencesStore.setState(nudgesOnly);
+      mockFetchChoices.mockImplementation(answer);
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).not.toHaveBeenCalled();
+    });
+
+    test('does not read the choices for them when no nudge is scheduled', async () => {
+      useAppPreferencesStore.setState(nudgesOnly);
+      mockHasNudge.mockResolvedValue(false);
+      mockFetchChoices.mockResolvedValue(symptomsOff);
+
+      await triggerManualSync();
+
+      expect(mockHasNudge).toHaveBeenCalled();
+      expect(mockFetchChoices).not.toHaveBeenCalled();
+      expect(mockStop).not.toHaveBeenCalled();
+    });
+
+    test('leaves them to the app when it learned otherwise while the choices were read', async () => {
+      useAppPreferencesStore.setState(nudgesOnly);
+      mockFetchChoices.mockImplementation(async () => {
+        jest.setSystemTime(Date.now() + 1_000);
+        queryClient.setQueryData(featureChoicesQueryKey, {
+          feature_choices: {},
+        });
+        return symptomsOff;
+      });
+
+      await triggerManualSync();
+
+      // Read for the nudges, but the app's newer read wins.
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).not.toHaveBeenCalled();
+    });
+
+    test('leaves them to the app when the account changes while the choices are read', async () => {
+      useAppPreferencesStore.setState(nudgesOnly);
+      mockFetchChoices.mockImplementation(async () => {
+        // The person signs in to another account meanwhile.
+        bumpAccountGeneration();
+        return symptomsOff;
+      });
+
+      await triggerManualSync();
+
+      // Read for the nudges, but for the account signed in before.
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).not.toHaveBeenCalled();
+    });
+
+    test('reads the choices once for brushing reminders and symptom nudges', async () => {
+      useAppPreferencesStore.setState({
+        ...nudgesOnly,
+        oralCareRemindersEnabled: true,
+        oralCareReminderTimes: ['07:30'],
+      });
+      mockFetchChoices.mockResolvedValue(symptomsOff);
+
+      await triggerManualSync();
+
+      expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+      expect(mockStop).toHaveBeenCalledTimes(1);
+      // Oral care stays on: only symptoms was turned off.
+      expect(mockReconcileBrushing).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: 'on' })
+      );
+    });
+
+    test('still stops them when the brushing pass fails', async () => {
+      useAppPreferencesStore.setState({
+        ...nudgesOnly,
+        oralCareRemindersEnabled: true,
+      });
+      mockFetchChoices.mockResolvedValue(symptomsOff);
+      mockReconcileBrushing.mockRejectedValueOnce(new Error('boom'));
+
+      await triggerManualSync();
+
+      expect(mockStop).toHaveBeenCalledTimes(1);
     });
   });
 });

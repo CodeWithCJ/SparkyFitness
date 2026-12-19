@@ -4,6 +4,12 @@ import { log } from '../config/logging.js';
 import { describeError, publicErrorMessage } from '../utils/errors.js';
 import measurementService from './measurementService.js';
 import * as labResultRepository from '../models/labResultRepository.js';
+import * as immunizationRepository from '../models/immunizationRepository.js';
+import {
+  isShotRecorded,
+  type ImmunizationShot,
+} from '../utils/immunizationSameShot.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   parseClinicalRecordBuffer,
   type ClinicalRecordPackage,
@@ -16,7 +22,11 @@ import type {
   ClinicalImportExecuteRequest,
   ClinicalImportExecuteResponse,
 } from '@workspace/shared';
-import { findLabMarkerPreset } from '@workspace/shared';
+import {
+  compareDays,
+  findLabMarkerPreset,
+  todayInZone,
+} from '@workspace/shared';
 
 export type {
   ClinicalImportPreviewResponse,
@@ -73,14 +83,16 @@ export function previewClinicalRecord(
   return {
     vitalsCount: parsed.vitals.length,
     labsCount: parsed.labs.length,
+    immunizationsCount: parsed.immunizations.length,
     sourceDocuments: parsed.sourceDocuments,
     vitals: parsed.vitals,
     labs: parsed.labs,
+    immunizations: parsed.immunizations,
   };
 }
 
 /**
- * Ingests reviewed vitals and labs into SparkyFitness.
+ * Ingests reviewed vitals, labs and immunizations into SparkyFitness.
  */
 export async function executeClinicalImport(
   userId: string,
@@ -96,6 +108,9 @@ export async function executeClinicalImport(
   let labsImported = 0;
   let labsSkipped = 0;
   let labsDuplicateSkipped = 0;
+  let immunizationsImported = 0;
+  let immunizationsSkipped = 0;
+  let immunizationsFutureSkipped = 0;
   let labReportId: string | undefined;
 
   // 1. Ingest vitals through measurementService.processHealthData
@@ -302,12 +317,78 @@ export async function executeClinicalImport(
     }
   }
 
+  // 3. Immunizations: skip a vaccine already recorded that day (same shot: name, lot and dose not
+  //    conflicting) and anything dated after the person's today, then save the rest
+  //    together as imported records.
+  if (data.immunizations && data.immunizations.length > 0) {
+    try {
+      const today = todayInZone(await loadUserTimezone(userId));
+      const dates = data.immunizations
+        .map((i) => i.administeredOn)
+        .sort((a, b) => a.localeCompare(b));
+      const existing = await immunizationRepository.listImmunizations(
+        userId,
+        {
+          startDate: dates[0],
+          endDate: dates[dates.length - 1],
+          limit: 5000,
+        },
+        actor
+      );
+      const seen: ImmunizationShot[] = [...existing];
+      const fresh = [];
+      for (const item of data.immunizations) {
+        const shot: ImmunizationShot = {
+          vaccine_name: item.vaccineName,
+          administered_on: item.administeredOn,
+          dose_number: item.doseNumber ?? null,
+          lot_number: item.lotNumber ?? null,
+        };
+        if (compareDays(item.administeredOn, today) > 0) {
+          immunizationsFutureSkipped += 1;
+          continue;
+        }
+        if (isShotRecorded(seen, shot)) {
+          immunizationsSkipped += 1;
+          continue;
+        }
+        seen.push(shot);
+        fresh.push({
+          vaccine_name: item.vaccineName,
+          vaccine_code: item.vaccineCode ?? null,
+          administered_on: item.administeredOn,
+          dose_number: item.doseNumber ?? null,
+          lot_number: item.lotNumber ?? null,
+          administered_by: item.administeredBy ?? null,
+          site: item.site ?? null,
+        });
+      }
+      if (fresh.length > 0) {
+        immunizationsImported =
+          await immunizationRepository.importImmunizations(
+            userId,
+            fresh,
+            actor
+          );
+      }
+    } catch (err) {
+      log(
+        'error',
+        `Error importing immunizations during clinical record import: ${describeError(err)}`
+      );
+      errors.push(`Failed to import immunizations: ${publicErrorMessage(err)}`);
+    }
+  }
+
   return {
     vitalsImported,
     vitalsSkipped,
     labsImported,
     labsSkipped,
     labsDuplicateSkipped,
+    immunizationsImported,
+    immunizationsSkipped,
+    immunizationsFutureSkipped,
     labReportId,
     errors,
   };

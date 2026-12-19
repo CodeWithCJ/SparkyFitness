@@ -6,7 +6,11 @@ import {
   foodNutrientCache,
   getFatSecretAccessToken,
 } from '../integrations/fatsecret/fatsecretService.js';
-import { isPublicFoodProvider, type FoodProviderType } from '@workspace/shared';
+import {
+  isPublicFoodProvider,
+  normalizeSearchText,
+  type FoodProviderType,
+} from '@workspace/shared';
 import { getFatSecretNutrients } from './foodIntegrationService.js';
 import {
   rankProviderMatches,
@@ -84,6 +88,21 @@ export async function resolveProviderCredentials(
   providerId: string | undefined,
   providerType: ProviderType
 ): Promise<ProviderCredentials> {
+  if (providerType === 'custom') {
+    // The custom source is one global admin-owned provider. An explicit
+    // providerId must identify that active row; it can never select a
+    // personal or deactivated custom row.
+    const globalProvider =
+      await externalProviderService.assertActiveGlobalCustomProvider();
+    if (!providerId) return {};
+    if (!globalProvider || globalProvider.id !== providerId) {
+      throw Object.assign(new Error('Provider not found or is inactive'), {
+        status: 400,
+      });
+    }
+    return {};
+  }
+
   if (isPublicFoodProvider(providerType) && !providerId) {
     return {};
   }
@@ -307,7 +326,15 @@ export async function searchProviderFoods(
     signal: opts.signal,
   };
 
-  const result = await adapter.search(ctx, query, page, pageSize);
+  let result = await adapter.search(ctx, query, page, pageSize);
+  const stripped = normalizeSearchText(query);
+  if (
+    (!result.foods || result.foods.length === 0) &&
+    stripped &&
+    stripped !== query.trim()
+  ) {
+    result = await adapter.search(ctx, stripped, page, pageSize);
+  }
   const ranked = rankProviderMatches(result.foods as ProviderFoodItem[], query);
 
   return { foods: ranked, pagination: result.pagination };

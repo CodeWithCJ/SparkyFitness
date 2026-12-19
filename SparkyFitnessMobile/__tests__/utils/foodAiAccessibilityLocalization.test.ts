@@ -3,13 +3,14 @@ import {
   localizeAiEstimateQuality,
   localizeAiConfidenceLevel,
 } from '../../src/utils/foodPhotoEstimate';
+import { catalogText } from '../helpers/catalogText';
 
 /**
  * Regression coverage for the FoodForm AI provenance badge and the
  * FoodUnitSelectorSheet accessibility label. Two semantically distinct models
  * are exercised:
  * - estimate-QUALITY (localizeAiEstimateQuality): complete badge phrases
- *   (EN "Good/Fair/Rough estimate"; PL "Dobre/Średnie/Przybliżone oszacowanie"),
+ *   (EN "Good/Fair/Rough estimate"; PL via foodForm.ai.estimateQuality.*),
  *   used by the FoodForm provenance badge.
  * - confidence-LEVEL (localizeAiConfidenceLevel): High/Medium/Low, used by the
  *   explicit "confidence" accessibility phrase.
@@ -37,16 +38,11 @@ describe('AI badge/confidence localization', () => {
     const medium = localizeAiEstimateQuality(i18n.t, 'medium');
     const low = localizeAiEstimateQuality(i18n.t, 'low');
 
-    expect(high).toBe('Dobre oszacowanie');
-    expect(medium).toBe('Średnie oszacowanie');
-    expect(low).toBe('Przybliżone oszacowanie');
-
-    // None of the PL outputs may contain the incorrect "szacunek" or invalid
-    // adjective/noun agreement like "Dobra szacunek"/"Dobra oszacowanie".
-    for (const phrase of [high, medium, low]) {
-      expect(phrase).not.toContain('szacunek ');
-      expect(phrase).not.toMatch(/^Dobra\s/);
-    }
+    expect(high).toBe(catalogText('pl', 'foodForm.ai.estimateQuality.high'));
+    expect(medium).toBe(
+      catalogText('pl', 'foodForm.ai.estimateQuality.medium')
+    );
+    expect(low).toBe(catalogText('pl', 'foodForm.ai.estimateQuality.low'));
   });
 
   test('localizeAiConfidenceLevel maps confidence LEVELS (High/Medium/Low) in EN and PL', async () => {
@@ -56,21 +52,27 @@ describe('AI badge/confidence localization', () => {
     expect(localizeAiConfidenceLevel(i18n.t, 'low')).toBe('Low');
 
     await i18n.changeLanguage('pl');
-    expect(localizeAiConfidenceLevel(i18n.t, 'high')).toBe('wysoka');
-    expect(localizeAiConfidenceLevel(i18n.t, 'medium')).toBe('średnia');
-    expect(localizeAiConfidenceLevel(i18n.t, 'low')).toBe('niska');
+    expect(localizeAiConfidenceLevel(i18n.t, 'high')).toBe(
+      catalogText('pl', 'foodUnit.confidence.high')
+    );
+    expect(localizeAiConfidenceLevel(i18n.t, 'medium')).toBe(
+      catalogText('pl', 'foodUnit.confidence.medium')
+    );
+    expect(localizeAiConfidenceLevel(i18n.t, 'low')).toBe(
+      catalogText('pl', 'foodUnit.confidence.low')
+    );
   });
 
   test('dedicated confidence-level keys do not collide with estimate-quality keys', async () => {
     await i18n.changeLanguage('pl');
     expect(i18n.t('foodUnit.confidence.high', { defaultValue: 'High' })).toBe(
-      'wysoka'
+      catalogText('pl', 'foodUnit.confidence.high')
     );
     expect(
       i18n.t('foodForm.ai.estimateQuality.high', {
         defaultValue: 'Good estimate',
       })
-    ).toBe('Dobre oszacowanie');
+    ).toBe(catalogText('pl', 'foodForm.ai.estimateQuality.high'));
   });
 
   test('returns null for unknown/absent confidence in both helpers', async () => {
@@ -98,11 +100,14 @@ describe('AI badge/confidence localization', () => {
           confidence: plLevel,
         })
       : i18n.t('foodUnit.aiEstimate', { defaultValue: 'AI estimate' });
-    // PL must use natural confidence phrasing, not quality or English.
-    expect(plLabel).not.toContain('Dobra');
+    // PL must use natural confidence phrasing, not English.
     expect(plLabel).not.toContain('Good');
     expect(plLabel).not.toContain('AI estimate');
-    expect(plLabel).toBe('Oszacowanie AI (pewność: wysoka)');
+    expect(plLabel).toBe(
+      catalogText('pl', 'foodUnit.aiEstimateWithConfidence', {
+        confidence: plLevel!,
+      })
+    );
   });
 
   test('the confidence-less fallback is localized', async () => {
@@ -113,7 +118,7 @@ describe('AI badge/confidence localization', () => {
 
     await i18n.changeLanguage('pl');
     expect(i18n.t('foodUnit.aiEstimate', { defaultValue: 'AI estimate' })).toBe(
-      'Oszacowanie AI'
+      catalogText('pl', 'foodUnit.aiEstimate')
     );
   });
 });

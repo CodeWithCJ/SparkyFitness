@@ -47,6 +47,8 @@ const navigation = {
 };
 
 const mockInvalidateQueries = jest.fn();
+const mockRemoveQueries = jest.fn();
+const mockCancelQueries = jest.fn();
 
 jest.mock('../../src/hooks', () => ({
   useFamilyDailySummary: jest.fn(),
@@ -143,7 +145,11 @@ jest.mock('../../src/components/CalendarSheet', () => {
 });
 
 jest.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
+  useQueryClient: () => ({
+    invalidateQueries: mockInvalidateQueries,
+    cancelQueries: mockCancelQueries,
+    removeQueries: mockRemoveQueries,
+  }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -159,6 +165,23 @@ jest.mock('react-i18next', () => ({
     i18n: { language: 'en-US' },
   }),
 }));
+
+jest.mock('../../src/components/FamilyDashboardSummary', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ data }: { data: { foodEntries: unknown[] } }) => (
+      <Text>{`Dashboard ${data.foodEntries.length} entries`}</Text>
+    ),
+  };
+});
+
+const emptyDay = {
+  goals: { calories: 2000 },
+  foodEntries: [],
+  exerciseSessions: [],
+  waterIntake: 0,
+};
 
 const mockUseFamilyDailySummary = useFamilyDailySummary as jest.MockedFunction<
   typeof useFamilyDailySummary
@@ -197,7 +220,7 @@ describe('FamilyDiaryScreen', () => {
 
   test('opens the copied target date from navigation without changing the own diary', () => {
     mockUseFamilyDailySummary.mockReturnValue({
-      data: { foodEntries: [] },
+      data: { ...emptyDay },
       isLoading: false,
       isError: false,
       refetch: jest.fn(),
@@ -206,12 +229,13 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-26',
+      refetchOnFocus: true,
     });
   });
 
   test('returns to the copied target date when navigation reuses a diary that has browsed elsewhere', () => {
     mockUseFamilyDailySummary.mockReturnValue({
-      data: { foodEntries: [] },
+      data: { ...emptyDay },
       isLoading: false,
       isError: false,
       refetch: jest.fn(),
@@ -221,17 +245,19 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-25',
+      refetchOnFocus: true,
     });
     screen.rerender(familyDiaryElement('2026-08-24'));
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-24',
+      refetchOnFocus: true,
     });
   });
 
   test('shows every raw family component and opens its meal', () => {
     mockUseFamilyDailySummary.mockReturnValue({
-      data: { foodEntries: [pasta, sauce] },
+      data: { ...emptyDay, foodEntries: [pasta, sauce] },
       isLoading: false,
       isError: false,
       refetch: jest.fn(),
@@ -254,12 +280,13 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-23',
+      refetchOnFocus: true,
     });
   });
 
   test('updates the source-specific query when browsing days or selecting a calendar date', () => {
     mockUseFamilyDailySummary.mockReturnValue({
-      data: { foodEntries: [] },
+      data: { ...emptyDay },
       isLoading: false,
       isError: false,
       refetch: jest.fn(),
@@ -271,12 +298,14 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-22',
+      refetchOnFocus: true,
     });
 
     fireEvent.press(screen.getByLabelText('Next day'));
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-23',
+      refetchOnFocus: true,
     });
 
     fireEvent.press(screen.getByLabelText('Open calendar'));
@@ -284,6 +313,7 @@ describe('FamilyDiaryScreen', () => {
     expect(mockUseFamilyDailySummary).toHaveBeenLastCalledWith({
       familyUserId: 'family-user-id',
       date: '2026-08-24',
+      refetchOnFocus: true,
     });
   });
 
@@ -298,9 +328,20 @@ describe('FamilyDiaryScreen', () => {
     expect(renderFamilyDiary().getByText('Loading family diary…')).toBeTruthy();
   });
 
+  test('shows the family member dashboard above the diary', () => {
+    mockUseFamilyDailySummary.mockReturnValue({
+      data: { ...emptyDay, foodEntries: [pasta, sauce] },
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as ReturnType<typeof useFamilyDailySummary>);
+
+    expect(renderFamilyDiary().getByText('Dashboard 2 entries')).toBeTruthy();
+  });
+
   test('uses an explicit date-specific empty state', () => {
     mockUseFamilyDailySummary.mockReturnValue({
-      data: { foodEntries: [] },
+      data: { ...emptyDay },
       isLoading: false,
       isError: false,
       refetch: jest.fn(),
@@ -327,6 +368,12 @@ describe('FamilyDiaryScreen', () => {
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
       queryKey: ['familyDiaryUsers'],
     });
+    expect(mockCancelQueries).toHaveBeenCalled();
+    expect(mockRemoveQueries).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: ['familyDailySummary', expect.any(String)],
+      })
+    );
     fireEvent.press(screen.getByText('Retry'));
     fireEvent.press(screen.getByText('Back'));
     expect(refetch).toHaveBeenCalledTimes(1);
