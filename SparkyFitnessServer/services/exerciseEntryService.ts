@@ -962,6 +962,33 @@ async function setExerciseEntryDistance(
         [exerciseEntryId, body.distance_km / previousKm]
       );
     }
+    if (previousKm > 0) {
+      // An indoor track keeps the foot sensor's own distance, speed and
+      // stride; they move with the corrected distance too.
+      await client.query(
+        `UPDATE exercise_entry_gps_points SET
+           points = COALESCE((
+             SELECT jsonb_agg(
+               p
+               || CASE WHEN jsonb_typeof(p->'dist') = 'number'
+                    THEN jsonb_build_object('dist',
+                      ROUND(((p->>'dist')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               || CASE WHEN jsonb_typeof(p->'speed') = 'number'
+                    THEN jsonb_build_object('speed',
+                      ROUND(((p->>'speed')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               || CASE WHEN jsonb_typeof(p->'stride') = 'number'
+                    THEN jsonb_build_object('stride',
+                      ROUND(((p->>'stride')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               ORDER BY ord)
+             FROM jsonb_array_elements(points) WITH ORDINALITY AS t(p, ord)
+           ), '[]'::jsonb)
+         WHERE exercise_entry_id = $1`,
+        [exerciseEntryId, body.distance_km / previousKm]
+      );
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

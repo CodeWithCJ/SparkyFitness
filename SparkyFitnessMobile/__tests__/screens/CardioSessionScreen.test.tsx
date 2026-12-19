@@ -354,7 +354,7 @@ describe('CardioSessionScreen', () => {
     }));
     mockDetail.mockReturnValue(detail({ route: [], track }));
     const screen = render(<CardioSessionScreen {...props()} />);
-    expect(screen.getByTestId('pace-chart')).toBeTruthy();
+    expect(screen.getByTestId('metric-chart-Pace')).toBeTruthy();
     expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
     expect(screen.getByText(/No GPS route stored/)).toBeTruthy();
     expect(screen.queryByTestId('export-gpx')).toBeNull();

@@ -152,6 +152,25 @@ describe('calibrateIndoorTelemetry', () => {
     expect(result.factor).toBeCloseTo(4506 / 4625.4);
   });
 
+  it('leaves laps alone when the activity has no readings at all', () => {
+    const result = calibrateIndoorTelemetry(laps, [], 4506);
+    expect(result.factor).toBe(1);
+    expect(result.laps).toBe(laps);
+  });
+
+  it.each([
+    ['0.5% up', 1005],
+    ['0.5% down', 995],
+    ['30% up', 1300],
+    ['30% down', 700],
+  ])('scales at the inclusive boundary of %s', (_label, total) => {
+    const flat = points.map((p, i) => ({
+      ...p,
+      distance_meters: i === 2 ? 1000 : null,
+    }));
+    expect(calibrateIndoorTelemetry(laps, flat, total).factor).not.toBe(1);
+  });
+
   it('leaves an outdoor track as recorded', () => {
     const outdoor: ExtractedGpsPoint[] = points.map((p) => ({
       ...p,

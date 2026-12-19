@@ -24,6 +24,7 @@ import {
   extractGarminHrZones,
   extractGarminTelemetryFields,
   findGroupForTimestamp,
+  isValidCoordinate,
   ExtractedLap,
   ExtractedGpsPoint,
   UnknownRecord,
@@ -1249,6 +1250,21 @@ export async function processGarminSimpleActivity(
     );
   }
 
+  const hasRoute = gpsPoints.some((pt) =>
+    isValidCoordinate(pt.latitude, pt.longitude)
+  );
+  if (!hasRoute && writes?.heartRateSeries) {
+    // An indoor activity has no fixes, so the daily heart rate views (which
+    // read samples, not the track) would miss it: keep it as samples too.
+    const readings = gpsPoints.flatMap((pt) =>
+      pt.heart_rate_bpm !== null && pt.heart_rate_bpm > 0
+        ? [{ t: pt.timestamp.toISOString(), bpm: pt.heart_rate_bpm }]
+        : []
+    );
+    if (readings.length > 0) {
+      writes.heartRateSeries.push({ entryId: newEntry.id, readings });
+    }
+  }
   if (gpsPoints.length > 0) {
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,

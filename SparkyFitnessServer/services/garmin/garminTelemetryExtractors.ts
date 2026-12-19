@@ -724,6 +724,9 @@ export function calibrateIndoorTelemetry(
 ): { laps: ExtractedLap[]; points: ExtractedGpsPoint[]; factor: number } {
   const unchanged = { laps, points, factor: 1 };
   if (totalMeters === null || !(totalMeters > 0)) return unchanged;
+  // No readings at all does not prove an indoor activity: a failed details
+  // request leaves an outdoor one with laps and no points.
+  if (points.length === 0) return unchanged;
   if (points.some((p) => isValidCoordinate(p.latitude, p.longitude))) {
     return unchanged;
   }
@@ -742,7 +745,12 @@ export function calibrateIndoorTelemetry(
 
   const factor = totalMeters / measured;
   const change = Math.abs(factor - 1);
-  if (change < CALIBRATION_TOLERANCE || change > CALIBRATION_MAX_CHANGE) {
+  // The bounds are inclusive; the epsilon absorbs floating-point error.
+  const epsilon = 1e-9;
+  if (
+    change < CALIBRATION_TOLERANCE - epsilon ||
+    change > CALIBRATION_MAX_CHANGE + epsilon
+  ) {
     return unchanged;
   }
 

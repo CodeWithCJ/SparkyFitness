@@ -468,7 +468,7 @@ const ActivityReportVisualizer = ({
 
   if (variant === 'outdoor') {
     const rawPolyline =
-      gpsPoints && gpsPoints.length > 0
+      gpsPoints && pointsWithCoordinates(gpsPoints).length > 0
         ? pointsWithCoordinates(gpsPoints).map((p) => ({
             lat: p.lat,
             lon: p.lon,
@@ -596,7 +596,7 @@ const ActivityReportVisualizer = ({
 
       {(() => {
         const rawPolyline =
-          gpsPoints && gpsPoints.length > 0
+          gpsPoints && pointsWithCoordinates(gpsPoints).length > 0
             ? pointsWithCoordinates(gpsPoints).map((p) => ({
                 lat: p.lat,
                 lon: p.lon,
