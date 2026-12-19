@@ -511,6 +511,11 @@ describe('DiaryScreen selection on iOS', () => {
     expect(right).toEqual([
       expect.objectContaining({
         type: 'button',
+        accessibilityLabel: 'diarySelection.setTime',
+        disabled: false,
+      }),
+      expect.objectContaining({
+        type: 'button',
         accessibilityLabel: 'diarySelection.move',
         disabled: false,
       }),
@@ -520,7 +525,7 @@ describe('DiaryScreen selection on iOS', () => {
         disabled: false,
       }),
     ]);
-    const move = right?.[0];
+    const move = right?.[1];
     if (move?.type !== 'button') throw new Error('Expected Move button');
     act(() => move.onPress());
     expect(mockPresentDiaryMove).toHaveBeenCalledWith(

@@ -9,6 +9,7 @@ import {
 } from '../../src/hooks/useScreenHeader';
 import { __resetAppPreferencesStoreForTests } from '../../src/stores/appPreferencesStore';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
@@ -100,8 +101,10 @@ describe('useScreenHeader accessibility label (custom path)', () => {
       <TestScreen right={primaryNoLabel} />
     );
 
-    expect(getByText('Zapisz')).toBeTruthy();
-    expect(getByRole('button').props.accessibilityLabel).toBe('Zapisz');
+    expect(getByText(catalogText('pl', 'common.save'))).toBeTruthy();
+    expect(getByRole('button').props.accessibilityLabel).toBe(
+      catalogText('pl', 'common.save')
+    );
   });
 
   it('busy disables the button without desynchronizing the label', async () => {
@@ -122,7 +125,9 @@ describe('useScreenHeader accessibility label (custom path)', () => {
     const { getByRole } = render(<TestScreen right={primaryBusy} />);
 
     const button = getByRole('button');
-    expect(button.props.accessibilityLabel).toBe('Zapisz');
+    expect(button.props.accessibilityLabel).toBe(
+      catalogText('pl', 'common.save')
+    );
     expect(button.props.accessibilityState?.disabled).toBe(true);
   });
 
@@ -251,8 +256,8 @@ describe('useScreenHeader accessibility label (native path)', () => {
     render(<TestScreen right={primaryBusy} />);
 
     const item = nativeRightItem();
-    expect(item?.label).toBe('Zapisywanie…');
-    expect(item?.accessibilityLabel).toBe('Zapisywanie…');
+    expect(item?.label).toBe(catalogText('pl', 'common.saving'));
+    expect(item?.accessibilityLabel).toBe(catalogText('pl', 'common.saving'));
   });
 
   it('explicit accessibilityLabel wins on the native path too', async () => {
@@ -289,8 +294,8 @@ describe('useScreenHeader accessibility label (native path)', () => {
     rerender(<TestScreen right={[]} left={{ kind: 'primary', onPress }} />);
 
     item = nativeLeftItem();
-    expect(item?.label).toBe('Zapisz');
-    expect(item?.accessibilityLabel).toBe('Zapisz');
+    expect(item?.label).toBe(catalogText('pl', 'common.save'));
+    expect(item?.accessibilityLabel).toBe(catalogText('pl', 'common.save'));
   });
 
   it('rebuilds the localized left busy label after a language change', async () => {
@@ -309,8 +314,8 @@ describe('useScreenHeader accessibility label (native path)', () => {
     );
 
     item = nativeLeftItem();
-    expect(item?.label).toBe('Zapisywanie…');
-    expect(item?.accessibilityLabel).toBe('Zapisywanie…');
+    expect(item?.label).toBe(catalogText('pl', 'common.saving'));
+    expect(item?.accessibilityLabel).toBe(catalogText('pl', 'common.saving'));
   });
 
   it('an explicit accessibilityLabel wins on the native left path too', async () => {

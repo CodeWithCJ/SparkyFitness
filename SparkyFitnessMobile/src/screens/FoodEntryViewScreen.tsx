@@ -27,6 +27,10 @@ import Icon from '../components/Icon';
 import StepperInput from '../components/StepperInput';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import BottomSheetPicker from '../components/BottomSheetPicker';
+import FoodUnitAmountSheet from '../components/FoodUnitAmountSheet';
+import { useAddFoodUnit } from '../hooks/useAddFoodUnit';
+import { useFood } from '../hooks/useFoods';
+import { localizeFoodUnit } from '../utils/foodUnitLocalization';
 import EntryImageOverride from '../components/EntryImageOverride';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -35,10 +39,17 @@ import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import MarkdownNotesField from '../components/MarkdownNotesField';
 import { NoteMarkdown } from '../components/NoteMarkdown';
 import {
+  buildFoodUnitVariant,
+  canAddFoodUnit,
+  checkFoodUnitName,
   clockInZone,
+  computeFoodNutritionDelta,
+  foodPortionReference,
+  getFoodPortionUnit,
   isCookedWeightUnit,
   toHourMinute,
 } from '@workspace/shared';
+import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import CookedWeightSection, {
   type CookedWeightResult,
 } from '../components/CookedWeightSection';
@@ -55,11 +66,13 @@ import {
   usePreferences,
   useServerConnection,
   useCustomNutrients,
+  useNutrientDisplayPreferences,
   useSetFoodEntryImages,
   useClearFoodEntryImage,
 } from '../hooks';
 import { useFoodVariants } from '../hooks/useFoodVariants';
 import { useDeleteFoodEntry } from '../hooks/useDeleteFoodEntry';
+import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useCopyFoodEntry } from '../hooks/useCopyFoodEntry';
 import CopyMealSheet, {
   type CopyMealSheetRef,
@@ -73,7 +86,10 @@ import {
   parseOptional,
   buildNutrientDisplayList,
 } from '../types/foodInfo';
-import { getNetCarbsValue } from '../utils/nutrientUtils';
+import {
+  applyNutrientDisplayPreference,
+  getNetCarbsValue,
+} from '../utils/nutrientUtils';
 import type { FoodVariantDetail } from '../types/foods';
 import type { FoodEntry } from '../types/foodEntries';
 import type {
@@ -94,6 +110,7 @@ import {
   resolveLocalPickerVariantId,
   unitVariantToDisplayValues,
   nextQuantity,
+  formatMacroForDisplay,
 } from '../utils/foodDetails';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import VerifiedBadge from '../components/VerifiedBadge';
@@ -132,9 +149,13 @@ const foodEntryToUnitVariant = (entry: FoodEntry): FoodUnitVariant => ({
   caffeine_mg: entry.caffeine_mg,
   water_ml: entry.water_ml,
   alcohol_g: entry.alcohol_g,
+  added_sugars: entry.added_sugars,
   glycemic_index: entry.glycemic_index,
   custom_nutrients: entry.custom_nutrients ?? null,
 });
+
+// Picker value of the "Use typed name" row.
+const NEW_UNIT_PREFIX = '__new-unit__:';
 
 const entryToDisplayValues = (entry: FoodEntry) => ({
   servingSize: entry.serving_size,
@@ -154,6 +175,7 @@ const entryToDisplayValues = (entry: FoodEntry) => ({
   caffeineMg: entry.caffeine_mg,
   waterMl: entry.water_ml,
   alcoholG: entry.alcohol_g,
+  addedSugars: entry.added_sugars,
   cholesterol: entry.cholesterol,
   vitaminA: entry.vitamin_a,
   vitaminC: entry.vitamin_c,
@@ -406,6 +428,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
           caffeineMg: variant.caffeine_mg,
           waterMl: variant.water_ml,
           alcoholG: variant.alcohol_g,
+          addedSugars: variant.added_sugars,
           cholesterol: variant.cholesterol,
           vitaminA: variant.vitamin_a,
           vitaminC: variant.vitamin_c,
@@ -459,8 +482,24 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const { customNutrients: customNutrientDefs } = useCustomNutrients({
     enabled: isConnected,
   });
+  const { preferences: displayPreferences, refetch: refetchPrefs } =
+    useNutrientDisplayPreferences({ enabled: isConnected });
+  // The shared query stays fresh for 30 minutes; refetch whenever the entry is
+  // focused (opening it, or coming back from the food form) so a Quick Info list
+  // saved on another device applies right away.
+  useRefetchOnFocus(refetchPrefs, isConnected, 0);
+  // The Quick Info list the user chose in Nutrient Display (individual food
+  // entries); with none saved the full list shows, as before.
+  const visibleNutrients = displayPreferences.find(
+    (p) => p.view_group === 'quick_info' && p.platform === 'mobile'
+  )?.visible_nutrients;
   const customNutrientRows = useMemo(() => {
-    const rows: { label: string; value: number; unit: string }[] = [];
+    const rows: {
+      label: string;
+      value: number;
+      unit: string;
+      preferenceKey?: string;
+    }[] = [];
     const seen = new Set<string>();
     for (const def of customNutrientDefs) {
       const rawValue = selectedCustomNutrients?.[def.name];
@@ -474,6 +513,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         label: def.name,
         value: isNaN(value) ? 0 : value,
         unit: def.unit,
+        preferenceKey: def.name,
       });
       seen.add(def.name);
     }
@@ -485,11 +525,11 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             ? rawValue
             : parseFloat(String(rawValue));
         if (isNaN(value)) continue;
-        rows.push({ label: name, value, unit: '' });
+        rows.push({ label: name, value, unit: '', preferenceKey: name });
       }
     }
-    return rows;
-  }, [customNutrientDefs, selectedCustomNutrients]);
+    return applyNutrientDisplayPreference(rows, visibleNutrients);
+  }, [customNutrientDefs, selectedCustomNutrients, visibleNutrients]);
 
   const displayValues = useMemo(() => {
     if (!adjustedValues) return activeVariant;
@@ -513,6 +553,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       caffeineMg: parseOptional(adjustedValues.caffeineMg),
       waterMl: parseOptional(adjustedValues.waterMl),
       alcoholG: parseOptional(adjustedValues.alcoholG),
+      addedSugars: parseOptional(adjustedValues.addedSugars),
       cholesterol: parseOptional(adjustedValues.cholesterol),
       vitaminA: parseOptional(adjustedValues.vitaminA),
       vitaminC: parseOptional(adjustedValues.vitaminC),
@@ -547,6 +588,73 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const scaled = (value: number) => value * editServings;
   const servingSizeRef = useRef(displayValues.servingSize);
   const servingUnitRef = useRef(displayValues.servingUnit);
+
+  // "Pick or type" (#4161, #1940): a typed name adds a unit to your own food.
+  const { food: entryFood } = useFood(entry.food_id ?? undefined, {
+    enabled: canEdit && isEditing,
+  });
+  const { addUnit } = useAddFoodUnit();
+  const [newUnitName, setNewUnitName] = useState<string | null>(null);
+  const canAddUnit =
+    canEdit &&
+    !!entry.food_id &&
+    !!entryFood &&
+    !!variants &&
+    !adjustedValues &&
+    !quantityLocked &&
+    canAddFoodUnit({
+      saved: true,
+      ownerId: entryFood.user_id,
+      viewerId: profile?.id,
+    });
+  const foodUnitVariants = buildLocalUnitVariants(variants);
+  // A food with no weight or volume serving counts the unit shown.
+  const newUnitReference = foodPortionReference(foodUnitVariants) ?? {
+    ...selectedUnitSelection?.variant,
+    serving_size: displayValues.servingSize,
+    serving_unit: displayValues.servingUnit,
+    calories: displayValues.calories,
+    protein: displayValues.protein,
+    carbs: displayValues.carbs,
+    fat: displayValues.fat,
+  };
+  const createUnitOption = (query: string) => {
+    const check = checkFoodUnitName(
+      query,
+      selectorVariants.map((variant) => variant.serving_unit)
+    );
+    return check.ok
+      ? {
+          label: t('foodUnit.useTyped', {
+            defaultValue: 'Use "{{name}}"',
+            name: check.name,
+          }),
+          value: `${NEW_UNIT_PREFIX}${check.name}`,
+        }
+      : null;
+  };
+  const handleSaveNewUnit = async (amount: number) => {
+    if (newUnitName === null || !entry.food_id) return;
+    const built = buildFoodUnitVariant({
+      name: newUnitName,
+      amount,
+      reference: newUnitReference,
+    });
+    if (!built) throw new Error('No serving to measure the unit against');
+    const unit = await addUnit({
+      foodId: entry.food_id,
+      saved: true,
+      built,
+    });
+    setNewUnitName(null);
+    setCreatedVariantOverride(unit);
+    updateEdit({
+      selectedVariantId: unit.id,
+      adjustedValues: null,
+      adjustedCustomNutrients: undefined,
+      quantityText: '1',
+    });
+  };
 
   const mealPickerOptions = mealTypes.map((mealType) => ({
     label: mealTypeLabel(mealType),
@@ -756,6 +864,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       caffeine_mg: displayValues.caffeineMg,
       water_ml: displayValues.waterMl,
       alcohol_g: displayValues.alcoholG,
+      added_sugars: displayValues.addedSugars,
       cholesterol: displayValues.cholesterol,
       vitamin_a: displayValues.vitaminA,
       vitamin_c: displayValues.vitaminC,
@@ -793,6 +902,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         caffeineMg: toFormString(displayValues.caffeineMg),
         waterMl: toFormString(displayValues.waterMl),
         alcoholG: toFormString(displayValues.alcoholG),
+        addedSugars: toFormString(displayValues.addedSugars),
         cholesterol: toFormString(displayValues.cholesterol),
         vitaminA: toFormString(displayValues.vitaminA),
         vitaminC: toFormString(displayValues.vitaminC),
@@ -896,6 +1006,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       payload.caffeine_mg = displayValues.caffeineMg;
       payload.water_ml = displayValues.waterMl;
       payload.alcohol_g = displayValues.alcoholG;
+      payload.added_sugars = displayValues.addedSugars ?? null;
       payload.cholesterol = displayValues.cholesterol;
       payload.vitamin_a = displayValues.vitaminA;
       payload.vitamin_c = displayValues.vitaminC;
@@ -976,16 +1087,20 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
     ]) as [string, string, string, string, string];
 
   const { preferences } = usePreferences();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const viewCalories = roundedEnergy(
     scaledValue(entry.calories, entry),
     energyUnit
   );
-  const viewProtein = Math.round(scaledValue(entry.protein, entry));
-  const viewCarbs = Math.round(scaledValue(entry.carbs, entry));
-  const viewFat = Math.round(scaledValue(entry.fat, entry));
-  const viewFiber = Math.round(scaledValue(entry.dietary_fiber, entry));
+  // Grams keep one decimal on screen like the web (#2728); the values stay
+  // unrounded so the macro bars use the real split.
+  const viewProtein = scaledValue(entry.protein, entry);
+  const viewCarbs = scaledValue(entry.carbs, entry);
+  const viewFat = scaledValue(entry.fat, entry);
+  const viewFiber = scaledValue(entry.dietary_fiber, entry);
 
   // Per-mode gates: each mode reads from a different source (view = entry,
   // edit = displayValues), so each needs its own fiber check. Without these
@@ -1039,19 +1154,27 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   // renderNutrientValue scales every other row the same way, so pre-scaling
   // here would double-scale the displayed Total Carbs value.
   const useNetCarbsInList = isEditing ? editUseNetCarbs : viewUseNetCarbs;
-  const { primary: primaryNutrients, additional: additionalNutrients } =
-    buildNutrientDisplayList(displayValues, {
-      showNetCarbs: useNetCarbsInList,
-      carbs: useNetCarbsInList ? displayValues.carbs : undefined,
-      t,
-    });
+  const nutrientList = buildNutrientDisplayList(displayValues, {
+    showNetCarbs: useNetCarbsInList,
+    carbs: useNetCarbsInList ? displayValues.carbs : undefined,
+    totalCarbsPreferenceKey: 'carbs',
+    t,
+  });
+  const primaryNutrients = applyNutrientDisplayPreference(
+    nutrientList.primary,
+    visibleNutrients
+  );
+  const additionalNutrients = applyNutrientDisplayPreference(
+    nutrientList.additional,
+    visibleNutrients
+  );
   const hasAdditional =
     additionalNutrients.length > 0 || customNutrientRows.length > 0;
   const showAdditionalRows = showMoreNutrients && hasAdditional;
   const renderNutrientValue = (value: number, unit: string) =>
     isEditing
-      ? `${Math.round(scaled(value))}${unit}`
-      : `${Math.round(scaledValue(value, entry))}${unit}`;
+      ? `${formatMacroForDisplay(scaled(value))}${unit}`
+      : `${formatMacroForDisplay(scaledValue(value, entry))}${unit}`;
   const getLocalizedNutrientLabel = (label: string): string => {
     switch (label) {
       case 'Fiber':
@@ -1124,9 +1247,39 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       : null,
   });
 
+  const liveDailyDelta = useMemo(
+    () =>
+      computeFoodNutritionDelta(
+        {
+          calories: displayValues.calories * editServings,
+          protein: displayValues.protein * editServings,
+          carbs: displayValues.carbs * editServings,
+          fat: displayValues.fat * editServings,
+          fiber: (displayValues.fiber ?? 0) * editServings,
+        },
+        selectedDate === initialDate
+          ? {
+              calories: scaledValue(entry.calories, entry),
+              protein: scaledValue(entry.protein, entry),
+              carbs: scaledValue(entry.carbs, entry),
+              fat: scaledValue(entry.fat, entry),
+              fiber: scaledValue(entry.dietary_fiber, entry),
+            }
+          : null
+      ),
+    [displayValues, editServings, selectedDate, initialDate, entry]
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
+      {isEditing && (
+        <LiveDailyTotalsStrip
+          date={selectedDate}
+          delta={liveDailyDelta}
+          showNetCarbs={showNetCarbs}
+        />
+      )}
 
       <ScrollView
         className="flex-1"
@@ -1192,14 +1345,26 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                       count: editServings,
                     })}
                   </Text>
-                  {variantPickerOptions.length > 1 ? (
+                  {variantPickerOptions.length > 1 || canAddUnit ? (
                     <BottomSheetPicker
                       value={selectedVariantId ?? variantPickerOptions[0]?.id}
                       options={variantPickerOptions.map((variant) => ({
                         label: variant.label,
                         value: variant.id,
                       }))}
-                      onSelect={handleVariantChange}
+                      createOption={canAddUnit ? createUnitOption : undefined}
+                      searchPlaceholder={
+                        canAddUnit
+                          ? t('foodUnit.pickOrType', {
+                              defaultValue: 'Pick or type a unit',
+                            })
+                          : undefined
+                      }
+                      onSelect={(value) =>
+                        value.startsWith(NEW_UNIT_PREFIX)
+                          ? setNewUnitName(value.slice(NEW_UNIT_PREFIX.length))
+                          : handleVariantChange(value)
+                      }
                       title={t('foodEntryView.selectServing', {
                         defaultValue: 'Select Serving',
                       })}
@@ -1326,7 +1491,9 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                         color: proteinColor,
                         calFactor: 4,
                         totalCals: editTotalMacroCals,
-                        displayValue: Math.round(scaled(displayValues.protein)),
+                        displayValue: formatMacroForDisplay(
+                          scaled(displayValues.protein)
+                        ),
                       },
                       {
                         label: editCarbsLabel,
@@ -1334,7 +1501,9 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                         color: carbsColor,
                         calFactor: 4,
                         totalCals: editTotalMacroCals,
-                        displayValue: Math.round(scaled(editDisplayCarbs)),
+                        displayValue: formatMacroForDisplay(
+                          scaled(editDisplayCarbs)
+                        ),
                       },
                       {
                         label: t('nutrients.fat', { defaultValue: 'Fat' }),
@@ -1342,7 +1511,9 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                         color: fatColor,
                         calFactor: 9,
                         totalCals: editTotalMacroCals,
-                        displayValue: Math.round(scaled(displayValues.fat)),
+                        displayValue: formatMacroForDisplay(
+                          scaled(displayValues.fat)
+                        ),
                       },
                     ]
                   : [
@@ -1354,7 +1525,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                         color: proteinColor,
                         calFactor: 4,
                         totalCals: viewTotalMacroCals,
-                        displayValue: viewProtein,
+                        displayValue: formatMacroForDisplay(viewProtein),
                       },
                       {
                         label: viewCarbsLabel,
@@ -1362,7 +1533,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                         color: carbsColor,
                         calFactor: 4,
                         totalCals: viewTotalMacroCals,
-                        displayValue: viewDisplayCarbs,
+                        displayValue: formatMacroForDisplay(viewDisplayCarbs),
                       },
                       {
                         label: t('nutrients.fat', { defaultValue: 'Fat' }),
@@ -1370,7 +1541,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                         color: fatColor,
                         calFactor: 9,
                         totalCals: viewTotalMacroCals,
-                        displayValue: viewFat,
+                        displayValue: formatMacroForDisplay(viewFat),
                       },
                     ]
                 ).map((macro) => (
@@ -1393,7 +1564,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                         />
                       )}
                     </View>
-                    <Text className="text-text-primary text-sm font-medium w-10 text-right">
+                    <Text className="text-text-primary text-sm font-medium w-14 text-right">
                       {macro.displayValue}g
                     </Text>
                   </View>
@@ -1427,7 +1598,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             layout={LinearTransition.duration(300)}
             className="my-2 gap-2"
           >
-            {(primaryNutrients.length > 0 || customNutrientRows.length > 0) && (
+            {(primaryNutrients.length > 0 || hasAdditional) && (
               <View className="rounded-xl">
                 {primaryNutrients.map((nutrient, index) => {
                   const isLastVisible =
@@ -1737,6 +1908,15 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         </Animated.View>
       </ScrollView>
 
+      <FoodUnitAmountSheet
+        name={newUnitName}
+        unitLabel={
+          getFoodPortionUnit(newUnitReference.serving_unit) ??
+          localizeFoodUnit(newUnitReference.serving_unit, t)
+        }
+        onSave={handleSaveNewUnit}
+        onClose={() => setNewUnitName(null)}
+      />
       {canEdit && (
         <CopyMealSheet
           ref={copySheetRef}

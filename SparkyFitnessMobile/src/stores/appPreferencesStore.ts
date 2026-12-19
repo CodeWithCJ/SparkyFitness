@@ -6,6 +6,8 @@ import {
   normalizeOralCareReminderTimes,
 } from '../utils/checkinReminderTimes';
 import {
+  type ActivitySport,
+  type ActivityStreamMetric,
   clampGuidedCountdownSec,
   clampGuidedSpeechRate,
   type CompareQuestion,
@@ -25,6 +27,7 @@ import {
   ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_ROW_STYLES,
   DEFAULT_ADD_MENU_CARDS,
+  isAddMenuOptInItem,
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
@@ -46,6 +49,7 @@ import {
   type WatchPageKey,
   type WatchSetInputStyle,
   type WatchWorkoutCountdown,
+  type WearSetInputStyle,
   type WatchWorkoutTopLine,
 } from '../constants/watchPages';
 import type {
@@ -66,7 +70,17 @@ import {
   clampTreadmillPercent,
   type TreadmillCorrection,
 } from '../utils/treadmillCorrection';
+import type { ScreenOrientationPreference } from '../utils/screenOrientation';
 import { newUuid } from '../utils/ids';
+import {
+  movePinnedCustomReport,
+  withCustomReportPinned,
+} from '../utils/pinnedCustomReports';
+import {
+  withActivityChartOverlay,
+  type ActivityChartOverlays,
+  type ActivityChartXAxis,
+} from '../utils/activityChartOverlays';
 
 const STORE_KEY = '@SparkyFitness/app-preferences';
 const STORE_VERSION = 2;
@@ -113,6 +127,7 @@ export const DEFAULT_REST_SEC = 90;
 export const PREFERENCE_DEFAULTS = {
   hapticsEnabled: true,
   soundsEnabled: true,
+  screenOrientation: 'auto' as ScreenOrientationPreference,
   notificationsEnabled: true,
   restTimerNotificationsEnabled: true,
   fastingGoalNotificationsEnabled: true,
@@ -136,6 +151,7 @@ export const PREFERENCE_DEFAULTS = {
   labResultsCardVisible: true,
   challengesCardVisible: true,
   trainingLoadCardVisible: true,
+  dailyScoresCardVisible: true,
   dashboardCardOrder: [...DASHBOARD_CARD_KEYS] as DashboardCardKey[],
   medicationRemindersEnabled: true,
   medicationReminderRepeats: true,
@@ -149,6 +165,7 @@ export const PREFERENCE_DEFAULTS = {
   checkinRemindersEnabled: false,
   checkinReminderTimes: [DEFAULT_CHECKIN_REMINDER_TIME] as string[],
   oralCareRemindersEnabled: false,
+  immunizationRemindersEnabled: true,
   coachNotificationsEnabled: true,
   mutedCoachNotificationIds: [] as string[],
   oralCareReminderTimes: [...DEFAULT_ORAL_CARE_REMINDER_TIMES] as string[],
@@ -157,6 +174,8 @@ export const PREFERENCE_DEFAULTS = {
   activeWorkoutMetricColumn: 'rpe' as ActiveWorkoutMetricColumn,
   diarySummaryVisible: false,
   diarySummaryExpanded: false,
+  liveDailyTotalsEnabled: true,
+  liveDailyTotalsDisplayMode: 'consumed' as 'consumed' | 'remaining',
   defaultRestSec: DEFAULT_REST_SEC as number,
   treadmillCorrectionEnabled: false,
   treadmillCorrectionPercent: 0,
@@ -165,6 +184,7 @@ export const PREFERENCE_DEFAULTS = {
   restTimerSoundEnabled: true,
   restChimeThroughSilent: false,
   duckMusicDuringCues: false,
+  phoneHeartRateEnabled: false,
   workoutKeepAwakeEnabled: false,
   focusNextSetOnRestEnd: true,
   plannedValuesAsPlaceholders: false,
@@ -180,16 +200,20 @@ export const PREFERENCE_DEFAULTS = {
   languagePreference: 'system' as LanguagePreference,
   healthTrendOrder: [...HEALTH_TREND_KEYS] as HealthTrendKey[],
   hiddenHealthTrends: [] as HealthTrendKey[],
+  pinnedCustomReportIds: [] as string[],
+  activityChartOverlays: {} as ActivityChartOverlays,
+  activityChartXAxis: 'time' as ActivityChartXAxis,
   addMenuCards: [...DEFAULT_ADD_MENU_CARDS] as AddMenuItemKey[],
   addMenuOrder: [...ADD_MENU_ITEM_KEYS] as AddMenuItemKey[],
   hiddenAddMenuItems: [] as AddMenuItemKey[],
+  shownOptInAddMenuItems: [] as AddMenuItemKey[],
   addMenuRowStyles: {} as AddMenuRowStyleOverrides,
   watchPageOrder: [...WATCH_PAGE_KEYS] as WatchPageKey[],
   hiddenWatchPages: [] as WatchPageKey[],
   watchComplications: null as WatchComplicationDefinition[] | null,
   watchBuiltInStyles: {} as WatchBuiltInStyles,
   watchDoubleTapEnabled: true,
-  watchRpeEnabled: false,
+  watchRpeEnabled: true,
   watchSetScreenMetrics: true,
   watchUpNextPage: false,
   watchLargerText: false,
@@ -201,9 +225,11 @@ export const PREFERENCE_DEFAULTS = {
   focusNowBanner: true,
   focusHoldAtZero: 'keep' as FocusHoldAtZero,
   focusShowPrevious: true,
+  focusCelebrateRecords: true,
   watchNutrientOrder: [] as string[],
   shownWatchNutrients: [...DEFAULT_WATCH_NUTRIENTS] as string[],
   watchSetInputStyle: 'crown' as WatchSetInputStyle,
+  wearSetInputStyle: 'keypad' as WearSetInputStyle,
   reportOrder: [...REPORT_KEYS] as ReportKey[],
   hiddenReports: [] as ReportKey[],
   reportDefaultRange: DEFAULT_REPORT_RANGE as TrendRange,
@@ -225,6 +251,7 @@ export const PREFERENCE_DEFAULTS = {
 export type AppPreferencesData = {
   hapticsEnabled: boolean;
   soundsEnabled: boolean;
+  screenOrientation: ScreenOrientationPreference;
   notificationsEnabled: boolean;
   restTimerNotificationsEnabled: boolean;
   fastingGoalNotificationsEnabled: boolean;
@@ -248,6 +275,7 @@ export type AppPreferencesData = {
   labResultsCardVisible: boolean;
   challengesCardVisible: boolean;
   trainingLoadCardVisible: boolean;
+  dailyScoresCardVisible: boolean;
   dashboardCardOrder: DashboardCardKey[];
   medicationRemindersEnabled: boolean;
   medicationReminderRepeats: boolean;
@@ -261,6 +289,7 @@ export type AppPreferencesData = {
   checkinRemindersEnabled: boolean;
   checkinReminderTimes: string[];
   oralCareRemindersEnabled: boolean;
+  immunizationRemindersEnabled: boolean;
   /** Phone notifications for AI coach messages (#2013). */
   coachNotificationsEnabled: boolean;
   /** Coaches whose messages do not notify; they still arrive in chat. */
@@ -271,6 +300,8 @@ export type AppPreferencesData = {
   activeWorkoutMetricColumn: ActiveWorkoutMetricColumn;
   diarySummaryVisible: boolean;
   diarySummaryExpanded: boolean;
+  liveDailyTotalsEnabled: boolean;
+  liveDailyTotalsDisplayMode: 'consumed' | 'remaining';
   defaultRestSec: number;
   /**
    * Treadmill display correction (device-local): when on, a distance typed or
@@ -298,6 +329,13 @@ export type AppPreferencesData = {
    * (#1560). Off by default: cues normally mix over music untouched.
    */
   duckMusicDuringCues: boolean;
+  /**
+   * Read heart rate from headphones with a sensor (AirPods Pro 3) through a
+   * workout session on the iPhone during a live strength workout. Off by
+   * default: it opens a HealthKit workout session, so it is the person's
+   * choice (Settings > Workout Settings).
+   */
+  phoneHeartRateEnabled: boolean;
   workoutKeepAwakeEnabled: boolean;
   /**
    * When a rest runs out on its own, put the cursor in the next set's first
@@ -331,12 +369,23 @@ export type AppPreferencesData = {
   languagePreference: LanguagePreference;
   healthTrendOrder: HealthTrendKey[];
   hiddenHealthTrends: HealthTrendKey[];
+  /** Saved custom reports shown as pages after the built-in graphs, in the order pinned. */
+  pinnedCustomReportIds: string[];
+  /** The metric laid over each workout chart, per sport. */
+  activityChartOverlays: ActivityChartOverlays;
+  /** Whether the workout charts run along time or distance. */
+  activityChartXAxis: ActivityChartXAxis;
   /** The four items in the + sheet's big card slots, in order. */
   addMenuCards: AddMenuItemKey[];
   /** Order of the rows under the cards in the + sheet. */
   addMenuOrder: AddMenuItemKey[];
   /** + sheet rows turned off in Settings → Quick Actions. */
   hiddenAddMenuItems: AddMenuItemKey[];
+  /**
+   * The opt-in items (the sync items) the person turned on. They start off, so
+   * this is the list of what shows rather than what is hidden.
+   */
+  shownOptInAddMenuItems: AddMenuItemKey[];
   /** Items shown as another style than their default (list, pair or button). */
   addMenuRowStyles: AddMenuRowStyleOverrides;
   /** Swipe order of the Apple Watch app's pages; sent to the watch. */
@@ -396,6 +445,8 @@ export type AppPreferencesData = {
   focusHoldAtZero: FocusHoldAtZero;
   /** Whether the focus view's set table shows the Previous column. */
   focusShowPrevious: boolean;
+  /** Whether a personal record logged in the focus view opens the full-screen PR card. */
+  focusCelebrateRecords: boolean;
   /**
    * Order of the nutrients the watch's Goals page can list (standard keys and
    * custom nutrient names). Empty until the wearer drags one.
@@ -405,6 +456,8 @@ export type AppPreferencesData = {
   shownWatchNutrients: string[];
   /** How the watch takes a set's weight and reps: keypad or Digital Crown. */
   watchSetInputStyle: WatchSetInputStyle;
+  /** The same choice on Wear OS: keypad or number wheel. */
+  wearSetInputStyle: WearSetInputStyle;
   foodSearchOwnershipFilter: OwnershipFilter;
   foodsLibraryOwnershipFilter: OwnershipFilter;
   mealsLibraryOwnershipFilter: OwnershipFilter;
@@ -417,6 +470,7 @@ export type AppPreferencesData = {
 export interface AppPreferencesState extends AppPreferencesData {
   setHapticsEnabled: (value: boolean) => void;
   setSoundsEnabled: (value: boolean) => void;
+  setScreenOrientation: (value: ScreenOrientationPreference) => void;
   setNotificationsEnabled: (value: boolean) => void;
   setRestTimerNotificationsEnabled: (value: boolean) => void;
   setFastingGoalNotificationsEnabled: (value: boolean) => void;
@@ -440,6 +494,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setLabResultsCardVisible: (value: boolean) => void;
   setChallengesCardVisible: (value: boolean) => void;
   setTrainingLoadCardVisible: (value: boolean) => void;
+  setDailyScoresCardVisible: (value: boolean) => void;
   setDashboardCardOrder: (order: DashboardCardKey[]) => void;
   setMedicationRemindersEnabled: (value: boolean) => void;
   setMedicationReminderRepeats: (value: boolean) => void;
@@ -454,6 +509,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setCheckinRemindersEnabled: (enabled: boolean) => void;
   setCheckinReminderTimes: (times: string[]) => void;
   setOralCareRemindersEnabled: (enabled: boolean) => void;
+  setImmunizationRemindersEnabled: (enabled: boolean) => void;
   setCoachNotificationsEnabled: (enabled: boolean) => void;
   setCoachNotificationMuted: (coachId: string, muted: boolean) => void;
   setOralCareReminderTimes: (times: string[]) => void;
@@ -462,6 +518,8 @@ export interface AppPreferencesState extends AppPreferencesData {
   setActiveWorkoutMetricColumn: (value: ActiveWorkoutMetricColumn) => void;
   setDiarySummaryVisible: (value: boolean) => void;
   setDiarySummaryExpanded: (value: boolean) => void;
+  setLiveDailyTotalsEnabled: (value: boolean) => void;
+  setLiveDailyTotalsDisplayMode: (value: 'consumed' | 'remaining') => void;
   setDefaultRestSec: (value: number) => void;
   setPaceReferenceRace: (value: PaceReferenceRace | null) => void;
   setPaceReferenceOnWatch: (value: boolean) => void;
@@ -470,6 +528,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setRestTimerSoundEnabled: (value: boolean) => void;
   setRestChimeThroughSilent: (value: boolean) => void;
   setDuckMusicDuringCues: (value: boolean) => void;
+  setPhoneHeartRateEnabled: (value: boolean) => void;
   setWorkoutKeepAwakeEnabled: (value: boolean) => void;
   setFocusNextSetOnRestEnd: (value: boolean) => void;
   setPlannedValuesAsPlaceholders: (value: boolean) => void;
@@ -485,6 +544,21 @@ export interface AppPreferencesState extends AppPreferencesData {
   setLanguagePreference: (value: LanguagePreference) => void;
   setHealthTrendOrder: (order: HealthTrendKey[]) => void;
   setHealthTrendHidden: (key: HealthTrendKey, isHidden: boolean) => void;
+  /** Pins or unpins a saved custom report on the Dashboard (at most `MAX_PINNED_CUSTOM_REPORTS`). */
+  setCustomReportPinned: (
+    id: string,
+    pinned: boolean,
+    knownIds?: readonly string[]
+  ) => void;
+  /** Moves a pinned custom report one place earlier or later among the pinned pages. */
+  moveCustomReportPin: (id: string, delta: -1 | 1) => void;
+  /** Sets or clears (null) the overlay on one workout chart for one sport. */
+  setActivityChartOverlay: (
+    sport: ActivitySport,
+    primary: ActivityStreamMetric,
+    overlay: ActivityStreamMetric | null
+  ) => void;
+  setActivityChartXAxis: (value: ActivityChartXAxis) => void;
   setAddMenuCards: (cards: AddMenuItemKey[]) => void;
   setAddMenuOrder: (order: AddMenuItemKey[]) => void;
   setAddMenuItemHidden: (key: AddMenuItemKey, isHidden: boolean) => void;
@@ -515,9 +589,11 @@ export interface AppPreferencesState extends AppPreferencesData {
   setFocusNowBanner: (value: boolean) => void;
   setFocusHoldAtZero: (value: FocusHoldAtZero) => void;
   setFocusShowPrevious: (value: boolean) => void;
+  setFocusCelebrateRecords: (value: boolean) => void;
   setWatchNutrientOrder: (order: string[]) => void;
   setWatchNutrientShown: (key: string, isShown: boolean) => void;
   setWatchSetInputStyle: (value: WatchSetInputStyle) => void;
+  setWearSetInputStyle: (value: WearSetInputStyle) => void;
   setFoodSearchOwnershipFilter: (value: OwnershipFilter) => void;
   setFoodsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
   setMealsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
@@ -599,6 +675,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
 
       setHapticsEnabled: (value) => set({ hapticsEnabled: value }),
       setSoundsEnabled: (value) => set({ soundsEnabled: value }),
+      setScreenOrientation: (value) => set({ screenOrientation: value }),
       setNotificationsEnabled: (value) => set({ notificationsEnabled: value }),
       setRestTimerNotificationsEnabled: (value) =>
         set({ restTimerNotificationsEnabled: value }),
@@ -634,6 +711,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ challengesCardVisible: value }),
       setTrainingLoadCardVisible: (value) =>
         set({ trainingLoadCardVisible: value }),
+      setDailyScoresCardVisible: (value) =>
+        set({ dailyScoresCardVisible: value }),
       setDashboardCardOrder: (order) => set({ dashboardCardOrder: order }),
       setMedicationRemindersEnabled: (value) =>
         set({ medicationRemindersEnabled: value }),
@@ -656,6 +735,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ checkinReminderTimes: normalizeCheckinReminderTimes(times) }),
       setOralCareRemindersEnabled: (enabled) =>
         set({ oralCareRemindersEnabled: enabled }),
+      setImmunizationRemindersEnabled: (enabled) =>
+        set({ immunizationRemindersEnabled: enabled }),
       setCoachNotificationsEnabled: (enabled) =>
         set({ coachNotificationsEnabled: enabled }),
       setCoachNotificationMuted: (coachId, muted) =>
@@ -674,6 +755,10 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ activeWorkoutMetricColumn: value }),
       setDiarySummaryVisible: (value) => set({ diarySummaryVisible: value }),
       setDiarySummaryExpanded: (value) => set({ diarySummaryExpanded: value }),
+      setLiveDailyTotalsEnabled: (value) =>
+        set({ liveDailyTotalsEnabled: value }),
+      setLiveDailyTotalsDisplayMode: (value) =>
+        set({ liveDailyTotalsDisplayMode: value }),
       setDefaultRestSec: (value) => set({ defaultRestSec: value }),
       setPaceReferenceRace: (value) => set({ paceReferenceRace: value }),
       setPaceReferenceOnWatch: (value) => set({ paceReferenceOnWatch: value }),
@@ -686,6 +771,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setRestChimeThroughSilent: (value) =>
         set({ restChimeThroughSilent: value }),
       setDuckMusicDuringCues: (value) => set({ duckMusicDuringCues: value }),
+      setPhoneHeartRateEnabled: (value) =>
+        set({ phoneHeartRateEnabled: value }),
       setWorkoutKeepAwakeEnabled: (value) =>
         set({ workoutKeepAwakeEnabled: value }),
       setFocusNextSetOnRestEnd: (value) =>
@@ -717,6 +804,33 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ guidedCountdownSec: clampGuidedCountdownSec(value) }),
       setLanguagePreference: (value) => set({ languagePreference: value }),
       setHealthTrendOrder: (order) => set({ healthTrendOrder: order }),
+      setCustomReportPinned: (id, pinned, knownIds) =>
+        set((state) => ({
+          pinnedCustomReportIds: withCustomReportPinned(
+            state.pinnedCustomReportIds,
+            id,
+            pinned,
+            knownIds
+          ),
+        })),
+      moveCustomReportPin: (id, delta) =>
+        set((state) => ({
+          pinnedCustomReportIds: movePinnedCustomReport(
+            state.pinnedCustomReportIds,
+            id,
+            delta
+          ),
+        })),
+      setActivityChartOverlay: (sport, primary, overlay) =>
+        set((state) => ({
+          activityChartOverlays: withActivityChartOverlay(
+            state.activityChartOverlays,
+            sport,
+            primary,
+            overlay
+          ),
+        })),
+      setActivityChartXAxis: (value) => set({ activityChartXAxis: value }),
       setHealthTrendHidden: (key, isHidden) =>
         set((state) => ({
           hiddenHealthTrends: withMembership(
@@ -734,17 +848,36 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             hiddenAddMenuItems: state.hiddenAddMenuItems.filter(
               (key) => !resolved.includes(key)
             ),
+            // An opt-in item given a card is turned on.
+            shownOptInAddMenuItems: [
+              ...state.shownOptInAddMenuItems,
+              ...resolved.filter(
+                (key) =>
+                  isAddMenuOptInItem(key) &&
+                  !state.shownOptInAddMenuItems.includes(key)
+              ),
+            ],
           };
         }),
       setAddMenuOrder: (order) => set({ addMenuOrder: order }),
       setAddMenuItemHidden: (key, isHidden) =>
-        set((state) => ({
-          hiddenAddMenuItems: withMembership(
-            state.hiddenAddMenuItems,
-            key,
-            isHidden
-          ),
-        })),
+        set((state) =>
+          isAddMenuOptInItem(key)
+            ? {
+                shownOptInAddMenuItems: withMembership(
+                  state.shownOptInAddMenuItems,
+                  key,
+                  !isHidden
+                ),
+              }
+            : {
+                hiddenAddMenuItems: withMembership(
+                  state.hiddenAddMenuItems,
+                  key,
+                  isHidden
+                ),
+              }
+        ),
       setAddMenuRowStyle: (key, style) =>
         set((state) => {
           const { [key]: _previous, ...rest } = state.addMenuRowStyles;
@@ -760,6 +893,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           addMenuCards: [...DEFAULT_ADD_MENU_CARDS],
           addMenuOrder: [...ADD_MENU_ITEM_KEYS],
           hiddenAddMenuItems: [],
+          shownOptInAddMenuItems: [],
           addMenuRowStyles: {},
         }),
       setWatchPageOrder: (order) => set({ watchPageOrder: order }),
@@ -811,6 +945,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         }),
       setWatchNutrientOrder: (order) => set({ watchNutrientOrder: order }),
       setWatchSetInputStyle: (value) => set({ watchSetInputStyle: value }),
+      setWearSetInputStyle: (value) => set({ wearSetInputStyle: value }),
       setWatchNutrientShown: (key, isShown) =>
         set((state) => ({
           shownWatchNutrients: withMembership(
@@ -835,6 +970,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setFocusNowBanner: (value) => set({ focusNowBanner: value }),
       setFocusHoldAtZero: (value) => set({ focusHoldAtZero: value }),
       setFocusShowPrevious: (value) => set({ focusShowPrevious: value }),
+      setFocusCelebrateRecords: (value) =>
+        set({ focusCelebrateRecords: value }),
       setWatchPageHidden: (key, isHidden) =>
         set((state) => ({
           hiddenWatchPages: withMembership(
@@ -871,6 +1008,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       partialize: (state) => ({
         hapticsEnabled: state.hapticsEnabled,
         soundsEnabled: state.soundsEnabled,
+        screenOrientation: state.screenOrientation,
         notificationsEnabled: state.notificationsEnabled,
         restTimerNotificationsEnabled: state.restTimerNotificationsEnabled,
         fastingGoalNotificationsEnabled: state.fastingGoalNotificationsEnabled,
@@ -894,6 +1032,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         labResultsCardVisible: state.labResultsCardVisible,
         challengesCardVisible: state.challengesCardVisible,
         trainingLoadCardVisible: state.trainingLoadCardVisible,
+        dailyScoresCardVisible: state.dailyScoresCardVisible,
         dashboardCardOrder: state.dashboardCardOrder,
         medicationRemindersEnabled: state.medicationRemindersEnabled,
         medicationReminderRepeats: state.medicationReminderRepeats,
@@ -907,6 +1046,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         checkinRemindersEnabled: state.checkinRemindersEnabled,
         checkinReminderTimes: state.checkinReminderTimes,
         oralCareRemindersEnabled: state.oralCareRemindersEnabled,
+        immunizationRemindersEnabled: state.immunizationRemindersEnabled,
         coachNotificationsEnabled: state.coachNotificationsEnabled,
         mutedCoachNotificationIds: state.mutedCoachNotificationIds,
         oralCareReminderTimes: state.oralCareReminderTimes,
@@ -918,6 +1058,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         activeWorkoutMetricColumn: state.activeWorkoutMetricColumn,
         diarySummaryVisible: state.diarySummaryVisible,
         diarySummaryExpanded: state.diarySummaryExpanded,
+        liveDailyTotalsEnabled: state.liveDailyTotalsEnabled,
+        liveDailyTotalsDisplayMode: state.liveDailyTotalsDisplayMode,
         defaultRestSec: state.defaultRestSec,
         treadmillCorrectionEnabled: state.treadmillCorrectionEnabled,
         treadmillCorrectionPercent: state.treadmillCorrectionPercent,
@@ -926,6 +1068,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         restTimerSoundEnabled: state.restTimerSoundEnabled,
         restChimeThroughSilent: state.restChimeThroughSilent,
         duckMusicDuringCues: state.duckMusicDuringCues,
+        phoneHeartRateEnabled: state.phoneHeartRateEnabled,
         workoutKeepAwakeEnabled: state.workoutKeepAwakeEnabled,
         focusNextSetOnRestEnd: state.focusNextSetOnRestEnd,
         plannedValuesAsPlaceholders: state.plannedValuesAsPlaceholders,
@@ -941,9 +1084,13 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         languagePreference: state.languagePreference,
         healthTrendOrder: state.healthTrendOrder,
         hiddenHealthTrends: state.hiddenHealthTrends,
+        pinnedCustomReportIds: state.pinnedCustomReportIds,
+        activityChartOverlays: state.activityChartOverlays,
+        activityChartXAxis: state.activityChartXAxis,
         addMenuCards: state.addMenuCards,
         addMenuOrder: state.addMenuOrder,
         hiddenAddMenuItems: state.hiddenAddMenuItems,
+        shownOptInAddMenuItems: state.shownOptInAddMenuItems,
         addMenuRowStyles: state.addMenuRowStyles,
         watchPageOrder: state.watchPageOrder,
         hiddenWatchPages: state.hiddenWatchPages,
@@ -962,9 +1109,11 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         focusNowBanner: state.focusNowBanner,
         focusHoldAtZero: state.focusHoldAtZero,
         focusShowPrevious: state.focusShowPrevious,
+        focusCelebrateRecords: state.focusCelebrateRecords,
         watchNutrientOrder: state.watchNutrientOrder,
         shownWatchNutrients: state.shownWatchNutrients,
         watchSetInputStyle: state.watchSetInputStyle,
+        wearSetInputStyle: state.wearSetInputStyle,
         reportOrder: state.reportOrder,
         hiddenReports: state.hiddenReports,
         reportDefaultRange: state.reportDefaultRange,

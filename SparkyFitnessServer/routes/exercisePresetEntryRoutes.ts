@@ -8,10 +8,42 @@ import {
 import exercisePresetEntryRepository from '../models/exercisePresetEntryRepository.js';
 import exerciseService from '../services/exerciseService.js';
 import { log } from '../config/logging.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 const router = express.Router();
+const workoutSessionWriteRateLimiter = createUserRateLimiter(60, 60_000);
+const enforceWorkoutSessionWriteRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = workoutSessionWriteRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many workout session writes. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
 const presetEntryIdParamSchema = z.object({
   id: z.string().uuid(),
 });
+const guardedDeletePresetEntryBodySchema = z
+  .object({
+    expected_revision: z.number().int().positive().optional(),
+    only_if_unfinished: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      data.expected_revision !== undefined || data.only_if_unfinished === true,
+    {
+      message:
+        'At least one guard (expected_revision or only_if_unfinished: true) is required.',
+    }
+  );
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const isAuthenticated = (req: any, res: any, next: any) => {
   if (!req.userId) {
@@ -79,32 +111,37 @@ function handleRouteError(error: any, res: any, next: any) {
  *       404:
  *         description: Workout preset not found.
  */
-router.post('/', isAuthenticated, async (req, res, next) => {
-  try {
-    const parsedBody = createPresetSessionRequestSchema.safeParse(req.body);
-    if (!parsedBody.success) {
-      return sendValidationError(
-        res,
-        'Invalid grouped workout payload.',
-        parsedBody.error
-      );
-    }
-    const { session, replayed } =
-      await exerciseService.createOrReplayGroupedWorkoutSession(
-        req.userId,
+router.post(
+  '/',
+  isAuthenticated,
+  enforceWorkoutSessionWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const parsedBody = createPresetSessionRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return sendValidationError(
+          res,
+          'Invalid grouped workout payload.',
+          parsedBody.error
+        );
+      }
+      const { session, replayed } =
+        await exerciseService.createOrReplayGroupedWorkoutSession(
+          req.userId,
 
-        req.originalUserId || req.userId,
-        parsedBody.data
-      );
-    const response = presetSessionResponseSchema.parse(session);
-    // 200 tells a client that minted the id that this was a repeat: nothing
-    // was created and the stored session may be older than what it sent.
-    res.status(replayed ? 200 : 201).json(response);
-  } catch (error) {
-    log('error', 'Error creating grouped workout session:', error);
-    handleRouteError(error, res, next);
+          req.originalUserId || req.userId,
+          parsedBody.data
+        );
+      const response = presetSessionResponseSchema.parse(session);
+      // 200 tells a client that minted the id that this was a repeat: nothing
+      // was created and the stored session may be older than what it sent.
+      res.status(replayed ? 200 : 201).json(response);
+    } catch (error) {
+      log('error', 'Error creating grouped workout session:', error);
+      handleRouteError(error, res, next);
+    }
   }
-});
+);
 
 /**
  * @swagger
@@ -202,42 +239,47 @@ router.get('/:id', isAuthenticated, async (req, res, next) => {
  *       409:
  *         description: Nested exercise edits are not supported for synced/imported grouped workouts.
  */
-router.put('/:id', isAuthenticated, async (req, res, next) => {
-  try {
-    const parsedParams = presetEntryIdParamSchema.safeParse(req.params);
-    if (!parsedParams.success) {
-      return sendValidationError(
-        res,
-        'Invalid grouped workout id.',
-        parsedParams.error
-      );
-    }
-    const parsedBody = updatePresetSessionRequestSchema.safeParse(req.body);
-    if (!parsedBody.success) {
-      return sendValidationError(
-        res,
-        'Invalid grouped workout update payload.',
-        parsedBody.error
-      );
-    }
-    const groupedWorkout = await exerciseService.updateGroupedWorkoutSession(
-      req.userId,
+router.put(
+  '/:id',
+  isAuthenticated,
+  enforceWorkoutSessionWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const parsedParams = presetEntryIdParamSchema.safeParse(req.params);
+      if (!parsedParams.success) {
+        return sendValidationError(
+          res,
+          'Invalid grouped workout id.',
+          parsedParams.error
+        );
+      }
+      const parsedBody = updatePresetSessionRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return sendValidationError(
+          res,
+          'Invalid grouped workout update payload.',
+          parsedBody.error
+        );
+      }
+      const groupedWorkout = await exerciseService.updateGroupedWorkoutSession(
+        req.userId,
 
-      req.originalUserId || req.userId,
-      parsedParams.data.id,
-      parsedBody.data
-    );
-    const response = presetSessionResponseSchema.parse(groupedWorkout);
-    res.status(200).json(response);
-  } catch (error) {
-    log(
-      'error',
-      `Error updating grouped workout session ${req.params.id}:`,
-      error
-    );
-    handleRouteError(error, res, next);
+        req.originalUserId || req.userId,
+        parsedParams.data.id,
+        parsedBody.data
+      );
+      const response = presetSessionResponseSchema.parse(groupedWorkout);
+      res.status(200).json(response);
+    } catch (error) {
+      log(
+        'error',
+        `Error updating grouped workout session ${req.params.id}:`,
+        error
+      );
+      handleRouteError(error, res, next);
+    }
   }
-});
+);
 /**
  * @swagger
  * /exercise-preset-entries/{id}:
@@ -267,10 +309,18 @@ router.delete('/:id', isAuthenticated, async (req, res, next) => {
         parsedParams.error
       );
     }
+    if (
+      req.query?.expected_revision !== undefined ||
+      req.query?.only_if_unfinished !== undefined
+    ) {
+      return res.status(400).json({
+        error:
+          'Guarded delete query parameters are not accepted on DELETE; use POST /api/exercise-preset-entries/:id/guarded-delete.',
+      });
+    }
     const deleted =
       await exercisePresetEntryRepository.deleteExercisePresetEntry(
         parsedParams.data.id,
-
         req.userId
       );
     if (!deleted) {
@@ -283,6 +333,123 @@ router.delete('/:id', isAuthenticated, async (req, res, next) => {
     log(
       'error',
       `Error deleting grouped workout session ${req.params.id}:`,
+      error
+    );
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /exercise-preset-entries/{id}/guarded-delete:
+ *   post:
+ *     summary: Conditionally delete a grouped workout session under row lock
+ *     tags: [Fitness & Workouts]
+ *     description: >
+ *       Deletes a grouped workout session only when all supplied preconditions hold
+ *       atomically under a row lock. `expected_revision` checks that the server's
+ *       current revision matches the caller's expected revision (detecting intervening
+ *       edits). `only_if_unfinished: true` checks that `finished_at` is still null
+ *       (detecting a finished workout). Callers that require both protections must
+ *       supply both fields. At least one guard is required. Using a dedicated endpoint
+ *       ensures older servers without guard support reject the request instead of
+ *       performing an unconditional delete.
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: Grouped workout session ID.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               expected_revision:
+ *                 type: integer
+ *                 minimum: 1
+ *                 description: Checks for a revision mismatch against the server's current revision.
+ *               only_if_unfinished:
+ *                 type: boolean
+ *                 description: When true, checks that the workout session does not have a `finished_at` timestamp.
+ *             anyOf:
+ *               - required:
+ *                   - expected_revision
+ *               - required:
+ *                   - only_if_unfinished
+ *                 properties:
+ *                   only_if_unfinished:
+ *                     enum:
+ *                       - true
+ *     responses:
+ *       204:
+ *         description: Grouped workout session deleted successfully.
+ *       400:
+ *         description: Invalid grouped workout ID or missing/invalid guard parameters.
+ *       401:
+ *         description: Unauthorized.
+ *       404:
+ *         description: "Grouped workout session not found (code: SESSION_NOT_FOUND)."
+ *       409:
+ *         description: "Guarded delete refused because a supplied precondition failed (expected_revision mismatch or only_if_unfinished violated)."
+ */
+router.post('/:id/guarded-delete', isAuthenticated, async (req, res, next) => {
+  try {
+    const parsedParams = presetEntryIdParamSchema.safeParse(req.params);
+    if (!parsedParams.success) {
+      return sendValidationError(
+        res,
+        'Invalid grouped workout id.',
+        parsedParams.error
+      );
+    }
+    const parsedBody = guardedDeletePresetEntryBodySchema.safeParse(
+      req.body ?? {}
+    );
+    if (!parsedBody.success) {
+      return sendValidationError(
+        res,
+        'Invalid grouped workout guarded delete payload.',
+        parsedBody.error
+      );
+    }
+    const deleted =
+      await exercisePresetEntryRepository.deleteExercisePresetEntry(
+        parsedParams.data.id,
+        req.userId,
+        {
+          ...(parsedBody.data.expected_revision !== undefined
+            ? { expectedRevision: parsedBody.data.expected_revision }
+            : {}),
+          ...(parsedBody.data.only_if_unfinished === true
+            ? { onlyIfUnfinished: true }
+            : {}),
+        }
+      );
+    if (deleted === 'conflict') {
+      return res.status(409).json({
+        code: 'CONFLICT',
+        message:
+          'This workout session was modified or finished by another device.',
+      });
+    }
+    if (!deleted) {
+      return res.status(404).json({
+        code: 'SESSION_NOT_FOUND',
+        message: 'Exercise preset entry not found or not authorized.',
+      });
+    }
+    res.status(204).send();
+  } catch (error) {
+    log(
+      'error',
+      `Error performing guarded delete on grouped workout session ${req.params.id}:`,
       error
     );
     next(error);

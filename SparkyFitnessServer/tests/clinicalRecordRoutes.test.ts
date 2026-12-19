@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import express, {
   type Request,
   type Response,
@@ -8,7 +8,9 @@ import express, {
 import request from 'supertest';
 import path from 'node:path';
 import fs from 'node:fs';
-import clinicalRecordRoutes from '../routes/v2/clinicalRecordRoutes.js';
+import clinicalRecordRoutes, {
+  clinicalImportRateLimiter,
+} from '../routes/v2/clinicalRecordRoutes.js';
 
 // Mock auth & permissions middlewares
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -45,6 +47,15 @@ vi.mock('../models/labResultRepository.js', () => ({
     report: { id: 'report-abc-123' },
     results: [{ id: 'res-1' }, { id: 'res-2' }],
   }),
+}));
+
+vi.mock('../models/immunizationRepository.js', () => ({
+  listImmunizations: vi.fn().mockResolvedValue([]),
+  importImmunizations: vi.fn().mockResolvedValue(1),
+}));
+
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 
 describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
@@ -270,6 +281,131 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
       marker_key: 'ldl',
       marker_name: null,
       value_numeric: 110,
+    });
+  });
+
+  describe('immunizations', () => {
+    beforeEach(() => clinicalImportRateLimiter.reset());
+
+    const xml = `<?xml version="1.0"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3"><component><structuredBody><component>
+  <section><code code="11369-6"/><title>Immunizations</title>
+    <entry><substanceAdministration moodCode="EVN">
+      <statusCode code="completed"/>
+      <effectiveTime value="20240301"/>
+      <consumable><manufacturedProduct><manufacturedMaterial>
+        <code code="208" codeSystem="2.16.840.1.113883.12.292" displayName="COVID-19"/>
+      </manufacturedMaterial></manufacturedProduct></consumable>
+    </substanceAdministration></entry>
+  </section>
+</component></structuredBody></component></ClinicalDocument>`;
+
+    it('previews the vaccines found in an uploaded document', async () => {
+      const res = await request(app)
+        .post('/api/v2/clinical-records/preview')
+        .attach('file', Buffer.from(xml), 'DOC0001.XML');
+      expect(res.status).toBe(200);
+      expect(res.body.immunizationsCount).toBe(1);
+      expect(res.body.immunizations[0]).toMatchObject({
+        vaccineName: 'COVID-19',
+        vaccineCode: '208',
+        administeredOn: '2024-03-01',
+      });
+    });
+
+    it('keeps a second shot the same day with a different lot, skips an identical repeat', async () => {
+      const repo = await import('../models/immunizationRepository.js');
+      vi.mocked(repo.listImmunizations).mockResolvedValueOnce([
+        {
+          vaccine_name: 'COVID-19',
+          administered_on: '2024-03-01',
+          lot_number: 'A1',
+          dose_number: null,
+        },
+      ] as never);
+      vi.mocked(repo.importImmunizations).mockClear();
+      vi.mocked(repo.importImmunizations).mockResolvedValueOnce(1);
+      const res = await request(app)
+        .post('/api/v2/clinical-records/import')
+        .send({
+          immunizations: [
+            {
+              vaccineName: 'COVID-19',
+              administeredOn: '2024-03-01',
+              lotNumber: 'A1',
+            },
+            {
+              vaccineName: 'COVID-19',
+              administeredOn: '2024-03-01',
+              lotNumber: 'B2',
+            },
+            {
+              vaccineName: 'covid-19',
+              administeredOn: '2024-03-01',
+              lotNumber: 'B2',
+            },
+          ],
+        });
+      expect(res.status).toBe(201);
+      expect(res.body.immunizationsSkipped).toBe(2);
+      expect(
+        vi.mocked(repo.importImmunizations).mock.calls[0]?.[1]
+      ).toMatchObject([{ lot_number: 'B2' }]);
+    });
+
+    it('imports reviewed vaccines, skipping one already recorded that day or dated ahead', async () => {
+      const repo = await import('../models/immunizationRepository.js');
+      vi.mocked(repo.listImmunizations).mockResolvedValueOnce([
+        { vaccine_name: 'covid-19', administered_on: '2024-03-01' },
+      ] as never);
+      vi.mocked(repo.importImmunizations).mockClear();
+      vi.mocked(repo.importImmunizations).mockResolvedValueOnce(1);
+      const res = await request(app)
+        .post('/api/v2/clinical-records/import')
+        .send({
+          immunizations: [
+            { vaccineName: 'COVID-19', administeredOn: '2024-03-01' },
+            {
+              vaccineName: 'Tdap',
+              vaccineCode: '115',
+              administeredOn: '2023-05-04',
+              doseNumber: 1,
+            },
+            { vaccineName: 'Booked', administeredOn: '2999-01-01' },
+          ],
+        });
+      expect(res.status).toBe(201);
+      expect(res.body.immunizationsImported).toBe(1);
+      expect(res.body.immunizationsSkipped).toBe(1);
+      expect(res.body.immunizationsFutureSkipped).toBe(1);
+      expect(vi.mocked(repo.importImmunizations).mock.calls[0]?.[1]).toEqual([
+        {
+          vaccine_name: 'Tdap',
+          vaccine_code: '115',
+          administered_on: '2023-05-04',
+          dose_number: 1,
+          lot_number: null,
+          administered_by: null,
+          site: null,
+        },
+      ]);
+    });
+
+    it('reports a failed vaccine import without losing the rest', async () => {
+      const repo = await import('../models/immunizationRepository.js');
+      vi.mocked(repo.importImmunizations).mockRejectedValueOnce(
+        new Error('boom')
+      );
+      const res = await request(app)
+        .post('/api/v2/clinical-records/import')
+        .send({
+          immunizations: [
+            { vaccineName: 'Tdap', administeredOn: '2023-05-04' },
+          ],
+        });
+      expect(res.status).toBe(201);
+      expect(res.body.immunizationsImported).toBe(0);
+      expect(res.body.errors.join(' ')).toContain('immunizations');
     });
   });
 });

@@ -110,7 +110,10 @@ jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1', activeUserId: 'u1' } }),
 }));
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
-  useWebFeatures: () => ({ hiddenCustomCategories: new Set<string>() }),
+  useWebFeatures: () => ({
+    hiddenCustomCategories: new Set<string>(),
+    isShown: () => true,
+  }),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({

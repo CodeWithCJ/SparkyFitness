@@ -94,6 +94,8 @@ const androidPermissions = [
   'android.permission.health.WRITE_BODY_WATER_MASS',
   // Estimated VO2 max write-back: the run-based estimate, one record per run day.
   'android.permission.health.WRITE_VO2_MAX',
+  // Mindfulness write-back (#3885): meditation/mindfulness sessions.
+  'android.permission.health.WRITE_MINDFULNESS',
   // Exact rest-complete alerts: without this special access (user-granted via
   // "Alarms & reminders" on Android 13+), expo-notifications falls back to
   // inexact alarms that the OS batches ~15s late.
@@ -193,9 +195,9 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
       // readable column on wide windows (src/components/ReadableWidthLayout.tsx).
       supportsTablet: true,
       infoPlist: {
-        // iPhone stays portrait (the `orientation` in app.json). iPad allows
-        // every orientation, which iPadOS also requires for Split View, Slide
-        // Over and Stage Manager windows.
+        // iPhone follows the device (the `orientation` in app.json is
+        // "default"). iPad allows every orientation, which iPadOS also
+        // requires for Split View, Slide Over and Stage Manager windows.
         'UISupportedInterfaceOrientations~ipad': [
           'UIInterfaceOrientationPortrait',
           'UIInterfaceOrientationPortraitUpsideDown',
@@ -248,11 +250,10 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
         // Lets iOS honour the `timeSensitive` rest alert (see
         // `scheduleRestNotification`); without it a Focus mode silences it.
         'com.apple.developer.usernotifications.time-sensitive': true,
-        // Protect files at rest while allowing background tasks (offline outbox
-        // drain, background sync, GPS recording) to access storage once the device
-        // has been unlocked after boot.
-        'com.apple.developer.default-data-protection':
-          'NSFileProtectionCompleteUntilFirstUserAuthentication',
+        // `com.apple.developer.default-data-protection` is intentionally not
+        // set: `NSFileProtectionCompleteUntilFirstUserAuthentication` is already
+        // the iOS default for app data, and the entitlement needs the Data
+        // Protection capability on the App ID, which the dev profile lacks.
       },
       icon: './assets/icons/appicon.icon',
     },
@@ -283,6 +284,7 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
           }),
       adaptiveIcon: {
         foregroundImage: './assets/icons/adaptiveicon.png',
+        monochromeImage: './assets/icons/monochromeicon.png',
         backgroundColor: '#FFFFFF',
       },
     },
@@ -355,7 +357,6 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
       './plugins/withExactAlarmModule',
       './plugins/withBackgroundWater',
       './plugins/withQuickActionLaunchGuard',
-      './plugins/withTabletRotation',
       './plugins/withWorkoutNotification',
       './plugins/withWearOs',
       './plugins/withEnrichedMarkdownNoMath',

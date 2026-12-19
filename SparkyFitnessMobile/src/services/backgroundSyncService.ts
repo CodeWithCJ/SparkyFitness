@@ -1,7 +1,10 @@
 import * as TaskManager from 'expo-task-manager';
 import { notifyNewCoachMessages } from './coachNotificationService';
 import * as BackgroundTask from 'expo-background-task';
-import type { FeatureChoicesResponse } from '@workspace/shared';
+import type {
+  ChoiceFeatureKey,
+  FeatureChoicesResponse,
+} from '@workspace/shared';
 import { registerAllOutboxHandlers } from '../offline/handlers';
 import { drainOutbox } from '../offline/syncEngine';
 import { accountGeneration as currentAccountGeneration } from '../offline/accountGeneration';
@@ -38,6 +41,7 @@ import {
   getActiveServerConfigId,
 } from './storage';
 import { queryClient } from '../hooks/queryClient';
+import { noteFastingSeenOffInBackground } from '../hooks/fastingReadGate';
 import { featureChoicesQueryKey } from '../hooks/queryKeys';
 import { refreshHealthSyncCache } from '../hooks/refreshHealthSyncCache';
 import { isBackfillRunning, markSyncInFlight } from './autoSyncCoordinator';
@@ -49,6 +53,14 @@ import {
 } from './medicationReminderService';
 import { retryPendingMedicationActions } from './medicationNotificationHandler';
 import { reconcileOralCareReminders } from './oralCareReminderService';
+import {
+  hasScheduledSymptomNudges,
+  stopSymptomNudges,
+} from './symptomReminderService';
+import {
+  hasStoredFastGoalNotification,
+  stopFastGoalNotifications,
+} from '../hooks/useFasting';
 import { ensureI18nInitialized } from '../localization/i18n';
 import { featureOnState, type FeatureOnState } from '../utils/featureOnState';
 import { getTodayDate } from '../utils/dateUtils';
@@ -451,7 +463,7 @@ const runBackgroundSync = async (
  * empty query cache, so its own read stands.
  */
 const featureStateChangedSince = (
-  feature: 'medications' | 'oralCare',
+  feature: ChoiceFeatureKey,
   readStartedAt: number,
   featureState: FeatureOnState
 ): boolean => {
@@ -491,8 +503,9 @@ const readFeatureChoices = async (): Promise<FeatureChoicesRead> => {
 
 /**
  * Reconciles the reminders that follow a feature switch (#3487): medication
- * and brushing reminders. The choices are read once, and only when either
- * kind of reminder is wanted; each pass runs even when the other fails.
+ * and brushing reminders, and the fasting goal alerts and symptom episode
+ * nudges (only stopped here). The choices are read once, and only when one of
+ * them is wanted; each pass runs even when another fails.
  */
 const reconcileRemindersInBackground = async (): Promise<void> => {
   const prefs = useAppPreferencesStore.getState();
@@ -502,6 +515,16 @@ const reconcileRemindersInBackground = async (): Promise<void> => {
   // changed; nothing here schedules them.
   const brushingWanted =
     prefs.oralCareRemindersEnabled && prefs.notificationsEnabled;
+  // Only the app schedules the fasting goal alerts, from the fast it reads; a
+  // run can only stop them, so it looks only while one is on record.
+  const fastingAlertStored =
+    prefs.fastingGoalNotificationsEnabled &&
+    prefs.notificationsEnabled &&
+    (await hasStoredFastGoalNotification());
+  // Only the app brings symptom nudges back (it reads the ongoing episodes);
+  // a run can only stop them, so it looks only while one is scheduled.
+  // Scheduling one never checked a preference, so neither does this.
+  const symptomNudgeScheduled = await hasScheduledSymptomNudges();
 
   const logFailure = async (kind: string, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
@@ -520,7 +543,13 @@ const reconcileRemindersInBackground = async (): Promise<void> => {
       await logFailure('Medication', error);
     }
   }
-  if (!medicationsWanted && !brushingWanted) return;
+  if (
+    !medicationsWanted &&
+    !brushingWanted &&
+    !fastingAlertStored &&
+    !symptomNudgeScheduled
+  )
+    return;
   // A run with the app closed has not set up i18n, so the reminders below
   // (and their Android channel names) would be written in English, or with
   // empty texts.
@@ -559,6 +588,20 @@ const reconcileRemindersInBackground = async (): Promise<void> => {
       await reconcileBrushingRemindersInBackground(read, accountGeneration);
     } catch (error) {
       await logFailure('Brushing', error);
+    }
+  }
+  if (fastingAlertStored) {
+    try {
+      await stopFastingGoalAlertsInBackground(read, accountGeneration);
+    } catch (error) {
+      await logFailure('Fasting goal', error);
+    }
+  }
+  if (symptomNudgeScheduled) {
+    try {
+      await stopSymptomNudgesInBackground(read, accountGeneration);
+    } catch (error) {
+      await logFailure('Symptom nudge', error);
     }
   }
 };
@@ -675,6 +718,87 @@ const reconcileBrushingRemindersInBackground = async (
     dismissDelivered: featureState === 'off',
     skipWhenCurrent: true,
   });
+};
+
+/**
+ * The fasting goal alerts follow Fasting in Settings → Features (#3487), so
+ * turning it off on another phone stops them without opening the app: they
+ * are cancelled and those shown are cleared. A run never schedules them, so
+ * on, a state not known, a state the app has read differently since and an
+ * account change during the run all leave them to the app.
+ */
+const stopFastingGoalAlertsInBackground = async (
+  read: FeatureChoicesRead,
+  accountGeneration: number
+): Promise<void> => {
+  const featureState = featureOnState('fasting', read.response);
+  if (featureState === 'unknown') {
+    await addLog(
+      `[Background Sync] Fasting goal alerts left as they are: feature choices could not be read (${read.failure})`,
+      'WARNING'
+    );
+    return;
+  }
+  if (featureState === 'on') return;
+  if (featureStateChangedSince('fasting', read.startedAt, featureState)) {
+    await addLog(
+      '[Background Sync] Fasting goal alerts left to the app: it read the feature choices again meanwhile',
+      'DEBUG'
+    );
+    return;
+  }
+  // The choices were read for the account signed in when the run started.
+  if (currentAccountGeneration() !== accountGeneration) {
+    await addLog(
+      '[Background Sync] Fasting goal alerts left to the app: the account changed during the run',
+      'DEBUG'
+    );
+    return;
+  }
+  // The app, if it runs in this JS runtime, may still have fasting as on in
+  // its cache: it schedules nothing until it has read fasting on again and
+  // then the fast.
+  noteFastingSeenOffInBackground();
+  await stopFastGoalNotifications();
+};
+
+/**
+ * The ongoing symptom episode nudges follow Symptoms in Settings → Features
+ * (#3487), so turning it off on another phone stops them without opening the
+ * app: they are kept on the phone, cancelled, and those shown are cleared. A
+ * run never brings them back (that needs the ongoing episodes, which the app
+ * reads), so on, a state not known, a state the app has read differently
+ * since and an account change during the run all leave them to the app.
+ */
+const stopSymptomNudgesInBackground = async (
+  read: FeatureChoicesRead,
+  accountGeneration: number
+): Promise<void> => {
+  const featureState = featureOnState('symptoms', read.response);
+  if (featureState === 'unknown') {
+    await addLog(
+      `[Background Sync] Symptom nudges left as they are: feature choices could not be read (${read.failure})`,
+      'WARNING'
+    );
+    return;
+  }
+  if (featureState === 'on') return;
+  if (featureStateChangedSince('symptoms', read.startedAt, featureState)) {
+    await addLog(
+      '[Background Sync] Symptom nudges left to the app: it read the feature choices again meanwhile',
+      'DEBUG'
+    );
+    return;
+  }
+  // The choices were read for the account signed in when the run started.
+  if (currentAccountGeneration() !== accountGeneration) {
+    await addLog(
+      '[Background Sync] Symptom nudges left to the app: the account changed during the run',
+      'DEBUG'
+    );
+    return;
+  }
+  await stopSymptomNudges();
 };
 
 TaskManager.defineTask(BACKGROUND_TASK_NAME, async () => {

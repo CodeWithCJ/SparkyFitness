@@ -36,7 +36,20 @@ export const readinessVitalSchema = z.object({
   current: z.number(),
   baseline: z.number(),
   nights: z.number().int().min(0).optional(),
+  /** The person's usual range; absent from older servers. */
+  usualLow: z.number().optional(),
+  usualHigh: z.number().optional(),
+  aboveUsual: z.boolean().optional(),
+  belowUsual: z.boolean().optional(),
+  /** `current` is the 7-night average; last night alone and the nights it used. */
+  lastNight: z.number().optional(),
+  recentNights: z.number().int().min(0).optional(),
 });
+
+export const readinessWarningVitalSchema = z.enum([
+  'respiration',
+  'skinTemperature',
+]);
 
 export const readinessSchema = z.object({
   score: z.number().min(0).max(100).nullable(),
@@ -47,8 +60,16 @@ export const readinessSchema = z.object({
     .object({
       restingHeartRate: readinessVitalSchema.optional(),
       hrv: readinessVitalSchema.optional(),
+      respiration: readinessVitalSchema.optional(),
+      skinTemperature: readinessVitalSchema.optional(),
     })
     .optional(),
+  /** Watch factors still learning the usual range; absent from older servers. */
+  learning: z.array(z.enum(['restingHeartRate', 'hrv'])).optional(),
+  /** Measurements well above the usual that capped the score. */
+  warnings: z.array(readinessWarningVitalSchema).optional(),
+  /** HRV above, resting heart rate below the usual and training heavy at once. */
+  overreachingPattern: z.boolean().optional(),
   weakest: readinessFactorSchema.nullable(),
 });
 

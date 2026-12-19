@@ -539,7 +539,7 @@ export const mapHealthConnectSleepStage = (
     case 1:
       return 'awake';
     case 2:
-      return 'light'; // SLEEPING (generic) → light
+      return 'asleep'; // SLEEPING: asleep, stage unspecified (#4126)
     case 3:
       return 'awake'; // OUT_OF_BED → awake
     case 4:
@@ -765,6 +765,7 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     let lightSeconds = 0;
     let remSeconds = 0;
     let awakeSeconds = 0;
+    let unstagedSeconds = 0;
     let hasRecognizedStages = false;
     const stageEvents: AggregatedSleepSession['stage_events'] = [];
 
@@ -801,12 +802,15 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
           case 'awake':
             awakeSeconds += stageDuration;
             break;
+          case 'asleep':
+            unstagedSeconds += stageDuration;
+            break;
         }
       }
     }
 
     const timeAsleep = hasRecognizedStages
-      ? deepSeconds + lightSeconds + remSeconds
+      ? deepSeconds + lightSeconds + remSeconds + unstagedSeconds
       : durationInSeconds;
 
     const sleepSession: AggregatedSleepSession = {
@@ -821,9 +825,9 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
       stage_events: stageEvents,
       sleep_score: 0,
       deep_sleep_seconds: deepSeconds,
-      light_sleep_seconds: hasRecognizedStages
-        ? lightSeconds
-        : durationInSeconds,
+      // A session without stages says nothing about light sleep (#4126); the
+      // server stores it as one unstaged "asleep" stage.
+      light_sleep_seconds: lightSeconds,
       rem_sleep_seconds: remSeconds,
       awake_sleep_seconds: awakeSeconds,
       ...extractTimezoneMetadata(rec, true),

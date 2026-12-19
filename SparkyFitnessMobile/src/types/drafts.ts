@@ -14,8 +14,21 @@ export interface WorkoutDraftSet {
   notes?: string | null;
   rpe?: number | null;
   rir?: number | null;
+  side?: 'left' | 'right' | null;
   completedAt?: string | null;
   isPr?: boolean;
+  /**
+   * What the weight and distance text read before this exercise's unit was
+   * switched (#4049), so switching back with the values untouched restores
+   * the exact original text instead of a rounded round trip. Any edit of
+   * weight or distance clears it.
+   */
+  unitOrigin?: {
+    weightUnit: 'kg' | 'lbs';
+    weight: string;
+    distanceUnit: 'km' | 'miles';
+    distance: string;
+  };
 }
 
 export interface WorkoutSetMetaPatch {
@@ -37,9 +50,23 @@ export interface WorkoutDraftExercise {
   /** Absent/null on pre-modality servers; resolve via `resolveSnapshotModality`. */
   exerciseCategory?: string | null;
   exerciseModality?: ExerciseModality | null;
+  /**
+   * Volume counting of an exercise added or swapped in while editing, which has
+   * no snapshot yet; a saved entry's own snapshot convention wins.
+   */
+  loadConvention?: string | null;
+  /** Bodyweight percentage of an exercise added or swapped in while editing (1–200). */
+  bodyweightPercentage?: number | null;
   /** The library exercise's equipment, for dumbbell warm-up rounding. */
   exerciseEquipment?: string[] | null;
   images: string[];
+  /**
+   * The unit this exercise's weight and distance text is in, when the lifter
+   * switched it (#4049). Absent follows the preference; older drafts restore
+   * unchanged.
+   */
+  weightUnit?: 'kg' | 'lbs';
+  distanceUnit?: 'km' | 'miles';
   sets: WorkoutDraftSet[];
   /** Round-tripped from the session on edit; the form has no duration UI. */
   durationMinutes?: number | null;
@@ -70,6 +97,10 @@ export interface WorkoutDraftExercise {
   deloadPercent?: number | null;
   amrapBonusReps?: number | null;
   amrapBonusMultiplier?: number | null;
+  /** Gym machine (#3990), preset forms only. Null = none. */
+  machineId?: string | null;
+  /** The linked machine for display; follows machineId. */
+  machine?: import('@workspace/shared').PresetExerciseMachine | null;
 }
 
 export interface WorkoutDraft {
@@ -102,6 +133,8 @@ export interface ActivityDraft {
   /** Calories the daily total counts instead of `calories`; blank counts them. */
   caloriesApplied?: string;
   distance: string;
+  /** The unit `distance` is typed in when switched on the form (#4049). */
+  distanceUnit?: 'km' | 'miles';
   avgHeartRate: string;
   notes: string;
 }

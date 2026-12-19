@@ -288,7 +288,7 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
     });
   };
   const handleDone = () => {
-    navigation.navigate('Tabs', { screen: 'Diary' });
+    navigation.popTo('Tabs', { screen: 'Diary' });
   };
 
   const allSetsLogged = summary.completedSetCount === summary.totalSetCount;

@@ -608,6 +608,12 @@ export function useDeactivateOnKeyboardDismiss(
  */
 export type SetInputField = 'weight' | 'reps' | 'duration' | 'distance' | 'rpe';
 
+/** What an editor taking the keyboard can tell the screen about itself. */
+export interface ActivateSetOptions {
+  /** The inputs it shows, in order; the keyboard bar's Next walks these. */
+  fields?: readonly SetInputField[];
+}
+
 /**
  * Imperative surface a set row registers with its owning screen so the shared
  * keyboard accessory bar (a screen-level KeyboardStickyView, not a per-input

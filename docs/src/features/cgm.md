@@ -1,48 +1,62 @@
 # Glucose readings from Apple Health and Health Connect
 
-SparkyFitness can preserve timestamped blood glucose readings shared with Apple Health by Dexcom or another glucose app. Daily glucose minimum, maximum and average measurements continue to sync as before.
+![The Check-In page](/screenshots/check-in/measurements.png)
 
-## Setup
+Keep the timestamped glucose readings a CGM app shares with Apple Health or Health Connect, and draw the day as a curve.
 
-1. In the Dexcom app, enable sharing glucose readings with Apple Health. Confirm readings appear in Apple's Health app under Blood Glucose.
-2. In SparkyFitness on iOS, enable **Blood Glucose** in Health Data Sync and grant read access when prompted. If needed, change access in Apple's Health settings.
-3. Sync from the iOS app. The readings are sent to your configured SparkyFitness server.
-4. Open **Reports → Measurements** on the web or in the Android/iOS app and choose a date range and day. Set **Glucose Unit** to **mmol/L** or **mg/dL** in web **Settings → Preferences**, or mobile **Settings → App Settings → Glucose unit**. Both Blood glucose charts use this saved account preference. Gaps longer than 15 minutes break the line rather than implying continuous coverage.
+After a sync the **Reports → Measurements** chart shows the day as a line of readings, with the minimum, maximum and average at the top and a gap wherever readings are missing.
 
-The first sync imports up to 30 days within the selected sync range. Subsequent runs revisit the last two days within the selected sync range for late-arriving readings. Choose a range covering previous days to capture readings shared after midnight. Earlier daily summaries cannot reconstruct a CGM curve; timestamped readings must still be available in Apple Health to import them.
+Daily minimum, maximum and average glucose sync as before. This page is about the readings behind the curve.
 
-This is a historical view. Dexcom controls when readings are shared with Apple Health; delays in Dexcom sharing, phone sync or SparkyFitness background execution also delay this chart. Use the Dexcom app for live readings and alarms.
+## Set it up
 
-## Android Health Connect
+1. In the CGM app, turn on sharing with Apple Health (or Health Connect), and check that readings appear in Apple's Health app.
+2. In SparkyFitness on the phone, turn on **Blood Glucose** in Health Data Sync and allow read access.
+3. Sync from the app. The readings go to your server.
+4. Open **Reports → Measurements**, pick a date range and a day, and set the unit to **mmol/L** or **mg/dL** in **Settings → Preferences** (app: **App Settings → Glucose unit**).
 
-On Android, CGM apps that write Blood Glucose to Health Connect can supply the same timestamped timeline. Grant SparkyFitness Blood Glucose read access in Health Connect and enable **Blood Glucose** in Health Data Sync. The sync retains every reading in mmol/L and its source package when available, using the same bounded, account-scoped retry pipeline as iOS. Empty reads do not erase observations or certify missing history as imported. No new permission is required beyond the existing glucose toggle.
+The first sync brings in up to 30 days of the range you chose. Later syncs go back two days to catch late readings, so a range that covers yesterday brings in what arrived after midnight. A gap longer than 15 minutes breaks the line rather than drawing a straight join.
+
+## Android
+
+An Android CGM app that writes Blood Glucose to Health Connect gives the same timeline: grant Blood Glucose read access in Health Connect, then turn on **Blood Glucose** in Health Data Sync. Readings are kept in mmol/L with their source app, through the same retrying upload as iOS. An empty read never erases what is already stored, and no new permission is needed beyond the existing glucose toggle.
 
 ## Storage and sharing
 
-Readings are stored in the existing `health_metric_samples` table as `blood_glucose`, in mmol/L, with original timestamps and the source app's bundle identifier when available. The upload source is `SparkyFitness Mobile`. Windowed re-syncs replace that source's readings in the same window without duplicating them or replacing other providers' data. Empty reads on iOS leave stored readings intact because HealthKit can hide denied access as an empty result.
+Readings are stored as blood glucose samples in mmol/L, with their own times and the source app. A second sync replaces that source's readings in the same window without doubling them or touching another provider. Glucose follows check-in sharing: **Manage Check-in** reads and writes it, and **View Reports** reads it. No CGM account or direct API connection is needed.
 
-Glucose inherits the table's existing check-in/report sharing permissions. Delegates with **Manage Check-in** can manage it; delegates with **Manage Check-in** or **View Reports** can read it. No Dexcom credentials or direct Dexcom API connection are required.
+## Server and app order
 
-## Deployment
+Update the server before the app. Server startup applies `20261106000000_add_blood_glucose_samples.sql`, which widens the glucose metric without creating a table or changing a policy. An older app keeps syncing daily summaries, and a newer app on an older server has its glucose upload refused and retried on a later sync.
 
-Update the server before the mobile app. Server startup applies `20261106000000_add_blood_glucose_samples.sql`, which widens the existing metric constraint without creating tables or changing RLS policies. Old mobile clients continue syncing daily summaries. If a newer mobile app is used with an older server, the passive glucose upload is refused and retried on a later sync; daily summaries continue working.
+## Custom CGM categories
 
-## Mobile custom CGM imports
+The app's **Measurement timeline** also offers every numeric custom category. Choose a CGM category with frequency **All** to see readings posted through an API or an integration, with the writer kept apart. The chart is read-only and its readings never enter the manual diary editor.
 
-The mobile **Measurement timeline** also offers every numeric custom category. Choose a CGM category with frequency **All** to see readings posted through an API or integration, including non-manual sources. Source selection keeps different writers apart. The chart is read-only and does not expose synced readings through the manual diary editor. Readings must have stored measurement timestamps; the chart never substitutes upload timestamps for missing event times.
+## Events in view
 
-## Food, exercise and other context
+A compact strip lists the timed events in the visible window, with category icons, food carbs and workout start and end times. The strip follows zoom and pan, so a context band stays beside the part of the curve it belongs to. Daily totals and entries without a time stay in the event list. Web and app read nearby samples in your account's time zone, so a time zone change does not hide readings near midnight.
 
-Both platforms provide independent display toggles for food, exercise, sleep, medications, stress, caffeine, alcohol and hydration. Food rows include names and carbohydrate amounts; nutrient snapshots are scaled to the quantity consumed. Exercise spans start at the recorded workout time and end after its logged duration, including workouts crossing midnight. Sleep uses its recorded bedtime and wake time. Taken medication doses use the actual logged time, not a scheduled dose time; skipped and snoozed doses are not plotted as taken. Medications has its own switch on the website and in the app (**Settings → Features**); where it is turned off, the chart leaves out the medications toggle and the doses.
+## What it is
 
-Caffeine and alcohol come from logged food nutrient values. Individual hydration records use their explicit `logged_at` time; the day's hydration total remains a day total. Stress uses available wearable samples, daily averages and stress custom entries. Daily totals, averages and other entries without a precise time remain in the context list and receive no invented position on the curve. Missing or inaccessible context is identified without blocking the glucose view. Each existing API continues to enforce its own permissions, including medication permissions.
+A historical view. The CGM app decides when it shares a reading, and your phone decides when it syncs, so the chart can trail the live number. Use the CGM app for live readings and alarms.
 
-These overlays help compare recorded events with glucose changes; they do not determine causes or predict insulin or treatment needs. Factors that were not recorded cannot be reconstructed.
+Daily summaries on their own cannot rebuild a curve; the timestamped readings must still be in Apple Health. An empty iOS read is not proof that the history came in, because Apple Health can answer with an empty result when read access is denied. A later sync tries that window again once you allow access.
 
-## Zoom and compact controls
+## The toggles
 
-On mobile, the chart opens with category/source settings, context-layer controls and event details collapsed. Pinch to zoom in time and drag horizontally to pan; **Reset zoom** returns to the full day. **Inspect readings** switches from navigation gestures to long-press value inspection. Changing the day, category, source or unit resets the transform. Web provides **Zoom in**, **Zoom out**, **Earlier**, **Later** and **Reset zoom** controls, with a minimum 30-minute window. Context spans stay aligned with the visible time window. Native gestures require device verification before release.
+Food, exercise, sleep, medications, stress, caffeine, alcohol and hydration each have a display switch. Food rows show the name and the carbs eaten; a workout spans its real start and end, across midnight if needed; a fast-acting dose sits at the time it was logged, and a skipped dose is not drawn. Where Medications is off in **Settings → Features**, its switch and doses leave.
 
-Timed context also appears in a compact **Events in view** strip with category icons, food carbohydrate amounts, and exercise start/end times. This strip follows zoom and pan; daily totals and entries without timestamps remain in event details. Mobile uses the app’s existing platform icons and themed data colors.
+Nothing is drawn at a made-up time: a daily total stays in the list of events. These layers help you compare what happened with the curve. They do not show a cause.
 
-An empty iOS glucose window is not certified as imported, because Apple Health can return an empty result when read access is denied. A later sync retries that bounded history after access is granted. Web and mobile read neighboring sample buckets and select observations by the current account timezone, so a timezone change does not hide readings near midnight.
+## Moving around
+
+On the phone, pinch to zoom and drag to pan; **Reset zoom** returns to the whole day, and **Inspect readings** changes a long press into a value check. The phone gestures need a check on a real device before you rely on them in a release. On the web there are **Zoom in**, **Zoom out**, **Earlier**, **Later** and **Reset zoom**, down to a 30-minute window. Changing the day, category, source or unit resets the view.
+
+Readings sit in the shared health-metric table with their own source, so a second sync replaces that source's window without touching another provider's data or doubling a reading.
+
+## If it does not work
+
+The chart stays empty. Check that **Blood Glucose** is on in **Health Data Sync**, and that the CGM app shares readings with Apple Health or Health Connect. That is the one thing to check.
+
+Next step: [Reports](/features/reports) to carry on from here.

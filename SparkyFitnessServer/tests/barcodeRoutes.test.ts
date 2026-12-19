@@ -31,6 +31,23 @@ app.use(errors);
 const providerId = '11111111-1111-4111-8111-111111111111';
 beforeEach(() => vi.resetAllMocks());
 describe('barcode source routes', () => {
+  it('accepts a store label code and looks it up uppercased', async () => {
+    vi.mocked(service.getBarcodeAlternatives).mockResolvedValue({
+      results: [],
+    });
+    const res = await request(app).get('/barcode/x00157jh7r/alternatives');
+    expect(res.status).toBe(200);
+    expect(service.getBarcodeAlternatives).toHaveBeenCalledWith(
+      'X00157JH7R',
+      'target',
+      'actor'
+    );
+  });
+  it('rejects a code that is neither a GTIN nor a store label', async () => {
+    const res = await request(app).get('/barcode/ab/alternatives');
+    expect(res.status).toBe(400);
+    expect(service.getBarcodeAlternatives).not.toHaveBeenCalled();
+  });
   it('enriches alternative source imports with the same personal nutrient aliases as initial results', async () => {
     vi.mocked(customNutrientService.getCustomNutrients).mockResolvedValue([
       { name: 'My magnesium', aliases: ['Magnesium'], unit: 'mg' },
@@ -72,7 +89,7 @@ describe('barcode source routes', () => {
     );
   });
   it('checks barcode shape before collecting alternatives', async () => {
-    await request(app).get('/barcode/not-a-code/alternatives').expect(400);
+    await request(app).get('/barcode/not%20a%20code/alternatives').expect(400);
     expect(service.getBarcodeAlternatives).not.toHaveBeenCalled();
   });
   it('keeps active profile food visibility separate from actor credentials', async () => {

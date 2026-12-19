@@ -67,6 +67,9 @@ export function FoodImagePicker({
   }, [previews]);
 
   const remainingSlots = Math.max(0, maxImages - items.length);
+  // With room for one image there is nothing to reorder, so the drag handle,
+  // the arrows, the "Main" label and the limit message are left out.
+  const single = maxImages === 1;
 
   const handleFileChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -122,7 +125,7 @@ export function FoodImagePicker({
         disabled={remainingSlots === 0}
         onChange={handleFileChange}
       />
-      {remainingSlots === 0 && (
+      {remainingSlots === 0 && !single && (
         <p className="text-xs text-muted-foreground">
           {t('food.imagesLimitReached', {
             defaultValue: 'Maximum of {{count}} images reached.',
@@ -142,7 +145,7 @@ export function FoodImagePicker({
               return (
                 <div
                   key={preview.key}
-                  draggable
+                  draggable={!single}
                   onDragStart={() => setDragIndex(index)}
                   onDragEnd={() => {
                     setDragIndex(null);
@@ -157,7 +160,9 @@ export function FoodImagePicker({
                     e.preventDefault();
                     handleDrop(index);
                   }}
-                  className={`relative w-24 h-24 cursor-grab active:cursor-grabbing rounded ring-offset-2 ${
+                  className={`relative w-24 h-24 rounded ring-offset-2 ${
+                    single ? '' : 'cursor-grab active:cursor-grabbing'
+                  } ${
                     overIndex === index && dragIndex !== index
                       ? 'ring-2 ring-blue-500'
                       : ''
@@ -165,22 +170,28 @@ export function FoodImagePicker({
                 >
                   <img
                     src={preview.src}
-                    alt={t('food.imagePreviewAlt', {
-                      defaultValue: 'Food image {{number}}',
-                      number: index + 1,
-                    })}
+                    alt={
+                      single && labelText
+                        ? labelText
+                        : t('food.imagePreviewAlt', {
+                            defaultValue: 'Food image {{number}}',
+                            number: index + 1,
+                          })
+                    }
                     className="w-full h-full object-cover rounded pointer-events-none"
                   />
 
-                  {index === 0 && (
+                  {index === 0 && !single && (
                     <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] text-center rounded-b">
                       {t('food.mainImage', 'Main')}
                     </span>
                   )}
 
-                  <span className="absolute top-1 left-1 rounded bg-black/50 p-0.5 text-white">
-                    <GripVertical className="h-3 w-3" />
-                  </span>
+                  {!single && (
+                    <span className="absolute top-1 left-1 rounded bg-black/50 p-0.5 text-white">
+                      <GripVertical className="h-3 w-3" />
+                    </span>
+                  )}
 
                   <Button
                     type="button"
@@ -194,37 +205,47 @@ export function FoodImagePicker({
                   </Button>
 
                   {/* Keyboard-accessible reordering. */}
-                  <div className="absolute bottom-0 left-0 flex">
-                    <button
-                      type="button"
-                      disabled={index === 0}
-                      onClick={() => move(index, -1)}
-                      aria-label={t('food.moveImageEarlier', 'Move image left')}
-                      className="px-1 text-white bg-black/50 rounded-tr disabled:opacity-30"
-                    >
-                      ‹
-                    </button>
-                    <button
-                      type="button"
-                      disabled={index === items.length - 1}
-                      onClick={() => move(index, 1)}
-                      aria-label={t('food.moveImageLater', 'Move image right')}
-                      className="px-1 text-white bg-black/50 rounded-tr disabled:opacity-30"
-                    >
-                      ›
-                    </button>
-                  </div>
+                  {!single && (
+                    <div className="absolute bottom-0 left-0 flex">
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                        aria-label={t(
+                          'food.moveImageEarlier',
+                          'Move image left'
+                        )}
+                        className="px-1 text-white bg-black/50 rounded-tr disabled:opacity-30"
+                      >
+                        ‹
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === items.length - 1}
+                        onClick={() => move(index, 1)}
+                        aria-label={t(
+                          'food.moveImageLater',
+                          'Move image right'
+                        )}
+                        className="px-1 text-white bg-black/50 rounded-tr disabled:opacity-30"
+                      >
+                        ›
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {helpText ??
-              t(
-                'food.imagesReorderHint',
-                'Drag to reorder. The first image is used as the thumbnail.'
-              )}
-          </p>
+          {(!single || helpText) && (
+            <p className="text-xs text-muted-foreground">
+              {helpText ??
+                t(
+                  'food.imagesReorderHint',
+                  'Drag to reorder. The first image is used as the thumbnail.'
+                )}
+            </p>
+          )}
         </>
       )}
     </div>

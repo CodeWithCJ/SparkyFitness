@@ -16,6 +16,10 @@ import {
   clampStoredMoodValue,
   instantToDay,
   clientRequestIdSchema,
+  fastingOutcomeFieldsSchema,
+  manualFastRequestSchema,
+  normalizeFastingOutcomeFields,
+  type FastingOutcomeFields,
 } from '@workspace/shared';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
@@ -42,6 +46,29 @@ async function saveFastingMoodCheckin(
     entryDate: instantToDay(endTime, tz),
   });
 }
+const OUTCOME_KEYS = [
+  'outcome',
+  'end_reason',
+  'secondary_reasons',
+  'difficulty',
+  'notes',
+] as const;
+
+// Reads the optional "how did it end" fields out of a request body. Returns
+// undefined when none were sent, so existing clients behave exactly as before.
+function parseOutcomeFields(
+  body: Record<string, unknown>
+): { ok: true; fields: FastingOutcomeFields | undefined } | { ok: false } {
+  const picked: Record<string, unknown> = {};
+  for (const key of OUTCOME_KEYS) {
+    if (body[key] !== undefined) picked[key] = body[key];
+  }
+  if (Object.keys(picked).length === 0) return { ok: true, fields: undefined };
+  const parsed = fastingOutcomeFieldsSchema.safeParse(picked);
+  if (!parsed.success) return { ok: false };
+  return { ok: true, fields: normalizeFastingOutcomeFields(parsed.data) };
+}
+
 /**
  * @swagger
  * tags:
@@ -264,6 +291,31 @@ router.post('/start', async (req, res) => {
  *                 type: string
  *                 format: date-time
  *                 description: The end time of the fast.
+ *               outcome:
+ *                 type: string
+ *                 nullable: true
+ *                 enum: [completed, ended_early, extended, interrupted, manual, null]
+ *                 description: How the fast ended. Optional; omitted keeps the stored value, null clears it.
+ *               end_reason:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Main reason the fast ended. Optional; omitted keeps the stored value, null clears it.
+ *               secondary_reasons:
+ *                 type: array
+ *                 nullable: true
+ *                 items:
+ *                   type: string
+ *                 description: Other reasons. Optional; omitted keeps the stored value, null clears it.
+ *               difficulty:
+ *                 type: integer
+ *                 nullable: true
+ *                 minimum: 0
+ *                 maximum: 10
+ *                 description: How hard the fast was, 0 to 10. Optional; omitted keeps the stored value, null clears it.
+ *               notes:
+ *                 type: string
+ *                 nullable: true
+ *                 description: A note about the fast. Optional; omitted keeps the stored value, null clears it.
  *               mood:
  *                 type: object
  *                 properties:
@@ -285,6 +337,15 @@ router.post('/start', async (req, res) => {
  *         description: Unauthorized.
  *       404:
  *         description: Fast not found.
+ *       409:
+ *         description: Conflict (overlapping fast, cancelled fast, or mismatched completed fast).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
  *       500:
  *         description: Internal server error.
  */
@@ -296,6 +357,11 @@ router.post('/end', async (req, res) => {
   if (!id || !end_time) {
     return res.status(400).json({ error: 'Fast ID and end time are required' });
   }
+  const outcomeParse = parseOutcomeFields(req.body);
+  if (!outcomeParse.ok) {
+    return res.status(400).json({ error: 'Invalid fasting outcome fields' });
+  }
+  const outcomeFields = outcomeParse.fields;
   // The mood lands in the same 10-100 column `POST /api/mood` writes, so it is
   // brought into range the same way, and an unparseable value is rejected here,
   // before either branch writes anything, rather than reaching the column. A
@@ -351,46 +417,157 @@ router.post('/end', async (req, res) => {
       const targetEnd = target_end_time || activeAuto?.target_end_time || null;
       const fastingType = fasting_type || activeAuto?.fasting_type || '16:8';
 
-      const completed = await fastingRepository.createCompletedFast(
-        userId,
-        startUsed,
-        end_time,
-        targetEnd,
-        durationMinutes,
-        fastingType
-      );
-      // A retried end finds the fast already recorded (null); the mood write
-      // is keyed on the end time, so it is still made once and only once.
+      const runLocked = fastingRepository.withUserLock
+        ? <T>(
+            fn: (
+              dbClient?: Parameters<
+                typeof fastingRepository.hasOverlappingFast
+              >[3]
+            ) => Promise<T>
+          ) => fastingRepository.withUserLock(userId, fn)
+        : <T>(
+            fn: (
+              dbClient?: Parameters<
+                typeof fastingRepository.hasOverlappingFast
+              >[3]
+            ) => Promise<T>
+          ) => fn(undefined);
+
+      const outcomeResult = await runLocked(async (dbClient) => {
+        // A fast starting nearby is this one (handled below). With none, one
+        // that covers part of the period, added by hand say, must not be
+        // doubled.
+        const nearby = await fastingRepository.findFastNearStartTime(
+          userId,
+          new Date(startUsed),
+          60,
+          ...(dbClient ? ([dbClient] as const) : [])
+        );
+        if (
+          !nearby &&
+          (await fastingRepository.hasOverlappingFast(
+            userId,
+            startUsed,
+            end_time,
+            ...(dbClient ? ([dbClient] as const) : [])
+          ))
+        ) {
+          return {
+            status: 409 as const,
+            error: 'Another fast already covers part of this time.',
+          };
+        }
+
+        const completed = dbClient
+          ? await fastingRepository.createCompletedFast(
+              userId,
+              startUsed,
+              end_time,
+              targetEnd,
+              durationMinutes,
+              fastingType,
+              dbClient,
+              ...(outcomeFields ? ([outcomeFields] as const) : [])
+            )
+          : outcomeFields
+            ? await fastingRepository.createCompletedFast(
+                userId,
+                startUsed,
+                end_time,
+                targetEnd,
+                durationMinutes,
+                fastingType,
+                undefined,
+                outcomeFields
+              )
+            : await fastingRepository.createCompletedFast(
+                userId,
+                startUsed,
+                end_time,
+                targetEnd,
+                durationMinutes,
+                fastingType
+              );
+        // Nothing was inserted: re-read the fast that stood in the way so we
+        // observe its current status (e.g. if auto-sync just completed it).
+        const existing = completed
+          ? null
+          : await fastingRepository.findFastNearStartTime(
+              userId,
+              new Date(startUsed),
+              60,
+              ...(dbClient ? ([dbClient] as const) : [])
+            );
+        if (existing?.status === 'CANCELLED') {
+          return {
+            status: 409 as const,
+            error: 'This fast was cancelled and cannot be ended.',
+          };
+        }
+        // Answers belong to this fast only: another one that merely starts
+        // nearby is not overwritten, and the person is told they were not
+        // saved.
+        const sameFast =
+          existing !== null &&
+          existing !== undefined &&
+          Math.abs(new Date(existing.start_time).getTime() - startTimeMs) <=
+            60_000;
+        if (existing?.status === 'COMPLETED' && outcomeFields && !sameFast) {
+          return {
+            status: 409 as const,
+            error:
+              'Another fast already covers this time, so these answers were not saved.',
+          };
+        }
+
+        let resultFast = completed;
+        if (!resultFast && existing) {
+          if (existing.status === 'ACTIVE') {
+            resultFast = await fastingRepository.endFast(
+              existing.id,
+              userId,
+              end_time,
+              durationMinutes,
+              undefined,
+              dbClient,
+              outcomeFields
+            );
+          }
+          if (!resultFast) {
+            // Already completed (auto-calculation may have ended it first):
+            // keep its synced times, but do not lose the answers just given.
+            if (outcomeFields) {
+              await fastingRepository.updateFast(
+                existing.id,
+                userId,
+                outcomeFields,
+                ...(dbClient ? ([dbClient] as const) : [])
+              );
+            }
+            resultFast = await fastingRepository.getFastingById(
+              existing.id,
+              userId,
+              ...(dbClient ? ([dbClient] as const) : [])
+            );
+          }
+        }
+        return { status: 200 as const, resultFast };
+      });
+
+      if (outcomeResult.status !== 200) {
+        return res
+          .status(outcomeResult.status)
+          .json({ error: outcomeResult.error });
+      }
+      // A retried end finds the fast already recorded; the mood write is keyed
+      // on the end time, so it is still made once and only once.
       await saveFastingMoodCheckin(
         userId,
         storedMoodValue,
         mood?.notes,
         end_time
       );
-      let resultFast = completed;
-      if (!resultFast) {
-        const existing = await fastingRepository.findFastNearStartTime(
-          userId,
-          new Date(startUsed),
-          60
-        );
-        if (existing) {
-          if (existing.status === 'ACTIVE') {
-            resultFast = await fastingRepository.endFast(
-              existing.id,
-              userId,
-              end_time,
-              durationMinutes
-            );
-          } else {
-            resultFast = await fastingRepository.getFastingById(
-              existing.id,
-              userId
-            );
-          }
-        }
-      }
-      return res.json(resultFast);
+      return res.json(outcomeResult.resultFast);
     }
 
     const fast = await fastingRepository.getFastingById(id, userId);
@@ -407,13 +584,23 @@ router.post('/end', async (req, res) => {
         (new Date(end_time).getTime() - new Date(startUsed).getTime()) / 60000
       )
     );
-    const updatedFast = await fastingRepository.endFast(
-      fast.id,
-      userId,
-      end_time,
-      durationMinutes,
-      startUsed
-    );
+    const updatedFast = outcomeFields
+      ? await fastingRepository.endFast(
+          fast.id,
+          userId,
+          end_time,
+          durationMinutes,
+          startUsed,
+          undefined,
+          outcomeFields
+        )
+      : await fastingRepository.endFast(
+          fast.id,
+          userId,
+          end_time,
+          durationMinutes,
+          startUsed
+        );
     // A retry of an already completed fast still reaches here; the mood write
     // is keyed on the end time, so it is made once and only once.
     if (updatedFast) {
@@ -429,6 +616,105 @@ router.post('/end', async (req, res) => {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `Error ending fast: ${error.message}`);
     res.status(500).json({ error: 'Failed to end fast' });
+  }
+});
+
+/**
+ * @swagger
+ * /fasting/manual:
+ *   post:
+ *     summary: Add a fast that already happened
+ *     tags: [Wellness & Metrics]
+ *     description: Creates a completed fasting log from a start and end time in the past. It behaves like a fast made with the timer, and may carry the optional outcome fields (outcome, end_reason, secondary_reasons, difficulty, notes).
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [start_time, end_time]
+ *             properties:
+ *               start_time:
+ *                 type: string
+ *                 format: date-time
+ *               end_time:
+ *                 type: string
+ *                 format: date-time
+ *               target_end_time:
+ *                 type: string
+ *                 format: date-time
+ *                 nullable: true
+ *               fasting_type:
+ *                 type: string
+ *               outcome:
+ *                 type: string
+ *                 nullable: true
+ *               end_reason:
+ *                 type: string
+ *                 nullable: true
+ *               secondary_reasons:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               difficulty:
+ *                 type: integer
+ *                 minimum: 0
+ *                 maximum: 10
+ *               notes:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: The new completed fast.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/FastingLog'
+ *       400:
+ *         description: Validation error, or the fast ends more than five minutes in the future (a small allowance for a phone clock that runs ahead).
+ *       409:
+ *         description: The fast overlaps another fast.
+ */
+router.post('/manual', async (req, res) => {
+  const userId = req.userId;
+  const parsed = manualFastRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues });
+  }
+  const { start_time, end_time, target_end_time, fasting_type, ...rest } =
+    parsed.data;
+  // A few minutes of slack covers a phone clock that runs ahead of the server.
+  if (new Date(end_time).getTime() > Date.now() + 5 * 60 * 1000) {
+    return res.status(400).json({ error: 'end_time cannot be in the future' });
+  }
+  try {
+    const durationMinutes = Math.max(
+      0,
+      Math.round(
+        (new Date(end_time).getTime() - new Date(start_time).getTime()) / 60000
+      )
+    );
+    const created = await fastingRepository.createManualFast(
+      userId,
+      {
+        startTime: start_time,
+        endTime: end_time,
+        targetEndTime: target_end_time ?? null,
+        durationMinutes,
+        fastingType: fasting_type ?? 'Custom',
+      },
+      normalizeFastingOutcomeFields(rest)
+    );
+    if (!created) {
+      return res
+        .status(409)
+        .json({ error: 'This fast overlaps another fast you already have.' });
+    }
+    res.status(201).json(created);
+  } catch (error) {
+    log('error', `Error adding manual fast: ${describeError(error)}`);
+    res.status(500).json({ error: 'Failed to add fast' });
   }
 });
 
@@ -549,6 +835,11 @@ router.put('/:id', async (req, res) => {
   const userId = req.userId;
   const { id } = req.params;
   const updates = req.body;
+  const outcomeParse = parseOutcomeFields(updates ?? {});
+  if (!outcomeParse.ok) {
+    return res.status(400).json({ error: 'Invalid fasting outcome fields' });
+  }
+  if (outcomeParse.fields) Object.assign(updates, outcomeParse.fields);
   try {
     const fast = await fastingRepository.getFastingById(id, userId);
     if (!fast) {

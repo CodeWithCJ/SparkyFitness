@@ -107,6 +107,7 @@ patchedDependencies:
   '@kingstinct/react-native-healthkit@16.2.0': patches/@kingstinct__react-native-healthkit@16.2.0.patch
   expo-camera@58.0.14: patches/expo-camera@58.0.14.patch
   expo-modules-core@58.1.0: patches/expo-modules-core@58.1.0.patch
+  expo-widgets@58.0.29: patches/expo-widgets@58.0.29.patch
   react-native-bottom-tabs@1.5.0: patches/react-native-bottom-tabs@1.5.0.patch
   react-native-health-connect@4.1.3: patches/react-native-health-connect@4.1.3.patch
 

@@ -18,15 +18,19 @@ import {
   isValidTimeZone,
   isDayString,
   foodVolumeToMl,
+  FEATURE_CUSTOM_CATEGORIES,
 } from '@workspace/shared';
-import { userAge } from '../utils/dateHelpers.js';
 import {
-  getPrimarySleepStageCluster,
   recomputeSleepAggregatesFromStages,
   sumAsleepSeconds,
 } from '../utils/sleepStageAggregates.js';
 import userRepository from '../models/userRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import type {
   SleepEntryInput,
   SleepEntryUpsertOptions,
@@ -36,6 +40,9 @@ import type { SleepUserProfile } from '../models/userRepository.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import foodRepository from '../models/foodRepository.js';
+import mealRepository from '../models/mealRepository.js';
+import foodEntryService from './foodEntryService.js';
+import { logSavedMeal } from './savedMealLogger.js';
 import mealTypeRepository from '../models/mealType.js';
 import { buildFoodEntrySnapshot } from '../utils/foodEntrySnapshot.js';
 import type {
@@ -44,6 +51,7 @@ import type {
 } from '../utils/foodEntrySnapshot.js';
 import type { WaterContainerResponse } from '@workspace/shared';
 import hydrationTotalsService from './hydrationTotalsService.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
 
 /**
  * The parts of a linked container's food and variant this path actually reads.
@@ -408,6 +416,10 @@ async function processHealthData(
       'ExerciseSession',
       'Workout',
       'Nutrition',
+      // Imported medications and doses carry their own fields, never a
+      // scalar `value` (see healthDataHandlers' synced medication handlers).
+      'Medication',
+      'MedicationDose',
     ];
     const isComplexType = complexTypes.includes(type);
     if (
@@ -678,6 +690,35 @@ async function getWaterIntakeByDateRange(
     throw error;
   }
 }
+/** Removes the meal a meal-linked drink logged (#2898); never fails the "-". */
+async function deleteLoggedDrinkMeal(
+  userId: string,
+  actingUserId: string,
+  foodEntryMealId: string
+): Promise<boolean> {
+  if (
+    actingUserId !== userId &&
+    !(await canAccessUserData(userId, 'diary', actingUserId))
+  ) {
+    log(
+      'warn',
+      `Delegate ${actingUserId} lacks diary write permission to delete linked drink meal ${foodEntryMealId} for ${userId}.`
+    );
+    return false;
+  }
+  try {
+    await foodEntryService.deleteFoodEntryMeal(userId, foodEntryMealId);
+    return true;
+  } catch (error: unknown) {
+    log(
+      'warn',
+      `Could not delete linked food entry meal ${foodEntryMealId}:`,
+      error
+    );
+    return false;
+  }
+}
+
 async function upsertWaterIntake(
   authenticatedUserId: string,
   actingUserId: string,
@@ -745,6 +786,7 @@ async function upsertWaterIntake(
     }
 
     const removedFoodEntryIds: string[] = [];
+    const removedFoodEntryMealIds: string[] = [];
 
     if (changeDrinks > 0) {
       // 5a. Additions: check if container is linked to a food (#2115)
@@ -766,24 +808,54 @@ async function upsertWaterIntake(
         Number(containerRow?.volume) > 0 && !!containerRow?.linked_food_id;
 
       let userTz: string | null = null;
-      if (containerRow && containerRow.linked_food_id) {
+      // #2898: the saved meal a press logs, when the drink links to one.
+      let linkedMeal: { id: string; serving_unit: string | null } | null = null;
+      if (
+        containerRow &&
+        (containerRow.linked_food_id || containerRow.linked_meal_id)
+      ) {
         const tz = await loadUserTimezone(authenticatedUserId);
         userTz = tz;
-        linkedFood = await foodRepository.getFoodById(
-          containerRow.linked_food_id,
-          authenticatedUserId
-        );
-        if (linkedFood) {
-          const variantId =
-            containerRow.linked_variant_id || linkedFood.default_variant?.id;
-          if (variantId) {
-            linkedVariant = await foodRepository.getFoodVariantById(
-              variantId,
+        if (containerRow.linked_food_id) {
+          linkedFood = await foodRepository.getFoodById(
+            containerRow.linked_food_id,
+            authenticatedUserId
+          );
+          if (linkedFood) {
+            const variantId =
+              containerRow.linked_variant_id || linkedFood.default_variant?.id;
+            if (variantId) {
+              linkedVariant = await foodRepository.getFoodVariantById(
+                variantId,
+                authenticatedUserId
+              );
+            }
+          }
+        } else if (containerRow.linked_meal_id) {
+          linkedMeal =
+            (await mealRepository.getMealById(
+              containerRow.linked_meal_id,
               authenticatedUserId
+            )) ?? null;
+          if (!linkedMeal) {
+            log(
+              'warn',
+              `Linked meal of container ${containerRow.id} is not available to user ${authenticatedUserId}. Logging water only.`
+            );
+          } else if (changeDrinks > 1) {
+            throw Object.assign(
+              new Error('Meal-linked drinks can only be logged one at a time.'),
+              { status: 400 }
             );
           }
         }
-        if (containerRow.linked_meal_type_id) {
+        const verifiedMealType = containerRow.linked_meal_type_id
+          ? await mealTypeRepository.getMealTypeById(
+              containerRow.linked_meal_type_id,
+              authenticatedUserId
+            )
+          : null;
+        if (verifiedMealType) {
           // An explicit link means "always this bucket" -- e.g. a custom
           // "Drinks" meal type the user wants every drink to land in.
           targetMealTypeId = containerRow.linked_meal_type_id;
@@ -801,7 +873,9 @@ async function upsertWaterIntake(
             id: string;
             name: string;
             default_time?: string | null;
-          }> = await mealTypeRepository.getAllMealTypes(authenticatedUserId);
+          }> =
+            (await mealTypeRepository.getAllMealTypes(authenticatedUserId)) ??
+            [];
           // The meal times are wall-clock times in the user's own day, so
           // "now" has to be read in their zone. Taking the server's clock put
           // a 15:16 drink for a UTC-4 user at 19:16, a whole meal away.
@@ -812,6 +886,7 @@ async function upsertWaterIntake(
 
       for (let i = 0; i < changeDrinks; i++) {
         let createdFoodEntryId: string | null = null;
+        let createdFoodEntryMealId: string | null = null;
         let drinkWaterMl = amountPerDrink;
         const hydrationFactor =
           containerRow?.hydration_factor !== undefined &&
@@ -891,6 +966,23 @@ async function upsertWaterIntake(
           }
         }
 
+        if (linkedMeal) {
+          // The glass volume is the drink's water; the meal's own ingredients
+          // are left out of the food water sum.
+          drinkWaterMl = amountPerDrink * hydrationFactor;
+          const logged = await logSavedMeal(authenticatedUserId, actingUserId, {
+            userId: authenticatedUserId,
+            mealId: linkedMeal.id,
+            mealTypeId: targetMealTypeId,
+            entryDate,
+            entryTime: userTz ? clockInZone(userTz) : null,
+            quantity: linkedQuantity,
+            unit: linkedMeal.serving_unit || 'serving',
+            clientId,
+          });
+          createdFoodEntryMealId = logged?.id ?? null;
+        }
+
         try {
           await measurementRepository.insertWaterIntakeLog(
             authenticatedUserId,
@@ -904,7 +996,8 @@ async function upsertWaterIntake(
             createdFoodEntryId,
             hydrationFactor,
             undefined,
-            clientId
+            clientId,
+            createdFoodEntryMealId
           );
         } catch (insertError) {
           // A copy of this same request committed first. Its drink counts;
@@ -914,6 +1007,13 @@ async function upsertWaterIntake(
             isUniqueViolationOn(insertError, WATER_ENTRY_CLIENT_ID_INDEX)
           ) {
             break;
+          }
+          if (createdFoodEntryMealId) {
+            await deleteLoggedDrinkMeal(
+              authenticatedUserId,
+              actingUserId,
+              createdFoodEntryMealId
+            ).catch(() => {});
           }
           throw insertError;
         }
@@ -954,6 +1054,16 @@ async function upsertWaterIntake(
                 );
               });
           }
+          if (deleted?.food_entry_meal_id) {
+            const mealDeleted = await deleteLoggedDrinkMeal(
+              authenticatedUserId,
+              actingUserId,
+              deleted.food_entry_meal_id
+            );
+            if (mealDeleted) {
+              removedFoodEntryMealIds.push(deleted.food_entry_meal_id);
+            }
+          }
         }
       }
       await measurementRepository.recomputeWaterAggregateForUser(
@@ -975,10 +1085,13 @@ async function upsertWaterIntake(
       entryDate
     );
 
-    if (removedFoodEntryIds.length > 0) {
+    if (removedFoodEntryIds.length > 0 || removedFoodEntryMealIds.length > 0) {
       return {
         ...finalRecord,
-        removedFoodEntryIds,
+        ...(removedFoodEntryIds.length > 0 ? { removedFoodEntryIds } : {}),
+        ...(removedFoodEntryMealIds.length > 0
+          ? { removedFoodEntryMealIds }
+          : {}),
       };
     }
     return finalRecord;
@@ -1074,11 +1187,23 @@ async function logWaterIntakeAmount(
 
     // Return the latest totals through the same owner the GET uses, matching
     // upsertWaterIntake's response shape.
-    return await hydrationTotalsService.resolveWaterTotalsForDate(
+    const totals = await hydrationTotalsService.resolveWaterTotalsForDate(
       authenticatedUserId,
       actingUserId,
       entryDate
     );
+    if (isUserInitiatedWebhookSource(source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'water.logged',
+        {
+          entry_date: entryDate,
+          water_ml: totals?.water_ml ?? null,
+        },
+        resolveWebhookInterface(source)
+      );
+    }
+    return totals;
   } catch (error) {
     log(
       'error',
@@ -1211,6 +1336,17 @@ async function upsertCheckInMeasurements(
       entryDate,
       measurements
     );
+    if (result && isUserInitiatedWebhookSource(measurements?.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'checkin.logged',
+        {
+          entry_date: entryDate,
+          weight: result?.weight ?? measurements?.weight ?? null,
+        },
+        resolveWebhookInterface(measurements?.source)
+      );
+    }
     return result;
   } catch (error) {
     log(
@@ -1350,6 +1486,65 @@ async function deleteCheckInMeasurements(authenticatedUserId: any, id: any) {
     throw error;
   }
 }
+const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
+  FEATURE_CUSTOM_CATEGORIES.cycle ?? []
+);
+
+function isDelegatedActor(
+  actorUserId: string | undefined | null,
+  targetUserId: string | undefined | null
+): boolean {
+  return Boolean(actorUserId && targetUserId && actorUserId !== targetUserId);
+}
+
+async function getCategoryClassificationSets(userId: string): Promise<{
+  knownIds: Set<string>;
+  ownerOnlyIds: Set<string>;
+}> {
+  const categories = await measurementRepository.getCustomCategories(userId);
+  const knownIds = new Set<string>();
+  const ownerOnlyIds = new Set<string>();
+  for (const cat of categories as Array<{ id: string; name?: string }>) {
+    knownIds.add(cat.id);
+    if (cat.name && OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(cat.name)) {
+      ownerOnlyIds.add(cat.id);
+    }
+  }
+  return { knownIds, ownerOnlyIds };
+}
+
+async function filterEntriesForActor(
+  actorUserId: string,
+  targetUserId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entries: any[]
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any[]> {
+  if (!isDelegatedActor(actorUserId, targetUserId) || entries.length === 0) {
+    return entries;
+  }
+  const needsCategoryLookup = entries.some(
+    (entry) => !entry.custom_categories?.name && entry.category_id
+  );
+  const classification = needsCategoryLookup
+    ? await getCategoryClassificationSets(targetUserId)
+    : null;
+  return entries.filter((entry) => {
+    const categoryName = entry.custom_categories?.name;
+    if (categoryName) {
+      return !OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName);
+    }
+    if (entry.category_id && classification) {
+      // Fail closed if category_id cannot be resolved to a non-reproductive category.
+      return (
+        classification.knownIds.has(entry.category_id) &&
+        !classification.ownerOnlyIds.has(entry.category_id)
+      );
+    }
+    return true;
+  });
+}
+
 async function getCustomCategories(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
@@ -1363,6 +1558,12 @@ async function getCustomCategories(
     }
     const categories =
       await measurementRepository.getCustomCategories(finalUserId);
+    if (isDelegatedActor(authenticatedUserId, finalUserId)) {
+      return categories.filter(
+        (cat: { name?: string }) =>
+          !cat.name || !OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(cat.name)
+      );
+    }
     return categories;
   } catch (error) {
     log(
@@ -1382,6 +1583,14 @@ async function createCustomCategory(
   categoryData: any
 ) {
   try {
+    if (
+      isDelegatedActor(actingUserId, authenticatedUserId) &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryData?.name)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to create this custom category.'
+      );
+    }
     categoryData.user_id = authenticatedUserId; // Ensure user_id is set from authenticated user
     categoryData.created_by_user_id = actingUserId; // Use actingUserId for audit
     const { id, created } =
@@ -1406,8 +1615,10 @@ async function updateCustomCategory(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   id: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  updateData: any,
+  actingUserId?: string
 ) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const categoryOwnerId =
       await measurementRepository.getCustomCategoryOwnerId(
@@ -1422,11 +1633,34 @@ async function updateCustomCategory(
         'Forbidden: You do not have permission to update this custom category.'
       );
     }
-    // Ensure `authenticatedUserId` is passed as `updatedByUserId` to the repository
+    if (updateData?.name !== undefined && typeof updateData.name === 'string') {
+      if (
+        isDelegatedActor(actorUserId, authenticatedUserId) &&
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(updateData.name)
+      ) {
+        throw new Error(
+          'Forbidden: You do not have permission to rename a category to a reserved reproductive name.'
+        );
+      }
+      const categories =
+        await measurementRepository.getCustomCategories(authenticatedUserId);
+      const existing = categories.find(
+        (cat: { id: string; name?: string }) => cat.id === id
+      );
+      if (
+        existing?.name &&
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(existing.name) &&
+        updateData.name !== existing.name
+      ) {
+        throw new Error(
+          'Forbidden: Built-in reproductive custom categories cannot be renamed; update display_name instead.'
+        );
+      }
+    }
     const updatedCategory = await measurementRepository.updateCustomCategory(
       id,
       authenticatedUserId,
-      authenticatedUserId,
+      actorUserId,
       updateData
     );
     if (!updatedCategory) {
@@ -1443,7 +1677,12 @@ async function updateCustomCategory(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomCategory(authenticatedUserId: any, id: any) {
+async function deleteCustomCategory(
+  authenticatedUserId: any,
+  id: any,
+  actingUserId?: string
+) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const categoryOwnerId =
       await measurementRepository.getCustomCategoryOwnerId(
@@ -1457,6 +1696,21 @@ async function deleteCustomCategory(authenticatedUserId: any, id: any) {
       throw new Error(
         'Forbidden: You do not have permission to delete this custom category.'
       );
+    }
+    if (isDelegatedActor(actorUserId, authenticatedUserId)) {
+      const categories =
+        await measurementRepository.getCustomCategories(authenticatedUserId);
+      const existing = categories.find(
+        (cat: { id: string; name?: string }) => cat.id === id
+      );
+      if (
+        !existing?.name ||
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(existing.name)
+      ) {
+        throw new Error(
+          'Forbidden: You do not have permission to delete this custom category.'
+        );
+      }
     }
     const success = await measurementRepository.deleteCustomCategory(
       id,
@@ -1483,7 +1737,8 @@ async function getCustomMeasurementEntries(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   orderBy: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  filterObj: any
+  filterObj: any,
+  actorUserId?: string
 ) {
   // Renamed 'filter' to 'filterObj' for clarity
   try {
@@ -1494,7 +1749,11 @@ async function getCustomMeasurementEntries(
       orderBy,
       filterObj
     ); // Pass filterObj
-    return entries;
+    return await filterEntriesForActor(
+      actorUserId ?? authenticatedUserId,
+      authenticatedUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1512,12 +1771,14 @@ async function getCustomMeasurementTimelineEntries(
 ) {
   const timezone = await loadUserTimezone(targetUserId);
   const { start, end } = dayToUtcRange(date, timezone);
-  return measurementRepository.getCustomMeasurementTimelineEntries(
-    targetUserId,
-    authenticatedUserId,
-    start,
-    end
-  );
+  const entries =
+    await measurementRepository.getCustomMeasurementTimelineEntries(
+      targetUserId,
+      authenticatedUserId,
+      start,
+      end
+    );
+  return filterEntriesForActor(authenticatedUserId, targetUserId, entries);
 }
 
 async function getCustomMeasurementEntriesByDate(
@@ -1534,7 +1795,11 @@ async function getCustomMeasurementEntriesByDate(
         targetUserId,
         date
       );
-    return entries;
+    return await filterEntriesForActor(
+      authenticatedUserId,
+      targetUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1551,10 +1816,16 @@ async function getCustomMeasurementEntriesByDateRange(
   endDate: string
 ) {
   try {
-    return await measurementRepository.getCustomMeasurementEntriesByDateRange(
+    const entries =
+      await measurementRepository.getCustomMeasurementEntriesByDateRange(
+        targetUserId,
+        startDate,
+        endDate
+      );
+    return await filterEntriesForActor(
+      authenticatedUserId,
       targetUserId,
-      startDate,
-      endDate
+      entries
     );
   } catch (error) {
     log(
@@ -1583,7 +1854,11 @@ async function getLatestManualCustomEntriesOnOrBeforeDate(
         targetUserId,
         date
       );
-    return entries;
+    return await filterEntriesForActor(
+      authenticatedUserId,
+      targetUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1633,6 +1908,13 @@ async function getCustomMeasurementsByDateRange(
   endDate: any
 ) {
   try {
+    if (isDelegatedActor(authenticatedUserId, userId)) {
+      const { knownIds, ownerOnlyIds } =
+        await getCategoryClassificationSets(userId);
+      if (!knownIds.has(categoryId) || ownerOnlyIds.has(categoryId)) {
+        return [];
+      }
+    }
     const measurements =
       await measurementRepository.getCustomMeasurementsByDateRange(
         userId,
@@ -1650,149 +1932,6 @@ async function getCustomMeasurementsByDateRange(
     throw error;
   }
 }
-async function calculateSleepScore(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  sleepEntryData: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  stageEvents: any,
-  age: number | null = null
-) {
-  const { duration_in_seconds, time_asleep_in_seconds } = sleepEntryData;
-  if (!duration_in_seconds || duration_in_seconds <= 0) return 0;
-  let score = 0;
-  const maxScore = 100;
-  // Define optimal ranges based on age and gender
-  let optimalMinDuration = 7 * 3600; // Default 7 hours
-  let optimalMaxDuration = 9 * 3600; // Default 9 hours
-  let optimalDeepMin = 15; // Default 15%
-  let optimalDeepMax = 25; // Default 25%
-  const optimalRemMin = 20; // Default 20%
-  const optimalRemMax = 25; // Default 25%
-  // Adjust optimal sleep duration based on age
-  if (age !== null) {
-    if (age >= 65) {
-      // Older adults
-      optimalMinDuration = 7 * 3600;
-      optimalMaxDuration = 8 * 3600;
-    } else if (age >= 18 && age <= 64) {
-      // Adults
-      optimalMinDuration = 7 * 3600;
-      optimalMaxDuration = 9 * 3600;
-    } else if (age >= 14 && age <= 17) {
-      // Teenagers
-      optimalMinDuration = 8 * 3600;
-      optimalMaxDuration = 10 * 3600;
-    }
-    // Add more age groups as needed
-  }
-  // Component 1: Total Sleep Duration (TST) - 30% of score
-  const tstWeight = 30;
-  if (
-    duration_in_seconds >= optimalMinDuration &&
-    duration_in_seconds <= optimalMaxDuration
-  ) {
-    score += tstWeight;
-  } else {
-    // Deduct points for being outside optimal range
-    const deviation = Math.min(
-      Math.abs(duration_in_seconds - optimalMinDuration),
-      Math.abs(duration_in_seconds - optimalMaxDuration)
-    );
-    score += Math.max(0, tstWeight - (deviation / 3600) * 5); // 5 points deduction per hour deviation
-  }
-  // Component 2: Sleep Efficiency - 25% of score
-  const sleepEfficiency = (time_asleep_in_seconds / duration_in_seconds) * 100;
-  const optimalEfficiency = 85; // 85%
-  const efficiencyWeight = 25;
-  if (sleepEfficiency >= optimalEfficiency) {
-    score += efficiencyWeight;
-  } else {
-    score += Math.max(
-      0,
-      efficiencyWeight - (optimalEfficiency - sleepEfficiency) * 1
-    ); // 1 point deduction per % below optimal
-  }
-  // Component 3: Sleep Stage Distribution (Deep & REM) - 30% of score (15% each)
-  let deepSleepDuration = 0;
-  let remSleepDuration = 0;
-  let awakeDuration = 0;
-  let numAwakePeriods = 0;
-  if (stageEvents && stageEvents.length > 0) {
-    let inAwakePeriod = false;
-    for (const event of stageEvents) {
-      if (event.stage_type === 'deep') {
-        deepSleepDuration += event.duration_in_seconds;
-      } else if (event.stage_type === 'rem') {
-        remSleepDuration += event.duration_in_seconds;
-      } else if (event.stage_type === 'awake') {
-        awakeDuration += event.duration_in_seconds;
-        if (!inAwakePeriod) {
-          numAwakePeriods++;
-          inAwakePeriod = true;
-        }
-      } else {
-        inAwakePeriod = false;
-      }
-    }
-  }
-  const totalSleepStagesDuration =
-    deepSleepDuration +
-    remSleepDuration +
-    (time_asleep_in_seconds - awakeDuration);
-  if (totalSleepStagesDuration > 0) {
-    const deepSleepPercentage =
-      (deepSleepDuration / totalSleepStagesDuration) * 100;
-    const remSleepPercentage =
-      (remSleepDuration / totalSleepStagesDuration) * 100;
-    // Adjust optimal deep and REM sleep percentages based on age/gender if needed
-    // For simplicity, using general guidelines here. More specific adjustments can be added.
-    if (age !== null) {
-      if (age >= 65) {
-        // Older adults might have less deep sleep
-        optimalDeepMin = 10;
-        optimalDeepMax = 20;
-      }
-    }
-    // Deep Sleep Score (15%)
-    const deepWeight = 15;
-    if (
-      deepSleepPercentage >= optimalDeepMin &&
-      deepSleepPercentage <= optimalDeepMax
-    ) {
-      score += deepWeight;
-    } else {
-      const deviation = Math.min(
-        Math.abs(deepSleepPercentage - optimalDeepMin),
-        Math.abs(deepSleepPercentage - optimalDeepMax)
-      );
-      score += Math.max(0, deepWeight - deviation * 0.5); // 0.5 point deduction per % deviation
-    }
-    // REM Sleep Score (15%)
-    const remWeight = 15;
-    if (
-      remSleepPercentage >= optimalRemMin &&
-      remSleepPercentage <= optimalRemMax
-    ) {
-      score += remWeight;
-    } else {
-      const deviation = Math.min(
-        Math.abs(remSleepPercentage - optimalRemMin),
-        Math.abs(remSleepPercentage - optimalRemMax)
-      );
-      score += Math.max(0, remWeight - deviation * 0.5); // 0.5 point deduction per % deviation
-    }
-  }
-  // Component 4: Disturbances (Awake Time/Periods) - 15% of score
-  const disturbanceWeight = 15;
-  let disturbanceDeduction = 0;
-  // Deduct for total awake time
-  disturbanceDeduction += (awakeDuration / 60) * 0.5; // 0.5 points deduction per minute awake
-  // Deduct for number of awake periods
-  disturbanceDeduction += numAwakePeriods * 2; // 2 points deduction per awake period
-  score += Math.max(0, disturbanceWeight - disturbanceDeduction);
-  // Ensure score is within 0-100 range
-  return Math.round(Math.max(0, Math.min(score, maxScore)));
-}
 /**
  * Recomputes an entry's bedtime, wake, durations and score from its stored
  * stages (the primary cluster) and saves them.
@@ -1801,22 +1940,9 @@ async function storeSleepAggregatesFromStages(
   userId: string,
   entryId: string,
   actingUserId: string,
-  stages: SleepStageEventInput[],
-  age: number | null
+  stages: SleepStageEventInput[]
 ) {
-  const recomputed = recomputeSleepAggregatesFromStages(stages);
-  const sleepScore = await calculateSleepScore(
-    {
-      duration_in_seconds: recomputed.duration_in_seconds,
-      time_asleep_in_seconds: recomputed.time_asleep_in_seconds,
-    },
-    getPrimarySleepStageCluster(stages),
-    age
-  );
-  const aggregates = {
-    ...recomputed,
-    sleep_score: Number(sleepScore) || 0,
-  };
+  const aggregates = recomputeSleepAggregatesFromStages(stages);
   await sleepRepository.updateSleepEntryAggregates(
     userId,
     entryId,
@@ -1832,7 +1958,9 @@ async function processSleepEntry(
   sleepEntryData: SleepEntryInput,
   // Batch callers pass an already-loaded profile + timezone to skip a per-session
   // DB round-trip; single-entry callers omit it and load directly below.
-  prefetched?: {
+  // Kept for the handlers that pass their sleep context; the score no longer
+  // needs the profile (age), so nothing here reads it.
+  _prefetched?: {
     tz: string;
     userProfile: SleepUserProfile | null | undefined;
   },
@@ -1855,24 +1983,26 @@ async function processSleepEntry(
       duration_in_seconds,
       time_asleep_in_seconds: _time_asleep_in_seconds,
       source,
-      sleep_score: _incomingSleepScore,
+      sleep_score: incomingSleepScore,
       deep_sleep_seconds,
       light_sleep_seconds,
       rem_sleep_seconds,
       awake_sleep_seconds,
       ...rest
     } = sleepEntryData;
-    // If no stage events are provided, create a default "light sleep" stage. We do NOT
+    // If no stage events are provided, create one "asleep, stage unspecified"
+    // stage for the night (#4126): the source said the person slept but not
+    // how, so it counts as time asleep without claiming light sleep. We do NOT
     // run overlap-delete in this path — the synthetic default would wipe legitimate
     // pre-existing stages stored from earlier real syncs.
     if (!stage_events || stage_events.length === 0) {
       log(
         'info',
-        `No sleep stage events provided for entry on ${entry_date}. Creating default 'light' sleep stage.`
+        `No sleep stage events provided for entry on ${entry_date}. Creating default 'asleep' sleep stage.`
       );
       stage_events = [
         {
-          stage_type: 'light',
+          stage_type: 'asleep',
           start_time: bedtime,
           end_time: wake_time,
           duration_in_seconds: duration_in_seconds,
@@ -1882,26 +2012,21 @@ async function processSleepEntry(
     // Transient time-asleep to seed the first upsert + score; the recompute below
     // overwrites it from the durable merged stages. Excludes awake/in_bed/unknown.
     const timeAsleepInSeconds = sumAsleepSeconds(stage_events);
-    // User profile (age) + timezone, reusing prefetched values when present.
-    const userProfile = prefetched
-      ? prefetched.userProfile
-      : await userRepository.getUserProfile(userId);
-    const tz = prefetched ? prefetched.tz : await loadUserTimezone(userId);
-    const age = userProfile?.date_of_birth
-      ? userAge(userProfile.date_of_birth, tz)
-      : null;
-    const sleepScore = await calculateSleepScore(
-      { duration_in_seconds, time_asleep_in_seconds: timeAsleepInSeconds },
-      stage_events,
-      age
-    );
+    // A score a device reported is kept as its own (Garmin, Oura, Polar, ...);
+    // 0 is how several sources say "no score". Sparky's own score is stored
+    // separately by the sleep repository once the night is saved.
+    const deviceScore = Number(incomingSleepScore);
+    const sleepScore =
+      Number.isFinite(deviceScore) && deviceScore > 0 && deviceScore <= 100
+        ? deviceScore
+        : null;
     const entryToUpsert = {
       entry_date: entry_date,
       bedtime: new Date(bedtime),
       wake_time: new Date(wake_time),
       duration_in_seconds: Math.round(Number(duration_in_seconds)) || 0,
       time_asleep_in_seconds: Math.round(Number(timeAsleepInSeconds)) || 0,
-      sleep_score: Number(sleepScore) || 0, // Sleep score is numeric, so decimals are allowed, but usually integer
+      sleep_score: sleepScore,
       source: source,
       deep_sleep_seconds: Math.round(Number(deep_sleep_seconds)) || 0,
       light_sleep_seconds: Math.round(Number(light_sleep_seconds)) || 0,
@@ -1920,7 +2045,9 @@ async function processSleepEntry(
         userId,
         actingUserId,
         entryToUpsert,
-        options
+        // storeSleepAggregatesFromStages below rescores once, from the totals
+        // the stages settle on.
+        { ...options, rescore: false }
       );
     if (originalHadStages && stage_events && stage_events.length > 0) {
       // Stages merge by natural key (entry_id, start_time, end_time) inside one
@@ -1973,8 +2100,7 @@ async function processSleepEntry(
       userId,
       newSleepEntry.id,
       actingUserId,
-      mergedStages,
-      age
+      mergedStages
     );
     // A new session whose stages an earlier sync merged into another entry
     // of this night (a nap stored inside the night before #3240): take them
@@ -1997,8 +2123,7 @@ async function processSleepEntry(
             userId,
             siblingId,
             actingUserId,
-            siblingStages,
-            age
+            siblingStages
           );
         } else {
           // Every stage it held was this session's, so it was a copy of the
@@ -2042,20 +2167,6 @@ async function updateSleepEntry(
     // Web edit path: derive time asleep the same way as sync (excludes awake/in_bed/
     // unknown) so editing a synced entry never re-inflates it with the in-bed envelope.
     const timeAsleepInSeconds = sumAsleepSeconds(stage_events);
-    // Fetch user profile to get age and gender
-    const userProfile = await userRepository.getUserProfile(userId);
-    const tz = await loadUserTimezone(userId);
-    const age = userProfile?.date_of_birth
-      ? userAge(userProfile.date_of_birth, tz)
-      : null;
-    const gender = userProfile?.gender || null;
-    const sleepScore = await calculateSleepScore(
-      { duration_in_seconds, time_asleep_in_seconds: timeAsleepInSeconds },
-      stage_events,
-      age,
-      // @ts-expect-error TS(2554): Expected 2-3 arguments, but got 4.
-      gender
-    );
     const updatedEntryDetails = {
       ...entryDetails,
       entry_date: entry_date, // Trust the passed entry_date
@@ -2063,7 +2174,6 @@ async function updateSleepEntry(
       wake_time: wake_time ? new Date(wake_time) : undefined,
       duration_in_seconds: duration_in_seconds,
       time_asleep_in_seconds: timeAsleepInSeconds, // Populate time_asleep_in_seconds
-      sleep_score: sleepScore, // Always use the calculated sleepScore
     };
     log(
       'debug',
@@ -2134,10 +2244,20 @@ async function upsertCustomMeasurementEntry(
     const categories =
       await measurementRepository.getCustomCategories(authenticatedUserId);
     const category = categories.find(
-      (cat: { id: string; frequency: string }) => cat.id === category_id
+      (cat: { id: string; frequency: string; name?: string }) =>
+        cat.id === category_id
     );
     if (!category) {
       throw new Error(`Custom category with ID ${category_id} not found.`);
+    }
+    if (
+      isDelegatedActor(actingUserId, authenticatedUserId) &&
+      category.name &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(category.name)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to modify this custom category.'
+      );
     }
     const userTimezone =
       payload.timezone && isValidTimeZone(payload.timezone)
@@ -2167,7 +2287,12 @@ async function upsertCustomMeasurementEntry(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomMeasurementEntry(authenticatedUserId: any, id: any) {
+async function deleteCustomMeasurementEntry(
+  authenticatedUserId: any,
+  id: any,
+  actingUserId?: string
+) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const entryOwnerId =
       await measurementRepository.getCustomMeasurementOwnerId(
@@ -2181,6 +2306,18 @@ async function deleteCustomMeasurementEntry(authenticatedUserId: any, id: any) {
       throw new Error(
         'Forbidden: You do not have permission to delete this custom measurement entry.'
       );
+    }
+    if (isDelegatedActor(actorUserId, authenticatedUserId)) {
+      const categoryName =
+        await measurementRepository.getCustomMeasurementCategoryName(
+          id,
+          authenticatedUserId
+        );
+      if (!categoryName || OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName)) {
+        throw new Error(
+          'Forbidden: You do not have permission to delete this custom measurement entry.'
+        );
+      }
     }
     const success = await measurementRepository.deleteCustomMeasurement(
       id,
@@ -2246,7 +2383,6 @@ export { getCustomMeasurementEntriesByDate };
 export { getLatestManualCustomEntriesOnOrBeforeDate };
 export { getCheckInMeasurementsByDateRange };
 export { getCustomMeasurementsByDateRange };
-export { calculateSleepScore };
 export { upsertCustomMeasurementEntry };
 export { deleteCustomMeasurementEntry };
 export { getMostRecentMeasurement };
@@ -2324,6 +2460,14 @@ async function deleteWaterIntakeLogEntry(
             err
           );
         });
+    }
+
+    if (deleted.food_entry_meal_id) {
+      await deleteLoggedDrinkMeal(
+        authenticatedUserId,
+        actingUserId,
+        deleted.food_entry_meal_id
+      );
     }
 
     // 4. Recompute the daily total from what's left in water_intake_entries
@@ -2407,7 +2551,21 @@ async function updateWaterIntakeLogTime(
 
 export { updateWaterIntakeLogTime };
 
+async function getFirstMeasurementDay(userId: string): Promise<string | null> {
+  try {
+    return await measurementRepository.getFirstMeasurementDay(userId);
+  } catch (error) {
+    log(
+      'error',
+      `Error fetching the first measurement day for user ${userId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
 export default {
+  getFirstMeasurementDay,
   processHealthData,
   getWaterIntake,
   getWaterIntakeByDateRange,
@@ -2435,7 +2593,6 @@ export default {
   getLatestManualCustomEntriesOnOrBeforeDate,
   getCheckInMeasurementsByDateRange,
   getCustomMeasurementsByDateRange,
-  calculateSleepScore,
   upsertCustomMeasurementEntry,
   deleteCustomMeasurementEntry,
   getMostRecentMeasurement,

@@ -28,6 +28,8 @@ interface CalorieRingCardProps {
   calorieGoal: number;
   remainingCalories: number;
   progressPercent: number;
+  /** A short line under the ring, such as the breastfeeding extra. */
+  note?: string | null;
 }
 
 const CalorieRingCard: React.FC<CalorieRingCardProps> = ({
@@ -36,6 +38,7 @@ const CalorieRingCard: React.FC<CalorieRingCardProps> = ({
   calorieGoal,
   remainingCalories,
   progressPercent,
+  note,
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
@@ -87,6 +90,9 @@ const CalorieRingCard: React.FC<CalorieRingCardProps> = ({
           value={energyFromKcal(caloriesBurned, energyUnit)}
         />
       </View>
+      {note ? (
+        <Text className="text-text-muted text-xs text-center mt-2">{note}</Text>
+      ) : null}
     </View>
   );
 };

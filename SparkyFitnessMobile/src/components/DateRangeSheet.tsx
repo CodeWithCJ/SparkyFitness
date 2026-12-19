@@ -7,14 +7,19 @@ import React, {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, View, Text } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
 import { useToday } from '../hooks/useDeviceClock';
 import { toLocalDateString } from '../utils/dateUtils';
 import Icon from './Icon';
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+  SheetScrollBody,
+} from './ui/sheetChrome';
 import { useMarkedDayComponent } from './calendarMarkedDays';
 import { useCalendarPresentation } from '../utils/calendarLocalization';
 
@@ -47,6 +52,7 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
   ({ onConfirm, title, confirmLabel, markedDates }, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
     const { presentation } = useCalendarPresentation();
     const today = useToday();
     const [start, setStart] = useState<DateType>(undefined);
@@ -106,6 +112,7 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}
         backdropComponent={renderBackdrop}
@@ -113,7 +120,7 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
       >
-        <BottomSheetView className="pb-safe-or-5 px-2">
+        <SheetScrollBody className="pb-safe-or-5 px-2">
           <Text className="text-base font-semibold text-text-primary text-center mt-2 mb-1">
             {title ??
               t('dateRange.removeTitle', {
@@ -173,7 +180,7 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
               </Text>
             </Button>
           </View>
-        </BottomSheetView>
+        </SheetScrollBody>
       </BottomSheetModal>
     );
   }

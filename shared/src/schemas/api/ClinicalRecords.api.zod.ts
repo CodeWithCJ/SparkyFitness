@@ -53,12 +53,30 @@ export const parsedLabSchema = z
   );
 export type ParsedLab = z.infer<typeof parsedLabSchema>;
 
+/**
+ * One vaccine from a C-CDA Immunizations section. `vaccineCode` is the code
+ * the record carries (usually CVX), kept as free text.
+ */
+export const parsedImmunizationSchema = z.object({
+  vaccineName: z.string().trim().min(1).max(200),
+  vaccineCode: z.string().trim().min(1).max(40).optional(),
+  administeredOn: dateStringSchema,
+  doseNumber: z.number().int().min(1).max(20).optional(),
+  lotNumber: z.string().trim().min(1).max(80).optional(),
+  administeredBy: z.string().trim().min(1).max(200).optional(),
+  site: z.string().trim().min(1).max(80).optional(),
+});
+export type ParsedImmunization = z.infer<typeof parsedImmunizationSchema>;
+
 export const clinicalImportPreviewResponseSchema = z.object({
   vitalsCount: z.number().int().nonnegative(),
   labsCount: z.number().int().nonnegative(),
   sourceDocuments: z.array(z.string()),
   vitals: z.array(parsedVitalSchema),
   labs: z.array(parsedLabSchema),
+  /** Absent from a server older than the vaccine import. */
+  immunizationsCount: z.number().int().nonnegative().optional(),
+  immunizations: z.array(parsedImmunizationSchema).optional(),
 });
 export type ClinicalImportPreviewResponse = z.infer<
   typeof clinicalImportPreviewResponseSchema
@@ -75,6 +93,7 @@ export type ClinicalImportVitalInput = z.infer<
 export const clinicalImportExecuteRequestSchema = z.object({
   vitals: z.array(clinicalImportVitalInputSchema).max(50000).optional(),
   labs: z.array(parsedLabSchema).max(50000).optional(),
+  immunizations: z.array(parsedImmunizationSchema).max(5000).optional(),
   clientRequestId: z.string().uuid().optional(),
 });
 export type ClinicalImportExecuteRequest = z.infer<
@@ -87,6 +106,11 @@ export const clinicalImportExecuteResponseSchema = z.object({
   labsImported: z.number().int().nonnegative(),
   labsSkipped: z.number().int().nonnegative(),
   labsDuplicateSkipped: z.number().int().nonnegative().optional(),
+  immunizationsImported: z.number().int().nonnegative().optional(),
+  /** Already recorded the same day (same vaccine, any case). Not future-dated ones, see `immunizationsFutureSkipped`. */
+  immunizationsSkipped: z.number().int().nonnegative().optional(),
+  /** Dated after today in the person's timezone, so not saved. */
+  immunizationsFutureSkipped: z.number().int().nonnegative().optional(),
   labReportId: z.string().uuid().optional(),
   errors: z.array(z.string()),
 });

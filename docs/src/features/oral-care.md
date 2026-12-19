@@ -1,50 +1,65 @@
 # Oral Care
 
-Track brushing, flossing and the rest of your oral care, with a daily brushing goal and a streak. Oral care is on the web (**Check-In → Oral care**) and in the mobile app (the **+** menu's **Oral care** row, and an optional Dashboard card).
+Brushing, flossing and the rest, with a daily goal and a streak.
 
-Oral care is on by default. To hide it, turn it off in **Settings → Features**: the website and the mobile app each have their own switch. Turning it off only hides it: the Check-In tab and the Oral care report on the website, and the **+** menu row, the Dashboard card, the Reports entry and the brushing reminder settings in the app. Opening one of them anyway (a saved link, or the brushing timer's Lock Screen activity) shows that Oral care is turned off, with a button to turn it back on. In the app, brushing reminders also stop while it is off, and come back with the same times when you turn it on again; a brushing timer already running is never cut off. Your sessions, your goal and your reminder times are kept. Apple Health keeps syncing brushes both ways, and the AI assistant can still read them. With a server that does not have **Settings → Features** yet, oral care stays on and the switch asks you to update the server.
+1. Open **Check-In → Oral care**.
+2. Press **Log oral care**, or **Start timer** to brush along.
+3. Pick a **Type**, a **Time** and a length, then press **Save**.
+4. The session appears in **Sessions**, and **Brushed** moves towards the goal.
 
-## Logging
+## If it does not work
 
-Pick what you did: **Brushing**, **Flossing**, **Mouthwash**, **Tongue cleaning** or **Other**. For **Other**, give it a name, such as "Water flosser" or "Retainer clean"; names you used before are offered again.
+If the timer stays silent, press its sound button on the website, or set the rest timer sound in the app under **Workout Settings**.
 
-The time and duration are up to you. A brush with no duration still counts toward your daily goal.
+![The Oral care tab](/screenshots/check-in/oral-care.png)
 
-## Brushing timer
+| Part | What it shows |
+| --- | --- |
+| Brushed | Brushes against the goal, and whether you met it |
+| Time brushing | Minutes today, and how many brushes carried a time |
+| Streak | Days in a row with the goal met, and your best run |
+| Other care | Flossing, mouthwash and the other types you logged |
+| **Goal** | Brushes a day and minutes a brush. The default is 2 a day for 2:00 each |
+| **Start timer** | Runs the guided brush below |
 
-On the web, choose **Start timer** on the Oral care tab; in the app, choose **Start timer** on the Oral care screen or the **Brushing timer** at the top of the log form. The timer splits your target time into four quarters of your mouth. At each change it taps and plays a soft chime, and at the target it plays the workout rest chime. In the app the sounds follow the rest timer sound setting under **Workout Settings**; on the web the timer has its own sound button, and plays sounds only while its tab is in front. Tap **Save** to log the brush with its real start and duration.
+## Log a session
 
-In the app, if you lock the phone or leave it, the timer keeps counting and a notification tells you when the target is reached. On iPhone the timer also shows on the Lock Screen and in the Dynamic Island, and in the Smart Stack of a paired Apple Watch.
+**Log oral care** takes a **Type**, a **Time** and a length. The types are Brushing, Flossing, Mouthwash, Tongue cleaning and Other. **Other** takes a **Name**, such as Water flosser; names you used before are offered again. A brush with no length still counts toward the goal.
 
-## Reports
+## The brushing timer
 
-**Reports → Oral care** (web) and **Reports → Oral care** in the mobile app show, for the chosen range:
+The timer splits the goal into four quarters, one per part of the mouth. It taps and plays a soft chime at each change and the rest chime at the end. **Save** logs the brush with its real start and length.
 
-- the days you met your brushing goal, your current and longest streak
-- brushes per day against your goal
-- minutes brushing per day against your goal (only brushes logged with a duration add time)
-- how often you flossed, used mouthwash or logged other care
+On the website the timer has its own sound button and plays only while its tab is in front. In the app the sounds follow the rest timer sound under **Workout Settings**.
+
+<img src="/videos/oral-care-timer.webp" alt="Press Start timer, press Start, wait for the four quarters, then press Save" style="display:block;margin:0 auto;width:793px;max-width:100%">
+
+*Press **Start timer**, then **Start**. When the four quarters are done, press **Save**. The brush joins **Sessions** with a **Timer** badge.*
+
+A brush saved from the timer can run past the goal: the dialog counts up while it waits for **Save**, so a two-minute brush can save as 2:17.
+
+In the app the timer keeps running when the screen locks, and a notification tells you when the goal is reached. On iPhone it also shows on the Lock Screen and the Dynamic Island.
+
+## The sessions list
+
+Each session under **Sessions** shows its type, time and length, with a pencil to edit and a bin to delete. A session carries its source, **Timer** or **Apple Health**. A day with nothing says **Nothing logged for this day**.
 
 ## Goal and streak
 
-The default goal is the usual dental advice: brush **twice a day for 2 minutes**. Change the brushes per day and the time per brush on the Check-In tab's **Goal** button (web) or at the bottom of the Oral care screen (mobile).
+A day counts toward the streak once you brush as many times as the goal. Today never breaks the streak while it is still running. Only brushing counts; the other types are tracked beside it.
 
-A day counts toward your streak once you brush as many times as your goal. Today never breaks the streak while it is still going. Only brushing counts toward the goal; flossing and the other types are tracked alongside it.
+## Apple Health
 
-## Apple Health (iPhone)
+Turn on **Toothbrushing**, in the **Hygiene** group, under **Settings → Health Sync** to bring in brushes from a smart brush such as Oral-B, Philips Sonicare or Colgate, with their real length. Syncing again never adds a brush twice. Turn on writeback to send your SparkyFitness brushes the other way; brushes that came from Apple Health are never sent back. In Apple Health they sit under the app that wrote them, so a development build shows as **DevSparkyFitness**.
 
-Smart toothbrushes such as Oral-B, Philips Sonicare and Colgate save each brush to Apple Health. Turn on **Toothbrushing** (in the **Hygiene** group) under **Settings → Health Sync** to bring those brushes in, with their real duration. Syncing again never adds a brush twice.
+A brush you typed and the brush your toothbrush recorded within 10 minutes count once, with the smart brush's length. The typed one is marked **Also recorded by Apple Health**, so you can delete it.
 
-To send brushes you log in SparkyFitness to Apple Health, turn on **Toothbrushing** under writeback on the same screen. Only brushes logged in SparkyFitness are written; brushes that came from Apple Health are never sent back. In Apple Health they are listed under the app that wrote them, so a development build's brushes show as **DevSparkyFitness** and can be removed from that app without touching the regular app's.
+On Android, Health Connect has no toothbrushing record, so brushes are logged by hand or with the timer.
 
-If you log a brush yourself and your smart brush also records it (within 10 minutes), both are kept and the brush counts once, using the smart brush's duration. The one you logged is marked **Also recorded by Apple Health**, so you can delete it if you like.
+## Reports
 
-Android: Health Connect has no toothbrushing record, so on Android brushes are logged by hand or with the timer.
+**Reports → Oral care** gives the days you met the goal, the streak, brushes and minutes per day, and how often you flossed.
 
-## Reminders (mobile)
+The switch is in **Settings → Features**. While it is off, the tab, the report, the app's **+** row, dashboard card, report entry and reminder settings leave; your sessions, goal and reminder times are kept. A saved link or a running timer shows that oral care is off, with a button to turn it back on, and a timer already running is never cut off. Apple Health keeps syncing brushes both ways. A server without the switch keeps oral care on and asks you to update.
 
-Turn on **Brushing reminders** under **Settings → Notifications** for a daily nudge, morning and evening by default, with up to three times a day. While Oral care is turned off in **Settings → Features** they stop, and the Notifications screen leaves them out.
-
-## Sharing and the assistant
-
-Oral care follows the same sharing rules as other check-in data. The AI assistant and MCP clients can read it ("Did I brush twice a day this week?") but cannot log it.
+Next step: [Settings → Features](/features/user-settings) lists every switch, including this one and the brushing reminders.

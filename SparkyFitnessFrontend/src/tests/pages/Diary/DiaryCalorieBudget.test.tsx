@@ -15,6 +15,7 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({
     activeUserId: 'test-user',
     isActingOnBehalf: mockIsActingOnBehalf,
+    hasWritePermission: () => true,
   }),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
@@ -28,6 +29,19 @@ jest.mock('@/contexts/PreferencesContext', () => ({
 jest.mock('@/hooks/Settings/useNutrientGoalPreferences', () => ({
   useNutrientGoalPreferences: () => ({
     data: mockCaloriePreference ? { calories: mockCaloriePreference } : {},
+  }),
+}));
+jest.mock('@/hooks/useDailyCompleteness', () => ({
+  useDailyCompleteness: () => ({ data: [], isLoading: false }),
+  useSetDailyCompletenessMutation: () => ({
+    mutate: jest.fn(),
+    mutateAsync: jest.fn(),
+    isPending: false,
+  }),
+  useClearDailyCompletenessMutation: () => ({
+    mutate: jest.fn(),
+    mutateAsync: jest.fn(),
+    isPending: false,
   }),
 }));
 jest.mock('@/hooks/Diary/useDailyProgress', () => ({
@@ -59,6 +73,9 @@ jest.mock('@/hooks/Challenges/useChallenges', () => ({
 }));
 jest.mock('@/hooks/useGenericHealth', () => ({
   useDailyHealthMetrics: () => ({ data: [] }),
+}));
+jest.mock('@/hooks/Reports/useReports', () => ({
+  useDailyScores: () => ({ data: undefined }),
 }));
 jest.mock('@/pages/Diary/DiaryWidgetGrid', () => ({
   __esModule: true,
@@ -161,4 +178,15 @@ it('does not register the blood alcohol widget when acting on behalf', () => {
   renderDiary();
   expect(mockWidgetKeys).not.toContain('bloodAlcohol');
   expect(mockWidgetKeys).toContain('caffeine');
+});
+
+it('registers the weight widget for the owner only', () => {
+  renderDiary();
+  expect(mockWidgetKeys).toContain('weight');
+});
+
+it('does not register the weight widget when acting on behalf', () => {
+  mockIsActingOnBehalf = true;
+  renderDiary();
+  expect(mockWidgetKeys).not.toContain('weight');
 });

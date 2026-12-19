@@ -222,7 +222,13 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_coaches: 'owner',
     coach_nudges: 'owner',
     plate_inventories: 'owner',
+    custom_reports: 'owner',
+    user_webhooks: 'owner',
+    lab_report_scan_jobs: 'owner',
     action_tags: 'owner',
+    journal_entries: 'owner',
+    journal_entry_photos: 'owner',
+    journal_user_settings: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',
@@ -232,6 +238,9 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     goal_presets: 'diary',
     meal_plans: 'diary',
     shoes: 'diary',
+    bikes: 'diary',
+    bike_components: 'diary',
+    gym_machines: 'diary',
     user_allergen_preferences: 'diary',
     user_custom_nutrients: 'diary',
     user_goals: 'diary',
@@ -240,6 +249,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_water_containers: 'diary',
     water_intake: 'diary',
     water_intake_entries: 'diary',
+    daily_completeness_status: 'diary',
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',
@@ -251,6 +261,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     day_classification_cache: 'checkin',
     fasting_logs: 'checkin',
     health_metric_samples: 'checkin',
+    immunizations: 'checkin',
     lab_markers: 'checkin',
     lab_reports: 'checkin',
     lab_results: 'checkin',
@@ -285,6 +296,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',
     exercise_entry_gps_points: 'custom',
@@ -706,6 +718,12 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         mustContain: 'is_admin()',
       },
       {
+        table: 'custom_food_source_config',
+        policy: 'admin_only_select',
+        col: 'qual',
+        mustContain: 'is_admin()',
+      },
+      {
         table: 'ai_service_settings',
         policy: 'ai_service_settings_select_policy',
         col: 'qual',
@@ -840,8 +858,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         false,
         true,
         true,
-        true,
-        true,
+        false,
+        false,
         false,
         true,
       ],
@@ -1105,6 +1123,61 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       });
     });
 
+    // -- bikes and their components (diary): the owner's rows are visible to a
+    // delegate with the diary permission, read-only for reports, and hidden
+    // from a delegate with neither.
+    describe('bikes and bike_components (diary)', () => {
+      let bikeId = '';
+      let componentId = '';
+      beforeAll(async () => {
+        const sys = await getSystemClient();
+        try {
+          const bike = await sys.query(
+            "INSERT INTO public.bikes (user_id, name) VALUES ($1, 'rls-matrix') RETURNING id",
+            [OWNER]
+          );
+          bikeId = bike.rows[0].id;
+          const component = await sys.query(
+            "INSERT INTO public.bike_components (user_id, bike_id, component_type, name, installed_on, expected_life_km) VALUES ($1, $2, 'chain', 'rls-matrix', '2026-01-01', 4000) RETURNING id",
+            [OWNER, bikeId]
+          );
+          componentId = component.rows[0].id;
+        } finally {
+          sys.release();
+        }
+      });
+      afterAll(async () => {
+        const sys = await getSystemClient();
+        try {
+          await sys.query('DELETE FROM public.bikes WHERE id = $1', [bikeId]);
+        } finally {
+          sys.release();
+        }
+      });
+      crudSuite({
+        table: 'bikes',
+        read: ['diary', 'reports'],
+        write: ['diary'],
+        insert: () => ({
+          sql: "INSERT INTO public.bikes (user_id, name) VALUES ($1, 'rls-matrix-w')",
+          params: [OWNER],
+        }),
+        touchColumn: 'name',
+        rowId: () => bikeId,
+      });
+      crudSuite({
+        table: 'bike_components',
+        read: ['diary', 'reports'],
+        write: ['diary'],
+        insert: () => ({
+          sql: "INSERT INTO public.bike_components (user_id, bike_id, component_type, name, installed_on, expected_life_km) VALUES ($1, $2, 'chain', 'rls-matrix-w', '2026-01-01', 4000)",
+          params: [OWNER, bikeId],
+        }),
+        touchColumn: 'name',
+        rowId: () => componentId,
+      });
+    });
+
     // -- check-in domain -----------------------------------------------------
     describe('custom_categories (checkin)', () => {
       let id = '';
@@ -1256,7 +1329,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       });
       crudSuite({
         table: 'food_variants',
-        read: ['diary', 'reports', 'foodlib'],
+        read: ['diary', 'foodlib'],
         write: [], // owner-only; no delegate may write
         insert: () => ({
           sql: "INSERT INTO public.food_variants (food_id, serving_size, serving_unit) VALUES ($1, 2, 'g')",
@@ -1515,12 +1588,18 @@ describe.runIf(RUN)('Active calorie imports with shared exercises', () => {
   describe.runIf(
     /(^|[_-])test([_-]|$)/i.test(process.env.SPARKY_FITNESS_DB_NAME ?? '')
   )('historical cleanup', () => {
+    // The migration ran before entries had a load convention, which defaults
+    // to 'total' and is not part of a bare import; it is left out of the
+    // metadata check here as it would not have existed then.
     const migration = readFileSync(
       new URL(
         '../db/migrations/20260910180000_deduplicate_shared_active_calories.sql',
         import.meta.url
       ),
       'utf8'
+    ).replace(
+      "'updated_at', 'sort_order'",
+      "'updated_at', 'sort_order', 'load_convention', 'bodyweight_percentage'"
     );
     let legacyId: string;
     let ownedId: string;

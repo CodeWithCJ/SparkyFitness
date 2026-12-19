@@ -1,4 +1,8 @@
-import { instantToDay, isValidTimeZone } from '@workspace/shared';
+import {
+  instantToDay,
+  isValidTimeZone,
+  SYNCED_MEDICATION_SOURCE,
+} from '@workspace/shared';
 import { addLog } from '../LogService';
 import { BODY_WRITEBACK_METADATA_KEY } from '../shared/bodyWriteback';
 import { VO2_WRITEBACK_METADATA_KEY } from '../shared/vo2Writeback';
@@ -8,6 +12,8 @@ import {
   TransformedMindfulnessSession,
   TransformedToothbrushingSession,
   TransformedNutritionEntry,
+  TransformedMedication,
+  TransformedMedicationDose,
   SparkyMealType,
   AggregatedSleepSession,
   RecordTimezoneMetadata,
@@ -28,6 +34,7 @@ import {
   type ValueTransformer,
 } from '../shared/dataTransformation';
 import { DIETARY_HK_MAP, DIETARY_ENERGY_IDENTIFIER } from './writebackMappers';
+import { type MedicationSyncRecord } from './medications';
 
 // ============================================================================
 // Own-app exclusion (read/write feedback-loop guard)
@@ -692,26 +699,71 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
   Toothbrushing: (rec, _record, _metricConfig, output) => {
     if (isOwnRecord(rec)) return;
 
-    const uuid = rec.uuid as string | undefined;
-    if (!uuid || !rec.startTime || !rec.endTime) return;
-
+    if (!rec.startTime) return;
     const start = new Date(rec.startTime as string).getTime();
-    const end = new Date(rec.endTime as string).getTime();
+    const end = rec.endTime ? new Date(rec.endTime as string).getTime() : start;
     if (isNaN(start) || isNaN(end) || end < start) return;
     const durationSeconds = Math.round((end - start) / 1000);
+    const uuid =
+      (rec.uuid as string | undefined) ||
+      `hk-toothbrushing-${new Date(start).toISOString()}`;
+    const startIso = new Date(start).toISOString();
+    const endIso = new Date(end).toISOString();
 
     const brush: TransformedToothbrushingSession = {
       type: 'Toothbrushing',
       source: HEALTHKIT_SOURCE,
       source_id: uuid,
-      timestamp: rec.startTime as string,
-      startTime: rec.startTime as string,
-      endTime: rec.endTime as string,
+      timestamp: startIso,
+      startTime: startIso,
+      endTime: endIso,
       duration_seconds: durationSeconds,
       value: durationSeconds / 60,
       ...extractTimezoneMetadata(rec),
     };
     output.push(brush);
+  },
+
+  // Apple Health medications (#2564). The concept list and its dose events
+  // share one reader, so each raw record says which one it is. The server keys
+  // both on `source_id` and links a dose by `medication_source_id`.
+  MedicationSync: (rec, _record, _metricConfig, output) => {
+    const record = rec as unknown as MedicationSyncRecord;
+    if (record.kind === 'medication') {
+      const medication: TransformedMedication = {
+        type: 'Medication',
+        source: SYNCED_MEDICATION_SOURCE,
+        source_id: record.source_id,
+        name: record.name,
+        nickname: record.nickname,
+        general_form: record.general_form,
+        rxnorm_rxcui: record.rxnorm_rxcui,
+        has_schedule: record.has_schedule,
+        is_archived: record.is_archived,
+        timestamp: new Date().toISOString(),
+      };
+      output.push(medication);
+      return;
+    }
+    if (!record.taken_at) return;
+    const dose: TransformedMedicationDose = {
+      type: 'MedicationDose',
+      source: SYNCED_MEDICATION_SOURCE,
+      source_id: record.source_id,
+      medication_source_id: record.medication_source_id,
+      medication_name: record.medication_name,
+      log_status: record.log_status,
+      schedule_type: record.schedule_type,
+      scheduled_for: record.scheduled_for,
+      taken_at: record.taken_at,
+      dose_quantity: record.dose_quantity,
+      dose_unit: record.dose_unit,
+      timestamp: record.timestamp ?? record.taken_at,
+      ...(record.record_timezone
+        ? { record_timezone: record.record_timezone }
+        : {}),
+    };
+    output.push(dose);
   },
 
   BloodPressure: createBloodPressureTransformer(

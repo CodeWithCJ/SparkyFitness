@@ -8,13 +8,18 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Platform, Pressable, Text, View } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DurationWheel from './DurationWheel';
 import FocusPage, { FocusPageButton } from './FocusPage';
 import Button from './ui/Button';
 import { formatRestLabel, formatRestRangeLabel } from './RestPeriodChip';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+  SheetScrollBody,
+} from './ui/sheetChrome';
 import { getDefaultRestSec } from '../utils/workoutSession';
 
 export interface ExerciseSetRestItem {
@@ -62,6 +67,7 @@ const ExerciseSetRestSheet = forwardRef<
 >(({ onApply, appearance = 'sheet' }, ref) => {
   const { t } = useTranslation();
   const sheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [surfaceBg, textMuted, accentPrimary] = useCSSVariable([
     '--color-surface',
     '--color-text-muted',
@@ -339,6 +345,7 @@ const ExerciseSetRestSheet = forwardRef<
     <BottomSheetModal
       ref={sheetRef}
       enableDynamicSizing
+      style={sheetStyle}
       // On Android the sheet's content pan gesture steals vertical drags from
       // the wheel picker's FlatLists. Must stay static; toggling it remounts content.
       enableContentPanningGesture={Platform.OS !== 'android'}
@@ -347,7 +354,7 @@ const ExerciseSetRestSheet = forwardRef<
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
     >
-      <BottomSheetView className="px-5 pb-safe-or-8">
+      <SheetScrollBody className="px-5 pb-safe-or-8">
         <Text className="text-lg font-semibold text-text-primary text-center mb-3">
           {restTitle} — {title}
         </Text>
@@ -443,7 +450,7 @@ const ExerciseSetRestSheet = forwardRef<
         <Button variant="primary" onPress={handleDone}>
           {t('common.done', { defaultValue: 'Done' })}
         </Button>
-      </BottomSheetView>
+      </SheetScrollBody>
     </BottomSheetModal>
   );
 });

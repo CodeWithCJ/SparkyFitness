@@ -53,6 +53,7 @@ export const CalorieTargetBreakdown: React.FC<CalorieTargetBreakdownProps> = ({
   bmrSource,
   adaptiveActivitySeparate = false,
   calorieCycling,
+  breastfeeding,
 }) => {
   const { t } = useTranslation();
   const { energyUnit, convertEnergy } = usePreferences();
@@ -79,7 +80,7 @@ export const CalorieTargetBreakdown: React.FC<CalorieTargetBreakdownProps> = ({
   const finalTarget =
     calorieCycling?.status === 'active'
       ? calorieCycling.target
-      : previewResult.finalTarget;
+      : previewResult.finalTarget + (breastfeeding?.addedKcal ?? 0);
   const goalStep = isAdaptiveMethod ? 4 : 3;
 
   const body = (
@@ -187,6 +188,7 @@ export const CalorieTargetBreakdown: React.FC<CalorieTargetBreakdownProps> = ({
             activitySeparated={activitySeparated}
             displayBmrVal={displayBmrVal}
             calorieCycling={calorieCycling}
+            breastfeeding={breastfeeding}
           />
         </BreakdownSection>
       </div>

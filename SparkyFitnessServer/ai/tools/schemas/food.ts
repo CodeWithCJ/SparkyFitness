@@ -1,8 +1,10 @@
 import { z } from 'zod';
-import { NOTES_MAX_LENGTH } from '@workspace/shared';
+import { NOTES_MAX_LENGTH, barcodeValueSchema } from '@workspace/shared';
 import {
   dateSchema,
   flagSchema,
+  toolDateRangeError,
+  goalNumber,
   optionalDateSchema,
   optionalEntryTimeSchema,
   uuidSchema,
@@ -12,6 +14,7 @@ import {
   entryTypeEnum,
   giIndexEnum,
   paginationSchema,
+  splitIdList,
   withDayNote,
 } from './common.js';
 
@@ -22,10 +25,7 @@ const notesSchema = z.string().max(NOTES_MAX_LENGTH).optional();
 
 // Keep barcode as a string so leading zeroes survive. This matches the existing
 // barcode lookup contract rather than assuming a single barcode standard.
-const foodBarcodeSchema = z
-  .string()
-  .trim()
-  .regex(/^\d{8,14}$/, 'Barcode must be 8-14 digits');
+const foodBarcodeSchema = barcodeValueSchema;
 
 // Mirrors the web/mobile "Quick Add" checkbox (foods.is_quick_food). Shared by
 // the strict create_food union member and the flat published input schema so
@@ -37,6 +37,20 @@ const quickFoodSchema = z
     'Quick Add: log this food to the diary without adding it to the user\'s reusable food list (hidden from food search, favorites, and recents). Set true ONLY when the user explicitly asks for it — "quick add", "don\'t save this to my foods", "just log it". Defaults to false. Requires meal_type_id (or meal_type) in the same call. It only skips saving a NEW food: on log_food, and on log_external_food when the food is already in the list, the existing food stays visible and the reply says Quick Add was not applied.'
   );
 
+// Days of the profile's diary that food search counts as "recently logged".
+export const FOOD_USAGE_WINDOW_DAYS = 90;
+
+export const foodSearchSortSchema = z
+  .enum(['auto', 'relevance', 'most_used', 'recent', 'name'])
+  .optional()
+  .describe(
+    `Result order. auto (default): close name matches the user logged in the last ${FOOD_USAGE_WINDOW_DAYS} days first, most logged first, then the other matches. relevance: name match only. most_used / recent: by how often / how lately the user logged them. name: A-Z.`
+  );
+
+export const usedOnlySchema = flagSchema.describe(
+  `true returns only foods the user logged in the last ${FOOD_USAGE_WINDOW_DAYS} days.`
+);
+
 const searchFoodSchema = z
   .object({
     action: z.literal('search_food'),
@@ -46,7 +60,51 @@ const searchFoodSchema = z
       .max(200)
       .describe('Name or part of food name to search'),
     search_type: searchTypeEnum.describe('Type of search: exact or broad'),
+    sort: foodSearchSortSchema,
+    used_only: usedOnlySchema,
     ...paginationSchema.shape,
+  })
+  .strict();
+
+const usageDaysSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(365)
+  .optional()
+  .describe(
+    `How many days back to count, ending today (1-365, default ${FOOD_USAGE_WINDOW_DAYS})`
+  );
+
+const listFrequentFoodsSchema = z
+  .object({
+    action: z.literal('list_frequent_foods'),
+    days: usageDaysSchema,
+    ...paginationSchema.shape,
+  })
+  .strict();
+
+const findDuplicateFoodsSchema = z
+  .object({
+    action: z.literal('find_duplicate_foods'),
+    food_name: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "Only list groups where a food's name, or brand and name, contain this text (case, spaces and punctuation ignored)"
+      ),
+  })
+  .strict();
+
+const mergeFoodsSchema = z
+  .object({
+    action: z.literal('merge_foods'),
+    keep_food_id: uuidSchema.describe('UUID of the food to keep'),
+    remove_food_ids: z
+      .preprocess(splitIdList, z.array(uuidSchema).min(1).max(20))
+      .describe('UUIDs of the duplicates to fold into keep_food_id'),
   })
   .strict();
 
@@ -306,6 +364,9 @@ const createFoodSchema = z
       .describe(
         'Alcohol / pure ethanol (g) per serving_size. Include only when supported by the source; omit when unknown.'
       ),
+    added_sugars: goalNumber().describe(
+      'Added sugars (g) per serving_size, a part of sugar. Include only when the source states it; omit when unknown, never 0 for unknown.'
+    ),
     water_ml: z.coerce
       .number()
       .min(0)
@@ -498,6 +559,7 @@ const updateEntrySchema = z
     meal_type_id: uuidSchema
       .optional()
       .describe('New meal type UUID, including custom meal types'),
+    entry_time: optionalEntryTimeSchema,
   })
   .strict()
   .refine((v) => v.entry_id || v.food_name, {
@@ -660,6 +722,9 @@ const updateFoodVariantSchema = z
       .describe(
         'Updated alcohol / pure ethanol (g) per serving_size. Informational only — never added to calories.'
       ),
+    added_sugars: goalNumber().describe(
+      'Updated added sugars (g) per serving_size'
+    ),
     water_ml: z.coerce
       .number()
       .min(0)
@@ -787,7 +852,13 @@ const getNutritionalSummarySchema = z
       withDayNote('End date for the summary range')
     ),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    const error = toolDateRangeError(value.start_date, value.end_date);
+    if (error) {
+      ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+    }
+  });
 
 const getWaterHistorySchema = z
   .object({
@@ -799,7 +870,14 @@ const getWaterHistorySchema = z
       .optional()
       .describe(withDayNote('End date for the history range')),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.start_date || !value.end_date) return;
+    const error = toolDateRangeError(value.start_date, value.end_date);
+    if (error) {
+      ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+    }
+  });
 
 export const manageFoodSchema = z.discriminatedUnion('action', [
   searchFoodSchema,
@@ -823,6 +901,9 @@ export const manageFoodSchema = z.discriminatedUnion('action', [
   logWaterSchema,
   getNutritionalSummarySchema,
   getWaterHistorySchema,
+  listFrequentFoodsSchema,
+  findDuplicateFoodsSchema,
+  mergeFoodsSchema,
 ]);
 
 export type ManageFoodInput = z.infer<typeof manageFoodSchema>;
@@ -855,6 +936,9 @@ export const manageFoodInput = z.object({
       'log_water',
       'get_nutritional_summary',
       'get_water_history',
+      'list_frequent_foods',
+      'find_duplicate_foods',
+      'merge_foods',
     ])
     .optional()
     .describe(
@@ -968,6 +1052,16 @@ export const manageFoodInput = z.object({
   search_type: searchTypeEnum
     .optional()
     .describe('exact | broad — for search_food'),
+  sort: foodSearchSortSchema,
+  used_only: usedOnlySchema,
+  days: usageDaysSchema,
+  keep_food_id: z
+    .string()
+    .optional()
+    .describe('merge_foods: UUID of the food to keep'),
+  remove_food_ids: z
+    .preprocess(splitIdList, z.array(z.string()).optional())
+    .describe('merge_foods: UUIDs of the duplicates to fold into keep_food_id'),
   limit: z.coerce
     .number()
     .int()
@@ -1041,6 +1135,9 @@ export const manageFoodInput = z.object({
     .describe(
       'Alcohol / pure ethanol (g) — for create_food/update_food_variant, per serving_size. Informational only, never added to calories.'
     ),
+  added_sugars: goalNumber().describe(
+    'Added sugars (g) — for create_food/update_food_variant, per serving_size. Omit when unknown.'
+  ),
   water_ml: z.coerce
     .number()
     .min(0)

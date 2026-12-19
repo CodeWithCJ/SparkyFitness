@@ -345,7 +345,9 @@ describe('stale work directories', () => {
     fs.writeFileSync(path.join(outside, 'keep.txt'), 'x');
     fs.mkdirSync(BACKUP_TEMP_DIR, { recursive: true });
     const link = path.join(BACKUP_TEMP_DIR, 'link');
-    fs.symlinkSync(outside, link);
+    // 'junction' is ignored off Windows, where a plain directory symlink
+    // needs elevated rights.
+    fs.symlinkSync(outside, link, 'junction');
     fs.lutimesSync(
       link,
       new Date(Date.now() - 2 * STALE_WORK_DIR_AGE_MS),
@@ -373,7 +375,7 @@ describe('stale work directories', () => {
     fs.mkdirSync(victim, { recursive: true });
     backdate(victim, 2 * STALE_WORK_DIR_AGE_MS);
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
-    fs.symlinkSync(outside, BACKUP_TEMP_DIR);
+    fs.symlinkSync(outside, BACKUP_TEMP_DIR, 'junction');
 
     await performBackup();
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -66,13 +66,18 @@ function FocusPrCard({ visible, exerciseName, load, detail, onClose }: Props) {
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="fade"
       statusBarTranslucent
       onRequestClose={onClose}
     >
       <FullScreenModalBody className="px-4">
-        <View className="flex-1 items-center justify-center">
+        {/* Scrolls in a short landscape window. */}
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="flex-grow items-center justify-center py-2"
+        >
           <View
             className="h-[120px] w-[120px] items-center justify-center rounded-full"
             style={{ backgroundColor: prColor }}
@@ -116,7 +121,7 @@ function FocusPrCard({ visible, exerciseName, load, detail, onClose }: Props) {
               </Text>
             </View>
           )}
-        </View>
+        </ScrollView>
         <Pressable
           testID="focus-pr-continue"
           onPress={onClose}

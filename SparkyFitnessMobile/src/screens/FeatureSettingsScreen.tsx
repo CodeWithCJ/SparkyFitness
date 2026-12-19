@@ -223,6 +223,23 @@ function LabResultsFeatureRows() {
   );
 }
 
+function ImmunizationsFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="immunizations"
+      icon="immunizations"
+      title={t('featureSettings.immunizations.title', {
+        defaultValue: 'Immunizations',
+      })}
+      description={t('featureSettings.immunizations.description', {
+        defaultValue:
+          'Keep a record of the vaccines you have had, with dose, lot and next-due date.',
+      })}
+    />
+  );
+}
+
 /** Supplements and GLP-1 tracking are part of it. Reminders stop while it is
  * off; supplement nutrients still count in the day's totals. */
 function MedicationsFeatureRows() {
@@ -277,6 +294,44 @@ function OralCareFeatureRows() {
   );
 }
 
+/** Reminders about ongoing episodes stop while it is off and come back when it
+ * is on; symptoms logged in the cycle hub follow cycle tracking instead. */
+function SymptomsFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="symptoms"
+      icon="symptoms"
+      title={t('featureSettings.symptoms.title', {
+        defaultValue: 'Symptoms',
+      })}
+      description={t('featureSettings.symptoms.description', {
+        defaultValue:
+          'Log symptoms and episodes with their severity, triggers and what helped, and see them over time. While it is off, reminders about ongoing episodes stop and come back when you turn it on.',
+      })}
+    />
+  );
+}
+
+/** Goal alerts stop while it is off and come back when it is on; a fast that
+ * is running keeps running, as it lives on the server. */
+function FastingFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="fasting"
+      icon="timer"
+      title={t('featureSettings.fasting.title', {
+        defaultValue: 'Fasting',
+      })}
+      description={t('featureSettings.fasting.description', {
+        defaultValue:
+          'Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running.',
+      })}
+    />
+  );
+}
+
 /**
  * The breathing and meditation timers live on MindfulnessDetail and
  * MindfulnessLog, which the switch does not guard (the Dashboard card shows
@@ -315,6 +370,23 @@ function AiCoachesFeatureRows() {
   );
 }
 
+function NutriScoreFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="nutriScore"
+      icon="food"
+      title={t('featureSettings.nutriScore.title', {
+        defaultValue: 'Nutri-Score',
+      })}
+      description={t('featureSettings.nutriScore.description', {
+        defaultValue:
+          'Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default.',
+      })}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own rows here: the
  * return type makes a missing case fail to compile. */
 function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
@@ -325,14 +397,22 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRows />;
     case 'labResults':
       return <LabResultsFeatureRows />;
+    case 'immunizations':
+      return <ImmunizationsFeatureRows />;
     case 'bloodPressure':
       return <BloodPressureFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
+    case 'symptoms':
+      return <SymptomsFeatureRows />;
+    case 'fasting':
+      return <FastingFeatureRows />;
     case 'mindfulness':
       return <MindfulnessFeatureRows />;
     case 'aiCoaches':
       return <AiCoachesFeatureRows />;
+    case 'nutriScore':
+      return <NutriScoreFeatureRows />;
   }
 }
 

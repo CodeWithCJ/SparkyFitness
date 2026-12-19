@@ -163,16 +163,14 @@ export const useDeleteFoodMutation = () => {
   });
 };
 export const useCreateFoodMutation = () => {
-  const queryClient = useQueryClient();
+  const invalidate = useFoodEntryInvalidation();
   const { t } = useTranslation();
   return useMutation({
     mutationFn: ({ foodData }: { foodData: FoodEntryCreateData }) =>
       createFoodEntry(foodData),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: foodKeys.all,
-      });
-    },
+    // Adds a diary food entry, so refresh the diary (including the Day
+    // completeness Food pill) as well as the food library.
+    onSuccess: () => invalidate(),
     meta: {
       errorMessage: t(
         'foodDatabaseManager.failedToAddFood',

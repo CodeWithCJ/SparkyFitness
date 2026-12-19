@@ -43,6 +43,40 @@ describe('ActiveWorkoutFocusChips', () => {
     scrollTo.mockRestore();
   });
 
+  it('beside a vertical bar is a scrolling column of pictures that centres the shown one', () => {
+    const scrollTo = jest
+      .spyOn(ScrollView.prototype, 'scrollTo')
+      .mockImplementation(() => {});
+    const { UNSAFE_getByType, queryByText, getByTestId } = render(
+      <ActiveWorkoutFocusChips
+        exercises={exercises}
+        completedSetIds={{}}
+        selectedId="e5"
+        supersetBorders={new Map()}
+        getImageSource={() => null}
+        onSelect={jest.fn()}
+        onAdd={jest.fn()}
+        vertical
+      />
+    );
+    const scroll = UNSAFE_getByType(ScrollView);
+    expect(scroll.props.horizontal).toBe(false);
+    // Names do not fit the strip: pictures only, Add included.
+    expect(queryByText('Exercise 5')).toBeNull();
+    expect(queryByText('Add')).toBeNull();
+    expect(getByTestId('focus-chip-add')).toBeTruthy();
+    fireEvent(scroll, 'layout', {
+      nativeEvent: { layout: { width: 96, height: 400, x: 0, y: 0 } },
+    });
+    // 8 padding + 5 tiles of (52 picture + 6 ring) + 5 gaps of 10, plus half a
+    // tile, minus half the viewport height.
+    expect(scrollTo).toHaveBeenLastCalledWith({
+      y: 8 + 5 * 68 + 29 - 200,
+      animated: false,
+    });
+    scrollTo.mockRestore();
+  });
+
   it('rings the shown tile, badges the active one and ticks a finished one', () => {
     const { getByTestId, queryByTestId, getByText } = render(
       <ActiveWorkoutFocusChips

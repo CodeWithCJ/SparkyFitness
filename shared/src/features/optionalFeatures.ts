@@ -15,12 +15,14 @@
  * still apply while a feature is on, and are kept while it is off.
  *
  * The switch hides UI only. No route, importer, sync or MCP tool checks it,
- * with two exceptions: the mobile app's medication and brushing reminders stop
- * while `medications` or `oralCare` is off there, come back when it is on, and
- * stay on or off as they were while the app cannot tell (see the repo-root
- * AGENTS.md); and the AI coaches check-in job on the server runs only for
- * people who have turned `aiCoaches` on in at least one app
- * (`isFeatureEnabledAnywhere`).
+ * with two exceptions: the mobile app's medication and brushing reminders,
+ * fasting goal alerts and ongoing symptom episode nudges stop while
+ * `medications`, `oralCare`, `fasting` or `symptoms` is off there and come
+ * back when it is on. While the app cannot tell, reminders and nudges stay as
+ * they were and a goal alert already set still follows its fast, but no new
+ * one is set (see the repo-root AGENTS.md); and the AI coaches check-in job on
+ * the server runs only for people who have turned `aiCoaches` on in at least
+ * one app (`isFeatureEnabledAnywhere`).
  *
  * A feature that has shipped on one platform only lists that platform in
  * `platforms`; each app's Features screen then offers it only where it exists
@@ -30,9 +32,11 @@
  * An entry point outside a feature's own pages (a report pill, a chart layer,
  * a picker, a chat chip) follows `isFeatureEnabled`, which gives the default
  * while the choices load or fail; the website also shows it to someone acting
- * for the owner. Records a person already has
- * (`FEATURE_CUSTOM_CATEGORIES`, cycle hub symptoms) hide only while the
- * feature is turned off on purpose (`isFeatureExplicitlyOff`).
+ * for the owner. Records a person already has (`FEATURE_CUSTOM_CATEGORIES`,
+ * cycle hub symptoms, and the symptoms shown in medication views: the
+ * calendar dots and the medication report's side effects) hide only while the
+ * feature is turned off on purpose (`isFeatureExplicitlyOff`), and never from
+ * someone acting for the owner.
  *
  * Labels and descriptions live in each app's locale files, keyed by these ids.
  */
@@ -78,12 +82,20 @@ export const OPTIONAL_FEATURES = {
   cycle: { group: 'health', defaultEnabled: false, storage: 'cycleSettings' },
   medications: { group: 'health', defaultEnabled: true, storage: 'choices' },
   labResults: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  immunizations: {
+    group: 'health',
+    defaultEnabled: true,
+    storage: 'choices',
+    platforms: ['web', 'mobile'],
+  },
   bloodPressure: {
     group: 'health',
     defaultEnabled: true,
     storage: 'choices',
   },
   oralCare: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  symptoms: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  fasting: { group: 'nutrition', defaultEnabled: true, storage: 'choices' },
   mindfulness: { group: 'wellbeing', defaultEnabled: true, storage: 'choices' },
   aiCoaches: {
     group: 'wellbeing',
@@ -91,6 +103,8 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
     platforms: ['web', 'mobile'],
   },
+  // Regional label, rejected or restricted in several countries: off by default.
+  nutriScore: { group: 'nutrition', defaultEnabled: false, storage: 'choices' },
 } as const satisfies Record<string, FeatureDefinition>;
 
 export type FeatureKey = keyof typeof OPTIONAL_FEATURES;

@@ -1,4 +1,5 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import PagerView from 'react-native-pager-view';
 import HealthTrendsPager from '../../src/components/HealthTrendsPager';
@@ -75,12 +76,34 @@ jest.mock('../../src/components/BloodPressureLineChart', () => {
   };
 });
 
+jest.mock('../../src/components/ExpenditureLineChart', () => {
+  const ReactModule = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () =>
+      ReactModule.createElement(View, { testID: 'expenditure-chart' }),
+  };
+});
+
 jest.mock('../../src/components/MoodLineChart', () => {
   const ReactModule = require('react');
   const { View } = require('react-native');
   return {
     __esModule: true,
     default: () => ReactModule.createElement(View, { testID: 'mood-chart' }),
+  };
+});
+
+jest.mock('../../src/components/reports/CustomReportTrendPage', () => {
+  const ReactModule = require('react');
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ report }: { report: { id: string } }) =>
+      ReactModule.createElement(View, {
+        testID: `custom-${report.id}-chart`,
+      }),
   };
 });
 
@@ -672,5 +695,123 @@ describe('Blood pressure page', () => {
   test('is never the fallback page when nothing else has data', () => {
     renderPager({ visibleTrends: ['bloodPressure'] });
     expect(screen.queryByTestId('blood-pressure-chart')).toBeNull();
+  });
+});
+
+describe('Expenditure page', () => {
+  const measured = {
+    date: '2026-06-03',
+    tdee: 2500,
+    confidence: 'HIGH' as const,
+    isFallback: false,
+    daysOfData: 40,
+    estimateStatus: 'adaptive' as const,
+  };
+  const fallback = {
+    ...measured,
+    isFallback: true,
+    estimateStatus: 'fallback' as const,
+  };
+
+  test('shows once the estimate has learned something from the person own logs', () => {
+    renderPager({
+      visibleTrends: ['steps', 'expenditure'],
+      expenditure: populated(measured),
+    });
+    expect(screen.getByTestId('expenditure-chart')).toBeTruthy();
+  });
+
+  test('stays away while every day is only the formula baseline', () => {
+    renderPager({
+      visibleTrends: ['steps', 'expenditure'],
+      expenditure: populated(fallback),
+    });
+    expect(screen.queryByTestId('expenditure-chart')).toBeNull();
+    expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+
+  test('hides itself for someone with no estimate at all, and on a failed read', () => {
+    renderPager({ visibleTrends: ['steps', 'expenditure'] });
+    expect(screen.queryByTestId('expenditure-chart')).toBeNull();
+    expect(screen.getByTestId('steps-chart')).toBeTruthy();
+  });
+
+  test('never becomes the page shown when it is all there is', () => {
+    renderPager({
+      visibleTrends: ['expenditure'],
+      expenditure: populated(fallback),
+    });
+    expect(screen.queryByTestId('expenditure-chart')).toBeNull();
+  });
+
+  test('passes the weight trend smoothing on to the weight chart', () => {
+    renderPager({
+      visibleTrends: ['weight'],
+      weight: weightSeries,
+      weightTrendOptions: { method: 'ema', alpha: 0.2 },
+    });
+    expect(screen.getByTestId('weight-chart').props.trendOptions).toEqual({
+      method: 'ema',
+      alpha: 0.2,
+    });
+  });
+
+  describe('pinned custom reports', () => {
+    const reports = [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ] as unknown as PagerProps['customReports'];
+
+    test('adds one page per pinned report after the built-in graphs', () => {
+      renderPager({
+        visibleTrends: ['steps', 'sleep'],
+        sleep: sleepSeries,
+        customReports: reports,
+      });
+      expect(chartOrder()).toEqual([
+        'steps-chart',
+        'sleep-chart',
+        'custom-a-chart',
+        'custom-b-chart',
+      ]);
+      expect(dots()).toHaveLength(4);
+    });
+
+    test('shows a pinned report when no built-in graph has data', () => {
+      renderPager({
+        steps: emptySeries(),
+        visibleTrends: ['steps'],
+        customReports: reports,
+      });
+      expect(chartOrder()).toEqual(['custom-a-chart', 'custom-b-chart']);
+    });
+
+    test('shows a pinned report even with every built-in graph hidden', () => {
+      renderPager({ visibleTrends: [], customReports: reports });
+      expect(chartOrder()).toEqual(['custom-a-chart', 'custom-b-chart']);
+    });
+
+    test('gives a pager with a pinned report the taller height', () => {
+      renderPager({
+        visibleTrends: ['steps', 'sleep'],
+        sleep: sleepSeries,
+        customReports: reports,
+      });
+      expect(
+        StyleSheet.flatten(screen.getByTestId('pager-view').props.style).height
+      ).toBe(480);
+    });
+
+    test('keeps the standard height with nothing pinned', () => {
+      renderPager({ visibleTrends: ['steps', 'sleep'], sleep: sleepSeries });
+      expect(
+        StyleSheet.flatten(screen.getByTestId('pager-view').props.style).height
+      ).toBe(350);
+    });
+
+    test('is unchanged with nothing pinned', () => {
+      renderPager({ visibleTrends: ['steps'] });
+      expect(chartOrder()).toEqual(['steps-chart']);
+    });
   });
 });

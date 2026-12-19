@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
-import { Upload, Loader2, Activity, FlaskConical } from 'lucide-react';
+import { Upload, Loader2, Activity, FlaskConical, Syringe } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -22,6 +22,7 @@ import {
   type ClinicalImportPreviewResponse,
   type ParsedVital,
   type ParsedLab,
+  type ParsedImmunization,
 } from '@/hooks/ClinicalRecords/useClinicalRecords';
 
 const PREVIEW_SAMPLE_LIMIT = 10;
@@ -44,6 +45,7 @@ const ClinicalRecordImportDialog = ({
 
   const { isShown } = useWebFeatures();
   const showLabs = isShown('labResults');
+  const showImmunizations = isShown('immunizations');
 
   const [dragActive, setDragActive] = useState(false);
   const [preview, setPreview] = useState<ClinicalImportPreviewResponse | null>(
@@ -52,6 +54,7 @@ const ClinicalRecordImportDialog = ({
 
   const [includeVitals, setIncludeVitals] = useState(true);
   const [includeLabs, setIncludeLabs] = useState(true);
+  const [includeImmunizations, setIncludeImmunizations] = useState(true);
   const [clientRequestId, setClientRequestId] = useState<string>('');
 
   const previewMutation = usePreviewClinicalRecords();
@@ -61,6 +64,10 @@ const ClinicalRecordImportDialog = ({
   const importing = importMutation.isPending;
 
   const effectiveIncludeLabs = showLabs && includeLabs;
+  const effectiveIncludeImmunizations =
+    showImmunizations && includeImmunizations;
+  const previewImmunizations: ParsedImmunization[] =
+    preview?.immunizations ?? [];
 
   const reset = () => {
     previewGenRef.current++;
@@ -68,6 +75,7 @@ const ClinicalRecordImportDialog = ({
     setPreview(null);
     setIncludeVitals(true);
     setIncludeLabs(true);
+    setIncludeImmunizations(true);
     setClientRequestId('');
     setDragActive(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -86,6 +94,9 @@ const ClinicalRecordImportDialog = ({
       setPreview(data);
       setIncludeVitals(data.vitals.length > 0);
       setIncludeLabs(showLabs && data.labs.length > 0);
+      setIncludeImmunizations(
+        showImmunizations && (data.immunizations?.length ?? 0) > 0
+      );
 
       // Derive deterministic clientRequestId from file content hash so importing
       // the same export again does not duplicate records in the database.
@@ -179,12 +190,20 @@ const ClinicalRecordImportDialog = ({
       : [];
     const labsToImport = filteredLabs;
 
-    if (vitalsToImport.length === 0 && labsToImport.length === 0) {
+    const immunizationsToImport = effectiveIncludeImmunizations
+      ? previewImmunizations
+      : [];
+
+    if (
+      vitalsToImport.length === 0 &&
+      labsToImport.length === 0 &&
+      immunizationsToImport.length === 0
+    ) {
       toast({
         title: t('common.notice', 'Notice'),
         description: t(
           'settings.dataImport.clinical.noRowsSelected',
-          'No vitals or labs selected for import'
+          'Nothing selected for import'
         ),
       });
       return;
@@ -200,6 +219,7 @@ const ClinicalRecordImportDialog = ({
       const result = await importMutation.mutateAsync({
         vitals: vitalsToImport,
         labs: labsToImport,
+        immunizations: immunizationsToImport,
         clientRequestId: isUuid ? clientRequestId : undefined,
       });
 
@@ -214,7 +234,9 @@ const ClinicalRecordImportDialog = ({
         serverNonNumericSkipped + nonNumericDropped;
       const totalRangeInvalidSkipped = rangeInvalidDropped;
       const totalDuplicateSkipped =
-        serverDuplicateLabsSkipped + (result.vitalsSkipped || 0);
+        serverDuplicateLabsSkipped +
+        (result.vitalsSkipped || 0) +
+        (result.immunizationsSkipped || 0);
 
       const skipReasons: string[] = [];
       if (totalDuplicateSkipped > 0) {
@@ -223,6 +245,16 @@ const ClinicalRecordImportDialog = ({
             'settings.dataImport.clinical.duplicatesSkipped',
             '{{count}} duplicate',
             { count: totalDuplicateSkipped }
+          )
+        );
+      }
+      const totalFutureSkipped = result.immunizationsFutureSkipped || 0;
+      if (totalFutureSkipped > 0) {
+        skipReasons.push(
+          t(
+            'settings.dataImport.clinical.futureSkipped',
+            '{{count}} dated in the future',
+            { count: totalFutureSkipped }
           )
         );
       }
@@ -249,24 +281,28 @@ const ClinicalRecordImportDialog = ({
         skipReasons.length > 0
           ? t(
               'settings.dataImport.clinical.importSuccessWithReasons',
-              'Imported {{vitals}} vital(s) and {{labs}} lab result(s) ({{reasons}} skipped)',
+              'Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s) ({{reasons}} skipped)',
               {
                 vitals: result.vitalsImported,
                 labs: result.labsImported,
+                immunizations: result.immunizationsImported ?? 0,
                 reasons: skipReasons.join(', '),
               }
             )
           : t(
               'settings.dataImport.clinical.importSuccess',
-              'Imported {{vitals}} vital(s) and {{labs}} lab result(s)',
+              'Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s)',
               {
                 vitals: result.vitalsImported,
                 labs: result.labsImported,
+                immunizations: result.immunizationsImported ?? 0,
               }
             );
 
       const hasPartialSuccess =
-        result.vitalsImported > 0 || result.labsImported > 0;
+        result.vitalsImported > 0 ||
+        result.labsImported > 0 ||
+        (result.immunizationsImported ?? 0) > 0;
 
       if (result.errors && result.errors.length > 0) {
         toast({
@@ -328,7 +364,8 @@ const ClinicalRecordImportDialog = ({
 
   const totalSelectedCount =
     (includeVitals && preview ? preview.vitals.length : 0) +
-    (effectiveIncludeLabs && preview ? validPreviewLabsCount : 0);
+    (effectiveIncludeLabs && preview ? validPreviewLabsCount : 0) +
+    (effectiveIncludeImmunizations ? previewImmunizations.length : 0);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -418,20 +455,39 @@ const ClinicalRecordImportDialog = ({
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5">
-                    {showLabs
+                    {showLabs && showImmunizations
                       ? t(
-                          'settings.dataImport.clinical.countsSummary',
-                          '{{vitals}} vitals · {{labs}} lab results',
+                          'settings.dataImport.clinical.countsSummaryAll',
+                          '{{vitals}} vitals · {{labs}} lab results · {{immunizations}} vaccines',
                           {
                             vitals: preview.vitalsCount,
                             labs: preview.labsCount,
+                            immunizations: previewImmunizations.length,
                           }
                         )
-                      : t(
-                          'settings.dataImport.clinical.recordsDetected',
-                          '{{count}} records detected',
-                          { count: preview.vitalsCount }
-                        )}
+                      : showLabs
+                        ? t(
+                            'settings.dataImport.clinical.countsSummary',
+                            '{{vitals}} vitals · {{labs}} lab results',
+                            {
+                              vitals: preview.vitalsCount,
+                              labs: preview.labsCount,
+                            }
+                          )
+                        : showImmunizations
+                          ? t(
+                              'settings.dataImport.clinical.countsSummaryImmunizations',
+                              '{{vitals}} vitals · {{immunizations}} vaccines',
+                              {
+                                vitals: preview.vitalsCount,
+                                immunizations: previewImmunizations.length,
+                              }
+                            )
+                          : t(
+                              'settings.dataImport.clinical.recordsDetected',
+                              '{{count}} records detected',
+                              { count: preview.vitalsCount }
+                            )}
                   </div>
                 </div>
                 <Button
@@ -521,6 +577,47 @@ const ClinicalRecordImportDialog = ({
                     />
                   </div>
                 )}
+
+                {showImmunizations && (
+                  <div
+                    className={cn(
+                      'flex items-center justify-between p-3.5 rounded-lg border transition-colors',
+                      includeImmunizations
+                        ? 'border-primary/40 bg-primary/5'
+                        : 'bg-card'
+                    )}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-muted rounded-md text-primary">
+                        <Syringe className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium">
+                          {t(
+                            'settings.dataImport.clinical.immunizationsTab',
+                            'Immunizations'
+                          )}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {t(
+                            'settings.dataImport.clinical.recordsDetected',
+                            '{{count}} records detected',
+                            { count: previewImmunizations.length }
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <Switch
+                      checked={includeImmunizations}
+                      disabled={previewImmunizations.length === 0}
+                      onCheckedChange={setIncludeImmunizations}
+                      aria-label={t(
+                        'settings.dataImport.clinical.toggleImmunizations',
+                        'Toggle immunizations import'
+                      )}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Sampled Preview Tabs */}
@@ -545,7 +642,12 @@ const ClinicalRecordImportDialog = ({
                   <TabsList
                     className={cn(
                       'grid w-full',
-                      showLabs ? 'grid-cols-2' : 'grid-cols-1'
+                      [true, showLabs, showImmunizations].filter(Boolean)
+                        .length === 3
+                        ? 'grid-cols-3'
+                        : showLabs || showImmunizations
+                          ? 'grid-cols-2'
+                          : 'grid-cols-1'
                     )}
                   >
                     <TabsTrigger value="vitals">
@@ -559,6 +661,15 @@ const ClinicalRecordImportDialog = ({
                           'Lab Results'
                         )}{' '}
                         ({preview.labs.length})
+                      </TabsTrigger>
+                    )}
+                    {showImmunizations && (
+                      <TabsTrigger value="immunizations">
+                        {t(
+                          'settings.dataImport.clinical.immunizationsTab',
+                          'Immunizations'
+                        )}{' '}
+                        ({previewImmunizations.length})
                       </TabsTrigger>
                     )}
                   </TabsList>
@@ -677,6 +788,63 @@ const ClinicalRecordImportDialog = ({
                                           : l.refRangeHigh != null
                                             ? `<= ${l.refRangeHigh} ${l.unit || ''}`.trim()
                                             : '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </TabsContent>
+                  )}
+
+                  {showImmunizations && (
+                    <TabsContent value="immunizations" className="mt-2">
+                      {previewImmunizations.length === 0 ? (
+                        <p className="text-sm text-muted-foreground p-4 text-center">
+                          {t(
+                            'settings.dataImport.clinical.noImmunizations',
+                            'No immunizations found in document'
+                          )}
+                        </p>
+                      ) : (
+                        <div className="rounded-md border overflow-hidden">
+                          <table className="w-full text-sm">
+                            <thead>
+                              <tr className="border-b bg-muted/40 text-left text-muted-foreground text-xs">
+                                <th className="p-2.5 font-medium">
+                                  {t('common.date', 'Date')}
+                                </th>
+                                <th className="p-2.5 font-medium">
+                                  {t(
+                                    'settings.dataImport.clinical.vaccine',
+                                    'Vaccine'
+                                  )}
+                                </th>
+                                <th className="p-2.5 font-medium">
+                                  {t(
+                                    'settings.dataImport.clinical.dose',
+                                    'Dose'
+                                  )}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {previewImmunizations
+                                .slice(0, PREVIEW_SAMPLE_LIMIT)
+                                .map((v: ParsedImmunization, idx: number) => (
+                                  <tr
+                                    key={idx}
+                                    className="border-b last:border-0 hover:bg-muted/20"
+                                  >
+                                    <td className="p-2.5 text-xs text-muted-foreground">
+                                      {v.administeredOn}
+                                    </td>
+                                    <td className="p-2.5 font-medium">
+                                      {v.vaccineName}
+                                    </td>
+                                    <td className="p-2.5 text-xs text-muted-foreground">
+                                      {v.doseNumber ?? '—'}
                                     </td>
                                   </tr>
                                 ))}

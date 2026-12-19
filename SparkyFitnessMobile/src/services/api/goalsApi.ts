@@ -65,6 +65,7 @@ export const saveDailyGoals = async (
       p_iron: goals.iron,
       p_caffeine_mg: goals.caffeine_mg,
       p_alcohol_g: goals.alcohol_g,
+      p_added_sugars: goals.added_sugars,
       p_target_exercise_calories_burned: goals.target_exercise_calories_burned,
       p_target_exercise_duration_minutes:
         goals.target_exercise_duration_minutes,
@@ -72,6 +73,10 @@ export const saveDailyGoals = async (
       p_protein_percentage: goals.protein_percentage,
       p_carbs_percentage: goals.carbs_percentage,
       p_fat_percentage: goals.fat_percentage,
+      p_protein_g_per_kg: goals.protein_g_per_kg ?? null,
+      p_carbs_g_per_kg: goals.carbs_g_per_kg ?? null,
+      p_fat_g_per_kg: goals.fat_g_per_kg ?? null,
+      p_macro_reference_weight_kg: goals.macro_reference_weight_kg ?? null,
       p_breakfast_percentage: goals.breakfast_percentage,
       p_lunch_percentage: goals.lunch_percentage,
       p_dinner_percentage: goals.dinner_percentage,

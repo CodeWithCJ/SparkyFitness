@@ -35,6 +35,7 @@ const PREDEFINED_NUTRIENT_KEYS = [
   'calcium',
   'caffeine_mg',
   'alcohol_g',
+  'added_sugars',
 ];
 
 export interface EffectiveGoalPreference {
@@ -138,6 +139,96 @@ async function upsertGoalPreference(
   );
 }
 
+// A change set_goals refused before writing; callers can show its message.
+export class GoalPreferenceValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GoalPreferenceValidationError';
+  }
+}
+
+export interface GoalPreferenceChange {
+  nutrientKey: string;
+  // 'default' removes the user's choice, so the built-in default applies.
+  goalType: NutrientGoalType | 'default';
+  targetMin?: number | null;
+  targetMax?: number | null;
+}
+
+// Checks a set of direction changes without writing them: a repeated key, a
+// target without its band, or a key that is not a goal nutrient of this user.
+async function validateGoalPreferenceChanges(
+  userId: string,
+  changes: GoalPreferenceChange[]
+): Promise<void> {
+  if (changes.length === 0) return;
+  const seen = new Set<string>();
+  for (const change of changes) {
+    if (seen.has(change.nutrientKey)) {
+      throw new GoalPreferenceValidationError(
+        `Goal direction for ${change.nutrientKey} given more than once.`
+      );
+    }
+    seen.add(change.nutrientKey);
+    if (
+      change.goalType === 'target' &&
+      (change.targetMin === undefined ||
+        change.targetMin === null ||
+        change.targetMax === undefined ||
+        change.targetMax === null ||
+        change.targetMin > change.targetMax)
+    ) {
+      throw new GoalPreferenceValidationError(
+        `${change.nutrientKey}: target goal type requires targetMin and targetMax, with targetMin <= targetMax`
+      );
+    }
+  }
+  const customNames = new Set(
+    (await customNutrientService.getCustomNutrients(userId))
+      .filter((cn: { name?: string }) => cn && cn.name)
+      .map((cn: { name: string }) => cn.name)
+  );
+  const unknown = changes
+    .map((change) => change.nutrientKey)
+    .filter(
+      (key) =>
+        (NON_GOAL_NUTRIENT_KEYS as readonly string[]).includes(key) ||
+        !(PREDEFINED_NUTRIENT_KEYS.includes(key) || customNames.has(key))
+    );
+  if (unknown.length > 0) {
+    throw new GoalPreferenceValidationError(
+      `Unknown nutrient key: ${unknown.join(', ')}. Use ${PREDEFINED_NUTRIENT_KEYS.join(', ')}, or the name of one of the user's custom nutrients.`
+    );
+  }
+}
+
+// Sets or resets several directions at once (the chat tools' set_goals). All
+// changes are checked first and written in one transaction, so a bad key or
+// band leaves every direction as it was.
+async function setGoalPreferences(
+  userId: string,
+  changes: GoalPreferenceChange[]
+): Promise<void> {
+  if (changes.length === 0) return;
+  await validateGoalPreferenceChanges(userId, changes);
+  // Key order, so two calls touching the same rows lock them in one order.
+  const ordered = [...changes].sort((a, b) =>
+    a.nutrientKey < b.nutrientKey ? -1 : a.nutrientKey > b.nutrientKey ? 1 : 0
+  );
+  await nutrientGoalPreferenceRepository.setNutrientGoalPreferences(
+    userId,
+    ordered.map((change) => {
+      const isTarget = change.goalType === 'target';
+      return {
+        nutrientKey: change.nutrientKey,
+        goalType: change.goalType === 'default' ? null : change.goalType,
+        targetMin: isTarget ? (change.targetMin ?? null) : null,
+        targetMax: isTarget ? (change.targetMax ?? null) : null,
+      };
+    })
+  );
+}
+
 async function resetGoalPreference(userId: string, nutrientKey: string) {
   await nutrientGoalPreferenceRepository.deleteNutrientGoalPreference(
     userId,
@@ -162,6 +253,8 @@ async function renameGoalPreferenceKey(
 export {
   getEffectiveGoalTypes,
   upsertGoalPreference,
+  validateGoalPreferenceChanges,
+  setGoalPreferences,
   resetGoalPreference,
   renameGoalPreferenceKey,
   builtinDefaultFor,
@@ -172,6 +265,8 @@ export {
 export default {
   getEffectiveGoalTypes,
   upsertGoalPreference,
+  validateGoalPreferenceChanges,
+  setGoalPreferences,
   resetGoalPreference,
   renameGoalPreferenceKey,
   builtinDefaultFor,

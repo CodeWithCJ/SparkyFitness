@@ -30,12 +30,16 @@ vi.mock('../services/goalService.js', () => ({ default: {} }));
 vi.mock('../services/bmrService.js', () => ({ default: {} }));
 vi.mock('../services/sleepAnalyticsService.js', () => ({ default: {} }));
 vi.mock('../services/customNutrientService.js', () => ({ default: {} }));
+vi.mock('../services/walkingLoadService.js', () => ({
+  getDailyWalkingLoads: vi.fn(),
+}));
 
 import reportRepository from '../models/reportRepository.js';
 import userRepository from '../models/userRepository.js';
 import heartRateZoneService from '../services/heartRateZoneService.js';
 import sleepScienceRepository from '../models/sleepScienceRepository.js';
-import { CURVE_DAYS, WARMUP_DAYS } from '@workspace/shared';
+import { addDays, CURVE_DAYS, WARMUP_DAYS } from '@workspace/shared';
+import { getDailyWalkingLoads } from '../services/walkingLoadService.js';
 import {
   getFitnessFatigue,
   getRecoveryScore,
@@ -49,11 +53,18 @@ const zones = vi.mocked(heartRateZoneService);
 const noVitals = {
   sleepHours: null,
   restingHeartRate: null,
-  restingHeartRateBaseline: null,
-  restingHeartRateBaselineNights: 0,
   hrv: null,
-  hrvBaseline: null,
-  hrvBaselineNights: 0,
+  respiration: null,
+  skinTemperature: null,
+};
+/** Seven nights of HRV sitting in the person's usual range. */
+const usualHrv = {
+  current: 60,
+  lastNight: 60,
+  recentNights: 7,
+  baseline: 60,
+  spread: 0.1,
+  nights: 40,
 };
 
 describe('getFitnessFatigue', () => {
@@ -66,6 +77,7 @@ describe('getFitnessFatigue', () => {
     sleep.getDailyNeed.mockResolvedValue(null);
     repo.getTrainingLoadSessions.mockResolvedValue([]);
     repo.getReadinessVitals.mockResolvedValue(noVitals);
+    vi.mocked(getDailyWalkingLoads).mockResolvedValue([]);
   });
 
   it('reports no data and no score for someone with nothing logged', async () => {
@@ -87,6 +99,29 @@ describe('getFitnessFatigue', () => {
     expect(baselineStart < yesterday).toBe(true);
   });
 
+  it('builds the curve from walking too, over the same window as the workouts', async () => {
+    const days: string[] = [];
+    vi.mocked(getDailyWalkingLoads).mockImplementation(
+      async (_user, start, end) => {
+        days.push(start, end);
+        // A big walking week and nothing logged.
+        return Array.from({ length: 7 }, (_, i) => ({
+          day: addDays(end, -i),
+          load: 200,
+        }));
+      }
+    );
+    const result = await getFitnessFatigue('u1', 'u1');
+    const [, start, end] = repo.getTrainingLoadSessions.mock.calls[0]!;
+    expect(days).toEqual([start, end]);
+    expect(result.fitnessFatigue.status).not.toBe('noData');
+    expect(result.fitnessFatigue.today?.load).toBe(200);
+    // A sudden week of walking is fatigue before it is fitness.
+    expect(result.fitnessFatigue.today!.fatigue).toBeGreaterThan(
+      result.fitnessFatigue.today!.fitness
+    );
+  });
+
   it("scores sleep against the person's own sleep need", async () => {
     sleep.getDailyNeed.mockResolvedValue({ total_need: '6' });
     repo.getReadinessVitals.mockResolvedValue({ ...noVitals, sleepHours: 6 });
@@ -97,7 +132,8 @@ describe('getFitnessFatigue', () => {
   it('falls back to the default need when no daily need is stored', async () => {
     repo.getReadinessVitals.mockResolvedValue({ ...noVitals, sleepHours: 4 });
     const result = await getFitnessFatigue('u1', 'u1');
-    expect(result.readiness.factors.sleep).toBe(50);
+    // 4 of the default 8.25 hours, the default Sleep Science uses too.
+    expect(result.readiness.factors.sleep).toBe(48);
   });
 });
 
@@ -109,24 +145,32 @@ describe('getRecoveryScore', () => {
       floors: [95, 114, 133, 152, 171],
     } as Awaited<ReturnType<typeof zones.resolveZonesForUser>>);
     repo.getTrainingLoadSessions.mockResolvedValue([]);
+    vi.mocked(getDailyWalkingLoads).mockResolvedValue([]);
   });
 
   it('scores the morning of the given day against the need it is given', async () => {
     repo.getReadinessVitals.mockResolvedValue({
       ...noVitals,
       sleepHours: 6,
+      hrv: usualHrv,
     });
     const score = await getRecoveryScore('user-1', '2026-11-04', 8);
-    // Only sleep is known: 6 of the 8 hours needed.
-    expect(score).toBe(75);
+    // HRV in range (0.45 at 100) and 6 of the 8 hours needed (0.25 at 75).
+    expect(score).toBe(91);
     expect(repo.getReadinessVitals).toHaveBeenCalledWith(
       'user-1',
       '2026-11-04',
-      '2026-11-03',
-      '2026-10-20'
+      // The last seven nights, and the 60 before them as the usual.
+      '2026-10-29',
+      '2026-08-30'
     );
     // The caller's need wins over the stored one, which it is replacing.
     expect(sleep.getDailyNeed).not.toHaveBeenCalled();
+  });
+
+  it('is null from sleep alone, without HRV or resting heart rate', async () => {
+    repo.getReadinessVitals.mockResolvedValue({ ...noVitals, sleepHours: 8 });
+    expect(await getRecoveryScore('user-1', '2026-11-04', 8)).toBeNull();
   });
 
   it('is null with no sleep, vitals or training to go on', async () => {

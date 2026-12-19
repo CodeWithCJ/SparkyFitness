@@ -26,6 +26,9 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(mealTypeRepository.getMealTypeById).mockImplementation(
+      async (id) => ({ id })
+    );
   });
 
   // #2115: the diary entry used to be hardcoded to `quantity: 1`, so there was
@@ -102,6 +105,7 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'entry-1',
         1,
         undefined,
+        null,
         null
       );
     });
@@ -131,6 +135,7 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'entry-1',
         1,
         undefined,
+        null,
         null
       );
     });
@@ -158,6 +163,7 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'entry-1',
         0.5,
         undefined,
+        null,
         null
       );
     });
@@ -197,6 +203,7 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'entry-1',
         1,
         undefined,
+        null,
         null
       );
     });
@@ -231,6 +238,7 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'entry-1',
         1,
         undefined,
+        null,
         null
       );
     });
@@ -473,6 +481,7 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
           'created-food-entry-99',
           0.9,
           undefined,
+          null,
           null
         );
 
