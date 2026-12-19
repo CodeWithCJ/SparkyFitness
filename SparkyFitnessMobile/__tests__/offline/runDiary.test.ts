@@ -12,6 +12,7 @@ import {
   updateOutboxRow,
 } from '../../src/offline/outbox';
 import {
+  RUN_DELETE,
   RUN_SAVE,
   discardQueuedRun,
   noteZonesForQueuedRun,
@@ -165,8 +166,9 @@ describe('a run saved on the phone in the Diary', () => {
       outcome: 'on_server',
       entryDate: '2026-11-16',
     });
-    // The rest of its upload is dropped; the caller queues the removal.
-    expect(await listUnconfirmedOutbox(db, 's1')).toHaveLength(0);
+    // The rest of its upload is dropped, and the removal is queued with it.
+    const left = await listUnconfirmedOutbox(db, 's1');
+    expect(left.map((candidate) => candidate.kind)).toEqual([RUN_DELETE]);
   });
 
   it('answers none for a run that is not queued', async () => {

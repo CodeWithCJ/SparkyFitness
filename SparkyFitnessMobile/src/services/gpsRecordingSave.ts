@@ -171,6 +171,12 @@ export interface QueuedRecordingSave {
   /** Heart rate held with the recording; the live recording is gone by now. */
   heartRate: readonly RecordedHeartRate[];
   appleZones: AppleWorkoutZoneDuration[] | null;
+  /**
+   * The local day, time and zone the run was queued with, so a zone change
+   * before the upload does not move it to another day. Runs queued by an
+   * older build have none and take them from the session.
+   */
+  recordedAt?: { entryDate: string; entryTime: string; timezone: string };
   /** Where an earlier attempt got to. */
   resume: RecordingSaveProgress;
   /** Called after each step so the progress is kept before the next one. */
@@ -221,9 +227,11 @@ export async function saveRecordedActivity(
   const started = new Date(session.startedAt);
   // Date, time and zone are read together, before any await: a zone change
   // during the save must not pair one zone's day with another's time.
-  const entryDate = toLocalDateString(started);
-  const entryTime = `${pad(started.getHours())}:${pad(started.getMinutes())}`;
-  const recordTimezone = getDeviceTimezone();
+  const entryDate = queued?.recordedAt?.entryDate ?? toLocalDateString(started);
+  const entryTime =
+    queued?.recordedAt?.entryTime ??
+    `${pad(started.getHours())}:${pad(started.getMinutes())}`;
+  const recordTimezone = queued?.recordedAt?.timezone ?? getDeviceTimezone();
   const durationSeconds = Math.max(1, Math.round(elapsedSeconds(session)));
   const trackPoints = indoor ? [] : toWorkoutGpsPoints(points);
   const hasRoute = trackPoints.length >= MIN_ROUTE_POINTS;

@@ -17,6 +17,10 @@ import {
   SINGLE_DOCUMENT_KEY,
 } from '../../offline/collections';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
+import {
+  removeCacheDocuments,
+  writeCacheDocument,
+} from '../../offline/writeThrough';
 
 const SERVICE = 'Run Program API';
 
@@ -47,6 +51,26 @@ export const fetchRunProgram = (): Promise<GetRunProgramResponse> =>
     },
   });
 
+/** Keeps the phone's copy at the state the server just answered with. */
+async function rememberProgram(
+  response: GetRunProgramResponse
+): Promise<GetRunProgramResponse> {
+  await writeCacheDocument(
+    CACHE_COLLECTIONS.runProgram,
+    SINGLE_DOCUMENT_KEY,
+    response
+  );
+  return response;
+}
+
+/** The saved list of the person's own programs is stale after a change. */
+async function forgetCustomPrograms<T>(value: T): Promise<T> {
+  await removeCacheDocuments(CACHE_COLLECTIONS.customRunPrograms, [
+    SINGLE_DOCUMENT_KEY,
+  ]);
+  return value;
+}
+
 /** Starts the program, switches it on or off, or moves within it. */
 export const saveRunProgram = (
   body: UpsertRunProgramBody
@@ -57,7 +81,7 @@ export const saveRunProgram = (
     operation: 'save run program',
     method: 'PUT',
     body,
-  });
+  }).then(rememberProgram);
 
 /** Marks workout `index` done; the server only moves on if it was due. */
 export const markRunProgramWorkoutDone = (
@@ -69,7 +93,7 @@ export const markRunProgramWorkoutDone = (
     operation: 'complete run program workout',
     method: 'POST',
     body,
-  });
+  }).then(rememberProgram);
 
 /** Records how hard a finished workout felt (1 to 10). */
 export const rateRunProgramWorkout = (
@@ -81,7 +105,7 @@ export const rateRunProgramWorkout = (
     operation: 'rate run program workout',
     method: 'POST',
     body,
-  });
+  }).then(rememberProgram);
 
 /** Eases or lengthens the running in the next few workouts. */
 export const adjustRunProgramRunning = (
@@ -93,7 +117,7 @@ export const adjustRunProgramRunning = (
     operation: 'adjust run program',
     method: 'POST',
     body,
-  });
+  }).then(rememberProgram);
 /** Previews (or, with `confirmed`, applies) rebuilding the rest of the plan to finish on the goal day. */
 export const realignRunProgram = (
   body: RealignRunProgramBody
@@ -143,7 +167,7 @@ export const createCustomRunProgram = (
     operation: 'create custom run program',
     method: 'POST',
     body,
-  });
+  }).then(forgetCustomPrograms);
 
 export const updateCustomRunProgram = (
   id: string,
@@ -155,7 +179,7 @@ export const updateCustomRunProgram = (
     operation: 'update custom run program',
     method: 'PUT',
     body,
-  });
+  }).then(forgetCustomPrograms);
 
 export const deleteCustomRunProgram = (id: string): Promise<void> =>
   apiFetch<void>({
@@ -163,4 +187,4 @@ export const deleteCustomRunProgram = (id: string): Promise<void> =>
     serviceName: SERVICE,
     operation: 'delete custom run program',
     method: 'DELETE',
-  });
+  }).then(forgetCustomPrograms);

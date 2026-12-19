@@ -14,6 +14,10 @@ import {
   CACHE_COLLECTIONS,
   SINGLE_DOCUMENT_KEY,
 } from '../../offline/collections';
+import {
+  removeCacheDocuments,
+  writeCacheDocument,
+} from '../../offline/writeThrough';
 
 const SERVICE = 'Routes API';
 
@@ -88,6 +92,10 @@ export const updateRoute = (
     operation: 'update route',
     method: 'PATCH',
     body,
+  }).then(async (updated) => {
+    // The saved copy follows the edit, so offline it opens with the new line.
+    await writeCacheDocument(CACHE_COLLECTIONS.routes, `route:${id}`, updated);
+    return updated;
   });
 
 export const deleteRoute = (id: string): Promise<void> =>
@@ -96,7 +104,12 @@ export const deleteRoute = (id: string): Promise<void> =>
     serviceName: SERVICE,
     operation: 'delete route',
     method: 'DELETE',
-  });
+  }).then(() =>
+    removeCacheDocuments(CACHE_COLLECTIONS.routes, [
+      `route:${id}`,
+      SINGLE_DOCUMENT_KEY,
+    ])
+  );
 
 /** Sends a saved route to the linked Garmin account as a course. */
 export const sendRouteToGarmin = (

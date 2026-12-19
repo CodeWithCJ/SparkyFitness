@@ -90,6 +90,7 @@ import {
   setPaceBandPreference,
   setRecordingHeartRateBand,
   setRecordingPaceBand,
+  getGpsRecordingSnapshot,
   hydrate,
   markLap,
   pauseRecording,
@@ -1165,6 +1166,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           heartRateSamples,
           program: null,
           entryId: null,
+          clockSeconds: elapsedSeconds(session),
         }),
         waitingToUpload: true,
       };
@@ -1218,9 +1220,12 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
         // lost connection, a timeout included, because the server recognises
         // the repeat; an older one never after a timeout, which may have
         // created the entry already.
+        // The save may have created the entry before it failed, and that is
+        // recorded on the stored session, not on this closure's copy.
+        const latestSession = getGpsRecordingSnapshot().session;
         const queueRun = async () =>
           (await queueRecordedRun({
-            session,
+            session: latestSession?.id === session.id ? latestSession : session,
             points,
             distanceUnit,
             indoorDistanceKm: savedIndoorDistanceKm,

@@ -31,6 +31,7 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { RUN_SAVE } from '../offline/runHandOver';
 import { drainOutbox } from '../offline/syncEngine';
 import { usePreferences } from '../hooks/usePreferences';
+import { settleWatchTelemetryPurges } from '../utils/watchTelemetryPersistence';
 import {
   processWatchRunQueue,
   readWaitingWatchRuns,
@@ -119,7 +120,12 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
     try {
       const summary = await drainOutbox('manual');
       // Runs the watch recorded alone wait in their own queue.
-      await processWatchRunQueue(distanceUnit).catch(() => []);
+      // Not before the account cleanup has settled and the preferences are in,
+      // as in the watch bridge: a run must not go out under another account
+      // or in the wrong distance unit.
+      if (preferences != null && (await settleWatchTelemetryPurges())) {
+        await processWatchRunQueue(distanceUnit).catch(() => []);
+      }
       const watchRunsLeft = (await readWaitingWatchRuns().catch(() => []))
         .length;
       if (summary.remaining + watchRunsLeft === 0) {
@@ -144,7 +150,7 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
     } finally {
       setUploading(false);
     }
-  }, [distanceUnit, t]);
+  }, [distanceUnit, preferences, t]);
 
   const refreshNow = useCallback(async () => {
     setRefreshing(true);

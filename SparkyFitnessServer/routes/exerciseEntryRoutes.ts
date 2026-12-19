@@ -566,6 +566,10 @@ router.post(
           // assignment+date dedup that must still apply.
           { skipDuplicateCheck: !workout_plan_assignment_id }
         );
+      // A repeat keeps the stored entry as it was, so the image this request
+      // uploaded is referenced by nothing; removeUnusedEntryImage leaves any
+      // file an entry still points at.
+      if (replayed && imageUrl) await removeUnusedEntryImage(imageUrl);
       res.status(replayed ? 200 : 201).json(newEntry);
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.

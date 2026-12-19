@@ -701,6 +701,7 @@ async function drainOnce(
           (run) => run.payload.clientId === clientId
         )?.entryId;
         await serial(() => update(clientId, () => null));
+        notifyOutboxChanged();
         if (created) {
           await patchEffort(clientId, {
             entryId: created,

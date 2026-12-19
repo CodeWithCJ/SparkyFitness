@@ -7,7 +7,10 @@ import { completeProgramWorkout } from '../../services/runProgramService';
 import { serverMayBeDown } from '../../utils/serverErrors';
 import { ApiError } from '../../services/api/errors';
 import { getOfflineDb } from '../db';
-import { deleteExerciseEntry } from '../../services/api/exerciseApi';
+import {
+  attachExerciseEntryWatchTelemetry,
+  deleteExerciseEntry,
+} from '../../services/api/exerciseApi';
 import { getOutboxRow, updateOutboxRow } from '../outbox';
 import { sendResultFromError } from '../syncEngine';
 import type { OutboxHandler, OutboxRow, SendResult } from '../types';
@@ -47,24 +50,43 @@ async function sendRecordedRun(row: OutboxRow): Promise<SendResult> {
         clientEntryId: payload.entryId,
         heartRate: payload.heartRate,
         appleZones: payload.appleZones,
+        recordedAt: payload.recordedAt,
         resume: payload.progress,
         onProgress: async (progress) => {
           // Merged into the stored payload, not this attempt's copy of it:
           // heart-rate zones Apple sent after the run was queued may have been
           // added to the row meanwhile. Only while this attempt owns the row.
+          // A write that lands between the read and this one (the zones) makes
+          // this one a no-op, so it reads again and merges again.
           const db = await getOfflineDb();
-          const latest = (await getOutboxRow(db, row.id))?.payload as
-            QueuedRecordingPayload | undefined;
-          await updateOutboxRow(
-            db,
-            row.id,
-            { payload: { ...(latest ?? payload), progress } },
-            undefined,
-            { onlyIfStatus: 'sending' }
-          );
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const current = await getOutboxRow(db, row.id);
+            if (!current || current.status !== 'sending') return;
+            const latest = current.payload as QueuedRecordingPayload;
+            const written = await updateOutboxRow(
+              db,
+              row.id,
+              { payload: { ...latest, progress } },
+              undefined,
+              { onlyIfStatus: 'sending', onlyIfUpdatedAt: current.updatedAt }
+            );
+            if (written) return;
+          }
         },
       }
     );
+    // Apple's zones can arrive while the upload is running; they were added to
+    // the row, not to what was just sent, so they are sent now.
+    const afterRow = await getOutboxRow(await getOfflineDb(), row.id);
+    const after = afterRow?.payload as QueuedRecordingPayload | undefined;
+    if (
+      after?.appleZones &&
+      JSON.stringify(after.appleZones) !== JSON.stringify(payload.appleZones)
+    ) {
+      await attachExerciseEntryWatchTelemetry(payload.entryId, {
+        appleZones: after.appleZones,
+      });
+    }
     return { outcome: 'synced' };
   } catch (error) {
     return sendResultFromError(error);

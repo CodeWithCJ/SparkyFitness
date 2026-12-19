@@ -49,6 +49,7 @@ jest.mock('../../src/services/gpsRecordingService', () => {
   return {
     RecordingPermissionError,
     useGpsRecording: jest.fn(),
+    getGpsRecordingSnapshot: jest.fn(() => ({ session: null, points: [] })),
     useLatestGpsFix: jest.fn(() => ({ hacc: 6, t: Date.now() })),
     hydrate: jest.fn(() => Promise.resolve()),
     markLap: jest.fn(() => Promise.resolve(1)),

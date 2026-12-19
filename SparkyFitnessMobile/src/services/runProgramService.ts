@@ -32,6 +32,7 @@ import {
   deleteCustomRunProgram,
   fetchCustomRunPrograms,
   fetchRunProgram,
+  fetchRunProgramFromServer,
   updateCustomRunProgram,
   markRunProgramWorkoutDone,
   rateRunProgramWorkout,
@@ -59,6 +60,11 @@ const setCache = (program: RunProgramResponse | null) => {
 
 async function load(): Promise<RunProgramResponse | null> {
   return (await fetchRunProgram()).program;
+}
+
+/** Only the server's own answer: a change builds on it, never on a saved copy. */
+async function loadFromServer(): Promise<RunProgramResponse | null> {
+  return (await fetchRunProgramFromServer()).program;
 }
 
 /**
@@ -110,7 +116,7 @@ async function applySchedule(change: ProgramScheduleChange): Promise<void> {
 const freshProgram = (): Promise<RunProgramResponse | null> =>
   queryClient.fetchQuery({
     queryKey: runProgramQueryKey,
-    queryFn: load,
+    queryFn: loadFromServer,
     staleTime: 0,
   });
 

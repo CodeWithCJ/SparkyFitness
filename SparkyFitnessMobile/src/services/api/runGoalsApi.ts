@@ -4,6 +4,7 @@ import type {
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 import { cachedRead } from '../../offline/cachedRead';
+import { writeCacheDocument } from '../../offline/writeThrough';
 import {
   CACHE_COLLECTIONS,
   SINGLE_DOCUMENT_KEY,
@@ -27,13 +28,22 @@ export const fetchRunGoals = (): Promise<GetRunGoalsResponse> =>
   );
 
 /** Sets the fields sent and clears the ones sent as null. */
-export const saveRunGoals = (
+export const saveRunGoals = async (
   body: UpsertRunGoalsBody
-): Promise<GetRunGoalsResponse> =>
-  apiFetch<GetRunGoalsResponse>({
+): Promise<GetRunGoalsResponse> => {
+  const saved = await apiFetch<GetRunGoalsResponse>({
     endpoint: '/api/v2/run-goals',
     serviceName: SERVICE,
     operation: 'save run goals',
     method: 'PUT',
     body,
   });
+  // The saved copy follows what the server accepted, so an offline read does
+  // not bring the older goal back.
+  await writeCacheDocument(
+    CACHE_COLLECTIONS.runGoals,
+    SINGLE_DOCUMENT_KEY,
+    saved
+  );
+  return saved;
+};

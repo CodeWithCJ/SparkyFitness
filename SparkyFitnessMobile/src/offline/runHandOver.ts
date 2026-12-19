@@ -11,18 +11,20 @@ import { addLog } from '../services/LogService';
 import type { IndoorDistanceEstimate } from '../services/stepDistance';
 import { getActiveServerConfigId } from '../services/storage';
 import type { RecordedPoint } from '../utils/gpsRecording';
-import { toLocalDateString } from '../utils/dateUtils';
+import { getDeviceTimezone, toLocalDateString } from '../utils/dateUtils';
 import { newUuid } from '../utils/ids';
 import { getOfflineDb } from './db';
 import { notifyOutboxChanged } from './events';
 import {
   deleteUnconfirmedForEntity,
   enqueueOutbox,
+  getOutboxRow,
   listOutboxByKind,
   listUnconfirmedOutbox,
   updateOutboxRow,
 } from './outbox';
 import { signedInUserId } from './syncEngine';
+import type { OfflineDb } from './types';
 
 /** A finished phone recording: its entry, route and heart rate. */
 export const RUN_SAVE = 'run.save';
@@ -52,6 +54,8 @@ export interface QueuedRecordingPayload {
   appleZones: AppleWorkoutZoneDuration[] | null;
   /** What earlier attempts already did, so the next one carries on. */
   progress: RecordingSaveProgress;
+  /** The local day, time and zone when the run was queued; absent on older rows. */
+  recordedAt?: { entryDate: string; entryTime: string; timezone: string };
 }
 
 /** Payload of a `run.program_tick` row. */
@@ -103,7 +107,9 @@ export async function queueRecordedRun(
     // recording from an older build has none of its own, so one is made now.
     const entryId =
       input.session.savedEntryId ?? input.session.entryClientId ?? newUuid();
-    const entryDate = toLocalDateString(new Date(input.session.startedAt));
+    const startedAt = new Date(input.session.startedAt);
+    const entryDate = toLocalDateString(startedAt);
+    const clockPart = (value: number) => String(value).padStart(2, '0');
     const payload: QueuedRecordingPayload = {
       source: 'gps',
       entryId,
@@ -118,6 +124,11 @@ export async function queueRecordedRun(
       progress: input.session.savedEntryId
         ? { entryId, form: input.session.savedForm ?? null }
         : {},
+      recordedAt: {
+        entryDate,
+        entryTime: `${clockPart(startedAt.getHours())}:${clockPart(startedAt.getMinutes())}`,
+        timezone: getDeviceTimezone(),
+      },
     };
     await db.transaction(async (tx) => {
       const saveRowId = await enqueueOutbox(tx, {
@@ -196,10 +207,23 @@ export async function discardQueuedRun(
         candidate.kind === RUN_SAVE && candidate.entityId === entryId
     );
     if (!row) return { outcome: 'none' };
-    const onServer = Boolean(
-      (row.payload as QueuedRecordingPayload).progress?.entryId
-    );
-    await deleteUnconfirmedForEntity(db, serverConfigId, entryId);
+    // Decided inside the transaction that removes the row: an attempt may have
+    // started since it was read, and a create whose answer never arrived has
+    // no saved entry id yet. Either may have made the entry, so the removal
+    // is queued in the same step, never as a second one that could be lost.
+    const onServer = await db.transaction(async (tx) => {
+      const current = (await getOutboxRow(tx, row.id)) ?? row;
+      const saved = current.payload as QueuedRecordingPayload;
+      const maybeOnServer =
+        Boolean(saved.progress?.entryId) ||
+        current.status === 'sending' ||
+        current.attempts > 0;
+      await deleteUnconfirmedForEntity(tx, serverConfigId, entryId);
+      if (maybeOnServer) {
+        await enqueueRunDelete(tx, serverConfigId, entryId, row.entryDate);
+      }
+      return maybeOnServer;
+    });
     notifyOutboxChanged();
     return {
       outcome: onServer ? 'on_server' : 'removed',
@@ -209,6 +233,25 @@ export async function discardQueuedRun(
     addLog(`[Offline] Could not discard the run: ${error}`, 'ERROR');
     return { outcome: 'none' };
   }
+}
+
+/** Writes the removal row; a second one for the same run replaces the first. */
+async function enqueueRunDelete(
+  db: OfflineDb,
+  serverConfigId: string,
+  entryId: string,
+  entryDate: string | null
+): Promise<void> {
+  await enqueueOutbox(db, {
+    id: newUuid(),
+    serverConfigId,
+    userId: await signedInUserId(db, serverConfigId),
+    kind: RUN_DELETE,
+    entityId: entryId,
+    entryDate,
+    payload: { id: entryId },
+    payloadVersion: RUN_PAYLOAD_VERSION,
+  });
 }
 
 /**
@@ -224,16 +267,7 @@ export async function queueRunDelete(
     const serverConfigId = await getActiveServerConfigId();
     if (!serverConfigId) return false;
     const db = await getOfflineDb();
-    await enqueueOutbox(db, {
-      id: newUuid(),
-      serverConfigId,
-      userId: await signedInUserId(db, serverConfigId),
-      kind: RUN_DELETE,
-      entityId: entryId,
-      entryDate,
-      payload: { id: entryId },
-      payloadVersion: RUN_PAYLOAD_VERSION,
-    });
+    await enqueueRunDelete(db, serverConfigId, entryId, entryDate);
     notifyOutboxChanged();
     return true;
   } catch (error) {
@@ -263,22 +297,31 @@ export async function noteZonesForQueuedRun(
     const serverConfigId = await getActiveServerConfigId();
     if (!serverConfigId) return { outcome: 'none' };
     const db = await getOfflineDb();
-    const row = (await listOutboxByKind(db, serverConfigId, RUN_SAVE))
-      .reverse()
-      .find(
-        (candidate) =>
-          (candidate.payload as QueuedRecordingPayload).session?.id ===
-          recordingId
+    // Written only onto the version just read: an upload attempt saving its
+    // progress meanwhile makes this a no-op, so it reads and writes again.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const row = (await listOutboxByKind(db, serverConfigId, RUN_SAVE))
+        .reverse()
+        .find(
+          (candidate) =>
+            (candidate.payload as QueuedRecordingPayload).session?.id ===
+            recordingId
+        );
+      if (!row) return { outcome: 'none' };
+      const payload = row.payload as QueuedRecordingPayload;
+      if (row.status === 'synced') {
+        return { outcome: 'on_server', entryId: payload.entryId };
+      }
+      const written = await updateOutboxRow(
+        db,
+        row.id,
+        { payload: { ...payload, appleZones: zones } },
+        undefined,
+        { onlyIfUpdatedAt: row.updatedAt }
       );
-    if (!row) return { outcome: 'none' };
-    const payload = row.payload as QueuedRecordingPayload;
-    if (row.status === 'synced') {
-      return { outcome: 'on_server', entryId: payload.entryId };
+      if (written) return { outcome: 'queued' };
     }
-    await updateOutboxRow(db, row.id, {
-      payload: { ...payload, appleZones: zones },
-    });
-    return { outcome: 'queued' };
+    return { outcome: 'none' };
   } catch (error) {
     addLog(`[Offline] Could not keep the heart rate zones: ${error}`, 'ERROR');
     return { outcome: 'none' };

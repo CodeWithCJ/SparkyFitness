@@ -101,22 +101,33 @@ const SwipeableExerciseRow: React.FC<SwipeableExerciseRowProps> = ({
   // from the upload queue instead of deleting an entry the server lacks.
   const isWaitingRun = waitingToUpload && session.type === 'individual';
   const discardRun = () => {
-    void discardWaitingRun(session.id).then((removed) => {
-      if (removed) {
-        onDeleteSuccess();
-      } else {
-        // It finished uploading meanwhile, so it is an ordinary entry now.
+    void discardWaitingRun(session.id)
+      .then((removed) => {
+        if (removed) {
+          onDeleteSuccess();
+        } else {
+          // It finished uploading meanwhile, so it is an ordinary entry now.
+          Toast.show({
+            type: 'info',
+            text1: t('offline.discardRun.notNow', {
+              defaultValue: 'Already uploaded',
+            }),
+            text2: t('offline.discardRun.notNowHint', {
+              defaultValue: 'Delete it again to remove it.',
+            }),
+          });
+        }
+      })
+      .catch(() => {
+        // The row stays, so the user can try again.
         Toast.show({
-          type: 'info',
-          text1: t('offline.discardRun.notNow', {
-            defaultValue: 'Already uploaded',
+          type: 'error',
+          text1: t('exerciseMutations.errors.deleteFailed', {
+            defaultValue: 'Failed to delete',
           }),
-          text2: t('offline.discardRun.notNowHint', {
-            defaultValue: 'Delete it again to remove it.',
-          }),
+          text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
         });
-      }
-    });
+      });
   };
   const confirmDiscardRun = () => {
     Alert.alert(
