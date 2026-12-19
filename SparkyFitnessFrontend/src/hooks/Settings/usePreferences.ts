@@ -80,14 +80,24 @@ export const useRunningCriticalPower = () => {
   const mutation = useMutation({
     mutationFn: (value: number | null) =>
       patchUserPreferences({ running_critical_power_watts: value }),
-    onMutate: () => activeUserId.current,
-    onSuccess: (response, value, startedFor) => {
+    onMutate: async () => {
+      // An older read still in flight must not land after the save.
+      await queryClient.cancelQueries({ queryKey: preferencesKeys.user() });
+      return activeUserId.current;
+    },
+    onSuccess: (_response, value, startedFor) => {
       // An answer that lands after the account changed is another account's.
       if (startedFor !== activeUserId.current) return;
-      queryClient.setQueryData(preferencesKeys.user(), (current: unknown) => ({
-        ...((response as object | null) ?? (current as object | null) ?? {}),
-        running_critical_power_watts: value,
-      }));
+      queryClient.setQueryData(preferencesKeys.user(), (current: unknown) => {
+        // Nothing cached means the cache was cleared by a profile switch.
+        if (!current) return current;
+        // Only this field: the response is a whole row that may be older
+        // than another setting saved in the meantime.
+        return {
+          ...(current as object),
+          running_critical_power_watts: value,
+        };
+      });
     },
   });
   const watts =
