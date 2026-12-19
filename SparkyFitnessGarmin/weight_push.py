@@ -11,12 +11,6 @@ SAME_WEIGHT_KG = 0.15
 # echo tolerance above.
 EDITED_WEIGHT_KG = 0.0005
 
-# Body fat within this many percentage points counts as the same reading.
-SAME_FAT_PERCENT = 0.05
-
-# For a day this app already sent, an edited body fat must itself be on Garmin.
-EDITED_FAT_PERCENT = 0.005
-
 # Garmin stamps a weigh-in with a time; a day's single entry gets this one.
 WEIGH_IN_TIME = "07:00:00"
 
@@ -27,7 +21,6 @@ def garmin_has_weight(
     weight_kg: float,
     body_fat: Optional[float] = None,
     tolerance_kg: float = SAME_WEIGHT_KG,
-    tolerance_fat: float = SAME_FAT_PERCENT,
 ) -> bool:
     """True when Garmin already holds a weigh-in for `day` near `weight_kg`.
 
@@ -46,7 +39,9 @@ def garmin_has_weight(
         garmin_fat = item.get("bodyFat")
         if (
             isinstance(garmin_fat, (int, float))
-            and abs(garmin_fat - body_fat) <= tolerance_fat
+            # Garmin stores whole hundredths and the library truncates, so
+            # compare the value it would store, not a tolerance.
+            and int(body_fat * 100) == round(garmin_fat * 100)
         ):
             return True
     return False
@@ -59,20 +54,12 @@ def push_weigh_in(garmin: Any, entry: dict) -> str:
     fat = entry.get("body_fat_percentage")
     previous = entry.get("previous_weight_kg")
     edited = previous is not None and abs(float(previous) - weight) > 1e-9
-    # A day this app already sent: a changed (or newly added) body fat is an edit too.
-    previous_fat = entry.get("previous_body_fat_percentage")
-    fat_edited = (
-        previous is not None
-        and fat is not None
-        and (previous_fat is None or abs(float(previous_fat) - float(fat)) > 1e-9)
-    )
     if garmin_has_weight(
         garmin,
         day,
         weight,
         None if fat is None else float(fat),
         EDITED_WEIGHT_KG if edited else SAME_WEIGHT_KG,
-        EDITED_FAT_PERCENT if fat_edited else SAME_FAT_PERCENT,
     ):
         return "already_on_garmin"
     timestamp = f"{day}T{WEIGH_IN_TIME}"

@@ -25,6 +25,10 @@ export async function pushWeight(
   userId: string,
   endDate?: string
 ): Promise<{ sent: number; alreadyOnGarmin: number }> {
+  // The manual route calls this directly, so the opt-in is checked here too.
+  if (!(await pushRepo.getPushSetting(userId))) {
+    return { sent: 0, alreadyOnGarmin: 0 };
+  }
   const end = endDate ?? todayInZone(await loadUserTimezone(userId));
   const start = addDays(end, -(PUSH_DAYS - 1));
   const weighIns = await pushRepo.getWeighInsToPush(userId, start, end);

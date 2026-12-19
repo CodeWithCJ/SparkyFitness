@@ -38,6 +38,17 @@ beforeEach(() => {
 });
 
 describe('pushWeight', () => {
+  beforeEach(() => {
+    vi.mocked(repo.getPushSetting).mockResolvedValue(true);
+  });
+
+  it('sends nothing while the setting is off', async () => {
+    vi.mocked(repo.getPushSetting).mockResolvedValue(false);
+    const result = await pushWeight('u1', '2026-12-05');
+    expect(result).toEqual({ sent: 0, alreadyOnGarmin: 0 });
+    expect(repo.getWeighInsToPush).not.toHaveBeenCalled();
+  });
+
   it('asks for the three days ending on the given day', async () => {
     vi.mocked(repo.getWeighInsToPush).mockResolvedValue([]);
     await pushWeight('u1', '2026-12-05');
