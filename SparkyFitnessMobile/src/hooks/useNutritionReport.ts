@@ -73,7 +73,7 @@ export function useNutritionReport({ window }: { window: ReportWindow }) {
   });
 
   useRefetchOnFocus(current.refetch);
-  // Logging food or a workout refreshes only that day's summary, not this range.
+  // A change made elsewhere (the web, another phone) reaches this range only on a reload.
   useRefetchOnFocus(balances.refetch);
 
   // Held while the goals or budgets are loading, so the goal line and counts are not
