@@ -50,16 +50,22 @@ interface Timed {
  * other fields zero means the sensor had nothing, so it is dropped.
  */
 function timedSeries(points: readonly RunSensorPoint[], field: Field): Timed[] {
-  const all = points
+  // Each reading is held until the next valid reading of the same field, not
+  // the next trackpoint: a sensor series can be sparser than the route.
+  const valid = points
     .map((point) => ({ at: Date.parse(point.t) / 1000, raw: point[field] }))
     .filter((p) => Number.isFinite(p.at))
-    .sort((a, b) => a.at - b.at);
+    .sort((a, b) => a.at - b.at)
+    .filter(
+      (p): p is { at: number; raw: number } =>
+        typeof p.raw === 'number' &&
+        Number.isFinite(p.raw) &&
+        (field === 'power' ? p.raw >= 0 : p.raw > 0)
+    );
   const out: Timed[] = [];
-  for (let i = 0; i < all.length; i += 1) {
-    const { at, raw } = all[i]!;
-    if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
-    if (field === 'power' ? raw < 0 : raw <= 0) continue;
-    const next = all[i + 1];
+  for (let i = 0; i < valid.length; i += 1) {
+    const { at, raw } = valid[i]!;
+    const next = valid[i + 1];
     const gap = next ? next.at - at : 1;
     out.push({
       at,
@@ -105,13 +111,30 @@ function perSecondSegments(series: readonly Timed[]): number[][] {
     const out: number[] = [];
     let index = 0;
     for (let k = 0; k < total; k += 1) {
+      const lo = start + k;
+      const hi = lo + 1;
       while (
-        index + 1 < group.length &&
-        group[index + 1]!.at <= start + k + 1e-9
+        index < group.length - 1 &&
+        group[index]!.at + group[index]!.weight <= lo + 1e-9
       ) {
         index += 1;
       }
-      out.push(group[index]!.value);
+      // Average the readings over the second by how long each one covers it.
+      let sum = 0;
+      let covered = 0;
+      for (
+        let j = index;
+        j < group.length && group[j]!.at < hi - 1e-9;
+        j += 1
+      ) {
+        const from = Math.max(group[j]!.at, lo);
+        const to = Math.min(group[j]!.at + group[j]!.weight, hi);
+        if (to > from) {
+          sum += (to - from) * group[j]!.value;
+          covered += to - from;
+        }
+      }
+      out.push(covered > 0 ? sum / covered : group[index]!.value);
     }
     return out;
   });
@@ -276,7 +299,8 @@ export function summarizeRunningPower(
     averageWatts: round(average, 0),
     maxWatts: round(Math.max(...power.map((s) => s.value)), 0),
     normalizedWatts: np === null ? null : round(np, 0),
-    variabilityIndex: np === null ? null : round(np / average, 2),
+    variabilityIndex:
+      np === null || average <= 0 ? null : round(np / average, 2),
     decouplingPercent: decoupling === null ? null : round(decoupling, 1),
     seconds: Math.round(seconds),
   };

@@ -139,4 +139,19 @@ describe('zero watts, gaps and fractional spacing', () => {
     expect(bestAveragePower(points, 1200)).toBeNull();
     expect(bestAveragePower(points, 600)).toBeCloseTo(300, 5);
   });
+  it('averages readings inside a second instead of sampling the start', () => {
+    const points: RunSensorPoint[] = Array.from({ length: 2400 }, (_, i) => ({
+      t: new Date(START + i * 500).toISOString(),
+      power: i % 2 === 0 ? 300 : 100,
+    }));
+    expect(bestAveragePower(points, 1200)).toBeCloseTo(200, 5);
+  });
+  it('holds a power reading until the next power reading, not the next point', () => {
+    const points = track(1202, (s) => (s % 2 === 0 ? { power: 250 } : {}));
+    expect(summarizeRunningPower(points)!.seconds).toBeGreaterThan(1195);
+  });
+  it('has no variability index when every reading is zero watts', () => {
+    const summary = summarizeRunningPower(track(120, () => ({ power: 0 })))!;
+    expect(summary.variabilityIndex).toBeNull();
+  });
 });

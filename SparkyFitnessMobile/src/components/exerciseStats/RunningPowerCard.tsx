@@ -17,6 +17,8 @@ import {
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../../localization';
 import RunSeriesChart from './RunSeriesChart';
+import { accountGeneration } from '../../offline/accountGeneration';
+import { getActiveServerConfigId } from '../../services/storage';
 import Button from '../ui/Button';
 import FormInput from '../FormInput';
 import { usePreferences } from '../../hooks/usePreferences';
@@ -71,15 +73,26 @@ const RunningPowerCard: React.FC<RunningPowerCardProps> = ({ points }) => {
   const [draft, setDraft] = useState('');
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: (watts: number | null) =>
-      updatePreferences({ running_critical_power_watts: watts }),
-    onSuccess: async (saved) => {
+    mutationFn: async (watts: number | null) => {
+      // The account the save belongs to, taken before the request goes out.
+      const generation = accountGeneration();
+      const serverConfigId = await getActiveServerConfigId().catch(() => null);
+      const saved = await updatePreferences({
+        running_critical_power_watts: watts,
+      });
+      return { saved, generation, serverConfigId };
+    },
+    onSuccess: async ({ saved, generation, serverConfigId }) => {
+      // Another account took over while the save was out: its answer is not
+      // this account's to cache.
+      if (accountGeneration() !== generation) return;
       setEditing(false);
       // The server's answer is the source of truth: keep it in the cache and
       // the saved copy rather than refetching, which offline could bring back
       // an older snapshot and recompute the zones from it.
+      await client.cancelQueries({ queryKey: preferencesQueryKey });
       client.setQueryData(preferencesQueryKey, saved);
-      if (saved) await rememberPreferences(saved);
+      if (saved) await rememberPreferences(saved, serverConfigId);
     },
     onError: () =>
       Toast.show({

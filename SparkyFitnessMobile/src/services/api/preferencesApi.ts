@@ -4,7 +4,6 @@ import {
   SINGLE_DOCUMENT_KEY,
 } from '../../offline/collections';
 import { getOfflineDb } from '../../offline/db';
-import { getActiveServerConfigId } from '../storage';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { apiFetch } from './apiClient';
 import { UserPreferences } from '../../types/preferences';
@@ -126,10 +125,10 @@ export const fetchMoveRingActiveCaloriesSetting = async (): Promise<boolean> =>
  * Failures are ignored: the save itself succeeded.
  */
 export const rememberPreferences = async (
-  value: UserPreferences
+  value: UserPreferences,
+  serverConfigId: string | null
 ): Promise<void> => {
   try {
-    const serverConfigId = await getActiveServerConfigId();
     if (!serverConfigId) return;
     await putCacheRows(
       await getOfflineDb(),
