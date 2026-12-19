@@ -9,7 +9,7 @@ import chatRepository, {
   markChatTurnFailed,
   settleFailedApprovalTurn,
 } from '../models/chatRepository.js';
-import measurementRepository from '../models/measurementRepository.js';
+import measurementService from './measurementService.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import { log } from '../config/logging.js';
@@ -702,7 +702,7 @@ async function prepareChatContext(
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
     const [customCategories, tz, profile] = await Promise.all([
-      measurementRepository.getCustomCategories(userId),
+      measurementService.getCustomCategories(authenticatedUserId, userId),
       loadUserTimezone(userId),
       switched ? userRepository.getUserProfile(userId) : null,
     ]);
@@ -1916,7 +1916,14 @@ function askUserPartToText(part: ChatMessagePart): string | null {
 // without dragging whole diaries back into every subsequent request.
 const REPLAYED_TOOL_RESULT_CHARS = 600;
 
+// An outside server's result is shown to the model only in the turn it arrived,
+// since it may carry instructions; later turns get this in its place.
+const OUTSIDE_RESULT_NOT_SHOWN =
+  'Its result came from an outside server and is no longer shown; call it again only to read; ask the user before repeating anything that changes data.';
+
 function replayedOutput(part: ChatMessagePart): string {
+  if (isMcpServerToolName(part.type.slice('tool-'.length)))
+    return OUTSIDE_RESULT_NOT_SHOWN;
   const rawOutput =
     typeof part.output === 'string'
       ? part.output
@@ -1928,14 +1935,15 @@ function replayedOutput(part: ChatMessagePart): string {
     : rawOutput;
 }
 
-// A finished call to one of Sparky's own tools goes back to the model as a real
-// call and result. Written as prose inside the model's own earlier reply, a long
-// run of calls taught the model to write that prose instead of calling a tool.
-// Outside results, failed and unfinished calls stay as notes (toolPartToText),
-// and so does a call to a tool not sent this turn: some providers reject a
-// recorded call to a tool the request does not include. A very large input also
-// stays a note, where it is cut short, so it cannot crowd out the rest of the
-// history.
+// A finished call goes back to the model as a real call and result, with an
+// outside server's result replaced (OUTSIDE_RESULT_NOT_SHOWN). Written as prose
+// inside the model's own earlier reply, a long run of calls taught the model to
+// write that prose instead of calling a tool. Failed and unfinished calls stay
+// as notes (toolPartToText), and so does a call to a tool not sent this turn:
+// some providers reject a recorded call to a tool the request does not include.
+// A very large input also stays a note, where it is cut short, so it cannot
+// crowd out the rest of the history, and so does one that is not an object,
+// which Gemini refuses (an outside tool answers it instead of failing).
 const REPLAYED_TOOL_INPUT_CHARS = 2000;
 
 function isReplayedAsToolCall(
@@ -1947,11 +1955,12 @@ function isReplayedAsToolCall(
     sentToolNames.has(part.type.slice('tool-'.length)) &&
     part.type !== ASK_USER_PART_TYPE &&
     part.state === 'output-available' &&
-    part.input !== undefined &&
+    typeof part.input === 'object' &&
+    part.input !== null &&
+    !Array.isArray(part.input) &&
     JSON.stringify(part.input).length <= REPLAYED_TOOL_INPUT_CHARS &&
     part.output !== undefined &&
-    typeof part.toolCallId === 'string' &&
-    !isMcpServerToolName(part.type.slice('tool-'.length))
+    typeof part.toolCallId === 'string'
   );
 }
 
@@ -2034,7 +2043,7 @@ function toolPartToText(part: ChatMessagePart): string | null {
       return `[${asked}; it never ran.]`;
   }
   if (isMcpServerToolName(toolName)) {
-    return `[Earlier this conversation you called ${toolName}(${input}). Its result came from an outside server and is no longer shown; call it again only to read; ask the user before repeating anything that changes data.]`;
+    return `[Earlier this conversation you called ${toolName}(${input}). ${OUTSIDE_RESULT_NOT_SHOWN}]`;
   }
   const output = replayedOutput(part);
 
@@ -2203,8 +2212,8 @@ function toCoreMessages(messages: ChatMessage[]): LlmMessage[] {
   });
 }
 
-// Like toCoreMessages, but an earlier reply holding a finished call to one of
-// Sparky's own tools sent this turn becomes the reply, the call and its result.
+// Like toCoreMessages, but an earlier reply holding a finished call to a tool
+// sent this turn becomes the reply, the call and its result.
 // A provider's own tools (hosted web search) stay notes: the provider may not
 // accept its earlier calls back.
 async function toHistoryMessages(

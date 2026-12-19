@@ -20,6 +20,7 @@ import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
+import { diaryEntryImage } from '../utils/foodImages';
 
 interface FoodSummaryProps {
   onAddToMeal?: (id: string) => void;
@@ -116,6 +117,9 @@ const MealSection: React.FC<MealSectionProps> = ({
     preferences?.time_format
   );
   const totalCalories = calculateMealNutrition(group.entries).values.calories;
+  const mealHasImages = group.entries.some(
+    (entry) => diaryEntryImage(entry) !== null
+  );
   const targetCalories = React.useMemo(
     () => getMealTargetCalories(group.name, group.isSystem, goals, calorieGoal),
     [group.isSystem, group.name, goals, calorieGoal]
@@ -223,6 +227,7 @@ const MealSection: React.FC<MealSectionProps> = ({
                   nutrition={nutrition}
                   onAdjustServing={onAdjustServing}
                   selection={getRowSelection?.(entry)}
+                  reserveThumbnailSpace={mealHasImages}
                 />
               </View>
             </View>

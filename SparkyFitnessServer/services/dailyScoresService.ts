@@ -1,16 +1,24 @@
 import {
   addDays,
-  allDayHeartRateLoad,
+  allDayActivityLoad,
+  dayToUtcRange,
+  instantToDay,
   computeDayStrain,
+  daysInRange,
   mainSleepEntry,
   keepMostDetailedSleepEntries,
   sessionLoadParts,
   STRAIN_HISTORY_DAYS,
+  stepsOutsideWindows,
+  MAX_STEP_INTERVAL_SECONDS,
   todayInZone,
   workoutClockWindow,
+  type DailyScoresDayPoint,
+  type DailyScoresRangeResponse,
   type DailyScoresResponse,
   type HrSample,
   type SleepScorePart,
+  type StepsIntervalSample,
   type TimeWindow,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
@@ -61,29 +69,319 @@ async function getRecovery(
   return { score: readiness.score, status, readiness };
 }
 
-/** All-day heart rate of one day: the provider with the most readings, with workout and sleep samples left out. */
-async function getAllDayHeartRate(
+/**
+ * All-day heart rate of each day from `startDay` to `endDay`: per day, the
+ * provider with the most readings, with workout and sleep samples left out.
+ */
+async function getAllDayHeartRateByDay(
   userId: string,
-  day: string
-): Promise<HrSample[]> {
+  startDay: string,
+  endDay: string
+): Promise<Map<string, HrSample[]>> {
   const buckets = await getHealthMetricSamples(
     userId,
     userId,
     'heart_rate',
-    day,
-    day
+    startDay,
+    endDay
   );
-  let best: HrSample[] = [];
+  const best = new Map<string, HrSample[]>();
   for (const bucket of buckets) {
+    const day = String(bucket.entry_date).slice(0, 10);
     const samples: HrSample[] = [];
     for (const sample of bucket.samples) {
       if (!('bpm' in sample) || typeof sample.bpm !== 'number') continue;
       if (sample.ex || sample.sl) continue;
       samples.push({ t: sample.t, bpm: sample.bpm });
     }
-    if (samples.length > best.length) best = samples;
+    if (samples.length > (best.get(day)?.length ?? 0)) best.set(day, samples);
   }
   return best;
+}
+
+/**
+ * Per-interval steps of each day from `startDay` to `endDay`, from the provider
+ * that counted the most steps that day, with workout samples left out. One
+ * provider a day: a phone and a Garmin watch syncing the same walk would
+ * otherwise both count it. An interval that crosses local midnight is split
+ * there, its steps shared by time, and the day before `startDay` is read too
+ * for an interval that carries into the range.
+ */
+const MAX_STEP_SAMPLES_PER_DAY = 5000;
+
+async function getAllDayStepsByDay(
+  userId: string,
+  startDay: string,
+  endDay: string,
+  timezone: string
+): Promise<Map<string, StepsIntervalSample[][]>> {
+  const buckets = await getHealthMetricSamples(
+    userId,
+    userId,
+    'steps',
+    addDays(startDay, -1),
+    // A row stored under another timezone's day can hold local-day samples.
+    addDays(endDay, 1)
+  );
+  // Samples outside the days read cannot belong to them; skip them cheaply.
+  const lowerMs = dayToUtcRange(
+    addDays(startDay, -2),
+    timezone
+  ).start.getTime();
+  const upperMs = dayToUtcRange(addDays(endDay, 3), timezone).start.getTime();
+  const dayRanges: LocalDayRange[] = [];
+  // A sample resent under another stored day exists twice; count it once.
+  const seen = new Map<string, Set<string>>();
+  // provider -> local day -> samples
+  const perProvider = new Map<
+    string,
+    Map<string, { samples: StepsIntervalSample[]; total: number }>
+  >();
+  // Freshest rows first, so a resent copy of a sample wins over a stale one
+  // stored under another day.
+  const freshestFirst = [...buckets].sort(
+    (a, b) =>
+      new Date(b.updated_at ?? 0).getTime() -
+      new Date(a.updated_at ?? 0).getTime()
+  );
+  for (const bucket of freshestFirst) {
+    let days = perProvider.get(bucket.source_provider);
+    if (!days) {
+      days = new Map();
+      perProvider.set(bucket.source_provider, days);
+    }
+    // Bounded work per read: a real day holds a few hundred blocks of a minute
+    // to a quarter hour, so more, or longer ones, are not walking data.
+    for (const sample of bucket.samples.slice(0, MAX_STEP_SAMPLES_PER_DAY)) {
+      if (!('steps' in sample) || typeof sample.steps !== 'number') continue;
+      if (!('seconds' in sample) || typeof sample.seconds !== 'number')
+        continue;
+      // The `ex` tag is not read: it was set when the sample was stored, and a
+      // workout moved since then would keep (or lose) the wrong steps. The
+      // current workout windows decide, in `allDayActivityLoad`.
+      if (sample.seconds > MAX_STEP_INTERVAL_SECONDS) continue;
+      const seenKey = `${sample.t}|${sample.seconds}`;
+      const providerSeen =
+        seen.get(bucket.source_provider) ?? new Set<string>();
+      seen.set(bucket.source_provider, providerSeen);
+      if (providerSeen.has(seenKey)) continue;
+      providerSeen.add(seenKey);
+      const sampleMs = Date.parse(sample.t);
+      if (!(sampleMs >= lowerMs && sampleMs < upperMs)) continue;
+      for (const part of splitAtLocalMidnight(
+        { t: sample.t, steps: sample.steps, seconds: sample.seconds },
+        timezone,
+        dayRanges
+      )) {
+        const entry = days.get(part.day) ?? { samples: [], total: 0 };
+        entry.samples.push(part.sample);
+        entry.total += part.sample.steps;
+        days.set(part.day, entry);
+      }
+    }
+  }
+  // Every provider's samples of each day; the one that counts is chosen once
+  // the workout windows are known, by the steps outside them.
+  const candidates = new Map<string, StepsIntervalSample[][]>();
+  for (const days of perProvider.values()) {
+    for (const [day, entry] of days) {
+      if (day < startDay || day > endDay) continue;
+      candidates.set(day, [...(candidates.get(day) ?? []), entry.samples]);
+    }
+  }
+  return candidates;
+}
+
+interface LocalDayRange {
+  day: string;
+  startMs: number;
+  endMs: number;
+}
+
+/** The local day holding `ms` and when it ends; `ranges` is one read's own cache. */
+function localDayOf(
+  ms: number,
+  timezone: string,
+  ranges: LocalDayRange[]
+): LocalDayRange {
+  const hit = ranges.find((r) => ms >= r.startMs && ms < r.endMs);
+  if (hit) return hit;
+  const day = instantToDay(ms, timezone);
+  const range = dayToUtcRange(day, timezone);
+  const entry = {
+    day,
+    startMs: range.start.getTime(),
+    endMs: range.end.getTime(),
+  };
+  // Bounded: a read spans about 95 days.
+  if (ranges.length >= 400) ranges.shift();
+  ranges.push(entry);
+  return entry;
+}
+
+/** Splits an interval at each local midnight, sharing its steps by time. */
+function splitAtLocalMidnight(
+  sample: StepsIntervalSample,
+  timezone: string,
+  ranges: LocalDayRange[]
+): Array<{ day: string; sample: StepsIntervalSample }> {
+  const startMs = Date.parse(sample.t);
+  if (!Number.isFinite(startMs) || !(sample.seconds > 0)) return [];
+  const endMs = startMs + sample.seconds * 1000;
+  const parts: Array<{ day: string; sample: StepsIntervalSample }> = [];
+  let cursor = startMs;
+  while (cursor < endMs) {
+    const { day, endMs: dayEnd } = localDayOf(cursor, timezone, ranges);
+    const to = dayEnd > cursor ? Math.min(endMs, dayEnd) : endMs;
+    const share = (to - cursor) / (endMs - startMs);
+    parts.push({
+      day,
+      sample: {
+        t: new Date(cursor).toISOString(),
+        steps: sample.steps * share,
+        seconds: (to - cursor) / 1000,
+      },
+    });
+    cursor = to;
+  }
+  return parts;
+}
+
+/**
+ * Strain for each day from `start` to `end`. Reads the range plus the 90 days
+ * before it once, then scores every day against its own 90-day history, so a
+ * month of days costs the same few queries as one.
+ */
+async function getStrainRange(
+  userId: string,
+  start: string,
+  end: string,
+  timezone: string
+): Promise<Map<string, DailyScoresResponse['strain']>> {
+  const historyStart = addDays(start, -STRAIN_HISTORY_DAYS);
+  const [sessions, zones, clocks, heartRateByDay, stepsByDay] =
+    await Promise.all([
+      reportRepository.getTrainingLoadSessions(userId, historyStart, end),
+      heartRateZoneService.resolveZonesForUser(userId),
+      // The day before the history too, for workouts that cross midnight.
+      reportRepository.getWorkoutClocks(
+        userId,
+        addDays(historyStart, -1),
+        addDays(end, 1)
+      ),
+      getAllDayHeartRateByDay(userId, start, end).catch((error) => {
+        log('warn', `Could not read all-day heart rate for ${userId}:`, error);
+        return new Map<string, HrSample[]>();
+      }),
+      getAllDayStepsByDay(userId, historyStart, end, timezone).catch(
+        (error) => {
+          log('warn', `Could not read all-day steps for ${userId}:`, error);
+          return new Map<string, StepsIntervalSample[][]>();
+        }
+      ),
+    ]);
+
+  // Each day's workout load, and its muscular part, from its sessions.
+  const workoutByDay = new Map<string, number>();
+  const muscularByDay = new Map<string, number>();
+  const effortAssumedDays = new Set<string>();
+  const sessionDays = new Set<string>();
+  for (const session of sessions) {
+    const parts = sessionLoadParts(session, zones.floors);
+    sessionDays.add(session.day);
+    workoutByDay.set(
+      session.day,
+      (workoutByDay.get(session.day) ?? 0) + parts.load
+    );
+    muscularByDay.set(
+      session.day,
+      (muscularByDay.get(session.day) ?? 0) + parts.muscular
+    );
+    if (parts.muscular > 0 && session.effortAssumed)
+      effortAssumedDays.add(session.day);
+  }
+
+  const windows: TimeWindow[] = [];
+  for (const clock of clocks) {
+    const window = workoutClockWindow(clock, timezone);
+    if (window) windows.push(window);
+  }
+
+  // One provider a day: the one with the most steps outside workouts, so a
+  // phone's workout minutes cannot win and then be clipped away.
+  const bestStepsByDay = new Map<string, StepsIntervalSample[]>();
+  for (const [stepsDay, candidates] of stepsByDay) {
+    let best: StepsIntervalSample[] = [];
+    let bestTotal = 0;
+    for (const samples of candidates) {
+      const total = stepsOutsideWindows(samples, windows);
+      if (total > bestTotal) {
+        best = samples;
+        bestTotal = total;
+      }
+    }
+    bestStepsByDay.set(stepsDay, best);
+  }
+
+  // A past day's load for the history: its workouts plus its walking outside
+  // them. Walking only: 90 days of all-day heart rate is too much to read for
+  // a reference, so a big walking day is judged against the person's own
+  // walking, not only their workouts.
+  const historyLoadByDay = new Map(workoutByDay);
+  for (const [stepsDay, samples] of bestStepsByDay) {
+    // Only the workouts that touch this day, so each day scans a few windows.
+    const range = dayToUtcRange(stepsDay, timezone);
+    const dayWindows = windows.filter(
+      (w) => w.endMs > range.start.getTime() && w.startMs < range.end.getTime()
+    );
+    const walking = allDayActivityLoad(
+      [],
+      samples,
+      zones.floors,
+      dayWindows
+    ).walkingLoad;
+    if (walking > 0)
+      historyLoadByDay.set(
+        stepsDay,
+        (historyLoadByDay.get(stepsDay) ?? 0) + walking
+      );
+  }
+
+  const result = new Map<string, DailyScoresResponse['strain']>();
+  for (const day of daysInRange(start, end)) {
+    const from = addDays(day, -STRAIN_HISTORY_DAYS);
+    const history: number[] = [];
+    for (const [historyDay, load] of historyLoadByDay) {
+      if (historyDay >= from && historyDay < day) history.push(load);
+    }
+    const heartRate = heartRateByDay.get(day) ?? [];
+    const steps = bestStepsByDay.get(day) ?? [];
+    const allDay = allDayActivityLoad(heartRate, steps, zones.floors, windows);
+    const strain = computeDayStrain({
+      workoutLoad: workoutByDay.get(day) ?? 0,
+      muscularLoad: muscularByDay.get(day) ?? 0,
+      allDayLoad: allDay.heartRateLoad,
+      walkingLoad: allDay.walkingLoad,
+      history,
+      hasData:
+        sessionDays.has(day) || heartRate.length >= 2 || steps.length > 0,
+      effortAssumed: effortAssumedDays.has(day),
+      briskWalkingMinutes: allDay.briskWalkingMinutes,
+      lightWalkingMinutes: allDay.lightWalkingMinutes,
+    });
+    result.set(day, {
+      score: strain.score,
+      status: strain.status,
+      level: strain.level,
+      raw: strain.raw,
+      anchor: strain.anchor,
+      components: strain.components,
+      effortAssumed: strain.effortAssumed,
+      briskWalkingMinutes: strain.briskWalkingMinutes,
+      lightWalkingMinutes: strain.lightWalkingMinutes,
+    });
+  }
+  return result;
 }
 
 async function getStrain(
@@ -91,57 +389,9 @@ async function getStrain(
   day: string,
   timezone: string
 ): Promise<DailyScoresResponse['strain']> {
-  const [sessions, zones, clocks, heartRate] = await Promise.all([
-    reportRepository.getTrainingLoadSessions(
-      userId,
-      addDays(day, -STRAIN_HISTORY_DAYS),
-      day
-    ),
-    heartRateZoneService.resolveZonesForUser(userId),
-    reportRepository.getDayWorkoutClocks(userId, day),
-    getAllDayHeartRate(userId, day).catch((error) => {
-      log('warn', `Could not read all-day heart rate for ${userId}:`, error);
-      return [] as HrSample[];
-    }),
-  ]);
-
-  const loadByDay = new Map<string, number>();
-  let muscular = 0;
-  let effortAssumed = false;
-  for (const session of sessions) {
-    const parts = sessionLoadParts(session, zones.floors);
-    loadByDay.set(session.day, (loadByDay.get(session.day) ?? 0) + parts.load);
-    if (session.day === day) {
-      muscular += parts.muscular;
-      if (parts.muscular > 0 && session.effortAssumed) effortAssumed = true;
-    }
-  }
-  const workoutLoad = loadByDay.get(day) ?? 0;
-  loadByDay.delete(day);
-
-  const windows: TimeWindow[] = [];
-  for (const clock of clocks) {
-    const window = workoutClockWindow(clock, timezone);
-    if (window) windows.push(window);
-  }
-  const allDay = allDayHeartRateLoad(heartRate, zones.floors, windows);
-  const strain = computeDayStrain({
-    workoutLoad,
-    muscularLoad: muscular,
-    allDayLoad: allDay,
-    history: [...loadByDay.values()],
-    hasData: sessions.some((s) => s.day === day) || heartRate.length >= 2,
-    effortAssumed,
-  });
-  return {
-    score: strain.score,
-    status: strain.status,
-    level: strain.level,
-    raw: strain.raw,
-    anchor: strain.anchor,
-    components: strain.components,
-    effortAssumed: strain.effortAssumed,
-  };
+  const strain = (await getStrainRange(userId, day, day, timezone)).get(day);
+  if (!strain) throw new Error(`No strain worked out for ${day}`);
+  return strain;
 }
 
 async function getSleep(
@@ -153,11 +403,7 @@ async function getSleep(
     day,
     day
   )) as SleepRowLike[];
-  const main = mainSleepEntry(
-    keepMostDetailedSleepEntries(
-      rows as unknown as Parameters<typeof keepMostDetailedSleepEntries>[0]
-    ) as unknown as Parameters<typeof mainSleepEntry>[0]
-  ) as unknown as SleepRowLike | null;
+  const main = mainSleepOf(rows);
   if (!main) {
     return {
       score: null,
@@ -190,6 +436,85 @@ async function getSleep(
     deviceScore,
     source: main.source ?? null,
   };
+}
+
+/** The day's main sleep among its rows, a night two sources recorded counted once. */
+function mainSleepOf(rows: SleepRowLike[]): SleepRowLike | null {
+  return mainSleepEntry(
+    keepMostDetailedSleepEntries(
+      rows as unknown as Parameters<typeof keepMostDetailedSleepEntries>[0]
+    ) as unknown as Parameters<typeof mainSleepEntry>[0]
+  ) as unknown as SleepRowLike | null;
+}
+
+/** The headline sleep score of a night: the device's own, else Sparky's stored one. */
+function headlineSleepScore(main: SleepRowLike): DailyScoresDayPoint['sleep'] {
+  const device = toNumber(main.sleep_score);
+  if (device !== null && device > 0)
+    return { score: device, scoreSource: 'device' };
+  const sparky = toNumber(main.sparky_sleep_score);
+  return sparky !== null
+    ? { score: sparky, scoreSource: 'sparky' }
+    : { score: null, scoreSource: null };
+}
+
+/** Each day's headline sleep score from `start` to `end`, from one read of the stored nights. */
+async function getSleepRange(
+  userId: string,
+  start: string,
+  end: string
+): Promise<Map<string, DailyScoresDayPoint['sleep']>> {
+  const rows = (await sleepRepository.getSleepEntriesByUserIdAndDateRange(
+    userId,
+    start,
+    end
+  )) as SleepRowLike[];
+  const byDay = new Map<string, SleepRowLike[]>();
+  for (const row of rows) {
+    const day = String(row.entry_date).slice(0, 10);
+    byDay.set(day, [...(byDay.get(day) ?? []), row]);
+  }
+  const result = new Map<string, DailyScoresDayPoint['sleep']>();
+  for (const [day, dayRows] of byDay) {
+    const main = mainSleepOf(dayRows);
+    if (main) result.set(day, headlineSleepScore(main));
+  }
+  return result;
+}
+
+/** How many days of Recovery are worked out at once for a range. */
+const RECOVERY_RANGE_CONCURRENCY = 4;
+
+/**
+ * Recovery for each day. Readiness is worked out for one day at a time (its
+ * own week of nights against the 60 before it), so this runs that per day, a
+ * few at a time.
+ */
+async function getRecoveryRange(
+  userId: string,
+  days: string[]
+): Promise<Map<string, DailyScoresDayPoint['recovery']>> {
+  const result = new Map<string, DailyScoresDayPoint['recovery']>();
+  const queue = [...days];
+  const worker = async () => {
+    for (let day = queue.shift(); day; day = queue.shift()) {
+      const recovery = await settle(
+        `recovery ${day}`,
+        userId,
+        () => getRecovery(userId, day),
+        null
+      );
+      if (recovery)
+        result.set(day, { score: recovery.score, status: recovery.status });
+    }
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(RECOVERY_RANGE_CONCURRENCY, days.length) },
+      worker
+    )
+  );
+  return result;
 }
 
 async function settle<T>(
@@ -246,5 +571,49 @@ async function getDailyScores(
   return { date: day, recovery, strain, sleep };
 }
 
-export { getDailyScores };
-export default { getDailyScores };
+/**
+ * The headline Recovery, Strain and Sleep scores for each day from `start` to
+ * `end` (at most `DAILY_SCORES_RANGE_MAX_DAYS`), for the trend charts. A part
+ * that fails leaves its scores empty, as for one day.
+ */
+async function getDailyScoresRange(
+  userId: string,
+  start: string,
+  end: string
+): Promise<DailyScoresRangeResponse> {
+  const timezone = await loadUserTimezone(userId);
+  const days = daysInRange(start, end);
+  const [recovery, strain, sleep] = await Promise.all([
+    getRecoveryRange(userId, days),
+    settle(
+      'strain range',
+      userId,
+      () => getStrainRange(userId, start, end, timezone),
+      new Map<string, DailyScoresResponse['strain']>()
+    ),
+    settle(
+      'sleep range',
+      userId,
+      () => getSleepRange(userId, start, end),
+      new Map<string, DailyScoresDayPoint['sleep']>()
+    ),
+  ]);
+  return {
+    start,
+    end,
+    days: days.map((date) => {
+      const dayStrain = strain.get(date);
+      return {
+        date,
+        recovery: recovery.get(date) ?? { score: null, status: 'noData' },
+        strain: dayStrain
+          ? { score: dayStrain.score, status: dayStrain.status }
+          : { score: null, status: 'noData' },
+        sleep: sleep.get(date) ?? { score: null, scoreSource: null },
+      };
+    }),
+  };
+}
+
+export { getDailyScores, getDailyScoresRange };
+export default { getDailyScores, getDailyScoresRange };

@@ -8,6 +8,7 @@ import {
   respirationSampleSchema,
   skinTemperatureSampleSchema,
   spo2SampleSchema,
+  stepsSampleSchema,
   stressSampleSchema,
 } from '../database/HealthMetricSamples.zod.ts';
 
@@ -142,6 +143,13 @@ export const healthMetricSamplesWriteBodySchema = z
         ...writeBodyBase,
         metric: z.literal('skin_temperature'),
         samples: samplesOf(skinTemperatureSampleSchema.omit(NO_LINKS).strict()),
+      })
+      .strict(),
+    z
+      .object({
+        ...writeBodyBase,
+        metric: z.literal('steps'),
+        samples: samplesOf(stepsSampleSchema.omit(NO_LINKS).strict()),
       })
       .strict(),
   ])

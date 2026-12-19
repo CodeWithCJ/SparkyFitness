@@ -5,6 +5,7 @@ import {
 } from '../services/exerciseCalorieRangeService.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
+import preferenceRepository from '../models/preferenceRepository.js';
 
 vi.mock('../models/exerciseEntry.js', () => ({
   default: { getDailyExerciseCalorieSplitRange: vi.fn() },
@@ -15,12 +16,19 @@ vi.mock('../models/measurementRepository.js', () => ({
     getLatestWeightHeight: vi.fn(),
   },
 }));
+vi.mock('../models/preferenceRepository.js', () => ({
+  default: { getUserPreferences: vi.fn() },
+}));
+vi.mock('../models/calorieRuleHistoryRepository.js', () => ({
+  default: { getCalorieRuleHistory: vi.fn(async () => []) },
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 const USER = 'user-1';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({});
   vi.mocked(measurementRepository.getLatestWeightHeight).mockResolvedValue({
     weightKg: 80,
     heightCm: 180,
@@ -60,10 +68,10 @@ describe('getResolvedExerciseCaloriesRange', () => {
     expect(day?.source).toBe('active');
   });
 
-  test('prefers logged + background steps when that arm is larger', async () => {
+  test('prefers logged + background steps when no active calories cap them', async () => {
     vi.mocked(
       exerciseEntryRepository.getDailyExerciseCalorieSplitRange
-    ).mockResolvedValue([split('2026-08-20', 18, 150)]);
+    ).mockResolvedValue([split('2026-08-20', 0, 150)]);
     vi.mocked(
       measurementRepository.getCheckInMeasurementsByDateRange
     ).mockResolvedValue([{ entry_date: '2026-08-20', steps: 5786 }]);
@@ -72,7 +80,7 @@ describe('getResolvedExerciseCaloriesRange', () => {
       await getResolvedExerciseCaloriesRange(USER, '2026-08-20', '2026-08-20')
     ).get('2026-08-20');
 
-    // 5,786 background steps at 80kg/180cm is 183 kcal, so 150 + 183 beats 18.
+    // 5,786 background steps at 80kg/180cm is 183 kcal, so 150 + 183 = 333.
     expect(day?.stepCalories).toBe(183);
     expect(day?.calories).toBe(333);
     expect(day?.source).toBe('logged');

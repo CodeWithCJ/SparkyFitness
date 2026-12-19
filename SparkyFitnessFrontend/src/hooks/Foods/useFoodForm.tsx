@@ -1,4 +1,9 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {
+  parseBarcode,
+  toDisplayCarbs,
+  toStoredTotalCarbs,
+} from '@workspace/shared';
 import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useAuth } from '@/hooks/useAuth';
@@ -42,10 +47,12 @@ import {
   shouldOfferAiConversion,
   convertNutrientAmount,
   buildNamedFoodPortion,
+  checkFoodUnitName,
   getFoodPortionUnit,
   isCalculatedFoodPortion,
   parseNamedFoodPortion,
   type FoodPortionDefinition,
+  type NutriScoreCategory,
 } from '@workspace/shared';
 import type { AiEstimateData } from '@/hooks/Foods/useUnitConversion';
 import type {
@@ -67,6 +74,17 @@ interface UseCustomFoodFormProps {
 }
 
 type GroupedFormFoodVariant = FormFoodVariantWithEquivalents;
+
+interface FoodFormData {
+  name: string;
+  brand: string;
+  is_quick_food: boolean;
+  barcode: string;
+  notes: string;
+  shared_with_public: boolean;
+  fruit_veg_legume_percent: number | undefined;
+  nutri_score_category: NutriScoreCategory | null;
+}
 
 type VariantMeta = {
   manualUnitConversionPending: boolean;
@@ -140,6 +158,9 @@ function scaleVariantNutrition(
 
   nutrientFields.forEach((nutrient) => {
     if (UNSCALED_NUTRIENT_FIELDS.includes(nutrient)) return;
+    const raw: unknown = variant[nutrient];
+    // Blank or null means unknown; Number() would turn it into 0.
+    if (raw === null || raw === undefined || raw === '') return;
     const originalValue = Number(variant[nutrient]);
     if (!isNaN(originalValue)) {
       scaledVariant[nutrient] = Number(
@@ -447,6 +468,9 @@ export function useCustomFoodForm({
   const partiallySavedFoodRef = useRef<Food | null>(null);
   const createProgressRef = useRef<FoodCreateProgress>({});
   const [initialPortionReference, setInitialPortionReference] = useState('');
+  const canonicalCarbsByIdRef = useRef<
+    Map<string, { carbs?: number; dietary_fiber?: number }>
+  >(new Map());
   const [variantMeta, setVariantMeta] = useState<VariantMeta[]>([]);
   const [variants, setVariants] = useState<GroupedFormFoodVariant[]>([]);
   const portionReference =
@@ -518,19 +542,23 @@ export function useCustomFoodForm({
   const [imageItems, setImageItems] = useState<PickerImage[]>([]);
   const [barcodeConflictFoodName, setBarcodeConflictFoodName] = useState('');
   // New foods start shared or private by the person's default (#2435).
-  const { shareFoodsPublic } = useFoodLoggingPreferences();
+  const { shareFoodsPublic, carbDisplayBasis, foodServingUnit } =
+    useFoodLoggingPreferences();
   // Read through a ref so a preference that arrives late changes the sharing
   // control alone and never re-runs the form's initialization (which would
   // clear a draft the person has started).
   const shareFoodsPublicRef = useRef(shareFoodsPublic);
+  const foodServingUnitRef = useRef(foodServingUnit);
   const shareTouched = useRef(false);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<FoodFormData>({
     name: '',
     brand: '',
     is_quick_food: false,
     shared_with_public: false,
     barcode: '',
     notes: '',
+    fruit_veg_legume_percent: undefined,
+    nutri_score_category: null,
   });
 
   // Provider nutrient values the user mapped onto this food (custom nutrient
@@ -588,7 +616,27 @@ export function useCustomFoodForm({
       grouped: GroupedFormFoodVariant[],
       options: { autoScaleIntent: boolean; hasTrustedBase: boolean }
     ) => {
-      const withMatches = applyProviderMatchesToVariants(grouped);
+      const rawMatches = applyProviderMatchesToVariants(grouped);
+      const nextCanonical = new Map<
+        string,
+        { carbs?: number; dietary_fiber?: number }
+      >();
+      for (const raw of rawMatches) {
+        if (raw.id) {
+          nextCanonical.set(raw.id, {
+            carbs: raw.carbs,
+            dietary_fiber: raw.dietary_fiber,
+          });
+        }
+      }
+      canonicalCarbsByIdRef.current = nextCanonical;
+      const withMatches =
+        carbDisplayBasis === 'excluding_fiber'
+          ? rawMatches.map((v) => ({
+              ...v,
+              carbs: toDisplayCarbs(v.carbs, v.dietary_fiber, carbDisplayBasis),
+            }))
+          : rawMatches;
       const reference =
         withMatches.find(
           (variant) =>
@@ -626,7 +674,7 @@ export function useCustomFoodForm({
         }))
       );
     },
-    [applyProviderMatchesToVariants]
+    [applyProviderMatchesToVariants, carbDisplayBasis]
   );
 
   const initializeVariantState = useCallback(
@@ -650,9 +698,16 @@ export function useCustomFoodForm({
       shared_with_public: shareFoodsPublicRef.current,
       barcode: '',
       notes: '',
+      fruit_veg_legume_percent: undefined,
+      nutri_score_category: null,
     });
     setImageItems([]);
-    const defaultVariant = createDefaultFormVariant(customNutrients);
+    const defaultVariant = createDefaultFormVariant(
+      customNutrients,
+      foodServingUnitRef.current === 'imperial'
+        ? { serving_size: 1, serving_unit: 'oz' }
+        : {}
+    );
     const grouped = groupEquivalentVariants([defaultVariant]);
     applyVariantState(grouped, {
       autoScaleIntent: false,
@@ -670,6 +725,39 @@ export function useCustomFoodForm({
         ? prev
         : { ...prev, shared_with_public: shareFoodsPublic }
     );
+  });
+
+  useOnChange([foodServingUnit], () => {
+    foodServingUnitRef.current = foodServingUnit;
+    if (food || (initialVariants && initialVariants.length > 0)) return;
+    setVariants((prev) => {
+      if (prev.length !== 1) return prev;
+      const v = prev[0];
+      if (!v) return prev;
+      const isUntouchedMetricDefault =
+        v.serving_size === 100 &&
+        v.serving_unit === 'g' &&
+        v.calories === undefined &&
+        v.protein === undefined &&
+        v.carbs === undefined &&
+        v.fat === undefined &&
+        (!v.equivalents || v.equivalents.length === 0);
+      if (foodServingUnit === 'imperial' && isUntouchedMetricDefault) {
+        return [{ ...v, serving_size: 1, serving_unit: 'oz' }];
+      }
+      const isUntouchedImperialDefault =
+        v.serving_size === 1 &&
+        v.serving_unit === 'oz' &&
+        v.calories === undefined &&
+        v.protein === undefined &&
+        v.carbs === undefined &&
+        v.fat === undefined &&
+        (!v.equivalents || v.equivalents.length === 0);
+      if (foodServingUnit === 'metric' && isUntouchedImperialDefault) {
+        return [{ ...v, serving_size: 100, serving_unit: 'g' }];
+      }
+      return prev;
+    });
   });
 
   const resetForm = useCallback(() => {
@@ -789,6 +877,9 @@ export function useCustomFoodForm({
             shared_with_public: food.shared_with_public ?? false,
             barcode: food.barcode || '',
             notes: food.notes || '',
+            fruit_veg_legume_percent:
+              food.fruit_veg_legume_percent ?? undefined,
+            nutri_score_category: food.nutri_score_category ?? null,
           });
         }
         // A provider search result has no `images` array yet — its photo is the
@@ -832,6 +923,8 @@ export function useCustomFoodForm({
             shared_with_public: shareFoodsPublicRef.current,
             barcode: '',
             notes: '',
+            fruit_veg_legume_percent: undefined,
+            nutri_score_category: null,
           });
         }
         const mapped = initialVariants.map((variant) =>
@@ -885,8 +978,16 @@ export function useCustomFoodForm({
     setVariantMeta((prev) => [...prev, { ...DEFAULT_VARIANT_META }]);
   };
 
+  // Every unit the food has, saved or not; a new name cannot repeat one.
+  const foodUnits = variants.flatMap((variant) => [
+    variant.serving_unit,
+    ...(variant.equivalents?.map((equivalent) => equivalent.serving_unit) ??
+      []),
+  ]);
+
   const addNamedPortion = (definition: FoodPortionDefinition): boolean => {
     if (!portionReference) return false;
+    if (!checkFoodUnitName(definition.name, foodUnits).ok) return false;
     const portion = buildNamedFoodPortion(
       {
         ...formVariantToFoodVariant(portionReference),
@@ -895,19 +996,6 @@ export function useCustomFoodForm({
       definition
     );
     if (!portion) return false;
-    const normalizeUnit = (unit: string) =>
-      unit.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-    const key = normalizeUnit(portion.serving_unit);
-    if (
-      variants.some(
-        (variant) =>
-          normalizeUnit(variant.serving_unit) === key ||
-          variant.equivalents?.some(
-            (equivalent) => normalizeUnit(equivalent.serving_unit) === key
-          )
-      )
-    )
-      return false;
     const next: GroupedFormFoodVariant = {
       ...portion,
       glycemic_index: portionReference.glycemic_index,
@@ -929,6 +1017,45 @@ export function useCustomFoodForm({
       { ...DEFAULT_VARIANT_META, managedPortion: true },
     ]);
     return true;
+  };
+
+  /**
+   * A typed unit with no known size: it is added as a new row of its own
+   * (like mobile) with its nutrients left empty to type in, and the row the
+   * name was typed into keeps its unit and nutrients.
+   */
+  const applyTypedUnit = (index: number, name: string) => {
+    const current = resolvedVariants[index];
+    if (!current) return;
+    if (!checkFoodUnitName(name, foodUnits).ok) return;
+    const blank: GroupedFormFoodVariant = {
+      ...createDefaultFormVariant(customNutrients, {
+        serving_size: 1,
+        serving_unit: name,
+        is_default: false,
+      }),
+      id: undefined,
+      allergens: current.allergens,
+      traces: current.traces,
+      equivalents: [],
+    };
+    setVariants((previous) => [...previous, blank]);
+    setOriginalVariants((previous) => [...previous, deepClone(blank)]);
+    setServingSizeScalingBaseVariants((previous) => [
+      ...previous,
+      deepClone(blank),
+    ]);
+    setLoadedVariants((previous) => [...previous, null]);
+    setVariantMeta((previous) => [...previous, { ...DEFAULT_VARIANT_META }]);
+    toast({
+      title: t('customFoodForm.unitAdded', 'Added "{{name}}" as a new unit', {
+        name,
+      }),
+      description: t(
+        'customFoodForm.unitAddedHint',
+        'It is a new row below. Type its nutrients for 1 of it, then save the food to keep it.'
+      ),
+    });
   };
 
   const duplicateVariant = (index: number) => {
@@ -1400,6 +1527,7 @@ export function useCustomFoodForm({
         caffeine_mg: scaled.caffeine_mg,
         water_ml: scaled.water_ml,
         alcohol_g: scaled.alcohol_g,
+        added_sugars: scaled.added_sugars,
         // Not scaled -- see UNSCALED_NUTRIENT_FIELDS.
         abv_percent: scaled.abv_percent,
         custom_nutrients: scaled.custom_nutrients
@@ -1439,7 +1567,10 @@ export function useCustomFoodForm({
     [variants, originalVariants, variantMeta, t]
   );
 
-  const updateField = (field: string, value: string | boolean) => {
+  const updateField = (
+    field: string,
+    value: string | boolean | number | null | undefined
+  ) => {
     if (field === 'shared_with_public') shareTouched.current = true;
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
@@ -1460,6 +1591,8 @@ export function useCustomFoodForm({
         ...prev,
         name: refreshed.name || prev.name,
         brand: refreshed.brand || prev.brand,
+        nutri_score_category:
+          refreshed.nutri_score_category ?? prev.nutri_score_category,
       }));
 
       const incoming = refreshed.default_variant;
@@ -1588,13 +1721,12 @@ export function useCustomFoodForm({
     }
 
     const barcode = formData.barcode ? formData.barcode.trim() : '';
-    const BARCODE_REGEX = /^\d{8,14}$/;
-    if (barcode && !BARCODE_REGEX.test(barcode)) {
+    if (barcode && !parseBarcode(barcode)) {
       toast({
         title: t('hooks.useFoodForm.validationError', 'Validation Error'),
         description: t(
-          'hooks.useFoodForm.barcodeMustBe814',
-          'Barcode must be 8-14 digits.'
+          'hooks.useFoodForm.barcodeFormat',
+          'Use 8 to 14 digits, or 4 to 48 letters and digits.'
         ),
         variant: 'destructive',
       });
@@ -1628,6 +1760,9 @@ export function useCustomFoodForm({
         // Always send the key, even when empty: the server treats an omitted
         // `notes` as "leave unchanged", so clearing a note must send null.
         notes: formData.notes.trim() || null,
+        // Null, not undefined, so clearing a value reaches the server.
+        fruit_veg_legume_percent: formData.fruit_veg_legume_percent ?? null,
+        nutri_score_category: formData.nutri_score_category,
         provider_external_id: food?.provider_external_id,
         provider_type: food?.provider_type,
         provider_verified: food?.provider_verified,
@@ -1664,7 +1799,36 @@ export function useCustomFoodForm({
 
       const savedFood = await saveFood({
         foodData,
-        variants: expandedVariants.map(formVariantToFoodVariant),
+        variants: expandedVariants.map((v) => {
+          const mapped = formVariantToFoodVariant(v);
+          if (carbDisplayBasis !== 'excluding_fiber') return mapped;
+          const canonical = mapped.id
+            ? canonicalCarbsByIdRef.current.get(mapped.id)
+            : undefined;
+          if (
+            canonical &&
+            mapped.carbs ===
+              toDisplayCarbs(
+                canonical.carbs,
+                canonical.dietary_fiber,
+                carbDisplayBasis
+              ) &&
+            mapped.dietary_fiber === canonical.dietary_fiber
+          ) {
+            return {
+              ...mapped,
+              carbs: canonical.carbs ?? mapped.carbs,
+            };
+          }
+          return {
+            ...mapped,
+            carbs: toStoredTotalCarbs(
+              mapped.carbs,
+              mapped.dietary_fiber,
+              carbDisplayBasis
+            ),
+          };
+        }),
         userId: user.id,
         foodId: food?.id || partiallySavedFoodRef.current?.id,
         createProgress: !food?.id ? createProgressRef.current : undefined,
@@ -1705,6 +1869,7 @@ export function useCustomFoodForm({
     user,
     resolvedVariants,
     managedPortionRows,
+    carbDisplayBasis,
   ]);
 
   const handleBarcodeConflictConfirm = async () => {
@@ -1811,6 +1976,8 @@ export function useCustomFoodForm({
     applyProviderRefresh,
     addVariant,
     addNamedPortion,
+    applyTypedUnit,
+    foodUnits,
     portionUnit: portionReference
       ? getFoodPortionUnit(portionReference.serving_unit)
       : null,

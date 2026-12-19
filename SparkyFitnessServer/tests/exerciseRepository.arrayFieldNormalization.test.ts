@@ -146,4 +146,26 @@ describe('exercise array-field normalization at the write chokepoint', () => {
       expect(lastQuery(mockClient)[1][UPDATE_PARAM.equipment]).toBeNull();
     });
   });
+
+  describe('equipment filter', () => {
+    it('preserves exact stored equipment names in the bound array', async () => {
+      mockClient.query.mockResolvedValueOnce({ rows: [] });
+      const padded = ' Rack ';
+      const longName = 'A'.repeat(150);
+
+      await exerciseDb.getExercisesWithPagination(
+        null,
+        null,
+        null,
+        null,
+        [padded, longName],
+        null,
+        10,
+        0
+      );
+
+      const params = lastQuery(mockClient)[1] as unknown[];
+      expect(params).toContainEqual([padded, longName]);
+    });
+  });
 });

@@ -142,6 +142,15 @@ const ReportsScreen: React.FC<ReportsScreenProps> = ({ navigation }) => {
       }),
       onPress: () => navigation.navigate('CompareReport'),
     },
+    {
+      key: 'custom',
+      icon: 'chart-bar',
+      title: t('reports.custom', { defaultValue: 'Custom charts' }),
+      subtitle: t('reports.customSubtitle', {
+        defaultValue: 'Charts you built on the web',
+      }),
+      onPress: () => navigation.navigate('CustomReports'),
+    },
   ];
 
   // A report of a feature turned off in Settings → Features is left out, as

@@ -504,6 +504,20 @@ export interface GarminExerciseEntryTelemetry {
   weather_humidity_percentage: number | null;
   gear_name: string | null;
   gear_external_id: string | null;
+  avg_power_watts: number | null;
+  max_power_watts: number | null;
+  normalized_power_watts: number | null;
+  training_load: number | null;
+  aerobic_training_effect: number | null;
+  anaerobic_training_effect: number | null;
+  ground_contact_time_ms: number | null;
+  vertical_oscillation_mm: number | null;
+  stride_length_cm: number | null;
+  avg_respiration_brpm: number | null;
+  max_respiration_brpm: number | null;
+  avg_temperature_celsius: number | null;
+  max_temperature_celsius: number | null;
+  stroke_count: number | null;
 }
 
 /**
@@ -539,17 +553,27 @@ export function extractGarminTelemetryFields(
   const activeCaloriesValue = firstInt(activity, ['active_calories']);
 
   const weather = asRecord(payload.weather) ?? {};
+  const measurementSystem = str(weather.measurementSystem)?.toLowerCase();
+  const isMetricWeather = measurementSystem === 'metric';
   const rawWeatherTemp = firstNum(weather, [
     'temp',
     'apparentTemp',
     'currentTemp',
   ]);
   const weatherTempCelsius =
-    rawWeatherTemp !== null ? ((rawWeatherTemp - 32) * 5) / 9 : null;
+    rawWeatherTemp !== null
+      ? isMetricWeather
+        ? rawWeatherTemp
+        : ((rawWeatherTemp - 32) * 5) / 9
+      : null;
 
   const rawWindSpeed = firstNum(weather, ['windSpeed']);
   const weatherWindSpeedMps =
-    rawWindSpeed !== null ? rawWindSpeed * 0.44704 : null;
+    rawWindSpeed !== null
+      ? isMetricWeather
+        ? rawWindSpeed / 3.6
+        : rawWindSpeed * 0.44704
+      : null;
 
   const weatherTypeDTO = asRecord(weather.weatherTypeDTO);
   const weatherCondition = str(weatherTypeDTO?.desc) ?? str(weather.conditions);
@@ -566,6 +590,8 @@ export function extractGarminTelemetryFields(
   const gearPkVal = firstValue(rawGear, ['uuid', 'gearPk']);
   const gearExternalId =
     gearPkVal !== undefined && gearPkVal !== null ? String(gearPkVal) : null;
+
+  const verticalOscillationCm = firstNum(activity, ['avgVerticalOscillation']);
 
   return {
     max_heart_rate: maxHR,
@@ -599,6 +625,25 @@ export function extractGarminTelemetryFields(
     weather_humidity_percentage: firstNum(weather, ['relativeHumidity']),
     gear_name: gearName,
     gear_external_id: gearExternalId,
+    avg_power_watts: firstNum(activity, ['avgPower', 'averagePower', 'power']),
+    max_power_watts: firstNum(activity, ['maxPower']),
+    normalized_power_watts: firstNum(activity, ['normPower']),
+    training_load: firstNum(activity, [
+      'activityTrainingLoad',
+      'training_load',
+    ]),
+    aerobic_training_effect: firstNum(activity, ['aerobicTrainingEffect']),
+    anaerobic_training_effect: firstNum(activity, ['anaerobicTrainingEffect']),
+    ground_contact_time_ms: firstNum(activity, ['avgGroundContactTime']),
+    // Garmin Connect reports vertical oscillation in centimetres.
+    vertical_oscillation_mm:
+      verticalOscillationCm !== null ? verticalOscillationCm * 10 : null,
+    stride_length_cm: firstNum(activity, ['avgStrideLength']),
+    avg_respiration_brpm: firstNum(activity, ['avgRespirationRate']),
+    max_respiration_brpm: firstNum(activity, ['maxRespirationRate']),
+    avg_temperature_celsius: firstNum(activity, ['avgTemperature']),
+    max_temperature_celsius: firstNum(activity, ['maxTemperature']),
+    stroke_count: firstInt(activity, ['strokes', 'totalStrokes']),
   };
 }
 

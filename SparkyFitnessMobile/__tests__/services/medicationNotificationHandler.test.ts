@@ -237,6 +237,7 @@ describe('logging a dose from a notification action', () => {
           medication_id: 'm1',
           schedule_id: 's1',
           status: 'taken',
+          entry_date: DATE,
         },
       ]);
 

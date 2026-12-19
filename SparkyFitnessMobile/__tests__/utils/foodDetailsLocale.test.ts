@@ -6,6 +6,7 @@ import {
   formatServingSizeDisplay,
   formatServingSizeForDisplay,
   formatCaloriesForDisplay,
+  formatMacroForDisplay,
   formatVariantServingLabel,
   formatVariantLabel,
   buildLocalVariantOptions,
@@ -26,6 +27,18 @@ describe('foodDetails: INPUT vs DISPLAY formatting split', () => {
     calories: 0.5,
     servingDescription: undefined,
   };
+
+  test('formatMacroForDisplay keeps one decimal in the app locale (#2728)', async () => {
+    await i18n.changeLanguage('en');
+    expect(formatMacroForDisplay(12.34)).toBe('12.3');
+    expect(formatMacroForDisplay(28)).toBe('28');
+    // Under one gram also keeps one decimal, as the web shows it.
+    expect(formatMacroForDisplay(0.66)).toBe('0.7');
+    expect(formatMacroForDisplay(0.04)).toBe('0');
+
+    await i18n.changeLanguage('pl');
+    expect(formatMacroForDisplay(12.34)).toBe('12,3');
+  });
 
   describe('editable input/storage formatting stays locale-neutral', () => {
     test('formatServingSizeDisplay keeps a dot decimal separator for input parsing', async () => {

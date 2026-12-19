@@ -33,6 +33,12 @@ const medicationEntriesFieldsSchema = z.object({
   nutrients_snapshot: medicationNutrientsSchema.nullable(),
   notes: z.string().nullable(),
   source: z.string(),
+  /**
+   * Provider-stable record id for an imported dose (Apple Health's dose sample
+   * uuid), so re-syncing the same sample updates its row instead of adding it
+   * again. NULL for a dose logged by hand or by an API client.
+   */
+  source_id: z.string().nullable(),
   custom_fields: z.unknown(),
   created_at: z.date(),
   updated_at: z.date(),

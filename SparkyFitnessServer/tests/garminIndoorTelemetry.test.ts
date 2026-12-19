@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { keepTrackPoints, pointsWithCoordinates } from '@workspace/shared';
+import {
+  effortSamplesFromGpsTrack,
+  keepTrackPoints,
+  pointsWithCoordinates,
+} from '@workspace/shared';
 import {
   calibrateIndoorTelemetry,
   extractGarminGpsPoints,
@@ -7,7 +11,6 @@ import {
   type ExtractedGpsPoint,
   type ExtractedLap,
 } from '../services/garmin/garminTelemetryExtractors.js';
-import { samplesFromGpsPoints } from '../utils/bestSplit.js';
 
 // A treadmill run as Garmin Connect sends it: no coordinates, but power,
 // distance and running dynamics on every row.
@@ -87,20 +90,22 @@ describe('Garmin indoor telemetry', () => {
   });
 
   it('measures splits on an indoor track from the device distance', () => {
-    const samples = samplesFromGpsPoints([
+    const samples = effortSamplesFromGpsTrack([
       { t: '2026-12-09T10:00:00Z', dist: 0 },
       { t: '2026-12-09T10:05:00Z', dist: 1000 },
     ]);
-    expect(samples?.at(-1)).toEqual({ seconds: 300, meters: 1000 });
+    const last = samples.at(-1);
+    expect(last?.meters).toBe(1000);
+    expect((last?.seconds ?? 0) - (samples[0]?.seconds ?? 0)).toBe(300);
   });
 
   it('measures nothing on an indoor track without device distance', () => {
     expect(
-      samplesFromGpsPoints([
+      effortSamplesFromGpsTrack([
         { t: '2026-12-09T10:00:00Z', hr: 120 },
         { t: '2026-12-09T10:05:00Z', hr: 130 },
       ])
-    ).toBeNull();
+    ).toEqual([]);
   });
 });
 

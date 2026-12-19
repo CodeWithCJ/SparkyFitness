@@ -1,5 +1,6 @@
 import reportRepository from '../models/reportRepository.js';
 import measurementRepository from '../models/measurementRepository.js';
+import measurementService from './measurementService.js';
 import userRepository from '../models/userRepository.js';
 import goalService from './goalService.js';
 import preferenceRepository from '../models/preferenceRepository.js';
@@ -27,6 +28,7 @@ import {
   primaryMusclesOf,
   bodyWeightOnDay,
   effectiveLoadKg,
+  volumeMultiplier,
   epleyOneRepMaxKg,
   resolveExerciseModality,
   buildTrainingConsistency,
@@ -61,6 +63,7 @@ import {
 import { ageOnDay } from '../utils/dateHelpers.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import heartRateZoneService from './heartRateZoneService.js';
+import { getDailyWalkingLoads } from './walkingLoadService.js';
 import { loadFirstDayOfWeek } from '../utils/firstDayOfWeek.js';
 import { parseJsonArrayField } from '../utils/exerciseJsonFields.js';
 
@@ -97,6 +100,7 @@ interface TabularFoodRow {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number;
   serving_size: number;
   [key: string]: unknown;
 }
@@ -130,9 +134,11 @@ interface WorkoutEntry {
   exercise_force?: string;
   exercise_mechanic?: string;
   exercise_modality?: string | null;
+  exercise_load_convention?: string | null;
   sets?: Array<{
     weight?: string | number;
     reps?: string | number;
+    side?: 'left' | 'right' | null;
   }>;
   exercises?: {
     primary_muscles?: string;
@@ -203,7 +209,7 @@ async function getReportsData(
       ),
       reportRepository.getExerciseEntries(targetUserId, startDate, endDate),
       reportRepository.getMeasurementData(targetUserId, startDate, endDate),
-      measurementRepository.getCustomCategories(targetUserId),
+      measurementService.getCustomCategories(authenticatedUserId, targetUserId),
       userRepository.getUserProfile(targetUserId),
       preferenceRepository.getUserPreferences(targetUserId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(
@@ -279,6 +285,7 @@ async function getReportsData(
           caffeine_mg: row.caffeine_mg,
           water_ml: row.water_ml,
           alcohol_g: row.alcohol_g,
+          added_sugars: row.added_sugars,
           serving_size: row.serving_size,
         },
       };
@@ -308,6 +315,7 @@ async function getReportsData(
           iron: parseFloat(String(item.iron)) || 0,
           caffeine_mg: parseFloat(String(item.caffeine_mg)) || 0,
           alcohol_g: parseFloat(String(item.alcohol_g)) || 0,
+          added_sugars: parseFloat(String(item.added_sugars)) || 0,
           water: waterByDate.get(String(item.date)) || 0,
         };
         FOOD_VARIANT_NUTRIENT_FIELDS.forEach((nutrient) => {
@@ -438,6 +446,10 @@ async function getReportsData(
           entry.exercise_modality,
           entry.exercise_category
         ),
+        load_convention: entry.exercise_load_convention ?? 'total',
+        bodyweight_percentage:
+          (entry as { exercise_bodyweight_percentage?: number | null })
+            .exercise_bodyweight_percentage ?? 100,
       },
     }));
 
@@ -522,6 +534,7 @@ async function getMiniNutritionTrends(
         iron: parseFloat(row.total_iron) || 0,
         caffeine_mg: parseFloat(row.total_caffeine_mg) || 0,
         alcohol_g: parseFloat(row.total_alcohol_g) || 0,
+        added_sugars: parseFloat(row.total_added_sugars) || 0,
       };
       // Map custom nutrients dynamically
       customNutrients.forEach((cn: CustomNutrientDefinition) => {
@@ -879,8 +892,14 @@ async function getExerciseDashboardData(
         entry.sets.forEach((set: any) => {
           const weight = setLoad(entry, set);
           const reps = parseInt(set.reps) || 0;
+          // The exercise's load convention counts per-hand weights and
+          // per-side reps in volume; 1RM and PRs below keep the logged weight.
+          const volumeFactor = volumeMultiplier(
+            entry.exercise_load_convention,
+            set.side
+          );
           // Calculate total volume and reps
-          totalVolume += weight * reps;
+          totalVolume += weight * reps * volumeFactor;
           totalReps += reps;
 
           if (isStrengthFormat) {
@@ -917,7 +936,7 @@ async function getExerciseDashboardData(
           }
           for (const muscle of primaryMuscles) {
             muscleGroupVolume[muscle] =
-              (muscleGroupVolume[muscle] || 0) + weight * reps;
+              (muscleGroupVolume[muscle] || 0) + weight * reps * volumeFactor;
           }
         });
       }
@@ -1012,8 +1031,9 @@ export { getNutritionTrendsWithGoals };
 export { getExerciseDashboardData };
 /**
  * Acute against chronic training load over the last four weeks, from every
- * logged workout (cardio and strength). Intensity is judged against the person's
- * heart rate zones (their own settings, else their date of birth).
+ * logged workout (cardio and strength) plus walking outside workouts (the
+ * steps samples, as Strain counts them). Intensity is judged against the
+ * person's heart rate zones (their own settings, else their date of birth).
  */
 async function getTrainingLoad(
   authenticatedUserId: string,
@@ -1022,15 +1042,13 @@ async function getTrainingLoad(
   try {
     const timezone = await loadUserTimezone(targetUserId);
     const today = todayInZone(timezone);
-    const [sessions, zones] = await Promise.all([
-      reportRepository.getTrainingLoadSessions(
-        targetUserId,
-        addDays(today, -(LOAD_WEEKS * 7 - 1)),
-        today
-      ),
+    const start = addDays(today, -(LOAD_WEEKS * 7 - 1));
+    const [sessions, zones, walking] = await Promise.all([
+      reportRepository.getTrainingLoadSessions(targetUserId, start, today),
       heartRateZoneService.resolveZonesForUser(targetUserId),
+      getDailyWalkingLoads(targetUserId, start, today, timezone),
     ]);
-    return computeTrainingLoad(sessions, today, zones.floors);
+    return computeTrainingLoad(sessions, today, zones.floors, walking);
   } catch (error) {
     log(
       'error',
@@ -1051,7 +1069,8 @@ const READINESS_BASELINE_DAYS = 60;
 const RUNNING_RESTING_HR_BASELINE_DAYS = 14;
 
 /**
- * The fitness / fatigue / form curve over the 90 days up to `day` and that
+ * The fitness / fatigue / form curve over the 90 days up to `day` (logged
+ * workouts plus walking outside them, as the training load) and that
  * morning's readiness score: the last seven nights of HRV and resting heart
  * rate against the person's usual from the 60 nights before them, recent sleep
  * against their need, and last night's respiration and skin temperature as
@@ -1065,12 +1084,10 @@ async function buildFitnessFatigue(
   sleepNeedHours?: number | null
 ): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
   const recentStart = addDays(day, -(RECENT_NIGHTS - 1));
-  const [sessions, zones, vitals, storedNeed] = await Promise.all([
-    reportRepository.getTrainingLoadSessions(
-      userId,
-      addDays(day, -(CURVE_DAYS + WARMUP_DAYS - 1)),
-      day
-    ),
+  const curveStart = addDays(day, -(CURVE_DAYS + WARMUP_DAYS - 1));
+  const timezone = await loadUserTimezone(userId);
+  const [sessions, zones, vitals, storedNeed, walking] = await Promise.all([
+    reportRepository.getTrainingLoadSessions(userId, curveStart, day),
     heartRateZoneService.resolveZonesForUser(userId),
     reportRepository.getReadinessVitals(
       userId,
@@ -1081,8 +1098,15 @@ async function buildFitnessFatigue(
     sleepNeedHours === undefined
       ? sleepScienceRepository.getDailyNeed(userId, day)
       : null,
+    getDailyWalkingLoads(userId, curveStart, day, timezone),
   ]);
-  const fitnessFatigue = computeFitnessFatigue(sessions, day, zones.floors);
+  const fitnessFatigue = computeFitnessFatigue(
+    sessions,
+    day,
+    zones.floors,
+    CURVE_DAYS,
+    walking
+  );
   const readiness = computeReadiness({
     fitnessFatigue,
     ...vitals,
@@ -1173,7 +1197,11 @@ async function getRunningEstimates(
         }).sport === 'running'
     );
     return computeRunningEstimates(runs, today, {
-      restingHeartRate: vitals.restingHeartRate?.baseline ?? zones.restingHr,
+      // A reading with no baseline nights (a new watch) has no usual yet.
+      restingHeartRate:
+        vitals.restingHeartRate && vitals.restingHeartRate.nights > 0
+          ? vitals.restingHeartRate.baseline
+          : zones.restingHr,
       maxHeartRate: zones.maxHr,
       // bodyWeightOnDay falls back to a later reading; power only wants one on or before today.
       bodyWeightKg: bodyWeightOnDay(
@@ -1248,7 +1276,20 @@ async function getStrengthVolume(
       range: { min: WEEKLY_HARD_SETS_MIN, max: WEEKLY_HARD_SETS_MAX },
       muscles: volume.rows,
       deload: suggestDeload({
-        entries,
+        entries: entries.map(
+          (
+            entry: PlannedCheckEntry & {
+              bodyweight_percentage?: number | null;
+              exercise_bodyweight_percentage?: number | null;
+            }
+          ) => ({
+            ...entry,
+            bodyweight_percentage:
+              entry.bodyweight_percentage ??
+              entry.exercise_bodyweight_percentage ??
+              null,
+          })
+        ),
         today,
         firstDayOfWeek,
         bodyWeights,

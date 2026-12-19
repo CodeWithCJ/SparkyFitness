@@ -1,15 +1,17 @@
 import { preferencesKeys } from '@/api/keys/settings';
+import { garminKeys } from '@/api/keys/integrations';
+import { fetchGarminStatus } from '@/api/Settings/externalProviderService';
 import {
+  getGarminHeartRateZones,
   getHeartRateZones,
   updateHeartRateZones,
 } from '@/api/Settings/heartRateZones';
 import { useAuth } from '@/hooks/useAuth';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  defaultHeartRateZones,
   heartRateDisplayBands,
+  resolvedHeartRateZonesFromResponse,
   type HeartRateZonesResponse,
-  type ResolvedHeartRateZones,
   type UpdateHeartRateZonesBody,
 } from '@workspace/shared';
 import { useMemo } from 'react';
@@ -61,21 +63,7 @@ export const useUpdateHeartRateZonesMutation = () => {
 export const useResolvedHeartRateZones = () => {
   const { data } = useHeartRateZones();
   return useMemo(() => {
-    const resolved: ResolvedHeartRateZones = data
-      ? {
-          maxHr: data.resolved.max_hr,
-          maxHrSource: data.resolved.max_hr_source,
-          restingHr: data.resolved.resting_hr,
-          method: data.resolved.method,
-          effectiveMethod: data.resolved.effective_method,
-          floors: data.resolved.zones.map((z) => z.lower_bpm),
-          zones: data.resolved.zones.map((z) => ({
-            zone: z.zone,
-            lowerBpm: z.lower_bpm,
-            upperBpm: z.upper_bpm,
-          })),
-        }
-      : defaultHeartRateZones();
+    const resolved = resolvedHeartRateZonesFromResponse(data);
     const displayZones = data?.settings.display_zones ?? 5;
     return {
       resolved,
@@ -84,4 +72,29 @@ export const useResolvedHeartRateZones = () => {
       bands: heartRateDisplayBands(resolved.zones, displayZones),
     };
   }, [data]);
+};
+
+/** Whether a Garmin Connect account is linked (shares the status query's cache). */
+export const useGarminLinkedForZones = () => {
+  const { user } = useAuth();
+  const { data } = useQuery({
+    queryKey: garminKeys.status,
+    queryFn: fetchGarminStatus,
+    enabled: !!user,
+  });
+  return Boolean(data?.isLinked);
+};
+
+/** Reads the zones set on the linked Garmin account; the caller decides what to apply. */
+export const useGarminHeartRateZonesMutation = () => {
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: getGarminHeartRateZones,
+    meta: {
+      errorMessage: t(
+        'settings.heartRateZones.garminFailed',
+        'Could not read heart rate zones from Garmin Connect.'
+      ),
+    },
+  });
 };

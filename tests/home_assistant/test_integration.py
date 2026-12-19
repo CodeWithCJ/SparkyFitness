@@ -65,6 +65,7 @@ async def test_unreachable_server_is_an_error(client, fake):
 
 async def test_write_payloads(client, fake):
     await client.log_water("2026-12-04", 250)
+    await client.log_drink("2026-12-04", 5, 2)
     await client.log_oral_care("2026-12-04", "brushing")
     await client.log_weight("2026-12-04", 72.4)
     await client.log_mood("2026-12-04", 70, "ok")
@@ -74,6 +75,11 @@ async def test_write_payloads(client, fake):
     assert bodies[("POST", "/api/v2/measurements/water-intake/custom")] == {
         "entry_date": "2026-12-04",
         "water_ml": 250,
+    }
+    assert bodies[("POST", "/api/v2/measurements/water-intake")] == {
+        "entry_date": "2026-12-04",
+        "change_drinks": 2,
+        "container_id": 5,
     }
     assert bodies[("POST", "/api/v2/oral-care/entries")] == {
         "entry_date": "2026-12-04",
@@ -102,6 +108,41 @@ async def test_resolve_medication_by_name_or_id(client, fake):
     assert await client.resolve_medication_id(UUID) == UUID
     with pytest.raises(SparkyFitnessError):
         await client.resolve_medication_id("Aspirin")
+
+
+async def test_resolve_container_by_name_or_id(client, fake):
+    fake.responses[("GET", "/api/water-containers")] = [
+        {"id": 2, "name": "12oz Can"},
+        {"id": 5, "name": "Drip Coffee"},
+        {"id": 6, "name": "Coffee"},
+        {"id": 7, "name": "coffee"},
+        {"id": 9, "name": "5"},
+    ]
+    assert await client.resolve_container_id("  drip coffee ") == 5
+    assert await client.resolve_container_id("2") == 2
+    assert await client.resolve_container_id(" 2 ") == 2
+    assert await client.resolve_container_id(5) == 5
+    assert await client.resolve_container_id(6) == 6
+    assert await client.resolve_container_id(7) == 7
+    # A literal name match wins over a numeric id when a string is passed.
+    assert await client.resolve_container_id("5") == 9
+    # Ambiguous case-insensitive names must fail and ask for an integer id.
+    with pytest.raises(SparkyFitnessError, match="integer container id"):
+        await client.resolve_container_id("Coffee")
+    # Unknown ids must raise rather than letting the server silently log 250 mL.
+    for bad in ("Tea", "999", 999, "0", 0, "-1", "", "   ", True):
+        with pytest.raises(SparkyFitnessError):
+            await client.resolve_container_id(bad)
+
+
+async def test_log_drink_validates_inputs(client, fake):
+    for bad_container in (0, -1, True):
+        with pytest.raises(SparkyFitnessError):
+            await client.log_drink("2026-12-04", bad_container, 1)
+    for bad_drinks in (0, -1, 21, True, 1.5):
+        with pytest.raises(SparkyFitnessError):
+            await client.log_drink("2026-12-04", 5, bad_drinks)
+    assert not fake.writes()
 
 
 async def test_dose_already_taken_today(client, fake):
@@ -298,6 +339,21 @@ async def test_odd_response_shapes_do_not_raise_attribute_errors(client, fake):
     fake.responses[("GET", "/api/v2/medications/entries")] = {"unexpected": True}
     with pytest.raises(SparkyFitnessError):
         await client.medication_taken_today(UUID, "2026-12-04")
+    fake.responses[("GET", "/api/water-containers")] = {"unexpected": True}
+    with pytest.raises(SparkyFitnessError):
+        await client.resolve_container_id("Coffee")
+    fake.responses[("GET", "/api/water-containers")] = [
+        {"name": "Coffee"},
+        {"id": True, "name": "Coffee"},
+        {"id": "5", "name": "Coffee"},
+        {"id": 5, "name": None},
+        "x",
+        None,
+    ]
+    with pytest.raises(SparkyFitnessError):
+        await client.resolve_container_id("Coffee")
+    with pytest.raises(SparkyFitnessError):
+        await client.resolve_container_id("none")
 
 
 def test_bad_calories_do_not_break_a_workout():
@@ -352,7 +408,7 @@ async def test_actions_need_control_of_a_sparkyfitness_entity():
         lambda domain, name, handler, **kw: handlers.__setitem__(name, handler)
     )
     integration._register_services(hass)
-    assert len(handlers) == 7
+    assert len(handlers) == 8
 
     user = SimpleNamespace(
         permissions=SimpleNamespace(check_entity=lambda entity_id, perm: False)
@@ -401,6 +457,123 @@ async def test_unreadable_dose_history_never_logs_a_second_dose(client, fake):
     with pytest.raises(HomeAssistantError):
         await handlers["log_medication"](call)
     assert not fake.writes()
+
+
+async def test_log_drink_service_resolves_logs_and_refreshes(client, fake):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components import sparkyfitness as integration
+
+    fake.responses[("GET", "/api/water-containers")] = [
+        {"id": 5, "name": "Drip Coffee"},
+        {"id": 6, "name": "Coffee"},
+        {"id": 7, "name": "coffee"},
+        {"id": 9, "name": "5"},
+    ]
+    handlers = {}
+    schemas = {}
+    hass = MagicMock()
+    hass.services.has_service.return_value = False
+
+    def register(domain, name, handler, schema=None, **kw):
+        handlers[name] = handler
+        schemas[name] = schema
+
+    hass.services.async_register.side_effect = register
+    integration._register_services(hass)
+    coordinator = MagicMock()
+    coordinator.client = client
+    coordinator.today.return_value = "2026-12-04"
+    coordinator.async_request_refresh = AsyncMock()
+    hass.config_entries.async_loaded_entries.return_value = [
+        MagicMock(runtime_data=coordinator)
+    ]
+
+    call = MagicMock()
+    call.context.user_id = None
+    call.data = schemas["log_drink"]({"container": "Drip Coffee"})
+    await handlers["log_drink"](call)
+    assert fake.writes()[-1]["path"] == "/api/v2/measurements/water-intake"
+    assert fake.writes()[-1]["body"] == {
+        "entry_date": "2026-12-04",
+        "change_drinks": 1,
+        "container_id": 5,
+    }
+    coordinator.async_request_refresh.assert_awaited_once()
+
+    # Numeric container id in YAML stays an int and resolves to ID 5 even when
+    # another container is literally named "5".
+    call.data = schemas["log_drink"]({"container": 5, "drinks": 2.0})
+    await handlers["log_drink"](call)
+    assert fake.writes()[-1]["body"] == {
+        "entry_date": "2026-12-04",
+        "change_drinks": 2,
+        "container_id": 5,
+    }
+
+    # String "5" matches the container literally named "5" (ID 9).
+    call.data = schemas["log_drink"]({"container": "5", "drinks": "3"})
+    await handlers["log_drink"](call)
+    assert fake.writes()[-1]["body"] == {
+        "entry_date": "2026-12-04",
+        "change_drinks": 3,
+        "container_id": 9,
+    }
+
+    # Schema rejects booleans, non-integral drink counts, out-of-range values,
+    # and invalid container inputs before hitting the client.
+    for bad_payload in (
+        {"container": True},
+        {"container": 0},
+        {"container": -5},
+        {"container": 5.5},
+        {"container": ""},
+        {"container": "   "},
+        {"container": "Drip Coffee", "drinks": True},
+        {"container": "Drip Coffee", "drinks": False},
+        {"container": "Drip Coffee", "drinks": 1.5},
+        {"container": "Drip Coffee", "drinks": 20.9},
+        {"container": "Drip Coffee", "drinks": "1.5"},
+        {"container": "Drip Coffee", "drinks": float("nan")},
+        {"container": "Drip Coffee", "drinks": float("inf")},
+        {"container": "Drip Coffee", "drinks": 0},
+        {"container": "Drip Coffee", "drinks": 21},
+    ):
+        with pytest.raises(integration.vol.Invalid):
+            schemas["log_drink"](bad_payload)
+
+    # Unknown or ambiguous container raises HomeAssistantError without writing.
+    writes_before = len(fake.writes())
+    for unresolved in ("999", "Coffee"):
+        call.data = schemas["log_drink"]({"container": unresolved})
+        with pytest.raises(HomeAssistantError):
+            await handlers["log_drink"](call)
+    assert len(fake.writes()) == writes_before
+
+
+async def test_unload_removes_all_registered_services():
+    from unittest.mock import AsyncMock, MagicMock
+
+    from custom_components import sparkyfitness as integration
+
+    registered: set[str] = set()
+    removed: set[str] = set()
+    hass = MagicMock()
+    hass.services.has_service.return_value = False
+    hass.services.async_register.side_effect = (
+        lambda domain, name, handler, **kw: registered.add(name)
+    )
+    hass.services.async_remove.side_effect = (
+        lambda domain, name: removed.add(name)
+    )
+    hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+    hass.config_entries.async_loaded_entries.return_value = []
+
+    integration._register_services(hass)
+    assert await integration.async_unload_entry(hass, MagicMock()) is True
+    assert removed == registered
 
 
 def test_fast_length_comes_from_hours_or_the_ratio():

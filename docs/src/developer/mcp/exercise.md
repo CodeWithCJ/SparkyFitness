@@ -25,12 +25,54 @@ The `sparky_manage_exercise` tool supports the following actions:
 
 ### `create_exercise`
 
-- **Description:** Creates a new exercise definition.
+- **Description:** Creates a new exercise definition with any of its attributes. When an exercise with the same name already exists it is not created again — the existing one is returned.
 - **Parameters:**
   - `name` (string): Full name for a new exercise.
   - `category` (string, optional): Category (e.g., "Strength", "Cardio").
   - `calories_per_hour` (number, optional): Estimated calories burned per hour.
   - `description` (string, optional): Description of the exercise.
+  - `modality` (string, optional): Which set editor the exercise uses.
+  - `force` (string, optional): `pull`, `push` or `static` (case-insensitive, stored lowercase).
+  - `level` (string, optional): `beginner`, `intermediate` or `expert` (case-insensitive, stored lowercase).
+  - `mechanic` (string, optional): `isolation` or `compound` (case-insensitive, stored lowercase).
+  - `health_activity_type` (string, optional): The activity type used when the exercise is written to Apple Health or Health Connect, one of the shared list (e.g. `walking`, `running_treadmill`, `strength_training`). Left out, it is Automatic (guessed from the name and category).
+  - `primary_muscles`, `secondary_muscles` (string[], optional): Muscles worked. Names are resolved as the web and mobile exercise editors do: a standard name or a synonym of one ("Latissimus dorsi" is `lats`) is stored in its standard form, anything else as written. Only standard names count in `training_review` and `suggest_alternatives`. A comma-separated or JSON array string is accepted.
+  - `equipment` (string[], optional): Equipment, resolved the same way ("Pull-up bar" is `body only`); a name of the user's own bar or machine is kept as written.
+  - `instructions` (array of strings, or newline-separated text, optional): Step-by-step instructions.
+  - `images` (array of strings, optional): Image URLs or local paths.
+  - `shared_with_public` (boolean, optional): Share the exercise publicly (default `false`).
+- **Returns:** a confirmation with the new exercise's ID. If an exercise with that name (case ignored) that exercise searches find already exists, its ID is returned and nothing is created or changed; a hidden exercise is not found, so one of the same name can be created. Without primary muscles, the reply names up to three exercises with similar names that have muscles.
+
+### `update_exercise`
+
+- **Description:** Changes the user's own exercise. Fields left out stay as they are; a list replaces the stored one, and `[]` clears it. When muscles change, the user's logged entries of the exercise that have no primary muscles take the exercise's muscles (the training review reads muscles from the entries): its primary muscles, and its secondary muscles where the entry has none. An entry with primary muscles is left as logged, even without secondary muscles, and an entry's own muscles are never replaced.
+- **Parameters:**
+  - `exercise_id` (string, optional) or `exercise_name` (string, optional): The exercise; by name, the user's own one of that name is used, hidden ones included.
+  - `name`, `category`, `calories_per_hour`, `description`, `modality`, `health_activity_type`, `force`, `level`, `mechanic`, `primary_muscles`, `secondary_muscles`, `equipment`, `instructions`, `images`, `shared_with_public` (optional): As for `create_exercise`. Left out, a field keeps its saved value; `[]` clears `instructions` or `images`, and `health_activity_type: null` sets a saved choice back to Automatic.
+- **Limits:** Library, public and family-shared exercises of other accounts can't be edited (`FORBIDDEN`); `duplicate_exercise` makes an own copy. A name that matches several of the user's exercises, or a new name another of them already has, is refused with the IDs. Entries logged before a rename keep their old name. "Active Calories" can't be renamed, and no other exercise can take that name. A modality other than a bodyweight one is refused while one of the user's presets or plans has a negative (assisted) weight for the exercise. Not available in a family member's account.
+
+### `merge_exercises`
+
+- **Description:** Folds duplicate exercises into one, in one transaction. Diary entries (with their sets and other details), workout preset items and workout plan items that point at a removed exercise point at the kept one, and the removed exercises are deleted. The moved entries take the kept exercise's name, so progress shows one series and personal records (grouped by the logged name) count them with the kept exercise's entries of that name; entries logged under an earlier name of the kept exercise keep it. Entries without primary muscles take the kept exercise's muscles by the same rule as `update_exercise` (as do its own entries without primary muscles). Sets, calories, modality and volume counting stay as logged: an entry without a modality of its own keeps its old exercise's, and the reply says how many were logged with another modality than the kept exercise's.
+- **Parameters:**
+  - `keep_exercise_id` (string): UUID of the exercise to keep: the user's own or a library (public) exercise.
+  - `remove_exercise_ids` (string[]): UUIDs of the duplicates, 1 to 20. A comma-separated or JSON array string is accepted.
+- **Limits:** Only the user's own exercises that are not shared publicly can be removed; the kept exercise can't be one hidden from the exercise list, and "Active Calories" (the exercise health imports log the daily calories against, or any exercise with such entries) can't be merged. Not available in a family member's account, and refused with `FORBIDDEN` when another account (a family member) logged a removed exercise in their own diary or put it in their own preset or plan; nothing is merged then. Runs under the user's row-level security. It waits up to five seconds for another request changing the same exercises; if that request still holds them, or the two deadlock, it fails with `BUSY` and changes nothing, as it does when a kept library exercise is renamed or its modality or muscles change while it runs. A preset or plan set with a negative (assisted) weight on a removed exercise is refused unless the kept exercise is a bodyweight one. There is no undo; an in-app chat that can show approval cards asks first, while a client that can't show one runs it without asking.
+
+### `search_free_exercise_db`
+
+- **Description:** Searches the Free Exercise DB library (read-only) and returns each hit's `name`, `category`, muscles, equipment, `level`/`force`/`mechanic` and its Free Exercise DB ID. Use it to look an exercise up before importing it.
+- **Parameters:**
+  - `searchTerm` (string): Name or part of an exercise name.
+  - `muscleGroup` (string, optional): Muscle group to filter by.
+  - `equipment` (string, optional): Equipment to filter by.
+  - `limit` / `offset` (number, optional): Pagination.
+
+### `import_free_exercise_db`
+
+- **Description:** Imports one Free Exercise DB sheet as the user's own exercise, filling every field (muscles, equipment, `force`/`level`/`mechanic`, instructions, images). Idempotent: importing the same ID again returns the existing copy.
+- **Parameters:**
+  - `free_exercise_db_id` (string): The Free Exercise DB ID, exactly as returned by `search_free_exercise_db`.
 
 ### `log_exercise`
 
@@ -43,7 +85,7 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `calories_burned` (number, optional): Calories burned during the exercise.
   - `notes` (string, optional): Any additional notes for the exercise.
   - `sets` (array of objects, optional): Details for multiple sets (e.g., for strength training).
-    - Each set object includes: `reps` (number), `weight` (number, kg), `duration` (number, seconds), `distance` (number, km), `rest_time` (number, seconds), `set_type` (enum: "Working Set", "Warmup", "Drop Set", "Failure"), `rpe` (0–10), `rir` (reps in reserve, 0 = failure) and `notes`. A `null` or empty field counts as not set, and so does `sets: null`.
+    - Each set object includes: `reps` (number), `weight` (number, kg; negative is assistance on a bodyweight exercise, and a new exercise `log_exercise` would create for it is refused, since it is never a bodyweight one), `duration` (number, seconds), `distance` (number, km), `rest_time` (number, seconds), `set_type` (enum: "Working Set", "Warmup", "Drop Set", "Failure"), `rpe` (0–10), `rir` (reps in reserve, 0 = failure) and `notes`. A `null` or empty field counts as not set, and so does `sets: null`.
 - **Returns:** a confirmation with the new `entry_id`.
 
 ### `log_workout`

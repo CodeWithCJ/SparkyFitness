@@ -12,6 +12,7 @@
 export const WEB_TABS_PAGE_KEY = 'web-tabs';
 
 export const WEB_HIDEABLE_TAB_IDS = [
+  'journal',
   'checkin',
   'medications',
   'labs',

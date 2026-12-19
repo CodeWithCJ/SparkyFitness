@@ -107,7 +107,7 @@ describe('NutritionSummaryCard net carbs summary', () => {
 
     expect(screen.getByText('Net Carbs')).toBeInTheDocument();
     expect(screen.getByText('22.0g')).toBeInTheDocument();
-    expect(screen.getByText('of 50.0g')).toBeInTheDocument();
+    expect(screen.getByText('of 25.0g')).toBeInTheDocument();
   });
 });
 
@@ -211,4 +211,49 @@ describe('NutritionSummaryCard eaten, left or both (#2792)', () => {
       expect(mockSetDisplayMode).toHaveBeenLastCalledWith(expectedNext);
     }
   );
+});
+
+describe('NutritionSummaryCard added sugars in the breakdown', () => {
+  const ADDED_SUGARS_LABEL = /^Added Sugars?$/i;
+
+  const renderBreakdown = (addedSugars: number | null) => {
+    render(
+      <NutritionSummaryCard
+        selectedDate="2026-05-15"
+        dayTotals={{
+          calories: 0,
+          protein: 0,
+          carbs: 0,
+          fat: 0,
+          dietary_fiber: 0,
+          added_sugars: addedSugars,
+        }}
+        goals={{ ...DEFAULT_GOALS, added_sugars: 0 }}
+        energyUnit="kcal"
+        convertEnergy={(value) => value}
+      />
+    );
+    fireEvent.click(screen.getByTitle('Nutrient Breakdown'));
+    return screen.getByText(ADDED_SUGARS_LABEL).closest('button');
+  };
+
+  beforeEach(() => {
+    mockShowNetCarbs = false;
+    mockVisibleNutrients = ['carbs'];
+    mockDisplayMode = 'consumed';
+  });
+
+  it('shows a dash without a unit when the day has unknown added sugars', () => {
+    const row = renderBreakdown(null);
+
+    expect(row).toHaveTextContent('–');
+    expect(row).not.toHaveTextContent('–g');
+  });
+
+  it('shows a recorded zero with its unit', () => {
+    const row = renderBreakdown(0);
+
+    expect(row).toHaveTextContent(/0(\.0)?g/);
+    expect(row).not.toHaveTextContent('–');
+  });
 });

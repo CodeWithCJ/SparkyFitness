@@ -56,6 +56,7 @@ function saveFoodPayloadToDisplayValues(p: SaveFoodPayload): FoodDisplayValues {
     caffeineMg: p.caffeine_mg,
     waterMl: p.water_ml,
     alcoholG: p.alcohol_g,
+    addedSugars: p.added_sugars,
     cholesterol: p.cholesterol,
     vitaminA: p.vitamin_a,
     vitaminC: p.vitamin_c,
@@ -120,7 +121,9 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [params]);
 
   const { preferences } = usePreferences();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const servingsNumber = useMemo(() => {
     // A grouped log has no meal-level multiplier: every ingredient already

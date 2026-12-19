@@ -9,6 +9,8 @@ import {
   heartRateWindows,
   syncAllDayHeartRate,
   syncAllDayGlucose,
+  syncAllDaySteps,
+  stepsSamplesFromMinutes,
   glucoseReadingsFromRecords,
 } from '../../../src/services/shared/heartRateSamplesSync';
 import { createTelemetryRunContext } from '../../../src/services/shared/telemetryBudget';
@@ -853,5 +855,88 @@ describe('glucose readings', () => {
         source_bundle_id: 'com.dexcom.healthconnect',
       },
     ]);
+  });
+});
+
+describe('per-minute steps', () => {
+  const telemetry = createTelemetryRunContext();
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await AsyncStorage.clear();
+    getActiveServerConfig.mockResolvedValue(ACCOUNT);
+    postHealthMetricSamples.mockResolvedValue({});
+  });
+
+  it('turns minute totals into 60-second samples, dropping impossible ones', () => {
+    expect(
+      stepsSamplesFromMinutes([
+        { t: '2026-11-03T10:01:00.000Z', steps: 112.4 },
+        { t: '2026-11-03T10:00:00.000Z', steps: 98 },
+        { t: '2026-11-03T10:02:00.000Z', steps: 0 },
+        { t: '2026-11-03T10:03:00.000Z', steps: 900 },
+        { t: 'not a time', steps: 100 },
+      ])
+    ).toEqual([
+      { t: '2026-11-03T10:00:00.000Z', steps: 98, seconds: 60 },
+      { t: '2026-11-03T10:01:00.000Z', steps: 112, seconds: 60 },
+    ]);
+  });
+
+  it('uploads the platform minute totals as a steps merge under the passive source', async () => {
+    const start = new Date('2026-11-03T00:00:00.000Z');
+    const end = new Date('2026-11-04T00:00:00.000Z');
+    const readStepsPerMinute = jest.fn().mockResolvedValue({
+      records: [{ t: '2026-11-03T10:00:00.000Z', steps: 110 }],
+    });
+    const readRaw = jest.fn();
+    const result = await syncAllDaySteps(
+      { readRaw, readStepsPerMinute },
+      ACCOUNT,
+      start,
+      end,
+      telemetry,
+      '[T]'
+    );
+    expect(result).toEqual({ samplesUploaded: 1, error: undefined });
+    expect(readRaw).not.toHaveBeenCalled();
+    const body = postHealthMetricSamples.mock.calls[0][0];
+    expect(body.metric).toBe('steps');
+    expect(body.source).toBe(PASSIVE_HEART_RATE_SOURCE);
+    expect(body.mode).toBe('merge');
+    expect(body.samples).toEqual([
+      { t: '2026-11-03T10:00:00.000Z', steps: 110, seconds: 60 },
+    ]);
+  });
+
+  it('sends nothing where the platform has no per-minute read', async () => {
+    const result = await syncAllDaySteps(
+      { readRaw: jest.fn() },
+      ACCOUNT,
+      new Date('2026-11-03T00:00:00.000Z'),
+      new Date('2026-11-04T00:00:00.000Z'),
+      telemetry,
+      '[T]'
+    );
+    expect(result.samplesUploaded).toBe(0);
+    expect(postHealthMetricSamples).not.toHaveBeenCalled();
+  });
+
+  it('does not upload a window whose read failed', async () => {
+    const result = await syncAllDaySteps(
+      {
+        readRaw: jest.fn(),
+        readStepsPerMinute: jest.fn().mockResolvedValue({
+          records: [{ t: '2026-11-03T10:00:00.000Z', steps: 110 }],
+          error: 'quota',
+        }),
+      },
+      ACCOUNT,
+      new Date('2026-11-03T00:00:00.000Z'),
+      new Date('2026-11-04T00:00:00.000Z'),
+      telemetry,
+      '[T]'
+    );
+    expect(result.error).toBe('quota');
+    expect(postHealthMetricSamples).not.toHaveBeenCalled();
   });
 });

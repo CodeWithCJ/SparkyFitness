@@ -94,6 +94,7 @@ describe('foodRepository snapshot functions', () => {
       caffeine_mg: 5,
       water_ml: 240,
       alcohol_g: 14,
+      added_sugars: 6,
       glycemic_index: null,
       custom_nutrients: { zinc: '1.3mg' },
       ...overrides,
@@ -119,7 +120,7 @@ describe('foodRepository snapshot functions', () => {
       );
     const updateCall = () => sqlCalls()[1];
 
-    it('should execute UPDATE with all 33 params in correct order and return rowCount', async () => {
+    it('should execute UPDATE with all 34 params in correct order and return rowCount', async () => {
       const snapshot = makeSnapshotData();
       mockSelectThenUpdate(3);
       const result = await foodRepository.updateFoodEntriesSnapshot(
@@ -157,6 +158,7 @@ describe('foodRepository snapshot functions', () => {
         snapshot.caffeine_mg,
         snapshot.water_ml,
         snapshot.alcohol_g,
+        snapshot.added_sugars,
         userId,
         foodId,
         variantId,
@@ -165,7 +167,7 @@ describe('foodRepository snapshot functions', () => {
         [],
         // The ids the locking SELECT returned (none here).
         [],
-        // Images ride along as the 33rd param whenever they are being synced.
+        // Images ride along as the 34th param whenever they are being synced.
         JSON.stringify([]),
       ]);
     });
@@ -185,9 +187,9 @@ describe('foodRepository snapshot functions', () => {
       );
 
       const [sql, params] = updateCall();
-      expect(sql).toContain('images = $33::jsonb');
+      expect(sql).toContain('images = $34::jsonb');
       expect(sql).not.toContain('NOT EXISTS');
-      expect(params[32]).toBe(JSON.stringify(['/uploads/foods/f1/new.jpg']));
+      expect(params[33]).toBe(JSON.stringify(['/uploads/foods/f1/new.jpg']));
     });
 
     it('reads and overwrites in one transaction, locking the rows', async () => {
@@ -308,7 +310,7 @@ describe('foodRepository snapshot functions', () => {
       expect(sqlCalls()).toHaveLength(2);
       const [sql, params] = sqlCalls()[1];
       expect(sql).not.toContain('images =');
-      expect(params).toHaveLength(32);
+      expect(params).toHaveLength(33);
       expect(result.replacedEntryImages).toEqual([]);
     });
 
@@ -359,11 +361,11 @@ describe('foodRepository snapshot functions', () => {
       const [sql, params] = sqlCalls()[1];
       expect(sql).toContain('quantity = COALESCE(');
       expect(sql).toContain('THEN $4');
-      expect(params[29]).toEqual(['e1', 'e3']);
-      expect(params[30]).toEqual([5.2911, 1.5]);
+      expect(params[30]).toEqual(['e1', 'e3']);
+      expect(params[31]).toEqual([5.2911, 1.5]);
       // The UPDATE is limited to the rows the SELECT locked.
-      expect(sql).toContain('ANY($32::text[])');
-      expect(params[31]).toEqual(['e1', 'e2', 'e3']);
+      expect(sql).toContain('ANY($33::text[])');
+      expect(params[32]).toEqual(['e1', 'e2', 'e3']);
     });
 
     it('leaves out entries whose unit changes but cannot be converted', async () => {
@@ -401,8 +403,8 @@ describe('foodRepository snapshot functions', () => {
       );
 
       const [, params] = sqlCalls()[1];
-      expect(params[29]).toEqual([]);
-      expect(params[31]).toEqual(['e2']);
+      expect(params[30]).toEqual([]);
+      expect(params[32]).toEqual(['e2']);
     });
 
     it('should default custom_nutrients to {} when null or undefined', async () => {

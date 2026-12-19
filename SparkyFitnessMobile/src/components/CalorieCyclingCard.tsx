@@ -328,6 +328,16 @@ const CalorieCyclingCard: React.FC<CalorieCyclingCardProps> = ({
         })}
       </Text>
 
+      <Text
+        className="text-text-secondary text-sm"
+        testID="calorie-cycling-earn-back-note"
+      >
+        {t('calorieSettings.cycling.pausedByEarnBackNote', {
+          defaultValue:
+            'Cycling follows your goal setting, not your workouts. It works with Fixed and Adaptive goals, and with Dynamic or Percentage only when your Adaptive goal already includes activity. With any other Dynamic, Percentage or Device projection goal it is paused on every day, whether or not you log a workout.',
+        })}
+      </Text>
+
       {!available ? (
         <Text
           className="text-text-secondary text-sm"

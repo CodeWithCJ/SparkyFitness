@@ -129,7 +129,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const isMealImagePending = isSettingMealImage || isClearingMealImage;
   const { mealTypes } = useMealTypes();
   const { preferences } = usePreferences();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const [name, setName] = useState<string | null>(null);
   // null means "untouched", matching the other fields on this screen.

@@ -1219,6 +1219,7 @@ export function CustomReportBuilderDialog({
                       fasting: 'fasting',
                       oralCare: 'oralCare',
                       medications: 'medications',
+                      symptoms: 'symptoms',
                     } as Partial<Record<CustomReportPlacement, FeatureKey>>
                   )[placement],
                 })),

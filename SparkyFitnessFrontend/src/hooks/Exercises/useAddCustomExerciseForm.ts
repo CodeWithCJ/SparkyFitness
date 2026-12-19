@@ -9,6 +9,8 @@ import type { Exercise } from '@/types/exercises';
 import {
   deriveExerciseModality,
   isHealthActivityType,
+  loadConventionForModality,
+  type ExerciseLoadConvention,
   type ExerciseModality,
 } from '@workspace/shared';
 
@@ -32,6 +34,10 @@ export function useAddCustomExerciseForm(
   // 'automatic' (no override) or a health activity type key (#1750).
   const [newExerciseHealthActivityType, setNewExerciseHealthActivityType] =
     useState(AUTOMATIC_HEALTH_ACTIVITY_TYPE);
+  const [newExerciseLoadConvention, setNewExerciseLoadConvention] =
+    useState<ExerciseLoadConvention>('total');
+  const [newExerciseBodyweightPercentage, setNewExerciseBodyweightPercentage] =
+    useState<number>(100);
   const [newExerciseCalories, setNewExerciseCalories] = useState(300);
   const [manualCaloriesPerHour, setManualCaloriesPerHour] = useState<
     number | undefined
@@ -67,6 +73,8 @@ export function useAddCustomExerciseForm(
     setNewExerciseCategory('general');
     setPinnedModality(null);
     setNewExerciseHealthActivityType(AUTOMATIC_HEALTH_ACTIVITY_TYPE);
+    setNewExerciseLoadConvention('total');
+    setNewExerciseBodyweightPercentage(100);
     setNewExerciseCalories(300);
     setManualCaloriesPerHour(undefined);
     setNewExerciseDescription('');
@@ -95,6 +103,12 @@ export function useAddCustomExerciseForm(
         ...(isHealthActivityType(newExerciseHealthActivityType)
           ? { health_activity_type: newExerciseHealthActivityType }
           : {}),
+        // What the picker shows: per hand is not offered to a bodyweight exercise.
+        load_convention: loadConventionForModality(
+          newExerciseLoadConvention,
+          newExerciseModality
+        ),
+        bodyweight_percentage: newExerciseBodyweightPercentage,
         calories_per_hour:
           manualCaloriesPerHour !== undefined
             ? manualCaloriesPerHour
@@ -205,6 +219,10 @@ export function useAddCustomExerciseForm(
     setNewExerciseModality: setPinnedModality,
     newExerciseHealthActivityType,
     setNewExerciseHealthActivityType,
+    newExerciseLoadConvention,
+    setNewExerciseLoadConvention,
+    newExerciseBodyweightPercentage,
+    setNewExerciseBodyweightPercentage,
     newExerciseCalories,
     manualCaloriesPerHour,
     setManualCaloriesPerHour,

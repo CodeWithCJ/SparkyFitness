@@ -783,9 +783,9 @@ async function processGoogleSleep(
           LIGHT: 'light',
           DEEP: 'deep',
           REM: 'rem',
-          UNKNOWN: 'light',
         };
-        const stageType = stageTypeMap[stage.type as string] || 'light';
+        // Sleep Google Health did not stage is `asleep`, never light (#4126).
+        const stageType = stageTypeMap[stage.type as string] || 'asleep';
         await sleepRepository.upsertSleepStageEvent(
           userId,
           result.id,

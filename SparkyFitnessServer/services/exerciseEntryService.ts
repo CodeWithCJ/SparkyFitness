@@ -9,12 +9,17 @@ import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import { parseISO, isValid } from 'date-fns';
 import {
+  EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_IMPORT_MAX_SETS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   instantToDay,
   setsDurationMinutes,
   type AttachExerciseEntryGpsTrackRequest,
   type AttachExerciseEntryLapsRequest,
   type AttachExerciseEntryDistanceSeriesRequest,
   type HeartRateSampleRequest,
+  type HeartRateSource,
   type SetExerciseEntryDistanceRequest,
   type SetExerciseEntryEffortRequest,
   type SetExerciseEntryVo2EstimateRequest,
@@ -39,7 +44,19 @@ import {
   type HrSample,
 } from '@workspace/shared';
 import heartRateZoneService from './heartRateZoneService.js';
-async function importExerciseEntriesFromCsv(
+import { createImportSlotLimiter } from '../utils/importSlotLimiter.js';
+const exerciseImportSlots = createImportSlotLimiter({
+  maxGlobal: 2,
+  maxPerUser: 1,
+  busyMessage:
+    'Another exercise import is already running. Please try again shortly.',
+});
+
+function withImportSlot<T>(userId: string, run: () => Promise<T>): Promise<T> {
+  return exerciseImportSlots.run(userId, () => run());
+}
+
+async function importExerciseEntriesFromCsvUnlocked(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,6 +64,86 @@ async function importExerciseEntriesFromCsv(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   entries: any
 ) {
+  if (!Array.isArray(entries)) {
+    const error = new Error(
+      'Invalid data format. Expected an array of entries.'
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  if (entries.length > EXERCISE_IMPORT_MAX_ROWS) {
+    const error = new Error(
+      `Too many entries in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  let totalNestedItems = 0;
+  for (const entryGroup of entries) {
+    if (
+      !entryGroup ||
+      typeof entryGroup !== 'object' ||
+      Array.isArray(entryGroup)
+    ) {
+      const error = new Error('Invalid entry: expected an object.');
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    const label = entryGroup.exercise_name ?? 'unknown';
+    if (entryGroup.sets !== undefined && !Array.isArray(entryGroup.sets)) {
+      const error = new Error(
+        `Invalid sets for entry "${label}": expected an array.`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    if (
+      entryGroup.activity_details !== undefined &&
+      !Array.isArray(entryGroup.activity_details)
+    ) {
+      const error = new Error(
+        `Invalid activity_details for entry "${label}": expected an array.`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    const setCount = Array.isArray(entryGroup.sets)
+      ? entryGroup.sets.length
+      : 0;
+    const detailCount = Array.isArray(entryGroup.activity_details)
+      ? entryGroup.activity_details.length
+      : 0;
+    if (setCount > EXERCISE_IMPORT_MAX_SETS_PER_ENTRY) {
+      const error = new Error(
+        `Too many sets for entry "${label}" (maximum ${EXERCISE_IMPORT_MAX_SETS_PER_ENTRY}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    if (detailCount > EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY) {
+      const error = new Error(
+        `Too many activity details for entry "${label}" (maximum ${EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    totalNestedItems += setCount + detailCount;
+    if (totalNestedItems > EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS) {
+      const error = new Error(
+        `Too many sets and activity details in one request (maximum ${EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+  }
   let createdCount = 0;
   const updatedCount = 0;
   let failedCount = 0;
@@ -128,8 +225,9 @@ async function importExerciseEntriesFromCsv(
           distanceInKm = parseFloat(distanceInKm);
         }
       }
+      const rawSets = Array.isArray(entryGroup.sets) ? entryGroup.sets : [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setsWithConvertedWeight = entryGroup.sets.map((set: any) => {
+      const setsWithConvertedWeight = rawSets.map((set: any) => {
         let weightInKg = set.weight;
         if (weightInKg !== undefined && weightInKg !== null) {
           if (weightUnit === 'lbs') {
@@ -215,22 +313,23 @@ async function importExerciseEntriesFromCsv(
       ); // Add source and actingUserId
       // 6. Create Activity Details
       if (
-        entryGroup.activity_details &&
+        Array.isArray(entryGroup.activity_details) &&
         entryGroup.activity_details.length > 0
       ) {
-        for (const detail of entryGroup.activity_details) {
-          await activityDetailsRepository.createActivityDetail(
-            authenticatedUserId,
-            {
-              exercise_entry_id: newEntry.id,
-              provider_name: 'CSV_Import_Custom',
-              detail_type: detail.field_name,
-              detail_data: detail.value,
-              created_by_user_id: actingUserId,
-              updated_by_user_id: actingUserId,
-            }
-          );
-        }
+        await activityDetailsRepository.replaceActivityDetailsForEntry(
+          authenticatedUserId,
+          newEntry.id,
+          'CSV_Import_Custom',
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          entryGroup.activity_details.map((detail: any) => ({
+            exercise_entry_id: newEntry.id,
+            provider_name: 'CSV_Import_Custom',
+            detail_type: detail.field_name,
+            detail_data: detail.value,
+            created_by_user_id: actingUserId,
+            updated_by_user_id: actingUserId,
+          }))
+        );
       }
       createdCount++;
     } catch (error) {
@@ -277,6 +376,10 @@ async function importExerciseEntriesFromCsv(
  * `seriesSource` names the provider the stored heart rate series is kept
  * under; the Google Health sync passes its own name when it attaches a
  * tracker's readings to a workout logged in SparkyFitness.
+ *
+ * `options.onlyIfSessionHasNoHeartRate` writes nothing when the workout's
+ * session has heart rate by the time the entry's row is locked. Returns
+ * whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
@@ -288,8 +391,10 @@ async function attachWatchTelemetryToExerciseEntry(
   appleZones?: unknown,
   strideLengthCm?: number | null,
   avgCadence?: number | null,
-  seriesSource = 'SparkyFitness Watch'
-): Promise<void> {
+  seriesSource = 'SparkyFitness Watch',
+  hrSource?: HeartRateSource,
+  options: { onlyIfSessionHasNoHeartRate?: boolean } = {}
+): Promise<boolean> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
   // entry via RLS, but this route must not 204 after an UPDATE that
   // matches zero rows, or write HR zones under the caller's user_id onto
@@ -317,6 +422,9 @@ async function attachWatchTelemetryToExerciseEntry(
     fields.max_heart_rate = Math.round(
       bpmValues.reduce((max, bpm) => (bpm > max ? bpm : max), -Infinity)
     );
+    // A snapshot with no source clears the old label, which described the
+    // samples it replaces.
+    fields.hr_source = hrSource ?? null;
     const observedMs = hrSamples
       .map((sample) => Date.parse(sample.t))
       .filter((ms) => Number.isFinite(ms))
@@ -376,9 +484,11 @@ async function attachWatchTelemetryToExerciseEntry(
     }));
   }
 
+  const onlyIfSessionHasNoHeartRate =
+    options.onlyIfSessionHasNoHeartRate === true;
   if (hrSamples && hrSamples.length > 0) {
     const accepted = hrSamples;
-    await exerciseEntryRepository.applyWatchTelemetryAtomically(
+    return exerciseEntryRepository.applyWatchTelemetryAtomically(
       exerciseEntryId,
       userId,
       actingUserId,
@@ -392,19 +502,20 @@ async function attachWatchTelemetryToExerciseEntry(
           accepted,
           seriesSource
         ),
-      sessionZones
-    );
-  } else {
-    await exerciseEntryRepository.applyWatchTelemetryAtomically(
-      exerciseEntryId,
-      userId,
-      actingUserId,
-      fields,
-      zones,
-      undefined,
-      sessionZones
+      sessionZones,
+      onlyIfSessionHasNoHeartRate
     );
   }
+  return exerciseEntryRepository.applyWatchTelemetryAtomically(
+    exerciseEntryId,
+    userId,
+    actingUserId,
+    fields,
+    zones,
+    undefined,
+    sessionZones,
+    onlyIfSessionHasNoHeartRate
+  );
 }
 
 /**
@@ -930,6 +1041,23 @@ async function setExerciseEntryVo2Estimate(
   } finally {
     client.release();
   }
+}
+
+async function importExerciseEntriesFromCsv(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  authenticatedUserId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  actingUserId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entries: any
+) {
+  return withImportSlot(String(actingUserId), () =>
+    importExerciseEntriesFromCsvUnlocked(
+      authenticatedUserId,
+      actingUserId,
+      entries
+    )
+  );
 }
 
 export {

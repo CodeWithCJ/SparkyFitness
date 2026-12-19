@@ -12,6 +12,14 @@ const container = (overrides: Partial<WaterContainer>): WaterContainer => ({
 });
 
 describe('waterCreditMl (the amount one press counts, as the server works it out)', () => {
+  it('counts the glass volume by the factor for a meal drink (#2898)', () => {
+    expect(
+      waterCreditMl(
+        container({ linked_meal_id: 'm1', hydration_factor: 0.5, volume: 400 })
+      )
+    ).toBe(100); // 400 / 2 * 0.5
+  });
+
   it('is the volume per serving for a plain container', () => {
     expect(waterCreditMl(container({}))).toBe(250);
     expect(waterCreditMl(container({ servings_per_container: 0 }))).toBe(500);

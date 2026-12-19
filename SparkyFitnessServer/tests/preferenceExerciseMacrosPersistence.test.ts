@@ -86,3 +86,38 @@ describe('exercise macro preference persistence', () => {
     }
   );
 });
+
+describe('exercise split and breastfeeding persistence', () => {
+  it('keeps omitted values and clears the date and own number on null', async () => {
+    await preferenceRepository.updateUserPreferences('user-1', {
+      exercise_macro_split_mode: 'custom',
+      exercise_macro_split: [0, 50, 50],
+      breastfeeding_mode: 'partial',
+      breastfeeding_baby_birth_date: null,
+      breastfeeding_kcal_override: null,
+    });
+    await preferenceRepository.upsertUserPreferences({ user_id: 'user-1' });
+    const [update, upsert] = query.mock.calls;
+    expect(update[0]).toContain('exercise_macro_split_mode = COALESCE($78,');
+    expect(update[0]).toContain('CASE WHEN $82 THEN $81::date');
+    expect(update[0]).toContain('CASE WHEN $84 THEN $83::smallint');
+    expect(update[1].slice(77, 84)).toEqual([
+      'custom',
+      [0, 50, 50],
+      'partial',
+      null,
+      true,
+      null,
+      true,
+    ]);
+    expect(upsert[1].slice(77, 84)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      false,
+    ]);
+  });
+});

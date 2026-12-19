@@ -250,12 +250,25 @@ describe('computeReadiness', () => {
       expect(result.score).toBe(100);
     });
 
-    it('shows nothing for a baseline under five nights', () => {
+    it('shows no numbers for a baseline under five nights, but says it is learning', () => {
+      // A new watch: recent nights, too few before them to show a usual.
       const result = computeReadiness({
         fitnessFatigue: fresh,
         hrv: vital(40, 60, 0.1, { nights: MIN_BASELINE_NIGHTS - 1 }),
+        restingHeartRate: vital(55, 55, 2, { nights: 0 }),
+        sleepHours: 7.5,
       });
       expect(result.vitals).toBeUndefined();
+      expect(result.learning).toEqual(['restingHeartRate', 'hrv']);
+      expect(result.score).toBeNull();
+      expect(result.factors).toEqual({ sleep: expect.any(Number) });
+    });
+
+    it('is not learning a measure with no recent night', () => {
+      const result = computeReadiness({
+        fitnessFatigue: fresh,
+        hrv: vital(40, 60, 0.1, { nights: 2, recentNights: 0 }),
+      });
       expect(result.learning).toBeUndefined();
     });
   });

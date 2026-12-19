@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import math
+import re
+from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
@@ -16,6 +19,8 @@ from .api import SparkyFitnessClient, SparkyFitnessError
 from .const import (
     ATTR_AMOUNT_ML,
     ATTR_CARE_TYPE,
+    ATTR_CONTAINER,
+    ATTR_DRINKS,
     ATTR_FASTING_TYPE,
     ATTR_HOURS,
     ATTR_MEDICATION,
@@ -27,6 +32,7 @@ from .const import (
     CONF_URL,
     DOMAIN,
     SERVICE_END_FAST,
+    SERVICE_LOG_DRINK,
     SERVICE_LOG_MEDICATION,
     SERVICE_LOG_MOOD,
     SERVICE_LOG_ORAL_CARE,
@@ -39,6 +45,45 @@ from .coordinator import SparkyFitnessCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["sensor", "binary_sensor"]
+
+_WHOLE_NUMBER = re.compile(r"^\d+(?:\.0+)?$")
+
+
+def _validate_container(value: Any) -> str | int:
+    """Keep positive integer container ids as ints and string names as strings."""
+    if isinstance(value, bool):
+        raise vol.Invalid("Container must be a name or numeric id")
+    if isinstance(value, int):
+        if value <= 0:
+            raise vol.Invalid("Container id must be a positive integer")
+        return value
+    if isinstance(value, str):
+        if not value.strip():
+            raise vol.Invalid("Container name or id is required")
+        return value
+    raise vol.Invalid("Container must be a name or numeric id")
+
+
+def _validate_drinks(value: Any) -> int:
+    """Accept whole drink counts from 1 to 20 (including integral floats from UI selectors)."""
+    if isinstance(value, bool):
+        raise vol.Invalid("Drinks must be a whole number from 1 to 20")
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise vol.Invalid("Drinks must be a whole number from 1 to 20")
+        parsed = int(value)
+    elif isinstance(value, str):
+        raw = value.strip()
+        if not raw.isascii() or not _WHOLE_NUMBER.fullmatch(raw):
+            raise vol.Invalid("Drinks must be a whole number from 1 to 20")
+        parsed = int(raw.split(".", 1)[0])
+    else:
+        raise vol.Invalid("Drinks must be a whole number from 1 to 20")
+    if not 1 <= parsed <= 20:
+        raise vol.Invalid("Drinks must be a whole number from 1 to 20")
+    return parsed
 
 type SparkyFitnessConfigEntry = ConfigEntry[SparkyFitnessCoordinator]
 
@@ -68,6 +113,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SparkyFitnessConfigEntr
     if unloaded and not hass.config_entries.async_loaded_entries(DOMAIN):
         for service in (
             SERVICE_LOG_WATER,
+            SERVICE_LOG_DRINK,
             SERVICE_LOG_MEDICATION,
             SERVICE_LOG_ORAL_CARE,
             SERVICE_LOG_WEIGHT,
@@ -104,6 +150,18 @@ def _register_services(hass: HomeAssistant) -> None:
         await run(
             lambda c: c.client.log_water(c.today(), call.data[ATTR_AMOUNT_ML])
         )
+
+    @verify_domain_control(DOMAIN)
+    async def log_drink(call: ServiceCall) -> None:
+        async def go(c: SparkyFitnessCoordinator) -> None:
+            container_id = await c.client.resolve_container_id(
+                call.data[ATTR_CONTAINER]
+            )
+            await c.client.log_drink(
+                c.today(), container_id, call.data[ATTR_DRINKS]
+            )
+
+        await run(go)
 
     @verify_domain_control(DOMAIN)
     async def log_medication(call: ServiceCall) -> None:
@@ -156,6 +214,17 @@ def _register_services(hass: HomeAssistant) -> None:
         log_water,
         schema=vol.Schema(
             {vol.Required(ATTR_AMOUNT_ML): vol.All(vol.Coerce(float), vol.Range(min=1))}
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LOG_DRINK,
+        log_drink,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_CONTAINER): _validate_container,
+                vol.Optional(ATTR_DRINKS, default=1): _validate_drinks,
+            }
         ),
     )
     hass.services.async_register(

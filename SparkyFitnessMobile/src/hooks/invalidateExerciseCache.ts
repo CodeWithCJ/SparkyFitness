@@ -1,10 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  customReportDataQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   exerciseHistoryQueryKey,
   exerciseHistoryResetQueryKey,
   exerciseStatsQueryKeyRoot,
   suggestedExercisesQueryKey,
+  bikesQueryKey,
   dailySummaryQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
@@ -13,12 +15,17 @@ import {
   trainingLoadRootQueryKey,
   fitnessFatigueRootQueryKey,
   dailyScoresRootQueryKey,
+  mobilitySessionsRootQueryKey,
+  powerCurveRootQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
   queryClient: QueryClient,
   entryDate: string
 ) {
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   void queryClient.invalidateQueries({
     queryKey: [...workoutLocationsQueryKey],
@@ -52,10 +59,15 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({
     queryKey: [...workoutSessionQueryKeyRoot],
   });
+  // Bike totals and component wear are derived from the linked entries.
+  void queryClient.invalidateQueries({ queryKey: [...bikesQueryKey] });
   // A cardio session read from the list or already open (distance, stride,
   // effort, pace series) and the trends built from the same entries.
   void queryClient.invalidateQueries({ queryKey: ['cardioSessionDetail'] });
   void queryClient.invalidateQueries({ queryKey: ['cardioSessions'] });
+  void queryClient.invalidateQueries({
+    queryKey: mobilitySessionsRootQueryKey,
+  });
   void queryClient.invalidateQueries({
     queryKey: ['activeWorkoutPlan'],
   });
@@ -69,6 +81,7 @@ export function invalidateExerciseCache(
     fitnessFatigueRootQueryKey,
     dailyScoresRootQueryKey,
     trainingCalendarRootQueryKey,
+    powerCurveRootQueryKey,
   ]) {
     void queryClient.invalidateQueries({ queryKey: [...queryKey] });
   }

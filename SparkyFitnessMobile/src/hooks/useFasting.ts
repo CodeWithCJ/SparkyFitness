@@ -19,7 +19,10 @@ import {
   deleteFast,
 } from '../services/api/fastingApi';
 import {
+  FASTING_GOAL_ALERT_KIND,
+  FASTING_GOAL_CATEGORY,
   cancelScheduledNotification,
+  cancelScheduledNotificationsMatching,
   dismissDeliveredFastGoalAlerts,
   dismissDeliveredNotification,
   hasNotificationPermission,
@@ -306,12 +309,23 @@ async function clearStoredGoalNotification(
 export function cancelFastGoalNotification(fastId?: string): Promise<void> {
   return enqueueGoalChange(async () => {
     const stored = await readStoredGoalNotification();
-    if (!stored) return;
-    if (fastId !== undefined && stored.fastId !== fastId) return;
-    await clearStoredGoalNotification(
-      stored.notificationId,
-      stored.preEndNotificationId
-    );
+    if (stored && (fastId === undefined || stored.fastId === fastId)) {
+      await clearStoredGoalNotification(
+        stored.notificationId,
+        stored.preEndNotificationId
+      );
+    }
+    await cancelScheduledNotificationsMatching((n) => {
+      const isFastingGoal =
+        n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+        n.content.categoryIdentifier === FASTING_GOAL_CATEGORY;
+      if (!isFastingGoal) return false;
+      if (fastId === undefined) return true;
+      return (
+        n.content.data?.fastId === undefined ||
+        n.content.data?.fastId === fastId
+      );
+    });
   });
 }
 
@@ -336,6 +350,11 @@ export function stopFastGoalNotifications(): Promise<void> {
         if (id) await dismissDeliveredNotification(id);
       }
     }
+    await cancelScheduledNotificationsMatching(
+      (n) =>
+        n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+        n.content.categoryIdentifier === FASTING_GOAL_CATEGORY
+    );
     await dismissDeliveredFastGoalAlerts();
   });
 }
@@ -395,14 +414,27 @@ async function reconcileNow(
           stored.preEndNotificationId
         );
       }
+      await cancelScheduledNotificationsMatching(
+        (n) =>
+          n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+          n.content.categoryIdentifier === FASTING_GOAL_CATEGORY
+      );
       return;
     }
 
     // A stored notification belonging to a different fast is stale — drop it.
     if (stored && stored.fastId !== currentFast.id) {
+      const staleFastId = stored.fastId;
       await clearStoredGoalNotification(
         stored.notificationId,
         stored.preEndNotificationId
+      );
+      await cancelScheduledNotificationsMatching(
+        (n) =>
+          (n.content.data?.kind === FASTING_GOAL_ALERT_KIND ||
+            n.content.categoryIdentifier === FASTING_GOAL_CATEGORY) &&
+          (n.content.data?.fastId === undefined ||
+            n.content.data?.fastId === staleFastId)
       );
       stored = null;
       // Its fast is over; a fast started since gets none until fasting is
@@ -451,9 +483,9 @@ async function reconcileNow(
     if (mode === 'keep' && !(await hasNotificationPermission())) return;
 
     const [notificationId, preEndNotificationId] = await Promise.all([
-      scheduleFastGoalNotification(target),
+      scheduleFastGoalNotification(target, currentFast.id),
       preEndMinutes > 0
-        ? scheduleFastPreEndNotification(target, preEndMinutes)
+        ? scheduleFastPreEndNotification(target, preEndMinutes, currentFast.id)
         : Promise.resolve(null),
     ]);
     if (notificationId || preEndNotificationId) {

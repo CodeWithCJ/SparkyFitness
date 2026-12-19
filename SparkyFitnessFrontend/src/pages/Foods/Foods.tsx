@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { toDisplayCarbs } from '@workspace/shared';
 import { useOnChange } from '@/hooks/useOnChange';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -49,7 +50,9 @@ import { Meal, MealFilter } from '@/types/meal';
 import { useFoodDatabaseManager } from '@/hooks/Foods/useFoodDatabaseManager';
 import DeleteFoodDialog, { PendingDeletion } from './DeleteFoodDialog';
 import FoodSearchDialog from '@/components/FoodSearch/FoodSearchDialog';
+import { FoodUnitsLine } from '@/components/FoodUnitsLine';
 import AllergenBadges from '@/components/AllergenBadges';
+import FoodHealthBadges from '@/components/FoodHealthBadges';
 import {
   useFavoritesQuery,
   useToggleFavoriteMutation,
@@ -154,7 +157,7 @@ const FoodDatabaseManager = () => {
     mealTypes,
   } = useFoodDatabaseManager();
   // Foods are stored in kcal; the calories column follows the energy unit.
-  const { energyUnit, convertEnergy } = usePreferences();
+  const { energyUnit, convertEnergy, showNetCarbs } = usePreferences();
 
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
@@ -334,10 +337,12 @@ const FoodDatabaseManager = () => {
                         defaultValue: 'Per 0',
                       })}
                 </span>
+                <FoodUnitsLine food={food} compact />
                 <AllergenBadges
                   allergens={food.default_variant?.allergens}
                   traces={food.default_variant?.traces}
                 />
+                <FoodHealthBadges healthScore={food.health_score} />
               </div>
             </div>
           );
@@ -369,7 +374,11 @@ const FoodDatabaseManager = () => {
           id: nutrient,
           header: () => (
             <div className="flex flex-col text-center">
-              <span>{t(meta.label, meta.defaultLabel)}</span>
+              <span>
+                {nutrient === 'carbs' && showNetCarbs
+                  ? t('nutrition.netCarbs', 'Net Carbs')
+                  : t(meta.label, meta.defaultLabel)}
+              </span>
               <span className="text-[10px] font-normal text-muted-foreground">
                 (
                 {nutrient === 'calories'
@@ -383,11 +392,18 @@ const FoodDatabaseManager = () => {
             if (isCustom) {
               return row.default_variant?.custom_nutrients?.[nutrient] || 0;
             }
-            return (
+            const rawVal =
               (row.default_variant?.[
                 nutrient as keyof FoodVariant
-              ] as number) || 0
-            );
+              ] as number) || 0;
+            if (nutrient === 'carbs' && showNetCarbs) {
+              return toDisplayCarbs(
+                rawVal,
+                row.default_variant?.dietary_fiber ?? 0,
+                'excluding_fiber'
+              );
+            }
+            return rawVal;
           },
           cell: (info: CellContext<DataTableFeatures, Food, unknown>) => (
             <div className="text-center">
@@ -535,6 +551,7 @@ const FoodDatabaseManager = () => {
       visibleNutrients,
       energyUnit,
       convertEnergy,
+      showNetCarbs,
       t,
       canEdit,
       handleEdit,
@@ -924,8 +941,10 @@ const FoodDatabaseManager = () => {
                       servingUnit: '',
                       defaultValue: 'Per 0',
                     })}
+                {viewingFood && <FoodUnitsLine food={viewingFood} compact />}
               </div>
             </DialogDescription>
+            <FoodHealthBadges healthScore={viewingFood?.health_score} />
           </DialogHeader>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">

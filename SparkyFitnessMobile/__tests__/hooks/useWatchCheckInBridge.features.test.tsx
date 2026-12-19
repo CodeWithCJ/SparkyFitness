@@ -1,10 +1,10 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
   type WatchContextPayload,
 } from '../../modules/watch-connectivity';
-import type { FeatureChoicesResponse } from '@workspace/shared';
+import { todayInZone, type FeatureChoicesResponse } from '@workspace/shared';
 import { useWatchCheckInBridge } from '../../src/hooks/useWatchCheckInBridge';
 import { queryClient } from '../../src/hooks/queryClient';
 import { useDailySummary } from '../../src/hooks/useDailySummary';
@@ -63,6 +63,7 @@ jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     updateContext: jest.fn(() => Promise.resolve()),
     addListener: jest.fn((name: string, fn: (payload: unknown) => void) => {
       mockWatchListeners.set(name, fn);
@@ -253,6 +254,47 @@ describe('useWatchCheckInBridge and the Medications switch', () => {
 
   afterEach(() => {
     cleanupActiveBridges();
+  });
+
+  it('rolls onto the new day when a timezone change moves the date', async () => {
+    const localization = jest.requireMock('expo-localization') as {
+      getCalendars?: jest.Mock;
+    };
+    const previous = localization.getCalendars;
+    const zone = { current: 'Pacific/Pago_Pago' }; // UTC-11
+    localization.getCalendars = jest.fn(() => [{ timeZone: zone.current }]);
+    try {
+      mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+      const { rerender } = renderBridgeWithHandle({ feature_choices: {} });
+      await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+      const before = todayInZone('Pacific/Pago_Pago');
+      expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+        date: before,
+      });
+
+      // UTC+14 is 25 hours ahead, so its date is always a later one.
+      zone.current = 'Pacific/Kiritimati';
+      const after = todayInZone('Pacific/Kiritimati');
+      expect(after).not.toBe(before);
+      act(() => rerender(undefined));
+
+      await waitFor(() =>
+        expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+          date: after,
+        })
+      );
+
+      // And back again: the day follows each change, not just the first.
+      zone.current = 'Pacific/Pago_Pago';
+      act(() => rerender(undefined));
+      await waitFor(() =>
+        expect(mockUseDailySummary.mock.lastCall?.[0]).toMatchObject({
+          date: before,
+        })
+      );
+    } finally {
+      localization.getCalendars = previous;
+    }
   });
 
   it('hides the Medications page and reads no doses while it is off', async () => {
@@ -2220,10 +2262,13 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
     jest.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined);
     renderBridgeWithHandle({ feature_choices: {} });
     await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
-    const appStateChangeListener = (
+    // Every 'change' listener, not the first: the shared device clock registers one
+    // too, ahead of the bridge's own.
+    const appStateChangeListeners = (
       AppState.addEventListener as jest.Mock
-    ).mock.calls.find(([type]) => type === 'change')?.[1] as
-      ((state: string) => void) | undefined;
+    ).mock.calls
+      .filter(([type]) => type === 'change')
+      .map(([, listener]) => listener as (state: string) => void);
 
     let resolveRange!: (
       rows: Awaited<ReturnType<typeof fetchMeasurementsRange>>
@@ -2277,7 +2322,7 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       });
       watch.updateContext.mockClear();
       act(() => {
-        appStateChangeListener?.('active');
+        appStateChangeListeners.forEach((listener) => listener('active'));
       });
       await waitFor(() =>
         expect(lastContext().ackedClientIds).toContain('bg-direct-water')
@@ -2353,5 +2398,177 @@ describe('useWatchCheckInBridge direct water sync ack coordination', () => {
       expect.stringContaining('tap-queued-err-1'),
       'WARNING'
     );
+  });
+
+  it('skips outbound context pushes when outboundEnabled is false while keeping inbound listeners', async () => {
+    const queryClient = createTestQueryClient();
+    const { rerender } = renderHook(
+      ({ outbound }: { outbound: boolean }) =>
+        useWatchCheckInBridge(true, outbound),
+      {
+        initialProps: { outbound: false },
+        wrapper: createQueryWrapper(queryClient),
+      }
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(watch.updateContext).not.toHaveBeenCalled();
+    expect(mockWatchListeners.has('onContextRequest')).toBe(true);
+
+    // Events arriving while outbound is disabled must not bypass outbound gating.
+    act(() => {
+      mockWatchListeners.get('onContextRequest')?.(undefined);
+      mockWatchListeners.get('onReachabilityChange')?.({ isReachable: true });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(watch.updateContext).not.toHaveBeenCalled();
+
+    rerender({ outbound: true });
+    await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+  });
+
+  it('cancels an in-flight context push if outboundEnabled becomes false before publication', async () => {
+    const resolvers: ((
+      rows: Awaited<ReturnType<typeof fetchMeasurementsRange>>
+    ) => void)[] = [];
+    mockFetchMeasurementsRange.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve);
+        })
+    );
+
+    try {
+      const queryClient = createTestQueryClient();
+      const { rerender } = renderHook(
+        ({ outbound }: { outbound: boolean }) =>
+          useWatchCheckInBridge(true, outbound),
+        {
+          initialProps: { outbound: true },
+          wrapper: createQueryWrapper(queryClient),
+        }
+      );
+
+      await waitFor(() => expect(resolvers.length).toBeGreaterThan(0));
+
+      rerender({ outbound: false });
+
+      await act(async () => {
+        for (const resolve of resolvers) resolve([]);
+        await Promise.resolve();
+      });
+
+      expect(watch.updateContext).not.toHaveBeenCalled();
+    } finally {
+      mockFetchMeasurementsRange.mockResolvedValue([]);
+    }
+  });
+
+  it('withholds a direct medication ack recorded while outbound is disabled until fresh entries arrive', async () => {
+    const today = getTodayDate();
+    const queryClient = createTestQueryClient();
+    const staleAt = Date.now() - 60_000;
+    queryClient.setQueryData(
+      medicationEntriesQueryKey({ fromDate: today, toDate: today }),
+      [],
+      { updatedAt: staleAt }
+    );
+    let resolveFreshEntries!: (
+      entries: Awaited<ReturnType<typeof listEntries>>
+    ) => void;
+    jest.mocked(listEntries).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFreshEntries = resolve;
+        })
+    );
+
+    const { rerender } = renderHook(
+      ({ outbound }: { outbound: boolean }) =>
+        useWatchCheckInBridge(true, outbound),
+      {
+        initialProps: { outbound: false },
+        wrapper: createQueryWrapper(queryClient),
+      }
+    );
+
+    act(() => {
+      mockWatchListeners.get('onWatchServerSynced')?.({
+        domain: 'medications',
+        ownerId: 'server-a',
+        entryDate: today,
+        clientId: 'direct-med-offline-1',
+      });
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    rerender({ outbound: true });
+    await waitFor(() => expect(watch.updateContext).toHaveBeenCalled());
+    // While the refetch is still pending, stale cached entries must NOT carry the ack.
+    const beforeFresh = watch.updateContext.mock.calls.at(-1)?.[0] as {
+      ackedClientIds?: string[];
+    };
+    expect(beforeFresh.ackedClientIds ?? []).not.toContain(
+      'direct-med-offline-1'
+    );
+
+    await act(async () => {
+      resolveFreshEntries([]);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      const latest = watch.updateContext.mock.calls.at(-1)?.[0] as {
+        ackedClientIds?: string[];
+      };
+      expect(latest.ackedClientIds ?? []).toContain('direct-med-offline-1');
+    });
+  });
+});
+
+// Last in the file: rendering the bridge as Android leaves state behind that the
+// direct sync tests above trip over.
+describe('useWatchCheckInBridge and the set input choice', () => {
+  const originalOs = Platform.OS;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useAppPreferencesStore.setState({
+      watchSetInputStyle: 'crown',
+      wearSetInputStyle: 'keypad',
+    });
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+  });
+
+  afterEach(() => {
+    cleanupActiveBridges();
+    Object.defineProperty(Platform, 'OS', {
+      value: originalOs,
+      configurable: true,
+    });
+  });
+
+  it('sends the Apple Watch choice on iOS', async () => {
+    renderBridge();
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('crown'));
+  });
+
+  it("sends Wear OS's own choice on Android, the keypad unless the wheel is picked", async () => {
+    Object.defineProperty(Platform, 'OS', {
+      value: 'android',
+      configurable: true,
+    });
+    renderBridge();
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('keypad'));
+
+    act(() => useAppPreferencesStore.getState().setWearSetInputStyle('wheel'));
+    await waitFor(() => expect(lastContext().setInputStyle).toBe('wheel'));
   });
 });

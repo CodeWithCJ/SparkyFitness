@@ -42,6 +42,8 @@ export const sleepEntriesSchema = z.object({
   updated_by_user_id: userIdSchema.nullable(),
   record_timezone: z.string().nullable(),
   record_utc_offset_minutes: z.number().nullable(),
+  device_details: z.unknown().nullable(),
+  overnight_series: z.unknown().nullable(),
 });
 
 export const sleepEntriesInitializerSchema = z.object({
@@ -77,6 +79,8 @@ export const sleepEntriesInitializerSchema = z.object({
   updated_by_user_id: userIdSchema.optional().nullable(),
   record_timezone: z.string().optional().nullable(),
   record_utc_offset_minutes: z.number().optional().nullable(),
+  device_details: z.unknown().optional().nullable(),
+  overnight_series: z.unknown().optional().nullable(),
 });
 
 export const sleepEntriesMutatorSchema = z.object({
@@ -112,6 +116,8 @@ export const sleepEntriesMutatorSchema = z.object({
   updated_by_user_id: userIdSchema.optional().nullable(),
   record_timezone: z.string().optional().nullable(),
   record_utc_offset_minutes: z.number().optional().nullable(),
+  device_details: z.unknown().optional().nullable(),
+  overnight_series: z.unknown().optional().nullable(),
 });
 
 export type SleepEntries = z.infer<typeof sleepEntriesSchema>;

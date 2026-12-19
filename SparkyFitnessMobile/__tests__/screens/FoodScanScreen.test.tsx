@@ -66,6 +66,7 @@ describe('FoodScanScreen', () => {
     dispatch: jest.fn(),
     isFocused: jest.fn(() => true),
     addListener: jest.fn(() => jest.fn()),
+    setOptions: jest.fn(),
   } as any;
 
   const mockRoute = {
@@ -265,6 +266,97 @@ describe('FoodScanScreen', () => {
       );
     }
   );
+
+  describe('store label codes (Code 128 / Code 39)', () => {
+    const scanCode = (screen: ReturnType<typeof renderScreen>, data: string) =>
+      fireEvent(screen.getByTestId('camera-view'), 'onBarcodeScanned', {
+        data,
+        type: 'code128',
+      });
+
+    it('ignores a noisy read that is neither a product nor a label code', () => {
+      const screen = renderScreen();
+      scanCode(screen, 'ab');
+      scanCode(screen, 'ab');
+      expect(mockLookupBarcodeV2).not.toHaveBeenCalled();
+    });
+
+    it('needs the same label code twice in a row before looking it up', async () => {
+      mockLookupBarcodeV2.mockResolvedValue({
+        source: 'not_found',
+        food: null,
+      });
+      const screen = renderScreen();
+
+      scanCode(screen, 'X00157JH7R');
+      expect(mockLookupBarcodeV2).not.toHaveBeenCalled();
+      // A different partial read resets the confirmation.
+      scanCode(screen, 'X00157JH');
+      expect(mockLookupBarcodeV2).not.toHaveBeenCalled();
+      scanCode(screen, 'X00157JH');
+
+      await waitFor(() => {
+        expect(mockLookupBarcodeV2).toHaveBeenCalledWith(
+          'X00157JH',
+          undefined,
+          expect.anything()
+        );
+      });
+    });
+
+    it('explains an unlinked label code instead of suggesting a rescan', async () => {
+      mockLookupBarcodeV2.mockResolvedValue({
+        source: 'not_found',
+        food: null,
+      });
+      const screen = renderScreen();
+      scanCode(screen, 'X00157JH7R');
+      scanCode(screen, 'X00157JH7R');
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(/This code isn't linked to a food yet/)
+        ).toBeTruthy();
+      });
+      expect(screen.getByText('X00157JH7R')).toBeTruthy();
+    });
+
+    it('looks a typed label code up uppercased', async () => {
+      mockLookupBarcodeV2.mockResolvedValue({
+        source: 'not_found',
+        food: null,
+      });
+      const screen = renderScreen();
+
+      fireEvent.press(screen.getByText('Type Barcode Instead'));
+      fireEvent.changeText(
+        screen.getByPlaceholderText('Barcode or label code'),
+        'x00157jh7r'
+      );
+      fireEvent.press(screen.getByText('Look Up'));
+
+      await waitFor(() => {
+        expect(mockLookupBarcodeV2).toHaveBeenCalledWith(
+          'X00157JH7R',
+          undefined,
+          expect.anything()
+        );
+      });
+    });
+
+    it('rejects a typed code with spaces without a lookup', () => {
+      const screen = renderScreen();
+
+      fireEvent.press(screen.getByText('Type Barcode Instead'));
+      fireEvent.changeText(
+        screen.getByPlaceholderText('Barcode or label code'),
+        'X 1'
+      );
+      fireEvent.press(screen.getByText('Look Up'));
+
+      expect(mockLookupBarcodeV2).not.toHaveBeenCalled();
+    });
+  });
 
   it('does not fire a success haptic when barcode lookup finds no match', async () => {
     mockLookupBarcodeV2.mockResolvedValue({
@@ -482,7 +574,7 @@ describe('FoodScanScreen', () => {
 
     fireEvent.press(screen.getByText('Type Barcode Instead'));
     fireEvent.changeText(
-      screen.getByPlaceholderText('Barcode number'),
+      screen.getByPlaceholderText('Barcode or label code'),
       '012345678905'
     );
     fireEvent.press(screen.getByText('Look Up'));
@@ -794,7 +886,7 @@ describe('FoodScanScreen', () => {
 
       fireEvent.press(screen.getByText('Type Barcode Instead'));
       fireEvent.changeText(
-        screen.getByPlaceholderText('Barcode number'),
+        screen.getByPlaceholderText('Barcode or label code'),
         '012345678905'
       );
       fireEvent.press(screen.getByText('Use Barcode'));
@@ -892,7 +984,16 @@ describe('FoodScanScreen', () => {
         screen: 'Improve',
         params: {
           date: undefined,
-          photo: { uri: 'file:///picked.jpg-manipulated.jpg' },
+          photo: {
+            uri: 'file:///picked.jpg-manipulated.jpg',
+            mimeType: 'image/jpeg',
+          },
+          photos: [
+            {
+              uri: 'file:///picked.jpg-manipulated.jpg',
+              mimeType: 'image/jpeg',
+            },
+          ],
           mealTypeId: undefined,
         },
       });

@@ -453,10 +453,12 @@ describe('medication / workout terminology', () => {
   test('workout unit labels use standard lowercase symbols', async () => {
     await i18n.changeLanguage('en');
     expect(i18n.t('workout.kg', { defaultValue: 'kg' })).toBe('kg');
-    expect(i18n.t('workout.lbs', { defaultValue: 'lbs' })).toBe('lbs');
+    expect(i18n.t('workout.lbs', { defaultValue: 'lb' })).toBe('lb');
     await i18n.changeLanguage('pl');
     expect(i18n.t('workout.kg', { defaultValue: 'kg' })).toBe('kg');
-    expect(i18n.t('workout.lbs', { defaultValue: 'lbs' })).toBe('lbs');
+    expect(i18n.t('workout.lbs', { defaultValue: 'lb' })).toBe(
+      catalogText('pl', 'workout.lbs')
+    );
   });
   test('workout best/last labels use complete Polish nouns', async () => {
     await i18n.changeLanguage('pl');

@@ -1,4 +1,6 @@
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
+import UnitChip from './UnitChip';
+import type { ExerciseUnitKind } from '../utils/exerciseUnits';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,6 +46,12 @@ interface CardioEffortFormProps {
   exerciseName: string;
   mode: 'live' | 'view' | 'edit';
   distanceUnit: 'km' | 'miles';
+  /**
+   * When set, the distance label shows a unit chip that switches this
+   * exercise between km and mi (#4049); `unitSwitched` styles it.
+   */
+  onSwitchUnit?: (kind: ExerciseUnitKind) => void;
+  unitSwitched?: boolean;
   /**
    * Live only: the set's row state, derived by the card exactly like a table
    * row's — it picks the same log affordance the set rows use (done check /
@@ -98,6 +106,8 @@ export default function CardioEffortForm({
   exerciseName,
   mode,
   distanceUnit,
+  onSwitchUnit,
+  unitSwitched = false,
   state = 'upcoming',
   assumed,
   onCommitField,
@@ -142,11 +152,16 @@ export default function CardioEffortForm({
   // in-progress text is the source of truth.
   const signature = `${set?.duration}|${set?.distance}|${distanceUnit}`;
   const [prevSignature, setPrevSignature] = useState(signature);
+  const [prevDistanceUnit, setPrevDistanceUnit] = useState(distanceUnit);
+  const unitChanged = distanceUnit !== prevDistanceUnit;
+  if (unitChanged) {
+    setPrevDistanceUnit(distanceUnit);
+  }
   if (signature !== prevSignature) {
     setPrevSignature(signature);
     if (focusedField !== 'duration')
       setMinutesDraft(minutesDisplayText(set?.duration));
-    if (focusedField !== 'distance') {
+    if (focusedField !== 'distance' || unitChanged) {
       setDistanceDraft(distanceDisplayText(set?.distance, distanceUnit));
     }
   }
@@ -339,12 +354,30 @@ export default function CardioEffortForm({
         />
       </View>
       <View className="flex-1 items-center">
-        <Text className="text-center text-xs font-semibold uppercase text-text-muted mb-1">
-          {t('cardioEffort.distance', {
-            defaultValue: 'Distance ({{unit}})',
-            unit: distanceLabel,
-          })}
-        </Text>
+        {onSwitchUnit ? (
+          <View className="mb-1 flex-row items-center justify-center gap-1">
+            <Text className="text-center text-xs font-semibold uppercase text-text-muted">
+              {t('cardioEffort.distanceLabel', { defaultValue: 'Distance' })}
+            </Text>
+            <UnitChip
+              kind="distance"
+              weightUnit="kg"
+              distanceUnit={distanceUnit}
+              switched={unitSwitched}
+              onPress={() => {
+                commitDistance(distanceDraft);
+                onSwitchUnit('distance');
+              }}
+            />
+          </View>
+        ) : (
+          <Text className="text-center text-xs font-semibold uppercase text-text-muted mb-1">
+            {t('cardioEffort.distance', {
+              defaultValue: 'Distance ({{unit}})',
+              unit: distanceLabel,
+            })}
+          </Text>
+        )}
         <CardioCellInput
           live={mode === 'live'}
           inputRef={distanceInputRef}

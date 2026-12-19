@@ -48,6 +48,7 @@ interface MedicationDetailRow extends MedicationRow {
   reason_text: string | null;
   notes: string | null;
   schedules: {
+    id: string;
     time_of_day: string | null;
     active: boolean | null;
     dose_amount: number | null;
@@ -240,7 +241,7 @@ Actions:
 - list_schedules(medication_id)
 - add_schedule(medication_id, schedule_type_id?, time_of_day?, dose_amount?, days_of_week?, interval_days?, with_meal?, prn_reason?, start_date?)
 - delete_schedule(schedule_id)
-- log(medication_id?|medication_name?, status?, taken_at?, entry_date?, dosage?, dosage_unit?, notes?)
+- log(medication_id?|medication_name?, schedule_id?, status?, taken_at?, entry_date?, dosage?, dosage_unit?, notes?) — pass schedule_id for a medication taken several times a day; without it the dose counts for the slot nearest taken_at
 - list_entries(medication_id?, from_date?, to_date?)
 - update_entry(entry_id, status?, taken_at?, entry_date?, notes?)
 - delete_entry(entry_id)
@@ -253,7 +254,17 @@ Actions:
           tz,
           VALID_ACTIONS,
           (args: Record<string, unknown>) => {
-            if (args.schedule_id) return 'delete_schedule';
+            if (args.schedule_id) {
+              // A slot named with dose details is a log for that slot; a bare
+              // schedule id stays a delete_schedule, as before logs took one.
+              const isDoseLog =
+                args.status !== undefined ||
+                args.taken_at !== undefined ||
+                args.medication_id !== undefined ||
+                args.medication_name !== undefined ||
+                args.dosage !== undefined;
+              return isDoseLog ? 'log' : 'delete_schedule';
+            }
             if (
               args.schedule_type_id ||
               args.time_of_day ||
@@ -415,6 +426,7 @@ Actions:
                   if (s.dose_amount)
                     text += ` | ${scheduleDose(s.dose_amount, med)}`;
                   if (s.prn_reason) text += ` | PRN: ${s.prn_reason}`;
+                  text += ` | ID: ${s.id}`;
                 }
               }
               return text;
@@ -426,6 +438,9 @@ Actions:
               try {
                 entry = await medicationEntryRepository.createEntry(userId, {
                   medication_id: args.medication_id!,
+                  ...(args.schedule_id
+                    ? { schedule_id: args.schedule_id }
+                    : {}),
                   status: args.status,
                   taken_at: args.taken_at,
                   entry_date: args.entry_date!,
@@ -434,9 +449,11 @@ Actions:
                   notes: args.notes ?? null,
                 });
               } catch (error) {
-                // Not the caller's medication: say so, instead of a database error.
+                // Not the caller's medication or slot: say so, instead of a database error.
                 if (error instanceof MedicationEntryReferenceError) {
-                  return ERRORS.NOT_FOUND('Medication', args.medication_id!);
+                  return error.reason === 'schedule_mismatch'
+                    ? ERRORS.NOT_FOUND('Schedule', args.schedule_id!)
+                    : ERRORS.NOT_FOUND('Medication', args.medication_id!);
                 }
                 throw error;
               }

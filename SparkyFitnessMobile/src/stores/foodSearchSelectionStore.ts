@@ -80,6 +80,14 @@ interface FoodSearchSelectionState {
    * the new account's freshly-cleared basket.
    */
   batchGeneration: number;
+  /**
+   * The time picked on the review screen for every food of the batch (#2731):
+   * 'HH:MM', '' after an explicit Clear, null while nothing was picked (the
+   * screen then prefills from the meal). Kept with the basket so going back to
+   * search and returning does not lose it; reset when the basket empties.
+   */
+  batchEntryTime: string | null;
+  setBatchEntryTime: (time: string) => void;
   setSubmitting: (submitting: boolean) => void;
   /**
    * Identity-change clear: cancel any active batch (bumping the generation
@@ -131,6 +139,12 @@ export const useFoodSearchSelectionStore = create<FoodSearchSelectionState>(
     outcomes: new Map(),
     isSubmitting: false,
     batchGeneration: 0,
+    batchEntryTime: null,
+
+    setBatchEntryTime: (time) => {
+      if (get().isSubmitting) return;
+      set({ batchEntryTime: time });
+    },
 
     cancelBatch: () => {
       set({
@@ -139,6 +153,7 @@ export const useFoodSearchSelectionStore = create<FoodSearchSelectionState>(
         outcomes: new Map(),
         isSubmitting: false,
         batchGeneration: get().batchGeneration + 1,
+        batchEntryTime: null,
       });
     },
 
@@ -158,6 +173,7 @@ export const useFoodSearchSelectionStore = create<FoodSearchSelectionState>(
           selectedByKey: nextSelected,
           drafts: dropKeys(drafts, [key]),
           outcomes: dropKeys(outcomes, [key]),
+          ...(nextSelected.size === 0 ? { batchEntryTime: null } : {}),
         });
         return true;
       }
@@ -206,10 +222,12 @@ export const useFoodSearchSelectionStore = create<FoodSearchSelectionState>(
       if (get().isSubmitting) return;
       const { selectedByKey, drafts, outcomes } = get();
       if (!keys.some((key) => selectedByKey.has(key))) return;
+      const nextSelected = dropKeys(selectedByKey, keys);
       set({
-        selectedByKey: dropKeys(selectedByKey, keys),
+        selectedByKey: nextSelected,
         drafts: dropKeys(drafts, keys),
         outcomes: dropKeys(outcomes, keys),
+        ...(nextSelected.size === 0 ? { batchEntryTime: null } : {}),
       });
     },
 
@@ -220,6 +238,7 @@ export const useFoodSearchSelectionStore = create<FoodSearchSelectionState>(
         selectedByKey: new Map(),
         drafts: new Map(),
         outcomes: new Map(),
+        batchEntryTime: null,
       });
     },
 
@@ -299,5 +318,6 @@ export function __resetFoodSearchSelectionStoreForTests(): void {
     outcomes: new Map(),
     isSubmitting: false,
     batchGeneration: 0,
+    batchEntryTime: null,
   });
 }

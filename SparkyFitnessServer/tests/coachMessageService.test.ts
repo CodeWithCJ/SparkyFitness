@@ -185,6 +185,50 @@ describe('composeCoachMessage extras', () => {
     );
     expect(fixed.templateParams).toMatchObject({ verdict: 'easy' });
   });
+
+  it('saves the weekly review with no calorie target under the text that needs no share of it', async () => {
+    const weekly = {
+      ...input,
+      coachKey: 'weekly_review',
+      ruleId: 'weekly',
+      because: [],
+    };
+    mocks.resolveTextAiProvider.mockResolvedValue(null);
+    const noTarget = await composeCoachMessage({
+      ...weekly,
+      extraFacts: { days_logged: 6 },
+    });
+    expect(noTarget.templateKey).toBe(
+      'coaches.templates.weekly_review.weekly_no_target'
+    );
+    expect(noTarget.templateParams).toEqual({ days_logged: 6 });
+    expect(noTarget.text).toBe('Coach note (weekly_review): days_logged 6.');
+
+    const withTarget = await composeCoachMessage({
+      ...weekly,
+      extraFacts: { days_logged: 6, followed_target_percent: 92 },
+    });
+    expect(withTarget.templateKey).toBe(
+      'coaches.templates.weekly_review.weekly'
+    );
+
+    // The AI gets the same facts as before; only the fixed text changes.
+    mocks.resolveTextAiProvider.mockResolvedValue({
+      provider: { service_type: 'openai' },
+      networkPolicy: {},
+    });
+    mocks.dispatchAiRequest.mockResolvedValue({ ok: false, category: 'x' });
+    const fallback = await composeCoachMessage({
+      ...weekly,
+      extraFacts: { days_logged: 6 },
+    });
+    expect(fallback).toMatchObject({
+      source: 'template_fallback',
+      templateKey: 'coaches.templates.weekly_review.weekly_no_target',
+    });
+    const prompt = mocks.dispatchAiRequest.mock.calls[0][0].prompt as string;
+    expect(prompt).toMatch(/Facts:\ndays_logged: 6$/);
+  });
 });
 
 describe('judgeCustomCoach', () => {

@@ -2828,6 +2828,7 @@ describe('log_external_food', () => {
       iron: null,
       caffeine_mg: null,
       alcohol_g: null,
+      added_sugars: null,
       water_ml: null,
       abv_percent: null,
       glycemic_index: null,
@@ -3901,6 +3902,7 @@ describe('create_food', () => {
       iron: null,
       caffeine_mg: null,
       alcohol_g: null,
+      added_sugars: null,
       water_ml: null,
       glycemic_index: 'Low',
       is_quick_food: false,
@@ -6999,8 +7001,10 @@ describe('get_water_history', () => {
       { entry_date: new Date(2026, 5, 11), total_ml: '1800' },
     ]);
 
+    const today = todayInZone('UTC');
+    const start = addDays(today, -7);
     const result = await tools.sparky_manage_food.execute!(
-      { action: 'get_water_history', start_date: '2026-06-10' },
+      { action: 'get_water_history', start_date: start },
       opts
     );
 
@@ -7009,7 +7013,27 @@ describe('get_water_history', () => {
     );
     expect(
       measurementRepository.getWaterTotalsByDateRange
-    ).toHaveBeenCalledWith('user-1', '2026-06-10', undefined);
+    ).toHaveBeenCalledWith('user-1', start, today);
+  });
+
+  it('normalizes a lowercase ISO timestamp to its calendar day', async () => {
+    vi.mocked(
+      measurementRepository.getWaterTotalsByDateRange
+    ).mockResolvedValue([]);
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'get_water_history',
+        start_date: '2020-01-01t00:00:00',
+        end_date: '2020-01-01',
+      },
+      opts
+    );
+
+    expect(result).toContain('No results found.');
+    expect(
+      measurementRepository.getWaterTotalsByDateRange
+    ).toHaveBeenCalledWith('user-1', '2020-01-01', '2020-01-01');
   });
 
   it('converts totals to oz when the user prefers it', async () => {
@@ -7022,12 +7046,16 @@ describe('get_water_history', () => {
       { entry_date: new Date(2026, 5, 10), total_ml: '591' },
     ]);
 
+    const today = todayInZone('UTC');
     const result = await tools.sparky_manage_food.execute!(
       { action: 'get_water_history' },
       opts
     );
 
     expect(result).toBe('# Water Intake History\n\n**2026-06-10**: 20 oz');
+    expect(
+      measurementRepository.getWaterTotalsByDateRange
+    ).toHaveBeenCalledWith('user-1', addDays(today, -365), today);
   });
 });
 
@@ -7544,6 +7572,7 @@ describe('sparky_get_food_diary', () => {
       JSON.stringify({
         start_date: '2026-06-10',
         end_date: '2026-06-10',
+        carb_display_basis: 'total',
         food_entries: foodEntries,
         meal_entries: mealEntries,
         total_count: 2,

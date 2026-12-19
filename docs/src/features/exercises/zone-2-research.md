@@ -1,10 +1,20 @@
 # Zone 2 Running: Research Notes
 
+![The Reports page](/screenshots/reports/reports.png)
+
 Developer note behind the [Zone 2 base program](/features/exercises/zone-2-program). It records how other apps and coaches define and coach Zone 2 and base building, what we could and could not verify, and how that shaped our own design. Nothing here is copied from another app: the program, wording and numbers are ours.
 
 ::: warning How this was checked
 Researched on **19 October 2026** with web searches. The search results were summaries of each page, and most pages were not opened in full. Anything marked **(unverified)** came from a secondary source, a forum post, a fragment of a page, or could not be found. Apps change their zones and plans often, so recheck before relying on a number.
 :::
+
+## How to read these notes
+
+1. Start with the definitions table and note which method your watch uses.
+2. Compare the three methods in the takeaway table against your own maximum and resting heart rate.
+3. Read **What we built from it** to see which finding each number in the program comes from.
+
+You see the program itself in [Zone 2 Base Program](/features/exercises/zone-2-program).
 
 ## How Zone 2 is defined
 
@@ -57,7 +67,7 @@ From general coaching and plan-generator pages (mixed quality, so use as ranges 
 ## Heart rate drift and runners with no strap
 
 - **Drift is normal.** Polar's cardiac drift guide shows a runner whose pace and breathing stayed the same over 90 minutes while heart rate rose from 140 to 154 bpm, and says a rising rate on a long effort is not necessarily a sign of overexertion ([Polar](https://www.polar.com/en/guide/cardiac-drift-effect-on-training)). Runners on the Uphill Athlete forum report roughly 5 to 10 bpm after 2.5 to 3 hours ([forum](https://uphillathlete.com/forums/topic/heart-rate-drift-staying-in-zone-2/)).
-- **How much is too much.** A cycling coach says a well-trained rider can hold 90 minutes of Zone 2 with under 5 percent decoupling ([Roadman](https://roadmancycling.com/blog/aerobic-decoupling-cycling-cardiac-drift)). We found no running-specific cutoff for when to slow down, so the practical rule is to slow down when effort feels harder, not just because the number rose, and to check heat, fluids and recent sleep.
+- **How much is too much.** A cycling coach says a well-trained rider can hold 90 minutes of Zone 2 with under 5 percent decoupling ([Roadman](https://roadmancycling.com/blog/aerobic-decoupling-cycling-cardiac-drift)). We found no running-specific cutoff for when to slow down, so the practical rule is to slow down when effort feels harder, not only because the number rose, and to check heat, fluids and recent sleep.
 - **No strap.** Effort wins when sources disagree: the talk test (full sentences) and a 3 to 4 out of 10 effort. Apps that offer a heart rate target still describe effort as the fallback.
 
 ## What we built from it
@@ -77,3 +87,7 @@ From general coaching and plan-generator pages (mixed quality, so use as ranges 
 - The maximum heart rate is an estimate from age. Setting a measured maximum, a resting heart rate or another method (reserve, Maffetone, threshold) is not available; see the Zone 2 program page for where that plugs in.
 - Live heart rate cues need a paired Apple Watch. The app has no Bluetooth chest strap or phone-strap source today.
 - No drift measurement after the run (decoupling) and no lactate or ventilatory threshold input.
+
+If a run shows no heart rate, check that your watch or strap recorded it.
+
+Next step: [Zone 2 Base Program](/features/exercises/zone-2-program) to carry on from here.

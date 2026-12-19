@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { todayInZone } from '@workspace/shared';
 import { formatDateToYYYYMMDD } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,9 @@ import {
   X,
   MoreHorizontal,
   CopyPlus,
+  Watch,
+  Share2,
+  Upload,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -34,7 +38,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
+import { useExportWorkoutProgramMutation } from '@/hooks/Exercises/useWorkoutPrograms';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
+import ImportWorkoutProgramDialog from './ImportWorkoutProgramDialog';
 import type { WorkoutPreset } from '@/types/workout';
 import WorkoutPresetForm from './WorkoutPresetForm';
 import {
@@ -44,6 +50,10 @@ import {
   useWorkoutPresets,
 } from '@/hooks/Exercises/useWorkoutPresets';
 import { useLogWorkoutPresetMutation } from '@/hooks/Exercises/useExerciseEntries';
+import {
+  useGarminLinked,
+  usePushStrengthWorkoutToGarminMutation,
+} from '@/hooks/Integrations/useGarminWorkoutPush';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { createWorkoutPlaybackRouteState } from '@/utils/workoutPlayback';
 import { formatWeight } from '@/utils/numberFormatting';
@@ -64,12 +74,21 @@ const MAX_PRESET_NAME_LENGTH = 255;
 
 const WorkoutPresetsManager = () => {
   const { t } = useTranslation();
+  const { mutate: exportProgram, isPending: isExporting } =
+    useExportWorkoutProgramMutation();
+  // Importing adds to the person's own library, so it is off while acting
+  // on behalf of someone (the server route is owner-only).
+  const { isActingOnBehalf } = useActiveUser();
+  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
   const { activeUserId } = useActiveUser();
+  const garminLinked = useGarminLinked(!isActingOnBehalf);
+  const { mutate: pushPresetToGarmin, isPending: isPushingToGarmin } =
+    usePushStrengthWorkoutToGarminMutation();
   const isMobile = useIsMobile();
-  const { weightUnit } = usePreferences();
+  const { weightUnit, timezone } = usePreferences();
 
   const [isAddPresetDialogOpen, setIsAddPresetDialogOpen] = useState(false);
   const [isStartWorkoutDialogOpen, setIsStartWorkoutDialogOpen] =
@@ -405,9 +424,38 @@ const WorkoutPresetsManager = () => {
                   <CalendarPlus className="mr-2 h-4 w-4" />
                   {t('workoutPresetsManager.logToDiary', 'Log to Diary')}
                 </DropdownMenuItem>
+                {garminLinked && !isActingOnBehalf && (
+                  <DropdownMenuItem
+                    disabled={
+                      isPushingToGarmin || preset.exercises.length === 0
+                    }
+                    onClick={() =>
+                      pushPresetToGarmin({
+                        presetId: preset.id,
+                        date: todayInZone(timezone),
+                      })
+                    }
+                  >
+                    <Watch className="mr-2 h-4 w-4" />
+                    {t('workoutPresetsManager.sendToGarmin', 'Send to Garmin')}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={() => handleDuplicatePreset(preset)}>
                   <CopyPlus className="mr-2 h-4 w-4" />
                   {t('workoutPresetsManager.duplicate', 'Duplicate')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={isExporting}
+                  onClick={() =>
+                    exportProgram({
+                      kind: 'preset',
+                      id: preset.id,
+                      name: preset.name,
+                    })
+                  }
+                >
+                  <Share2 className="mr-2 h-4 w-4" />
+                  {t('workoutPrograms.export.action', 'Share as file')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={!isOwned}
@@ -436,8 +484,15 @@ const WorkoutPresetsManager = () => {
     ],
     [
       t,
+      exportProgram,
+      isExporting,
       user?.id,
       weightUnit,
+      timezone,
+      garminLinked,
+      isActingOnBehalf,
+      isPushingToGarmin,
+      pushPresetToGarmin,
       handleLogPresetToDiary,
       handleDuplicatePreset,
       handleDeletePreset,
@@ -497,6 +552,22 @@ const WorkoutPresetsManager = () => {
                 </span>
               )}
             </Button>
+            {!isActingOnBehalf && (
+              <Button
+                variant="outline"
+                size={isMobile ? 'icon' : 'default'}
+                onClick={() => setIsImportDialogOpen(true)}
+                className="shrink-0"
+                title={t('workoutPrograms.import.fromFile', 'Import from file')}
+              >
+                <Upload className={isMobile ? 'w-5 h-5' : 'h-4 w-4 mr-2'} />
+                {!isMobile && (
+                  <span>
+                    {t('workoutPrograms.import.fromFile', 'Import from file')}
+                  </span>
+                )}
+              </Button>
+            )}
             <Button
               onClick={() => setIsAddPresetDialogOpen(true)}
               size={isMobile ? 'icon' : 'default'}
@@ -554,6 +625,11 @@ const WorkoutPresetsManager = () => {
             />
           )}
         </CardContent>
+        <ImportWorkoutProgramDialog
+          open={isImportDialogOpen}
+          onClose={() => setIsImportDialogOpen(false)}
+          onImported={() => setIsImportDialogOpen(false)}
+        />
       </Card>
 
       <Dialog

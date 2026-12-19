@@ -180,8 +180,10 @@ const DEMO_BLOCKED_PATH_PATTERNS = [
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 function matchesPrefix(path: string, prefixes: string[]): boolean {
+  const normalizedPath = path.toLowerCase();
   return prefixes.some(
-    (prefix) => path === prefix || path.startsWith(prefix + '/')
+    (prefix) =>
+      normalizedPath === prefix || normalizedPath.startsWith(prefix + '/')
   );
 }
 
@@ -281,4 +283,27 @@ export function demoUploadGuard(
     'File uploads are disabled on the demo account to prevent storage abuse.',
     'DEMO_UPLOAD_RESTRICTED'
   );
+}
+
+/**
+ * Per-route guard for the sample-data tools, which rewrite a whole account's
+ * diary and health records. They exist for test and demo servers, so a server
+ * that is not in demo mode refuses them rather than leaving a button that
+ * wipes a real person's data. The web app reads the same flag from
+ * `/api/auth/settings` and hides the buttons when it is off.
+ */
+export function sampleDataGuard(
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  if (!isDemoMode()) {
+    res.status(403).json({
+      error:
+        'Sample data tools are available only while the server runs in demo mode.',
+      code: 'SAMPLE_DATA_DISABLED',
+    });
+    return;
+  }
+  next();
 }

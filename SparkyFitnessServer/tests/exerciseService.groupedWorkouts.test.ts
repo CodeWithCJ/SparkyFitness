@@ -10,6 +10,7 @@ import {
 import { getClient } from '../db/poolManager.js';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
+import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import exercisePresetEntryRepository from '../models/exercisePresetEntryRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import calorieCalculationService from '../services/CalorieCalculationService.js';
@@ -42,7 +43,12 @@ vi.mock('../models/exerciseEntry', () => ({
     getWorkoutPlanAssignmentIdByPresetEntryIdWithClient: vi.fn(),
   },
 }));
-vi.mock('../models/activityDetailsRepository', () => ({}));
+vi.mock('../models/activityDetailsRepository', () => ({
+  default: {
+    _deleteActivityDetailsByEntryIdAndProviderWithClient: vi.fn(),
+    _createActivityDetailWithClient: vi.fn(),
+  },
+}));
 vi.mock('../models/exercisePresetEntryRepository.js', () => ({
   default: {
     createExercisePresetEntryWithClient: vi.fn(),
@@ -2160,6 +2166,259 @@ describe('exerciseService grouped workouts', () => {
         expect(client.query).toHaveBeenCalledWith('ROLLBACK');
       }
     );
+
+    it('stamps authoritative committed_revision on mobile autosave mutation receipts and leaves other providers untouched', async () => {
+      const rev10Session = {
+        ...existingSession,
+        revision: 10,
+      };
+      (getGroupedExerciseSessionByIdWithClient as unknown as Mock)
+        .mockReset()
+        .mockResolvedValueOnce({ ...existingSession, revision: 9 })
+        .mockResolvedValueOnce(rev10Session);
+      // @ts-expect-error TS(2339): mockResolvedValue on mocked fn
+      exercisePresetEntryRepository.updateExercisePresetEntryWithClient.mockResolvedValue(
+        { id: 'preset-entry-1', revision: 10 }
+      );
+      (
+        activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient as unknown as Mock
+      ).mockClear();
+      (
+        activityDetailsRepository._createActivityDetailWithClient as unknown as Mock
+      ).mockClear();
+
+      await exerciseService.updateGroupedWorkoutSession(
+        'user-1',
+        'actor-1',
+        'preset-entry-1',
+        {
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: {
+                mutation_id: 'put-abc',
+                base_revision: 8,
+                committed_revision: 999,
+              },
+            },
+            {
+              provider_name: 'SparkyFitness',
+              detail_type: 'wod_score',
+              detail_data: {
+                rounds_completed: 5,
+              },
+            },
+          ],
+        }
+      );
+
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenCalledTimes(2);
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenNthCalledWith(
+        1,
+        client,
+        expect.objectContaining({
+          provider_name: 'SparkyFitnessMobile',
+          detail_type: 'autosave_mutation_receipt_raw_data',
+          detail_data: {
+            mutation_id: 'put-abc',
+            base_revision: 8,
+            committed_revision: 10,
+          },
+        })
+      );
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenNthCalledWith(
+        2,
+        client,
+        expect.objectContaining({
+          provider_name: 'SparkyFitness',
+          detail_type: 'wod_score',
+          detail_data: {
+            rounds_completed: 5,
+          },
+        })
+      );
+    });
+
+    it('normalizes JSON-string autosave receipts before stamping committed_revision and preserves unrelated string payloads', async () => {
+      const rev10Session = {
+        ...existingSession,
+        revision: 10,
+      };
+      (getGroupedExerciseSessionByIdWithClient as unknown as Mock)
+        .mockReset()
+        .mockResolvedValueOnce({ ...existingSession, revision: 9 })
+        .mockResolvedValueOnce(rev10Session);
+      // @ts-expect-error TS(2339): mockResolvedValue on mocked fn
+      exercisePresetEntryRepository.updateExercisePresetEntryWithClient.mockResolvedValue(
+        { id: 'preset-entry-1', revision: 10 }
+      );
+      (
+        activityDetailsRepository._createActivityDetailWithClient as unknown as Mock
+      ).mockClear();
+
+      const unrelatedStringPayload = JSON.stringify({ rounds_completed: 7 });
+
+      await exerciseService.updateGroupedWorkoutSession(
+        'user-1',
+        'actor-1',
+        'preset-entry-1',
+        {
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: JSON.stringify({
+                mutation_id: 'put-str',
+                base_revision: 8,
+                committed_revision: 999,
+              }),
+            },
+            {
+              provider_name: 'SparkyFitness',
+              detail_type: 'wod_score',
+              detail_data: unrelatedStringPayload,
+            },
+          ],
+        }
+      );
+
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenCalledTimes(2);
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenNthCalledWith(
+        1,
+        client,
+        expect.objectContaining({
+          provider_name: 'SparkyFitnessMobile',
+          detail_type: 'autosave_mutation_receipt_raw_data',
+          detail_data: {
+            mutation_id: 'put-str',
+            base_revision: 8,
+            committed_revision: 10,
+          },
+        })
+      );
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenNthCalledWith(
+        2,
+        client,
+        expect.objectContaining({
+          provider_name: 'SparkyFitness',
+          detail_type: 'wod_score',
+          detail_data: unrelatedStringPayload,
+        })
+      );
+    });
+
+    it.each([
+      [
+        'double-encoded JSON string',
+        JSON.stringify(
+          JSON.stringify({
+            mutation_id: 'put-dbl',
+            base_revision: 8,
+            committed_revision: 999,
+          })
+        ),
+      ],
+      ['malformed JSON string', '{not-json'],
+      ['JSON array string', '[1,2,3]'],
+    ])(
+      'rejects %s autosave receipt detail_data with 400 before persistence',
+      async (_label, invalidDetailData) => {
+        (getGroupedExerciseSessionByIdWithClient as unknown as Mock)
+          .mockReset()
+          .mockResolvedValueOnce({ ...existingSession, revision: 9 });
+        // @ts-expect-error TS(2339): mockResolvedValue on mocked fn
+        exercisePresetEntryRepository.updateExercisePresetEntryWithClient.mockResolvedValue(
+          { id: 'preset-entry-1', revision: 10 }
+        );
+        (
+          activityDetailsRepository._createActivityDetailWithClient as unknown as Mock
+        ).mockClear();
+
+        await expect(
+          exerciseService.updateGroupedWorkoutSession(
+            'user-1',
+            'actor-1',
+            'preset-entry-1',
+            {
+              activity_details: [
+                {
+                  provider_name: 'SparkyFitnessMobile',
+                  detail_type: 'autosave_mutation_receipt_raw_data',
+                  detail_data: invalidDetailData,
+                },
+              ],
+            }
+          )
+        ).rejects.toMatchObject({
+          status: 400,
+        });
+
+        expect(
+          activityDetailsRepository._createActivityDetailWithClient
+        ).not.toHaveBeenCalled();
+        expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+      }
+    );
+
+    it('strips client-supplied committed_revision when updated preset entry has no revision', async () => {
+      (getGroupedExerciseSessionByIdWithClient as unknown as Mock)
+        .mockReset()
+        .mockResolvedValueOnce(existingSession)
+        .mockResolvedValueOnce(existingSession);
+      // @ts-expect-error TS(2339): mockResolvedValue on mocked fn
+      exercisePresetEntryRepository.updateExercisePresetEntryWithClient.mockResolvedValue(
+        { id: 'preset-entry-1' }
+      );
+      (
+        activityDetailsRepository._createActivityDetailWithClient as unknown as Mock
+      ).mockClear();
+
+      await exerciseService.updateGroupedWorkoutSession(
+        'user-1',
+        'actor-1',
+        'preset-entry-1',
+        {
+          activity_details: [
+            {
+              provider_name: 'SparkyFitnessMobile',
+              detail_type: 'autosave_mutation_receipt_raw_data',
+              detail_data: {
+                mutation_id: 'put-forged',
+                base_revision: 8,
+                committed_revision: 10,
+              },
+            },
+          ],
+        }
+      );
+
+      expect(
+        activityDetailsRepository._createActivityDetailWithClient
+      ).toHaveBeenCalledWith(
+        client,
+        expect.objectContaining({
+          provider_name: 'SparkyFitnessMobile',
+          detail_type: 'autosave_mutation_receipt_raw_data',
+          detail_data: {
+            mutation_id: 'put-forged',
+            base_revision: 8,
+          },
+        })
+      );
+    });
   });
 });
 
@@ -2269,9 +2528,53 @@ describe('_reconcileExerciseEntrySetsWithClient', () => {
     expect(update).toBeDefined();
     expect(update!.sql).toMatch(/rir = \$12/);
     expect(update!.params[11]).toBe(2);
-    // id and entry id follow the new column.
-    expect(update!.params[12]).toBe(1);
-    expect(update!.params[13]).toBe('entry-a');
+    // id and entry id follow the new columns.
+    expect(update!.params[13]).toBe(1);
+    expect(update!.params[14]).toBe('entry-a');
+  });
+
+  it('writes side on in-place updates and inserts, defaulting to both sides', async () => {
+    const client = makeClient([1, 2]);
+    await reconcile(client, 'entry-a', [
+      { id: 1, set_number: 1, reps: 10, side: 'left' },
+      { id: 2, set_number: 2, reps: 10 },
+      { set_number: 3, reps: 10, side: 'right' },
+    ]);
+
+    const updates = client.calls.filter(({ sql }) =>
+      /UPDATE exercise_entry_sets/.test(sql)
+    );
+    expect(updates).toHaveLength(2);
+    expect(updates[0].sql).toMatch(/side = CASE WHEN \$18::boolean THEN \$13/);
+    expect(updates[0].params[12]).toBe('left');
+    // $18: only a set that sends `side` writes it.
+    expect(updates[0].params[17]).toBe(true);
+    expect(updates[1].params[17]).toBe(false);
+
+    const insert = client.calls.find(({ sql }) =>
+      /INSERT INTO exercise_entry_sets/.test(sql)
+    );
+    expect(insert).toBeDefined();
+    expect(insert!.sql).toMatch(/rir, side, completed_at/);
+    expect(insert!.sql).toContain("'right'");
+  });
+
+  it('keeps the stored side when a client omits it, and clears it for null', async () => {
+    const client = makeClient([1, 2]);
+    await reconcile(client, 'entry-a', [
+      { id: 1, set_number: 1, reps: 10 },
+      { id: 2, set_number: 2, reps: 10, side: null },
+    ]);
+
+    const updates = client.calls.filter(({ sql }) =>
+      /UPDATE exercise_entry_sets/.test(sql)
+    );
+    expect(updates[0].sql).toMatch(
+      /side = CASE WHEN \$18::boolean THEN \$13 ELSE side END/
+    );
+    expect(updates[0].params[17]).toBe(false);
+    expect(updates[1].params[17]).toBe(true);
+    expect(updates[1].params[12]).toBeNull();
   });
 
   it('removes existing sets that are not referenced', async () => {
@@ -2574,12 +2877,12 @@ describe('_createExerciseEntryWithClient id threading', () => {
       /INSERT INTO exercise_entries/.test(sql)
     );
     expect(insert).toBeDefined();
-    expect(insert!.sql).toContain('$77');
+    expect(insert!.sql).toContain('$80');
     expect(insert!.sql).toContain('modality');
     expect(insert!.sql).toContain(', id)');
-    // $77 is the last param — the client uuid (after shoe_id).
-    expect(insert!.params).toHaveLength(77);
-    expect(insert!.params[76]).toBe('client-uuid-1');
+    // $80 is the last param — the client uuid (after shoe_id, bike_id, bodyweight_percentage).
+    expect(insert!.params).toHaveLength(80);
+    expect(insert!.params[79]).toBe('client-uuid-1');
   });
 
   it('omits the id column when no id is provided (defaults to gen_random_uuid)', async () => {
@@ -2596,9 +2899,9 @@ describe('_createExerciseEntryWithClient id threading', () => {
       /INSERT INTO exercise_entries/.test(sql)
     );
     expect(insert).toBeDefined();
-    expect(insert!.sql).not.toContain('$77');
-    expect(insert!.sql).not.toMatch(/shoe_id, id\)/);
-    expect(insert!.params).toHaveLength(76);
+    expect(insert!.sql).not.toContain('$80');
+    expect(insert!.sql).not.toMatch(/bodyweight_percentage, id\)/);
+    expect(insert!.params).toHaveLength(79);
   });
 });
 
@@ -2664,8 +2967,10 @@ describe('_createExerciseEntryWithClient default shoe', () => {
       'preset-entry-1'
     );
 
-    expect(insertOf(client).sql).toContain('health_activity_type, shoe_id)');
-    expect(insertOf(client).params[75]).toBe('shoe-1');
+    expect(insertOf(client).sql).toContain(
+      'health_activity_type, shoe_id, bike_id, bodyweight_percentage)'
+    );
+    expect(insertOf(client).params[76]).toBe('shoe-1');
     const shoeQuery = shoeQueryOf(client)!;
     // Only a pair the run could have been worn in: on or after its start.
     expect(shoeQuery.sql).toMatch(
@@ -2703,7 +3008,7 @@ describe('_createExerciseEntryWithClient default shoe', () => {
       'preset-entry-1'
     );
 
-    expect(insertOf(client).params[75]).toBe('shoe-1');
+    expect(insertOf(client).params[76]).toBe('shoe-1');
   });
 
   it('gives no shoe to an entry that is not a run', async () => {
@@ -2718,7 +3023,7 @@ describe('_createExerciseEntryWithClient default shoe', () => {
     );
 
     expect(shoeQueryOf(client)).toBeUndefined();
-    expect(insertOf(client).params[75]).toBeNull();
+    expect(insertOf(client).params[76]).toBeNull();
   });
 
   it('keeps the shoe the caller chose, including none', async () => {
@@ -2732,7 +3037,7 @@ describe('_createExerciseEntryWithClient default shoe', () => {
       'preset-entry-1'
     );
     expect(shoeQueryOf(chosen)).toBeUndefined();
-    expect(insertOf(chosen).params[75]).toBe('shoe-2');
+    expect(insertOf(chosen).params[76]).toBe('shoe-2');
 
     const none = makeClient('Running', 'shoe-1');
     await create(
@@ -2744,7 +3049,7 @@ describe('_createExerciseEntryWithClient default shoe', () => {
       'preset-entry-1'
     );
     expect(shoeQueryOf(none)).toBeUndefined();
-    expect(insertOf(none).params[75]).toBeNull();
+    expect(insertOf(none).params[76]).toBeNull();
   });
 
   it('leaves a run without a shoe when there is no eligible default pair', async () => {
@@ -2759,6 +3064,6 @@ describe('_createExerciseEntryWithClient default shoe', () => {
     );
 
     expect(shoeQueryOf(client)).toBeDefined();
-    expect(insertOf(client).params[75]).toBeNull();
+    expect(insertOf(client).params[76]).toBeNull();
   });
 });

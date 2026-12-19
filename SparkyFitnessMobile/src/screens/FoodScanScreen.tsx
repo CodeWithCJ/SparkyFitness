@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +23,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { isGtinBarcode, parseBarcode } from '@workspace/shared';
 import { CommonActions, useIsFocused } from '@react-navigation/native';
 import UIButton from '../components/ui/Button';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -52,6 +54,13 @@ import {
   isOnDeviceLabelScanAvailable,
   scanLabelOnDevice,
 } from '../services/onDeviceLabelScan';
+import {
+  ArFoodCameraView,
+  captureArFoodPhoto,
+  isArScaleSupported,
+  scaleMetadataToContext,
+  type ArScaleStatus,
+} from '../../modules/ar-food-camera';
 import {
   LABEL_MAX_DIMENSION,
   prepareLabelPhoto,
@@ -84,8 +93,12 @@ type CapturedLabelPhoto =
 
 const SCAN_SEGMENTS: ScanMode[] = ['barcode', 'label', 'photo'];
 const BARCODE_SCANNER_SETTINGS: BarcodeSettings = {
-  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e'],
+  // Code 128 / Code 39 carry store labels such as Amazon FNSKU codes.
+  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39'],
 };
+
+// A Code 128 / Code 39 read must repeat within this long to be used.
+const OTHER_READ_CONFIRM_MS = 1500;
 
 const GUIDE_WIDTH = 280;
 const GUIDE_HEIGHT = 160;
@@ -139,10 +152,19 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const [cameraFailed, setCameraFailed] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [labelCapturing, setLabelCapturing] = useState(false);
+  // ARKit table scale (#3131): iOS only, on by default when supported, with
+  // automatic fallback to the standard camera if the AR session fails.
+  const [arScaleSupported] = useState(() => isArScaleSupported());
+  const [arScaleEnabled, setArScaleEnabled] = useState(true);
+  const [arFailed, setArFailed] = useState(false);
+  const [arScaleStatus, setArScaleStatus] = useState<ArScaleStatus | null>(
+    null
+  );
   const barcodeRequestId = useRef(0);
   const barcodeAbortController = useRef<AbortController | null>(null);
   const lookupPending = useRef(false);
   const scanLock = useRef(false);
+  const lastOtherRead = useRef<{ value: string; at: number } | null>(null);
   const pickerLock = useRef(false);
   const labelRequestLock = useRef(false);
   const labelScanActive = useRef(true);
@@ -240,6 +262,13 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     setLookupError(null);
     restartCamera();
   };
+
+  // The modal's swipe-down dismiss would close the scanner mid-crop, since
+  // framing the label is a drag on the photo. Turn it off while reviewing.
+  const reviewingLabel = capturedPhoto !== null || labelProcessing;
+  useLayoutEffect(() => {
+    navigation.setOptions({ gestureEnabled: !reviewingLabel });
+  }, [navigation, reviewingLabel]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -444,19 +473,47 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       !data.trim()
     )
       return;
+    const parsed = parseBarcode(data);
+    // Noise from a longer label or a partial read is ignored without locking.
+    if (!parsed) return;
+    if (parsed.kind === 'other') {
+      // Code 39 has no mandatory checksum and partial reads happen: a label
+      // code is used only when the same value is read twice in a row.
+      const now = Date.now();
+      const last = lastOtherRead.current;
+      lastOtherRead.current = { value: parsed.value, at: now };
+      if (
+        !last ||
+        last.value !== parsed.value ||
+        now - last.at > OTHER_READ_CONFIRM_MS
+      )
+        return;
+    }
+    const scannedCode = parsed.kind === 'gtin' ? data.trim() : parsed.value;
     scanLock.current = true;
     setScanned(true);
     if (isCaptureBarcodeMode) {
       fireSuccessHaptic();
-      dispatchCapturedBarcode(data);
+      dispatchCapturedBarcode(scannedCode);
       return;
     }
-    await performBarcodeLookup(data, { shouldFireSuccessHaptic: true });
+    await performBarcodeLookup(scannedCode, { shouldFireSuccessHaptic: true });
   };
 
   const handleManualSubmit = async () => {
-    const barcode = manualBarcode.trim();
-    if (!barcode || lookupPending.current) return;
+    const typed = manualBarcode.trim();
+    if (!typed || lookupPending.current) return;
+    const parsed = parseBarcode(typed);
+    if (!parsed) {
+      Toast.show({
+        type: 'error',
+        text1: t('barcode.formatInvalid', {
+          defaultValue: 'Use 8 to 14 digits, or 4 to 48 letters and digits.',
+        }),
+      });
+      return;
+    }
+    const barcode = parsed.kind === 'gtin' ? typed : parsed.value;
     if (
       !isCaptureBarcodeMode &&
       (!appActiveRef.current ||
@@ -619,6 +676,13 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       if (!photo) throw new Error('Failed to prepare label photo');
       if (!labelScanActive.current || !navigation.isFocused()) return;
       const onDeviceResult = await scanLabelOnDevice(photo.base64);
+      // Cancel may have been pressed while the on-device scan ran: do not
+      // upload the photo for a server scan nobody is waiting for.
+      if (
+        !onDeviceResult &&
+        (!labelScanActive.current || !navigation.isFocused())
+      )
+        return;
       const result =
         onDeviceResult ??
         (await scanNutritionLabel(photo.base64, 'image/jpeg'));
@@ -666,11 +730,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         })
       );
     } catch {
-      if (
-        isCaptureLabelMode &&
-        (!labelScanActive.current || !navigation.isFocused())
-      )
-        return;
+      if (!labelScanActive.current || !navigation.isFocused()) return;
       Toast.show({
         type: 'error',
         text1: t('common.error', { defaultValue: 'Error' }),
@@ -708,6 +768,8 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     scanLock.current = false;
     setManualEntryVisible(false);
     setManualBarcode('');
+    setArFailed(false);
+    setArScaleStatus(null);
     if (key !== 'photo') {
       setPhotoGateVisible(false);
       introCheckedRef.current = false;
@@ -762,7 +824,91 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     mealTypeId,
   ]);
 
+  const cameraVisible =
+    !!permission?.granted &&
+    isFocused &&
+    appActive &&
+    !cameraFailed &&
+    !loading &&
+    !(scanMode === 'barcode' && (notFoundBarcode || lookupError)) &&
+    !manualEntryVisible &&
+    !capturedPhoto &&
+    !labelProcessing &&
+    !photoGateVisible;
+  const arScaleActive =
+    cameraVisible &&
+    scanMode === 'photo' &&
+    photoModeAvailable &&
+    arScaleSupported &&
+    arScaleEnabled &&
+    !arFailed;
+
+  const handleArScaleStatus = useCallback((status: ArScaleStatus) => {
+    if (!status.available) {
+      setArScaleStatus(null);
+      setArFailed(true);
+      return;
+    }
+    setArScaleStatus(status);
+  }, []);
+
+  const handleToggleArScale = () => {
+    if (!arScaleSupported) return;
+    if (arFailed) {
+      setArFailed(false);
+      setArScaleStatus(null);
+      return;
+    }
+    setArScaleEnabled((enabled) => !enabled);
+    setArScaleStatus(null);
+  };
+
+  const showCaptureError = () => {
+    Toast.show({
+      type: 'error',
+      text1: t('common.error', { defaultValue: 'Error' }),
+      text2: t('foodScan.errors.capturePhoto', {
+        defaultValue: 'Failed to capture photo.',
+      }),
+    });
+  };
+
   const handlePhotoCapture = async () => {
+    if (arScaleActive) {
+      if (pickerLock.current) return;
+      pickerLock.current = true;
+      try {
+        const captured = await captureArFoodPhoto();
+        if (!captured) {
+          // The AR session could not provide a frame: fall back to the
+          // standard camera so the user can still take the photo.
+          setArFailed(true);
+          setArScaleStatus(null);
+          showCaptureError();
+          return;
+        }
+        const prepared = await downscaleFoodPhoto({
+          uri: captured.imageUri,
+        }).catch(() => ({ uri: captured.imageUri }));
+        // Mark seen even if user retakes — the intro shouldn't reappear later.
+        await markFoodPhotoIntroSeen();
+        navigation.replace('FoodPhotoFlow', {
+          screen: 'Improve',
+          params: {
+            date,
+            photo: { uri: prepared.uri },
+            mealTypeId: mealTypeId ?? undefined,
+            scaleContext:
+              scaleMetadataToContext(captured.scaleMetadata) ?? undefined,
+          },
+        });
+      } catch {
+        showCaptureError();
+      } finally {
+        pickerLock.current = false;
+      }
+      return;
+    }
     if (!cameraRef.current) return;
     try {
       const photo = await cameraRef.current.takePictureAsync({
@@ -771,13 +917,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         shutterSound: soundsEnabled,
       });
       if (!photo?.uri) {
-        Toast.show({
-          type: 'error',
-          text1: t('common.error', { defaultValue: 'Error' }),
-          text2: t('foodScan.errors.capturePhoto', {
-            defaultValue: 'Failed to capture photo.',
-          }),
-        });
+        showCaptureError();
         return;
       }
       const prepared = await downscaleFoodPhoto(photo).catch(() => photo);
@@ -792,13 +932,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         },
       });
     } catch {
-      Toast.show({
-        type: 'error',
-        text1: t('common.error', { defaultValue: 'Error' }),
-        text2: t('foodScan.errors.capturePhoto', {
-          defaultValue: 'Failed to capture photo.',
-        }),
-      });
+      showCaptureError();
     }
   };
 
@@ -810,11 +944,12 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: 'images',
         quality: 0.7,
-        allowsMultipleSelection: false,
+        allowsMultipleSelection: true,
+        selectionLimit: 5,
       });
       if (result.canceled) return;
-      const asset = result.assets?.[0];
-      if (!asset?.uri) {
+      const assets = (result.assets ?? []).filter((a) => !!a?.uri);
+      if (assets.length === 0) {
         Toast.show({
           type: 'error',
           text1: t('common.error', { defaultValue: 'Error' }),
@@ -824,13 +959,25 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         });
         return;
       }
-      const prepared = await downscaleFoodPhoto(asset).catch(() => asset);
+      const preparedPhotos = await Promise.all(
+        assets.slice(0, 5).map(async (asset) => {
+          const prepared = await downscaleFoodPhoto(asset).catch(() => asset);
+          return {
+            uri: prepared.uri,
+            mimeType:
+              prepared.uri !== asset.uri
+                ? 'image/jpeg'
+                : (asset.mimeType ?? 'image/jpeg'),
+          };
+        })
+      );
       await markFoodPhotoIntroSeen();
       navigation.replace('FoodPhotoFlow', {
         screen: 'Improve',
         params: {
           date,
-          photo: { uri: prepared.uri },
+          photo: preparedPhotos[0],
+          photos: preparedPhotos,
           mealTypeId: mealTypeId ?? undefined,
         },
       });
@@ -892,49 +1039,48 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
 
   return (
     <View className="flex-1 flex-col justify-center">
-      {permission.granted &&
-      isFocused &&
-      appActive &&
-      !cameraFailed &&
-      !loading &&
-      !(scanMode === 'barcode' && (notFoundBarcode || lookupError)) &&
-      !manualEntryVisible &&
-      !capturedPhoto &&
-      !labelProcessing &&
-      !photoGateVisible ? (
-        <CameraView
-          key={`${scanMode}-${cameraSession}`}
-          ref={cameraRef}
-          facing="back"
-          onCameraReady={() => {
-            if (
-              appActiveRef.current &&
-              cameraSession === cameraSessionRef.current &&
-              navigation.isFocused()
-            )
-              setCameraReady(true);
-          }}
-          onMountError={() => {
-            if (
-              appActiveRef.current &&
-              cameraSession === cameraSessionRef.current &&
-              navigation.isFocused()
-            ) {
-              setCameraReady(false);
-              setCameraFailed(true);
+      {cameraVisible ? (
+        arScaleActive ? (
+          <ArFoodCameraView
+            key={`ar-photo-${cameraSession}`}
+            style={StyleSheet.absoluteFill}
+            onScaleStatus={handleArScaleStatus}
+          />
+        ) : (
+          <CameraView
+            key={`${scanMode}-${cameraSession}`}
+            ref={cameraRef}
+            facing="back"
+            onCameraReady={() => {
+              if (
+                appActiveRef.current &&
+                cameraSession === cameraSessionRef.current &&
+                navigation.isFocused()
+              )
+                setCameraReady(true);
+            }}
+            onMountError={() => {
+              if (
+                appActiveRef.current &&
+                cameraSession === cameraSessionRef.current &&
+                navigation.isFocused()
+              ) {
+                setCameraReady(false);
+                setCameraFailed(true);
+              }
+            }}
+            onBarcodeScanned={
+              scanMode === 'barcode' && !scanned
+                ? handleBarcodeScanned
+                : undefined
             }
-          }}
-          onBarcodeScanned={
-            scanMode === 'barcode' && !scanned
-              ? handleBarcodeScanned
-              : undefined
-          }
-          barcodeScannerSettings={
-            scanMode === 'barcode' ? BARCODE_SCANNER_SETTINGS : undefined
-          }
-          style={StyleSheet.absoluteFill}
-          enableTorch={flashlight}
-        />
+            barcodeScannerSettings={
+              scanMode === 'barcode' ? BARCODE_SCANNER_SETTINGS : undefined
+            }
+            style={StyleSheet.absoluteFill}
+            enableTorch={flashlight}
+          />
+        )
       ) : null}
 
       {!permission.granted &&
@@ -1064,7 +1210,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             </Text>
           </TouchableOpacity>
         ) : null}
-        {permission.granted ? (
+        {permission.granted && !arScaleActive ? (
           <TouchableOpacity
             onPress={() => setFlashlight(!flashlight)}
             accessibilityRole="button"
@@ -1088,6 +1234,51 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           </TouchableOpacity>
         ) : null}
       </View>
+
+      {scanMode === 'photo' &&
+      photoModeAvailable &&
+      arScaleSupported &&
+      !photoGateVisible &&
+      !capturedPhoto &&
+      !loading &&
+      !manualEntryVisible ? (
+        <View
+          pointerEvents="box-none"
+          className="absolute left-16 right-16 items-center"
+          style={{ top: Platform.OS === 'android' ? insets.top + 10 : 18 }}
+        >
+          <TouchableOpacity
+            onPress={handleToggleArScale}
+            accessibilityRole="button"
+            accessibilityLabel={t('foodScan.accessibility.toggleArScale', {
+              defaultValue: 'Toggle AR table scale',
+            })}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            className="bg-black/55 rounded-full px-3 py-1.5 flex-row items-center gap-1.5"
+          >
+            <View
+              className={`w-2 h-2 rounded-full ${
+                arScaleActive && arScaleStatus?.planeDetected
+                  ? 'bg-white'
+                  : 'bg-white/40'
+              }`}
+            />
+            <Text className="text-white text-xs font-semibold">
+              {!arScaleActive
+                ? t('foodScan.photo.arScaleOff', {
+                    defaultValue: 'AR scale off',
+                  })
+                : arScaleStatus?.planeDetected
+                  ? t('foodScan.photo.arScaleReady', {
+                      defaultValue: 'Table scale ready',
+                    })
+                  : t('foodScan.photo.arScaleDetecting', {
+                      defaultValue: 'Detecting table...',
+                    })}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {loading || labelProcessing ? (
         <View className="absolute inset-0 justify-center items-center bg-black/80">
@@ -1114,11 +1305,26 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             </>
           ) : null}
           {labelProcessing ? (
-            <Text className="text-white text-base mt-3">
-              {t('foodScan.label.analyzing', {
-                defaultValue: 'Analyzing label...',
-              })}
-            </Text>
+            <>
+              <Text className="text-white text-base mt-3">
+                {t('foodScan.label.analyzing', {
+                  defaultValue: 'Analyzing label...',
+                })}
+              </Text>
+              <UIButton
+                variant="outline"
+                className="mt-4 bg-surface rounded-lg"
+                onPress={() => {
+                  // Late results are dropped by the labelScanActive guards.
+                  if (!labelScanActive.current || !navigation.isFocused())
+                    return;
+                  labelScanActive.current = false;
+                  navigation.goBack();
+                }}
+              >
+                {t('common.cancel', { defaultValue: 'Cancel' })}
+              </UIButton>
+            </>
           ) : null}
         </View>
       ) : null}
@@ -1162,9 +1368,9 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
               }}
             >
               <Text className="text-white text-sm text-center px-6">
-                {t('foodScan.label.cropHelp', {
+                {t('foodScan.label.cropHelpDraw', {
                   defaultValue:
-                    'Drag the corners to frame the nutrition label.',
+                    'Drag across the nutrition label to frame it, then fine-tune the edges.',
                 })}
               </Text>
               <LabelPhotoCropper
@@ -1238,10 +1444,15 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             <Text className="text-text-secondary text-sm text-center">
               {lookupError
                 ? lookupError.message
-                : t('foodScan.lookup.nextSteps', {
-                    defaultValue:
-                      'Try scanning again, scan the nutrition label, or enter the food manually.',
-                  })}
+                : !isGtinBarcode(notFoundBarcode ?? '')
+                  ? t('foodScan.lookup.codeNotLinked', {
+                      defaultValue:
+                        "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it.",
+                    })
+                  : t('foodScan.lookup.nextSteps', {
+                      defaultValue:
+                        'Try scanning again, scan the nutrition label, or enter the food manually.',
+                    })}
             </Text>
             <Text
               className="text-text-primary text-base font-semibold"
@@ -1599,10 +1810,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
                 {t('foodScan.manual.title', { defaultValue: 'Enter Barcode' })}
               </Text>
               <FormInput
-                placeholder={t('foodScan.manual.placeholder', {
-                  defaultValue: 'Barcode number',
+                placeholder={t('foodScan.manual.placeholderCode', {
+                  defaultValue: 'Barcode or label code',
                 })}
-                keyboardType="number-pad"
+                autoCapitalize="characters"
+                autoCorrect={false}
                 autoFocus
                 value={manualBarcode}
                 onChangeText={setManualBarcode}

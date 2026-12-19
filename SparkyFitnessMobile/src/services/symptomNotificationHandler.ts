@@ -155,7 +155,9 @@ async function runNudgeAction(
   if (actionIdentifier === SYMPTOM_END_EPISODE_ACTION) {
     await endEpisodeFromNudge(nudge.episodeId, serverConfig);
   } else {
-    // Ask again in another 24 hours, counted from now.
+    // Ask again in another 24 hours, counted from now. While Symptoms is
+    // turned off in Settings → Features nothing is scheduled: the service
+    // keeps it for when Symptoms is back on.
     await scheduleOngoingEpisodeNudge(
       nudge.episodeId,
       nudge.symptomName,

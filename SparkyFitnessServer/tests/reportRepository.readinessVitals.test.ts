@@ -127,6 +127,31 @@ describe('getReadinessVitals', () => {
     expect(vitals.respiration).toBeNull();
   });
 
+  it("returns a new device's recent nights with no baseline nights, so readiness can say it is learning", async () => {
+    // A Garmin watch replaced an Apple Watch: Garmin has recent nights only.
+    answer({
+      rhr: [
+        { day: '2026-10-13', value: '55', source: 'garmin' },
+        { day: '2026-10-12', value: '51', source: 'garmin' },
+      ],
+      rhrBaseline: { baseline: null, spread: null, nights: '0' },
+    });
+    const vitals = await getReadinessVitals(
+      'u1',
+      '2026-10-13',
+      '2026-10-07',
+      '2026-08-08'
+    );
+    expect(vitals.restingHeartRate).toEqual({
+      current: 53,
+      lastNight: 55,
+      recentNights: 2,
+      baseline: 53,
+      spread: null,
+      nights: 0,
+    });
+  });
+
   it('skips the baseline when no recent night has a reading', async () => {
     answer({ sleep: [{ sleep_hours: '6' }] });
     const vitals = await getReadinessVitals(

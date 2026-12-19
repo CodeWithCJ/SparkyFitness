@@ -325,8 +325,9 @@ export interface WatchContextPayload {
    * the app (`medications`, `fasting`). Empty means none is off; missing means
    * an older phone build or choices not known yet, and the watch keeps its
    * last value. While `fasting` is off the push also carries `fastKnown: true`
-   * with no fast (a Wear OS watch with direct sync still reads the current
-   * fast itself in its live refresh; not gated yet).
+   * with no fast, and the watches show their Fasting complications as Off,
+   * refuse their own Start/End fast, and (Wear OS) leave the fast out of
+   * their direct live refresh.
    */
   offFeatures?: string[];
   /**
@@ -338,10 +339,10 @@ export interface WatchContextPayload {
   goalNutrients?: WatchGoalNutrientPayload[] | null;
   /**
    * Settings → Apple Watch: how the workout page takes a set's weight and
-   * reps, `keypad` or `crown`. Missing reads as the keypad; the watch carries
-   * the last value forward.
+   * reps, `keypad` or `crown` (Settings → Wear OS: `keypad` or `wheel`).
+   * Missing reads as the keypad; the watch carries the last value forward.
    */
-  setInputStyle?: 'keypad' | 'crown' | null;
+  setInputStyle?: 'keypad' | 'crown' | 'wheel' | null;
   /**
    * Workout settings → "At zero" for a timed hold: `log` ends the hold and
    * logs the set at the plan, `keep` lets it run on, which the watch ends at
@@ -547,6 +548,14 @@ export interface WatchPlannedSetPayload {
   restAfterSeconds?: number;
   /** `normal` | `warmup` | `drop` … drives the watch's "Warmup 1/2" label. */
   setType?: string | null;
+  /** `left` | `right` for a single-arm / single-leg set; absent = both sides. */
+  side?: 'left' | 'right' | null;
+  /**
+   * The set id of the other side of this set's pair, when this is the first
+   * side of one. The watch skips the rest only when that set is the one it
+   * moves on to, so a pair logged out of order keeps its rest.
+   */
+  sideSwitchSetId?: string | null;
 }
 
 /**
@@ -570,6 +579,8 @@ export interface WatchSetTargetPayload {
 export interface WatchPlannedExercisePayload {
   /** The exercise_entries id — what a heart-rate batch for this exercise names. */
   exerciseEntryId: string;
+  /** Library exercise id for unambiguous reconciliation of watch-added exercises. */
+  exerciseId?: string | null;
   name: string;
   /**
    * Index of the valid superset this exercise belongs to, shared with its
@@ -597,6 +608,12 @@ export interface WatchPlannedExercisePayload {
   imageCount?: number;
   /** Primary muscle ("Chest"), for the line under the name on the demo page. */
   muscle?: string;
+  /**
+   * True for a one-sided exercise (per-side reps), or one with a set already
+   * marked left or right. The watch shows the Side and Add Other Side options
+   * only then. Absent from an older phone build.
+   */
+  perSide?: boolean;
   sets: WatchPlannedSetPayload[];
 }
 
@@ -649,6 +666,16 @@ export interface WatchWorkoutStartPayload {
    * it when Finish is tapped on a workout whose exercises or sets changed.
    */
   fromPreset?: boolean;
+  /**
+   * When the phone interval workout is already paused at arm time, ISO 8601,
+   * so Wear OS starts the workout and sensors in the paused state.
+   */
+  pausedAt?: string;
+  /**
+   * This phone honors a client-minted `exerciseEntryId` carried on watch
+   * `addExercise` edits, allowing strict entry-UUID correlation on the watch.
+   */
+  watchAddEntryId?: boolean;
 }
 
 /** A set the wearer un-logged on the watch during an active workout. */
@@ -657,6 +684,16 @@ export interface WatchSetUncompletedPayload {
   clientId: string;
   sessionId: string;
   setId: string;
+  /** Active server config owner stamped by the watch for detached fallback validation. */
+  ownerId?: string;
+  /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
+  allowDetachedSync?: boolean;
+  /** True when replaying an uncertain direct watch undo whose server commit status was unknown. */
+  replay?: boolean;
+  /** Last watch-only server revision known before an uncertain direct set PUT. */
+  expectedRevision?: number;
+  /** Actual server revision targeted by the uncertain direct undo PUT attempt (may differ from watch-only cache after a foreign edit). */
+  putBaseRevision?: number;
 }
 
 /** One set logged on the watch during an active workout. */
@@ -691,11 +728,23 @@ export interface WatchSetCompletedPayload {
    */
   rpeOnly?: boolean | null;
   /**
+   * True when the wearer explicitly confirmed retrying a conflicted RPE-only
+   * update: if the target set is no longer completed on the server or phone,
+   * skip it instead of re-completing the set.
+   */
+  requireAlreadyCompleted?: boolean | null;
+  /**
    * True when the native bridge is replaying an unconfirmed completion bundled
    * inside Wear OS `workoutStop`. Replays recover completions the phone missed
    * without overwriting phone-side edits if the set is already complete.
    */
   replay?: boolean | null;
+  /**
+   * Actual server revision against which the watch attempted its direct PUT
+   * before an uncertain write or crash, distinct from watch-only
+   * `expectedRevision` so receipt lookup and conflict guards stay accurate.
+   */
+  putBaseRevision?: number | null;
   /**
    * When the wearer tapped the set on the watch, ISO 8601. The phone stamps
    * its own clock when this is absent (an older watch build, or a set logged
@@ -703,6 +752,12 @@ export interface WatchSetCompletedPayload {
    * back onto the previous one for as long as the transfer took.
    */
   completedAt?: string | null;
+  /** Active server config owner stamped by the watch for detached fallback validation. */
+  ownerId?: string;
+  /** Wear OS direct-started workout fallback: patch server session even when not open in phone store. */
+  allowDetachedSync?: boolean;
+  /** Last server revision known to the watch before an uncertain direct set PUT. */
+  expectedRevision?: number;
 }
 
 /** One heart-rate reading captured on the watch. */
@@ -750,6 +805,12 @@ export interface WatchHeartRateBatchPayload {
   exerciseEntryId: string;
   samples: WatchHeartRateSamplePayload[];
   /**
+   * Phone wall-clock timestamp (epoch ms) when the native queue first stored
+   * this batch, preserved across restarts so incomplete chunk-group deadlines
+   * do not reset before detached verification.
+   */
+  receivedAtMs?: number;
+  /**
    * Active energy burned SINCE THE LAST BATCH, in kcal — a delta, not a
    * running total, so the phone can sum per exercise and have the parts add
    * up to the workout's real total. Absent when HealthKit reported no energy
@@ -778,6 +839,21 @@ export interface WatchHeartRateBatchPayload {
    * config was active, in which case the batch was not queued either.
    */
   ownerId?: string;
+  /**
+   * True when the watch started the workout directly with the server (without
+   * arming a live session on the phone) and is handing off telemetry through
+   * the phone bridge on fallback. The phone still verifies session and
+   * exercise ownership via the server before attaching anything.
+   */
+  allowDetachedSync?: boolean;
+  /**
+   * Shared identifier for chunks split from a single detached watch telemetry
+   * batch (`chunkCount > 1`). The phone waits for every index `0..chunkCount-1`
+   * and sorts merged samples chronologically before attaching to the server.
+   */
+  chunkGroupId?: string;
+  chunkIndex?: number;
+  chunkCount?: number;
 }
 
 /** The wearer ended the workout on the watch. */
@@ -819,16 +895,37 @@ export interface WatchSetTimerStartedPayload {
 export interface WatchWorkoutEffortPayload {
   sessionId: string;
   rating: number;
+  ownerId?: string;
+  allowDetachedSync?: boolean;
+  exerciseEntryId?: string;
 }
 
 export interface WatchWorkoutStopPayload {
+  /** Stable operation id generated on the watch when present (e.g. confirmed conflict retries). */
+  clientId?: string | null;
   sessionId: string;
+  ownerId?: string;
+  allowDetachedSync?: boolean;
+  finishedAt?: string;
+  elapsedSeconds?: number;
+  /** Last server revision known to the watch before stopping. */
+  expectedRevision?: number;
+  /**
+   * True when the wearer explicitly confirmed retrying a conflicted finish:
+   * allows detached stop sync to stamp `finished_at` against the current
+   * server revision on its first attempt when the session is not open live.
+   */
+  conflictRetryConfirmed?: boolean | null;
 }
 
 export interface WatchWorkoutDiscardPayload {
   sessionId: string;
   /** Epoch ms of the arm that was discarded. Absent from an older watch. */
   armedAt?: number;
+  ownerId?: string;
+  allowDetachedSync?: boolean;
+  /** Last server revision known to the watch before discarding. */
+  expectedRevision?: number;
 }
 
 /**
@@ -842,18 +939,23 @@ export interface WatchWorkoutEditPayload {
     | 'addSet'
     | 'deleteSet'
     | 'setSetType'
+    | 'setSetSide'
+    | 'addOtherSide'
     | 'addExercise'
     | 'deleteExercise'
     | 'doExerciseNow'
     | 'setValues';
-  /** For `addSet`, `deleteExercise` and `doExerciseNow`. */
+  /**
+   * For `addSet`, `deleteExercise`, `doExerciseNow`, and optionally as the
+   * watch-minted client entry UUID on `addExercise`.
+   */
   exerciseEntryId?: string;
   /**
    * For `doExerciseNow`: the exercise the watch is on, which the picked one
    * goes in front of. Absent from an older watch: the phone's cursor is used.
    */
   anchorEntryId?: string;
-  /** For `deleteSet` and `setSetType`. */
+  /** For `deleteSet`, `setSetType`, `setSetSide` and `addOtherSide`. */
   setId?: string;
   /** For `addExercise`: the library exercise to add. */
   exerciseId?: string;
@@ -875,6 +977,8 @@ export interface WatchWorkoutEditPayload {
    * arm is dropped. Absent from an older watch.
    */
   armedAt?: number;
+  /** For `setSetSide`: `left`, `right` or `both`. */
+  side?: string;
 }
 
 /** The wearer's answer to the watch's "update this workout?" question, asked
@@ -1242,6 +1346,9 @@ export interface WatchServerSyncedPayload {
   clientId?: string;
   fastStartOutcome?: 'confirmed' | 'terminal' | 'superseded';
   fastId?: string;
+  sessionId?: string;
+  /** Native durable notice key acknowledged once cache invalidation runs. */
+  noticeKey?: string;
 }
 
 export type WatchConnectivityEvents = {
@@ -1302,7 +1409,7 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     state: WatchRecordingStatePayload,
     durable: boolean
   ): Promise<void>;
-  startWorkout(plan: WatchWorkoutStartPayload): Promise<void>;
+  startWorkout(plan: WatchWorkoutStartPayload): Promise<boolean | void>;
   /**
    * Transfers one exercise demo picture (a local JPEG, already scaled down) to
    * the watch as a live message with durable queued fallback. `index` 0 is the
@@ -1354,7 +1461,7 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     sessionId: string,
     stoppedAt: string,
     discarded: boolean
-  ): Promise<void>;
+  ): Promise<boolean | void>;
   /**
    * Absolute pause snapshot for the live session. `revision` only increases.
    * `excludedPauseMs` is time already resumed, so a late pause cannot undo it.
@@ -1408,6 +1515,9 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
     /** Epoch-ms deadline and length of a running rest; only when resting. */
     restEndsAt?: number;
     restDurationSeconds?: number;
+    /** Set and exercise entry that triggered the running rest, for accurate watch rest attribution. */
+    restSetId?: string;
+    restExerciseEntryId?: string;
   }): Promise<void>;
   /**
    * Heart-rate batches received before JavaScript was listening. Kept until
@@ -1416,6 +1526,16 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
    */
   pendingHeartRateBatches(): Promise<WatchHeartRateBatchPayload[]>;
   ackHeartRateBatches(clientIds: string[]): Promise<void>;
+  /** Pending Wear OS direct-sync notices awaiting cache invalidation. */
+  pendingDirectSyncNotices?(): Promise<WatchServerSyncedPayload[]>;
+  /** Acknowledges a persisted direct-sync notice once caches are invalidated. */
+  ackDirectSyncNotice?(noticeKey: string): Promise<void>;
+  /** Acknowledges a detached workout event once persisted or applied in JS. */
+  ackDetachedWorkoutEvent?(
+    type: string,
+    ownerId: string,
+    dedupeId: string
+  ): Promise<void>;
   /**
    * Wrist-only runs received before JavaScript was listening. Kept until
    * `ackWatchRuns` says the phone has stored them.

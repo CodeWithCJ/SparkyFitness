@@ -41,6 +41,11 @@ const logDoseSchema = z
       .string()
       .optional()
       .describe('ISO timestamp when the dose was taken'),
+    schedule_id: uuidSchema
+      .optional()
+      .describe(
+        "UUID of the dose slot this log is for (from get_medication or list_schedules). Without it the dose counts for the medication's slot nearest taken_at"
+      ),
     entry_date: optionalDateSchema,
     dose_amount_snapshot: z
       .number()
@@ -465,7 +470,9 @@ export const manageMedicationsInput = z.object({
     .describe('Whether the medication is active'),
   schedule_id: uuidSchema
     .optional()
-    .describe('UUID of the schedule (for delete_schedule)'),
+    .describe(
+      'UUID of the schedule (for delete_schedule, or the dose slot a log is for)'
+    ),
   schedule_type_id: z
     .string()
     .optional()

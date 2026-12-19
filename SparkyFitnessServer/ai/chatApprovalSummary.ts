@@ -1,7 +1,8 @@
 import { findFoodByExactName } from './tools/foodNameResolution.js';
-import { splitIdList } from './tools/schemas/food.js';
+import { splitIdList } from './tools/schemas/common.js';
 import foodRepository from '../models/foodRepository.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
+import exerciseDb from '../models/exercise.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
 import { getWorkoutPlanTemplateById } from '../models/workoutPlanTemplateRepository.js';
 import { getMealPlanTemplatesByUserId } from '../models/mealPlanTemplateRepository.js';
@@ -88,6 +89,52 @@ function describe(record: Row): string {
     .join(', ');
 }
 
+// "Delete <removed>, merged into <kept>" for merge_foods and
+// merge_exercises, naming at most two of the removed rows. Each side is
+// shortened on its own so the summary's 80-character cut never drops the
+// kept one.
+async function mergePhrase(
+  keepId: string,
+  removeList: unknown,
+  read: (id: string) => Promise<Row | undefined>,
+  [one, many]: [string, string],
+  keptFallback: string
+): Promise<string> {
+  const keepKey = keepId.toLowerCase();
+  const listed = splitIdList(removeList);
+  const removeIds = [
+    ...new Set(
+      (Array.isArray(listed) ? listed : [])
+        .map((value) => text(value).toLowerCase())
+        .filter((value) => value && value !== keepKey)
+    ),
+  ];
+  const keep = await read(keepKey);
+  const names = (
+    await Promise.all(
+      removeIds
+        .slice(0, 2)
+        .map(async (removeId) => describe((await read(removeId)) ?? {}))
+    )
+  ).filter(Boolean);
+  const rest = removeIds.length - names.length;
+  if (rest > 0) {
+    names.push(
+      `${rest} ${names.length > 0 ? 'other ' : ''}${rest === 1 ? one : many}`
+    );
+  }
+  const clip = (value: string, max: number) => {
+    const flat = value.replace(/\s+/g, ' ').trim();
+    return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+  };
+  const kept = clip((keep && describe(keep)) || keptFallback, 30);
+  const removed = clip(
+    names.join(', ') || 'the duplicates',
+    80 - 'Delete , merged into '.length - kept.length
+  );
+  return `Delete ${removed}, merged into ${kept}`;
+}
+
 // Only database-owned names become an approval summary. A failed read must never
 // turn model-provided arguments into a claim about what will be deleted.
 export async function getChatApprovalSummary(
@@ -169,45 +216,14 @@ async function summarize(
             : undefined;
           phrase = `Rewrite all diary entries of ${(food && describe(food)) || 'this food'}`;
         } else if (action === 'merge_foods' && id('keep_food_id')) {
-          const keepId = id('keep_food_id').toLowerCase();
-          const listed = splitIdList(args.remove_food_ids);
-          const removeIds = [
-            ...new Set(
-              (Array.isArray(listed) ? listed : [])
-                .map((value) => text(value).toLowerCase())
-                .filter((value) => value && value !== keepId)
-            ),
-          ];
-          const keep = row(await foodRepository.getFoodById(keepId, userId));
-          const names = (
-            await Promise.all(
-              removeIds
-                .slice(0, 2)
-                .map(async (foodId) =>
-                  describe(
-                    row(await foodRepository.getFoodById(foodId, userId)) ?? {}
-                  )
-                )
-            )
-          ).filter(Boolean);
-          const rest = removeIds.length - names.length;
-          if (rest > 0) {
-            names.push(
-              `${rest} ${names.length > 0 ? 'other ' : ''}food${rest === 1 ? '' : 's'}`
-            );
-          }
-          // Shorten each side on its own so the summary's 80-character cut
-          // never drops the kept food.
-          const clip = (value: string, max: number) => {
-            const flat = value.replace(/\s+/g, ' ').trim();
-            return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-          };
-          const kept = clip((keep && describe(keep)) || 'the kept food', 30);
-          const removed = clip(
-            names.join(', ') || 'the duplicates',
-            80 - 'Delete , merged into '.length - kept.length
+          phrase = await mergePhrase(
+            id('keep_food_id'),
+            args.remove_food_ids,
+            async (foodId) =>
+              row(await foodRepository.getFoodById(foodId, userId)),
+            ['food', 'foods'],
+            'the kept food'
           );
-          phrase = `Delete ${removed}, merged into ${kept}`;
         } else if (['delete_food', 'set_food_notes'].includes(action)) {
           target = row(
             id('food_id')
@@ -248,6 +264,17 @@ async function summarize(
         }
         break;
       case 'sparky_manage_exercise':
+        if (action === 'merge_exercises' && id('keep_exercise_id')) {
+          phrase = await mergePhrase(
+            id('keep_exercise_id'),
+            args.remove_exercise_ids,
+            async (exerciseId) =>
+              row(await exerciseDb.getExerciseById(exerciseId, userId)),
+            ['exercise', 'exercises'],
+            'the kept exercise'
+          );
+          break;
+        }
         target = row(
           action === 'delete_exercise_entry' && id('entry_id')
             ? await getExerciseEntryById(id('entry_id'), userId)

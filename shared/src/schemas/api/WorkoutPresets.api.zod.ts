@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { exerciseModalitySchema } from './Exercises.api.zod.ts';
+import {
+  exerciseLoadConventionSchema,
+  exerciseModalitySchema,
+} from './Exercises.api.zod.ts';
 import { presetExerciseMachineSchema } from './GymMachines.api.zod.ts';
 import {
   AMRAP_BONUS_MULTIPLIER_MAX,
@@ -8,6 +11,10 @@ import {
   DELOAD_PERCENT_MIN,
   FAILURES_ALLOWED_MAX,
 } from '../../types/progression.ts';
+import {
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_PRESET_MAX_TOTAL_SETS,
+} from '../../constants/exercise.ts';
 
 // --- Response contracts ---
 //
@@ -41,6 +48,7 @@ export const workoutPresetExerciseResponseSchema = z.object({
   exercise_name: z.string(),
   category: z.string().nullable(),
   modality: exerciseModalitySchema.optional(),
+  load_convention: exerciseLoadConventionSchema.optional(),
   superset_group: z.number().int().nullable(),
   // Progression & Equipment Fields
   progression_mode: z
@@ -205,26 +213,56 @@ export const workoutPresetExerciseRequestSchema = z
     }
   });
 
-export const workoutPresetCreateRequestSchema = z.object({
-  // Ownership comes from the authenticated request (req.userId), never the
-  // body; strip mode drops the user_id older clients still send.
-  name: z.string().min(1),
-  description: z.string().nullable().optional(),
-  is_public: z.boolean().optional(),
-  workout_format: workoutFormatSchema.optional().default('standard'),
-  time_cap_seconds: z.number().int().positive().nullable().optional(),
-  exercises: z.array(workoutPresetExerciseRequestSchema).default([]),
-});
+function refinePresetTotalSets(
+  value: {
+    exercises?: { sets?: unknown[] }[];
+  },
+  ctx: z.RefinementCtx
+): void {
+  const totalSets = (value.exercises ?? []).reduce(
+    (total, exercise) =>
+      total + (Array.isArray(exercise.sets) ? exercise.sets.length : 0),
+    0
+  );
+  if (totalSets > WORKOUT_PRESET_MAX_TOTAL_SETS) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['exercises'],
+      message: `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`,
+    });
+  }
+}
+
+export const workoutPresetCreateRequestSchema = z
+  .object({
+    // Ownership comes from the authenticated request (req.userId), never the
+    // body; strip mode drops the user_id older clients still send.
+    name: z.string().min(1),
+    description: z.string().nullable().optional(),
+    is_public: z.boolean().optional(),
+    workout_format: workoutFormatSchema.optional().default('standard'),
+    time_cap_seconds: z.number().int().positive().nullable().optional(),
+    exercises: z
+      .array(workoutPresetExerciseRequestSchema)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .default([]),
+  })
+  .superRefine(refinePresetTotalSets);
 
 /** Update is a diff: name/description/exercises may each be omitted. */
-export const workoutPresetUpdateRequestSchema = z.object({
-  name: z.string().min(1).optional(),
-  description: z.string().nullable().optional(),
-  is_public: z.boolean().optional(),
-  workout_format: workoutFormatSchema.optional(),
-  time_cap_seconds: z.number().int().positive().nullable().optional(),
-  exercises: z.array(workoutPresetExerciseRequestSchema).optional(),
-});
+export const workoutPresetUpdateRequestSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    description: z.string().nullable().optional(),
+    is_public: z.boolean().optional(),
+    workout_format: workoutFormatSchema.optional(),
+    time_cap_seconds: z.number().int().positive().nullable().optional(),
+    exercises: z
+      .array(workoutPresetExerciseRequestSchema)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .optional(),
+  })
+  .superRefine(refinePresetTotalSets);
 
 // --- Types ---
 

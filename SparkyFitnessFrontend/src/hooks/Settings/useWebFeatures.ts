@@ -16,24 +16,25 @@ const NO_HIDDEN_CATEGORIES: ReadonlySet<string> = new Set();
  * Which optional features (#3487) show on this website, from the shared
  * registry. Every entry point to one (tab, + menu item, link) asks this
  * instead of reading where the switch is stored: the website's own
- * `feature_choices` (medications, lab results, oral care, fasting,
- * mindfulness, AI
- * coaches), or for cycle its account-wide switch in `cycle_settings.enabled`.
+ * `feature_choices` (medications, lab results, immunizations, blood pressure,
+ * oral care, symptoms, fasting, mindfulness, AI coaches), or for cycle its
+ * account-wide switch in `cycle_settings.enabled`.
  *
  * While a value is loading or could not be read, or the server is older than
  * Features, `isEnabled` gives the feature's default (cycle off, as before
  * Features; AI coaches off; the others on), so a network error or an old
  * server never hides something that was showing. `isExplicitlyOff` is only
  * for a feature the person turned off: data shown outside the feature's own
- * pages (the reproductive Health categories, cycle hub symptoms) hides only
- * then, so nothing disappears for someone who never chose, or while the
- * answer loads.
+ * pages (the reproductive Health categories, cycle hub symptoms, the symptoms
+ * shown on Medications) hides only then, so nothing disappears for someone
+ * who never chose, or while the answer loads.
  *
  * The switches are the owner's own website. `isShown` is for a feature's
  * entry points outside its own tab (a report pill, a chart layer, a picker):
  * they follow `isEnabled` for the owner, and someone acting for the owner
- * sees them as their permissions allow. For the same reason nothing is in
- * `hiddenCustomCategories` while acting on behalf.
+ * sees them as their permissions allow. For the same reason nothing is
+ * explicitly off, and nothing is in `hiddenCustomCategories`, while acting on
+ * behalf.
  *
  * Nothing is read while nobody is signed in: the chat button, which asks
  * whether coaches are on, is mounted on the sign-in pages too, and there the
@@ -62,8 +63,9 @@ export function useWebFeatures() {
     [isActingOnBehalf, isEnabled]
   );
   const isExplicitlyOff = useCallback(
-    (key: FeatureKey) => isFeatureExplicitlyOff(key, 'web', sources),
-    [sources]
+    (key: FeatureKey) =>
+      !isActingOnBehalf && isFeatureExplicitlyOff(key, 'web', sources),
+    [isActingOnBehalf, sources]
   );
   // Custom categories that belong to a feature turned off on purpose. Lists
   // of measurements leave them out (`withoutHiddenCategories` from shared);

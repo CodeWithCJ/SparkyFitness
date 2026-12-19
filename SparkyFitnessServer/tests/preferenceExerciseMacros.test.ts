@@ -33,4 +33,35 @@ describe('exercise macro preference', () => {
       expect(preferenceRepository.upsertUserPreferences).not.toHaveBeenCalled();
     }
   );
+
+  it.each([
+    { exercise_macro_split_mode: 'custm' },
+    { exercise_macro_split: [30, 30, 30] },
+    { exercise_macro_split: [50, 50] },
+  ])('rejects the split payload %j', async (value) => {
+    const payload = value as never;
+    await expect(
+      preferenceService.updateUserPreferences('user-1', 'user-1', payload)
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      preferenceService.upsertUserPreferences('user-1', payload)
+    ).rejects.toMatchObject({ status: 400 });
+    expect(preferenceRepository.updateUserPreferences).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { breastfeeding_mode: 'yes' },
+    { breastfeeding_kcal_override: 1501 },
+    { breastfeeding_baby_birth_date: '2999-01-01', timezone: 'UTC' },
+    { breastfeeding_baby_birth_date: '2001-01-01', timezone: 'UTC' },
+  ])('rejects the breastfeeding payload %j', async (value) => {
+    await expect(
+      preferenceService.updateUserPreferences(
+        'user-1',
+        'user-1',
+        value as never
+      )
+    ).rejects.toMatchObject({ status: 400 });
+    expect(preferenceRepository.updateUserPreferences).not.toHaveBeenCalled();
+  });
 });

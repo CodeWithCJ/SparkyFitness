@@ -214,6 +214,16 @@ class WorkoutDomainTest {
     ) = RestStepFacts(entry, run, set, drop, own, before)
 
     @Test
+    fun restRuleSkipsTheRestOnlyWhenTheNextSetIsTheOtherSide() {
+        val left = RestStepFacts("a", null, 1, false, 90, 90, "a-1", "a-2")
+        val right = RestStepFacts("a", null, 2, false, 90, 0, "a-2", null)
+        val nextLeft = RestStepFacts("a", null, 3, false, 90, 90, "a-3", "a-4")
+        assertEquals(0, RestRule.restAfter(left, right))
+        // The partner was already logged: the next set is the following round.
+        assertEquals(90, RestRule.restAfter(left, nextLeft))
+    }
+
+    @Test
     fun `rest rule covers plain sets, exercise transitions, warmups, supersets, drops, fallback, and nextIndex`() {
         assertEquals(90, RestRule.restAfter(facts("a", 1, 90, 90), facts("a", 2, 120, 90)))
         assertEquals(90, RestRule.restAfter(facts("dips", 3, 90, 90), facts("raise", 1, 60, 60)))
@@ -732,5 +742,128 @@ class WorkoutDomainTest {
         )
         // At y = 20 on D = 200 (R = 100): chord inset = 100 - sqrt(3600) = 40; +20 center offset +4 margin = 64.
         assertEquals(44f, wideExtra, 1e-3f)
+    }
+
+    // ---- Bezel and crown input ----
+
+    @Test
+    fun `set value wheels keep the Apple Watch crown's steps and limits`() {
+        val kg = setValueWheel("weight", lbs = false, bodyweight = false)
+        assertEquals(WheelRange(0.0, 700.0, 0.5), kg)
+        assertEquals(1401, kg.count)
+        assertEquals(3001, setValueWheel("weight", lbs = true, bodyweight = false).count)
+        val assisted = setValueWheel("weight", lbs = false, bodyweight = true)
+        assertEquals(-700.0, assisted.valueAt(0), 1e-9)
+        assertEquals(2801, assisted.count)
+        assertEquals(WheelRange(0.0, 200.0, 1.0), setValueWheel("reps", lbs = true, bodyweight = true))
+        assertEquals(1001, setValueWheel("distance", lbs = false, bodyweight = false).count)
+    }
+
+    @Test
+    fun `the keypad keeps a typed zero only for a carry distance or a bodyweight weight`() {
+        assertTrue(setValueAllowsZero("distance", bodyweight = false))
+        assertTrue(setValueAllowsZero("weight", bodyweight = true))
+        assertFalse(setValueAllowsZero("weight", bodyweight = false))
+        assertFalse(setValueAllowsZero("reps", bodyweight = true))
+    }
+
+    @Test
+    fun `wheel options land on whole steps without float dust`() {
+        val treadmill = WheelRange(0.05, 100.0, 0.05)
+        assertEquals(2000, treadmill.count)
+        assertEquals(0.15, treadmill.valueAt(2), 0.0)
+        assertEquals(100.0, treadmill.valueAt(treadmill.count - 1), 0.0)
+        val bodyFat = WheelRange(2.0, 65.0, 0.1)
+        assertEquals(631, bodyFat.count)
+        assertEquals(20.7, bodyFat.valueAt(187), 0.0)
+    }
+
+    @Test
+    fun `a value opens on its nearest option, clamped into the range`() {
+        val kg = setValueWheel("weight", lbs = false, bodyweight = false)
+        // 47.63 kg (105 lb typed on the phone) opens on 47.5.
+        assertEquals(47.5, kg.valueAt(kg.indexOf(47.63)), 1e-9)
+        assertEquals(0, kg.indexOf(-3.0))
+        assertEquals(kg.count - 1, kg.indexOf(750.0))
+        val assisted = setValueWheel("weight", lbs = false, bodyweight = true)
+        assertEquals(-1.0, assisted.valueAt(assisted.indexOf(-1.0)), 1e-9)
+        val reps = setValueWheel("reps", lbs = false, bodyweight = false)
+        assertEquals(8.0, reps.valueAt(reps.indexOf(8.0)), 0.0)
+    }
+
+    @Test
+    fun `a wheel never turned keeps a value between steps`() {
+        val pick = WheelPick(setValueWheel("weight", lbs = false, bodyweight = false), 47.63)
+        pick.onSelected(pick.initialIndex)
+        assertEquals(47.63, pick.value(pick.initialIndex), 0.0)
+    }
+
+    @Test
+    fun `a wheel turned away and back gives the option shown`() {
+        val pick = WheelPick(setValueWheel("weight", lbs = false, bodyweight = false), 47.63)
+        pick.onSelected(pick.initialIndex + 1) // 48.0
+        assertEquals(48.0, pick.value(pick.initialIndex + 1), 0.0)
+        pick.onSelected(pick.initialIndex) // back to 47.5
+        assertEquals(47.5, pick.value(pick.initialIndex), 0.0)
+    }
+
+    @Test
+    fun `set values open on the keypad unless the wheel is chosen`() {
+        fun keypadFirst(style: String?) = ContextPayloadMapper.parseContext(
+            JSONObject().apply { if (style != null) put("setInputStyle", style) },
+            WatchContext.empty
+        ).effectiveSetInputIsKeypad
+        assertTrue(keypadFirst(null))
+        assertTrue(keypadFirst("keypad"))
+        // What a phone app from before the Wear OS choice always sends.
+        assertTrue(keypadFirst("crown"))
+        assertFalse(keypadFirst("wheel"))
+    }
+
+    @Test
+    fun `only a bodyweight set's weight goes below zero`() {
+        // An assisted −10 kg nudged up one bezel step stays assisted.
+        assertEquals(-8.75, clampSetWeight(-10.0 + 1.25, bodyweight = true), 0.0)
+        assertEquals(0.0, clampSetWeight(-1.25, bodyweight = false), 0.0)
+        assertEquals(47.63, clampSetWeight(47.6299, bodyweight = false), 0.0)
+    }
+
+    @Test
+    fun `a bezel click is one step whatever its size`() {
+        val bezel = RotaryStepAccumulator(lowRes = true)
+        assertEquals(1, bezel.steps(96f, 24f))
+        assertEquals(1, bezel.steps(3f, 24f))
+        assertEquals(-1, bezel.steps(-180f, 24f))
+        assertEquals(0, bezel.steps(0f, 24f))
+    }
+
+    @Test
+    fun `a crown adds up small turns and starts afresh when turned back`() {
+        val crown = RotaryStepAccumulator(lowRes = false)
+        assertEquals(0, crown.steps(10f, 24f))
+        assertEquals(0, crown.steps(10f, 24f))
+        assertEquals(1, crown.steps(10f, 24f)) // 30 px: one step, 6 px left over
+        assertEquals(2, crown.steps(50f, 24f)) // 56 px: two steps, 8 px left over
+        // The 8 px left over clockwise is dropped, so the first step back needs a full 24 px.
+        assertEquals(0, crown.steps(-20f, 24f))
+        assertEquals(-1, crown.steps(-4f, 24f))
+        crown.steps(12f, 24f)
+        crown.reset()
+        assertEquals(0, crown.steps(12f, 24f))
+    }
+
+    @Test
+    fun `turning up at the top of a list leaves it only after a pause`() {
+        val edge = RotaryTopEdge(pauseMs = 300L)
+        // The first turn up at the top leaves.
+        assertTrue(edge.leavesTop(eventMs = 1_000L, deltaPx = -20f, atTop = true))
+        // A spin still going reaches the top and stops there.
+        assertFalse(edge.leavesTop(eventMs = 2_000L, deltaPx = -20f, atTop = false))
+        assertFalse(edge.leavesTop(eventMs = 2_100L, deltaPx = -20f, atTop = true))
+        assertFalse(edge.leavesTop(eventMs = 2_200L, deltaPx = -20f, atTop = true))
+        // A new turn after a pause leaves.
+        assertTrue(edge.leavesTop(eventMs = 2_600L, deltaPx = -20f, atTop = true))
+        // Turning down never leaves.
+        assertFalse(edge.leavesTop(eventMs = 5_000L, deltaPx = 20f, atTop = true))
     }
 }

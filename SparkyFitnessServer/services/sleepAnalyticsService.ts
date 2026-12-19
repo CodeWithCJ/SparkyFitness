@@ -51,6 +51,8 @@ async function getSleepAnalytics(
             rem: 0,
             light: 0,
             awake: 0,
+            // Asleep without a stage (#4126) and any stage this report does
+            // not name.
             unspecified: 0,
           },
           awakePeriods: 0,
@@ -71,8 +73,8 @@ async function getSleepAnalytics(
         let inAwakePeriod = false;
         for (const stage of entry.stage_events) {
           const duration = stage.duration_in_seconds || 0;
-          // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
-          if (dailyAnalytics[entryDate].stageDurations[stage.stage_type]) {
+          // A stage this report names, even one whose total is still 0.
+          if (['deep', 'rem', 'light', 'awake'].includes(stage.stage_type)) {
             // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
             dailyAnalytics[entryDate].stageDurations[stage.stage_type] +=
               duration;
