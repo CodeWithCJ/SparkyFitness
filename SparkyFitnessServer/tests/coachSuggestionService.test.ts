@@ -178,7 +178,7 @@ describe('buildSuggestion', () => {
       days_logged: 25,
       observed_lbs_per_week: -1.15,
       expected_lbs_per_week: -1.65,
-      followed_target_percent: 111,
+      average_intake_percent_of_target: 111,
     });
 
     mocks.getUserPreferences.mockResolvedValue({
