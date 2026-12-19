@@ -4974,8 +4974,33 @@ CREATE TABLE public.onboarding_data (
     meals_per_day integer,
     activity_level character varying(20),
     add_burned_calories boolean,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    target_weight_date date,
+    target_weight_set_on date,
+    target_body_fat_percentage numeric(4,1),
+    CONSTRAINT onboarding_data_target_body_fat_percentage_range CHECK (((target_body_fat_percentage IS NULL) OR ((target_body_fat_percentage >= (3)::numeric) AND (target_body_fat_percentage <= (60)::numeric))))
 );
+
+
+--
+-- Name: COLUMN onboarding_data.target_weight_date; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.onboarding_data.target_weight_date IS 'Calendar day the person wants to reach target_weight. Advisory only: it suggests a weekly pace and never changes calorie goals by itself.';
+
+
+--
+-- Name: COLUMN onboarding_data.target_weight_set_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.onboarding_data.target_weight_set_on IS 'Calendar day (profile timezone) the goal weight or its date last changed; the start of the planned path.';
+
+
+--
+-- Name: COLUMN onboarding_data.target_body_fat_percentage; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.onboarding_data.target_body_fat_percentage IS 'Target body fat percentage (3 to 60), or NULL for no goal. Set beside target_weight on the Goals page; drives the Body Fat % chart goal line and projected goal date.';
 
 
 --
