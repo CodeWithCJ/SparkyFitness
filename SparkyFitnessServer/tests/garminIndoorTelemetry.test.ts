@@ -102,8 +102,8 @@ describe('Garmin indoor telemetry', () => {
   it('measures nothing on an indoor track without device distance', () => {
     expect(
       effortSamplesFromGpsTrack([
-        { t: '2026-12-09T10:00:00Z', alt: 12 },
-        { t: '2026-12-09T10:05:00Z', alt: 12 },
+        { t: '2026-12-09T10:00:00Z' },
+        { t: '2026-12-09T10:05:00Z' },
       ])
     ).toEqual([]);
   });

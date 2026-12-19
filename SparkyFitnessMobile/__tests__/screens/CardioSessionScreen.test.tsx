@@ -358,6 +358,7 @@ describe('CardioSessionScreen', () => {
     expect(screen.getByText('Best 4:10 /km')).toBeTruthy();
     expect(screen.getByText(/No GPS route stored/)).toBeTruthy();
     expect(screen.queryByTestId('export-gpx')).toBeNull();
+  });
 
   it('shows the fastest kilometre of a run and marks it as the best ever', () => {
     // 4 m/s for 20 minutes, a fix every 10 s: 4800 m.
