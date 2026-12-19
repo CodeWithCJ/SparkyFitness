@@ -221,7 +221,7 @@ describe('Shoe Routes (v2)', () => {
     expect(mockListGear).not.toHaveBeenCalled();
   });
 
-  it('does not count another account's Garmin provider as the caller's link', async () => {
+  it('does not count a Garmin provider owned by another account', async () => {
     mockGetProvider.mockResolvedValue([
       { id: 'p2', provider_name: 'garmin', user_id: 'someone-else' },
     ]);

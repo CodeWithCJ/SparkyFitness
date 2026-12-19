@@ -353,7 +353,12 @@ async function getDecryptedGarminTokens(userId: string): Promise<string> {
       userId,
       'garmin'
     );
+  // The by-name lookup can also return a public provider another account owns:
+  // its tokens are never used for this user.
   if (!provider || !provider.garth_dump) {
+    throw new Error('Garmin tokens not found for this user.');
+  }
+  if (provider.user_id && provider.user_id !== userId) {
     throw new Error('Garmin tokens not found for this user.');
   }
   return provider.garth_dump;
