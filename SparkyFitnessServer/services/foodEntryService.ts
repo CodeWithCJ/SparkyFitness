@@ -1542,6 +1542,12 @@ async function copyFoodEntries(
     // and destination lookups in the loop on this connection as well.
     client = (await getClient(authenticatedUserId, actingUserId)) as PoolClient;
     await client.query('BEGIN');
+    // Serialize copies into this owner's destination slot. The first lookup
+    // must be a separate statement so it sees the preceding copy's commit.
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [`meal-copy:${authenticatedUserId}:${targetDate}:${targetMealTypeId}`]
+    );
     // Map to keep track of duplicated food_entry_meals
     // Key: old_food_entry_meal_id, Value: new_food_entry_meal_id
     const mealMapping = new Map<string, string>();
@@ -1569,25 +1575,6 @@ async function copyFoodEntries(
       mealTypeId: string
     ): string =>
       `${name.trim().toLowerCase()}|${entryTime ?? ''}|${mealTypeId}`;
-    // The i-th target container with a given key, in created_at order (the
-    // target query sorts same-key rows by created_at). Newly created containers
-    // are appended to the working list, so they keep that order within a call.
-    const nthTargetMeal = (
-      meals: TargetMealRef[],
-      key: string,
-      index: number
-    ): string | null => {
-      let count = 0;
-      for (const meal of meals) {
-        if (
-          mealIdentityKey(meal.name, meal.entry_time, meal.meal_type_id) === key
-        ) {
-          if (count === index) return meal.id;
-          count++;
-        }
-      }
-      return null;
-    };
     // Occurrence index of each source container within its key group, assigned
     // in iteration order so it matches the created_at order a prior copy made.
     const sourceOccurrenceIndex = new Map<string, number>();
@@ -1621,7 +1608,17 @@ async function copyFoodEntries(
             const occurrenceIndex = sourceOccurrenceIndex.get(key) ?? 0;
             sourceOccurrenceIndex.set(key, occurrenceIndex + 1);
             const meals = await loadTargetMeals();
-            const existingTargetId = nthTargetMeal(meals, key, occurrenceIndex);
+            // Existing groups are sorted by created_at. Keep newly appended
+            // groups in that same order when the next request reads them.
+            const matches = meals.filter(
+              (meal) =>
+                mealIdentityKey(
+                  meal.name,
+                  meal.entry_time,
+                  meal.meal_type_id
+                ) === key
+            );
+            const existingTargetId = matches[occurrenceIndex]?.id ?? null;
             if (existingTargetId !== null) {
               newFoodEntryMealId = existingTargetId;
             } else {
@@ -1642,10 +1639,10 @@ async function copyFoodEntries(
                     unit: originalMeal.unit,
                   },
                   actingUserId,
-                  mealMapping.size
+                  matches[occurrenceIndex - 1]?.id ?? null
                 );
               newFoodEntryMealId = newMeal.id;
-              targetMeals!.push(newMeal);
+              meals.push(newMeal);
             }
             mealMapping.set(entry.food_entry_meal_id, newFoodEntryMealId);
             log(

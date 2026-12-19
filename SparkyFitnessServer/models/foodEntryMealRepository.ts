@@ -93,9 +93,7 @@ async function createFoodEntryMealWithClient(
   client: PoolClient,
   foodEntryMealData: FoodEntryMealInput,
   createdByUserId: string,
-  // CURRENT_TIMESTAMP is fixed at BEGIN. Preserve insertion order for copies
-  // that match same-name, same-slot containers by created_at on retry.
-  copyOrdinal = 0
+  previousOccurrenceId: string | null = null
 ) {
   const mealTypeId = await resolveMealTypeIdWithClient(
     client,
@@ -106,8 +104,16 @@ async function createFoodEntryMealWithClient(
   // nutrition of its components is snapshotted: editing the template later
   // must not rewrite what past entries show. Ad-hoc logged meals have no
   // template and simply keep an empty array.
+  // A reused group may have committed after BEGIN. Append strictly after it,
+  // keeping PostgreSQL's microsecond precision even for groups in this copy.
   const result = await client.query(
-    `INSERT INTO food_entry_meals (
+    `WITH stamp AS (
+       SELECT GREATEST(CURRENT_TIMESTAMP, (
+         SELECT created_at + INTERVAL '1 microsecond'
+         FROM food_entry_meals WHERE id = $16 AND user_id = $1
+       )) AS ts
+     )
+     INSERT INTO food_entry_meals (
                 user_id, meal_template_id, meal_type_id, entry_date, entry_time, name, description, notes,
                 quantity, unit, legacy_serving_unit_math,
                 created_by_user_id, updated_by_user_id, images,
@@ -119,8 +125,7 @@ async function createFoodEntryMealWithClient(
                 '[]'::jsonb
               ),
               $14, $15,
-              CURRENT_TIMESTAMP + $16::integer * INTERVAL '1 microsecond',
-              CURRENT_TIMESTAMP + $16::integer * INTERVAL '1 microsecond'
+              (SELECT ts FROM stamp), (SELECT ts FROM stamp)
             )
             RETURNING *`,
     [
@@ -139,7 +144,7 @@ async function createFoodEntryMealWithClient(
       createdByUserId,
       foodEntryMealData.entry_total_servings ?? null,
       foodEntryMealData.client_id ?? null,
-      copyOrdinal,
+      previousOccurrenceId,
     ]
   );
   return result.rows[0];

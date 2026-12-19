@@ -261,6 +261,11 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     entry_time: '08:00',
   };
 
+  const lock = [
+    'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+    ['meal-copy:user-1:2026-11-14:meal-breakfast'],
+  ];
+
   function setupCopy() {
     vi.clearAllMocks();
     vi.mocked(getClient).mockResolvedValue(client);
@@ -305,7 +310,7 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
       'user-1',
       { client }
     );
-    expect(client.query.mock.calls).toEqual([['BEGIN'], ['COMMIT']]);
+    expect(client.query.mock.calls).toEqual([['BEGIN'], lock, ['COMMIT']]);
     expect(client.release).toHaveBeenCalledTimes(1);
   });
 
@@ -345,14 +350,14 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
       client,
       expect.objectContaining({ entry_date: '2026-11-14' }),
       'actor',
-      0
+      null
     );
     expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
       [expect.objectContaining({ food_entry_meal_id: 'new-meal' })],
       'user-1',
       { client }
     );
-    expect(client.query.mock.calls).toEqual([['BEGIN'], ['ROLLBACK']]);
+    expect(client.query.mock.calls).toEqual([['BEGIN'], lock, ['ROLLBACK']]);
     expect(client.release).toHaveBeenCalledTimes(1);
   });
 
@@ -375,6 +380,7 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     );
     client.query
       .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockRejectedValueOnce(new Error('connection lost during rollback'));
 
     await expect(
@@ -387,7 +393,7 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
         'Breakfast'
       )
     ).rejects.toBe(insertError);
-    expect(client.query.mock.calls).toEqual([['BEGIN'], ['ROLLBACK']]);
+    expect(client.query.mock.calls).toEqual([['BEGIN'], lock, ['ROLLBACK']]);
     expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
   });
 
@@ -410,7 +416,7 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
       )
     ).resolves.toEqual([]);
     expect(foodRepository.bulkCreateFoodEntries).not.toHaveBeenCalled();
-    expect(client.query.mock.calls).toEqual([['BEGIN'], ['COMMIT']]);
+    expect(client.query.mock.calls).toEqual([['BEGIN'], lock, ['COMMIT']]);
     expect(client.release).toHaveBeenCalledTimes(1);
   });
 
@@ -488,9 +494,9 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     ).mockResolvedValue([]);
     vi.mocked(
       foodEntryMealRepository.createFoodEntryMealWithClient
-    ).mockImplementation(async (_client, payload, _actor, ordinal) => ({
+    ).mockImplementation(async (_client, payload) => ({
       ...payload,
-      id: `created-${ordinal}`,
+      id: `created-${payload.quantity}`,
     }));
     await copyFoodEntries(
       'user-1',
@@ -511,7 +517,7 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
       client,
       expect.objectContaining({ quantity: 2, notes: 'extra fruit' }),
       'user-1',
-      1
+      'created-1'
     );
   });
 });
