@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, ScrollView, Text, View } from 'react-native';
-import { ApiError } from '../services/api/errors';
 import { createInFlightGuard } from '../utils/duplicatePress';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -25,7 +24,7 @@ import {
 } from '../hooks/useAiServices';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { addLog } from '../services/LogService';
-import { getApiErrorMessage } from '../services/api/errors';
+import { ApiError, getApiErrorMessage } from '../services/api/errors';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
   NEW_AI_SERVICE_DRAFT,
