@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BRIDGE_ROOT="${BRIDGE_ROOT:-/Users/chandrasjr/Documents/SparkyApps/SparkyFitness/WIP/agent-bridge}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../../.." && pwd)"
+BRIDGE_ROOT="${BRIDGE_ROOT:-${REPO_ROOT}/WIP/agent-bridge}"
 SCRIPT_NAME="$(basename "$0")"
 
 die() {
@@ -97,7 +99,7 @@ cmd_send() {
   if command -v openssl >/dev/null 2>&1; then
     suffix="$(openssl rand -hex 2)"
   else
-    suffix="$(od -An -N2 -tx1 | tr -d ' \n')"
+    suffix="$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
   fi
   suffix="$(printf '%s' "$suffix" | tr '[:upper:]' '[:lower:]')"
   [[ "$suffix" =~ ^[0-9a-f]{4}$ ]] || die "could not generate a 4-character hex suffix"
@@ -108,9 +110,8 @@ cmd_send() {
   inbox="${BRIDGE_ROOT}/inbox/${to}"
   mkdir -p "$inbox"
   target="${inbox}/${id}-${from}-to-${to}.md"
-  tmp="${inbox}/.tmp-${id}-${from}-to-${to}.md"
-
   [[ ! -e "$target" ]] || die "message already exists: $target"
+  tmp="$(mktemp "${inbox}/.tmp-XXXXXX")"
 
   cleanup() {
     rm -f "$tmp"
@@ -132,7 +133,8 @@ cmd_send() {
     printf '%s\n' "$body"
   } > "$tmp"
 
-  mv -f "$tmp" "$target"
+  ln "$tmp" "$target" || die "message already exists: $target"
+  rm -f "$tmp"
   trap - EXIT
   printf '%s\n' "$target"
 }
@@ -158,7 +160,8 @@ cmd_check() {
     return 0
   fi
 
-  local found=0 file
+  local listing found=0 file
+  listing="$(find "$inbox" -maxdepth 1 -type f -name '*.md' ! -name '.*' | sort)" || die "could not list inbox: $inbox"
   while IFS= read -r file; do
     [[ -n "$file" ]] || continue
     found=1
@@ -168,7 +171,7 @@ cmd_check() {
       cat "$file"
       printf '\n%s\n' '---'
     fi
-  done < <(find "$inbox" -maxdepth 1 -type f -name '*.md' ! -name '.*' | sort)
+  done <<< "$listing"
 
   if [[ "$found" -eq 0 ]]; then
     printf 'EMPTY\n'

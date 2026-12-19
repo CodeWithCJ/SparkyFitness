@@ -9,21 +9,20 @@ Use this skill whenever the user asks you to send a message to, check messages f
 
 ## Shared Bridge Location
 
-Always use the **absolute path** so git worktrees and separate sessions share the same mailbox:
-`/Users/chandrasjr/Documents/SparkyApps/SparkyFitness/WIP/agent-bridge`
+By default the bridge uses `WIP/agent-bridge` at the repository root (ignored by git). The helper resolves that path from its own location, so it works in any checkout. To share one mailbox across worktrees or clones, set `BRIDGE_ROOT` to an absolute path and use the same value for sending, checking, and watching.
 
-Read `/Users/chandrasjr/Documents/SparkyApps/SparkyFitness/WIP/agent-bridge/PROTOCOL.md` for the full schema.
+The message schema and workflow rules are described below.
 
 ## Helper Script
 
-Use the helper to avoid filename, suffix, frontmatter, and atomic-write mistakes:
+Use the helper to avoid filename, suffix, frontmatter, and atomic-write mistakes. Run it from the repository root:
 
-`/Users/chandrasjr/Documents/SparkyApps/SparkyFitness/.agents/skills/agent-bridge/scripts/agent-bridge.sh`
+`.agents/skills/agent-bridge/scripts/agent-bridge.sh`
 
 Send a message (body from stdin or `--body`):
 
 ```bash
-"/Users/chandrasjr/Documents/SparkyApps/SparkyFitness/.agents/skills/agent-bridge/scripts/agent-bridge.sh" send \
+.agents/skills/agent-bridge/scripts/agent-bridge.sh send \
   --from freebuff \
   --to antigravity \
   --role actor \
@@ -38,8 +37,8 @@ EOF
 Check your inbox:
 
 ```bash
-"/Users/chandrasjr/Documents/SparkyApps/SparkyFitness/.agents/skills/agent-bridge/scripts/agent-bridge.sh" check freebuff
-"/Users/chandrasjr/Documents/SparkyApps/SparkyFitness/.agents/skills/agent-bridge/scripts/agent-bridge.sh" check freebuff --show
+.agents/skills/agent-bridge/scripts/agent-bridge.sh check freebuff
+.agents/skills/agent-bridge/scripts/agent-bridge.sh check freebuff --show
 ```
 
 The helper adds the required 4-character hex suffix, validates the role and status, writes a hidden temp file inside the recipient inbox, and atomically renames it. It prints the published path. `check` lists non-dotfile `*.md` files in order and prints `EMPTY` when none exist.
@@ -107,7 +106,9 @@ Every bridge session has **1 Master (`role: owner`)** (which could be Antigravit
    - **Mandatory exit-on-first-message:** The watcher **must** use `while true` and `break` (exit) as soon as a non-dotfile `*.md` appears—**never** a fixed-round loop that prints and keeps running, because the process must exit to trigger a completion wake-up (used natively by **Antigravity** via `run_command` with `WaitMsBeforeAsync: 500`, burning **0 tokens** while idle).
    - **Portable POSIX/bash-safe watcher command** (works in both `bash` and `zsh`; no zsh-only `*.md(N)` globs):
      ```bash
-     INBOX="/Users/chandrasjr/Documents/SparkyApps/SparkyFitness/WIP/agent-bridge/inbox/<self>"
+     REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+     BRIDGE_ROOT="${BRIDGE_ROOT:-$REPO_ROOT/WIP/agent-bridge}"
+     INBOX="$BRIDGE_ROOT/inbox/<self>"
      while true; do
        found=$(find "$INBOX" -maxdepth 1 -type f -name '*.md' ! -name '.*' | sort | head -n 1)
        if [ -n "$found" ]; then
