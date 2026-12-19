@@ -85,6 +85,10 @@ export const useRunningCriticalPower = () => {
       await queryClient.cancelQueries({ queryKey: preferencesKeys.user() });
       return activeUserId.current;
     },
+    onError: () => {
+      // The read was cancelled before the save: bring it back.
+      void queryClient.invalidateQueries({ queryKey: preferencesKeys.user() });
+    },
     onSuccess: (_response, value, startedFor) => {
       // An answer that lands after the account changed is another account's.
       if (startedFor !== activeUserId.current) return;
