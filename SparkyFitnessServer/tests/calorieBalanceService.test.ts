@@ -776,6 +776,93 @@ describe('extractExerciseStats', () => {
   });
 });
 
+describe('daily fat-loss estimate (#1992)', () => {
+  test('uses resting burn plus resolved activity against logged intake', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2000,
+        exercise: { activeCalories: 0, otherCalories: 500, activitySteps: 0 },
+      })
+    );
+
+    // BMR 2000 + 500 activity - 2000 eaten = 500 deficit; 500 / 6000 kcal/kg.
+    expect(balance.fatLossEstimate).toEqual({
+      deficitKcal: 500,
+      fatChangeGrams: 83,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+  });
+
+  test('reports a surplus as a negative deficit and negative fat change', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 3000,
+        exercise: { activeCalories: 0, otherCalories: 500, activitySteps: 0 },
+      })
+    );
+
+    expect(balance.fatLossEstimate).toEqual({
+      deficitKcal: -500,
+      fatChangeGrams: -83,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+  });
+
+  test('uses the settled Adaptive TDEE and marks an in-progress day', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2000,
+        exercise: { activeCalories: 0, otherCalories: 500, activitySteps: 0 },
+        adaptiveTdeeKcal: 2600,
+        dayFraction: 0.5,
+      })
+    );
+
+    expect(balance.fatLossEstimate).toEqual({
+      deficitKcal: 600,
+      fatChangeGrams: 100,
+      kcalPerKg: 6000,
+      isPartialDay: true,
+    });
+  });
+
+  test('uses Device Projection burn when the day is projected', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 2000,
+        deviceTotalCalories: 2400,
+        dayFraction: 1,
+        userPreferences: {
+          timezone: 'UTC',
+          activity_level: 'not_much',
+          calorie_goal_adjustment_mode: 'tdee',
+          include_bmr_in_net_calories: false,
+        },
+      })
+    );
+
+    expect(balance.fatLossEstimate).toEqual({
+      deficitKcal: 400,
+      fatChangeGrams: 67,
+      kcalPerKg: 6000,
+      isPartialDay: false,
+    });
+  });
+
+  test('is absent when no food is logged or BMR is unknown', () => {
+    expect(
+      computeCalorieBalance(inputs({ eatenCalories: 0 })).fatLossEstimate
+    ).toBeUndefined();
+
+    vi.mocked(bmrService.calculateBmr).mockReturnValue(0);
+    expect(
+      computeCalorieBalance(inputs({ eatenCalories: 1200 })).fatLossEstimate
+    ).toBeUndefined();
+  });
+});
+
 describe('sumFoodEntryCalories', () => {
   test('scales per-serving values by quantity', () => {
     expect(

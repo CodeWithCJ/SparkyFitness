@@ -49,6 +49,7 @@ import { Goals } from '../types/goals.js';
 import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import {
+  attachAdaptiveTdeeForEstimate,
   attachProjectionExtraKcal,
   computeExerciseMacroCredit,
   projectionExtraKcal,
@@ -425,6 +426,19 @@ async function getUserGoalsForRange(
             );
           }
         }
+      }
+
+      // Expose the settled Adaptive TDEE to the daily fat-loss estimate (#1992)
+      // without adding it to the serialized goals response.
+      if (
+        adaptiveTdeeData &&
+        isAdaptiveTdeeMature(
+          adaptiveTdeeData.tdee,
+          adaptiveTdeeData.isFallback,
+          adaptiveTdeeData.daysOfData
+        )
+      ) {
+        attachAdaptiveTdeeForEstimate(processedGoals, adaptiveTdeeData.tdee);
       }
 
       // Apply adaptive TDEE base adjustment.

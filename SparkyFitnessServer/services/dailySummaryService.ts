@@ -15,6 +15,7 @@ import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { log } from '../config/logging.js';
 import {
   computeCalorieBalance,
+  adaptiveTdeeForEstimateOf,
   applyExerciseCalorieBurnDedup,
   projectionExtraKcal,
   resolveBmrInputs,
@@ -212,6 +213,7 @@ export async function getDailySummary({
     userPreferences: dayPreferences,
     measurements,
     extraGoalKcal: projectionExtraKcal(adjustedGoals),
+    adaptiveTdeeKcal: adaptiveTdeeForEstimateOf(adjustedGoals),
     ...deviceProjectionSnapshot,
   });
   const bmrInputs = resolveBmrInputs(userProfile, measurements, date);
