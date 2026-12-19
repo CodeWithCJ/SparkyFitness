@@ -1536,8 +1536,13 @@
     },
     "calorieLink": {
       "action": "Link a synced workout",
+      "actionSynced": "Link to the same workout from another source",
       "badge": "Linked",
       "title": "Link a synced workout",
+      "titleSynced": "Link the same workout from another source",
+      "descriptionSynced": "If another app or device synced this workout too, link the two so its calories count once. Both estimates are kept.",
+      "noneSynced": "No workouts from another source found for this day.",
+      "otherWorkout": "The other workout ({{value}})",
       "description": "If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.",
       "loading": "Looking for synced workouts...",
       "none": "No synced workouts found for this day.",

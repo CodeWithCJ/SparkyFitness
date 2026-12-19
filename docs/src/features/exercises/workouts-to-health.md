@@ -38,7 +38,7 @@ Steps are not written: your phone and watch already count them.
 
 Apple Health and Health Connect merge overlapping energy and distance from different apps when they work out daily totals, using the app order in their settings, so writing a workout does not double your daily totals there. SparkyFitness also leaves out the energy and distance it wrote when it reads your daily totals back.
 
-If another app copies workouts out of Apple Health or Health Connect (for example Strava's Apple Health import) and SparkyFitness also syncs from that app, the same workout can come back as a second entry. Turn off that app's import from Apple Health, or link the two entries with the calorie link so it counts once.
+If another app copies workouts out of Apple Health or Health Connect (for example Strava's Apple Health import) and SparkyFitness also syncs from that app, the same workout can come back as a second entry. Turn off that app's import from Apple Health, or link the two entries with the calorie link so it counts once. Two synced workouts can be linked too, such as the same run from Apple Health and Garmin. On the web Diary (the mobile run screen for a synced workout does not offer it yet): open one, choose **Link to the same workout from another source**, pick the other, and choose which calories count. Both estimates are kept and unlinking restores them. This works for single workouts from different sources, not strength sessions.
 
 ## Removing what was written
 
