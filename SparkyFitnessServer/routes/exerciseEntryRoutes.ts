@@ -67,6 +67,25 @@ const enforceExerciseImportRateLimit: express.RequestHandler = (
   }
   next();
 };
+// Each correction rewrites an entry's laps and track, so it is bounded per user.
+const exerciseDistanceRateLimiter = createUserRateLimiter(30, 60_000);
+const enforceExerciseDistanceRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = exerciseDistanceRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many distance corrections. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
 const fromPlanRateLimiter = createUserRateLimiter(30, 60_000);
 const enforceFromPlanRateLimit: express.RequestHandler = (req, res, next) => {
   const retryAfter = fromPlanRateLimiter.hit(
@@ -1469,11 +1488,16 @@ router.get('/:id/distance-series', authenticate, async (req, res, next) => {
  *         description: Exercise entry not found.
  *       409:
  *         description: The entry has a GPS track, which provides its distance.
+ *       413:
+ *         description: The entry has too many readings to rewrite at once.
+ *       429:
+ *         description: Too many requests. Try again shortly.
  */
 router.post(
   '/:id/distance',
   authenticate,
   demoGuard,
+  enforceExerciseDistanceRateLimit,
   async (req, res, next) => {
     const { id } = req.params;
     if (!id || typeof id !== 'string' || !isValidUuid(id)) {

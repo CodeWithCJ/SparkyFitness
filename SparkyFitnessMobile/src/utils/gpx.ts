@@ -1,4 +1,4 @@
-import type { GpsTrackPoint } from '@workspace/shared';
+import { hasCoordinates, type GpsTrackPoint } from '@workspace/shared';
 
 const escapeXml = (value: string): string =>
   value
@@ -28,12 +28,7 @@ export function buildGpx(options: {
   // An indoor track has readings but no fixes; it exports no trackpoints.
   const points = options.points
     .flatMap((point) =>
-      typeof point.lat === 'number' &&
-      typeof point.lon === 'number' &&
-      Number.isFinite(point.lat) &&
-      Number.isFinite(point.lon) &&
-      Math.abs(point.lat) <= 90 &&
-      Math.abs(point.lon) <= 180
+      hasCoordinates(point)
         ? [{ point: { ...point, lat: point.lat, lon: point.lon } }]
         : []
     )

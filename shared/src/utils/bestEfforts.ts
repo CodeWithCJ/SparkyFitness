@@ -1,5 +1,5 @@
 import type { GpsTrackPoint } from '../schemas/database/ExerciseEntryGpsPoints.zod.ts';
-import { haversineMeters } from './routeGeometry.ts';
+import { haversineMeters, hasCoordinates } from './routeGeometry.ts';
 import { RACE_DISTANCE_METERS } from './raceTimePredictions.ts';
 
 /**
@@ -261,15 +261,6 @@ export function bestEffortsFromSamples(
   return efforts;
 }
 
-const hasFix = (p: {
-  lat?: number;
-  lon?: number;
-}): p is { lat: number; lon: number } =>
-  typeof p.lat === 'number' &&
-  typeof p.lon === 'number' &&
-  Number.isFinite(p.lat) &&
-  Number.isFinite(p.lon);
-
 /**
  * Samples from stored GPS trackpoints: ISO instants and the distance covered.
  * Uses the device's own cumulative distance when every point carries it (a
@@ -306,7 +297,7 @@ export function effortSamplesFromGpsTrack(
       (i === 0 || p.dist >= ((timed[i - 1] as { dist: number }).dist ?? 0))
   );
 
-  if (!deviceDistance && !timed.some(hasFix)) return [];
+  if (!deviceDistance && !timed.some(hasCoordinates)) return [];
 
   const samples: EffortSample[] = [];
   let meters = 0;
@@ -315,7 +306,7 @@ export function effortSamplesFromGpsTrack(
     if (deviceDistance) {
       meters = (p.dist as number) - (first.dist as number);
     } else if (before) {
-      if (!hasFix(before) || !hasFix(p)) {
+      if (!hasCoordinates(before) || !hasCoordinates(p)) {
         samples.push({ seconds: p.ms / 1000, meters });
         return;
       }
