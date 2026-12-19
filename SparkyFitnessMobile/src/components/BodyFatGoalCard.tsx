@@ -53,7 +53,7 @@ const BodyFatGoalCard: React.FC<BodyFatGoalCardProps> = ({
         testID="body-fat-goal-input"
       />
       {invalid && (
-        <Text className="text-xs text-text-danger" testID="body-fat-goal-error">
+        <Text className="text-xs text-icon-danger" testID="body-fat-goal-error">
           {t('goals.bodyFat.invalid', {
             defaultValue: 'Enter a body fat goal from {{min}}% to {{max}}%.',
             min: BODY_FAT_GOAL_MIN_PERCENT,

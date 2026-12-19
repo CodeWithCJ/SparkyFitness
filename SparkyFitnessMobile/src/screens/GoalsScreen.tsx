@@ -39,7 +39,6 @@ import {
   bodyFatGoalSave,
   isBodyFatDraftInvalid,
 } from '../utils/bodyFatGoalDraft';
-import { formatLocalizedNumber } from '../localization';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import {
   useAdjustedDailyGoal,
