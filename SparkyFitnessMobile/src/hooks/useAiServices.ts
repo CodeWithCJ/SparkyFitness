@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateAiServiceSettingsRequest,
@@ -26,6 +27,17 @@ export function useAiServices({ enabled = true } = {}) {
     queryFn: () => fetchAiServices(),
     enabled,
   });
+}
+
+/** A stable callback that marks every AI read and the preferences stale. */
+export function useRefreshAiServices() {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: aiServiceSettingsRootQueryKey,
+    });
+    void queryClient.invalidateQueries({ queryKey: preferencesQueryKey });
+  }, [queryClient]);
 }
 
 /**

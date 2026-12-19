@@ -60,6 +60,7 @@ let mockAllowed = true;
 let mockServices: unknown[] = [own, global];
 const mockSetActive = jest.fn();
 const mockSave = jest.fn();
+const mockRefresh = jest.fn();
 jest.mock('../../src/hooks/useUserAiConfigAllowed', () => ({
   useUserAiConfigAllowed: () => ({ data: mockAllowed }),
 }));
@@ -78,6 +79,7 @@ jest.mock('../../src/hooks/useAiServices', () => ({
     isError: false,
     refetch: jest.fn(),
   }),
+  useRefreshAiServices: () => mockRefresh,
   useSetActiveAiService: () => ({ mutate: mockSetActive }),
   useSaveAiService: () => ({ mutate: mockSave, isPending: false }),
 }));

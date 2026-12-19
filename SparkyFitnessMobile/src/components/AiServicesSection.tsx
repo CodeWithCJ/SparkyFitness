@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { useQueryClient } from '@tanstack/react-query';
 import type { AiServiceSettingsResponse } from '@workspace/shared';
 
 import BottomSheetPicker from './BottomSheetPicker';
@@ -11,14 +10,11 @@ import Switch from './ui/Switch';
 import Button from './ui/Button';
 import {
   useAiServices,
+  useRefreshAiServices,
   useSaveAiService,
   useSetActiveAiService,
 } from '../hooks/useAiServices';
 import { useRefetchOnForeground } from '../hooks/useRefetchOnForeground';
-import {
-  aiServiceSettingsRootQueryKey,
-  preferencesQueryKey,
-} from '../hooks/queryKeys';
 import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
 import { usePreferences } from '../hooks/usePreferences';
 import { useUserAiConfigAllowed } from '../hooks/useUserAiConfigAllowed';
@@ -48,15 +44,9 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
 }) => {
   const { t } = useTranslation();
   const typeLabel = useAiServiceTypeLabel();
-  const queryClient = useQueryClient();
   // Services change on the web too: refresh when the screen opens and when
   // the app returns to the foreground. Error retry stays as it was.
-  const refresh = useCallback(() => {
-    void queryClient.invalidateQueries({
-      queryKey: aiServiceSettingsRootQueryKey,
-    });
-    void queryClient.invalidateQueries({ queryKey: preferencesQueryKey });
-  }, [queryClient]);
+  const refresh = useRefreshAiServices();
   useEffect(refresh, [refresh]);
   useRefetchOnForeground(refresh);
   const { data: allowed = false } = useUserAiConfigAllowed();
