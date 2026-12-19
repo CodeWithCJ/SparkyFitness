@@ -25,7 +25,7 @@ export interface SafetyFloorProfile {
 }
 
 export interface SafetyFloorMeasurements {
-  entry_date?: string | Date | null;
+  entry_date?: string | null;
   weight?: number | string | null;
   height?: number | string | null;
   body_fat_percentage?: number | string | null;
@@ -46,12 +46,9 @@ const toNumber = (value: number | string | null | undefined): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-const dayOf = (value: string | Date | null | undefined): string | null => {
-  if (!value) return null;
-  return value instanceof Date
-    ? value.toISOString().slice(0, 10)
-    : String(value).slice(0, 10);
-};
+// DATE columns come back from the pool as 'YYYY-MM-DD' strings.
+const dayOf = (value: string | null | undefined): string | null =>
+  value ? value.slice(0, 10) : null;
 
 /**
  * The calorie safety floor as the engine applies it (`goalService`,

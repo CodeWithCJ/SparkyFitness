@@ -94,6 +94,7 @@ const GoalWeightSection: React.FC<GoalWeightSectionProps> = ({
               className="ml-3 py-2"
               accessibilityRole="button"
               onPress={() => setDate(null)}
+              disabled={disabled}
               testID="goal-weight-date-clear"
             >
               <Text className="text-accent-primary text-sm">
@@ -115,6 +116,7 @@ const GoalWeightSection: React.FC<GoalWeightSectionProps> = ({
         <Pressable
           accessibilityRole="button"
           onPress={clear}
+          disabled={disabled}
           testID="goal-weight-clear"
         >
           <Text className="text-accent-primary text-sm">

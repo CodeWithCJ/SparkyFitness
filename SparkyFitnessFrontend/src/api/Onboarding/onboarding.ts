@@ -108,7 +108,7 @@ export const getGoalWeightPlan = async (): Promise<GoalWeightPlanResponse> => {
  */
 export const setTargetBodyFat = async (
   targetBodyFatPercentage: number | null
-) => {
+): Promise<{ targetBodyFatPercentage: number | null }> => {
   return apiCall('/onboarding/target-body-fat', {
     method: 'PUT',
     headers: {
