@@ -112,10 +112,12 @@ export const useGarminGear = (enabled: boolean) => {
     queryFn: fetchGarminStatus,
     enabled: !!user && enabled,
   });
-  return useQuery({
+  const gear = useQuery({
     queryKey: shoeKeys.garminGear(),
     queryFn: fetchGarminGear,
     enabled: enabled && Boolean(status?.isLinked),
     retry: false,
   });
+  // Cached gear from before an unlink must not be offered again.
+  return status?.isLinked ? gear : { ...gear, data: undefined };
 };
