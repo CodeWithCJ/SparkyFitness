@@ -196,7 +196,7 @@ export async function listOutboxByKind(
   kind: string
 ): Promise<OutboxRow[]> {
   const records = await db.all<OutboxRecord>(
-    `SELECT * FROM outbox WHERE server_config_id = ? AND kind = ?
+    `SELECT rowid, * FROM outbox WHERE server_config_id = ? AND kind = ?
      ORDER BY created_at, id`,
     [serverConfigId, kind]
   );

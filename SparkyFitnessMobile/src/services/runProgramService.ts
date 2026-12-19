@@ -19,6 +19,7 @@ import {
   type RunProgramResponse,
 } from '@workspace/shared';
 import { queryClient } from '../hooks/queryClient';
+import { accountGeneration } from '../offline/accountGeneration';
 import { toLocalDateString } from '../utils/dateUtils';
 import { programWorkoutForEntry } from '../utils/runProgramSummary';
 import {
@@ -47,7 +48,11 @@ import {
  * schedule (run days and first day) is kept with the program.
  */
 
+/** Bumped by every change, so a read that began earlier can tell it is old. */
+let programRevision = 0;
+
 const setCache = (program: RunProgramResponse | null) => {
+  programRevision += 1;
   // A read that began before this write must not land after it and put the
   // old state back (a screen mounting while a tick-off is in flight).
   void queryClient.cancelQueries({ queryKey: runProgramQueryKey });
@@ -116,7 +121,21 @@ async function applySchedule(change: ProgramScheduleChange): Promise<void> {
 const freshProgram = async (): Promise<RunProgramResponse | null> => {
   // Read directly: a query with this key may already be a display read that
   // answers from the phone's copy, and a change must not build on that.
+  const revision = programRevision;
+  const askedUnder = accountGeneration();
   const program = await loadFromServer();
+  // Another account's program is never used to build a change.
+  if (accountGeneration() !== askedUnder) {
+    throw new Error('The account changed while the program was loading.');
+  }
+  // A change made meanwhile is newer than this answer: keep and use that one.
+  if (revision !== programRevision) {
+    return (
+      queryClient.getQueryData<RunProgramResponse | null>(
+        runProgramQueryKey
+      ) ?? null
+    );
+  }
   queryClient.setQueryData(runProgramQueryKey, program);
   return program;
 };

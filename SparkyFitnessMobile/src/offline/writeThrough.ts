@@ -41,6 +41,8 @@ export async function removeCacheDocuments(
     if (!serverConfigId || accountGeneration() !== askedUnder) return;
     const db = await getOfflineDb();
     for (const key of keys) {
+      // Checked before each delete: a switch part way must not go on deleting.
+      if (accountGeneration() !== askedUnder) return;
       await db.run(
         `DELETE FROM cache WHERE server_config_id = ? AND collection = ? AND key = ?`,
         [serverConfigId, collection, key]

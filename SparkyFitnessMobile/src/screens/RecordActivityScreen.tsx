@@ -1229,6 +1229,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
         const queueRun = async () =>
           (await queueRecordedRun({
             session: latestSession?.id === session.id ? latestSession : session,
+            askedUnder,
             points,
             distanceUnit,
             indoorDistanceKm: savedIndoorDistanceKm,

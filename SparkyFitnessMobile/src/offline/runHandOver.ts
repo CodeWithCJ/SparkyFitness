@@ -13,6 +13,7 @@ import { getActiveServerConfigId } from '../services/storage';
 import type { RecordedPoint } from '../utils/gpsRecording';
 import { getDeviceTimezone, toLocalDateString } from '../utils/dateUtils';
 import { newUuid } from '../utils/ids';
+import { accountGeneration } from './accountGeneration';
 import { getOfflineDb } from './db';
 import { notifyOutboxChanged } from './events';
 import {
@@ -85,6 +86,11 @@ export interface QueueRecordedRunInput {
   fitnessTest: Omit<CreateFitnessTestBody, 'exercise_entry_id'> | null;
   /** The program workout to tick off once the run is uploaded. */
   programTick: { programId: string; index: number } | null;
+  /**
+   * `accountGeneration()` from when the save began. Nothing is queued once the
+   * account has changed since, so a run never goes up under another account.
+   */
+  askedUnder?: number;
 }
 
 /**
@@ -103,6 +109,12 @@ export async function queueRecordedRun(
     if (!serverConfigId) return null;
     const db = await getOfflineDb();
     const userId = await signedInUserId(db, serverConfigId);
+    if (
+      input.askedUnder !== undefined &&
+      accountGeneration() !== input.askedUnder
+    ) {
+      return null;
+    }
     // An earlier attempt that already created the entry hands its id on; a
     // recording from an older build has none of its own, so one is made now.
     const entryId =
