@@ -144,7 +144,12 @@
       "weightTrendEmaHint": "Chaque nouvelle pesée rapproche la tendance d'elle selon cette part. Plus haut, la courbe réagit plus vite ; plus bas, elle masque davantage les variations quotidiennes.",
       "noLanguageFound": "Aucune langue trouvée.",
       "searchLanguages": "Rechercher une langue…",
-      "selectLanguage": "Choisir la langue…"
+      "selectLanguage": "Choisir la langue…",
+      "frontOfPackRegion": "Avertissements en face avant",
+      "frontOfPackRegionNone": "Aucun",
+      "frontOfPackRegionBrazil": "Brésil (ANVISA)",
+      "frontOfPackRegionChile": "Chili",
+      "frontOfPackRegionMexico": "Mexique"
     },
     "waterTracking": {
       "title": "Suivi conso d'eau",
@@ -1594,7 +1599,8 @@
       "markTraining": "Faire de {{day}} un jour d'entraînement",
       "chartHintTraining": "Touchez une barre pour voir ce jour. Touchez l'icône sous un jour pour le faire passer d'entraînement à repos, et inversement.",
       "chartHintCustom": "Touchez une barre pour voir ce jour, ou faites-la glisser vers le haut ou le bas. Affinez le jour sélectionné ci-dessous.",
-      "previewTargetForDay": "Objectif calorique quotidien ({{day}}) :"
+      "previewTargetForDay": "Objectif calorique quotidien ({{day}}) :",
+      "pausedByEarnBackNote": "Le cycle calorique suit votre réglage d'objectif, pas vos séances. Il fonctionne avec les objectifs Fixe et Adaptatif, et avec Dynamique ou Récupération en pourcentage uniquement lorsque votre objectif adaptatif inclut déjà l'activité. Avec tout autre objectif Dynamique, Récupération en pourcentage ou Projection de l'appareil, il est suspendu tous les jours, que vous enregistriez une séance ou non."
     },
     "webTabs": {
       "title": "Onglets",
@@ -1657,6 +1663,13 @@
       },
       "immunizations": {
         "description": "Gardez une trace des vaccins que vous avez reçus, avec la dose, le lot et la date du prochain rappel."
+      },
+      "symptoms": {
+        "description": "Notez les symptômes et les épisodes avec leur intensité, leurs déclencheurs et ce qui a aidé, et repérez des tendances dans les Rapports."
+      },
+      "nutriScore": {
+        "title": "Nutri-Score",
+        "description": "Afficher la note Nutri-Score (A à E) sur les aliments. C'est un étiquetage européen : il est donc désactivé par défaut."
       }
     },
     "chatMcp": {
@@ -3162,7 +3175,10 @@
     "type": "Type",
     "unit": "Unité",
     "value": "Valeur",
-    "apply": "Appliquer"
+    "apply": "Appliquer",
+    "servingUnit_one": "portion",
+    "servingUnit_other": "portions",
+    "servingUnit_many": "portions"
   },
   "diary": {
     "nutritionSummary": "Résumé nutritionnel",
@@ -3613,7 +3629,13 @@
     "nutrientBreakdown": "Détail des nutriments du jour",
     "nutrientBreakdownDescription": "Progression de tous les macronutriments et micronutriments pour le {{date}}. Cliquez sur un nutriment pour voir les aliments qui y contribuent.",
     "setTimeForEntries": "Définir l'heure des entrées",
-    "setTimeForEntriesDescription": "Choisissez les entrées de ce repas à mettre à jour et définissez leur heure."
+    "setTimeForEntriesDescription": "Choisissez les entrées de ce repas à mettre à jour et définissez leur heure.",
+    "breastfeeding": {
+      "added": "+{{amount}} {{unit}} pour l'allaitement",
+      "included": "Allaitement : inclus dans la dépense mesurée",
+      "stepLabel": "Allaitement :"
+    },
+    "fromExercise": "+{{grams}} g grâce à l'exercice"
   },
   "foodDiary": {
     "title": "Journal alimentaire",
@@ -3658,7 +3680,9 @@
       "customAmount": "Quantité personnalisée",
       "customAmountTitle": "Noter une quantité d'eau personnalisée",
       "customAmountDescription": "Saisissez une quantité ponctuelle en {{unit}} sans modifier vos contenants.",
-      "logAmount": "Noter"
+      "logAmount": "Noter",
+      "linkedMealRemovedTitle": "Repas supprimé",
+      "linkedMealRemoved": "Le repas lié a également été supprimé de votre journal alimentaire."
     },
     "copyFoodEntryDialog": {
       "title": "Copier les entrées alimentaires",
@@ -4435,7 +4459,8 @@
       "netCarbs": "Glucides nets (g)",
       "caffeine": "Caféine (mg)",
       "waterContent": "Teneur en eau (ml)",
-      "alcohol": "Alcool (g)"
+      "alcohol": "Alcool (g)",
+      "addedSugars": "Sucres ajoutés (g)"
     },
     "exerciseEntriesExportHeaders": {
       "date": "Date",
@@ -5536,7 +5561,8 @@
     "manualInput": {
       "title": "Saisir le code-barres manuellement",
       "placeholder": "Saisir le code-barres",
-      "submitButton": "Valider le code-barres"
+      "submitButton": "Valider le code-barres",
+      "placeholderCode": "Code-barres ou code d'étiquette"
     },
     "buttons": {
       "switchToCameraScan": "Passer au scan par caméra",
@@ -5673,7 +5699,26 @@
     "hidePortionDetails": "Masquer les détails",
     "editPortionDetails": "Modifier l'unité",
     "removePortion": "Retirer la portion",
-    "sharePublicLabel": "Partager cet aliment publiquement"
+    "sharePublicLabel": "Partager cet aliment publiquement",
+    "barcodeHelpLabels": "Facultatif. Les codes-barres des produits comptent 8 à 14 chiffres ; les étiquettes de magasin, comme les codes Amazon, peuvent aussi contenir des lettres.",
+    "portionAdded": "Portion « {{label}} » ajoutée",
+    "portionAddedHint": "Elle se trouve dans la section Portions nommées. Enregistrez l'aliment pour la conserver.",
+    "unitAdded": "« {{name}} » ajoutée comme nouvelle unité",
+    "unitAddedHint": "C'est une nouvelle ligne ci-dessous. Saisissez ses nutriments pour 1 unité, puis enregistrez l'aliment pour la conserver.",
+    "nutriScoreCategoryLabel": "Catégorie Nutri-Score",
+    "fruitVegLegumePercentLabel": "Fruits, légumes et légumineuses (%)",
+    "unknown": "Inconnu",
+    "healthScoreHelp": "Utilisé pour le Nutri-Score et les avertissements en face avant. La catégorie choisit la grille de notation : une boisson en ml n'est notée comme boisson que si vous choisissez Boisson. Les sucres ajoutés sont un nutriment de chaque taille de portion ci-dessus ; laissez vide si l'étiquette ne l'indique pas.",
+    "nutriScoreCategoryGeneral": "Générale",
+    "nutriScoreCategoryBeverage": "Boisson",
+    "nutriScoreCategoryFatOilNut": "Matières grasses, huiles et fruits à coque",
+    "nutriScoreCategoryCheese": "Fromage",
+    "nutriScoreCategoryRedMeat": "Viande rouge",
+    "portionErrors": {
+      "long": "Utilisez {{max}} caractères au maximum.",
+      "duplicate": "Cet aliment a déjà cette unité.",
+      "chars": "N'utilisez pas de parenthèses."
+    }
   },
   "customMeasurements": {
     "title": "Mesures personnalisées - {{date}}",
@@ -5789,7 +5834,8 @@
     "caffeine": "Caféine",
     "waterContent": "Teneur en eau",
     "alcohol": "Alcool",
-    "abv": "Degré d'alcool (%)"
+    "abv": "Degré d'alcool (%)",
+    "addedSugars": "Sucres ajoutés"
   },
   "sync": {
     "syncAll": "Synchroniser tous les fournisseurs actifs",
@@ -5800,7 +5846,9 @@
     "syncCompleted_other": "{{count}} fournisseurs synchronisés avec succès.",
     "syncFailed_one": "Échec de la synchronisation de {{count}} fournisseur.",
     "syncFailed_many": "Échec de la synchronisation de {{count}} fournisseurs.",
-    "syncFailed_other": "Échec de la synchronisation de {{count}} fournisseurs."
+    "syncFailed_other": "Échec de la synchronisation de {{count}} fournisseurs.",
+    "alreadyRunning": "{{provider}} est déjà en cours de synchronisation.",
+    "stillRunning": "{{provider}} est peut-être encore en cours sur le serveur. Revenez dans quelques minutes."
   },
   "calculationSettings": {
     "showNetCarbs": "Afficher les glucides nets (sans les fibres)",
@@ -5839,10 +5887,53 @@
     },
     "useExternalBmr": "Utiliser le BMR mesuré des enregistrements et des appareils synchronisés",
     "useExternalBmrHint": "Désactivé par défaut : la formule choisie est toujours utilisée tant que vous n'activez pas cette option. Une fois activée, un BMR saisi dans un enregistrement ou synchronisé depuis une balance connectée ou un fournisseur de données de santé remplace la formule pour ce jour-là, à condition qu'il soit physiologiquement plausible pour vous. Certains appareils indiquent le BMR sous forme de total journalier cumulé plutôt que de taux, c'est pourquoi cette option doit être activée volontairement.",
-    "adjustMacrosWithExercise": "Ajuster les objectifs de macros en pourcentage avec les calories d'exercice",
-    "adjustMacrosWithExerciseHint": "Augmente les objectifs de protéines, de glucides et de lipides selon vos pourcentages enregistrés lorsque l'exercice ajoute des calories à votre budget du jour. Respecte les paramètres de récupération des calories d'exercice. Les objectifs saisis en grammes ne changent pas. Les changements s'appliquent à partir d'aujourd'hui ; les jours précédents gardent leur réglage.",
+    "adjustMacrosWithExercise": "Ajuster les objectifs de macros avec les calories d'exercice",
+    "adjustMacrosWithExerciseHint": "Augmente vos objectifs de macros lorsque l'exercice ajoute des calories à votre journée. Suit votre réglage de récupération des calories d'exercice. Les changements s'appliquent à partir d'aujourd'hui ; les jours précédents gardent leur réglage.",
     "autoUpdateMacrosWithWeighIn": "Mettre à jour les objectifs de macros en g/kg après chaque pesée",
-    "autoUpdateMacrosWithWeighInHint": "Recalcule automatiquement les cibles de macros basées sur le poids (g/kg) quand une nouvelle pesée est enregistrée ou synchronisée. Les objectifs en grammes et en pourcentage restent inchangés. Les changements s'appliquent à partir d'aujourd'hui ; les jours précédents gardent leur réglage."
+    "autoUpdateMacrosWithWeighInHint": "Recalcule automatiquement les cibles de macros basées sur le poids (g/kg) quand une nouvelle pesée est enregistrée ou synchronisée. Les objectifs en grammes et en pourcentage restent inchangés. Les changements s'appliquent à partir d'aujourd'hui ; les jours précédents gardent leur réglage.",
+    "exerciseMacroSplitModeGoal": "Comme mes objectifs",
+    "exerciseMacroSplitModeGoalSame": "Mêmes proportions que mes objectifs",
+    "exerciseMacroSplitModeGoalSameHint": "Les objectifs en pourcentage augmentent dans les mêmes proportions. Les objectifs en grammes restent fixes. Utilisez la répartition personnalisée pour les augmenter.",
+    "exerciseMacroSplitHowTitle": "Fonctionnement",
+    "exerciseMacroSplitHowStep1": "1. La carte Objectif calorique ci-dessus décide si une séance augmente ou non votre objectif calorique. Les objectifs Fixe et Adaptatif n'ajoutent jamais les calories d'exercice : il n'y a donc rien à répartir.",
+    "exerciseMacroSplitHowStep2": "2. « Ajuster les objectifs de macros avec les calories d'exercice » décide si vos objectifs de macros peuvent augmenter quand l'objectif calorique augmente. Désactivé, ils ne changent jamais.",
+    "exerciseMacroSplitHowStep3": "3. « Mêmes proportions que mes objectifs » ou « Répartition personnalisée » décide où vont les calories en plus. Les objectifs en pourcentage augmentent dans les mêmes proportions ; les objectifs en grammes n'augmentent qu'avec la répartition personnalisée.",
+    "exerciseMacroSplitHowExample": "Exemple : une séance ajoute 200 kcal. « Tout en glucides » donne +50 g de glucides. Une répartition 50/50 entre glucides et lipides donne +25 g de glucides et +11,1 g de lipides. Les glucides apportent 4 kcal par gramme et les lipides 9.",
+    "exerciseMacroSplitModeCustom": "Répartition personnalisée",
+    "exerciseMacroSplitPresetAllCarbs": "Tout en glucides",
+    "exerciseMacroSplitPresetCarbsFat": "Glucides + lipides",
+    "exerciseMacroSplitTotal": "Total : {{total}} %",
+    "exerciseMacroSplitTotalInvalid": "Total : {{total}} %. Utilisez des nombres entiers dont la somme fait 100.",
+    "exerciseMacroSplitStatusActive": "Actif : les calories d'exercice ajoutées à votre objectif sont réparties comme indiqué ci-dessous.",
+    "exerciseMacroSplitStatusAdaptiveActivityNotSeparate": "L'exercice n'est pas ajouté à votre objectif calorique pour le moment : il n'y a donc rien à répartir. Activez « Compter les calories d'activité séparément » (Adaptatif) ou choisissez une autre méthode de calcul de l'objectif.",
+    "exerciseMacroSplitStatusAdaptiveNeedsDynamic": "L'exercice n'est pas ajouté à votre objectif calorique pour le moment : il n'y a donc rien à répartir. Un objectif adaptatif inclut déjà l'activité. Passez en mode Dynamique et activez « Compter les calories d'activité séparément », ou choisissez une autre méthode de calcul de l'objectif.",
+    "exerciseMacroSplitStatusEarnBackZero": "L'exercice n'est pas ajouté à votre objectif calorique pour le moment : il n'y a donc rien à répartir. Votre récupération des calories d'exercice est de 0 %. Réglez-la au-dessus de 0 %.",
+    "exerciseMacroSplitStatusNoEarnBack": "L'exercice n'est pas ajouté à votre objectif calorique pour le moment : il n'y a donc rien à répartir. Les objectifs Fixe et Adaptatif n'ajoutent pas les calories d'exercice. Passez le mode d'objectif à Dynamique ou Récupération en pourcentage.",
+    "exerciseMacroSplitTitle": "Répartir les calories en plus",
+    "exerciseMacroSplitProtein": "Protéines (% des calories en plus)",
+    "exerciseMacroSplitCarbs": "Glucides (% des calories en plus)",
+    "exerciseMacroSplitFat": "Lipides (% des calories en plus)",
+    "exerciseMacroSplitExample": "{{energy}} kcal d'exercice ajoutent {{parts}}.",
+    "exerciseMacroSplitGramsNote": "Les pourcentages sont des parts des calories en plus : des parts égales donnent donc des grammes différents (protéines et glucides 4 kcal par gramme, lipides 9).",
+    "exerciseMacroSplitHint": "Ajouté à vos objectifs de macros, en grammes aussi. Vos objectifs ne baissent jamais.",
+    "breastfeeding": {
+      "birthDateInvalid": "Choisissez une date dans les 3 dernières années, pas dans le futur.",
+      "feedingPartial": "Lait maternel et autres aliments ou lait infantile",
+      "extraCalories": "Calories supplémentaires : +{{energy}}/jour",
+      "howText": "Le lait demande environ 500 kcal par jour pendant les 6 premiers mois et environ 400 de 6 à 12 mois ; moitié moins avec d'autres aliments ou du lait infantile. La perte de poids n'est pas déduite, car votre objectif de poids en tient déjà compte. Quand votre objectif vient de la dépense mesurée, le lait est déjà compté.",
+      "overridePlaceholder": "Utiliser la valeur calculée",
+      "notMedicalAdvice": "Une estimation, pas un avis médical. Demandez à votre sage-femme ou à votre médecin.",
+      "title": "Allaitement",
+      "switch": "Ajouter des calories pendant l'allaitement",
+      "babyBirthDate": "Date de naissance du bébé",
+      "feedingExclusive": "Lait maternel uniquement",
+      "includedInMeasured": "Déjà inclus dans votre dépense mesurée",
+      "needsBirthDate": "Saisissez la date de naissance de votre bébé pour calculer les calories supplémentaires.",
+      "ended": "Aucune calorie supplémentaire n'est calculée à partir de 12 mois. Utilisez votre propre valeur si vous en avez encore besoin.",
+      "howTitle": "Mode de calcul",
+      "override": "Utiliser ma propre valeur ({{unit}} par jour)",
+      "overrideHint": "Laissez vide pour utiliser la valeur calculée. Jusqu'à 1500 kcal."
+    }
   },
   "sleepScience": {
     "chronotypeEarlyDesc": "Vous vous réveillez naturellement tôt et êtes plus performant le matin.",
@@ -6424,7 +6515,10 @@
       "doseInsufficient": "Nécessite des relevés de doses de GLP-1 actif et des journaux de nausées enregistrés pour cette période.",
       "dosesLogged2": "{{display_name}} - {{count}} doses enregistrées",
       "inj": "({{injections}} inj)",
-      "reportingPeriodTo": "Période : du {{startDate}} au {{endDate}}"
+      "reportingPeriodTo": "Période : du {{startDate}} au {{endDate}}",
+      "logTableDescNoSymptoms": "Nombre et horaires de doses par jour du {{start}} au {{end}}.",
+      "exportDescNoSymptoms": "Téléchargez un rapport complet regroupant les détails des médicaments, l'historique des prises, les programmations et les données de poids à partager avec votre médecin.",
+      "subtitleNoSymptoms": "Analyse les doses et les tendances d'observance thérapeutique."
     },
     "subtype": {
       "all": "Tous",
@@ -7403,7 +7497,8 @@
     "filterMissingDefault": "Afficher les valeurs par défaut manquantes ({{count}})",
     "showAllRows": "Afficher toutes les lignes ({{count}})",
     "reparsePendingTitle": "Veuillez patienter",
-    "reparsePendingDescription": "Un changement de format est encore en cours. Réessayez dans un instant."
+    "reparsePendingDescription": "Un changement de format est encore en cours. Réessayez dans un instant.",
+    "categoryUnset": "Non définie"
   },
   "foods": {
     "providerVerified": "Aliment vérifié",
@@ -7447,6 +7542,18 @@
       "editMeal": "Modifier {{name}}",
       "addMealToPlan": "Ajouter {{name}} au Régime Alimentaire",
       "editQuantityFor": "Modifier la quantité pour {{name}}."
+    },
+    "healthScore": {
+      "nutriScoreProvider": "Nutri-Score {{grade}} (d'après Open Food Facts)",
+      "nutriScoreComputed": "Nutri-Score {{grade}} (calculé à partir des nutriments)",
+      "warnings": {
+        "calories": "Riche en calories",
+        "sugars": "Riche en sucres",
+        "added_sugars": "Riche en sucres ajoutés",
+        "saturated_fat": "Riche en acides gras saturés",
+        "trans_fat": "Riche en acides gras trans",
+        "sodium": "Riche en sodium"
+      }
     }
   },
   "nutrientGoalDirection": {
@@ -8003,7 +8110,7 @@
     "volumePlaceholder": "ex. 500",
     "servings": "Portions par contenant",
     "servingsPlaceholder": "ex. 4",
-    "modeLinked": "Un appui enregistre l'aliment ci-dessous dans votre journal et crédite son eau.",
+    "modeLinked": "Un appui enregistre l'aliment ou le repas ci-dessous dans votre journal et crédite son eau.",
     "modePlain": "Un appui crédite ce volume d'eau plate.",
     "unit": "Unité",
     "liter": "litre",
@@ -8027,9 +8134,9 @@
     "updated": "Contenant d'eau mis à jour.",
     "quantity": "Quantité",
     "tabWater": "Eau",
-    "tabDrink": "Boisson (aliment lié)",
-    "linkFoodRequired": "Liez d'abord un aliment",
-    "linkFoodRequiredHint": "Un contenant de boisson enregistre un aliment : choisissez celui que contient ce contenant.",
+    "tabDrink": "Boisson (aliment ou repas lié)",
+    "linkFoodRequired": "Liez d'abord un aliment ou un repas",
+    "linkFoodRequiredHint": "Un contenant de boisson enregistre un aliment ou un repas : choisissez celui que contient ce contenant.",
     "perPress": "Un appui enregistre",
     "changeQuantity": "Modifier la quantité/l'unité",
     "hydrationFactorExample": "À {{factor}}, un appui ajoute {{credited}} {{unit}} à votre anneau d'eau sur les {{total}} {{unit}} de la boisson. Les calories, la caféine et l'alcool comptent toujours en totalité.",
@@ -8041,7 +8148,19 @@
     "linkedFoodServingMeal": "Aliment associé : {{food}} ({{serving}}) • {{meal}}",
     "linkedFoodServing": "Aliment associé : {{food}} ({{serving}})",
     "linkedFoodMeal": "Aliment associé : {{food}} • {{meal}}",
-    "linkedFoodOnly": "Aliment associé : {{food}}"
+    "linkedFoodOnly": "Aliment associé : {{food}}",
+    "linkFoodOrMeal": "Lier à un aliment ou un repas",
+    "searchFoodOrMeal": "Rechercher un aliment ou un repas à lier",
+    "linkedItem": "Aliment ou repas lié",
+    "mealBadge": "Repas",
+    "glassVolume": "Volume du verre",
+    "mealQuantityTitle": "Lier « {{name}} »",
+    "mealQuantityHint": "Quantité de ce repas enregistrée à chaque appui.",
+    "linkMeal": "Lier le repas",
+    "mealUnavailable": "Repas indisponible",
+    "linkedMealServingMeal": "Repas lié : {{meal}} ({{serving}}) • {{mealType}}",
+    "linkedMealServing": "Repas lié : {{meal}} ({{serving}})",
+    "mealNeedsVolume": "Saisissez le volume du verre pour une boisson de type repas."
   },
   "familyAccess": {
     "createError": "Échec de l'octroi de l'accès familial",
@@ -10078,7 +10197,8 @@
     "scanModes": {
       "barcode": "Code-barres",
       "label": "Étiquette nutritionnelle"
-    }
+    },
+    "codeNotLinked": "Ce code n'est encore lié à aucun aliment. Ajoutez un aliment avec ce code, ou ajoutez-le à l'un de vos aliments, et le prochain scan le trouvera."
   },
   "dietTemplates": {
     "wellRoundedNutritionForGeneral": "Alimentation équilibrée pour la santé au quotidien",
@@ -10536,7 +10656,8 @@
       "pleaseCorrectTheErrorsIn": "Veuillez corriger les erreurs dans les variantes d'unité.",
       "atLeastOneVariantMust": "Au moins une variante doit être définie comme unité par défaut.",
       "onlyOneVariantCanBe": "Une seule variante peut être définie comme unité par défaut.",
-      "barcodeMustBe814": "Le code-barres doit comporter 8 à 14 chiffres."
+      "barcodeMustBe814": "Le code-barres doit comporter 8 à 14 chiffres.",
+      "barcodeFormat": "Utilisez 8 à 14 chiffres, ou 4 à 48 lettres et chiffres."
     },
     "useFoodVariants": {
       "failedToCreateFoodVariant": "Échec de la création de la variante de l'aliment.",
@@ -10903,7 +11024,8 @@
     "alternativesFailed": "Impossible de charger les autres sources.",
     "retry": "Réessayer",
     "noAlternatives": "Aucune autre source disponible.",
-    "useSource": "Utiliser cette source"
+    "useSource": "Utiliser cette source",
+    "codeNotLinked": "Ce code n'est encore lié à aucun aliment. Ajoutez un aliment avec ce code, ou ajoutez-le à l'un de vos aliments, et le prochain scan le trouvera."
   },
   "numericInput": {
     "mathHint": "Accepte +, -, *, / et les parenthèses, ex. 30*5.",
@@ -11876,7 +11998,8 @@
     "noFoodMatchedYet": "Aucun aliment associé pour l'instant — recherchez-en un ou lancez les suggestions.",
     "otherMatches_one": "{{count}} autre correspondance",
     "otherMatches_many": "{{count}} autres correspondances",
-    "otherMatches_other": "{{count}} autres correspondances"
+    "otherMatches_other": "{{count}} autres correspondances",
+    "syncAddedSugars": "Sucres ajoutés"
   },
   "healthActivityTypes": {
     "american_football": "Football américain",
@@ -12592,7 +12715,8 @@
         }
       },
       "weekly_review": {
-        "weekly": "Votre semaine : vous avez suivi votre objectif environ {{followed_target_percent}} % du temps sur {{days_logged}} jours saisis."
+        "weekly": "Votre semaine : vous avez suivi votre objectif environ {{followed_target_percent}} % du temps sur {{days_logged}} jours saisis.",
+        "weekly_no_target": "Aucun objectif calorique quotidien n'est défini : il n'y a donc rien à quoi comparer vos {{days_logged}} jours enregistrés. Définissez-en un pour voir dans quelle mesure vous le suivez."
       },
       "training": {
         "weekly_plan_review": "Un regard hebdomadaire sur votre plan d'entraînement.",
@@ -12957,7 +13081,7 @@
       "sleepContribution": "Ce que vous avez dormi sur les 7 derniers jours par rapport au sommeil dont vous avez besoin. Plein à votre besoin, plus bas à mesure que vous en êtes loin.",
       "cardio": "Les minutes passées dans chaque zone de fréquence cardiaque pendant vos séances, pondérées par zone : la zone 1 compte 1, la zone 5 compte 5.",
       "lifting": "L'effort moyen de vos séries de travail (RPE, ou 10 moins les répétitions en réserve) multiplié par les minutes puis par 0,5. Les séries sans effort noté comptent comme RPE 8.",
-      "outside": "La fréquence cardiaque en zone 2 et au-delà en dehors de vos séances. Elle ajoute au plus 15 % de votre journée la plus dure.",
+      "outside": "La fréquence cardiaque en zone 2 et au-delà, ou la marche, en dehors de vos séances. La marche rapide (100 pas par minute ou plus) compte comme la zone 2 et la marche plus lente comme la zone 1. Vos journées de marche comptent pour votre journée la plus dure : une grosse journée de marche est donc jugée par rapport aux vôtres. La fréquence cardiaque au-delà de la marche ajoute au plus 15 % de votre journée la plus dure.",
       "duration": "Le temps de sommeil par rapport à votre besoin. Plein à votre besoin, zéro à la moitié. Dormir plus longtemps ne fait jamais perdre de points.",
       "regularity": "La régularité du milieu de votre sommeil sur la dernière semaine. Plein à moins de 30 minutes d'écart, zéro à 90 minutes ou plus.",
       "interruptions": "Le temps éveillé après l'endormissement et le nombre de réveils. Si votre source ne les fournit pas, l'efficacité du sommeil est utilisée à la place.",
@@ -13280,5 +13404,18 @@
     "otherColumns": "Autres colonnes. Celles qui sont cochées sont conservées dans la note de chaque jour.",
     "ambiguousDates": "Ces dates pourraient aussi être au format {{format}}. Vérifiez l'aperçu.",
     "tooLarge": "Ce fichier est trop volumineux pour être importé en une fois (50 000 symptômes et 10 000 jours au maximum). Découpez-le et importez les parties."
+  },
+  "unitCombobox": {
+    "placeholder": "Choisissez ou saisissez une unité",
+    "useTyped": "Utiliser « {{name}} »",
+    "noMatches": "Aucun résultat"
+  },
+  "foodUnitAmount": {
+    "description": "La taille de la nouvelle unité.",
+    "amount": "Quantité ({{unit}})",
+    "title": "Combien vaut 1 {{name}} ?",
+    "save": "Enregistrer",
+    "skip": "Passer",
+    "saveFailed": "Impossible d'enregistrer l'unité"
   }
 }
