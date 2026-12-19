@@ -65,17 +65,7 @@ function groupPluralKeys(keys) {
   ];
 }
 
-function placeholderNames(value, key) {
-  // coachTemplateParams supports both names. Remove this alias once Weblate syncs the translations.
-  if (
-    key === 'coaches.templates.weekly_review.weekly' &&
-    typeof value === 'string'
-  ) {
-    value = value.replaceAll(
-      '{{followed_target_percent}}',
-      '{{average_intake_percent_of_target}}'
-    );
-  }
+function placeholderNames(value) {
   return typeof value === 'string'
     ? [
         ...new Set(
@@ -188,8 +178,8 @@ function compareValues(sourceValue, translatedValue, key, locale, errors) {
     typeof sourceValue === 'string' &&
     typeof translatedValue === 'string' &&
     !samePlaceholderMultiset(
-      placeholderNames(sourceValue, key),
-      placeholderNames(translatedValue, key)
+      placeholderNames(sourceValue),
+      placeholderNames(translatedValue)
     )
   ) {
     errors.push({

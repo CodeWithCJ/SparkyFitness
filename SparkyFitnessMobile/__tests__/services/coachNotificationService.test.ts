@@ -166,19 +166,6 @@ describe('coachNotificationText', () => {
     );
   });
 
-  it('renders the intake percentage from an older weekly review', () => {
-    const text = coachNotificationText(
-      message(1, {
-        builtin_key: 'weekly_review',
-        template_key: 'coaches.templates.weekly_review.weekly',
-        template_params: { days_logged: 6, followed_target_percent: 109 },
-      })
-    );
-    expect(text.body).toBe(
-      'Your week: on average you ate about 109% of your calorie target over 6 logged days.'
-    );
-  });
-
   it('reads a weekly review with no calorie target, and never shows a missing number', () => {
     const weekly = (over: Record<string, unknown>) =>
       coachNotificationText(

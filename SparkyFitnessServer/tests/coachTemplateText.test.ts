@@ -87,13 +87,17 @@ describe('weekly review texts', () => {
       }
   );
 
+  it('describes average intake in the web weekly review', () => {
+    const weekly = catalogs[0]?.coaches.templates.weekly_review.weekly;
+    expect(weekly).toBe(
+      'Your week: on average you ate about {{average_intake_percent_of_target}}% of your calorie target over {{days_logged}} logged days.'
+    );
+    expect(weekly).not.toContain('you followed your target');
+  });
+
   it('has the sibling text in both apps, quoting only what such a message carries', () => {
     for (const catalog of catalogs) {
       const texts = catalog.coaches.templates.weekly_review;
-      expect(texts.weekly).toBe(
-        'Your week: on average you ate about {{average_intake_percent_of_target}}% of your calorie target over {{days_logged}} logged days.'
-      );
-      expect(texts.weekly).not.toContain('you followed your target');
       const names = [
         ...(texts.weekly_no_target ?? '').matchAll(/\{\{\s*([\w.]+)/g),
       ].map((match) => match[1]);

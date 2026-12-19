@@ -3,7 +3,6 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import {
   coachTemplateKey,
-  coachTemplateParams,
   coachTemplateText,
   isFeatureEnabled,
   type CoachUnreadMessages,
@@ -84,7 +83,7 @@ export function coachNotificationText(message: CoachUnreadMessages[number]): {
   );
   // i18n-audit-ignore-next-line dynamic-i18n-key -- keys come from the server's coach templates.
   const translated = i18n.t(templateKey, {
-    ...coachTemplateParams(message.template_params),
+    ...(message.template_params ?? {}),
     defaultValue: message.text,
   });
   return { title, body: coachTemplateText(translated) ?? message.text };
