@@ -639,6 +639,13 @@ async function attachGpsTrackToExerciseEntry(
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
+    // Route and lap writes for one entry take this row lock first, so a
+    // laps upload cannot read the old track state while a route attach is
+    // still uncommitted and then publish laps beside the new route.
+    await client.query(
+      'SELECT 1 FROM exercise_entries WHERE id = $1 FOR NO KEY UPDATE',
+      [exerciseEntryId]
+    );
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,
       userId,
@@ -766,6 +773,13 @@ async function attachLapsToExerciseEntry(
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
+    // Route and lap writes for one entry take this row lock first, so a
+    // laps upload cannot read the old track state while a route attach is
+    // still uncommitted and then publish laps beside the new route.
+    await client.query(
+      'SELECT 1 FROM exercise_entries WHERE id = $1 FOR NO KEY UPDATE',
+      [exerciseEntryId]
+    );
     // An entry with a GPS track gets its laps from that track; mixing the two
     // sources would leave a lap list that matches neither. An indoor track
     // (readings without lat/lon, see keepTrackPoints) is no route, so it

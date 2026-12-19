@@ -407,7 +407,10 @@ export const processGpsPointsToChartData = (
   const firstPt = points[0];
   if (!firstPt) return [];
   const startTs = new Date(firstPt.t).getTime();
-  const initialDist = firstPt.dist ?? 0;
+  // The first reading that has a distance is the baseline, so a track that
+  // opens without one does not count the distance from before it.
+  const initialDist =
+    points.find((pt) => typeof pt.dist === 'number')?.dist ?? 0;
   // A point with no distance reading keeps the last measured one, so a gap
   // never reads as a negative distance.
   let lastRelDistance = 0;

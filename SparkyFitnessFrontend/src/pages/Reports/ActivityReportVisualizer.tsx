@@ -276,7 +276,12 @@ const ActivityReportVisualizer = ({
 
   // Distance: prefer chart data (most accurate after conversion), fall back to stats
   let totalActivityDistanceForDisplay: number | null = null;
-  if (allChartData.length > 0 && hasDistanceData) {
+  // The chart carries the last distance across points that have none; that
+  // is not the activity's total, so a track that ends without one falls back
+  // to the saved distance.
+  const lastPointHasDistance =
+    typeof gpsPoints?.[gpsPoints.length - 1]?.dist === 'number';
+  if (allChartData.length > 0 && hasDistanceData && lastPointHasDistance) {
     totalActivityDistanceForDisplay =
       allChartData[allChartData.length - 1]?.distance ?? null;
   } else if (stats.distance != null && stats.distance > 0) {

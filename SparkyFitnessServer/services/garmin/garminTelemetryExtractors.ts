@@ -782,7 +782,14 @@ export function calibrateIndoorTelemetry(
   };
   const scaleLap = scaleBy(lapFactor);
   // Without any point distance the laps' factor is the only measurement.
-  const scalePoint = scaleBy(pointFactor ?? (pointMax > 0 ? null : lapFactor));
+  // An incomplete lap total (a lap with no distance) is not a measurement of
+  // the point stream.
+  const lapsComplete = laps.every(
+    (lap) => typeof lap.distance_meters === 'number'
+  );
+  const scalePoint = scaleBy(
+    pointFactor ?? (pointMax > 0 || !lapsComplete ? null : lapFactor)
+  );
   return {
     factor: pointFactor ?? lapFactor ?? 1,
     laps: laps.map((lap) => ({
