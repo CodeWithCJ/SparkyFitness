@@ -217,9 +217,14 @@ export function buildGoalWeightPlan(
     if (fastest < 0) {
       // The apps clamp the offered pace to the weekly limit, so the date
       // is worked out from that same pace.
+      // The pace is cut to two decimals toward zero, so the pace offered never
+      // asks for fewer calories than the floor allows.
       const limited = Math.max(fastest, -MAX_GOAL_MODE_WEEKLY_CHANGE_KG);
-      fastestKgPerWeek = round2(limited);
-      earliestDate = reachDate(today, remainingKg, fastestKgPerWeek);
+      const offered = Math.trunc(limited * 100) / 100;
+      if (offered < 0) {
+        fastestKgPerWeek = offered;
+        earliestDate = reachDate(today, remainingKg, offered);
+      }
     }
   }
 

@@ -62,12 +62,15 @@ async function getGoalWeightPlan(
     windowStart,
     today
   );
+  // The query also returns the nearest weigh-in before the window. It seeds the
+  // trend, but is placed at the window start so an old or odd date cannot
+  // stretch the trend to one point for every day since. A real reading on the
+  // window start is kept as it is, and the seed is not added beside it.
+  const hasStartReading = readings.some((r) => r.date === windowStart);
   const daily = computeDailyWeightTrend(
     readings
       .filter((r) => compareDays(r.date, today) <= 0)
-      // The query also returns the nearest weigh-in before the window. It seeds
-      // the trend, but is placed at the window start so an old or odd date
-      // cannot stretch the trend to one point for every day since.
+      .filter((r) => !hasStartReading || compareDays(r.date, windowStart) >= 0)
       .map((r) => ({
         date: compareDays(r.date, windowStart) < 0 ? windowStart : r.date,
         weight: r.weightKg,

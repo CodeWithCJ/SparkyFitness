@@ -70,17 +70,17 @@ describe('buildGoalWeightPlan', () => {
   });
 
   it('shows the earliest date the floor allows when the date needs too few calories', () => {
-    // -2 kg/week needs -1714 kcal: 790 < 1500. At the floor: -1000 kcal = -1.17 kg/week.
+    // -2 kg/week needs -1714 kcal: 790 < 1500. At the floor: -1000 kcal = -1.17 kg/week, offered as -1.16 so it stays above the floor.
     const plan = buildGoalWeightPlan({
       ...base,
       goalKg: 76,
       targetDate: '2027-01-15',
     });
     expect(plan.belowFloor).toBe(true);
-    expect(plan.earliestDate).toBe('2027-01-25');
+    expect(plan.earliestDate).toBe('2027-01-26');
     expect(plan.floorKcal).toBe(1500);
     expect(plan.floorEnforced).toBe(true);
-    expect(plan.fastestKgPerWeek).toBe(-1.17);
+    expect(plan.fastestKgPerWeek).toBe(-1.16);
   });
 
   it('keeps the warning but marks the floor as not enforced when it is turned off', () => {
@@ -151,6 +151,19 @@ describe('buildGoalWeightPlan', () => {
     expect(plan.belowFloor).toBe(true);
     expect(plan.fastestKgPerWeek).toBe(-2);
     expect(plan.earliestDate).toBe('2027-02-05');
+  });
+
+  it('offers no fastest pace when the floor leaves almost no room', () => {
+    const plan = buildGoalWeightPlan({
+      ...base,
+      goalKg: 79,
+      targetDate: '2027-01-29',
+      maintenanceKcal: 1505,
+      floorKcal: 1500,
+    });
+    expect(plan.belowFloor).toBe(true);
+    expect(plan.fastestKgPerWeek).toBeNull();
+    expect(plan.earliestDate).toBeNull();
   });
 
   it('lets a small pace meet a slow goal', () => {
