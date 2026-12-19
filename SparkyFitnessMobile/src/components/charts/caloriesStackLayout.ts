@@ -203,6 +203,7 @@ export function buildCaloriesGoalSegments(
   const yFor = (goal: number) => plotHeight - (goal / maxCalories) * plotHeight;
 
   // Where each day's slot begins: halfway across the gap after the previous day's bar.
+  // TrendGoalLine's `stepAtDayStart` draws the same rule for the other bar charts.
   const slotStart = (index: number) => {
     if (index === 0) return 0;
     const previous = columns[index - 1];
