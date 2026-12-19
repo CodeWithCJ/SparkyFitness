@@ -213,6 +213,9 @@ async function getCalorieLinkSuggestions(
   const tz = await loadUserTimezone(userId);
   const client = await getClient(userId, actingUserId);
   try {
+    // One snapshot for every read below, so a link another request changes
+    // meanwhile cannot leave the anchor, the link and the candidates apart.
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const workout = await loadWorkoutEntries(client, userId, entryId, false);
     const first = workout[0]!;
     const anchorSynced = isSyncedAnchor(workout);
@@ -360,6 +363,11 @@ async function getCalorieLinkSuggestions(
       candidates,
     };
   } finally {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // The connection is released either way.
+    }
     client.release();
   }
 }
