@@ -249,7 +249,7 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
               />
             </div>
           </div>
-          {garminGear && garminGear.length > 0 && (
+          {((garminGear && garminGear.length > 0) || gearId !== NO_GEAR) && (
             <div className="space-y-2">
               <Label htmlFor="shoe-garmin-gear">
                 {t('shoes.garminGear', 'Garmin gear')}
@@ -262,7 +262,15 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
                   <SelectItem value={NO_GEAR}>
                     {t('shoes.garminGearNone', 'Not linked')}
                   </SelectItem>
-                  {garminGear.map((gear) => (
+                  {gearId !== NO_GEAR &&
+                    !garminGear?.some(
+                      (gear) => normalizeGarminGearId(gear.uuid) === gearId
+                    ) && (
+                      <SelectItem value={gearId}>
+                        {t('shoes.garminGearLinked', 'Linked Garmin gear')}
+                      </SelectItem>
+                    )}
+                  {(garminGear ?? []).map((gear) => (
                     <SelectItem
                       key={gear.uuid}
                       value={normalizeGarminGearId(gear.uuid)}

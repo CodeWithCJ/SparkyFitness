@@ -244,6 +244,10 @@ async def push_course_route(request_data: PushCourseRequest):
         raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
 
 
+GEAR_PAGE_SIZE = 100
+GEAR_MAX_PAGES = 20
+
+
 @router.post("/data/gear")
 async def get_gear(request_data: GearRequest):
     """The gear (shoes, bikes, ...) on the person's Garmin account."""
@@ -252,10 +256,16 @@ async def get_gear(request_data: GearRequest):
     try:
         garmin = Garmin(is_cn=IS_CN)
         await asyncio.to_thread(garmin.login, request_data.tokens)
-        gear = await safe_garmin_call(garmin.get_gear_list, 0, 100)
+        # Read every page: an account can hold more gear than one request returns.
+        gear = []
+        for start in range(0, GEAR_MAX_PAGES * GEAR_PAGE_SIZE, GEAR_PAGE_SIZE):
+            page = await safe_garmin_call(garmin.get_gear_list, start, GEAR_PAGE_SIZE)
+            gear.extend(page or [])
+            if not page or len(page) < GEAR_PAGE_SIZE:
+                break
         return {
             "status": "success",
-            "gear": gear or [],
+            "gear": gear,
             "new_tokens": json.loads(garmin.client.dumps()),
         }
     except GarminConnectAuthenticationError as error:

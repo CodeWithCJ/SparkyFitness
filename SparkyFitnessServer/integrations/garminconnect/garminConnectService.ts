@@ -819,7 +819,7 @@ async function fetchGarminGear(userId: string): Promise<unknown[]> {
   } catch (error: unknown) {
     const { detail, errorData } = formatGarminMicroserviceError(error);
     log('error', `Error fetching gear for user ${userId}:`, errorData);
-    throw garminServiceError(
+    throw garminIntegrationError(
       `Failed to read gear from Garmin: ${detail}`,
       error
     );
