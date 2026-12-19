@@ -21,7 +21,7 @@ const { mockGetProvider, mockListGear } = vi.hoisted(() => ({
   mockListGear: vi.fn(),
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({
-  default: { getExternalDataProviderByUserIdAndProviderName: mockGetProvider },
+  default: { getExternalDataProvidersByUserId: mockGetProvider },
 }));
 vi.mock('../services/garminGearService.js', () => ({
   listGarminGear: mockListGear,
@@ -202,7 +202,9 @@ describe('Shoe Routes (v2)', () => {
   });
 
   it('lists Garmin gear for a linked account', async () => {
-    mockGetProvider.mockResolvedValue({ id: 'p1' });
+    mockGetProvider.mockResolvedValue([
+      { id: 'p1', provider_name: 'garmin', user_id: 'test-user-id' },
+    ]);
     mockListGear.mockResolvedValue([
       { uuid: 'a-1', name: 'Trainer', type: 'Shoes', retired: false },
     ]);
@@ -213,7 +215,16 @@ describe('Shoe Routes (v2)', () => {
   });
 
   it('answers 400 for Garmin gear when Garmin is not linked', async () => {
-    mockGetProvider.mockResolvedValue(null);
+    mockGetProvider.mockResolvedValue([]);
+    const res = await request(app).get('/api/v2/shoes/garmin-gear');
+    expect(res.statusCode).toBe(400);
+    expect(mockListGear).not.toHaveBeenCalled();
+  });
+
+  it('does not count another account's Garmin provider as the caller's link', async () => {
+    mockGetProvider.mockResolvedValue([
+      { id: 'p2', provider_name: 'garmin', user_id: 'someone-else' },
+    ]);
     const res = await request(app).get('/api/v2/shoes/garmin-gear');
     expect(res.statusCode).toBe(400);
     expect(mockListGear).not.toHaveBeenCalled();
