@@ -49,7 +49,14 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
   const refresh = useRefreshAiServices();
   useEffect(refresh, [refresh]);
   useRefetchOnForeground(refresh);
-  const { data: allowed = false } = useUserAiConfigAllowed();
+  const {
+    data: allowedData,
+    isError: allowedFailed,
+    refetch: refetchAllowed,
+  } = useUserAiConfigAllowed();
+  const allowed = allowedData ?? false;
+  // A failed permission read is not a denial: offer a retry instead.
+  const allowedUnknown = allowedFailed && allowedData === undefined;
   const { data: services = [], isLoading, isError, refetch } = useAiServices();
   const { preferences } = usePreferences();
   const { data: serverActive } = useActiveAiServiceSetting();
@@ -121,7 +128,7 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
     );
   }
 
-  if (isError) {
+  if (isError || allowedUnknown) {
     return (
       <View className="mb-6 gap-3">
         <Text accessibilityRole="alert" className="text-icon-danger text-sm">
@@ -129,7 +136,12 @@ const AiServicesSection: React.FC<AiServicesSectionProps> = ({
             defaultValue: 'Could not load your AI services.',
           })}
         </Text>
-        <Button onPress={() => void refetch()}>
+        <Button
+          onPress={() => {
+            if (isError) void refetch();
+            if (allowedUnknown) void refetchAllowed();
+          }}
+        >
           {t('common.retry', { defaultValue: 'Retry' })}
         </Button>
       </View>
