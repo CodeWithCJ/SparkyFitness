@@ -351,6 +351,13 @@ export function extractGarminGpsPoints(
     ]
       .map((key) => getMetricIdx(key))
       .filter((idx) => idx >= 0);
+    const cadenceOf = (metrics: unknown[]): number | null => {
+      for (const idx of cadIdxs) {
+        const value = int(metrics[idx]);
+        if (value !== null) return value;
+      }
+      return null;
+    };
     const tsIdx = getMetricIdx('directTimestamp', 'timestamp');
     // Read for every activity, not only outdoor ones: an indoor run has no
     // coordinates, and these readings are all its track has.
@@ -397,10 +404,7 @@ export function extractGarminGpsPoints(
         speed_mps: speedIdx >= 0 ? num(metrics[speedIdx]) : null,
         heart_rate_bpm: hrIdx >= 0 ? int(metrics[hrIdx]) : null,
         respiration_rate_brpm: null,
-        cadence:
-          cadIdxs
-            .map((idx) => int(metrics[idx]))
-            .find((value) => value !== null) ?? null,
+        cadence: cadenceOf(metrics),
         power_watts: at(powerIdx),
         distance_meters: at(distIdx),
         ground_contact_time_ms: at(gctIdx),
@@ -759,20 +763,19 @@ export function calibrateIndoorTelemetry(
     if (!(measured > 0)) return null;
     const factor = totalMeters / measured;
     const change = Math.abs(factor - 1);
-    return change < CALIBRATION_TOLERANCE - epsilon ||
-      change > CALIBRATION_MAX_CHANGE + epsilon
-      ? null
-      : factor;
+    if (change < CALIBRATION_TOLERANCE - epsilon) return null;
+    if (change > CALIBRATION_MAX_CHANGE + epsilon) return null;
+    return factor;
   };
   const pointFactor = factorFor(pointMax);
   const lapFactor = factorFor(lapSum);
   if (pointFactor === null && lapFactor === null) return unchanged;
 
   const scaleBy = (factor: number | null) => {
-    return (value: number | null | undefined) =>
-      typeof value === 'number' && factor !== null
-        ? value * factor
-        : (value ?? null);
+    return (value: number | null | undefined): number | null => {
+      if (typeof value !== 'number') return null;
+      return factor === null ? value : value * factor;
+    };
   };
   const scaleLap = scaleBy(lapFactor);
   const scalePoint = scaleBy(pointFactor);
