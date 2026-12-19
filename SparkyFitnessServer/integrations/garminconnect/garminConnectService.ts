@@ -1067,13 +1067,27 @@ async function pushWeighIns(
       entries,
     });
     if (response.data.new_tokens) {
-      await saveRefreshedGarminTokens(userId, tokens, response.data.new_tokens);
+      // Garmin has accepted the weigh-ins by now; a failure to keep refreshed
+      // tokens must not turn into a failed send.
+      try {
+        await saveRefreshedGarminTokens(
+          userId,
+          tokens,
+          response.data.new_tokens
+        );
+      } catch (saveError: unknown) {
+        log(
+          'error',
+          `Could not save refreshed Garmin tokens for user ${userId} after sending weigh-ins:`,
+          saveError
+        );
+      }
     }
     return response.data.results ?? [];
   } catch (error: unknown) {
     const { detail, errorData } = formatGarminMicroserviceError(error);
     log('error', `Error sending weigh-ins for user ${userId}:`, errorData);
-    throw garminServiceError(
+    throw garminIntegrationError(
       `Failed to send weigh-ins to Garmin: ${detail}`,
       error
     );

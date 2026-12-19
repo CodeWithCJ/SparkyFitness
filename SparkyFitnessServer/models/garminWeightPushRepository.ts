@@ -64,7 +64,7 @@ export async function getWeighInsToPush(
        WHERE m.user_id = $1 AND m.entry_date BETWEEN $2 AND $3
          AND m.weight IS NOT NULL AND m.weight > 0
          AND (p.user_id IS NULL
-              OR abs(p.weight_kg - m.weight) >= 0.05
+              OR p.weight_kg IS DISTINCT FROM m.weight
               OR p.body_fat_percentage IS DISTINCT FROM m.body_fat_percentage)
        ORDER BY m.entry_date`,
       [userId, start, end]

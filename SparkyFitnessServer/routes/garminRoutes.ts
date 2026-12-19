@@ -1113,7 +1113,15 @@ router.post(
   requireSelfActor,
   async (req, res, next) => {
     try {
-      res.status(200).json(await garminWeightPush.pushWeight(req.userId));
+      const started = await startProviderSync(
+        { userId: req.userId, providerType: 'garmin' },
+        () => garminWeightPush.pushWeight(req.userId)
+      );
+      if (!started) {
+        res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
+        return;
+      }
+      res.status(200).json(await started.running);
     } catch (error) {
       next(error);
     }
