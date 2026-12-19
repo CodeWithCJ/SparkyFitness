@@ -10,6 +10,9 @@ jest.mock('react-native-toast-message', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+jest.mock('../../src/hooks/useServerConfigs', () => ({
+  useServerConfigs: () => ({ activeConfig: { id: 'server-1' } }),
+}));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));

@@ -1,6 +1,10 @@
 import undici from 'undici';
 import { randomUUID } from 'node:crypto';
-import { isGpt6Model, requiresApiKey } from '@workspace/shared';
+import {
+  isGpt6Model,
+  requiresApiKey,
+  requiresCustomUrl,
+} from '@workspace/shared';
 import convert from 'heic-convert';
 import sharp from 'sharp';
 import { log } from '../config/logging.js';
@@ -206,14 +210,6 @@ function providerFamily(serviceType: string): ProviderFamily | null {
     default:
       return null;
   }
-}
-
-function requiresCustomUrl(serviceType: string): boolean {
-  return (
-    serviceType === 'ollama' ||
-    serviceType === 'openai_compatible' ||
-    serviceType === 'custom'
-  );
 }
 
 // Local / self-hosted server types (LM Studio, llama.cpp, Ollama) commonly run

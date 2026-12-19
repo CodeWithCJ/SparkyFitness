@@ -24,6 +24,7 @@ import {
 } from '../hooks/useAiServices';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { addLog } from '../services/LogService';
+import { useServerConfigs } from '../hooks/useServerConfigs';
 import { ApiError, getApiErrorMessage } from '../services/api/errors';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
@@ -593,6 +594,10 @@ const AiServiceForm: React.FC<{
 const AiServiceFormScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const serviceId = route.params?.serviceId;
+  const { activeConfig } = useServerConfigs();
+  // A typed key must not outlive the account or server it was typed for, and
+  // the navigator stays mounted when the identity changes.
+  const identity = `${activeConfig?.id ?? ''}:${activeConfig?.sessionToken ?? ''}`;
   const { data: services = [], isLoading, isError, refetch } = useAiServices();
   // Only the person's own services can be edited here.
   const service = serviceId
@@ -615,7 +620,7 @@ const AiServiceFormScreen: React.FC<Props> = ({ navigation, route }) => {
       {header}
       {ready ? (
         <AiServiceForm
-          key={service?.id ?? 'new-ai-service'}
+          key={`${identity}:${service?.id ?? 'new-ai-service'}`}
           service={service}
           onDone={() => navigation.goBack()}
         />
