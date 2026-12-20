@@ -755,6 +755,43 @@ describe('useStartLiveWorkout', () => {
         useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
       ).toMatchObject({ warmup_bar_kg: 15 });
     });
+
+    it('waits for a slow first read when nothing is cached, and uses its bar', async () => {
+      appQueryClient.removeQueries({ queryKey: plateInventoryQueryKey });
+      // Answers after the 2 s a refresh of a cached copy may take.
+      jest
+        .mocked(fetchPlateInventory)
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) =>
+              setTimeout(() => resolve({ inventory: cachedInventory() }), 2_300)
+            )
+        );
+      jest.mocked(fetchExerciseEquipmentLinks).mockResolvedValueOnce({
+        links: [{ exercise_id: 'ex-1', bar_id: 'b1', gym_machine_id: null }],
+      });
+      const session = makeSession();
+      session.exercises[0]!.exercise_snapshot = {
+        ...session.exercises[0]!.exercise_snapshot!,
+        equipment: ['Barbell'],
+      } as never;
+      mockCreateWorkout.mockResolvedValueOnce(session);
+      const { result } = setup();
+      try {
+        await act(async () => {
+          await result.current.startLiveWorkout({
+            exercises: EXERCISES,
+            exerciseConfigs: [{}],
+          });
+        });
+      } finally {
+        appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
+      }
+      // The person's 15 kg bar, not the standard 20 kg one.
+      expect(
+        useActiveWorkoutStore.getState().exerciseConfigs['ex-uuid-1']
+      ).toMatchObject({ warmup_bar_kg: 15 });
+    });
   });
 
   it('fixes the warm-up step in pounds on a cold cache (#3835)', async () => {

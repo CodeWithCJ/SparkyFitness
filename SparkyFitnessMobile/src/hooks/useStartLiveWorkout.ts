@@ -178,24 +178,31 @@ const PLATE_EQUIPMENT_START_WAIT_MS = 2_000;
  * the bar fixed into its live config at start (and "Update preset?" saves
  * them against it), so it must be the person's own bar, not the standard set
  * a cold cache gives. `fetchPlateInventory` falls back to the phone's offline
- * copy. The wait is bounded like the links': a read that fails or is too slow
- * keeps the inventory already cached (the cache is cleared on an account
- * change, so it is this account's); null when there is none, and the
- * standard set applies.
+ * copy. With nothing cached yet the start waits for the read, as it always
+ * did (the request has its own timeout), so a slow answer still gives the
+ * person's own bar. A refresh of a cached copy is bounded like the links': a
+ * read that fails or is too slow keeps the copy already cached (the cache is
+ * cleared on an account change, so it is this account's); null when there is
+ * none, and the standard set applies.
  */
 async function loadPlateInventoryForStart() {
+  const hasCachedCopy =
+    queryClient.getQueryData(plateInventoryQueryKey) !== undefined;
   try {
     // fetchQuery, not ensureQueryData, as for the links: a save marks the
     // inventory stale while no screen watches it, and a bar remembered since
     // must be found in it.
-    const response = await withTimeout(
-      queryClient.fetchQuery({
-        queryKey: plateInventoryQueryKey,
-        queryFn: fetchPlateInventory,
-      }),
-      PLATE_EQUIPMENT_START_WAIT_MS,
-      'Plate inventory for start'
-    );
+    const read = queryClient.fetchQuery({
+      queryKey: plateInventoryQueryKey,
+      queryFn: fetchPlateInventory,
+    });
+    const response = hasCachedCopy
+      ? await withTimeout(
+          read,
+          PLATE_EQUIPMENT_START_WAIT_MS,
+          'Plate inventory for start'
+        )
+      : await read;
     return response.inventory ?? null;
   } catch {
     return cachedPlateInventory();
