@@ -802,6 +802,23 @@ describe('notifications service', () => {
       expect(mockCancel).toHaveBeenCalledWith('drink-1');
     });
 
+    it('reports the reminders it could not roll back', async () => {
+      mockSchedule
+        .mockResolvedValueOnce('drink-1' as any)
+        .mockRejectedValueOnce(new Error('scheduling unavailable'));
+      mockCancel.mockRejectedValueOnce(new Error('cancel refused'));
+      const onUncancelled = jest.fn();
+
+      const ids = await scheduleDrinkReminderNotifications(
+        [inMinutes(20), inMinutes(40)],
+        150,
+        { onUncancelled }
+      );
+
+      expect(ids).toEqual([]);
+      expect(onUncancelled).toHaveBeenCalledWith(['drink-1']);
+    });
+
     it('schedules nothing while notifications are off or not allowed', async () => {
       useAppPreferencesStore.getState().setNotificationsEnabled(false);
       expect(

@@ -1114,6 +1114,26 @@ export async function scheduleWaterReminderNotifications(
  * All or nothing: a half-scheduled plan would leave the person under-fueled
  * with no sign anything was missing.
  */
+interface FuelingScheduleOptions {
+  /**
+   * Called with the reminders a failed schedule could not roll back, so the
+   * caller can keep them for a later cancel.
+   */
+  onUncancelled?: (ids: string[]) => void;
+}
+
+/** Cancels a half-scheduled chain and reports the ids that would not cancel. */
+async function rollBackFuelingChain(
+  ids: string[],
+  options: FuelingScheduleOptions
+): Promise<void> {
+  const results = await Promise.allSettled(
+    ids.map((id) => cancelScheduledNotification(id, { rethrow: true }))
+  );
+  const stuck = ids.filter((_, index) => results[index].status === 'rejected');
+  if (stuck.length > 0) options.onUncancelled?.(stuck);
+}
+
 export async function scheduleFuelingReminderNotifications(
   times: Date[],
   portionGrams: number,
@@ -1123,7 +1143,8 @@ export async function scheduleFuelingReminderNotifications(
     variantId: string;
     servingSize: number;
     servingUnit: string;
-  } | null = null
+  } | null = null,
+  options: FuelingScheduleOptions = {}
 ): Promise<string[]> {
   if (!useAppPreferencesStore.getState().notificationsEnabled) return [];
   if (!(await hasNotificationPermission())) return [];
@@ -1176,7 +1197,7 @@ export async function scheduleFuelingReminderNotifications(
         `scheduleFuelingReminderNotifications failed: ${(err as Error).message}`,
         'ERROR'
       );
-      await Promise.all(ids.map((id) => cancelScheduledNotification(id)));
+      await rollBackFuelingChain(ids, options);
       return [];
     }
   }
@@ -1189,7 +1210,8 @@ export async function scheduleFuelingReminderNotifications(
  */
 export async function scheduleDrinkReminderNotifications(
   times: Date[],
-  mlPerDrink: number
+  mlPerDrink: number,
+  options: FuelingScheduleOptions = {}
 ): Promise<string[]> {
   if (!useAppPreferencesStore.getState().notificationsEnabled) return [];
   if (!(await hasNotificationPermission())) return [];
@@ -1226,7 +1248,7 @@ export async function scheduleDrinkReminderNotifications(
         `scheduleDrinkReminderNotifications failed: ${(err as Error).message}`,
         'ERROR'
       );
-      await Promise.all(ids.map((id) => cancelScheduledNotification(id)));
+      await rollBackFuelingChain(ids, options);
       return [];
     }
   }

@@ -63,7 +63,8 @@ describe('startFuelingSession', () => {
       [at(7, 30), at(8), at(8, 30)],
       25,
       'Energy gel',
-      null
+      null,
+      expect.anything()
     );
     const session = await getFuelingSession(NOW);
     expect(session).toEqual({
@@ -169,7 +170,8 @@ describe('a session with a saved food', () => {
       [at(7, 30), at(8), at(8, 30)],
       25,
       'Energy gel',
-      food
+      food,
+      expect.anything()
     );
     expect((await getFuelingSession(NOW))?.food).toEqual(food);
   });
@@ -200,7 +202,11 @@ describe('a session with drink reminders', () => {
       reminderCount: 3,
       drinkCount: 2,
     });
-    expect(mockDrink).toHaveBeenCalledWith([at(7, 20), at(7, 40)], 150);
+    expect(mockDrink).toHaveBeenCalledWith(
+      [at(7, 20), at(7, 40)],
+      150,
+      expect.anything()
+    );
     const session = await getFuelingSession(NOW);
     expect(session?.drink).toEqual({ reminderCount: 2, mlPerDrink: 150 });
     expect(session?.notificationIds).toEqual(['n1', 'n2', 'n3', 'd1', 'd2']);
@@ -342,27 +348,111 @@ describe('reminders that will not cancel', () => {
     expect(await readPending()).toEqual(['old']);
   });
 
-  it('keeps the stored list when it cannot be read during a replacement', async () => {
+  it('keeps the running plan when the old reminders cannot be recorded', async () => {
     await startFuelingSession(plan(), NOW);
     await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(['old']));
-    mockCancel.mockImplementation(failFor('n1'));
+    mockSchedule.mockResolvedValueOnce(['m1', 'm2']);
     const restore = failReadOf(PENDING_KEY);
 
-    const result = await startFuelingSession(plan(), NOW);
+    await expect(startFuelingSession(plan(), NOW)).rejects.toThrow();
     restore();
 
-    expect(result).toMatchObject({
-      status: 'scheduled',
-      previousNotStopped: true,
-    });
+    // the new reminders are undone and the old plan keeps running
+    expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['m1', 'm2']);
+    expect((await getFuelingSession(NOW))?.notificationIds).toEqual([
+      'n1',
+      'n2',
+      'n3',
+    ]);
     expect(await readPending()).toEqual(['old']);
+  });
 
-    // Stop reaches both the stored id and the one that was held in memory.
-    mockCancel.mockReset().mockResolvedValue(undefined);
-    await cancelFuelingSession();
-    const cancelled = mockCancel.mock.calls.map(([id]) => id);
-    expect(cancelled).toEqual(expect.arrayContaining(['old', 'n1']));
+  it('records the old reminders before the new session replaces them', async () => {
+    await startFuelingSession(plan(), NOW);
+    mockSchedule.mockResolvedValueOnce(['m1']);
+    const setItem = AsyncStorage.setItem as jest.Mock;
+    const order: string[] = [];
+    const real = setItem.getMockImplementation()!;
+    setItem.mockImplementation((key: string, value: string) => {
+      order.push(key);
+      return real(key, value);
+    });
+
+    await startFuelingSession(plan({ offsetsMin: [30] }), NOW);
+    setItem.mockImplementation(real);
+
+    expect(order.slice(0, 2)).toEqual([PENDING_KEY, STORAGE_KEY]);
+  });
+
+  it('gives the old reminders back when the new session cannot be saved', async () => {
+    await startFuelingSession(plan(), NOW);
+    mockSchedule.mockResolvedValueOnce(['m1']);
+    const setItem = AsyncStorage.setItem as jest.Mock;
+    const real = setItem.getMockImplementation()!;
+    setItem.mockImplementation((key: string, value: string) =>
+      key === STORAGE_KEY
+        ? Promise.reject(new Error('disk full'))
+        : real(key, value)
+    );
+
+    await expect(
+      startFuelingSession(plan({ offsetsMin: [30] }), NOW)
+    ).rejects.toThrow('disk full');
+    setItem.mockImplementation(real);
+
+    expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['m1']);
+    expect((await getFuelingSession(NOW))?.notificationIds).toEqual([
+      'n1',
+      'n2',
+      'n3',
+    ]);
+    // the running plan's ids are not left to be cancelled by a later retry
     expect(await AsyncStorage.getItem(PENDING_KEY)).toBeNull();
+  });
+
+  it('retries ids held in memory while the stored list cannot be read', async () => {
+    const restore = failReadOf(PENDING_KEY);
+    mockDrink.mockResolvedValueOnce([]);
+    mockCancel.mockImplementation(failFor('n3'));
+    await startFuelingSession(
+      plan({ drink: { offsetsMin: [20], mlPerDrink: 150 } }),
+      NOW
+    );
+
+    mockCancel.mockReset().mockResolvedValue(undefined);
+    await expect(cancelFuelingSession()).rejects.toThrow();
+    expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['n3']);
+    restore();
+
+    // once cancelled it is not tried again
+    mockCancel.mockClear();
+    await cancelFuelingSession();
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  it('still cancels the reminders when Stop cannot remove the session', async () => {
+    await startFuelingSession(plan(), NOW);
+    mockCancel.mockClear();
+    (AsyncStorage.removeItem as jest.Mock).mockRejectedValueOnce(
+      new Error('disk busy')
+    );
+
+    await expect(cancelFuelingSession()).rejects.toThrow('disk busy');
+    expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['n1', 'n2', 'n3']);
+  });
+
+  it('keeps reminders a scheduler could not roll back', async () => {
+    mockSchedule.mockImplementationOnce(
+      async (_times, _grams, _name, _food, options) => {
+        options?.onUncancelled?.(['x1']);
+        return [];
+      }
+    );
+
+    const result = await startFuelingSession(plan(), NOW);
+
+    expect(result).toEqual({ status: 'not_permitted' });
+    expect(await readPending()).toEqual(['x1']);
   });
 
   it('reports a failed Stop when the stopped list cannot be read', async () => {
