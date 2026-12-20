@@ -20,6 +20,7 @@ import {
   type GarminMfaState,
 } from './garminMfaState.js';
 import { addDays, GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
+import { expandPersonalApiActivities } from './garminPersonalActivityFiles.js';
 import {
   getGarminConnection,
   refreshPersonalApiToken,
@@ -603,8 +604,13 @@ async function fetchGarminActivitiesAndWorkoutsChunk(
       activity_type: activityType,
       ...mockDataPayload(),
     });
+    const activities = Array.isArray(result.activities)
+      ? result.activities
+      : [];
     return {
-      activities: Array.isArray(result.activities) ? result.activities : [],
+      // Only a Personal API answer carries original files; a sign-in's
+      // activities pass through unchanged.
+      activities: expandPersonalApiActivities(activities, userId),
       workouts: Array.isArray(result.workouts) ? result.workouts : [],
       new_tokens: result.new_tokens,
     };

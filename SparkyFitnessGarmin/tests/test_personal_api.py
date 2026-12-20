@@ -44,6 +44,13 @@ class FakeResponse:
     def json(self):
         return self._body
 
+    def iter_content(self, chunk_size=1):
+        for start in range(0, len(self.content), chunk_size):
+            yield self.content[start : start + chunk_size]
+
+    def close(self):
+        self.closed = True
+
 
 class FakeSession:
     """Answers GETs by path; records every request."""
@@ -53,7 +60,7 @@ class FakeSession:
         self.post_answer = post_answer
         self.requests = []
 
-    def get(self, url, headers=None, params=None, timeout=None):
+    def get(self, url, headers=None, params=None, timeout=None, stream=False):
         path = url.removeprefix(personal_api.PERSONAL_API_BASE_URL)
         self.requests.append(("GET", path, dict(params or {}), headers))
         answer = self.answers.get(path, FakeResponse(404))
@@ -169,6 +176,26 @@ class FacadeTests(unittest.TestCase):
         self.assertEqual(len(activities), 21)
         self.assertEqual([r[2]["start"] for r in session.requests], [0, 20, 40])
 
+    def test_the_original_file_comes_back_as_base64(self):
+        path = "/download-service/files/activity/123"
+        garmin, session = self.client({path: FakeResponse(200, content=b"PK-zip")})
+        self.assertEqual(
+            garmin.original_file_base64(123), base64.b64encode(b"PK-zip").decode()
+        )
+        self.assertIn("zip", session.requests[0][3]["Accept"])
+
+    def test_an_original_file_over_the_limit_is_given_up(self):
+        path = "/download-service/files/activity/123"
+        garmin, _ = self.client({path: FakeResponse(200, content=b"x" * 2000)})
+        with mock.patch.object(personal_api, "MAX_ORIGINAL_FILE_BYTES", 1000):
+            self.assertIsNone(garmin.original_file_base64(123))
+
+    def test_an_activity_id_must_be_a_number(self):
+        garmin, session = self.client({})
+        with self.assertRaises(personal_api.PersonalApiError):
+            garmin.download_activity_original("../user")
+        self.assertEqual(session.requests, [])
+
     def test_a_revoked_token_is_an_auth_error(self):
         garmin, _ = self.client({"/hrv-service/hrv/2026-12-01": FakeResponse(401)})
         with self.assertRaises(routes.GarminConnectAuthenticationError):
@@ -191,10 +218,19 @@ class FakePersonalGarmin:
     def get_activities_by_date(self, startdate, enddate=None, activitytype=None):
         return [{"activityId": 7, "calories": 500, "bmrCalories": 100}]
 
+    original_file = None
+
+    def original_file_base64(self, activity_id):
+        FakePersonalGarmin.calls.append(("original_file_base64", activity_id))
+        if isinstance(FakePersonalGarmin.original_file, Exception):
+            raise FakePersonalGarmin.original_file
+        return FakePersonalGarmin.original_file
+
 
 class PersonalApiRouteTests(unittest.TestCase):
     def setUp(self):
         FakePersonalGarmin.calls = []
+        FakePersonalGarmin.original_file = None
         patches = [
             mock.patch.object(routes, "PersonalApiGarmin", FakePersonalGarmin),
             mock.patch.object(routes, "logger"),
@@ -271,6 +307,28 @@ class PersonalApiRouteTests(unittest.TestCase):
         self.assertNotIn("details", entry)
         self.assertEqual(result["workouts"], [])
         self.assertIsNone(result["new_tokens"])
+
+    def activities_request(self):
+        return ActivitiesAndWorkoutsRequest(
+            user_id="u1",
+            personal_api_token="bearer",
+            start_date="2026-12-01",
+            end_date="2026-12-01",
+        )
+
+    def test_activities_carry_their_original_file(self):
+        FakePersonalGarmin.original_file = "UEsDBA=="
+        result = asyncio.run(routes.get_activities_and_workouts(self.activities_request()))
+        [entry] = result["activities"]
+        self.assertEqual(entry["original_file"], "UEsDBA==")
+        self.assertIn(("original_file_base64", 7), FakePersonalGarmin.calls)
+
+    def test_an_activity_whose_file_fails_is_kept_as_its_summary(self):
+        FakePersonalGarmin.original_file = personal_api.PersonalApiError("boom")
+        result = asyncio.run(routes.get_activities_and_workouts(self.activities_request()))
+        [entry] = result["activities"]
+        self.assertEqual(entry["activity"]["activityId"], 7)
+        self.assertNotIn("original_file", entry)
 
     def test_a_request_with_neither_credential_is_refused(self):
         request = HealthAndWellnessRequest(

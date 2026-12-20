@@ -32,6 +32,7 @@ from schemas import (
 from course_push import push_course
 from personal_api import (
     PERSONAL_API_HEALTH_METRICS,
+    PERSONAL_API_ORIGINAL_FILE_FIELD,
     PersonalApiGarmin,
     exchange_api_key,
 )
@@ -1804,10 +1805,24 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
 
             if _is_personal_api(garmin):
                 # The Personal API has no details, splits, weather, zones,
-                # sets or gear endpoints; the summary is what it serves.
-                return {
+                # sets or gear endpoints. It serves the original file, which
+                # the server reads for the samples, laps, zones and sets; an
+                # activity whose file cannot be had is kept as its summary.
+                result = {
                     "activity": {**activity_item, "active_calories": active_calories}
                 }
+                try:
+                    original_file = await safe_garmin_call(
+                        garmin.original_file_base64, act_id
+                    )
+                except Exception as file_err:
+                    logger.warning(
+                        f"Could not download the original file of activity ID {act_id}: {type(file_err).__name__}"
+                    )
+                    original_file = None
+                if original_file:
+                    result[PERSONAL_API_ORIGINAL_FILE_FIELD] = original_file
+                return result
 
             async def _safe_sub_call(fn, *args):
                 try:

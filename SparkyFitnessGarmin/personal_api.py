@@ -31,6 +31,12 @@ from garminconnect import (
 PERSONAL_API_BASE_URL = "https://personal.connectapi.garmin.com"
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 REQUEST_TIMEOUT_SECONDS = 30
+# An original activity file is a ZIP of a FIT file, a few hundred kB for most
+# activities; a larger one is skipped and the activity kept as its summary.
+MAX_ORIGINAL_FILE_BYTES = 8 * 1024 * 1024
+# Where an activity's base64 original file goes in the activities answer; the
+# server's garminPersonalActivityFiles.ts reads the same name.
+PERSONAL_API_ORIGINAL_FILE_FIELD = "original_file"
 # Same page size as garminconnect, and the same guard against a server that
 # never returns an empty page.
 ACTIVITY_PAGE_SIZE = 20
@@ -274,12 +280,44 @@ class PersonalApiGarmin:
     def get_activity(self, activity_id: int | str) -> Any:
         return self._json(f"/activity-service/activity/{activity_id}")
 
-    def download_activity_original(self, activity_id: int | str) -> bytes:
-        """The activity's original upload, a ZIP holding its FIT file."""
+    def download_activity_original(self, activity_id: int | str) -> bytes | None:
+        """The activity's original upload, a ZIP holding its FIT file.
+
+        Read in pieces and given up past MAX_ORIGINAL_FILE_BYTES (None), so an
+        unusually large file never sits whole in memory.
+        """
         activity_id = str(activity_id)
         if not activity_id.isdecimal():
             raise PersonalApiError("An activity id is a positive number.")
-        return self._get(
-            f"/download-service/files/activity/{activity_id}",
-            accept="application/zip, application/x-zip-compressed, application/octet-stream",
-        ).content
+        path = f"/download-service/files/activity/{activity_id}"
+        try:
+            response = self._session.get(
+                f"{PERSONAL_API_BASE_URL}{path}",
+                headers={
+                    **self._headers,
+                    "Accept": "application/zip, application/x-zip-compressed, application/octet-stream",
+                },
+                timeout=REQUEST_TIMEOUT_SECONDS,
+                stream=True,
+            )
+        except requests.RequestException as exc:
+            raise PersonalApiError(f"Could not reach Garmin: {type(exc).__name__}") from exc
+        try:
+            _raise_for_status(response, "GET download-service")
+            chunks: list[bytes] = []
+            size = 0
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                size += len(chunk)
+                if size > MAX_ORIGINAL_FILE_BYTES:
+                    return None
+                chunks.append(chunk)
+            return b"".join(chunks)
+        except requests.RequestException as exc:
+            raise PersonalApiError(f"Could not read the file from Garmin: {type(exc).__name__}") from exc
+        finally:
+            response.close()
+
+    def original_file_base64(self, activity_id: int | str) -> str | None:
+        """The original file, base64-encoded for a JSON answer, or None."""
+        content = self.download_activity_original(activity_id)
+        return base64.b64encode(content).decode("ascii") if content else None
