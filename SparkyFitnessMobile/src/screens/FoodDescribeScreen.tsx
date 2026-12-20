@@ -51,6 +51,7 @@ import type {
   FoodPhotoFlowScreenProps,
   RootStackParamList,
 } from '../types/navigation';
+import { closeFoodPhotoFlow } from '../utils/closeFoodPhotoFlow';
 
 type Props = FoodPhotoFlowScreenProps<'Describe'>;
 
@@ -451,9 +452,11 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
             });
           }
           if (!copy.stayOnForm) {
-            navigation
-              .getParent<NativeStackNavigationProp<RootStackParamList>>()
-              ?.popToTop();
+            closeFoodPhotoFlow(
+              navigation.getParent<
+                NativeStackNavigationProp<RootStackParamList>
+              >()
+            );
           }
         },
       }
@@ -478,9 +481,9 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const close = () =>
-    navigation
-      .getParent<NativeStackNavigationProp<RootStackParamList>>()
-      ?.popToTop();
+    closeFoodPhotoFlow(
+      navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()
+    );
 
   return (
     <View

@@ -14,6 +14,7 @@ import {
   setRoutineDone,
 } from '../../src/services/api/routinesApi';
 import { initializeI18n } from '../../src/localization/i18n';
+import { serverConfigsQueryKey } from '../../src/hooks/queryKeys';
 
 let mockFeatureOn = true;
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
@@ -55,6 +56,9 @@ const response = (routines: RoutineItem[]): RoutinesResponse => ({
 function renderCard() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  client.setQueryData(serverConfigsQueryKey, {
+    activeConfig: { id: 'server-1', url: 'https://example.test' },
   });
   return render(
     <QueryClientProvider client={client}>
@@ -100,6 +104,12 @@ describe('RoutinesCard', () => {
     expect(screen.getByTestId('routine-streak-r1').props.children).toBeTruthy();
     resolveTick({ id: 'r1', date: '2026-12-20', done: true });
     await waitFor(() => expect(mockSet).toHaveBeenCalledTimes(1));
+    expect(mockSet).toHaveBeenCalledWith(
+      'r1',
+      '2026-12-20',
+      true,
+      expect.objectContaining({ id: 'server-1' })
+    );
   });
 
   it('groups due routines (ungrouped last) and hides not-due ones behind a toggle', async () => {

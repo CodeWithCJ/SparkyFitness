@@ -17,12 +17,16 @@ jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
+let mockMealTypesLoading = false;
 jest.mock('../../../src/hooks/useMealTypes', () => ({
   useMealTypes: () => ({
-    mealTypes: [
-      { id: 'mt-breakfast', name: 'breakfast' },
-      { id: 'mt-lunch', name: 'lunch' },
-    ],
+    isLoading: mockMealTypesLoading,
+    mealTypes: mockMealTypesLoading
+      ? []
+      : [
+          { id: 'mt-breakfast', name: 'breakfast' },
+          { id: 'mt-lunch', name: 'lunch' },
+        ],
     defaultMealTypeId: 'mt-breakfast',
   }),
 }));
@@ -134,7 +138,18 @@ describe('readMealEstimateToolResult', () => {
 });
 
 describe('MealEstimateCard', () => {
-  beforeEach(() => mockNavigate.mockClear());
+  beforeEach(() => {
+    mockNavigate.mockClear();
+    mockMealTypesLoading = false;
+  });
+
+  it('waits for the meal types before opening the review of a named meal', () => {
+    mockMealTypesLoading = true;
+    const read = readMealEstimateToolResult(toolPart());
+    render(<MealEstimateCard result={read!} />);
+    fireEvent.press(screen.getByTestId('meal-estimate-review'));
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
 
   it('shows the dish, totals and ingredients', () => {
     const read = readMealEstimateToolResult(toolPart());

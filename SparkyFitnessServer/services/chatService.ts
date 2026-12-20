@@ -700,7 +700,9 @@ async function prepareChatContext(
   approvals = false,
   // The signed-in person is an admin: their own AI service may then sit on a
   // private network (a LAN Ollama), as in the chat call itself.
-  actorIsAdmin = false
+  actorIsAdmin = false,
+  // Streaming chat: a described meal goes to the Meal Card (see getSystemPrompt).
+  mealCard = false
 ) {
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
@@ -861,7 +863,8 @@ async function prepareChatContext(
           [...selectedCategories],
           // Auto mode advertises the escalation tool; manual mode advertises the
           // tool selector as the way to widen.
-          !categoriesAreManual
+          !categoriesAreManual,
+          mealCard
         ),
         // Stable for the whole conversation: the web starts a new one per
         // account, so this keeps the cached prompt prefix intact.
@@ -921,7 +924,10 @@ export function getSystemPrompt(
   // sparky_enable_tools escalation tool. When false (a manual selection), the
   // dormant domains are a hard limit and the model is told to send the user to
   // the tool selector instead of attempting or claiming a dormant capability.
-  allowEscalation = true
+  allowEscalation = true,
+  // Streaming chat only: it can show the Meal Card a described meal goes to.
+  // Non-streaming POST /api/chat has no card, so it keeps the lookup flow.
+  mealCard = false
 ): string {
   const suffix = profile === 'core' ? 'core' : 'full';
   const filePath = path.join(__dirname, '../prompts', `chatbot-${suffix}.md`);
@@ -962,6 +968,16 @@ export function getSystemPrompt(
     );
     if (existsSync(foodPath)) {
       content += '\n\n' + readFileSync(foodPath, 'utf-8').trim();
+    }
+    if (mealCard && suffix === 'full') {
+      const mealCardPath = path.join(
+        __dirname,
+        '../prompts',
+        'chatbot-full-food-mealcard.md'
+      );
+      if (existsSync(mealCardPath)) {
+        content += '\n\n' + readFileSync(mealCardPath, 'utf-8').trim();
+      }
     }
   }
 
@@ -2520,7 +2536,9 @@ async function classifyUserIntent(
   serviceType: string,
   modelName: string,
   providerOptions?: Record<string, Record<string, JSONValue>>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  // Streaming chat only: a list of foods is routed to the Meal Card tools.
+  allowMealList = false
 ): Promise<ChatToolCategorySlug[]> {
   const lastUserMessage = [...messages]
     .reverse()
@@ -2542,8 +2560,10 @@ async function classifyUserIntent(
     matchedCategories.add('food');
   }
   // A meal written as a list of foods takes the photo flow's review card.
-  for (const category of mealListCategories(text, matchedCategories)) {
-    matchedCategories.add(category);
+  if (allowMealList) {
+    for (const category of mealListCategories(text, matchedCategories)) {
+      matchedCategories.add(category);
+    }
   }
 
   // If we matched multiple clear keywords (e.g. food + exercise), return them immediately.
@@ -3511,7 +3531,8 @@ async function processChatMessageStream(
           authenticatedUserId,
           modelName
         ),
-        signal
+        signal,
+        true
       );
     }
 
@@ -3548,7 +3569,8 @@ async function processChatMessageStream(
       ),
       heldBackChatTools(messages),
       approvals,
-      actorIsAdmin
+      actorIsAdmin,
+      true
     );
 
     const lastMessage = messages.at(-1);

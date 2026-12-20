@@ -262,6 +262,19 @@ describe('getSystemPrompt dormant-domain listing', () => {
     expect(prompt).toContain('exercise:');
     expect(prompt).not.toContain('sparky_enable_tools');
   });
+
+  it('sends a described meal to the Meal Card only on the streaming path', () => {
+    const rule = 'A described meal goes to the Meal Card';
+    expect(getSystemPrompt('UTC', 'None', 'full', ['food'])).not.toContain(
+      rule
+    );
+    expect(
+      getSystemPrompt('UTC', 'None', 'full', ['food'], true, true)
+    ).toContain(rule);
+    expect(
+      getSystemPrompt('UTC', 'None', 'core', ['food'], true, true)
+    ).not.toContain(rule);
+  });
 });
 
 describe('buildEscalationPrepareStep', () => {

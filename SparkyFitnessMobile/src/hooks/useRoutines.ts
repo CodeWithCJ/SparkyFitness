@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
@@ -13,6 +14,8 @@ import {
   routinesQueryKeyRoot,
 } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { serverOnScreen } from './serverOnScreen';
+import type { ServerConfig } from '../services/storage';
 import { addLog } from '../services/LogService';
 
 export { routinesQueryKey, routinesQueryKeyRoot };
@@ -28,24 +31,30 @@ export function useRoutinesForDay(date: string, enabled = true) {
   return query;
 }
 
+type RoutineTick = { routineId: string; date: string; done: boolean };
+
 /**
  * Ticks or unticks a routine for a day. The day's list updates at once
  * (optimistic), and the routine day, custom entries and daily summary are
- * refreshed when the write settles so the streak and history follow.
+ * refreshed when the write settles so the streak and history follow. The tick
+ * goes to the account on screen when it is made (`serverOnScreen`), never one
+ * switched to while it waits behind `onMutate`.
  */
 export function useSetRoutineDone() {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: ({
       routineId,
       date,
       done,
-    }: {
-      routineId: string;
-      date: string;
-      done: boolean;
-    }) => setRoutineDone(routineId, date, done),
+      serverConfig,
+    }: RoutineTick & { serverConfig: ServerConfig | null }) => {
+      if (!serverConfig) {
+        return Promise.reject(new Error('No server on screen'));
+      }
+      return setRoutineDone(routineId, date, done, serverConfig);
+    },
     onMutate: async ({ routineId, date, done }) => {
       await queryClient.cancelQueries({ queryKey: routinesQueryKey(date) });
       const previous = queryClient.getQueryData<RoutinesResponse>(
@@ -94,4 +103,17 @@ export function useSetRoutineDone() {
       queryClient.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
     },
   });
+
+  const { mutate: mutateTick, mutateAsync: mutateTickAsync } = mutation;
+  const mutate = useCallback(
+    (tick: RoutineTick) =>
+      mutateTick({ ...tick, serverConfig: serverOnScreen(queryClient) }),
+    [mutateTick, queryClient]
+  );
+  const mutateAsync = useCallback(
+    (tick: RoutineTick) =>
+      mutateTickAsync({ ...tick, serverConfig: serverOnScreen(queryClient) }),
+    [mutateTickAsync, queryClient]
+  );
+  return { ...mutation, mutate, mutateAsync };
 }

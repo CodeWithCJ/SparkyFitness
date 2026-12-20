@@ -196,6 +196,11 @@ describe('measurementService routine category validation', () => {
 
 describe('measurementService routine updates against the saved schedule', () => {
   beforeEach(() => {
+    // Set up here too, so this group runs on its own under a name filter.
+    vi.clearAllMocks();
+    vi.mocked(measurementRepository.getCustomCategoryOwnerId).mockResolvedValue(
+      USER_ID
+    );
     vi.mocked(measurementRepository.updateCustomCategory).mockResolvedValue({
       id: 'cat-1',
     } as never);

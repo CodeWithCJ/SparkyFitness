@@ -68,7 +68,7 @@ export default function MealEstimateCard({
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const energyUnit = useEnergyUnit();
-  const { mealTypes } = useMealTypes();
+  const { mealTypes, isLoading: mealTypesLoading } = useMealTypes();
   const { estimate, mealType, entryDate } = result;
   const { totals } = estimate;
 
@@ -78,7 +78,12 @@ export default function MealEstimateCard({
       )?.id
     : undefined;
 
+  // A named meal type is looked up by name, so wait for the list rather than
+  // open the review without it.
+  const waitingForMealType = Boolean(mealType) && mealTypesLoading;
+
   const openReview = () => {
+    if (waitingForMealType) return;
     navigation.navigate('FoodPhotoFlow', {
       screen: 'EstimateReview',
       params: {
@@ -153,8 +158,12 @@ export default function MealEstimateCard({
 
       <Pressable
         onPress={openReview}
+        disabled={waitingForMealType}
         accessibilityRole="button"
-        className="bg-accent-primary rounded-lg py-2.5 items-center"
+        accessibilityState={{ disabled: waitingForMealType }}
+        className={`bg-accent-primary rounded-lg py-2.5 items-center${
+          waitingForMealType ? ' opacity-50' : ''
+        }`}
         testID="meal-estimate-review"
       >
         <Text className="text-white font-semibold">
