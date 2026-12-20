@@ -6,6 +6,7 @@ import {
   cancelCoachNotificationsForAccountChange,
   coachNotificationText,
   notifyNewCoachMessages,
+  scheduleScopedCoachNotification,
 } from '../../src/services/coachNotificationService';
 import * as i18nModule from '../../src/localization/i18n';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
@@ -28,7 +29,10 @@ jest.mock('../../src/services/api/featureChoicesApi', () => ({
 }));
 jest.mock('../../src/services/notificationServerScope', () => ({
   currentServerId: () => mockServerId(),
-  belongsToOtherServer: jest.fn(),
+  belongsToOtherServer: (
+    serverId: string | null | undefined,
+    activeServerId: string | null
+  ) => Boolean(serverId) && serverId !== activeServerId,
 }));
 jest.mock('../../src/services/notifications', () => ({
   COACHES_CHANNEL_ID: 'coaches',
@@ -459,6 +463,165 @@ describe('coachNotificationText', () => {
     mockFetchUnread.mockResolvedValueOnce([message(1)]);
     expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
     expect(mockFetchUnread).toHaveBeenCalledWith(null);
+    expect(
+      await AsyncStorage.getItem(
+        '@SparkyFitness/coachNotificationsCleanupPending'
+      )
+    ).toBeNull();
+  });
+
+  it('preserves failed cursor cleanup invalidation across a simulated app restart', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotifications:server-1',
+      JSON.stringify({ since: '2026-11-25T15:20:00.000Z', shown: ['old'] })
+    );
+    const getAllKeysMock = AsyncStorage.getAllKeys as jest.Mock;
+    getAllKeysMock.mockRejectedValueOnce(new Error('storage busy'));
+
+    await cancelCoachNotificationsForAccountChange();
+    expect(
+      await AsyncStorage.getItem(
+        '@SparkyFitness/coachNotificationsCleanupPending'
+      )
+    ).toBe('1');
+
+    // Reload the module fresh to simulate a cold process restart where
+    // in-memory cleanup counters reset to 0.
+    await jest.isolateModulesAsync(async () => {
+      const restarted =
+        require('../../src/services/coachNotificationService') as typeof import('../../src/services/coachNotificationService');
+      const restartedStore =
+        require('../../src/stores/appPreferencesStore') as typeof import('../../src/stores/appPreferencesStore');
+      await restartedStore.useAppPreferencesStore.persist.rehydrate();
+      restartedStore.useAppPreferencesStore.setState({
+        notificationsEnabled: true,
+        coachNotificationsEnabled: true,
+        mutedCoachNotificationIds: [],
+      });
+
+      // Still failing after restart -> aborts without reusing old cursor.
+      getAllKeysMock.mockRejectedValueOnce(new Error('still busy'));
+      expect(await restarted.notifyNewCoachMessages({ now: NOW })).toBe(0);
+      expect(mockFetchUnread).not.toHaveBeenCalled();
+
+      // Once storage recovers -> clears stale cursor and fetches with since=null.
+      mockFetchUnread.mockResolvedValueOnce([message(1)]);
+      expect(await restarted.notifyNewCoachMessages({ now: NOW })).toBe(1);
+      expect(mockFetchUnread).toHaveBeenCalledWith(null);
+      expect(
+        await AsyncStorage.getItem(
+          '@SparkyFitness/coachNotificationsCleanupPending'
+        )
+      ).toBeNull();
+    });
+  });
+
+  it('retries cursor cleanup and blocks scheduling when clearing the pending marker fails', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotifications:server-1',
+      JSON.stringify({ since: '2026-11-25T15:20:00.000Z', shown: ['old'] })
+    );
+    const removeItemMock = AsyncStorage.removeItem as jest.Mock;
+    removeItemMock.mockRejectedValueOnce(new Error('marker delete failed'));
+
+    await cancelCoachNotificationsForAccountChange();
+    expect(
+      await AsyncStorage.getItem(
+        '@SparkyFitness/coachNotificationsCleanupPending'
+      )
+    ).toBe('1');
+
+    // Marker removal fails again on retry -> aborts without scheduling or saving a cursor.
+    removeItemMock.mockRejectedValueOnce(new Error('still failing'));
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+    expect(mockFetchUnread).not.toHaveBeenCalled();
+    expect(mockSchedule).not.toHaveBeenCalled();
+
+    // Once marker removal succeeds -> fetches with since=null, notifies once, and clears marker.
+    mockFetchUnread.mockResolvedValueOnce([message(1)]);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
+    expect(mockFetchUnread).toHaveBeenCalledWith(null);
+    expect(
+      await AsyncStorage.getItem(
+        '@SparkyFitness/coachNotificationsCleanupPending'
+      )
+    ).toBeNull();
+
+    // After a simulated restart, the marker is absent so the new cursor stays intact
+    // and the already-shown message is not notified again.
+    await jest.isolateModulesAsync(async () => {
+      const restarted =
+        require('../../src/services/coachNotificationService') as typeof import('../../src/services/coachNotificationService');
+      const restartedStore =
+        require('../../src/stores/appPreferencesStore') as typeof import('../../src/stores/appPreferencesStore');
+      await restartedStore.useAppPreferencesStore.persist.rehydrate();
+      restartedStore.useAppPreferencesStore.setState({
+        notificationsEnabled: true,
+        coachNotificationsEnabled: true,
+        mutedCoachNotificationIds: [],
+      });
+
+      mockFetchUnread.mockResolvedValueOnce([message(1)]);
+      expect(await restarted.notifyNewCoachMessages({ now: NOW })).toBe(0);
+      expect(mockFetchUnread).toHaveBeenCalledWith('2026-11-25T15:01:00.000Z');
+      expect(mockSchedule).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('guards and tracks scoped coach snooze submissions against account changes', async () => {
+    const startGen = accountGeneration();
+    bumpAccountGeneration();
+    expect(
+      await scheduleScopedCoachNotification(
+        {
+          content: { title: 'Recovery', body: 'Snoozed' },
+          trigger: null,
+        },
+        { accountGeneration: startGen, serverId: 'server-1' }
+      )
+    ).toBe(false);
+    expect(mockSchedule).not.toHaveBeenCalled();
+
+    const activeGen = accountGeneration();
+    const order: string[] = [];
+    let releaseSnooze!: (id: string) => void;
+    mockSchedule.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          order.push('snooze:start');
+          releaseSnooze = (id) => {
+            order.push('snooze:done');
+            resolve(id);
+          };
+        })
+    );
+    mockCancelMatching.mockImplementationOnce(async () => {
+      order.push('cancel');
+    });
+
+    const snoozePromise = scheduleScopedCoachNotification(
+      {
+        content: { title: 'Recovery', body: 'Snoozed' },
+        trigger: null,
+      },
+      {
+        accountGeneration: activeGen,
+        serverId: 'server-1',
+        isStillEnabled: () => true,
+      }
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(order).toEqual(['snooze:start']);
+
+    bumpAccountGeneration();
+    const cleanupPromise = cancelCoachNotificationsForAccountChange();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(order).toEqual(['snooze:start']);
+
+    releaseSnooze('snoozed-1');
+    await cleanupPromise;
+    expect(await snoozePromise).toBe(true);
+    expect(order).toEqual(['snooze:start', 'snooze:done', 'cancel']);
   });
 
   it('stops scheduling remaining banners if coach notifications are disabled mid-batch and persists shown progress', async () => {

@@ -2,7 +2,9 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { localDateToDay } from '@workspace/shared';
+import { accountGeneration } from '../offline/accountGeneration';
 import { addLog } from './LogService';
+import { scheduleScopedCoachNotification } from './coachNotificationService';
 import {
   belongsToOtherServer,
   currentServerId,
@@ -145,15 +147,19 @@ function isCategoryEnabledForSnooze(
 }
 
 async function handleQuickSnooze(
-  response: Notifications.NotificationResponse
+  response: Notifications.NotificationResponse,
+  startedGeneration: number,
+  notifServerId: string | null
 ): Promise<void> {
   const content = response.notification.request.content;
   await whenPreferencesHydrated();
+  if (accountGeneration() !== startedGeneration) return;
   if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return;
   if (content.categoryIdentifier === FASTING_GOAL_CATEGORY) {
     const expectedFastId = content.data?.fastId;
     const active = await fetchCurrentFast();
     if (
+      accountGeneration() !== startedGeneration ||
       !active ||
       active.end_time ||
       active.status !== 'ACTIVE' ||
@@ -167,8 +173,7 @@ async function handleQuickSnooze(
     useAppPreferencesStore.getState().medicationReminderSnoozeMinutes ?? 15;
   const snoozeDate = new Date(Date.now() + snoozeMinutes * 60 * 1000);
   const channelId = channelForCategory(content.categoryIdentifier);
-
-  await Notifications.scheduleNotificationAsync({
+  const request: Notifications.NotificationRequestInput = {
     content: {
       title: content.title ?? undefined,
       body: content.body ?? undefined,
@@ -181,7 +186,20 @@ async function handleQuickSnooze(
       date: snoozeDate,
       ...(Platform.OS === 'android' && channelId ? { channelId } : {}),
     },
-  });
+  };
+
+  if (content.categoryIdentifier === COACH_NUDGE_CATEGORY) {
+    await scheduleScopedCoachNotification(request, {
+      accountGeneration: startedGeneration,
+      serverId: notifServerId,
+      isStillEnabled: () =>
+        isCategoryEnabledForSnooze(content.categoryIdentifier),
+    });
+    return;
+  }
+
+  if (accountGeneration() !== startedGeneration) return;
+  await Notifications.scheduleNotificationAsync(request);
 }
 
 const handledResponseIds = new Set<string>();
@@ -206,11 +224,15 @@ async function processQuickActionResponse(
     void Notifications.clearLastNotificationResponse();
   }
 
+  const startedGeneration = accountGeneration();
   const notifServerId =
     typeof response.notification.request.content.data?.serverId === 'string'
       ? response.notification.request.content.data.serverId
       : null;
-  if (belongsToOtherServer(notifServerId, await currentServerId())) {
+  if (
+    belongsToOtherServer(notifServerId, await currentServerId()) ||
+    accountGeneration() !== startedGeneration
+  ) {
     await dismissDeliveredNotification(
       response.notification.request.identifier
     );
@@ -232,7 +254,7 @@ async function processQuickActionResponse(
         response.notification.request.content.data?.fastId
       );
     } else if (actionId === QUICK_SNOOZE_ACTION) {
-      await handleQuickSnooze(response);
+      await handleQuickSnooze(response, startedGeneration, notifServerId);
     }
     await dismissDeliveredNotification(
       response.notification.request.identifier
