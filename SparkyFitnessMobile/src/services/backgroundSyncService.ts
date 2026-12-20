@@ -645,19 +645,31 @@ const notifyCoachesInBackground = async (
     );
     return;
   }
-  if (featureStateChangedSince('aiCoaches', read.startedAt, featureState)) {
-    await addLog(
-      '[Background Sync] Coach notifications left to the app: it read the feature choices again meanwhile',
-      'DEBUG'
-    );
-    return;
-  }
   if (
     currentAccountGeneration() !== bound.accountGeneration ||
     (await currentServerId()) !== bound.serverId
   ) {
     await addLog(
       '[Background Sync] Coach notifications left to the app: the account changed during the run',
+      'DEBUG'
+    );
+    return;
+  }
+  if (featureStateChangedSince('aiCoaches', read.startedAt, featureState)) {
+    const activeServerId = await currentServerId();
+    const cached = queryClient.getQueryState<FeatureChoicesResponse | null>(
+      featureChoicesQueryKey
+    );
+    if (
+      cached?.data !== undefined &&
+      featureOnState('aiCoaches', cached.data) === 'off' &&
+      currentAccountGeneration() === bound.accountGeneration &&
+      activeServerId === bound.serverId
+    ) {
+      await cancelCoachNotifications(bound.serverId);
+    }
+    await addLog(
+      '[Background Sync] Coach notifications left to the app: it read the feature choices again meanwhile',
       'DEBUG'
     );
     return;

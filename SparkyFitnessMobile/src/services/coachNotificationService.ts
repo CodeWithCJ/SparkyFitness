@@ -17,7 +17,10 @@ import {
   belongsToOtherServer,
   currentServerId,
 } from './notificationServerScope';
-import { getSavedActiveServerConfigId } from './storage';
+import {
+  COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY,
+  getSavedActiveServerConfigId,
+} from './storage';
 import {
   COACHES_CHANNEL_ID,
   COACH_NUDGE_CATEGORY,
@@ -36,8 +39,7 @@ export { COACH_MESSAGE_KIND };
 
 const STATE_KEY_PREFIX = '@SparkyFitness/coachNotifications:';
 const ACCOUNT_SESSION_KEY = '@SparkyFitness/coachNotificationsSession';
-const ACCOUNT_CLEANUP_PENDING_KEY =
-  '@SparkyFitness/coachNotificationsCleanupPending';
+const ACCOUNT_CLEANUP_PENDING_KEY = COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY;
 const MAX_REMEMBERED_IDS = 100;
 const MAX_NOTIFICATIONS_PER_RUN = 3;
 /** Messages older than this stay unread in chat rather than popping a late
@@ -373,23 +375,31 @@ export async function scheduleScopedCoachNotification(
  * account on the same server never inherits the previous cursor or snoozes a
  * previous account's banner.
  */
-export function cancelCoachNotificationsForAccountChange(): Promise<void> {
+export function cancelCoachNotificationsForAccountChange(
+  waitUntilReady?: Promise<unknown>
+): Promise<void> {
   pendingAccountCleanupVersion += 1;
   const pendingSchedules = [...inflightSchedules];
   const next = accountCleanupTail
     .catch(() => undefined)
     .then(async () => {
-      // Written before clearing and removed only once scheduled cancellation,
-      // delivered dismissal, and cursor/session deletion all succeed: if any
-      // step fails or the app exits first, the next run retries all cleanup
-      // sweeps before admitting replacement-account banners or snoozes.
+      // Written before clearing (and also durably written by storage before
+      // credentials or active-server changes commit) and removed only once
+      // scheduled cancellation, delivered dismissal, and cursor/session
+      // deletion all succeed: if any step fails or the app exits first, the
+      // next run retries all cleanup sweeps before admitting replacement
+      // banners or snoozes.
       try {
         await AsyncStorage.setItem(ACCOUNT_CLEANUP_PENDING_KEY, '1');
       } catch {
-        // Cleanup still runs; in-memory pending version still enforces retry.
+        // Cleanup still runs; storage.ts already persisted the marker before
+        // committing config changes, and the in-memory version still retries.
       }
       await Promise.allSettled(pendingSchedules);
       await completePendingAccountCleanup();
+      if (waitUntilReady) {
+        await waitUntilReady.catch(() => undefined);
+      }
     });
   accountCleanupTail = next;
   return next;
@@ -551,6 +561,24 @@ export async function notifyNewCoachMessages(
     ) {
       return 0;
     }
+    // Retry any unfinished account-change cleanup even when notifications or
+    // coaches are turned off (or permission is revoked), so surviving delivered
+    // banners and pending snoozes from a previous account are still swept.
+    let cleanupOk = true;
+    try {
+      await accountCleanupTail.catch(() => undefined);
+      if (await hasPendingAccountCleanup()) {
+        cleanupOk = await retryPendingAccountCleanup();
+      }
+    } catch {
+      cleanupOk = false;
+    }
+    if (
+      options?.expectedAccountGeneration !== undefined &&
+      accountGeneration() !== options.expectedAccountGeneration
+    ) {
+      return 0;
+    }
     const prefs = useAppPreferencesStore.getState();
     if (!prefs.notificationsEnabled || !prefs.coachNotificationsEnabled) {
       if (
@@ -568,6 +596,7 @@ export async function notifyNewCoachMessages(
       await cancelCoachNotifications();
       return 0;
     }
+    if (!cleanupOk) return 0;
     if (!(await hasNotificationPermission())) return 0;
     const startedGeneration = accountGeneration();
     const serverId = await currentServerId();

@@ -2561,5 +2561,26 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       await triggerManualSync();
       expect(mockNotifyCoaches).not.toHaveBeenCalled();
     });
+
+    test('cancels scheduled coach notifications when newer foreground choices turn aiCoaches off', async () => {
+      useAppPreferencesStore.setState({
+        notificationsEnabled: true,
+        coachNotificationsEnabled: true,
+        medicationRemindersEnabled: false,
+        oralCareRemindersEnabled: false,
+      });
+      mockFetchChoices.mockImplementationOnce(async () => {
+        jest.setSystemTime(Date.now() + 1_000);
+        queryClient.setQueryData(featureChoicesQueryKey, {
+          feature_choices: { mobile: { aiCoaches: false } },
+        });
+        return { feature_choices: { mobile: { aiCoaches: true } } };
+      });
+
+      await triggerManualSync();
+
+      expect(mockNotifyCoaches).not.toHaveBeenCalled();
+      expect(mockCancelCoaches).toHaveBeenCalledWith('server-1');
+    });
   });
 });

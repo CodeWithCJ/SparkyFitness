@@ -20,6 +20,7 @@ import {
   setOnServerConfigsChanged,
   getSavedServerUrls,
   getSavedActiveServerConfigId,
+  COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY,
   loadHealthWaterSyncToken,
   saveHealthWaterSyncToken,
   clearHealthWaterSyncToken,
@@ -980,10 +981,9 @@ describe('storage', () => {
     test('a save still notifies when making it the active server fails', async () => {
       const onChanged = jest.fn();
       setOnServerConfigsChanged(onChanged);
-      // Save writes the list first, then the active server id: let the first
-      // write through and fail the second, for those two calls only.
-      // The mock's own implementation, taken before it is replaced, so the
-      // first write really lands and does not call back into the replacement.
+      // Save writes the cleanup marker, the server list, the active-switch
+      // cleanup marker, then the active server id: let the first three through
+      // and fail only the active-server write.
       const realSetItem = jest
         .mocked(AsyncStorage.setItem)
         .getMockImplementation()!;
@@ -992,11 +992,43 @@ describe('storage', () => {
         .mockImplementationOnce((key: string, value: string) =>
           realSetItem(key, value)
         )
+        .mockImplementationOnce((key: string, value: string) =>
+          realSetItem(key, value)
+        )
+        .mockImplementationOnce((key: string, value: string) =>
+          realSetItem(key, value)
+        )
         .mockImplementationOnce(() => Promise.reject(new Error('disk full')));
 
       await expect(saveServerConfig(config)).rejects.toThrow('disk full');
 
       expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    test('marks coach notification cleanup pending before persisting credentials or active server changes', async () => {
+      jest
+        .spyOn(AsyncStorage, 'setItem')
+        .mockRejectedValueOnce(new Error('disk full'));
+      await expect(saveServerConfig(config)).rejects.toThrow('disk full');
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+
+      await saveServerConfig(config);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      await AsyncStorage.removeItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY);
+      await setActiveServerConfig('other-server');
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      await saveServerConfig(config);
+      await AsyncStorage.removeItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY);
+      await deleteServerConfig(config.id);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
     });
   });
 

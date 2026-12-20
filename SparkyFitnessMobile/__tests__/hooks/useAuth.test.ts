@@ -335,10 +335,21 @@ describe('useAuth', () => {
     );
     expect(cancelSymptomNudgesForAccountChange).toHaveBeenCalledTimes(1);
     expect(cancelCoachNotificationsForAccountChange).toHaveBeenCalledTimes(1);
+    const coachReadyGate = (
+      cancelCoachNotificationsForAccountChange as jest.Mock
+    ).mock.calls[0][0] as Promise<void>;
+    expect(coachReadyGate).toBeInstanceOf(Promise);
+    let gateSettled = false;
+    void coachReadyGate.then(() => {
+      gateSettled = true;
+    });
+    await act(async () => {});
+    expect(gateSettled).toBe(false);
     await act(async () => {
       finishAccountChange();
       await done;
     });
+    expect(gateSettled).toBe(true);
   });
 
   test('identity changed callback tells the app the account changed only once the cookies are cleared', async () => {

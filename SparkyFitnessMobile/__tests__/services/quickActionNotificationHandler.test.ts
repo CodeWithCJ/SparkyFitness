@@ -23,6 +23,8 @@ jest.mock('../../src/services/notificationServerScope', () => ({
 }));
 
 jest.mock('../../src/services/storage', () => ({
+  COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY:
+    '@SparkyFitness/coachNotificationsCleanupPending',
   getSavedActiveServerConfigId: () => mockSavedServerId(),
 }));
 
@@ -167,6 +169,23 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
       'session-b'
     );
 
+    const getPresentedSpy = jest
+      .spyOn(Notifications, 'getPresentedNotificationsAsync')
+      .mockResolvedValueOnce([
+        {
+          request: {
+            identifier: 'coach_stale',
+            content: {
+              data: {
+                kind: 'coach-message',
+                serverId: 'server-1',
+                accountSessionId: 'session-a',
+              },
+            },
+          },
+        } as unknown as Notifications.Notification,
+      ]);
+
     const unsubscribe = initQuickActionNotificationHandler();
     try {
       listener(
@@ -178,6 +197,99 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
       expect(mockDismissDelivered).toHaveBeenCalledWith('coach_stale');
     } finally {
       unsubscribe();
+      getPresentedSpy.mockRestore();
+    }
+  });
+
+  it('does not dismiss a newer reissued coach banner with the same identifier when refusing a stale snooze', async () => {
+    let listener!: (r: Notifications.NotificationResponse) => void;
+    mockAddListener.mockImplementationOnce((cb) => {
+      listener = cb;
+      return { remove: jest.fn() };
+    });
+
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsSession',
+      'session-b'
+    );
+    const getPresentedSpy = jest
+      .spyOn(Notifications, 'getPresentedNotificationsAsync')
+      .mockResolvedValueOnce([
+        {
+          request: {
+            identifier: 'coach_reissued',
+            content: {
+              data: {
+                kind: 'coach-message',
+                serverId: 'server-1',
+                accountSessionId: 'session-b',
+              },
+            },
+          },
+        } as unknown as Notifications.Notification,
+      ]);
+
+    const unsubscribe = initQuickActionNotificationHandler();
+    try {
+      listener(
+        coachSnoozeResponse('coach_reissued', {
+          accountSessionId: 'session-a',
+        })
+      );
+      await flushAsync();
+
+      expect(mockSchedule).not.toHaveBeenCalled();
+      expect(mockDismissDelivered).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      getPresentedSpy.mockRestore();
+    }
+  });
+
+  it('allows retrying stale coach dismissal if inspecting presented notifications fails', async () => {
+    let listener!: (r: Notifications.NotificationResponse) => void;
+    mockAddListener.mockImplementationOnce((cb) => {
+      listener = cb;
+      return { remove: jest.fn() };
+    });
+
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsSession',
+      'session-b'
+    );
+    const getPresentedSpy = jest
+      .spyOn(Notifications, 'getPresentedNotificationsAsync')
+      .mockRejectedValueOnce(new Error('tray read failed'))
+      .mockResolvedValueOnce([
+        {
+          request: {
+            identifier: 'coach_stale_retry',
+            content: {
+              data: {
+                kind: 'coach-message',
+                serverId: 'server-1',
+                accountSessionId: 'session-a',
+              },
+            },
+          },
+        } as unknown as Notifications.Notification,
+      ]);
+
+    const unsubscribe = initQuickActionNotificationHandler();
+    try {
+      const response = coachSnoozeResponse('coach_stale_retry', {
+        accountSessionId: 'session-a',
+      });
+      listener(response);
+      await flushAsync();
+      expect(mockDismissDelivered).not.toHaveBeenCalled();
+
+      listener(response);
+      await flushAsync();
+      expect(mockDismissDelivered).toHaveBeenCalledWith('coach_stale_retry');
+    } finally {
+      unsubscribe();
+      getPresentedSpy.mockRestore();
     }
   });
 

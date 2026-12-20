@@ -144,16 +144,32 @@ function isCategoryEnabledForSnooze(
   }
 }
 
+async function dismissDeliveredCoachNotificationIfMatching(
+  identifier: string,
+  expectedAccountSessionId: string | null
+): Promise<void> {
+  const presented = await Notifications.getPresentedNotificationsAsync();
+  const list = Array.isArray(presented) ? presented : [];
+  const match = list.find((n) => n.request.identifier === identifier);
+  if (!match) return;
+  const presentedSessionId =
+    typeof match.request.content.data?.accountSessionId === 'string'
+      ? match.request.content.data.accountSessionId
+      : null;
+  if (presentedSessionId !== expectedAccountSessionId) return;
+  await dismissDeliveredNotification(identifier);
+}
+
 async function handleQuickSnooze(
   response: Notifications.NotificationResponse,
   startedGeneration: number,
   notifServerId: string | null,
   notifAccountSessionId: string | null
-): Promise<void> {
+): Promise<boolean> {
   const content = response.notification.request.content;
   await whenPreferencesHydrated();
-  if (accountGeneration() !== startedGeneration) return;
-  if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return;
+  if (accountGeneration() !== startedGeneration) return false;
+  if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return false;
   if (content.categoryIdentifier === FASTING_GOAL_CATEGORY) {
     const expectedFastId = content.data?.fastId;
     const active = await fetchCurrentFast();
@@ -165,7 +181,7 @@ async function handleQuickSnooze(
       active.is_eating_window ||
       (typeof expectedFastId === 'string' && active.id !== expectedFastId)
     ) {
-      return;
+      return false;
     }
   }
   const snoozeMinutes =
@@ -188,18 +204,18 @@ async function handleQuickSnooze(
   };
 
   if (content.categoryIdentifier === COACH_NUDGE_CATEGORY) {
-    await scheduleScopedCoachNotification(request, {
+    return scheduleScopedCoachNotification(request, {
       accountGeneration: startedGeneration,
       serverId: notifServerId,
       accountSessionId: notifAccountSessionId,
       isStillEnabled: () =>
         isCategoryEnabledForSnooze(content.categoryIdentifier),
     });
-    return;
   }
 
-  if (accountGeneration() !== startedGeneration) return;
+  if (accountGeneration() !== startedGeneration) return false;
   await Notifications.scheduleNotificationAsync(request);
+  return true;
 }
 
 const handledResponseIds = new Set<string>();
@@ -242,9 +258,16 @@ async function processQuickActionResponse(
       belongsToOtherServer(notifServerId, activeServerId) ||
       accountGeneration() !== startedGeneration
     ) {
-      await dismissDeliveredNotification(
-        response.notification.request.identifier
-      );
+      if (category === COACH_NUDGE_CATEGORY) {
+        await dismissDeliveredCoachNotificationIfMatching(
+          response.notification.request.identifier,
+          notifAccountSessionId
+        );
+      } else {
+        await dismissDeliveredNotification(
+          response.notification.request.identifier
+        );
+      }
       return true;
     }
 
@@ -261,12 +284,19 @@ async function processQuickActionResponse(
         response.notification.request.content.data?.fastId
       );
     } else if (actionId === QUICK_SNOOZE_ACTION) {
-      await handleQuickSnooze(
+      const scheduled = await handleQuickSnooze(
         response,
         startedGeneration,
         notifServerId,
         notifAccountSessionId
       );
+      if (category === COACH_NUDGE_CATEGORY && !scheduled) {
+        await dismissDeliveredCoachNotificationIfMatching(
+          response.notification.request.identifier,
+          notifAccountSessionId
+        );
+        return true;
+      }
     }
     await dismissDeliveredNotification(
       response.notification.request.identifier

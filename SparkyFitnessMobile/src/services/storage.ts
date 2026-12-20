@@ -37,6 +37,8 @@ const LAST_WRITEBACK_TIME_KEY = 'lastWritebackTime';
 const BACKGROUND_SYNC_ENABLED_KEY = 'backgroundSyncEnabled';
 const SYNC_ON_OPEN_ENABLED_KEY = 'syncOnOpenEnabled';
 const PENDING_HEALTH_SYNC_CACHE_REFRESH_KEY = 'pendingHealthSyncCacheRefresh';
+export const COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY =
+  '@SparkyFitness/coachNotificationsCleanupPending';
 
 const secureStoreKey = (configId: string) => `apiKey_${configId}`;
 const sessionTokenSecureStoreKey = (configId: string) =>
@@ -97,6 +99,10 @@ export const getSavedServerUrls = async (): Promise<string[]> => {
  */
 export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
   try {
+    // Persist the coach-notification cleanup marker before writing replacement
+    // credentials so an exit or failed write before notifyIdentityChanged
+    // never lets a successor inherit previous-account cursors or banners.
+    await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     const stored = await getRawStoredConfigs();
     const index = stored.findIndex((c) => c.id === config.id);
     const existingAuthType = index > -1 ? stored[index].authType : undefined;
@@ -369,6 +375,7 @@ export const setActiveServerConfig = async (
 ): Promise<void> => {
   try {
     await rememberOutgoingServerConfig(configId);
+    await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     await AsyncStorage.setItem(ACTIVE_SERVER_CONFIG_ID_KEY, configId);
     activeServerConfigCache = undefined;
   } catch (e) {
@@ -423,6 +430,12 @@ export const setOnServerConfigDeleted = (
  */
 export const deleteServerConfig = async (configId: string): Promise<void> => {
   try {
+    const activeIdBeforeDelete = await AsyncStorage.getItem(
+      ACTIVE_SERVER_CONFIG_ID_KEY
+    );
+    if (activeIdBeforeDelete === configId) {
+      await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
+    }
     let stored = await getRawStoredConfigs();
     stored = stored.filter((config) => config.id !== configId);
     await AsyncStorage.setItem(SERVER_CONFIGS_KEY, JSON.stringify(stored));

@@ -36,6 +36,8 @@ jest.mock('../../src/services/notificationServerScope', () => ({
   ) => Boolean(serverId) && serverId !== activeServerId,
 }));
 jest.mock('../../src/services/storage', () => ({
+  COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY:
+    '@SparkyFitness/coachNotificationsCleanupPending',
   getSavedActiveServerConfigId: () => mockSavedServerId(),
 }));
 jest.mock('../../src/services/notifications', () => ({
@@ -766,6 +768,70 @@ describe('coachNotificationText', () => {
         getPresentedSpy.mockRestore();
       }
     });
+  });
+
+  it('retries pending account cleanup even when coach notifications are turned off', async () => {
+    const deliveredBanner = {
+      request: {
+        identifier: 'coach_old',
+        content: {
+          categoryIdentifier: 'coach-nudge',
+          data: { kind: COACH_MESSAGE_KIND, serverId: 'server-1' },
+        },
+      },
+    } as unknown as Notifications.Notification;
+    const getPresentedSpy = jest
+      .spyOn(Notifications, 'getPresentedNotificationsAsync')
+      .mockResolvedValue([deliveredBanner]);
+    const dismissSpy = jest
+      .spyOn(Notifications, 'dismissNotificationAsync')
+      .mockRejectedValueOnce(new Error('dismiss failed'))
+      .mockResolvedValue(undefined);
+
+    try {
+      await cancelCoachNotificationsForAccountChange();
+      expect(
+        await AsyncStorage.getItem(
+          '@SparkyFitness/coachNotificationsCleanupPending'
+        )
+      ).toBe('1');
+
+      useAppPreferencesStore.setState({ coachNotificationsEnabled: false });
+      expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+      expect(dismissSpy).toHaveBeenCalledTimes(2);
+      expect(dismissSpy).toHaveBeenLastCalledWith('coach_old');
+      expect(
+        await AsyncStorage.getItem(
+          '@SparkyFitness/coachNotificationsCleanupPending'
+        )
+      ).toBeNull();
+    } finally {
+      getPresentedSpy.mockRestore();
+      dismissSpy.mockRestore();
+    }
+  });
+
+  it('waits for an identity-change readiness gate before issuing coach fetches', async () => {
+    let releaseCookies!: () => void;
+    const cookieGate = new Promise<void>((resolve) => {
+      releaseCookies = resolve;
+    });
+    const cleanupPromise = cancelCoachNotificationsForAccountChange(cookieGate);
+    mockFetchUnread.mockResolvedValueOnce([message(1)]);
+
+    const notifyPromise = notifyNewCoachMessages({ now: NOW });
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // Must not call the network until the identity-change cookie sweep completes.
+    expect(mockFetchChoices).not.toHaveBeenCalled();
+    expect(mockFetchUnread).not.toHaveBeenCalled();
+
+    releaseCookies();
+    await cleanupPromise;
+    expect(await notifyPromise).toBe(1);
+    expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+    expect(mockFetchUnread).toHaveBeenCalledTimes(1);
   });
 
   it('guards and tracks scoped coach snooze submissions against account changes and stale sessions', async () => {
