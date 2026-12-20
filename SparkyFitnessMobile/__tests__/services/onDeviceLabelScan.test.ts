@@ -473,6 +473,16 @@ describe('onDeviceLabelScan', () => {
       isGroundedInLabelText(
         label({
           serving_size: 2,
+          serving_unit: 'gummy',
+          ocr_text:
+            'Serving size 2 gummies\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
           serving_unit: 'g',
           ocr_text:
             'Serving size 2 cookies\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
@@ -523,9 +533,38 @@ describe('onDeviceLabelScan', () => {
         })
       )
     ).toBe(true);
+
+    // Unicode horizontal whitespace (NBSP / narrow NBSP) is recognized in unit and % checks.
+    expect(
+      isGroundedInLabelText(
+        label({
+          sodium: 500,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g 8\u00a0%\nCarbs 26g\nFat 7g\nSodium 0.5\u00a0g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          sodium: 500,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g\nSodium 0.5\u202fg',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          protein: 8,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g 8\u00a0%\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
   });
 
-  it('excludes %DV tokens from nutrient grounding and rejects kJ as kcal', () => {
+  it('excludes %DV tokens from nutrient grounding and rejects kJ or bare kJ when kcal is present', () => {
     // 8% Daily Value must never match protein: 8.
     expect(
       isGroundedInLabelText(
@@ -553,6 +592,27 @@ describe('onDeviceLabelScan', () => {
           calories: 840,
           ocr_text:
             'Serving size 40g\nEnergy 840 kJ / 200 kcal\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+
+    // When an Energy line prints an explicit kcal value alongside a bare number ("502 / 120 kcal"),
+    // only the explicit kcal value may ground calories.
+    expect(
+      isGroundedInLabelText(
+        label({
+          calories: 120,
+          ocr_text:
+            'Serving size 40g\nEnergy 502 / 120 kcal\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          calories: 502,
+          ocr_text:
+            'Serving size 40g\nEnergy 502 / 120 kcal\nProtein 4g\nCarbs 26g\nFat 7g',
         })
       )
     ).toBe(false);

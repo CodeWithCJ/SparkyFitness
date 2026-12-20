@@ -525,9 +525,9 @@ const UNIT_ALIASES: Readonly<Record<string, string>> = {
 };
 
 const EXPLICIT_UNIT_PATTERN =
-  /^[ \t]*(fl\.?[ \t]*oz\.?|kilograms?|milligrams?|micrograms?|grams?|millilit(?:er|re)s?|lit(?:er|re)s?|tablespoons?|teaspoons?|ounces?|kg|mgs?|mcgs?|µg|μg|gms?|grs?|g|mls?|cl|dl|l|kcals?|cals?|kjs?|iu|oz\.?|cups?|tbsp\.?|tsp\.?|pieces?|pcs?\.?|slices?|tablets?|capsules?|scoops?|packets?|bars?|cans?|bottles?|servings?|lbs?\.?)(?![a-zA-Zµμ])/i;
+  /^[^\S\r\n]*(fl\.?[^\S\r\n]*oz\.?|kilograms?|milligrams?|micrograms?|grams?|millilit(?:er|re)s?|lit(?:er|re)s?|tablespoons?|teaspoons?|ounces?|kg|mgs?|mcgs?|µg|μg|gms?|grs?|g|mls?|cl|dl|l|kcals?|cals?|kjs?|iu|oz\.?|cups?|tbsp\.?|tsp\.?|pieces?|pcs?\.?|slices?|tablets?|capsules?|scoops?|packets?|bars?|cans?|bottles?|servings?|lbs?\.?)(?![a-zA-Zµμ])/i;
 
-const TRAILING_WORD_PATTERN = /^[ \t]*([a-zA-Zµμ]+\.?)(?![a-zA-Zµμ])/;
+const TRAILING_WORD_PATTERN = /^[^\S\r\n]*([a-zA-Zµμ]+\.?)(?![a-zA-Zµμ])/;
 
 // Words that can immediately follow a unitless number on a nutrition label
 // without naming a unit of measure.
@@ -591,16 +591,29 @@ function normalizeUnitToken(raw: string): string {
     .toLowerCase()
     .replace(/\./g, '')
     .replace(/\s+/g, ' ');
-  if (compact in UNIT_ALIASES) {
-    return UNIT_ALIASES[compact];
+  return UNIT_ALIASES[compact] ?? compact;
+}
+
+function isPluralOf(singular: string, plural: string): boolean {
+  if (singular.length < 2) return false;
+  if (`${singular}s` === plural) return true;
+  if (/(?:ch|sh|x|z|s)$/.test(singular) && `${singular}es` === plural) {
+    return true;
   }
-  if (/(?:ch|sh|x|z|ss)es$/.test(compact)) {
-    return compact.slice(0, -2);
+  if (/[^aeiou]y$/.test(singular) && `${singular.slice(0, -1)}ies` === plural) {
+    return true;
   }
-  if (compact.length > 3 && compact.endsWith('s') && !compact.endsWith('ss')) {
-    return compact.slice(0, -1);
+  if (singular.endsWith('f') && `${singular.slice(0, -1)}ves` === plural) {
+    return true;
   }
-  return compact;
+  if (singular.endsWith('fe') && `${singular.slice(0, -2)}ves` === plural) {
+    return true;
+  }
+  return false;
+}
+
+function nonMetricUnitsMatch(a: string, b: string): boolean {
+  return a === b || isPluralOf(a, b) || isPluralOf(b, a);
 }
 
 interface PrintedQuantity {
@@ -615,7 +628,7 @@ function printedQuantities(text: string): PrintedQuantity[] {
     if (!Number.isFinite(value)) continue;
     const after = text.slice((match.index ?? 0) + match[0].length);
     // Exclude % Daily Value percentages from nutrient/serving quantities.
-    if (/^[ \t]*%/.test(after)) continue;
+    if (/^[^\S\r\n]*%/.test(after)) continue;
     const unitMatch = EXPLICIT_UNIT_PATTERN.exec(after);
     if (unitMatch) {
       results.push({ value, unit: normalizeUnitToken(unitMatch[1]) });
@@ -669,7 +682,10 @@ function quantityMatches(
     const converted = (printed.value * printedVolume) / expectedVolume;
     return Math.abs(converted - expected) <= GROUNDING_EPSILON;
   }
-  return printed.unit === expectedUnit && printed.value === expected;
+  return (
+    nonMetricUnitsMatch(printed.unit, expectedUnit) &&
+    printed.value === expected
+  );
 }
 
 /** Quantities printed beside this nutrient, up to the next nutrient or line end. */
@@ -682,9 +698,11 @@ function quantitiesBeside(text: string, key: string): PrintedQuantity[] {
   const newline = text.indexOf('\n', hit.index);
   if (newline >= 0 && newline < end) end = newline;
   const quantities = printedQuantities(text.slice(hit.index, end));
-  return key === 'calories'
-    ? quantities.filter((q) => q.unit !== 'kj')
-    : quantities;
+  if (key !== 'calories') return quantities;
+  if (quantities.some((q) => q.unit === 'kcal')) {
+    return quantities.filter((q) => q.unit === 'kcal');
+  }
+  return quantities.filter((q) => q.unit !== 'kj');
 }
 
 const PER_100_HEADER_PATTERN = /\b100\s*(?:g|ml)\b/;
