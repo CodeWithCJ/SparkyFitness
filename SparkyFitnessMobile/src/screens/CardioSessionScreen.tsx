@@ -544,7 +544,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
         ) : null}
 
         {isRun ? <RunningPowerCard points={mergedTrack} /> : null}
-        {isRun ? <RunningDynamicsCard points={mergedTrack} /> : null}
+        {isRun ? (
+          <RunningDynamicsCard
+            points={mergedTrack}
+            distanceUnit={distanceUnit}
+          />
+        ) : null}
       </ScrollView>
     </View>
   );

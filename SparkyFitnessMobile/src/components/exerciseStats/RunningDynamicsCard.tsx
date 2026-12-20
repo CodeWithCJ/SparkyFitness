@@ -8,10 +8,13 @@ import {
   type RunSensorPoint,
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../../localization';
+import { strideText } from '../../utils/cardioSessionStats';
 import RunSeriesChart from './RunSeriesChart';
 
 interface RunningDynamicsCardProps {
   points: readonly RunSensorPoint[];
+  /** Stride shows in feet with miles, like the session's own stride stat. */
+  distanceUnit?: 'km' | 'miles';
 }
 
 /**
@@ -21,6 +24,7 @@ interface RunningDynamicsCardProps {
  */
 const RunningDynamicsCard: React.FC<RunningDynamicsCardProps> = ({
   points,
+  distanceUnit = 'km',
 }) => {
   const { t } = useTranslation();
   const [accent] = useCSSVariable(['--color-accent-primary']) as [string];
@@ -60,10 +64,7 @@ const RunningDynamicsCard: React.FC<RunningDynamicsCardProps> = ({
       label: t('exerciseStatistics.runDynamics.strideLength', {
         defaultValue: 'Stride length',
       }),
-      value: t('exerciseStatistics.runDynamics.cm', {
-        value: formatLocalizedNumber(summary.strideLengthCm),
-        defaultValue: '{{value}} cm',
-      }),
+      value: strideText(t, summary.strideLengthCm, distanceUnit),
     });
   }
   if (summary.verticalRatioPercent !== null) {

@@ -131,7 +131,7 @@ describe('RunningDynamicsCard', () => {
     );
     expect(screen.getByText('240 ms')).toBeTruthy();
     expect(screen.getByText('90 mm')).toBeTruthy();
-    expect(screen.getByText('120 cm')).toBeTruthy();
+    expect(screen.getByText('1.2 m')).toBeTruthy();
     expect(screen.getByText('7.5%')).toBeTruthy();
   });
 });
