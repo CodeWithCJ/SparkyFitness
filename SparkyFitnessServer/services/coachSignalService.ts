@@ -14,6 +14,7 @@ import {
 import coachSignalRepository, {
   type RecentExerciseRow,
 } from '../models/coachSignalRepository.js';
+import compareRepository from '../models/compareRepository.js';
 import engagementRepository from '../models/engagementRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import sleepScienceRepository from '../models/sleepScienceRepository.js';
@@ -38,6 +39,11 @@ const HARD_ZONE = 4;
 const GOAL_STREAK_INITIAL_CHUNK_DAYS = 14;
 const GOAL_STREAK_MAX_CHUNK_DAYS = 90;
 const MAX_GOAL_STREAK_DAYS = 366;
+/** Today's mood is compared with the check-ins of this many days before it,
+ * and only once enough of those days have one. */
+const MOOD_BASELINE_DAYS = 14;
+const MIN_MOOD_BASELINE_DAYS = 3;
+const SYMPTOM_WINDOW_DAYS = 7;
 
 function percentOf(total: unknown, goal: unknown): number | null {
   const goalValue = Number(goal);
@@ -264,6 +270,9 @@ export interface CoachSignalOptions {
   includeCycle?: boolean;
   includeStalls?: boolean;
   includeGoalStreaks?: boolean;
+  includeSteps?: boolean;
+  includeMoodTrend?: boolean;
+  includeSymptoms?: boolean;
 }
 
 async function personalRecordSignal(
@@ -361,6 +370,62 @@ async function moodSignal(
   return { mood_checkin_today: rows.length > 0 ? 1 : 0 };
 }
 
+/** Null until steps are recorded today: a phone that has not synced yet is not
+ * a day without walking. */
+async function stepsSignal(
+  userId: string,
+  today: string
+): Promise<CoachSignalSnapshot> {
+  const [steps, goalsByDay] = await Promise.all([
+    coachSignalRepository.getStepsForDay(userId, today),
+    goalService.getUserGoalsForRange(userId, today, today),
+  ]);
+  const goals =
+    (goalsByDay as Record<string, Record<string, unknown>>)[today] ?? {};
+  return {
+    steps_pct_of_goal:
+      steps === null ? null : percentOf(steps, goals.target_steps),
+  };
+}
+
+/** Manual check-ins only, as in Compare: Garmin's derived mood is inverted
+ * stress, not how the person said they feel. */
+async function moodTrendSignal(
+  userId: string,
+  today: string
+): Promise<CoachSignalSnapshot> {
+  const rows = await compareRepository.getManualMoodDays(
+    userId,
+    addDays(today, -MOOD_BASELINE_DAYS),
+    today
+  );
+  let current: number | null = null;
+  const before: number[] = [];
+  for (const row of rows) {
+    if (row.mood === null) continue;
+    if (row.day === today) current = row.mood;
+    else before.push(row.mood);
+  }
+  if (current === null || before.length < MIN_MOOD_BASELINE_DAYS) {
+    return { mood_pct_of_avg: null };
+  }
+  const average = before.reduce((sum, value) => sum + value, 0) / before.length;
+  return { mood_pct_of_avg: percentOf(current, average) };
+}
+
+async function symptomSignal(
+  userId: string,
+  today: string
+): Promise<CoachSignalSnapshot> {
+  return {
+    symptom_days_last_7: await coachSignalRepository.countSymptomDays(
+      userId,
+      addDays(today, -(SYMPTOM_WINDOW_DAYS - 1)),
+      today
+    ),
+  };
+}
+
 async function habitSignals(
   userId: string,
   habitId: string,
@@ -442,6 +507,15 @@ export async function getCoachSignals(
   }
   if (options.includeCycle) {
     optional.push(settle('cycle', userId, cycleSignal(userId, today)));
+  }
+  if (options.includeSteps) {
+    optional.push(settle('steps', userId, stepsSignal(userId, today)));
+  }
+  if (options.includeMoodTrend) {
+    optional.push(settle('mood trend', userId, moodTrendSignal(userId, today)));
+  }
+  if (options.includeSymptoms) {
+    optional.push(settle('symptoms', userId, symptomSignal(userId, today)));
   }
   const parts = await Promise.all([
     ...optional,

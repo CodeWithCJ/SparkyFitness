@@ -81,4 +81,50 @@ async function getEntriesCreatedSince(
   }
 }
 
-export default { getRecentExerciseSessions, getEntriesCreatedSince };
+/** The day's step count, or null when none is recorded (a check-in row can
+ * hold only a weight). */
+async function getStepsForDay(
+  userId: string,
+  day: string
+): Promise<number | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT steps FROM check_in_measurements
+       WHERE user_id = $1 AND entry_date = $2`,
+      [userId, day]
+    );
+    const steps = result.rows[0]?.steps ?? null;
+    return steps === null ? null : Number(steps);
+  } finally {
+    client.release();
+  }
+}
+
+/** Days from `fromDay` to `toDay` with at least one symptom logged. Cycle hub
+ * entries are left out, as in the symptom report. */
+async function countSymptomDays(
+  userId: string,
+  fromDay: string,
+  toDay: string
+): Promise<number> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT COUNT(DISTINCT entry_date)::int AS days FROM symptom_entries
+       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+         AND source <> 'cycle'`,
+      [userId, fromDay, toDay]
+    );
+    return result.rows[0].days;
+  } finally {
+    client.release();
+  }
+}
+
+export default {
+  getRecentExerciseSessions,
+  getEntriesCreatedSince,
+  getStepsForDay,
+  countSymptomDays,
+};

@@ -554,6 +554,45 @@ describe('runCoachCheckins', () => {
       expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
     });
 
+    it.each([
+      ['steps_pct_of_goal', 'includeSteps'],
+      ['mood_pct_of_avg', 'includeMoodTrend'],
+      ['symptom_days_last_7', 'includeSymptoms'],
+    ] as const)(
+      'works out %s only for a rule that is on',
+      async (signal, option) => {
+        const includes = async (enabled: boolean) => {
+          mocks.getCoachSignals.mockClear();
+          mocks.repo.listCoaches.mockResolvedValue([
+            custom({
+              rules: {
+                version: 1,
+                rules: [
+                  {
+                    id: 'watch',
+                    enabled,
+                    when: 'any',
+                    conditions: [{ signal, op: 'gte', value: 3 }],
+                  },
+                ],
+              },
+            }),
+          ]);
+          await runCoachCheckins(NOW);
+          const { includeSteps, includeMoodTrend, includeSymptoms } =
+            mocks.getCoachSignals.mock.calls[0][3];
+          return { includeSteps, includeMoodTrend, includeSymptoms };
+        };
+        const none = {
+          includeSteps: false,
+          includeMoodTrend: false,
+          includeSymptoms: false,
+        };
+        expect(await includes(true)).toEqual({ ...none, [option]: true });
+        expect(await includes(false)).toEqual(none);
+      }
+    );
+
     it('lets the AI decide, once a day, and stays quiet when it says no', async () => {
       mocks.repo.listCoaches.mockResolvedValue([
         custom({ mode: 'ai_judge', ai_rule: 'tell me if off track' }),
