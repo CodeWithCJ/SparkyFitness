@@ -1,6 +1,5 @@
 # AGENTS.md
 
-_Last updated: 2026-10-27_
 _Last updated: 2026-12-19_
 
 SparkyFitness Frontend is the React web app for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessFrontend/`.

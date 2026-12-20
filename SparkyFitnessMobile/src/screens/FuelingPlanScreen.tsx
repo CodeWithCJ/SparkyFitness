@@ -324,6 +324,14 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
           text1: t('fuelingPlan.started', {
             defaultValue: 'Fueling reminders are set.',
           }),
+          ...(result.previousNotStopped
+            ? {
+                text2: t('fuelingPlan.previousNotStopped', {
+                  defaultValue:
+                    'Some reminders from your earlier plan could not be stopped yet. Stopping them is tried again next time.',
+                }),
+              }
+            : {}),
         });
       } else if (result.status === 'nothing_to_schedule') {
         Toast.show({

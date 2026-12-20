@@ -42,7 +42,17 @@ export interface StartFuelingSessionInput {
 }
 
 export type StartFuelingSessionResult =
-  | { status: 'scheduled'; reminderCount: number; drinkCount: number }
+  | {
+      status: 'scheduled';
+      reminderCount: number;
+      drinkCount: number;
+      /**
+       * Present when reminders of an earlier plan could not be stopped yet.
+       * The new plan is set either way; stopping the old ones is tried again
+       * on the next start or Stop.
+       */
+      previousNotStopped?: true;
+    }
   /** No reminder is left in the future for this plan. */
   | { status: 'nothing_to_schedule' }
   /** Notifications are off or the OS permission is missing. */
@@ -115,27 +125,69 @@ async function readSession(): Promise<FuelingSession | null> {
 // and are tried again on the next cancel or start.
 const PENDING_CANCEL_STORAGE_KEY = '@SparkyFitness/fuelingPendingCancel';
 
-async function readPendingCancel(): Promise<string[]> {
+// Failed ids that could not be saved, because the stored list could not be
+// read (writing then would overwrite it) or the write itself failed. They
+// join the stored list at the next successful read, so they stay retryable
+// for as long as the app runs.
+let unsavedPending = new Set<string>();
+
+type PendingRead = { ok: true; ids: string[] } | { ok: false };
+
+/** A missing key is an empty list; a failed or unreadable read is not. */
+async function readPendingCancel(): Promise<PendingRead> {
+  let raw: string | null;
   try {
-    const raw = await AsyncStorage.getItem(PENDING_CANCEL_STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === 'string')
-      : [];
+    raw = await AsyncStorage.getItem(PENDING_CANCEL_STORAGE_KEY);
   } catch {
-    return [];
+    return { ok: false };
+  }
+  let stored: string[] = [];
+  if (raw !== null) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return { ok: false };
+      stored = parsed.filter((id): id is string => typeof id === 'string');
+    } catch {
+      return { ok: false };
+    }
+  }
+  return { ok: true, ids: [...new Set([...stored, ...unsavedPending])] };
+}
+
+/** Saves the whole list; ids it could not save are kept in memory. */
+async function writePendingCancel(ids: string[]): Promise<void> {
+  const unique = [...new Set(ids)];
+  try {
+    if (unique.length === 0) {
+      await AsyncStorage.removeItem(PENDING_CANCEL_STORAGE_KEY);
+    } else {
+      await AsyncStorage.setItem(
+        PENDING_CANCEL_STORAGE_KEY,
+        JSON.stringify(unique)
+      );
+    }
+    unsavedPending = new Set();
+  } catch (error) {
+    unique.forEach((id) => unsavedPending.add(id));
+    addLog(
+      `Saving fueling reminders to stop failed: ${String(error)}`,
+      'ERROR'
+    );
   }
 }
 
-async function writePendingCancel(ids: string[]): Promise<void> {
-  if (ids.length === 0) {
-    await AsyncStorage.removeItem(PENDING_CANCEL_STORAGE_KEY);
+/**
+ * Adds ids to the pending list without dropping what is already there. When
+ * the list cannot be read it is left as it is and the ids wait in memory.
+ */
+async function addPendingCancel(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const pending = await readPendingCancel();
+  if (!pending.ok) {
+    ids.forEach((id) => unsavedPending.add(id));
     return;
   }
-  await AsyncStorage.setItem(
-    PENDING_CANCEL_STORAGE_KEY,
-    JSON.stringify([...new Set(ids)])
-  );
+  await writePendingCancel([...pending.ids, ...ids]);
 }
 
 /** Cancels every id and returns the ones the system refused to cancel. */
@@ -146,29 +198,36 @@ async function cancelIds(ids: string[]): Promise<string[]> {
   return ids.filter((_, index) => results[index].status === 'rejected');
 }
 
-/** Tries the earlier failures again; returns those still outstanding. */
-async function retryPendingCancel(): Promise<string[]> {
+/**
+ * Cancels the pending ids plus `extra`, and saves what is still outstanding.
+ * Returns false when the pending list could not be read, so some ids may not
+ * have been tried; the list is then left untouched.
+ */
+async function retryPendingCancel(extra: string[] = []): Promise<boolean> {
   const pending = await readPendingCancel();
-  if (pending.length === 0) return [];
-  const failed = await cancelIds(pending);
+  if (!pending.ok) {
+    const failed = await cancelIds(extra);
+    failed.forEach((id) => unsavedPending.add(id));
+    return false;
+  }
+  const ids = [...new Set([...pending.ids, ...extra])];
+  if (ids.length === 0) return true;
+  const failed = await cancelIds(ids);
   await writePendingCancel(failed);
-  return failed;
+  return failed.length === 0;
 }
 
 async function clearSession(session: FuelingSession | null): Promise<void> {
-  const failedNow = session ? await cancelIds(session.notificationIds) : [];
   if (session) await AsyncStorage.removeItem(FUELING_SESSION_STORAGE_KEY);
-  const failedBefore = await retryPendingCancel();
-  const remaining = [...failedBefore, ...failedNow];
-  if (failedNow.length > 0) await writePendingCancel(remaining);
+  const allStopped = await retryPendingCancel(session?.notificationIds ?? []);
   // Reminders already delivered keep a Log it button of their own.
   try {
     await dismissDeliveredFuelingNotifications();
   } catch {
     // the tray is cleaned up on a best-effort basis
   }
-  if (remaining.length > 0) {
-    throw new Error(`Could not cancel ${remaining.length} fueling reminders`);
+  if (!allStopped) {
+    throw new Error('Could not cancel every fueling reminder');
   }
 }
 
@@ -243,7 +302,8 @@ export function startFuelingSession(
           )
         : [];
     if (drinkTimes.length > 0 && drinkIds.length === 0) {
-      await Promise.all(carbIds.map((id) => cancelScheduledNotification(id)));
+      // Keep any that would not cancel, so the next start or Stop reaches them.
+      await addPendingCancel(await cancelIds(carbIds));
       return { status: 'not_permitted' };
     }
     const notificationIds = [...carbIds, ...drinkIds];
@@ -273,28 +333,32 @@ export function startFuelingSession(
       );
     } catch (error) {
       // Ids that were not persisted can never be cancelled later, so a live
-      // chain nothing can reach is worse than none.
-      await Promise.all(
-        notificationIds.map((id) => cancelScheduledNotification(id))
-      );
+      // chain nothing can reach is worse than none. Any that will not cancel
+      // join the pending list.
+      await addPendingCancel(await cancelIds(notificationIds));
       throw error;
     }
-    if (stored) {
-      const failed = await cancelIds(stored.notificationIds);
-      if (failed.length > 0) {
-        // The new session is saved; keep what could not be cancelled apart.
-        await writePendingCancel([...(await readPendingCancel()), ...failed]);
-      }
+    // The new session is committed. Stopping the old reminders is reported
+    // apart from it and never turns the start into a failure.
+    let previousStopped = false;
+    try {
+      previousStopped = await retryPendingCancel(stored?.notificationIds ?? []);
+    } catch (error) {
+      addLog(
+        `Stopping earlier fueling reminders failed: ${String(error)}`,
+        'ERROR'
+      );
     }
-    await retryPendingCancel();
     return {
       status: 'scheduled',
       reminderCount: carbIds.length,
       drinkCount: drinkIds.length,
+      ...(previousStopped ? {} : { previousNotStopped: true as const }),
     };
   });
 }
 
 export function __resetFuelingReminderStateForTests(): void {
   queue = Promise.resolve();
+  unsavedPending = new Set();
 }

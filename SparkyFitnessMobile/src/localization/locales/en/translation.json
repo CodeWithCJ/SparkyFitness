@@ -9372,6 +9372,7 @@
     "start": "Set reminders",
     "restart": "Replace reminders",
     "started": "Fueling reminders are set.",
+    "previousNotStopped": "Some reminders from your earlier plan could not be stopped yet. Stopping them is tried again next time.",
     "nothingToSchedule": "This plan has no reminders left to schedule.",
     "notPermitted": "Turn on notifications to get fueling reminders.",
     "startFailed": "Could not set the reminders.",
