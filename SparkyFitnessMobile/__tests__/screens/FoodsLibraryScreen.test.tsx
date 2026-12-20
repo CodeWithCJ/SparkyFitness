@@ -26,6 +26,13 @@ jest.mock('../../src/hooks', () => ({
   useProfile: jest.fn(),
 }));
 
+// A row reads its other units through useQuery; this suite is about the list,
+// so it answers with no units rather than needing a provider.
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQuery: jest.fn(() => ({ data: undefined })),
+}));
+
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));
@@ -128,6 +135,24 @@ describe('FoodsLibraryScreen', () => {
       favoriteMeals: [],
     } as any);
     mockFoods([]);
+  });
+
+  it('shows the foods kept on the phone while the server cannot be reached', () => {
+    mockUseServerConnection.mockReturnValue({
+      status: 'unreachable',
+      isConnected: false,
+      isLoading: false,
+    } as any);
+    mockFoods([createFood()]);
+
+    const screen = renderScreen();
+
+    expect(screen.getByText('Grilled Chicken')).toBeTruthy();
+    expect(screen.queryByText("Can't reach your server")).toBeNull();
+    // The list is read from the phone, so it is asked for while offline.
+    expect(mockUseFoodsLibrary).toHaveBeenCalledWith('', { enabled: true });
+    // Favourites need the server.
+    expect(mockUseFavorites).toHaveBeenCalledWith({ enabled: false });
   });
 
   it('lists foods and navigates to FoodDetail when a food is pressed', () => {

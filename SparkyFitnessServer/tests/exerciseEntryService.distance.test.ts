@@ -70,6 +70,15 @@ describe('setExerciseEntryDistance', () => {
     expect(client.release).toHaveBeenCalled();
   });
 
+  it('keeps a missing lap speed NULL, because LEAST ignores NULL', async () => {
+    await setExerciseEntryDistance(userId, 'actor-1', entryId, {
+      distance_km: 5,
+    });
+    const speeds = sqlOf().find((s) => s.includes('max_speed_mps ='));
+    expect(speeds).toMatch(/max_speed_mps IS NULL\s+THEN NULL/);
+    expect(speeds).toMatch(/avg_moving_speed_mps IS\s+NULL\s+THEN NULL/);
+  });
+
   it('leaves the laps alone when the entry had no distance to scale from', async () => {
     lockedDistance = null;
     await setExerciseEntryDistance(userId, 'actor-1', entryId, {
@@ -87,6 +96,20 @@ describe('setExerciseEntryDistance', () => {
     expect(sql).toContain('ROLLBACK');
     expect(sql.some((s) => s.startsWith('UPDATE'))).toBe(false);
     expect(client.release).toHaveBeenCalled();
+  });
+
+  it('refuses to rewrite a track with too many readings and rolls back', async () => {
+    client.query.mockImplementation(async (sql: string) =>
+      sql.includes('jsonb_array_length')
+        ? { rows: [{ '?column?': 1 }] }
+        : answer(sql)
+    );
+    await expect(
+      setExerciseEntryDistance(userId, 'actor-1', entryId, { distance_km: 5 })
+    ).rejects.toMatchObject({ status: 413 });
+    const sql = sqlOf();
+    expect(sql).toContain('ROLLBACK');
+    expect(sql.some((s) => s.startsWith('UPDATE'))).toBe(false);
   });
 
   it('refuses an entry that has a GPS track and rolls back', async () => {

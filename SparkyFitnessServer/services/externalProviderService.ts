@@ -42,6 +42,7 @@ const BASE_URL_FETCHING_PROVIDER_TYPES = new Set([
   'mealie',
   'tandoor',
   'norish',
+  'zeppbridge',
   OPEN_FOOD_FACTS_PROVIDER_TYPE,
   ROUTING_PROVIDER_TYPE,
   WEATHER_PROVIDER_TYPE,
@@ -112,6 +113,18 @@ function refuseMcpServerOnUserPath(
 ) {
   if (providerTypes.includes(MCP_SERVER_PROVIDER_TYPE)) {
     throw badRequest('MCP tool servers can only be managed in Admin settings.');
+  }
+}
+
+// The custom food source is one instance-wide admin setting (#2455); users
+// cannot add or switch to their own row through the generic provider form.
+function refuseCustomFoodSourceOnUserPath(
+  ...providerTypes: (string | null | undefined)[]
+) {
+  if (providerTypes.includes('custom')) {
+    throw badRequest(
+      'The custom food source can only be configured in Admin settings.'
+    );
   }
 }
 
@@ -454,6 +467,7 @@ async function createExternalDataProvider(
 ) {
   try {
     refuseMcpServerOnUserPath(providerData.provider_type);
+    refuseCustomFoodSourceOnUserPath(providerData.provider_type);
     providerData.user_id = authenticatedUserId;
     providerData.is_public = false; // Regular users cannot create global public providers
     await validateFoodProviderBaseUrl(
@@ -526,6 +540,10 @@ async function updateExternalDataProvider(
     const existingProvider =
       await externalProviderRepository.getExternalDataProviderById(providerId);
     refuseMcpServerOnUserPath(
+      updateData.provider_type,
+      existingProvider?.provider_type
+    );
+    refuseCustomFoodSourceOnUserPath(
       updateData.provider_type,
       existingProvider?.provider_type
     );
@@ -838,13 +856,31 @@ async function getAutomaticOpenFoodFactsProvider(
   return getAvailableOpenFoodFactsProvider(authenticatedUserId);
 }
 
+// The custom food source is usable only while its global provider row exists
+// and is active. Admin deactivation must stop searches before any outbound
+// request uses the stored config and headers.
+async function assertActiveGlobalCustomProvider() {
+  const provider = await externalProviderRepository.getGlobalCustomProvider();
+  if (!provider || !provider.is_active) {
+    throw Object.assign(new Error('Provider not found or is inactive'), {
+      status: 400,
+    });
+  }
+  return provider;
+}
+
 // A type nobody but an admin can add stays off every other list, including the
 // one chat reads out.
 async function getExternalProviderTypes({ includeAdminOnly = false } = {}) {
   const types = await externalProviderRepository.getExternalProviderTypes();
+  // 'custom' is an instance-wide admin setting configured from its own Admin
+  // card, never through the per-user / generic global provider form.
+  const withoutCustom = types.filter(
+    (type: { id: string }) => type.id !== 'custom'
+  );
   return includeAdminOnly
-    ? types
-    : types.filter(
+    ? withoutCustom
+    : withoutCustom.filter(
         (type: { id: string }) => type.id !== MCP_SERVER_PROVIDER_TYPE
       );
 }
@@ -858,6 +894,7 @@ export { redactProviderDetailsForNonOwner };
 export { redactGlobalProviderForBrowser };
 export { deleteExternalDataProvider };
 export { getExternalProviderTypes };
+export { assertActiveGlobalCustomProvider };
 export { getAvailableOpenFoodFactsProvider };
 export { getAutomaticOpenFoodFactsProvider };
 export { validateFoodProviderBaseUrl };
@@ -875,6 +912,7 @@ export default {
   getAvailableOpenFoodFactsProvider,
   getAutomaticOpenFoodFactsProvider,
   getExternalProviderTypes,
+  assertActiveGlobalCustomProvider,
   validateFoodProviderBaseUrl,
   resolveGlobalProviderOptions,
 };

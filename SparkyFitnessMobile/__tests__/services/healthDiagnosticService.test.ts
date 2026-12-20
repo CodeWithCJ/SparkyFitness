@@ -303,6 +303,7 @@ describe('healthDiagnosticService', () => {
             energy: { inKilocalories: 347 },
             distance: { inMeters: 5234 },
             exerciseRoute: {
+              type: 'DATA',
               route: [
                 { latitude: 37.7749, longitude: -122.4194, altitude: 10.5 },
                 { latitude: 37.775, longitude: -122.4195, altitude: 11.0 },
@@ -317,8 +318,12 @@ describe('healthDiagnosticService', () => {
       const record = section.records[0];
 
       // GPS data should be stripped
-      const routeSummary = record.exerciseRoute as { pointCount: number };
+      const routeSummary = record.exerciseRoute as {
+        pointCount: number;
+        status?: string;
+      };
       expect(routeSummary.pointCount).toBe(3);
+      expect(routeSummary.status).toBe('DATA');
       expect(JSON.stringify(record)).not.toContain('37.7749');
       expect(JSON.stringify(record)).not.toContain('-122.4194');
       expect(JSON.stringify(record)).not.toContain('latitude');

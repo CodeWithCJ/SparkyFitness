@@ -14,12 +14,16 @@ import {
   fetchWorkoutLocations,
   fetchCalorieLinkSuggestions,
   setCalorieLink,
+  setExerciseEntryVo2Estimate,
   clearCalorieLink,
 } from '@/api/Exercises/exerciseEntryService';
 import { exerciseEntryKeys } from '@/api/keys/exercises';
 import { HttpApiError } from '@/api/api';
 import { dailyProgressKeys } from '@/api/keys/diary';
+import { bikeKeys } from '@/api/keys/bikes';
 import { goalKeys } from '@/api/keys/goals';
+import { challengeKeys } from '@/api/keys/challenges';
+import { reportKeys } from '@/api/keys/reports';
 import { shoeKeys } from '@/api/keys/shoes';
 import {
   SetCalorieLinkRequest,
@@ -93,6 +97,7 @@ export const useUpdateExerciseEntryMutation = () => {
     onSuccess: () => {
       invalidate();
       queryClient.invalidateQueries({ queryKey: shoeKeys.all });
+      queryClient.invalidateQueries({ queryKey: bikeKeys.all });
     },
     meta: {
       successMessage: t(
@@ -116,8 +121,10 @@ export const useDeleteExerciseEntryMutation = () => {
     mutationFn: deleteExerciseEntry,
     onSuccess: () => {
       invalidate();
-      // A linked run counts toward its shoe's mileage and run count.
+      // A linked run counts toward its shoe's mileage and run count, and a
+      // linked ride toward its bike's distance and component wear.
       queryClient.invalidateQueries({ queryKey: shoeKeys.all });
+      queryClient.invalidateQueries({ queryKey: bikeKeys.all });
     },
     meta: {
       successMessage: t(
@@ -154,6 +161,8 @@ export const useLogWorkoutPresetMutation = () => {
         queryKey: dailyProgressKeys.all,
       });
       queryClient.invalidateQueries({ queryKey: goalKeys.all });
+      queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+      queryClient.invalidateQueries({ queryKey: reportKeys.all });
       queryClient.invalidateQueries({
         queryKey: ['workoutPlanTemplates'],
       });
@@ -181,6 +190,8 @@ export const useCreatePresetSessionMutation = () => {
       queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: goalKeys.all });
+      queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+      queryClient.invalidateQueries({ queryKey: reportKeys.all });
       queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     },
     meta: {
@@ -217,6 +228,8 @@ export const useUpdatePresetSessionMutation = () => {
       queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: goalKeys.all });
+      queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+      queryClient.invalidateQueries({ queryKey: reportKeys.all });
     },
   });
 };
@@ -233,6 +246,8 @@ export const useDeleteExercisePresetEntryMutation = () => {
         queryKey: dailyProgressKeys.all,
       });
       queryClient.invalidateQueries({ queryKey: goalKeys.all });
+      queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+      queryClient.invalidateQueries({ queryKey: reportKeys.all });
       queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     },
     meta: {
@@ -291,6 +306,33 @@ export const useSetCalorieLinkMutation = () => {
       errorMessage: t(
         'exercise.calorieLink.linkError',
         'Failed to link the workouts.'
+      ),
+    },
+  });
+};
+
+/** The estimate and the report that shows it are rebuilt after a run is left out or put back. */
+export const useSetVo2EstimateMutation = () => {
+  const invalidate = useDiaryInvalidation();
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+
+  return useMutation({
+    mutationFn: ({
+      entryId,
+      excluded,
+    }: {
+      entryId: string;
+      excluded: boolean;
+    }) => setExerciseEntryVo2Estimate(entryId, excluded),
+    onSuccess: () => {
+      invalidate();
+      queryClient.invalidateQueries({ queryKey: ['reports', 'runEstimates'] });
+    },
+    meta: {
+      errorMessage: t(
+        'exercise.vo2Estimate.saveError',
+        'Failed to update the VO2 max estimate.'
       ),
     },
   });

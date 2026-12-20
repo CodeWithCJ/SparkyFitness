@@ -16,6 +16,7 @@ import {
   ESTIMATE_MACRO_KEYS,
   type FoodPhotoEstimateErrorCode,
   type FoodPhotoEstimateResponse,
+  type FoodPhotoScaleContext,
 } from '@workspace/shared';
 
 // Gemini-shaped schema for the structured estimate. The shared dispatch helper
@@ -322,11 +323,22 @@ function resolveLanguageLabel(rawLanguage?: string | null): string {
   return 'English';
 }
 
+function formatScaleReference(scaleContext: FoodPhotoScaleContext): string {
+  const cm = (value: number) => String(Math.round(value * 10) / 10);
+  let line = `Camera scale reference at table plane: the full image frame spans approximately ${cm(scaleContext.frameWidthCm)} cm × ${cm(scaleContext.frameHeightCm)} cm.`;
+  if (scaleContext.cameraDistanceCm !== undefined) {
+    line += ` The table plane is approximately ${cm(scaleContext.cameraDistanceCm)} cm from the camera.`;
+  }
+  line += ' Use this to calibrate plate diameter and portion gram weights.';
+  return line;
+}
+
 function buildPrompt(
   description: string,
   weight: string,
   imageCount: number,
-  language?: string | null
+  language?: string | null,
+  scaleContext?: FoodPhotoScaleContext
 ): string {
   const multiImage = imageCount > 1;
   const languageLabel = resolveLanguageLabel(language);
@@ -340,7 +352,7 @@ same item twice when it appears in more than one photo.`
     : `You are a nutrition estimation assistant. Analyze the meal photo and return
 structured nutrition data.`;
   const visualSource = multiImage ? 'photos' : 'image';
-  return `${intro}
+  const basePrompt = `${intro}
 
 User description (optional): "${description}"
 
@@ -378,6 +390,8 @@ Rules:
   - Be explicit about assumptions (oil used, milk type, skin on/off).
   - Lower your confidence when portions are ambiguous or ingredients hidden.
   - Only ask clarifying questions that would materially change the estimate.`;
+  if (!scaleContext) return basePrompt;
+  return `${basePrompt}\n  - ${formatScaleReference(scaleContext)}`;
 }
 
 export interface PhotoImage {
@@ -396,6 +410,8 @@ export interface EstimateFoodPhotoNutritionInput {
   serviceConfigId?: string;
   description?: string;
   weightSlot?: string;
+  /** Real-world table-plane size from the iOS ARKit camera (#3131). */
+  scaleContext?: FoodPhotoScaleContext;
   actorIsAdmin?: boolean;
 }
 
@@ -727,6 +743,7 @@ async function estimateFoodPhotoNutrition(
   // reports each as a category we map back to a food-photo error code.
   const provider: ProviderConfig = {
     service_type: aiService.service_type,
+    request_timeout_seconds: aiService.request_timeout_seconds ?? undefined,
     api_key: aiService.api_key ?? undefined,
     model_name: aiService.model_name ?? undefined,
     custom_url: aiService.custom_url ?? undefined,
@@ -738,7 +755,13 @@ async function estimateFoodPhotoNutrition(
       aiService,
       Boolean(input.actorIsAdmin)
     ),
-    prompt: buildPrompt(description, weightSlot, images.length, userLanguage),
+    prompt: buildPrompt(
+      description,
+      weightSlot,
+      images.length,
+      userLanguage,
+      input.scaleContext
+    ),
     images,
     jsonSchema: RESPONSE_SCHEMA,
     schemaName: SCHEMA_NAME,

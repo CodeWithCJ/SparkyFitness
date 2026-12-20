@@ -15,9 +15,12 @@ import {
   useUpdateWorkoutPlan,
   useWorkoutPlans,
 } from '../hooks';
+import {
+  useGarminLinked,
+  useSendStrengthPlanToGarmin,
+} from '../hooks/useGarminWorkoutPush';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import type { RootStackScreenProps } from '../types/navigation';
 import type { WorkoutPlanAssignment } from '../types/workoutPlans';
 import { formatDateLabel, toLocalDateString } from '../utils/dateUtils';
@@ -38,11 +41,12 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
 }) => {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { runNavigationAction } = useNavigationActionGuard(navigation);
   const { preferences } = usePreferences();
   const { workoutPlans } = useWorkoutPlans();
+  const garminLinked = useGarminLinked();
+  const sendPlanToGarmin = useSendStrengthPlanToGarmin();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const template = route.params.template;
   // The list query is the live source of truth; the route params go stale as
@@ -342,10 +346,7 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
     plan.entry_mode === 'prefill';
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ServerGate>
         <ScrollView
@@ -457,6 +458,21 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
           ) : (
             sections.map(renderSection)
           )}
+          {garminLinked && plan.schedule_type !== 'sequential' ? (
+            <Button
+              variant="outline"
+              className="mt-4"
+              onPress={() => sendPlanToGarmin.mutate(String(plan.id))}
+              disabled={sendPlanToGarmin.isPending}
+              testID="workout-plan-send-to-garmin"
+            >
+              {sendPlanToGarmin.isPending
+                ? t('garminPush.sending', { defaultValue: 'Sending…' })
+                : t('garminPush.sendPlan', {
+                    defaultValue: 'Send next 4 weeks to Garmin',
+                  })}
+            </Button>
+          ) : null}
           <Button
             variant="secondary"
             accessibilityLabel={t('workoutPlans.deleteNamed', {

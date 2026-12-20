@@ -1,6 +1,5 @@
 import {
   getConversionFactor,
-  recipeImportNoteNeedsReview,
   RECIPE_IMPORT_MAPPING_PAGE_SIZE,
   type RecipeImportPreview,
   type RecipeImportPreviewRequest,
@@ -20,10 +19,15 @@ import {
 } from '@workspace/shared';
 import externalProviderService from './externalProviderService.js';
 import externalProviderRepository from '../models/externalProviderRepository.js';
-import MealieService, {
-  MealieRecipeTooLargeError,
-  type MealieIngredientRecipe,
-} from '../integrations/mealie/mealieService.js';
+import {
+  getRecipeImportAdapter,
+  isSupportedRecipeImportProvider,
+  positiveSource,
+  syncBaselineForSource,
+  type NormalizedRecipeIngredient,
+  type NormalizedRecipeSource,
+  type RecipeImportSourceAdapter,
+} from '../integrations/recipeImports/recipeImportAdapters.js';
 import repository, {
   type MappingWrite,
 } from '../models/recipeImportRepository.js';
@@ -85,10 +89,13 @@ async function ownedProvider(userId: string, providerId: string) {
       'This recipe provider is not available to your account.'
     );
   }
+  const providerAdapter = provider
+    ? getRecipeImportAdapter(provider.provider_type)
+    : null;
   if (
     !provider ||
     provider.user_id !== userId ||
-    provider.provider_type !== 'mealie' ||
+    !providerAdapter ||
     !provider.is_active ||
     !provider.base_url ||
     !provider.app_key
@@ -96,165 +103,39 @@ async function ownedProvider(userId: string, providerId: string) {
     throw new RecipeImportError(
       403,
       'PROVIDER_FORBIDDEN',
-      'Choose an active personal Mealie provider with a server URL and API key.'
+      'Choose an active personal recipe provider with a server URL and API key.'
     );
-  return { baseUrl: provider.base_url, apiKey: provider.app_key };
-}
-async function adapter(
-  userId: string,
-  providerId: string
-): Promise<MealieService> {
-  const provider = await ownedProvider(userId, providerId);
-  return new MealieService(
-    provider.baseUrl,
-    provider.apiKey,
-    await resolveFoodProviderNetworkPolicy(await resolveIsAdminByUserId(userId))
-  );
+  return {
+    baseUrl: provider.base_url,
+    apiKey: provider.app_key,
+    adapter: providerAdapter,
+  };
 }
 async function readRecipe(
-  client: MealieService,
+  userId: string,
+  providerId: string,
   slug: string
-): Promise<MealieIngredientRecipe> {
-  try {
-    return await client.getRecipeDetails(slug, { requireIngredients: true });
-  } catch (error) {
-    if (error instanceof MealieRecipeTooLargeError)
-      throw new RecipeImportError(
-        422,
-        'RECIPE_TOO_LARGE',
-        'This Mealie recipe has more than 100 ingredients. Split it into smaller recipes before importing.'
-      );
-    throw new RecipeImportError(
-      502,
-      'PROVIDER_UNAVAILABLE',
-      'Unable to read the Mealie recipe. Check your provider connection and try again.'
-    );
-  }
-}
-const UNIT_ALIASES: Record<string, string> = {
-  gram: 'g',
-  grams: 'g',
-  kilogram: 'kg',
-  kilograms: 'kg',
-  milligram: 'mg',
-  milligrams: 'mg',
-  milliliter: 'ml',
-  milliliters: 'ml',
-  litre: 'l',
-  litres: 'l',
-  ounce: 'oz',
-  ounces: 'oz',
-  pound: 'lb',
-  pounds: 'lb',
-  fluid_ounce: 'fl oz',
-  tablespoon: 'tbsp',
-  tablespoons: 'tbsp',
-  teaspoon: 'tsp',
-  teaspoons: 'tsp',
-};
-function unitName(
-  unit: MealieIngredientRecipe['recipeIngredient'][number]['unit']
-): string | null {
-  if (!unit) return null;
-  if (unit.standardUnit && !positiveSource(unit.standardQuantity)) return null;
-  const text = (unit.standardUnit || unit.abbreviation || unit.name || '')
-    .trim()
-    .toLowerCase();
-  return UNIT_ALIASES[text] || text || null;
-}
-function positiveSource(value: unknown): number | null {
-  return (typeof value === 'number' || typeof value === 'string') &&
-    Number(value) > 0 &&
-    Number.isFinite(Number(value)) &&
-    Number(value) <= 1e9
-    ? Number(value)
-    : null;
-}
-function normalizedIngredientContext(value: string | null | undefined): string {
-  return (value ?? '')
-    .normalize('NFKC')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
-}
-/** Old exact-context choices remain usable, but new choices follow food and unit identity. */
-function legacyFoodKey(
-  row: MealieIngredientRecipe['recipeIngredient'][number]
-): string {
-  const unit =
-    row.unit?.standardUnit && Number(row.unit.standardQuantity) !== 1
-      ? null
-      : unitName(row.unit);
-  return (
-    'context-v2:' +
-    recipeFingerprint({
-      foodId: row.food?.id ?? null,
-      foodName: normalizedIngredientContext(row.food?.name),
-      unit,
-      preparation: normalizedIngredientContext(row.note),
-      originalText: normalizedIngredientContext(
-        row.originalText || row.display
-      ),
-    })
+): Promise<{
+  adapter: RecipeImportSourceAdapter;
+  credentials: { baseUrl: string; apiKey: string };
+  networkPolicy: Awaited<ReturnType<typeof resolveFoodProviderNetworkPolicy>>;
+  recipe: NormalizedRecipeSource;
+}> {
+  const { baseUrl, apiKey, adapter } = await ownedProvider(userId, providerId);
+  const networkPolicy = await resolveFoodProviderNetworkPolicy(
+    await resolveIsAdminByUserId(userId)
   );
+  const recipe = await adapter.readRecipe(
+    { baseUrl, apiKey },
+    slug,
+    networkPolicy
+  );
+  return { adapter, credentials: { baseUrl, apiKey }, networkPolicy, recipe };
 }
-function ingredientRows(
-  recipe: MealieIngredientRecipe
+function toPublicIngredients(
+  rows: NormalizedRecipeIngredient[]
 ): RecipeImportIngredient[] {
-  const referenceCounts = new Map<string, number>();
-  for (const row of recipe.recipeIngredient) {
-    if (row.referenceId)
-      referenceCounts.set(
-        row.referenceId,
-        (referenceCounts.get(row.referenceId) ?? 0) + 1
-      );
-  }
-  return recipe.recipeIngredient.map((row, index) => {
-    const originalQuantity = positiveSource(row.quantity);
-    const unit = unitName(row.unit);
-    const quantity =
-      originalQuantity !== null && unit && row.unit?.standardUnit
-        ? positiveSource(originalQuantity * Number(row.unit.standardQuantity))
-        : originalQuantity;
-    const name =
-      row.food?.name || row.note || row.display || 'Unnamed ingredient';
-    const issues: RecipeImportIngredient['issues'] = [];
-    if (!quantity) issues.push('missing_quantity');
-    if (!unit) issues.push('missing_unit');
-    if (!row.food?.name) issues.push('unstructured_food');
-    if (row.referencedRecipe) issues.push('linked_recipe');
-    return {
-      // Reserve our generated namespace so provider IDs cannot collide with it.
-      ingredientId:
-        row.referenceId &&
-        row.referenceId.length <= 300 &&
-        !row.referenceId.startsWith('ingredient:') &&
-        referenceCounts.get(row.referenceId) === 1
-          ? row.referenceId
-          : 'ingredient:' + index,
-      // A reviewed food/unit conversion can scale across recipes and display wording.
-      sourceFoodKey:
-        'food-unit-v3:' +
-        recipeFingerprint({
-          food: row.food?.id || normalizedIngredientContext(row.food?.name),
-          unit: row.unit?.id || unit,
-          // Ratios are per normalized unit; a source unit can change its basis.
-          basis: unit,
-        }),
-      name,
-      originalText: row.originalText || row.display || row.note || name,
-      note: row.note || '',
-      noteNeedsReview: recipeImportNoteNeedsReview(row.note || ''),
-      originalQuantity,
-      quantity,
-      unit,
-      originalUnit: row.unit?.name || row.unit?.abbreviation || null,
-      issues,
-      missingNutrients: [],
-      mapping: null,
-      mappingOrigin: null,
-    };
-  });
+  return rows.map(({ legacySourceFoodKeys: _legacy, ...row }) => row);
 }
 function uniqueContextKeys(ingredients: RecipeImportIngredient[]): Set<string> {
   const counts = new Map<string, number>();
@@ -282,20 +163,18 @@ async function accessibleVariant(
 async function buildPreview(
   userId: string,
   input: RecipeImportPreviewRequest,
-  recipe: MealieIngredientRecipe
+  recipe: NormalizedRecipeSource
 ): Promise<RecipeImportPreview> {
-  const ingredients = ingredientRows(recipe);
+  const normalizedRows = recipe.ingredients;
+  const ingredients = toPublicIngredients(normalizedRows);
   const uniqueContexts = uniqueContextKeys(ingredients);
   const mappings = await repository.getMappings(userId, input.providerId);
   for (const [index, ingredient] of ingredients.entries()) {
+    const legacyKeys = normalizedRows[index]?.legacySourceFoodKeys ?? [];
     const saved =
       mappings.find(
         (row) => row.source_food_key === ingredient.sourceFoodKey
-      ) ??
-      mappings.find(
-        (row) =>
-          row.source_food_key === legacyFoodKey(recipe.recipeIngredient[index])
-      );
+      ) ?? mappings.find((row) => legacyKeys.includes(row.source_food_key));
     if (
       !saved ||
       !uniqueContexts.has(ingredient.sourceFoodKey) ||
@@ -333,7 +212,7 @@ async function buildPreview(
       ingredient.issues.push('mapping_unavailable');
     }
   }
-  const recipeServings = positiveSource(recipe.recipeServings);
+  const recipeServings = recipe.recipeServings;
   const syncWarnings: string[] = [
     ...new Set(ingredients.flatMap((row) => row.issues)),
   ];
@@ -343,7 +222,7 @@ async function buildPreview(
     recipeId: recipe.id ?? null,
     name: recipe.name,
     recipeServings,
-    sourceFingerprint: recipeFingerprint(recipe),
+    sourceFingerprint: recipe.sourceFingerprint,
     ingredients,
     syncWarnings,
   };
@@ -354,12 +233,12 @@ async function preview(
   input: RecipeImportPreviewRequest
 ): Promise<RecipeImportPreview> {
   requireOwner(userId, actorId);
-  const client = await adapter(userId, input.providerId);
-  return buildPreview(
+  const { recipe } = await readRecipe(
     userId,
-    input,
-    await readRecipe(client, input.recipeSlug)
+    input.providerId,
+    input.recipeSlug
   );
+  return buildPreview(userId, input, recipe);
 }
 async function requireProviderOwner(userId: string, providerId: string) {
   if (
@@ -433,8 +312,11 @@ async function save(
   input: RecipeImportSaveRequest
 ): Promise<RecipeImportSaveResponse> {
   requireOwner(userId, actorId);
-  const client = await adapter(userId, input.providerId);
-  const recipe = await readRecipe(client, input.recipeSlug);
+  const { adapter: providerAdapter, recipe } = await readRecipe(
+    userId,
+    input.providerId,
+    input.recipeSlug
+  );
   const current = await buildPreview(
     userId,
     {
@@ -444,11 +326,14 @@ async function save(
     recipe
   );
   checkFingerprint(current.sourceFingerprint, input.sourceFingerprint);
+  const mappingByIngredientId = new Map(
+    input.mappings.map((row) => [row.ingredientId, row])
+  );
   if (
     !current.ingredients.length ||
-    current.ingredients.length !== input.mappings.length ||
-    new Set(input.mappings.map((row) => row.ingredientId)).size !==
-      input.mappings.length ||
+    !input.mappings.length ||
+    input.mappings.length > current.ingredients.length ||
+    mappingByIngredientId.size !== input.mappings.length ||
     input.mappings.some(
       (mapping) =>
         !current.ingredients.some(
@@ -459,7 +344,7 @@ async function save(
     throw new RecipeImportError(
       422,
       'INCOMPLETE_MAPPING',
-      'Confirm exactly one food mapping for every original ingredient.'
+      'Confirm at least one valid food mapping for the recipe.'
     );
   const servings = input.servings ?? current.recipeServings;
   if (!servings)
@@ -476,17 +361,18 @@ async function save(
   }> = [];
   const foods: MealFoodInput[] = [];
   const remembered: MappingWrite[] = [];
-  const uniqueContexts = uniqueContextKeys(current.ingredients);
-  for (const ingredient of current.ingredients) {
+  const includedIngredients = current.ingredients.filter((ingredient) =>
+    mappingByIngredientId.has(ingredient.ingredientId)
+  );
+  const uniqueContexts = uniqueContextKeys(includedIngredients);
+  for (const ingredient of includedIngredients) {
     if (ingredient.issues.includes('linked_recipe'))
       throw new RecipeImportError(
         422,
         'LINKED_RECIPE',
         'This recipe links another recipe. Use a source with explicit ingredients before importing.'
       );
-    const mapping = input.mappings.find(
-      (row) => row.ingredientId === ingredient.ingredientId
-    );
+    const mapping = mappingByIngredientId.get(ingredient.ingredientId);
     if (!mapping || mapping.confirmed !== true)
       throw new RecipeImportError(
         422,
@@ -551,18 +437,26 @@ async function save(
     }
   }
   const nutrition = calculateRecipeNutrition(items);
+  current.ingredients = includedIngredients;
   current.syncWarnings = [
-    ...new Set(current.ingredients.flatMap((row) => row.issues)),
+    ...new Set(includedIngredients.flatMap((row) => row.issues)),
   ];
   if (!current.recipeServings) current.syncWarnings.push('missing_servings');
   const source = await repository.save(
     userId,
-    { name: input.name || current.name, is_public: false, ...serving, foods },
+    {
+      name: input.name || current.name,
+      is_public: false,
+      ...serving,
+      ...(recipe.imageUrl ? { images: [recipe.imageUrl] } : {}),
+      foods,
+    },
     {
       ...current,
+      providerType: providerAdapter.providerType,
       mappings: input.mappings,
-      syncEligible: true,
-      syncBaseline: syncBaseline(recipe),
+      syncEligible: providerAdapter.supportsNutritionSync,
+      syncBaseline: syncBaselineForSource(recipe),
     },
     remembered
   );
@@ -648,6 +542,12 @@ async function getSource(
     undefined,
     { snapshotOnly: true }
   );
+  const providerAdapter = source.providerType
+    ? getRecipeImportAdapter(source.providerType)
+    : null;
+  if (providerAdapter && !providerAdapter.supportsNutritionSync) {
+    return { ...publicSource(source), syncEligible: false };
+  }
   try {
     currentMealNutrition(meal, userId);
     return { ...publicSource(source), syncEligible: true };
@@ -674,59 +574,43 @@ function publicSource(source: RecipeImportStoredSource): RecipeImportSource {
     lastSyncedAt: source.lastSyncedAt,
   };
 }
-/** Ignore only known non-content metadata; retain unrecognized recipe content. */
-function sourceContentFingerprint(recipe: MealieIngredientRecipe): string {
-  const {
-    nutrition: _nutrition,
-    comments: _comments,
-    updatedAt: _updatedAt,
-    dateUpdated: _dateUpdated,
-    ...content
-  } = recipe;
-  const instructions = Array.isArray(recipe.recipeInstructions)
-    ? recipe.recipeInstructions.map((step: unknown) => {
-        if (!step || typeof step !== 'object') return step;
-        const { id: _id, ...instruction } = step as Record<string, unknown>;
-        return instruction;
-      })
-    : (recipe.recipeInstructions ?? []);
-  return recipeFingerprint({ ...content, recipeInstructions: instructions });
-}
-function syncBaseline(
-  recipe: MealieIngredientRecipe
-): NonNullable<RecipeImportStoredSource['syncBaseline']> {
-  return {
-    version: 1,
-    contentFingerprint: sourceContentFingerprint(recipe),
-    nutritionFingerprint: recipeFingerprint(recipe.nutrition ?? {}),
-  };
-}
 async function prepareNutritionSync(
   userId: string,
   actorId: string,
   mealId: string
 ) {
   const source = await storedSource(userId, actorId, mealId);
-  const client = await adapter(userId, source.providerId);
-  const [recipe, meal] = await Promise.all([
-    readRecipe(client, source.recipeSlug),
-    mealRepository.getMealById(mealId, userId, undefined, {
-      snapshotOnly: true,
-    }) as Promise<unknown>,
-  ]);
+  const {
+    adapter: providerAdapter,
+    credentials,
+    networkPolicy,
+    recipe,
+  } = await readRecipe(userId, source.providerId, source.recipeSlug);
+  if (
+    !providerAdapter.supportsNutritionSync ||
+    !providerAdapter.patchRecipeNutrition
+  )
+    throw new RecipeImportError(
+      422,
+      'SYNC_UNAVAILABLE',
+      `Nutrition sync is not supported for ${providerAdapter.displayName}.`
+    );
+  const meal = await (mealRepository.getMealById(mealId, userId, undefined, {
+    snapshotOnly: true,
+  }) as Promise<unknown>);
   const { record, totals, coverage } = currentMealNutrition(meal, userId);
-  const servings = positiveSource(recipe.recipeServings);
+  const servings = recipe.recipeServings;
   if (!servings)
     throw new RecipeImportError(
       422,
       'SYNC_UNAVAILABLE',
-      'Set a positive serving count on the Mealie recipe, then refresh the nutrition preview.'
+      `Set a positive serving count on the ${providerAdapter.displayName} recipe, then refresh the nutrition preview.`
     );
-  const baseline = syncBaseline(recipe);
+  const baseline = syncBaselineForSource(recipe);
   const sourceChanged = source.syncBaseline
     ? baseline.contentFingerprint !== source.syncBaseline.contentFingerprint ||
       baseline.nutritionFingerprint !== source.syncBaseline.nutritionFingerprint
-    : recipeFingerprint(recipe) !== source.sourceFingerprint;
+    : recipe.sourceFingerprint !== source.sourceFingerprint;
   const patch = nutritionPatch(totals, servings);
   const savedAt = record.updated_at ?? record.created_at;
   const savedDate =
@@ -769,7 +653,15 @@ async function prepareNutritionSync(
       mealSavedAt,
     }),
   };
-  return { source, client, recipe, preview, patch };
+  return {
+    source,
+    providerAdapter,
+    credentials,
+    networkPolicy,
+    recipe,
+    preview,
+    patch,
+  };
 }
 async function previewNutritionSync(
   userId: string,
@@ -784,45 +676,51 @@ async function syncNutrition(
   mealId: string,
   input: RecipeImportSyncRequest = {}
 ): Promise<RecipeImportSyncResponse> {
-  const { source, client, recipe, preview, patch } = await prepareNutritionSync(
-    userId,
-    actorId,
-    mealId
-  );
+  const {
+    source,
+    providerAdapter,
+    credentials,
+    networkPolicy,
+    recipe,
+    preview,
+    patch,
+  } = await prepareNutritionSync(userId, actorId, mealId);
   if (input.confirmationFingerprint) {
     if (input.confirmationFingerprint !== preview.confirmationFingerprint)
       throw new RecipeImportError(
         409,
         'SYNC_PREVIEW_CHANGED',
-        'The saved meal or Mealie recipe changed. Refresh the nutrition preview and confirm the current values.'
+        `The saved meal or ${providerAdapter.displayName} recipe changed. Refresh the nutrition preview and confirm the current values.`
       );
   } else if (preview.sourceChanged) {
     // Older clients can still explicitly sync unchanged sources; changed sources need the new preview.
     throw new RecipeImportError(
       409,
       'REMOTE_CHANGED',
-      'The Mealie recipe changed. Review and confirm its current nutrition preview before syncing.'
+      `The ${providerAdapter.displayName} recipe changed. Review and confirm its current nutrition preview before syncing.`
     );
   }
-  let updated: MealieIngredientRecipe;
+  let updated: NormalizedRecipeSource;
   try {
-    updated = await client.patchRecipeNutrition(
+    updated = await providerAdapter.patchRecipeNutrition!(
+      credentials,
       source.recipeSlug,
       patch,
-      recipe.nutrition || {}
+      recipe.nutrition || {},
+      networkPolicy
     );
   } catch {
     throw new RecipeImportError(
       502,
       'PROVIDER_UNAVAILABLE',
-      'Mealie did not confirm the nutrition update. Recheck the source recipe before retrying.'
+      `${providerAdapter.displayName} did not confirm the nutrition update. Recheck the source recipe before retrying.`
     );
   }
-  if (sourceContentFingerprint(updated) !== sourceContentFingerprint(recipe))
+  if (updated.contentFingerprint !== recipe.contentFingerprint)
     throw new RecipeImportError(
       409,
       'REMOTE_CHANGED',
-      'The Mealie recipe changed while nutrition was being updated. The write may already have occurred. Review the source recipe and reopen its preview before syncing again.'
+      `The ${providerAdapter.displayName} recipe changed while nutrition was being updated. The write may already have occurred. Review the source recipe and reopen its preview before syncing again.`
     );
   if (
     Object.entries(patch).some(([key, value]) => {
@@ -836,12 +734,12 @@ async function syncNutrition(
     throw new RecipeImportError(
       502,
       'PROVIDER_UNAVAILABLE',
-      'Mealie did not confirm the expected nutrition. Recheck the source recipe before retrying.'
+      `${providerAdapter.displayName} did not confirm the expected nutrition. Recheck the source recipe before retrying.`
     );
   const synced = {
     ...source,
-    sourceFingerprint: recipeFingerprint(updated),
-    syncBaseline: syncBaseline(updated),
+    sourceFingerprint: updated.sourceFingerprint,
+    syncBaseline: syncBaselineForSource(updated),
     syncEligible: true,
     recipeServings: preview.recipeServings,
     lastSyncedAt: new Date().toISOString(),
@@ -919,7 +817,9 @@ async function suggest(
     { includePublic: true, limitPerTerm: 5 }
   );
   const targets = (await resolveFoodProviderOrder(userId)).filter(
-    (target) => !['mealie', 'tandoor', 'norish'].includes(target.provider_type)
+    (target) =>
+      !isSupportedRecipeImportProvider(target.provider_type) &&
+      target.provider_type !== 'norish'
   );
   const warnings: string[] = [];
   const ingredients: RecipeImportSuggestionResponse['ingredients'] = [];
@@ -938,36 +838,41 @@ async function suggest(
       );
       if (hit) candidates.push(hit);
     }
-    // The same configured-provider cascade used by food lookup; no duplicate search engine.
-    const external = await lookupFoodFromProviders(
-      userId,
-      ingredient.name,
-      targets
+    const hasReadyLocalCandidate = candidates.some(
+      (item) => item.nutritionComplete && item.unitCompatible
     );
-    if (external.failed_providers?.length)
-      warnings.push(
-        'Some nutrient providers were unavailable. Try manual search or retry later.'
+    if (!hasReadyLocalCandidate) {
+      // The same configured-provider cascade used by food lookup; no duplicate search engine.
+      const external = await lookupFoodFromProviders(
+        userId,
+        ingredient.name,
+        targets
       );
-    for (const food of [external.food, ...(external.alternatives || [])]
-      .filter((food): food is NonNullable<typeof food> => food !== null)
-      .slice(0, 3)) {
-      const variant = pickBestVariant(food);
-      if (!variant || !food.provider_external_id) continue;
-      const externalId = String(food.provider_external_id);
-      const hit = candidate(
-        ingredient,
-        'external:' + external.source + ':' + externalId,
-        food.name,
-        food.brand ?? null,
-        variant,
-        {
-          source: 'external',
-          providerType: external.source,
-          providerId: external.provider_id,
-          providerExternalId: externalId,
-        }
-      );
-      if (hit) candidates.push(hit);
+      if (external.failed_providers?.length)
+        warnings.push(
+          'Some nutrient providers were unavailable. Try manual search or retry later.'
+        );
+      for (const food of [external.food, ...(external.alternatives || [])]
+        .filter((food): food is NonNullable<typeof food> => food !== null)
+        .slice(0, 3)) {
+        const variant = pickBestVariant(food);
+        if (!variant || !food.provider_external_id) continue;
+        const externalId = String(food.provider_external_id);
+        const hit = candidate(
+          ingredient,
+          'external:' + external.source + ':' + externalId,
+          food.name,
+          food.brand ?? null,
+          variant,
+          {
+            source: 'external',
+            providerType: external.source,
+            providerId: external.provider_id,
+            providerExternalId: externalId,
+          }
+        );
+        if (hit) candidates.push(hit);
+      }
     }
     return {
       ingredientId: ingredient.ingredientId,

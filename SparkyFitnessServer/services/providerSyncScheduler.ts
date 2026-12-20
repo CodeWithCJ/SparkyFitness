@@ -13,6 +13,7 @@ import hevyService from '../integrations/hevy/hevyService.js';
 import hevyProviderRepository from '../integrations/hevy/hevyProviderRepository.js';
 import liftosaurService from '../integrations/liftosaur/liftosaurService.js';
 import intervalsService from '../integrations/intervals/intervalsService.js';
+import zeppBridgeService from '../integrations/zeppbridge/zeppBridgeService.js';
 import { log } from '../config/logging.js';
 import { startProviderSync } from './providerSyncClaim.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
@@ -37,6 +38,15 @@ export interface ProviderSyncConfig {
   cronExpression?: string;
   isDue?: (provider: ProviderSyncTarget) => Promise<boolean>;
   sync: (provider: ProviderSyncTarget) => Promise<void>;
+  /**
+   * What an on-demand sync runs instead of `sync`. Only needed where `sync`
+   * also decides whether the account is due.
+   */
+  syncNow?: (provider: ProviderSyncTarget) => Promise<void>;
+}
+
+async function syncHevyAccount(p: ProviderSyncTarget): Promise<void> {
+  await hevyService.syncHevyData(p.user_id, p.user_id, false, p.id);
 }
 
 async function isHevySyncDue(p: ProviderSyncTarget): Promise<boolean> {
@@ -81,8 +91,15 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
     name: 'Withings',
     types: ['withings'],
     sync: async (p) => {
-      await withingsServiceCentral.syncWithingsData(p.user_id, 'scheduled');
-      await externalProviderRepository.updateProviderLastSync(p.id, new Date());
+      const result = await withingsServiceCentral.syncWithingsData(
+        p.user_id,
+        'scheduled'
+      );
+      await updateLastSyncIfComplete(
+        'Withings',
+        p,
+        result.failedRequiredFetches
+      );
     },
   },
   {
@@ -195,8 +212,9 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
         p.id
       );
       if (!current?.is_active || !(await isHevySyncDue(current))) return;
-      await hevyService.syncHevyData(p.user_id, p.user_id, false, p.id);
+      await syncHevyAccount(p);
     },
+    syncNow: syncHevyAccount,
   },
   {
     name: 'Liftosaur',
@@ -217,6 +235,15 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
     types: ['intervals'],
     sync: async (p) => {
       await intervalsService.syncIntervalsData(p.user_id, p.user_id, p.id);
+    },
+  },
+  {
+    // Pulls from the user's own ZeppBridge server; each run re-reads the last
+    // 3 days (30 on the first sync) so whole days are always rewritten.
+    name: 'ZeppBridge',
+    types: ['zeppbridge'],
+    sync: async (p) => {
+      await zeppBridgeService.syncZeppBridgeData(p.user_id, p.user_id, p.id);
     },
   },
 ];

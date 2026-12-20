@@ -1,4 +1,5 @@
-import type { RecordZone } from '@workspace/shared';
+import { sleepScoreOf, type RecordZone } from '@workspace/shared';
+import { sleepScoreCaption } from '../utils/sleepScoreCaption';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -6,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Hypnogram from '../components/Hypnogram';
 import SleepBiometrics from '../components/SleepBiometrics';
+import SleepNightSection from '../components/SleepNightSection';
 import SleepStagesBreakdown from '../components/SleepStagesBreakdown';
 import StatusView from '../components/StatusView';
 import { usePreferences } from '../hooks/usePreferences';
@@ -80,13 +82,13 @@ const SleepDetailHeader: React.FC<SleepDetailHeaderProps> = ({
             {formatSleepDuration(durationSeconds, t)}
           </Text>
         </View>
-        {entry.sleep_score != null ? (
+        {sleepScoreOf(entry) != null ? (
           <View testID="sleep-score" className="items-end">
             <Text className="text-sm text-text-muted">
-              {t('sleep.score', { defaultValue: 'Score' })}
+              {sleepScoreCaption(entry, t)}
             </Text>
             <Text className="text-3xl font-bold text-text-primary">
-              {Math.round(entry.sleep_score)}
+              {Math.round(sleepScoreOf(entry) ?? 0)}
             </Text>
           </View>
         ) : null}
@@ -211,15 +213,21 @@ const SleepDetailScreen: React.FC<Props> = ({ route }) => {
           showTrends={isMainSleep}
           temperatureUnit={temperatureUnitFor(preferences)}
         />
+        <SleepNightSection
+          entryId={entry.id}
+          entryDate={entry.entry_date}
+          zone={zone}
+          isMainSleep={isMainSleep}
+          showSkinTemperature={skinTemperature?.deviation == null}
+          temperatureUnit={temperatureUnitFor(preferences)}
+          timeAsleepSeconds={entry.time_asleep_in_seconds}
+        />
       </ScrollView>
     );
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {renderContent()}
     </View>

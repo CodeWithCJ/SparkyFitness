@@ -1,11 +1,18 @@
 import {
+  CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY,
+  EXERCISE_ENTRY_MAX_SETS,
   compareByEntryTime,
   deriveWorkoutSessionStatus,
+  DEFAULT_EXERCISE_LOAD_CONVENTION,
   earliestEntryTime,
+  isAppLoggedWorkoutSource,
   type ExerciseEntryHrZonesInitializer,
   type ExercisePresetEntries,
+  type HeartRateSource,
   type WorkoutSessionStatusSet,
+  classifyActivitySport,
 } from '@workspace/shared';
+import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type { PoolClient } from 'pg';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
@@ -14,8 +21,20 @@ import { log } from '../config/logging.js';
 import exerciseRepository from './exercise.js';
 import activityDetailsRepository from './activityDetailsRepository.js';
 import * as workoutTelemetryRepository from './workoutTelemetryRepository.js';
-import { bodyWeightJoinSql } from '../utils/exerciseLoadSql.js';
+import {
+  bodyWeightJoinSql,
+  countedSessionsSql,
+  coveredByLinkedSyncSql,
+  workoutEntryPredicateSql,
+} from '../utils/exerciseLoadSql.js';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
+import { ValidationError } from '../utils/errors.js';
+import {
+  plannedEntryEditedSql,
+  plannedSessionJsonSql,
+} from '../utils/plannedEntrySql.js';
+import { getDefaultShoeForRunWithClient } from './shoeRepository.js';
+import { getDefaultBikeForRideWithClient } from './bikeRepository.js';
 import {
   mergeManualFields,
   storedManualFields,
@@ -194,7 +213,7 @@ async function _getExerciseEntryByIdWithClient(client: any, id: any) {
              COALESCE(
                (SELECT json_agg(set_data ORDER BY set_data.set_number)
                 FROM (
-                  SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+                  SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
                   FROM exercise_entry_sets ees
                   WHERE ees.exercise_entry_id = ee.id
                 ) AS set_data
@@ -482,6 +501,8 @@ export interface WatchTelemetryFields {
   stride_length_cm?: number | null;
   /** Average cadence in steps per minute; null clears it. */
   avg_cadence?: number | null;
+  /** What measured the heart rate: 'watch' or 'headphones'. */
+  hr_source?: HeartRateSource | null;
 }
 
 /**
@@ -562,6 +583,9 @@ export function filterStaleWatchTelemetryFields(
     delete next.avg_heart_rate;
     delete next.max_heart_rate;
     delete next.watch_telemetry_observed_at;
+    // The label says what measured the stored heart rate. A snapshot that
+    // was not stored must not relabel the one that was.
+    delete next.hr_source;
   }
   const storedCalories = Number(entry.active_calories);
   if (
@@ -647,8 +671,15 @@ async function applyWatchTelemetryAtomically(
    * Drop the other exercises of the same session so a combined chart does
    * not count that time again.
    */
-  sessionZones = false
-): Promise<void> {
+  sessionZones = false,
+  /**
+   * Write nothing when the entry's workout session already has heart rate,
+   * checked under the row lock. The imported-workout fill reads its candidates
+   * before this lock, and a hand-entered average saved since must not be
+   * overwritten.
+   */
+  onlyIfSessionHasNoHeartRate = false
+): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
@@ -675,6 +706,20 @@ async function applyWatchTelemetryAtomically(
         // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
         error.status = 404;
         throw error;
+      }
+      if (onlyIfSessionHasNoHeartRate) {
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_entries
+           WHERE user_id = $1
+             AND (id = $2 OR exercise_preset_entry_id = $3)
+             AND avg_heart_rate IS NOT NULL
+           LIMIT 1`,
+          [userId, id, entry.exercise_preset_entry_id ?? null]
+        );
+        if (rows.length > 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
       }
       const { fields, skipHr } = filterStaleWatchTelemetryFields(
         entry,
@@ -729,6 +774,7 @@ async function applyWatchTelemetryAtomically(
         );
       }
       await client.query('COMMIT');
+      return !skipHr && proposed.avg_heart_rate !== undefined;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -774,6 +820,18 @@ function resolveReplacedSetStartedAt(
   return storedId === null ? null : (storedStartedAt.get(storedId) ?? null);
 }
 
+// Same rule for a set's side: an update that omits it keeps the stored side of
+// the set with the same id, an explicit null means both sides. A client from
+// before side tracking must not wipe a side set by a newer one.
+function resolveReplacedSetSide(
+  set: SetStartedAtInput & { side?: string | null },
+  storedSide: ReadonlyMap<number, string | null>
+): string | null {
+  if (set.side !== undefined) return set.side;
+  const storedId = toStoredSetId(set.id);
+  return storedId === null ? null : (storedSide.get(storedId) ?? null);
+}
+
 async function _updateExerciseEntryWithClient(
   client: PoolClient,
   id: string,
@@ -794,6 +852,7 @@ async function _updateExerciseEntryWithClient(
     preserveManualFields?: boolean;
     markManualFields?: readonly string[];
     resolveUpdate?: ResolveExerciseEntryUpdate;
+    deferCalorieLinkReapply?: boolean;
   } = {}
 ) {
   // A link created after an unlocked read would be ignored, and locking one
@@ -817,6 +876,16 @@ async function _updateExerciseEntryWithClient(
   const currentEntry = existingEntryResult.rows[0];
   let markManualFields = options.markManualFields ?? [];
   if (options.resolveUpdate) {
+    if (updateData.sets !== undefined) {
+      // The edit comparison uses the same locked snapshot as scalar fields.
+      // Reading sets before this lock could freeze an unchanged client save,
+      // or miss a correction committed by another writer.
+      const currentSets = await client.query<Record<string, unknown>>(
+        'SELECT * FROM exercise_entry_sets WHERE exercise_entry_id = $1 ORDER BY set_number, id',
+        [id]
+      );
+      currentEntry.sets = currentSets.rows;
+    }
     ({ updateData, markManualFields } = options.resolveUpdate(currentEntry));
   }
   const currentManualFields = storedManualFields(currentEntry.manual_fields);
@@ -909,12 +978,13 @@ async function _updateExerciseEntryWithClient(
   let refreshedHealthActivityType: string | null | undefined;
   // If exercise_id is explicitly updated, re-fetch snapshot data from the exercise
   if (
-    updateData.exercise_id &&
+    typeof updateData.exercise_id === 'string' &&
     updateData.exercise_id !== currentEntry.exercise_id
   ) {
     const exercise = await exerciseRepository.getExerciseById(
       updateData.exercise_id,
-      userId
+      userId,
+      client
     );
     if (!exercise) {
       throw Object.assign(new Error('Exercise not found.'), { status: 404 });
@@ -923,7 +993,12 @@ async function _updateExerciseEntryWithClient(
     mergedData.calories_per_hour = exercise.calories_per_hour;
     mergedData.category = exercise.category;
     mergedData.modality = exercise.modality;
-    mergedData.source_id = exercise.source_id;
+    mergedData.load_convention = exercise.load_convention;
+    // Only synced entries own a provider workout instance. App-logged entries
+    // follow the replacement exercise's library identity instead.
+    mergedData.source_id = isAppLoggedWorkoutSource(mergedData.source)
+      ? exercise.source_id
+      : updateData.source_id || currentEntry.source_id || exercise.source_id;
     mergedData.force = exercise.force;
     mergedData.level = exercise.level;
     mergedData.mechanic = exercise.mechanic;
@@ -972,6 +1047,12 @@ async function _updateExerciseEntryWithClient(
       image_url = $7,
       distance = $8,
       avg_heart_rate = $9,
+      -- The label says what measured the stored heart rate; a different
+      -- number typed in by hand is not that measurement.
+      hr_source = CASE
+        WHEN avg_heart_rate IS DISTINCT FROM $9 THEN NULL
+        ELSE hr_source
+      END,
       updated_by_user_id = $10,
       exercise_name = $11,
       calories_per_hour = $12,
@@ -1057,13 +1138,29 @@ async function _updateExerciseEntryWithClient(
     }
     throw new Error('Exercise entry not found for update.');
   }
+  // The load convention is part of the exercise snapshot; it changes only when
+  // the entry is pointed at another exercise.
+  if (
+    mergedData.load_convention &&
+    mergedData.load_convention !== currentEntry.load_convention
+  ) {
+    await client.query(
+      'UPDATE exercise_entries SET load_convention = $1 WHERE id = $2 AND user_id = $3',
+      [mergedData.load_convention, id, userId]
+    );
+  }
   // Handle sets update
   if (updateData.sets !== undefined) {
     // Only modify sets if they are explicitly provided. The rows are replaced,
     // so read the stored started_at first to keep it for sets sent back by id.
     const storedStartedAtResult = await client.query(
-      'SELECT id, started_at FROM exercise_entry_sets WHERE exercise_entry_id = $1',
+      'SELECT id, started_at, side FROM exercise_entry_sets WHERE exercise_entry_id = $1',
       [id]
+    );
+    const storedSide = new Map<number, string | null>(
+      (storedStartedAtResult.rows as { id: number; side: string | null }[]).map(
+        (row) => [row.id, row.side]
+      )
     );
     const storedStartedAt = new Map<number, Date | string | null>(
       (
@@ -1079,8 +1176,8 @@ async function _updateExerciseEntryWithClient(
     );
     if (Array.isArray(updateData.sets) && updateData.sets.length > 0) {
       assertSetWeightSign(updateData.sets, mergedData.modality);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setsValues = updateData.sets.map((set: any) => [
+      const sets = updateData.sets as Record<string, unknown>[];
+      const setsValues = sets.map((set) => [
         id,
         set.set_number,
         set.set_type,
@@ -1091,19 +1188,20 @@ async function _updateExerciseEntryWithClient(
         set.notes,
         set.rpe,
         set.rir ?? null,
+        resolveReplacedSetSide(set, storedSide),
         set.completed_at ?? null,
         set.is_pr ?? false,
         set.distance ?? null,
         resolveReplacedSetStartedAt(set, storedStartedAt),
       ]);
       const setsQuery = format(
-        'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, completed_at, is_pr, distance, started_at) VALUES %L',
+        'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
         setsValues
       );
       await client.query(setsQuery);
     }
   }
-  if (currentEntry.calorie_link_id) {
+  if (currentEntry.calorie_link_id && !options.deferCalorieLinkReapply) {
     await reapplyCalorieLinkWithClient(
       client,
       userId,
@@ -1143,6 +1241,8 @@ interface ExerciseEntrySetInput {
   notes?: string | null;
   rpe?: number | null;
   rir?: number | null;
+  /** 'left' or 'right'; null is both sides together. */
+  side?: 'left' | 'right' | null;
   completed_at?: string | Date | null;
   is_pr?: boolean | null;
   distance?: number | null;
@@ -1160,7 +1260,7 @@ interface ExerciseEntryCreateInput {
   [column: string]: unknown;
   /** A client-chosen entry id, so the entry keeps its identity across saves. */
   id?: string | null;
-  exercise_id: string;
+  exercise_id: string | null;
   entry_date: string;
   exercise_name?: string | null;
   duration_minutes?: number | null;
@@ -1177,7 +1277,65 @@ interface ExerciseEntryCreateInput {
   superset_group?: string | number | null;
   entry_time?: string | null;
   record_timezone?: string | null;
+  /** A pair the caller chose; left out, a new run gets the default pair. */
+  shoe_id?: string | null;
+  /** A bike the caller chose; left out, a new outdoor ride gets the default bike. */
+  bike_id?: string | null;
   sets?: ExerciseEntrySetInput[] | null;
+}
+
+/**
+ * The shoe a newly created entry starts with: the one the caller set, else
+ * the user's default pair when the entry is a run (see
+ * getDefaultShoeForRunWithClient for the date rule). Applies to every source
+ * (provider syncs, imports, the diary, the AI chat, the app's recorder),
+ * because they all create entries here. Only new entries get it: an entry
+ * updated in place keeps the shoe the user set or removed.
+ */
+async function shoeForNewEntryWithClient(
+  client: PoolClient,
+  userId: string,
+  entryData: ExerciseEntryCreateInput,
+  snapshot: { name?: string | null; category?: string | null }
+): Promise<string | null> {
+  if (entryData.shoe_id !== undefined) {
+    return typeof entryData.shoe_id === 'string' ? entryData.shoe_id : null;
+  }
+  const { sport } = classifyActivitySport({
+    exerciseName: entryData.exercise_name || snapshot.name,
+    category: snapshot.category,
+    notes: entryData.notes,
+  });
+  if (sport !== 'running') return null;
+  return getDefaultShoeForRunWithClient(client, userId, entryData.entry_date);
+}
+
+/**
+ * The bike a newly created ride starts with: the one the caller set, else the
+ * user's default bike when the entry reads as a ride with a distance (an
+ * indoor session with none is left for the person to assign). Applies to every
+ * source, like the default shoe, so synced rides count toward component wear.
+ */
+async function bikeForNewEntryWithClient(
+  client: PoolClient,
+  userId: string,
+  entryData: ExerciseEntryCreateInput,
+  snapshot: { name?: string | null; category?: string | null }
+): Promise<string | null> {
+  if (entryData.bike_id !== undefined) {
+    return typeof entryData.bike_id === 'string' ? entryData.bike_id : null;
+  }
+  if (!((entryData.distance ?? 0) > 0)) return null;
+  // The app records an indoor ride under its own name; a trainer session is
+  // not on any bike's mileage unless the person assigns it.
+  if (/\bindoor\b/i.test(entryData.exercise_name ?? '')) return null;
+  const { sport } = classifyActivitySport({
+    exerciseName: entryData.exercise_name || snapshot.name,
+    category: snapshot.category,
+    notes: entryData.notes,
+  });
+  if (sport !== 'cycling') return null;
+  return getDefaultBikeForRideWithClient(client, userId, entryData.entry_date);
 }
 
 async function _createExerciseEntryWithClient(
@@ -1187,9 +1345,22 @@ async function _createExerciseEntryWithClient(
   createdByUserId: string,
   entrySource = 'Manual',
   exercisePresetEntryId: string | null = null,
-  options: { skipDuplicateCheck?: boolean } = {}
+  options: {
+    skipDuplicateCheck?: boolean;
+    deferCalorieLinkReapply?: boolean;
+  } = {}
 ) {
   try {
+    if (
+      entryData.sets !== undefined &&
+      entryData.sets !== null &&
+      (!Array.isArray(entryData.sets) ||
+        entryData.sets.length > EXERCISE_ENTRY_MAX_SETS)
+    ) {
+      throw new ValidationError(
+        `Exercise entry sets must be an array of at most ${EXERCISE_ENTRY_MAX_SETS} items.`
+      );
+    }
     // Check for existing entry
     // treat entries without a preset ID as unique if their exercise_id, entry_date, and source match.
     // For entries within a preset, we always allow duplicates (no uniqueness check).
@@ -1268,7 +1439,11 @@ async function _createExerciseEntryWithClient(
         entrySource,
         // A source_id match is the same provider workout sent again: keep
         // what the user corrected since the last sync.
-        { returnNullIfMissing: true, preserveManualFields: syncDuplicateCheck }
+        {
+          returnNullIfMissing: true,
+          preserveManualFields: syncDuplicateCheck,
+          deferCalorieLinkReapply: options.deferCalorieLinkReapply,
+        }
       );
       if (!updatedEntry) {
         // The writer that deleted the row is a delete-then-insert sync, so it
@@ -1298,6 +1473,7 @@ async function _createExerciseEntryWithClient(
             {
               returnNullIfMissing: true,
               preserveManualFields: syncDuplicateCheck,
+              deferCalorieLinkReapply: options.deferCalorieLinkReapply,
             }
           );
         }
@@ -1308,9 +1484,17 @@ async function _createExerciseEntryWithClient(
       operation = 'updated';
     } else {
       // No existing entry, create a new one
-      // 1. Fetch the exercise details to create the snapshot
+      // 1. Fetch the exercise details to create the snapshot. The shared
+      // advisory lock is held until this transaction ends, so a concurrent
+      // change of the exercise's volume counting waits and then reaches this
+      // new entry too. It is not a row lock: logging someone else's public or
+      // family-shared exercise only needs SELECT access to it.
+      await client.query(
+        'SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))',
+        [exerciseLockKey(String(entryData.exercise_id))]
+      );
       const exerciseSnapshotQuery = await client.query(
-        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type
+        `SELECT name, calories_per_hour, category, source, source_id, force, level, mechanic, equipment, primary_muscles, secondary_muscles, instructions, images, modality, health_activity_type, load_convention, bodyweight_percentage
          FROM exercises WHERE id = $1`,
         [entryData.exercise_id]
       );
@@ -1358,9 +1542,13 @@ async function _createExerciseEntryWithClient(
         entryData.superset_group ?? null,
         entryData.entry_time ?? null,
         snapshot.modality,
+        snapshot.load_convention ?? DEFAULT_EXERCISE_LOAD_CONVENTION,
         ...telemetryValuesFrom(entryData),
         entryData.record_timezone ?? null,
         snapshot.health_activity_type ?? null,
+        await shoeForNewEntryWithClient(client, userId, entryData, snapshot),
+        await bikeForNewEntryWithClient(client, userId, entryData, snapshot),
+        snapshot.bodyweight_percentage ?? 100,
       ];
       const hasClientId = entryData.id !== undefined && entryData.id !== null;
       const idColumn = hasClientId ? ', id' : '';
@@ -1371,8 +1559,8 @@ async function _createExerciseEntryWithClient(
         'exercise_name, calories_per_hour, category, source, source_id, force, level, mechanic, ' +
         'equipment, primary_muscles, secondary_muscles, instructions, images, ' +
         'distance, avg_heart_rate, exercise_preset_entry_id, sort_order, steps, water_estimated, ' +
-        'superset_group, entry_time, modality';
-      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type${idColumn}`;
+        'superset_group, entry_time, modality, load_convention';
+      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id, bodyweight_percentage${idColumn}`;
       const placeholders = entryValues
         .map((_, index) => `$${index + 1}`)
         .join(', ');
@@ -1382,7 +1570,7 @@ async function _createExerciseEntryWithClient(
         entryValues
       );
       newEntryId = entryResult.rows[0].id;
-      if (entryData.sets && entryData.sets.length > 0) {
+      if (Array.isArray(entryData.sets) && entryData.sets.length > 0) {
         assertSetWeightSign(entryData.sets, snapshot.modality);
         const setsValues = entryData.sets.map((set) => [
           newEntryId,
@@ -1395,13 +1583,14 @@ async function _createExerciseEntryWithClient(
           set.notes,
           set.rpe,
           set.rir ?? null,
+          set.side ?? null,
           set.completed_at ?? null,
           set.is_pr ?? false,
           set.distance ?? null,
           set.started_at ?? null,
         ]);
         const setsQuery = format(
-          'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, completed_at, is_pr, distance, started_at) VALUES %L',
+          'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
           setsValues
         );
         await client.query(setsQuery);
@@ -1738,8 +1927,9 @@ async function _reconcileExerciseEntrySetsWithClient(
            is_pr = $10,
            distance = $11,
            rir = $12,
-           started_at = CASE WHEN $15::boolean THEN $16::timestamptz ELSE started_at END
-       WHERE id = $13 AND exercise_entry_id = $14`,
+           side = CASE WHEN $18::boolean THEN $13 ELSE side END,
+           started_at = CASE WHEN $16::boolean THEN $17::timestamptz ELSE started_at END
+       WHERE id = $14 AND exercise_entry_id = $15`,
       [
         set.set_number,
         set.set_type ?? null,
@@ -1753,11 +1943,14 @@ async function _reconcileExerciseEntrySetsWithClient(
         set.is_pr ?? false,
         set.distance ?? null,
         set.rir ?? null,
+        set.side ?? null,
         set.id,
         exerciseEntryId,
         // Omitted keeps the stored start; null clears it (#2840).
         set.started_at !== undefined,
         set.started_at ?? null,
+        // Omitted keeps the stored side; null means both sides.
+        set.side !== undefined,
       ]
     );
   }
@@ -1775,13 +1968,14 @@ async function _reconcileExerciseEntrySetsWithClient(
       set.notes ?? null,
       set.rpe ?? null,
       set.rir ?? null,
+      set.side ?? null,
       set.completed_at ?? null,
       set.is_pr ?? false,
       set.distance ?? null,
       set.started_at ?? null,
     ]);
     const setsQuery = format(
-      'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, completed_at, is_pr, distance, started_at) VALUES %L',
+      'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
       setsValues
     );
     await client.query(setsQuery);
@@ -1860,7 +2054,7 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
             ) AS set_data
@@ -1922,6 +2116,8 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
           exercise_name,
           category,
           modality,
+          load_convention,
+          bodyweight_percentage,
           calories_per_hour,
           source,
           source_id,
@@ -1946,6 +2142,8 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
             name: exercise_name,
             category: category,
             modality: modality,
+            load_convention: load_convention,
+            bodyweight_percentage: bodyweight_percentage,
             calories_per_hour: calories_per_hour,
             source: source,
             source_id: source_id,
@@ -2047,11 +2245,11 @@ async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
 }
 
 /**
- * Progress rows for the reports dashboard. `has_telemetry` is derived rather
- * than selecting the ~40 telemetry columns, because the only question the
- * dashboard asks is whether an entry has anything chartable. The EXISTS clauses
- * are load-bearing: a provider-synced workout can carry all of its telemetry as
- * GPS/lap rows while every summary column on the entry itself stays null.
+ * Progress rows for the reports dashboard. `has_telemetry` says whether the
+ * web activity card has something to draw: a route, laps or time in zone.
+ * Summary columns (average heart rate, speed, ...) do not count, since a card
+ * with only those is empty, and the source is never consulted, so any
+ * provider or phone-recorded run that stores these rows gets a card.
  */
 async function getExerciseProgressData(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2078,18 +2276,18 @@ async function getExerciseProgressData(
          ee.source AS provider_name,
          ee.exercise_preset_entry_id,
          epe.name AS exercise_preset_entry_name,
+         epe.workout_format,
+         ee.modality AS entry_modality,
+         ee.exercise_name,
          e.category,
-         ee.modality,
+         COALESCE(ee.modality, e.modality) AS modality,
+         ee.load_convention,
+         ee.bodyweight_percentage::float8 AS bodyweight_percentage,
          -- Body weight that day, for a bodyweight exercise's load
          -- (effectiveLoadKg in @workspace/shared).
          bw.weight::float8 AS body_weight_kg,
          (
-           ee.avg_heart_rate IS NOT NULL
-           OR ee.max_heart_rate IS NOT NULL
-           OR ee.avg_speed_mps IS NOT NULL
-           OR ee.avg_power_watts IS NOT NULL
-           OR ee.elevation_gain_meters IS NOT NULL
-           OR EXISTS (
+           EXISTS (
              SELECT 1 FROM exercise_entry_gps_points eegp
               WHERE eegp.exercise_entry_id = ee.id
            )
@@ -2097,16 +2295,25 @@ async function getExerciseProgressData(
              SELECT 1 FROM exercise_entry_laps eel
               WHERE eel.exercise_entry_id = ee.id
            )
+           OR EXISTS (
+             SELECT 1 FROM exercise_entry_hr_zones eez
+              WHERE eez.exercise_entry_id = ee.id
+           )
          ) AS has_telemetry,
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
             ) AS set_data
            ), '[]'::json
-         ) AS sets
+         ) AS sets,
+         -- What the shared isPlannedEntryRow needs, so a prefilled plan row
+         -- nobody started counts as nothing on the trend charts.
+         -- COALESCE: created_at is nullable, and the schema wants a boolean.
+         ${plannedEntryEditedSql('ee')} AS edited,
+         CASE WHEN epe.id IS NULL THEN NULL ELSE ${plannedSessionJsonSql('epe', 'ee')} END AS session
        FROM exercise_entries ee
        LEFT JOIN exercise_preset_entries epe ON epe.id = ee.exercise_preset_entry_id
        LEFT JOIN exercises e ON e.id = ee.exercise_id
@@ -2138,7 +2345,7 @@ async function getExerciseHistory(userId: any, exerciseId: any, limit = 5) {
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
             ) AS set_data
@@ -2336,16 +2543,57 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
   // the enriched-session reuse cache makes every sync do once a session has
   // been collected once (#2191, #2300).
   //
-  // Everything else in the span is still deleted, so a workout removed upstream
-  // still disappears here. The client splits workout chunks on day boundaries,
-  // so one request always carries every workout for the days it covers and this
-  // exclusion cannot strand another chunk's rows.
-  keepSourceIds?: string[]
+  keepSourceIds?: string[],
+  // Name of a per-day summary entry to keep (#3620). A row is kept only when it
+  // has the summary's shape: no source_id, zero duration, not part of a preset,
+  // and its library exercise has this name (or, once the library exercise was
+  // deleted and exercise_id set to NULL, its snapshot name does). These are the
+  // predicates upsertExerciseEntryData uses to find the summary again. Unset
+  // keeps nothing extra.
+  keepDailySummaryName?: string,
+  // Entry ids to keep whatever their source_id (#3467). A sync that cleans up
+  // after writing (Garmin) passes the rows it just wrote or updated, so a row
+  // without a source_id, inserted moments ago, is not swept away with the
+  // stale ones. Unset keeps nothing extra.
+  keepEntryIds?: string[]
 ) {
   await acquireExerciseEntrySyncLockWithClient(client, userId, entrySource);
+  // Only added when a summary name is given, so every other caller sends
+  // exactly the query and parameters it always did.
+  const keepDailySummarySql =
+    keepDailySummaryName === undefined
+      ? ''
+      : `
+       AND NOT (
+         $7::text IS NOT NULL
+         AND source_id IS NULL
+         AND duration_minutes = 0
+         AND exercise_preset_entry_id IS NULL
+         AND (
+           EXISTS (
+             SELECT 1
+             FROM exercises e
+             WHERE e.id = exercise_entries.exercise_id
+               AND e.name = $7
+           )
+           OR (
+             exercise_id IS NULL
+             AND COALESCE(exercise_name = $7, FALSE)
+           )
+         )
+       )`;
+  // Same rule: only added when entry ids are given. Its parameter follows
+  // whichever of the parameters above are present.
+  const keepEntryIdsParam = keepDailySummaryName === undefined ? 7 : 8;
+  const keepEntryIdsSql =
+    keepEntryIds === undefined
+      ? ''
+      : `
+       AND NOT (id = ANY($${keepEntryIdsParam}::uuid[]))`;
   // Get IDs of exercise entries to be deleted
-  const entryIdsResult = await client.query(
-    `SELECT id FROM exercise_entries
+  const readCleanupCandidates = () =>
+    client.query<{ id: string }>(
+      `SELECT id FROM exercise_entries
      WHERE user_id = $1
        AND entry_date BETWEEN $2 AND $3
        AND source = $4
@@ -2362,17 +2610,20 @@ async function deleteExerciseEntriesByEntrySourceAndDateWithClient(
          $6::text[] IS NULL
          OR source_id IS NULL
          OR NOT (source_id = ANY($6::text[]))
-       )`,
-    [
-      userId,
-      startDate,
-      endDate,
-      entrySource,
-      excludedExerciseName ?? null,
-      keepSourceIds && keepSourceIds.length > 0 ? keepSourceIds : null,
-    ]
-  );
-  const entryIds = entryIdsResult.rows.map((row: { id: string }) => row.id);
+       )${keepDailySummarySql}${keepEntryIdsSql}`,
+      [
+        userId,
+        startDate,
+        endDate,
+        entrySource,
+        excludedExerciseName ?? null,
+        keepSourceIds && keepSourceIds.length > 0 ? keepSourceIds : null,
+        ...(keepDailySummaryName === undefined ? [] : [keepDailySummaryName]),
+        ...(keepEntryIds === undefined ? [] : [keepEntryIds]),
+      ]
+    );
+  const entryIdsResult = await readCleanupCandidates();
+  const entryIds = entryIdsResult.rows.map((row) => row.id);
   if (entryIds.length > 0) {
     // A resync deletes the synced side in bulk. Clear the link first so the
     // logged workout that stays behind counts its own estimate again.
@@ -2420,7 +2671,8 @@ async function deleteExerciseEntriesByEntrySourceAndDate(
   endDate: string,
   entrySource: string,
   excludedExerciseName?: string,
-  keepSourceIds?: string[]
+  keepSourceIds?: string[],
+  keepDailySummaryName?: string
 ) {
   const client = await getClient(userId);
   try {
@@ -2433,7 +2685,8 @@ async function deleteExerciseEntriesByEntrySourceAndDate(
         endDate,
         entrySource,
         excludedExerciseName,
-        keepSourceIds
+        keepSourceIds,
+        keepDailySummaryName
       );
     await client.query('COMMIT');
     return deletedCount;
@@ -2450,7 +2703,13 @@ async function deleteExerciseEntriesByEntrySourceAndDate(
   }
 }
 // Per-day exercise totals over a date range. Backs the chatbot
-// sparky_get_daily_exercise_totals tool.
+// sparky_get_daily_exercise_totals and sparky_get_daily_report tools.
+// `entry_count` counts workout sessions (countedSessionsSql); a device's daily
+// "Active Calories" row is not one, but the day keeps its row so its calories
+// stay visible. Duration, distance and steps leave out a logged entry whose
+// linked synced partner has that value (coveredByLinkedSyncSql). SUM over the
+// integer `steps` column is a bigint, which node-pg returns as a string, so it
+// is cast; the numeric sums already parse to numbers (db/poolManager.ts).
 async function getDailyExerciseTotalsRange(
   userId: string,
   startDate: string,
@@ -2459,16 +2718,26 @@ async function getDailyExerciseTotalsRange(
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT entry_date,
-              COUNT(*)::int AS entry_count,
-              SUM(COALESCE(duration_minutes, 0)) AS duration_minutes,
-              SUM(COALESCE(calories_applied, calories_burned, 0)) AS calories_burned,
-              SUM(COALESCE(distance, 0)) AS distance,
-              SUM(COALESCE(steps, 0)) AS steps
-       FROM exercise_entries
-       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-       GROUP BY entry_date
-       ORDER BY entry_date ASC`,
+      `WITH sessions AS (${countedSessionsSql(
+        'e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3'
+      )})
+       , session_days AS (
+         SELECT entry_date, COUNT(*)::int AS sessions FROM sessions GROUP BY entry_date
+       )
+       SELECT ee.entry_date,
+              COALESCE(MAX(sd.sessions), 0)::int AS entry_count,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'duration_minutes')} THEN 0
+                       ELSE COALESCE(ee.duration_minutes, 0) END) AS duration_minutes,
+              SUM(COALESCE(ee.calories_applied, ee.calories_burned, 0)) AS calories_burned,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'distance')} THEN 0
+                       ELSE COALESCE(ee.distance, 0) END) AS distance,
+              SUM(CASE WHEN ${coveredByLinkedSyncSql('ee', 'steps')} THEN 0
+                       ELSE COALESCE(ee.steps, 0) END)::float8 AS steps
+       FROM exercise_entries ee
+       LEFT JOIN session_days sd ON sd.entry_date = ee.entry_date
+       WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3
+       GROUP BY ee.entry_date
+       ORDER BY ee.entry_date ASC`,
       [userId, startDate, endDate]
     );
     return result.rows;
@@ -2563,6 +2832,83 @@ async function getDailyExerciseCalorieSplitRange(
   }
 }
 
+/** One exercise entry row per logged workout, used to deduplicate ranged burns. */
+export interface ExerciseCalorieEntryRow {
+  id: string;
+  entry_date: string;
+  entry_time: string | null;
+  duration_minutes: number | null;
+  calories_burned: number;
+  calories_applied: number | null;
+  source: string | null;
+  exercise_name: string | null;
+  category: string | null;
+  exercise_preset_entry_id: string | null;
+  steps: number;
+}
+
+/**
+ * Raw rows behind `getDailyExerciseCalorieSplitRange`, for the opt-in
+ * calorie-burn deduplication modes (#2613). Kept separate so the default
+ * `off` path stays a single grouped query.
+ */
+async function getExerciseCalorieEntryRowsRange(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<ExerciseCalorieEntryRow[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `WITH ranked AS (
+         SELECT id,
+                TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date,
+                entry_time::text AS entry_time,
+                duration_minutes::float8 AS duration_minutes,
+                COALESCE(calories_burned, 0)::float8 AS calories_burned,
+                calories_applied::float8 AS calories_applied,
+                source,
+                exercise_name,
+                category,
+                exercise_preset_entry_id,
+                COALESCE(steps, 0)::int AS steps,
+                ROW_NUMBER() OVER (
+                  PARTITION BY entry_date ORDER BY created_at ASC, id ASC
+                ) AS rn,
+                COUNT(*) OVER (PARTITION BY entry_date) AS day_entry_count
+         FROM exercise_entries
+         WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+       )
+       SELECT id, entry_date, entry_time, duration_minutes, calories_burned,
+              calories_applied, source, exercise_name, category,
+              exercise_preset_entry_id, steps, day_entry_count
+       FROM ranked
+       WHERE rn <= $4
+       ORDER BY entry_date ASC, rn ASC`,
+      [userId, startDate, endDate, CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY]
+    );
+    const rows = result.rows as Array<
+      ExerciseCalorieEntryRow & { day_entry_count?: number | string }
+    >;
+    const overflow = rows.find(
+      (row) =>
+        Number(row.day_entry_count ?? 0) >
+        CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY
+    );
+    if (overflow) {
+      throw Object.assign(
+        new Error(
+          `Calorie-burn deduplication supports at most ${CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY} exercise entries per day; ${overflow.entry_date} has ${overflow.day_entry_count}.`
+        ),
+        { status: 400 }
+      );
+    }
+    return rows.map(({ day_entry_count: _dayEntryCount, ...row }) => row);
+  } finally {
+    client.release();
+  }
+}
+
 // Entry-level diary rows for a date range, plus all their sets, with catalog
 // name/category. Backs the chatbot sparky_get_exercise_diary tool.
 async function getExerciseDiaryRange(
@@ -2595,6 +2941,74 @@ async function getExerciseDiaryRange(
     return { entries: entriesResult.rows, sets };
   } finally {
     client.release();
+  }
+}
+
+// One page of a date range's exercise entries, with catalog name/category,
+// the sets of those entries and the range's total entry count. A device's
+// daily "Active Calories" row is left out unless includeDailyEnergy is set;
+// a logged workout's exercise with that name (a preset child) stays, as in
+// getDailyExerciseCalorieSplitRange. Within one call the three reads share a
+// snapshot, so total_count matches the page.
+// Backs the chatbot sparky_get_exercise_diary tool.
+async function getExerciseDiaryPage(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  {
+    limit,
+    offset,
+    includeDailyEnergy = false,
+  }: { limit: number; offset: number; includeDailyEnergy?: boolean }
+) {
+  const client = await getClient(userId);
+  let rollbackFailed = false;
+  try {
+    const where = `ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3${
+      includeDailyEnergy
+        ? ''
+        : ` AND (${workoutEntryPredicateSql('ee')} OR ee.exercise_preset_entry_id IS NOT NULL)`
+    }`;
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const countResult = await client.query(
+      `SELECT COUNT(*)::int AS total FROM exercise_entries ee WHERE ${where}`,
+      [userId, startDate, endDate]
+    );
+    const entriesResult = await client.query(
+      `SELECT ee.*, e.name AS exercise_name_from_catalog, e.category AS exercise_category_from_catalog
+       FROM exercise_entries ee
+       LEFT JOIN exercises e ON e.id = ee.exercise_id
+       WHERE ${where}
+       ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC
+       LIMIT $4 OFFSET $5`,
+      [userId, startDate, endDate, limit, offset]
+    );
+    const entryIds = entriesResult.rows.map((row: { id: string }) => row.id);
+    let sets: Record<string, unknown>[] = [];
+    if (entryIds.length > 0) {
+      const setsResult = await client.query(
+        `SELECT * FROM exercise_entry_sets
+         WHERE exercise_entry_id = ANY($1)
+         ORDER BY exercise_entry_id, set_number ASC`,
+        [entryIds]
+      );
+      sets = setsResult.rows;
+    }
+    await client.query('COMMIT');
+    return {
+      entries: entriesResult.rows,
+      sets,
+      totalCount: countResult.rows[0].total as number,
+    };
+  } catch (error) {
+    // A connection that cannot roll back is not given back to the pool.
+    rollbackFailed = await client.query('ROLLBACK').then(
+      () => false,
+      () => true
+    );
+    throw error;
+  } finally {
+    client.release(rollbackFailed || undefined);
   }
 }
 
@@ -2723,6 +3137,7 @@ async function getExistingSourceIds(
 
 export { upsertExerciseEntryData };
 export { _createExerciseEntryWithClient };
+export { acquireExerciseEntrySyncLockWithClient };
 export { createExerciseEntry };
 export { getExerciseEntryById };
 export { getExerciseEntryOwnerId };
@@ -2745,7 +3160,9 @@ export { deleteExerciseEntriesByEntrySourceAndDateWithClient };
 export { getDailyExerciseTotalsRange };
 export { getWorkoutDayCounts };
 export { getDailyExerciseCalorieSplitRange };
+export { getExerciseCalorieEntryRowsRange };
 export { getExerciseDiaryRange };
+export { getExerciseDiaryPage };
 export { getRecentExerciseEntries };
 export { getExerciseUsage };
 export { getWaterEstimatedSumForDate };
@@ -2753,6 +3170,7 @@ export { getWaterEstimatedSumForDateRange };
 export { getExistingSourceIds };
 export default {
   getDailyExerciseCalorieSplitRange,
+  getExerciseCalorieEntryRowsRange,
   upsertExerciseEntryData,
   _createExerciseEntryWithClient,
   _updateExerciseEntryWithClient,
@@ -2782,6 +3200,7 @@ export default {
   getDailyExerciseTotalsRange,
   getWorkoutDayCounts,
   getExerciseDiaryRange,
+  getExerciseDiaryPage,
   getRecentExerciseEntries,
   getExerciseUsage,
   getWaterEstimatedSumForDate,

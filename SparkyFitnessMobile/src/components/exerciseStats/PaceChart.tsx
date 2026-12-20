@@ -9,23 +9,11 @@ import {
   useChartFont,
   CHART_LABEL_FONT_SIZE,
   computeNiceYAxisScale,
+  distanceTickDigits,
 } from '../charts/chartFormatting';
 import LineSeriesMark from '../charts/LineSeriesMark';
 
 const X_TICK_COUNT = 5;
-
-/**
- * Decimal places for distance ticks. One place is enough on a long route;
- * a short one needs more, or ticks under 0.1 apart all read as "0.0".
- */
-export function distanceTickDigits(
-  span: number,
-  tickCount = X_TICK_COUNT
-): number {
-  const step = span / Math.max(1, tickCount - 1);
-  if (!(step > 0) || !Number.isFinite(step)) return 1;
-  return Math.min(3, Math.max(1, Math.ceil(-Math.log10(step))));
-}
 
 interface PaceChartProps {
   data: readonly PacePoint[];

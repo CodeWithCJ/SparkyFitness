@@ -1,4 +1,5 @@
 import React, { useRef, useCallback, useEffect, useState } from 'react';
+import UnitChip from '../components/UnitChip';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -9,7 +10,6 @@ import {
 } from 'react-native';
 import FadeView from '../components/FadeView';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
 import FormInput from '../components/FormInput';
@@ -57,7 +57,6 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const popCount = route.params?.popCount ?? 1;
   const isEditMode = !!entry;
 
-  const insets = useSafeAreaInsets();
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
 
   const [accentPrimary, textMuted, raisedBg] = useCSSVariable([
@@ -73,6 +72,7 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
     setName,
     setDuration,
     setDistance,
+    switchDistanceUnit,
     setCalories,
     setAvgHeartRate,
     setDate: setFormDate,
@@ -151,6 +151,7 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
   );
 
   const submission = getActivityDraftSubmission(state, distanceUnit);
+  const shownDistanceUnit = state.distanceUnit ?? distanceUnit;
   const canSave = submission.canSave;
 
   const handleCancel = useCallback(async () => {
@@ -261,10 +262,7 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <KeyboardAwareScrollView
@@ -443,18 +441,24 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
 
           {/* Distance */}
           <View className="mb-4">
-            <Text className="text-sm font-medium text-text-secondary mb-1.5">
-              {t('activityAdd.fields.distance', {
-                defaultValue: 'Distance ({{unit}})',
-                unit: distanceUnit === 'miles' ? 'mi' : 'km',
-              })}
-            </Text>
+            <View className="mb-1.5 flex-row items-center gap-1.5">
+              <Text className="text-sm font-medium text-text-secondary">
+                {t('cardioEffort.distanceLabel', { defaultValue: 'Distance' })}
+              </Text>
+              <UnitChip
+                kind="distance"
+                weightUnit="kg"
+                distanceUnit={shownDistanceUnit}
+                switched={shownDistanceUnit !== distanceUnit}
+                onPress={() => switchDistanceUnit(distanceUnit)}
+              />
+            </View>
             <FormInput
               value={state.distance}
               onChangeText={setDistance}
               accessibilityLabel={t('activityAdd.accessibility.distance', {
                 defaultValue: 'Distance in {{unit}}',
-                unit: distanceUnit === 'miles' ? 'miles' : 'kilometers',
+                unit: shownDistanceUnit === 'miles' ? 'miles' : 'kilometers',
               })}
               placeholder="0"
               keyboardType="decimal-pad"

@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { Wind } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { parseISO } from 'date-fns';
@@ -27,6 +28,7 @@ import {
 } from '@workspace/shared';
 
 import type { TFunction } from 'i18next';
+import { useIsMounted } from '@/hooks/useIsMounted';
 // Respiration metric names as they come from Garmin sync
 interface RespirationCardProps {
   categories: CustomCategoriesResponse[];
@@ -82,11 +84,7 @@ const RespirationCard: React.FC<RespirationCardProps> = ({
 }) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone, chartScaleMode } = usePreferences();
-  const [isMounted, setIsMounted] = React.useState(false);
-
-  React.useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const isMounted = useIsMounted();
 
   // Get Respiration categories
   const respirationCategories = useMemo(() => {
@@ -344,6 +342,7 @@ const RespirationCard: React.FC<RespirationCardProps> = ({
                     vertical={false}
                     stroke="hsl(var(--border))"
                   />
+                  <YearBoundaryLines points={chartData} mode={chartScaleMode} />
                   <XAxis
                     {...getTimeXAxisProps({
                       chartScaleMode,

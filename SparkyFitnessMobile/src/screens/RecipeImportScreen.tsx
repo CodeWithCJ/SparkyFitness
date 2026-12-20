@@ -8,12 +8,14 @@ import { useCSSVariable } from 'uniwind';
 import { OnlineResultRow } from '../components/foodSearch/FoodSearchResultRow';
 import { _transformNormalizedFood } from '../services/api/externalFoodSearchApi';
 import { formatLocalizedNumber } from '../localization';
-import type { RecipeImportPreview } from '@workspace/shared';
+import {
+  isRecipeImportProviderType,
+  type RecipeImportPreview,
+} from '@workspace/shared';
 import { fetchExternalProviders } from '../services/api/externalProvidersApi';
 import { browseRecipes, previewRecipe } from '../services/api/recipeImportApi';
 import { useRecipeImportAccess } from '../hooks/useRecipeImport';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import RecipeImportReview from '../components/recipeImport/RecipeImportReview';
 import RecipeImportSavedMappings from '../components/recipeImport/RecipeImportSavedMappings';
@@ -54,22 +56,45 @@ function RecipeImportWorkspace({
     retry: false,
   });
   const available =
-    providers.data?.filter((provider) => provider.provider_type === 'mealie') ??
-    [];
+    providers.data?.filter((provider) =>
+      isRecipeImportProviderType(provider.provider_type)
+    ) ?? [];
   const selectedProvider = available.find(
     (provider) => provider.id === providerId
   );
   const providerAvailable = !!selectedProvider?.is_active;
+  const providerLost = providers.isSuccess && !providerAvailable;
+  const providerLostKey = `${providerId}|${providerLost}`;
+  const [seenProviderLostKey, setSeenProviderLostKey] = useState<string | null>(
+    null
+  );
+  if (seenProviderLostKey !== providerLostKey) {
+    setSeenProviderLostKey(providerLostKey);
+    if (providerLost) {
+      setPreview(null);
+      setBusy(false);
+      setInitialDismissed(true);
+    }
+  }
   useEffect(() => {
-    if (!providers.isSuccess || providerAvailable) return;
-    generation.current += 1;
-    setPreview(null);
-    setBusy(false);
-    setInitialDismissed(true);
-  }, [providerId, providerAvailable, providers.isSuccess]);
+    if (providerLost) generation.current += 1;
+  }, [providerId, providerLost]);
   const recipes = useQuery({
-    queryKey: ['recipeImportBrowse', scope, providerId, debouncedSearch, page],
-    queryFn: () => browseRecipes(providerId, debouncedSearch, page),
+    queryKey: [
+      'recipeImportBrowse',
+      scope,
+      providerId,
+      selectedProvider?.provider_type,
+      debouncedSearch,
+      page,
+    ],
+    queryFn: () =>
+      browseRecipes(
+        providerId,
+        debouncedSearch,
+        page,
+        selectedProvider?.provider_type
+      ),
     enabled: !searching && !!selectedProvider?.is_active,
     retry: false,
   });
@@ -143,7 +168,7 @@ function RecipeImportWorkspace({
     <View className="gap-4">
       <Text className="text-text-secondary">
         {t('recipeImport.selectProvider', {
-          defaultValue: 'Choose your configured Mealie source.',
+          defaultValue: 'Choose your configured recipe source.',
         })}
       </Text>
       {providers.isLoading && (
@@ -162,7 +187,7 @@ function RecipeImportWorkspace({
         <Text className="text-text-secondary">
           {t('recipeImport.noProvider', {
             defaultValue:
-              'Configure an active Mealie food provider in Settings first.',
+              'Configure an active Mealie or Tandoor food provider in Settings first.',
           })}
         </Text>
       )}
@@ -206,10 +231,10 @@ function RecipeImportWorkspace({
             <>
               <FormInput
                 accessibilityLabel={t('recipeImport.search', {
-                  defaultValue: 'Search Mealie recipes',
+                  defaultValue: 'Search recipes',
                 })}
                 placeholder={t('recipeImport.search', {
-                  defaultValue: 'Search Mealie recipes',
+                  defaultValue: 'Search recipes',
                 })}
                 value={search}
                 onChangeText={(value) => {
@@ -238,7 +263,10 @@ function RecipeImportWorkspace({
                   {recipe.food ? (
                     <>
                       <OnlineResultRow
-                        item={_transformNormalizedFood(recipe.food, 'mealie')}
+                        item={_transformNormalizedFood(
+                          recipe.food,
+                          selectedProvider.provider_type
+                        )}
                         providerId={providerId}
                         accentColor={accentColor}
                         loadingFoodId={busy ? recipe.slug : null}
@@ -319,19 +347,15 @@ export default function RecipeImportScreen({
   const { t } = useTranslation();
   const scope = useRecipeImportAccess();
   const insets = useSafeAreaInsets();
-  const native = useNativeIOSHeadersActive();
   const padding = useActiveWorkoutBarPadding('stack');
   const header = useScreenHeader({
     title: t('recipeImport.title', {
-      defaultValue: 'Import Mealie ingredients',
+      defaultValue: 'Import recipe ingredients',
     }),
     left: { kind: 'back' },
   });
   return (
-    <View
-      className="flex-1 bg-background"
-      style={native ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"

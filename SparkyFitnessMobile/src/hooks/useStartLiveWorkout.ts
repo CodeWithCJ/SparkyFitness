@@ -7,30 +7,76 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type {
+  CreatePresetSessionRequest,
+  GetPlateInventoryResponse,
   PresetSessionExerciseRequest,
   PresetSessionResponse,
   WorkoutFormat,
 } from '@workspace/shared';
-import { useCreateWorkout } from './useExerciseMutations';
+import { createWorkout } from '../services/api/exerciseApi';
+import { fetchPlateInventory } from '../services/api/plateInventoryApi';
+import { fetchPreferences } from '../services/api/preferencesApi';
+import { ApiError } from '../services/api/errors';
+import { invalidateExerciseCache } from './invalidateExerciseCache';
+import { isServerKnownUnreachable } from '../offline/connection';
+import { buildOfflineStartSession } from '../offline/startOffline';
+import type {
+  ActiveWorkoutRunKey,
+  PendingSessionCreate,
+} from '../stores/activeWorkoutStore';
+import { newUuid } from '../utils/ids';
+import { serverMayBeDown } from '../utils/serverErrors';
 import { flushActiveWorkoutBeforeClear } from './useActiveWorkoutAutosave';
-import { serverConnectionQueryKey } from './queryKeys';
+import {
+  plateInventoryQueryKey,
+  preferencesQueryKey,
+  serverConnectionQueryKey,
+} from './queryKeys';
+import { queryClient } from './queryClient';
+import {
+  buildWatchPlateConfig,
+  watchEquipmentLabel,
+} from '../utils/watchPlates';
 import { defaultWorkoutName } from './useWorkoutForm';
-import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import {
+  activeWorkoutRunKey,
+  pinWorkoutRunOutcome,
+  syncWatchIntervalTiming,
+  unpinWorkoutRunOutcome,
+  useActiveWorkoutStore,
+  wasWorkoutRunDiscarded,
+} from '../stores/activeWorkoutStore';
+import {
+  getDefaultRestSec,
+  useAppPreferencesStore,
+} from '../stores/appPreferencesStore';
 import { resolveWatchSetTargets } from './useWatchSetTargetsSync';
 import WatchConnectivity, {
   type WatchWorkoutStartPayload,
 } from '../../modules/watch-connectivity';
+import {
+  finiteNumberOr,
+  finiteNumberOrNull,
+  isWatchPairedForSend,
+} from '../utils/watchPayload';
 import {
   ensureNotificationPermission,
   maybePromptForExactAlarmPermission,
 } from '../services/notifications';
 import { getActiveServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
-import { isBodyweightModality } from '@workspace/shared';
+import { watchDemoFields } from '../utils/watchExerciseImages';
+import {
+  expandTimedFormatSets,
+  inventoryConfigFrom,
+  isBodyweightModality,
+  withWarmupScaling as withSharedWarmupScaling,
+  workoutWeightUnit,
+} from '@workspace/shared';
 import {
   extractPlannedSetValues,
   isDurationModality,
+  isSideSwitchAfter,
   isWeightDistanceModality,
   isWeightDurationModality,
   resolveSnapshotModality,
@@ -40,12 +86,41 @@ import type { LiveExerciseConfig } from '../utils/workoutSession';
 import { getSupersetRuns } from '../utils/workoutSupersets';
 import type { RootStackParamList } from '../types/navigation';
 
+/**
+ * Creates the session for a start. A server from before client-made session
+ * ids refuses the `id` field (its schema is strict), so a 400 is retried
+ * once without it; the server then assigns the id as it always did.
+ */
+async function createSessionForStart(
+  body: CreatePresetSessionRequest
+): Promise<PresetSessionResponse> {
+  // A server that answers slowly or not at all should not keep the person
+  // waiting: past this the workout starts on the phone instead, and a create
+  // that arrives late is harmless because it carries the same session id.
+  const options = { timeoutMs: START_CREATE_TIMEOUT_MS };
+  try {
+    return await createWorkout(body, options);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.statusCode !== 400) throw error;
+    const { id: _clientId, ...withoutId } = body;
+    return createWorkout(withoutId, options);
+  }
+}
+
+/** How long a live start waits for the server before starting offline. */
+const START_CREATE_TIMEOUT_MS = 5_000;
+
 /** One start at a time, across screens and the watch. */
 let liveWorkoutStartInFlight = false;
 
 /** Tests only. A failed start can leave the shared lock set. */
 export function __resetLiveWorkoutStartForTests(): void {
   liveWorkoutStartInFlight = false;
+  clearPendingWatchArm();
+  clearPendingCompensatingStops();
+  inFlightArmsBySession.clear();
+  lastCompensatingStopMsBySession.clear();
+  lastAcceptedWatchStart = null;
 }
 
 export { syncWatchIntervalTiming } from '../stores/activeWorkoutStore';
@@ -76,6 +151,111 @@ export interface StartLiveWorkoutArgs {
   timeCapSeconds?: number | null;
 }
 
+/** The saved plate inventory in the query cache; null until one loads. */
+function cachedPlateInventory() {
+  return (
+    queryClient.getQueryData<GetPlateInventoryResponse>(plateInventoryQueryKey)
+      ?.inventory ?? null
+  );
+}
+
+/**
+ * The saved plate inventory for a live start, read when the cache has none
+ * yet. A barbell exercise's warm-ups are floored at the bar fixed into its
+ * live config at start (and "Update preset?" saves them against it), so it
+ * must be the person's own bar, not the standard set a cold cache gives.
+ * `fetchPlateInventory` falls back to the phone's offline copy; null when
+ * nothing is saved or it cannot be read, and the standard set applies.
+ */
+async function loadPlateInventoryForStart() {
+  try {
+    const response = await queryClient.ensureQueryData({
+      queryKey: plateInventoryQueryKey,
+      queryFn: fetchPlateInventory,
+    });
+    return response.inventory ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The display unit for an account's `default_weight_unit` (kg until known). */
+function weightUnitOf(
+  preferences: { default_weight_unit?: string | null } | null | undefined
+): 'kg' | 'lbs' {
+  return workoutWeightUnit(preferences?.default_weight_unit);
+}
+
+/** The account's weight unit from the cached preferences (kg until known). */
+function cachedWeightUnit(): 'kg' | 'lbs' {
+  return weightUnitOf(
+    queryClient.getQueryData<{ default_weight_unit?: string }>(
+      preferencesQueryKey
+    )
+  );
+}
+
+/**
+ * The account's weight unit for a live start, read when the cache has none
+ * yet (as `loadPlateInventoryForStart` reads the inventory). Each exercise's
+ * warm-up step is fixed into its live config at start in this unit, so a
+ * start before any screen has loaded preferences (from the watch, say) must
+ * not take the kg step for a lifter who uses pounds. `fetchPreferences` falls
+ * back to the phone's offline copy; kg when they cannot be read at all.
+ */
+async function loadWeightUnitForStart(): Promise<'kg' | 'lbs'> {
+  try {
+    return weightUnitOf(
+      await queryClient.ensureQueryData({
+        queryKey: preferencesQueryKey,
+        queryFn: fetchPreferences,
+      })
+    );
+  } catch {
+    return cachedWeightUnit();
+  }
+}
+
+/**
+ * Each exercise's live config with how its planned warm-ups follow the
+ * working weight (#3835): the lifter's warm-up rounding step and, for a
+ * barbell exercise, the bar from `stored` (the standard set when none is
+ * saved). Positional with `session.exercises`.
+ */
+function withWarmupScaling(
+  configs: LiveExerciseConfig[] | undefined,
+  session: PresetSessionResponse,
+  stored: GetPlateInventoryResponse['inventory'],
+  unit: 'kg' | 'lbs'
+): LiveExerciseConfig[] | undefined {
+  return withSharedWarmupScaling(
+    configs,
+    session.exercises.map((exercise) => exercise.exercise_snapshot?.equipment),
+    useAppPreferencesStore.getState(),
+    inventoryConfigFrom(stored, unit),
+    unit
+  );
+}
+
+/**
+ * The equipment line and, for a bar exercise, the plate data the watch's
+ * Plates tile needs. The plate inventory comes from the query cache (the
+ * standard set when none is saved or loaded yet); `useWatchPlanSync` resends
+ * the plan when it arrives.
+ */
+function watchPlateFields(equipment: readonly string[] | null | undefined) {
+  const label = watchEquipmentLabel(equipment);
+  const plates = buildWatchPlateConfig(
+    equipment,
+    cachedPlateInventory(),
+    cachedWeightUnit()
+  );
+  return {
+    ...(label ? { equipment: label } : {}),
+    ...(plates ? { plates } : {}),
+  };
+}
+
 /**
  * Builds the plan a paired Apple Watch's Workout tab is armed with, from the
  * session and derived state `startWorkout` just committed to the store —
@@ -95,9 +275,13 @@ export function buildWatchWorkoutStartPayload(
   const restSecBySetId = new Map(
     steps.map((step) => [step.setId, step.restSec])
   );
+  const finitePhaseEnds = intervalPhases
+    .map((phase) => phase.endsAt)
+    .filter(Number.isFinite);
+  const safeTimeCapSeconds = finiteNumberOrNull(timeCapSeconds);
   const capEndsAtMs =
-    timeCapSeconds != null && intervalPhases.length > 0
-      ? Math.max(...intervalPhases.map((phase) => phase.endsAt))
+    safeTimeCapSeconds != null && finitePhaseEnds.length > 0
+      ? Math.max(...finitePhaseEnds)
       : null;
   const supersetRunByEntryId = new Map<string, number>();
   getSupersetRuns(session.exercises).forEach((run, index) => {
@@ -106,11 +290,19 @@ export function buildWatchWorkoutStartPayload(
     }
   });
 
+  const pausedAtMs =
+    state.isIntervalPaused &&
+    state.intervalPauseStartedAt != null &&
+    Number.isFinite(state.intervalPauseStartedAt)
+      ? state.intervalPauseStartedAt
+      : null;
+
   return {
     sessionId: session.id,
     workoutName: session.name,
     exercises: session.exercises.map((exercise) => ({
       exerciseEntryId: exercise.id,
+      ...(exercise.exercise_id ? { exerciseId: exercise.exercise_id } : {}),
       name:
         exercise.exercise_snapshot?.name ??
         t('workout.exercise', { defaultValue: 'Exercise' }),
@@ -118,36 +310,434 @@ export function buildWatchWorkoutStartPayload(
       bodyweight: isBodyweightModality(
         resolveSnapshotModality(exercise.exercise_snapshot)
       ),
-      sets: exercise.sets.map((set) => {
+      ...watchPlateFields(exercise.exercise_snapshot?.equipment),
+      ...watchDemoFields(exercise.exercise_snapshot),
+      // Side controls are only useful on a one-sided exercise, or one that
+      // already has a side set so it can still be changed.
+      ...(exercise.exercise_snapshot?.load_convention === 'per_side' ||
+      exercise.sets.some((set) => set.side)
+        ? { perSide: true }
+        : {}),
+      sets: exercise.sets.map((set, setIndex) => {
         const setId = String(set.id);
         const target = targets.get(setId);
+        // The other side of this set's pair. The watch skips the rest only
+        // when that is the set it moves on to (see `RestRule`).
+        const sideSwitchSetId = isSideSwitchAfter(exercise.sets, setIndex)
+          ? String(exercise.sets[setIndex + 1].id)
+          : null;
         const modality = resolveSnapshotModality(exercise.exercise_snapshot);
         const timed =
           isDurationModality(modality) || isWeightDurationModality(modality);
         const carry = isWeightDistanceModality(modality);
         return {
           setId,
-          targetReps: target?.reps ?? null,
-          targetWeightKg: target?.weightKg ?? null,
-          targetDurationSec: target?.durationSec ?? null,
-          previousDurationSec: target?.previousDurationSec ?? null,
+          targetReps: finiteNumberOrNull(target?.reps),
+          targetWeightKg: finiteNumberOrNull(target?.weightKg),
+          targetDurationSec: finiteNumberOrNull(target?.durationSec),
+          previousDurationSec: finiteNumberOrNull(target?.previousDurationSec),
           ...(timed ? { timed: true } : {}),
           ...(carry ? { carry: true } : {}),
           ...(isWeightDurationModality(modality) ? { weighted: true } : {}),
-          targetDistanceKm: target?.distanceKm ?? null,
-          restSeconds: restSecBySetId.get(setId) ?? 0,
+          targetDistanceKm: finiteNumberOrNull(target?.distanceKm),
+          restSeconds: finiteNumberOr(restSecBySetId.get(setId), 0),
+          // No rest between the two sides of a pair; the full rest follows the
+          // second side.
+          restAfterSeconds: finiteNumberOr(
+            set.rest_time,
+            finiteNumberOr(getDefaultRestSec(), 0)
+          ),
+          sideSwitchSetId,
           setType: set.set_type ?? null,
+          side: set.side ?? null,
         };
       }),
     })),
     setOrder: steps.map((step) => step.setId),
     workoutFormat,
-    timeCapSeconds,
-    startedAt: startedAt != null ? new Date(startedAt).toISOString() : null,
-    armedAt: new Date(armedAtMs).toISOString(),
+    timeCapSeconds: safeTimeCapSeconds,
+    startedAt:
+      startedAt != null && Number.isFinite(startedAt)
+        ? new Date(startedAt).toISOString()
+        : null,
+    armedAt: new Date(finiteNumberOr(armedAtMs, Date.now())).toISOString(),
     capEndsAt: capEndsAtMs != null ? new Date(capEndsAtMs).toISOString() : null,
     ...(state.sourcePresetId != null ? { fromPreset: true } : {}),
+    ...(pausedAtMs != null
+      ? { pausedAt: new Date(pausedAtMs).toISOString() }
+      : {}),
+    watchAddEntryId: true,
   };
+}
+
+const WATCH_ARM_RETRY_DELAYS_MS = [1_500, 4_000, 10_000, 20_000] as const;
+
+type PendingWatchArm = {
+  sessionId: string;
+  runKey: ActiveWorkoutRunKey;
+  t: TFunction;
+  inFlight: boolean;
+  retryQueued: boolean;
+  retryAttempt: number;
+  retryTimer: ReturnType<typeof setTimeout> | null;
+  triggerAttempt: () => void;
+  cleanup: () => void;
+};
+
+let pendingWatchArm: PendingWatchArm | null = null;
+
+/**
+ * Snapshot of the most recent accepted `startWorkout` payload so
+ * `useWatchPlanSync` can diff against what the watch actually received when
+ * structural edits occur while the native start Promise is in flight.
+ */
+let lastAcceptedWatchStart: {
+  runKey: ActiveWorkoutRunKey;
+  armedAt: number;
+  payload: WatchWorkoutStartPayload;
+} | null = null;
+
+export function getAcceptedWatchStartPayload(
+  runKey: ActiveWorkoutRunKey,
+  armedAt: number
+): WatchWorkoutStartPayload | null {
+  return lastAcceptedWatchStart?.runKey === runKey &&
+    lastAcceptedWatchStart.armedAt === armedAt
+    ? lastAcceptedWatchStart.payload
+    : null;
+}
+
+/**
+ * In-flight native `startWorkout` promises grouped by diary session id so a
+ * replacement run for the same session waits for an older run's start (and any
+ * compensating stop) to settle before arming.
+ */
+const inFlightArmsBySession = new Map<string, Set<symbol>>();
+
+/**
+ * Highest compensating `stoppedAt` timestamp accepted by native `stopWorkout`
+ * per diary session id, so a replacement run's `armedAt` is always strictly
+ * later than the superseded run's stop.
+ */
+const lastCompensatingStopMsBySession = new Map<string, number>();
+
+type PendingCompensatingStop = {
+  sessionId: string;
+  stoppedAtMs: number;
+  discarded: boolean;
+  inFlight: boolean;
+  needsResend: boolean;
+  retryAttempt: number;
+  retryTimer: ReturnType<typeof setTimeout> | null;
+  retryNow: () => void;
+  cleanup: () => void;
+};
+
+const pendingCompensatingStops = new Map<string, PendingCompensatingStop>();
+
+function addInFlightArm(sessionId: string, token: symbol): void {
+  let set = inFlightArmsBySession.get(sessionId);
+  if (!set) {
+    set = new Set<symbol>();
+    inFlightArmsBySession.set(sessionId, set);
+  }
+  set.add(token);
+}
+
+function removeInFlightArm(sessionId: string, token: symbol): void {
+  const set = inFlightArmsBySession.get(sessionId);
+  if (!set) return;
+  set.delete(token);
+  if (set.size === 0) {
+    inFlightArmsBySession.delete(sessionId);
+  }
+}
+
+function hasBlockingLifecycleForSession(sessionId: string): boolean {
+  return (
+    (inFlightArmsBySession.get(sessionId)?.size ?? 0) > 0 ||
+    pendingCompensatingStops.has(sessionId)
+  );
+}
+
+function resumePendingArmIfUnblocked(sessionId: string): void {
+  if (
+    pendingWatchArm != null &&
+    pendingWatchArm.sessionId === sessionId &&
+    !hasBlockingLifecycleForSession(sessionId)
+  ) {
+    pendingWatchArm.triggerAttempt();
+  }
+}
+
+function recordAcceptedCompensatingStop(
+  sessionId: string,
+  stoppedAtMs: number
+): void {
+  const prev = lastCompensatingStopMsBySession.get(sessionId) ?? 0;
+  lastCompensatingStopMsBySession.set(sessionId, Math.max(prev, stoppedAtMs));
+}
+
+function clearPendingCompensatingStop(sessionId: string): void {
+  const existing = pendingCompensatingStops.get(sessionId);
+  if (!existing) return;
+  pendingCompensatingStops.delete(sessionId);
+  existing.cleanup();
+}
+
+function clearPendingCompensatingStops(): void {
+  for (const sessionId of Array.from(pendingCompensatingStops.keys())) {
+    clearPendingCompensatingStop(sessionId);
+  }
+}
+
+function dispatchCompensatingWatchStop(
+  sessionId: string,
+  stoppedAtMs: number,
+  discarded: boolean
+): void {
+  if (
+    !WatchConnectivity ||
+    typeof WatchConnectivity.stopWorkout !== 'function'
+  ) {
+    resumePendingArmIfUnblocked(sessionId);
+    return;
+  }
+
+  const existing = pendingCompensatingStops.get(sessionId);
+  if (existing) {
+    existing.stoppedAtMs = Math.max(existing.stoppedAtMs, stoppedAtMs);
+    existing.discarded = existing.discarded || discarded;
+    if (existing.inFlight) {
+      existing.needsResend = true;
+    } else {
+      existing.retryNow();
+    }
+    return;
+  }
+
+  let reachSub: { remove?: () => void } | null = null;
+  const entry: PendingCompensatingStop = {
+    sessionId,
+    stoppedAtMs,
+    discarded,
+    inFlight: false,
+    needsResend: false,
+    retryAttempt: 0,
+    retryTimer: null,
+    retryNow: () => {
+      entry.retryAttempt = 0;
+      tryFlush();
+    },
+    cleanup: () => {
+      if (entry.retryTimer != null) {
+        clearTimeout(entry.retryTimer);
+        entry.retryTimer = null;
+      }
+      reachSub?.remove?.();
+      reachSub = null;
+    },
+  };
+  pendingCompensatingStops.set(sessionId, entry);
+
+  const clearRetryTimer = (): void => {
+    if (entry.retryTimer != null) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+  };
+
+  const scheduleRetry = (): void => {
+    if (pendingCompensatingStops.get(sessionId) !== entry) return;
+    if (!isWatchPairedForSend()) return;
+    if (entry.retryTimer != null) return;
+    const delayIndex = Math.min(
+      entry.retryAttempt,
+      WATCH_ARM_RETRY_DELAYS_MS.length - 1
+    );
+    const delayMs = WATCH_ARM_RETRY_DELAYS_MS[delayIndex];
+    entry.retryAttempt += 1;
+    entry.retryTimer = setTimeout(() => {
+      entry.retryTimer = null;
+      tryFlush();
+    }, delayMs);
+  };
+
+  const onAccepted = (sentStoppedAtMs: number): void => {
+    if (pendingCompensatingStops.get(sessionId) !== entry) return;
+    recordAcceptedCompensatingStop(sessionId, sentStoppedAtMs);
+    if (entry.needsResend) {
+      entry.needsResend = false;
+      entry.retryAttempt = 0;
+      tryFlush();
+      return;
+    }
+    clearPendingCompensatingStop(sessionId);
+    resumePendingArmIfUnblocked(sessionId);
+  };
+
+  const tryFlush = (): void => {
+    if (pendingCompensatingStops.get(sessionId) !== entry) return;
+    if (entry.inFlight) return;
+    if (
+      !WatchConnectivity ||
+      typeof WatchConnectivity.stopWorkout !== 'function'
+    ) {
+      clearPendingCompensatingStop(sessionId);
+      resumePendingArmIfUnblocked(sessionId);
+      return;
+    }
+    if (!isWatchPairedForSend()) {
+      clearRetryTimer();
+      if (typeof WatchConnectivity.addListener !== 'function') {
+        clearPendingCompensatingStop(sessionId);
+        resumePendingArmIfUnblocked(sessionId);
+      }
+      return;
+    }
+    clearRetryTimer();
+    entry.inFlight = true;
+    const sentStoppedAtMs = entry.stoppedAtMs;
+    const sentDiscarded = entry.discarded;
+    let res: unknown;
+    try {
+      res = WatchConnectivity.stopWorkout(
+        sessionId,
+        new Date(sentStoppedAtMs).toISOString(),
+        sentDiscarded
+      );
+    } catch {
+      entry.inFlight = false;
+      if (pendingCompensatingStops.get(sessionId) === entry) {
+        scheduleRetry();
+      }
+      return;
+    }
+    if (
+      res != null &&
+      typeof (res as PromiseLike<unknown>).then === 'function'
+    ) {
+      void Promise.resolve(res).then(
+        (accepted) => {
+          entry.inFlight = false;
+          if (pendingCompensatingStops.get(sessionId) !== entry) return;
+          if (accepted === false) {
+            if (entry.needsResend) {
+              entry.needsResend = false;
+              tryFlush();
+            } else {
+              scheduleRetry();
+            }
+            return;
+          }
+          onAccepted(sentStoppedAtMs);
+        },
+        () => {
+          entry.inFlight = false;
+          if (pendingCompensatingStops.get(sessionId) !== entry) return;
+          if (entry.needsResend) {
+            entry.needsResend = false;
+            tryFlush();
+          } else {
+            scheduleRetry();
+          }
+        }
+      );
+      return;
+    }
+
+    entry.inFlight = false;
+    if (res === false) {
+      scheduleRetry();
+      return;
+    }
+    onAccepted(sentStoppedAtMs);
+  };
+
+  if (typeof WatchConnectivity.addListener === 'function') {
+    reachSub = WatchConnectivity.addListener('onReachabilityChange', () => {
+      entry.retryAttempt = 0;
+      tryFlush();
+    });
+  }
+  tryFlush();
+}
+
+function clearPendingWatchArm(): void {
+  if (!pendingWatchArm) return;
+  const current = pendingWatchArm;
+  pendingWatchArm = null;
+  current.cleanup();
+}
+
+function isSameUnarmedRun(
+  state: ReturnType<typeof useActiveWorkoutStore.getState>,
+  targetSessionId: string,
+  targetRunKey: ActiveWorkoutRunKey
+): boolean {
+  const activeId = state.sessionId ?? state.session?.id ?? null;
+  return (
+    activeId === targetSessionId &&
+    activeWorkoutRunKey(state) === targetRunKey &&
+    state.session != null &&
+    state.session.type === 'preset' &&
+    state.watchArmedAt == null
+  );
+}
+
+function finalizeWatchArm(
+  targetSessionId: string,
+  targetRunKey: ActiveWorkoutRunKey,
+  armedAtMs: number,
+  baseExcludedPauseMs: number,
+  sentPayload: WatchWorkoutStartPayload
+): void {
+  const state = useActiveWorkoutStore.getState();
+  if (!isSameUnarmedRun(state, targetSessionId, targetRunKey)) return;
+  // After the start is accepted: this is what lets `useWatchSetTargetsSync`
+  // send, stamped with this arm, so its first update follows the plan.
+  // Subtract only the pause duration already baked into the start payload's
+  // `capEndsAt`, preserving any pause that completed while arming was in flight.
+  const currentExcludedPauseMs = Math.max(
+    0,
+    finiteNumberOr(state.watchExcludedPauseMs, 0)
+  );
+  const clampedBaseExcludedPauseMs = Math.max(
+    0,
+    finiteNumberOr(baseExcludedPauseMs, 0)
+  );
+  const remainingExcludedPauseMs = Math.max(
+    0,
+    currentExcludedPauseMs - clampedBaseExcludedPauseMs
+  );
+  const sentPreArmTiming = finiteNumberOr(state.watchIntervalRevision, 0) > 0;
+  lastAcceptedWatchStart = {
+    runKey: targetRunKey,
+    armedAt: armedAtMs,
+    payload: sentPayload,
+  };
+  useActiveWorkoutStore.setState({
+    watchArmedAt: armedAtMs,
+    watchExcludedPauseMs: remainingExcludedPauseMs,
+  });
+  // Sync interval pause state if the workout is currently paused, completed an
+  // additional pause while native arming was in flight, or previously sent a
+  // pre-arm pause offset that must be superseded now that `capEndsAt` includes it.
+  if (
+    state.isIntervalPaused &&
+    state.intervalPauseStartedAt != null &&
+    Number.isFinite(state.intervalPauseStartedAt)
+  ) {
+    syncWatchIntervalTiming({
+      paused: true,
+      pausedAtMs: state.intervalPauseStartedAt,
+    });
+  } else if (
+    remainingExcludedPauseMs > 0 ||
+    (sentPreArmTiming && clampedBaseExcludedPauseMs > 0)
+  ) {
+    syncWatchIntervalTiming({ paused: false, pauseDurationMs: 0 });
+  }
 }
 
 /**
@@ -157,16 +747,291 @@ export function buildWatchWorkoutStartPayload(
  * the watch on "Start a workout on your phone".
  */
 export function armWatchForActiveSession(t: TFunction): void {
-  if (!WatchConnectivity?.isSupported()) return;
-  const { session } = useActiveWorkoutStore.getState();
-  if (session == null || session.type !== 'preset') return;
-  const armedAtMs = Date.now();
-  void WatchConnectivity.startWorkout(
-    buildWatchWorkoutStartPayload(session, t, armedAtMs)
-  );
-  // After the start is queued: this is what lets `useWatchSetTargetsSync`
-  // send, stamped with this arm, so its first update follows the plan.
-  useActiveWorkoutStore.setState({ watchArmedAt: armedAtMs });
+  if (!WatchConnectivity) {
+    clearPendingWatchArm();
+    return;
+  }
+  const supported =
+    typeof WatchConnectivity.isSupported === 'function' &&
+    WatchConnectivity.isSupported() === true;
+  if (!supported) {
+    clearPendingWatchArm();
+    return;
+  }
+  const initialState = useActiveWorkoutStore.getState();
+  const { sessionId, session } = initialState;
+  if (session == null || session.type !== 'preset') {
+    clearPendingWatchArm();
+    return;
+  }
+
+  const targetSessionId = sessionId ?? session.id;
+  const targetRunKey = activeWorkoutRunKey(initialState);
+  if (
+    pendingWatchArm != null &&
+    pendingWatchArm.sessionId === targetSessionId &&
+    pendingWatchArm.runKey === targetRunKey
+  ) {
+    pendingWatchArm.t = t;
+    pendingWatchArm.retryAttempt = 0;
+    if (pendingWatchArm.inFlight) {
+      pendingWatchArm.retryQueued = true;
+    } else if (pendingCompensatingStops.has(targetSessionId)) {
+      pendingCompensatingStops.get(targetSessionId)?.retryNow();
+    } else {
+      pendingWatchArm.triggerAttempt();
+    }
+    return;
+  }
+
+  clearPendingWatchArm();
+  const hasReachListener = typeof WatchConnectivity.addListener === 'function';
+  if (
+    !isWatchPairedForSend() &&
+    !hasReachListener &&
+    !hasBlockingLifecycleForSession(targetSessionId)
+  ) {
+    return;
+  }
+
+  let reachSub: { remove?: () => void } | null = null;
+  let unsubStore: (() => void) | null = null;
+
+  const clearRetryTimer = (): void => {
+    if (entry.retryTimer != null) {
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = null;
+    }
+  };
+
+  const scheduleBackoffRetry = (): void => {
+    if (pendingWatchArm !== entry) return;
+    if (!isWatchPairedForSend()) return;
+    if (entry.retryTimer != null) return;
+    const delayIndex = Math.min(
+      entry.retryAttempt,
+      WATCH_ARM_RETRY_DELAYS_MS.length - 1
+    );
+    const delayMs = WATCH_ARM_RETRY_DELAYS_MS[delayIndex];
+    entry.retryAttempt += 1;
+    entry.retryTimer = setTimeout(() => {
+      entry.retryTimer = null;
+      attemptArm();
+    }, delayMs);
+  };
+
+  const attemptArm = (): void => {
+    if (pendingWatchArm !== entry || !WatchConnectivity) return;
+    const state = useActiveWorkoutStore.getState();
+    if (
+      !isSameUnarmedRun(state, targetSessionId, targetRunKey) ||
+      !state.session
+    ) {
+      clearPendingWatchArm();
+      return;
+    }
+    if (entry.inFlight) {
+      entry.retryQueued = true;
+      return;
+    }
+    if (hasBlockingLifecycleForSession(targetSessionId)) {
+      clearRetryTimer();
+      return;
+    }
+    if (!isWatchPairedForSend()) {
+      clearRetryTimer();
+      return;
+    }
+    clearRetryTimer();
+
+    const lastStopMs =
+      lastCompensatingStopMsBySession.get(targetSessionId) ?? 0;
+    const armedAtMs = Math.max(Date.now(), lastStopMs + 1);
+    const baseExcludedPauseMs = Math.max(
+      0,
+      finiteNumberOr(state.watchExcludedPauseMs, 0)
+    );
+    const payload = buildWatchWorkoutStartPayload(
+      state.session,
+      entry.t,
+      armedAtMs
+    );
+    entry.inFlight = true;
+    entry.retryQueued = false;
+    const armToken = Symbol('watchArm');
+    addInFlightArm(targetSessionId, armToken);
+    pinWorkoutRunOutcome(targetRunKey);
+
+    let result: unknown;
+    try {
+      result = WatchConnectivity.startWorkout(payload);
+    } catch {
+      removeInFlightArm(targetSessionId, armToken);
+      unpinWorkoutRunOutcome(targetRunKey);
+      entry.inFlight = false;
+      if (pendingWatchArm === entry) {
+        scheduleBackoffRetry();
+      } else {
+        resumePendingArmIfUnblocked(targetSessionId);
+      }
+      return;
+    }
+    if (
+      result != null &&
+      typeof (result as PromiseLike<unknown>).then === 'function'
+    ) {
+      void Promise.resolve(result).then(
+        (accepted) => {
+          removeInFlightArm(targetSessionId, armToken);
+          const discarded = wasWorkoutRunDiscarded(targetRunKey);
+          unpinWorkoutRunOutcome(targetRunKey);
+          const liveState = useActiveWorkoutStore.getState();
+          const sameActiveRun = isSameUnarmedRun(
+            liveState,
+            targetSessionId,
+            targetRunKey
+          );
+          if (pendingWatchArm !== entry || !sameActiveRun) {
+            if (pendingWatchArm === entry) {
+              clearPendingWatchArm();
+            }
+            const liveSessionId =
+              liveState.sessionId ?? liveState.session?.id ?? null;
+            const liveRunKey = activeWorkoutRunKey(liveState);
+            const stillThisRun =
+              liveSessionId === targetSessionId && liveRunKey === targetRunKey;
+            if (accepted !== false && !stillThisRun) {
+              dispatchCompensatingWatchStop(
+                targetSessionId,
+                Math.max(Date.now(), armedAtMs + 1),
+                discarded
+              );
+            } else {
+              resumePendingArmIfUnblocked(targetSessionId);
+            }
+            return;
+          }
+          entry.inFlight = false;
+          if (accepted === false) {
+            if (entry.retryQueued) {
+              entry.retryQueued = false;
+              attemptArm();
+            } else {
+              scheduleBackoffRetry();
+            }
+            return;
+          }
+          clearPendingWatchArm();
+          finalizeWatchArm(
+            targetSessionId,
+            targetRunKey,
+            armedAtMs,
+            baseExcludedPauseMs,
+            payload
+          );
+        },
+        () => {
+          removeInFlightArm(targetSessionId, armToken);
+          unpinWorkoutRunOutcome(targetRunKey);
+          if (pendingWatchArm !== entry) {
+            resumePendingArmIfUnblocked(targetSessionId);
+            return;
+          }
+          entry.inFlight = false;
+          if (entry.retryQueued) {
+            entry.retryQueued = false;
+            attemptArm();
+          } else {
+            scheduleBackoffRetry();
+          }
+        }
+      );
+      return;
+    }
+
+    removeInFlightArm(targetSessionId, armToken);
+    const discarded = wasWorkoutRunDiscarded(targetRunKey);
+    unpinWorkoutRunOutcome(targetRunKey);
+    entry.inFlight = false;
+    if (result === false) {
+      scheduleBackoffRetry();
+      return;
+    }
+    const liveState = useActiveWorkoutStore.getState();
+    if (
+      pendingWatchArm !== entry ||
+      !isSameUnarmedRun(liveState, targetSessionId, targetRunKey)
+    ) {
+      if (pendingWatchArm === entry) {
+        clearPendingWatchArm();
+      }
+      const liveSessionId =
+        liveState.sessionId ?? liveState.session?.id ?? null;
+      const liveRunKey = activeWorkoutRunKey(liveState);
+      const stillThisRun =
+        liveSessionId === targetSessionId && liveRunKey === targetRunKey;
+      if (!stillThisRun) {
+        dispatchCompensatingWatchStop(
+          targetSessionId,
+          Math.max(Date.now(), armedAtMs + 1),
+          discarded
+        );
+      } else {
+        resumePendingArmIfUnblocked(targetSessionId);
+      }
+      return;
+    }
+    clearPendingWatchArm();
+    finalizeWatchArm(
+      targetSessionId,
+      targetRunKey,
+      armedAtMs,
+      baseExcludedPauseMs,
+      payload
+    );
+  };
+
+  const entry: PendingWatchArm = {
+    sessionId: targetSessionId,
+    runKey: targetRunKey,
+    t,
+    inFlight: false,
+    retryQueued: false,
+    retryAttempt: 0,
+    retryTimer: null,
+    triggerAttempt: attemptArm,
+    cleanup: () => {
+      if (entry.retryTimer != null) {
+        clearTimeout(entry.retryTimer);
+        entry.retryTimer = null;
+      }
+      reachSub?.remove?.();
+      reachSub = null;
+      unsubStore?.();
+      unsubStore = null;
+    },
+  };
+  pendingWatchArm = entry;
+
+  unsubStore = useActiveWorkoutStore.subscribe((state) => {
+    if (pendingWatchArm !== entry) return;
+    if (!isSameUnarmedRun(state, targetSessionId, targetRunKey)) {
+      clearPendingWatchArm();
+    }
+  });
+
+  if (hasReachListener) {
+    reachSub = WatchConnectivity.addListener('onReachabilityChange', () => {
+      entry.retryAttempt = 0;
+      attemptArm();
+    });
+  }
+
+  if (pendingCompensatingStops.has(targetSessionId)) {
+    pendingCompensatingStops.get(targetSessionId)?.retryNow();
+  } else {
+    attemptArm();
+  }
 }
 
 /**
@@ -235,7 +1100,6 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
 } {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { createSession, invalidateCache } = useCreateWorkout();
   const inFlightRef = useRef(false);
   const [isStarting, setIsStarting] = useState(false);
 
@@ -268,6 +1132,10 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       inFlightRef.current = true;
       liveWorkoutStartInFlight = true;
       setIsStarting(true);
+      // Read alongside the create, and awaited before the live configs are
+      // built from them (warm-up bar floor and step, #3835).
+      const plateInventoryLoad = loadPlateInventoryForStart();
+      const weightUnitLoad = loadWeightUnitForStart();
 
       const entryDate = getTodayDate();
       try {
@@ -278,50 +1146,11 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           sourcePresetId != null
             ? (await getActiveServerConfig())?.id
             : undefined;
-        let resolvedExercises = exercises;
-        if (workoutFormat === 'tabata') {
-          resolvedExercises = exercises.map((ex) => {
-            if (ex.sets.length < 8 && ex.sets.length > 0) {
-              const baseSets = ex.sets;
-              const expandedSets = Array.from({ length: 8 }, (_, i) => {
-                const templateSet = baseSets[i % baseSets.length]!;
-                return {
-                  ...templateSet,
-                  set_number: i + 1,
-                  duration: templateSet.duration ?? 20,
-                  rest_time: templateSet.rest_time ?? 10,
-                };
-              });
-              return { ...ex, sets: expandedSets };
-            }
-            return ex;
-          });
-        } else if (
-          workoutFormat === 'emom' &&
-          timeCapSeconds != null &&
-          timeCapSeconds >= 60
-        ) {
-          const emomRounds = Math.floor(timeCapSeconds / 60);
-          if (emomRounds > 1) {
-            resolvedExercises = exercises.map((ex) => {
-              if (ex.sets.length < emomRounds && ex.sets.length > 0) {
-                const baseSets = ex.sets;
-                const expandedSets = Array.from(
-                  { length: emomRounds },
-                  (_, i) => {
-                    const templateSet = baseSets[i % baseSets.length]!;
-                    return {
-                      ...templateSet,
-                      set_number: i + 1,
-                    };
-                  }
-                );
-                return { ...ex, sets: expandedSets };
-              }
-              return ex;
-            });
-          }
-        }
+        const resolvedExercises = expandTimedFormatSets(
+          exercises,
+          workoutFormat,
+          timeCapSeconds
+        );
 
         // Hevy-style start: sets are created with empty weight/reps — the
         // plan renders as gray placeholders and is only recorded when a set
@@ -332,8 +1161,13 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           preferOverHistory:
             useAppPreferencesStore.getState().plannedValuesAsPlaceholders,
         });
-        const session = await createSession({
-          name: name ?? defaultWorkoutName(entryDate),
+        // The session id is made here, not by the server, so a workout
+        // started with no connection keeps it once uploaded, and a create
+        // that is sent twice cannot make two workouts (#1983).
+        const sessionName = name ?? defaultWorkoutName(entryDate);
+        const createBody: CreatePresetSessionRequest = {
+          id: newUuid(),
+          name: sessionName,
           entry_date: entryDate,
           source: 'sparky',
           exercises: stripPlannedSetValues(resolvedExercises),
@@ -343,8 +1177,72 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           // fields are present instead of substituting the preset's own.
           workout_preset_id: sourcePresetId,
           workoutPlanAssignmentId,
-        });
-        invalidateCache(entryDate);
+        };
+        let session: PresetSessionResponse | null = null;
+        let pendingCreate: PendingSessionCreate | undefined;
+        const serverReachable =
+          queryClient.getQueryData(serverConnectionQueryKey) === true &&
+          !isServerKnownUnreachable();
+        if (serverReachable) {
+          try {
+            session = await createSessionForStart(createBody);
+            invalidateExerciseCache(queryClient, entryDate);
+          } catch (error) {
+            if (!serverMayBeDown(error)) {
+              Toast.show({
+                type: 'error',
+                text1: t('exerciseMutations.errors.saveWorkout', {
+                  defaultValue: 'Failed to save workout',
+                }),
+                text2: t('common.tryAgain', {
+                  defaultValue: 'Please try again.',
+                }),
+              });
+              throw error;
+            }
+            // The server went away while starting: start on this phone.
+          }
+        }
+        if (session == null) {
+          const offline = await buildOfflineStartSession({
+            id: createBody.id!,
+            name: sessionName,
+            entryDate,
+            workoutPresetId: sourcePresetId ?? null,
+            workoutPlanAssignmentId: workoutPlanAssignmentId ?? null,
+            exercises: createBody.exercises ?? [],
+          });
+          if (!offline.ok) {
+            Alert.alert(
+              t('offline.notReadyTitle', {
+                defaultValue: 'Not ready for offline workouts yet',
+              }),
+              t('offline.notReadyMessage', {
+                defaultValue:
+                  'Connect to your server once so this phone can save what a workout needs.',
+              })
+            );
+            throw new Error(`offline start refused: ${offline.reason}`);
+          }
+          session = offline.session;
+          pendingCreate = {
+            entryDate,
+            workoutPresetId: sourcePresetId ?? null,
+            workoutPlanAssignmentId: workoutPlanAssignmentId ?? null,
+          };
+          Toast.show({
+            type: 'info',
+            text1: t('offline.startedTitle', {
+              defaultValue: 'Started offline',
+            }),
+            text2: t('offline.startedMessage', {
+              defaultValue:
+                'This workout is kept on this phone and uploads when your server can be reached.',
+            }),
+          });
+        }
+        const storedPlates = await plateInventoryLoad;
+        const startWeightUnit = await weightUnitLoad;
         // Chained so the exact-alarm prompt never stacks on top of the OS
         // notification-permission dialog.
         void ensureNotificationPermission().then(() =>
@@ -352,8 +1250,14 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         );
         useActiveWorkoutStore.getState().startWorkout(session, {
           createdByLiveStart: true,
+          pendingCreate,
           plannedSetValues,
-          exerciseConfigs,
+          exerciseConfigs: withWarmupScaling(
+            exerciseConfigs,
+            session,
+            storedPlates,
+            startWeightUnit
+          ),
           sourcePresetId,
           sourceServerConfigId,
           workoutFormat,
@@ -375,18 +1279,24 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           setIsStarting(false);
         }
       } catch {
-        // useCrudMutation already showed the failure toast; re-enable the UI.
+        // The failure was already shown (toast or alert); re-enable the UI.
         inFlightRef.current = false;
         liveWorkoutStartInFlight = false;
         setIsStarting(false);
       }
     },
-    [createSession, invalidateCache, navigation, t]
+    [navigation, queryClient, t]
   );
 
   const startLiveWorkout = useCallback(
     async (args: StartLiveWorkoutArgs) => {
-      if (!queryClient.getQueryData(serverConnectionQueryKey)) {
+      // A server that is set up but not answering does not stop a start:
+      // the workout then begins on this phone (#1983). Only having no
+      // server at all does.
+      if (
+        !queryClient.getQueryData(serverConnectionQueryKey) &&
+        (await getActiveServerConfig()) == null
+      ) {
         Alert.alert(
           t('liveWorkout.noServerTitle', {
             defaultValue: 'No Server Connected',

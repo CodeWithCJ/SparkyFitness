@@ -10,6 +10,10 @@ import {
   pressAction,
   skipDuplicatePressWindow,
 } from './helpers/nativeHeaderTestUtils';
+import {
+  GLP1_CHECKIN_CATEGORY_NAMES,
+  hiddenFeatureCustomCategories,
+} from '@workspace/shared';
 import MeasurementsAddScreen from '../../src/screens/MeasurementsAddScreen';
 import {
   useLatestMeasurementsOnOrBefore,
@@ -61,6 +65,12 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
   useLatestManualCustomEntriesOnOrBefore: jest.fn(),
   useSaveCustomMeasurement: jest.fn(),
   useDeleteCustomMeasurement: jest.fn(),
+}));
+
+// Categories of features turned off on purpose (Settings → Features).
+let mockHiddenCategories: ReadonlySet<string> = new Set();
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ hiddenCustomCategories: mockHiddenCategories }),
 }));
 
 jest.mock('../../src/components/Icon', () => {
@@ -635,6 +645,7 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
 describe('MeasurementsAddScreen — custom measurements', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHiddenCategories = new Set();
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     setMeasurements({});
     setPreferences({
@@ -717,6 +728,99 @@ describe('MeasurementsAddScreen — custom measurements', () => {
         : String(n.props?.children);
     expect(labelText(labels[0])).toBe('Stres (mmHg)');
     expect(labelText(labels[1])).toBe('Energy Level');
+  });
+
+  test('leaves out the categories of a feature turned off on purpose', () => {
+    setCustomCategories([
+      customCategory({ id: 'c1', name: 'Energy', measurement_type: '' }),
+      customCategory({
+        id: 'c2',
+        name: 'menstruation_flow',
+        display_name: 'Menstrual flow',
+        measurement_type: '',
+      }),
+    ]);
+    mockHiddenCategories = new Set(['menstruation_flow']);
+    const screen = renderScreen();
+
+    expect(screen.getByText('Energy')).toBeTruthy();
+    expect(screen.queryByText('Menstrual flow')).toBeNull();
+  });
+
+  test('leaves out the GLP-1 check-in categories only while Medications is turned off on purpose', () => {
+    setCustomCategories([
+      customCategory({ id: 'c1', name: 'Energy', measurement_type: '' }),
+      customCategory({
+        id: 'c2',
+        name: GLP1_CHECKIN_CATEGORY_NAMES.hunger,
+        measurement_type: '',
+      }),
+    ]);
+    // Never chosen: the categories stay.
+    mockHiddenCategories = hiddenFeatureCustomCategories('mobile', {
+      choices: undefined,
+      cycleEnabled: null,
+    });
+    const screen = renderScreen();
+    expect(screen.getByText('GLP Hunger')).toBeTruthy();
+
+    // Turned off in this app.
+    mockHiddenCategories = hiddenFeatureCustomCategories('mobile', {
+      choices: { mobile: { medications: false } },
+      cycleEnabled: null,
+    });
+    rerenderScreen(screen);
+    expect(screen.getByText('Energy')).toBeTruthy();
+    expect(screen.queryByText('GLP Hunger')).toBeNull();
+  });
+
+  test('keeps a value typed before its feature turned out to be off', () => {
+    setCustomCategories([
+      customCategory({
+        id: 'c2',
+        name: 'menstruation_flow',
+        display_name: 'Menstrual flow',
+        measurement_type: '',
+      }),
+    ]);
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('custom-input-c2'), '2');
+
+    // Cycle's settings arrive: it was turned off on purpose.
+    mockHiddenCategories = new Set(['menstruation_flow']);
+    rerenderScreen(screen);
+    expect(screen.queryByTestId('custom-input-c2')).toBeNull();
+
+    // Turned back on while the form is still open: the value is still there.
+    mockHiddenCategories = new Set();
+    rerenderScreen(screen);
+    expect(screen.getByTestId('custom-input-c2').props.value).toBe('2');
+  });
+
+  test('saves the shown fields when a hidden category holds an unfinished value', async () => {
+    setCustomCategories([
+      customCategory({
+        id: 'c2',
+        name: 'menstruation_flow',
+        display_name: 'Menstrual flow',
+        measurement_type: '',
+      }),
+    ]);
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('custom-input-c2'), '-');
+
+    // Cycle's settings arrive: it was turned off on purpose.
+    mockHiddenCategories = new Set(['menstruation_flow']);
+    rerenderScreen(screen);
+    fireEvent.changeText(getInput(screen, 'weight'), '80');
+    await pressSave(screen);
+
+    expect(
+      mockUseUpsertCheckIn.mock.results.at(-1)?.value.mutateAsync
+    ).toHaveBeenCalledWith(expect.objectContaining({ weight: 80 }));
+    const saveMock = mockUseSaveCustomMeasurement.mock.results.at(-1)
+      ?.value as { mutateAsync: jest.Mock };
+    expect(saveMock.mutateAsync).not.toHaveBeenCalled();
   });
 
   test('renders no custom section when there are no categories', () => {
@@ -1168,7 +1272,8 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     fireEvent.press(moreButton);
     expect(screen.getByTestId('custom-input-sync-1')).toBeTruthy();
     expect(screen.getByTestId('custom-input-sync-2')).toBeTruthy();
-    expect(screen.getByTestId('custom-input-sync-3')).toBeTruthy();
+    // Garmin's raw stress series is chart data, never a field (#3848).
+    expect(screen.queryByTestId('custom-input-sync-3')).toBeNull();
     expect(
       screen.getByLabelText('Hide categories ▴').props.accessibilityState
         ?.expanded
@@ -1179,6 +1284,48 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     expect(screen.queryByTestId('custom-input-unl-1')).toBeNull();
     expect(screen.queryByTestId('add-custom-hourly-1')).toBeNull();
     expect(screen.queryByTestId('add-custom-all-1')).toBeNull();
+  });
+
+  // #3848: a sync writes a whole day of stress readings into "Raw Stress
+  // Data" for the chart. A value saved here would be a second series for the
+  // day, so the category is never a field, even on a day that already holds a
+  // manual copy from an older app.
+  test('raw data series never become fields, even with a manual entry that day', async () => {
+    setCustomCategories([
+      customCategory({ id: 'manual-1', name: 'My Daily', frequency: 'Daily' }),
+      customCategory({
+        id: 'stress-raw',
+        name: 'Raw Stress Data',
+        frequency: 'Daily',
+        data_type: 'text',
+        measurement_type: 'JSON',
+      }),
+    ]);
+    setCustomEntries([
+      customEntry({
+        id: 'e-raw',
+        category_id: 'stress-raw',
+        value:
+          '{"{\\"time\\":\\"2024-06-15T08:00:00+00:00\\",\\"stress_level\\":30}"}',
+        source: 'manual',
+      }),
+    ]);
+    const screen = renderScreen();
+
+    expect(screen.queryByTestId('custom-input-stress-raw')).toBeNull();
+    expect(screen.queryByLabelText('More categories ▾')).toBeNull();
+
+    fireEvent.changeText(screen.getByTestId('custom-input-manual-1'), '42');
+    await pressSave(screen);
+    const saveMock = mockUseSaveCustomMeasurement.mock.results.at(-1)
+      ?.value as { mutateAsync: jest.Mock };
+    expect(saveMock.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(savedCustomPayload()).toEqual(
+      expect.objectContaining({ category_id: 'manual-1' })
+    );
+    const deleteMock = mockUseDeleteCustomMeasurement.mock.results.at(-1)
+      ?.value as { mutateAsync: jest.Mock };
+    expect(deleteMock.mutateAsync).not.toHaveBeenCalled();
   });
 
   test('a renamed former sync category becomes visible again', () => {

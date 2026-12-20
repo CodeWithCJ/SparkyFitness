@@ -8,7 +8,7 @@ import {
   type DraftExercisesAction,
 } from './draftExercisesSlice';
 import { getTodayDate, normalizeDate } from '../utils/dateUtils';
-import { weightFromKg } from '../utils/unitConversions';
+import { storedWeightInUnit } from '../utils/unitConversions';
 import {
   buildExercisesPayload,
   resolveSnapshotModality,
@@ -145,6 +145,7 @@ export function workoutFormReducer(
         type: 'workout',
         name: action.session.name,
         nameManuallySet: true,
+        populatedFromSession: true,
         entryDate: action.session.entry_date
           ? normalizeDate(action.session.entry_date)
           : getTodayDate(),
@@ -175,15 +176,12 @@ export function workoutFormReducer(
             notes: set.notes,
             rpe: set.rpe,
             rir: set.rir ?? null,
+            side: set.side ?? null,
             completedAt: set.completed_at,
             isPr: set.is_pr,
             weight:
               set.weight != null
-                ? String(
-                    parseFloat(
-                      weightFromKg(set.weight, action.weightUnit).toFixed(1)
-                    )
-                  )
+                ? String(storedWeightInUnit(set.weight, action.weightUnit))
                 : '',
             reps: set.reps != null ? String(set.reps) : '',
             distance:
@@ -228,11 +226,7 @@ export function workoutFormReducer(
             notes: set.notes,
             weight:
               set.weight != null
-                ? String(
-                    parseFloat(
-                      weightFromKg(set.weight, action.weightUnit).toFixed(1)
-                    )
-                  )
+                ? String(storedWeightInUnit(set.weight, action.weightUnit))
                 : '',
             reps: set.reps != null ? String(set.reps) : '',
             distance:
@@ -291,6 +285,7 @@ export function useWorkoutForm(options?: UseWorkoutFormOptions) {
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseCalories,
@@ -381,6 +376,7 @@ export function useWorkoutForm(options?: UseWorkoutFormOptions) {
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseCalories,

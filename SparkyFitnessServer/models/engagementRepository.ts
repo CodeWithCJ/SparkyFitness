@@ -75,7 +75,7 @@ async function getWeeklyLoggedDayCount(
 }
 
 // All distinct days with any logged data, newest first. The streak walk over
-// these dates happens in the tool layer.
+// these dates happens in the caller.
 async function getLoggedDates(userId: string) {
   const client = await getClient(userId);
   try {

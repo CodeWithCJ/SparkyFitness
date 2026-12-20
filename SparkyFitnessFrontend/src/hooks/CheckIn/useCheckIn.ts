@@ -5,6 +5,7 @@ import {
   loadCustomCategories,
   fetchRecentCustomMeasurements,
   fetchRecentStandardMeasurements,
+  fetchFirstMeasurementDay,
   deleteCustomMeasurement,
   updateCheckInMeasurementField,
   loadLatestCheckInMeasurements,
@@ -17,6 +18,7 @@ import {
   createCustomCategory,
 } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
+import { onboardingKeys } from '@/api/keys/onboarding';
 import { dailyProgressKeys } from '@/api/keys/diary';
 import { reportKeys } from '@/api/keys/reports';
 
@@ -46,6 +48,23 @@ export const useRecentCustomMeasurements = () => {
     },
   });
 };
+
+/** First day with a check-in or custom measurement, for the Reports "All time" range. */
+export const useFirstMeasurementDay = (
+  userId: string | undefined,
+  enabled: boolean
+) =>
+  useQuery({
+    queryKey: checkInKeys.firstMeasurementDay(userId),
+    queryFn: fetchFirstMeasurementDay,
+    enabled: enabled && !!userId,
+    meta: {
+      errorMessage: i18n.t(
+        'reports.firstMeasurementDayError',
+        'Could not find your first measurement.'
+      ),
+    },
+  });
 
 export const useRecentStandardMeasurements = (
   startDate: string,
@@ -170,6 +189,10 @@ export const useUpdateCheckInMeasurementFieldMutation = () => {
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: reportKeys.all });
+      // The goal weight plan is built from the weigh-in trend.
+      queryClient.invalidateQueries({
+        queryKey: onboardingKeys.goalWeightPlan(),
+      });
     },
     meta: {
       errorMessage: t(
@@ -193,6 +216,9 @@ export const useSaveCheckInMeasurementsMutation = () => {
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: reportKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: onboardingKeys.goalWeightPlan(),
+      });
     },
     meta: {
       errorMessage: t(

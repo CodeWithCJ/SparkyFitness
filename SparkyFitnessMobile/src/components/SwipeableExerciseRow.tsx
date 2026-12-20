@@ -17,6 +17,7 @@ import {
   getSourceLabel,
   getWorkoutSummary,
   getFirstImage,
+  isSessionCalorieExcluded,
   buildSessionSubtitle,
   getWorkoutSessionStatusLabel,
 } from '../utils/workoutSession';
@@ -45,6 +46,8 @@ interface SwipeableExerciseRowProps {
   getImageSource?: GetImageSource;
   weightUnit?: 'kg' | 'lbs';
   distanceUnit?: 'km' | 'miles';
+  /** Logged on this phone and not on the server yet (#1983). */
+  waitingToUpload?: boolean;
 }
 
 const SwipeableExerciseRow: React.FC<SwipeableExerciseRowProps> = ({
@@ -54,6 +57,7 @@ const SwipeableExerciseRow: React.FC<SwipeableExerciseRowProps> = ({
   getImageSource,
   weightUnit = 'kg',
   distanceUnit = 'km',
+  waitingToUpload = false,
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
@@ -107,6 +111,7 @@ const SwipeableExerciseRow: React.FC<SwipeableExerciseRowProps> = ({
 
   const { name, duration, calories } = getWorkoutSummary(session, t);
   const sourceLabel = getSourceLabel(session.source);
+  const calorieExcluded = isSessionCalorieExcluded(session);
   const canEdit = canEditGroupedWorkout(session.source);
   const iconName = getWorkoutIcon(session);
   const firstImage = getFirstImage(session);
@@ -170,6 +175,38 @@ const SwipeableExerciseRow: React.FC<SwipeableExerciseRowProps> = ({
                   {name}
                 </Text>
                 <View className="flex-row items-center gap-2">
+                  {waitingToUpload && (
+                    <View
+                      testID="waiting-to-upload-pill"
+                      className="rounded-full px-1.5 py-0.5"
+                      style={{ backgroundColor: `${textMuted}20` }}
+                    >
+                      <Text
+                        className="text-xs font-medium"
+                        style={{ color: textMuted }}
+                      >
+                        {t('offline.status.pending', {
+                          defaultValue: 'Waiting to upload',
+                        })}
+                      </Text>
+                    </View>
+                  )}
+                  {calorieExcluded && (
+                    <View
+                      testID="calorie-not-counted-pill"
+                      className="rounded-full px-1.5 py-0.5"
+                      style={{ backgroundColor: `${textMuted}20` }}
+                    >
+                      <Text
+                        className="text-xs font-medium"
+                        style={{ color: textMuted }}
+                      >
+                        {t('exerciseRow.notCounted', {
+                          defaultValue: 'Not counted',
+                        })}
+                      </Text>
+                    </View>
+                  )}
                   {session.type === 'preset' &&
                     session.status != null &&
                     session.status !== 'completed' &&

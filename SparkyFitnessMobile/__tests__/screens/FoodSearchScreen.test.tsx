@@ -7,6 +7,9 @@ jest.mock('@tanstack/react-query', () => ({
     '@tanstack/react-query'
   ),
   useQueryClient: () => mockIdentityClient,
+  // A row reads its other units through useQuery; this suite is about the
+  // screen, so it answers with no units rather than needing a provider.
+  useQuery: jest.fn(() => ({ data: undefined })),
 }));
 jest.mock('../../src/hooks/useRecipeImport', () => ({
   ...jest.requireActual<typeof import('../../src/hooks/useRecipeImport')>(
@@ -645,6 +648,55 @@ describe('FoodSearchScreen', () => {
     expect(screen.getByText('Starred Food')).toBeTruthy();
   });
 
+  it('shows favorited meals in meal-builder mode when sub-meals are offered', () => {
+    favoriteOneFoodAndOneMeal();
+
+    const screen = renderLanding({
+      ...builderRoute,
+      params: { pickerMode: 'meal-builder' as const, subMeals: {} },
+    } as typeof route);
+
+    expect(screen.getByText('Starred Meal')).toBeTruthy();
+    expect(screen.getByText('Starred Food')).toBeTruthy();
+  });
+
+  it('keeps meals out of a recipe import picker even with sub-meals set', () => {
+    favoriteOneFoodAndOneMeal();
+
+    const screen = renderLanding({
+      ...builderRoute,
+      params: {
+        pickerMode: 'meal-builder' as const,
+        subMeals: {},
+        recipeImportTarget: { kind: 'recipe', ingredientIndex: 0 },
+      },
+    } as unknown as typeof route);
+
+    expect(screen.queryByText('Starred Meal')).toBeNull();
+  });
+
+  it('takes the meal being edited out of every section', () => {
+    favoriteOneFoodAndOneMeal();
+    mockUseMealSearch.mockReturnValue({
+      searchResults: [buildMeal()],
+      isSearching: false,
+      isSearchActive: true,
+      isSearchError: false,
+      refetch: jest.fn(),
+    });
+
+    const screen = renderLanding({
+      ...builderRoute,
+      params: {
+        pickerMode: 'meal-builder' as const,
+        subMeals: { excludeMealId: 'meal-1' },
+      },
+    } as typeof route);
+
+    expect(screen.queryByText('Starred Meal')).toBeNull();
+    expect(screen.getByText('Starred Food')).toBeTruthy();
+  });
+
   it('shows favorited meals on the Favorites landing outside meal-builder mode', () => {
     // The control for the test above: the gate is scoped to builder mode, not a
     // blanket "favorites cannot hold meals".
@@ -673,6 +725,32 @@ describe('FoodSearchScreen', () => {
     const screen = renderSearching(builderRoute);
 
     expect(screen.queryByText('Your Meals')).toBeNull();
+    expect(screen.queryByText('Lunch Bowl')).toBeNull();
+  });
+
+  it('shows saved meals in meal-builder mode when sub-meals are offered', () => {
+    mockUseMealSearch.mockReturnValue({
+      searchResults: [
+        buildMeal(),
+        { ...buildMeal(), id: 'meal-2', name: 'Soup' },
+      ],
+      isSearching: false,
+      isSearchActive: true,
+      isSearchError: false,
+      refetch: jest.fn(),
+    });
+
+    const screen = renderSearching({
+      key: 'FoodSearch-key',
+      name: 'FoodSearch' as const,
+      params: {
+        pickerMode: 'meal-builder' as const,
+        subMeals: { excludeMealId: 'meal-1' },
+      },
+    } as typeof route);
+
+    expect(screen.getByText('Your Meals')).toBeTruthy();
+    expect(screen.getByText('Soup')).toBeTruthy();
     expect(screen.queryByText('Lunch Bowl')).toBeNull();
   });
 
@@ -1421,6 +1499,75 @@ describe('FoodSearchScreen', () => {
     );
     expect(scanCall).toBeDefined();
     expect(scanCall[1]).not.toHaveProperty('providerId');
+  });
+
+  describe('with the server unreachable', () => {
+    it('reads the foods kept on the phone, and nothing that needs the server', () => {
+      mockUseServerConnection.mockReturnValue({
+        isConnected: false,
+        status: 'unreachable',
+      } as any);
+
+      renderSearching(route);
+
+      // The saved foods, their recent lists and the preferences are read
+      // from the phone through the API clients.
+      expect(mockUseFoodSearch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ enabled: true })
+      );
+      expect(mockUseFoods).toHaveBeenCalledWith({ enabled: true });
+      // Favourites and meals have no saved copy yet.
+      expect(mockUseFavorites).toHaveBeenCalledWith({ enabled: false });
+    });
+
+    it('lists a food kept on the phone that matches the search, with the offline strip', () => {
+      mockUseServerConnection.mockReturnValue({
+        isConnected: false,
+        status: 'unreachable',
+      } as any);
+      mockUseFoodSearch.mockReturnValue({
+        searchResults: [buildFood()],
+        isSearching: false,
+        isSearchActive: true,
+        isSearchError: false,
+      } as any);
+
+      const screen = renderSearching(route);
+
+      expect(screen.getByText('Grilled Chicken')).toBeTruthy();
+      expect(
+        screen.queryByText('Connect to a server to search foods')
+      ).toBeNull();
+      expect(
+        screen.getByText('Offline: showing data saved on this phone')
+      ).toBeTruthy();
+    });
+
+    it('says nothing saved was found, instead of asking for a server, when the search finds nothing', () => {
+      mockUseServerConnection.mockReturnValue({
+        isConnected: false,
+        status: 'unreachable',
+      } as any);
+
+      const screen = renderSearching(route, 'celsius');
+
+      expect(screen.getByText('No saved foods or meals found')).toBeTruthy();
+      expect(
+        screen.queryByText('Connect to a server to search foods')
+      ).toBeNull();
+    });
+
+    it('does not read anything while no server is set up', () => {
+      mockUseServerConnection.mockReturnValue({
+        isConnected: false,
+        status: 'notConfigured',
+      } as any);
+
+      renderSearching(route);
+
+      expect(mockUseFoods).toHaveBeenCalledWith({ enabled: false });
+    });
   });
 
   describe('persisted "All Providers" default', () => {

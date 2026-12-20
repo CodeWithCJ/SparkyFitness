@@ -3,6 +3,7 @@ name: Helm Chart Tests
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "helm/**"
       - ".github/workflows/helm-tests.yml"

@@ -93,6 +93,17 @@ describe('POST /exercise-entries/:id/distance', () => {
       .expect(409);
   });
 
+  it('keeps the message of a track too large to correct, with a 413', async () => {
+    vi.mocked(exerciseEntryService.setExerciseEntryDistance).mockRejectedValue(
+      Object.assign(new Error('Too many track readings'), { status: 413 })
+    );
+    const res = await request(app)
+      .post(`/exercise-entries/${ENTRY_ID}/distance`)
+      .send({ distance_km: 5 })
+      .expect(413);
+    expect(res.body.error).toBe('Too many track readings');
+  });
+
   it("returns 404 when the entry is not the caller's", async () => {
     vi.mocked(exerciseEntryService.setExerciseEntryDistance).mockRejectedValue(
       Object.assign(new Error('Exercise entry not found.'), { status: 404 })

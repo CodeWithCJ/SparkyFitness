@@ -135,6 +135,8 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
         iron: variant.iron,
         glycemic_index: variant.glycemic_index,
         custom_nutrients: { zinc: '1.3mg' },
+        allergens: null,
+        traces: null,
       },
       // Defaults to syncing photos, matching the route default.
       true
@@ -205,6 +207,7 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
     foodRepository.updateFoodEntriesSnapshot.mockResolvedValue({
       rowCount: 1,
       replacedEntryImages: ['/uploads/food_entries/e1/custom.jpg'],
+      syncedEntryIds: ['e1'],
     });
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.clearUserIgnoredUpdate.mockResolvedValue();
@@ -216,9 +219,11 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
       true
     );
 
+    // Only the synced entries' own folders may be cleaned.
     expect(removeOrphanedImages).toHaveBeenCalledWith(
       ['/uploads/food_entries/e1/custom.jpg'],
-      []
+      [],
+      [{ domain: 'food_entries', entityId: 'e1' }]
     );
   });
   it('does not unlink anything when nothing was replaced', async () => {

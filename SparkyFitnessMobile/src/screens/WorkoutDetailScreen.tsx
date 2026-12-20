@@ -1,3 +1,4 @@
+import { serverMayBeDown } from '../utils/serverErrors';
 import React, {
   useCallback,
   useEffect,
@@ -6,8 +7,11 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { isServerKnownUnreachable } from '../offline/connection';
+import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
+import { queueWorkoutUpdate } from '../offline/workoutHandOver';
 import { useQueryClient } from '@tanstack/react-query';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import FadeView from '../components/FadeView';
@@ -44,6 +48,8 @@ import {
   summarizeWorkoutEffort,
   summarizeWorkoutHeartRate,
   getWorkoutSessionStatusLabel,
+  normalizeWeightUnit,
+  formatDurationSeconds,
 } from '../utils/workoutSession';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -74,10 +80,12 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import { normalizeDate, formatDate, formatDateLabel } from '../utils/dateUtils';
 import { parseDecimalInput } from '../utils/numericInput';
+import { heartRateSourcesLabel } from '../utils/heartRateSourceLabel';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import { weightFromKg } from '../utils/unitConversions';
 import Toast from 'react-native-toast-message';
 import { addLog } from '../services/LogService';
+import { getAppLocale } from '../localization/i18n';
 import { extractActivitySummary } from '../utils/activityDetails';
 import {
   seedCompletionFromSession,
@@ -98,14 +106,18 @@ import {
 } from '../hooks/useScreenHeader';
 import { useSupersetBorders } from '../components/ActiveWorkoutRail';
 import type { RootStackScreenProps } from '../types/navigation';
-import type { UpdatePresetSessionRequest } from '@workspace/shared';
+import type {
+  PresetSessionResponse,
+  UpdatePresetSessionRequest,
+} from '@workspace/shared';
 import {
   canEditGroupedWorkout,
-  effectiveLoadKg,
   entryCaloriesCounted,
-  isAppLoggedWorkoutSource,
+  formatWorkoutAsText,
+  isCalorieLinkWorkoutSource,
   isBodyweightModality,
   resolveExerciseModality,
+  setVolumeKg,
 } from '@workspace/shared';
 import { buildExerciseReplaceContext } from '../utils/exerciseReplace';
 import WorkoutFeedbackCard from '../components/WorkoutFeedbackCard';
@@ -141,7 +153,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { preferences } = usePreferences();
-  const weightUnit = preferences?.default_weight_unit ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
 
@@ -205,11 +217,10 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const sourceLabel = getSourceLabel(session.source);
   const canEdit = canEditGroupedWorkout(session.source);
-  // Linking works on the whole session, so any of its exercises will do. Only
-  // a workout logged in the app can be linked to a synced one.
+  // Linking works on the whole session, including stable Hevy imports.
   const linkEntryId =
     session.exercises.length > 0 &&
-    isAppLoggedWorkoutSource(session.exercises[0].source)
+    isCalorieLinkWorkoutSource(session.exercises[0].source)
       ? session.exercises[0].id
       : null;
   const isLinked = session.exercises.some((ex) => !!ex.calorie_link_resolution);
@@ -238,7 +249,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     updateSession,
     isPending: isSaving,
     invalidateCache: invalidateSessionCache,
-  } = useUpdateWorkout();
+  } = useUpdateWorkout({ quietWhenServerAway: true });
   const [isEditing, setIsEditing] = useState(false);
   const [editNotes, setEditNotes] = useState('');
 
@@ -253,6 +264,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseCalories,
@@ -281,12 +293,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       : hasBodyweightExercise(session.exercises)
   );
   const submission = useMemo(
-    () =>
-      getWorkoutDraftSubmission(
-        formState,
-        weightUnit as 'kg' | 'lbs',
-        distanceUnit
-      ),
+    () => getWorkoutDraftSubmission(formState, weightUnit, distanceUnit),
     [formState, weightUnit, distanceUnit]
   );
   const hasEditedExercisesWithSets = submission.canSave;
@@ -351,7 +358,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   );
 
   const startEditing = useCallback(() => {
-    populate(session, weightUnit as 'kg' | 'lbs', distanceUnit);
+    populate(session, weightUnit, distanceUnit);
     setEditNotes(session.notes ?? '');
     setEligibleIds(new Set());
     setIsEditing(true);
@@ -462,6 +469,32 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       armWatchForActiveSession(t);
       navigation.replace('ActiveWorkout');
     } catch (error) {
+      if (serverMayBeDown(error)) {
+        // No server (#1983): resume on this phone. Reopening is skipped; the
+        // first save once the server is back presents the revision this
+        // screen saw, so a change made elsewhere meanwhile is noticed, and
+        // finishing stamps the session finished again.
+        const store = useActiveWorkoutStore.getState();
+        store.startWorkout(session);
+        if (session.revision != null) {
+          useActiveWorkoutStore.setState({
+            offlineBaseRevision: Number(session.revision),
+          });
+        }
+        armWatchForActiveSession(t);
+        Toast.show({
+          type: 'info',
+          text1: t('offline.startedTitle', {
+            defaultValue: 'Started offline',
+          }),
+          text2: t('offline.startedMessage', {
+            defaultValue:
+              'This workout is kept on this phone and uploads when your server can be reached.',
+          }),
+        });
+        navigation.replace('ActiveWorkout');
+        return;
+      }
       if (error instanceof ApiError && error.statusCode === 409) {
         // Retrying with the same revision would fail again: pull the
         // server's current session into this screen so the next Resume
@@ -634,7 +667,44 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             }
           : {}),
       };
-      const updatedSession = await updateSession({ id: session.id, payload });
+      // No server (#1983): the change stays on this phone and uploads later,
+      // presenting the revision this screen saw so a change made elsewhere is
+      // noticed. The Diary then shows the workout with its change waiting.
+      const revision =
+        session.revision != null ? Number(session.revision) : null;
+      const queueEdit = () =>
+        queueWorkoutUpdate(session.id, payload, revision, editedDate);
+      let savedOffline = false;
+      let updatedSession: PresetSessionResponse | null = null;
+      if (isServerKnownUnreachable()) {
+        savedOffline = await queueEdit();
+      }
+      if (!savedOffline) {
+        try {
+          updatedSession = await updateSession({ id: session.id, payload });
+        } catch (error) {
+          if (!(await queueAfterConnectionFailure(error, queueEdit))) {
+            throw error;
+          }
+          savedOffline = true;
+        }
+      }
+      if (savedOffline || updatedSession == null) {
+        Toast.show({
+          type: 'info',
+          text1: t('workoutAdd.savedOfflineTitle', {
+            defaultValue: 'Saved on this phone',
+          }),
+          text2: t('workoutAdd.savedOfflineMessage', {
+            defaultValue: 'It uploads when your server can be reached.',
+          }),
+        });
+        setIsEditing(false);
+        setEditNotes('');
+        deactivateSet();
+        navigation.goBack();
+        return;
+      }
       invalidateSessionCache(editedDate);
       if (dateChanged) invalidateSessionCache(normalizedDate);
       setSession(updatedSession);
@@ -660,6 +730,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     invalidateSessionCache,
     deactivateSet,
     exercisesModifiedRef,
+    navigation,
     t,
   ]);
 
@@ -678,7 +749,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             completedSetIds={completedSetIds}
             activeSetId={null}
             metricColumn={metricColumn}
-            weightUnit={weightUnit as 'kg' | 'lbs'}
+            weightUnit={weightUnit}
             entryDate={normalizedDate || null}
             distanceUnit={distanceUnit}
             getImageSource={getImageSource}
@@ -773,17 +844,22 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               const r = parseInt(set.reps, 10);
               if (isNaN(r)) return s;
               // Draft weights are in the display unit, so body weight is too.
-              const load = effectiveLoadKg(
-                isNaN(w) ? null : w,
-                resolveExerciseModality(
-                  ex.exerciseModality,
-                  ex.exerciseCategory
-                ),
-                bodyWeightKg == null
-                  ? null
-                  : weightFromKg(bodyWeightKg, weightUnit as 'kg' | 'lbs')
+              // The convention and side count the same way the read view does.
+              return (
+                s +
+                setVolumeKg(
+                  { weight: isNaN(w) ? null : w, reps: r, side: set.side },
+                  resolveExerciseModality(
+                    ex.exerciseModality,
+                    ex.exerciseCategory
+                  ),
+                  bodyWeightKg == null
+                    ? null
+                    : weightFromKg(bodyWeightKg, weightUnit),
+                  ex.snapshot?.load_convention ?? ex.loadConvention,
+                  ex.snapshot?.bodyweight_percentage ?? ex.bodyweightPercentage
+                )
               );
-              return s + load * r;
             }, sum),
           0
         )
@@ -856,11 +932,17 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     // from the saved session even while editing.
     const heartRate = summarizeWorkoutHeartRate(session.exercises);
     if (heartRate) {
+      const heartRateSource = heartRateSourcesLabel(t, heartRate.sources);
       summaryItems.push({
         value: formatLocalizedNumber(Math.round(heartRate.avgBpm)),
-        label: t('workoutDetail.summary.avgHeartRate', {
-          defaultValue: 'Avg HR',
-        }),
+        label: heartRateSource
+          ? t('workoutDetail.summary.avgHeartRateFrom', {
+              defaultValue: 'Avg HR · {{source}}',
+              source: heartRateSource,
+            })
+          : t('workoutDetail.summary.avgHeartRate', {
+              defaultValue: 'Avg HR',
+            }),
         icon: { name: 'heart-rate', color: heartRateColor },
       });
     }
@@ -915,7 +997,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         <View className="flex-row flex-wrap">
           {summaryItems.map((item) => (
             <View key={item.label} className="w-1/3 py-1.5 pr-2">
-              <Text className="text-xs text-text-muted" numberOfLines={1}>
+              <Text className="text-xs text-text-muted" numberOfLines={2}>
                 {item.label}
               </Text>
               <View className="flex-row items-center mt-0.5">
@@ -967,6 +1049,46 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }),
     identifier: 'workout-detail-reorder',
   };
+  // #3693: the workout as plain text for the system share sheet (copy,
+  // messages, notes), in the person's units.
+  const handleShareAsText = () => {
+    const message = formatWorkoutAsText(session, {
+      subtitle: entryDate ? formatDate(entryDate, getAppLocale()) : undefined,
+      weightUnit,
+      distanceUnit,
+      locale: getAppLocale(),
+      labels: {
+        set: (number) =>
+          t('workoutDetail.share.set', {
+            defaultValue: 'Set {{number}}',
+            number,
+          }),
+        warmup: t('workoutDetail.share.warmup', { defaultValue: 'Warm-up' }),
+        reps: (count) =>
+          t('workoutDetail.share.reps', {
+            defaultValue: '{{count}} reps',
+            count,
+          }),
+        weightUnit,
+        distanceUnit: distanceUnit === 'miles' ? 'mi' : 'km',
+      },
+      formatDurationSeconds,
+    });
+    Share.share({ message, title: name }).catch((error) => {
+      addLog('Failed to share workout text', 'WARNING', [String(error)]);
+    });
+  };
+  const shareHeaderItem: HeaderItem = {
+    kind: 'icon',
+    sfSymbol: 'square.and.arrow.up',
+    ionicon: 'share-outline',
+    role: 'secondary',
+    onPress: handleShareAsText,
+    accessibilityLabel: t('workoutDetail.accessibility.shareAsText', {
+      defaultValue: 'Share workout as text',
+    }),
+    identifier: 'workout-detail-share',
+  };
   const saveAsPresetHeaderItem: HeaderItem = {
     kind: 'icon',
     sfSymbol: 'bookmark',
@@ -1010,6 +1132,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         : saveHeaderItem
       : canEdit
         ? [
+            shareHeaderItem,
             saveAsPresetHeaderItem,
             {
               kind: 'text',
@@ -1022,12 +1145,13 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               identifier: 'workout-detail-edit',
             },
           ]
-        : saveAsPresetHeaderItem,
+        : [shareHeaderItem, saveAsPresetHeaderItem],
   });
 
   // Native-header mode: the glass header (above) replaces the custom header,
   // and the KeyboardAwareScrollView must be the screen root for the large
-  // title to attach. Fallback mode keeps the custom header + padded wrapper.
+  // title to attach. Fallback mode keeps the custom header, which reserves
+  // the status bar itself, inside a plain background wrapper.
   const content = (
     <>
       {header}
@@ -1173,7 +1297,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             <WorkoutFormExerciseList
               ref={exerciseListRef}
               exercises={formState.exercises}
-              weightUnit={weightUnit as 'kg' | 'lbs'}
+              weightUnit={weightUnit}
               distanceUnit={distanceUnit}
               getImageSource={getImageSource}
               excludePresetEntryId={session.id}
@@ -1183,6 +1307,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               onDeactivateSet={deactivateSet}
               onRegisterAccessoryHandle={onRegisterAccessoryHandle}
               updateSetField={updateSetField}
+              switchExerciseUnit={switchExerciseUnit}
               updateSetMeta={updateSetMeta}
               removeSet={removeSet}
               onAddSet={handleAddSet}
@@ -1334,11 +1459,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   if (usesNativeHeader) return content;
 
-  return (
-    <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
-      {content}
-    </View>
-  );
+  return <View className="flex-1 bg-background">{content}</View>;
 };
 
 export default WorkoutDetailScreen;

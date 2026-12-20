@@ -136,6 +136,11 @@ export interface ExtractedGpsPoint {
   respiration_rate_brpm: number | null;
   cadence: number | null;
   power_watts: number | null;
+  /** Cumulative distance the device measured (sumDistance), metres. */
+  distance_meters?: number | null;
+  ground_contact_time_ms?: number | null;
+  vertical_oscillation_mm?: number | null;
+  stride_length_cm?: number | null;
   /** epoch ms, used only for windowing points to the right exercise entry; not persisted */
   timestampMs: number;
 }
@@ -245,6 +250,10 @@ function toTrackpointTimestamp(raw: unknown): Date | null {
   return Number.isNaN(timestamp.getTime()) ? null : timestamp;
 }
 
+function scaled(value: number | null, factor: number): number | null {
+  return value === null ? null : value * factor;
+}
+
 /**
  * Extracts GPS/telemetry trackpoints from a Garmin activity or workout-session payload.
  * Tries, in order: `payload.gps_points` (already-normalized), `payload.details.activityDetailMetrics`
@@ -311,12 +320,16 @@ export function extractGarminGpsPoints(
   );
   if (activityDetailMetrics.length > 0) {
     const descriptors = asArray<UnknownRecord>(details?.metricDescriptors);
+    // Keys are tried in the order given, not the order Garmin lists them:
+    // a run carries both directRunCadence (one foot) and directDoubleCadence
+    // (steps a minute), and the descriptor order put the one-foot count first.
     const getMetricIdx = (...keys: string[]) => {
-      const desc = descriptors.find((d: UnknownRecord) =>
-        keys.includes(d.key as string)
-      );
-      const idx = num(desc?.metricsIndex);
-      return idx !== null ? idx : -1;
+      for (const key of keys) {
+        const desc = descriptors.find((d: UnknownRecord) => d.key === key);
+        const idx = num(desc?.metricsIndex);
+        if (idx !== null) return idx;
+      }
+      return -1;
     };
 
     const latIdx = getMetricIdx('directLatitude', 'latitude');
@@ -327,16 +340,33 @@ export function extractGarminGpsPoints(
     // directDoubleCadence is what our own FIT importer emits
     // (fitActivityTransform.ts); directRunCadence/cadence cover Garmin
     // Connect's REST payload shapes.
-    const cadIdx = getMetricIdx(
-      'directDoubleCadence',
-      'directRunCadence',
-      'directBikeCadence',
-      'cadence'
-    );
+    // Every present descriptor, in priority order: a row whose preferred
+    // cadence is null falls back to the next one.
+    const cadIdxs: number[] = [];
+    for (const key of CADENCE_KEYS) {
+      const idx = getMetricIdx(key);
+      if (idx >= 0) cadIdxs.push(idx);
+    }
+    const cadenceOf = (metrics: unknown[]): number | null => {
+      for (const idx of cadIdxs) {
+        const value = int(metrics[idx]);
+        if (value !== null) return value;
+      }
+      return null;
+    };
     const tsIdx = getMetricIdx('directTimestamp', 'timestamp');
+    // Read for every activity, not only outdoor ones: an indoor run has no
+    // coordinates, and these readings are all its track has.
+    const powerIdx = getMetricIdx('directPower');
+    const distIdx = getMetricIdx('sumDistance');
+    const gctIdx = getMetricIdx('directGroundContactTime');
+    // Garmin Connect reports vertical oscillation in centimetres.
+    const voIdx = getMetricIdx('directVerticalOscillation');
+    const strideIdx = getMetricIdx('directStrideLength');
 
     return activityDetailMetrics.flatMap((metricRow: UnknownRecord) => {
       const metrics = asArray<unknown>(metricRow.metrics);
+      const at = (idx: number) => (idx >= 0 ? num(metrics[idx]) : null);
       const timestamp = toTrackpointTimestamp(
         tsIdx >= 0 ? metrics[tsIdx] : undefined
       );
@@ -370,8 +400,12 @@ export function extractGarminGpsPoints(
         speed_mps: speedIdx >= 0 ? num(metrics[speedIdx]) : null,
         heart_rate_bpm: hrIdx >= 0 ? int(metrics[hrIdx]) : null,
         respiration_rate_brpm: null,
-        cadence: cadIdx >= 0 ? int(metrics[cadIdx]) : null,
-        power_watts: null,
+        cadence: cadenceOf(metrics),
+        power_watts: at(powerIdx),
+        distance_meters: at(distIdx),
+        ground_contact_time_ms: at(gctIdx),
+        vertical_oscillation_mm: scaled(at(voIdx), 10),
+        stride_length_cm: at(strideIdx),
         timestampMs: timestamp.getTime(),
       };
     });
@@ -478,6 +512,20 @@ export interface GarminExerciseEntryTelemetry {
   weather_humidity_percentage: number | null;
   gear_name: string | null;
   gear_external_id: string | null;
+  avg_power_watts: number | null;
+  max_power_watts: number | null;
+  normalized_power_watts: number | null;
+  training_load: number | null;
+  aerobic_training_effect: number | null;
+  anaerobic_training_effect: number | null;
+  ground_contact_time_ms: number | null;
+  vertical_oscillation_mm: number | null;
+  stride_length_cm: number | null;
+  avg_respiration_brpm: number | null;
+  max_respiration_brpm: number | null;
+  avg_temperature_celsius: number | null;
+  max_temperature_celsius: number | null;
+  stroke_count: number | null;
 }
 
 /**
@@ -513,17 +561,27 @@ export function extractGarminTelemetryFields(
   const activeCaloriesValue = firstInt(activity, ['active_calories']);
 
   const weather = asRecord(payload.weather) ?? {};
+  const measurementSystem = str(weather.measurementSystem)?.toLowerCase();
+  const isMetricWeather = measurementSystem === 'metric';
   const rawWeatherTemp = firstNum(weather, [
     'temp',
     'apparentTemp',
     'currentTemp',
   ]);
   const weatherTempCelsius =
-    rawWeatherTemp !== null ? ((rawWeatherTemp - 32) * 5) / 9 : null;
+    rawWeatherTemp !== null
+      ? isMetricWeather
+        ? rawWeatherTemp
+        : ((rawWeatherTemp - 32) * 5) / 9
+      : null;
 
   const rawWindSpeed = firstNum(weather, ['windSpeed']);
   const weatherWindSpeedMps =
-    rawWindSpeed !== null ? rawWindSpeed * 0.44704 : null;
+    rawWindSpeed !== null
+      ? isMetricWeather
+        ? rawWindSpeed / 3.6
+        : rawWindSpeed * 0.44704
+      : null;
 
   const weatherTypeDTO = asRecord(weather.weatherTypeDTO);
   const weatherCondition = str(weatherTypeDTO?.desc) ?? str(weather.conditions);
@@ -540,6 +598,8 @@ export function extractGarminTelemetryFields(
   const gearPkVal = firstValue(rawGear, ['uuid', 'gearPk']);
   const gearExternalId =
     gearPkVal !== undefined && gearPkVal !== null ? String(gearPkVal) : null;
+
+  const verticalOscillationCm = firstNum(activity, ['avgVerticalOscillation']);
 
   return {
     max_heart_rate: maxHR,
@@ -573,6 +633,25 @@ export function extractGarminTelemetryFields(
     weather_humidity_percentage: firstNum(weather, ['relativeHumidity']),
     gear_name: gearName,
     gear_external_id: gearExternalId,
+    avg_power_watts: firstNum(activity, ['avgPower', 'averagePower', 'power']),
+    max_power_watts: firstNum(activity, ['maxPower']),
+    normalized_power_watts: firstNum(activity, ['normPower']),
+    training_load: firstNum(activity, [
+      'activityTrainingLoad',
+      'training_load',
+    ]),
+    aerobic_training_effect: firstNum(activity, ['aerobicTrainingEffect']),
+    anaerobic_training_effect: firstNum(activity, ['anaerobicTrainingEffect']),
+    ground_contact_time_ms: firstNum(activity, ['avgGroundContactTime']),
+    // Garmin Connect reports vertical oscillation in centimetres.
+    vertical_oscillation_mm:
+      verticalOscillationCm !== null ? verticalOscillationCm * 10 : null,
+    stride_length_cm: firstNum(activity, ['avgStrideLength']),
+    avg_respiration_brpm: firstNum(activity, ['avgRespirationRate']),
+    max_respiration_brpm: firstNum(activity, ['maxRespirationRate']),
+    avg_temperature_celsius: firstNum(activity, ['avgTemperature']),
+    max_temperature_celsius: firstNum(activity, ['maxTemperature']),
+    stroke_count: firstInt(activity, ['strokes', 'totalStrokes']),
   };
 }
 
@@ -624,4 +703,120 @@ export function findGroupForTimestamp<
       timestampMs <= g.endMs
   );
   return match ?? groups[0];
+}
+
+// Cadence descriptors in priority order. directDoubleCadence is what our own
+// FIT importer emits; the rest cover Garmin Connect's REST payload shapes.
+const CADENCE_KEYS = [
+  'directDoubleCadence',
+  'directCadence',
+  'directRunCadence',
+  'directBikeCadence',
+  'cadence',
+];
+
+// Below this the watch's own figures already match its total (rounding).
+const CALIBRATION_TOLERANCE = 0.005;
+// Outside this the totals disagree for some other reason than calibration
+// (a corrupt stream, a merged activity), and rescaling would hide it.
+const CALIBRATION_MAX_CHANGE = 0.3;
+
+/**
+ * Rescales an indoor activity's laps and per-second readings to the distance
+ * Garmin saved for the whole activity.
+ *
+ * Calibrating a treadmill run on the watch ("Calibrate and Save") corrects
+ * only the activity's total: Garmin still sends the laps and the per-second
+ * distance and speed the foot sensor measured. Left alone, the laps add up to
+ * more (or less) than the run and every lap pace disagrees with the summary.
+ * One corrected total cannot say which lap the error belongs to, so every lap
+ * takes the same share of the correction.
+ *
+ * Outdoor activities are left as recorded: their distance comes from the
+ * route. Returns the inputs unchanged when nothing needs scaling.
+ */
+export function calibrateIndoorTelemetry(
+  laps: ExtractedLap[],
+  points: ExtractedGpsPoint[],
+  totalMeters: number | null
+): {
+  laps: ExtractedLap[];
+  points: ExtractedGpsPoint[];
+  factor: number;
+  // Which streams were corrected: null when that stream was left as it was.
+  lapFactor: number | null;
+  pointFactor: number | null;
+} {
+  const unchanged = {
+    laps,
+    points,
+    factor: 1,
+    lapFactor: null,
+    pointFactor: null,
+  };
+  if (totalMeters === null || !(totalMeters > 0)) return unchanged;
+  // No readings at all does not prove an indoor activity: a failed details
+  // request leaves an outdoor one with laps and no points.
+  if (points.length === 0) return unchanged;
+  if (points.some((p) => isValidCoordinate(p.latitude, p.longitude))) {
+    return unchanged;
+  }
+
+  let pointMax = 0;
+  for (const point of points) {
+    const dist = point.distance_meters;
+    if (typeof dist === 'number' && Number.isFinite(dist)) {
+      pointMax = Math.max(pointMax, dist);
+    }
+  }
+  const lapSum = laps.reduce((sum, lap) => sum + (lap.distance_meters ?? 0), 0);
+
+  // Laps and the point stream come from separate Garmin requests and need not
+  // agree, so each is corrected against its own measurement. The bounds are
+  // inclusive; the epsilon absorbs floating-point error.
+  const epsilon = 1e-9;
+  const factorFor = (measured: number): number | null => {
+    if (!(measured > 0)) return null;
+    const factor = totalMeters / measured;
+    const change = Math.abs(factor - 1);
+    if (change < CALIBRATION_TOLERANCE - epsilon) return null;
+    if (change > CALIBRATION_MAX_CHANGE + epsilon) return null;
+    return factor;
+  };
+  const pointFactor = factorFor(pointMax);
+  // A lap with no distance makes the sum a partial total, not a measurement.
+  const lapsComplete = laps.every(
+    (lap) => typeof lap.distance_meters === 'number'
+  );
+  const lapFactor = lapsComplete ? factorFor(lapSum) : null;
+  if (pointFactor === null && lapFactor === null) return unchanged;
+
+  const scaleBy = (factor: number | null) => {
+    return (value: number | null | undefined): number | null => {
+      if (typeof value !== 'number') return null;
+      return factor === null ? value : value * factor;
+    };
+  };
+  const scaleLap = scaleBy(lapFactor);
+  // Without any point distance the laps' factor is the only measurement.
+  const effectivePointFactor = pointFactor ?? (pointMax > 0 ? null : lapFactor);
+  const scalePoint = scaleBy(effectivePointFactor);
+  return {
+    factor: pointFactor ?? lapFactor ?? 1,
+    lapFactor,
+    pointFactor: effectivePointFactor,
+    laps: laps.map((lap) => ({
+      ...lap,
+      distance_meters: scaleLap(lap.distance_meters),
+      avg_speed_mps: scaleLap(lap.avg_speed_mps),
+      max_speed_mps: scaleLap(lap.max_speed_mps),
+      avg_moving_speed_mps: scaleLap(lap.avg_moving_speed_mps),
+    })),
+    points: points.map((point) => ({
+      ...point,
+      speed_mps: scalePoint(point.speed_mps),
+      distance_meters: scalePoint(point.distance_meters),
+      stride_length_cm: scalePoint(point.stride_length_cm),
+    })),
+  };
 }

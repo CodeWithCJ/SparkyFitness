@@ -17,6 +17,7 @@ import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import { getOrCreateGarminExercise } from './garminService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
+  calibrateIndoorTelemetry,
   extractGarminLaps,
   extractGarminGpsPoints,
   extractGarminHrZones,
@@ -91,7 +92,14 @@ async function persistFitEntry(
       targetUserId,
       extractGarminTelemetryFields(detailRecord)
     );
-    const laps = extractGarminLaps(detailRecord);
+    // A treadmill run's laps and per-second distance are scaled to the session
+    // total, as the Garmin Connect sync does, so both imports agree.
+    const entryKm = Number(entry.distance);
+    const { laps, points: gpsPoints } = calibrateIndoorTelemetry(
+      extractGarminLaps(detailRecord),
+      extractGarminGpsPoints(detailRecord),
+      Number.isFinite(entryKm) && entryKm > 0 ? entryKm * 1000 : null
+    );
     if (laps.length > 0) {
       await workoutTelemetryRepo._bulkInsertExerciseEntryLapsWithClient(
         client,
@@ -104,7 +112,6 @@ async function persistFitEntry(
         }))
       );
     }
-    const gpsPoints = extractGarminGpsPoints(detailRecord);
     if (gpsPoints.length > 0) {
       await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
         client,

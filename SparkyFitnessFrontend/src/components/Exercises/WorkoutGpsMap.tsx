@@ -1,5 +1,5 @@
 import React from 'react';
-import { GpsTrackPoint } from '@workspace/shared';
+import { GpsTrackPoint, pointsWithCoordinates } from '@workspace/shared';
 import {
   MapContainer,
   TileLayer,
@@ -56,9 +56,10 @@ export const WorkoutGpsMap: React.FC<WorkoutGpsMapProps> = ({
     return null;
   }
 
-  const positions: [number, number][] = gpsPoints
-    .filter((pt) => pt.lat != null && pt.lon != null && pt.lat !== 0)
-    .map((pt) => [pt.lat, pt.lon]);
+  // An indoor track carries readings without fixes; it has nothing to map.
+  const positions: [number, number][] = pointsWithCoordinates(gpsPoints).map(
+    (pt) => [pt.lat, pt.lon]
+  );
 
   if (positions.length === 0) {
     return null;

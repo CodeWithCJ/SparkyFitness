@@ -587,12 +587,12 @@ describe('buildLabPickerOptions', () => {
   });
 
   it('searches the localized name, the English name and aliases', () => {
-    const labels = { hba1c: 'Glukoza HbA1c wynik' };
+    const labels = { hba1c: 'Glukoza HbA1c T:result' };
     const names = (query: string) =>
       buildLabPickerOptions(markers, query, labels)
         .filter((o) => o.kind === 'preset')
         .map((o) => (o.kind === 'preset' ? o.preset.key : ''));
-    expect(names('wynik')).toContain('hba1c');
+    expect(names('T:result')).toContain('hba1c');
     expect(names('hemoglobin a1c')).toContain('hba1c');
     expect(names('a1c')).toContain('hba1c');
     expect(names('definitely not a marker')).toEqual([]);
@@ -614,9 +614,7 @@ describe('labPresetName', () => {
       (o) => o.kind === 'preset'
     );
     if (preset?.kind !== 'preset') throw new Error('preset missing');
-    expect(labPresetName(preset.preset, { hba1c: 'Etykieta' })).toBe(
-      'Etykieta'
-    );
+    expect(labPresetName(preset.preset, { hba1c: 'T:label' })).toBe('T:label');
     expect(labPresetName(preset.preset, {})).toBe('HbA1c');
   });
 });

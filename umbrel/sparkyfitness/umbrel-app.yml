@@ -2,7 +2,7 @@ manifestVersion: 1
 id: sparkyfitness
 category: files
 name: SparkyFitness
-version: "v1.12.1"
+version: "v1.13.2"
 tagline: Self-hosted nutrition, exercise, and body metrics tracker
 description: >-
   🥗 SparkyFitness is a self-hosted alternative to MyFitnessPal for tracking
@@ -40,11 +40,15 @@ description: >-
   Online food databases and AI features are off until you add your own
   credentials in the app's settings; nothing is sent anywhere by default.
 releaseNotes: >-
-  - **adaptive-tdee:** isolate delegated caches and guard details ([#3497](https://github.com/CodeWithCJ/SparkyFitness/issues/3497)) ([80418b5](https://github.com/CodeWithCJ/SparkyFitness/commit/80418b52c0791b422911ccad8d986d12e138683e))
+  - Run the EAS Android build serially so a cold compile fits in memory
 
-  - **mobile:** stop Calorie Settings crashing on iOS ([#3505](https://github.com/CodeWithCJ/SparkyFitness/issues/3505)) ([ef3c824](https://github.com/CodeWithCJ/SparkyFitness/commit/ef3c824e89c9a23873659bbdff345fecc379c39a))
+  - No "Failed to load cycle settings" on the login page and after signing out
 
-  Full release notes: https://github.com/CodeWithCJ/SparkyFitness/releases/tag/v1.12.1
+  - Remove Android NotificationListenerService to unblock Play Protect sideloading
+
+  - Sync translations from Weblate by @sparkyfitness-sync[bot] in
+
+  Full release notes: https://github.com/CodeWithCJ/SparkyFitness/releases/tag/v1.13.2
 
 developer: CodeWithCJ
 website: https://codewithcj.github.io/SparkyFitness/
@@ -52,7 +56,7 @@ dependencies: []
 repo: https://github.com/CodeWithCJ/SparkyFitness
 support: https://github.com/CodeWithCJ/SparkyFitness/issues
 
-port: 3019
+port: 3023
 gallery: []
 path: ""
 

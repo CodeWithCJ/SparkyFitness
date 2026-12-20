@@ -1,12 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  Platform,
-} from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
@@ -15,6 +9,9 @@ import { useDailySummary } from '../hooks/useDailySummary';
 import { useNutrientDisplayPreferences } from '../hooks/useNutrientDisplayPreferences';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import { useServerConnection } from '../hooks/useServerConnection';
+import { usePreferences } from '../hooks/usePreferences';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
+import { toDisplayCarbs } from '@workspace/shared';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import NutritionMacroCard from '../components/NutritionMacroCard';
@@ -68,6 +65,11 @@ const DailyNutritionDetailsScreen: React.FC<
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { isConnected } = useServerConnection();
 
+  const { preferences: userPreferences } = usePreferences();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const showNetCarbs =
+    userPreferences?.show_net_carbs === true ||
+    carbDisplayBasis === 'excluding_fiber';
   const { summary, isLoading, isError } = useDailySummary({ date });
   const { preferences } = useNutrientDisplayPreferences({
     enabled: isConnected,
@@ -83,6 +85,7 @@ const DailyNutritionDetailsScreen: React.FC<
 
   // Configure screen header
   const header = useScreenHeader({
+    topInset: 'android-only',
     title: t('dailyNutritionDetails.title', {
       defaultValue: 'Nutrition Details',
     }),
@@ -118,6 +121,7 @@ const DailyNutritionDetailsScreen: React.FC<
           'iron',
           'caffeine_mg',
           'alcohol_g',
+          'added_sugars',
         ];
 
     // Build lists of nutrients grouped into categories for a clean dashboard view
@@ -221,6 +225,21 @@ const DailyNutritionDetailsScreen: React.FC<
 
   const calorieBudget =
     summary.calorieBalance.eaten + summary.calorieBalance.remaining;
+  const carbsConsumedDisplay = showNetCarbs
+    ? toDisplayCarbs(
+        summary.carbs.consumed,
+        summary.fiber.consumed,
+        'excluding_fiber'
+      )
+    : summary.carbs.consumed;
+  const carbsGoalDisplay =
+    showNetCarbs && summary.carbs.goal > 0
+      ? toDisplayCarbs(
+          summary.carbs.goal,
+          summary.fiber.goal ?? 0,
+          'excluding_fiber'
+        )
+      : summary.carbs.goal;
   const goalPercentages = {
     calories: calorieBudget > 0 ? summary.calorieBalance.progress : null,
     protein:
@@ -228,8 +247,8 @@ const DailyNutritionDetailsScreen: React.FC<
         ? Math.round((summary.protein.consumed / summary.protein.goal) * 100)
         : null,
     carbs:
-      summary.carbs.goal > 0
-        ? Math.round((summary.carbs.consumed / summary.carbs.goal) * 100)
+      carbsGoalDisplay > 0
+        ? Math.round((carbsConsumedDisplay / carbsGoalDisplay) * 100)
         : null,
     fat:
       summary.fat.goal > 0
@@ -345,12 +364,7 @@ const DailyNutritionDetailsScreen: React.FC<
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      // iOS keeps no top inset even without the native header: this modal
-      // sheet already starts below the status bar.
-      style={Platform.OS === 'android' ? { paddingTop: insets.top } : undefined}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1"
@@ -368,10 +382,10 @@ const DailyNutritionDetailsScreen: React.FC<
           fat={summary.fat.consumed}
           fiber={summary.fiber.consumed}
           goalPercentages={goalPercentages}
-          showNetCarbs={false}
+          showNetCarbs={showNetCarbs}
           calorieGoal={calorieBudget}
           proteinGoal={summary.protein.goal}
-          carbsGoal={summary.carbs.goal}
+          carbsGoal={carbsGoalDisplay}
           fatGoal={summary.fat.goal}
           onMacroPress={(macro) =>
             navigation.navigate('NutrientTrends', {
