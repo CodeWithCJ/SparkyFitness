@@ -142,3 +142,14 @@ BEGIN
       WHERE external_data_providers.provider_type = 'bls';
   END IF;
 END $$;
+
+-- 5. At most one global BLS provider row. The catalog has a single source
+-- ('bls'), so its provider switch must be one row: with two active global rows
+-- turning one card off would leave the catalog searchable through the other.
+-- The seed above and the first import create exactly one, so this only stops
+-- an administrator from adding a second BLS card (or changing another row to
+-- BLS). The catalog read and the import lifecycle treat the global BLS row as
+-- the one switch.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_external_data_providers_global_bls
+  ON public.external_data_providers (provider_type)
+  WHERE is_public = TRUE AND provider_type = 'bls';

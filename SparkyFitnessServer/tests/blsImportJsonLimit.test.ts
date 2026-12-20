@@ -7,6 +7,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { blsImportJsonTooLarge } from '../middleware/blsImportRequestLimit.js';
 
 /**
@@ -27,27 +28,94 @@ const serverSource = fs.readFileSync(
 );
 
 /**
- * The real mounts, as executable lines of SparkyFitnessServer.ts (a line
- * starting with `//` or sitting in a comment does not match). The BLS limit
- * the test app uses is read from that line, so a mount that is removed or
- * commented out fails every test here instead of leaving a private copy of it
- * in place.
+ * The real mounts, found in the syntax tree of SparkyFitnessServer.ts: only
+ * top-level `app.use(...)` statements count, so a mount that is removed or
+ * disabled with a line comment, a block comment or by wrapping it in anything
+ * else is not found. The BLS limit the test app uses is read from that
+ * statement, so a missing mount fails every test here instead of leaving a
+ * private copy of it in place.
  */
-const SCOPED_MOUNT =
-  /^app\.use\('\/api\/foods\/bls\/bulk-import', express\.json\(\{ limit: '([^']+)' \}\)\);$/m;
-const ERROR_MOUNT =
-  /^app\.use\('\/api\/foods\/bls\/bulk-import', blsImportJsonTooLarge\);$/m;
-const GLOBAL_MOUNT =
-  /^app\.use\(express\.json\(\{ limit: isDemoMode\(\) \? '1mb' : '50mb' \}\)\);$/m;
+interface Mounts {
+  scopedLimit: string | null;
+  scopedAt: number;
+  handlerAt: number;
+  globalAt: number;
+}
+
+function findMounts(source: string): Mounts {
+  const file = ts.createSourceFile(
+    'SparkyFitnessServer.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true
+  );
+  const mounts: Mounts = {
+    scopedLimit: null,
+    scopedAt: -1,
+    handlerAt: -1,
+    globalAt: -1,
+  };
+  const isCall = (node: ts.Node | undefined, name: string) =>
+    !!node &&
+    ts.isCallExpression(node) &&
+    node.expression.getText(file) === name;
+  for (const statement of file.statements) {
+    if (!ts.isExpressionStatement(statement)) continue;
+    if (!isCall(statement.expression, 'app.use')) continue;
+    const args = (statement.expression as ts.CallExpression).arguments;
+    const at = statement.getStart(file);
+    const [first, second] = args;
+    if (first && ts.isStringLiteral(first) && first.text === BLS_PATH) {
+      if (
+        second &&
+        ts.isIdentifier(second) &&
+        second.text === 'blsImportJsonTooLarge'
+      ) {
+        mounts.handlerAt = at;
+      } else if (isCall(second, 'express.json')) {
+        const options = (second as ts.CallExpression).arguments[0];
+        const limit =
+          options && ts.isObjectLiteralExpression(options)
+            ? options.properties.find(
+                (property): property is ts.PropertyAssignment =>
+                  ts.isPropertyAssignment(property) &&
+                  property.name.getText(file) === 'limit'
+              )
+            : undefined;
+        if (limit && ts.isStringLiteral(limit.initializer)) {
+          mounts.scopedLimit = limit.initializer.text;
+          mounts.scopedAt = at;
+        }
+      }
+    } else if (args.length === 1 && isCall(first, 'express.json')) {
+      // The global parser: `app.use(express.json({ limit: ... '50mb' }))`.
+      if (first.getText(file).includes("'50mb'")) mounts.globalAt = at;
+    }
+  }
+  return mounts;
+}
+
+/** Why a server source does not have the mounts in the right order, or null. */
+function mountProblem(source: string): string | null {
+  const { scopedLimit, scopedAt, handlerAt, globalAt } = findMounts(source);
+  if (scopedAt < 0 || scopedLimit === null)
+    return 'the scoped parser is missing';
+  if (handlerAt < 0) return 'the oversized-body handler is missing';
+  if (globalAt < 0) return 'the global parser is missing';
+  if (!(scopedAt < handlerAt && handlerAt < globalAt)) {
+    return 'the mounts are not parser, handler, global parser in that order';
+  }
+  return null;
+}
 
 function buildApp() {
-  const scopedLimit = SCOPED_MOUNT.exec(serverSource)?.[1];
-  if (!scopedLimit) throw new Error('The scoped BLS JSON mount is not in use');
+  const problem = mountProblem(serverSource);
+  if (problem) throw new Error(`SparkyFitnessServer.ts: ${problem}`);
   const app = express();
-  app.use(BLS_PATH, express.json({ limit: scopedLimit }));
-  if (!ERROR_MOUNT.test(serverSource)) {
-    throw new Error('The BLS oversized-body handler is not in use');
-  }
+  app.use(
+    BLS_PATH,
+    express.json({ limit: findMounts(serverSource).scopedLimit! })
+  );
   app.use(BLS_PATH, blsImportJsonTooLarge);
   app.use(express.json({ limit: '50mb' }));
   // The real route reads the upload with multer; the stub does too, so the
@@ -143,15 +211,55 @@ describe('BLS import route JSON limit', () => {
   });
 
   it('is mounted, as executable code, before the global parser in SparkyFitnessServer.ts', () => {
-    const scoped = SCOPED_MOUNT.exec(serverSource);
-    const handler = ERROR_MOUNT.exec(serverSource);
-    const global = GLOBAL_MOUNT.exec(serverSource);
-    expect(scoped).not.toBeNull();
-    expect(handler).not.toBeNull();
-    expect(global).not.toBeNull();
-    expect(scoped![1]).toBe('64kb');
-    // parser, then its error handler, then the global parser
-    expect(scoped!.index).toBeLessThan(handler!.index);
-    expect(handler!.index).toBeLessThan(global!.index);
+    expect(mountProblem(serverSource)).toBeNull();
+    expect(findMounts(serverSource).scopedLimit).toBe('64kb');
+  });
+
+  describe('a disabled or misplaced mount is not accepted', () => {
+    const HANDLER =
+      "app.use('/api/foods/bls/bulk-import', blsImportJsonTooLarge);";
+    const SCOPED =
+      "app.use('/api/foods/bls/bulk-import', express.json({ limit: '64kb' }));";
+
+    it.each([
+      ['a line comment', (line: string) => `// ${line}`],
+      ['a block comment at column zero', (line: string) => `/*\n${line}\n*/`],
+      ['a block comment on one line', (line: string) => `/* ${line} */`],
+      ['a JSDoc comment', (line: string) => `/**\n * ${line}\n */`],
+    ])('rejects the handler mount inside %s', (_name, disable) => {
+      expect(serverSource).toContain(HANDLER);
+      const mutated = serverSource.replace(HANDLER, disable(HANDLER));
+      expect(mountProblem(mutated)).toBe(
+        'the oversized-body handler is missing'
+      );
+    });
+
+    it('rejects the scoped parser inside a block comment', () => {
+      expect(serverSource).toContain(SCOPED);
+      const mutated = serverSource.replace(SCOPED, `/*\n${SCOPED}\n*/`);
+      expect(mountProblem(mutated)).toBe('the scoped parser is missing');
+    });
+
+    it('rejects a mount that is not a top-level statement', () => {
+      const mutated = serverSource.replace(
+        HANDLER,
+        `if (false) { ${HANDLER} }`
+      );
+      expect(mountProblem(mutated)).toBe(
+        'the oversized-body handler is missing'
+      );
+    });
+
+    it('rejects the handler mounted after the global parser', () => {
+      const moved = serverSource
+        .replace(HANDLER, '')
+        .replace(
+          "app.use(express.json({ limit: isDemoMode() ? '1mb' : '50mb' }));",
+          (global) => `${global}\n${HANDLER}`
+        );
+      expect(mountProblem(moved)).toBe(
+        'the mounts are not parser, handler, global parser in that order'
+      );
+    });
   });
 });
