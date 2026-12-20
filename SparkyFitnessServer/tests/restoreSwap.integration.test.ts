@@ -1016,18 +1016,19 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
         );
         // The held work goes on once the load has committed; the pool reset
         // after it waits for the connection to come back.
-        // As the owner, a look can be ended by the load itself.
+        // As the owner, a look can be ended by the load itself. Looking for
+        // the restore meanwhile leaves the cache holding the running restore
+        // and the identity from before the commit, as an instance's requests
+        // would.
         while (
           !(await liveRows().catch((): string[] => [])).includes('restored')
         ) {
+          await restoreLock.restoreInProgress();
           await new Promise((r) => setTimeout(r, 100));
         }
-        restoreLock.resetRestoreCheckForTests();
         resume();
 
-        await expect(straddling).rejects.toThrow(
-          /restored while this work ran/
-        );
+        await expect(straddling).rejects.toThrow(/restored/);
         expect(await restoring).toEqual({ success: true });
       } finally {
         resume();

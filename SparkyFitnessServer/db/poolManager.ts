@@ -68,16 +68,21 @@ const RESTORED_WHILE_RUNNING =
  * A restore in place cannot end the sessions of a role the owner may not
  * signal (the app role on a reduced-privilege install), so a connection a
  * write request or job holds across it stays open. Its next query is refused
- * once the restored database is in, as a new connection would be. Callback
- * and streaming queries (cursors, COPY) pass unchecked, and so does ROLLBACK,
- * so stopped work can still end its transaction.
+ * while a restore runs and once the restored database is in, as a new
+ * connection would be. Callback and streaming queries (cursors, COPY) pass
+ * unchecked, and so do ROLLBACK and COMMIT, so stopped work can still end its
+ * transaction: one that touched a table blocks the load until it ends, so a
+ * transaction spanning a restore has written nothing.
  */
 function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
   pool.on('connect', (client) => {
     const query = client.query.bind(client) as (...args: unknown[]) => unknown;
     client.query = ((...args: unknown[]) => {
-      if (!isWriteRequest() || !isCheckableQuery(args)) return query(...args);
-      return assertNotRestoredSince(query).then(() => query(...args));
+      if (!(isWriteRequest() || isInsideWorkScope()) || !isCheckableQuery(args))
+        return query(...args);
+      return refuseWorkDuringRestore({
+        query: query as pg.ClientBase['query'],
+      }).then(() => query(...args));
     }) as typeof client.query;
   });
 }
@@ -88,18 +93,9 @@ function isCheckableQuery(args: unknown[]): boolean {
   const config = first as { submit?: unknown; text?: unknown } | undefined;
   if (typeof config?.submit === 'function') return false;
   const text = typeof first === 'string' ? first : config?.text;
-  return typeof text === 'string' && !/^\s*ROLLBACK\b/i.test(text);
+  return typeof text === 'string' && !/^\s*(ROLLBACK|COMMIT|END)\b/i.test(text);
 }
 
-async function assertNotRestoredSince(
-  query: (...args: unknown[]) => unknown
-): Promise<void> {
-  // Refreshes the cached database identity, at most once per fence interval,
-  // through the held connection. A look that fails (an aborted transaction)
-  // leaves the query to fail on its own.
-  await restoreInProgress({ query: query as pg.ClientBase['query'] });
-  if (restoredSinceAdmitted()) throw new Error(RESTORED_WHILE_RUNNING);
-}
 function createOwnerPoolInstance() {
   const newPool = new Pool({
     user: process.env.SPARKY_FITNESS_DB_USER,
