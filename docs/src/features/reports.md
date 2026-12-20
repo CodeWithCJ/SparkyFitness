@@ -16,6 +16,14 @@ The page draws that report for the dates you chose. Every chart has a tooltip, a
 
 If it does not work, a chart stays empty. Then check that the range covers a day with data, and that the feature is still on in **Settings → Features**. A pill for a feature that is off leaves the row.
 
+## Which days count in nutrition averages?
+
+The charts keep all days visible. Averages use earlier calendar days with food logs. Today's entries start counting after local midnight. If no day qualifies, the average is blank. On mobile, lighter calorie bars show the days left out.
+
+In **Reports → Nutrition → Review days and tracking filter** on mobile, or **Reports → Nutrients** on the web, choose Off (the default), 25%, 50% or 75%. This skips days logged below that share of their own calorie budget. It estimates how much you tracked. A day without a goal skips the percentage check. The threshold is saved on the phone or in the browser.
+
+On mobile, open a past day in the review list to mark it **Complete** or **Incomplete**, or choose **Automatic** to clear the override. On the web use the Food status in the diary. These decisions are saved on your server and take priority over the percentage. They cannot add an empty or unfinished day. Earlier servers without daily status use positive recorded calories to identify logged days.
+
 ## Mobile app
 The Android and iOS apps display health trends for your steps, weight, sleep, and hydration. These trends appear at the bottom of the Dashboard screen for 7-, 30-, and 90-day periods.
 

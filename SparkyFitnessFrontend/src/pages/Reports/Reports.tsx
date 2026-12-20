@@ -1,3 +1,4 @@
+import { useNutritionAverages } from '@/hooks/Reports/useNutritionAverages';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BarChart3 } from 'lucide-react';
@@ -9,6 +10,7 @@ import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { FeatureRoute } from '@/components/FeatureRoute';
 import {
+  NUTRITION_MINIMUM_PERCENTAGES,
   withoutHiddenCategories,
   type CustomReportPlacement,
 } from '@workspace/shared';
@@ -263,7 +265,18 @@ const Reports = () => {
     (p) => p.view_group === 'report_chart' && p.platform === platform
   );
 
+  const averages = useNutritionAverages({
+    startDate,
+    endDate,
+    owner: activeUserId,
+    active: activeTab === 'charts',
+    today: formatDateInUserTimezone(new Date(), 'yyyy-MM-dd'),
+    points: nutritionData,
+    goals: goalData,
+    balances: calorieBalanceByDate,
+  });
   const nutritionReportWidgets = useNutritionChartWidgets({
+    includedDates: averages.included,
     startDate,
     endDate,
     userId: activeUserId,
@@ -400,6 +413,55 @@ const Reports = () => {
       case 'charts':
         return (
           <ChartErrorBoundary>
+            <div className="mb-4 space-y-2 text-sm">
+              <label className="flex flex-wrap items-center gap-2">
+                {t(
+                  'reports.trackingFilter',
+                  'Exclude days logged below this share of their calorie goal'
+                )}
+                <select
+                  className="rounded border bg-background px-2 py-1"
+                  value={averages.minimum}
+                  onChange={(event) =>
+                    averages.setMinimum(Number(event.target.value))
+                  }
+                >
+                  {NUTRITION_MINIMUM_PERCENTAGES.map((value) => (
+                    <option key={value} value={value}>
+                      {value
+                        ? `${value}%`
+                        : t('reports.trackingFilterOff', 'Off')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <details>
+                <summary className="cursor-pointer">
+                  {t(
+                    'reports.averagedDays',
+                    '{{included}} of {{total}} days averaged',
+                    { included: averages.included.size, total: averages.total }
+                  )}
+                </summary>
+                <p>
+                  {t(
+                    'reports.excludedIntake',
+                    'Excluded days · Set Food to complete or partial in the diary to override the tracking estimate.'
+                  )}
+                </p>
+                <p className="max-h-32 overflow-auto text-muted-foreground">
+                  {averages.excluded.join(', ') || '—'}
+                </p>
+              </details>
+              {averages.unavailable && (
+                <p>
+                  {t(
+                    'reports.statusUnavailable',
+                    'Daily status unavailable. Using recorded calories only.'
+                  )}
+                </p>
+              )}
+            </div>
             <WidgetGrid
               pageKey="reports-nutrients"
               widgets={combinedNutritionWidgets}

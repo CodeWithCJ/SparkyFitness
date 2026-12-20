@@ -50,6 +50,7 @@ type CaloriesBarChartProps = {
   range: HealthTrendDateRange;
   /** Mean intake on eligible past days, or null when none qualify. */
   averageCalories: number | null;
+  includedDays?: boolean[];
   /** The resolved calorie goal for each day in `data`, same order. A day omitted or
    * `<= 0` draws no segment for that day; the whole line is omitted when none resolve. */
   goals?: (number | null)[];
@@ -199,6 +200,7 @@ const CaloriesBarChart: React.FC<CaloriesBarChartProps> = ({
   isError,
   range,
   averageCalories: averageKcal,
+  includedDays,
   goals: goalsKcal,
 }) => {
   const { t } = useTranslation();
@@ -394,6 +396,16 @@ const CaloriesBarChart: React.FC<CaloriesBarChartProps> = ({
         <StatTile label={averageLabel} testID="calories-stat-average" />
       </View>
 
+      {includedDays && !isLoading && !isError && (
+        <Text className="text-xs text-text-secondary">
+          {t('nutritionReport.coverage', {
+            defaultValue:
+              '{{included}} of {{total}} days averaged · Faded bars excluded',
+            included: includedDays.filter(Boolean).length,
+            total: includedDays.length,
+          })}
+        </Text>
+      )}
       <View className="h-6 justify-center mt-3 mb-1">
         <Text className="text-text-secondary text-sm text-center">
           {tooltipText}
@@ -448,6 +460,9 @@ const CaloriesBarChart: React.FC<CaloriesBarChartProps> = ({
                       y={block.y}
                       width={column.width}
                       height={block.height}
+                      opacity={
+                        includedDays?.[column.dayIndex] === false ? 0.4 : 1
+                      }
                       color={macroColors[block.macro]}
                     />
                   ))

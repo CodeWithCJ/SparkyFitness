@@ -1,3 +1,4 @@
+import NutritionAverageSettings from '../components/reports/NutritionAverageSettings';
 import React, { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -97,7 +98,8 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
           report.points,
           report.previousPoints,
           report.dayGoalSets,
-          keys
+          keys,
+          true
         )
       : [];
   const nutrientRows = (items: NutrientAverage[]) =>
@@ -337,8 +339,8 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
               ]
             : []),
           {
-            label: t('nutritionReport.daysLogged', {
-              defaultValue: 'Days logged',
+            label: t('nutritionReport.daysIncluded', {
+              defaultValue: 'Days included',
             }),
             value: t('nutritionReport.daysOfWindow', {
               defaultValue: '{{logged}} of {{total}}',
@@ -358,12 +360,16 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
       {isSectionShown('nutrition.insights') ? (
         <ReportInsights lines={insightLines} testIDPrefix="nutrition" />
       ) : null}
+      {report?.rows && (
+        <NutritionAverageSettings rows={report.rows} canEdit={report.canEdit} />
+      )}
       {isSectionShown('nutrition.chart') ? (
         <CaloriesBarChart
           data={report?.series ?? []}
           isLoading={false}
           isError={false}
           range={reportWindow.chartRange}
+          includedDays={report?.rows?.map((row) => row.reason === 'included')}
           averageCalories={averageCalories}
           goals={report?.goals}
         />
@@ -400,8 +406,8 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
                   testID: 'nutrition-average-fat',
                 },
                 {
-                  label: t('nutritionReport.daysLogged', {
-                    defaultValue: 'Days logged',
+                  label: t('nutritionReport.daysIncluded', {
+                    defaultValue: 'Days included',
                   }),
                   value: t('nutritionReport.daysOfWindow', {
                     defaultValue: '{{logged}} of {{total}}',
@@ -586,7 +592,7 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
           iconTone="muted"
           inline
           title={t('nutritionReport.noCompletedDays', {
-            defaultValue: 'No completed days with food logs in this period',
+            defaultValue: 'No days qualify for an average in this period',
           })}
         />
       )}

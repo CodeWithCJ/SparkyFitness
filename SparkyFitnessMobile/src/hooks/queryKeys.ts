@@ -457,8 +457,13 @@ export const coachUnreadQueryKey = ['coaches', 'unread'] as const;
 export const coachNudgesQueryKey = (coachId: string) =>
   ['coaches', 'nudges', coachId] as const;
 
+export const nutritionTrendsRootQueryKey = ['nutritionTrends'] as const;
+export const nutritionCompletenessRoot = [
+  ...nutritionTrendsRootQueryKey,
+  'completeness',
+] as const;
 export const nutritionTrendsQueryKey = (startDate: string, endDate: string) =>
-  ['nutritionTrends', startDate, endDate] as const;
+  [...nutritionTrendsRootQueryKey, startDate, endDate] as const;
 
 /** Every cached food-entry range, whatever its days. */
 export const foodEntriesRangeRootQueryKey = ['foodEntriesRange'] as const;

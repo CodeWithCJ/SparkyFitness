@@ -8,6 +8,14 @@ import {
   setWebFeatureOn,
 } from '@/tests/mocks/webFeatures';
 
+jest.mock('@/hooks/Reports/useNutritionAverages', () => ({
+  useNutritionAverages: () => ({
+    included: new Set(),
+    excluded: [],
+    minimum: 0,
+    total: 0,
+  }),
+}));
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );

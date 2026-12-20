@@ -48,7 +48,9 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  const { data, isLoading, isError, today } = useNutritionTrends({ range });
+  const { data, isLoading, isError, today, includedDays } = useNutritionTrends({
+    range,
+  });
   const { startDate, endDate } = trendRangeBounds(range, today);
   const sources = useFoodEntriesRange({ startDate, endDate });
 
@@ -71,9 +73,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
       return { average: null, peak: 0, peakDay: '' };
     }
 
-    const eligible = chartData.filter(
-      (point, index) => point.day < today && data[index].calories > 0
-    );
+    const eligible = chartData.filter((_, index) => includedDays[index]);
     const sum = eligible.reduce((acc, point) => acc + point.value, 0);
     const average = eligible.length ? sum / eligible.length : null;
 
@@ -87,7 +87,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     });
 
     return { average, peak, peakDay };
-  }, [chartData, data, today]);
+  }, [chartData, includedDays]);
 
   const formattedPeakDay = useMemo(() => {
     if (!stats.peakDay) return '';

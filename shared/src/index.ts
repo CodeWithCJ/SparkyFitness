@@ -515,3 +515,4 @@ export * from './utils/carbBasis.ts';
 export * from './utils/foodServingUnit.ts';
 export * from './schemas/database/UserWebhooks.zod.ts';
 export * from './schemas/api/Webhooks.api.zod.ts';
+export * from './nutrients/nutritionAverages.ts';

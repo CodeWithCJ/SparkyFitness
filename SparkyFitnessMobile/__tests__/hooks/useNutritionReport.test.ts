@@ -1,3 +1,8 @@
+import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
+import { fetchNutritionCompleteness } from '../../src/services/api/nutritionCompletenessApi';
+jest.mock('../../src/services/api/nutritionCompletenessApi', () => ({
+  fetchNutritionCompleteness: jest.fn(),
+}));
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useNutritionReport } from '../../src/hooks/useNutritionReport';
 import { fetchNutritionTrends } from '../../src/services/api/reportsApi';
@@ -71,6 +76,10 @@ describe('useNutritionReport', () => {
   beforeEach(() => {
     mockToday = '2026-12-03';
     jest.clearAllMocks();
+    useAppPreferencesStore.getState().setNutritionMinimumPercent(0);
+    jest
+      .mocked(fetchNutritionCompleteness)
+      .mockResolvedValue({ ...window, days: [] });
     focusEffects.length = 0;
     mockFetchNutritionTrends.mockImplementation(async (startDate) =>
       startDate === window.startDate
@@ -103,6 +112,61 @@ describe('useNutritionReport', () => {
     mockToday = '2026-12-03';
     rerender(undefined);
     expect(result.current.report?.insights.averages?.calories).toBe(1950);
+  });
+
+  it('uses each period’s own goals and preserves the chart and goal alignment across a manual exclusion', async () => {
+    useAppPreferencesStore.getState().setNutritionMinimumPercent(50);
+    mockFetchNutritionTrends.mockImplementation(async (start) =>
+      start === window.startDate
+        ? [eaten('2026-12-01', 2600), eaten('2026-12-02', 300)]
+        : [eaten('2026-11-29', 400), eaten('2026-11-30', 1000)]
+    );
+    mockFetchDailySummaryRange.mockResolvedValue({ days: [] });
+    mockFetchGoalsRange.mockImplementation(async (start) =>
+      Object.fromEntries(
+        (start === window.startDate
+          ? ['2026-12-01', '2026-12-02']
+          : ['2026-11-29', '2026-11-30']
+        ).map((date, index) => [
+          date,
+          { calories: index ? 2000 : 1500 } as DailyGoals,
+        ])
+      )
+    );
+    jest.mocked(fetchNutritionCompleteness).mockResolvedValue({
+      ...window,
+      days: [
+        {
+          date: '2026-12-01',
+          categories: [
+            {
+              category: 'food',
+              derivedHasEntries: true,
+              explicitStatus: 'partial',
+            },
+          ],
+        },
+        {
+          date: '2026-12-02',
+          categories: [
+            {
+              category: 'food',
+              derivedHasEntries: true,
+              explicitStatus: 'complete',
+            },
+          ],
+        },
+      ],
+    });
+    const { result } = renderHook(() => useNutritionReport({ window }), {
+      wrapper: createQueryWrapper(createTestQueryClient()),
+    });
+    await waitFor(() =>
+      expect(result.current.report?.insights.previousAverageCalories).toBe(1000)
+    );
+    expect(result.current.report?.insights.averages?.calories).toBe(300);
+    expect(result.current.report?.insights.goal.averageDifference).toBe(-1700);
+    expect(result.current.report?.series).toHaveLength(2);
   });
 
   it('measures each day against its goal plus the calories exercise earned back', async () => {
