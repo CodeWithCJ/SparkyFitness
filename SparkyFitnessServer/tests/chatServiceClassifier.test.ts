@@ -96,6 +96,15 @@ describe('classifyByKeywords', () => {
     expect(classifyByKeywords('can you scan this label')).toContain('vision');
   });
 
+  it('routes a meal described in words to vision and food tools', () => {
+    expect(
+      classifyByKeywords(
+        'Estimate this meal for lunch: 2 eggs scrambled with butter, 1 slice of toast'
+      )
+    ).toEqual(expect.arrayContaining(['food', 'vision']));
+    expect(classifyByKeywords('describe my breakfast')).toContain('vision');
+  });
+
   it('returns an empty array when nothing matches', () => {
     expect(classifyByKeywords('hello there, how are you?')).toEqual([]);
   });

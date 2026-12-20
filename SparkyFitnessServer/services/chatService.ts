@@ -2363,7 +2363,8 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   },
   {
     category: 'vision',
-    keywords: /\b(photo|picture|image|label|scan|barcode)\b/i,
+    keywords:
+      /\b(photo|picture|image|label|scan|barcode)\b|\b(?:estimate|describe|analy[sz]e)\s+(?:this|my|a|an|the)?\s*(?:meal|food|dish|plate|lunch|breakfast|dinner|snack)\b/i,
   },
   {
     category: 'profile',
