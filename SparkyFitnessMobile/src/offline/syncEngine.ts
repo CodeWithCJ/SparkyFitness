@@ -322,7 +322,16 @@ async function drainOnce(trigger: DrainTrigger): Promise<DrainSummary> {
     }
     // Go round again only if something was confirmed that a waiting row
     // may have been waiting for.
-    toVisit = synced > syncedBefore ? waitingOnOthers : [];
+    // Read again: the row that was confirmed may have pointed the rows waiting
+    // on it at something new (a run's follow-ups at the entry the server made),
+    // and the listed copy would then fail its claim until the next run.
+    toVisit = [];
+    if (synced > syncedBefore) {
+      for (const waiting of waitingOnOthers) {
+        const fresh = await getOutboxRow(db, waiting.id);
+        if (fresh) toVisit.push(fresh);
+      }
+    }
   }
 
   if (summariesOutdated && refreshScope) {

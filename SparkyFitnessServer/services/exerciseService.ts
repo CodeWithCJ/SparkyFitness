@@ -3189,6 +3189,15 @@ async function createOrReplayExerciseEntry(
   };
   const stored = await findOwn();
   if (stored) return { entry: stored, replayed: true };
+  // An entry tied to a workout plan assignment is merged into the one already
+  // logged for that assignment and date, which would overwrite another entry
+  // and never store this id, so a repeat could not be recognised.
+  if (clientEntryId !== null && entryData.workout_plan_assignment_id) {
+    throw createServiceError(
+      400,
+      'An entry with its own id cannot be tied to a workout plan assignment.'
+    );
+  }
   try {
     const entry = await createExerciseEntry(
       authenticatedUserId,

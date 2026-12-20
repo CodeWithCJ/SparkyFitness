@@ -122,7 +122,7 @@ async function sendRecordedRun(row: OutboxRow): Promise<SendResult> {
       after?.appleZones &&
       JSON.stringify(after.appleZones) !== JSON.stringify(payload.appleZones)
     ) {
-      await attachExerciseEntryWatchTelemetry(payload.entryId, {
+      await attachExerciseEntryWatchTelemetry(saved.entryId, {
         appleZones: after.appleZones,
       });
     }

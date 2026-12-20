@@ -248,7 +248,13 @@ export async function discardQueuedRun(
         current.attempts > 0;
       await deleteUnconfirmedForEntity(tx, serverConfigId, entryId);
       if (maybeOnServer) {
-        await enqueueRunDelete(tx, serverConfigId, entryId, row.entryDate);
+        await enqueueRunDelete(
+          tx,
+          serverConfigId,
+          entryId,
+          row.entryDate,
+          saved.progress?.entryId ?? entryId
+        );
       }
       return maybeOnServer;
     });
@@ -268,7 +274,10 @@ async function enqueueRunDelete(
   db: OfflineDb,
   serverConfigId: string,
   entryId: string,
-  entryDate: string | null
+  entryDate: string | null,
+  // The entry's id on the server: the phone's own, unless an older server
+  // made its own and an attempt saved it.
+  serverEntryId: string = entryId
 ): Promise<void> {
   await enqueueOutbox(db, {
     id: newUuid(),
@@ -277,7 +286,7 @@ async function enqueueRunDelete(
     kind: RUN_DELETE,
     entityId: entryId,
     entryDate,
-    payload: { id: entryId },
+    payload: { id: serverEntryId },
     payloadVersion: RUN_PAYLOAD_VERSION,
   });
 }
