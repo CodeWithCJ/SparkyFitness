@@ -24,6 +24,7 @@ import type { WatchRunPayload } from '../../src/utils/watchRun';
 import { learnWatchIndoorScale } from '../../src/services/watchIndoorScale';
 import { learnFromWatchRun } from '../../src/services/stepDistance';
 import { rememberPendingWatchForm } from '../../src/services/pendingWatchForm';
+import { queueRunDelete } from '../../src/offline/runHandOver';
 
 jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
@@ -49,6 +50,9 @@ jest.mock('../../src/services/api/exerciseApi', () => ({
   setExerciseEntryEffort: jest.fn(() => Promise.resolve()),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+jest.mock('../../src/offline/runHandOver', () => ({
+  queueRunDelete: jest.fn(() => Promise.resolve(true)),
+}));
 jest.mock('../../src/hooks/invalidateExerciseCache', () => ({
   invalidateExerciseCache: jest.fn(),
 }));
@@ -757,9 +761,12 @@ describe('a run waiting on the phone', () => {
   test('can be deleted, and a copy the watch sends again is not filed', async () => {
     await enqueueWatchRun(run('z'));
     const [waiting] = await readWaitingWatchRuns();
+    // Removed on the server too, under the id the phone sends: a create may
+    // have reached it with no answer yet.
     expect(await discardWaitingWatchRun(waiting!.entryId!)).toEqual({
-      outcome: 'removed',
+      outcome: 'on_server',
       entryDate: '2026-10-10',
+      serverEntryId: waiting!.entryId,
     });
     expect(await readWaitingWatchRuns()).toEqual([]);
     expect(await enqueueWatchRun(run('z'))).toBe(false);
@@ -778,9 +785,34 @@ describe('a run waiting on the phone', () => {
     expect(await discardWaitingWatchRun(waiting!.entryId!)).toEqual({
       outcome: 'on_server',
       entryDate: '2026-10-10',
+      serverEntryId: 'entry-v',
     });
     expect(await readWaitingWatchRuns()).toEqual([]);
     expect(await enqueueWatchRun(run('v'))).toBe(false);
+  });
+
+  test('deleted while its create is out, it is removed on the server and nothing more is filed for it', async () => {
+    jest.mocked(queueRunDelete).mockClear();
+    await enqueueWatchRun({
+      ...run('d'),
+      program: { id: 'beginner5k', index: 4 },
+      planCompleted: true,
+    });
+    const [waiting] = await readWaitingWatchRuns();
+    const shownId = waiting!.entryId!;
+    mockedSave.mockImplementationOnce(async () => {
+      // The person deletes it from the Diary before the create answers.
+      await discardWaitingWatchRun(shownId);
+      return { entryId: 'entry-d', form: null };
+    });
+    expect(await processWatchRunQueue('km')).toEqual([]);
+    expect(queueRunDelete).toHaveBeenCalledWith(
+      shownId,
+      '2026-10-10',
+      'entry-d'
+    );
+    expect(completeProgramWorkout).not.toHaveBeenCalled();
+    expect(await readWaitingWatchRuns()).toEqual([]);
   });
 
   test('answers none for a run that is not waiting', async () => {

@@ -298,13 +298,21 @@ async function enqueueRunDelete(
  */
 export async function queueRunDelete(
   entryId: string,
-  entryDate: string | null
+  entryDate: string | null,
+  // The entry's id on the server, when it is not the one the Diary shows.
+  serverEntryId: string = entryId
 ): Promise<boolean> {
   try {
     const serverConfigId = await getActiveServerConfigId();
     if (!serverConfigId) return false;
     const db = await getOfflineDb();
-    await enqueueRunDelete(db, serverConfigId, entryId, entryDate);
+    await enqueueRunDelete(
+      db,
+      serverConfigId,
+      entryId,
+      entryDate,
+      serverEntryId
+    );
     notifyOutboxChanged();
     return true;
   } catch (error) {

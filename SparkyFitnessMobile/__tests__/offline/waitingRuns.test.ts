@@ -113,12 +113,33 @@ describe('removing a run that has not finished uploading', () => {
     expect(rows.some((r) => r.kind === RUN_SAVE)).toBe(false);
   });
 
-  it('drops a watch run from its own queue', async () => {
+  it("queues the phone run's removal under the id the server gave its entry", async () => {
+    await queueRecordedRun(input);
+    const [row] = await listUnconfirmedOutbox(db, 's1');
+    await updateOutboxRow(db, row!.id, {
+      payload: {
+        ...(row!.payload as QueuedRecordingPayload),
+        progress: { entryId: 'server-made-id' },
+      },
+    });
+    expect(await discardWaitingRun(ENTRY_ID)).toBe(true);
+    const rows = await listUnconfirmedOutbox(db, 's1');
+    expect(rows.map((r) => [r.kind, r.entityId, r.payload])).toEqual([
+      [RUN_DELETE, ENTRY_ID, { id: 'server-made-id' }],
+    ]);
+  });
+
+  it('drops a watch run from its own queue and removes it on the server too', async () => {
     await enqueueWatchRun(watchRun);
     const [waiting] = await readWaitingWatchRuns();
     expect(await discardWaitingRun(waiting!.entryId!)).toBe(true);
     expect(await readWaitingWatchRuns()).toEqual([]);
-    expect(await listUnconfirmedOutbox(db, 's1')).toEqual([]);
+    // A create may have reached the server with no answer yet; removing an
+    // entry that never came is a 404, which counts as done.
+    const rows = await listUnconfirmedOutbox(db, 's1');
+    expect(rows.map((r) => [r.kind, r.entityId, r.payload])).toEqual([
+      [RUN_DELETE, waiting!.entryId, { id: waiting!.entryId }],
+    ]);
   });
 
   it('answers false when nothing is waiting under that id', async () => {

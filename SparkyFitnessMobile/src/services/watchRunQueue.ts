@@ -37,6 +37,7 @@ import {
 import { saveFitnessTest } from './fitnessTestService';
 import { newUuid } from '../utils/ids';
 import { notifyOutboxChanged } from '../offline/events';
+import { queueRunDelete } from '../offline/runHandOver';
 
 /**
  * Walks and runs the watch sent that are not in the diary yet. A payload is
@@ -300,15 +301,18 @@ export async function readWaitingWatchRuns(): Promise<WaitingWatchRun[]> {
 /** What removing a waiting watch run came to. */
 export type WatchRunDiscard =
   | { outcome: 'removed'; entryDate: string }
-  /** An attempt had created its entry on the server; the caller removes that. */
-  | { outcome: 'on_server'; entryDate: string }
+  /**
+   * An attempt may have created its entry on the server; the caller removes
+   * it there, under `serverEntryId`.
+   */
+  | { outcome: 'on_server'; entryDate: string; serverEntryId: string }
   | { outcome: 'none' };
 
 /**
  * Drops a watch run that is still waiting, for the person who deletes it from
  * the Diary. It is marked handled, so a copy the watch sends again is not
- * filed. A run whose entry already reached the server is dropped from the
- * queue too (its remaining steps are abandoned) and reported as `on_server`.
+ * filed. A run that may have an entry on the server is dropped from the queue
+ * too (its remaining steps are abandoned) and reported as `on_server`.
  */
 export function discardWaitingWatchRun(
   entryId: string
@@ -325,10 +329,16 @@ export function discardWaitingWatchRun(
     );
     await markDone(run.payload.clientId);
     notifyOutboxChanged();
-    return {
-      outcome: run.entryId ? 'on_server' : 'removed',
-      entryDate: toLocalDateString(new Date(run.payload.startedAt)),
-    };
+    const entryDate = toLocalDateString(new Date(run.payload.startedAt));
+    // The entry id is stored only once a create answered. A create still out,
+    // or one whose answer was lost, may have made the entry under the id the
+    // phone sent, so that one is removed on the server too; removing an entry
+    // that never came is a 404, which counts as done. Only a run stored by an
+    // earlier build, with no id of its own, has nothing to remove there.
+    const serverEntryId = run.entryId ?? run.entryClientId;
+    return serverEntryId
+      ? { outcome: 'on_server', entryDate, serverEntryId }
+      : { outcome: 'removed', entryDate };
   });
 }
 
@@ -395,6 +405,15 @@ async function update(
     item.payload.clientId === clientId ? (change(item) ?? []) : [item]
   );
   await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(next));
+}
+
+/**
+ * False once the run has left the queue, as a run deleted from the Diary while
+ * a pass was filing it does. The pass then stops short of its later steps.
+ */
+async function stillQueued(clientId: string): Promise<boolean> {
+  const queue = await serial(readQueue);
+  return queue.some((run) => run.payload.clientId === clientId);
 }
 
 async function markDone(clientId: string): Promise<void> {
@@ -603,6 +622,14 @@ async function drainOnce(
         item.form ?? null,
         item.entryClientId
       );
+      const day = toLocalDateString(new Date(item.payload.startedAt));
+      // Deleted from the Diary while its create was out: the entry exists now,
+      // so its removal goes to the id the server gave it, and nothing more is
+      // filed for it. A removal the delete already queued is replaced.
+      if (!(await stillQueued(clientId))) {
+        await queueRunDelete(item.entryClientId ?? entryId, day, entryId);
+        continue;
+      }
       // The watch's steps may not have reached Apple Health yet, which leaves
       // the entry without cadence and stride; measure it again later. A jump
       // rope session has no stride, so there is nothing to wait for.
@@ -623,11 +650,15 @@ async function drainOnce(
       }
       await patchEffort(clientId, {
         entryId,
-        day: toLocalDateString(new Date(item.payload.startedAt)),
+        day,
         ownerId: item.payload.ownerId,
         expectsProgram: !!item.payload.program && item.payload.planCompleted,
       });
+      // A run deleted since then is being removed from the server: no program
+      // workout is ticked off and no fitness test is filed against it.
+      if (!(await stillQueued(clientId))) continue;
       await tickOffProgram(item.payload, entryId);
+      if (!(await stillQueued(clientId))) continue;
       const ownerConfig = (await getAllServerConfigs()).find(
         (config) => config.id === item.payload.ownerId
       );
