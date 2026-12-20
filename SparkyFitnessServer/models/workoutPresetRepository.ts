@@ -223,9 +223,11 @@ async function createWorkoutPreset(
             deload_percent,
             amrap_bonus_reps,
             amrap_bonus_multiplier,
-            machine_id
+            machine_id,
+            rep_range_min,
+            rep_step
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
           [
             newPreset.id,
             exercise.exercise_id,
@@ -243,6 +245,8 @@ async function createWorkoutPreset(
             exercise.amrap_bonus_reps ?? null,
             exercise.amrap_bonus_multiplier ?? null,
             exercise.machine_id ?? null,
+            exercise.rep_range_min ?? null,
+            exercise.rep_step ?? null,
           ]
         );
         const newExerciseId = exerciseResult.rows[0].id;
@@ -330,6 +334,8 @@ async function getWorkoutPresetByName(
                wpe.deload_percent,
                wpe.amrap_bonus_reps,
                wpe.amrap_bonus_multiplier,
+               wpe.rep_range_min,
+               wpe.rep_step,
                -- Machine columns go through gym_machines' RLS, so a reader who
                -- can't see the machine (someone else's public preset) gets nulls.
                (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
@@ -409,6 +415,8 @@ async function getWorkoutPresets(userId: any, page = 1, limit = 10) {
                 wpe.deload_percent,
                 wpe.amrap_bonus_reps,
                 wpe.amrap_bonus_multiplier,
+                wpe.rep_range_min,
+                wpe.rep_step,
                 -- Machine columns go through gym_machines' RLS, so a reader who
                 -- can't see the machine (someone else's public preset) gets nulls.
                 (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
@@ -481,6 +489,8 @@ async function getWorkoutPresetById(
                 wpe.deload_percent,
                 wpe.amrap_bonus_reps,
                 wpe.amrap_bonus_multiplier,
+                wpe.rep_range_min,
+                wpe.rep_step,
                 -- Machine columns go through gym_machines' RLS, so a reader who
                 -- can't see the machine (someone else's public preset) gets nulls.
                 (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
@@ -589,9 +599,11 @@ async function updateWorkoutPreset(
               deload_percent,
               amrap_bonus_reps,
               amrap_bonus_multiplier,
-              machine_id
+              machine_id,
+              rep_range_min,
+              rep_step
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`,
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
             [
               presetId,
               exercise.exercise_id,
@@ -609,6 +621,8 @@ async function updateWorkoutPreset(
               exercise.amrap_bonus_reps ?? null,
               exercise.amrap_bonus_multiplier ?? null,
               machineIds[index] ?? null,
+              exercise.rep_range_min ?? null,
+              exercise.rep_step ?? null,
             ]
           );
           const newExerciseId = exerciseResult.rows[0].id;
@@ -909,6 +923,8 @@ async function searchWorkoutPresets(
                wpe.deload_percent,
                wpe.amrap_bonus_reps,
                wpe.amrap_bonus_multiplier,
+               wpe.rep_range_min,
+               wpe.rep_step,
                -- Machine columns go through gym_machines' RLS, so a reader who
                -- can't see the machine (someone else's public preset) gets nulls.
                (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,

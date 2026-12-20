@@ -298,6 +298,27 @@ describe('judgeCustomCoach', () => {
     expect(await judgeCustomCoach(judge)).toBeNull();
   });
 
+  it('keeps steps, mood against usual and symptom days out of the prompt', async () => {
+    mocks.dispatchAiRequest.mockResolvedValue({
+      ok: true,
+      text: '',
+      json: null,
+    });
+    await judgeCustomCoach({
+      ...judge,
+      signals: {
+        water_pct_of_goal: 20,
+        steps_pct_of_goal: 30,
+        mood_pct_of_avg: 60,
+        symptom_days_last_7: 4,
+      },
+      toolCategories: ['food', 'exercise', 'checkin', 'goals', 'medications'],
+    });
+    const prompt = mocks.dispatchAiRequest.mock.calls[0][0].prompt as string;
+    expect(prompt).toContain('water_pct_of_goal: 20');
+    expect(prompt).not.toMatch(/steps_pct|mood_pct|symptom_days/);
+  });
+
   it('stays quiet with no AI provider, without calling anything', async () => {
     mocks.resolveTextAiProvider.mockResolvedValue(null);
     expect(await judgeCustomCoach(judge)).toBeNull();

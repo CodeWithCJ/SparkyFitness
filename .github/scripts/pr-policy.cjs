@@ -43,8 +43,8 @@ const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 // else. Add 'COLLABORATOR' here only if that should change.
 const EXEMPT_ASSOCIATIONS = ['OWNER'];
 
-// Author associations treated as maintainers: they may use /bot commands, and
-// the PR follow-up sweep skips their own PRs.
+// Author associations treated as maintainers for /bot commands. PR follow-up
+// and license exemptions use EXEMPT_ASSOCIATIONS (OWNER only).
 const MAINTAINER_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
 // Head-branch prefixes used by this repo's own automation. Only consulted for

@@ -58,6 +58,10 @@ jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
 
+jest.mock('../../src/services/coachNotificationService', () => ({
+  notifyNewCoachMessages: jest.fn().mockResolvedValue(0),
+}));
+
 jest.mock('../../src/hooks', () => ({
   queryClient: { invalidateQueries: jest.fn() },
   serverConnectionQueryKey: ['serverConnection'],

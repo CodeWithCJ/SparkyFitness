@@ -3,6 +3,7 @@ import { getClient } from '../db/poolManager.js';
 import {
   DEFAULT_SHOE_RETIREMENT_DISTANCE_KM,
   isValidTimeZone,
+  normalizeGarminGearId,
   type AssignShoeResponse,
   type CreateShoeBody,
   type ShoeResponse,
@@ -17,7 +18,7 @@ const SHOE_SELECT = `
     s.id, s.user_id, s.name, s.brand, s.model, s.nickname,
     to_char(s.purchase_date, 'YYYY-MM-DD') AS purchase_date,
     s.purchase_price, s.starting_distance_km, s.retirement_distance_km,
-    s.status, s.is_default, s.retired_at, s.created_at, s.updated_at,
+    s.status, s.is_default, s.garmin_gear_uuid, s.retired_at, s.created_at, s.updated_at,
     COALESCE(SUM(ee.distance), 0) AS logged_distance_km,
     COUNT(ee.id) AS run_count,
     to_char(MAX(ee.entry_date), 'YYYY-MM-DD') AS last_used_date
@@ -52,6 +53,9 @@ function mapRowToShoe(row: Record<string, unknown>): ShoeResponse {
     retirement_distance_km: retirementDistance,
     status: row.status as ShoeStatus,
     is_default: Boolean(row.is_default),
+    garmin_gear_uuid: row.garmin_gear_uuid
+      ? String(row.garmin_gear_uuid)
+      : null,
     retired_at: row.retired_at ? toIso(row.retired_at) : null,
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
@@ -84,6 +88,30 @@ async function clearDefaultWithClient(
     `UPDATE shoes SET is_default = FALSE, updated_at = NOW()
      WHERE user_id = $1 AND is_default AND ($2::uuid IS NULL OR id <> $2)`,
     [userId, exceptShoeId]
+  );
+}
+
+function gearIdOrNull(id: string | null | undefined): string | null {
+  return id ? normalizeGarminGearId(id) : null;
+}
+
+/**
+ * Links the Garmin runs already in the diary that used this pair's gear and
+ * have no shoe yet. A shoe someone set on a run is never replaced.
+ */
+async function linkGarminRunsWithClient(
+  client: PoolClient,
+  userId: string,
+  shoeId: string
+): Promise<void> {
+  await client.query(
+    `UPDATE exercise_entries ee SET shoe_id = s.id, updated_at = NOW()
+     FROM shoes s
+     WHERE s.id = $2 AND s.user_id = $1 AND s.garmin_gear_uuid IS NOT NULL
+       AND ee.user_id = $1 AND ee.shoe_id IS NULL
+       AND lower(ee.source) = 'garmin'
+       AND lower(replace(ee.gear_external_id, '-', '')) = s.garmin_gear_uuid`,
+    [userId, shoeId]
   );
 }
 
@@ -144,8 +172,9 @@ export async function createShoe(
     const inserted = await client.query(
       `INSERT INTO shoes (
         user_id, name, brand, model, nickname, purchase_date, purchase_price,
-        starting_distance_km, retirement_distance_km, is_default, created_by_user_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        starting_distance_km, retirement_distance_km, is_default, created_by_user_id,
+        garmin_gear_uuid
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
       RETURNING id`,
       [
         userId,
@@ -159,13 +188,12 @@ export async function createShoe(
         data.retirement_distance_km ?? DEFAULT_SHOE_RETIREMENT_DISTANCE_KM,
         data.is_default ?? false,
         authenticatedUserId ?? userId,
+        gearIdOrNull(data.garmin_gear_uuid),
       ]
     );
-    const shoe = await fetchShoeWithClient(
-      client,
-      userId,
-      String(inserted.rows[0].id)
-    );
+    const insertedId = String(inserted.rows[0].id);
+    await linkGarminRunsWithClient(client, userId, insertedId);
+    const shoe = await fetchShoeWithClient(client, userId, insertedId);
     await client.query('COMMIT');
     return shoe as ShoeResponse;
   } catch (error) {
@@ -213,7 +241,7 @@ export async function updateShoe(
         purchase_date = $7, purchase_price = $8,
         starting_distance_km = $9, retirement_distance_km = $10,
         status = $11, is_default = $12, retired_at = $13,
-        updated_by_user_id = $14, updated_at = NOW()
+        updated_by_user_id = $14, garmin_gear_uuid = $15, updated_at = NOW()
        WHERE id = $1 AND user_id = $2`,
       [
         shoeId,
@@ -230,8 +258,10 @@ export async function updateShoe(
         isDefault,
         retiredAt,
         authenticatedUserId ?? userId,
+        gearIdOrNull(pick(data.garmin_gear_uuid, current.garmin_gear_uuid)),
       ]
     );
+    await linkGarminRunsWithClient(client, userId, shoeId);
     const updated = await fetchShoeWithClient(client, userId, shoeId);
     await client.query('COMMIT');
     return updated;
@@ -326,6 +356,22 @@ export async function getDefaultShoeForRunWithClient(
        AND $2::date >= COALESCE(purchase_date, (created_at AT TIME ZONE $3)::date)
      LIMIT 1`,
     [userId, entryDate, timezone]
+  );
+  return result.rows[0]?.id ?? null;
+}
+
+/**
+ * The pair a Garmin gear id stands for, retired or not (a past run keeps its
+ * pair). Runs on the caller's client, inside its import transaction.
+ */
+export async function getShoeForGarminGearWithClient(
+  client: PoolClient,
+  userId: string,
+  gearId: string
+): Promise<string | null> {
+  const result = await client.query<{ id: string }>(
+    'SELECT id FROM shoes WHERE user_id = $1 AND garmin_gear_uuid = $2 LIMIT 1',
+    [userId, normalizeGarminGearId(gearId)]
   );
   return result.rows[0]?.id ?? null;
 }

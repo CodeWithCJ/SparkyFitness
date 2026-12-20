@@ -4107,6 +4107,70 @@ describe('workout presets', () => {
     });
   });
 
+  it('update_workout_preset does not carry a rep increment into double progression', async () => {
+    vi.mocked(workoutPresetService.getWorkoutPresetById).mockResolvedValueOnce({
+      id: PRESET_ID,
+      name: 'Bench',
+      exercises: [
+        {
+          exercise_id: EXERCISE_ID,
+          progression_mode: 'fixed',
+          rep_goal: 10,
+          increment_type: 'reps',
+          increment_value: 2,
+          sets: [],
+        },
+        {
+          exercise_id: EXERCISE_ID_2,
+          progression_mode: 'fixed',
+          rep_goal: 10,
+          increment_type: 'reps',
+          increment_value: 2,
+          sets: [],
+        },
+      ],
+    });
+    vi.mocked(workoutPresetService.updateWorkoutPreset).mockResolvedValue({
+      id: PRESET_ID,
+      name: 'Bench',
+    });
+
+    await tools.sparky_manage_exercise.execute!(
+      {
+        action: 'update_workout_preset',
+        preset_id: PRESET_ID,
+        confirmed: true,
+        exercises: [
+          // Only the mode changes: the kept 2 reps would become 2 kg.
+          {
+            exercise_id: EXERCISE_ID,
+            progression_mode: 'double_progression',
+          },
+          // A step sent with the new mode is meant as weight.
+          {
+            exercise_id: EXERCISE_ID_2,
+            progression_mode: 'double_progression',
+            increment_value: 5,
+          },
+        ],
+      },
+      opts
+    );
+
+    const [, , data] = vi.mocked(workoutPresetService.updateWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).toMatchObject({
+      progression_mode: 'double_progression',
+      increment_type: 'weight',
+      increment_value: null,
+    });
+    expect(data.exercises[1]).toMatchObject({
+      progression_mode: 'double_progression',
+      increment_type: 'weight',
+      increment_value: 5,
+    });
+  });
+
   it('get_workout_preset renders an active progression configuration', async () => {
     vi.mocked(workoutPresetService.getWorkoutPresetById).mockResolvedValueOnce({
       id: PRESET_ID,

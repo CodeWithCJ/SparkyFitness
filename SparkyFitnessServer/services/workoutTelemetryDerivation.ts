@@ -19,6 +19,10 @@ export interface TelemetryGpsPoint {
   hr?: number | null;
   cad?: number | null;
   power?: number | null;
+  /** Running dynamics: ground contact (ms), vertical oscillation (mm), stride (cm). */
+  gct?: number | null;
+  vo?: number | null;
+  stride?: number | null;
   dist?: number | null;
   hacc?: number | null;
   vacc?: number | null;

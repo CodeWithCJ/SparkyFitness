@@ -486,7 +486,7 @@ app.use(async (req, res, next) => {
     // API keys of any scope must not reach Better Auth's account-level
     // mutations, passkey registration, or admin routes. These routes never
     // pass through `authenticate`, so check here.
-    if (await isApiKeyAuthRouteBlocked(req)) {
+    if (isApiKeyAuthRouteBlocked(req)) {
       log(
         'warn',
         `[AUTH HANDLER] API key refused for ${req.method} ${req.path}`

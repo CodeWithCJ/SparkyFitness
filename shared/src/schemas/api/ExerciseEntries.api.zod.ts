@@ -176,7 +176,7 @@ export const exerciseEntrySetResponseSchema = z.object({
   distance: z.number().nullable().optional(),
   // Progression & Equipment Fields
   progression_mode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .nullable()
     .optional(),
   rep_goal: z.number().int().nullable().optional(),
@@ -253,7 +253,7 @@ export const presetSessionExerciseRequestSchema = z
     superset_group: z.number().int().nullable().optional(),
     // Progression & Equipment Fields
     progression_mode: z
-      .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+      .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
       .nullable()
       .optional(),
     rep_goal: z.number().int().positive().nullable().optional(),

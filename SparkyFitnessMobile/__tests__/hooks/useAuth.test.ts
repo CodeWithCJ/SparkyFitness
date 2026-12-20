@@ -20,6 +20,7 @@ import {
 import { cancelMedicationRemindersForAccountChange } from '../../src/services/medicationReminderService';
 import { cancelImmunizationRemindersForAccountChange } from '../../src/services/immunizationReminderService';
 import { cancelSymptomNudgesForAccountChange } from '../../src/services/symptomReminderService';
+import { cancelCoachNotificationsForAccountChange } from '../../src/services/coachNotificationService';
 import { beginAccountChange } from '../../src/offline/accountGeneration';
 import { subscribeAccountChanged } from '../../src/offline/events';
 import { useGuidedCheckInStore } from '../../src/stores/guidedCheckInStore';
@@ -96,6 +97,11 @@ jest.mock('../../src/services/immunizationReminderService', () => ({
 }));
 jest.mock('../../src/services/symptomReminderService', () => ({
   cancelSymptomNudgesForAccountChange: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('../../src/services/coachNotificationService', () => ({
+  cancelCoachNotificationsForAccountChange: jest
+    .fn()
+    .mockResolvedValue(undefined),
 }));
 jest.mock('../../src/services/challengeWeekNotificationService', () => ({
   cancelChallengeWeekNotifications: jest.fn().mockResolvedValue(true),
@@ -328,10 +334,22 @@ describe('useAuth', () => {
       1
     );
     expect(cancelSymptomNudgesForAccountChange).toHaveBeenCalledTimes(1);
+    expect(cancelCoachNotificationsForAccountChange).toHaveBeenCalledTimes(1);
+    const coachReadyGate = (
+      cancelCoachNotificationsForAccountChange as jest.Mock
+    ).mock.calls[0][0] as Promise<void>;
+    expect(coachReadyGate).toBeInstanceOf(Promise);
+    let gateSettled = false;
+    void coachReadyGate.then(() => {
+      gateSettled = true;
+    });
+    await act(async () => {});
+    expect(gateSettled).toBe(false);
     await act(async () => {
       finishAccountChange();
       await done;
     });
+    expect(gateSettled).toBe(true);
   });
 
   test('identity changed callback tells the app the account changed only once the cookies are cleared', async () => {

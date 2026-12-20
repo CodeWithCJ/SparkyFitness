@@ -463,7 +463,15 @@
       "amrapBonusReps": "AMRAP bonus at reps",
       "amrapBonusMultiplier": "Increment multiple",
       "optionOff": "Off",
-      "failureHint": "A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty)."
+      "failureHint": "A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty).",
+      "doubleSummary": "Double · {{min}}–{{max}} reps · +{{value}} {{unit}}",
+      "modeDouble": "Double",
+      "repRange": "Rep Range / Set",
+      "repRangeMin": "Bottom of the range",
+      "repRangeMax": "Top of the range",
+      "repStep": "Rep step / session",
+      "repStepHint": "Reps go up at most to the top of the range. RPE and RIR are saved for your reports but do not change these suggestions.",
+      "failureHintDouble": "Missed: a set below the bottom, or no more reps than last time at this weight. After more misses in a row than allowed, the next session drops by the deload % (5% if empty) and the reps keep climbing. An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty)."
     },
     "liveActivity": {
       "rest": "Rest",
@@ -2215,6 +2223,7 @@
       "labelNoMatchMessage": "No supplement facts could be read from that photo. Crop closely to the Supplement Facts panel, or enter the label by hand.",
       "labelFailed": "Could not read the label. Check that an AI provider is set up and try again.",
       "labelReadOnDevice": "Label read on this iPhone",
+      "labelReadOnThisDevice": "Label read on this device",
       "labelReadByServer": "Label read by the server AI",
       "noMatchTitle": "No match found",
       "noMatchMessage": "No supplement was found for that barcode. You can enter the label by hand.",
@@ -3550,6 +3559,7 @@
   },
   "foodScan": {
     "labelReadOnDevice": "Label read on this iPhone",
+    "labelReadOnThisDevice": "Label read on this device",
     "labelReadByServer": "Label read by the server AI",
     "segment": {
       "barcode": "Barcode",
@@ -3566,7 +3576,8 @@
       "lookupBarcode": "Couldn't look up this barcode. Please try again.",
       "offlineBarcode": "No connection. This barcode isn't in the foods saved on your phone.",
       "timeout": "Request timed out. Check your server connection.",
-      "retryOnDevice": "This iPhone could not read the label."
+      "retryOnDevice": "This iPhone could not read the label.",
+      "retryOnThisDevice": "This device could not read the label."
     },
     "permission": {
       "camera": "We need your permission to show the camera",
@@ -3640,7 +3651,8 @@
       "takeMealPhoto": "Take meal photo"
     },
     "retryWithServer": "Read again with the server AI",
-    "retryOnDevice": "Read again on this iPhone"
+    "retryOnDevice": "Read again on this iPhone",
+    "retryOnThisDevice": "Read again on this device"
   },
   "cycleToday": {
     "menstrualFlow": "Menstrual Flow",
@@ -6812,6 +6824,14 @@
     "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
+    "changePreference": "Change preference",
+    "askAgain": "Ask again when copying from yesterday",
+    "future": "Changes apply to future copies only.",
+    "nowHint": "All copied foods will use the current time of day.",
+    "originalHint": "Each food will keep its original time.",
+    "remember": "Don’t ask again on this device",
+    "resetHint": "Tap “Change preference” after copying to ask again.",
+    "useCurrentTime": "Set eaten time to the current time of day",
     "title": "Copy from yesterday",
     "subtitle": "Bring yesterday’s meals into this day",
     "emptySource": "There is nothing to copy from yesterday.",
@@ -6820,6 +6840,7 @@
     "copying": "Copying...",
     "success": "Copied from yesterday",
     "failed": "Failed to copy from yesterday",
+    "preferenceError": "Could not load your saved copy preference.",
     "loadError": "Could not load yesterday’s meals."
   },
   "foodDelete": {
@@ -8898,6 +8919,40 @@
       "fromTypical_other": "Estimated from your last {{formattedCount}} runs, so less precise. A hard run of 3 km or more sharpens it.",
       "fromTest": "Set by your latest fitness test. Threshold pace is about {{pace}} {{unit}}."
     },
+    "runPower": {
+      "title": "Running Power",
+      "watts": "{{value}} W",
+      "percent": "{{value}}%",
+      "average": "Average",
+      "max": "Max",
+      "normalized": "Normalized",
+      "variability": "Variability index",
+      "decoupling": "Power to heart rate drift",
+      "zones": "Power zones",
+      "zoneFrom": "from {{value}} W",
+      "zonesBasis": "Zones from a critical power of {{value}} W, estimated as 95% of this run’s best 20 minutes. An easy run under-estimates it, so read zones from a hard effort.",
+      "zonesBasisSet": "Zones from your critical power of {{value}} W.",
+      "saveFailed": "Could not save critical power.",
+      "criticalPower": "Critical power",
+      "criticalPowerPlaceholder": "Watts, {{min}} to {{max}}",
+      "useEstimate": "Use the estimate",
+      "changeCriticalPower": "Change my critical power",
+      "setCriticalPower": "Set my critical power"
+    },
+    "runDynamics": {
+      "title": "Running Dynamics",
+      "ms": "{{value}} ms",
+      "mm": "{{value}} mm",
+      "cm": "{{value}} cm",
+      "signedPercent": "{{value}}%",
+      "groundContact": "Ground contact time",
+      "verticalOscillation": "Vertical oscillation",
+      "strideLength": "Stride length",
+      "verticalRatio": "Vertical ratio",
+      "groundContactDrift": "Ground contact change, start to finish",
+      "groundContactChart": "Ground contact time (ms)",
+      "note": "A lower vertical ratio means less of each step goes up instead of forward. Ground contact time that climbs through a long run is a sign of tiring."
+    },
     "volume": {
       "title": "Weekly Muscle Volume",
       "subtitle": "Hard sets per muscle against {{min}} to {{max}} a week. A set counts 1 for its main muscles and 0.5 for helper muscles; warm-ups and sets logged as easy are left out.",
@@ -8996,11 +9051,26 @@
     },
     "onDevice": {
       "title": "On-device (Apple Intelligence)",
+      "androidTitle": "On-device (Gemini Nano)",
       "description": "These run on this phone. Anything the on-device model cannot handle falls back to the server provider.",
+      "checking": "Checking on-device AI availability…",
       "unavailable": "Not available on this device. It needs iOS 27 or later with Apple Intelligence turned on and ready.",
+      "androidUnavailable": "Not available on this device. It needs a supported Android device with Android AICore and Gemini Nano.",
       "labelScan": {
         "title": "Scan Labels On Device",
-        "description": "Read nutrition labels with Apple Intelligence on this device. If it cannot read a label, the server AI provider is used instead."
+        "description": "Read nutrition labels with Apple Intelligence on this device. If it cannot read a label, the server AI provider is used instead.",
+        "androidDescription": "Read nutrition labels with Gemini Nano on this device. If it cannot read a label, the server AI provider is used instead."
+      },
+      "downloadable": {
+        "title": "Model download required",
+        "description": "Download Gemini Nano to read nutrition and supplement labels on this device. Until it is ready, label scans use the server AI provider.",
+        "action": "Download model"
+      },
+      "downloading": {
+        "title": "Downloading Gemini Nano…",
+        "progress": "{{percent}}% ({{downloadedMb}} / {{totalMb}} MB)",
+        "indeterminate": "Downloading the on-device model. Label scans will use the server AI provider until this finishes.",
+        "action": "Downloading…"
       }
     }
   },
@@ -13176,6 +13246,7 @@
       "fiber_pct_of_goal": "Fibre (% of goal)",
       "calories_pct_of_goal": "Calories (% of goal)",
       "water_pct_of_goal": "Water (% of goal)",
+      "steps_pct_of_goal": "Steps (% of goal)",
       "hours_since_strength": "Hours since a strength workout",
       "hours_since_hard_cardio": "Hours since hard cardio",
       "sleep_minutes_vs_avg": "Sleep against your usual",
@@ -13188,6 +13259,8 @@
       "calorie_goal_hit_streak_days": "Days in a row you were on your calorie goal",
       "stalled_lifts": "Lifts that stopped progressing",
       "mood_checkin_today": "Mood check-in today (1 = yes)",
+      "mood_pct_of_avg": "Mood today (% of your usual)",
+      "symptom_days_last_7": "Symptom days (last 7 days)",
       "focus_habit_done_today": "Focus habit done today (1 = yes)",
       "focus_habit_streak_days": "Focus habit streak",
       "cycle_phase": "Cycle phase",
@@ -14000,5 +14073,16 @@
       "xhigh": "Extra high",
       "max": "Maximum"
     }
+  },
+  "weightPlateau": {
+    "title": "Your weight trend has levelled off",
+    "dismiss": "Dismiss",
+    "summary_one": "Your smoothed weight trend has stayed in a narrow range for {{count}} day ({{weighIns}} weigh-ins).",
+    "summary_other": "Your smoothed weight trend has stayed in a narrow range for {{count}} days ({{weighIns}} weigh-ins).",
+    "intro": "This is common and happens to most people at some point. A few things worth a look:",
+    "suggestionLogging": "Logging: check that most meals, snacks and drinks are logged, weekends included.",
+    "suggestionAdaptive": "Adaptive TDEE: if your calorie target is adaptive, it may still be adjusting to your recent data.",
+    "suggestionNoise": "Water and scale noise: salt, carbohydrates, training, sleep and hormones can hide a change for a week or two.",
+    "suggestionMaintenance": "Time at maintenance: a planned stretch at maintenance calories is a reasonable choice too."
   }
 }

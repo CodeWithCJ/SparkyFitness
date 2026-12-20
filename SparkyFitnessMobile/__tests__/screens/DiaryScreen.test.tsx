@@ -238,6 +238,23 @@ jest.mock('../../src/components/StatusView', () => {
   };
 });
 
+const mockCopyHook = jest.fn((_changePreference?: () => void) => ({
+  copyFromYesterday: jest.fn(),
+  isPending: false,
+}));
+jest.mock('../../src/hooks/useCopyFromYesterday', () => ({
+  useCopyFromYesterday: (changePreference?: () => void) =>
+    mockCopyHook(changePreference),
+}));
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: () => ({
+    visible: true,
+    enabled: true,
+    skipPrompt: false,
+    change: jest.fn(),
+  }),
+}));
+
 jest.mock('../../src/components/FoodSummary', () => {
   const { Pressable, View } = require('react-native');
   return {
@@ -855,6 +872,46 @@ describe('DiaryScreen custom queries', () => {
       ]?.[1];
     expect(options?.leadingAction).toBeUndefined();
   });
+});
+
+it('keeps the original toast action after filling an empty day and changing dates', () => {
+  configureFamilyUsers([]);
+  configureConnection(true);
+  configureOnlineData();
+  mockUseSleepDay.mockReturnValue({
+    wakeUp: null,
+    naps: [],
+    bedTime: null,
+    isLoading: false,
+    isError: false,
+    isForbidden: false,
+    refetch: refetchSleep,
+  });
+  const types = {
+    mealTypes: [{ id: 'breakfast', name: 'Breakfast', is_visible: true }],
+  };
+  (useMealTypes as jest.Mock).mockReturnValueOnce(types);
+  const view = renderScreen();
+  expect(view.queryByTestId('exercise-summary')).toBeNull();
+  // The toast keeps the action from before the copy invalidated the summary.
+  const changePreference = mockCopyHook.mock.lastCall?.[0];
+  expect(changePreference).toBeDefined();
+  mockUseDailySummary.mockReturnValue({
+    summary: { ...baseSummary, foodEntries: [buildFoodEntry('copied')] },
+    isLoading: false,
+    isError: false,
+    refetch: refetchSummary,
+  } as ReturnType<typeof useDailySummary>);
+  (useMealTypes as jest.Mock).mockReturnValueOnce(types);
+  view.rerender(
+    <SafeAreaProvider initialMetrics={{ frame, insets }}>
+      <DiaryScreen navigation={mockNavigation} route={diaryRoute} />
+    </SafeAreaProvider>
+  );
+  expect(view.getByTestId('exercise-summary')).toBeTruthy();
+  act(() => useDiaryDateStore.getState().goToNextDay());
+  act(() => changePreference?.());
+  expect(view.getByText('copyFromYesterday.changePreference')).toBeTruthy();
 });
 
 describe('DiaryScreen sleep cards', () => {

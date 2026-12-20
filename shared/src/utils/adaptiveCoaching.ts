@@ -174,6 +174,26 @@ export function decideAdaptiveAdjustment(
 }
 
 /**
+ * Double progression already measures effort through the reps the lifter
+ * reaches in the range, so the logged-effort rules (RPE/RIR without feedback)
+ * leave its suggestions alone: an easy start of the range is planned, and
+ * sets taken to failure at the top still earn the increase. RPE and RIR stay
+ * saved for the reports; feedback and pain still apply.
+ */
+export function adaptiveAdjustmentForMode(
+  adjustment: AdaptiveAdjustment,
+  progressionMode: string | null | undefined
+): AdaptiveAdjustment {
+  if (
+    progressionMode === 'double_progression' &&
+    (adjustment.reason === 'low_effort' || adjustment.reason === 'high_effort')
+  ) {
+    return NO_ADAPTIVE_ADJUSTMENT;
+  }
+  return adjustment;
+}
+
+/**
  * Whether to suggest swapping this exercise for variety: an accessory
  * (not a compound lift) done in nearly every recent session, with no pain.
  * Compound lifts are left alone on purpose — they are what progression is

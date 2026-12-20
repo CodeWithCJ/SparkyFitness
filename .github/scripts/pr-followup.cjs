@@ -15,10 +15,12 @@
 // It also keeps a "PR Readiness #<number>" commit status on each scanned PR's head commit:
 // failure while blockers remain, pending while PR Checks or CI are still missing
 // or running, and success once ready. Every sweep recomputes it, so it clears
-// after a review thread is resolved or CI passes without a new commit.
+// after a review thread is resolved or CI passes without a new commit. A sweep can
+// be narrowed to one PR (`prNumber`) or to the open PRs at one head commit (`headSha`,
+// used when a CI Tests or PR Checks run finishes).
 
 const { createHash } = require('node:crypto');
-const { MAINTAINER_ASSOCIATIONS } = require('./pr-policy.cjs');
+const { EXEMPT_ASSOCIATIONS } = require('./pr-policy.cjs');
 
 const REMINDER_AFTER_MS = 60 * 60 * 1000;
 const DRAFT_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -150,10 +152,10 @@ function sanitizeActionLine(text) {
   return neutralizeText(text);
 }
 
-function isMaintainerPr(pr, repositoryOwner) {
+function isOwnerPr(pr, repositoryOwner) {
   const login = String(pr?.user?.login || '').toLowerCase();
   if (repositoryOwner && login === String(repositoryOwner).toLowerCase()) return true;
-  return MAINTAINER_ASSOCIATIONS.includes(pr?.author_association);
+  return EXEMPT_ASSOCIATIONS.includes(pr?.author_association);
 }
 
 function findValidationComment(comments) {
@@ -662,17 +664,105 @@ async function updateReadinessStatus(options) {
 }
 
 /**
- * Sweep open PRs once. Returns a summary object; tests call this with mocked
- * GitHub APIs. `dryRun` logs the intended actions without writing anything.
+ * Convert a PR to draft. Uses `draftToken` when provided (needed for fork PRs
+ * where GITHUB_TOKEN gets "Resource not accessible by integration"), otherwise
+ * falls back to `github.graphql`.
  */
-async function runFollowup({ github, context, core, policy, dryRun = false, now = Date.now() }) {
-  const { owner, repo } = context.repo;
+async function convertPullRequestToDraft(github, pullRequestId, draftToken) {
+  if (!draftToken) {
+    await github.graphql(CONVERT_TO_DRAFT_MUTATION, { pullRequestId });
+    return;
+  }
+  const graphqlUrl =
+    process.env.GITHUB_GRAPHQL_URL || 'https://api.github.com/graphql';
+  const res = await fetch(graphqlUrl, {
+    method: 'POST',
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${draftToken}`,
+      'content-type': 'application/json',
+      'user-agent': 'sparkyfitness-pr-followup',
+    },
+    body: JSON.stringify({
+      query: CONVERT_TO_DRAFT_MUTATION,
+      variables: { pullRequestId },
+    }),
+  });
+  let payload;
+  let parseError = null;
+  try {
+    payload = await res.json();
+  } catch (err) {
+    payload = null;
+    parseError = err;
+  }
+  if (!res.ok) {
+    throw new Error(payload?.message || `HTTP ${res.status}`);
+  }
+  if (parseError) {
+    throw parseError;
+  }
+  if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
+    throw new Error(
+      `Request failed due to following response errors:\n - ${payload.errors
+        .map((err) => err?.message || String(err))
+        .join('\n - ')}`,
+    );
+  }
+}
+
+/**
+ * The open PRs one sweep looks at: one PR by number (manual dispatch), the open
+ * PRs whose head is `headSha` (a finished CI or PR Checks run; GitHub leaves
+ * `workflow_run.pull_requests` empty for fork PRs, so the head SHA is the link),
+ * or every open PR (the scheduled sweep).
+ */
+async function listTargetPulls(github, owner, repo, { prNumber, headSha }) {
+  if (prNumber) {
+    const { data } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+    return data && data.state === 'open' ? [data] : [];
+  }
   const pulls = await github.paginate(github.rest.pulls.list, {
     owner,
     repo,
     state: 'open',
     per_page: 100,
   });
+  if (headSha) return pulls.filter((pr) => pr.head?.sha === headSha);
+  return pulls;
+}
+
+/** A dispatch input or event value as a positive PR number, else null. */
+function parsePrNumber(value) {
+  const text = String(value ?? '').trim();
+  if (!/^[1-9][0-9]{0,9}$/.test(text)) return null;
+  return Number(text);
+}
+
+/** A full 40-character commit SHA, else null. */
+function parseHeadSha(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  return /^[0-9a-f]{40}$/.test(text) ? text : null;
+}
+
+/**
+ * Sweep open PRs once. Returns a summary object; tests call this with mocked
+ * GitHub APIs. `dryRun` logs the intended actions without writing anything.
+ * `prNumber` or `headSha` narrows the sweep to the matching open PRs.
+ */
+async function runFollowup({
+  github,
+  context,
+  core,
+  policy,
+  dryRun = false,
+  now = Date.now(),
+  draftToken = '',
+  prNumber = null,
+  headSha = null,
+}) {
+  const { owner, repo } = context.repo;
+  const pulls = await listTargetPulls(github, owner, repo, { prNumber, headSha });
   const results = {
     scanned: pulls.length,
     skipped: [],
@@ -698,8 +788,8 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
       skip('automation');
       continue;
     }
-    if (isMaintainerPr(pr, owner) || policy.getExemption(pr).exempt) {
-      skip('maintainer or exempt');
+    if (isOwnerPr(pr, owner) || policy.getExemption(pr).exempt) {
+      skip('owner or exempt');
       continue;
     }
 
@@ -818,9 +908,7 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
             validationUrl: fresh.validationComment?.html_url || '',
           };
 
-          await github.graphql(CONVERT_TO_DRAFT_MUTATION, {
-            pullRequestId: current.node_id,
-          });
+          await convertPullRequestToDraft(github, current.node_id, draftToken);
 
           try {
             await github.rest.issues.createComment({
@@ -869,9 +957,15 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
   }
 
   const list = (items) => (items.length > 0 ? ` — ${items.join(', ')}` : '');
+  const scope = prNumber
+    ? `PR #${prNumber}`
+    : headSha
+      ? `open PRs at ${headSha.slice(0, 7)}`
+      : 'all open PRs';
   const summary = [
     '## PR Follow-up',
     '',
+    `- Scope: ${scope}`,
     `- Open PRs scanned: **${results.scanned}**`,
     `- Skipped (draft, bot, maintainer or automation): **${results.skipped.length}**`,
     `- PR Readiness statuses updated: **${results.readiness.length}**${list(results.readiness)}`,
@@ -906,5 +1000,7 @@ module.exports = {
   threadsNeedingAuthor,
   stateKey,
   reminderMarker,
+  parsePrNumber,
+  parseHeadSha,
   runFollowup,
 };

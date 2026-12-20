@@ -1291,6 +1291,42 @@ describe('resolveDraftExerciseTargets (#4172)', () => {
     expect(targets.exercise.sets.map((s) => s.weight)).toEqual([62.5, 67.5]);
   });
 
+  it('climbs the reps of a double progression, then adds the weight', () => {
+    const settings = {
+      progression_mode: 'double_progression',
+      rep_goal: 12,
+      rep_range_min: 8,
+      increment_type: 'weight',
+      increment_value: 2.5,
+    };
+    const sets = [
+      { weight: 40, reps: 8 },
+      { weight: 40, reps: 8 },
+    ];
+    const climbing = targetsOf(bench(settings, sets), 'kg', {
+      previousSets: session([
+        [40, 10],
+        [40, 9],
+      ]),
+    });
+    expect(valuesOf(climbing.exercise)).toEqual([
+      [40, 11],
+      [40, 10],
+    ]);
+
+    const atTop = targetsOf(bench(settings, sets), 'kg', {
+      previousSets: session([
+        [40, 12],
+        [40, 12],
+      ]),
+    });
+    expect(atTop.engineIncrementKg).toBe(2.5);
+    expect(valuesOf(atTop.exercise)).toEqual([
+      [42.5, 8],
+      [42.5, 8],
+    ]);
+  });
+
   it('gives a set with no counterpart last time its planned weight', () => {
     const exercise = bench({}, [
       { weight: 60, reps: 10 },

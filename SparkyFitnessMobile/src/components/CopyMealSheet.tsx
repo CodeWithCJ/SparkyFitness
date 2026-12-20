@@ -1,3 +1,5 @@
+import CopyTimeToggle from './CopyTimeToggle';
+import { useCopyTime } from '../hooks/useCopyTime';
 import {
   forwardRef,
   useCallback,
@@ -121,6 +123,8 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       singleFood?: CopySingleFoodOptions;
     } | null>(null);
     const [targetDate, setTargetDate] = useState<string>('');
+    const copyTime = useCopyTime('date');
+    const shortcut = useCopyTime('yesterday');
     const [targetMealTypeId, setTargetMealTypeId] = useState<string | null>(
       null
     );
@@ -247,8 +251,10 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       return getHistoricalMealTypeLabel(source.mealTypeName, t);
     }, [source, mealTypes, displayMealType, t]);
 
+    const needsChoice = !move && !source?.singleFood && !isSeveralDays;
+    const waitingForChoice = needsChoice && !copyTime.visible;
     const handleCopy = useCallback(() => {
-      if (isPending || !source || !targetMealTypeId) return;
+      if (isPending || waitingForChoice || !source || !targetMealTypeId) return;
       if (!isSeveralDays && !targetDate) return;
       if (move) {
         if (!move.isDestinationDisabled(targetDate, targetMealTypeId)) {
@@ -322,11 +328,14 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
           sourceMealType: source.mealTypeName,
           targetDate,
           targetMealType: targetType.name,
+          ...(copyTime.enabled && { useCurrentTime: true }),
         },
         { targetMealTypeId: targetType.id, quickTarget }
       );
     }, [
       source,
+      copyTime.enabled,
+      waitingForChoice,
       targetDate,
       targetMealTypeId,
       mealTypes,
@@ -425,9 +434,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                     isSeveralDays ? 'hidden' : ''
                   }`}
                 >
-                  {/* Now logs a single food at the current time. The meal copy
-                    endpoint keeps each entry's own time, so a whole meal gets
-                    Today and Tomorrow only. */}
+                  {/* Single foods have a separate Now shortcut. */}
                   {QUICK_TARGETS.filter(
                     (target) => source.singleFood || target !== 'now'
                   ).map((target) => {
@@ -556,12 +563,16 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                   })}
                 </View>
 
+                {needsChoice && (
+                  <CopyTimeToggle {...copyTime} shortcut={shortcut} />
+                )}
                 <Button
                   variant="primary"
                   onPress={handleCopy}
                   accessibilityLabel={actionLabel}
                   disabled={
                     isPending ||
+                    waitingForChoice ||
                     !targetMealTypeId ||
                     (isSeveralDays
                       ? severalDayTargets.length === 0
