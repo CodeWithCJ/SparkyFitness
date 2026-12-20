@@ -1,0 +1,89 @@
+package expo.modules.ondevicenutrition
+
+import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.common.GenAiException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AvailabilityStatusMapperTest {
+  @Test
+  fun mapsKnownFeatureStatuses() {
+    assertEquals("available", AvailabilityStatusMapper.fromFeatureStatus(FeatureStatus.AVAILABLE))
+    assertEquals(
+      "downloadable",
+      AvailabilityStatusMapper.fromFeatureStatus(FeatureStatus.DOWNLOADABLE)
+    )
+    assertEquals(
+      "downloading",
+      AvailabilityStatusMapper.fromFeatureStatus(FeatureStatus.DOWNLOADING)
+    )
+    assertEquals(
+      "unavailable",
+      AvailabilityStatusMapper.fromFeatureStatus(FeatureStatus.UNAVAILABLE)
+    )
+  }
+
+  @Test
+  fun mapsUnknownStatusCodesToUnavailable() {
+    assertEquals("unavailable", AvailabilityStatusMapper.fromFeatureStatus(-1))
+    assertEquals("unavailable", AvailabilityStatusMapper.fromFeatureStatus(99))
+    assertEquals("unavailable", AvailabilityStatusMapper.fromFeatureStatus(Int.MAX_VALUE))
+  }
+
+  @Test
+  fun classifiesMultimodalFallbackEligibility() {
+    assertTrue(
+      AvailabilityStatusMapper.shouldRetryTextOnly(
+        GenAiException("not supported", null, GenAiException.ErrorCode.NOT_SUPPORTED)
+      )
+    )
+    assertTrue(
+      AvailabilityStatusMapper.shouldRetryTextOnly(
+        GenAiException("bad image", null, GenAiException.ErrorCode.INVALID_INPUT_IMAGE)
+      )
+    )
+    assertTrue(
+      AvailabilityStatusMapper.shouldRetryTextOnly(
+        GenAiException("too large", null, GenAiException.ErrorCode.REQUEST_TOO_LARGE)
+      )
+    )
+    assertFalse(
+      AvailabilityStatusMapper.shouldRetryTextOnly(
+        GenAiException("busy", null, GenAiException.ErrorCode.BUSY)
+      )
+    )
+    assertFalse(
+      AvailabilityStatusMapper.shouldRetryTextOnly(
+        GenAiException("quota", null, GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED)
+      )
+    )
+    assertTrue(AvailabilityStatusMapper.shouldRetryTextOnly(IllegalStateException("generic")))
+  }
+
+  @Test
+  fun classifiesUnavailableErrors() {
+    assertTrue(
+      AvailabilityStatusMapper.indicatesUnavailable(
+        GenAiException("unavailable", null, GenAiException.ErrorCode.NOT_AVAILABLE)
+      )
+    )
+    assertTrue(
+      AvailabilityStatusMapper.indicatesUnavailable(
+        GenAiException("missing", null, GenAiException.ErrorCode.FEATURE_NOT_FOUND)
+      )
+    )
+    assertTrue(
+      AvailabilityStatusMapper.indicatesUnavailable(
+        GenAiException("incompatible", null, GenAiException.ErrorCode.AICORE_INCOMPATIBLE)
+      )
+    )
+    assertFalse(
+      AvailabilityStatusMapper.indicatesUnavailable(
+        GenAiException("busy", null, GenAiException.ErrorCode.BUSY)
+      )
+    )
+    assertFalse(AvailabilityStatusMapper.indicatesUnavailable(RuntimeException("other")))
+  }
+}

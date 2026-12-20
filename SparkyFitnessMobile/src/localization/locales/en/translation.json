@@ -2215,6 +2215,7 @@
       "labelNoMatchMessage": "No supplement facts could be read from that photo. Crop closely to the Supplement Facts panel, or enter the label by hand.",
       "labelFailed": "Could not read the label. Check that an AI provider is set up and try again.",
       "labelReadOnDevice": "Label read on this iPhone",
+      "labelReadOnThisDevice": "Label read on this device",
       "labelReadByServer": "Label read by the server AI",
       "noMatchTitle": "No match found",
       "noMatchMessage": "No supplement was found for that barcode. You can enter the label by hand.",
@@ -3550,6 +3551,7 @@
   },
   "foodScan": {
     "labelReadOnDevice": "Label read on this iPhone",
+    "labelReadOnThisDevice": "Label read on this device",
     "labelReadByServer": "Label read by the server AI",
     "segment": {
       "barcode": "Barcode",
@@ -3566,7 +3568,8 @@
       "lookupBarcode": "Couldn't look up this barcode. Please try again.",
       "offlineBarcode": "No connection. This barcode isn't in the foods saved on your phone.",
       "timeout": "Request timed out. Check your server connection.",
-      "retryOnDevice": "This iPhone could not read the label."
+      "retryOnDevice": "This iPhone could not read the label.",
+      "retryOnThisDevice": "This device could not read the label."
     },
     "permission": {
       "camera": "We need your permission to show the camera",
@@ -3640,7 +3643,8 @@
       "takeMealPhoto": "Take meal photo"
     },
     "retryWithServer": "Read again with the server AI",
-    "retryOnDevice": "Read again on this iPhone"
+    "retryOnDevice": "Read again on this iPhone",
+    "retryOnThisDevice": "Read again on this device"
   },
   "cycleToday": {
     "menstrualFlow": "Menstrual Flow",
@@ -8996,11 +9000,26 @@
     },
     "onDevice": {
       "title": "On-device (Apple Intelligence)",
+      "androidTitle": "On-device (Gemini Nano)",
       "description": "These run on this phone. Anything the on-device model cannot handle falls back to the server provider.",
+      "checking": "Checking on-device AI availability…",
       "unavailable": "Not available on this device. It needs iOS 27 or later with Apple Intelligence turned on and ready.",
+      "androidUnavailable": "Not available on this device. It needs a supported Android device with Android AICore and Gemini Nano.",
       "labelScan": {
         "title": "Scan Labels On Device",
-        "description": "Read nutrition labels with Apple Intelligence on this device. If it cannot read a label, the server AI provider is used instead."
+        "description": "Read nutrition labels with Apple Intelligence on this device. If it cannot read a label, the server AI provider is used instead.",
+        "androidDescription": "Read nutrition labels with Gemini Nano on this device. If it cannot read a label, the server AI provider is used instead."
+      },
+      "downloadable": {
+        "title": "Model download required",
+        "description": "Download Gemini Nano to read nutrition and supplement labels on this device. Until it is ready, label scans use the server AI provider.",
+        "action": "Download model"
+      },
+      "downloading": {
+        "title": "Downloading Gemini Nano…",
+        "progress": "{{percent}}% ({{downloadedMb}} / {{totalMb}} MB)",
+        "indeterminate": "Downloading the on-device model. Label scans will use the server AI provider until this finishes.",
+        "action": "Downloading…"
       }
     }
   },

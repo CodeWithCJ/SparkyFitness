@@ -1,4 +1,6 @@
 import OnDeviceNutritionModule, {
+  type OnDeviceAvailabilityStatus,
+  type OnDeviceDownloadProgressEvent,
   type OnDeviceLabelExtraction,
 } from '../../modules/on-device-nutrition';
 import type { LabelScanResult } from './api/externalFoodSearchApi';
@@ -12,12 +14,264 @@ const MAX_MG = 20000;
 // fiber, sugar alcohols), so allow a generous band before distrusting it.
 const ENERGY_TOLERANCE = 0.35;
 
-export function isOnDeviceLabelScanAvailable(): boolean {
+export interface OnDeviceLabelScanSnapshot {
+  status: OnDeviceAvailabilityStatus;
+  isAvailable: boolean;
+  isChecking: boolean;
+  downloadProgress: OnDeviceDownloadProgressEvent | null;
+}
+
+const listeners = new Set<() => void>();
+let cachedStatus: OnDeviceAvailabilityStatus | null = null;
+let isChecking = false;
+let downloadProgress: OnDeviceDownloadProgressEvent | null = null;
+let inFlightCheck: Promise<OnDeviceAvailabilityStatus> | null = null;
+let inFlightDownload: Promise<'available' | 'unavailable'> | null = null;
+let statusGeneration = 0;
+let snapshot: OnDeviceLabelScanSnapshot = {
+  status: 'unavailable',
+  isAvailable: false,
+  isChecking: false,
+  downloadProgress: null,
+};
+
+function safeNativeIsAvailable(): boolean {
   try {
     return OnDeviceNutritionModule?.isAvailable() === true;
   } catch {
     return false;
   }
+}
+
+function normalizeAvailabilityStatus(
+  value: unknown
+): OnDeviceAvailabilityStatus {
+  return value === 'available' ||
+    value === 'downloadable' ||
+    value === 'downloading' ||
+    value === 'unavailable'
+    ? value
+    : 'unavailable';
+}
+
+function computeEffectiveStatus(): OnDeviceAvailabilityStatus {
+  if (cachedStatus !== null) return cachedStatus;
+  return safeNativeIsAvailable() ? 'available' : 'unavailable';
+}
+
+function syncSnapshot(): boolean {
+  const effectiveStatus = computeEffectiveStatus();
+  const effectiveAvailable = effectiveStatus === 'available';
+  if (
+    snapshot.status === effectiveStatus &&
+    snapshot.isAvailable === effectiveAvailable &&
+    snapshot.isChecking === isChecking &&
+    snapshot.downloadProgress === downloadProgress
+  ) {
+    return false;
+  }
+  snapshot = {
+    status: effectiveStatus,
+    isAvailable: effectiveAvailable,
+    isChecking,
+    downloadProgress,
+  };
+  return true;
+}
+
+function notifyListeners(): void {
+  if (!syncSnapshot()) return;
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+export function subscribeOnDeviceLabelScanStatus(
+  listener: () => void
+): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getOnDeviceLabelScanSnapshot(): OnDeviceLabelScanSnapshot {
+  syncSnapshot();
+  return snapshot;
+}
+
+export function isOnDeviceLabelScanAvailable(): boolean {
+  return computeEffectiveStatus() === 'available';
+}
+
+export async function checkOnDeviceLabelScanStatus(): Promise<OnDeviceAvailabilityStatus> {
+  if (!OnDeviceNutritionModule) {
+    cachedStatus = null;
+    isChecking = false;
+    notifyListeners();
+    return 'unavailable';
+  }
+
+  if (typeof OnDeviceNutritionModule.getAvailabilityStatus !== 'function') {
+    cachedStatus = null;
+    isChecking = false;
+    const status: OnDeviceAvailabilityStatus = safeNativeIsAvailable()
+      ? 'available'
+      : 'unavailable';
+    notifyListeners();
+    return status;
+  }
+
+  if (inFlightDownload) {
+    return 'downloading';
+  }
+
+  if (inFlightCheck) {
+    return inFlightCheck;
+  }
+
+  const getAvailabilityStatus = OnDeviceNutritionModule.getAvailabilityStatus;
+  const generation = statusGeneration;
+  isChecking = true;
+  notifyListeners();
+
+  inFlightCheck = (async () => {
+    try {
+      const rawStatus = await getAvailabilityStatus.call(
+        OnDeviceNutritionModule
+      );
+      if (generation !== statusGeneration || inFlightDownload) {
+        return inFlightDownload ? 'downloading' : computeEffectiveStatus();
+      }
+      const nextStatus = normalizeAvailabilityStatus(rawStatus);
+      cachedStatus = nextStatus;
+      if (nextStatus !== 'downloading') {
+        downloadProgress = null;
+      }
+      return nextStatus;
+    } catch (error) {
+      addLog(
+        `[Label Scan] Failed to check on-device availability: ${error instanceof Error ? error.message : String(error)}`,
+        'WARNING'
+      );
+      if (generation !== statusGeneration || inFlightDownload) {
+        return inFlightDownload ? 'downloading' : computeEffectiveStatus();
+      }
+      cachedStatus = 'unavailable';
+      downloadProgress = null;
+      return 'unavailable';
+    } finally {
+      isChecking = false;
+      inFlightCheck = null;
+      notifyListeners();
+    }
+  })();
+
+  return inFlightCheck;
+}
+
+async function resolvePostFailureStatus(): Promise<OnDeviceAvailabilityStatus> {
+  if (typeof OnDeviceNutritionModule?.getAvailabilityStatus !== 'function') {
+    return 'unavailable';
+  }
+  try {
+    const refreshed = await OnDeviceNutritionModule.getAvailabilityStatus();
+    return normalizeAvailabilityStatus(refreshed);
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export async function downloadOnDeviceLabelScanModel(): Promise<
+  'available' | 'unavailable'
+> {
+  if (
+    !OnDeviceNutritionModule ||
+    typeof OnDeviceNutritionModule.downloadModel !== 'function'
+  ) {
+    return isOnDeviceLabelScanAvailable() ? 'available' : 'unavailable';
+  }
+
+  if (inFlightDownload) {
+    return inFlightDownload;
+  }
+
+  const downloadModel = OnDeviceNutritionModule.downloadModel;
+  statusGeneration += 1;
+  cachedStatus = 'downloading';
+  downloadProgress = { status: 'started' };
+  notifyListeners();
+
+  let settled = false;
+  let subscription: { remove?: () => void } | null = null;
+  if (typeof OnDeviceNutritionModule.addListener === 'function') {
+    try {
+      subscription = OnDeviceNutritionModule.addListener(
+        'onDownloadProgress',
+        (event: OnDeviceDownloadProgressEvent) => {
+          if (settled) return;
+          downloadProgress = event;
+          cachedStatus = 'downloading';
+          notifyListeners();
+        }
+      );
+    } catch {
+      subscription = null;
+    }
+  }
+
+  inFlightDownload = (async () => {
+    try {
+      const result = await downloadModel.call(OnDeviceNutritionModule);
+      settled = true;
+      if (result === 'available') {
+        cachedStatus = 'available';
+        downloadProgress = null;
+        return 'available';
+      }
+      const refreshed = await resolvePostFailureStatus();
+      cachedStatus = refreshed;
+      downloadProgress = null;
+      return refreshed === 'available' ? 'available' : 'unavailable';
+    } catch (error) {
+      settled = true;
+      addLog(
+        `[Label Scan] On-device model download failed: ${error instanceof Error ? error.message : String(error)}`,
+        'WARNING'
+      );
+      const refreshed = await resolvePostFailureStatus();
+      cachedStatus = refreshed;
+      downloadProgress = null;
+      return refreshed === 'available' ? 'available' : 'unavailable';
+    } finally {
+      settled = true;
+      try {
+        subscription?.remove?.();
+      } catch {
+        // Ignore cleanup errors from native event emitter.
+      }
+      inFlightDownload = null;
+      notifyListeners();
+    }
+  })();
+
+  return inFlightDownload;
+}
+
+export function __resetOnDeviceLabelScanStateForTests(): void {
+  cachedStatus = null;
+  isChecking = false;
+  downloadProgress = null;
+  inFlightCheck = null;
+  inFlightDownload = null;
+  statusGeneration = 0;
+  snapshot = {
+    status: 'unavailable',
+    isAvailable: false,
+    isChecking: false,
+    downloadProgress: null,
+  };
+  listeners.clear();
 }
 
 function inRange(value: number | null, max: number): boolean {
@@ -81,19 +335,19 @@ function parsePrintedNumber(printed: string): number {
 }
 
 const NUTRIENT_LABELS: { key: string; pattern: RegExp }[] = [
-  { key: 'serving_size', pattern: /\b(?:serving|portion)\s+size\b/gi },
+  { key: 'serving_size', pattern: /\b(?:serving|portion|serv\.?)\s+size\b/gi },
   { key: 'calories', pattern: /\b(?:calories?|energy)\b/gi },
   { key: 'protein', pattern: /\bproteins?\b/gi },
-  { key: 'carbs', pattern: /\b(?:carbohydrates?|carbs?)\b/gi },
+  { key: 'carbs', pattern: /\b(?:carbohydrates?|carbs?)(?:\.(?!\w)|\b)/gi },
   { key: 'fat', pattern: /\bfat\b/gi },
   { key: 'fiber', pattern: /\b(?:dietary\s+)?fiber\b/gi },
-  { key: 'saturated_fat', pattern: /\bsaturated\s+fat\b/gi },
+  { key: 'saturated_fat', pattern: /\b(?:saturated|sat\.?)\s+fat\b/gi },
   { key: 'trans_fat', pattern: /\btrans\s+fat\b/gi },
   { key: 'sodium', pattern: /\bsodium\b/gi },
   { key: 'added_sugars', pattern: /\badded\s+sugars?\b/gi },
   { key: 'sugars', pattern: /\b(?:total\s+)?sugars?\b/gi },
-  { key: 'cholesterol', pattern: /\bcholesterol\b/gi },
-  { key: 'potassium', pattern: /\bpotassium\b/gi },
+  { key: 'cholesterol', pattern: /\b(?:cholesterol\b|cholest\.?(?!\w))/gi },
+  { key: 'potassium', pattern: /\b(?:potassium\b|potas\.?(?!\w))/gi },
   { key: 'calcium', pattern: /\bcalcium\b/gi },
   { key: 'iron', pattern: /\biron\b/gi },
 ];
@@ -114,7 +368,7 @@ function nutrientHits(text: string): { key: string; index: number }[] {
       }
       if (key === 'fat') {
         const before = text.slice(Math.max(0, index - 16), index).toLowerCase();
-        if (/(?:saturated|trans)\s*$/.test(before)) continue;
+        if (/(?:saturated|\bsat\.?|trans)\s*$/.test(before)) continue;
       }
       hits.push({ key, index });
     }
@@ -141,14 +395,25 @@ function numbersBeside(text: string, key: string): number[] {
   return printedNumbers(text.slice(hit.index, end));
 }
 
+const PER_100_HEADER_PATTERN = /\b100\s*(?:g|ml)\b/;
+const SERVING_COLUMN_PATTERN =
+  /\b(?:(?:serving|portion)\b|serv\.?(?!\w))(?!\s+size\b)/;
+
 /**
  * Which column is per 100 g/ml when the label prints both. Null when the
  * header does not say, so a one-column label is left alone.
  */
 function per100ColumnIsFirst(text: string): boolean | null {
   const lower = text.toLowerCase();
-  const per100 = lower.search(/\b100\s*(?:g|ml)\b/);
-  const serving = lower.search(/\b(?:serving|portion)\b/);
+  for (const line of lower.split(/\r?\n/)) {
+    const per100 = line.search(PER_100_HEADER_PATTERN);
+    const serving = line.search(SERVING_COLUMN_PATTERN);
+    if (per100 >= 0 && serving >= 0) {
+      return per100 < serving;
+    }
+  }
+  const per100 = lower.search(PER_100_HEADER_PATTERN);
+  const serving = lower.search(SERVING_COLUMN_PATTERN);
   if (per100 < 0 || serving < 0) return null;
   return per100 < serving;
 }
@@ -244,15 +509,16 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
 }
 
 /**
- * Reads a nutrition label with Apple's on-device model. Returns null whenever
- * the on-device path is unavailable, fails, or returns implausible numbers;
- * the caller then uses the server-side scan.
+ * Reads a nutrition label with the device's on-device model. Returns null
+ * whenever the on-device path is unavailable, fails, or returns implausible
+ * numbers; the caller then uses the server-side scan.
  */
 export async function scanLabelOnDevice(
   base64Image: string
 ): Promise<LabelScanResult | null> {
   if (!useAppPreferencesStore.getState().onDeviceLabelScanEnabled) return null;
-  if (!OnDeviceNutritionModule || !isOnDeviceLabelScanAvailable()) return null;
+  if (!OnDeviceNutritionModule) return null;
+  if ((await checkOnDeviceLabelScanStatus()) !== 'available') return null;
   try {
     const extraction = await OnDeviceNutritionModule.scanLabel(base64Image);
     if (!isGroundedInLabelText(extraction)) {

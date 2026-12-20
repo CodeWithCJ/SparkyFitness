@@ -1,9 +1,13 @@
-import type { OnDeviceSupplementExtraction } from '../../modules/on-device-nutrition';
+import type {
+  OnDeviceAvailabilityStatus,
+  OnDeviceSupplementExtraction,
+} from '../../modules/on-device-nutrition';
 
 jest.mock('../../modules/on-device-nutrition', () => ({
   __esModule: true,
   default: {
     isAvailable: jest.fn(),
+    getAvailabilityStatus: undefined,
     scanLabel: jest.fn(),
     scanSupplementLabel: jest.fn(),
   },
@@ -12,12 +16,21 @@ jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 
 import mockModuleImport from '../../modules/on-device-nutrition';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
+import { __resetOnDeviceLabelScanStateForTests } from '../../src/services/onDeviceLabelScan';
 import {
   groundSupplementLabel,
   scanSupplementLabelOnDevice,
 } from '../../src/services/onDeviceSupplementScan';
 
-const mockModule = jest.mocked(mockModuleImport!);
+const mockModule = mockModuleImport as unknown as {
+  isAvailable: jest.Mock<boolean, []>;
+  getAvailabilityStatus?: jest.Mock<Promise<OnDeviceAvailabilityStatus>, []>;
+  scanLabel: jest.Mock;
+  scanSupplementLabel: jest.Mock<
+    Promise<OnDeviceSupplementExtraction>,
+    [string]
+  >;
+};
 
 const OCR = [
   'Supplement Facts',
@@ -285,13 +298,98 @@ describe('groundSupplementLabel', () => {
       groundSupplementLabel(extraction({ name: 'A'.repeat(201) }))
     ).toBeNull();
   });
+
+  it('normalizes microgram symbols (µg and μg) to match mcg', () => {
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: ['Vitamin D 25 µg 125%', 'Vitamin K 30 μg 25%'].join('\n'),
+          ingredients: [
+            { name: 'Vitamin D', amount: 25, unit: 'mcg' },
+            { name: 'Vitamin K', amount: 30, unit: 'mcg' },
+          ],
+        })
+      )?.ingredients
+    ).toEqual([
+      { name: 'Vitamin D', amount: 25, unit: 'mcg' },
+      { name: 'Vitamin K', amount: 30, unit: 'mcg' },
+    ]);
+
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin D 25 mcg 125%',
+          ingredients: [{ name: 'Vitamin D', amount: 25, unit: 'µg' }],
+        })
+      )?.ingredients
+    ).toEqual([{ name: 'Vitamin D', amount: 25, unit: 'µg' }]);
+  });
+
+  it('grounds two-column supplement rows separated by %DV without a vertical bar', () => {
+    const label = groundSupplementLabel(
+      extraction({
+        ocr_text: [
+          'Thiamin 1.32 mg 110%Selenium 55 mcg 100%',
+          'Vitamin E 15 mg 100% Magnesium 120 mg 29%',
+        ].join('\n'),
+        ingredients: [
+          { name: 'Thiamin', amount: 1.32, unit: 'mg' },
+          { name: 'Selenium', amount: 55, unit: 'mcg' },
+          { name: 'Vitamin E', amount: 15, unit: 'mg' },
+          { name: 'Magnesium', amount: 120, unit: 'mg' },
+        ],
+      })
+    );
+    expect(label?.ingredients.map((i) => [i.name, i.amount, i.unit])).toEqual([
+      ['Thiamin', 1.32, 'mg'],
+      ['Selenium', 55, 'mcg'],
+      ['Vitamin E', 15, 'mg'],
+      ['Magnesium', 120, 'mg'],
+    ]);
+
+    // Still rejects swapping amounts across the two columns.
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Thiamin 1.32 mg 110%Selenium 55 mcg 100%',
+          ingredients: [
+            { name: 'Thiamin', amount: 55, unit: 'mcg' },
+            { name: 'Selenium', amount: 1.32, unit: 'mg' },
+          ],
+        })
+      )
+    ).toBeNull();
+  });
+
+  it('does not split on percentages inside parentheses', () => {
+    const label = groundSupplementLabel(
+      extraction({
+        ocr_text: [
+          'Vitamin A (100% as beta-carotene) 900 mcg 100%',
+          'Vitamin D (100% as cholecalciferol) 25 mcg 125% Calcium 210 mg 16%',
+        ].join('\n'),
+        ingredients: [
+          { name: 'Vitamin A', amount: 900, unit: 'mcg' },
+          { name: 'Vitamin D', amount: 25, unit: 'mcg' },
+          { name: 'Calcium', amount: 210, unit: 'mg' },
+        ],
+      })
+    );
+    expect(label?.ingredients.map((i) => [i.name, i.amount, i.unit])).toEqual([
+      ['Vitamin A', 900, 'mcg'],
+      ['Vitamin D', 25, 'mcg'],
+      ['Calcium', 210, 'mg'],
+    ]);
+  });
 });
 
 describe('scanSupplementLabelOnDevice', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    __resetOnDeviceLabelScanStateForTests();
     useAppPreferencesStore.setState({ onDeviceLabelScanEnabled: true });
     mockModule.isAvailable.mockReturnValue(true);
+    mockModule.getAvailabilityStatus = undefined;
   });
 
   it('is skipped while the on-device setting is off', async () => {
@@ -319,5 +417,26 @@ describe('scanSupplementLabelOnDevice', () => {
     mockModule.scanSupplementLabel.mockRejectedValue(new Error('boom'));
 
     expect(await scanSupplementLabelOnDevice('abc')).toBeNull();
+  });
+
+  it('checks async Android availability before scanning supplements directly', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    mockModule.getAvailabilityStatus = jest.fn().mockResolvedValue('available');
+    mockModule.scanSupplementLabel.mockResolvedValue(extraction());
+
+    const label = await scanSupplementLabelOnDevice('abc');
+
+    expect(mockModule.getAvailabilityStatus).toHaveBeenCalledTimes(1);
+    expect(label?.ingredients).toHaveLength(2);
+  });
+
+  it('skips scanning supplements on Android when status is downloadable', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    mockModule.getAvailabilityStatus = jest
+      .fn()
+      .mockResolvedValue('downloadable');
+
+    expect(await scanSupplementLabelOnDevice('abc')).toBeNull();
+    expect(mockModule.scanSupplementLabel).not.toHaveBeenCalled();
   });
 });

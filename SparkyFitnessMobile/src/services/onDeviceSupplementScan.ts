@@ -6,7 +6,7 @@ import OnDeviceNutritionModule, {
   type OnDeviceSupplementExtraction,
 } from '../../modules/on-device-nutrition';
 import { addLog } from './LogService';
-import { isOnDeviceLabelScanAvailable } from './onDeviceLabelScan';
+import { checkOnDeviceLabelScanStatus } from './onDeviceLabelScan';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 
 // Largest amount a single Supplement Facts line can plausibly print (mcg of a
@@ -73,6 +73,50 @@ function completeNumbers(
   return found;
 }
 
+function normalizeSupplementUnit(unit: string): string {
+  const lower = unit.trim().toLowerCase();
+  return lower === 'µg' || lower === 'μg' ? 'mcg' : lower;
+}
+
+/**
+ * Splits a row into independent column slices on ";", "|", or a "%"-column
+ * boundary outside parentheses before the next ingredient name (never
+ * splitting "% DV" or percentages inside parenthetical notes).
+ */
+function splitRowSegments(row: string): string[] {
+  const segments: string[] = [];
+  let start = 0;
+  let parenDepth = 0;
+
+  for (let i = 0; i < row.length; i += 1) {
+    const ch = row[i];
+    if (ch === '(') {
+      parenDepth += 1;
+      continue;
+    }
+    if (ch === ')') {
+      if (parenDepth > 0) parenDepth -= 1;
+      continue;
+    }
+    if (ch === ';' || ch === '|') {
+      segments.push(row.slice(start, i));
+      start = i + 1;
+      parenDepth = 0;
+      continue;
+    }
+    if (
+      ch === '%' &&
+      parenDepth === 0 &&
+      /^\s*(?!dv\b)[a-z]/i.test(row.slice(i + 1))
+    ) {
+      segments.push(row.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  segments.push(row.slice(start));
+  return segments;
+}
+
 /** Every amount on the slice except a %DV, whatever its unit. */
 function ingredientAmounts(text: string): { value: number; unit: string }[] {
   const found: { value: number; unit: string }[] = [];
@@ -82,15 +126,16 @@ function ingredientAmounts(text: string): { value: number; unit: string }[] {
     if (!unitMatch) continue;
     const printed = unitMatch[1].replace(/[^a-zA-Z%µμ]+$/g, '').toLowerCase();
     if (!printed || printed.startsWith('%') || printed === 'dv') continue;
-    found.push({ value: num.value, unit: printed });
+    found.push({ value: num.value, unit: normalizeSupplementUnit(printed) });
   }
   return found;
 }
 
 /**
- * True only when one slice of the row (split on ";" or "|") names this
- * ingredient once and that slice has exactly one amount. A second amount,
- * even in another unit, makes the slice ambiguous, so the server scan runs.
+ * True only when one slice of the row (split on ";", "|", or a %DV column
+ * boundary) names this ingredient once and that slice has exactly one amount.
+ * A second amount, even in another unit, makes the slice ambiguous, so the
+ * server scan runs.
  */
 function rowGroundsIngredient(
   row: string,
@@ -98,7 +143,7 @@ function rowGroundsIngredient(
   amount: number,
   unit: string | null
 ): boolean {
-  const normalized = unit?.trim().toLowerCase();
+  const normalized = unit ? normalizeSupplementUnit(unit) : '';
   const tokens = nameTokens(name);
   if (!normalized || tokens.length === 0) return false;
   const namePattern = new RegExp(
@@ -106,7 +151,7 @@ function rowGroundsIngredient(
     'gi'
   );
   let grounded = 0;
-  for (const segment of row.split(/[;|]/)) {
+  for (const segment of splitRowSegments(row)) {
     if (segment.match(namePattern)?.length !== 1) continue;
     const amounts = ingredientAmounts(segment);
     if (
@@ -169,16 +214,17 @@ export function groundSupplementLabel(
 }
 
 /**
- * Reads a Supplement Facts panel with Apple's on-device model. Returns null
- * whenever the on-device path is off, unavailable, fails, or returns lines the
- * label text does not back up; the caller then uses the server scan. Shares the
- * "Scan Labels On Device" setting with the food label scan.
+ * Reads a Supplement Facts panel with the device's on-device model. Returns
+ * null whenever the on-device path is off, unavailable, fails, or returns lines
+ * the label text does not back up; the caller then uses the server scan. Shares
+ * the "Scan Labels On Device" setting with the food label scan.
  */
 export async function scanSupplementLabelOnDevice(
   base64Image: string
 ): Promise<SupplementLabelExtraction | null> {
   if (!useAppPreferencesStore.getState().onDeviceLabelScanEnabled) return null;
-  if (!OnDeviceNutritionModule || !isOnDeviceLabelScanAvailable()) return null;
+  if (!OnDeviceNutritionModule) return null;
+  if ((await checkOnDeviceLabelScanStatus()) !== 'available') return null;
   try {
     const extraction =
       await OnDeviceNutritionModule.scanSupplementLabel(base64Image);

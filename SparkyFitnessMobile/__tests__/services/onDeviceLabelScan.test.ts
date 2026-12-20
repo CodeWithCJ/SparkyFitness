@@ -1,21 +1,46 @@
-import type { OnDeviceLabelExtraction } from '../../modules/on-device-nutrition';
+import type {
+  OnDeviceAvailabilityStatus,
+  OnDeviceDownloadProgressEvent,
+  OnDeviceLabelExtraction,
+} from '../../modules/on-device-nutrition';
+
+type ProgressListener = (event: OnDeviceDownloadProgressEvent) => void;
+let progressListeners: ProgressListener[] = [];
 
 jest.mock('../../modules/on-device-nutrition', () => ({
   __esModule: true,
-  default: { isAvailable: jest.fn(), scanLabel: jest.fn() },
+  default: {
+    isAvailable: jest.fn(),
+    scanLabel: jest.fn(),
+    getAvailabilityStatus: undefined,
+    downloadModel: undefined,
+    addListener: undefined,
+  },
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 
 import mockModuleImport from '../../modules/on-device-nutrition';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import {
+  __resetOnDeviceLabelScanStateForTests,
+  checkOnDeviceLabelScanStatus,
+  downloadOnDeviceLabelScanModel,
+  getOnDeviceLabelScanSnapshot,
   isGroundedInLabelText,
+  isOnDeviceLabelScanAvailable,
   isPlausibleLabel,
   scanLabelOnDevice,
+  subscribeOnDeviceLabelScanStatus,
   toLabelScanResult,
 } from '../../src/services/onDeviceLabelScan';
 
-const mockModule = jest.mocked(mockModuleImport!);
+const mockModule = mockModuleImport as unknown as {
+  isAvailable: jest.Mock<boolean, []>;
+  getAvailabilityStatus?: jest.Mock<Promise<OnDeviceAvailabilityStatus>, []>;
+  downloadModel?: jest.Mock<Promise<'available' | 'unavailable'>, []>;
+  addListener?: jest.Mock<{ remove: jest.Mock }, [string, ProgressListener]>;
+  scanLabel: jest.Mock<Promise<OnDeviceLabelExtraction>, [string]>;
+};
 
 const label = (over: Partial<OnDeviceLabelExtraction> = {}) =>
   ({
@@ -43,7 +68,12 @@ const label = (over: Partial<OnDeviceLabelExtraction> = {}) =>
 describe('onDeviceLabelScan', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    __resetOnDeviceLabelScanStateForTests();
+    progressListeners = [];
     mockModule.isAvailable.mockReturnValue(true);
+    mockModule.getAvailabilityStatus = undefined;
+    mockModule.downloadModel = undefined;
+    mockModule.addListener = undefined;
     useAppPreferencesStore.setState({ onDeviceLabelScanEnabled: true });
   });
 
@@ -155,6 +185,62 @@ describe('onDeviceLabelScan', () => {
     ).toBe(true);
   });
 
+  it('distinguishes per-100g vs abbreviated Per Serv. dual-column headers', () => {
+    const ocr = [
+      'Serv. size 40g',
+      'Per 100g | Per Serv.',
+      'Calories 400 160',
+      'Protein 10g 4g',
+      'Total Carb. 60g 24g',
+      'Fat 15g 6g',
+    ].join('\n');
+
+    // Per-100g values must be rejected when values_are_per_100 is false.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: false,
+          ocr_text: ocr,
+        })
+      )
+    ).toBe(false);
+
+    // Per-serving values pass when values_are_per_100 is false.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 160,
+          protein: 4,
+          carbs: 24,
+          fat: 6,
+          values_are_per_100: false,
+          ocr_text: ocr,
+        })
+      )
+    ).toBe(true);
+
+    // Per-100g values pass when values_are_per_100 is true.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: true,
+          ocr_text: ocr,
+        })
+      )
+    ).toBe(true);
+  });
+
   it('rejects a mix even when the label has no column header', () => {
     const ocr = [
       'Calories 100 400',
@@ -213,6 +299,76 @@ describe('onDeviceLabelScan', () => {
         })
       )
     ).toBe(true);
+  });
+
+  it('recognizes standard FDA short-form abbreviations such as Potas., Serv. size, Sat. Fat, Cholest., and Total Carb.', () => {
+    const fdaOcr = [
+      'Nutrition Facts',
+      'Serv. size 3/4 cup (170g)',
+      'Calories 120',
+      'Total Fat 3g 4%',
+      'Sat. Fat 2g 10%',
+      'Cholest. 15mg 5%',
+      'Sodium 60mg 3%',
+      'Total Carb. 7g 3%',
+      'Dietary Fiber 0g 0%',
+      'Total Sugars 6g',
+      'Protein 15g 30%',
+      'Vit. D 0mcg 0% Calcium 180mg 15%',
+      'Iron 0.2mg 0% Potas. 240mg 6%',
+    ].join('\n');
+
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 170,
+          calories: 120,
+          fat: 3,
+          saturated_fat: 2,
+          cholesterol: 15,
+          sodium: 60,
+          carbs: 7,
+          fiber: 0,
+          sugars: 6,
+          protein: 15,
+          calcium: 180,
+          iron: 0.2,
+          potassium: 240,
+          ocr_text: fdaOcr,
+        })
+      )
+    ).toBe(true);
+
+    // Ensure Sat. Fat is not mistaken for Total Fat when Total Fat is missing.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 170,
+          calories: 120,
+          fat: 2,
+          saturated_fat: 2,
+          carbs: 7,
+          protein: 15,
+          ocr_text:
+            'Serv. size 170g\nCalories 120\nSat. Fat 2g\nTotal Carb. 7g\nProtein 15g',
+        })
+      )
+    ).toBe(false);
+
+    // Ensure Iron does not borrow Potassium's number from the same line.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 170,
+          calories: 120,
+          fat: 3,
+          carbs: 7,
+          protein: 15,
+          iron: 240,
+          ocr_text: fdaOcr,
+        })
+      )
+    ).toBe(false);
   });
 
   it('rejects an optional value that only matches another nutrient', () => {
@@ -307,5 +463,358 @@ describe('onDeviceLabelScan', () => {
     mockModule.scanLabel.mockResolvedValue(label());
     expect(await scanLabelOnDevice('b64')).toBeNull();
     expect(mockModule.scanLabel).not.toHaveBeenCalled();
+  });
+
+  it('keeps snapshot referentially stable when state has not changed', () => {
+    const first = getOnDeviceLabelScanSnapshot();
+    const second = getOnDeviceLabelScanSnapshot();
+    expect(second).toBe(first);
+    expect(first.status).toBe('available');
+    expect(first.isAvailable).toBe(true);
+  });
+
+  it('resolves status synchronously from isAvailable when getAvailabilityStatus is absent', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    expect(await checkOnDeviceLabelScanStatus()).toBe('unavailable');
+    expect(isOnDeviceLabelScanAvailable()).toBe(false);
+
+    mockModule.isAvailable.mockReturnValue(true);
+    expect(await checkOnDeviceLabelScanStatus()).toBe('available');
+    expect(isOnDeviceLabelScanAvailable()).toBe(true);
+  });
+
+  it('checks Android async availability and caches the status', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    mockModule.getAvailabilityStatus = jest
+      .fn()
+      .mockResolvedValueOnce('downloadable')
+      .mockResolvedValueOnce('available')
+      .mockRejectedValueOnce(new Error('AICore missing'));
+
+    const listener = jest.fn();
+    const unsubscribe = subscribeOnDeviceLabelScanStatus(listener);
+
+    expect(await checkOnDeviceLabelScanStatus()).toBe('downloadable');
+    expect(isOnDeviceLabelScanAvailable()).toBe(false);
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'downloadable',
+      isAvailable: false,
+      isChecking: false,
+    });
+
+    expect(await checkOnDeviceLabelScanStatus()).toBe('available');
+    expect(isOnDeviceLabelScanAvailable()).toBe(true);
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'available',
+      isAvailable: true,
+      isChecking: false,
+    });
+
+    expect(await checkOnDeviceLabelScanStatus()).toBe('unavailable');
+    expect(isOnDeviceLabelScanAvailable()).toBe(false);
+    expect(listener).toHaveBeenCalled();
+
+    unsubscribe();
+  });
+
+  it('confirms async Android availability before scanning directly', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    mockModule.getAvailabilityStatus = jest.fn().mockResolvedValue('available');
+    mockModule.scanLabel.mockResolvedValue(
+      label({
+        ocr_text: 'Serving size 40g Calories 180 Protein 4 Carbs 26 Fat 7',
+      })
+    );
+
+    const result = await scanLabelOnDevice('b64');
+    expect(mockModule.getAvailabilityStatus).toHaveBeenCalledTimes(1);
+    expect(result?.calories).toBe(180);
+    expect(isOnDeviceLabelScanAvailable()).toBe(true);
+  });
+
+  it('skips scanning on Android when model is only downloadable', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    mockModule.getAvailabilityStatus = jest
+      .fn()
+      .mockResolvedValue('downloadable');
+
+    expect(await scanLabelOnDevice('b64')).toBeNull();
+    expect(mockModule.scanLabel).not.toHaveBeenCalled();
+  });
+
+  it('tracks download progress events, deduplicates calls, and cleans up listener', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    let resolveDownload!: (value: 'available' | 'unavailable') => void;
+    mockModule.downloadModel = jest.fn(
+      () =>
+        new Promise<'available' | 'unavailable'>((resolve) => {
+          resolveDownload = resolve;
+        })
+    );
+    const remove = jest.fn();
+    mockModule.addListener = jest.fn((_event, cb) => {
+      progressListeners.push(cb);
+      return { remove };
+    });
+
+    const first = downloadOnDeviceLabelScanModel();
+    const second = downloadOnDeviceLabelScanModel();
+    expect(mockModule.downloadModel).toHaveBeenCalledTimes(1);
+    expect(getOnDeviceLabelScanSnapshot().status).toBe('downloading');
+
+    progressListeners.forEach((cb) =>
+      cb({
+        status: 'progress',
+        bytesDownloaded: 50 * 1024 * 1024,
+        totalBytesToDownload: 100 * 1024 * 1024,
+      })
+    );
+    expect(getOnDeviceLabelScanSnapshot().downloadProgress).toEqual({
+      status: 'progress',
+      bytesDownloaded: 50 * 1024 * 1024,
+      totalBytesToDownload: 100 * 1024 * 1024,
+    });
+
+    resolveDownload('available');
+    expect(await Promise.all([first, second])).toEqual([
+      'available',
+      'available',
+    ]);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'available',
+      isAvailable: true,
+      downloadProgress: null,
+    });
+  });
+
+  it('handles model download failure safely', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    mockModule.downloadModel = jest
+      .fn()
+      .mockRejectedValue(new Error('network error'));
+    const remove = jest.fn();
+    mockModule.addListener = jest.fn(() => ({ remove }));
+
+    expect(await downloadOnDeviceLabelScanModel()).toBe('unavailable');
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'unavailable',
+      isAvailable: false,
+      downloadProgress: null,
+    });
+  });
+
+  it('does not let an in-flight status check clobber an active download', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    let resolveCheck!: (value: OnDeviceAvailabilityStatus) => void;
+    mockModule.getAvailabilityStatus = jest.fn(
+      () =>
+        new Promise<OnDeviceAvailabilityStatus>((resolve) => {
+          resolveCheck = resolve;
+        })
+    );
+    let resolveDownload!: (value: 'available' | 'unavailable') => void;
+    mockModule.downloadModel = jest.fn(
+      () =>
+        new Promise<'available' | 'unavailable'>((resolve) => {
+          resolveDownload = resolve;
+        })
+    );
+    const remove = jest.fn();
+    mockModule.addListener = jest.fn((_event, cb) => {
+      progressListeners.push(cb);
+      return { remove };
+    });
+
+    const checkPromise = checkOnDeviceLabelScanStatus();
+    const downloadPromise = downloadOnDeviceLabelScanModel();
+    progressListeners.forEach((cb) =>
+      cb({
+        status: 'progress',
+        bytesDownloaded: 25,
+        totalBytesToDownload: 100,
+      })
+    );
+
+    resolveCheck('downloadable');
+    expect(await checkPromise).toBe('downloading');
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'downloading',
+      isAvailable: false,
+      isChecking: false,
+      downloadProgress: {
+        status: 'progress',
+        bytesDownloaded: 25,
+        totalBytesToDownload: 100,
+      },
+    });
+
+    resolveDownload('available');
+    expect(await downloadPromise).toBe('available');
+    expect(isOnDeviceLabelScanAvailable()).toBe(true);
+  });
+
+  it('does not let a rejecting status check clobber an active download', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    let rejectCheck!: (error: Error) => void;
+    mockModule.getAvailabilityStatus = jest.fn(
+      () =>
+        new Promise<OnDeviceAvailabilityStatus>((_resolve, reject) => {
+          rejectCheck = reject;
+        })
+    );
+    let resolveDownload!: (value: 'available' | 'unavailable') => void;
+    mockModule.downloadModel = jest.fn(
+      () =>
+        new Promise<'available' | 'unavailable'>((resolve) => {
+          resolveDownload = resolve;
+        })
+    );
+    mockModule.addListener = jest.fn((_event, cb) => {
+      progressListeners.push(cb);
+      return { remove: jest.fn() };
+    });
+
+    const checkPromise = checkOnDeviceLabelScanStatus();
+    const downloadPromise = downloadOnDeviceLabelScanModel();
+    progressListeners.forEach((cb) =>
+      cb({
+        status: 'progress',
+        bytesDownloaded: 40,
+        totalBytesToDownload: 100,
+      })
+    );
+
+    rejectCheck(new Error('transient error'));
+    expect(await checkPromise).toBe('downloading');
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'downloading',
+      downloadProgress: {
+        status: 'progress',
+        bytesDownloaded: 40,
+        totalBytesToDownload: 100,
+      },
+    });
+
+    resolveDownload('available');
+    expect(await downloadPromise).toBe('available');
+  });
+
+  it('keeps isOnDeviceLabelScanAvailable aligned with cached status', async () => {
+    mockModule.isAvailable.mockReturnValue(true);
+    mockModule.getAvailabilityStatus = jest
+      .fn()
+      .mockResolvedValue('unavailable');
+
+    expect(await checkOnDeviceLabelScanStatus()).toBe('unavailable');
+    expect(getOnDeviceLabelScanSnapshot().isAvailable).toBe(false);
+    expect(isOnDeviceLabelScanAvailable()).toBe(false);
+  });
+
+  it('ignores a stale pre-download check that resolves or rejects after download settles', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    let resolveCheck!: (value: OnDeviceAvailabilityStatus) => void;
+    mockModule.getAvailabilityStatus = jest.fn(
+      () =>
+        new Promise<OnDeviceAvailabilityStatus>((resolve) => {
+          resolveCheck = resolve;
+        })
+    );
+    mockModule.downloadModel = jest.fn().mockResolvedValue('available');
+
+    const staleCheck = checkOnDeviceLabelScanStatus();
+    expect(await downloadOnDeviceLabelScanModel()).toBe('available');
+    expect(getOnDeviceLabelScanSnapshot().status).toBe('available');
+
+    resolveCheck('downloadable');
+    expect(await staleCheck).toBe('available');
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'available',
+      isAvailable: true,
+      isChecking: false,
+    });
+
+    // Also verify the rejecting stale check path.
+    let rejectCheck!: (error: Error) => void;
+    mockModule.getAvailabilityStatus = jest.fn(
+      () =>
+        new Promise<OnDeviceAvailabilityStatus>((_resolve, reject) => {
+          rejectCheck = reject;
+        })
+    );
+    const staleFailingCheck = checkOnDeviceLabelScanStatus();
+    expect(await downloadOnDeviceLabelScanModel()).toBe('available');
+
+    rejectCheck(new Error('late timeout'));
+    expect(await staleFailingCheck).toBe('available');
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'available',
+      isAvailable: true,
+      isChecking: false,
+    });
+  });
+
+  it('keeps status downloading on progress completed event until downloadModel settles', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    let resolveDownload!: (value: 'available' | 'unavailable') => void;
+    mockModule.downloadModel = jest.fn(
+      () =>
+        new Promise<'available' | 'unavailable'>((resolve) => {
+          resolveDownload = resolve;
+        })
+    );
+    mockModule.addListener = jest.fn((_event, cb) => {
+      progressListeners.push(cb);
+      return { remove: jest.fn() };
+    });
+
+    const downloadPromise = downloadOnDeviceLabelScanModel();
+    progressListeners.forEach((cb) =>
+      cb({
+        status: 'completed',
+        bytesDownloaded: 100,
+        totalBytesToDownload: 100,
+      })
+    );
+
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'downloading',
+      isAvailable: false,
+    });
+    expect(isOnDeviceLabelScanAvailable()).toBe(false);
+
+    resolveDownload('available');
+    expect(await downloadPromise).toBe('available');
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'available',
+      isAvailable: true,
+      downloadProgress: null,
+    });
+  });
+
+  it('restores downloadable status after a transient download failure so the user can retry', async () => {
+    mockModule.isAvailable.mockReturnValue(false);
+    mockModule.downloadModel = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('network timeout'))
+      .mockResolvedValueOnce('unavailable');
+    mockModule.getAvailabilityStatus = jest
+      .fn()
+      .mockResolvedValue('downloadable');
+
+    expect(await downloadOnDeviceLabelScanModel()).toBe('unavailable');
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'downloadable',
+      isAvailable: false,
+      downloadProgress: null,
+    });
+
+    expect(await downloadOnDeviceLabelScanModel()).toBe('unavailable');
+    expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+      status: 'downloadable',
+      isAvailable: false,
+      downloadProgress: null,
+    });
   });
 });
