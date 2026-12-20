@@ -301,6 +301,9 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     vi.mocked(
       foodEntryMealRepository.createFoodEntryMealWithClient
     ).mockResolvedValue(meal);
+    vi.mocked(foodRepository.getFoodEntryByDetails)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ id: 'already-copied' });
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date('2026-11-14T10:45:13Z'));
@@ -315,7 +318,8 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
           true
         );
       await copy();
-      await copy();
+      expect(await copy()).toEqual([]);
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledTimes(1);
       expect(
         foodEntryMealRepository.createFoodEntryMealWithClient
       ).toHaveBeenCalledTimes(1);

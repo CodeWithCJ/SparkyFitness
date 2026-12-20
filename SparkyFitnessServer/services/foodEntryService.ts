@@ -1509,16 +1509,6 @@ async function copyFoodEntries(
     if (!targetMealTypeId) {
       throw new Error(`Invalid target meal type: ${targetMealType}`);
     }
-    // Match grouped meals using the same time we write to their foods.
-    let copyTime: string | undefined;
-    if (useCurrentTime) {
-      // Mobile Diary dates follow the device clock. Web uses the owner’s zone.
-      const zone =
-        typeof copyTimezone === 'string' && isValidTimeZone(copyTimezone)
-          ? copyTimezone
-          : await loadUserTimezone(authenticatedUserId);
-      copyTime = `${clockInZone(zone)}:00`;
-    }
     // 2. Fetch source entries by canonical id
     const sourceEntries = await foodRepository.getFoodEntriesByDateAndMealType(
       authenticatedUserId,
@@ -1531,6 +1521,17 @@ async function copyFoodEntries(
         `No food entries found for ${sourceMealType} on ${sourceDate} for user ${authenticatedUserId}. No entries to copy.`
       );
       return [];
+    }
+    // Resolve the clock once before checking out the transaction client.
+    // A copy waiting on the destination lock keeps the requested minute.
+    let copyTime: string | undefined;
+    if (useCurrentTime) {
+      // Mobile Diary dates follow the device clock. Web uses the owner’s zone.
+      const zone =
+        typeof copyTimezone === 'string' && isValidTimeZone(copyTimezone)
+          ? copyTimezone
+          : await loadUserTimezone(authenticatedUserId);
+      copyTime = `${clockInZone(zone)}:00`;
     }
     // A meal container and its foods must commit together. Keep the source
     // and destination lookups in the loop on this connection as well.
@@ -1596,9 +1597,12 @@ async function copyFoodEntries(
               client
             );
           if (originalMeal) {
+            // Match the exact time we persist, including when different
+            // source groups are copied into the same minute.
+            const mealTime = copyTime ?? originalMeal.entry_time ?? null;
             const key = mealIdentityKey(
               originalMeal.name,
-              copyTime ?? originalMeal.entry_time ?? null,
+              mealTime,
               targetMealTypeId
             );
             // This source container's position among its same-key siblings, in
@@ -1629,7 +1633,7 @@ async function copyFoodEntries(
                     meal_template_id: originalMeal.meal_template_id,
                     meal_type_id: targetMealTypeId,
                     entry_date: targetDate,
-                    entry_time: copyTime ?? originalMeal.entry_time ?? null,
+                    entry_time: mealTime,
                     name: originalMeal.name,
                     description: originalMeal.description,
                     // The note travels with the meal container it describes.
