@@ -735,7 +735,6 @@ async function loadDump(
       // loaded copy would replace the live database.
       '-v',
       'ON_ERROR_STOP=1',
-      ...(inPlace ? ['--single-transaction'] : []),
     ],
     {
       env: {
@@ -753,20 +752,25 @@ async function loadDump(
     );
     psql.on('error', reject);
   });
-  await Promise.all([
-    pipeline(
-      fs.createReadStream(dumpPath),
-      zlib.createGunzip(),
-      skipStatementsThisInstallCannotRun(roles),
-      async function* (source: AsyncIterable<string>) {
-        if (inPlace) yield inPlace.before;
-        yield* source;
-        if (inPlace) yield inPlace.after;
-      },
-      psql.stdin
-    ),
-    exited,
-  ]);
+  // In place, the load is one transaction that commits only once the whole
+  // dump came through: a dump that is cut short or fails to decompress ends
+  // psql's input without the COMMIT, and the server rolls it back. psql's
+  // --single-transaction would commit at the end of input either way.
+  const loaded = pipeline(
+    fs.createReadStream(dumpPath),
+    zlib.createGunzip(),
+    skipStatementsThisInstallCannotRun(roles),
+    async function* (source: AsyncIterable<string>) {
+      if (inPlace) yield `BEGIN;\n${inPlace.before}`;
+      yield* source;
+      if (inPlace) yield `${inPlace.after}COMMIT;\n`;
+    },
+    psql.stdin
+  );
+  // Wait for psql in every case, so nothing goes on while it still runs.
+  const [load, exit] = await Promise.allSettled([loaded, exited]);
+  if (load.status === 'rejected') throw load.reason;
+  if (exit.status === 'rejected') throw exit.reason;
 }
 
 /**

@@ -839,6 +839,29 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       ]);
     }, 120_000);
 
+    it('keeps the data as it was when the dump is cut short', async () => {
+      await resetLive();
+      // Large enough that gunzip passes statements on before it reaches the
+      // end, as it does with any real backup.
+      const whole = dump(
+        'CREATE TABLE t (v text);\n' +
+          "INSERT INTO t VALUES ('truncated');\n".repeat(50_000)
+      );
+
+      // Every statement arrives, then gunzip fails on the missing trailer.
+      const result = await backupService.performRestore(
+        archive('in-place-truncated.tar.gz', whole.subarray(0, -8), {
+          'food_images/new.jpg': 'new',
+        })
+      );
+
+      expect(result.success).toBe(false);
+      expect(await liveRows()).toEqual(['live']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+    }, 120_000);
+
     it('gives up, changing nothing, when a table stays locked', async () => {
       await resetLive();
       const holder = asOwner();
