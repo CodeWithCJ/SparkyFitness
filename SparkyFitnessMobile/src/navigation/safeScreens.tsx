@@ -20,6 +20,7 @@ import RecipeImportScreen from '../screens/RecipeImportScreen';
 import MealsLibraryScreen from '../screens/MealsLibraryScreen';
 import MealPlansScreen from '../screens/MealPlansScreen';
 import RunProgramsScreen from '../screens/RunProgramsScreen';
+import FuelingPlanScreen from '../screens/FuelingPlanScreen';
 import ImmunizationFormScreen from '../screens/ImmunizationFormScreen';
 import ImmunizationImportScreen from '../screens/ImmunizationImportScreen';
 import ImmunizationsScreen from '../screens/ImmunizationsScreen';
@@ -205,6 +206,7 @@ export const SafeLabResultAdd = withErrorBoundary(LabResultAddScreen, 'LabResult
 export const SafePersonalRecords = withErrorBoundary(PersonalRecordsScreen, 'PersonalRecords', { canGoBack: true });
 export const SafeTrainingCalendar = withErrorBoundary(TrainingCalendarScreen, 'TrainingCalendar', { canGoBack: true });
 export const SafeRunPrograms = withErrorBoundary(RunProgramsScreen, 'RunPrograms', { canGoBack: true });
+export const SafeFuelingPlan = withErrorBoundary(FuelingPlanScreen, 'FuelingPlan', { canGoBack: true });
 export const SafeWorkoutSplits = withErrorBoundary(WorkoutSplitsScreen, 'WorkoutSplits', { canGoBack: true });
 export const SafeWorkoutFinder = withErrorBoundary(WorkoutFinderScreen, 'WorkoutFinder', { canGoBack: true });
 export const SafeWorkoutSplitImport = withErrorBoundary(WorkoutSplitImportScreen, 'WorkoutSplitImport', { canGoBack: true });

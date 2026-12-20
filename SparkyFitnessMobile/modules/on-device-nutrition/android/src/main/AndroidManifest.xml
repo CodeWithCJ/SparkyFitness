@@ -1,0 +1,7 @@
+<!--
+  com.google.mlkit.vision.DEPENDENCIES is intentionally omitted here because
+  expo-camera already declares android:value="barcode_ui"; adding a second
+  declaration in a library manifest causes an Android manifest merger conflict.
+  Play Services provisions the unbundled Latin OCR model on first use.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

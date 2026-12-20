@@ -47,6 +47,7 @@ import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
 import HealthTrendsPager from '../components/HealthTrendsPager';
+import WeightPlateauCard from '../components/WeightPlateauCard';
 import { useCustomReportList } from '../hooks/useCustomReports';
 import { selectPinnedCustomReports } from '../utils/pinnedCustomReports';
 import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
@@ -721,6 +722,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       // MedicationsCard owns its own queries.
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey }),
       queryClient.invalidateQueries({ queryKey: ['mindfulness'] }),
+      // The weight plateau card reads its own 90-day measurements range.
+      queryClient.invalidateQueries({ queryKey: ['measurementsRange'] }),
       // MoodCard owns its own query.
       queryClient.invalidateQueries({ queryKey: moodEntriesRootQueryKey }),
       // LabResultsCard reads the lab markers and their latest values.
@@ -1346,6 +1349,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       activePage={chartPage}
                       onPageSelected={setChartPage}
                     />
+                    <WeightPlateauCard enabled={isConnected} />
                   </View>
                 ) : null;
               case 'trainingLoad':

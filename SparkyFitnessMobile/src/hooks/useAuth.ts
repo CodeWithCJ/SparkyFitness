@@ -25,6 +25,7 @@ import { refreshClientCertificateHosts } from '../services/clientCertificate';
 import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncService';
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
+import { cancelFuelingSession } from '../services/fuelingReminders';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import { cancelRoutineRemindersForAccountChange } from '../services/routineReminderService';
 import { cancelCoachNotificationsForAccountChange } from '../services/coachNotificationService';
@@ -133,6 +134,11 @@ export function useAuth() {
           `Failed to cancel the symptom episode nudges: ${err}`,
           'WARNING'
         );
+      });
+      // A running fueling plan names the previous account's product and saved
+      // food, so it goes here too, in its own queue before any await.
+      void cancelFuelingSession().catch((err: unknown) => {
+        addLog(`Failed to cancel the fueling plan: ${err}`, 'WARNING');
       });
       // Coach notifications and alert cursors carry only the saved server,
       // so they are cleared here before any await as well. Keeping the coach

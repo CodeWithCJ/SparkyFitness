@@ -21,6 +21,7 @@ import {
   registerLocalizedNotificationPresentation,
 } from '../services/notifications';
 import { initMoodCheckinNotificationResponses } from '../services/moodCheckinNotificationHandler';
+import { initFuelingNotificationResponses } from '../services/fuelingNotificationHandler';
 import { initChallengeNotificationResponses } from '../services/challengeNotificationHandler';
 import { initCoachNotificationResponses } from '../services/coachNotificationHandler';
 import { initMedicationNotificationActions } from '../services/medicationNotificationHandler';
@@ -84,6 +85,7 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
     initWorkoutNotificationActions();
     initMedicationNotificationActions();
     const stopMoodCheckinResponses = initMoodCheckinNotificationResponses();
+    const stopFuelingResponses = initFuelingNotificationResponses();
     const stopSymptomActions = initSymptomNotificationActions();
     const stopChallengeResponses = initChallengeNotificationResponses();
     const stopCoachResponses = initCoachNotificationResponses();
@@ -189,6 +191,7 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
       cancelled = true;
       i18n.off('languageChanged', onLanguageChanged);
       stopMoodCheckinResponses();
+      stopFuelingResponses();
       stopSymptomActions();
       stopChallengeResponses();
       stopCoachResponses();

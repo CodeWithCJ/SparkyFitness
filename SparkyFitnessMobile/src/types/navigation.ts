@@ -142,6 +142,7 @@ export type RootStackParamList = {
     | undefined;
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
+  FuelingPlan: undefined;
   WorkoutSplits: undefined;
   WorkoutFinder: undefined;
   WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };

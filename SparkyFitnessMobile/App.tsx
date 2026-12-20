@@ -68,6 +68,7 @@ import {
   SafeTrainingCalendar,
   SafeWatchRunLive,
   SafeRunPrograms,
+  SafeFuelingPlan,
   SafeWorkoutSplits,
   SafeWorkoutFinder,
   SafeWorkoutSplitImport,
@@ -749,6 +750,11 @@ function AppContent() {
             name="RunPrograms"
             component={SafeRunPrograms}
             options={createStackScreenOptions(t('screens.runPrograms', { defaultValue: 'Training programs' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="FuelingPlan"
+            component={SafeFuelingPlan}
+            options={createStackScreenOptions(t('screens.fuelingPlan', { defaultValue: 'Fueling plan' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
             name="WorkoutSplits"

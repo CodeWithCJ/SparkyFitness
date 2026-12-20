@@ -219,6 +219,7 @@ export default defineConfig({
             { text: 'Bike Inventory', link: '/features/exercises/bike-inventory' },
             { text: 'Gym Machines', link: '/features/exercises/gym-machines' },
             { text: 'Plate Calculator', link: '/features/exercises/plate-calculator' },
+            { text: 'Fueling Plan', link: '/features/exercises/fueling-plan' },
             {
               text: 'Switching Units in a Workout',
               link: '/features/exercises/switching-units-in-a-workout',

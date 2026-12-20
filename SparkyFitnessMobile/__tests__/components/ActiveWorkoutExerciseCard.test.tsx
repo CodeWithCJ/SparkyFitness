@@ -1022,6 +1022,167 @@ describe('ActiveWorkoutExerciseCard', () => {
       expect(queryByLabelText('AMRAP bonus at reps')).toBeNull();
     });
 
+    it('switches to double progression with a weight increment', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText, getByText, queryByLabelText } = renderCard(true, {
+        mode: 'edit',
+        weightUnit: 'lbs',
+        onUpdateProgression,
+        exercise: {
+          ...makeExercise(),
+          progression_mode: 'step_load',
+          increment_type: 'reps',
+          increment_value: 2,
+        },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      expect(queryByLabelText('Rep step / session')).toBeNull();
+
+      fireEvent.press(getByText('Double'));
+      expect(onUpdateProgression).toHaveBeenCalledWith('ex-uuid-1', {
+        progressionMode: 'double_progression',
+        incrementType: 'weight',
+      });
+      // The typed "2" now means pounds, stored as kg.
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        incrementValue: expect.closeTo(0.907, 3),
+      });
+      // Deloads use the same settings, with their own rule for a miss.
+      expect(getByLabelText('Misses before deload')).toBeTruthy();
+      expect(getByText(/^Missed: a set below the bottom/)).toBeTruthy();
+      expect(
+        getByText(
+          'Reps go up at most to the top of the range. RPE and RIR are saved for your reports but do not change these suggestions.'
+        )
+      ).toBeTruthy();
+    });
+
+    it('stores the weight type with a double progression increment saved as reps', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText, getByPlaceholderText } = renderCard(true, {
+        mode: 'edit',
+        weightUnit: 'kg',
+        onUpdateProgression,
+        exercise: {
+          ...makeExercise(),
+          progression_mode: 'double_progression',
+          increment_type: 'reps',
+          increment_value: 2,
+          rep_goal: 12,
+        },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      // Kilograms: the increment's 2.5 placeholder is unique (Deload % shows 5).
+      fireEvent.changeText(getByPlaceholderText('2.5'), '5');
+      // The type goes with it, or the server reads the weight as reps.
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        incrementType: 'weight',
+        incrementValue: 5,
+      });
+    });
+
+    it('starts from the default range when switching from a total rep goal', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText, getByText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression,
+        exercise: {
+          ...makeExercise(),
+          progression_mode: 'rep_goal',
+          increment_type: 'weight',
+          rep_goal: 24,
+        },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      fireEvent.press(getByText('Double'));
+      expect(onUpdateProgression).toHaveBeenCalledWith('ex-uuid-1', {
+        repGoal: null,
+        repRangeMin: null,
+      });
+      expect(getByLabelText('Top of the range').props.value).toBe('');
+    });
+
+    it('holds a kept fixed target of 1 at 2 when switching to Double', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText, getByText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression,
+        exercise: {
+          ...makeExercise(),
+          progression_mode: 'fixed',
+          increment_type: 'weight',
+          rep_goal: 1,
+        },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      fireEvent.press(getByText('Double'));
+      expect(onUpdateProgression).toHaveBeenCalledWith('ex-uuid-1', {
+        repGoal: 2,
+      });
+      expect(getByLabelText('Top of the range').props.value).toBe('2');
+    });
+
+    it('commits the rep range and rep step of a double progression', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression,
+        exercise: {
+          ...makeExercise(),
+          progression_mode: 'double_progression',
+          increment_type: 'weight',
+          rep_goal: 12,
+          rep_range_min: 8,
+        },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      expect(getByLabelText('Bottom of the range').props.value).toBe('8');
+      expect(getByLabelText('Top of the range').props.value).toBe('12');
+
+      fireEvent.changeText(getByLabelText('Bottom of the range'), '6');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        repRangeMin: 6,
+      });
+      fireEvent.changeText(getByLabelText('Top of the range'), '15');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        repGoal: 15,
+      });
+      // The bottom stays at least one rep under the top.
+      fireEvent.changeText(getByLabelText('Bottom of the range'), '20');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        repRangeMin: 14,
+      });
+      fireEvent(getByLabelText('Bottom of the range'), 'blur');
+      expect(getByLabelText('Bottom of the range').props.value).toBe('14');
+      fireEvent.changeText(getByLabelText('Top of the range'), '7');
+      fireEvent(getByLabelText('Top of the range'), 'blur');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        repRangeMin: 6,
+      });
+      expect(getByLabelText('Bottom of the range').props.value).toBe('6');
+      // A top with no room for a range is held at 2, the bottom under it.
+      fireEvent.changeText(getByLabelText('Top of the range'), '1');
+      fireEvent(getByLabelText('Top of the range'), 'blur');
+      expect(onUpdateProgression).toHaveBeenCalledWith('ex-uuid-1', {
+        repGoal: 2,
+      });
+      expect(getByLabelText('Top of the range').props.value).toBe('2');
+      expect(getByLabelText('Bottom of the range').props.value).toBe('1');
+      fireEvent.changeText(getByLabelText('Rep step / session'), '2');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        repStep: 2,
+      });
+      // Held within what the server takes; empty means the default of 1.
+      fireEvent.changeText(getByLabelText('Rep step / session'), '20');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        repStep: 10,
+      });
+      fireEvent.changeText(getByLabelText('Rep step / session'), '');
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        repStep: null,
+      });
+    });
+
     it("shows a stored kg ramp in the lifter's unit", () => {
       const { getByLabelText } = renderCard(true, {
         mode: 'edit',
