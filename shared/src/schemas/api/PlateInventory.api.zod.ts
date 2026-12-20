@@ -54,6 +54,16 @@ export const savePlateInventoryBodySchema = z
       .min(0)
       .max(PLATE_WEIGHT_MAX)
       .refine(isValidPlateWeight, { message: weightStep }),
+    /**
+     * The bar ids of the inventory this save was edited from. Only those can
+     * be deleted by leaving them out, so a bar another session added since
+     * (and the exercise links to it) is kept. Left out, every bar missing
+     * from `bars` is deleted, as older clients expect.
+     */
+    based_on_bar_ids: z
+      .array(z.string().min(1).max(64))
+      .max(BARS_MAX)
+      .optional(),
   })
   .superRefine((value, ctx) => {
     const weights = new Set<number>();

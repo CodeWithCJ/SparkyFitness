@@ -91,6 +91,9 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
   const { t } = useTranslation();
   const [draft, setDraft] = useState<DraftState>(() => toDraft(initial));
   const [error, setError] = useState<string | null>(null);
+  // The bars this form opened with: only those can be removed by this save,
+  // so a bar added elsewhere meanwhile (and its exercise links) is kept.
+  const [basedOnBarIds] = useState(() => initial.bars.map((bar) => bar.id));
 
   const patch = (changes: Partial<DraftState>) =>
     setDraft((current) => ({ ...current, ...changes }));
@@ -127,6 +130,7 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
       })),
       collars_enabled: draft.collarsEnabled,
       collar_weight: Number(draft.collarWeight || 0),
+      based_on_bar_ids: basedOnBarIds,
     });
     if (!parsed.success) {
       setError(

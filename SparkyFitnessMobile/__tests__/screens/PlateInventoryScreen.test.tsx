@@ -159,6 +159,16 @@ describe('PlateInventoryScreen', () => {
     expect(screen.getByText('6. Test 2')).toBeTruthy();
   });
 
+  it('names the bars it opened with, so only those can be deleted', () => {
+    renderScreen();
+    const opened = presetInventory('kg').bars.map((bar) => bar.id);
+    fireEvent.press(screen.getAllByLabelText(/Remove bar/)[0]!);
+    fireEvent.press(screen.getByText('Save'));
+    const body = save.mock.calls[0][0];
+    expect(body.based_on_bar_ids).toEqual(opened);
+    expect(body.bars.map((b: { id: string }) => b.id)).toEqual(opened.slice(1));
+  });
+
   it('offers a reset only when something is saved', () => {
     renderScreen(false);
     expect(screen.queryByText('Reset to standard')).toBeNull();

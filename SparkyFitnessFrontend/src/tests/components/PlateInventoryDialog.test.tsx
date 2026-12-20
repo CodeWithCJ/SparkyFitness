@@ -92,6 +92,17 @@ describe('PlateInventoryDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('names the bars it opened with, so only those can be deleted', async () => {
+    const { onSubmit } = renderDialog();
+    const opened = presetInventory('kg').bars.map((bar) => bar.id);
+    fireEvent.click(screen.getAllByRole('button', { name: /Remove bar/ })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const body = onSubmit.mock.calls[0]![0];
+    expect(body.based_on_bar_ids).toEqual(opened);
+    expect(body.bars.map((b: { id: string }) => b.id)).toEqual(opened.slice(1));
+  });
+
   it('removes a bar but keeps at least one', () => {
     renderDialog({
       initial: {

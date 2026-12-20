@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import { BARS_MAX } from '@workspace/shared';
 import type {
   PlateBar,
   PlateInventoryResponse,
@@ -124,8 +125,10 @@ export async function getPlateInventory(
 /**
  * Creates or replaces the person's inventory on a client inside a
  * transaction. Bars are rows of `plate_bars`, kept by id: a bar left out of
- * the list is deleted, which also removes the exercise links to it. The JSON
- * `bars` column is still written so an older server reads the same bars.
+ * the list is deleted, which also removes the exercise links to it, but only
+ * when the client saw it (`based_on_bar_ids`; without that field every bar
+ * left out goes, as older clients expect). The JSON `bars` column is still
+ * written so an older server reads the same bars.
  */
 async function savePlateInventoryWithClient(
   client: PoolClient,
@@ -157,13 +160,58 @@ async function savePlateInventoryWithClient(
       actor,
     ]
   );
+  const sentIds = data.bars.map((bar) => bar.id);
+  // Only a bar the client saw can be deleted by leaving it out; one another
+  // session added since stays, and so do the exercise links to it.
   await client.query(
     `DELETE FROM plate_bars
-      WHERE user_id = $1 AND NOT (id = ANY($2::text[]))`,
-    [userId, data.bars.map((bar) => bar.id)]
+      WHERE user_id = $1 AND NOT (id = ANY($2::text[]))
+        AND ($3::text[] IS NULL OR id = ANY($3::text[]))`,
+    [userId, sentIds, data.based_on_bar_ids ?? null]
   );
   await upsertBars(client, userId, data.bars, actor);
-  return mapRow(result.rows[0], await readBars(client, userId));
+  const bars = await placeUnseenBars(client, userId, sentIds);
+  return mapRow(result.rows[0], bars);
+}
+
+/**
+ * Puts the bars the client did not see after the ones it sent, up to
+ * `BARS_MAX` in all (any beyond that are deleted), and writes the JSON list
+ * again when any were kept. Returns the person's bars in their order.
+ */
+async function placeUnseenBars(
+  client: PoolClient,
+  userId: string,
+  sentIds: string[]
+): Promise<PlateBar[]> {
+  const stored = await readBars(client, userId);
+  const sent = new Set(sentIds);
+  const unseen = stored.filter((bar) => !sent.has(bar.id));
+  if (unseen.length === 0) return stored;
+  const room = Math.max(0, BARS_MAX - sentIds.length);
+  const kept = unseen.slice(0, room);
+  const dropped = unseen.slice(room);
+  if (dropped.length > 0) {
+    await client.query(
+      'DELETE FROM plate_bars WHERE user_id = $1 AND id = ANY($2::text[])',
+      [userId, dropped.map((bar) => bar.id)]
+    );
+  }
+  if (kept.length > 0) {
+    await client.query(
+      `UPDATE plate_bars b
+          SET position = (k.ord - 1 + $3)::smallint
+         FROM unnest($2::text[]) WITH ORDINALITY AS k(id, ord)
+        WHERE b.user_id = $1 AND b.id = k.id`,
+      [userId, kept.map((bar) => bar.id), sentIds.length]
+    );
+  }
+  const bars = [...stored.filter((bar) => sent.has(bar.id)), ...kept];
+  await client.query(
+    'UPDATE plate_inventories SET bars = $2::jsonb WHERE user_id = $1',
+    [userId, JSON.stringify(bars)]
+  );
+  return bars;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import { BARS_MAX } from '@workspace/shared';
 import {
   deletePlateInventory,
   getPlateInventory,
@@ -112,7 +113,11 @@ describe('plateInventoryRepository', () => {
     );
     expect(deleteAt).toBeGreaterThan(-1);
     expect(insertAt).toBeGreaterThan(deleteAt);
-    expect(query.mock.calls[deleteAt]?.[1]).toEqual(['user-1', ['b1', 'ssb']]);
+    expect(query.mock.calls[deleteAt]?.[1]).toEqual([
+      'user-1',
+      ['b1', 'ssb'],
+      null,
+    ]);
     const [insertSql, insertParams] = query.mock.calls[insertAt]!;
     expect(insertSql).toContain('WITH ORDINALITY');
     expect(insertSql).toContain('ON CONFLICT (user_id, id) DO UPDATE');
@@ -123,6 +128,76 @@ describe('plateInventoryRepository', () => {
     ]);
     expect(sqls[0]).toBe('BEGIN');
     expect(sqls.at(-1)).toBe('COMMIT');
+  });
+
+  it('deletes only bars the client saw, and keeps one added elsewhere after the sent ones', async () => {
+    // Stored: b1 and ssb. This client opened with b1 only (ssb was added by
+    // another session since), and saves b1.
+    answerRowsAndBars();
+    const saved = await savePlateInventory('user-1', {
+      ...body,
+      bars: [body.bars[0]!],
+      based_on_bar_ids: ['b1'],
+    });
+    const deleteCall = query.mock.calls.find(([sql]) =>
+      sql.trim().startsWith('DELETE FROM plate_bars')
+    );
+    expect(deleteCall?.[0]).toContain('id = ANY($3::text[])');
+    expect(deleteCall?.[1]).toEqual(['user-1', ['b1'], ['b1']]);
+    const reposition = query.mock.calls.find(([sql]) =>
+      sql.trim().startsWith('UPDATE plate_bars')
+    );
+    expect(reposition?.[1]).toEqual(['user-1', ['ssb'], 1]);
+    const jsonWrite = query.mock.calls.find(([sql]) =>
+      sql.trim().startsWith('UPDATE plate_inventories SET bars')
+    );
+    expect(JSON.parse(jsonWrite?.[1]?.[1] as string)).toEqual([
+      { id: 'b1', name: null, kind: 'barbell', weight: 20 },
+      { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: 30 },
+    ]);
+    expect(saved.bars.map((bar) => bar.id)).toEqual(['b1', 'ssb']);
+  });
+
+  it('never keeps more bars than the limit: an unseen bar past it is deleted', async () => {
+    const full = Array.from({ length: BARS_MAX }, (_, i) => ({
+      id: `bar-${i}`,
+      name: null,
+      kind: 'barbell' as const,
+      weight: 20,
+    }));
+    const stored = [
+      ...full.map((bar) => ({ ...bar, weight: '20.000' })),
+      { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: '30.000' },
+    ];
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('FROM plate_bars') && sql.trim().startsWith('SELECT')
+        ? { rows: stored, rowCount: stored.length }
+        : { rows: [row], rowCount: 1 }
+    );
+    const saved = await savePlateInventory('user-1', {
+      ...body,
+      bars: full,
+      based_on_bar_ids: full.map((bar) => bar.id),
+    });
+    const dropped = query.mock.calls.find(
+      ([sql, params]) =>
+        sql.trim().startsWith('DELETE FROM plate_bars') && params?.length === 2
+    );
+    expect(dropped?.[1]).toEqual(['user-1', ['ssb']]);
+    expect(saved.bars).toHaveLength(BARS_MAX);
+  });
+
+  it('writes no extra statements when every stored bar was sent', async () => {
+    answerRowsAndBars();
+    await savePlateInventory('user-1', {
+      ...body,
+      based_on_bar_ids: ['b1', 'ssb'],
+    });
+    const sqls = query.mock.calls.map(([sql]) => sql.trim());
+    expect(sqls.some((sql) => sql.startsWith('UPDATE plate_bars'))).toBe(false);
+    expect(
+      sqls.some((sql) => sql.startsWith('UPDATE plate_inventories SET bars'))
+    ).toBe(false);
   });
 
   it('touches no exercise', async () => {

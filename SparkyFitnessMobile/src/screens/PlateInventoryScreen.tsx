@@ -95,6 +95,9 @@ const PlateInventoryForm: React.FC<{
   const { saveMutation, resetMutation } = mutations;
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
   const [error, setError] = useState<string | null>(null);
+  // The bars this form opened with: only those can be removed by this save,
+  // so a bar added elsewhere meanwhile (and its exercise links) is kept.
+  const [basedOnBarIds] = useState(() => initial.bars.map((bar) => bar.id));
   const isBusy = saveMutation.isPending || resetMutation.isPending;
 
   const patch = (changes: Partial<Draft>) =>
@@ -118,6 +121,7 @@ const PlateInventoryForm: React.FC<{
     const parsed = savePlateInventoryBodySchema.safeParse({
       weight_unit: draft.unit,
       collars_enabled: draft.collarsEnabled,
+      based_on_bar_ids: basedOnBarIds,
       bars: draft.bars.map((b) => ({
         id: b.id,
         name: b.name.trim() === '' ? null : b.name.trim(),
