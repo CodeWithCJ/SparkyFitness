@@ -439,6 +439,90 @@ describe('onDeviceLabelScan', () => {
         })
       )
     ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
+          serving_unit: 'cookie',
+          ocr_text:
+            'Serving size 2 cookies\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
+          serving_unit: 'sandwich',
+          ocr_text:
+            'Serving size 2 sandwiches\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
+          serving_unit: 'glass',
+          ocr_text:
+            'Serving size 2 glasses\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
+          serving_unit: 'g',
+          ocr_text:
+            'Serving size 2 cookies\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+  });
+
+  it('rejects unrecognized or alias-mismatched unit tokens while keeping prose connectors unitless', () => {
+    // "0.5 gm" converts to 500 mg, while "500 gm" is 500,000 mg and must not match 500 mg.
+    expect(
+      isGroundedInLabelText(
+        label({
+          sodium: 500,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g\nSodium 0.5 gm',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          sodium: 500,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g\nSodium 500 gm',
+        })
+      )
+    ).toBe(false);
+
+    // Unknown unit token "foo" must be rejected for mass nutrients.
+    expect(
+      isGroundedInLabelText(
+        label({
+          sodium: 500,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g\nSodium 500 foo',
+        })
+      )
+    ).toBe(false);
+
+    // Prose connector words ("per serving", "from fat") remain unitless.
+    expect(
+      isGroundedInLabelText(
+        label({
+          calories: 180,
+          ocr_text:
+            'Serving size 40g\nCalories 180 per serving\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
   });
 
   it('excludes %DV tokens from nutrient grounding and rejects kJ as kcal', () => {

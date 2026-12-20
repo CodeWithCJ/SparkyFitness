@@ -476,22 +476,34 @@ const UNIT_ALIASES: Readonly<Record<string, string>> = {
   kilograms: 'kg',
   gram: 'g',
   grams: 'g',
+  gm: 'g',
+  gms: 'g',
+  gr: 'g',
+  grs: 'g',
   milligram: 'mg',
   milligrams: 'mg',
+  mgs: 'mg',
   microgram: 'mcg',
   micrograms: 'mcg',
+  mcgs: 'mcg',
   µg: 'mcg',
   μg: 'mcg',
   milliliter: 'ml',
   milliliters: 'ml',
   millilitre: 'ml',
   millilitres: 'ml',
+  mls: 'ml',
   liter: 'l',
   liters: 'l',
   litre: 'l',
   litres: 'l',
   cal: 'kcal',
+  cals: 'kcal',
+  kcals: 'kcal',
+  kjs: 'kj',
   floz: 'fl oz',
+  ounce: 'oz',
+  ounces: 'oz',
   cups: 'cup',
   tablespoon: 'tbsp',
   tablespoons: 'tbsp',
@@ -513,7 +525,65 @@ const UNIT_ALIASES: Readonly<Record<string, string>> = {
 };
 
 const EXPLICIT_UNIT_PATTERN =
-  /^\s*(fl\.?\s*oz\.?|kilograms?|milligrams?|micrograms?|grams?|millilit(?:er|re)s?|lit(?:er|re)s?|tablespoons?|teaspoons?|kg|mg|mcg|µg|μg|g|ml|cl|dl|l|kcal|cal|kj|iu|oz\.?|cups?|tbsp\.?|tsp\.?|pieces?|pcs?\.?|slices?|tablets?|capsules?|scoops?|packets?|bars?|cans?|bottles?|servings?|lbs?\.?)(?![a-zA-Zµμ])/i;
+  /^[ \t]*(fl\.?[ \t]*oz\.?|kilograms?|milligrams?|micrograms?|grams?|millilit(?:er|re)s?|lit(?:er|re)s?|tablespoons?|teaspoons?|ounces?|kg|mgs?|mcgs?|µg|μg|gms?|grs?|g|mls?|cl|dl|l|kcals?|cals?|kjs?|iu|oz\.?|cups?|tbsp\.?|tsp\.?|pieces?|pcs?\.?|slices?|tablets?|capsules?|scoops?|packets?|bars?|cans?|bottles?|servings?|lbs?\.?)(?![a-zA-Zµμ])/i;
+
+const TRAILING_WORD_PATTERN = /^[ \t]*([a-zA-Zµμ]+\.?)(?![a-zA-Zµμ])/;
+
+// Words that can immediately follow a unitless number on a nutrition label
+// without naming a unit of measure.
+const NON_UNIT_WORDS = new Set([
+  'per',
+  'from',
+  'of',
+  'or',
+  'and',
+  'to',
+  'in',
+  'at',
+  'about',
+  'approx',
+  'each',
+  'daily',
+  'dv',
+  'as',
+  'less',
+  'than',
+  'not',
+  'incl',
+  'includes',
+  'including',
+  'total',
+  'added',
+  'dietary',
+  'saturated',
+  'sat',
+  'trans',
+  'calories',
+  'calorie',
+  'energy',
+  'protein',
+  'proteins',
+  'carbs',
+  'carb',
+  'carbohydrates',
+  'carbohydrate',
+  'fat',
+  'fiber',
+  'sodium',
+  'sugars',
+  'sugar',
+  'cholesterol',
+  'cholest',
+  'potassium',
+  'potas',
+  'calcium',
+  'iron',
+  'vitamin',
+  'vit',
+  'serv',
+  'portion',
+  'portions',
+]);
 
 function normalizeUnitToken(raw: string): string {
   const compact = raw
@@ -521,7 +591,16 @@ function normalizeUnitToken(raw: string): string {
     .toLowerCase()
     .replace(/\./g, '')
     .replace(/\s+/g, ' ');
-  return UNIT_ALIASES[compact] ?? compact;
+  if (compact in UNIT_ALIASES) {
+    return UNIT_ALIASES[compact];
+  }
+  if (/(?:ch|sh|x|z|ss)es$/.test(compact)) {
+    return compact.slice(0, -2);
+  }
+  if (compact.length > 3 && compact.endsWith('s') && !compact.endsWith('ss')) {
+    return compact.slice(0, -1);
+  }
+  return compact;
 }
 
 interface PrintedQuantity {
@@ -536,12 +615,22 @@ function printedQuantities(text: string): PrintedQuantity[] {
     if (!Number.isFinite(value)) continue;
     const after = text.slice((match.index ?? 0) + match[0].length);
     // Exclude % Daily Value percentages from nutrient/serving quantities.
-    if (/^\s*%/.test(after)) continue;
+    if (/^[ \t]*%/.test(after)) continue;
     const unitMatch = EXPLICIT_UNIT_PATTERN.exec(after);
-    results.push({
-      value,
-      unit: unitMatch ? normalizeUnitToken(unitMatch[1]) : null,
-    });
+    if (unitMatch) {
+      results.push({ value, unit: normalizeUnitToken(unitMatch[1]) });
+      continue;
+    }
+    const wordMatch = TRAILING_WORD_PATTERN.exec(after);
+    if (wordMatch) {
+      const token = wordMatch[1].toLowerCase().replace(/\./g, '');
+      results.push({
+        value,
+        unit: NON_UNIT_WORDS.has(token) ? null : normalizeUnitToken(token),
+      });
+      continue;
+    }
+    results.push({ value, unit: null });
   }
   return results;
 }
