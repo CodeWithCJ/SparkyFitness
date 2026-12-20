@@ -2,11 +2,11 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { localDateToDay } from '@workspace/shared';
+import { accountGeneration } from '../offline/accountGeneration';
 import { addLog } from './LogService';
-import {
-  belongsToOtherServer,
-  currentServerId,
-} from './notificationServerScope';
+import { scheduleScopedCoachNotification } from './coachNotificationService';
+import { belongsToOtherServer } from './notificationServerScope';
+import { getSavedActiveServerConfigId } from './storage';
 import {
   useAppPreferencesStore,
   whenPreferencesHydrated,
@@ -144,31 +144,51 @@ function isCategoryEnabledForSnooze(
   }
 }
 
-async function handleQuickSnooze(
-  response: Notifications.NotificationResponse
+async function dismissDeliveredCoachNotificationIfMatching(
+  identifier: string,
+  expectedAccountSessionId: string | null
 ): Promise<void> {
+  const presented = await Notifications.getPresentedNotificationsAsync();
+  const list = Array.isArray(presented) ? presented : [];
+  const match = list.find((n) => n.request.identifier === identifier);
+  if (!match) return;
+  const presentedSessionId =
+    typeof match.request.content.data?.accountSessionId === 'string'
+      ? match.request.content.data.accountSessionId
+      : null;
+  if (presentedSessionId !== expectedAccountSessionId) return;
+  await dismissDeliveredNotification(identifier);
+}
+
+async function handleQuickSnooze(
+  response: Notifications.NotificationResponse,
+  startedGeneration: number,
+  notifServerId: string | null,
+  notifAccountSessionId: string | null
+): Promise<boolean> {
   const content = response.notification.request.content;
   await whenPreferencesHydrated();
-  if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return;
+  if (accountGeneration() !== startedGeneration) return false;
+  if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return false;
   if (content.categoryIdentifier === FASTING_GOAL_CATEGORY) {
     const expectedFastId = content.data?.fastId;
     const active = await fetchCurrentFast();
     if (
+      accountGeneration() !== startedGeneration ||
       !active ||
       active.end_time ||
       active.status !== 'ACTIVE' ||
       active.is_eating_window ||
       (typeof expectedFastId === 'string' && active.id !== expectedFastId)
     ) {
-      return;
+      return false;
     }
   }
   const snoozeMinutes =
     useAppPreferencesStore.getState().medicationReminderSnoozeMinutes ?? 15;
   const snoozeDate = new Date(Date.now() + snoozeMinutes * 60 * 1000);
   const channelId = channelForCategory(content.categoryIdentifier);
-
-  await Notifications.scheduleNotificationAsync({
+  const request: Notifications.NotificationRequestInput = {
     content: {
       title: content.title ?? undefined,
       body: content.body ?? undefined,
@@ -181,7 +201,21 @@ async function handleQuickSnooze(
       date: snoozeDate,
       ...(Platform.OS === 'android' && channelId ? { channelId } : {}),
     },
-  });
+  };
+
+  if (content.categoryIdentifier === COACH_NUDGE_CATEGORY) {
+    return scheduleScopedCoachNotification(request, {
+      accountGeneration: startedGeneration,
+      serverId: notifServerId,
+      accountSessionId: notifAccountSessionId,
+      isStillEnabled: () =>
+        isCategoryEnabledForSnooze(content.categoryIdentifier),
+    });
+  }
+
+  if (accountGeneration() !== startedGeneration) return false;
+  await Notifications.scheduleNotificationAsync(request);
+  return true;
 }
 
 const handledResponseIds = new Set<string>();
@@ -202,23 +236,74 @@ async function processQuickActionResponse(
   const responseKey = `${response.notification.request.identifier}:${deliveryDate}:${actionId}`;
   if (handledResponseIds.has(responseKey)) return true;
   handledResponseIds.add(responseKey);
-  if (typeof Notifications.clearLastNotificationResponse === 'function') {
+
+  const clearLastResponseIfMatching = () => {
+    if (typeof Notifications.clearLastNotificationResponse !== 'function') {
+      return;
+    }
+    const currentLast =
+      typeof Notifications.getLastNotificationResponse === 'function'
+        ? Notifications.getLastNotificationResponse()
+        : null;
+    if (currentLast) {
+      const currentDeliveryDate =
+        typeof currentLast.notification.date === 'number' &&
+        Number.isFinite(currentLast.notification.date)
+          ? String(currentLast.notification.date)
+          : '';
+      const currentKey = `${currentLast.notification.request.identifier}:${currentDeliveryDate}:${currentLast.actionIdentifier}`;
+      if (currentKey !== responseKey) return;
+    }
     void Notifications.clearLastNotificationResponse();
+  };
+
+  // Only defer clearing the OS last-notification response for coach snoozes
+  // (which perform no server write and need retryability on transient storage
+  // failures). Non-coach actions clear immediately before dispatch so a crash
+  // after a server write cannot replay the write on restart.
+  const deferLastResponseClear =
+    category === COACH_NUDGE_CATEGORY && actionId === QUICK_SNOOZE_ACTION;
+  if (!deferLastResponseClear) {
+    clearLastResponseIfMatching();
   }
 
+  const clearLastResponse = () => {
+    if (!deferLastResponseClear) return;
+    clearLastResponseIfMatching();
+  };
+
+  const startedGeneration = accountGeneration();
   const notifServerId =
     typeof response.notification.request.content.data?.serverId === 'string'
       ? response.notification.request.content.data.serverId
       : null;
-  if (belongsToOtherServer(notifServerId, await currentServerId())) {
-    await dismissDeliveredNotification(
-      response.notification.request.identifier
-    );
-    return true;
-  }
+  const notifAccountSessionId =
+    typeof response.notification.request.content.data?.accountSessionId ===
+    'string'
+      ? response.notification.request.content.data.accountSessionId
+      : null;
 
   const actionAt = new Date();
   try {
+    const activeServerId = await getSavedActiveServerConfigId();
+    if (
+      belongsToOtherServer(notifServerId, activeServerId) ||
+      accountGeneration() !== startedGeneration
+    ) {
+      if (category === COACH_NUDGE_CATEGORY) {
+        await dismissDeliveredCoachNotificationIfMatching(
+          response.notification.request.identifier,
+          notifAccountSessionId
+        );
+      } else {
+        await dismissDeliveredNotification(
+          response.notification.request.identifier
+        );
+      }
+      clearLastResponse();
+      return true;
+    }
+
     if (actionId === HYDRATION_LOG_ACTION) {
       await handleHydrationLog(localDateToDay(actionAt));
     } else if (actionId === ORAL_CARE_LOG_ACTION) {
@@ -232,11 +317,25 @@ async function processQuickActionResponse(
         response.notification.request.content.data?.fastId
       );
     } else if (actionId === QUICK_SNOOZE_ACTION) {
-      await handleQuickSnooze(response);
+      const scheduled = await handleQuickSnooze(
+        response,
+        startedGeneration,
+        notifServerId,
+        notifAccountSessionId
+      );
+      if (category === COACH_NUDGE_CATEGORY && !scheduled) {
+        await dismissDeliveredCoachNotificationIfMatching(
+          response.notification.request.identifier,
+          notifAccountSessionId
+        );
+        clearLastResponse();
+        return true;
+      }
     }
     await dismissDeliveredNotification(
       response.notification.request.identifier
     );
+    clearLastResponse();
     return true;
   } catch (err) {
     handledResponseIds.delete(responseKey);
