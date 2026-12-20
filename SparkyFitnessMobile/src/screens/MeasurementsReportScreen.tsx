@@ -413,6 +413,10 @@ const MeasurementsReportScreen: React.FC<
               chartRange={reportWindow.chartRange}
             />
           ) : null}
+          {/* The plateau check reads its own last 90 days, not this period. */}
+          {isSectionShown('measurements.weightChart') ? (
+            <WeightPlateauCard enabled={isConnected} />
+          ) : null}
         </>
       ) : (
         <>

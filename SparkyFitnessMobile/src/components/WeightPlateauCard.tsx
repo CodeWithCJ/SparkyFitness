@@ -73,14 +73,14 @@ const WeightPlateauCard: React.FC<{ enabled?: boolean }> = ({
             'Your smoothed weight trend has stayed in a narrow range for {{count}} days ({{weighIns}} weigh-ins).',
         })}
       </Text>
-      <Text className="text-sm text-text-muted mb-1">
+      <Text className="text-sm text-text-secondary mb-1">
         {t('weightPlateau.intro', {
           defaultValue:
             'This is common and happens to most people at some point. A few things worth a look:',
         })}
       </Text>
       {suggestions.map((text) => (
-        <Text key={text} className="text-sm text-text-muted mt-1">
+        <Text key={text} className="text-sm text-text-secondary mt-1">
           {`• ${text}`}
         </Text>
       ))}

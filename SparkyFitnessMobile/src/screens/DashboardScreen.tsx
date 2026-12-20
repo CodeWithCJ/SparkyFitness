@@ -709,6 +709,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       // MedicationsCard owns its own queries.
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey }),
       queryClient.invalidateQueries({ queryKey: ['mindfulness'] }),
+      // The weight plateau card reads its own 90-day measurements range.
+      queryClient.invalidateQueries({ queryKey: ['measurementsRange'] }),
       // MoodCard owns its own query.
       queryClient.invalidateQueries({ queryKey: moodEntriesRootQueryKey }),
       // LabResultsCard reads the lab markers and their latest values.

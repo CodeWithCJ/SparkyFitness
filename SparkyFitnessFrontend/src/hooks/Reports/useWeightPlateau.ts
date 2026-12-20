@@ -47,6 +47,8 @@ export function useWeightPlateau(): WeightPlateauState {
     goalMode,
     goalModeCustomPercentage,
     goalModeWeeklyChangeKg,
+    weightTrendSmoothing,
+    weightTrendEmaAlpha,
   } = usePreferences();
   const today = todayInZone(timezone);
   const direction = weightGoalDirection({
@@ -77,9 +79,19 @@ export function useWeightPlateau(): WeightPlateauState {
         d.weight ? [{ date: d.entry_date, weight: Number(d.weight) }] : []
       ),
       direction,
-      { today }
+      {
+        today,
+        trend: { method: weightTrendSmoothing, alpha: weightTrendEmaAlpha },
+      }
     );
-  }, [enabled, data, direction, today]);
+  }, [
+    enabled,
+    data,
+    direction,
+    today,
+    weightTrendSmoothing,
+    weightTrendEmaAlpha,
+  ]);
 
   const dismiss = useCallback(() => {
     if (!plateau || !activeUserId) return;

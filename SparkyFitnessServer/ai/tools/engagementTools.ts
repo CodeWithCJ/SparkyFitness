@@ -81,7 +81,13 @@ export function buildEngagementTools(userId: string, tz: string) {
               weight: Number(r.weight),
             })),
             direction,
-            { today }
+            {
+              today,
+              trend: {
+                method: prefs.weight_trend_smoothing,
+                alpha: prefs.weight_trend_ema_alpha,
+              },
+            }
           );
           if (plateau) {
             const goal =

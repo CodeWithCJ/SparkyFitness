@@ -9,9 +9,11 @@ import {
 } from '@workspace/shared';
 import { fetchMeasurementsRange } from '../services/api/measurementsApi';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { addDays, getTodayDate } from '../utils/dateUtils';
+import { addDays } from '../utils/dateUtils';
 import { measurementsRangeQueryKey } from './queryKeys';
+import { useToday } from './useDeviceClock';
 import { usePreferences } from './usePreferences';
+import { useWeightTrendOptions } from './useWeightTrendOptions';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 /** Weigh-ins read for the check, independent of any chart range. */
@@ -30,7 +32,8 @@ export function useWeightPlateau({ enabled = true }: { enabled?: boolean }): {
   const { preferences } = usePreferences({ enabled });
   const direction = weightGoalDirection(preferences);
   const active = enabled && direction !== 'none';
-  const today = getTodayDate();
+  const today = useToday();
+  const trendOptions = useWeightTrendOptions();
   const startDate = addDays(today, -(PLATEAU_LOOKBACK_DAYS - 1));
 
   const query = useQuery({
@@ -60,8 +63,11 @@ export function useWeightPlateau({ enabled = true }: { enabled?: boolean }): {
       date,
       weight,
     }));
-    return detectWeightPlateau(samples, direction, { today });
-  }, [active, query.data, direction, today]);
+    return detectWeightPlateau(samples, direction, {
+      today,
+      trend: trendOptions,
+    });
+  }, [active, query.data, direction, today, trendOptions]);
 
   return {
     plateau:
