@@ -598,14 +598,34 @@ async function inPlaceBlockers(client: pg.Client): Promise<string[]> {
         WHERE t.typtype IN ('e', 'd', 'r')
            OR (t.typtype = 'c'
                AND (SELECT relkind FROM pg_class WHERE oid = t.typrelid) = 'c')
+       UNION ALL
+       SELECT 'collation ' || s.nspname || '.' || c.collname, c.collowner,
+              'pg_collation'::regclass, c.oid
+         FROM pg_collation c JOIN user_schemas s ON s.oid = c.collnamespace
+     ),
+     -- Every other kind (operators, text search objects, conversions,
+     -- foreign servers...) through the owner dependencies PostgreSQL records
+     -- for any role but the bootstrap superuser.
+     recorded AS (
+       SELECT pg_describe_object(d.classid, d.objid, d.objsubid) AS name,
+              d.refobjid AS owner, d.classid, d.objid
+         FROM pg_shdepend d
+        WHERE d.dbid = (SELECT oid FROM pg_database
+                         WHERE datname = current_database())
+          AND d.deptype = 'o' AND d.refclassid = 'pg_authid'::regclass
+          AND d.classid NOT IN ('pg_namespace'::regclass, 'pg_class'::regclass,
+                                'pg_proc'::regclass, 'pg_type'::regclass,
+                                'pg_collation'::regclass)
      ),
      clashing AS (
        SELECT name || ' (owned by ' || pg_get_userbyid(owner) || ')' AS name
-         FROM owned
+         FROM (SELECT name, owner, classid, objid FROM owned
+               UNION ALL
+               SELECT name, owner, classid, objid FROM recorded) candidates
         WHERE owner <> (SELECT oid FROM me)
           AND NOT EXISTS (
             SELECT 1 FROM pg_depend d
-             WHERE d.classid = owned.classid AND d.objid = owned.objid
+             WHERE d.classid = candidates.classid AND d.objid = candidates.objid
                AND d.deptype = 'e')
      ),
      granted_elsewhere AS (

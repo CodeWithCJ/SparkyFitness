@@ -913,6 +913,31 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(safetyBackups()).toEqual(before);
     }, 60_000);
 
+    it('refuses up front on a collation or other object another role owns', async () => {
+      await resetLive();
+      await ownerQuery(`GRANT CREATE ON SCHEMA public TO ${STRANGER}`);
+      const stranger = asStranger();
+      await stranger.connect();
+      await stranger.query('CREATE COLLATION strangers_c FROM "C"');
+      await stranger.query(
+        'CREATE TEXT SEARCH CONFIGURATION strangers_ts (COPY = simple)'
+      );
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-foreign-kinds.tar.gz')
+        );
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('strangers_c');
+        expect(result.error).toContain('strangers_ts');
+      } finally {
+        await stranger.query('DROP COLLATION strangers_c');
+        await stranger.query('DROP TEXT SEARCH CONFIGURATION strangers_ts');
+        await stranger.end();
+      }
+      expect(await liveRows()).toEqual(['live']);
+    }, 60_000);
+
     it('refuses up front when the owner holds grants on another database', async () => {
       await resetLive();
       const elsewhere = `${DB_NAME}_elsewhere`;
