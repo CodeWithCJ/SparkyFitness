@@ -108,7 +108,7 @@ describe.runIf(configured)('same-account meal copies', () => {
           `)
     ).rows;
 
-  async function checkCopyAndRetry() {
+  async function checkCopyAndRetry(retry = copy) {
     const rows = await groups();
     expect(rows.map((row) => row.quantity)).toEqual([1, 2]);
     expect(rows[0]!.created_at).not.toEqual(rows[1]!.created_at);
@@ -118,20 +118,64 @@ describe.runIf(configured)('same-account meal copies', () => {
       group_quantity: index + 1,
     }));
     expect(await entries()).toEqual(expectedEntries);
-    expect(await copy()).toEqual([]);
+    expect(await retry()).toEqual([]);
     expect(await entries()).toEqual(expectedEntries);
     expect(await groups()).toEqual(rows);
   }
 
-  it('rolls back groups when the food insert fails', async () => {
+  async function checkRollback(attempt = copy) {
     await pool.query(
       "ALTER TABLE food_entries ADD CONSTRAINT reject_target CHECK(entry_date <> '2026-10-02')"
     );
-    await expect(copy()).rejects.toThrow(/reject_target/);
+    await expect(attempt()).rejects.toThrow(/reject_target/);
     expect(await groups()).toEqual([]);
     expect(await entries()).toEqual([]);
     await pool.query('ALTER TABLE food_entries DROP CONSTRAINT reject_target');
+  }
 
+  it('keeps distinct groups and their foods together when both times become the same minute', async () => {
+    // Two shakes at different source times now share a destination identity key.
+    await pool.query(`
+      UPDATE food_entry_meals SET entry_time = '09:00' WHERE quantity = 2;
+      UPDATE food_entries SET entry_time = '09:00' WHERE quantity = 2;
+    `);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-10-03T03:44:13Z'));
+      const copyNow = () =>
+        copyFoodEntries(
+          owner,
+          owner,
+          '2026-10-01',
+          type,
+          '2026-10-02',
+          type,
+          true,
+          'America/Los_Angeles'
+        );
+      // A failed attempt must leave no group behind even if the next copy
+      // uses a different clock minute and cannot match the earlier time.
+      await checkRollback(copyNow);
+      vi.advanceTimersByTime(60_000);
+      expect(await copyNow()).toHaveLength(2);
+      const { rows } = await pool.query(`
+        SELECT m.entry_time AS group_time, e.entry_time AS food_time
+        FROM food_entries e JOIN food_entry_meals m ON m.id = e.food_entry_meal_id
+        WHERE e.entry_date = '2026-10-02' AND m.entry_date = e.entry_date
+      `);
+      expect(rows).toEqual([
+        { group_time: '20:45:00', food_time: '20:45:00' },
+        { group_time: '20:45:00', food_time: '20:45:00' },
+      ]);
+      vi.advanceTimersByTime(20_000);
+      await checkCopyAndRetry(copyNow);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rolls back groups when the food insert fails', async () => {
+    await checkRollback();
     expect(await copy()).toHaveLength(2);
     await checkCopyAndRetry();
   });

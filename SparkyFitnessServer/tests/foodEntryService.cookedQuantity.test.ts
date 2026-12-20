@@ -22,6 +22,9 @@ vi.mock('../models/foodRepository.js', () => ({
     bulkCreateFoodEntries: vi.fn(),
   },
 }));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: async () => 'UTC',
+}));
 vi.mock('../models/mealType.js');
 vi.mock('../models/foodEntryMealRepository');
 vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
@@ -283,6 +286,65 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     );
     vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([]);
   }
+
+  it('uses the new time for the meal, its foods and retry matching', async () => {
+    setupCopy();
+    const meal = {
+      ...ORIGINAL_MEAL,
+      id: 'new-meal',
+      entry_date: '2026-11-14',
+      entry_time: '10:45:00',
+    };
+    vi.mocked(foodEntryMealRepository.getFoodEntryMealsByDate)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([meal]);
+    vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).mockResolvedValue(meal);
+    vi.mocked(foodRepository.getFoodEntryByDetails)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ id: 'already-copied' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-14T10:45:13Z'));
+      const copy = () =>
+        copyFoodEntries(
+          'user-1',
+          'user-1',
+          '2026-11-13',
+          'Breakfast',
+          '2026-11-14',
+          'Breakfast',
+          true
+        );
+      await copy();
+      expect(await copy()).toEqual([]);
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledTimes(1);
+      expect(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).toHaveBeenCalledWith(
+        client,
+        expect.objectContaining({ entry_time: '10:45:00' }),
+        'user-1',
+        null
+      );
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenLastCalledWith(
+        [
+          expect.objectContaining({
+            entry_time: '10:45:00',
+            food_entry_meal_id: 'new-meal',
+          }),
+        ],
+        'user-1',
+        { client }
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('creates a container when the target date is empty', async () => {
     setupCopy();
