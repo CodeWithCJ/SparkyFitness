@@ -146,9 +146,7 @@ function jsonLdBlocks(html: string): string[] {
     const close = lower.indexOf('</script>', tagEnd + 1);
     if (close === -1) break;
     if (
-      /type\s*=\s*["']application\/ld\+json["']/.test(
-        lower.slice(open, tagEnd)
-      )
+      /type\s*=\s*["']application\/ld\+json["']/.test(lower.slice(open, tagEnd))
     ) {
       blocks.push(html.slice(tagEnd + 1, close));
     }
