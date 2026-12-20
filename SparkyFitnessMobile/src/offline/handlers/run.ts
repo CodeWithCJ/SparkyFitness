@@ -122,22 +122,26 @@ async function sendRecordedRun(
         },
       }
     );
+    if (saved.entryId !== payload.entryId) {
+      await pointFollowUpsAt(row, payload.entryId, saved.entryId);
+    }
     // Apple's zones can arrive while the upload is running; they were added to
-    // the row, not to what was just sent, so they are sent now.
-    const afterRow = await getOutboxRow(await getOfflineDb(), row.id);
-    const after = afterRow?.payload as QueuedRecordingPayload | undefined;
-    if (
-      after?.appleZones &&
-      JSON.stringify(after.appleZones) !== JSON.stringify(payload.appleZones)
-    ) {
+    // the row, not to what was just sent, so they are sent now. The row is read
+    // again after each send, so zones that came in meanwhile are sent too, and
+    // a failed send keeps the run waiting rather than confirming it.
+    let sent = JSON.stringify(payload.appleZones);
+    for (let round = 0; round < 3; round++) {
+      const afterRow = await getOutboxRow(await getOfflineDb(), row.id);
+      const after = afterRow?.payload as QueuedRecordingPayload | undefined;
+      if (!after?.appleZones || JSON.stringify(after.appleZones) === sent) {
+        break;
+      }
       await attachExerciseEntryWatchTelemetry(
         saved.entryId,
         { appleZones: after.appleZones },
         context?.serverConfig
       );
-    }
-    if (saved.entryId !== payload.entryId) {
-      await pointFollowUpsAt(row, payload.entryId, saved.entryId);
+      sent = JSON.stringify(after.appleZones);
     }
     return { outcome: 'synced' };
   } catch (error) {
