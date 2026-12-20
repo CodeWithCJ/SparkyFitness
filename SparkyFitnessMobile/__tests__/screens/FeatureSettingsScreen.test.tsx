@@ -220,10 +220,10 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-oralCare',
       'feature-row-symptoms',
       'feature-row-fasting',
+      'feature-row-recipesTab',
       'feature-row-nutriScore',
       'feature-row-mindfulness',
       'feature-row-aiCoaches',
-      'feature-row-recipesTab',
     ]);
   });
 

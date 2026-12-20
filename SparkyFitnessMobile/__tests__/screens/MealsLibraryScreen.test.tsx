@@ -164,7 +164,7 @@ describe('MealsLibraryScreen', () => {
 
   it('opens the visible recipe ingredient import entry', () => {
     const screen = renderScreen();
-    fireEvent.press(screen.getByText('Import recipe ingredients'));
+    fireEvent.press(screen.getByText('Import Mealie ingredients'));
     expect(navigation.navigate).toHaveBeenCalledWith('RecipeImport');
   });
 
