@@ -265,6 +265,7 @@ describe('getSystemPrompt dormant-domain listing', () => {
 
   it('sends a described meal to the Meal Card only on the streaming path', () => {
     const rule = 'A described meal goes to the Meal Card';
+    const visionRule = 'sparky_estimate_meal_description';
     expect(getSystemPrompt('UTC', 'None', 'full', ['food'])).not.toContain(
       rule
     );
@@ -274,6 +275,40 @@ describe('getSystemPrompt dormant-domain listing', () => {
     expect(
       getSystemPrompt('UTC', 'None', 'core', ['food'], true, true)
     ).not.toContain(rule);
+    // The described-meal instruction for the vision prompt is streaming-only
+    // too, and must not leak into the photo-only prompt.
+    expect(
+      getSystemPrompt('UTC', 'None', 'full', ['food', 'vision'])
+    ).not.toContain(visionRule);
+    expect(getSystemPrompt('UTC', 'None', 'full', ['vision'])).not.toContain(
+      visionRule
+    );
+    const streamingBoth = getSystemPrompt(
+      'UTC',
+      'None',
+      'full',
+      ['food', 'vision'],
+      true,
+      true
+    );
+    // With food loaded, its meal-card rule is the only owner of the threshold;
+    // the vision-only fragment must not repeat a different rule.
+    expect(streamingBoth).toContain(rule);
+    expect(streamingBoth).toContain("'sparky_analyze_food_image'");
+    expect(streamingBoth).not.toContain('DESCRIBED MEALS (NO PHOTO)');
+    const streamingVision = getSystemPrompt(
+      'UTC',
+      'None',
+      'full',
+      ['vision'],
+      true,
+      true
+    );
+    expect(streamingVision).toContain(visionRule);
+    expect(streamingVision).toContain("'sparky_analyze_food_image'");
+    expect(
+      getSystemPrompt('UTC', 'None', 'core', ['vision'], true, true)
+    ).not.toContain(visionRule);
   });
 });
 

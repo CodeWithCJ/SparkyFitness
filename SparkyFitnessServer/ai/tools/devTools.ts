@@ -74,14 +74,16 @@ async function assertDevAccess(userId: string): Promise<string | null> {
 // Read-only enforcement for the SQL-running dev tools. They run as the
 // non-owner app role with the admin's own RLS context (getClient(userId)), so
 // Postgres refuses file and server functions (pg_read_file, pg_ls_dir,
-// lo_import) by role privileges and RLS limits rows to what the admin can see
-// in the app. BEGIN READ ONLY blocks writes even for the app role, and
-// statement_timeout caps runaway queries. The query text itself is never
-// blocklisted.
+// lo_import) and writes by role privileges. BEGIN READ ONLY blocks writes even
+// for the app role, and statement_timeout caps runaway queries. The query text
+// itself is never blocklisted. The tools are admin-only troubleshooting: the
+// RLS context is set for the admin's own id, but arbitrary SQL can rewrite that
+// context and some tables (user, session, account) carry no RLS, so results can
+// include other accounts' data. Treat the output as sensitive.
 const READ_ONLY_STATEMENT_TIMEOUT = '10s';
 
 // Refusals the dev SQL tools are expected to meet: the app role lacks the
-// privilege (server file functions, another user's rows), the read-only
+// privilege (server file functions, tables without app grants), the read-only
 // transaction refused a write, or the statement timeout stopped the query.
 // They are logged as one line and worded so the model can tell the user why.
 const DEV_SQL_REFUSALS: Record<
@@ -91,7 +93,7 @@ const DEV_SQL_REFUSALS: Record<
   '42501': {
     code: 'FORBIDDEN',
     message:
-      "The database refused this: the dev SQL tools run with your own database permissions, so server files and functions and other users' rows are not available.",
+      'The database refused this: the dev SQL tools run read-only with the non-owner app role, so writes, server files and functions and tables without app grants are not available.',
     suggestion:
       'Do NOT retry. Tell the user this query needs permissions these tools do not have.',
   },
@@ -174,7 +176,7 @@ export function buildDevTools(userId: string) {
   return {
     sparky_inspect_schema: tool({
       description:
-        'Inspect the database schema to understand available tables and columns. Runs with your own database permissions: you see only rows you could see in the app. Requires admin access and DEV_TOOLS_ENABLED=true.',
+        'Inspect the database schema to understand available tables and columns. Runs read-only with the non-owner app role. Admin-only: treat results as sensitive. Requires admin access and DEV_TOOLS_ENABLED=true.',
       inputSchema: inspectSchemaInput,
       execute: async (rawArgs) => {
         const denied = await assertDevAccess(userId);
@@ -289,7 +291,7 @@ export function buildDevTools(userId: string) {
 
     sparky_query_table: tool({
       description:
-        'Execute a read-only query on a database table for troubleshooting. Runs with your own database permissions: you see only rows you could see in the app. Requires admin access and DEV_TOOLS_ENABLED=true.',
+        'Execute a read-only query on a database table for troubleshooting. Runs read-only with the non-owner app role. Admin-only: results can include data from other accounts. Requires admin access and DEV_TOOLS_ENABLED=true.',
       inputSchema: queryTableInput,
       execute: async (rawArgs) => {
         const denied = await assertDevAccess(userId);
@@ -327,7 +329,7 @@ export function buildDevTools(userId: string) {
 
     sparky_execute_read_only_sql: tool({
       description:
-        'Execute a custom read-only SQL query (SELECT or WITH statements) against Postgres for troubleshooting. Runs with your own database permissions: you see only rows you could see in the app. Requires admin access and DEV_TOOLS_ENABLED=true.',
+        'Execute a custom read-only SQL query (SELECT or WITH statements) against Postgres for troubleshooting. Runs read-only with the non-owner app role. Admin-only: results can include data from other accounts. Requires admin access and DEV_TOOLS_ENABLED=true.',
       inputSchema: executeSqlInput,
       execute: async (rawArgs) => {
         const denied = await assertDevAccess(userId);

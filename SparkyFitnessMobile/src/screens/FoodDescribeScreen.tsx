@@ -31,6 +31,7 @@ import {
 } from '@workspace/shared';
 import Button from '../components/ui/Button';
 import FormInput from '../components/FormInput';
+import ServerGate from '../components/ServerGate';
 import Icon from '../components/Icon';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import VoiceWaveform from '../components/chat/VoiceWaveform';
@@ -46,6 +47,7 @@ import { addLog } from '../services/LogService';
 import { parseDecimalInput, DECIMAL_INPUT_REGEX } from '../utils/numericInput';
 import { mapEstimateError } from '../utils/foodPhotoEstimate';
 import { resolveSpeechLocale } from '../utils/speechLocale';
+import { formatLocalizedNumber } from '../localization';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type {
   FoodPhotoFlowScreenProps,
@@ -533,129 +535,135 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
       </View>
 
-      <KeyboardAwareScrollView
-        contentContainerClassName="px-4 pt-4 pb-8"
-        bottomOffset={80}
-        keyboardShouldPersistTaps="handled"
-      >
-        {mutation.isPending ? (
-          <View className="flex-1 items-center justify-center py-10">
-            <ActivityIndicator size="large" color={accentPrimary} />
-            <Text className="text-text-primary text-base font-semibold mt-4 text-center">
-              {t('foodDescribe.estimating', {
-                defaultValue: 'Estimating your meal…',
-              })}
-            </Text>
-            <Button variant="outline" onPress={cancel} className="mt-6">
-              {t('common.cancel', { defaultValue: 'Cancel' })}
-            </Button>
-          </View>
-        ) : (
-          <>
-            <Text className="text-text-primary text-base font-semibold mb-2">
-              {t('foodDescribe.descriptionLabel', {
-                defaultValue: 'What did you eat?',
-              })}
-            </Text>
-            <Text className="text-text-secondary text-sm mb-2 leading-5">
-              {t('foodDescribe.descriptionHint', {
-                defaultValue:
-                  'e.g. ½ grilled chicken breast, a handful of greens, a slice of cheddar',
-              })}
-            </Text>
-            <FormInput
-              value={description}
-              onChangeText={setDescription}
-              multiline
-              numberOfLines={5}
-              maxLength={MAX_DESCRIPTION}
-              placeholder={t('foodDescribe.placeholder', {
-                defaultValue: 'Type or dictate your meal…',
-              })}
-              style={{ minHeight: 120, textAlignVertical: 'top' }}
-              accessibilityLabel={t('foodDescribe.inputLabel', {
-                defaultValue: 'Meal description',
-              })}
-            />
-            <View className="flex-row items-center justify-between mt-1 mb-4">
-              <Text
-                className="text-xs"
-                style={{
-                  color:
-                    description.length > MAX_DESCRIPTION
-                      ? dangerColor
-                      : textPrimary,
-                  opacity: description.length > MAX_DESCRIPTION ? 1 : 0.6,
-                }}
-              >
-                {description.length}/{MAX_DESCRIPTION}
+      <ServerGate>
+        <KeyboardAwareScrollView
+          contentContainerClassName="px-4 pt-4 pb-8"
+          bottomOffset={80}
+          keyboardShouldPersistTaps="handled"
+        >
+          {mutation.isPending ? (
+            <View className="flex-1 items-center justify-center py-10">
+              <ActivityIndicator size="large" color={accentPrimary} />
+              <Text className="text-text-primary text-base font-semibold mt-4 text-center">
+                {t('foodDescribe.estimating', {
+                  defaultValue: 'Estimating your meal…',
+                })}
               </Text>
-              {showVoiceInput ? (
-                <Pressable
-                  onPress={() => {
-                    void toggleDictation();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    recording
-                      ? t('chat.voice.stop', { defaultValue: 'Stop dictation' })
-                      : t('foodDescribe.dictate', {
-                          defaultValue: 'Dictate meal',
-                        })
-                  }
-                  accessibilityState={{ selected: recording }}
-                  className="rounded-full w-10 h-10 items-center justify-center"
+              <Button variant="outline" onPress={cancel} className="mt-6">
+                {t('common.cancel', { defaultValue: 'Cancel' })}
+              </Button>
+            </View>
+          ) : (
+            <>
+              <Text className="text-text-primary text-base font-semibold mb-2">
+                {t('foodDescribe.descriptionLabel', {
+                  defaultValue: 'What did you eat?',
+                })}
+              </Text>
+              <Text className="text-text-secondary text-sm mb-2 leading-5">
+                {t('foodDescribe.descriptionHint', {
+                  defaultValue:
+                    'e.g. ½ grilled chicken breast, a handful of greens, a slice of cheddar',
+                })}
+              </Text>
+              <FormInput
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                numberOfLines={5}
+                maxLength={MAX_DESCRIPTION}
+                placeholder={t('foodDescribe.placeholder', {
+                  defaultValue: 'Type or dictate your meal…',
+                })}
+                style={{ minHeight: 120, textAlignVertical: 'top' }}
+                accessibilityLabel={t('foodDescribe.inputLabel', {
+                  defaultValue: 'Meal description',
+                })}
+              />
+              <View className="flex-row items-center justify-between mt-1 mb-4">
+                <Text
+                  className="text-xs"
                   style={{
-                    backgroundColor: recording ? raised : 'transparent',
+                    color:
+                      description.length > MAX_DESCRIPTION
+                        ? dangerColor
+                        : textPrimary,
+                    opacity: description.length > MAX_DESCRIPTION ? 1 : 0.6,
                   }}
                 >
-                  <Icon
-                    name={recording ? 'stop' : 'microphone'}
-                    size={recording ? 17 : 20}
-                    color={textPrimary}
-                  />
-                </Pressable>
-              ) : null}
-            </View>
-
-            {recording ? (
-              <View className="mb-6">
-                <VoiceWaveform
-                  level={voiceLevel}
-                  raised={raised}
-                  accent={accentPrimary}
-                />
+                  {formatLocalizedNumber(description.length)}/
+                  {formatLocalizedNumber(MAX_DESCRIPTION)}
+                </Text>
+                {showVoiceInput ? (
+                  <Pressable
+                    onPress={() => {
+                      void toggleDictation();
+                    }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      recording
+                        ? t('chat.voice.stop', {
+                            defaultValue: 'Stop dictation',
+                          })
+                        : t('foodDescribe.dictate', {
+                            defaultValue: 'Dictate meal',
+                          })
+                    }
+                    accessibilityState={{ selected: recording }}
+                    className="rounded-full w-10 h-10 items-center justify-center"
+                    style={{
+                      backgroundColor: recording ? raised : 'transparent',
+                    }}
+                  >
+                    <Icon
+                      name={recording ? 'stop' : 'microphone'}
+                      size={recording ? 17 : 20}
+                      color={textPrimary}
+                    />
+                  </Pressable>
+                ) : null}
               </View>
-            ) : (
-              <View className="mb-6" />
-            )}
 
-            <Text className="text-text-primary text-base font-semibold mb-2">
-              {t('foodPhotoImprove.totalWeightOptional', {
-                defaultValue: 'Total weight (optional)',
-              })}
-            </Text>
-            <FormInput
-              className="mb-2"
-              placeholder={t('foodPhotoImprove.weightPlaceholder', {
-                defaultValue: 'e.g. 350',
-              })}
-              keyboardType="decimal-pad"
-              value={totalWeight}
-              onChangeText={handleWeightChange}
-              returnKeyType="done"
-              accessibilityLabel={t('foodPhotoImprove.totalWeightOptional', {
-                defaultValue: 'Total weight (optional)',
-              })}
-            />
-            <SegmentedControl
-              segments={weightUnits}
-              activeKey={weightUnit}
-              onSelect={setWeightUnit}
-            />
-          </>
-        )}
-      </KeyboardAwareScrollView>
+              {recording ? (
+                <View className="mb-6">
+                  <VoiceWaveform
+                    level={voiceLevel}
+                    raised={raised}
+                    accent={accentPrimary}
+                  />
+                </View>
+              ) : (
+                <View className="mb-6" />
+              )}
+
+              <Text className="text-text-primary text-base font-semibold mb-2">
+                {t('foodPhotoImprove.totalWeightOptional', {
+                  defaultValue: 'Total weight (optional)',
+                })}
+              </Text>
+              <FormInput
+                className="mb-2"
+                placeholder={t('foodPhotoImprove.weightPlaceholder', {
+                  defaultValue: 'e.g. 350',
+                })}
+                keyboardType="decimal-pad"
+                value={totalWeight}
+                onChangeText={handleWeightChange}
+                returnKeyType="done"
+                accessibilityLabel={t('foodPhotoImprove.totalWeightOptional', {
+                  defaultValue: 'Total weight (optional)',
+                })}
+              />
+              <SegmentedControl
+                segments={weightUnits}
+                activeKey={weightUnit}
+                onSelect={setWeightUnit}
+              />
+            </>
+          )}
+        </KeyboardAwareScrollView>
+      </ServerGate>
     </View>
   );
 };

@@ -842,6 +842,7 @@ describe('Measurement Routes - routines', () => {
       id: ROUTINE_ID,
       date: '2026-06-26',
       done: true,
+      routine: null,
     });
 
     const res = await request(app)
@@ -853,6 +854,7 @@ describe('Measurement Routes - routines', () => {
       id: ROUTINE_ID,
       date: '2026-06-26',
       done: true,
+      routine: null,
     });
     expect(measurementService.logRoutine).toHaveBeenCalledWith(
       'test-user-id',

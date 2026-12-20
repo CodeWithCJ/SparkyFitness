@@ -19,6 +19,11 @@ jest.mock('../../src/hooks/useVoiceInputLifecycle', () => ({
   useVoiceInputLifecycle: jest.fn(),
 }));
 
+jest.mock('../../src/components/ServerGate', () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => children,
+}));
+
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: jest.fn() }),
 }));

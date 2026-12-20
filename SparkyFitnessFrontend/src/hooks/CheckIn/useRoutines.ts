@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -11,7 +10,7 @@ import { dailyProgressKeys } from '@/api/keys/diary';
 import { reportKeys } from '@/api/keys/reports';
 import { coachKeys } from '@/api/keys/coaches';
 import type { RoutinesResponse } from '@workspace/shared';
-import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { startedOn } from '@/utils/queryOwner';
 
 export const useRoutinesForDay = (date: string, enabled = true) =>
   useQuery({
@@ -37,14 +36,6 @@ interface SetRoutineDoneVariables {
 export const useSetRoutineDone = () => {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
-  // The profile on screen, read when a tick fails: a profile switch clears the
-  // cache, and restoring the earlier profile's routines would show them in
-  // the new one.
-  const { activeUserId } = useActiveUser();
-  const activeUserRef = useRef(activeUserId);
-  useEffect(() => {
-    activeUserRef.current = activeUserId;
-  }, [activeUserId]);
 
   return useMutation({
     // One tick at a time, so two quick clicks reach the server in order and
@@ -54,6 +45,9 @@ export const useSetRoutineDone = () => {
       setRoutineDone(categoryId, { date, done }),
     onMutate: async ({ categoryId, date, done }) => {
       const key = routinesKeys.day(date);
+      // A profile switch clears the cache before it sets the new profile id;
+      // the query itself tells whether it is still the one on screen.
+      const owner = startedOn(queryClient, key);
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<RoutinesResponse>(key);
       if (previous) {
@@ -64,10 +58,10 @@ export const useSetRoutineDone = () => {
           ),
         });
       }
-      return { previous, date, owner: activeUserRef.current };
+      return { previous, date, owner };
     },
     onError: (_error, _variables, context) => {
-      if (context?.previous && context.owner === activeUserRef.current) {
+      if (context?.previous && context.owner.isCurrent()) {
         queryClient.setQueryData(
           routinesKeys.day(context.date),
           context.previous

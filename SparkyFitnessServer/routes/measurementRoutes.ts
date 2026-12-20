@@ -26,7 +26,17 @@ import {
 } from '@workspace/shared';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { clearUserTdeeCache } from '../services/AdaptiveTdeeService.js';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../utils/clientIp.js';
 const router = express.Router();
+// Keep unauthenticated bursts off the routine check-in endpoints.
+const routinesRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 /**
  * @swagger
  * /measurements/health-data:
@@ -1119,6 +1129,7 @@ router.post(
  */
 router.get(
   '/routines',
+  routinesRateLimiter,
   authenticate,
   checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
@@ -1173,7 +1184,7 @@ router.get(
  *             required: [date, done]
  *     responses:
  *       200:
- *         description: Routine tick stored (a repeat replaces the same day's value).
+ *         description: Routine tick stored (a repeat replaces the same day's value). Returns id, date, done and the updated routine with its due state and streak.
  *       400:
  *         description: Validation error.
  *       404:
@@ -1183,6 +1194,7 @@ router.get(
  */
 router.put(
   '/routines/:id/log',
+  routinesRateLimiter,
   authenticate,
   checkPermissionMiddleware('checkin'),
   async (req, res, next) => {

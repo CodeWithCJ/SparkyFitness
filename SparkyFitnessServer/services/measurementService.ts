@@ -1795,9 +1795,15 @@ async function logRoutine(
     authenticatedUserId,
     routineId,
     date,
-    done ? 'true' : 'false'
+    done ? 'true' : 'false',
+    { requireRoutine: true }
   );
-  return { id: routineId, date, done };
+  const routineState = await habitRepository.getRoutineForDay(
+    authenticatedUserId,
+    routineId,
+    date
+  );
+  return { id: routineId, date, done, routine: routineState };
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteCustomCategory(

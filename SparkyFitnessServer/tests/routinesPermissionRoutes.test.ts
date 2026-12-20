@@ -96,6 +96,7 @@ describe('Routine routes permission gate', () => {
       id: ROUTINE_ID,
       date: '2026-06-26',
       done: true,
+      routine: null,
     });
 
     const read = await request(app)

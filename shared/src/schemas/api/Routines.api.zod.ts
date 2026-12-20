@@ -26,6 +26,14 @@ export const routineLogRequestSchema = z.object({
   done: z.boolean(),
 });
 
+export const routineLogResponseSchema = z.object({
+  id: z.string(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  done: z.boolean(),
+  routine: routineItemSchema.nullable(),
+});
+
 export type RoutineItem = z.infer<typeof routineItemSchema>;
 export type RoutinesResponse = z.infer<typeof routinesResponseSchema>;
 export type RoutineLogRequest = z.infer<typeof routineLogRequestSchema>;
+export type RoutineLogResponse = z.infer<typeof routineLogResponseSchema>;

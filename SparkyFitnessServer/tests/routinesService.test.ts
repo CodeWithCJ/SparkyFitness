@@ -15,6 +15,7 @@ vi.mock('../models/habitRepository.js', () => ({
     upsertHabitLog: vi.fn(),
     getHabitHistory: vi.fn(),
     getRoutinesForDay: vi.fn(),
+    getRoutineForDay: vi.fn(),
   },
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
@@ -286,31 +287,58 @@ describe('measurementService routines day and log', () => {
     );
   });
 
-  it('ticks only a routine category and maps done to true/false strings', async () => {
+  it('ticks only a routine category, maps done to true/false strings and returns the updated routine', async () => {
     vi.mocked(habitRepository.listHabits).mockResolvedValue([
       { id: ROUTINE_ID, name: 'brush_teeth', is_routine: true },
       { id: 'habit-2', name: 'meditate', is_routine: false },
     ] as never);
     vi.mocked(habitRepository.upsertHabitLog).mockResolvedValue(undefined);
+    const routine = {
+      id: ROUTINE_ID,
+      name: 'brush_teeth',
+      due: true,
+      done: true,
+      streak: 3,
+    };
+    vi.mocked(habitRepository.getRoutineForDay)
+      .mockResolvedValueOnce(routine as never)
+      .mockResolvedValueOnce({ ...routine, done: null, streak: 2 } as never);
 
     await expect(
       measurementService.logRoutine(USER_ID, ROUTINE_ID, '2026-06-26', true)
-    ).resolves.toEqual({ id: ROUTINE_ID, date: '2026-06-26', done: true });
+    ).resolves.toEqual({
+      id: ROUTINE_ID,
+      date: '2026-06-26',
+      done: true,
+      routine,
+    });
     expect(habitRepository.upsertHabitLog).toHaveBeenLastCalledWith(
       USER_ID,
       ROUTINE_ID,
       '2026-06-26',
-      'true'
+      'true',
+      { requireRoutine: true }
+    );
+    expect(habitRepository.getRoutineForDay).toHaveBeenLastCalledWith(
+      USER_ID,
+      ROUTINE_ID,
+      '2026-06-26'
     );
 
     await expect(
       measurementService.logRoutine(USER_ID, ROUTINE_ID, '2026-06-26', false)
-    ).resolves.toEqual({ id: ROUTINE_ID, date: '2026-06-26', done: false });
+    ).resolves.toEqual({
+      id: ROUTINE_ID,
+      date: '2026-06-26',
+      done: false,
+      routine: { ...routine, done: null, streak: 2 },
+    });
     expect(habitRepository.upsertHabitLog).toHaveBeenLastCalledWith(
       USER_ID,
       ROUTINE_ID,
       '2026-06-26',
-      'false'
+      'false',
+      { requireRoutine: true }
     );
   });
 

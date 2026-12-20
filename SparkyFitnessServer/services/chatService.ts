@@ -1012,6 +1012,18 @@ export function getSystemPrompt(
     if (existsSync(visionPath)) {
       content += '\n\n' + readFileSync(visionPath, 'utf-8').trim();
     }
+    // When the food category is loaded, its meal-card rule already owns which
+    // described meals go to the card; this fragment covers the vision-only set.
+    if (mealCard && !categories.has('food')) {
+      const visionMealCardPath = path.join(
+        __dirname,
+        '../prompts',
+        'chatbot-full-vision-mealcard.md'
+      );
+      if (existsSync(visionMealCardPath)) {
+        content += '\n\n' + readFileSync(visionMealCardPath, 'utf-8').trim();
+      }
+    }
   }
 
   // List any domains this turn's tool selection left dormant. In auto mode the

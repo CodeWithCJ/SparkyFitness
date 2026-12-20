@@ -6,6 +6,7 @@ import {
   routinesQueryKey,
 } from '../../src/hooks/useRoutines';
 import { setRoutineDone } from '../../src/services/api/routinesApi';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import { initializeI18n } from '../../src/localization/i18n';
 import { createQueryWrapper, createTestQueryClient } from './queryTestUtils';
 
@@ -71,4 +72,38 @@ it('shows an error toast and rolls back when saving a routine tick fails', async
     })
   );
   client.clear();
+});
+
+it('does not restore the previous account routines after an account change', async () => {
+  let reject: (error: Error) => void = () => {};
+  mockSet.mockImplementation(
+    () =>
+      new Promise((_resolve, rejectPromise) => {
+        reject = rejectPromise;
+      })
+  );
+  const client = createTestQueryClient();
+  const key = routinesQueryKey(date);
+  client.setQueryData(key, response);
+  const { result } = renderHook(() => useSetRoutineDone(), {
+    wrapper: createQueryWrapper(client),
+  });
+
+  let pending: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    pending = result.current
+      .mutateAsync({ routineId: 'r1', date, done: true })
+      .catch(() => undefined);
+  });
+
+  // The next account signs in: the cache is cleared and the generation moves.
+  bumpAccountGeneration();
+  client.clear();
+
+  await act(async () => {
+    reject(new Error('offline'));
+    await pending;
+  });
+
+  expect(client.getQueryData(key)).toBeUndefined();
 });

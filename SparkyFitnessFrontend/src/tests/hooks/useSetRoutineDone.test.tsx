@@ -11,11 +11,6 @@ jest.mock('@/api/Routines/routinesService', () => ({
   setRoutineDone: jest.fn(),
 }));
 
-let mockActiveUserId = 'owner';
-jest.mock('@/contexts/ActiveUserContext', () => ({
-  useActiveUser: () => ({ activeUserId: mockActiveUserId }),
-}));
-
 const day = (date: string, done: boolean | null): RoutinesResponse =>
   ({
     date,
@@ -53,7 +48,6 @@ function setup() {
 }
 
 beforeEach(() => {
-  mockActiveUserId = 'owner';
   jest.mocked(setRoutineDone).mockReset();
 });
 
@@ -93,7 +87,7 @@ test('a failed tick restores the day on the same profile', async () => {
   );
 });
 
-test('a failed tick does not bring the old profile back after a switch', async () => {
+test('a failed tick does not restore the day after a profile switch cleared the cache', async () => {
   let reject: (error: Error) => void = () => {};
   jest.mocked(setRoutineDone).mockImplementation(
     () =>
@@ -112,10 +106,9 @@ test('a failed tick does not bring the old profile back after a switch', async (
       .catch(() => {});
   });
 
-  // Another profile takes over: the cache is cleared and the hook re-renders.
-  mockActiveUserId = 'family-member';
+  // switchContext clears the cache before it fetches the new profile's id,
+  // so the hook can still render the previous activeUserId when the tick fails.
   client.clear();
-  hook.rerender();
 
   await act(async () => {
     reject(new Error('offline'));

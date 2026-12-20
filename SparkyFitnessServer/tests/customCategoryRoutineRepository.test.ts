@@ -265,3 +265,86 @@ describe('habitRepository.getRoutinesForDay', () => {
     expect(mockClient.query).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('habitRepository.getRoutineForDay', () => {
+  let mockClient: {
+    query: ReturnType<typeof vi.fn>;
+    release: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(() => {
+    mockClient = {
+      query: vi.fn(),
+      release: vi.fn(),
+    };
+    vi.mocked(getClient).mockResolvedValue(mockClient as never);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns one routine with its due, done and streak state', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'r-brush',
+            name: 'brush_teeth',
+            display_name: 'Brush teeth',
+            is_routine: true,
+            routine_group: 'Care',
+            notes: null,
+            schedule_type: 'daily',
+            schedule_days_of_week: null,
+            schedule_interval_days: null,
+            schedule_start_date: null,
+            reminder_times: ['08:00'],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ entry_date: '2026-06-25' }, { entry_date: '2026-06-26' }],
+      });
+
+    const routine = await habitRepository.getRoutineForDay(
+      'user-1',
+      'r-brush',
+      '2026-06-26'
+    );
+
+    expect(routine).toMatchObject({
+      id: 'r-brush',
+      routine_group: 'Care',
+      due: true,
+      done: true,
+      streak: 2,
+      reminder_times: ['08:00'],
+    });
+    const [categorySql, categoryParams] = mockClient.query.mock.calls[0];
+    expect(categorySql).toContain('is_routine = true');
+    expect(categorySql).toContain("data_type = 'boolean'");
+    expect(categorySql).toContain('user_id = $2');
+    expect(categorySql).toContain('name <> ALL($3::text[])');
+    expect(categoryParams).toEqual([
+      'r-brush',
+      'user-1',
+      expect.arrayContaining(['menstruation_flow']),
+    ]);
+    const [measurementSql, measurementParams] = mockClient.query.mock.calls[1];
+    expect(measurementSql).toContain("value::text = 'true'");
+    expect(measurementSql).toContain('entry_date <= $3');
+    expect(measurementParams).toEqual(['user-1', 'r-brush', '2026-06-26']);
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns null without reading ticks when the category is not a routine the user owns', async () => {
+    mockClient.query.mockResolvedValueOnce({ rows: [] });
+
+    await expect(
+      habitRepository.getRoutineForDay('user-1', 'r-1', '2026-06-26')
+    ).resolves.toBeNull();
+    expect(mockClient.query).toHaveBeenCalledTimes(1);
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
+});

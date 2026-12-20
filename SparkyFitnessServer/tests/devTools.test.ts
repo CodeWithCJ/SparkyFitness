@@ -204,8 +204,9 @@ describe('devSqlError', () => {
       pgError('42501', 'permission denied for function pg_read_file')
     );
     expect(answer).toContain('[FORBIDDEN]');
-    expect(answer).toContain('own database permissions');
-    expect(answer).not.toContain('access to this account');
+    expect(answer).toContain('non-owner app role');
+    expect(answer).not.toContain('own database permissions');
+    expect(answer).not.toContain('other users');
     expect(log).toHaveBeenCalledWith(
       'warn',
       '[Dev Tool] executeReadOnlySql refused (SQLSTATE 42501): permission denied for function pg_read_file'

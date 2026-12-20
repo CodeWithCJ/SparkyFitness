@@ -17,6 +17,7 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
 import { serverOnScreen } from './serverOnScreen';
 import type { ServerConfig } from '../services/storage';
 import { addLog } from '../services/LogService';
+import { accountGeneration } from '../offline/accountGeneration';
 
 export { routinesQueryKey, routinesQueryKeyRoot };
 
@@ -49,18 +50,23 @@ export function useSetRoutineDone() {
       date,
       done,
       serverConfig,
-    }: RoutineTick & { serverConfig: ServerConfig | null }) => {
+    }: RoutineTick & {
+      serverConfig: ServerConfig | null;
+      askedUnder: number;
+    }) => {
       if (!serverConfig) {
         return Promise.reject(new Error('No server on screen'));
       }
       return setRoutineDone(routineId, date, done, serverConfig);
     },
-    onMutate: async ({ routineId, date, done }) => {
+    onMutate: async ({ routineId, date, done, askedUnder }) => {
       await queryClient.cancelQueries({ queryKey: routinesQueryKey(date) });
       const previous = queryClient.getQueryData<RoutinesResponse>(
         routinesQueryKey(date)
       );
-      if (previous) {
+      // An account change clears the cache and starts a new generation; the
+      // old account's list must not be written under the new one's key.
+      if (previous && accountGeneration() === askedUnder) {
         queryClient.setQueryData<RoutinesResponse>(routinesQueryKey(date), {
           ...previous,
           routines: previous.routines.map((routine) => {
@@ -77,10 +83,10 @@ export function useSetRoutineDone() {
           }),
         });
       }
-      return { previous };
+      return { previous, askedUnder };
     },
     onError: (error: Error, variables, context) => {
-      if (context?.previous) {
+      if (context?.previous && accountGeneration() === context.askedUnder) {
         queryClient.setQueryData(
           routinesQueryKey(variables.date),
           context.previous
@@ -107,12 +113,20 @@ export function useSetRoutineDone() {
   const { mutate: mutateTick, mutateAsync: mutateTickAsync } = mutation;
   const mutate = useCallback(
     (tick: RoutineTick) =>
-      mutateTick({ ...tick, serverConfig: serverOnScreen(queryClient) }),
+      mutateTick({
+        ...tick,
+        serverConfig: serverOnScreen(queryClient),
+        askedUnder: accountGeneration(),
+      }),
     [mutateTick, queryClient]
   );
   const mutateAsync = useCallback(
     (tick: RoutineTick) =>
-      mutateTickAsync({ ...tick, serverConfig: serverOnScreen(queryClient) }),
+      mutateTickAsync({
+        ...tick,
+        serverConfig: serverOnScreen(queryClient),
+        askedUnder: accountGeneration(),
+      }),
     [mutateTickAsync, queryClient]
   );
   return { ...mutation, mutate, mutateAsync };

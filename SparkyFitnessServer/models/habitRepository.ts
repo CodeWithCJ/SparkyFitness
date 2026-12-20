@@ -38,21 +38,37 @@ async function upsertHabitLog(
   userId: string,
   habitId: string,
   entryDate: string,
-  value: string
+  value: string,
+  options: { requireRoutine?: boolean } = {}
 ) {
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // Only a yes/no category is a habit, and the routine tick needs it to
+    // still be a routine. FOR SHARE keeps a concurrent category edit (retype
+    // or untick routine) from landing between this check and the write.
     const habitCheck = await client.query(
       `SELECT id FROM custom_categories
        WHERE id = $1
          AND user_id = $2
+         AND data_type = 'boolean'
          AND name <> ALL($3::text[])
-       LIMIT 1`,
-      [habitId, userId, OWNER_ONLY_CUSTOM_CATEGORY_NAMES]
+         AND ($4::boolean = false OR is_routine = true)
+       LIMIT 1
+       FOR SHARE`,
+      [
+        habitId,
+        userId,
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES,
+        options.requireRoutine === true,
+      ]
     );
     if (habitCheck.rows.length === 0) {
-      throw new Error('Habit category not found or not authorized.');
+      throw new Error(
+        options.requireRoutine
+          ? 'Routine not found.'
+          : 'Habit category not found or not authorized.'
+      );
     }
     // Same lock as the other custom measurement writers, so a concurrent log
     // for this day finds the row this one inserts instead of adding another.
@@ -189,7 +205,6 @@ async function getRoutinesForDay(
       [userId, categoryIds, date]
     );
     const doneDatesByCategory = new Map<string, Set<string>>();
-    const doneOnDate = new Map<string, boolean>();
     for (const row of measurementsResult.rows as RoutineMeasurementRow[]) {
       const isDone = row.value === true || String(row.value) === 'true';
       if (!isDone) continue;
@@ -199,37 +214,95 @@ async function getRoutinesForDay(
         doneDatesByCategory.set(row.category_id, dates);
       }
       dates.add(row.entry_date);
-      if (row.entry_date === date) doneOnDate.set(row.category_id, true);
     }
 
-    return categories.map((category) => {
-      const doneDates =
-        doneDatesByCategory.get(category.id) ?? new Set<string>();
-      return {
-        id: category.id,
-        name: category.name,
-        display_name: category.display_name,
-        routine_group: category.routine_group,
-        notes: category.notes,
-        schedule_type: category.schedule_type,
-        schedule_days_of_week: category.schedule_days_of_week,
-        schedule_interval_days: category.schedule_interval_days,
-        schedule_start_date: category.schedule_start_date,
-        reminder_times: category.reminder_times,
-        due: isRoutineDueOn(category, date),
-        done: doneOnDate.get(category.id) ?? null,
-        streak: routineStreak(doneDates, category, date),
-      };
-    });
+    return categories.map((category) =>
+      routineItemFrom(
+        category,
+        doneDatesByCategory.get(category.id) ?? new Set<string>(),
+        date
+      )
+    );
   } finally {
     client.release();
   }
 }
 
-export { listHabits, upsertHabitLog, getHabitHistory, getRoutinesForDay };
+function routineItemFrom(
+  category: RoutineCategoryRow,
+  doneDates: ReadonlySet<string>,
+  date: string
+): RoutineItem {
+  return {
+    id: category.id,
+    name: category.name,
+    display_name: category.display_name,
+    routine_group: category.routine_group,
+    notes: category.notes,
+    schedule_type: category.schedule_type,
+    schedule_days_of_week: category.schedule_days_of_week,
+    schedule_interval_days: category.schedule_interval_days,
+    schedule_start_date: category.schedule_start_date,
+    reminder_times: category.reminder_times,
+    due: isRoutineDueOn(category, date),
+    done: doneDates.has(date) ? true : null,
+    streak: routineStreak(doneDates, category, date),
+  };
+}
+
+/** One routine with its due, done and streak state for a calendar day. */
+async function getRoutineForDay(
+  userId: string,
+  routineId: string,
+  date: string
+): Promise<RoutineItem | null> {
+  const client = await getClient(userId);
+  try {
+    const categoryResult = await client.query(
+      `SELECT id, name, display_name, is_routine, routine_group, notes,
+              schedule_type, schedule_days_of_week, schedule_interval_days,
+              schedule_start_date::TEXT AS schedule_start_date, reminder_times
+       FROM custom_categories
+       WHERE id = $1
+         AND user_id = $2
+         AND is_routine = true
+         AND data_type = 'boolean'
+         AND name <> ALL($3::text[])`,
+      [routineId, userId, OWNER_ONLY_CUSTOM_CATEGORY_NAMES]
+    );
+    const category = categoryResult.rows[0] as RoutineCategoryRow | undefined;
+    if (!category) return null;
+    const measurementsResult = await client.query(
+      `SELECT entry_date::TEXT AS entry_date
+       FROM custom_measurements
+       WHERE user_id = $1
+         AND category_id = $2
+         AND value::text = 'true'
+         AND entry_date <= $3`,
+      [userId, routineId, date]
+    );
+    const doneDates = new Set<string>(
+      (measurementsResult.rows as Array<{ entry_date: string }>).map(
+        (row) => row.entry_date
+      )
+    );
+    return routineItemFrom(category, doneDates, date);
+  } finally {
+    client.release();
+  }
+}
+
+export {
+  listHabits,
+  upsertHabitLog,
+  getHabitHistory,
+  getRoutinesForDay,
+  getRoutineForDay,
+};
 export default {
   listHabits,
   upsertHabitLog,
   getHabitHistory,
   getRoutinesForDay,
+  getRoutineForDay,
 };

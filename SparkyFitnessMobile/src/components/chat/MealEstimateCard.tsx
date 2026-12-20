@@ -12,6 +12,7 @@ import { useEnergyUnit } from '../../hooks/useEnergyUnit';
 import { useMealTypes } from '../../hooks/useMealTypes';
 import type { RootStackParamList } from '../../types/navigation';
 import { formatEnergy } from '../../utils/energyUnit';
+import { formatLocalizedNumber } from '../../localization';
 
 /** Chat tools whose result carries a meal estimate the photo flow can review. */
 export const MEAL_ESTIMATE_TOOL_NAMES: readonly string[] = [
@@ -118,9 +119,9 @@ export default function MealEstimateCard({
             defaultValue:
               '{{energy}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g',
             energy: formatEnergy(totals.calories_kcal, energyUnit, t),
-            protein: Math.round(totals.protein_g),
-            carbs: Math.round(totals.carbs_g),
-            fat: Math.round(totals.fat_g),
+            protein: formatLocalizedNumber(Math.round(totals.protein_g)),
+            carbs: formatLocalizedNumber(Math.round(totals.carbs_g)),
+            fat: formatLocalizedNumber(Math.round(totals.fat_g)),
           })}
         </Text>
       </View>
@@ -140,7 +141,7 @@ export default function MealEstimateCard({
             <Text className="text-sm text-text-muted">
               {t('chat.mealEstimate.itemAmount', {
                 defaultValue: '{{grams}} g · {{energy}}',
-                grams: Math.round(item.estimated_grams),
+                grams: formatLocalizedNumber(Math.round(item.estimated_grams)),
                 energy: formatEnergy(item.calories_kcal, energyUnit, t),
               })}
             </Text>
