@@ -413,7 +413,7 @@ export default function PlateCalculatorSheet({
             defaultValue:
               '{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates over {{count}} horns.',
             defaultValue_one:
-              '{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates on 1 horn.',
+              '{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates on {{count}} horn.',
             defaultValue_other:
               '{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates over {{count}} horns.',
             base: formatPlateWeight(

@@ -11828,7 +11828,7 @@
     "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates.",
     "oneHorn": "One horn of {{machine}}",
     "perHornSummary": "{{plates}} · {{weight}} {{unit}} per horn",
-    "machineBreakdown_one": "{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates on 1 horn.",
+    "machineBreakdown_one": "{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates on {{count}} horn.",
     "machineBreakdown_other": "{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates over {{count}} horns.",
     "graphicLabelMachine": "{{perSide}} {{unit}} per horn on {{base}} {{unit}} starting weight",
     "graphicBelowBase": "Plates: lighter than the starting weight",
