@@ -246,7 +246,7 @@ export async function discardQueuedRun(
         Boolean(saved.progress?.entryId) ||
         current.status === 'sending' ||
         current.attempts > 0;
-      await deleteUnconfirmedForEntity(tx, serverConfigId, entryId);
+      await deleteUnconfirmedForEntity(tx, serverConfigId, entryId, userId);
       if (maybeOnServer) {
         await enqueueRunDelete(
           tx,
