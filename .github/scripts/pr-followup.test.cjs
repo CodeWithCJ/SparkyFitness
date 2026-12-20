@@ -1085,18 +1085,11 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.equal(checkout.with['persist-credentials'], false);
   assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
   assert.equal(checkout.with.ref, '${{ github.sha }}');
-  const tokenStep = job.steps.find((step) =>
-    step.uses.startsWith('actions/create-github-app-token@'),
-  );
-  assert.ok(tokenStep);
   assert.equal(job.environment, 'sync-app');
-  assert.equal(tokenStep['continue-on-error'], true);
-  assert.match(tokenStep.uses, /@[0-9a-f]{40}$/);
-  assert.equal(tokenStep.with['permission-pull-requests'], 'write');
   const scriptStep = job.steps.find((step) => step.uses.startsWith('actions/github-script@'));
   assert.match(checkout.uses, /@[0-9a-f]{40}$/);
   assert.match(scriptStep.uses, /@[0-9a-f]{40}$/);
-  assert.equal(scriptStep.env.DRAFT_TOKEN, '${{ steps.app_token.outputs.token }}');
+  assert.equal(scriptStep.env.DRAFT_TOKEN, '${{ secrets.PR_DRAFT_TOKEN }}');
   assert.match(scriptStep.with.script, /pr-followup\.cjs/);
   assert.match(scriptStep.with.script, /pr-policy\.cjs/);
   assert.match(scriptStep.with.script, /dryRun/);
