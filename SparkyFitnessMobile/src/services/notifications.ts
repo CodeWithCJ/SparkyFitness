@@ -1279,16 +1279,18 @@ export async function dismissDeliveredFuelingNotifications(): Promise<void> {
   ) {
     return;
   }
-  const presented = await Notifications.getPresentedNotificationsAsync().catch(
-    () => []
-  );
+  let presented: Notifications.Notification[] = [];
+  try {
+    presented = await Notifications.getPresentedNotificationsAsync();
+  } catch {
+    // nothing to dismiss
+  }
   await Promise.all(
     presented
       .filter((n) => {
         const kind = n.request.content.data?.kind;
         return (
-          kind === FUELING_REMINDER_KIND ||
-          kind === FUELING_DRINK_REMINDER_KIND
+          kind === FUELING_REMINDER_KIND || kind === FUELING_DRINK_REMINDER_KIND
         );
       })
       .map(async (n) => {
