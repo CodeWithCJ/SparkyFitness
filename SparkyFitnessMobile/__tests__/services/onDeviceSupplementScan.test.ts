@@ -325,12 +325,12 @@ describe('groundSupplementLabel', () => {
     ).toEqual([{ name: 'Vitamin D', amount: 25, unit: 'µg' }]);
   });
 
-  it('grounds two-column supplement rows separated by %DV without a vertical bar', () => {
+  it('grounds pipe-separated two-column supplement rows and rejects repeated-name rows', () => {
     const label = groundSupplementLabel(
       extraction({
         ocr_text: [
-          'Thiamin 1.32 mg 110%Selenium 55 mcg 100%',
-          'Vitamin E 15 mg 100% Magnesium 120 mg 29%',
+          'Thiamin 1.32 mg 110% | Selenium 55 mcg 100%',
+          'Vitamin E 15 mg 100% | Magnesium 120 mg 29%',
         ].join('\n'),
         ingredients: [
           { name: 'Thiamin', amount: 1.32, unit: 'mg' },
@@ -351,7 +351,7 @@ describe('groundSupplementLabel', () => {
     expect(
       groundSupplementLabel(
         extraction({
-          ocr_text: 'Thiamin 1.32 mg 110%Selenium 55 mcg 100%',
+          ocr_text: 'Thiamin 1.32 mg 110% | Selenium 55 mcg 100%',
           ingredients: [
             { name: 'Thiamin', amount: 55, unit: 'mcg' },
             { name: 'Selenium', amount: 1.32, unit: 'mg' },
@@ -359,65 +359,34 @@ describe('groundSupplementLabel', () => {
         })
       )
     ).toBeNull();
-  });
 
-  it('does not split on percentages inside parentheses or unparenthesized composition notes', () => {
-    const label = groundSupplementLabel(
+    // Composition percentages (parenthesized or not) stay attached to their ingredient.
+    const composition = groundSupplementLabel(
       extraction({
         ocr_text: [
           'Vitamin A (100% as beta-carotene) 900 mcg 100%',
-          'Vitamin A 100% as beta-carotene 900 mcg 100% Calcium 210 mg 16%',
-          'Vitamin D (100% as cholecalciferol) 25 mcg 125% Zinc 11 mg 100%',
+          'Vitamin D 100% as cholecalciferol 25 mcg 125% | Zinc 11 mg 100%',
         ].join('\n'),
         ingredients: [
           { name: 'Vitamin A', amount: 900, unit: 'mcg' },
-          { name: 'Calcium', amount: 210, unit: 'mg' },
           { name: 'Vitamin D', amount: 25, unit: 'mcg' },
           { name: 'Zinc', amount: 11, unit: 'mg' },
         ],
       })
     );
-    expect(label?.ingredients.map((i) => [i.name, i.amount, i.unit])).toEqual([
+    expect(
+      composition?.ingredients.map((i) => [i.name, i.amount, i.unit])
+    ).toEqual([
       ['Vitamin A', 900, 'mcg'],
-      ['Calcium', 210, 'mg'],
       ['Vitamin D', 25, 'mcg'],
       ['Zinc', 11, 'mg'],
     ]);
-
-    // Single-column unparenthesized composition percentage stays attached to its amount.
-    const singleCol = groundSupplementLabel(
-      extraction({
-        ocr_text: 'Vitamin A 100% as beta-carotene 900 mcg 100%',
-        ingredients: [{ name: 'Vitamin A', amount: 900, unit: 'mcg' }],
-      })
-    );
-    expect(singleCol?.ingredients).toEqual([
-      { name: 'Vitamin A', amount: 900, unit: 'mcg' },
-    ]);
-
-    // A %DV-only first column must still split before the next ingredient so amounts are never borrowed.
-    expect(
-      groundSupplementLabel(
-        extraction({
-          ocr_text: 'Vitamin A 100% Zinc 11 mg 100%',
-          ingredients: [{ name: 'Vitamin A', amount: 11, unit: 'mg' }],
-        })
-      )
-    ).toBeNull();
-    expect(
-      groundSupplementLabel(
-        extraction({
-          ocr_text: 'Vitamin A 100% Zinc 11 mg 100%',
-          ingredients: [{ name: 'Zinc', amount: 11, unit: 'mg' }],
-        })
-      )?.ingredients
-    ).toEqual([{ name: 'Zinc', amount: 11, unit: 'mg' }]);
 
     // Reject repeated ingredient names on a flattened multi-serving row so duplicate doses are not grounded.
     expect(
       groundSupplementLabel(
         extraction({
-          ocr_text: 'Vitamin C 500 mg 556% Vitamin C 1000 mg 1111%',
+          ocr_text: 'Vitamin C 500 mg 556% | Vitamin C 1000 mg 1111%',
           ingredients: [{ name: 'Vitamin C', amount: 500, unit: 'mg' }],
         })
       )
@@ -425,15 +394,7 @@ describe('groundSupplementLabel', () => {
     expect(
       groundSupplementLabel(
         extraction({
-          ocr_text: 'Vitamin C 500 mg 556% Vitamin C 1000 mg 1111%',
-          ingredients: [{ name: 'Vitamin C', amount: 1000, unit: 'mg' }],
-        })
-      )
-    ).toBeNull();
-    expect(
-      groundSupplementLabel(
-        extraction({
-          ocr_text: 'Vitamin C 500 mg 556% Vitamin C 1000 mg 1111%',
+          ocr_text: 'Vitamin C 500 mg 556% | Vitamin C 1000 mg 1111%',
           ingredients: [
             { name: 'Vitamin C', amount: 500, unit: 'mg' },
             { name: 'Vitamin C', amount: 1000, unit: 'mg' },

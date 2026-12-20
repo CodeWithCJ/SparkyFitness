@@ -93,52 +93,9 @@ function ingredientAmounts(text: string): { value: number; unit: string }[] {
 }
 
 /**
- * Splits a row into independent column slices on ";", "|", or a "%"-column
- * boundary outside parentheses once the current slice already has an
- * ingredient amount (never splitting "% DV" or composition percentages like
- * "Vitamin A 100% as beta-carotene 900 mcg").
- */
-function splitRowSegments(row: string): string[] {
-  const segments: string[] = [];
-  let start = 0;
-  let parenDepth = 0;
-
-  for (let i = 0; i < row.length; i += 1) {
-    const ch = row[i];
-    if (ch === '(') {
-      parenDepth += 1;
-      continue;
-    }
-    if (ch === ')') {
-      if (parenDepth > 0) parenDepth -= 1;
-      continue;
-    }
-    if (ch === ';' || ch === '|') {
-      segments.push(row.slice(start, i));
-      start = i + 1;
-      parenDepth = 0;
-      continue;
-    }
-    if (
-      ch === '%' &&
-      parenDepth === 0 &&
-      /^\s*(?!dv\b)[a-z]/i.test(row.slice(i + 1)) &&
-      (ingredientAmounts(row.slice(start, i + 1)).length > 0 ||
-        !/^\s*(?:as|from|of)\b/i.test(row.slice(i + 1)))
-    ) {
-      segments.push(row.slice(start, i + 1));
-      start = i + 1;
-    }
-  }
-  segments.push(row.slice(start));
-  return segments;
-}
-
-/**
- * True only when one slice of the row (split on ";", "|", or a %DV column
- * boundary) names this ingredient once and that slice has exactly one amount.
- * A second amount, even in another unit, makes the slice ambiguous, so the
- * server scan runs.
+ * True only when one slice of the row (split on ";" or "|") names this
+ * ingredient once and that slice has exactly one amount. A second amount,
+ * even in another unit, makes the slice ambiguous, so the server scan runs.
  */
 function rowGroundsIngredient(
   row: string,
@@ -155,7 +112,7 @@ function rowGroundsIngredient(
   );
   let nameMatches = 0;
   let grounded = 0;
-  for (const segment of splitRowSegments(row)) {
+  for (const segment of row.split(/[;|]/)) {
     const matches = segment.match(namePattern)?.length ?? 0;
     if (matches === 0) continue;
     nameMatches += matches;

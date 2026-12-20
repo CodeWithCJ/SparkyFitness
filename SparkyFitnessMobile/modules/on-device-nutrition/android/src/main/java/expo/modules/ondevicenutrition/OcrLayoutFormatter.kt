@@ -51,6 +51,26 @@ internal object OcrLayoutFormatter {
   // like "smog" or "Mogul" are never modified.
   private val OCR_MOG_UNIT = Regex("(?<=\\d)(\\s*)(?i:mog)(?![A-Za-z0-9])")
 
+  private val DV_PREFIX = Regex("^dv(?:[^A-Za-z]|$)", RegexOption.IGNORE_CASE)
+  private val COMPOSITION_PREFIX = Regex("^(?:as|from|of)(?:[^A-Za-z]|$)", RegexOption.IGNORE_CASE)
+  private val PERCENT_OR_DV_SUFFIX = Regex("%(?:\\s+dv)?$", RegexOption.IGNORE_CASE)
+
+  internal fun shouldInsertColumnSeparator(
+    prevRowText: String,
+    prev: OcrLineBox,
+    next: OcrLineBox
+  ): Boolean {
+    if (!PERCENT_OR_DV_SUFFIX.containsMatchIn(prevRowText)) return false
+    if (prevRowText.count { it == '(' } > prevRowText.count { it == ')' }) return false
+    val firstChar = next.text.firstOrNull() ?: return false
+    if (!firstChar.isLetter()) return false
+    if (DV_PREFIX.containsMatchIn(next.text)) return false
+    if (COMPOSITION_PREFIX.containsMatchIn(next.text)) return false
+    val gap = next.left - prev.right
+    val minHeight = minOf(prev.height, next.height)
+    return gap >= maxOf(minHeight * 0.5f, 1f)
+  }
+
   internal fun normalizeOcrUnits(text: String): String {
     if (text.isEmpty() || !text.contains("mog", ignoreCase = true)) {
       return text
@@ -174,11 +194,21 @@ internal object OcrLayoutFormatter {
     )
 
     return clusters.joinToString("\n") { cluster ->
-      val rowText =
-        cluster.boxes
-          .sortedWith(compareBy<OcrLineBox> { it.left }.thenBy { it.top })
-          .joinToString(" ") { it.text }
-      normalizeOcrUnits(normalizeOcrZeros(rowText))
+      val ordered = cluster.boxes.sortedWith(compareBy<OcrLineBox> { it.left }.thenBy { it.top })
+      val rowBuilder = StringBuilder()
+      for (i in ordered.indices) {
+        if (i > 0) {
+          val sep =
+            if (shouldInsertColumnSeparator(rowBuilder.toString(), ordered[i - 1], ordered[i])) {
+              " | "
+            } else {
+              " "
+            }
+          rowBuilder.append(sep)
+        }
+        rowBuilder.append(ordered[i].text)
+      }
+      normalizeOcrUnits(normalizeOcrZeros(rowBuilder.toString()))
     }
   }
 }

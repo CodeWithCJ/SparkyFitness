@@ -700,6 +700,59 @@ function quantityMatches(
   );
 }
 
+const SLASH_SEPARATOR_PATTERN = /^[^\S\r\n]*\/[^\S\r\n]*$/;
+
+function resolveCalorieQuantities(
+  slice: string,
+  quantities: PrintedQuantity[]
+): PrintedQuantity[] {
+  const resolved: PrintedQuantity[] = [];
+  for (let i = 0; i < quantities.length; i += 1) {
+    const curr = quantities[i];
+    const next = quantities[i + 1];
+    if (
+      next &&
+      SLASH_SEPARATOR_PATTERN.test(slice.slice(curr.end, next.start))
+    ) {
+      const afterNext = quantities[i + 2];
+      if (
+        afterNext &&
+        SLASH_SEPARATOR_PATTERN.test(slice.slice(next.end, afterNext.start))
+      ) {
+        return [];
+      }
+      if (curr.unit === 'kcal' && next.unit === 'kcal') {
+        resolved.push(curr, next);
+      } else if (
+        curr.unit === 'kcal' &&
+        (next.unit === 'kj' ||
+          next.unit === null ||
+          next.unit in MASS_UNIT_TO_MG ||
+          next.unit in VOLUME_UNIT_TO_ML)
+      ) {
+        resolved.push(curr);
+      } else if (
+        next.unit === 'kcal' &&
+        (curr.unit === 'kj' || curr.unit === null)
+      ) {
+        resolved.push(next);
+      } else if (curr.unit === 'kj' && next.unit === null) {
+        resolved.push(next);
+      } else if (next.unit === 'kj' && curr.unit === null) {
+        resolved.push(curr);
+      } else {
+        return [];
+      }
+      i += 1;
+      continue;
+    }
+    if (curr.unit === 'kj') continue;
+    if (curr.unit !== null && curr.unit !== 'kcal') continue;
+    resolved.push(curr);
+  }
+  return resolved.length > 2 ? [] : resolved;
+}
+
 /** Quantities printed beside this nutrient, up to the next nutrient or line end. */
 function quantitiesBeside(text: string, key: string): PrintedQuantity[] {
   const hits = nutrientHits(text);
@@ -712,25 +765,7 @@ function quantitiesBeside(text: string, key: string): PrintedQuantity[] {
   const slice = text.slice(hit.index, end);
   const quantities = printedQuantities(slice);
   if (key !== 'calories') return quantities;
-  return quantities.filter((q, index) => {
-    if (q.unit === 'kj') return false;
-    if (q.unit !== null) return true;
-    const nextQty = quantities[index + 1];
-    if (
-      nextQty?.unit === 'kcal' &&
-      /^[^\S\r\n]*\/[^\S\r\n]*$/.test(slice.slice(q.end, nextQty.start))
-    ) {
-      return false;
-    }
-    const prevQty = quantities[index - 1];
-    if (
-      prevQty?.unit === 'kcal' &&
-      /^[^\S\r\n]*\/[^\S\r\n]*$/.test(slice.slice(prevQty.end, q.start))
-    ) {
-      return false;
-    }
-    return true;
-  });
+  return resolveCalorieQuantities(slice, quantities);
 }
 
 const PER_100_HEADER_PATTERN = /\b100\s*(?:g|ml)\b/;

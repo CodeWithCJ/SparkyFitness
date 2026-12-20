@@ -262,4 +262,69 @@ class OcrLayoutFormatterTest {
 
     assertEquals(expected, OcrLayoutFormatter.format(lines))
   }
+
+  @Test
+  fun insertsPipeBetweenGeometricallySeparatedPercentTerminatedColumns() {
+    val twoColumnRow =
+      listOf(
+        OcrLineBox("Thiamin 1.32 mg 110%", 10, 10, 200, 38),
+        OcrLineBox("Selenium 55 mcg 100%", 240, 10, 420, 38)
+      )
+    assertEquals(
+      "Thiamin 1.32 mg 110% | Selenium 55 mcg 100%",
+      OcrLayoutFormatter.format(twoColumnRow)
+    )
+
+    // % DV stays joined with a space (never split into a separate column)
+    val percentDvRow =
+      listOf(
+        OcrLineBox("Vitamin C 90 mg 100%", 10, 10, 200, 38),
+        OcrLineBox("DV", 230, 10, 260, 38)
+      )
+    assertEquals("Vitamin C 90 mg 100% DV", OcrLayoutFormatter.format(percentDvRow))
+
+    // Column boundary is preserved across a separate DV box
+    val twoColumnWithSeparateDv =
+      listOf(
+        OcrLineBox("Thiamin 1.32 mg 110%", 10, 10, 200, 38),
+        OcrLineBox("DV", 220, 10, 250, 38),
+        OcrLineBox("Selenium 55 mcg 100%", 290, 10, 470, 38)
+      )
+    assertEquals(
+      "Thiamin 1.32 mg 110% DV | Selenium 55 mcg 100%",
+      OcrLayoutFormatter.format(twoColumnWithSeparateDv)
+    )
+
+    // Separated composition continuations ("as", "from", "of") stay space-joined
+    val separatedComposition =
+      listOf(
+        OcrLineBox("Vitamin D 100%", 10, 10, 160, 38),
+        OcrLineBox("as cholecalciferol 25 mcg 125%", 200, 10, 460, 38)
+      )
+    assertEquals(
+      "Vitamin D 100% as cholecalciferol 25 mcg 125%",
+      OcrLayoutFormatter.format(separatedComposition)
+    )
+
+    // Single-box composition percentage text is never split internally
+    val singleBoxComposition =
+      listOf(
+        OcrLineBox("Vitamin A 100% as beta-carotene 900 mcg 100%", 10, 10, 420, 38)
+      )
+    assertEquals(
+      "Vitamin A 100% as beta-carotene 900 mcg 100%",
+      OcrLayoutFormatter.format(singleBoxComposition)
+    )
+
+    // Small word-level gap or unclosed parenthesis does not insert a pipe
+    val unclosedParen =
+      listOf(
+        OcrLineBox("Vitamin A (100%", 10, 10, 160, 38),
+        OcrLineBox("as beta-carotene) 900 mcg", 200, 10, 400, 38)
+      )
+    assertEquals(
+      "Vitamin A (100% as beta-carotene) 900 mcg",
+      OcrLayoutFormatter.format(unclosedParen)
+    )
+  }
 }
