@@ -4847,13 +4847,22 @@ describe('log_meal', () => {
   });
 
   it('converts serving counts into the template serving_unit when logging a custom-unit meal', async () => {
+    const soupFoods = [
+      {
+        item_type: 'food',
+        food_id: FOOD_ID,
+        variant_id: VARIANT_ID,
+        quantity: 1000,
+        unit: 'ml',
+      },
+    ];
     vi.mocked(mealService.getMealById).mockResolvedValue({
       id: MEAL_ID,
       name: 'Soup Batch',
       serving_size: 250,
       serving_unit: 'ml',
       total_servings: 4,
-      foods: [],
+      foods: soupFoods,
     });
     vi.mocked(foodEntryService.createFoodEntryMeal).mockResolvedValue({
       id: ENTRY_ID,
@@ -4885,6 +4894,7 @@ describe('log_meal', () => {
         quantity: 250,
         unit: 'ml',
         entry_total_servings: 1000,
+        foods: soupFoods,
         _clientMealModelVersion: 2,
       }
     );
@@ -5040,7 +5050,15 @@ describe('list_diary', () => {
         id: MEAL_ID,
         name: 'Protein Shake',
         quantity: 1,
+        unit: 'serving',
         meal_type: 'breakfast',
+      },
+      {
+        id: '55555555-5555-4555-8555-555555555555',
+        name: 'Soup Batch',
+        quantity: 250,
+        unit: 'ml',
+        meal_type: 'lunch',
       },
     ]);
 
@@ -5050,7 +5068,7 @@ describe('list_diary', () => {
     );
 
     expect(result).toBe(
-      `# Food Diary: 2026-06-10\n\n## Breakfast\n- **Oatmeal** — 50 g (190 kcal)\n  ID: ${ENTRY_ID} | Type: food_entry | Meal type: breakfast (${MEAL_TYPE_ID})\n- **Protein Shake** (meal template) — 1x\n  ID: ${MEAL_ID} | Type: food_entry_meal\n\n## Snacks\n- **Banana** — 2 serving (178 kcal)\n  ID: ${FOOD_ID_2} | Type: food_entry\n\n---\n**Total Energy:** 368 kcal`
+      `# Food Diary: 2026-06-10\n\n## Breakfast\n- **Oatmeal** — 50 g (190 kcal)\n  ID: ${ENTRY_ID} | Type: food_entry | Meal type: breakfast (${MEAL_TYPE_ID})\n- **Protein Shake** (meal template) — 1x\n  ID: ${MEAL_ID} | Type: food_entry_meal\n\n## Snacks\n- **Banana** — 2 serving (178 kcal)\n  ID: ${FOOD_ID_2} | Type: food_entry\n\n## Lunch\n- **Soup Batch** (meal template) — 250 ml\n  ID: 55555555-5555-4555-8555-555555555555 | Type: food_entry_meal\n\n---\n**Total Energy:** 368 kcal`
     );
   });
 

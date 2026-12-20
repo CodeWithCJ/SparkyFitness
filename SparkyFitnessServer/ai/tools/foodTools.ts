@@ -466,6 +466,7 @@ interface MealTemplateRef {
   serving_size?: unknown;
   serving_unit?: unknown;
   total_servings?: unknown;
+  foods?: unknown[] | null;
 }
 
 interface ResolvedChildMeal extends MealTemplateRef {
@@ -3335,6 +3336,13 @@ Actions:
               if (!portion.ok) {
                 return portion.error;
               }
+              const templateFoods =
+                Array.isArray(mealTemplate?.foods) &&
+                mealTemplate.foods.length > 0
+                  ? (mealTemplate.foods as Parameters<
+                      typeof foodEntryService.createFoodEntryMeal
+                    >[2]['foods'])
+                  : undefined;
               await foodEntryService.createFoodEntryMeal(
                 userId,
                 actorUserIdFor(userId),
@@ -3349,6 +3357,7 @@ Actions:
                   ...(portion.entryTotalServings !== undefined
                     ? { entry_total_servings: portion.entryTotalServings }
                     : {}),
+                  ...(templateFoods ? { foods: templateFoods } : {}),
                   _clientMealModelVersion: 2,
                 }
               );
@@ -3475,6 +3484,10 @@ Actions:
                 id: row.id,
                 meal_name: row.name,
                 quantity: Number(row.quantity),
+                unit:
+                  typeof row.unit === 'string' && row.unit.trim() !== ''
+                    ? row.unit
+                    : 'serving',
                 meal_type: row.meal_type ? String(row.meal_type) : 'snacks',
                 meal_type_id: row.meal_type_id
                   ? String(row.meal_type_id)
@@ -3517,7 +3530,11 @@ Actions:
                       }
                       text += '\n';
                     } else {
-                      text += `- **${entry.meal_name}** (meal template) — ${entry.quantity}x`;
+                      const amountLabel =
+                        normalizePortionUnit(entry.unit) === 'serving'
+                          ? `${entry.quantity}x`
+                          : `${entry.quantity} ${entry.unit}`;
+                      text += `- **${entry.meal_name}** (meal template) — ${amountLabel}`;
                       text += `\n  ID: ${entry.id} | Type: food_entry_meal`;
                       if (entry.meal_type_id) {
                         text += ` | Meal type: ${entry.meal_type} (${entry.meal_type_id})`;

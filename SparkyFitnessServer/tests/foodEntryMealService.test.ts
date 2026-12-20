@@ -1128,5 +1128,120 @@ describe('foodEntryMealService', () => {
       // Unscaled quantity = 9.4 / 0.1 = 94 g.
       expect(result?.foods[0].quantity).toBe(94);
     });
+
+    it('scales deleted sub-meal snapshot nutrients by quantity / serving_size before applying the parent multiplier', async () => {
+      vi.mocked(mealRepository.getMealById).mockResolvedValue({
+        id: 'parent-1',
+        name: 'Sauced Bowl',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+        foods: [
+          {
+            item_type: 'meal',
+            child_meal_id: null,
+            food_name: 'Sauce',
+            quantity: 100,
+            unit: 'ml',
+            serving_size: 200,
+            serving_unit: 'ml',
+            calories: 400,
+            protein: 4,
+            carbs: 20,
+            fat: 32,
+            added_sugars: 8,
+            custom_nutrients: { lycopene: 12 },
+          },
+        ],
+      });
+      vi.mocked(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).mockImplementation(async (_client, data) => ({
+        id: 'entry-parent-1',
+        ...data,
+      }));
+
+      await createFoodEntryMeal('user-1', 'user-1', {
+        meal_template_id: 'parent-1',
+        meal_type_id: 'lunch-id',
+        entry_date: '2026-06-19',
+        quantity: 1,
+        unit: 'serving',
+        _clientMealModelVersion: 2,
+      });
+
+      // Child snapshot fraction = 100 / 200 = 0.5; parent multiplier = 1 / 2 = 0.5 => total scale = 0.25.
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            food_name: 'Sauce',
+            quantity: 50,
+            unit: 'ml',
+            serving_size: 50,
+            serving_unit: 'ml',
+            calories: 100,
+            protein: 1,
+            carbs: 5,
+            fat: 8,
+            added_sugars: 2,
+            custom_nutrients: { lycopene: 3 },
+          }),
+        ],
+        'user-1',
+        { client: expect.anything() }
+      );
+    });
+
+    it('derives entry_total_servings from the same template read as its ingredients without a second getMealById lookup', async () => {
+      vi.mocked(mealRepository.getMealById).mockResolvedValue({
+        id: 'template-soup',
+        name: 'Soup Batch',
+        serving_size: 250,
+        serving_unit: 'ml',
+        total_servings: 4,
+        foods: [
+          {
+            food_id: 'broth',
+            variant_id: 'broth-var',
+            quantity: 1000,
+            unit: 'ml',
+          },
+        ],
+      });
+      vi.mocked(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).mockImplementation(async (_client, data) => ({
+        id: 'entry-soup-single-read',
+        ...data,
+      }));
+      vi.mocked(foodRepository.getFoodById).mockResolvedValue({
+        id: 'broth',
+        name: 'Broth',
+      });
+      vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+        id: 'broth-var',
+        serving_size: 100,
+        serving_unit: 'ml',
+        calories: 50,
+      });
+
+      await createFoodEntryMeal('user-1', 'user-1', {
+        meal_template_id: 'template-soup',
+        meal_type_id: 'lunch-id',
+        entry_date: '2026-06-19',
+        quantity: 250,
+        unit: 'ml',
+        _clientMealModelVersion: 2,
+      });
+
+      expect(mealRepository.getMealById).toHaveBeenCalledTimes(1);
+      expect(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ entry_total_servings: 1000 }),
+        'user-1'
+      );
+    });
   });
 });
