@@ -16,6 +16,7 @@ import {
   type RecordingSession,
 } from './gpsRecordingService';
 import { serverMayBeDown } from '../utils/serverErrors';
+import { ApiError } from './api/errors';
 import { addLog } from './LogService';
 import {
   learnFromIndoorEntry,
@@ -425,7 +426,10 @@ async function attachWatchHeartRate(
   } catch (error) {
     // The run is on the server but its heart rate is not: a queued upload is
     // tried again rather than finishing without it.
-    if (queued && serverMayBeDown(error)) throw error;
+    // A refused sign-in too: the upload waits for it instead of finishing
+    // without the zones.
+    const signedOut = error instanceof ApiError && error.statusCode === 401;
+    if (queued && (serverMayBeDown(error) || signedOut)) throw error;
     const message = error instanceof Error ? error.message : String(error);
     addLog(
       `[GPS Recording] Could not attach watch heart rate: ${message}`,

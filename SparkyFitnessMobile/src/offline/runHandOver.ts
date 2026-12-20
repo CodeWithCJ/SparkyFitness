@@ -347,7 +347,10 @@ export async function noteZonesForQueuedRun(
       if (!row) return { outcome: 'none' };
       const payload = row.payload as QueuedRecordingPayload;
       if (row.status === 'synced') {
-        return { outcome: 'on_server', entryId: payload.entryId };
+        return {
+          outcome: 'on_server',
+          entryId: payload.progress?.entryId ?? payload.entryId,
+        };
       }
       const written = await updateOutboxRow(
         db,
