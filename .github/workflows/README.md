@@ -362,6 +362,20 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 The rules and tests live in `.github/scripts/pr-followup.cjs` and `.github/scripts/pr-followup.test.cjs`. Manual dispatch from another branch is skipped, and the checkout uses the run's default-branch commit (`github.sha`), never the PR head.
 
+#### Why review state works this way (read before changing)
+
+Each point below was tried, broke, or was ruled out. Change one only with a new reason.
+
+- **PR Checks does not fail on open review threads.** It used to (`95ccea74a`, triggered by `pull_request_review` and `pull_request_review_comment`). Resolving a thread starts no workflow on GitHub, so the failed check stayed red after every thread was resolved, until the next push or comment. It was removed in `be1ecca58`. Do not add review triggers or a thread check back to `pr-validation.yml`.
+- **Merging is gated by the `main` ruleset, not by a workflow.** `required_review_thread_resolution` blocks merge while any thread is open and updates the moment a thread is resolved. `PR Readiness` is information for maintainers and authors, not a required check.
+- **The 15-minute schedule alone is not enough.** GitHub runs schedules best effort and drops them under load, worst at the top of the hour. On 2026-12-20 the sweep ran about every 5 hours, so a PR showed `PR Readiness` green while new CodeRabbit threads were open (PR #4326). The cron stays as a backup, offset to :07/:22/:37/:52, and per-PR runs on activity do the real work.
+- **Review events go through a relay.** A `pull_request_review` run on a fork PR gets a read-only token and no secrets, so it cannot write a status. `pr-review-activity.yml` has no permissions and does nothing. Its completion starts `pr-followup.yml` through `workflow_run`, which runs from `main` with write access. Do not give the relay permissions, secrets or a checkout, and do not rename it without updating `workflows:` in `pr-followup.yml`.
+- **Runs find the PR by head SHA.** `workflow_run.pull_requests` is empty for fork PRs. The SHA and the comment's PR number reach the script through `env`, never `${{ }}` inside the script, and are validated there.
+- **Comments run `pr-followup.yml` directly.** `issue_comment` always runs from `main`, with write access, also for forks. Comments from `github-actions[bot]` are skipped, so the workflow's own reminders cannot loop.
+- **Concurrency is per target** (`pr-followup-<pr_number | issue number | head SHA | all>`). With one shared group GitHub keeps only one pending run, so a run for one PR would silently replace a run for another.
+- **Resolving a thread alone still waits** for the next comment, review, push, CI run or sweep. Fixing that needs a GitHub App webhook (`pull_request_review_thread`), which is not an Actions trigger. That was judged not worth an external service.
+- **CodeRabbit auto-approval (`reviews.auto_approvals`) is deliberately off.** Authors can resolve CodeRabbit's threads on their own PR without fixing anything, which would produce a bot "Approved" that looks like a sign-off, and might count toward the required approval on paths outside `CODEOWNERS`.
+
 ---
 
 #### `pr-merged-issue-notifier.yml`

@@ -20,6 +20,8 @@ name: PR Follow-up
 #   - a comment is posted on the PR (issue_comment always runs from the default branch).
 # Resolving a review thread starts no workflow on GitHub, so that alone shows at the
 # next activity or sweep. This status never fails PR Checks, so it cannot stay stuck red.
+# Read .github/workflows/README.md, "Why review state works this way", before changing
+# the triggers, the concurrency group or the env-only inputs.
 on:
   schedule:
     - cron: '7,22,37,52 * * * *' # every 15 minutes, away from the top of the hour

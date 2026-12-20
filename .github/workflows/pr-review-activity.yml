@@ -5,7 +5,9 @@ name: PR Review Activity
 # PRs it gets a read-only token and no secrets, so it does nothing itself: its
 # completion starts pr-followup.yml through workflow_run, which runs from the default
 # branch and refreshes PR Readiness for the open PR at this head commit.
-# It never checks out code and has no permissions.
+# It never checks out code and has no permissions; keep it that way, and keep the name
+# in step with `workflows:` in pr-followup.yml. Reasons: .github/workflows/README.md,
+# "Why review state works this way".
 on:
   pull_request_review:
     types: [submitted, dismissed]
