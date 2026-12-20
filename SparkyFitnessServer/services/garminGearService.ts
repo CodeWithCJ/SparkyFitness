@@ -7,12 +7,22 @@ interface GarminGearEntry {
   gearPk?: unknown;
   displayName?: unknown;
   customMakeModel?: unknown;
+  gearMakeName?: unknown;
+  gearModelName?: unknown;
   gearTypeName?: unknown;
   gearStatusName?: unknown;
 }
 
 const text = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
+
+/** "Brand Model" from Garmin's separate make and model fields. */
+function makeAndModel(gear: GarminGearEntry): string | null {
+  const make = text(gear.gearMakeName);
+  const model = text(gear.gearModelName);
+  if (make && model) return `${make} ${model}`;
+  return make ?? model;
+}
 
 /**
  * The gear to offer from Garmin's list: pieces with an id, named by the
@@ -29,7 +39,11 @@ export function pickGarminGear(raw: unknown): GarminGearListResponse {
     if (!uuid) continue;
     items.push({
       uuid,
-      name: text(gear.displayName) ?? text(gear.customMakeModel) ?? uuid,
+      name:
+        text(gear.displayName) ??
+        text(gear.customMakeModel) ??
+        makeAndModel(gear) ??
+        uuid,
       type: text(gear.gearTypeName),
       retired: String(gear.gearStatusName ?? '').toLowerCase() === 'retired',
     });

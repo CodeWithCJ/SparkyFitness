@@ -7,11 +7,15 @@ describe('pickGarminGear', () => {
       pickGarminGear([
         { uuid: 'a-1', displayName: 'Daily trainers', gearTypeName: 'Shoes' },
         { uuid: 'b-2', customMakeModel: 'Nike Pegasus' },
+        { uuid: 'd-4', gearMakeName: 'Brooks', gearModelName: 'Ghost Max 4' },
+        { uuid: 'e-5', gearModelName: 'Ghost Max 4' },
         { uuid: 'c-3' },
       ])
     ).toEqual([
       { uuid: 'a-1', name: 'Daily trainers', type: 'Shoes', retired: false },
       { uuid: 'b-2', name: 'Nike Pegasus', type: null, retired: false },
+      { uuid: 'd-4', name: 'Brooks Ghost Max 4', type: null, retired: false },
+      { uuid: 'e-5', name: 'Ghost Max 4', type: null, retired: false },
       { uuid: 'c-3', name: 'c-3', type: null, retired: false },
     ]);
   });
