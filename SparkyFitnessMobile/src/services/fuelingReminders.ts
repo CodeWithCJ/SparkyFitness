@@ -110,29 +110,65 @@ async function readSession(): Promise<FuelingSession | null> {
   }
 }
 
-async function clearSession(session: FuelingSession): Promise<void> {
-  const results = await Promise.allSettled(
-    session.notificationIds.map((id) =>
-      cancelScheduledNotification(id, { rethrow: true })
-    )
-  );
-  const failedIds = session.notificationIds.filter(
-    (_, index) => results[index].status === 'rejected'
-  );
-  if (failedIds.length > 0) {
-    // Keep what could not be cancelled, so a later cancel can try again.
-    await AsyncStorage.setItem(
-      FUELING_SESSION_STORAGE_KEY,
-      JSON.stringify({ ...session, notificationIds: failedIds })
-    );
-    throw new Error(`Could not cancel ${failedIds.length} fueling reminders`);
+// Ids whose cancellation failed. They are kept apart from the session, so the
+// plan is never shown as running (or as another account's) while they wait,
+// and are tried again on the next cancel or start.
+const PENDING_CANCEL_STORAGE_KEY = '@SparkyFitness/fuelingPendingCancel';
+
+async function readPendingCancel(): Promise<string[]> {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_CANCEL_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string')
+      : [];
+  } catch {
+    return [];
   }
-  await AsyncStorage.removeItem(FUELING_SESSION_STORAGE_KEY);
+}
+
+async function writePendingCancel(ids: string[]): Promise<void> {
+  if (ids.length === 0) {
+    await AsyncStorage.removeItem(PENDING_CANCEL_STORAGE_KEY);
+    return;
+  }
+  await AsyncStorage.setItem(
+    PENDING_CANCEL_STORAGE_KEY,
+    JSON.stringify([...new Set(ids)])
+  );
+}
+
+/** Cancels every id and returns the ones the system refused to cancel. */
+async function cancelIds(ids: string[]): Promise<string[]> {
+  const results = await Promise.allSettled(
+    ids.map((id) => cancelScheduledNotification(id, { rethrow: true }))
+  );
+  return ids.filter((_, index) => results[index].status === 'rejected');
+}
+
+/** Tries the earlier failures again; returns those still outstanding. */
+async function retryPendingCancel(): Promise<string[]> {
+  const pending = await readPendingCancel();
+  if (pending.length === 0) return [];
+  const failed = await cancelIds(pending);
+  await writePendingCancel(failed);
+  return failed;
+}
+
+async function clearSession(session: FuelingSession | null): Promise<void> {
+  const failedNow = session ? await cancelIds(session.notificationIds) : [];
+  if (session) await AsyncStorage.removeItem(FUELING_SESSION_STORAGE_KEY);
+  const failedBefore = await retryPendingCancel();
+  const remaining = [...failedBefore, ...failedNow];
+  if (failedNow.length > 0) await writePendingCancel(remaining);
   // Reminders already delivered keep a Log it button of their own.
   try {
     await dismissDeliveredFuelingNotifications();
   } catch {
     // the tray is cleaned up on a best-effort basis
+  }
+  if (remaining.length > 0) {
+    throw new Error(`Could not cancel ${remaining.length} fueling reminders`);
   }
 }
 
@@ -153,8 +189,7 @@ export function getFuelingSession(
 /** Cancels and forgets the scheduled session. */
 export function cancelFuelingSession(): Promise<void> {
   return enqueue(async () => {
-    const stored = await readSession();
-    if (stored) await clearSession(stored);
+    await clearSession(await readSession());
   });
 }
 
@@ -245,10 +280,13 @@ export function startFuelingSession(
       throw error;
     }
     if (stored) {
-      await Promise.all(
-        stored.notificationIds.map((id) => cancelScheduledNotification(id))
-      );
+      const failed = await cancelIds(stored.notificationIds);
+      if (failed.length > 0) {
+        // The new session is saved; keep what could not be cancelled apart.
+        await writePendingCancel([...(await readPendingCancel()), ...failed]);
+      }
     }
+    await retryPendingCancel();
     return {
       status: 'scheduled',
       reminderCount: carbIds.length,

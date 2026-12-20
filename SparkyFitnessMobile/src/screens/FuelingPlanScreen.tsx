@@ -375,10 +375,18 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
       await refreshSession();
     } catch (error) {
       addLog(`Stopping fueling reminders failed: ${String(error)}`, 'ERROR');
+      Toast.show({
+        type: 'error',
+        text1: t('fuelingPlan.stopFailed', {
+          defaultValue:
+            'Some reminders could not be stopped. Stopping is tried again next time.',
+        }),
+      });
+      await refreshSession();
     } finally {
       setBusy(false);
     }
-  }, [busy, refreshSession]);
+  }, [busy, refreshSession, t]);
 
   const number = (value: number) =>
     formatLocalizedNumber(value, { maximumFractionDigits: 0 });
