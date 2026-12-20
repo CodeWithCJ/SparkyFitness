@@ -623,12 +623,23 @@ interface PrintedQuantity {
   end: number;
 }
 
-function printedQuantities(text: string): PrintedQuantity[] {
+const PER_DENOMINATOR_PREFIX_PATTERN = /\bper[^\S\r\n]*$/i;
+
+function printedQuantities(
+  text: string,
+  excludePerDenominator = false
+): PrintedQuantity[] {
   const results: PrintedQuantity[] = [];
   for (const match of text.matchAll(new RegExp(NUMBER_PATTERN.source, 'g'))) {
     const value = parsePrintedNumber(match[0]);
     if (!Number.isFinite(value)) continue;
     const start = match.index ?? 0;
+    if (
+      excludePerDenominator &&
+      PER_DENOMINATOR_PREFIX_PATTERN.test(text.slice(0, start))
+    ) {
+      continue;
+    }
     const numEnd = start + match[0].length;
     const after = text.slice(numEnd);
     // Exclude % Daily Value percentages from nutrient/serving quantities.
@@ -753,7 +764,7 @@ function quantitiesBeside(text: string, key: string): PrintedQuantity[] {
   const newline = text.indexOf('\n', hit.index);
   if (newline >= 0 && newline < end) end = newline;
   const slice = text.slice(hit.index, end);
-  const quantities = printedQuantities(slice);
+  const quantities = printedQuantities(slice, key !== 'serving_size');
   if (key !== 'calories') return quantities;
   return resolveCalorieQuantities(slice, quantities);
 }

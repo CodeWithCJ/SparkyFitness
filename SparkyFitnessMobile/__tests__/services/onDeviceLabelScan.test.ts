@@ -870,6 +870,61 @@ describe('onDeviceLabelScan', () => {
     ).toBe(false);
   });
 
+  it('excludes denominator quantities after "per" for nutrients while preserving serving size', () => {
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          calories: 180,
+          protein: 10,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: true,
+          ocr_text: 'Calories 180\nProtein 10 g per 100 g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          calories: 180,
+          protein: 100,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: true,
+          ocr_text: 'Calories 180\nProtein 10 g per 100 g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 180,
+          protein: 10,
+          carbs: 26,
+          fat: 7,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein per serving 10 g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 30,
+          calories: 180,
+          protein: 4,
+          carbs: 26,
+          fat: 7,
+          ocr_text:
+            'Serving size per 30 g\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+  });
+
   it('enforces dual-column selection for optional nutrients', () => {
     const ocr = [
       'Serving size 40g',
