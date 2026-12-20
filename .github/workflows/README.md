@@ -325,7 +325,7 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 #### `pr-review-activity.yml`
 
-**Purpose**: Relay for `pr-followup.yml`. Runs on `pull_request_review` (`submitted`, `dismissed`); every CodeRabbit or Strix review and every reply in a review thread arrives as one. On fork PRs this event gets a read-only token and no secrets, so the job only logs the PR number. Its completion starts `pr-followup.yml` through `workflow_run`, which runs from the default branch and refreshes `PR Readiness` for the open PR at that head commit. It has `permissions: {}`, checks out nothing, and skips drafts.
+**Purpose**: Relay for `pr-followup.yml`. Runs on `pull_request_review` (`submitted`, `dismissed`) and `pull_request_review_comment` (`created`), covering CodeRabbit and Strix reviews as well as standalone replies in review threads. On fork PRs this event gets a read-only token and no secrets, so the job only logs the PR number. Its completion starts `pr-followup.yml` through `workflow_run`, which runs from the default branch and refreshes `PR Readiness` for the open PR at that head commit. It has `permissions: {}`, checks out nothing, and skips drafts.
 
 #### `pr-followup.yml`
 

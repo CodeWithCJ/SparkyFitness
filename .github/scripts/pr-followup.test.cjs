@@ -1096,6 +1096,7 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request'/);
   assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request_target'/);
   assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request_review'/);
+  assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request_review_comment'/);
   // Comments: only on open pull requests, and never the workflow's own comments.
   assert.match(job.if, /github\.event\.issue\.pull_request/);
   assert.match(job.if, /github\.event\.issue\.state == 'open'/);
@@ -1345,7 +1346,8 @@ test('the review relay has no permissions, checks out nothing and skips drafts',
   // pr-followup.yml listens for this workflow by name.
   assert.equal(relay.name, 'PR Review Activity');
   assert.deepEqual(relay.on.pull_request_review.types, ['submitted', 'dismissed']);
-  assert.deepEqual(Object.keys(relay.on), ['pull_request_review']);
+  assert.deepEqual(relay.on.pull_request_review_comment.types, ['created']);
+  assert.deepEqual(Object.keys(relay.on), ['pull_request_review', 'pull_request_review_comment']);
   assert.deepEqual(relay.permissions, {});
   const job = relay.jobs.relay;
   assert.match(job.if, /github\.event\.pull_request\.draft == false/);
