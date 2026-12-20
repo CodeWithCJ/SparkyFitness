@@ -16,7 +16,8 @@
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Wyniki badań",
     "challenges": "Wyzwania",
-    "immunizations": "Szczepienia"
+    "immunizations": "Szczepienia",
+    "journal": "Pamiętnik"
   },
   "aboutDialog": {
     "title": "O SparkyFitness",
@@ -430,7 +431,8 @@
       "noFile": "Wybierz plik CSV do zaimportowania.",
       "parseError": "Nie udało się przeanalizować pliku CSV: {{error}}",
       "preview": "Podgląd wpisów do zaimportowania",
-      "processFile": "Przetwórz plik"
+      "processFile": "Przetwórz plik",
+      "partialBatchesImported": "{{completed}} z {{total}} wpisów zostało już zaimportowanych we wcześniejszych partiach."
     },
     "modality": {
       "duration": "Czas trwania",
@@ -783,6 +785,10 @@
     "heartRateSource": {
       "watch": "Zegarek",
       "headphones": "Słuchawki"
+    },
+    "calorieBurnExcluded": {
+      "badge": "Nie liczone",
+      "tooltip": "Wykluczono z dziennego spalania, ponieważ nakłada się na inny trening."
     }
   },
   "reports": {
@@ -3913,6 +3919,60 @@
       "title": "Wyzwania",
       "label": "Zezwalaj na wyzwania i rankingi grupowe na tym serwerze",
       "help": "Użytkownicy mogą rozpoczynać wyzwania, zapraszać innych kodem i widzieć nawzajem swoje wyniki, nigdy swoje dzienniki. Po wyłączeniu wyzwania są ukryte, a punktacja się zatrzymuje; nic nie jest usuwane."
+    },
+    "customFoodSource": {
+      "title": "Własne źródło produktów",
+      "configured": "Aktywne",
+      "description": "Skonfiguruj jedno źródło wyszukiwania produktów HTTP/JSON dla całej instancji. Zmieniać je mogą tylko administratorzy.",
+      "loading": "Ładowanie...",
+      "loadError": "Nie udało się wczytać własnego źródła produktów.",
+      "name": "Nazwa wyświetlana",
+      "nameRequired": "Podaj nazwę wyświetlaną.",
+      "searchUrl": "Szablon adresu URL wyszukiwania",
+      "searchUrlHint": "Użyj adresu URL http(s) i umieść w nim placeholder zapytania w podwójnych nawiasach klamrowych dla szukanego tekstu:",
+      "urlRequired": "Podaj szablon adresu URL http(s), który zawiera placeholder zapytania.",
+      "method": "Metoda HTTP",
+      "nutritionBasis": "Podstawa wartości odżywczych",
+      "perServing": "Na porcję",
+      "per100g": "Na 100 g",
+      "bodyTemplate": "Szablon treści żądania (POST)",
+      "bodyTemplateHint": "Opcjonalna treść JSON dla żądań POST. Placeholder zapytania zostaje zastąpiony tekstem wyszukiwania zakodowanym w URL.",
+      "headers": "Nagłówki",
+      "addHeader": "Dodaj nagłówek",
+      "savedMasked": "Zapisane wartości nagłówków są ukryte. Pozostaw je bez zmian, aby je zachować, lub zastąp, aby zmienić sekret.",
+      "noHeaders": "Brak własnych nagłówków.",
+      "headerName": "Nazwa nagłówka",
+      "headerValue": "Wartość nagłówka",
+      "removeHeader": "Usuń nagłówek",
+      "responseMapping": "Mapowanie odpowiedzi",
+      "resultsPath": "Ścieżka wyników",
+      "resultsPathHint": "Ścieżka kropkowa do tablicy wyników. Pozostaw pustą dla tablicy w katalogu głównym lub tablicy „items” na najwyższym poziomie.",
+      "fieldId": "ID",
+      "fieldName": "Nazwa",
+      "fieldBrand": "Marka",
+      "fieldCalories": "Kalorie",
+      "fieldProtein": "Białko",
+      "fieldCarbs": "Węglowodany",
+      "fieldFat": "Tłuszcz",
+      "fieldFiber": "Błonnik",
+      "fieldSugar": "Cukry",
+      "fieldServingSize": "Wielkość porcji",
+      "fieldServingUnit": "Jednostka porcji",
+      "sampleQuery": "Przykładowe wyszukiwanie",
+      "testing": "Testowanie...",
+      "testSearch": "Testuj wyszukiwanie",
+      "saving": "Zapisywanie...",
+      "save": "Zapisz",
+      "delete": "Usuń źródło",
+      "confirmDelete": "Potwierdź usunięcie",
+      "cancel": "Anuluj",
+      "previewTitle": "Podgląd",
+      "previewSummary": "{{raw}} zwróconych elementów, {{mapped}} zmapowanych, {{skipped}} pominiętych.",
+      "noResults": "Nie zwrócono żadnych pasujących produktów.",
+      "saveSuccess": "Własne źródło produktów zapisane.",
+      "saveError": "Nie udało się zapisać własnego źródła produktów.",
+      "deleteSuccess": "Własne źródło produktów usunięte.",
+      "deleteError": "Nie udało się usunąć własnego źródła produktów."
     }
   },
   "goals": {
@@ -4658,7 +4718,30 @@
       "included": "Karmienie piersią: uwzględnione w zmierzonym wydatku energetycznym",
       "stepLabel": "Karmienie piersią:"
     },
-    "fromExercise": "+{{grams}} g z treningu"
+    "fromExercise": "+{{grams}} g z treningu",
+    "completeness": {
+      "title": "Kompletność dnia",
+      "loadError": "Nie udało się wczytać kompletności dnia.",
+      "saveError": "Nie udało się zaktualizować kompletności dnia.",
+      "clearError": "Nie udało się wyczyścić kompletności dnia.",
+      "categories": {
+        "food": "Jedzenie",
+        "drinks": "Napoje",
+        "medication": "Leki",
+        "supplements": "Suplementy"
+      },
+      "statuses": {
+        "complete": "Pełne",
+        "completeNone": "Dziś nic",
+        "partial": "Częściowe"
+      },
+      "unconfirmedLogged": "Niepotwierdzone — wpisy zapisane",
+      "unconfirmedEmpty": "Niepotwierdzone — nic nie zapisano",
+      "clear": "Wyczyść",
+      "pillAria": "{{category}}: {{current}}. Kliknij, aby ustawić {{next}}.",
+      "shortNone": "Brak",
+      "shortPartial": "Częściowo"
+    }
   },
   "foodDiary": {
     "title": "Dziennik posiłków",
@@ -5870,7 +5953,12 @@
       "overrideHint": "Pozostaw puste, aby użyć wyliczonej wartości. Maksymalnie 1500 kcal.",
       "overridePlaceholder": "Użyj wyliczonej ilości",
       "notMedicalAdvice": "To szacunek, a nie porada medyczna. Skonsultuj się z położną lub lekarzem."
-    }
+    },
+    "calorieBurnDedupMode": "Deduplikacja spalonych kalorii",
+    "calorieBurnDedupModeHint": "Gdy ten sam trening jest zapisany tutaj i zsynchronizowany z zegarka lub aplikacji zdrowotnej, licz tylko wybrane źródło. Wyłączone sumuje oba.",
+    "calorieBurnDedupModeOff": "Wyłączone",
+    "calorieBurnDedupModePreferSparky": "Preferuj treningi zapisane w SparkyFitness",
+    "calorieBurnDedupModePreferWearable": "Preferuj treningi z urządzenia ubieralnego / synchronizowane"
   },
   "sync": {
     "syncAll": "Synchronizuj dane wszystkich aktywnych dostawców",
@@ -7892,7 +7980,16 @@
     "empty": "Na ten dzień nie zsynchronizowano żadnych danych z urządzenia.",
     "skinTemp": "Temperatura skóry",
     "weekly": "tygodniowe",
-    "low2": "(nisko: {{val}})"
+    "low2": "(nisko: {{val}})",
+    "runningFitness": "Kondycja biegowa",
+    "race5k": "5 km",
+    "race10k": "10 km",
+    "raceHalf": "Półmaraton",
+    "raceMarathon": "Maraton",
+    "enduranceScore": "Wytrzymałość",
+    "hillScore": "Wzgórza",
+    "lactateThreshold": "Próg mleczanowy",
+    "bpmUnit": "bpm"
   },
   "auth": {
     "registerSuccess": "Konto zostało pomyślnie utworzone!",
@@ -8959,7 +9056,7 @@
   "editFoodEntry": {
     "title": "Edytuj wpis produktu",
     "description": "Edytuj ilość i jednostkę porcji swojego wpisu produktu.",
-    "latestVariantNote": "Uwaga: aktualizacja tego wpisu użyje najnowszych dostępnych danych wariantu produktu, a nie oryginalnej migawki.",
+    "latestVariantNote": "Uwaga: zmieniono ilość, jednostkę lub porcję, więc zapis odświeży wartości odżywcze tego wpisu z bieżących danych produktu zamiast z zapisanych wartości.",
     "deletedFoodNote": "Ten produkt nie jest już w Twojej bazie produktów. Pokazujemy dane zapisane w tym wpisie dziennika.",
     "quantity": "Ilość",
     "unit": "Jednostka",
@@ -13150,6 +13247,14 @@
       "regularity": "Jak stabilny jest środek Twojego snu w ostatnim tygodniu. Pełna wartość w granicach 30 minut, zero przy 90 minutach lub więcej.",
       "interruptions": "Czas czuwania po zaśnięciu i liczba przebudzeń. Jeśli Twoje źródło ich nie raportuje, używana jest wydajność snu.",
       "stages": "Udział snu głębokiego i REM. Liczy się niewiele, bo wearables mierzą fazy snu tylko zgrubnie."
+    },
+    "trend": {
+      "title": "Historia",
+      "rangeLabel": "Pokazane dni",
+      "sevenDays": "7 dni",
+      "thirtyDays": "30 dni",
+      "loadFailed": "Nie udało się wczytać historii wyników.",
+      "empty": "Brak wyników dla tego okresu."
     }
   },
   "machines": {
@@ -13494,5 +13599,227 @@
     "save": "Zapisz",
     "skip": "Pomiń",
     "saveFailed": "Nie udało się zapisać jednostki"
+  },
+  "journal": {
+    "ownerOnly": "Pamiętnik jest prywatny. Jest dostępny tylko na Twoim koncie.",
+    "promptCustomize": "Dostosuj",
+    "promptEmpty": "Brak pytań. Dodaj własne pytania.",
+    "startPage": "Zacznij stronę",
+    "startPageHint": "Jak chcesz zacząć?",
+    "searchThoughts": "Szukaj swoich myśli...",
+    "filters": "Filtry",
+    "filtersStatus": "Pokaż",
+    "filtersPublished": "Opublikowane",
+    "clearDateFilter": "Wyczyść filtr daty",
+    "overviewLabel": "Przegląd pamiętnika",
+    "privacyTitle": "Twoja przestrzeń. Twoja historia.",
+    "privacyHint": "Twój pamiętnik jest osobisty i prywatny. Trochę szczerości może zdziałać wiele.",
+    "overview": {
+      "statsLabel": "Statystyki pamiętnika",
+      "streak": "Seria",
+      "entries": "Wpisy",
+      "daysUnit": "dni"
+    },
+    "nav": {
+      "journal": "Pamiętnik",
+      "calendar": "Kalendarz",
+      "insights": "Analizy",
+      "drafts": "Szkice"
+    },
+    "navLabel": "Widoki pamiętnika",
+    "newEntry": "Nowy wpis",
+    "searchLabel": "Szukaj wpisów",
+    "searchPlaceholder": "Szukaj wpisów...",
+    "categoryFilter": "Filtruj według typu wpisu",
+    "allTypes": "Wszystkie typy",
+    "clearTypeFilter": "Wyczyść filtr typu",
+    "clearTag": "Usuń filtr tagu",
+    "clearFilters": "Wyczyść filtry",
+    "tagsTitle": "Tagi",
+    "loading": "Wczytywanie wpisów...",
+    "loadingMore": "Wczytywanie kolejnych...",
+    "loadingInsights": "Wczytywanie analiz...",
+    "loadMore": "Wczytaj więcej",
+    "loadError": "Nie udało się wczytać wpisów pamiętnika.",
+    "statsLoadError": "Nie udało się wczytać analiz pamiętnika.",
+    "retry": "Spróbuj ponownie",
+    "empty": "Brak wpisów w pamiętniku.",
+    "emptyHint": "Napisz o swoim dniu, tym, jak się czujesz, albo o małym sukcesie.",
+    "emptyFiltered": "Żaden wpis nie pasuje do wyszukiwania ani filtrów.",
+    "emptyFilteredHint": "Spróbuj innego wyszukiwania lub wyczyść filtry.",
+    "draftsEmpty": "Brak szkiców.",
+    "draftsEmptyHint": "Wpisy zapisane jako szkice pojawiają się tutaj, dopóki ich nie dokończysz.",
+    "selectedDay": "Wpisy z tego dnia",
+    "noEntriesOnDay": "Brak wpisów zapisanych tego dnia.",
+    "writeForDay": "Napisz dla tego dnia",
+    "today": "Dzisiaj",
+    "untitled": "Wpis bez tytułu",
+    "draft": "Szkic",
+    "entryActions": "Akcje dla {{title}}",
+    "viewEntry": "Zobacz wpis",
+    "editEntry": "Edytuj wpis",
+    "duplicate": "Powiel",
+    "delete": "Usuń",
+    "close": "Zamknij",
+    "cancel": "Anuluj",
+    "saved": "Zapisano wpis",
+    "saveError": "Nie udało się zapisać wpisu pamiętnika.",
+    "updateError": "Nie udało się zaktualizować wpisu pamiętnika.",
+    "deleteError": "Nie udało się usunąć wpisu pamiętnika.",
+    "photoUploadError": "Nie udało się przesłać zdjęcia.",
+    "entryCountOne": "1 wpis",
+    "entryCountMany": "{{count}} wpisów",
+    "wordCountOne": "1 słowo",
+    "wordCountMany": "{{count}} słów",
+    "pictureCountOne": "1 zdjęcie",
+    "pictureCountMany": "{{count}} zdjęć",
+    "pictureAlt": "Zdjęcie w pamiętniku",
+    "tagTooLong": "Tagi mogą mieć maksymalnie {{max}} znaków.",
+    "tooManyTags": "Wpis może mieć maksymalnie {{max}} tagów.",
+    "discardConfirm": "Zamknąć ten wpis? Niezapisane zmiany zostaną utracone.",
+    "deleteConfirmTitle": "Usunąć ten wpis?",
+    "deleteConfirmDescription": "Ten wpis i jego zdjęcia zostaną usunięte. Tej operacji nie można cofnąć.",
+    "categories": {
+      "reflection": "Codzienna refleksja",
+      "fitness": "Droga do formy",
+      "nutrition": "Odżywianie",
+      "wellness": "Dobrostan psychiczny",
+      "general": "Ogólne notatki"
+    },
+    "calendar": {
+      "title": "Kalendarz pamiętnika",
+      "previousMonth": "Poprzedni miesiąc",
+      "nextMonth": "Następny miesiąc",
+      "weekdays": {
+        "mon": "Pn",
+        "tue": "Wt",
+        "wed": "Śr",
+        "thu": "Cz",
+        "fri": "Pt",
+        "sat": "So",
+        "sun": "Nd"
+      }
+    },
+    "prompts": {
+      "customizeTitle": "Dostosuj pytania refleksyjne",
+      "customizeHint": "Dodawaj, zmieniaj lub usuwaj pytania widoczne w edytorze. Zmiany dotyczą Twojego konta.",
+      "promptLabel": "Pytanie {{number}}",
+      "promptPlaceholder": "Wpisz pytanie...",
+      "removePrompt": "Usuń pytanie {{number}}",
+      "addPrompt": "Dodaj pytanie",
+      "resetDefaults": "Przywróć domyślne",
+      "save": "Zapisz pytania",
+      "saving": "Zapisywanie...",
+      "tooMany": "Możesz mieć maksymalnie {{max}} pytań.",
+      "tooLong": "Każde pytanie może mieć maksymalnie {{max}} znaków.",
+      "emptyList": "Brak pytań. Dodaj własne pytanie poniżej.",
+      "loadError": "Nie udało się wczytać pytań refleksyjnych.",
+      "saveError": "Nie udało się zapisać Twoich pytań.",
+      "whatWentWell": "Co dzisiaj poszło dobrze?",
+      "grateful": "Za co dziś dziękuję?",
+      "fitnessProgress": "Jak oceniam swoje postępy w formie?",
+      "challenged": "Co było dziś dla mnie wyzwaniem?",
+      "better": "Co dziś mogło pójść lepiej?",
+      "goals": "Czy udało się dziś osiągnąć cele zdrowotne?",
+      "improveTomorrow": "Co chcę jutro poprawić?"
+    },
+    "starters": {
+      "gratitude": {
+        "name": "Lista wdzięczności",
+        "hint": "Trzy dobre rzeczy"
+      },
+      "dayPlan": {
+        "name": "Plan dnia",
+        "hint": "Prosta lista zadań"
+      }
+    },
+    "insights": {
+      "total": "Łącznie wpisów",
+      "thisWeek": "Ten tydzień",
+      "streak": "Seria dni",
+      "words": "Napisane słowa",
+      "entryTypes": "Typy wpisów",
+      "kindsOfEntries": "Rodzaje wpisów",
+      "topTags": "Najczęstsze tagi",
+      "empty": "Zapisz wpis, aby zobaczyć go tutaj."
+    },
+    "yourDay": {
+      "title": "Twój dzień",
+      "hint": "Podsumowanie zapisów z tego dnia.",
+      "nutrition": "Odżywianie",
+      "exerciseOne": "1 sesja treningowa",
+      "exerciseMany": "{{count}} sesji treningowych",
+      "water": "Woda",
+      "empty": "Na ten dzień nic jeszcze nie zapisano."
+    },
+    "toolbar": {
+      "bold": "Pogrubienie",
+      "italic": "Kursywa",
+      "strike": "Przekreślenie",
+      "heading": "Nagłówek",
+      "quote": "Cytat",
+      "bullets": "Lista punktowana",
+      "numbers": "Lista numerowana",
+      "checklist": "Lista zadań",
+      "divider": "Linia oddzielająca",
+      "addLink": "Dodaj link",
+      "addPicture": "Dodaj zdjęcie",
+      "choosePictures": "Wybierz zdjęcia"
+    },
+    "editor": {
+      "newTitle": "Nowy wpis w pamiętniku",
+      "editTitle": "Edytuj wpis",
+      "subtitle": "Twoje myśli należą tutaj. Nie ma jednego właściwego sposobu pisania.",
+      "contentLabel": "Treść pamiętnika",
+      "formatting": "Formatowanie",
+      "titleLabel": "Tytuł wpisu",
+      "titlePlaceholder": "Nadaj swojemu dniowi tytuł...",
+      "preview": "Podgląd",
+      "keepWriting": "Pisz dalej",
+      "previewLabel": "Podgląd wpisu",
+      "nothingWritten": "Nic jeszcze nie napisano.",
+      "pictureWidth": "Szerokość zdjęcia",
+      "linkAddress": "Adres linku",
+      "linkPlaceholder": "Wklej lub wpisz adres strony...",
+      "insertLink": "Wstaw link",
+      "linkInvalid": "Użyj adresu strony zaczynającego się od https:// lub http://.",
+      "uploading": "Dodawanie zdjęcia...",
+      "promptsTitle": "Pytania refleksyjne",
+      "promptsHint": "Potrzebujesz odrobiny inspiracji?",
+      "detailsLabel": "Szczegóły wpisu",
+      "tagsTitle": "Tagi",
+      "customTag": "Własny tag",
+      "addTag": "Dodaj tag...",
+      "add": "Dodaj",
+      "removeTag": "Usuń tag {{tag}}",
+      "dateLabel": "Data",
+      "timeLabel": "Godzina",
+      "typeLabel": "Typ wpisu",
+      "typePlaceholder": "Wybierz typ lub wpisz własny...",
+      "typeHint": "Wybierz standardowy typ lub wpisz dowolną nazwę.",
+      "typeTooLong": "Typy wpisów mogą mieć maksymalnie {{max}} znaków.",
+      "noPrompts": "Brak pytań.",
+      "tipsTitle": "Wskazówki formatowania",
+      "tipsFormatting": "Zaznacz tekst, a następnie dotknij przycisku na pasku narzędzi. Możesz też wpisać **pogrubienie**, *kursywę*, # Nagłówek, - lista lub - [ ] zadanie.",
+      "tipsPictures": "Wklej zdjęcie za pomocą Ctrl/Cmd + V lub użyj opcji Dodaj zdjęcie. Wybierz zdjęcie, aby przeciągnąć narożnik, lub użyj suwaka szerokości. Naciśnij Backspace, aby je usunąć.",
+      "privateNote": "Osobisty i prywatny. Tylko Ty możesz go przeczytać.",
+      "deleteEntry": "Usuń wpis",
+      "cancel": "Anuluj",
+      "saveDraft": "Zapisz jako szkic",
+      "saveEntry": "Zapisz wpis",
+      "emptyError": "Dodaj tytuł lub tekst przed zapisaniem.",
+      "titleTooLong": "Tytuły mogą mieć maksymalnie {{max}} znaków.",
+      "textTooLong": "Treść wpisu jest zbyt długa. Zmieść się w {{max}} znakach.",
+      "dateError": "Wybierz datę i godzinę dla tego wpisu.",
+      "photoUploadWaiting": "Poczekaj, aż bieżące zdjęcie zakończy dodawanie.",
+      "photoInvalid": "Zdjęcia muszą mieć format JPG, PNG, GIF lub WebP.",
+      "photoTooLarge": "Zdjęcia mogą mieć maksymalnie 10 MB.",
+      "maxPhotos": "Wpis może zawierać maksymalnie {{max}} zdjęć."
+    },
+    "photoUploadWaiting": "Poczekaj, aż bieżące zdjęcie zakończy dodawanie.",
+    "photoInvalid": "Zdjęcia muszą mieć format JPG, PNG, GIF lub WebP.",
+    "maxPhotos": "Wpis może zawierać maksymalnie {{max}} zdjęć.",
+    "photoTooLarge": "Zdjęcia mogą mieć maksymalnie 10 MB.",
+    "linkInvalid": "Użyj adresu strony zaczynającego się od https:// lub http://."
   }
 }
