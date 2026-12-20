@@ -1252,7 +1252,8 @@ export async function cancelScheduledNotificationsMatching(
 }
 
 export async function cancelScheduledNotification(
-  id: string | null
+  id: string | null,
+  options: { rethrow?: boolean } = {}
 ): Promise<void> {
   if (id == null) return;
   try {
@@ -1262,7 +1263,40 @@ export async function cancelScheduledNotification(
       `cancelScheduledNotification failed: ${(err as Error).message}`,
       'ERROR'
     );
+    // A caller that keeps the id for a retry needs to know it failed.
+    if (options.rethrow) throw err;
   }
+}
+
+/**
+ * Clears the fueling reminders already shown in the tray, so a Log it button
+ * from a finished or replaced plan cannot be pressed.
+ */
+export async function dismissDeliveredFuelingNotifications(): Promise<void> {
+  if (
+    typeof Notifications.getPresentedNotificationsAsync !== 'function' ||
+    typeof Notifications.dismissNotificationAsync !== 'function'
+  ) {
+    return;
+  }
+  const presented = await Notifications.getPresentedNotificationsAsync().catch(
+    () => []
+  );
+  await Promise.all(
+    presented
+      .filter((n) => {
+        const kind = n.request.content.data?.kind;
+        return (
+          kind === FUELING_REMINDER_KIND ||
+          kind === FUELING_DRINK_REMINDER_KIND
+        );
+      })
+      .map((n) =>
+        Notifications.dismissNotificationAsync(n.request.identifier).catch(
+          () => undefined
+        )
+      )
+  );
 }
 
 /**

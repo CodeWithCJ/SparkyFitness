@@ -15,6 +15,7 @@ jest.mock('../../src/services/notifications', () => ({
   scheduleDrinkReminderNotifications: jest.fn(),
   scheduleFuelingReminderNotifications: jest.fn(),
   cancelScheduledNotification: jest.fn(),
+  dismissDeliveredFuelingNotifications: jest.fn().mockResolvedValue(undefined),
 }));
 
 const mockSchedule =

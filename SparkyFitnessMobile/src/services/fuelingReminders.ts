@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { addLog } from './LogService';
 import {
   cancelScheduledNotification,
+  dismissDeliveredFuelingNotifications,
   scheduleDrinkReminderNotifications,
   scheduleFuelingReminderNotifications,
 } from './notifications';
@@ -110,10 +111,29 @@ async function readSession(): Promise<FuelingSession | null> {
 }
 
 async function clearSession(session: FuelingSession): Promise<void> {
-  await Promise.all(
-    session.notificationIds.map((id) => cancelScheduledNotification(id))
+  const results = await Promise.allSettled(
+    session.notificationIds.map((id) =>
+      cancelScheduledNotification(id, { rethrow: true })
+    )
   );
+  const failedIds = session.notificationIds.filter(
+    (_, index) => results[index].status === 'rejected'
+  );
+  if (failedIds.length > 0) {
+    // Keep what could not be cancelled, so a later cancel can try again.
+    await AsyncStorage.setItem(
+      FUELING_SESSION_STORAGE_KEY,
+      JSON.stringify({ ...session, notificationIds: failedIds })
+    );
+    throw new Error(`Could not cancel ${failedIds.length} fueling reminders`);
+  }
   await AsyncStorage.removeItem(FUELING_SESSION_STORAGE_KEY);
+  // Reminders already delivered keep a Log it button of their own.
+  try {
+    await dismissDeliveredFuelingNotifications();
+  } catch {
+    // the tray is cleaned up on a best-effort basis
+  }
 }
 
 /** The scheduled session, or null when none is running. */
