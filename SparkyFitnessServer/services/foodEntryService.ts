@@ -2755,7 +2755,7 @@ async function createFoodEntryMeal(
 ) {
   log(
     'info',
-    `createFoodEntryMeal in foodEntryService: authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}, mealData: ${JSON.stringify(mealData)}`
+    `createFoodEntryMeal in foodEntryService: authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}, meal_template_id: ${mealData.meal_template_id ?? null}, meal_type_id: ${mealData.meal_type_id ?? null}, entry_date: ${mealData.entry_date ?? null}, quantity: ${mealData.quantity ?? 1}, unit: ${mealData.unit ?? 'serving'}, foodCount: ${mealData.foods?.length ?? 0}`
   );
   try {
     const targetUserId = mealData.user_id || authenticatedUserId;

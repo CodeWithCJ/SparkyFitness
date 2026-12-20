@@ -51,6 +51,7 @@ import {
 import foodRepository from '../models/foodRepository.js';
 import foodEntryMealRepository from '../models/foodEntryMealRepository.js';
 import mealRepository from '../models/mealRepository.js';
+import { log } from '../config/logging.js';
 
 describe('foodEntryMealService', () => {
   beforeEach(() => {
@@ -1296,6 +1297,54 @@ describe('foodEntryMealService', () => {
         expect.objectContaining({ entry_total_servings: 1000 }),
         'user-1'
       );
+    });
+
+    it('does not log ingredient rows or nutrition details at info level', async () => {
+      vi.mocked(mealRepository.getMealById).mockResolvedValue(null);
+      vi.mocked(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).mockImplementation(async (_client, data) => ({
+        id: 'entry-private-1',
+        ...data,
+      }));
+      vi.mocked(foodRepository.getFoodById).mockResolvedValue({
+        id: 'food-secret',
+        name: 'Private Secret Ingredient',
+      });
+      vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+        id: 'var-secret',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 777,
+      });
+
+      await createFoodEntryMeal('user-1', 'user-1', {
+        meal_template_id: 'template-private',
+        meal_type_id: 'lunch-id',
+        entry_date: '2026-06-19',
+        name: 'Private Recipe Name',
+        quantity: 1,
+        unit: 'serving',
+        foods: [
+          {
+            food_id: 'food-secret',
+            variant_id: 'var-secret',
+            food_name: 'Private Secret Ingredient',
+            quantity: 100,
+            unit: 'g',
+            calories: 777,
+          },
+        ],
+        _clientMealModelVersion: 2,
+      });
+
+      const loggedText = vi
+        .mocked(log)
+        .mock.calls.map((args) => args.map(String).join(' '))
+        .join('\n');
+      expect(loggedText).not.toContain('Private Secret Ingredient');
+      expect(loggedText).not.toContain('Private Recipe Name');
+      expect(loggedText).not.toContain('777');
     });
   });
 });
