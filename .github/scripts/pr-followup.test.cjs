@@ -1069,7 +1069,12 @@ test('path-filtered CI workflows restart on ready_for_review', () => {
 test('the follow-up workflow runs every 15 minutes with pinned actions and dry-run dispatch', () => {
   // Off the top of the hour, where GitHub delays and drops scheduled runs.
   assert.equal(workflow.on.schedule[0].cron, '7,22,37,52 * * * *');
-  assert.deepEqual(workflow.on.workflow_run.workflows, ['CI Tests', 'PR Checks']);
+  assert.deepEqual(workflow.on.workflow_run.workflows, [
+    'CI Tests',
+    'PR Checks',
+    'PR Review Activity',
+  ]);
+  assert.deepEqual(workflow.on.issue_comment.types, ['created']);
   assert.deepEqual(workflow.on.workflow_run.types, ['completed']);
   assert.equal(workflow.on.workflow_dispatch.inputs.dry_run.type, 'boolean');
   assert.equal(workflow.on.workflow_dispatch.inputs.pr_number.type, 'string');
@@ -1080,7 +1085,7 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.equal(workflow.permissions.statuses, 'write');
   assert.equal(
     workflow.concurrency.group,
-    "pr-followup-${{ github.event.inputs.pr_number || github.event.workflow_run.head_sha || 'all' }}",
+    "pr-followup-${{ github.event.inputs.pr_number || github.event.issue.number || github.event.workflow_run.head_sha || 'all' }}",
   );
   const job = workflow.jobs.followup;
   assert.match(job.if, /github\.repository == 'CodeWithCJ\/SparkyFitness'/);
@@ -1090,6 +1095,11 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   );
   assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request'/);
   assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request_target'/);
+  assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request_review'/);
+  // Comments: only on open pull requests, and never the workflow's own comments.
+  assert.match(job.if, /github\.event\.issue\.pull_request/);
+  assert.match(job.if, /github\.event\.issue\.state == 'open'/);
+  assert.match(job.if, /github\.event\.comment\.user\.login != 'github-actions\[bot\]'/);
   const checkout = job.steps.find((step) => step.uses.startsWith('actions/checkout@'));
   assert.equal(checkout.with['persist-credentials'], false);
   assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
@@ -1105,6 +1115,7 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.match(scriptStep.with.script, /draftToken/);
   // The head SHA reaches the script through env only, never interpolated into it.
   assert.equal(scriptStep.env.RUN_HEAD_SHA, '${{ github.event.workflow_run.head_sha }}');
+  assert.equal(scriptStep.env.COMMENT_PR_NUMBER, '${{ github.event.issue.number }}');
   assert.doesNotMatch(scriptStep.with.script, /\$\{\{/);
 });
 
@@ -1325,4 +1336,68 @@ test('the workflow script narrows the sweep from pr_number and the finished run'
   );
   assert.equal(noSha.getSummary(), '');
   assert.deepEqual(noSha.failures, []);
+});
+
+test('the review relay has no permissions, checks out nothing and skips drafts', () => {
+  const relay = load(
+    readFileSync(resolve(__dirname, '../workflows/pr-review-activity.yml'), 'utf8'),
+  );
+  // pr-followup.yml listens for this workflow by name.
+  assert.equal(relay.name, 'PR Review Activity');
+  assert.deepEqual(relay.on.pull_request_review.types, ['submitted', 'dismissed']);
+  assert.deepEqual(Object.keys(relay.on), ['pull_request_review']);
+  assert.deepEqual(relay.permissions, {});
+  const job = relay.jobs.relay;
+  assert.match(job.if, /github\.event\.pull_request\.draft == false/);
+  for (const step of job.steps) {
+    assert.equal(step.uses, undefined);
+    assert.doesNotMatch(step.run, /\$\{\{/);
+  }
+});
+
+test('the workflow script checks only the commented PR on issue_comment', async () => {
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const script = workflow.jobs.followup.steps.find((step) =>
+    step.uses.startsWith('actions/github-script@'),
+  ).with.script;
+  const runScript = new AsyncFunction('github', 'context', 'core', 'require', 'process', script);
+  const workspace = resolve(__dirname, '../..');
+  const gets = [];
+  const github = {
+    rest: {
+      pulls: {
+        list: async () => ({}),
+        get: async ({ pull_number }) => {
+          gets.push(pull_number);
+          return { data: { number: pull_number, state: 'closed' } };
+        },
+      },
+    },
+    paginate: async () => {
+      throw new Error('a comment run must not list every open PR');
+    },
+  };
+
+  const comment = makeCore();
+  await runScript(
+    github,
+    { eventName: 'issue_comment', repo: { owner: 'owner', repo: 'repo' }, payload: {} },
+    comment.core,
+    require,
+    { env: { GITHUB_WORKSPACE: workspace, COMMENT_PR_NUMBER: '4326' } },
+  );
+  assert.deepEqual(gets, [4326]);
+  assert.match(comment.getSummary(), /Scope: PR #4326/);
+
+  const missing = makeCore();
+  await runScript(
+    github,
+    { eventName: 'issue_comment', repo: { owner: 'owner', repo: 'repo' }, payload: {} },
+    missing.core,
+    require,
+    { env: { GITHUB_WORKSPACE: workspace, COMMENT_PR_NUMBER: '' } },
+  );
+  assert.equal(missing.getSummary(), '');
+  assert.deepEqual(missing.failures, []);
+  assert.deepEqual(gets, [4326]);
 });

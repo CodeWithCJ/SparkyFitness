@@ -1,0 +1,25 @@
+name: PR Review Activity
+
+# Relay for pr-followup.yml. A submitted or dismissed review (every CodeRabbit or Strix
+# review, and every reply in a review thread, arrives as one) starts this run. On fork
+# PRs it gets a read-only token and no secrets, so it does nothing itself: its
+# completion starts pr-followup.yml through workflow_run, which runs from the default
+# branch and refreshes PR Readiness for the open PR at this head commit.
+# It never checks out code and has no permissions.
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  relay:
+    name: Note review activity
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Note review activity
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "Review activity on PR #${PR_NUMBER}; PR Follow-up refreshes PR Readiness."

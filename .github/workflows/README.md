@@ -323,6 +323,10 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 ---
 
+#### `pr-review-activity.yml`
+
+**Purpose**: Relay for `pr-followup.yml`. Runs on `pull_request_review` (`submitted`, `dismissed`); every CodeRabbit or Strix review and every reply in a review thread arrives as one. On fork PRs this event gets a read-only token and no secrets, so the job only logs the PR number. Its completion starts `pr-followup.yml` through `workflow_run`, which runs from the default branch and refreshes `PR Readiness` for the open PR at that head commit. It has `permissions: {}`, checks out nothing, and skips drafts.
+
 #### `pr-followup.yml`
 
 **Purpose**: Remind authors of ready external-contributor PRs that have open blockers, convert the PR to draft if it stays inactive, and keep a `PR Readiness #<number>` commit status on each tracked PR.
@@ -330,10 +334,11 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 **Triggers**:
 
 - Every 15 minutes, at :07, :22, :37 and :52. GitHub runs schedules on a best-effort basis and delays or drops them under load, worst at the top of the hour, so a schedule alone can leave a status hours old.
-- When a `CI Tests` or `PR Checks` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
+- When a `CI Tests`, `PR Checks` or `PR Review Activity` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
 - Manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs. The optional `pr_number` input checks only that PR.
 - Runs queue per target (`pr-followup-<pr_number | head SHA | all>`), so a pending run for one PR never replaces a pending run for another.
-- Resolving a review thread starts no workflow (GitHub Actions has no event for it), so that change shows at the next run. For CodeRabbit threads, CodeRabbit's own request-changes / auto-approval workflow (`.coderabbit.yaml`, when enabled) shows the state on the PR straight away.
+- When a comment is posted on an open PR (`issue_comment`, which always runs from the default branch). The run checks only that PR. Comments by `github-actions[bot]` are ignored.
+- Resolving a review thread starts no workflow (GitHub Actions has no event for it), so that change shows at the next comment, review, push, CI run or scheduled sweep. PR Readiness is a status, not a failing PR Checks result, so it cannot stay stuck red after the thread is resolved; the `main` ruleset blocks merge on open threads in real time.
 
 **Blockers**:
 
