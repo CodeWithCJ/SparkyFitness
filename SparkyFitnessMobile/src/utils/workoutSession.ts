@@ -999,7 +999,8 @@ export interface WorkoutCardExercise {
   editCaloriesText?: string;
 
   // Progression & Equipment Fields
-  progression_mode?: 'rep_goal' | 'fixed' | 'step_load' | 'manual' | null;
+  progression_mode?:
+    'rep_goal' | 'fixed' | 'step_load' | 'manual' | 'double_progression' | null;
   rep_goal?: number | null;
   increment_type?: 'weight' | 'reps' | null;
   increment_value?: number | null;
@@ -1011,6 +1012,8 @@ export interface WorkoutCardExercise {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  rep_range_min?: number | null;
+  rep_step?: number | null;
   /** Gym machine linked in a preset (#3990), shown under the name. */
   machine_id?: string | null;
   machine?: PresetExerciseMachine | null;
@@ -1060,6 +1063,8 @@ export function draftExerciseToCardExercise(
     deload_percent: exercise.deloadPercent ?? null,
     amrap_bonus_reps: exercise.amrapBonusReps ?? null,
     amrap_bonus_multiplier: exercise.amrapBonusMultiplier ?? null,
+    rep_range_min: exercise.repRangeMin ?? null,
+    rep_step: exercise.repStep ?? null,
     machine_id: exercise.machineId ?? null,
     machine: exercise.machine ?? null,
     exercise_snapshot: snapshot,
@@ -1108,6 +1113,8 @@ export function presetExerciseToCardExercise(
     deload_percent: exercise.deload_percent ?? null,
     amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
     amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+    rep_range_min: exercise.rep_range_min ?? null,
+    rep_step: exercise.rep_step ?? null,
     machine_id: exercise.machine_id ?? null,
     machine: exercise.machine ?? null,
     exercise_snapshot: {
@@ -2331,6 +2338,8 @@ export function buildPresetExercisesPayload(
         deload_percent: exercise.deloadPercent ?? null,
         amrap_bonus_reps: exercise.amrapBonusReps ?? null,
         amrap_bonus_multiplier: exercise.amrapBonusMultiplier ?? null,
+        rep_range_min: exercise.repRangeMin ?? null,
+        rep_step: exercise.repStep ?? null,
         // Always sent: an exercise added in the form starts without a machine
         // instead of the server carrying one over (#3990).
         machine_id: exercise.machineId ?? null,
@@ -2379,7 +2388,8 @@ interface CanonicalPresetExercise {
   image_url: string | null;
   sort_order: number;
   superset_group: number | null;
-  progression_mode?: 'rep_goal' | 'fixed' | 'step_load' | 'manual' | null;
+  progression_mode?:
+    'rep_goal' | 'fixed' | 'step_load' | 'manual' | 'double_progression' | null;
   rep_goal?: number | null;
   increment_type?: 'weight' | 'reps' | null;
   increment_value?: number | null;
@@ -2389,6 +2399,8 @@ interface CanonicalPresetExercise {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  rep_range_min?: number | null;
+  rep_step?: number | null;
   sets: CanonicalPresetSet[];
 }
 
@@ -2537,6 +2549,8 @@ function canonicalExercisesEqual(
     a.deload_percent === b.deload_percent &&
     a.amrap_bonus_reps === b.amrap_bonus_reps &&
     a.amrap_bonus_multiplier === b.amrap_bonus_multiplier &&
+    a.rep_range_min === b.rep_range_min &&
+    a.rep_step === b.rep_step &&
     a.sets.length === b.sets.length &&
     a.sets.every((set, i) => canonicalSetsEqual(set, b.sets[i]))
   );
@@ -2790,6 +2804,12 @@ export function buildPresetUpdateExercises(
               amrap_bonus_multiplier: Number(rawMatched.amrap_bonus_multiplier),
             }
           : {}),
+        ...(rawMatched?.rep_range_min != null
+          ? { rep_range_min: Number(rawMatched.rep_range_min) }
+          : {}),
+        ...(rawMatched?.rep_step != null
+          ? { rep_step: Number(rawMatched.rep_step) }
+          : {}),
         sets: untouchedFabricatedSet
           ? []
           : withSavedWarmupShares(
@@ -2865,6 +2885,12 @@ export function buildPresetUpdateExercises(
                 rawExercise.amrap_bonus_multiplier
               ),
             }
+          : {}),
+        ...(rawExercise.rep_range_min != null
+          ? { rep_range_min: Number(rawExercise.rep_range_min) }
+          : {}),
+        ...(rawExercise.rep_step != null
+          ? { rep_step: Number(rawExercise.rep_step) }
           : {}),
         sets: exercise.sets.map((set, setIndex) =>
           canonicalizePresetSet(set, setIndex + 1, modality)
