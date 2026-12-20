@@ -186,7 +186,7 @@ describe('FuelingPlanner', () => {
       });
 
       expect(screen.getByTestId('fueling-race-status').textContent).toBe(
-        'If you start today, practise 35 g/h this week. The race target is 60 g/h.'
+        'If you start today, practise 30 g/h this week. The race target is 60 g/h.'
       );
       expect(screen.getByTestId('fueling-race-weeks').textContent).toContain(
         'g/h'
@@ -208,11 +208,11 @@ describe('FuelingPlanner', () => {
       fireEvent.change(screen.getByLabelText('Race day (optional)'), {
         target: { value: dayFromToday(70) },
       });
-      fireEvent.click(screen.getByText('Plan this run at 35 g/h'));
+      fireEvent.click(screen.getByText('Plan this run at 30 g/h'));
 
       expect(
         (screen.getByLabelText('Your carbs (g/h)') as HTMLInputElement).value
-      ).toBe('35');
+      ).toBe('30');
       // the race target stays the plan's own, not the amount just picked
       expect(screen.getByTestId('fueling-race-status').textContent).toContain(
         'race target is 60 g/h'

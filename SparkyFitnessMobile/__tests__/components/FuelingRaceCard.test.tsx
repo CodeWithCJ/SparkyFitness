@@ -73,7 +73,7 @@ describe('FuelingRaceCard', () => {
 
     const status = await findByTestId('fueling-race-status');
     expect(status.props.children).toBe(
-      'This week practise 40 g/h. The race target is 90 g/h.'
+      'This week practise 30 g/h. The race target is 90 g/h.'
     );
     expect(getByText('Race: City 10K')).toBeTruthy();
     expect(getByText(/in 70 days/)).toBeTruthy();
@@ -89,7 +89,7 @@ describe('FuelingRaceCard', () => {
       <FuelingRaceCard targetCarbsPerHour={90} onUseAmount={onUseAmount} />
     );
     fireEvent.press(await findByTestId('fueling-race-use'));
-    expect(onUseAmount).toHaveBeenCalledWith(40);
+    expect(onUseAmount).toHaveBeenCalledWith(30);
   });
 
   it('warns when there is not enough time to build up', async () => {

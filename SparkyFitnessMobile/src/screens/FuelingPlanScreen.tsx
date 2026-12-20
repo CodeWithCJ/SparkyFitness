@@ -142,10 +142,7 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
         if (!cancelled) setSession(stored);
       })
       .catch((error: unknown) => {
-        addLog(
-          `Reading the fueling session failed: ${String(error)}`,
-          'ERROR'
-        );
+        addLog(`Reading the fueling session failed: ${String(error)}`, 'ERROR');
       });
     return () => {
       cancelled = true;

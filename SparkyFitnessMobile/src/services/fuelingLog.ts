@@ -18,13 +18,8 @@ export interface LogFuelingPortionInput {
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-const MISSING_FOOD_STATUSES = [400, 404, 422];
-
 function isMissingFoodError(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    MISSING_FOOD_STATUSES.includes(error.statusCode)
-  );
+  return error instanceof ApiError && error.statusCode === 404;
 }
 
 /**

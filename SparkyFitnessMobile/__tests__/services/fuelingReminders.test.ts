@@ -227,7 +227,10 @@ describe('a session with drink reminders', () => {
       drinkCount: 2,
     });
     expect(mockSchedule).not.toHaveBeenCalled();
-    expect((await getFuelingSession(NOW))?.notificationIds).toEqual(['d1', 'd2']);
+    expect((await getFuelingSession(NOW))?.notificationIds).toEqual([
+      'd1',
+      'd2',
+    ]);
   });
 
   it('cancels the carbohydrate reminders if the drink ones cannot be set', async () => {
