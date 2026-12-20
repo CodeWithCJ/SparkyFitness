@@ -159,9 +159,7 @@ function jsonLdBlocks(html: string): string[] {
 
 /** Text with tags removed, entities decoded and whitespace collapsed. */
 function cleanText(value: string): string {
-  return decodeEntities(stripTags(value))
-    .replace(/\s+/g, ' ')
-    .trim();
+  return decodeEntities(stripTags(value)).replace(/\s+/g, ' ').trim();
 }
 
 /** The visible text of a page, for the AI to read when it has no Recipe data. */
