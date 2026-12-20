@@ -772,15 +772,17 @@ export function resolveLiveSetTargets(
   // progression's sets at the bottom of the range, as the engine's does.
   // Only when the weight really goes up: a bodyweight or assisted set, or
   // one at the top of a machine's stack, keeps its weight and its reps.
+  // Checked on the history paired with today's working sets, the same
+  // pairing the weights are taken from, so a set from last time with no
+  // counterpart today can't restart the reps.
+  const alignedPrevious = alignPreviousSets(exercise.sets, previousSets);
   const adaptiveRaisedDoubleProgression =
     config?.progression_mode === 'double_progression' &&
     engineIncrementKg == null &&
     progressionIncrementKg != null &&
-    (previousSets ?? []).some((previous) => {
-      const setType =
-        (previous as ProgressionPreviousSet).set_type ?? previous.setType;
-      if (isWarmupOrDropSetType(setType)) return false;
-      const weight = previous.weight ?? 0;
+    exercise.sets.some((set, index) => {
+      if (isWarmupOrDropSetType(set.set_type)) return false;
+      const weight = alignedPrevious[index]?.weight ?? 0;
       return (
         weight > 0 &&
         progressedWeightKg(

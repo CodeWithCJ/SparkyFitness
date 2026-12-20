@@ -464,6 +464,13 @@ export const SortableExerciseItem = ({
     const isWeight =
       mode === 'double_progression' ||
       (type === 'weight' && mode !== 'step_load');
+    // A Double preset saved with a rep type (by an older app or the API)
+    // stores its weight step as weight from the first edit on, or the
+    // server would read the kilograms as a whole number of reps.
+    if (mode === 'double_progression' && type !== 'weight') {
+      setIncrementType('weight');
+      onExerciseFieldChange?.(exerciseIndex, 'increment_type', 'weight');
+    }
     onExerciseFieldChange?.(
       exerciseIndex,
       'increment_value',

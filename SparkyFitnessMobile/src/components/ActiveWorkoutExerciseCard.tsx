@@ -622,7 +622,13 @@ function ActiveWorkoutExerciseCard({
       const isWeight =
         mode === 'double_progression' ||
         (mode !== 'step_load' && type === 'weight');
+      // A Double preset saved with a rep type (by an older app or the API)
+      // stores its weight step as weight from the first edit on, or the
+      // server would read the kilograms as a whole number of reps.
+      const normalizeType = mode === 'double_progression' && type !== 'weight';
+      if (normalizeType) setEditIncrementType('weight');
       handleCommitProgression({
+        ...(normalizeType ? { incrementType: 'weight' as const } : {}),
         incrementValue: isNaN(num)
           ? null
           : isWeight

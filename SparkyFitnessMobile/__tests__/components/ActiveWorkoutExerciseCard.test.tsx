@@ -1057,6 +1057,30 @@ describe('ActiveWorkoutExerciseCard', () => {
       ).toBeTruthy();
     });
 
+    it('stores the weight type with a double progression increment saved as reps', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText, getByPlaceholderText } = renderCard(true, {
+        mode: 'edit',
+        weightUnit: 'kg',
+        onUpdateProgression,
+        exercise: {
+          ...makeExercise(),
+          progression_mode: 'double_progression',
+          increment_type: 'reps',
+          increment_value: 2,
+          rep_goal: 12,
+        },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      // Kilograms: the increment's 2.5 placeholder is unique (Deload % shows 5).
+      fireEvent.changeText(getByPlaceholderText('2.5'), '5');
+      // The type goes with it, or the server reads the weight as reps.
+      expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
+        incrementType: 'weight',
+        incrementValue: 5,
+      });
+    });
+
     it('starts from the default range when switching from a total rep goal', () => {
       const onUpdateProgression = jest.fn();
       const { getByLabelText, getByText } = renderCard(true, {

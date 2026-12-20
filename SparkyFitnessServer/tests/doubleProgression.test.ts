@@ -438,6 +438,61 @@ describe('double progression in the live set targets', () => {
     expect(targets.values.slice(1).map((v) => v.weight)).toEqual([45, 45, 45]);
     expect(targets.values.slice(1).map((v) => v.reps)).toEqual([8, 8, 8]);
   });
+
+  it('keeps the reps when only a set with no counterpart today could go up', () => {
+    const tooEasyTwice: ExerciseCoachingSignal = {
+      exercise_id: 'lib-1',
+      last_performed_date: '2026-12-15',
+      days_since_last_performed: 3,
+      last_difficulty: 'too_easy',
+      last_pain: null,
+      too_easy_streak: 2,
+      too_hard_streak: 0,
+      pain_streak: 0,
+      avg_rpe: null,
+      avg_rir: null,
+      sessions_in_variation_window: 1,
+    };
+    // One working set today, at the top of a stack that ends at 40 kg; last
+    // time's lighter second set has no counterpart today.
+    const oneSet = {
+      ...exercise,
+      sets: exercise.sets.slice(0, 2),
+    };
+    const targets = resolveLiveSetTargets(
+      oneSet,
+      [
+        { setNumber: 1, setType: 'warmup', weight: 20, reps: 10 },
+        { setNumber: 2, setType: 'normal', weight: 40, reps: 12 },
+        { setNumber: 3, setType: 'normal', weight: 30, reps: 10 },
+      ],
+      {
+        ...sources,
+        exerciseConfigs: {
+          'ex-1': {
+            ...liveConfig,
+            increment_type: 'weight',
+            machine: {
+              id: 'machine-1',
+              name: 'Leg extension',
+              label: null,
+              brand: null,
+              notes: null,
+              weight_stack: {
+                unit: 'kg',
+                ranges: [{ from: 10, step: 10, to: 40 }],
+                add_ons: [],
+              },
+            },
+          },
+        },
+        coachingSignals: { 'lib-1': tooEasyTwice },
+      },
+      []
+    );
+    expect(targets.values[1]!.weight).toBe(40);
+    expect(targets.values[1]!.reps).toBe(12);
+  });
 });
 
 describe('double progression range helpers', () => {

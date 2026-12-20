@@ -805,6 +805,20 @@ function toPresetExercises(
       const value = ex[key] !== undefined ? ex[key] : matched?.[key];
       if (value !== undefined) Object.assign(settings, { [key]: value });
     }
+    // Double progression always ends in a weight increase, and the workout
+    // reads its increment as kilograms. A rep increment kept from another
+    // mode (or sent with one) is a count, not a weight: drop it so the
+    // default weight step applies. A value the model sends in this call
+    // without a type is meant for the new mode and kept as weight.
+    if (
+      settings.progression_mode === 'double_progression' &&
+      settings.increment_type === 'reps'
+    ) {
+      const valueIsRepCount =
+        ex.increment_value === undefined || ex.increment_type !== undefined;
+      settings.increment_type = 'weight';
+      if (valueIsRepCount) settings.increment_value = null;
+    }
     return {
       exercise_id: ex.exercise_id,
       sort_order: i,

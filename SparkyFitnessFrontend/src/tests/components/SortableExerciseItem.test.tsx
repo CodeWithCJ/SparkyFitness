@@ -458,6 +458,12 @@ describe('SortableExerciseItem replace/duplicate exercise actions', () => {
         'increment_value',
         expect.closeTo(4.536, 3)
       );
+      // The type goes with it, or the server reads 4.536 as reps and refuses.
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(
+        0,
+        'increment_type',
+        'weight'
+      );
     });
 
     it('stores the rep range and rep step of a double progression', () => {
