@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import { lockImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { log } from '../config/logging.js';
 import {
   assertCustomNutrientAmounts,
@@ -481,6 +482,11 @@ async function localizeFoodImagesInBackground(
     }
     const client = await getClient(userId);
     try {
+      await client.query('BEGIN');
+      // Waits for diary writes already reading this food's pictures and holds
+      // new ones back until COMMIT, so none keeps the pre-download value
+      // (models/diaryImageSnapshotLock.ts).
+      await lockImageSnapshotSource(client, 'food', foodId);
       // Guarded: an edit can land while these downloads run. Don't clobber a
       // newer value with a stale localized copy of the old one.
       const localizeWrite = await client.query(
@@ -497,11 +503,14 @@ async function localizeFoodImagesInBackground(
           `[food] Images for ${foodId} changed before localization finished; keeping the newer value`
         );
       }
-      // An entry logged while the download ran copied the pre-download value
-      // (a provider route path). Move the ones still holding exactly that
-      // value to the local copy of the same picture, even when the food itself
-      // was edited meanwhile; a photo set on an entry stays. A failure here
-      // leaves those entries on the route path, which still loads.
+      // An entry logged before or while the download ran copied the
+      // pre-download value (a provider route path). Move the ones still holding
+      // exactly that value to the local copy of the same picture, even when the
+      // food itself was edited meanwhile; a photo set on an entry stays. Best
+      // effort: a failure here keeps the food's own update and leaves those
+      // entries on the route path, which still loads for anyone who can use
+      // the provider.
+      await client.query('SAVEPOINT refresh_diary_images');
       try {
         const entryWrite = await client.query(
           'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb',
@@ -516,12 +525,17 @@ async function localizeFoodImagesInBackground(
           `[food] Refreshed images of ${entryWrite.rowCount ?? 0} diary entries for ${foodId}`
         );
       } catch (refreshError) {
+        await client.query('ROLLBACK TO SAVEPOINT refresh_diary_images');
         log(
           'warn',
           `[food] Could not refresh diary entry images for ${foodId}:`,
           refreshError
         );
       }
+      await client.query('COMMIT');
+    } catch (writeError) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw writeError;
     } finally {
       client.release();
     }

@@ -32,6 +32,8 @@ const { default: routes } =
   await import('../routes/v2/foodProviderImageRoutes.js');
 
 const PROVIDER = '11111111-1111-4111-8111-111111111111';
+// Checked by the service (mocked here); the route only passes it on.
+const SIG = 'A'.repeat(43);
 const app = express();
 app.use('/v2/food-provider-images', routes);
 
@@ -54,7 +56,7 @@ describe('GET /v2/food-provider-images/:providerId', () => {
     m.open.mockResolvedValue(opened(bytes));
     const res = await request(app)
       .get(`/v2/food-provider-images/${PROVIDER}`)
-      .query({ src: '/media/a.png?v=1' })
+      .query({ src: '/media/a.png?v=1', sig: SIG })
       .buffer(true)
       .parse(
         (
@@ -80,6 +82,7 @@ describe('GET /v2/food-provider-images/:providerId', () => {
       'signed-in-user',
       PROVIDER,
       '/media/a.png?v=1',
+      SIG,
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
   });
@@ -88,7 +91,7 @@ describe('GET /v2/food-provider-images/:providerId', () => {
     for (const src of ['//evil.test/a.png', 'a.png', '/a#frag']) {
       const res = await request(app)
         .get(`/v2/food-provider-images/${PROVIDER}`)
-        .query({ src });
+        .query({ src, sig: SIG });
       expect(res.status).toBe(400);
     }
     expect(
@@ -98,13 +101,28 @@ describe('GET /v2/food-provider-images/:providerId', () => {
       (
         await request(app)
           .get('/v2/food-provider-images/not-a-uuid')
-          .query({ src: '/a.png' })
+          .query({ src: '/a.png', sig: SIG })
       ).status
     ).toBe(400);
     expect(m.open).not.toHaveBeenCalled();
   });
 
+  it('answers 400 for a missing or malformed signature without calling the service', async () => {
+    for (const query of [
+      { src: '/a.png' },
+      { src: '/a.png', sig: 'short' },
+      { src: '/a.png', sig: `${'A'.repeat(42)}=` },
+    ]) {
+      const res = await request(app)
+        .get(`/v2/food-provider-images/${PROVIDER}`)
+        .query(query);
+      expect(res.status).toBe(400);
+    }
+    expect(m.open).not.toHaveBeenCalled();
+  });
+
   it.each([
+    [403, 'invalid_signature'],
     [404, 'provider_not_found'],
     [502, 'upstream_status'],
     [502, 'not_an_image'],
@@ -115,7 +133,7 @@ describe('GET /v2/food-provider-images/:providerId', () => {
     );
     const res = await request(app)
       .get(`/v2/food-provider-images/${PROVIDER}`)
-      .query({ src: '/a.png' });
+      .query({ src: '/a.png', sig: SIG });
     expect(res.status).toBe(status);
     expect(res.body).toEqual({ error: code });
     expect(res.headers['cache-control']).toBe('no-store');
@@ -130,7 +148,7 @@ describe('GET /v2/food-provider-images/:providerId', () => {
     });
     const res = await request(app)
       .get(`/v2/food-provider-images/${PROVIDER}`)
-      .query({ src: '/a.png' });
+      .query({ src: '/a.png', sig: SIG });
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ error: 'upstream_status' });
     expect(res.headers['cache-control']).toBe('no-store');
@@ -151,7 +169,7 @@ describe('GET /v2/food-provider-images/:providerId', () => {
     });
     const res = await request(app)
       .get(`/v2/food-provider-images/${PROVIDER}`)
-      .query({ src: '/a.png' });
+      .query({ src: '/a.png', sig: SIG });
     expect(res.status).toBe(502);
     expect(res.headers['content-type']).toMatch(/^application\/json/);
     expect(res.headers['content-length']).not.toBe('1234');
@@ -165,7 +183,7 @@ describe('GET /v2/food-provider-images/:providerId', () => {
     m.open.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5'));
     const res = await request(app)
       .get(`/v2/food-provider-images/${PROVIDER}`)
-      .query({ src: '/a.png' });
+      .query({ src: '/a.png', sig: SIG });
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ error: 'upstream_unreachable' });
     expect(JSON.stringify(res.body)).not.toContain('10.0.0.5');

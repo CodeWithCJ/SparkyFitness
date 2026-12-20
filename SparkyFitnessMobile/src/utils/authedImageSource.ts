@@ -1,3 +1,4 @@
+import * as Crypto from 'expo-crypto';
 import { getAuthHeaders } from '../services/api/authService';
 import { normalizeUrl } from '../services/api/apiClient';
 import { proxyHeadersToRecord } from '../services/storage';
@@ -31,4 +32,23 @@ export function buildAuthedImageSource(
       ...getAuthHeaders(config),
     },
   };
+}
+
+/**
+ * A short, one-way tag of the credential a source is sent with, for images
+ * whose URL is the same for every account (a self-hosted recipe picture,
+ * `/api/v2/food-provider-images/...`). expo-image caches by URL unless it is
+ * given a `cacheKey`, so a picture loaded by one account could otherwise be
+ * shown to the next one from the cache, without the server checking that
+ * account's access to the provider. Never the credential itself: the key is
+ * stored with the cached file.
+ */
+export async function credentialCacheScope(
+  config: ServerConfig
+): Promise<string> {
+  const digest = await Crypto.digestStringAsync(
+    Crypto.CryptoDigestAlgorithm.SHA256,
+    JSON.stringify([config.id, getAuthHeaders(config)])
+  );
+  return digest.slice(0, 16);
 }

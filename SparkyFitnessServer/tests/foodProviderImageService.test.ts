@@ -26,9 +26,14 @@ const { toProviderImagePath } =
 const { OutboundUrlBlockedError } =
   await import('../utils/outboundUrlPolicy.js');
 const { MAX_IMAGE_BYTES } = await import('../utils/imageDownloader.js');
+const { signProviderImageSrc } =
+  await import('../utils/foodProviderImageSignature.js');
 
 const PROVIDER = '11111111-1111-4111-8111-111111111111';
 const ACTOR = 'user-1';
+const ORIGIN = 'https://mealie.lan';
+const sign = (src: string, origin = ORIGIN) =>
+  signProviderImageSrc(PROVIDER, origin, src);
 
 function provider(overrides: Record<string, unknown> = {}) {
   return {
@@ -72,8 +77,8 @@ beforeEach(() => {
 });
 
 describe('toProviderImagePath', () => {
-  const path = (src: string) =>
-    `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent(src)}`;
+  const path = (src: string, origin = ORIGIN) =>
+    `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent(src)}&sig=${sign(src, origin)}`;
 
   it('routes a picture on the provider origin, keeping the query', () => {
     expect(
@@ -92,7 +97,7 @@ describe('toProviderImagePath', () => {
         PROVIDER,
         'https://host.lan/mealie/'
       )
-    ).toBe(path('/mealie/media/a.jpg'));
+    ).toBe(path('/mealie/media/a.jpg', 'https://host.lan'));
     expect(
       toProviderImagePath('https://mealie.lan/a.png', PROVIDER, 'mealie.lan')
     ).toBe(path('/a.png'));
@@ -102,7 +107,7 @@ describe('toProviderImagePath', () => {
         PROVIDER,
         'http://10.0.0.5:9925/api/v1'
       )
-    ).toBe(path('/a.png'));
+    ).toBe(path('/a.png', 'http://10.0.0.5:9925'));
   });
 
   it('leaves other origins, schemes and ports alone', () => {
@@ -182,7 +187,7 @@ describe('toProviderImagePath', () => {
 
 describe('openProviderImage', () => {
   it('asks for an unencoded body', async () => {
-    await openProviderImage(ACTOR, PROVIDER, '/a.png');
+    await openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'));
     expect(m.fetch.mock.calls[0][1].headers).toMatchObject({
       'Accept-Encoding': 'identity',
     });
@@ -197,7 +202,7 @@ describe('openProviderImage', () => {
     it('uses the stricter of a non-admin owner and an admin requester', async () => {
       m.getDetails.mockResolvedValue(provider({ user_id: 'owner' }));
       policyOf({ [ACTOR]: admin, owner: publicOnly });
-      await openProviderImage(ACTOR, PROVIDER, '/a.png');
+      await openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'));
       expect(m.createGuardedFetch).toHaveBeenCalledWith(publicOnly);
       expect(m.policyFor).toHaveBeenCalledWith('owner');
     });
@@ -205,14 +210,14 @@ describe('openProviderImage', () => {
     it('allows private addresses when both allow them', async () => {
       m.getDetails.mockResolvedValue(provider({ user_id: 'owner' }));
       policyOf({ [ACTOR]: admin, owner: admin });
-      await openProviderImage(ACTOR, PROVIDER, '/a.png');
+      await openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'));
       expect(m.createGuardedFetch).toHaveBeenCalledWith(admin);
     });
 
     it('looks the person up once when they own the provider', async () => {
       m.getDetails.mockResolvedValue(provider({ user_id: ACTOR }));
       policyOf({ [ACTOR]: admin });
-      await openProviderImage(ACTOR, PROVIDER, '/a.png');
+      await openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'));
       expect(m.policyFor).toHaveBeenCalledTimes(1);
       expect(m.createGuardedFetch).toHaveBeenCalledWith(admin);
     });
@@ -220,7 +225,7 @@ describe('openProviderImage', () => {
     it('keeps a non-admin requester restricted for an admin-owned provider', async () => {
       m.getDetails.mockResolvedValue(provider({ user_id: 'owner' }));
       policyOf({ [ACTOR]: publicOnly, owner: admin });
-      await openProviderImage(ACTOR, PROVIDER, '/a.png');
+      await openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'));
       expect(m.createGuardedFetch).toHaveBeenCalledWith(publicOnly);
     });
   });
@@ -229,7 +234,8 @@ describe('openProviderImage', () => {
     const opened = await openProviderImage(
       ACTOR,
       PROVIDER,
-      '/media/a.webp?v=1'
+      '/media/a.webp?v=1',
+      sign('/media/a.webp?v=1')
     );
     expect(m.getDetails).toHaveBeenCalledWith(ACTOR, PROVIDER);
     expect(m.policyFor).toHaveBeenCalledWith(ACTOR);
@@ -253,13 +259,13 @@ describe('openProviderImage', () => {
     m.getDetails.mockResolvedValue(
       provider({ provider_type: type, app_key: key })
     );
-    await openProviderImage(ACTOR, PROVIDER, '/a.png');
+    await openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'));
     expect(m.fetch.mock.calls[0][1].headers).toMatchObject(expected);
   });
 
   it('sends no credential header for a provider without a key', async () => {
     m.getDetails.mockResolvedValue(provider({ app_key: null }));
-    await openProviderImage(ACTOR, PROVIDER, '/a.png');
+    await openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'));
     const headers = m.fetch.mock.calls[0][1].headers as Record<string, string>;
     expect(Object.keys(headers).sort()).toEqual(['Accept', 'Accept-Encoding']);
   });
@@ -281,7 +287,9 @@ describe('openProviderImage', () => {
     ],
   ])('answers 404 for %s providers', async (_name, arrange) => {
     arrange();
-    const error = await failure(openProviderImage(ACTOR, PROVIDER, '/a.png'));
+    const error = await failure(
+      openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'))
+    );
     expect(error.status).toBe(404);
     expect(error.code).toBe('provider_not_found');
     expect(m.fetch).not.toHaveBeenCalled();
@@ -289,7 +297,11 @@ describe('openProviderImage', () => {
 
   it('answers 404 for a provider id that is not a uuid, 400 for a bad src', async () => {
     expect(
-      (await failure(openProviderImage(ACTOR, 'nope', '/a.png'))).status
+      (
+        await failure(
+          openProviderImage(ACTOR, 'nope', '/a.png', sign('/a.png'))
+        )
+      ).status
     ).toBe(404);
     for (const src of [
       '//evil.test/a.png',
@@ -297,10 +309,69 @@ describe('openProviderImage', () => {
       'a.png',
     ]) {
       expect(
-        (await failure(openProviderImage(ACTOR, PROVIDER, src))).status
+        (await failure(openProviderImage(ACTOR, PROVIDER, src, sign(src))))
+          .status
       ).toBe(400);
     }
     expect(m.fetch).not.toHaveBeenCalled();
+  });
+
+  describe('signature', () => {
+    it('refuses a path the server did not sign, before any fetch', async () => {
+      const forged = 'A'.repeat(43);
+      const error = await failure(
+        openProviderImage(ACTOR, PROVIDER, '/a.png', forged)
+      );
+      expect(error).toMatchObject({ status: 403, code: 'invalid_signature' });
+      expect(m.fetch).not.toHaveBeenCalled();
+    });
+
+    it('refuses a signature made for another path or provider', async () => {
+      const other = await failure(
+        openProviderImage(ACTOR, PROVIDER, '/users/1.png', sign('/a.png'))
+      );
+      expect(other.code).toBe('invalid_signature');
+      const otherProvider = signProviderImageSrc(
+        '22222222-2222-4222-8222-222222222222',
+        ORIGIN,
+        '/a.png'
+      );
+      const moved = await failure(
+        openProviderImage(ACTOR, PROVIDER, '/a.png', otherProvider)
+      );
+      expect(moved.code).toBe('invalid_signature');
+      expect(m.fetch).not.toHaveBeenCalled();
+    });
+
+    it('stops honouring a path once the provider points at another instance', async () => {
+      const sig = sign('/a.png');
+      m.getDetails.mockResolvedValue(
+        provider({ base_url: 'https://new-mealie.lan' })
+      );
+      const error = await failure(
+        openProviderImage(ACTOR, PROVIDER, '/a.png', sig)
+      );
+      expect(error).toMatchObject({ status: 403, code: 'invalid_signature' });
+      expect(m.fetch).not.toHaveBeenCalled();
+    });
+
+    it('accepts the path toProviderImagePath built', async () => {
+      const built = toProviderImagePath(
+        'https://mealie.lan/media/a.webp?v=1',
+        PROVIDER,
+        'https://mealie.lan'
+      );
+      const params = new URL(built ?? '', 'https://sparky.test').searchParams;
+      await openProviderImage(
+        ACTOR,
+        PROVIDER,
+        params.get('src') ?? '',
+        params.get('sig') ?? ''
+      );
+      expect(m.fetch.mock.calls[0][0]).toBe(
+        'https://mealie.lan/media/a.webp?v=1'
+      );
+    });
   });
 
   it('follows a same-origin redirect with the credentials', async () => {
@@ -312,7 +383,12 @@ describe('openProviderImage', () => {
         })
       )
       .mockResolvedValueOnce(imageResponse());
-    const opened = await openProviderImage(ACTOR, PROVIDER, '/a.png');
+    const opened = await openProviderImage(
+      ACTOR,
+      PROVIDER,
+      '/a.png',
+      sign('/a.png')
+    );
     expect(m.fetch).toHaveBeenCalledTimes(2);
     expect(m.fetch.mock.calls[1][0]).toBe(
       'https://mealie.lan/media/final.webp'
@@ -330,7 +406,9 @@ describe('openProviderImage', () => {
         headers: { location: 'https://evil.test/steal.png' },
       })
     );
-    const error = await failure(openProviderImage(ACTOR, PROVIDER, '/a.png'));
+    const error = await failure(
+      openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'))
+    );
     expect(error).toMatchObject({ status: 502, code: 'redirect_off_host' });
     expect(m.fetch).toHaveBeenCalledTimes(1);
   });
@@ -340,7 +418,9 @@ describe('openProviderImage', () => {
       async () =>
         new Response(null, { status: 302, headers: { location: '/loop.png' } })
     );
-    const error = await failure(openProviderImage(ACTOR, PROVIDER, '/a.png'));
+    const error = await failure(
+      openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'))
+    );
     expect(error.status).toBe(502);
   });
 
@@ -349,7 +429,11 @@ describe('openProviderImage', () => {
       imageResponse({ headers: { 'content-type': 'image/svg+xml' } })
     );
     expect(
-      (await failure(openProviderImage(ACTOR, PROVIDER, '/a.svg'))).code
+      (
+        await failure(
+          openProviderImage(ACTOR, PROVIDER, '/a.svg', sign('/a.svg'))
+        )
+      ).code
     ).toBe('not_an_image');
   });
 
@@ -360,13 +444,19 @@ describe('openProviderImage', () => {
       })
     );
     expect(
-      (await failure(openProviderImage(ACTOR, PROVIDER, '/a.png'))).code
+      (
+        await failure(
+          openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'))
+        )
+      ).code
     ).toBe('too_large');
   });
 
   it('answers 502 for an upstream error status', async () => {
     m.fetch.mockResolvedValue(new Response('boom', { status: 500 }));
-    const error = await failure(openProviderImage(ACTOR, PROVIDER, '/a.png'));
+    const error = await failure(
+      openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'))
+    );
     expect(error).toMatchObject({ status: 502, code: 'upstream_status' });
   });
 
@@ -374,13 +464,17 @@ describe('openProviderImage', () => {
     m.fetch.mockRejectedValue(
       new TypeError('fetch failed', { cause: new OutboundUrlBlockedError() })
     );
-    const error = await failure(openProviderImage(ACTOR, PROVIDER, '/a.png'));
+    const error = await failure(
+      openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'))
+    );
     expect(error).toMatchObject({ status: 502, code: 'blocked' });
   });
 
   it('answers 502 for any other network failure without leaking details', async () => {
     m.fetch.mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.5:9925'));
-    const error = await failure(openProviderImage(ACTOR, PROVIDER, '/a.png'));
+    const error = await failure(
+      openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'))
+    );
     expect(error).toMatchObject({ status: 502, code: 'upstream_unreachable' });
     expect(error.message).not.toContain('10.0.0.5');
     expect(error.message).not.toContain('secret-key');
@@ -396,7 +490,7 @@ describe('openProviderImage', () => {
         })
     );
     const error = await failure(
-      openProviderImage(ACTOR, PROVIDER, '/a.png', {
+      openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'), {
         deadlineAt: Date.now() + 20,
       })
     );
@@ -415,7 +509,7 @@ describe('openProviderImage', () => {
         })
     );
     const error = await failure(
-      openProviderImage(ACTOR, PROVIDER, '/a.png', {
+      openProviderImage(ACTOR, PROVIDER, '/a.png', sign('/a.png'), {
         signal: controller.signal,
       })
     );

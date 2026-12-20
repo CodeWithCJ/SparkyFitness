@@ -9,6 +9,7 @@ import { mealieAuthorizationHeader } from '../integrations/mealie/mealieService.
 import { norishAuthHeaders } from '../integrations/norish/norishService.js';
 import { tandoorAuthorizationHeader } from '../integrations/tandoor/tandoorService.js';
 import { parseProviderOrigin } from '../utils/foodProviderImagePath.js';
+import { hasValidProviderImageSignature } from '../utils/foodProviderImageSignature.js';
 import { describeError } from '../utils/errors.js';
 import { foodProviderPolicyFor } from '../utils/foodProviderPolicy.js';
 import {
@@ -28,7 +29,8 @@ import externalProviderService from './externalProviderService.js';
  * behind the `/api/v2/food-provider-images` route and the save-time download.
  * It follows the provider's own rules: the provider's base URL and credentials,
  * private addresses only where the food-provider policy allows them, only paths
- * on the provider's origin, raster image types and a size limit.
+ * on the provider's origin that the server signed, raster image types and a
+ * size limit.
  */
 
 const DEFAULT_DEADLINE_MS = 20_000;
@@ -37,6 +39,7 @@ const ACCEPT_HEADER = 'image/png,image/jpeg,image/gif,image/webp';
 export type ProviderImageErrorCode =
   | 'invalid_request'
   | 'provider_not_found'
+  | 'invalid_signature'
   | 'redirect_off_host'
   | 'blocked'
   | 'upstream_unreachable'
@@ -48,10 +51,13 @@ export type ProviderImageErrorCode =
 
 /** A failure with a status and a short code that is safe to show a client. */
 export class ProviderImageError extends Error {
-  status: 400 | 404 | 502 | 504;
+  status: 400 | 403 | 404 | 502 | 504;
   code: ProviderImageErrorCode;
 
-  constructor(status: 400 | 404 | 502 | 504, code: ProviderImageErrorCode) {
+  constructor(
+    status: 400 | 403 | 404 | 502 | 504,
+    code: ProviderImageErrorCode
+  ) {
     super(code);
     this.name = 'ProviderImageError';
     this.status = status;
@@ -156,6 +162,7 @@ export async function openProviderImage(
   actorUserId: string,
   providerId: string,
   src: string,
+  sig: string,
   options: OpenProviderImageOptions = {}
 ): Promise<OpenedProviderImage> {
   if (!foodProviderImageParamsSchema.safeParse({ providerId }).success) {
@@ -165,6 +172,11 @@ export async function openProviderImage(
     throw new ProviderImageError(400, 'invalid_request');
   }
   const provider = await loadProvider(actorUserId, providerId);
+  // Only a path the server itself made from this provider's recipe answer, at
+  // the provider's current origin; anything else is never fetched.
+  if (!hasValidProviderImageSignature(providerId, provider.origin, src, sig)) {
+    throw new ProviderImageError(403, 'invalid_signature');
+  }
   const policy = await policyForProvider(actorUserId, provider.ownerUserId);
   const guardedFetch = createGuardedFetch(policy);
 

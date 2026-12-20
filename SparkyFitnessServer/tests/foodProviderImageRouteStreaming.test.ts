@@ -64,7 +64,7 @@ function get(port: number): Promise<Outcome> {
       {
         host: '127.0.0.1',
         port,
-        path: `/i/${PROVIDER}?src=${encodeURIComponent('/a.png')}`,
+        path: `/i/${PROVIDER}?src=${encodeURIComponent('/a.png')}&sig=${'A'.repeat(43)}`,
       },
       (r) => {
         out.status = r.statusCode;
@@ -224,6 +224,7 @@ describe('food provider picture route streaming', () => {
         _u: string,
         _p: string,
         _s: string,
+        _sig: string,
         opts: { signal: AbortSignal }
       ) => {
         seenSignal = opts.signal;
@@ -242,7 +243,7 @@ describe('food provider picture route streaming', () => {
           {
             host: '127.0.0.1',
             port: s.port,
-            path: `/i/${PROVIDER}?src=${encodeURIComponent('/a.png')}`,
+            path: `/i/${PROVIDER}?src=${encodeURIComponent('/a.png')}&sig=${'A'.repeat(43)}`,
           },
           (r) => {
             r.once('data', () => {
@@ -266,7 +267,13 @@ describe('food provider picture route streaming', () => {
   it('client disconnect while the provider is still being opened aborts it', async () => {
     let seenSignal: AbortSignal | undefined;
     m.open.mockImplementation(
-      (_u: string, _p: string, _s: string, opts: { signal: AbortSignal }) => {
+      (
+        _u: string,
+        _p: string,
+        _s: string,
+        _sig: string,
+        opts: { signal: AbortSignal }
+      ) => {
         seenSignal = opts.signal;
         return new Promise((_resolve, reject) => {
           opts.signal.addEventListener('abort', () =>
@@ -281,7 +288,7 @@ describe('food provider picture route streaming', () => {
         const req = http.get({
           host: '127.0.0.1',
           port: s.port,
-          path: `/i/${PROVIDER}?src=${encodeURIComponent('/a.png')}`,
+          path: `/i/${PROVIDER}?src=${encodeURIComponent('/a.png')}&sig=${'A'.repeat(43)}`,
         });
         req.on('error', () => {});
         setTimeout(() => {

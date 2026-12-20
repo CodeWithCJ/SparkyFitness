@@ -21,8 +21,7 @@ const { createFood } = await import('../models/food.js');
 const { default: mealRepository } = await import('../models/mealRepository.js');
 const { waitForBackgroundWork } = await import('../utils/shutdownHooks.js');
 
-const ROUTE_PATH =
-  '/api/v2/food-provider-images/11111111-1111-4111-8111-111111111111?src=%2Fa.png';
+const ROUTE_PATH = `/api/v2/food-provider-images/11111111-1111-4111-8111-111111111111?src=%2Fa.png&sig=${'A'.repeat(43)}`;
 const LOCAL = ['/uploads/foods/f1/a_12345678.png'];
 
 beforeEach(() => {
@@ -69,6 +68,17 @@ describe('diary entries follow the local copy of a provider picture', () => {
     );
     expect(foodUpdate).toBeGreaterThan(-1);
     expect(entryUpdate).toBeGreaterThan(foodUpdate);
+    // One transaction: BEGIN, the exclusive picture lock, both updates, COMMIT.
+    const statements = m.query.mock.calls.map(([sql]) => String(sql));
+    const begin = statements.lastIndexOf('BEGIN', foodUpdate);
+    const lock = statements.findIndex((sql) =>
+      sql.startsWith('SELECT pg_advisory_xact_lock(')
+    );
+    const commit = statements.indexOf('COMMIT', entryUpdate);
+    expect(begin).toBeGreaterThan(-1);
+    expect(lock).toBeGreaterThan(begin);
+    expect(foodUpdate).toBeGreaterThan(lock);
+    expect(commit).toBeGreaterThan(entryUpdate);
     const [sql, params] = m.query.mock.calls[entryUpdate];
     expect(sql).toContain('food_id = $2 AND images = $3::jsonb');
     expect(params).toEqual([

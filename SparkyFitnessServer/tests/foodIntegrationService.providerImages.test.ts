@@ -49,10 +49,12 @@ vi.mock('../integrations/norish/norishService.js', () => ({
 }));
 
 const service = (await import('../services/foodIntegrationService.js')).default;
+const { signProviderImageSrc } =
+  await import('../utils/foodProviderImageSignature.js');
 
 const PROVIDER = '11111111-1111-4111-8111-111111111111';
-const path = (src: string) =>
-  `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent(src)}`;
+const path = (src: string, origin: string) =>
+  `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent(src)}&sig=${signProviderImageSrc(PROVIDER, origin, src)}`;
 const pagination = { page: 1, pageSize: 10, totalCount: 1, hasMore: false };
 const variant = { serving_size: 1, serving_unit: 'serving' };
 
@@ -87,10 +89,13 @@ describe('Mealie pictures', () => {
       PROVIDER
     );
     expect(items[0].image_url).toBe(
-      path('/api/media/recipes/1/images/min-original.webp')
+      path(
+        '/api/media/recipes/1/images/min-original.webp',
+        'https://mealie.lan'
+      )
     );
     expect(items[0].image_source_url).toBe(
-      path('/api/media/recipes/1/images/original.webp')
+      path('/api/media/recipes/1/images/original.webp', 'https://mealie.lan')
     );
   });
 
@@ -103,7 +108,7 @@ describe('Mealie pictures', () => {
       PROVIDER
     );
     expect(result?.food.image_source_url).toBe(
-      path('/api/media/recipes/1/images/original.webp')
+      path('/api/media/recipes/1/images/original.webp', 'https://mealie.lan')
     );
     expect(result?.variant).toBe(variant);
   });
@@ -151,7 +156,9 @@ describe('Tandoor pictures', () => {
       'user-1',
       PROVIDER
     );
-    expect(items[0].image_url).toBe(path('/media/recipes/a.jpg'));
+    expect(items[0].image_url).toBe(
+      path('/media/recipes/a.jpg', 'https://tandoor.lan')
+    );
     expect(items[1].image_url).toBe('https://s3.example.com/a.jpg');
 
     m.tandoor.mapTandoorRecipeToSparkyFood.mockReturnValue({
@@ -189,7 +196,7 @@ describe('Norish pictures', () => {
       'user-1',
       PROVIDER
     );
-    expect(items[0].image_url).toBe(path('/media/a.jpg'));
+    expect(items[0].image_url).toBe(path('/media/a.jpg', 'https://norish.lan'));
     expect(items[1].image_url).toBeNull();
   });
 });

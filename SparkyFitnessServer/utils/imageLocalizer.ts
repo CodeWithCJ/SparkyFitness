@@ -131,6 +131,7 @@ async function providerImageOptions(
         actorUserId,
         ref.providerId,
         ref.src,
+        ref.sig,
         {
           signal,
           deadlineAt,

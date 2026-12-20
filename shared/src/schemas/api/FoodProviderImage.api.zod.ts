@@ -5,10 +5,10 @@ import { z } from 'zod';
  * served through the SparkyFitness server (#4031).
  *
  * A search result, food detail or recipe import from one of these providers
- * carries `/api/v2/food-provider-images/<providerId>?src=<path>` instead of the
- * picture's URL on the provider host, so the picture shows wherever the app can
- * reach SparkyFitness: away from the home network, behind an auth proxy, or
- * from an https page when the provider only speaks http. The server fetches it
+ * carries `/api/v2/food-provider-images/<providerId>?src=<path>&sig=<signature>`
+ * instead of the picture's URL on the provider host, so the picture shows
+ * wherever the app can reach SparkyFitness: away from the home network, behind
+ * an auth proxy, or from an https page when the provider only speaks http. The server fetches it
  * on demand with the provider's base URL and credentials and streams it back
  * without storing it. Saving the recipe as a food or meal downloads the picture
  * once into `uploads/` through the same fetch, so the saved copy no longer
@@ -16,6 +16,13 @@ import { z } from 'zod';
  *
  * `src` is the picture's path (and query) on the provider's own origin. A
  * picture on another host (a CDN, S3) is left as its plain URL.
+ *
+ * `sig` is the server's signature over the provider id, the provider's origin
+ * and `src`, made when the server itself turned a recipe's picture URL into
+ * this path. The server fetches (and saves) only signed paths, so someone who
+ * may use a provider cannot make it fetch other files from that host with the
+ * provider's credentials, and a path stops working once the provider points
+ * at another instance. Clients pass the value through unchanged.
  */
 export const FOOD_PROVIDER_IMAGE_ROUTE = '/api/v2/food-provider-images';
 
@@ -71,8 +78,22 @@ export const foodProviderImageParamsSchema = z.object({
   providerId: z.string().uuid(),
 });
 
+/** An HMAC-SHA256 in unpadded base64url: always 43 characters. */
+const SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+export function isFoodProviderImageSignature(value: unknown): value is string {
+  return typeof value === 'string' && SIGNATURE_PATTERN.test(value);
+}
+
+export const foodProviderImageSignatureSchema = z
+  .string()
+  .refine(isFoodProviderImageSignature, {
+    message: 'sig must be a server signature',
+  });
+
 export const foodProviderImageQuerySchema = z.object({
   src: foodProviderImageSrcSchema,
+  sig: foodProviderImageSignatureSchema,
 });
 
 export type FoodProviderImageParams = z.infer<
@@ -85,14 +106,19 @@ export type FoodProviderImageQuery = z.infer<
 export interface FoodProviderImageRef {
   providerId: string;
   src: string;
+  sig: string;
 }
 
-/** The server-relative path that serves `src` from the given provider. */
+/**
+ * The server-relative path that serves `src` from the given provider. Only the
+ * server builds one, since only it can make `sig`.
+ */
 export function buildFoodProviderImagePath(
   providerId: string,
-  src: string
+  src: string,
+  sig: string
 ): string {
-  return `${FOOD_PROVIDER_IMAGE_ROUTE}/${encodeURIComponent(providerId)}?src=${encodeURIComponent(src)}`;
+  return `${FOOD_PROVIDER_IMAGE_ROUTE}/${encodeURIComponent(providerId)}?src=${encodeURIComponent(src)}&sig=${encodeURIComponent(sig)}`;
 }
 
 /**
@@ -115,12 +141,23 @@ export function parseFoodProviderImagePath(
   }
   const params = new URLSearchParams(value.slice(queryStart + 1));
   const sources = params.getAll('src');
-  if (sources.length !== 1 || [...params.keys()].length !== 1) return null;
+  const signatures = params.getAll('sig');
+  if (
+    sources.length !== 1 ||
+    signatures.length !== 1 ||
+    [...params.keys()].length !== 2
+  ) {
+    return null;
+  }
   const parsed = foodProviderImageParamsSchema
     .extend(foodProviderImageQuerySchema.shape)
-    .safeParse({ providerId, src: sources[0] });
+    .safeParse({ providerId, src: sources[0], sig: signatures[0] });
   return parsed.success
-    ? { providerId: parsed.data.providerId, src: parsed.data.src }
+    ? {
+        providerId: parsed.data.providerId,
+        src: parsed.data.src,
+        sig: parsed.data.sig,
+      }
     : null;
 }
 

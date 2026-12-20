@@ -8,11 +8,24 @@ import {
 } from '../services/storage';
 import { normalizeUrl } from '../services/api/apiClient';
 import { subscribeAccountChanged } from '../offline/events';
-import { buildAuthedImageSource } from '../utils/authedImageSource';
+import {
+  buildAuthedImageSource,
+  credentialCacheScope,
+} from '../utils/authedImageSource';
 import { addLog } from '../services/LogService';
 import type { ServerConfig } from '../services/storage';
 
-type ImageSource = { uri: string; headers: Record<string, string> };
+type ImageSource = {
+  uri: string;
+  headers: Record<string, string>;
+  cacheKey?: string;
+};
+
+type LoadedConfig = {
+  config: ServerConfig | null;
+  /** credentialCacheScope of the config, made when it was read. */
+  cacheScope: string | null;
+};
 
 export type GetFoodImageSource = (imagePath: string) => ImageSource | null;
 
@@ -32,10 +45,16 @@ export type GetFoodImageSource = (imagePath: string) => ImageSource | null;
  * The exception is a self-hosted recipe provider's picture
  * (`/api/v2/food-provider-images/...`, #4031): the server streams it only to a
  * signed-in caller, so it carries the session token or API key too, and gets no
- * source at all on a plain `http://` server outside development.
+ * source at all on a plain `http://` server outside development. Its URL is the
+ * same for every account, so it is cached under a key tied to the credential
+ * (`credentialCacheScope`): another account, or a new token, asks the server
+ * again instead of reading the previous picture from expo-image's cache.
  */
 export function useFoodImageSource() {
-  const [config, setConfig] = useState<ServerConfig | null>(null);
+  const [{ config, cacheScope }, setLoaded] = useState<LoadedConfig>({
+    config: null,
+    cacheScope: null,
+  });
 
   // Deliberately not useFocusEffect (which the exercise equivalent uses): it
   // requires a navigation context, and this hook backs an app-root provider
@@ -44,13 +63,32 @@ export function useFoodImageSource() {
   // us, without coupling an image URL to the navigation tree.
   useEffect(() => {
     let cancelled = false;
+    // Only the newest read is applied: a foreground return and a token change
+    // can overlap, and an older read finishing last must not win.
+    let latestLoad = 0;
     const load = () => {
+      const thisLoad = ++latestLoad;
       // getActiveServerConfig rethrows storage failures. This hook backs an
       // app-root provider, so an uncaught rejection here has nowhere to land —
       // keep the last good config and log instead.
       getActiveServerConfig()
+        .then(async (next) => ({
+          config: next,
+          // Without a scope only provider pictures go without a source;
+          // uploads and plain URLs still resolve.
+          cacheScope: next
+            ? await credentialCacheScope(next).catch((error: unknown) => {
+                addLog(
+                  '[Food Images] Failed to scope provider pictures',
+                  'WARNING',
+                  [String(error)]
+                );
+                return null;
+              })
+            : null,
+        }))
         .then((next) => {
-          if (!cancelled) setConfig(next);
+          if (!cancelled && thisLoad === latestLoad) setLoaded(next);
         })
         .catch((error) => {
           addLog('[Food Images] Failed to read active server config', 'ERROR', [
@@ -117,8 +155,9 @@ export function useFoodImageSource() {
         return null;
       } else if (isFoodProviderImagePath(imagePath)) {
         // The path already starts with /api/, so it is appended as-is.
-        source = buildAuthedImageSource(config, imagePath);
-        if (!source) return null;
+        const authed = buildAuthedImageSource(config, imagePath);
+        if (!authed || !cacheScope) return null;
+        source = { ...authed, cacheKey: `${authed.uri}#${cacheScope}` };
       } else {
         const base = normalizeUrl(config.url);
         // The server mounts uploads at both /uploads and /api/uploads; use the
@@ -135,7 +174,7 @@ export function useFoodImageSource() {
       sourceCache.set(imagePath, source);
       return source;
     },
-    [config]
+    [config, cacheScope]
   );
 
   return { getImageSource };

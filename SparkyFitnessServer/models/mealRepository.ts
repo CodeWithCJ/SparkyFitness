@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { lockImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { sanitizeNotes } from '@workspace/shared';
 import type { PoolClient } from 'pg';
 import type {
@@ -193,6 +194,11 @@ async function localizeMealImages(
     if (!localizedImages) return images;
     const updateClient = await getClient(userId);
     try {
+      await updateClient.query('BEGIN');
+      // Waits for meals being logged from this template and holds new ones
+      // back until COMMIT, so none keeps the pre-download value
+      // (models/diaryImageSnapshotLock.ts).
+      await lockImageSnapshotSource(updateClient, 'meal', mealId);
       const write = await updateClient.query(
         'UPDATE meals SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
         [
@@ -208,11 +214,13 @@ async function localizeMealImages(
           `[meal] Images for ${mealId} changed before localization finished; keeping the newer value`
         );
       }
-      // Meals logged while the download ran copied the pre-download value
-      // into food_entry_meals; move the ones still holding it to the local
-      // copy of the same picture, even when the meal was edited meanwhile
-      // (see food.ts). A failure here leaves those rows on the route path,
-      // which still loads, and never undoes the meal's own update.
+      // Meals logged from the template copied the pre-download value into
+      // food_entry_meals; move the ones still holding it to the local copy of
+      // the same picture, even when the meal was edited meanwhile (see
+      // food.ts). Best effort: a failure here keeps the meal's own update and
+      // leaves those rows on the route path, which still loads for anyone who
+      // can use the provider.
+      await updateClient.query('SAVEPOINT refresh_logged_meal_images');
       try {
         const logged = await updateClient.query(
           'UPDATE food_entry_meals SET images = $1::jsonb WHERE meal_template_id = $2 AND images = $3::jsonb',
@@ -227,13 +235,20 @@ async function localizeMealImages(
           `[meal] Refreshed images of ${logged.rowCount ?? 0} logged meals for ${mealId}`
         );
       } catch (refreshError) {
+        await updateClient.query(
+          'ROLLBACK TO SAVEPOINT refresh_logged_meal_images'
+        );
         log(
           'warn',
           `[meal] Could not refresh logged meal images for ${mealId}:`,
           refreshError
         );
       }
+      await updateClient.query('COMMIT');
       return mealUpdated ? localizedImages : images;
+    } catch (writeError) {
+      await updateClient.query('ROLLBACK').catch(() => {});
+      throw writeError;
     } finally {
       updateClient.release();
     }

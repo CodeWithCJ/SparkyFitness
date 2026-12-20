@@ -303,7 +303,9 @@ describe('localizeImages', () => {
 
 describe('localizeImages - provider pictures', () => {
   const PROVIDER = '11111111-1111-4111-8111-111111111111';
-  const proxy = `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent('/media/a.webp')}`;
+  // The signature is checked inside openProviderImage (mocked here).
+  const SIG = 'A'.repeat(43);
+  const proxy = `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent('/media/a.webp')}&sig=${SIG}`;
 
   it('downloads a provider picture through the provider fetch path as the signed-in person', async () => {
     const response = new Response('x');
@@ -330,6 +332,7 @@ describe('localizeImages - provider pictures', () => {
       'signed-in-for-owner',
       PROVIDER,
       '/media/a.webp',
+      SIG,
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
   });
@@ -353,7 +356,7 @@ describe('localizeImages - provider pictures', () => {
     const many = Array.from(
       { length: 12 },
       (_v, i) =>
-        `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent(`/m/${i}.webp`)}`
+        `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent(`/m/${i}.webp`)}&sig=${SIG}`
     );
     await localizeImages(many, 'food-1', 'foods', { userId: 'owner' });
     expect(mockDownloadImage).toHaveBeenCalledTimes(10);
@@ -366,9 +369,15 @@ describe('isDownloadableImage', () => {
     expect(isDownloadableImage('https://cdn.example.com/a.png')).toBe(true);
     expect(
       isDownloadableImage(
-        '/api/v2/food-provider-images/11111111-1111-4111-8111-111111111111?src=%2Fa.png'
+        `/api/v2/food-provider-images/11111111-1111-4111-8111-111111111111?src=%2Fa.png&sig=${'A'.repeat(43)}`
       )
     ).toBe(true);
+    // Without the server's signature it is not a provider route path.
+    expect(
+      isDownloadableImage(
+        '/api/v2/food-provider-images/11111111-1111-4111-8111-111111111111?src=%2Fa.png'
+      )
+    ).toBe(false);
     expect(isDownloadableImage('/uploads/foods/1/a.png')).toBe(false);
   });
 });

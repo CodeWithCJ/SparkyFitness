@@ -23,15 +23,17 @@ router.use(authenticate);
  * /v2/food-provider-images/{providerId}:
  *   get:
  *     summary: Stream a recipe picture from a self-hosted food provider
- *     description: Fetches the picture at `src` (a path on the provider's own host) with the provider's base URL and credentials and streams it back without storing it. Works for Mealie, Tandoor and Norish providers the signed-in person can use. Only png, jpeg, gif and webp up to 10 MB are served.
+ *     description: Fetches the picture at `src` (a path on the provider's own host) with the provider's base URL and credentials and streams it back without storing it. Works for Mealie, Tandoor and Norish providers the signed-in person can use, and only for paths the server signed when it put them in a search result, food detail or recipe import (`sig`). Only png, jpeg, gif and webp up to 10 MB are served.
  *     tags: [Foods & Nutrition]
  *     security: [{cookieAuth: []}]
  *     parameters:
  *       - {in: path, name: providerId, required: true, schema: {type: string, format: uuid}}
  *       - {in: query, name: src, required: true, schema: {type: string}, description: Path and query of the picture on the provider's host, starting with one slash}
+ *       - {in: query, name: sig, required: true, schema: {type: string}, description: The server's signature of the path, copied unchanged from the path the server returned}
  *     responses:
  *       200: {description: The picture bytes, content: {image/*: {schema: {type: string, format: binary}}}}
- *       400: {description: Invalid provider id or src}
+ *       400: {description: Invalid provider id, src or sig}
+ *       403: {description: The signature does not match this provider's path and current address}
  *       404: {description: No such provider for this account}
  *       502: {description: The provider could not be reached or did not return a supported picture}
  *       504: {description: The provider took too long}
@@ -60,6 +62,7 @@ router.get('/:providerId', async (req: Request, res: Response) => {
       actorUserId,
       params.data.providerId,
       query.data.src,
+      query.data.sig,
       { signal: abort.signal }
     );
     if (!opened.response.body) {

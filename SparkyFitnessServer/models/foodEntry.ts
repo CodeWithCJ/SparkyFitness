@@ -1,5 +1,10 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import {
+  holdImageSnapshotSource,
+  refreshCopiedMealImages,
+  type CopiedMealImages,
+} from './diaryImageSnapshotLock.js';
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
@@ -10,6 +15,7 @@ import type { FoodEntryInput, FoodEntrySnapshot } from '../types/nutrition.js';
 import {
   acceptedCopyFingerprints,
   hasExactReviewedFoodEntrySnapshot,
+  isFoodProviderImagePath,
   sanitizeNotes,
   type CopySelectedFoodEntriesFromUserBody,
   type FoodEntryCopyFingerprintVersion,
@@ -259,7 +265,10 @@ async function createFoodEntry(
     // For entries that are components of a logged meal (food_entry_meal_id present),
     // snapshot data should be directly provided in entryData.
     if (entryData.food_id) {
-      // This is an individual food entry
+      // This is an individual food entry. Held until COMMIT, so a picture the
+      // server is saving for this food either lands before this read or moves
+      // this entry once it commits (models/diaryImageSnapshotLock.ts).
+      await holdImageSnapshotSource(client, 'food', entryData.food_id);
       const foodSnapshotQuery = await client.query(
         `SELECT f.name, f.brand, f.images AS food_images, fv.*
          FROM foods f
@@ -1093,6 +1102,7 @@ async function copyFoodEntriesWithReview({
   const client = await getClient(targetUserId, actingUserId);
   let transactionStarted = false;
   let releaseError: Error | undefined;
+  const copiedMealsWithProviderPictures: CopiedMealImages[] = [];
 
   try {
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
@@ -1258,7 +1268,7 @@ async function copyFoodEntriesWithReview({
               COALESCE((SELECT images FROM meals WHERE id = $2), '[]'::jsonb),
               $14
             )
-            RETURNING id`,
+            RETURNING id, meal_template_id, images`,
             [
               targetUserId,
               sourceMeal.meal_template_id,
@@ -1275,10 +1285,27 @@ async function copyFoodEntriesWithReview({
               actingUserId,
               sourceMeal.entry_total_servings,
             ]
-          )) as { rows: Array<{ id: string }> };
-          targetFoodEntryMealId = targetMealResult.rows[0]?.id ?? null;
+          )) as {
+            rows: Array<{
+              id: string;
+              meal_template_id: string | null;
+              images: unknown;
+            }>;
+          };
+          const copiedMeal = targetMealResult.rows[0];
+          targetFoodEntryMealId = copiedMeal?.id ?? null;
           if (!targetFoodEntryMealId) {
             throw new Error('Could not create copied meal container.');
+          }
+          if (
+            copiedMeal?.meal_template_id &&
+            toImageArray(copiedMeal.images).some(isFoodProviderImagePath)
+          ) {
+            copiedMealsWithProviderPictures.push({
+              id: copiedMeal.id,
+              mealTemplateId: copiedMeal.meal_template_id,
+              images: JSON.stringify(copiedMeal.images),
+            });
           }
           targetMealIdBySourceMealId.set(
             entry.food_entry_meal_id,
@@ -1369,6 +1396,24 @@ async function copyFoodEntriesWithReview({
     }
 
     await client.query('COMMIT');
+    transactionStarted = false;
+    // The template pictures above were read in this transaction's snapshot,
+    // which can predate a recipe picture save (#4031) that committed meanwhile.
+    try {
+      await refreshCopiedMealImages(client, copiedMealsWithProviderPictures);
+    } catch (refreshError) {
+      log(
+        'warn',
+        '[foodEntry] Could not refresh the pictures of copied meals:',
+        refreshError
+      );
+      // The copy is committed; drop this connection rather than reuse one
+      // that may still be inside the failed refresh.
+      releaseError =
+        refreshError instanceof Error
+          ? refreshError
+          : new Error(String(refreshError));
+    }
     return copiedEntries;
   } catch (error) {
     if (transactionStarted) {

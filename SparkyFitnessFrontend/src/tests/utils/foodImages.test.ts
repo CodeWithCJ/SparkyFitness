@@ -7,7 +7,7 @@ import {
 import type { FoodEntry } from '@/types/food';
 
 const PROXY_PATH =
-  '/api/v2/food-provider-images/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d?src=%2Fmedia%2Frecipes%2Fx.jpg';
+  '/api/v2/food-provider-images/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d?src=%2Fmedia%2Frecipes%2Fx.jpg&sig=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 describe('resolveFoodImageSrc', () => {
   it('passes through absolute provider URLs so they hotlink', () => {

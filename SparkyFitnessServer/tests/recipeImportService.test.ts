@@ -78,6 +78,7 @@ import { recipeFingerprint } from '../services/recipeImportMath.js';
 import { recipeImportSourceSchema } from '@workspace/shared';
 import type { MealieIngredientRecipe } from '../integrations/mealie/mealieService.js';
 import { MealieRecipeTooLargeError } from '../integrations/mealie/mealieService.js';
+import { signProviderImageSrc } from '../utils/foodProviderImageSignature.js';
 import type {
   MappingWrite,
   SourceWrite,
@@ -1905,8 +1906,9 @@ describe('recipe picture', () => {
 
   it('is saved as a server route path so the meal copy is fetched with the provider credentials', async () => {
     const meal = await saveWith('abc');
+    const src = '/api/media/recipes/recipe/images/original.webp';
     expect(meal.images).toEqual([
-      `/api/v2/food-provider-images/p?src=${encodeURIComponent('/api/media/recipes/recipe/images/original.webp')}`,
+      `/api/v2/food-provider-images/p?src=${encodeURIComponent(src)}&sig=${signProviderImageSrc('p', 'https://recipes.example', src)}`,
     ]);
   });
 

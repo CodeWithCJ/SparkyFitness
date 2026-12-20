@@ -81,6 +81,8 @@ vi.stubEnv('SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY', uploadsDir);
 vi.stubEnv('ALLOW_PRIVATE_NETWORK_FOOD_PROVIDERS', '');
 
 const { buildFoodProviderImagePath } = await import('@workspace/shared');
+const { signProviderImageSrc } =
+  await import('../utils/foodProviderImageSignature.js');
 const { searchTandoorFoods } =
   await import('../services/foodIntegrationService.js');
 const { default: imageRoutes } =
@@ -117,6 +119,15 @@ function close(server: http.Server): Promise<void> {
 const providerSeen: SeenRequest[] = [];
 const otherSeen: SeenRequest[] = [];
 let providerOrigin = '';
+
+/** The path the server hands out: signed for the provider's current origin. */
+function routePath(providerId: string, src: string) {
+  return buildFoodProviderImagePath(
+    providerId,
+    src,
+    signProviderImageSrc(providerId, providerOrigin, src)
+  );
+}
 let otherPort = '';
 
 const otherServer = http.createServer((req, res) => {
@@ -242,9 +253,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
       PROVIDER
     );
     expect(result.items).toHaveLength(1);
-    expect(result.items[0].image_url).toBe(
-      buildFoodProviderImagePath(PROVIDER, PIC_SRC)
-    );
+    expect(result.items[0].image_url).toBe(routePath(PROVIDER, PIC_SRC));
     expect(result.items[0].image_url).not.toContain('127.0.0.1');
     // The search itself never fetched the picture.
     expect(providerSeen.some((r) => r.url.startsWith('/media/'))).toBe(false);
@@ -252,7 +261,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
 
   it('streams the picture through the route with the provider token', async () => {
     const res = await request(app)
-      .get(buildFoodProviderImagePath(PROVIDER, PIC_SRC))
+      .get(routePath(PROVIDER, PIC_SRC))
       .buffer(true)
       .parse(binary);
     expect(res.status).toBe(200);
@@ -293,7 +302,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
           .on('error', reject);
       });
     try {
-      const first = await get(buildFoodProviderImagePath(PROVIDER, GZIP_SRC));
+      const first = await get(routePath(PROVIDER, GZIP_SRC));
       expect(first.status).toBe(200);
       expect(Buffer.compare(first.body, BIG_PNG)).toBe(0);
       expect(first.headers['content-length']).not.toBe(
@@ -302,7 +311,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
       expect(first.headers['content-length']).toBeUndefined();
       expect(acceptEncodings).toEqual(['identity']);
       // The same socket answers the next request with its own response.
-      const second = await get(buildFoodProviderImagePath(PROVIDER, PIC_SRC));
+      const second = await get(routePath(PROVIDER, PIC_SRC));
       expect(second.status).toBe(200);
       expect(second.headers['content-type']).toBe('image/png');
       expect(Buffer.compare(second.body, PNG)).toBe(0);
@@ -320,9 +329,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
       base_url: providerOrigin,
       app_key: 'stale-token',
     });
-    const res = await request(app).get(
-      buildFoodProviderImagePath(PROVIDER, PIC_SRC)
-    );
+    const res = await request(app).get(routePath(PROVIDER, PIC_SRC));
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ error: 'upstream_status' });
     expect(providerSeen).toEqual([
@@ -332,7 +339,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
 
   it('refuses a redirect to another origin without contacting it', async () => {
     const res = await request(app).get(
-      buildFoodProviderImagePath(PROVIDER, '/media/recipes/elsewhere.png')
+      routePath(PROVIDER, '/media/recipes/elsewhere.png')
     );
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ error: 'redirect_off_host' });
@@ -344,7 +351,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
 
   it('answers a JSON error, not a picture, when the provider sends HTML', async () => {
     const res = await request(app).get(
-      buildFoodProviderImagePath(PROVIDER, '/media/recipes/login.png')
+      routePath(PROVIDER, '/media/recipes/login.png')
     );
     expect(res.status).toBe(502);
     expect(res.headers['content-type']).toMatch(/^application\/json/);
@@ -357,10 +364,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
 
   it('answers 404 for a provider the person cannot use, without a fetch', async () => {
     const res = await request(app).get(
-      buildFoodProviderImagePath(
-        '33333333-3333-4333-8333-333333333333',
-        PIC_SRC
-      )
+      routePath('33333333-3333-4333-8333-333333333333', PIC_SRC)
     );
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'provider_not_found' });
@@ -370,7 +374,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
   it('downloads the picture into uploads through the same fetch when saving', async () => {
     const entityId = crypto.randomUUID();
     const localized = await localizeImages(
-      [buildFoodProviderImagePath(PROVIDER, PIC_SRC)],
+      [routePath(PROVIDER, PIC_SRC)],
       entityId,
       'foods',
       { userId: ACTOR }
@@ -392,6 +396,30 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
     ]);
   });
 
+  it('refuses a path the server did not hand out, without contacting the provider', async () => {
+    // Someone who may use the provider picks another file on its host.
+    const forged = buildFoodProviderImagePath(
+      PROVIDER,
+      '/media/files/private.png',
+      signProviderImageSrc(PROVIDER, providerOrigin, PIC_SRC)
+    );
+    const res = await request(app).get(forged);
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'invalid_signature' });
+    expect(providerSeen).toEqual([]);
+
+    // Saving a food with that path copies nothing into uploads either.
+    const entityId = crypto.randomUUID();
+    const localized = await localizeImages([forged], entityId, 'foods', {
+      userId: ACTOR,
+    });
+    expect(localized).toBeNull();
+    expect(providerSeen).toEqual([]);
+    expect(fs.readdirSync(path.join(uploadsDir, 'foods'))).not.toContain(
+      entityId
+    );
+  });
+
   describe('for a non-admin while private food providers are not allowed', () => {
     beforeEach(() => {
       m.isAdmin.mockResolvedValue(false);
@@ -399,9 +427,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
     });
 
     it('refuses the route without contacting the provider', async () => {
-      const res = await request(app).get(
-        buildFoodProviderImagePath(PROVIDER, PIC_SRC)
-      );
+      const res = await request(app).get(routePath(PROVIDER, PIC_SRC));
       expect(res.status).toBe(502);
       expect(res.body).toEqual({ error: 'blocked' });
       expect(res.headers['content-type']).toMatch(/^application\/json/);
@@ -410,7 +436,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
     });
 
     it('keeps the route path when saving instead of downloading', async () => {
-      const proxyPath = buildFoodProviderImagePath(PROVIDER, PIC_SRC);
+      const proxyPath = routePath(PROVIDER, PIC_SRC);
       const entityId = crypto.randomUUID();
       const localized = await localizeImages([proxyPath], entityId, 'foods', {
         userId: ACTOR,
@@ -425,7 +451,7 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
     it('serves the picture once the admin allows private food providers', async () => {
       m.privateFoodProvidersAllowed.mockResolvedValue(true);
       const res = await request(app)
-        .get(buildFoodProviderImagePath(PROVIDER, PIC_SRC))
+        .get(routePath(PROVIDER, PIC_SRC))
         .buffer(true)
         .parse(binary);
       expect(res.status).toBe(200);

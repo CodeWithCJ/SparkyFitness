@@ -2,6 +2,7 @@ import {
   buildFoodProviderImagePath,
   isFoodProviderImageSrc,
 } from '@workspace/shared';
+import { signProviderImageSrc } from './foodProviderImageSignature.js';
 
 /** The provider's base URL as the provider services read it: https by default. */
 export function parseProviderOrigin(
@@ -35,8 +36,8 @@ function isOnProviderHost(url: URL, provider: URL): boolean {
 }
 
 /**
- * The server route that serves `imageUrl` when it is a picture on the
- * provider's own origin; anything else (another host, a CDN, no provider, an
+ * The signed server route path that serves `imageUrl` when it is a picture on
+ * the provider's own origin; anything else (another host, a CDN, no provider, an
  * unparsable value) comes back unchanged so it stays a plain URL. A picture on
  * the provider's own host whose path the route would refuse comes back as
  * null, so no client is ever handed a URL on the provider's host.
@@ -60,5 +61,9 @@ export function toProviderImagePath(
   if (!isOnProviderHost(url, new URL(providerOrigin))) return imageUrl;
   const src = `${url.pathname}${url.search}`;
   if (!isFoodProviderImageSrc(src)) return null;
-  return buildFoodProviderImagePath(providerId, src);
+  return buildFoodProviderImagePath(
+    providerId,
+    src,
+    signProviderImageSrc(providerId, providerOrigin, src)
+  );
 }

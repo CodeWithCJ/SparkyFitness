@@ -374,7 +374,7 @@ describe('imageDownloader - custom opener', () => {
     const bytes = Buffer.from('provider-webp');
     let named = '';
     const result = await downloadImage(
-      '/api/v2/food-provider-images/p?src=%2Fmedia%2Fa.webp',
+      `/api/v2/food-provider-images/p?src=%2Fmedia%2Fa.webp&sig=${'A'.repeat(43)}`,
       'food-provider',
       'foods',
       {
