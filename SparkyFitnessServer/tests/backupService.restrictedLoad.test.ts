@@ -18,8 +18,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock('child_process', () => {
   const execFile = vi.fn();
   const spawn = (_file: string, args: string[]) => {
-    const child = new EventEmitter() as EventEmitter & { stdin: PassThrough };
+    const child = new EventEmitter() as EventEmitter & {
+      stdin: PassThrough;
+      stderr: PassThrough;
+    };
     child.stdin = new PassThrough();
+    child.stderr = new PassThrough();
     const record = { args, stdin: '' };
     mocks.spawned.push(record);
     child.stdin.on('data', (chunk: Buffer) => {
