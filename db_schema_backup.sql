@@ -5508,6 +5508,7 @@ CREATE TABLE public.shoes (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by_user_id uuid,
     updated_by_user_id uuid,
+    garmin_gear_uuid character varying(64),
     CONSTRAINT shoes_distances_check CHECK (((starting_distance_km >= (0)::numeric) AND (retirement_distance_km > (0)::numeric))),
     CONSTRAINT shoes_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'retired'::character varying])::text[])))
 );
@@ -10562,6 +10563,13 @@ CREATE INDEX idx_session_user_id ON public.session USING btree (user_id);
 --
 
 CREATE UNIQUE INDEX idx_shoes_user_default ON public.shoes USING btree (user_id) WHERE is_default;
+
+
+--
+-- Name: idx_shoes_user_garmin_gear; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_shoes_user_garmin_gear ON public.shoes USING btree (user_id, garmin_gear_uuid) WHERE (garmin_gear_uuid IS NOT NULL);
 
 
 --
