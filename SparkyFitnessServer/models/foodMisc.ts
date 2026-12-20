@@ -3,6 +3,7 @@ import { FOOD_VARIANT_NUTRIENT_FIELDS } from '@workspace/shared';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import type { FoodEntrySnapshot } from '../types/nutrition.js';
 import { convertEntryQuantity } from '../utils/foodEntryQuantityConversion.js';
+import { normalizePortionUnit } from '../utils/foodPortionResolver.js';
 import {
   doseScale,
   supplementScanWhere,
@@ -572,9 +573,12 @@ async function updateFoodEntriesSnapshot(
     // taking the new serving without a converted quantity is the bug this
     // conversion exists to prevent.
     const updatableIds: string[] = [];
-    const newUnit = (newSnapshotData.serving_unit ?? '').trim();
+    // Compared in standard spelling: "grams" and "g" are the same unit, and treating them as
+    // different would drop the entry from the update instead of carrying its quantity over.
+    const newUnit = normalizePortionUnit(newSnapshotData.serving_unit ?? '');
     for (const row of rows) {
-      const unitChanged = (row.serving_unit ?? '').trim() !== newUnit;
+      const unitChanged =
+        normalizePortionUnit(row.serving_unit ?? '') !== newUnit;
       const quantity = toNumber(row.quantity);
       if (quantity === null) {
         if (!unitChanged) updatableIds.push(String(row.id));
