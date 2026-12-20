@@ -153,14 +153,25 @@ an image from a food would delete a file past entries still render.
 `removeOrphanedImages` checks `food_entries` / `food_entry_meals` for the path
 first and keeps the file when it is still referenced — and keeps it on any error
 too, since an unreferenced file on disk is cheaper than a broken thumbnail in
-someone's history.
+someone's history. For a food's or saved meal's own folder the check
+also asks the food or meal itself, and the check and the unlink run under the
+same exclusive picture lock as the background save
+(`models/diaryImageSnapshotLock.ts`): that save can land the same bytes on the
+same file name and hand it out again, so it must come wholly before or after
+the cleanup. The save checks its copy is still on disk under that lock and,
+if the cleanup removed it first, writes nothing and keeps the original value,
+which still loads.
 
 A saved file never changes either. `downloadImage` writes to a temporary file
 of its own and moves it into place, and the saved name carries a hash of the
 picture's address and of its bytes (`<name>_<address hash>_<bytes hash>.<ext>`).
 The same picture saved again lands on the same file with the same bytes; a
 picture changed at the source under the same address gets a file of its own, so
-an older entry still shows what was logged.
+an older entry still shows what was logged. Two saves of the same address still downloading at
+once (the picture picked again before the first save finished) both fetch that
+address; the one that writes first moves the food and the entries holding the
+address, and the other finds nothing left to move. The food and its entries
+always end on the same file.
 
 Food *deletion* was already safe: the food is either hard-deleted along with its
 entries, or hidden (`is_quick_food`) with its row and images intact.

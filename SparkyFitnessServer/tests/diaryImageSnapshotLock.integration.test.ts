@@ -11,6 +11,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import { promises as fsp } from 'node:fs';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +30,12 @@ vi.mock('../utils/imageLocalizer.js', async (importOriginal) => ({
   localizeImages: m.localizeImages,
 }));
 
+// Saved copies live in a scratch uploads folder: the save checks they are
+// still on disk, and the cleanup of a dropped picture deletes them.
+const UPLOADS = path.join(os.tmpdir(), `sparky-pics-int-${process.pid}`);
+const priorUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = UPLOADS;
+
 const { getClient, getSystemClient } = await import('../db/poolManager.js');
 const { createFood } = await import('../models/food.js');
 const { createFoodEntry } = await import('../models/foodEntry.js');
@@ -39,6 +48,27 @@ const {
   holdImageSnapshotSourcesAcrossTransaction,
 } = await import('../models/diaryImageSnapshotLock.js');
 const { waitForBackgroundWork } = await import('../utils/shutdownHooks.js');
+const { removeOrphanedImages } = await import('../middleware/imageUpload.js');
+
+if (priorUploadsDir === undefined) {
+  delete process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+} else {
+  process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = priorUploadsDir;
+}
+
+/** Writes a saved copy and returns its stored path. */
+async function savedCopy(relative: string): Promise<string> {
+  const absolute = path.join(UPLOADS, relative);
+  await fsp.mkdir(path.dirname(absolute), { recursive: true });
+  await fsp.writeFile(absolute, 'img');
+  return `/uploads/${relative}`;
+}
+
+const onDisk = (stored: string) =>
+  fsp
+    .access(path.join(UPLOADS, stored.slice('/uploads/'.length)))
+    .then(() => true)
+    .catch(() => false);
 
 const env = process.env;
 const configured =
@@ -60,6 +90,14 @@ describe.runIf(configured)(
     beforeEach(async () => {
       vi.clearAllMocks();
       m.localizeImages.mockResolvedValue(null);
+      // The copies the lock tests hand to the save.
+      await Promise.all(
+        [
+          'foods/x/pie_12345678.png',
+          'meals/x/curry_12345678.png',
+          'meals/x/curry_11111111.png',
+        ].map(savedCopy)
+      );
       // Separate sessions need shared fixtures: a private schema per test, with
       // the real tables' columns, defaults and indexes but no triggers.
       schema = 'pics_' + randomUUID().replaceAll('-', '');
@@ -96,6 +134,7 @@ describe.runIf(configured)(
         await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
       } finally {
         await pool.end();
+        await fsp.rm(UPLOADS, { recursive: true, force: true });
       }
     });
 
@@ -345,6 +384,112 @@ describe.runIf(configured)(
       }
 
       expect((await logged!).images).toEqual(local);
+    });
+
+    describe('a dropped picture cleaned up while the same file is saved again', () => {
+      it('the cleanup waits for the food save and keeps the file it stored', async () => {
+        const { foodId } = await newFood();
+        // A download of the same bytes landed on the file name a removed
+        // picture had; the save is writing it back now.
+        const local = await savedCopy(`foods/${foodId}/pie_aaaaaaaa.png`);
+        const saving = await pool.connect();
+        let cleanup: Promise<void> | undefined;
+        try {
+          await saving.query('BEGIN');
+          await lockImageSnapshotSource(saving, 'food', foodId);
+          await saving.query(
+            'UPDATE foods SET images = $1::jsonb WHERE id = $2',
+            [JSON.stringify([local]), foodId]
+          );
+          cleanup = removeOrphanedImages([local], [], {
+            domain: 'foods',
+            entityId: foodId,
+          });
+          await waitForBlockedAdvisoryLock();
+          await saving.query('COMMIT');
+        } finally {
+          await finish([saving], [cleanup]);
+        }
+
+        expect(await imagesOf('foods', foodId)).toEqual([local]);
+        expect(await onDisk(local)).toBe(true);
+      });
+
+      it('the cleanup waits for the meal save and keeps the file it stored', async () => {
+        const mealId = await newMeal();
+        const local = await savedCopy(`meals/${mealId}/curry_aaaaaaaa.png`);
+        const saving = await pool.connect();
+        let cleanup: Promise<void> | undefined;
+        try {
+          await saving.query('BEGIN');
+          await lockImageSnapshotSource(saving, 'meal', mealId);
+          await saving.query(
+            'UPDATE meals SET images = $1::jsonb WHERE id = $2',
+            [JSON.stringify([local]), mealId]
+          );
+          cleanup = removeOrphanedImages([local], [], {
+            domain: 'meals',
+            entityId: mealId,
+          });
+          await waitForBlockedAdvisoryLock();
+          await saving.query('COMMIT');
+        } finally {
+          await finish([saving], [cleanup]);
+        }
+
+        expect(await onDisk(local)).toBe(true);
+      });
+
+      it('still deletes the file once nothing shows it', async () => {
+        const { foodId } = await newFood();
+        const local = await savedCopy(`foods/${foodId}/pie_bbbbbbbb.png`);
+        await removeOrphanedImages([local], [], {
+          domain: 'foods',
+          entityId: foodId,
+        });
+        expect(await onDisk(local)).toBe(false);
+      });
+
+      it('a save whose copy the cleanup removed first stores nothing', async () => {
+        let finishDownload: (value: string[]) => void = () => {};
+        m.localizeImages.mockReturnValueOnce(
+          new Promise<string[]>((resolve) => {
+            finishDownload = resolve;
+          })
+        );
+        const food = (await createFood({
+          name: 'Pie',
+          user_id: owner,
+          images: [ROUTE_PATH],
+          serving_size: 1,
+          serving_unit: 'serving',
+        } as Parameters<typeof createFood>[0])) as { id: string };
+        const variant = await pool.query<{ id: string }>(
+          'SELECT id FROM food_variants WHERE food_id = $1',
+          [food.id]
+        );
+        const entry = (await createFoodEntry(
+          {
+            user_id: owner,
+            food_id: food.id,
+            variant_id: variant.rows[0]!.id,
+            meal_type_id: type,
+            quantity: 1,
+            unit: 'serving',
+            entry_date: '2026-12-04',
+          } as Parameters<typeof createFoodEntry>[0],
+          owner
+        )) as { id: string };
+
+        // Downloaded, then deleted by the cleanup before the write-back.
+        const local = await savedCopy(`foods/${food.id}/pie_cccccccc.png`);
+        await fsp.rm(path.join(UPLOADS, local.slice('/uploads/'.length)));
+        finishDownload([local]);
+        await waitForBackgroundWork();
+
+        expect(await imagesOf('foods', food.id)).toEqual([ROUTE_PATH]);
+        expect(await imagesOf('food_entries', entry.id)).toEqual([ROUTE_PATH]);
+      });
     });
 
     describe('a meal copied in a SERIALIZABLE transaction', () => {

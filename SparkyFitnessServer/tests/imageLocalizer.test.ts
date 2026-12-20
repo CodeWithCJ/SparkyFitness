@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import os from 'node:os';
+import path from 'node:path';
+import { promises as fsp } from 'node:fs';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/imageDownloader.js', () => ({
@@ -14,9 +17,32 @@ vi.mock('../db/poolManager.js', () => ({
   signedInUserIdOr: (fallback: string) => `signed-in-for-${fallback}`,
 }));
 
+// savedCopiesPresent reads the uploads root when the module loads.
+const TMP_UPLOADS = path.join(
+  os.tmpdir(),
+  `sparky-localizer-test-${process.pid}`
+);
+const priorUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = TMP_UPLOADS;
+
 const { downloadImage } = await import('../utils/imageDownloader.js');
-const { localizeImages, toImageArray, isRemoteImage, resolveImageInput } =
-  await import('../utils/imageLocalizer.js');
+const {
+  localizeImages,
+  toImageArray,
+  isRemoteImage,
+  resolveImageInput,
+  savedCopiesPresent,
+} = await import('../utils/imageLocalizer.js');
+
+if (priorUploadsDir === undefined) {
+  delete process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+} else {
+  process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = priorUploadsDir;
+}
+
+afterAll(async () => {
+  await fsp.rm(TMP_UPLOADS, { recursive: true, force: true });
+});
 
 const mockDownloadImage = vi.mocked(downloadImage);
 
@@ -379,5 +405,39 @@ describe('isDownloadableImage', () => {
       )
     ).toBe(false);
     expect(isDownloadableImage('/uploads/foods/1/a.png')).toBe(false);
+  });
+});
+
+describe('savedCopiesPresent', () => {
+  const ROUTE = `/api/v2/food-provider-images/p?src=%2Fa.png&sig=${'A'.repeat(43)}`;
+
+  it('is true when every newly saved copy is on disk', async () => {
+    await fsp.mkdir(path.join(TMP_UPLOADS, 'foods', 'f1'), { recursive: true });
+    await fsp.writeFile(path.join(TMP_UPLOADS, 'foods', 'f1', 'a.png'), 'img');
+
+    await expect(
+      savedCopiesPresent(
+        [ROUTE, '/uploads/foods/f1/kept.png', 'https://cdn.example.com/b.png'],
+        [
+          '/uploads/foods/f1/a.png',
+          // Already held before the download: not this save's copy.
+          '/uploads/foods/f1/kept.png',
+          // A download that failed keeps the remote address.
+          'https://cdn.example.com/b.png',
+        ]
+      )
+    ).resolves.toBe(true);
+  });
+
+  it('is false once a saved copy was removed', async () => {
+    await expect(
+      savedCopiesPresent([ROUTE], ['/uploads/foods/f1/gone.png'])
+    ).resolves.toBe(false);
+  });
+
+  it('is false for a path that leaves the uploads folder', async () => {
+    await expect(
+      savedCopiesPresent([ROUTE], ['/uploads/../../etc/passwd'])
+    ).resolves.toBe(false);
   });
 });

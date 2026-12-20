@@ -37,7 +37,11 @@ import {
   buildSqlSearch,
   buildSqlRelevanceOrder,
 } from '../utils/dbSearchHelper.js';
-import { localizeImages, toImageArray } from '../utils/imageLocalizer.js';
+import {
+  localizeImages,
+  savedCopiesPresent,
+  toImageArray,
+} from '../utils/imageLocalizer.js';
 // --- Helpers ---
 // Shared column list + joins for reading a meal's ingredient rows (meal_foods).
 // A row is polymorphic (item_type 'food' | 'meal'): food rows carry the food
@@ -199,6 +203,16 @@ async function localizeMealImages(
       // back until COMMIT, so none keeps the pre-download value
       // (models/diaryImageSnapshotLock.ts).
       await lockImageSnapshotSource(updateClient, 'meal', mealId);
+      // See writeLocalizedFoodImages: a copy removed by cleanup in between is
+      // never handed out.
+      if (!(await savedCopiesPresent(images, localizedImages))) {
+        log(
+          'warn',
+          `[meal] A saved picture of ${mealId} was removed before it was stored; keeping the original value`
+        );
+        await updateClient.query('ROLLBACK');
+        return images;
+      }
       const write = await updateClient.query(
         'UPDATE meals SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
         [

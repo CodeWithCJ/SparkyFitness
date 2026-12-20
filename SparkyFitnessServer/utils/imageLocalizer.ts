@@ -1,3 +1,4 @@
+import { promises as fsp } from 'node:fs';
 import { parseFoodProviderImagePath } from '@workspace/shared';
 import { log } from '../config/logging.js';
 import {
@@ -5,6 +6,7 @@ import {
   MAX_IMAGE_BYTES,
   type ImageDomain,
 } from './imageDownloader.js';
+import { resolveUploadPathWithinRoot } from './uploadsPath.js';
 
 /**
  * Normalizes a raw images value (jsonb column, request body, provider payload)
@@ -265,7 +267,34 @@ async function localizeImages(
   return changed ? localized : null;
 }
 
+/**
+ * True when every picture `localizeImages` saved for this write-back (an
+ * `/uploads/` path the original value did not hold) is still on disk. Checked
+ * by the write-back under the food's or meal's exclusive picture lock: removing
+ * a dropped picture takes the same lock, and a save of the same bytes lands on
+ * the same file name, so a file that cleanup removed in between must not be
+ * handed to the food or its diary rows.
+ */
+async function savedCopiesPresent(
+  originalImages: unknown,
+  localizedImages: string[]
+): Promise<boolean> {
+  const original = new Set(toImageArray(originalImages));
+  for (const image of localizedImages) {
+    if (original.has(image) || !image.startsWith('/uploads/')) continue;
+    const absolute = resolveUploadPathWithinRoot(image);
+    if (!absolute) return false;
+    const present = await fsp
+      .access(absolute)
+      .then(() => true)
+      .catch(() => false);
+    if (!present) return false;
+  }
+  return true;
+}
+
 export {
+  savedCopiesPresent,
   localizeImages,
   toImageArray,
   isRemoteImage,

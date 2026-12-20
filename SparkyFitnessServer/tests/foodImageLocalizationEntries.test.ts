@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   release: vi.fn(),
   getClient: vi.fn(),
   localizeImages: vi.fn(),
+  savedCopiesPresent: vi.fn(),
 }));
 
 vi.mock('../db/poolManager.js', () => ({
@@ -15,6 +16,7 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/imageLocalizer.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils/imageLocalizer.js')>()),
   localizeImages: m.localizeImages,
+  savedCopiesPresent: m.savedCopiesPresent,
 }));
 
 const { createFood, createFoodsInBulk } = await import('../models/food.js');
@@ -28,6 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.getClient.mockResolvedValue({ query: m.query, release: m.release });
   m.localizeImages.mockResolvedValue(LOCAL);
+  m.savedCopiesPresent.mockResolvedValue(true);
 });
 
 function sqlOf(prefix: string) {
@@ -101,6 +104,61 @@ describe('diary entries follow the local copy of a provider picture', () => {
       'f1',
       JSON.stringify([ROUTE_PATH]),
     ]);
+  });
+
+  it('checks the saved copy under the lock and writes nothing once cleanup removed it', async () => {
+    // Removing a dropped picture can delete the same-named file between the
+    // download and the write-back; the food and its entries keep the route
+    // path, which still loads.
+    let lockTaken = false;
+    m.savedCopiesPresent.mockImplementation(async () => {
+      expect(lockTaken).toBe(true);
+      return false;
+    });
+    m.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT pg_advisory_xact_lock(')) lockTaken = true;
+      if (sql.includes('INSERT INTO foods')) {
+        return { rows: [{ id: 'f1', user_id: 'u1', images: [ROUTE_PATH] }] };
+      }
+      if (sql.includes('INSERT INTO food_variants')) {
+        return { rows: [{ id: 'v1' }] };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    await createFood({
+      name: 'Pie',
+      user_id: 'u1',
+      images: [ROUTE_PATH],
+      serving_size: 1,
+      serving_unit: 'g',
+    } as Parameters<typeof createFood>[0]);
+    await waitForBackgroundWork();
+
+    expect(m.savedCopiesPresent).toHaveBeenCalledWith([ROUTE_PATH], LOCAL);
+    expect(sqlOf('UPDATE foods SET images')).toHaveLength(0);
+    expect(sqlOf('UPDATE food_entries SET images')).toHaveLength(0);
+    expect(m.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+  });
+
+  it('returns the original meal pictures once cleanup removed the saved copy', async () => {
+    m.localizeImages.mockResolvedValue(['/uploads/meals/m1/a.png']);
+    m.savedCopiesPresent.mockResolvedValue(false);
+    m.query.mockImplementation(async () => ({ rows: [], rowCount: 1 }));
+
+    const result = await mealRepository.localizeMealImages('m1', 'u1', [
+      ROUTE_PATH,
+    ]);
+
+    expect(result).toEqual([ROUTE_PATH]);
+    expect(sqlOf('UPDATE meals SET images')).toHaveLength(0);
+    expect(sqlOf('UPDATE food_entry_meals SET images')).toHaveLength(0);
+    const statements = m.query.mock.calls.map(([sql]) => String(sql));
+    expect(statements.indexOf('ROLLBACK')).toBeGreaterThan(
+      statements.findIndex((sql) =>
+        sql.startsWith('SELECT pg_advisory_xact_lock(')
+      )
+    );
+    expect(m.release).toHaveBeenCalled();
   });
 
   it('moves logged meals still holding the old value after the meal update', async () => {

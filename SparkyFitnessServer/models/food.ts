@@ -17,6 +17,7 @@ import {
   localizeImages,
   toImageArray,
   resolveImageInput,
+  savedCopiesPresent,
 } from '../utils/imageLocalizer.js';
 import {
   FOOD_IMPORT_MAX_IMAGES,
@@ -478,6 +479,17 @@ async function writeLocalizedFoodImages(
   await client.query('BEGIN');
   try {
     await lockImageSnapshotSource(client, 'food', foodId);
+    // Removing a dropped picture can delete this very file (same bytes, same
+    // name) between the download and this lock; then write nothing and keep
+    // the original value, which still loads (middleware/imageUpload.ts).
+    if (!(await savedCopiesPresent(originalImages, localizedImages))) {
+      log(
+        'warn',
+        `[food] A saved picture of ${foodId} was removed before it was stored; keeping the original value`
+      );
+      await client.query('ROLLBACK');
+      return;
+    }
     const foodWrite = await client.query(
       'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
       [localized, foodId, original]
