@@ -223,4 +223,35 @@ describe('setRoutineDone saved copy', () => {
       routine('r1', { done: true, streak: 4 })
     );
   });
+
+  it('does not let an in-flight GET for a later day restore a stale streak after an earlier day is ticked', async () => {
+    jest.mocked(getActiveServerConfigId).mockResolvedValue('server-1');
+    const later = '2026-12-21';
+    let resolveGet: (value: unknown) => void = () => {};
+    mockApiFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }) as never
+    );
+
+    const pendingGet = fetchRoutinesForDay(later);
+    mockApiFetch.mockResolvedValueOnce({
+      id: 'r1',
+      date,
+      done: false,
+      routine: routine('r1', { done: false, streak: 0 }),
+    });
+    await setRoutineDone('r1', date, false, server);
+
+    resolveGet({
+      date: later,
+      routines: [routine('r1', { done: true, streak: 2 })],
+    });
+    await pendingGet;
+
+    expect(
+      await getCacheRow(db, server.id, CACHE_COLLECTIONS.routines, later)
+    ).toBeNull();
+  });
 });

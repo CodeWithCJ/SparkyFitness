@@ -22,15 +22,28 @@ const SERVICE = 'Routines API';
  */
 const tickVersions = new Map<string, number>();
 
+/**
+ * Sum of tick versions for `targetDate` and any earlier day: a tick on an
+ * earlier day changes `targetDate`'s streak, so an in-flight GET for
+ * `targetDate` must not write over or recreate the invalidated cache row.
+ */
+function tickVersionSnapshot(targetDate: string): number {
+  let total = 0;
+  for (const [day, count] of tickVersions) {
+    if (day <= targetDate) total += count;
+  }
+  return total;
+}
+
 /** Routines for a day with due/done/streak state; falls back to the saved copy offline. */
 export const fetchRoutinesForDay = (
   date: string
 ): Promise<RoutinesResponse> => {
   const askedUnder = accountGeneration();
-  let versionAtFetch = tickVersions.get(date) ?? 0;
+  let versionAtFetch = tickVersionSnapshot(date);
   return withOfflineFallback<RoutinesResponse>({
     fetch: () => {
-      versionAtFetch = tickVersions.get(date) ?? 0;
+      versionAtFetch = tickVersionSnapshot(date);
       return apiFetch<RoutinesResponse>({
         endpoint: `/api/measurements/routines?${new URLSearchParams({ date })}`,
         serviceName: SERVICE,
@@ -40,7 +53,7 @@ export const fetchRoutinesForDay = (
     store: (db, serverConfigId, value) =>
       queuedSavedTickWrite(async () => {
         if (
-          (tickVersions.get(date) ?? 0) !== versionAtFetch ||
+          tickVersionSnapshot(date) !== versionAtFetch ||
           accountGeneration() !== askedUnder
         ) {
           return;
@@ -49,7 +62,7 @@ export const fetchRoutinesForDay = (
         // cleanup running concurrently cannot be followed by a stale insert.
         await db.transaction(async (tx) => {
           if (
-            (tickVersions.get(date) ?? 0) !== versionAtFetch ||
+            tickVersionSnapshot(date) !== versionAtFetch ||
             accountGeneration() !== askedUnder
           ) {
             return;

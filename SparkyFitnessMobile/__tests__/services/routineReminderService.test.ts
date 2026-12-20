@@ -304,6 +304,23 @@ describe('routine reminder actions', () => {
     expect(mockCancel).toHaveBeenCalledWith('snoozed-r1-2026-12-20');
   });
 
+  it('drops a snoozed copy when its routine no longer exists', async () => {
+    mockGetAllScheduled.mockResolvedValue([
+      snoozed('deleted-routine', '2026-12-20'),
+      snoozed('r1', '2026-12-20'),
+    ] as never);
+    await reconcileRoutineReminders({
+      mode: 'on',
+      routines: [routine({ id: 'r1', display_name: 'Renamed' })],
+      today: '2026-12-20',
+      now: new Date(2026, 11, 20, 7, 0),
+    });
+    expect(mockCancel).toHaveBeenCalledWith(
+      'snoozed-deleted-routine-2026-12-20'
+    );
+    expect(mockCancel).not.toHaveBeenCalledWith('snoozed-r1-2026-12-20');
+  });
+
   it('cancels and clears only that routine and day after Done', async () => {
     mockGetAllScheduled.mockResolvedValue([
       snoozed('r1', '2026-12-20'),

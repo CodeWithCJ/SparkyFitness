@@ -14,6 +14,9 @@ import * as measurementsApi from '../../src/services/api/measurementsApi';
 import * as appPreferencesStoreModule from '../../src/stores/appPreferencesStore';
 
 const mockSavedServerId = jest.fn();
+const mockGetActiveServerConfig = jest.fn(() =>
+  Promise.resolve({ id: 'server-1', url: 'https://example.test' })
+);
 const mockCancelMatching = jest.fn();
 const mockDismissDelivered = jest.fn();
 
@@ -29,8 +32,7 @@ jest.mock('../../src/services/storage', () => ({
   COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY:
     '@SparkyFitness/coachNotificationsCleanupPending',
   getSavedActiveServerConfigId: () => mockSavedServerId(),
-  getActiveServerConfig: () =>
-    Promise.resolve({ id: 'server-1', url: 'https://example.test' }),
+  getActiveServerConfig: () => mockGetActiveServerConfig(),
   hasActiveServerConfigTransition: () => false,
 }));
 
@@ -71,12 +73,20 @@ jest.mock('../../src/services/api/oralCareApi', () => ({
 }));
 const mockSetRoutineDone = jest.fn();
 const mockCancelRoutineDay = jest.fn();
+const mockScheduleRoutineSnooze = jest.fn(async (request: unknown) => {
+  await Notifications.scheduleNotificationAsync(
+    request as Notifications.NotificationRequestInput
+  );
+  return true;
+});
 jest.mock('../../src/services/api/routinesApi', () => ({
   setRoutineDone: (...args: unknown[]) => mockSetRoutineDone(...args),
 }));
 jest.mock('../../src/services/routineReminderService', () => ({
   cancelRoutineRemindersForDay: (...args: unknown[]) =>
     mockCancelRoutineDay(...args),
+  scheduleRoutineSnooze: (request: unknown, startedGeneration: number) =>
+    mockScheduleRoutineSnooze(request, startedGeneration),
 }));
 jest.mock('../../src/services/api/fastingApi', () => ({
   endFast: jest.fn(),
@@ -507,9 +517,20 @@ describe('quickActionNotificationHandler routine reminders', () => {
     expect(mockDismissDelivered).toHaveBeenCalledWith('routine_r1_1');
   });
 
+  it('Done does not write if the active server changed before getActiveServerConfig resolved', async () => {
+    mockGetActiveServerConfig.mockResolvedValueOnce({
+      id: 'server-2',
+      url: 'https://other.example.com',
+    });
+    listen()(routineResponse('routine-done', 'routine_r1_switched'));
+    await flushAsync();
+    expect(mockSetRoutineDone).not.toHaveBeenCalled();
+  });
+
   it('Remind in N min schedules a snoozed copy on the routines channel', async () => {
     listen()(routineResponse('quick-snooze', 'routine_r1_2'));
     await flushAsync();
+    expect(mockScheduleRoutineSnooze).toHaveBeenCalled();
     expect(mockSchedule).toHaveBeenCalledWith(
       expect.objectContaining({
         content: expect.objectContaining({

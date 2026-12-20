@@ -14,6 +14,7 @@ import {
   ROUTINE_REMINDER_KIND,
 } from '../utils/routineReminders';
 import { addLog } from './LogService';
+import { accountGeneration } from '../offline/accountGeneration';
 import { currentServerId } from './notificationServerScope';
 import { markAlarmsRearmed, needsAlarmRearm } from './reminderRearm';
 import i18n from '../localization/i18n';
@@ -145,6 +146,23 @@ async function dismissDeliveredRoutineReminders(): Promise<void> {
 }
 
 /**
+ * Schedules a snoozed routine reminder inside the routine reminder queue so an
+ * account-change cleanup cannot finish before an old-account snooze persists.
+ */
+export async function scheduleRoutineSnooze(
+  request: Notifications.NotificationRequestInput,
+  startedGeneration: number
+): Promise<boolean> {
+  let scheduled = false;
+  await enqueue(async () => {
+    if (accountGeneration() !== startedGeneration) return;
+    await Notifications.scheduleNotificationAsync(request);
+    scheduled = true;
+  });
+  return scheduled;
+}
+
+/**
  * Cancels every routine reminder on an account change, in this queue, so a
  * run already under way cannot schedule the previous account's routines again.
  */
@@ -214,16 +232,16 @@ export function reconcileRoutineReminders(
     const wantedIds = planned.map((r) =>
       routineReminderIdentifier(r.categoryId, r.date, r.time)
     );
-    // A snoozed copy of a routine already done today is no longer wanted.
+    // A snoozed copy of a deleted routine or one already done today is no longer wanted.
     const existing = await scheduledRoutineReminders();
     await Promise.all(
       existing
         .filter(
           (n) =>
             n.snoozed &&
-            n.date === today &&
-            typeof n.routineId === 'string' &&
-            doneToday.has(n.routineId)
+            (typeof n.routineId !== 'string' ||
+              !names.has(n.routineId) ||
+              (n.date === today && doneToday.has(n.routineId)))
         )
         .map((n) => cancelById(n.identifier))
     );

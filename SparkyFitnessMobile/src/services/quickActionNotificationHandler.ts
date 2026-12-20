@@ -8,7 +8,16 @@ import { scheduleScopedCoachNotification } from './coachNotificationService';
 import { belongsToOtherServer } from './notificationServerScope';
 import { getActiveServerConfig, getSavedActiveServerConfigId } from './storage';
 import { setRoutineDone } from './api/routinesApi';
-import { cancelRoutineRemindersForDay } from './routineReminderService';
+import {
+  cancelRoutineRemindersForDay,
+  scheduleRoutineSnooze,
+} from './routineReminderService';
+import { queryClient } from '../hooks/queryClient';
+import {
+  customMeasurementsRootQueryKey,
+  dailySummaryRootQueryKey,
+  routinesQueryKey,
+} from '../hooks/queryKeys';
 import {
   useAppPreferencesStore,
   whenPreferencesHydrated,
@@ -100,7 +109,9 @@ async function handleFastingEnd(expectedFastId?: unknown): Promise<void> {
 
 /** Ticks the reminder's routine on the reminder's own day, then clears its other reminders for that day. */
 async function handleRoutineDone(
-  response: Notifications.NotificationResponse
+  response: Notifications.NotificationResponse,
+  startedGeneration: number,
+  notifServerId: string | null
 ): Promise<void> {
   const data = response.notification.request.content.data;
   const routineId = typeof data?.routineId === 'string' ? data.routineId : '';
@@ -108,8 +119,21 @@ async function handleRoutineDone(
   if (!routineId || !isDayString(date)) return;
   const serverConfig = await getActiveServerConfig();
   if (!serverConfig) throw new Error('No server to save the routine to');
+  if (
+    belongsToOtherServer(notifServerId, serverConfig.id) ||
+    accountGeneration() !== startedGeneration
+  ) {
+    return;
+  }
   await setRoutineDone(routineId, date, true, serverConfig);
   await cancelRoutineRemindersForDay(routineId, date);
+  if (accountGeneration() === startedGeneration) {
+    void queryClient.invalidateQueries({ queryKey: routinesQueryKey(date) });
+    void queryClient.invalidateQueries({
+      queryKey: customMeasurementsRootQueryKey,
+    });
+    void queryClient.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
+  }
 }
 
 type Prefs = ReturnType<typeof useAppPreferencesStore.getState>;
@@ -129,7 +153,8 @@ interface QuickActionReminder {
     id: string;
     run: (
       response: Notifications.NotificationResponse,
-      actionAt: Date
+      actionAt: Date,
+      context: { startedGeneration: number; notifServerId: string | null }
     ) => Promise<void>;
   };
   /** Checked just before a snooze is scheduled. */
@@ -188,7 +213,12 @@ const QUICK_ACTION_REMINDERS: Record<string, QuickActionReminder> = {
     isEnabled: (prefs) => prefs.routineRemindersEnabled,
     action: {
       id: ROUTINE_DONE_ACTION,
-      run: (response) => handleRoutineDone(response),
+      run: (response, _actionAt, context) =>
+        handleRoutineDone(
+          response,
+          context.startedGeneration,
+          context.notifServerId
+        ),
     },
   },
 };
@@ -265,6 +295,10 @@ async function handleQuickSnooze(
       isStillEnabled: () =>
         isCategoryEnabledForSnooze(content.categoryIdentifier),
     });
+  }
+
+  if (content.categoryIdentifier === ROUTINE_REMINDER_CATEGORY) {
+    return scheduleRoutineSnooze(request, startedGeneration);
   }
 
   if (accountGeneration() !== startedGeneration) return false;
@@ -362,7 +396,10 @@ async function processQuickActionResponse(
     }
 
     if (actionId === reminder.action?.id) {
-      await reminder.action.run(response, actionAt);
+      await reminder.action.run(response, actionAt, {
+        startedGeneration,
+        notifServerId,
+      });
     } else if (actionId === QUICK_SNOOZE_ACTION) {
       const scheduled = await handleQuickSnooze(
         response,
