@@ -619,6 +619,8 @@ function nonMetricUnitsMatch(a: string, b: string): boolean {
 interface PrintedQuantity {
   value: number;
   unit: string | null;
+  start: number;
+  end: number;
 }
 
 function printedQuantities(text: string): PrintedQuantity[] {
@@ -626,24 +628,34 @@ function printedQuantities(text: string): PrintedQuantity[] {
   for (const match of text.matchAll(new RegExp(NUMBER_PATTERN.source, 'g'))) {
     const value = parsePrintedNumber(match[0]);
     if (!Number.isFinite(value)) continue;
-    const after = text.slice((match.index ?? 0) + match[0].length);
+    const start = match.index ?? 0;
+    const numEnd = start + match[0].length;
+    const after = text.slice(numEnd);
     // Exclude % Daily Value percentages from nutrient/serving quantities.
     if (/^[^\S\r\n]*%/.test(after)) continue;
     const unitMatch = EXPLICIT_UNIT_PATTERN.exec(after);
     if (unitMatch) {
-      results.push({ value, unit: normalizeUnitToken(unitMatch[1]) });
+      results.push({
+        value,
+        unit: normalizeUnitToken(unitMatch[1]),
+        start,
+        end: numEnd + unitMatch[0].length,
+      });
       continue;
     }
     const wordMatch = TRAILING_WORD_PATTERN.exec(after);
     if (wordMatch) {
       const token = wordMatch[1].toLowerCase().replace(/\./g, '');
+      const isNonUnit = NON_UNIT_WORDS.has(token);
       results.push({
         value,
-        unit: NON_UNIT_WORDS.has(token) ? null : normalizeUnitToken(token),
+        unit: isNonUnit ? null : normalizeUnitToken(token),
+        start,
+        end: isNonUnit ? numEnd : numEnd + wordMatch[0].length,
       });
       continue;
     }
-    results.push({ value, unit: null });
+    results.push({ value, unit: null, start, end: numEnd });
   }
   return results;
 }
@@ -697,12 +709,28 @@ function quantitiesBeside(text: string, key: string): PrintedQuantity[] {
   let end = next?.index ?? text.length;
   const newline = text.indexOf('\n', hit.index);
   if (newline >= 0 && newline < end) end = newline;
-  const quantities = printedQuantities(text.slice(hit.index, end));
+  const slice = text.slice(hit.index, end);
+  const quantities = printedQuantities(slice);
   if (key !== 'calories') return quantities;
-  if (quantities.some((q) => q.unit === 'kcal')) {
-    return quantities.filter((q) => q.unit === 'kcal');
-  }
-  return quantities.filter((q) => q.unit !== 'kj');
+  return quantities.filter((q, index) => {
+    if (q.unit === 'kj') return false;
+    if (q.unit !== null) return true;
+    const nextQty = quantities[index + 1];
+    if (
+      nextQty?.unit === 'kcal' &&
+      /^[^\S\r\n]*\/[^\S\r\n]*$/.test(slice.slice(q.end, nextQty.start))
+    ) {
+      return false;
+    }
+    const prevQty = quantities[index - 1];
+    if (
+      prevQty?.unit === 'kcal' &&
+      /^[^\S\r\n]*\/[^\S\r\n]*$/.test(slice.slice(prevQty.end, q.start))
+    ) {
+      return false;
+    }
+    return true;
+  });
 }
 
 const PER_100_HEADER_PATTERN = /\b100\s*(?:g|ml)\b/;

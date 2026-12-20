@@ -153,9 +153,13 @@ function rowGroundsIngredient(
     `(?:^|[^a-z0-9])${tokens.map(escapeRegExp).join('[^a-z0-9]+')}(?![a-z0-9])`,
     'gi'
   );
+  let nameMatches = 0;
   let grounded = 0;
   for (const segment of splitRowSegments(row)) {
-    if (segment.match(namePattern)?.length !== 1) continue;
+    const matches = segment.match(namePattern)?.length ?? 0;
+    if (matches === 0) continue;
+    nameMatches += matches;
+    if (matches !== 1) continue;
     const amounts = ingredientAmounts(segment);
     if (
       amounts.length === 1 &&
@@ -165,7 +169,7 @@ function rowGroundsIngredient(
       grounded += 1;
     }
   }
-  return grounded === 1;
+  return nameMatches === 1 && grounded === 1;
 }
 
 /**

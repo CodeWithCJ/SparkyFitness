@@ -596,7 +596,7 @@ describe('onDeviceLabelScan', () => {
       )
     ).toBe(false);
 
-    // When an Energy line prints an explicit kcal value alongside a bare number ("502 / 120 kcal"),
+    // When an Energy line prints an explicit kcal value slash-paired with a bare kJ number ("502 / 120 kcal"),
     // only the explicit kcal value may ground calories.
     expect(
       isGroundedInLabelText(
@@ -616,6 +616,105 @@ describe('onDeviceLabelScan', () => {
         })
       )
     ).toBe(false);
+
+    // Dual-column Energy with one bare column and one kcal column ("Energy 400 300 kcal")
+    // must preserve column identity instead of collapsing to [300 kcal].
+    const mixedColOcr = [
+      'Serving size 40g',
+      'Per 100g | Per serving',
+      'Energy 400 300 kcal',
+      'Protein 10g 4g',
+      'Carbohydrate 60g 24g',
+      'Fat 15g 6g',
+    ].join('\n');
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: true,
+          ocr_text: mixedColOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 300,
+          protein: 10,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: true,
+          ocr_text: mixedColOcr,
+        })
+      )
+    ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 300,
+          protein: 4,
+          carbs: 24,
+          fat: 6,
+          values_are_per_100: false,
+          ocr_text: mixedColOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 400,
+          protein: 4,
+          carbs: 24,
+          fat: 6,
+          values_are_per_100: false,
+          ocr_text: mixedColOcr,
+        })
+      )
+    ).toBe(false);
+
+    // Dual-column slash-paired EU Energy ("1674 / 400 kcal 1255 / 300 kcal") keeps both kcal columns aligned.
+    const slashDualOcr = [
+      'Serving size 40g',
+      'Per 100g | Per serving',
+      'Energy 1674 / 400 kcal 1255 / 300 kcal',
+      'Protein 10g 4g',
+      'Carbohydrate 60g 24g',
+      'Fat 15g 6g',
+    ].join('\n');
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: true,
+          ocr_text: slashDualOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 300,
+          protein: 4,
+          carbs: 24,
+          fat: 6,
+          values_are_per_100: false,
+          ocr_text: slashDualOcr,
+        })
+      )
+    ).toBe(true);
   });
 
   it('enforces dual-column selection for optional nutrients', () => {

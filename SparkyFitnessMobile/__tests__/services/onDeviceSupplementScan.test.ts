@@ -412,6 +412,35 @@ describe('groundSupplementLabel', () => {
         })
       )?.ingredients
     ).toEqual([{ name: 'Zinc', amount: 11, unit: 'mg' }]);
+
+    // Reject repeated ingredient names on a flattened multi-serving row so duplicate doses are not grounded.
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin C 500 mg 556% Vitamin C 1000 mg 1111%',
+          ingredients: [{ name: 'Vitamin C', amount: 500, unit: 'mg' }],
+        })
+      )
+    ).toBeNull();
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin C 500 mg 556% Vitamin C 1000 mg 1111%',
+          ingredients: [{ name: 'Vitamin C', amount: 1000, unit: 'mg' }],
+        })
+      )
+    ).toBeNull();
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin C 500 mg 556% Vitamin C 1000 mg 1111%',
+          ingredients: [
+            { name: 'Vitamin C', amount: 500, unit: 'mg' },
+            { name: 'Vitamin C', amount: 1000, unit: 'mg' },
+          ],
+        })
+      )
+    ).toBeNull();
   });
 });
 
