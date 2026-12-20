@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  getCoachSignals: vi.fn(),
   repo: {
     getProfile: vi.fn(),
     upsertProfile: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock('../services/allergenPreferenceService.js', () => ({
   default: { getAllergenPreferences: mocks.getAllergenPreferences },
 }));
 vi.mock('../services/coachSignalService.js', () => ({
-  getCoachSignals: vi.fn(),
+  getCoachSignals: mocks.getCoachSignals,
 }));
 vi.mock('../services/coachChatContextService.js', () => ({
   clearCoachChatContext: vi.fn(),
@@ -176,6 +177,41 @@ describe('custom coaches', () => {
     await expect(
       coachService.deleteCustomCoach('u1', 'mine')
     ).rejects.toBeInstanceOf(CoachNotFoundError);
+  });
+});
+
+describe('previewDraft', () => {
+  it('checks a rule on steps, mood or symptoms against today’s numbers', async () => {
+    mocks.getCoachSignals.mockResolvedValue({
+      steps_pct_of_goal: 20,
+      mood_pct_of_avg: 60,
+      symptom_days_last_7: 4,
+    });
+    const preview = await coachService.previewDraft('u1', {
+      mode: 'rules',
+      rules: {
+        version: 1,
+        rules: [
+          {
+            id: 'rough_week',
+            enabled: true,
+            when: 'any',
+            conditions: [
+              { signal: 'steps_pct_of_goal', op: 'lt', value: 50 },
+              { signal: 'mood_pct_of_avg', op: 'lt', value: 80 },
+              { signal: 'symptom_days_last_7', op: 'gte', value: 3 },
+            ],
+          },
+        ],
+      },
+    });
+    expect(mocks.getCoachSignals.mock.calls[0][3]).toMatchObject({
+      includeSteps: true,
+      includeMoodTrend: true,
+      includeSymptoms: true,
+    });
+    expect(preview.would_speak).toBe(true);
+    expect(preview.matches[0]?.because).toHaveLength(3);
   });
 });
 

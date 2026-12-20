@@ -1,3 +1,5 @@
+import CopyTimeToggle from './CopyTimeToggle';
+import { useCopyTime } from '../hooks/useCopyTime';
 import {
   forwardRef,
   useCallback,
@@ -56,6 +58,7 @@ const CopyFromYesterdaySheet = forwardRef<
   ]) as [string, string, string, string];
 
   const [targetDate, setTargetDate] = useState<string>('');
+  const copyTime = useCopyTime('yesterday');
   const [checkedMealIds, setCheckedMealIds] = useState<Set<string>>(new Set());
 
   const [isOpen, setIsOpen] = useState(false);
@@ -164,13 +167,27 @@ const CopyFromYesterdaySheet = forwardRef<
     return ids;
   }, [mealTypes, checkedMealIds, isMealEnabled]);
 
+  const waitingForChoice = checkedIds.length === 1 && !copyTime.visible;
   const handleCopySelected = useCallback(() => {
     // While the source summary loads, isMealEnabled is true for every meal, so
     // the pre-checked meal keeps checkedIds nonempty and the button would copy
     // a possibly-empty meal. Wait until availability is known.
-    if (summaryLoading || checkedIds.length === 0) return;
-    onCopy({ kind: 'selected', mealIds: checkedIds, targetDate });
-  }, [summaryLoading, checkedIds, targetDate, onCopy]);
+    if (summaryLoading || waitingForChoice || checkedIds.length === 0) return;
+    onCopy({
+      kind: 'selected',
+      mealIds: checkedIds,
+      targetDate,
+      ...(checkedIds.length === 1 &&
+        copyTime.enabled && { useCurrentTime: true }),
+    });
+  }, [
+    summaryLoading,
+    waitingForChoice,
+    checkedIds,
+    targetDate,
+    onCopy,
+    copyTime.enabled,
+  ]);
 
   const handleCopyAll = useCallback(() => {
     if (!hasAnySourceEntries) return;
@@ -276,6 +293,7 @@ const CopyFromYesterdaySheet = forwardRef<
                 </View>
               )}
 
+              {checkedIds.length === 1 && <CopyTimeToggle {...copyTime} />}
               <View className="flex-row gap-3">
                 <View className="flex-1">
                   <Button
@@ -285,7 +303,10 @@ const CopyFromYesterdaySheet = forwardRef<
                       defaultValue: 'Copy Selected',
                     })}
                     disabled={
-                      isPending || summaryLoading || checkedIds.length === 0
+                      isPending ||
+                      summaryLoading ||
+                      waitingForChoice ||
+                      checkedIds.length === 0
                     }
                   >
                     {t('copyFromYesterday.copySelected', {

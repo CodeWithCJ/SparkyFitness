@@ -22,6 +22,7 @@ export const COACH_SIGNALS = {
   fiber_pct_of_goal: { kind: 'percent' },
   calories_pct_of_goal: { kind: 'percent' },
   water_pct_of_goal: { kind: 'percent' },
+  steps_pct_of_goal: { kind: 'percent' },
   hours_since_strength: { kind: 'hours' },
   hours_since_hard_cardio: { kind: 'hours' },
   /** Last night's sleep minus the average of the nights before; negative is
@@ -41,6 +42,11 @@ export const COACH_SIGNALS = {
   stalled_lifts: { kind: 'count' },
   /** 1 once a mood check-in was logged today. */
   mood_checkin_today: { kind: 'flag' },
+  /** Today's mood as a share of the average of the days before; 100 is the
+   * usual mood, less is lower than usual. */
+  mood_pct_of_avg: { kind: 'percent' },
+  /** Days with a symptom logged, today and the 6 days before it. */
+  symptom_days_last_7: { kind: 'days' },
   /** 1 once the focus habit was done today. */
   focus_habit_done_today: { kind: 'flag' },
   focus_habit_streak_days: { kind: 'days' },
