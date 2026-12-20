@@ -17,7 +17,12 @@ import {
   updateOutboxRow,
 } from '../outbox';
 import { sendResultFromError } from '../syncEngine';
-import type { OutboxHandler, OutboxRow, SendResult } from '../types';
+import type {
+  OutboxHandler,
+  OutboxRow,
+  SendContext,
+  SendResult,
+} from '../types';
 import {
   RUN_DELETE,
   RUN_FITNESS_TEST,
@@ -75,7 +80,10 @@ async function pointFollowUpsAt(
  * got done is written back to the row as it goes, so a connection lost half
  * way carries on from there instead of starting again.
  */
-async function sendRecordedRun(row: OutboxRow): Promise<SendResult> {
+async function sendRecordedRun(
+  row: OutboxRow,
+  context?: SendContext
+): Promise<SendResult> {
   const payload = row.payload as QueuedRecordingPayload;
   try {
     const saved = await saveRecordedActivity(
@@ -122,9 +130,11 @@ async function sendRecordedRun(row: OutboxRow): Promise<SendResult> {
       after?.appleZones &&
       JSON.stringify(after.appleZones) !== JSON.stringify(payload.appleZones)
     ) {
-      await attachExerciseEntryWatchTelemetry(saved.entryId, {
-        appleZones: after.appleZones,
-      });
+      await attachExerciseEntryWatchTelemetry(
+        saved.entryId,
+        { appleZones: after.appleZones },
+        context?.serverConfig
+      );
     }
     if (saved.entryId !== payload.entryId) {
       await pointFollowUpsAt(row, payload.entryId, saved.entryId);
