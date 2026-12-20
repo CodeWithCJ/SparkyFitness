@@ -4931,6 +4931,11 @@ describe('log_meal', () => {
         unit: 'ml',
       })
     );
+    const emptyTemplatePayload = vi
+      .mocked(foodEntryService.createFoodEntryMeal)
+      .mock.calls.at(-1)?.[2];
+    expect(emptyTemplatePayload?.entry_total_servings).toBeUndefined();
+    expect(emptyTemplatePayload?.foods).toBeUndefined();
   });
 
   it('preserves explicit template units, converts compatible units, and rejects incompatible units on log_meal', async () => {

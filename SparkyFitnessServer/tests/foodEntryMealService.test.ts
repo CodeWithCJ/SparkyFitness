@@ -1150,7 +1150,7 @@ describe('foodEntryMealService', () => {
             carbs: 20,
             fat: 32,
             added_sugars: 8,
-            custom_nutrients: { lycopene: 12 },
+            custom_nutrients: { lycopene: 12, mystery: null, blank: '  ' },
           },
         ],
       });
@@ -1184,7 +1184,61 @@ describe('foodEntryMealService', () => {
             carbs: 5,
             fat: 8,
             added_sugars: 2,
-            custom_nutrients: { lycopene: 3 },
+            custom_nutrients: { lycopene: 3, mystery: null, blank: '  ' },
+          }),
+        ],
+        'user-1',
+        { client: expect.anything() }
+      );
+    });
+
+    it('converts serving-count deleted sub-meal rows to serving_size before applying the snapshot fraction', async () => {
+      vi.mocked(mealRepository.getMealById).mockResolvedValue({
+        id: 'parent-legacy-sub',
+        name: 'Parent With Legacy Sub',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 1,
+        foods: [
+          {
+            item_type: 'meal',
+            child_meal_id: null,
+            food_name: 'Legacy Sub',
+            quantity: 1,
+            unit: 'serving',
+            serving_size: 250,
+            serving_unit: 'ml',
+            calories: 400,
+            protein: 20,
+            carbs: 30,
+            fat: 10,
+          },
+        ],
+      });
+      vi.mocked(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).mockImplementation(async (_client, data) => ({
+        id: 'entry-legacy-sub',
+        ...data,
+      }));
+
+      await createFoodEntryMeal('user-1', 'user-1', {
+        meal_template_id: 'parent-legacy-sub',
+        meal_type_id: 'lunch-id',
+        entry_date: '2026-06-19',
+        quantity: 1,
+        unit: 'serving',
+        _clientMealModelVersion: 2,
+      });
+
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            food_name: 'Legacy Sub',
+            calories: 400,
+            protein: 20,
+            carbs: 30,
+            fat: 10,
           }),
         ],
         'user-1',

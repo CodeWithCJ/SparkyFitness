@@ -2541,9 +2541,17 @@ async function buildLeafFoodEntries(
       countLeaf();
       const snapshotQuantity = Number(component.quantity) || 0;
       const snapshotServingSize = Number(component.serving_size);
+      const snapshotQuantityInBaseUnit =
+        component.unit === 'serving' &&
+        component.serving_unit &&
+        component.serving_unit !== 'serving' &&
+        Number.isFinite(snapshotServingSize) &&
+        snapshotServingSize > 0
+          ? snapshotQuantity * snapshotServingSize
+          : snapshotQuantity;
       const snapshotFraction =
         Number.isFinite(snapshotServingSize) && snapshotServingSize > 0
-          ? snapshotQuantity / snapshotServingSize
+          ? snapshotQuantityInBaseUnit / snapshotServingSize
           : 1;
       const fallbackNutrientScale = multiplier * snapshotFraction;
       const fallbackQuantity = snapshotQuantity * multiplier;
@@ -2554,6 +2562,9 @@ async function buildLeafFoodEntries(
         !Array.isArray(component.custom_nutrients)
           ? Object.fromEntries(
               Object.entries(component.custom_nutrients).map(([k, v]) => {
+                if (v === null || v === undefined || String(v).trim() === '') {
+                  return [k, v];
+                }
                 const n = Number(v);
                 return [k, Number.isFinite(n) ? n * fallbackNutrientScale : v];
               })

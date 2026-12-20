@@ -3354,7 +3354,7 @@ Actions:
                   name: mealName,
                   quantity: portion.quantity,
                   unit: portion.unit,
-                  ...(portion.entryTotalServings !== undefined
+                  ...(templateFoods && portion.entryTotalServings !== undefined
                     ? { entry_total_servings: portion.entryTotalServings }
                     : {}),
                   ...(templateFoods ? { foods: templateFoods } : {}),
