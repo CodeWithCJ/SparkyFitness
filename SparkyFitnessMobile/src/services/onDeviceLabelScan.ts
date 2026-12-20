@@ -621,52 +621,87 @@ interface PrintedQuantity {
   unit: string | null;
   start: number;
   end: number;
+  denominators?: PrintedQuantity[];
 }
 
 const PER_DENOMINATOR_PREFIX_PATTERN = /\bper[^\S\r\n]*$/i;
 
+function denominatorMatchesExtractionBasis(
+  denom: PrintedQuantity,
+  extraction: OnDeviceLabelExtraction
+): boolean {
+  if (!denom.unit) return false;
+  if (extraction.values_are_per_100) {
+    const normalizedUnit = normalizeUnitToken(extraction.serving_unit ?? '');
+    const basisUnit = VOLUME_UNITS.has(normalizedUnit) ? 'ml' : 'g';
+    return quantityMatches(denom, 100, basisUnit);
+  }
+  return (
+    typeof extraction.serving_size === 'number' &&
+    extraction.serving_size > 0 &&
+    quantityMatches(
+      denom,
+      extraction.serving_size,
+      resolveTargetUnit('serving_size', extraction.serving_unit)
+    )
+  );
+}
+
 function printedQuantities(
   text: string,
-  excludePerDenominator = false
+  attachPerDenominators = false
 ): PrintedQuantity[] {
   const results: PrintedQuantity[] = [];
+  let pendingDenominators: PrintedQuantity[] = [];
   for (const match of text.matchAll(new RegExp(NUMBER_PATTERN.source, 'g'))) {
     const value = parsePrintedNumber(match[0]);
     if (!Number.isFinite(value)) continue;
     const start = match.index ?? 0;
-    if (
-      excludePerDenominator &&
-      PER_DENOMINATOR_PREFIX_PATTERN.test(text.slice(0, start))
-    ) {
-      continue;
-    }
     const numEnd = start + match[0].length;
     const after = text.slice(numEnd);
     // Exclude % Daily Value percentages from nutrient/serving quantities.
     if (/^[^\S\r\n]*%/.test(after)) continue;
+    let quantity: PrintedQuantity;
     const unitMatch = EXPLICIT_UNIT_PATTERN.exec(after);
     if (unitMatch) {
-      results.push({
+      quantity = {
         value,
         unit: normalizeUnitToken(unitMatch[1]),
         start,
         end: numEnd + unitMatch[0].length,
-      });
+      };
+    } else {
+      const wordMatch = TRAILING_WORD_PATTERN.exec(after);
+      if (wordMatch) {
+        const token = wordMatch[1].toLowerCase().replace(/\./g, '');
+        const isNonUnit = NON_UNIT_WORDS.has(token);
+        quantity = {
+          value,
+          unit: isNonUnit ? null : normalizeUnitToken(token),
+          start,
+          end: isNonUnit ? numEnd : numEnd + wordMatch[0].length,
+        };
+      } else {
+        quantity = { value, unit: null, start, end: numEnd };
+      }
+    }
+    if (
+      attachPerDenominators &&
+      PER_DENOMINATOR_PREFIX_PATTERN.test(text.slice(0, start))
+    ) {
+      const prev = results[results.length - 1];
+      if (prev && !/[;|]/.test(text.slice(prev.end, start))) {
+        (prev.denominators ??= []).push(quantity);
+      } else {
+        pendingDenominators.push(quantity);
+      }
       continue;
     }
-    const wordMatch = TRAILING_WORD_PATTERN.exec(after);
-    if (wordMatch) {
-      const token = wordMatch[1].toLowerCase().replace(/\./g, '');
-      const isNonUnit = NON_UNIT_WORDS.has(token);
-      results.push({
-        value,
-        unit: isNonUnit ? null : normalizeUnitToken(token),
-        start,
-        end: isNonUnit ? numEnd : numEnd + wordMatch[0].length,
-      });
-      continue;
+    if (pendingDenominators.length > 0) {
+      quantity.denominators = pendingDenominators;
+      pendingDenominators = [];
     }
-    results.push({ value, unit: null, start, end: numEnd });
+    results.push(quantity);
   }
   return results;
 }
@@ -713,6 +748,17 @@ function quantityMatches(
 
 const SLASH_SEPARATOR_PATTERN = /^[^\S\r\n]*\/[^\S\r\n]*$/;
 
+function withMergedDenominators(
+  target: PrintedQuantity,
+  other: PrintedQuantity
+): PrintedQuantity {
+  const merged = [
+    ...(target.denominators ?? []),
+    ...(other.denominators ?? []),
+  ];
+  return merged.length > 0 ? { ...target, denominators: merged } : target;
+}
+
 function resolveCalorieQuantities(
   slice: string,
   quantities: PrintedQuantity[]
@@ -733,12 +779,12 @@ function resolveCalorieQuantities(
         return [];
       }
       if (curr.unit === 'kj' && (next.unit === 'kcal' || next.unit === null)) {
-        resolved.push(next);
+        resolved.push(withMergedDenominators(next, curr));
       } else if (
         next.unit === 'kj' &&
         (curr.unit === 'kcal' || curr.unit === null)
       ) {
-        resolved.push(curr);
+        resolved.push(withMergedDenominators(curr, next));
       } else if (curr.unit === 'kcal' && next.unit === 'kcal') {
         resolved.push(curr, next);
       } else {
@@ -792,6 +838,21 @@ function per100ColumnIsFirst(text: string): boolean | null {
   return per100 < serving;
 }
 
+function quantityMatchesExtraction(
+  printed: PrintedQuantity,
+  expected: number,
+  expectedUnit: string | null,
+  extraction: OnDeviceLabelExtraction
+): boolean {
+  if (!quantityMatches(printed, expected, expectedUnit)) return false;
+  return (
+    !printed.denominators ||
+    printed.denominators.every((denom) =>
+      denominatorMatchesExtractionBasis(denom, extraction)
+    )
+  );
+}
+
 /**
  * True when every macro the model returned is the number printed beside that
  * nutrient, and every one of them comes from the same column. A per-serving
@@ -839,11 +900,13 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
     if (quantities.length === 0) return false;
     if (per100First !== null && quantities.length >= 2) {
       const index = r.values_are_per_100 === per100First ? 0 : 1;
-      if (!quantityMatches(quantities[index], value, targetUnit)) return false;
+      if (!quantityMatchesExtraction(quantities[index], value, targetUnit, r)) {
+        return false;
+      }
     } else {
       const matchedIndexes: number[] = [];
       for (let i = 0; i < quantities.length; i += 1) {
-        if (quantityMatches(quantities[i], value, targetUnit)) {
+        if (quantityMatchesExtraction(quantities[i], value, targetUnit, r)) {
           matchedIndexes.push(i);
         }
       }
@@ -860,14 +923,19 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
 }
 
 export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
-  const unit = (r.serving_unit ?? '').trim().toLowerCase();
+  const rawUnit = (r.serving_unit ?? '').trim().toLowerCase();
+  const normalizedUnit = normalizeUnitToken(rawUnit);
   // Per-100 labels: the printed numbers are for 100 of the unit.
   const per100 = r.values_are_per_100;
   return {
     name: r.name,
     brand: r.brand,
     serving_size: per100 ? 100 : (r.serving_size ?? 0),
-    serving_unit: per100 ? (VOLUME_UNITS.has(unit) ? 'ml' : 'g') : unit || 'g',
+    serving_unit: per100
+      ? VOLUME_UNITS.has(normalizedUnit)
+        ? 'ml'
+        : 'g'
+      : rawUnit || 'g',
     calories: r.calories ?? 0,
     protein: r.protein ?? 0,
     carbs: r.carbs ?? 0,
