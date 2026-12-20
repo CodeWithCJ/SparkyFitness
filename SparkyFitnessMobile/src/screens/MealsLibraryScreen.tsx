@@ -59,19 +59,6 @@ const MealsLibraryScreen: React.FC<MealsLibraryScreenProps> = ({
         onImportMealie={() => navigation.navigate('RecipeImport')}
         onImportSource={() => navigation.navigate('RecipeSourceImport')}
       />
-      {isConnected ? (
-        <Button
-          variant="secondary"
-          className="mx-4 my-2"
-          onPress={() => navigation.navigate('RecipeImport')}
-        >
-          {t('recipeImport.title', {
-            defaultValue: 'Import recipe ingredients',
-          })}
-        </Button>
-      ) : null}
-      {canRead ? renderSearchBar() : null}
-      <ServerGate offlineCapable>{renderContent()}</ServerGate>
     </View>
   );
 };

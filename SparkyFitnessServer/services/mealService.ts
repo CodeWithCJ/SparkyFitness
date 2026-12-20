@@ -12,7 +12,6 @@ import {
   roundMealServingValue,
 } from '@workspace/shared';
 import { sanitizeNumeric, sanitizeNutrientFields } from '../models/food.js';
-import { roundMealServingValue } from '@workspace/shared';
 import type { MealTypes } from '@workspace/shared';
 
 interface ServingFields {
