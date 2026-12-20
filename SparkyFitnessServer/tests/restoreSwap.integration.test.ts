@@ -927,6 +927,24 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(await liveRows()).toEqual(['live']);
     }, 60_000);
 
+    it('refuses up front when the owner holds a grant on a server setting', async () => {
+      await resetLive();
+      await admin.query(`GRANT SET ON PARAMETER log_statement TO ${OWNER}`);
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-parameter.tar.gz')
+        );
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('parameter log_statement');
+      } finally {
+        await admin.query(
+          `REVOKE SET ON PARAMETER log_statement FROM ${OWNER}`
+        );
+      }
+      expect(await liveRows()).toEqual(['live']);
+    }, 60_000);
+
     it('stops a write request that was admitted before the restore', async () => {
       await resetLive();
       restoreLock.resetRestoreCheckForTests();

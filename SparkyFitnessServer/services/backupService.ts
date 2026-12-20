@@ -553,11 +553,24 @@ async function whySwapIsNotPossible(
  * another role owns would stay and clash with the backup's copy (objects of
  * extensions are left out: the backup only recreates an extension that is
  * missing). DROP OWNED also revokes what other roles granted the owner on
- * shared objects, other databases and tablespaces included, which a restore
- * of this database must not touch. Read through a session on the live
- * database.
+ * shared objects, other databases, tablespaces and server settings included,
+ * which a restore of this database must not touch. Read through a session on
+ * the live database.
  */
 async function inPlaceBlockers(client: pg.Client): Promise<string[]> {
+  const {
+    rows: [{ server_version_num: version }],
+  } = await client.query<{ server_version_num: string }>(
+    'SHOW server_version_num'
+  );
+  // Grants on settings (GRANT SET ON PARAMETER) came with PostgreSQL 15.
+  const parameterGrants =
+    Number(version) >= 150000
+      ? `UNION
+       SELECT 'privileges on parameter ' || p.parname
+         FROM pg_parameter_acl p, aclexplode(p.paracl) a
+        WHERE a.grantee = (SELECT oid FROM me)`
+      : '';
   const { rows } = await client.query<{ name: string }>(
     `WITH me AS (SELECT oid FROM pg_roles WHERE rolname = current_user),
      user_schemas AS (
@@ -603,6 +616,7 @@ async function inPlaceBlockers(client: pg.Client): Promise<string[]> {
        SELECT 'privileges on tablespace ' || t.spcname
          FROM pg_tablespace t, aclexplode(t.spcacl) a
         WHERE a.grantee = (SELECT oid FROM me) AND t.spcowner <> (SELECT oid FROM me)
+       ${parameterGrants}
      )
      SELECT name FROM (
        SELECT name FROM clashing UNION ALL SELECT name FROM granted_elsewhere
