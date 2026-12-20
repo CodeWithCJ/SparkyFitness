@@ -988,6 +988,54 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       }
     }, 120_000);
 
+    it('stops a write request that holds a connection the restore could not end', async () => {
+      await resetLive();
+      // As in a reduced-privilege setup, the owner may not end the app
+      // role's sessions.
+      await admin.query(`REVOKE ${APP} FROM ${OWNER}`);
+      restoreLock.resetRestoreCheckForTests();
+      let resume!: () => void;
+      const waiting = new Promise<void>((resolve) => (resume = resolve));
+      let holding!: () => void;
+      const held = new Promise<void>((resolve) => (holding = resolve));
+      const straddling = restoreLock.runAsWriteRequest(async () => {
+        const client = await poolManager.getRawAppPool().connect();
+        try {
+          await client.query('SELECT 1');
+          holding();
+          await waiting;
+          return await client.query('SELECT 1');
+        } finally {
+          client.release();
+        }
+      });
+      try {
+        await held;
+        const restoring = backupService.performRestore(
+          restoredArchive('in-place-held-app.tar.gz')
+        );
+        // The held work goes on once the load has committed; the pool reset
+        // after it waits for the connection to come back.
+        // As the owner, a look can be ended by the load itself.
+        while (
+          !(await liveRows().catch((): string[] => [])).includes('restored')
+        ) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        restoreLock.resetRestoreCheckForTests();
+        resume();
+
+        await expect(straddling).rejects.toThrow(
+          /restored while this work ran/
+        );
+        expect(await restoring).toEqual({ success: true });
+      } finally {
+        resume();
+        await straddling.catch(() => {});
+        await admin.query(`GRANT ${APP} TO ${OWNER}`);
+      }
+    }, 120_000);
+
     it('stops a write request that was admitted before the restore', async () => {
       await resetLive();
       restoreLock.resetRestoreCheckForTests();

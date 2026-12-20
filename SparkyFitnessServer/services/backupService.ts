@@ -999,8 +999,10 @@ function inPlaceStatements(client: pg.Client, dbName: string): InPlaceLoad {
     // first, as a swap ends them: a client held across the restore (an import
     // keeps one while it downloads) would otherwise write into the restored
     // data. Never a superuser's, since that error would abort the load, nor
-    // another role's, even with pg_signal_backend. The session holding this
-    // restore's lock stays, for a database named postgres.
+    // another role's, even with pg_signal_backend; the pools refuse their
+    // held clients' queries once the restore is in (db/poolManager.ts). The
+    // session holding this restore's lock stays, for a database named
+    // postgres.
     before: `SET lock_timeout = '${IN_PLACE_LOCK_TIMEOUT}';
 SELECT count(pg_terminate_backend(a.pid))
   FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
