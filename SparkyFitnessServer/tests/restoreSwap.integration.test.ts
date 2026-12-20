@@ -733,6 +733,14 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       }
     };
 
+    const asStranger = () =>
+      new pg.Client({
+        ...target,
+        user: STRANGER,
+        password: OWNER_PASSWORD,
+        database: DB_NAME,
+      });
+
     const restoredArchive = (name: string) =>
       archive(
         name,
@@ -743,8 +751,9 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
     it('replaces the data and uploads in place, after backing them up', async () => {
       await resetLive();
       const before = safetyBackups();
-      // An idle session of another client stays open throughout.
-      const other = asOwner();
+      // An idle session of a role the owner may not end stays open
+      // throughout.
+      const other = asStranger();
       await other.connect();
       other.on('error', () => {});
 
@@ -759,9 +768,7 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(await liveRows()).toEqual(['restored']);
       // No database beside it, and the other session was not ended.
       expect(await databases()).toEqual([DB_NAME, LOOKALIKE]);
-      expect((await other.query('SELECT v FROM t')).rows).toEqual([
-        { v: 'restored' },
-      ]);
+      expect((await other.query('SELECT 1 AS up')).rows).toEqual([{ up: 1 }]);
       await other.end();
       // Upgraded after the load, as a boot does.
       expect(
@@ -864,7 +871,9 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
 
     it('gives up, changing nothing, when a table stays locked', async () => {
       await resetLive();
-      const holder = asOwner();
+      // A role the owner may not end, so its lock stays.
+      await ownerQuery(`GRANT SELECT ON t TO ${STRANGER}`);
+      const holder = asStranger();
       await holder.connect();
       holder.on('error', () => {});
       await holder.query('BEGIN');
@@ -885,12 +894,7 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       await resetLive();
       const before = safetyBackups();
       await ownerQuery(`GRANT CREATE ON SCHEMA public TO ${STRANGER}`);
-      const stranger = new pg.Client({
-        ...target,
-        user: STRANGER,
-        password: OWNER_PASSWORD,
-        database: DB_NAME,
-      });
+      const stranger = asStranger();
       await stranger.connect();
       await stranger.query('CREATE TABLE strangers (v text)');
       try {
@@ -944,6 +948,24 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       }
       expect(await liveRows()).toEqual(['live']);
     }, 60_000);
+
+    it("ends the owner's other sessions before replacing the data", async () => {
+      await resetLive();
+      // Held across the restore, as an import keeps its client while it
+      // downloads.
+      const held = asOwner();
+      await held.connect();
+      held.on('error', () => {});
+      await held.query('SELECT 1');
+
+      const result = await backupService.performRestore(
+        restoredArchive('in-place-held.tar.gz')
+      );
+
+      expect(result).toEqual({ success: true });
+      await expect(held.query('SELECT 1')).rejects.toThrow();
+      await held.end().catch(() => {});
+    }, 120_000);
 
     it('stops a write request that was admitted before the restore', async () => {
       await resetLive();

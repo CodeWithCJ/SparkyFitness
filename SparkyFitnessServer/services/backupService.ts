@@ -995,7 +995,20 @@ const IN_PLACE_LOCK_TIMEOUT = '15s';
 function inPlaceStatements(client: pg.Client, dbName: string): InPlaceLoad {
   const comment = restoreGenerationComment(randomBytes(8).toString('hex'));
   return {
-    before: `SET lock_timeout = '${IN_PLACE_LOCK_TIMEOUT}';\nDROP OWNED BY CURRENT_USER;\n`,
+    // Sessions the owner may end are ended first, as a swap ends them: a
+    // client held across the restore (an import keeps one while it
+    // downloads) would otherwise write into the restored data. Only those
+    // it is allowed to signal, since an error would abort the load; other
+    // roles' sessions keep theirs, and their writes are fenced.
+    before: `SET lock_timeout = '${IN_PLACE_LOCK_TIMEOUT}';
+SELECT count(pg_terminate_backend(a.pid))
+  FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
+ WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
+   AND NOT r.rolsuper
+   AND (pg_has_role(current_user, r.oid, 'USAGE')
+        OR pg_has_role(current_user, 'pg_signal_backend', 'USAGE'));
+DROP OWNED BY CURRENT_USER;
+`,
     after: `\nCOMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(comment)};\n`,
   };
 }
