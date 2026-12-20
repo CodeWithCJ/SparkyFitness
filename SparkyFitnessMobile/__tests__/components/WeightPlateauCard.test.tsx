@@ -80,8 +80,7 @@ describe('WeightPlateauCard', () => {
     await waitFor(() =>
       expect(queryByTestId('weight-plateau-card')).toBeNull()
     );
-    expect(
-      useAppPreferencesStore.getState().weightPlateauDismissedEnd
-    ).toEqual({ 'user-1': today });
+    const { weightPlateauDismissedEnd } = useAppPreferencesStore.getState();
+    expect(weightPlateauDismissedEnd).toEqual({ 'user-1': today });
   });
 });
