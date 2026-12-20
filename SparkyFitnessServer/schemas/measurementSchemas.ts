@@ -292,7 +292,22 @@ export const UpdateCustomCategoryBodySchema = z
     ...routineFieldsShape,
   })
   .loose()
-  .superRefine(addRoutineFieldIssues);
+  // Field formats come from routineFieldsShape above. Whether the schedule is
+  // complete depends on the saved row (an update keeps the fields it omits),
+  // so the service checks that against the category as it will be saved.
+  .superRefine((value, ctx) => {
+    if (
+      value.is_routine === true &&
+      value.data_type &&
+      value.data_type !== 'boolean'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['is_routine'],
+        message: 'Only yes/no categories can be routines',
+      });
+    }
+  });
 
 export type UpdateCustomCategoryBody = z.infer<
   typeof UpdateCustomCategoryBodySchema

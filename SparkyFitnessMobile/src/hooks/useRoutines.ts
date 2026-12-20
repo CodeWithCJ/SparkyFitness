@@ -60,7 +60,8 @@ export function useSetRoutineDone() {
             let streak = routine.streak;
             if (done && !wasDone) {
               streak = routine.streak + (routine.due ? 1 : 0);
-            } else if (!done && wasDone) {
+            } else if (!done && wasDone && routine.due) {
+              // A day the routine is not due never counted in the streak.
               streak = Math.max(0, routine.streak - 1);
             }
             return { ...routine, done, streak };

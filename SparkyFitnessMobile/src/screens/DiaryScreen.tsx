@@ -435,7 +435,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     selectedDate,
     isConnected && isFeatureOn('routines')
   );
-  const hasRoutinesForDay = (routinesData?.routines ?? []).length > 0;
+  // A turned-off feature keeps its cached list; hidden routines must not keep
+  // an otherwise empty day from showing as empty.
+  const hasRoutinesForDay =
+    isFeatureOn('routines') && (routinesData?.routines ?? []).length > 0;
   const { customNutrients, refetch: refetchCustomNutrients } =
     useCustomNutrients({ enabled: isConnected });
   const { preferences: nutrientPrefs, refetch: refetchNutrientPrefs } =

@@ -1,7 +1,10 @@
 import * as Notifications from 'expo-notifications';
 import type { RoutineItem } from '@workspace/shared';
 
-import { reconcileRoutineReminders } from '../../src/services/routineReminderService';
+import {
+  cancelRoutineRemindersForAccountChange,
+  reconcileRoutineReminders,
+} from '../../src/services/routineReminderService';
 import { ROUTINE_REMINDER_KIND } from '../../src/utils/routineReminders';
 import { __resetAlarmRearmForTests } from '../../src/services/reminderRearm';
 
@@ -150,5 +153,91 @@ describe('reconcileRoutineReminders', () => {
     expect(mockDismiss).toHaveBeenCalledTimes(1);
     expect(mockDismiss).toHaveBeenCalledWith('routine_r1_20261220_0800');
     expect(mockSchedule).not.toHaveBeenCalled();
+  });
+});
+
+describe('routine reminder fixes', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetAllScheduled.mockResolvedValue([]);
+    mockGetPresented.mockResolvedValue([]);
+    __resetAlarmRearmForTests();
+  });
+
+  it("drops today's done routines before the 20 cap, keeping tomorrow", async () => {
+    // Seven routines with three times left today: 21 slots today, all done.
+    const routines = Array.from({ length: 7 }, (_, i) =>
+      routine({
+        id: `r${i}`,
+        name: `Routine ${i}`,
+        display_name: null,
+        reminder_times: ['10:00', '12:00', '14:00'],
+        done: true,
+      })
+    );
+    await reconcileRoutineReminders({
+      mode: 'on',
+      routines,
+      today: '2026-12-20',
+      now: new Date(2026, 11, 20, 9, 0),
+    });
+    expect(mockSchedule).toHaveBeenCalledTimes(20);
+    const dates = mockSchedule.mock.calls.map(
+      ([request]) => (request.content.data as { date: string }).date
+    );
+    expect(dates).not.toContain('2026-12-20');
+    expect(dates[0]).toBe('2026-12-21');
+  });
+
+  it('schedules again when a routine was renamed but its slots are the same', async () => {
+    const plan = {
+      mode: 'on' as const,
+      routines: [routine({ display_name: 'Floss' })],
+      today: '2026-12-20',
+      now: new Date(2026, 11, 20, 7, 0),
+    };
+    await reconcileRoutineReminders(plan);
+    const scheduled = mockSchedule.mock.calls.map(([request]) => ({
+      identifier: request.identifier,
+      content: { data: { ...request.content.data, name: 'Brush teeth' } },
+    }));
+    mockGetAllScheduled.mockResolvedValue(scheduled as never);
+    mockSchedule.mockClear();
+
+    await reconcileRoutineReminders(plan);
+    expect(mockSchedule).toHaveBeenCalledTimes(7);
+    expect(mockSchedule.mock.calls[0][0].content.body).toContain('Floss');
+  });
+
+  it('leaves reminders alone when slots and names are unchanged', async () => {
+    const plan = {
+      mode: 'on' as const,
+      routines: [routine()],
+      today: '2026-12-20',
+      now: new Date(2026, 11, 20, 7, 0),
+    };
+    await reconcileRoutineReminders(plan);
+    mockGetAllScheduled.mockResolvedValue(
+      mockSchedule.mock.calls.map(([request]) => ({
+        identifier: request.identifier,
+        content: request.content,
+      })) as never
+    );
+    mockSchedule.mockClear();
+    await reconcileRoutineReminders(plan);
+    expect(mockSchedule).not.toHaveBeenCalled();
+  });
+
+  it('also clears reminders already shown when the account changes', async () => {
+    mockGetPresented.mockResolvedValue([
+      {
+        request: {
+          identifier: 'routine_r1_20261220_0800',
+          content: { data: { kind: ROUTINE_REMINDER_KIND } },
+        },
+      },
+    ] as never);
+    await cancelRoutineRemindersForAccountChange();
+    expect(mockDismiss).toHaveBeenCalledWith('routine_r1_20261220_0800');
   });
 });

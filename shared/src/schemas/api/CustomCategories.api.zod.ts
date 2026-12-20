@@ -3,8 +3,9 @@ import {
   customCategoriesSchema,
 } from '../database/CustomCategories.zod.ts';
 import { z } from 'zod';
+import { calendarDaySchema } from './calendarDay.zod.ts';
+import { routineScheduleIssue } from '../../routines/schedule.ts';
 
-const DAY_STRING_RE = /^\d{4}-\d{2}-\d{2}$/;
 const REMINDER_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ROUTINE_SCHEDULE_TYPES = [
   'daily',
@@ -38,7 +39,9 @@ export const routineFieldsShape = {
     .max(365)
     .nullable()
     .optional(),
-  schedule_start_date: z.string().regex(DAY_STRING_RE).nullable().optional(),
+  // A real calendar day: 2026-02-31 matches the pattern but PostgreSQL's date
+  // column would refuse it with a 500.
+  schedule_start_date: calendarDaySchema.nullable().optional(),
   reminder_times: z
     .array(z.string().regex(REMINDER_TIME_RE))
     .max(3)
@@ -49,30 +52,31 @@ export const routineFieldsShape = {
     .optional(),
 };
 
+/** Adds the schedule-completeness issue, if any, to a Zod refinement. */
+export function addRoutineScheduleIssue(
+  value: Parameters<typeof routineScheduleIssue>[0],
+  ctx: z.RefinementCtx
+) {
+  const issue = routineScheduleIssue(value);
+  if (issue === 'weekdays_required') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['schedule_days_of_week'],
+      message: 'weekdays are required for a specific-days schedule',
+    });
+  } else if (issue === 'interval_required') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['schedule_interval_days'],
+      message: 'interval days are required for an every-n-days schedule',
+    });
+  }
+}
+
 export const routineFieldsSchema = z
   .object(routineFieldsShape)
   .superRefine((value, ctx) => {
-    if (value.schedule_type === 'specific_days') {
-      if (
-        !value.schedule_days_of_week ||
-        value.schedule_days_of_week.length === 0
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['schedule_days_of_week'],
-          message: 'weekdays are required for a specific-days schedule',
-        });
-      }
-    }
-    if (value.schedule_type === 'every_n_days') {
-      if (!value.schedule_interval_days) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['schedule_interval_days'],
-          message: 'interval days are required for an every-n-days schedule',
-        });
-      }
-    }
+    addRoutineScheduleIssue(value, ctx);
   });
 
 export const customCategoriesResponseSchema = customCategoriesSchema
@@ -131,27 +135,7 @@ export const createCustomCategoriesRequestSchema = createBaseSchema
         message: 'Only yes/no categories can be routines',
       });
     }
-    if (value.schedule_type === 'specific_days') {
-      if (
-        !value.schedule_days_of_week ||
-        value.schedule_days_of_week.length === 0
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['schedule_days_of_week'],
-          message: 'weekdays are required for a specific-days schedule',
-        });
-      }
-    }
-    if (value.schedule_type === 'every_n_days') {
-      if (!value.schedule_interval_days) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['schedule_interval_days'],
-          message: 'interval days are required for an every-n-days schedule',
-        });
-      }
-    }
+    addRoutineScheduleIssue(value, ctx);
   });
 
 export type CustomCategoriesResponse = z.infer<

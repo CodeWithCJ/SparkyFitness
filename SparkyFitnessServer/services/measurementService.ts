@@ -24,6 +24,7 @@ import {
   FEATURE_CUSTOM_CATEGORIES,
   createCustomCategoriesRequestSchema,
   updateCustomCategoriesRequestSchema,
+  routineScheduleIssue,
   type DatabaseCustomCategoriesMutator,
 } from '@workspace/shared';
 import {
@@ -1671,6 +1672,9 @@ async function updateCustomCategory(
         name?: string;
         data_type?: string | null;
         is_routine?: boolean | null;
+        schedule_type?: string | null;
+        schedule_days_of_week?: number[] | null;
+        schedule_interval_days?: number | null;
       }) => cat.id === id
     );
     // Validate the state the row will have after this update. An existing
@@ -1678,16 +1682,41 @@ async function updateCustomCategory(
     // which the database constraint would reject as a 500.
     const finalIsRoutine = data.is_routine ?? existing?.is_routine ?? false;
     const finalDataType = data.data_type ?? existing?.data_type;
+    // A rename can land on a reserved name, so check the name it will have.
+    const finalName = data.name ?? existing?.name;
     if (finalIsRoutine) {
       if (finalDataType !== 'boolean') {
         throw new ValidationError('Only yes/no categories can be routines');
       }
-      if (
-        existing?.name &&
-        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(existing.name)
-      ) {
+      if (finalName && OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(finalName)) {
         throw new ValidationError(
           'A reproductive custom category cannot be a routine.'
+        );
+      }
+      // Omitted schedule fields keep their saved values and null clears
+      // them, so check the schedule the row will have.
+      const scheduleIssue = routineScheduleIssue({
+        schedule_type:
+          data.schedule_type !== undefined
+            ? data.schedule_type
+            : existing?.schedule_type,
+        schedule_days_of_week:
+          data.schedule_days_of_week !== undefined
+            ? data.schedule_days_of_week
+            : existing?.schedule_days_of_week,
+        schedule_interval_days:
+          data.schedule_interval_days !== undefined
+            ? data.schedule_interval_days
+            : existing?.schedule_interval_days,
+      });
+      if (scheduleIssue === 'weekdays_required') {
+        throw new ValidationError(
+          'weekdays are required for a specific-days schedule'
+        );
+      }
+      if (scheduleIssue === 'interval_required') {
+        throw new ValidationError(
+          'interval days are required for an every-n-days schedule'
         );
       }
     }

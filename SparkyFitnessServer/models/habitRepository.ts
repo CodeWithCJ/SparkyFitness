@@ -62,19 +62,16 @@ async function upsertHabitLog(
       [habitId],
       [entryDate]
     );
-    // Check if an entry exists first to avoid ON CONFLICT errors if the
-    // unique constraint is missing
-    const existing = await client.query(
-      'SELECT id FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date = $3 LIMIT 1',
-      [userId, habitId, entryDate]
+    // A category whose frequency allows several entries a day can hold more
+    // than one row for the date; the day's answer applies to all of them, or
+    // a leftover 'true' row would keep an unticked routine ticked.
+    const updated = await client.query(
+      `UPDATE custom_measurements SET value = $1, updated_at = NOW()
+       WHERE user_id = $2 AND category_id = $3 AND entry_date = $4`,
+      [value, userId, habitId, entryDate]
     );
 
-    if (existing.rows.length > 0) {
-      await client.query(
-        'UPDATE custom_measurements SET value = $1, updated_at = NOW() WHERE id = $2',
-        [value, existing.rows[0].id]
-      );
-    } else {
+    if ((updated.rowCount ?? 0) === 0) {
       await client.query(
         `INSERT INTO custom_measurements (user_id, category_id, value, entry_date, created_at, updated_at)
          VALUES ($1, $2, $3, $4, NOW(), NOW())`,

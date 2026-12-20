@@ -194,6 +194,66 @@ describe('measurementService routine category validation', () => {
   });
 });
 
+describe('measurementService routine updates against the saved schedule', () => {
+  beforeEach(() => {
+    vi.mocked(measurementRepository.updateCustomCategory).mockResolvedValue({
+      id: 'cat-1',
+    } as never);
+  });
+
+  it('keeps the saved interval when only the schedule type is sent', async () => {
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
+      {
+        id: 'cat-1',
+        name: 'face_mask',
+        data_type: 'boolean',
+        is_routine: true,
+        schedule_type: 'every_n_days',
+        schedule_interval_days: 3,
+      },
+    ] as never);
+
+    await measurementService.updateCustomCategory(USER_ID, 'cat-1', {
+      schedule_type: 'every_n_days',
+    });
+    expect(measurementRepository.updateCustomCategory).toHaveBeenCalled();
+  });
+
+  it('refuses clearing the weekdays of a specific-days routine', async () => {
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
+      {
+        id: 'cat-1',
+        name: 'shave',
+        data_type: 'boolean',
+        is_routine: true,
+        schedule_type: 'specific_days',
+        schedule_days_of_week: [1, 3, 5],
+      },
+    ] as never);
+
+    await expect(
+      measurementService.updateCustomCategory(USER_ID, 'cat-1', {
+        schedule_days_of_week: null,
+      })
+    ).rejects.toThrow('weekdays are required for a specific-days schedule');
+    expect(measurementRepository.updateCustomCategory).not.toHaveBeenCalled();
+  });
+
+  it('refuses renaming a routine to a reserved reproductive name', async () => {
+    vi.mocked(measurementRepository.getCustomCategories).mockResolvedValue([
+      { id: 'cat-1', name: 'brush_teeth', data_type: 'boolean' },
+    ] as never);
+
+    await expect(
+      measurementService.updateCustomCategory(USER_ID, 'cat-1', {
+        name: 'menstruation_flow',
+        is_routine: true,
+      })
+    ).rejects.toThrow(/reproductive custom category cannot be a routine/);
+    expect(measurementRepository.updateCustomCategory).not.toHaveBeenCalled();
+  });
+});
+
 describe('measurementService routines day and log', () => {
   beforeEach(() => {
     vi.clearAllMocks();

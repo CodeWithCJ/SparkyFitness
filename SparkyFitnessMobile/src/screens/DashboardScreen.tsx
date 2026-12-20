@@ -72,7 +72,7 @@ import LabResultsCard from '../components/labs/LabResultsCard';
 import OralCareCard from '../components/oralCare/OralCareCard';
 import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
 import RoutinesCard from '../components/RoutinesCard';
-import { routinesQueryKeyRoot } from '../hooks/useRoutines';
+import { routinesQueryKeyRoot, useRoutinesForDay } from '../hooks/useRoutines';
 import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
@@ -634,6 +634,14 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const routinesCardVisible = useAppPreferencesStore(
     (s) => s.routinesCardVisible
   );
+  // The same day query the card reads: with no routines the card draws
+  // nothing, so it is left out of the grid rather than leaving an empty cell.
+  const routinesCardShown = routinesCardVisible && isFeatureOn('routines');
+  const { data: dashboardRoutines } = useRoutinesForDay(
+    selectedDate,
+    routinesCardShown
+  );
+  const hasDashboardRoutines = (dashboardRoutines?.routines.length ?? 0) > 0;
   const challengesCardVisible = useAppPreferencesStore(
     (s) => s.challengesCardVisible
   );
@@ -1367,7 +1375,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                   />
                 ) : null;
               case 'routines':
-                return routinesCardVisible ? (
+                return routinesCardShown && hasDashboardRoutines ? (
                   <RoutinesCard
                     key="routines"
                     variant="card"

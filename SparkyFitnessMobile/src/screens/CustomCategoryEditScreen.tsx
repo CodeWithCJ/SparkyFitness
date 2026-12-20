@@ -23,6 +23,7 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useAppLocale } from '../localization';
 import { getCalendarWeekdayShortNames } from '../utils/calendarLocalization';
 import { getTodayDate } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import type {
   CustomCategory,
@@ -134,6 +135,8 @@ const CustomCategoryEditScreen: React.FC<CustomCategoryEditScreenProps> = ({
   route,
 }) => {
   const { t } = useTranslation();
+  // Today read through the hook: the React Compiler would freeze a plain call.
+  const today = useToday();
   const appLocale = useAppLocale();
   const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
@@ -325,11 +328,9 @@ const CustomCategoryEditScreen: React.FC<CustomCategoryEditScreenProps> = ({
         payload.schedule_start_date = null;
         payload.reminder_times = null;
       }
-    } else if (
-      routinesFeatureOn &&
-      !isBoolean &&
-      existingCategory?.is_routine
-    ) {
+    } else if (!isBoolean && existingCategory?.is_routine) {
+      // Leaving yes/no ends the routine even while Routines is turned off:
+      // the server refuses a non-yes/no category that is still a routine.
       payload.is_routine = false;
       payload.routine_group = null;
       payload.notes = null;
@@ -724,6 +725,10 @@ const CustomCategoryEditScreen: React.FC<CustomCategoryEditScreenProps> = ({
                       keyboardType="number-pad"
                       maxLength={3}
                       placeholder="3"
+                      accessibilityLabel={t(
+                        'customCategoryEdit.routine.intervalDays',
+                        { defaultValue: 'Every how many days?' }
+                      )}
                       onChangeText={(value) =>
                         updateField('intervalDays', value)
                       }
@@ -737,7 +742,11 @@ const CustomCategoryEditScreen: React.FC<CustomCategoryEditScreenProps> = ({
                     <FormInput
                       value={form.startDate}
                       maxLength={10}
-                      placeholder={getTodayDate()}
+                      placeholder={today}
+                      accessibilityLabel={t(
+                        'customCategoryEdit.routine.startDate',
+                        { defaultValue: 'Start date (YYYY-MM-DD)' }
+                      )}
                       onChangeText={(value) => updateField('startDate', value)}
                       testID="routine-start-date-input"
                     />
@@ -831,6 +840,19 @@ const CustomCategoryEditScreen: React.FC<CustomCategoryEditScreenProps> = ({
         }
         onSelectTime={(time) => {
           if (editingReminderIndex === null) return;
+          const takenElsewhere = form.reminderTimes.some(
+            (existing, index) =>
+              index !== editingReminderIndex && existing === time
+          );
+          if (takenElsewhere) {
+            Toast.show({
+              type: 'error',
+              text1: t('customCategoryEdit.routine.duplicateReminder', {
+                defaultValue: 'That reminder time is already set',
+              }),
+            });
+            return;
+          }
           setForm((current) => {
             const next = [...current.reminderTimes];
             next[editingReminderIndex] = time;

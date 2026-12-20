@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addDays,
   isRoutineDueOn,
   routineRule,
   routineStreak,
   upcomingRoutineReminders,
+  updateCustomCategoriesRequestSchema,
   type RoutineCategoryLike,
 } from '@workspace/shared';
 
@@ -206,5 +208,54 @@ describe('upcomingRoutineReminders', () => {
     expect(
       upcomingRoutineReminders([many, brush], '2026-06-22', 7, { cap: 4 })
     ).toHaveLength(4);
+  });
+});
+
+describe('routineStreak over long histories', () => {
+  it('counts a streak longer than ten years in full', () => {
+    const done = new Set<string>();
+    let day = '2026-12-20';
+    for (let i = 0; i < 3700; i += 1) {
+      done.add(day);
+      day = addDays(day, -1);
+    }
+    expect(
+      routineStreak(done, { id: 'r', is_routine: true }, '2026-12-20')
+    ).toBe(3700);
+  });
+
+  it('ends at once for a schedule that is never due', () => {
+    expect(
+      routineStreak(
+        new Set(['2026-12-19']),
+        {
+          id: 'r',
+          is_routine: true,
+          schedule_type: 'specific_days',
+          schedule_days_of_week: [],
+        },
+        '2026-12-20'
+      )
+    ).toBe(0);
+  });
+});
+
+describe('routine start date validation', () => {
+  it('refuses a day that does not exist', () => {
+    expect(
+      updateCustomCategoriesRequestSchema.safeParse({
+        schedule_start_date: '2026-02-31',
+      }).success
+    ).toBe(false);
+    expect(
+      updateCustomCategoriesRequestSchema.safeParse({
+        schedule_start_date: '2026-02-28',
+      }).success
+    ).toBe(true);
+    expect(
+      updateCustomCategoriesRequestSchema.safeParse({
+        schedule_start_date: null,
+      }).success
+    ).toBe(true);
   });
 });

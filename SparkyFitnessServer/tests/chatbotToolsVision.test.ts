@@ -356,8 +356,31 @@ describe('sparky_estimate_meal_description', () => {
       { description: 'an apple' },
       opts
     );
-    expect(result).toBe(
-      '⚠️ AI is not configured.\n\nNo AI service is configured. To enable meal estimates, configure an AI service in the chat settings.'
+    // The standard error form, so MCP marks it as an error.
+    expect(result).toMatch(
+      /^Error \[NO_AI_CONFIGURED\]: No AI service is configured/
+    );
+  });
+
+  it("uses the chat's AI service and the signed-in admin's network rights", async () => {
+    vi.mocked(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).mockResolvedValue({ success: true, estimate: ESTIMATE });
+    const adminTools = buildVisionTools('user-1', undefined, {
+      serviceConfigId: 'svc-chat',
+      actorIsAdmin: true,
+    });
+    await adminTools.sparky_estimate_meal_description.execute!(
+      { description: 'an apple' },
+      opts
+    );
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceConfigId: 'svc-chat',
+        actorIsAdmin: true,
+      })
     );
   });
 
@@ -373,7 +396,9 @@ describe('sparky_estimate_meal_description', () => {
       { description: 'an apple' },
       opts
     );
-    expect(result).toBe('❌ Error estimating meal: Provider returned HTTP 500');
+    expect(result).toBe(
+      'Error [ESTIMATE_FAILED]: Could not estimate the meal: Provider returned HTTP 500'
+    );
   });
 });
 

@@ -697,7 +697,10 @@ async function prepareChatContext(
   // Auto mode only: tools held back from this turn's base selection (see
   // ON_DEMAND_TOOLS). Escalating their category still brings them in.
   heldBackTools: readonly string[] = [],
-  approvals = false
+  approvals = false,
+  // The signed-in person is an admin: their own AI service may then sit on a
+  // private network (a LAN Ollama), as in the chat call itself.
+  actorIsAdmin = false
 ) {
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
@@ -784,6 +787,7 @@ async function prepareChatContext(
     foodResearchTool,
     latestUserText,
     outsideTools,
+    actorIsAdmin,
   };
 
   if (categoriesAreManual) {
@@ -2749,7 +2753,9 @@ async function processChatMessage(
           content: '',
         }
       ),
-      heldBackChatTools(messages)
+      heldBackChatTools(messages),
+      false,
+      actorIsAdmin
     );
 
     if (messages.at(-1)?.role === 'user') {
@@ -3541,7 +3547,8 @@ async function processChatMessageStream(
         }
       ),
       heldBackChatTools(messages),
-      approvals
+      approvals,
+      actorIsAdmin
     );
 
     const lastMessage = messages.at(-1);

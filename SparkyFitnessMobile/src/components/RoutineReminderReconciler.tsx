@@ -37,7 +37,7 @@ const RoutineReminderReconciler: React.FC = () => {
     wanted && (featureState === 'on' || featureState === 'unknown');
   // Shares the day query with the card and Diary; no focus hook here, since
   // this mounts at the app root and not on a screen.
-  const { data: routines } = useQuery({
+  const { data: routines, refetch: refetchRoutines } = useQuery({
     queryKey: routinesQueryKey(today),
     queryFn: () => fetchRoutinesForDay(today),
     enabled: routinesEnabled,
@@ -47,11 +47,14 @@ const RoutineReminderReconciler: React.FC = () => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void refetchFeatureState();
+        // Ticks made elsewhere (web, another phone) while the app was away;
+        // the query never goes stale on its own.
+        if (routinesEnabled) void refetchRoutines();
         setRevision((value) => value + 1);
       }
     });
     return () => subscription.remove();
-  }, [refetchFeatureState]);
+  }, [refetchFeatureState, refetchRoutines, routinesEnabled]);
 
   useEffect(() => {
     if (!wanted) {

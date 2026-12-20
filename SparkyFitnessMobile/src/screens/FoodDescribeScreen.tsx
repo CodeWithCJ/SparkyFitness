@@ -123,6 +123,9 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
   const activeRef = useRef(false);
   const baseTextRef = useRef('');
   const finalTranscriptRef = useRef('');
+  // Bumped whenever dictation is cancelled, so a start still waiting on the
+  // permission prompt never begins after the screen was left.
+  const dictationSessionRef = useRef(0);
   const descriptionRef = useRef(description);
   useEffect(() => {
     descriptionRef.current = description;
@@ -137,6 +140,7 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const cancelDictation = useCallback(
     (reason: VoiceCancellationReason) => {
+      dictationSessionRef.current += 1;
       activeRef.current = false;
       try {
         ExpoSpeechRecognitionModule.abort();
@@ -222,12 +226,15 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
       }
       return;
     }
+    const session = dictationSessionRef.current;
     try {
       const currentPermission =
         await ExpoSpeechRecognitionModule.getPermissionsAsync();
+      if (session !== dictationSessionRef.current) return;
       const permission = currentPermission.granted
         ? currentPermission
         : await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (session !== dictationSessionRef.current) return;
       if (!permission.granted) {
         Alert.alert(
           t('chat.voice.permissionTitle', {
@@ -401,12 +408,13 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
               });
               break;
             case 'couldNotProcessPhotoTitle':
-              title = t('foodPhotoImprove.couldNotProcessPhotoTitle', {
-                defaultValue: 'Could not process photo',
+              // This screen has no photo: a blocked request is the text.
+              title = t('foodDescribe.blockedTitle', {
+                defaultValue: 'Could not estimate this meal',
               });
-              message = t('foodPhotoImprove.couldNotProcessPhotoMessage', {
+              message = t('foodDescribe.blockedMessage', {
                 defaultValue:
-                  'The provider blocked this image. Try another shot.',
+                  'The AI provider declined this description. Reword it and try again.',
               });
               break;
             case 'providerTimedOutTitle':

@@ -5174,6 +5174,8 @@
     }
   },
   "foodDescribe": {
+    "blockedTitle": "Could not estimate this meal",
+    "blockedMessage": "The AI provider declined this description. Reword it and try again.",
     "title": "Describe meal",
     "cancel": "Cancel",
     "estimate": "Estimate",
@@ -9019,6 +9021,7 @@
       "scheduleEveryNDays": "Every N days",
       "daysHint": "Pick the days it is due.",
       "intervalDays": "Every how many days?",
+      "duplicateReminder": "That reminder time is already set",
       "startDate": "Start date (YYYY-MM-DD)",
       "reminders": "Reminder times (optional)",
       "remindersHint": "Reminders are sent by the mobile app, up to 3 a day.",

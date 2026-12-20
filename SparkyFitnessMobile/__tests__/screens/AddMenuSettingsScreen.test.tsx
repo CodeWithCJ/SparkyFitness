@@ -60,6 +60,10 @@ jest.mock('../../src/hooks', () => ({
   useServerConnection: () => ({ isConnected: mockConnected }),
 }));
 
+jest.mock('../../src/hooks/useActiveAiServiceSetting', () => ({
+  useActiveAiServiceSetting: () => ({ data: { service_type: 'openai' } }),
+}));
+
 // The connected services; none unless a test says so.
 let mockSyncTypes: string[] = [];
 jest.mock('../../src/hooks/useManualSyncProviders', () => ({

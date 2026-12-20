@@ -33,6 +33,37 @@ export function routineRule(
   };
 }
 
+export interface RoutineScheduleFields {
+  schedule_type?: string | null;
+  schedule_days_of_week?: readonly number[] | null;
+  schedule_interval_days?: number | null;
+}
+
+export type RoutineScheduleIssue = 'weekdays_required' | 'interval_required';
+
+/**
+ * What a schedule lacks to ever be due: weekdays for a specific-days one, an
+ * interval for an every-n-days one. Null when it is complete. Check the
+ * category as it will be saved (an update keeps the fields it omits).
+ */
+export function routineScheduleIssue(
+  fields: RoutineScheduleFields
+): RoutineScheduleIssue | null {
+  if (
+    fields.schedule_type === 'specific_days' &&
+    !(fields.schedule_days_of_week && fields.schedule_days_of_week.length > 0)
+  ) {
+    return 'weekdays_required';
+  }
+  if (
+    fields.schedule_type === 'every_n_days' &&
+    !(fields.schedule_interval_days && fields.schedule_interval_days > 0)
+  ) {
+    return 'interval_required';
+  }
+  return null;
+}
+
 export function isRoutineDueOn(
   category: RoutineCategoryLike,
   date: string
@@ -41,8 +72,6 @@ export function isRoutineDueOn(
   if (!rule) return false;
   return isScheduleDueOnDate(rule, date);
 }
-
-const MAX_STREAK_LOOKBACK_DAYS = 3660;
 
 /**
  * Consecutive due days the routine was done, walking back from today. Today
@@ -65,8 +94,19 @@ export function routineStreak(
     cursor = addDays(cursor, -1);
   }
 
+  // Nothing before the earliest completion can extend the streak, so the walk
+  // stops there; that bounds it by the history itself, however long the
+  // streak, and ends it for a schedule that is never due.
+  let earliestDone: string | null = null;
+  for (const day of doneDates) {
+    if (isDayString(day) && (earliestDone === null || day < earliestDone)) {
+      earliestDone = day;
+    }
+  }
+  if (earliestDone === null) return 0;
+
   let streak = 0;
-  for (let i = 0; i < MAX_STREAK_LOOKBACK_DAYS; i += 1) {
+  while (cursor >= earliestDone) {
     if (startDate && cursor < startDate) break;
     if (isRoutineDueOn(category, cursor)) {
       if (doneDates.has(cursor)) {

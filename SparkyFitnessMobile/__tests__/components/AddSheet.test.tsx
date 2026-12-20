@@ -393,7 +393,8 @@ describe('AddSheet', () => {
 
     it('is left out when no AI provider is configured', () => {
       mockAiServiceSetting = null;
-      const { queryByText } = renderAddSheet();
+      // The handler is passed, so only the missing AI provider hides it.
+      const { queryByText } = renderAddSheet({ onDescribeMeal: jest.fn() });
       expect(queryByText('Describe Meal')).toBeNull();
     });
   });

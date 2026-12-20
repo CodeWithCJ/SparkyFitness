@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -10,6 +11,7 @@ import { dailyProgressKeys } from '@/api/keys/diary';
 import { reportKeys } from '@/api/keys/reports';
 import { coachKeys } from '@/api/keys/coaches';
 import type { RoutinesResponse } from '@workspace/shared';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 
 export const useRoutinesForDay = (date: string, enabled = true) =>
   useQuery({
@@ -35,8 +37,19 @@ interface SetRoutineDoneVariables {
 export const useSetRoutineDone = () => {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
+  // The profile on screen, read when a tick fails: a profile switch clears the
+  // cache, and restoring the earlier profile's routines would show them in
+  // the new one.
+  const { activeUserId } = useActiveUser();
+  const activeUserRef = useRef(activeUserId);
+  useEffect(() => {
+    activeUserRef.current = activeUserId;
+  }, [activeUserId]);
 
   return useMutation({
+    // One tick at a time, so two quick clicks reach the server in order and
+    // the last one is what is stored.
+    scope: { id: 'routine-done' },
     mutationFn: ({ categoryId, date, done }: SetRoutineDoneVariables) =>
       setRoutineDone(categoryId, { date, done }),
     onMutate: async ({ categoryId, date, done }) => {
@@ -51,20 +64,19 @@ export const useSetRoutineDone = () => {
           ),
         });
       }
-      return { previous, date };
+      return { previous, date, owner: activeUserRef.current };
     },
     onError: (_error, _variables, context) => {
-      if (context?.previous) {
+      if (context?.previous && context.owner === activeUserRef.current) {
         queryClient.setQueryData(
           routinesKeys.day(context.date),
           context.previous
         );
       }
     },
-    onSettled: (_data, _error, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: routinesKeys.day(variables.date),
-      });
+    onSettled: () => {
+      // Every cached day: a later day's streak counts this one.
+      queryClient.invalidateQueries({ queryKey: routinesKeys.all });
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: reportKeys.all });

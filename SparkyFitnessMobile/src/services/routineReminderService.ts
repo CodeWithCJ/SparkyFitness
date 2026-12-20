@@ -17,6 +17,9 @@ import { currentServerId } from './notificationServerScope';
 import { markAlarmsRearmed, needsAlarmRearm } from './reminderRearm';
 import i18n from '../localization/i18n';
 
+/** Most routine reminders scheduled at once (iOS keeps 64 for the app). */
+const ROUTINE_REMINDER_CAP = 20;
+
 let queue: Promise<void> = Promise.resolve();
 
 /** Serializes routine reminder work so a quick change cannot interleave runs. */
@@ -35,15 +38,27 @@ async function cancelById(id: string): Promise<void> {
   }
 }
 
-async function scheduledRoutineIds(): Promise<string[]> {
+interface ScheduledRoutineReminder {
+  identifier: string;
+  /** The routine name the notification shows, from its data. */
+  name: unknown;
+}
+
+async function scheduledRoutineReminders(): Promise<
+  ScheduledRoutineReminder[]
+> {
   try {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     return scheduled
       .filter((n) => n.content.data?.kind === ROUTINE_REMINDER_KIND)
-      .map((n) => n.identifier);
+      .map((n) => ({ identifier: n.identifier, name: n.content.data?.name }));
   } catch {
     return [];
   }
+}
+
+async function scheduledRoutineIds(): Promise<string[]> {
+  return (await scheduledRoutineReminders()).map((n) => n.identifier);
 }
 
 /** Cancels every scheduled routine reminder. */
@@ -81,7 +96,11 @@ async function dismissDeliveredRoutineReminders(): Promise<void> {
  * run already under way cannot schedule the previous account's routines again.
  */
 export function cancelRoutineRemindersForAccountChange(): Promise<void> {
-  return enqueue(() => cancelRoutineReminders());
+  // Reminders already shown name the previous account's routines too.
+  return enqueue(async () => {
+    await cancelRoutineReminders();
+    await dismissDeliveredRoutineReminders();
+  });
 }
 
 export interface RoutineReminderPlan {
@@ -125,15 +144,19 @@ export function reconcileRoutineReminders(
     const names = new Map(routines.map((r) => [r.id, routineDisplayName(r)]));
     // The day endpoint only returns routines, so each row is a routine even
     // though the response shape has no `is_routine` field.
+    // Today's slots of routines already done are dropped before the cap, so
+    // they never use up the room tomorrow's reminders need.
     const planned = upcomingRoutineReminders(
       routines.map((routine) => ({ ...routine, is_routine: true })),
       today,
       7,
-      { now: { date: today, time: clock }, cap: 20 }
-    ).filter(
-      (reminder) =>
-        !(reminder.date === today && doneToday.has(reminder.categoryId))
-    );
+      { now: { date: today, time: clock }, cap: Number.POSITIVE_INFINITY }
+    )
+      .filter(
+        (reminder) =>
+          !(reminder.date === today && doneToday.has(reminder.categoryId))
+      )
+      .slice(0, ROUTINE_REMINDER_CAP);
     const serverId = await currentServerId();
     const wantedIds = planned.map((r) =>
       routineReminderIdentifier(r.categoryId, r.date, r.time)
@@ -143,11 +166,18 @@ export function reconcileRoutineReminders(
       markAlarmsRearmed('routines');
       return;
     }
-    const existing = await scheduledRoutineIds();
+    // Current only when the same slots are scheduled with the same routine
+    // names: a renamed routine keeps its slots but needs new text.
+    const existing = await scheduledRoutineReminders();
+    const existingNames = new Map(existing.map((n) => [n.identifier, n.name]));
     const isCurrent =
       !needsAlarmRearm('routines') &&
       existing.length === wantedIds.length &&
-      wantedIds.every((id) => existing.includes(id));
+      planned.every(
+        (reminder, index) =>
+          existingNames.get(wantedIds[index]) ===
+          (names.get(reminder.categoryId) ?? '')
+      );
     if (isCurrent) return;
 
     await cancelRoutineReminders();
@@ -185,6 +215,7 @@ export function reconcileRoutineReminders(
             data: {
               kind: ROUTINE_REMINDER_KIND,
               routineId: reminder.categoryId,
+              name,
               date: reminder.date,
               time: reminder.time,
               language,

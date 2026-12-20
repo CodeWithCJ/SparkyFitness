@@ -4,7 +4,12 @@ import { log } from '../../config/logging.js';
 import foodPhotoEstimationService from '../../services/foodPhotoEstimationService.js';
 import labelScanService from '../../services/labelScanService.js';
 import { z } from 'zod';
-import { ERRORS, formatZodError, isPermissionDenied } from './errors.js';
+import {
+  ERRORS,
+  formatZodError,
+  isPermissionDenied,
+  toolError,
+} from './errors.js';
 import chatRepository from '../../models/chatRepository.js';
 import foodPhotoLogService, {
   PhotoLogError,
@@ -298,6 +303,7 @@ export function buildVisionTools(
   imageSource?: {
     latestImageDataUrl?: string | null;
     serviceConfigId?: string | null;
+    actorIsAdmin?: boolean;
   }
 ) {
   return {
@@ -333,6 +339,7 @@ export function buildVisionTools(
               description: parsed.data.description,
               weightSlot: parsed.data.total_weight,
               serviceConfigId: imageSource?.serviceConfigId ?? undefined,
+              actorIsAdmin: imageSource?.actorIsAdmin,
             });
           if (!result.success) {
             if (result.code === 'NO_AI_CONFIGURED') {
@@ -372,12 +379,22 @@ export function buildVisionTools(
               userId,
               description: parsed.data.description,
               images: [],
+              // The chat's own AI service, as the photo tool uses.
+              serviceConfigId: imageSource?.serviceConfigId ?? undefined,
+              actorIsAdmin: imageSource?.actorIsAdmin,
             });
           if (!result.success) {
             if (result.code === 'NO_AI_CONFIGURED') {
-              return '⚠️ AI is not configured.\n\nNo AI service is configured. To enable meal estimates, configure an AI service in the chat settings.';
+              return toolError(
+                'NO_AI_CONFIGURED',
+                'No AI service is configured. To enable meal estimates, configure an AI service in the chat settings.',
+                'Do NOT retry. Tell the user to set up an AI service first.'
+              );
             }
-            return `❌ Error estimating meal: ${result.error}`;
+            return toolError(
+              'ESTIMATE_FAILED',
+              `Could not estimate the meal: ${result.error}`
+            );
           }
           estimateSink?.set(result.estimate);
           return {
@@ -388,7 +405,7 @@ export function buildVisionTools(
           };
         } catch (error) {
           log('error', '[Vision Tool] estimateMealDescription error:', error);
-          return `❌ Error estimating meal: ${error instanceof Error ? error.message : 'Unknown error'}`;
+          return toolError('ESTIMATE_FAILED', 'Could not estimate the meal.');
         }
       },
     }),

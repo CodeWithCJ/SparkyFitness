@@ -77,9 +77,8 @@ describe('persistFoodEdits custom nutrients', () => {
 
     expect(saved).toBe(true);
     const payload = mockedUpdateFoodVariant.mock.calls[0][1];
-    expect(payload).toEqual(
-      expect.not.objectContaining({ custom_nutrients: expect.anything() })
-    );
+    // Undefined, never null: the server reads null as "clear them all".
+    expect(payload.custom_nutrients).toBeUndefined();
   });
 
   it('omits custom_nutrients on a serving-only edit when they are undefined', async () => {

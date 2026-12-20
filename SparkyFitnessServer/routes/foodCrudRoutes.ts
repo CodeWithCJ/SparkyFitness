@@ -895,9 +895,10 @@ router.post(
 
     if (textOnlyMode) {
       if (typeof description !== 'string' || description.trim().length === 0) {
-        return res
-          .status(400)
-          .json({ error: 'image is required.', code: 'INVALID_REQUEST' });
+        return res.status(400).json({
+          error: 'Send an image, or a description of the meal.',
+          code: 'INVALID_REQUEST',
+        });
       }
       if (description.length > FOOD_ESTIMATE_TEXT_MAX_LENGTH) {
         return res.status(400).json({
