@@ -457,14 +457,11 @@ test('app changes need proof unless No user-visible change has a reason', async 
   assert.match(both.summary, /Tick only one/);
 });
 
-test('policy checkout uses the PR base, never the PR head', () => {
+test('policy checkout uses the workflow commit on the base branch, never the PR head', () => {
   const checkout = workflow.jobs.validate.steps.find(
     (step) => step.uses === 'actions/checkout@v4',
   );
-  assert.equal(
-    checkout.with.ref,
-    '${{ github.event.pull_request.base.sha || github.sha }}',
-  );
+  assert.equal(checkout.with.ref, '${{ github.sha }}');
   assert.equal(checkout.with['persist-credentials'], false);
 });
 

@@ -27,11 +27,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Policy rules must come from the PR base, never the PR head.
+      # Policy rules must come from the base branch, never the PR head. github.sha is
+      # the default-branch commit this workflow file was read from, so the script and
+      # pr-policy.cjs always match. pull_request.base.sha would be the PR's stale base
+      # and break older PRs whenever the workflow starts using a new policy export.
       - name: Check out policy rules
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Validate and Label PR
