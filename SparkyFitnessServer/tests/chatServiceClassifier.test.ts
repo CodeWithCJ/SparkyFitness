@@ -5,6 +5,9 @@ import {
   getSystemPrompt,
   hasImageParts,
   heldBackChatTools,
+  looksLikeMealList,
+  mealListCategories,
+  toolOutputSize,
 } from '../services/chatService.js';
 
 describe('classifyByKeywords', () => {
@@ -389,5 +392,60 @@ describe('heldBackChatTools', () => {
         user('and tomorrow?'),
       ])
     ).toEqual(['sparky_food_assistant_state', 'sparky_get_blood_alcohol']);
+  });
+});
+
+describe('mealListCategories (#1703)', () => {
+  const issueExample =
+    'half a grilled chicken breast, a handful of mixed greens, a slice of cheddar cheese, one small Roma tomato, one jalape\u00f1o';
+
+  it('reads a list of three or more foods as a described meal', () => {
+    expect(looksLikeMealList(issueExample)).toBe(true);
+    expect(looksLikeMealList('rice, dal and curd')).toBe(true);
+    expect(looksLikeMealList('2 eggs and a banana')).toBe(false);
+    expect(looksLikeMealList('log a banana')).toBe(false);
+  });
+
+  it('loads the vision tools (meal card) for a food list', () => {
+    const matched = new Set(classifyByKeywords(issueExample));
+    expect(matched.has('food')).toBe(true);
+    expect(matched.has('vision')).toBe(false);
+    expect(mealListCategories(issueExample, matched)).toEqual([
+      'food',
+      'vision',
+    ]);
+  });
+
+  it('loads food and vision for a list no keyword recognised', () => {
+    expect(mealListCategories('rice, dal and curd', new Set())).toEqual([
+      'food',
+      'vision',
+    ]);
+  });
+
+  it('leaves an exercise list and short food messages alone', () => {
+    const exercise = 'squats, lunges and planks';
+    expect(
+      mealListCategories(exercise, new Set(classifyByKeywords(exercise)))
+    ).toEqual([]);
+    const short = '2 eggs and a banana for breakfast';
+    expect(
+      mealListCategories(short, new Set(classifyByKeywords(short)))
+    ).toEqual([]);
+  });
+});
+
+describe('toolOutputSize', () => {
+  it('measures text results by length', () => {
+    expect(toolOutputSize('Logged 2 eggs')).toBe(13);
+  });
+  it('measures object results as JSON, not "[object Object]"', () => {
+    const output = { text: 'Meal estimate', estimate: { items: [1, 2] } };
+    expect(toolOutputSize(output)).toBe(JSON.stringify(output).length);
+    expect(toolOutputSize(output)).not.toBe(15);
+  });
+  it('treats a missing result as empty', () => {
+    expect(toolOutputSize(undefined)).toBe(0);
+    expect(toolOutputSize(null)).toBe(0);
   });
 });

@@ -26,8 +26,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
-import { todayInZone } from '@workspace/shared';
+import { routineSummary, todayInZone } from '@workspace/shared';
 import { weekdayLabel } from '@/utils/runPrograms';
+import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import {
   useAddCategoryMutation,
   useCustomCategories,
@@ -397,9 +398,9 @@ const COMMON_UNITS = [
 ];
 
 const CustomCategoryManager = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
-  const { timezone } = usePreferences();
+  const { timezone, timeFormat } = usePreferences();
   const { isShown } = useWebFeatures();
   const routinesShown = isShown('routines');
   const today = todayInZone(timezone);
@@ -439,6 +440,34 @@ const CustomCategoryManager = () => {
         .map((category) => category.routine_group as string)
     )
   ).sort((a, b) => a.localeCompare(b));
+
+  const categoryRoutineSummary = (
+    category: CustomCategoriesResponse
+  ): string | null => {
+    if (!routinesShown) return null;
+    return routineSummary(category, {
+      routine: t('customCategoryManager.routine.badge', 'Routine'),
+      everyDay: t('customCategoryManager.routine.everyDay', 'Every day'),
+      specificDays: t(
+        'customCategoryManager.routine.specificDays',
+        'Specific days'
+      ),
+      everyNDays: (days) =>
+        t(
+          'customCategoryManager.routine.everyNDaysCount',
+          'Every {{days}} days',
+          { days }
+        ),
+      reminders: (times) =>
+        t(
+          'customCategoryManager.routine.remindersValue',
+          'Reminder times: {{times}}',
+          { times: times.join(', ') }
+        ),
+      weekday: (day) => weekdayLabel(day, i18n.language || 'en'),
+      formatTime: (time) => formatTimeOfDayString(time, timeFormat),
+    });
+  };
 
   const handleAddCategory = async () => {
     if (
@@ -798,6 +827,11 @@ const CustomCategoryManager = () => {
                   {category.measurement_type} • {category.frequency} •{' '}
                   <span>{category.data_type}</span>
                 </div>
+                {categoryRoutineSummary(category) ? (
+                  <div className="text-sm text-gray-600">
+                    {categoryRoutineSummary(category)}
+                  </div>
+                ) : null}
               </div>
               <div className="flex gap-2">
                 <Button

@@ -7,6 +7,12 @@ import express from 'express';
 // @ts-expect-error multer does not ship TypeScript declarations in this package.
 import multer from 'multer';
 import { pipeUIMessageStreamToResponse } from 'ai';
+
+// A chat turn can go quiet for minutes while a slow tool or model runs (a meal
+// estimate makes its own AI call). Reverse proxies drop a stream that sends
+// nothing for 60 s or so, and the app then shows "stream was reset". An SSE
+// comment every 15 s keeps the connection busy; clients skip comment lines.
+export const CHAT_STREAM_KEEP_ALIVE_MS = 15_000;
 import { authenticate } from '../middleware/authMiddleware.js';
 import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
@@ -541,7 +547,11 @@ async function sendChatTurn(
   ) {
     // A completed checkpoint ('gone') can still have a local replay.
     res.set('X-Accel-Buffering', 'no');
-    return pipeUIMessageStreamToResponse({ response: res, stream: replay });
+    return pipeUIMessageStreamToResponse({
+      response: res,
+      stream: replay,
+      keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS,
+    });
   }
   // A slow claim may still be pending when local setup has timed out.
   const status =
@@ -679,7 +689,11 @@ router.post('/stream', authenticate, async (req, res, next) => {
       return sendChatTurn(res, key, req.authenticatedUserId, replay);
     }
     const { stream } = await generate();
-    pipeUIMessageStreamToResponse({ response: res, stream });
+    pipeUIMessageStreamToResponse({
+      response: res,
+      stream,
+      keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS,
+    });
   } catch (error) {
     if (error instanceof CoachChatError) {
       return res.status(400).json({ error: error.message });

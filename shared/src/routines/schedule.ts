@@ -80,6 +80,60 @@ export function routineStreak(
   return streak;
 }
 
+/**
+ * Labels and formatters the category lists use to word `routineSummary`.
+ * Each app passes its own localized text and time format.
+ */
+export interface RoutineSummaryFormatters {
+  routine: string;
+  everyDay: string;
+  specificDays: string;
+  everyNDays: (days: number) => string;
+  reminders: (times: string[]) => string;
+  weekday: (day: number) => string;
+  formatTime: (time: string) => string;
+  /** Joins the parts; defaults to " • ". */
+  separator?: string;
+}
+
+/**
+ * One-line summary of a routine for a category list: Routine, group,
+ * schedule and reminder times, joined with " • ". Returns null for a category
+ * that is not a routine.
+ */
+export function routineSummary(
+  category: RoutineCategoryLike & { routine_group?: string | null },
+  labels: RoutineSummaryFormatters
+): string | null {
+  if (!category.is_routine) return null;
+  const parts = [labels.routine];
+  const group = category.routine_group?.trim();
+  if (group) parts.push(group);
+  if (category.schedule_type === 'specific_days') {
+    const days = [...(category.schedule_days_of_week ?? [])]
+      .sort((a, b) => a - b)
+      .map((day) => labels.weekday(day))
+      .filter(Boolean);
+    parts.push(days.length > 0 ? days.join(', ') : labels.specificDays);
+  } else if (
+    category.schedule_type === 'every_n_days' &&
+    category.schedule_interval_days != null &&
+    category.schedule_interval_days > 0
+  ) {
+    const interval = category.schedule_interval_days;
+    parts.push(interval === 1 ? labels.everyDay : labels.everyNDays(interval));
+  } else {
+    parts.push(labels.everyDay);
+  }
+  const times = [...(category.reminder_times ?? [])]
+    .filter((time) => Boolean(time))
+    .sort()
+    .map((time) => labels.formatTime(time))
+    .filter(Boolean);
+  if (times.length > 0) parts.push(labels.reminders(times));
+  return parts.join(labels.separator ?? ' • ');
+}
+
 export interface RoutineReminder {
   categoryId: string;
   date: string;

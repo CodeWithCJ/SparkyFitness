@@ -2457,6 +2457,44 @@ export function hasImageParts(msg: ChatMessage): boolean {
   );
 }
 
+// Characters a tool result sends back, for the size log. An object result
+// (the meal estimate tools return one) is measured as JSON, not as
+// "[object Object]". Exported for unit testing.
+export function toolOutputSize(output: unknown): number {
+  if (output === null || output === undefined) return 0;
+  if (typeof output === 'string') return output.length;
+  try {
+    return JSON.stringify(output)?.length ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+// A meal described as a list of foods ("half a chicken breast, a handful of
+// greens, a slice of cheddar"), exported for unit testing. Three or more
+// comma, semicolon, plus, "and" or line separated items read as a described
+// meal, which should get the same review card as a photo (#1703).
+export function looksLikeMealList(text: string): boolean {
+  const items = text
+    .split(/,|;|\+|\n|\band\b|\bwith\b/i)
+    .map((item) => item.trim())
+    .filter((item) => /[a-z\u00C0-\uFFFF]/i.test(item));
+  return items.length >= 3;
+}
+
+// The categories a described meal adds to the keyword matches: food plus
+// vision (where sparky_estimate_meal_description lives), so it takes the
+// photo flow's review card. A list that matched only another domain (e.g.
+// "squats, lunges, planks") adds nothing. Exported for unit testing.
+export function mealListCategories(
+  text: string,
+  matched: ReadonlySet<ChatToolCategorySlug>
+): ChatToolCategorySlug[] {
+  if (!looksLikeMealList(text)) return [];
+  if (!matched.has('food') && matched.size > 0) return [];
+  return ['food', 'vision'];
+}
+
 // Pure keyword classification step, exported for unit testing. Intentionally
 // moderate (see KEYWORD_RULES comment): it favors precision over exhaustive
 // recall, and readily returns multiple categories for one message (e.g.
@@ -2498,6 +2536,10 @@ async function classifyUserIntent(
   if (hasRecentImage || hasImageParts(lastUserMessage)) {
     matchedCategories.add('vision');
     matchedCategories.add('food');
+  }
+  // A meal written as a list of foods takes the photo flow's review card.
+  for (const category of mealListCategories(text, matchedCategories)) {
+    matchedCategories.add(category);
   }
 
   // If we matched multiple clear keywords (e.g. food + exercise), return them immediately.
@@ -2798,7 +2840,7 @@ async function processChatMessage(
                 }
               });
               const sizes = toolResults
-                .map((r) => `${r.toolName}=${String(r.output ?? '').length}c`)
+                .map((r) => `${r.toolName}=${toolOutputSize(r.output)}c`)
                 .join(' ');
               log('info', `[chat] tool result sizes: ${sizes}`);
             }
@@ -3752,7 +3794,7 @@ async function processChatMessageStream(
       onStepFinish({ toolResults }) {
         if (toolResults && toolResults.length > 0) {
           const sizes = toolResults
-            .map((r) => `${r.toolName}=${String(r.output ?? '').length}c`)
+            .map((r) => `${r.toolName}=${toolOutputSize(r.output)}c`)
             .join(' ');
           log('info', `[chat] tool result sizes: ${sizes}`);
         }

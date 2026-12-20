@@ -5975,6 +5975,15 @@
       "body": "This permanently deletes your Sparky chat history. This cannot be undone.",
       "cancel": "Cancel",
       "clear": "Clear"
+    },
+    "mealEstimate": {
+      "title": "Meal estimate",
+      "untitled": "Meal",
+      "totals": "{{energy}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g",
+      "itemAmount": "{{grams}} g · {{energy}}",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more",
+      "review": "Review & log"
     }
   },
   "foodImagePicker": {
@@ -8973,7 +8982,12 @@
     "deleteTitle": "Delete category",
     "deleteMessage": "Delete {{name}}? Measurements logged under it will no longer be available.",
     "deleteSuccess": "Category deleted",
-    "deleteFailed": "Failed to delete category"
+    "deleteFailed": "Failed to delete category",
+    "routineLabel": "Routine",
+    "routineEveryDay": "Every day",
+    "routineSpecificDays": "Specific days",
+    "routineEveryNDays": "Every {{days}} days",
+    "routineReminders": "Reminder times: {{times}}"
   },
   "customCategoryEdit": {
     "createTitle": "Add category",

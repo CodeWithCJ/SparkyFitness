@@ -106,6 +106,57 @@ describe('CustomCategoryManager routine section', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows the routine schedule and reminders in the category list', () => {
+    mockCategories.push(
+      category({
+        id: 'b1',
+        display_name: 'Brush teeth',
+        is_routine: true,
+        routine_group: 'Care',
+        schedule_type: 'specific_days',
+        schedule_days_of_week: [1, 3, 5],
+        reminder_times: ['08:00', '21:00'],
+      }),
+      category({
+        id: 'b2',
+        display_name: 'Face mask',
+        is_routine: true,
+        schedule_type: 'every_n_days',
+        schedule_interval_days: 3,
+      }),
+      category({
+        id: 'n1',
+        display_name: 'Weight',
+        data_type: 'numeric',
+      })
+    );
+    render(<CustomCategoryManager />);
+
+    expect(
+      screen.getByText(
+        'Routine • Care • Mon, Wed, Fri • Reminder times: 08:00, 21:00'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByText('Routine • Every 3 days')).toBeInTheDocument();
+    expect(screen.getAllByText(/Routine •/)).toHaveLength(2);
+  });
+
+  it('hides the routine summary while the routines feature is off', () => {
+    routinesShown = false;
+    mockCategories.push(
+      category({
+        id: 'b1',
+        display_name: 'Brush teeth',
+        is_routine: true,
+        routine_group: 'Care',
+        schedule_type: 'daily',
+        reminder_times: ['08:00'],
+      })
+    );
+    render(<CustomCategoryManager />);
+    expect(screen.queryByText(/Routine •/)).not.toBeInTheDocument();
+  });
+
   it('hides the routine section when the routines feature is off', () => {
     routinesShown = false;
     mockCategories.push(

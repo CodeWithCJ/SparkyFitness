@@ -7291,6 +7291,9 @@
     "usingStandardUnitsLikeKcal": "💡 Using standard units (like kcal, mmHg, BPM) automatically optimizes chart precision.",
     "booleanDataType": "Yes / No",
     "routine": {
+      "badge": "Routine",
+      "everyNDaysCount": "Every {{days}} days",
+      "remindersValue": "Reminder times: {{times}}",
       "showAsRoutine": "Show as a routine",
       "group": "Group (optional)",
       "groupPlaceholder": "e.g. Care",

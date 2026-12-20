@@ -7,7 +7,12 @@ import {
   getPoolStats,
 } from '../../db/poolManager.js';
 import { resolveIsAdmin } from '../../utils/adminCheck.js';
-import { ERRORS, formatZodError } from './errors.js';
+import {
+  ERRORS,
+  describeDbError,
+  formatZodError,
+  toolError,
+} from './errors.js';
 import { formatSuccess } from './formatting.js';
 
 const inspectSchemaInput = z.object({
@@ -74,6 +79,57 @@ async function assertDevAccess(userId: string): Promise<string | null> {
 // statement_timeout caps runaway queries. The query text itself is never
 // blocklisted.
 const READ_ONLY_STATEMENT_TIMEOUT = '10s';
+
+// Refusals the dev SQL tools are expected to meet: the app role lacks the
+// privilege (server file functions, another user's rows), the read-only
+// transaction refused a write, or the statement timeout stopped the query.
+// They are logged as one line and worded so the model can tell the user why.
+const DEV_SQL_REFUSALS: Record<
+  string,
+  { code: string; message: string; suggestion: string }
+> = {
+  '42501': {
+    code: 'FORBIDDEN',
+    message:
+      "The database refused this: the dev SQL tools run with your own database permissions, so server files and functions and other users' rows are not available.",
+    suggestion:
+      'Do NOT retry. Tell the user this query needs permissions these tools do not have.',
+  },
+  '25006': {
+    code: 'DB_ERROR',
+    message: 'These tools are read-only: the database refused a write.',
+    suggestion: 'Do NOT retry the write. Use a SELECT instead.',
+  },
+  '57014': {
+    code: 'DB_ERROR',
+    message: `The query ran longer than ${READ_ONLY_STATEMENT_TIMEOUT} and was stopped.`,
+    suggestion:
+      'Narrow the query (a WHERE clause or a smaller LIMIT) before trying again.',
+  },
+};
+
+/** The tool answer for a failed dev SQL query; exported for unit testing. */
+export function devSqlError(tool: string, error: unknown): string {
+  const sqlState =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  const refusal = DEV_SQL_REFUSALS[sqlState];
+  if (refusal) {
+    const reason = error instanceof Error ? error.message : sqlState;
+    log('warn', `[Dev Tool] ${tool} refused (SQLSTATE ${sqlState}): ${reason}`);
+    return toolError(refusal.code, refusal.message, refusal.suggestion);
+  }
+  log('error', `[Dev Tool] ${tool} error:`, error);
+  const detail = describeDbError(error);
+  return toolError(
+    'DB_ERROR',
+    detail
+      ? `The database rejected this query (${detail}).`
+      : 'A database error occurred.',
+    'Fix the query before trying again.'
+  );
+}
 
 async function runReadOnlyQuery(
   userId: string,
@@ -172,8 +228,7 @@ export function buildDevTools(userId: string) {
             `Schema: ${table}`
           );
         } catch (error) {
-          log('error', '[Dev Tool] inspectSchema error:', error);
-          return ERRORS.DB_ERROR(error);
+          return devSqlError('inspectSchema', error);
         }
       },
     }),
@@ -265,8 +320,7 @@ export function buildDevTools(userId: string) {
             `Query Table: ${table}`
           );
         } catch (error) {
-          log('error', '[Dev Tool] queryTable error:', error);
-          return ERRORS.DB_ERROR(error);
+          return devSqlError('queryTable', error);
         }
       },
     }),
@@ -303,8 +357,7 @@ export function buildDevTools(userId: string) {
             'Execute Read-Only SQL'
           );
         } catch (error) {
-          log('error', '[Dev Tool] executeReadOnlySql error:', error);
-          return ERRORS.DB_ERROR(error);
+          return devSqlError('executeReadOnlySql', error);
         }
       },
     }),

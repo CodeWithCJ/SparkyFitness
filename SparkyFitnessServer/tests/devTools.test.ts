@@ -1,5 +1,6 @@
 import { vi, beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { buildDevTools } from '../ai/tools/devTools.js';
+import { buildDevTools, devSqlError } from '../ai/tools/devTools.js';
+import { log } from '../config/logging.js';
 import { getClient, getSystemClient, getPoolStats } from '../db/poolManager.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import { isDevToolsEnabled } from '../models/globalSettingsRepository.js';
@@ -188,5 +189,61 @@ describe('dev tools least privilege', () => {
 
     expect(out).toContain('read-only SELECT or WITH');
     expect(getClient).not.toHaveBeenCalled();
+  });
+});
+
+describe('devSqlError', () => {
+  const pgError = (code: string, message: string) =>
+    Object.assign(new Error(message), { code });
+
+  beforeEach(() => vi.mocked(log).mockClear());
+
+  it('explains a refused server function and logs one warning line', () => {
+    const answer = devSqlError(
+      'executeReadOnlySql',
+      pgError('42501', 'permission denied for function pg_read_file')
+    );
+    expect(answer).toContain('[FORBIDDEN]');
+    expect(answer).toContain('own database permissions');
+    expect(answer).not.toContain('access to this account');
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      '[Dev Tool] executeReadOnlySql refused (SQLSTATE 42501): permission denied for function pg_read_file'
+    );
+    expect(log).not.toHaveBeenCalledWith(
+      'error',
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
+  it('says a write was refused because the tools are read-only', () => {
+    const answer = devSqlError(
+      'executeReadOnlySql',
+      pgError('25006', 'cannot execute UPDATE in a read-only transaction')
+    );
+    expect(answer).toContain('read-only');
+    expect(answer).toContain('Use a SELECT');
+    expect(log).toHaveBeenCalledWith('warn', expect.stringContaining('25006'));
+  });
+
+  it('says a query hit the time limit', () => {
+    const answer = devSqlError(
+      'queryTable',
+      pgError('57014', 'canceling statement due to statement timeout')
+    );
+    expect(answer).toContain('longer than 10s');
+  });
+
+  it('reports any other database error as a rejected query, not a write', () => {
+    const error = pgError('42601', 'syntax error at or near "FORM"');
+    const answer = devSqlError('executeReadOnlySql', error);
+    expect(answer).toContain('rejected this query (SQLSTATE 42601)');
+    expect(answer).not.toContain('write');
+    expect(log).toHaveBeenCalledWith(
+      'error',
+      '[Dev Tool] executeReadOnlySql error:',
+      error
+    );
   });
 });
