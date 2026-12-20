@@ -20,7 +20,7 @@ import { addLog } from '../LogService';
 import { aggregateByDay } from './dataAggregation';
 import { serverSupportsPerRecordWater } from '../api/measurementsApi';
 import {
-  runTasksInBatches,
+  runTasksWithConcurrency,
   TimeoutError,
   withTimeout,
 } from '../../utils/concurrency';
@@ -320,8 +320,9 @@ const collectMetric = async (
 };
 
 /**
- * Reads, transforms, and day-aggregates the given metrics (concurrency 3, 60s
- * per-metric timeout; a timeout stops later batches, marking them 'skipped').
+ * Reads, transforms, and day-aggregates the given metrics (pool of 3, 60s
+ * per-metric timeout; a timeout stops starting further metrics, marking them
+ * 'skipped').
  * Pure collection: no cursor, upload, or writeback concerns — shells own those,
  * along with all user-facing log phrasing for the outcomes.
  *
@@ -379,7 +380,7 @@ export const collectHealthData = async (
     await provider.prepareInteractiveRead(metrics, windows, telemetry);
   }
 
-  const results = await runTasksInBatches(
+  const results = await runTasksWithConcurrency(
     runMetrics,
     METRIC_FETCH_CONCURRENCY,
     (metric) =>
