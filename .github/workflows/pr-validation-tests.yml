@@ -22,6 +22,7 @@ on:
       - ".github/workflows/pr-validation.yml"
       - ".github/workflows/pr-commands.yml"
       - ".github/workflows/pr-followup.yml"
+      - ".github/workflows/pr-review-activity.yml"
       - ".github/workflows/pr-validation-tests.yml"
   push:
     branches: [main]
@@ -43,6 +44,7 @@ on:
       - ".github/workflows/pr-validation.yml"
       - ".github/workflows/pr-commands.yml"
       - ".github/workflows/pr-followup.yml"
+      - ".github/workflows/pr-review-activity.yml"
       - ".github/workflows/pr-validation-tests.yml"
 
 permissions:

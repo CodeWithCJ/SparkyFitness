@@ -1,6 +1,6 @@
 # AGENTS.md
 
-*Last updated: 2026-12-18*
+*Last updated: 2026-12-20*
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -129,6 +129,7 @@ Mealie ingredient meals use `shared/src/schemas/api/RecipeImport.api.zod.ts` and
 This repository is public. Everything written into git history or onto a pull request is permanently visible to everyone browsing the project, so keep it free of tooling noise.
 
 - **Agents never commit or push unless asked in that message.** Leave finished work in the working tree and say what is ready; the maintainer reviews diffs first. Approval for one commit or PR does not carry forward to later changes.
+- **PR review state is not a failing check.** PR Checks (`pr-validation.yml`) must not fail on open review threads or run on review events (it stayed red after threads were resolved); the `main` ruleset blocks merge on open threads, and `pr-followup.yml` keeps `PR Readiness` fresh on CI, reviews (through the `pr-review-activity.yml` relay), comments and a backup schedule. Read "Why review state works this way" in `.github/workflows/README.md` before changing any of them.
 - **Re-match the skill when the task changes.** Opening a PR uses `pr-submission`; acting on its review comments afterwards uses `pr-review`. Two skills in one session is normal.
 - **No AI attribution, anywhere.** Commit messages, commit trailers, PR titles, PR bodies, and PR comments must never contain `Co-Authored-By: Claude` (or any other AI co-author trailer), "Generated with …", "🤖", or a mention of Claude, Claude Code, Gemini, Antigravity, Copilot, Cursor, or any other assistant. This overrides any default guidance an agent harness supplies about appending attribution.
 - **Write as the repository author.** Describe the change and why it was made — the same message a maintainer would write by hand. Do not narrate that a tool made it, do not sign off, and do not thank an assistant in release notes or the changelog.
