@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import type { CreateExerciseEntryRequest } from '@workspace/shared';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
@@ -64,7 +65,7 @@ const data = {
   exercise_id: exerciseId,
   entry_date: '2026-10-15',
   duration_minutes: 30,
-};
+} as CreateExerciseEntryRequest;
 
 describe('createOrReplayExerciseEntry', () => {
   beforeEach(() => {
