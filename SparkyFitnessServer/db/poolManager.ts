@@ -70,9 +70,10 @@ const RESTORED_WHILE_RUNNING =
  * write request or job holds across it stays open. Its next query is refused
  * while a restore runs and once the restored database is in, as a new
  * connection would be. Callback and streaming queries (cursors, COPY) pass
- * unchecked, and so do ROLLBACK and COMMIT, so stopped work can still end its
- * transaction: one that touched a table blocks the load until it ends, so a
- * transaction spanning a restore has written nothing.
+ * unchecked, and so does ROLLBACK, so stopped work can still end its
+ * transaction. COMMIT is refused like any statement: a transaction that wrote
+ * before the restore began and commits after its safety backup would be
+ * missing from that backup and then replaced by the load.
  */
 function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
   pool.on('connect', (client) => {
@@ -93,7 +94,7 @@ function isCheckableQuery(args: unknown[]): boolean {
   const config = first as { submit?: unknown; text?: unknown } | undefined;
   if (typeof config?.submit === 'function') return false;
   const text = typeof first === 'string' ? first : config?.text;
-  return typeof text === 'string' && !/^\s*(ROLLBACK|COMMIT|END)\b/i.test(text);
+  return typeof text === 'string' && !/^\s*(ROLLBACK|ABORT)\b/i.test(text);
 }
 
 function createOwnerPoolInstance() {

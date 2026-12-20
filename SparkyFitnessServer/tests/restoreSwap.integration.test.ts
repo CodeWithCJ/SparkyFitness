@@ -1172,6 +1172,36 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       }
     }, 120_000);
 
+    it('refuses the commit of a write begun before the restore', async () => {
+      await resetLive();
+      await ownerQuery(`GRANT INSERT ON t TO ${APP}`);
+      restoreLock.resetRestoreCheckForTests();
+      const client = await restoreLock.runAsWriteRequest(() =>
+        poolManager.getRawAppPool().connect()
+      );
+      let restoring: Promise<unknown> | undefined;
+      try {
+        await restoreLock.runAsWriteRequest(async () => {
+          await client.query('BEGIN');
+          await client.query("INSERT INTO t VALUES ('late')");
+          restoring = backupService.performRestore(
+            restoredArchive('in-place-late-commit.tar.gz')
+          );
+          while (!(await restoreLock.restoreInProgress())) {
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          // Committed now, it would miss the safety backup and then be
+          // replaced by the load.
+          await expect(client.query('COMMIT')).rejects.toThrow(/restore/i);
+          await client.query('ROLLBACK');
+        });
+      } finally {
+        client.release();
+      }
+      expect(await restoring).toEqual({ success: true });
+      expect(await liveRows()).toEqual(['restored']);
+    }, 120_000);
+
     it('stops a write request that was admitted before the restore', async () => {
       await resetLive();
       restoreLock.resetRestoreCheckForTests();
