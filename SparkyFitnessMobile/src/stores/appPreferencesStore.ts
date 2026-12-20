@@ -235,7 +235,7 @@ export const PREFERENCE_DEFAULTS = {
   reportDefaultRange: DEFAULT_REPORT_RANGE as TrendRange,
   hiddenReportSections: [] as ReportSectionKey[],
   compareRecentQuestions: [] as CompareQuestion[],
-  weightPlateauDismissedEnd: null as string | null,
+  weightPlateauDismissedEnd: {} as Record<string, string>,
   chatConversationId: null as string | null,
   chatConversationServiceId: null as string | null,
   reportNutrientOrder: [] as string[],
@@ -409,8 +409,9 @@ export type AppPreferencesData = {
   compareRecentQuestions: CompareQuestion[];
   addCompareRecentQuestion: (q: CompareQuestion) => void;
   /** `endDate` of the weight plateau card last dismissed; the card stays hidden for that plateau. */
-  weightPlateauDismissedEnd: string | null;
-  setWeightPlateauDismissedEnd: (day: string | null) => void;
+  /** End date of the last dismissed weight plateau, by account id. */
+  weightPlateauDismissedEnd: Record<string, string>;
+  setWeightPlateauDismissedEnd: (userId: string, day: string) => void;
   /** The Sparky chat conversation ID, kept across reopening the chat; null until first use. */
   chatConversationId: string | null;
   /** The AI provider the conversation ID was started with; a new provider starts a new conversation. */
@@ -909,8 +910,17 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           hiddenReports: withMembership(state.hiddenReports, key, isHidden),
         })),
       setReportDefaultRange: (value) => set({ reportDefaultRange: value }),
-      setWeightPlateauDismissedEnd: (day) =>
-        set({ weightPlateauDismissedEnd: day }),
+      setWeightPlateauDismissedEnd: (userId, day) =>
+        set((state) => ({
+          weightPlateauDismissedEnd: {
+            // An older build stored a single date, not a map.
+            ...(typeof state.weightPlateauDismissedEnd === 'object' &&
+            state.weightPlateauDismissedEnd
+              ? state.weightPlateauDismissedEnd
+              : {}),
+            [userId]: day,
+          },
+        })),
       addCompareRecentQuestion: (q) =>
         set((state) => ({
           compareRecentQuestions: withRecentQuestion(

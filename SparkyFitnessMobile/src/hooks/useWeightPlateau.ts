@@ -13,6 +13,7 @@ import { addDays } from '../utils/dateUtils';
 import { measurementsRangeQueryKey } from './queryKeys';
 import { useToday } from './useDeviceClock';
 import { usePreferences } from './usePreferences';
+import { useProfile } from './useProfile';
 import { useWeightTrendOptions } from './useWeightTrendOptions';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
@@ -43,8 +44,12 @@ export function useWeightPlateau({ enabled = true }: { enabled?: boolean }): {
   });
   useRefetchOnFocus(query.refetch, active);
 
-  const dismissedEnd = useAppPreferencesStore(
-    (s) => s.weightPlateauDismissedEnd
+  const { profile } = useProfile();
+  const userId = profile?.id;
+  const dismissedEnd = useAppPreferencesStore((s) =>
+    userId && typeof s.weightPlateauDismissedEnd === 'object'
+      ? (s.weightPlateauDismissedEnd?.[userId] ?? null)
+      : null
   );
   const setDismissedEnd = useAppPreferencesStore(
     (s) => s.setWeightPlateauDismissedEnd
@@ -75,7 +80,7 @@ export function useWeightPlateau({ enabled = true }: { enabled?: boolean }): {
         ? plateau
         : null,
     dismiss: () => {
-      if (plateau) setDismissedEnd(plateau.endDate);
+      if (plateau && userId) setDismissedEnd(userId, plateau.endDate);
     },
   };
 }

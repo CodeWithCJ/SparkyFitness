@@ -15,6 +15,10 @@ jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: mockPreferences() }),
 }));
 
+jest.mock('../../src/hooks/useProfile', () => ({
+  useProfile: () => ({ profile: { id: 'user-1' } }),
+}));
+
 const mockFetchMeasurementsRange = jest.fn();
 jest.mock('../../src/services/api/measurementsApi', () => ({
   fetchMeasurementsRange: (...args: unknown[]) =>
@@ -46,7 +50,7 @@ function renderCard() {
 describe('WeightPlateauCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    useAppPreferencesStore.setState({ weightPlateauDismissedEnd: null });
+    useAppPreferencesStore.setState({ weightPlateauDismissedEnd: {} });
     mockPreferences.mockReturnValue({ goal_mode: 'cut' });
     mockFetchMeasurementsRange.mockResolvedValue(flatRows);
   });
@@ -76,8 +80,8 @@ describe('WeightPlateauCard', () => {
     await waitFor(() =>
       expect(queryByTestId('weight-plateau-card')).toBeNull()
     );
-    expect(useAppPreferencesStore.getState().weightPlateauDismissedEnd).toBe(
-      today
-    );
+    expect(
+      useAppPreferencesStore.getState().weightPlateauDismissedEnd
+    ).toEqual({ 'user-1': today });
   });
 });
