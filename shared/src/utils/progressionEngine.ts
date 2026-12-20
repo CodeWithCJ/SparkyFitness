@@ -1,8 +1,12 @@
 import {
   CompletedSetHistory,
   DEFAULT_AMRAP_BONUS_MULTIPLIER,
-  DEFAULT_DELOAD_PERCENT,
+  defaultDeloadPercentFor,
+  doubleProgressionBottom,
+  doubleProgressionTop,
+  DEFAULT_DOUBLE_PROGRESSION_REP_STEP,
   ExerciseProgressionConfig,
+  ExerciseSessionPerformance,
   LastExercisePerformance,
   ProgressionEvaluationResult,
 } from '../types/progression.ts';
@@ -42,6 +46,8 @@ export function isAmrapSetType(setType: string | null | undefined): boolean {
 /** Failure handling and the AMRAP bonus only apply to weight progression. */
 function isWeightProgression(config: ExerciseProgressionConfig): boolean {
   const mode = config.progressionMode ?? 'rep_goal';
+  // Double progression always ends in a weight increase.
+  if (mode === 'double_progression') return true;
   return (
     (mode === 'rep_goal' || mode === 'fixed') &&
     config.incrementType === 'weight'
@@ -61,16 +67,25 @@ function countedSets(sets: readonly CompletedSetHistory[]) {
 }
 
 /**
- * Whether one session met the goal: in fixed mode every target set reached
- * the per-set reps, otherwise the session total reached the rep goal.
+ * Whether one session met the goal: in fixed mode and double progression
+ * every target set reached the per-set reps (the top of the range), otherwise
+ * the session total reached the rep goal.
  */
 function sessionMeetsGoal(
   config: ExerciseProgressionConfig,
   sets: readonly CompletedSetHistory[]
 ): boolean {
   const validSets = countedSets(sets);
-  if (config.progressionMode === 'fixed') {
-    const targetPerSet = config.repGoal ?? 8;
+  if (
+    config.progressionMode === 'fixed' ||
+    config.progressionMode === 'double_progression'
+  ) {
+    // An empty goal is 8 in fixed mode and the top of the default range
+    // in double progression, as each editor shows it.
+    const targetPerSet =
+      config.progressionMode === 'double_progression'
+        ? doubleProgressionRange(config).top
+        : (config.repGoal ?? 8);
     const successfulSets = validSets.filter(
       (s) => s.reps >= targetPerSet
     ).length;
@@ -226,14 +241,17 @@ function failureOutcome(
   config: ExerciseProgressionConfig,
   lastPerformance: LastExercisePerformance,
   base: Omit<ProgressionEvaluationResult, 'status' | 'message'>,
-  holdMessage: string
+  holdMessage: string,
+  /** Missed sessions in a row when the mode counts them its own way. */
+  missedInARow?: number
 ): ProgressionEvaluationResult | null {
   if (config.failuresAllowed == null || !isWeightProgression(config)) {
     return null;
   }
-  const failures = consecutiveFailures(config, lastPerformance);
+  const failures = missedInARow ?? consecutiveFailures(config, lastPerformance);
   if (failures > config.failuresAllowed) {
-    const percent = config.deloadPercent ?? DEFAULT_DELOAD_PERCENT;
+    const percent =
+      config.deloadPercent ?? defaultDeloadPercentFor(config.progressionMode);
     const loadFactor = 1 - percent / 100;
     const deloaded = deloadedWeight(
       lastPerformance.baseWeight,
@@ -333,6 +351,10 @@ function evaluateProgressionOnPlates(
       repDifference: -effectiveRepGoal,
       message: 'First session for this exercise. Establish baseline.',
     };
+  }
+
+  if (config.progressionMode === 'double_progression') {
+    return evaluateDoubleProgression(config, lastPerformance);
   }
 
   const validSets = countedSets(lastPerformance.sets);
@@ -476,6 +498,209 @@ function evaluateProgressionOnPlates(
   );
 }
 
+interface DoubleProgressionRange {
+  bottom: number;
+  top: number;
+  step: number;
+}
+
+/**
+ * The rep range of a double progression: the rep goal is the top (the reps
+ * per set that trigger the weight increase, as in fixed mode), the bottom is
+ * at least one rep under it. Fields left empty take the defaults the editors show
+ * (8 to 12, step 1), as an empty fixed-mode goal counts as 8.
+ */
+function doubleProgressionRange(
+  config: Pick<ExerciseProgressionConfig, 'repGoal' | 'repRangeMin' | 'repStep'>
+): DoubleProgressionRange {
+  return {
+    top: doubleProgressionTop(config.repGoal),
+    bottom: doubleProgressionBottom(config.repGoal, config.repRangeMin),
+    step: config.repStep ?? DEFAULT_DOUBLE_PROGRESSION_REP_STEP,
+  };
+}
+
+/**
+ * Double progression: every working set at the bottom of the range, where the
+ * sets start after any weight increase or deload.
+ */
+export function doubleProgressionRestartReps(
+  config: Pick<ExerciseProgressionConfig, 'repGoal' | 'repRangeMin'>,
+  workingSetCount: number
+): number[] {
+  const { bottom } = doubleProgressionRange(config);
+  return Array.from({ length: workingSetCount }, () => bottom);
+}
+
+function totalReps(sets: readonly CompletedSetHistory[]): number {
+  return sets.reduce((sum, s) => sum + s.reps, 0);
+}
+
+/**
+ * Whether a double progression session counts as missed: a working set fell
+ * below the bottom of the range, or the reps did not go up from the session
+ * before it at the same weight. Without such a session (the first one at a
+ * new weight) only the bottom of the range counts.
+ */
+function doubleProgressionMissed(
+  range: DoubleProgressionRange,
+  session: ExerciseSessionPerformance,
+  sessionBefore: ExerciseSessionPerformance | undefined
+): boolean {
+  const sets = countedSets(session.sets);
+  if (sets.some((s) => s.reps < range.bottom)) return true;
+  if (
+    sessionBefore == null ||
+    !sameLoad(sessionBefore.baseWeight, session.baseWeight)
+  ) {
+    return false;
+  }
+  return totalReps(sets) <= totalReps(countedSets(sessionBefore.sets));
+}
+
+/**
+ * Missed double progression sessions in a row at the last session's weight,
+ * the last one included. A session with more reps, one that reached the top,
+ * or one at another weight ends the run.
+ */
+function doubleProgressionMissedInARow(
+  config: ExerciseProgressionConfig,
+  range: DoubleProgressionRange,
+  lastPerformance: LastExercisePerformance
+): number {
+  const sessions: ExerciseSessionPerformance[] = [
+    lastPerformance,
+    ...(lastPerformance.earlierSessions ?? []),
+  ];
+  let missed = 0;
+  for (let i = 0; i < sessions.length; i++) {
+    const session = sessions[i]!;
+    if (!sameLoad(session.baseWeight, lastPerformance.baseWeight)) break;
+    if (sessionMeetsGoal(config, session.sets)) break;
+    if (!doubleProgressionMissed(range, session, sessions[i + 1])) break;
+    missed += 1;
+  }
+  return missed;
+}
+
+/**
+ * Each working set's next rep target: last session's reps for that set plus
+ * the step, kept inside the range. A set that had no counterpart last time
+ * starts at the bottom.
+ */
+function climbingRepTargets(
+  range: DoubleProgressionRange,
+  sets: readonly CompletedSetHistory[],
+  targetSets: number
+): number[] {
+  return Array.from({ length: targetSets }, (_, i) => {
+    const last = sets[i]?.reps;
+    if (last == null) return range.bottom;
+    return Math.min(range.top, Math.max(range.bottom, last + range.step));
+  });
+}
+
+/**
+ * Double progression: the reps of each working set climb through the range
+ * by the rep step; once every working set reached the top, the weight goes up
+ * by the increment and the sets start again at the bottom. Missed sessions
+ * (see {@link doubleProgressionMissed}) hold the weight and, past the
+ * failures allowed, deload (5% unless set); the reps keep climbing after a
+ * deload, as with less weight the lifter manages at least as many.
+ */
+function evaluateDoubleProgression(
+  config: ExerciseProgressionConfig,
+  lastPerformance: LastExercisePerformance
+): ProgressionEvaluationResult {
+  const range = doubleProgressionRange(config);
+  const validSets = countedSets(lastPerformance.sets);
+  const totalRepsAchieved = totalReps(validSets);
+  const repDifference = totalRepsAchieved - config.targetSets * range.top;
+  const fromBottom = doubleProgressionRestartReps(config, config.targetSets);
+
+  if (
+    sessionMeetsGoal(config, lastPerformance.sets) &&
+    !(lastPerformance.baseWeight > 0)
+  ) {
+    // No load to add to (bodyweight or assisted): the sets stay at the top
+    // instead of starting again at the bottom for the same weight.
+    return {
+      goalAchieved: true,
+      status: 'MAINTAIN_TARGET',
+      suggestedWeight: lastPerformance.baseWeight,
+      suggestedRepGoal: range.top,
+      totalRepsAchieved,
+      repDifference,
+      repTargets: Array.from({ length: config.targetSets }, () => range.top),
+      message: `All ${config.targetSets} sets reached ${range.top} reps. Add weight to keep progressing.`,
+    };
+  }
+
+  if (sessionMeetsGoal(config, lastPerformance.sets)) {
+    const multiplier = amrapBonusMultiplier(config, lastPerformance.sets);
+    const newWeight = increasedWeight(
+      config,
+      lastPerformance.baseWeight,
+      config.incrementValue * multiplier
+    );
+    return {
+      goalAchieved: true,
+      status:
+        multiplier > 1
+          ? 'PROGRESSION_BONUS_INCREASE'
+          : 'PROGRESSION_WEIGHT_INCREASE',
+      suggestedWeight: newWeight,
+      suggestedRepGoal: range.bottom,
+      totalRepsAchieved,
+      repDifference,
+      incrementMultiplier: multiplier,
+      repTargets: fromBottom,
+      message:
+        multiplier > 1
+          ? `All ${config.targetSets} sets reached ${range.top} reps and the AMRAP set reached ${config.amrapBonusReps}! Increase weight by ${multiplier}x to ${newWeight} and start again at ${range.bottom} reps.`
+          : `All ${config.targetSets} sets reached ${range.top} reps! Increase weight to ${newWeight} and start again at ${range.bottom} reps.`,
+    };
+  }
+
+  const climbing = climbingRepTargets(range, validSets, config.targetSets);
+  const suggestedRepGoal = Math.max(...climbing);
+  const missed = doubleProgressionMissedInARow(config, range, lastPerformance);
+  if (missed === 0) {
+    return {
+      goalAchieved: true,
+      status: 'PROGRESSION_REPS_INCREASE',
+      suggestedWeight: lastPerformance.baseWeight,
+      suggestedRepGoal,
+      totalRepsAchieved,
+      repDifference,
+      repTargets: climbing,
+      message: `Reps went up (${totalRepsAchieved} reps). Aim for ${climbing.join('/')} reps at the same weight.`,
+    };
+  }
+
+  const holdBase = {
+    goalAchieved: false,
+    suggestedWeight: lastPerformance.baseWeight,
+    suggestedRepGoal,
+    totalRepsAchieved,
+    repDifference,
+    repTargets: climbing,
+  };
+  const holdMessage = `No more reps than last time (${totalRepsAchieved} reps). Hold weight and aim for ${climbing.join('/')} reps.`;
+  const outcome = failureOutcome(
+    config,
+    lastPerformance,
+    holdBase,
+    holdMessage,
+    missed
+  );
+  // A deload keeps the climbing targets: with less weight the lifter
+  // manages at least as many reps as at the heavier one.
+  return (
+    outcome ?? { ...holdBase, status: 'MAINTAIN_TARGET', message: holdMessage }
+  );
+}
+
 /**
  * Adaptive coaching (#1560) as it applies on top of a progression result:
  * a deload (#3834) already lightens the day, so coaching neither undoes nor
@@ -498,13 +723,17 @@ export function adaptiveAdjustmentForProgression(
  * Per-working-set rep targets after a rep progression, or null when the
  * evaluation didn't raise reps. Fixed mode's suggested goal is already per
  * set; rep_goal and step_load suggest a session total, split evenly across the
- * working sets with earlier sets taking the remainder.
+ * working sets with earlier sets taking the remainder. Double progression
+ * gives its own per-set targets on every outcome (`repTargets`).
  */
 export function distributeProgressionReps(
   result: ProgressionEvaluationResult | null,
   progressionMode: ExerciseProgressionConfig['progressionMode'],
   workingSetCount: number
 ): number[] | null {
+  if (result?.repTargets != null && workingSetCount > 0) {
+    return result.repTargets.slice(0, workingSetCount);
+  }
   if (
     result == null ||
     !result.goalAchieved ||

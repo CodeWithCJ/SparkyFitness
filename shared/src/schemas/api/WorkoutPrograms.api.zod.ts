@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EXERCISE_MODALITIES } from '../../constants/exercise.ts';
+import { REP_RANGE_MIN_MAX, REP_STEP_MAX } from '../../types/progression.ts';
 
 /**
  * A workout program file: a preset, or a plan with the presets it runs, as a
@@ -78,10 +79,19 @@ export const workoutProgramPresetExerciseSchema = z.object({
   exercise: key,
   supersetGroup: z.number().int().min(0).max(1000).nullable().optional(),
   progressionMode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .nullable()
     .optional(),
   repGoal: z.number().int().positive().max(1000).nullable().optional(),
+  /** Double progression: bottom of the rep range and the rep step. */
+  repRangeMin: z
+    .number()
+    .int()
+    .positive()
+    .max(REP_RANGE_MIN_MAX)
+    .nullable()
+    .optional(),
+  repStep: z.number().int().positive().max(REP_STEP_MAX).nullable().optional(),
   incrementType: z.enum(['weight', 'reps']).nullable().optional(),
   /** kg for a weight increment, reps for a reps increment. */
   incrementValue: z.number().positive().max(1000).nullable().optional(),
