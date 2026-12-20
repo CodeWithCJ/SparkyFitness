@@ -506,6 +506,12 @@ async function runWorkoutScanForUser(
     const key = row.exercise_preset_entry_id ?? row.id;
     sessions.set(key, [...(sessions.get(key) ?? []), row]);
   }
+  if (sessions.size === 0) return;
+
+  const alreadyNudged = await aiCoachRepository.findNudgedExerciseEntryIds(
+    userId,
+    [...sessions.keys()]
+  );
 
   const matrix = await exerciseStatsService
     .getPersonalRecordMatrix(userId)
@@ -523,6 +529,7 @@ async function runWorkoutScanForUser(
 
   for (const [sessionKey, entries] of sessions) {
     if (budget <= 0 || isShuttingDown()) break;
+    if (alreadyNudged.has(sessionKey)) continue;
     const first = entries[0];
     if (!first) continue;
     const workout = describeWorkout(first, tz, zones.floors);

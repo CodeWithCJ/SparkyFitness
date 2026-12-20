@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     listCoaches: vi.fn(),
     countNudgesForDay: vi.fn(),
     getNudgeKeysForDay: vi.fn(),
+    findNudgedExerciseEntryIds: vi.fn(),
     getProfile: vi.fn(),
     insertNudgeWithChatMessage: vi.fn(),
     countWinsForDay: vi.fn(),
@@ -625,6 +626,7 @@ describe('runCoachCheckins', () => {
         since: new Date('2026-11-25T17:00:00Z'),
       });
       mocks.repo.listCoaches.mockResolvedValue([recoveryRow]);
+      mocks.repo.findNudgedExerciseEntryIds.mockResolvedValue(new Set());
       mocks.getEntriesCreatedSince.mockResolvedValue([entry()]);
       mocks.describeWorkout.mockReturnValue(workout());
     });
@@ -674,6 +676,40 @@ describe('runCoachCheckins', () => {
       mocks.repo.countNudgesForDay.mockResolvedValue(3);
       await runCoachCheckins(NOW);
       expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('skips sessions that already have a stored nudge before composing an AI message', async () => {
+      mocks.repo.findNudgedExerciseEntryIds.mockResolvedValue(
+        new Set(['session-1'])
+      );
+      await runCoachCheckins(NOW);
+      expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+      expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('evaluates standalone planned rows once edited or started, while skipping untouched ones', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'plan-untouched',
+          exercise_preset_entry_id: null,
+          source: 'Workout Plan',
+          edited: false,
+          sets: [],
+          session: null,
+        }),
+        entry({
+          id: 'plan-logged',
+          exercise_preset_entry_id: null,
+          source: 'Workout Plan',
+          edited: true,
+          sets: [{ started_at: '2026-11-25T17:40:00Z', completed_at: null }],
+          session: null,
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+      const [, nudge] = mocks.repo.insertNudgeWithChatMessage.mock.calls[0];
+      expect(nudge).toMatchObject({ exerciseEntryId: 'plan-logged' });
     });
   });
 });

@@ -1,9 +1,11 @@
 import type { PlannedEntryRowInput } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
-import {
-  plannedEntryEditedSql,
-  plannedSessionJsonSql,
-} from '../utils/plannedEntrySql.js';
+import { plannedEntryEditedSql } from '../utils/plannedEntrySql.js';
+
+const RECENT_EXERCISE_SESSIONS_LIMIT = 500;
+const TOUCHED_SET_SENTINEL: NonNullable<PlannedEntryRowInput['sets']> = [
+  { started_at: '1', completed_at: '1' },
+];
 
 export interface RecentExerciseRow {
   id: string;
@@ -32,6 +34,68 @@ export interface RecentExerciseRow {
   session?: PlannedEntryRowInput['session'];
 }
 
+interface CompactSessionJson {
+  source: string | null;
+  finished_at: string | null;
+  edited: boolean;
+  has_plan_assignment: boolean;
+  has_touched_set: boolean;
+}
+
+interface RawRecentExerciseRow extends Omit<
+  RecentExerciseRow,
+  'sets' | 'session'
+> {
+  has_touched_set?: boolean | null;
+  session?: CompactSessionJson | null;
+}
+
+/**
+ * Compact O(1) session status for `isPlannedEntryRow`: uses EXISTS instead of
+ * aggregating every set of the session onto every diary row.
+ */
+function compactPlannedSessionJsonSql(
+  presetAlias: string,
+  ownerAlias: string
+): string {
+  return `json_build_object(
+           'source', ${presetAlias}.source,
+           'finished_at', ${presetAlias}.finished_at,
+           'edited', COALESCE(${presetAlias}.updated_at > ${presetAlias}.created_at, false) OR EXISTS (
+             SELECT 1 FROM exercise_entries pe_e
+              WHERE pe_e.exercise_preset_entry_id = ${presetAlias}.id
+                AND pe_e.user_id = ${ownerAlias}.user_id
+                AND pe_e.updated_at > pe_e.created_at),
+           'has_plan_assignment', EXISTS (
+             SELECT 1 FROM exercise_entries pe_e
+              WHERE pe_e.exercise_preset_entry_id = ${presetAlias}.id
+                AND pe_e.user_id = ${ownerAlias}.user_id
+                AND pe_e.workout_plan_assignment_id IS NOT NULL),
+           'has_touched_set', EXISTS (
+             SELECT 1 FROM exercise_entry_sets pe_s
+              JOIN exercise_entries pe_e ON pe_e.id = pe_s.exercise_entry_id
+             WHERE pe_e.exercise_preset_entry_id = ${presetAlias}.id
+               AND pe_e.user_id = ${ownerAlias}.user_id
+               AND (pe_s.started_at IS NOT NULL OR pe_s.completed_at IS NOT NULL)))`;
+}
+
+function toRecentExerciseRow(raw: RawRecentExerciseRow): RecentExerciseRow {
+  const { has_touched_set, session, ...rest } = raw;
+  return {
+    ...rest,
+    sets: has_touched_set ? TOUCHED_SET_SENTINEL : [],
+    session: session
+      ? {
+          source: session.source,
+          finished_at: session.finished_at,
+          edited: session.edited,
+          has_plan_assignment: session.has_plan_assignment,
+          sets: session.has_touched_set ? TOUCHED_SET_SENTINEL : [],
+        }
+      : null,
+  };
+}
+
 /** Exercise entries from `sinceDay` on, newest first, for the coach signals. */
 async function getRecentExerciseSessions(
   userId: string,
@@ -45,10 +109,10 @@ async function getRecentExerciseSessions(
               ee.duration_minutes, ee.avg_heart_rate, ee.workout_effort,
               ee.created_at, ee.source,
               epe.finished_at AS session_finished_at,
-              sets.first_set_at, sets.sets,
+              sets.first_set_at, sets.has_touched_set,
               ${plannedEntryEditedSql('ee')} AS edited,
               CASE WHEN epe.id IS NULL THEN NULL
-                   ELSE ${plannedSessionJsonSql('epe', 'ee')}
+                   ELSE ${compactPlannedSessionJsonSql('epe', 'ee')}
               END AS session,
               detail.provider_name, detail.detail_data,
               e.source_id AS exercise_source_id
@@ -57,13 +121,7 @@ async function getRecentExerciseSessions(
          ON epe.id = ee.exercise_preset_entry_id AND epe.user_id = ee.user_id
        LEFT JOIN LATERAL (
          SELECT MIN(COALESCE(started_at, completed_at)) AS first_set_at,
-                COALESCE(
-                  json_agg(json_build_object(
-                    'completed_at', completed_at,
-                    'started_at', started_at
-                  )),
-                  '[]'::json
-                ) AS sets
+                COALESCE(BOOL_OR(started_at IS NOT NULL OR completed_at IS NOT NULL), false) AS has_touched_set
          FROM exercise_entry_sets
          WHERE exercise_entry_id = ee.id
        ) sets ON true
@@ -72,17 +130,20 @@ async function getRecentExerciseSessions(
          WHERE exercise_entry_id = ee.id LIMIT 1
        ) detail ON true
        LEFT JOIN exercises e ON e.id = ee.exercise_id
-       WHERE ee.user_id = $1 AND ee.entry_date >= $2
-       ORDER BY ee.entry_date DESC, ee.entry_time DESC NULLS LAST, ee.created_at DESC`,
-      [userId, sinceDay]
+       WHERE ee.user_id = $1
+         AND ee.entry_date >= $2
+         AND ee.entry_date <= ($2::date + INTERVAL '3 days')::date
+       ORDER BY ee.entry_date DESC, ee.entry_time DESC NULLS LAST, ee.created_at DESC
+       LIMIT $3`,
+      [userId, sinceDay, RECENT_EXERCISE_SESSIONS_LIMIT]
     );
-    return result.rows as RecentExerciseRow[];
+    return (result.rows as RawRecentExerciseRow[]).map(toRecentExerciseRow);
   } finally {
     client.release();
   }
 }
 
-/** Workouts added or finished after `since` (a sync or a logged session), newest first. */
+/** Workouts added, edited, or finished after `since`, newest first, excluding already-nudged sessions. */
 async function getEntriesCreatedSince(
   userId: string,
   since: Date
@@ -95,10 +156,10 @@ async function getEntriesCreatedSince(
               ee.duration_minutes, ee.avg_heart_rate, ee.workout_effort,
               ee.exercise_preset_entry_id, ee.distance, ee.created_at, ee.source,
               epe.finished_at AS session_finished_at,
-              sets.first_set_at, sets.sets,
+              sets.first_set_at, sets.has_touched_set,
               ${plannedEntryEditedSql('ee')} AS edited,
               CASE WHEN epe.id IS NULL THEN NULL
-                   ELSE ${plannedSessionJsonSql('epe', 'ee')}
+                   ELSE ${compactPlannedSessionJsonSql('epe', 'ee')}
               END AS session,
               detail.provider_name, detail.detail_data,
               e.source_id AS exercise_source_id
@@ -107,13 +168,8 @@ async function getEntriesCreatedSince(
          ON epe.id = ee.exercise_preset_entry_id AND epe.user_id = ee.user_id
        LEFT JOIN LATERAL (
          SELECT MIN(COALESCE(started_at, completed_at)) AS first_set_at,
-                COALESCE(
-                  json_agg(json_build_object(
-                    'completed_at', completed_at,
-                    'started_at', started_at
-                  )),
-                  '[]'::json
-                ) AS sets
+                MAX(COALESCE(updated_at, created_at)) AS last_set_updated_at,
+                COALESCE(BOOL_OR(started_at IS NOT NULL OR completed_at IS NOT NULL), false) AS has_touched_set
          FROM exercise_entry_sets
          WHERE exercise_entry_id = ee.id
        ) sets ON true
@@ -122,12 +178,32 @@ async function getEntriesCreatedSince(
          WHERE exercise_entry_id = ee.id LIMIT 1
        ) detail ON true
        LEFT JOIN exercises e ON e.id = ee.exercise_id
-       WHERE ee.user_id = $1 AND (ee.created_at > $2 OR epe.finished_at > $2)
-       ORDER BY GREATEST(ee.created_at, COALESCE(epe.finished_at, ee.created_at)) DESC
+       WHERE ee.user_id = $1
+         AND (
+           ee.created_at > $2
+           OR (
+             ee.exercise_preset_entry_id IS NULL
+             AND (ee.updated_at > $2 OR sets.last_set_updated_at > $2)
+           )
+           OR epe.finished_at > $2
+           OR epe.updated_at > $2
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM coach_nudges cn
+           WHERE cn.user_id = ee.user_id
+             AND cn.exercise_entry_id = COALESCE(ee.exercise_preset_entry_id, ee.id)
+         )
+       ORDER BY GREATEST(
+         ee.created_at,
+         COALESCE(ee.updated_at, ee.created_at),
+         COALESCE(epe.finished_at, ee.created_at),
+         COALESCE(epe.updated_at, ee.created_at),
+         COALESCE(sets.last_set_updated_at, ee.created_at)
+       ) DESC NULLS LAST
        LIMIT 200`,
       [userId, since]
     );
-    return result.rows as RecentExerciseRow[];
+    return (result.rows as RawRecentExerciseRow[]).map(toRecentExerciseRow);
   } finally {
     client.release();
   }
