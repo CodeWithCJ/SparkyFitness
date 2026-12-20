@@ -116,7 +116,7 @@ export async function checkImageHeader(
     if (!width || !height) return 'unreadable';
     // The declared MIME type is the client's word; the decoded format is the
     // file's. Only what the prompt promises (JPEG, PNG, WebP) goes on.
-    const heic = allowHeic && (format === 'heif' || format === 'heic');
+    const heic = allowHeic && format === 'heif';
     if (!format || !(SUPPORTED_IMAGE_FORMATS.has(format) || heic)) {
       return 'unreadable';
     }

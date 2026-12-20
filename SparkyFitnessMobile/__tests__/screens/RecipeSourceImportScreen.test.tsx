@@ -13,6 +13,10 @@ import type { RootStackScreenProps } from '../../src/types/navigation';
 let mockScope: string | null = 'server:owner';
 jest.mock('../../src/hooks/useRecipeImport', () => ({
   useRecipeImportAccess: () => mockScope,
+  observeRecipeImportOwner: () => ({
+    isCurrent: () => true,
+    unsubscribe: jest.fn(),
+  }),
 }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
