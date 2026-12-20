@@ -135,26 +135,33 @@ function hasColumnBreakPercent(
 }
 
 /**
- * True only when one slice of the row (split on ";" or "|") names this
- * ingredient once and that slice has exactly one amount. A second amount,
- * even in another unit, makes the slice ambiguous, so the server scan runs.
+ * Returns the unique segment index (split on ";" or "|") that names this
+ * ingredient once and prints that exact amount as its only amount, or null
+ * when ambiguous or unmatched.
  */
-function rowGroundsIngredient(
+function findGroundingSegment(
   row: string,
   name: string,
   amount: number,
   unit: string | null
-): boolean {
+): number | null {
   const normalized = unit ? normalizeSupplementUnit(unit) : '';
   const tokens = nameTokens(name);
-  if (!normalized || tokens.length === 0) return false;
+  if (!normalized || tokens.length === 0) return null;
   const namePattern = new RegExp(
     `(?:^|[^a-z0-9])${tokens.map(escapeRegExp).join('[^a-z0-9]+')}(?![a-z0-9])`,
     'gi'
   );
   let nameMatches = 0;
   let grounded = 0;
-  for (const segment of row.split(/[;|]/)) {
+  let matchedSegmentIndex: number | null = null;
+  const segments = row.split(/[;|]/);
+  for (
+    let segmentIndex = 0;
+    segmentIndex < segments.length;
+    segmentIndex += 1
+  ) {
+    const segment = segments[segmentIndex];
     const matches = [...segment.matchAll(namePattern)];
     if (matches.length === 0) continue;
     nameMatches += matches.length;
@@ -173,16 +180,18 @@ function rowGroundsIngredient(
           : [amounts[0].end, nameStart];
       if (hasColumnBreakPercent(segment, rangeStart, rangeEnd)) continue;
       grounded += 1;
+      matchedSegmentIndex = segmentIndex;
     }
   }
-  return nameMatches === 1 && grounded === 1;
+  return nameMatches === 1 && grounded === 1 ? matchedSegmentIndex : null;
 }
 
 /**
  * Keeps an ingredient only when one slice of a recognised line names it and
- * prints that amount with its unit. A %DV, a digit inside ".5", or another
- * ingredient's amount on the same slice does not count. Null when too few
- * lines check out, so the caller falls back to the server.
+ * prints that amount with its unit, consuming each printed occurrence at most
+ * once so duplicate model entries cannot double a dose. A %DV, a digit inside
+ * ".5", or another ingredient's amount on the same slice does not count. Null
+ * when too few lines check out, so the caller falls back to the server.
  */
 export function groundSupplementLabel(
   r: OnDeviceSupplementExtraction
@@ -192,16 +201,57 @@ export function groundSupplementLabel(
   const ocrRows = text.split(/\r?\n/);
 
   const lines = r.ingredients.filter((i) => i.name.trim() !== '');
-  const grounded = lines.filter((ingredient) => {
-    const { amount, unit } = ingredient;
-    if (amount === null) return true;
+  const candidatesByIndex = new Map<number, string[]>();
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const { name, amount, unit } = lines[idx];
+    if (amount === null) continue;
     if (!Number.isFinite(amount) || amount < 0 || amount > MAX_AMOUNT) {
-      return false;
+      continue;
     }
-    return ocrRows.some((row) =>
-      rowGroundsIngredient(row, ingredient.name, amount, unit)
-    );
-  });
+    const keys: string[] = [];
+    for (let rowIndex = 0; rowIndex < ocrRows.length; rowIndex += 1) {
+      const segmentIndex = findGroundingSegment(
+        ocrRows[rowIndex],
+        name,
+        amount,
+        unit
+      );
+      if (segmentIndex !== null) {
+        keys.push(`${rowIndex}:${segmentIndex}`);
+      }
+    }
+    if (keys.length > 0) {
+      candidatesByIndex.set(idx, keys);
+    }
+  }
+
+  // Maximum-cardinality one-to-one assignment of OCR evidence so greedy order
+  // (e.g. "Magnesium" before "Magnesium citrate") cannot starve a more specific line.
+  const matchedOwner = new Map<string, number>();
+  const tryAssign = (idx: number, visited: Set<string>): boolean => {
+    const keys = candidatesByIndex.get(idx);
+    if (!keys) return false;
+    for (const key of keys) {
+      if (visited.has(key)) continue;
+      visited.add(key);
+      const owner = matchedOwner.get(key);
+      if (owner === undefined || tryAssign(owner, visited)) {
+        matchedOwner.set(key, idx);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const groundedIndexes = new Set<number>();
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    if (lines[idx].amount === null) {
+      groundedIndexes.add(idx);
+    } else if (tryAssign(idx, new Set<string>())) {
+      groundedIndexes.add(idx);
+    }
+  }
+  const grounded = lines.filter((_, idx) => groundedIndexes.has(idx));
   const withAmount = grounded.filter((i) => i.amount !== null);
   if (withAmount.length === 0) return null;
   if (lines.length - grounded.length > lines.length * MAX_UNGROUNDED_SHARE) {

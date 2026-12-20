@@ -425,6 +425,86 @@ describe('groundSupplementLabel', () => {
       )
     ).toBeNull();
   });
+
+  it('consumes each printed ingredient occurrence at most once', () => {
+    // Repeating a single printed line when ungrounded share > 1/3 falls back to server.
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin C 90 mg 100%',
+          ingredients: [
+            { name: 'Vitamin C', amount: 90, unit: 'mg' },
+            { name: 'Vitamin C', amount: 90, unit: 'mg' },
+          ],
+        })
+      )
+    ).toBeNull();
+
+    // When ungrounded share <= 1/3, the duplicate entry is dropped so the dose is never doubled.
+    const deduped = groundSupplementLabel(
+      extraction({
+        ocr_text: [
+          'Vitamin C 90 mg 100%',
+          'Vitamin D 25 mcg 125%',
+          'Zinc 11 mg 100%',
+        ].join('\n'),
+        ingredients: [
+          { name: 'Vitamin C', amount: 90, unit: 'mg' },
+          { name: 'Vitamin C', amount: 90, unit: 'mg' },
+          { name: 'Vitamin D', amount: 25, unit: 'mcg' },
+          { name: 'Zinc', amount: 11, unit: 'mg' },
+        ],
+      })
+    );
+    expect(deduped?.ingredients.map((i) => [i.name, i.amount, i.unit])).toEqual(
+      [
+        ['Vitamin C', 90, 'mg'],
+        ['Vitamin D', 25, 'mcg'],
+        ['Zinc', 11, 'mg'],
+      ]
+    );
+
+    // Two distinct printed rows still ground separately.
+    const distinctRows = groundSupplementLabel(
+      extraction({
+        ocr_text: ['Vitamin C 90 mg 100%', 'Vitamin C 90 mg 100%'].join('\n'),
+        ingredients: [
+          { name: 'Vitamin C', amount: 90, unit: 'mg' },
+          { name: 'Vitamin C', amount: 90, unit: 'mg' },
+        ],
+      })
+    );
+    expect(
+      distinctRows?.ingredients.map((i) => [i.name, i.amount, i.unit])
+    ).toEqual([
+      ['Vitamin C', 90, 'mg'],
+      ['Vitamin C', 90, 'mg'],
+    ]);
+
+    // A broader ingredient name listed first cannot starve a more specific line
+    // that only matches the earlier OCR row.
+    const orderIndependent = groundSupplementLabel(
+      extraction({
+        ocr_text: [
+          'Magnesium citrate 100 mg',
+          'Magnesium 100 mg',
+          'Zinc 15 mg',
+        ].join('\n'),
+        ingredients: [
+          { name: 'Magnesium', amount: 100, unit: 'mg' },
+          { name: 'Magnesium citrate', amount: 100, unit: 'mg' },
+          { name: 'Zinc', amount: 15, unit: 'mg' },
+        ],
+      })
+    );
+    expect(
+      orderIndependent?.ingredients.map((i) => [i.name, i.amount, i.unit])
+    ).toEqual([
+      ['Magnesium', 100, 'mg'],
+      ['Magnesium citrate', 100, 'mg'],
+      ['Zinc', 15, 'mg'],
+    ]);
+  });
 });
 
 describe('scanSupplementLabelOnDevice', () => {

@@ -521,11 +521,12 @@ const UNIT_ALIASES: Readonly<Record<string, string>> = {
   cans: 'can',
   bottles: 'bottle',
   servings: 'serving',
+  portions: 'portion',
   lbs: 'lb',
 };
 
 const EXPLICIT_UNIT_PATTERN =
-  /^[^\S\r\n]*(fl\.?[^\S\r\n]*oz\.?|kilograms?|milligrams?|micrograms?|grams?|millilit(?:er|re)s?|lit(?:er|re)s?|tablespoons?|teaspoons?|ounces?|kg|mgs?|mcgs?|µg|μg|gms?|grs?|g|mls?|cl|dl|l|kcals?|cals?|kjs?|iu|oz\.?|cups?|tbsp\.?|tsp\.?|pieces?|pcs?\.?|slices?|tablets?|capsules?|scoops?|packets?|bars?|cans?|bottles?|servings?|lbs?\.?)(?![a-zA-Zµμ])/i;
+  /^[^\S\r\n]*(fl\.?[^\S\r\n]*oz\.?|kilograms?|milligrams?|micrograms?|grams?|millilit(?:er|re)s?|lit(?:er|re)s?|tablespoons?|teaspoons?|ounces?|kg|mgs?|mcgs?|µg|μg|gms?|grs?|g|mls?|cl|dl|l|kcals?|cals?|kjs?|iu|oz\.?|cups?|tbsp\.?|tsp\.?|pieces?|pcs?\.?|slices?|tablets?|capsules?|scoops?|packets?|bars?|cans?|bottles?|servings?|portions?|lbs?\.?)(?![a-zA-Zµμ])/i;
 
 const TRAILING_WORD_PATTERN = /^[^\S\r\n]*([a-zA-Zµμ]+\.?)(?![a-zA-Zµμ])/;
 
@@ -581,8 +582,6 @@ const NON_UNIT_WORDS = new Set([
   'vitamin',
   'vit',
   'serv',
-  'portion',
-  'portions',
 ]);
 
 function normalizeUnitToken(raw: string): string {
@@ -642,17 +641,19 @@ function denominatorMatchesExtractionBasis(
   ) {
     return false;
   }
+  const servingTargetUnit = resolveTargetUnit(
+    'serving_size',
+    extraction.serving_unit
+  );
   if (
     denom.value === 1 &&
-    (denom.unit === 'serving' || denom.unit === 'portion')
+    (denom.unit === 'serving' || denom.unit === 'portion') &&
+    ((servingTargetUnit !== 'serving' && servingTargetUnit !== 'portion') ||
+      extraction.serving_size === 1)
   ) {
     return true;
   }
-  return quantityMatches(
-    denom,
-    extraction.serving_size,
-    resolveTargetUnit('serving_size', extraction.serving_unit)
-  );
+  return quantityMatches(denom, extraction.serving_size, servingTargetUnit);
 }
 
 function printedQuantities(
@@ -735,6 +736,9 @@ function printedQuantities(
       pendingDenominators = [];
     }
     results.push(quantity);
+  }
+  if (attachPerDenominators && pendingDenominators.length > 0) {
+    return [];
   }
   return results;
 }

@@ -1276,7 +1276,8 @@ describe('onDeviceLabelScan', () => {
       )
     ).toBe(false);
 
-    // "per 1 serving" matches a per-serving extraction even when serving_unit is grams.
+    // "per 1 serving" / "per 1 portion" match a single-serving or metric basis,
+    // but reject a multi-serving basis such as serving_size: 2, serving_unit: 'serving'.
     expect(
       isGroundedInLabelText(
         label({
@@ -1295,6 +1296,51 @@ describe('onDeviceLabelScan', () => {
     expect(
       isGroundedInLabelText(
         label({
+          serving_size: 2,
+          serving_unit: 'serving',
+          calories: 180,
+          protein: 4,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 2 servings\nCalories 180\nProtein 4g per 1 serving\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 180,
+          protein: 4,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g per 1 portion\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 4,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 40g\nEnergy 200 kcal / 1 portion\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
           serving_size: 40,
           serving_unit: 'g',
           calories: 180,
@@ -1304,6 +1350,39 @@ describe('onDeviceLabelScan', () => {
           values_are_per_100: true,
           ocr_text:
             'Serving size 40g\nCalories 180\nProtein 4g per 1 serving\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+
+    // Dangling trailing "per <quantity>" denominators fail closed.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          serving_unit: 'g',
+          calories: 180,
+          protein: 10,
+          carbs: 26,
+          fat: 7,
+          sodium: 500,
+          values_are_per_100: true,
+          ocr_text:
+            'Calories 180\nProtein 10g\nCarbs 26g\nFat 7g\nSodium 0.5 g per 100 g per 2 servings',
+        })
+      )
+    ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          serving_unit: 'g',
+          calories: 180,
+          protein: 10,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: true,
+          ocr_text:
+            'Calories 180\nProtein per 100 g 10 g per 75 g\nCarbs 26g\nFat 7g',
         })
       )
     ).toBe(false);
