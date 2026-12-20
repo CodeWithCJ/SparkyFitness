@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'supertest'
 import request from 'supertest';
 import express from 'express';
+// @ts-expect-error TS(7016): Could not find a declaration file for module 'multer'
+import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,11 +20,42 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BLS_PATH = '/api/foods/bls/bulk-import';
+const serverSource = fs.readFileSync(
+  path.join(__dirname, '..', 'SparkyFitnessServer.ts'),
+  'utf8'
+);
+
+/**
+ * The real mounts, as executable lines of SparkyFitnessServer.ts (a line
+ * starting with `//` or sitting in a comment does not match). The BLS limit
+ * the test app uses is read from that line, so a mount that is removed or
+ * commented out fails every test here instead of leaving a private copy of it
+ * in place.
+ */
+const SCOPED_MOUNT =
+  /^app\.use\('\/api\/foods\/bls\/bulk-import', express\.json\(\{ limit: '([^']+)' \}\)\);$/m;
+const GLOBAL_MOUNT =
+  /^app\.use\(express\.json\(\{ limit: isDemoMode\(\) \? '1mb' : '50mb' \}\)\);$/m;
 
 function buildApp() {
+  const scopedLimit = SCOPED_MOUNT.exec(serverSource)?.[1];
+  if (!scopedLimit) throw new Error('The scoped BLS JSON mount is not in use');
   const app = express();
-  app.use(BLS_PATH, express.json({ limit: '64kb' }));
+  app.use(BLS_PATH, express.json({ limit: scopedLimit }));
   app.use(express.json({ limit: '50mb' }));
+  // The real route reads the upload with multer; the stub does too, so the
+  // test sees whether the file reaches the handler intact.
+  const upload = multer({ storage: multer.memoryStorage() });
+  type UploadedRequest = express.Request & {
+    file?: { size: number; originalname: string };
+  };
+  app.post(BLS_PATH, upload.single('file'), (req: UploadedRequest, res) => {
+    res.json({
+      received: JSON.stringify(req.body ?? null).length,
+      fileBytes: req.file?.size ?? 0,
+      fileName: req.file?.originalname ?? null,
+    });
+  });
   app.post('/api/*splat', (req, res) => {
     res.json({ received: JSON.stringify(req.body ?? null).length });
   });
@@ -58,11 +91,14 @@ describe('BLS import route JSON limit', () => {
     expect(res.body.received).toBeGreaterThan(10);
   });
 
-  it('leaves multipart uploads alone', async () => {
+  it('leaves multipart uploads alone: the file reaches the handler intact', async () => {
+    const zip = Buffer.alloc(2 * 1024 * 1024, 7); // far above the JSON cap
     const res = await request(buildApp())
       .post(BLS_PATH)
-      .attach('file', Buffer.from('zip-bytes'), 'bls.zip');
+      .attach('file', zip, 'bls.zip');
     expect(res.statusCode).toBe(200);
+    expect(res.body.fileName).toBe('bls.zip');
+    expect(res.body.fileBytes).toBe(zip.length);
   });
 
   it('does not change the global limit for any other route', async () => {
@@ -72,19 +108,12 @@ describe('BLS import route JSON limit', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it('is mounted before the global parser in SparkyFitnessServer.ts', () => {
-    const source = fs.readFileSync(
-      path.join(__dirname, '..', 'SparkyFitnessServer.ts'),
-      'utf8'
-    );
-    const scoped = source.indexOf(
-      "app.use('/api/foods/bls/bulk-import', express.json({ limit: '64kb' }));"
-    );
-    const global = source.indexOf(
-      "app.use(express.json({ limit: isDemoMode() ? '1mb' : '50mb' }));"
-    );
-    expect(scoped).toBeGreaterThan(-1);
-    expect(global).toBeGreaterThan(-1);
-    expect(scoped).toBeLessThan(global);
+  it('is mounted, as executable code, before the global parser in SparkyFitnessServer.ts', () => {
+    const scoped = SCOPED_MOUNT.exec(serverSource);
+    const global = GLOBAL_MOUNT.exec(serverSource);
+    expect(scoped).not.toBeNull();
+    expect(global).not.toBeNull();
+    expect(scoped![1]).toBe('64kb');
+    expect(scoped!.index).toBeLessThan(global!.index);
   });
 });

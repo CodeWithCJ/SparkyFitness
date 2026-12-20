@@ -38,6 +38,7 @@ export function useBlsStatusQuery(options?: { enabled?: boolean }) {
   const queryClient = useQueryClient();
   const prevIsRunningRef = useRef<boolean | undefined>(undefined);
   const lastInvalidatedRunRef = useRef<string | undefined>(undefined);
+  const releaseIdRef = useRef<string | null | undefined>(undefined);
 
   const query = useQuery({
     queryKey: blsKeys.status,
@@ -78,6 +79,23 @@ export function useBlsStatusQuery(options?: { enabled?: boolean }) {
     }
     prevIsRunningRef.current = isRunning;
   }, [query.data?.import, queryClient]);
+
+  // The caches hold what the live release contains, so they also follow its
+  // identity, not only the latest job: the status shows the latest job of any
+  // administrator, so a release another administrator put live can be followed
+  // by a failed or stopped attempt that replaces "completed" before this tab
+  // ever sees it. The first observation is the baseline; a different release
+  // (or none, after a delete elsewhere) on a later one means the cached search
+  // results and provider list are stale.
+  useEffect(() => {
+    if (!query.data) return;
+    const current = query.data.catalog?.releaseId ?? null;
+    const previous = releaseIdRef.current;
+    releaseIdRef.current = current;
+    if (previous !== undefined && previous !== current) {
+      invalidateFoodSearchCaches(queryClient);
+    }
+  }, [query.data, queryClient]);
 
   return query;
 }
