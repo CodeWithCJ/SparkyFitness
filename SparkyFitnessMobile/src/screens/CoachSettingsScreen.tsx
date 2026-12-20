@@ -67,7 +67,8 @@ export default function CoachSettingsScreen({
   const updateBuiltin = useUpdateBuiltinCoach();
   const updateCustom = useUpdateCustomCoach();
   const checkIn = useCheckInNow();
-  const { data: categories = [] } = useCustomCategories();
+  const { data: categories = [], isSuccess: categoriesLoaded } =
+    useCustomCategories();
   // Habits are the yes/no custom measurements, as on the website.
   const habitOptions = [
     {
@@ -81,7 +82,11 @@ export default function CoachSettingsScreen({
   ];
   // A saved habit that left the list (its type changed) stays visible.
   const habitOptionsFor = (habitId: string) => {
-    if (habitOptions.some((option) => option.value === habitId)) {
+    // Until the categories load, a missing option only means "not loaded yet".
+    if (
+      !categoriesLoaded ||
+      habitOptions.some((option) => option.value === habitId)
+    ) {
       return habitOptions;
     }
     return [
@@ -466,7 +471,11 @@ export default function CoachSettingsScreen({
                                   defaultValue: 'Habit to focus on',
                                 })}
                                 containerStyle={{ minWidth: 150 }}
-                                onSelect={(value) =>
+                                onSelect={(value) => {
+                                  // Picking what is already saved (including a
+                                  // habit that is no longer offered) changes
+                                  // nothing.
+                                  if (value === habitId) return;
                                   updateBuiltin.mutate({
                                     key: builtinKey,
                                     body: {
@@ -475,8 +484,8 @@ export default function CoachSettingsScreen({
                                           value === NOT_SET ? null : value,
                                       },
                                     },
-                                  })
-                                }
+                                  });
+                                }}
                               />
                             }
                           />
