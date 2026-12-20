@@ -1,11 +1,17 @@
 import express from 'express';
-import { createWebhookSchema, updateWebhookSchema } from '@workspace/shared';
+import {
+  liveWorkoutEventSchema,
+  WORKOUT_EVENT_MAX_AGE_MS,
+  createWebhookSchema,
+  updateWebhookSchema,
+} from '@workspace/shared';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import { makeIpRateLimit } from '../../middleware/ipRateLimit.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
 import { isValidUuid } from '../../utils/uuidUtils.js';
 import {
+  emitWebhookEvent,
   createUserWebhook,
   deleteUserWebhook,
   listUserWebhooks,
@@ -26,6 +32,18 @@ router.use(
     message: 'Forbidden: webhooks are only available for your own account.',
   })
 );
+
+// Live cues are intentionally separate from persisted workout uploads.
+router.post('/workout-events', (req, res) => {
+  const parsed = liveWorkoutEventSchema.safeParse(req.body);
+  if (!parsed.success)
+    return res.status(400).json({ error: 'Invalid workout event' });
+  const { event, ...data } = parsed.data;
+  if (Math.abs(Date.now() - data.occurredAt) <= WORKOUT_EVENT_MAX_AGE_MS) {
+    emitWebhookEvent(req.userId!, event, data, 'mobile');
+  }
+  return res.sendStatus(204);
+});
 
 router.param('id', (_req, res, next, id: string) => {
   if (!isValidUuid(id)) {

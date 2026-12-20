@@ -1879,6 +1879,8 @@
     "defaultRest": "Default rest period",
     "defaultRestSubtitle": "Rest between sets for newly added exercises.",
     "defaultRestAccessibility": "Default rest period, {{duration}}",
+    "liveEvents": "Live workout webhooks",
+    "liveEventsHint": "Send workout, set and rest timer events to your server for subscribed webhooks. Requires a connection.",
     "restSound": "Rest timer sound",
     "restSoundSubtitle": "Play a sound when the rest timer ends while the app is open.",
     "keepAwake": "Keep screen awake",

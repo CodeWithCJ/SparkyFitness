@@ -1,3 +1,4 @@
+import { sendWorkoutEvent } from '../services/api/workoutEventsApi';
 import i18n, { formatLocalizedNumber } from '../localization/i18n';
 import type { TFunction } from 'i18next';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -2220,6 +2221,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           intervalStatus: 'rx',
           intervalScalingNotes: '',
         });
+        sendWorkoutEvent(get(), 'workout.started', startedMs);
       },
 
       startWorkoutAtSet: (session, setId) => {
@@ -2311,6 +2313,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           intervalStatus: 'rx',
           intervalScalingNotes: '',
         });
+        sendWorkoutEvent(get(), 'workout.started', startedMs);
       },
 
       incrementIntervalRound: () => {
@@ -2647,6 +2650,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               : Date.now(),
         };
 
+        sendWorkoutEvent(
+          state,
+          'workout.set.completed',
+          completedSetIds[setId],
+          setId
+        );
         // PR detection runs against the pre-completion map (the candidate is
         // excluded internally). Sets logged within an interval/WOD session are saved as
         // exercise entry sets for record-keeping but excluded from individual lift PRs.
@@ -2718,6 +2727,14 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           sessionRevision: state.sessionRevision + 1,
           hasUnsavedChanges: true,
         });
+        if (nextRest.state === 'resting') {
+          sendWorkoutEvent(
+            state,
+            'workout.rest.started',
+            completedSetIds[setId],
+            nextStep.setId
+          );
+        }
       },
 
       completeActiveSet: () => {
@@ -2874,6 +2891,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (newEndsAt <= Date.now()) {
             // Shrunk past zero — same outcome as the countdown hitting zero.
             cancelCurrentRestNotification(rest);
+            sendWorkoutEvent(
+              state,
+              'workout.rest.completed',
+              Date.now(),
+              state.activeSetId
+            );
             set({ rest: READY_REST });
             fireRestCompleteCue();
             return;
@@ -2902,6 +2925,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (rest.state === 'paused' && rest.pausedRemainingMs != null) {
           const newRemainingMs = rest.pausedRemainingMs + deltaMs;
           if (newRemainingMs <= 0) {
+            sendWorkoutEvent(
+              state,
+              'workout.rest.completed',
+              Date.now(),
+              state.activeSetId
+            );
             set({ rest: READY_REST });
             fireRestCompleteCue();
             return;
@@ -2932,6 +2961,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (AppState.currentState === 'active') {
           cancelCurrentRestNotification(rest);
         }
+        sendWorkoutEvent(
+          get(),
+          'workout.rest.completed',
+          rest.endsAt,
+          get().activeSetId
+        );
         set({ rest: READY_REST, restExpiredAt: Date.now() });
         fireRestCompleteCue();
       },
@@ -3042,6 +3077,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const endsRest =
           setId === state.activeSetId && state.rest.state !== 'ready';
         if (endsRest) cancelCurrentRestNotification(state.rest);
+        sendWorkoutEvent(state, 'workout.set.started', at, setId);
         set({
           setStartedAt: { ...state.setStartedAt, [setId]: at },
           ...(endsRest ? { rest: READY_REST } : {}),

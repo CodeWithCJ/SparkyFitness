@@ -181,6 +181,7 @@ export const PREFERENCE_DEFAULTS = {
   treadmillCorrectionPercent: 0,
   paceReferenceRace: null as PaceReferenceRace | null,
   paceReferenceOnWatch: false,
+  liveWorkoutEvents: false,
   restTimerSoundEnabled: true,
   restChimeThroughSilent: false,
   duckMusicDuringCues: false,
@@ -317,6 +318,7 @@ export type AppPreferencesData = {
   paceReferenceRace: PaceReferenceRace | null;
   /** Also put the race-based pace ranges on the program workout offered on the Apple Watch. */
   paceReferenceOnWatch: boolean;
+  liveWorkoutEvents: boolean;
   restTimerSoundEnabled: boolean;
   /**
    * Play the rest chime even with the ringer/silent switch off (#2506). On iOS
@@ -525,6 +527,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setPaceReferenceOnWatch: (value: boolean) => void;
   setTreadmillCorrectionEnabled: (value: boolean) => void;
   setTreadmillCorrectionPercent: (value: number) => void;
+  setLiveWorkoutEvents: (value: boolean) => void;
   setRestTimerSoundEnabled: (value: boolean) => void;
   setRestChimeThroughSilent: (value: boolean) => void;
   setDuckMusicDuringCues: (value: boolean) => void;
@@ -766,6 +769,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ treadmillCorrectionEnabled: value }),
       setTreadmillCorrectionPercent: (value) =>
         set({ treadmillCorrectionPercent: clampTreadmillPercent(value) }),
+      setLiveWorkoutEvents: (value) => set({ liveWorkoutEvents: value }),
       setRestTimerSoundEnabled: (value) =>
         set({ restTimerSoundEnabled: value }),
       setRestChimeThroughSilent: (value) =>
@@ -1065,6 +1069,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         treadmillCorrectionPercent: state.treadmillCorrectionPercent,
         paceReferenceRace: state.paceReferenceRace,
         paceReferenceOnWatch: state.paceReferenceOnWatch,
+        liveWorkoutEvents: state.liveWorkoutEvents,
         restTimerSoundEnabled: state.restTimerSoundEnabled,
         restChimeThroughSilent: state.restChimeThroughSilent,
         duckMusicDuringCues: state.duckMusicDuringCues,

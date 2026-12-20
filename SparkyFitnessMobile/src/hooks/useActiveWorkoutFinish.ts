@@ -1,3 +1,4 @@
+import { sendWorkoutEvent } from '../services/api/workoutEventsApi';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Keyboard, Platform } from 'react-native';
@@ -275,6 +276,11 @@ export function useActiveWorkoutFinish({
       }
       const celebration = buildWorkoutCelebration(
         useActiveWorkoutStore.getState()
+      );
+      sendWorkoutEvent(
+        useActiveWorkoutStore.getState(),
+        'workout.completed',
+        Date.now()
       );
       useActiveWorkoutStore.getState().clearWorkout();
       if (celebration != null) {

@@ -1,3 +1,7 @@
+import { sendWorkoutEvent } from '../../src/services/api/workoutEventsApi';
+jest.mock('../../src/services/api/workoutEventsApi', () => ({
+  sendWorkoutEvent: jest.fn(),
+}));
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import type { PresetSessionResponse } from '@workspace/shared';
@@ -258,6 +262,32 @@ describe('activeWorkoutStore', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('emits live transitions once and distinguishes elapsed rest from a skip', () => {
+    const store = useActiveWorkoutStore.getState();
+    jest.mocked(sendWorkoutEvent).mockClear();
+    store.startWorkout(makeSession());
+    store.startSet('101');
+    store.startSet('101');
+    store.completeSet('101');
+    store.completeSet('101');
+    jest.advanceTimersByTime(60000);
+    store.markRestReady();
+    store.completeSet('102');
+    store.dismissRest();
+    jest.advanceTimersByTime(120000);
+    expect(
+      jest.mocked(sendWorkoutEvent).mock.calls.map(([, event]) => event)
+    ).toEqual([
+      'workout.started',
+      'workout.set.started',
+      'workout.set.completed',
+      'workout.rest.started',
+      'workout.rest.completed',
+      'workout.set.completed',
+      'workout.rest.started',
+    ]);
   });
 
   describe('startWorkout', () => {
