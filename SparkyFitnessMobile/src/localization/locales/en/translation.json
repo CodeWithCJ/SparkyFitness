@@ -11395,6 +11395,14 @@
       "outdoor": "Outdoor",
       "inclineAdjusted": "Treadmill, {{incline}}% incline, adjusted",
       "inclineNotAdjusted": "Treadmill, {{incline}}% incline, not adjusted"
+    },
+    "fromActivity": {
+      "title": "Use as a fitness test",
+      "intro": "This run holds a hard stretch that can set your training paces. The best stretch counts, so a warm-up and cool-down do not.",
+      "introIndoor": "This indoor run holds a hard stretch that can set your training paces. The best stretch counts, so a warm-up and cool-down do not. With no incline given it is counted as run.",
+      "where": "From {{start}} to {{end}} into the run · Threshold {{threshold}}",
+      "save": "Save as my fitness test",
+      "saveFailed": "Could not save the fitness test. Try again."
     }
   },
   "routes": {

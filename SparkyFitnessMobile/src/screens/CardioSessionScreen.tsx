@@ -48,6 +48,7 @@ import RunBestEfforts from '../components/exerciseStats/RunBestEfforts';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
+import ActivityFitnessTestCard from '../components/recording/ActivityFitnessTestCard';
 import ShoePickerCard from '../components/ShoePickerCard';
 import Vo2EstimateForEntry from '../components/Vo2EstimateForEntry';
 import { WorkoutNotesForEntry } from '../components/WorkoutNotesCard';
@@ -322,6 +323,10 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
         </Button>
         <ShoePickerCard exerciseEntryId={session.id} />
         <Vo2EstimateForEntry exerciseEntryId={session.id} />
+        <ActivityFitnessTestCard
+          exerciseEntryId={session.id}
+          unit={distanceUnit}
+        />
         <WorkoutNotesForEntry
           exerciseEntryId={session.id}
           onSavingChange={setSavingNote}

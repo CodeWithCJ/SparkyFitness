@@ -45,6 +45,10 @@ jest.mock('react-native-toast-message', () => ({
 }));
 
 // The program badge reads the run program query; it has its own tests.
+jest.mock('../../src/components/recording/ActivityFitnessTestCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('../../src/components/recording/ProgramWorkoutBadge', () => ({
   __esModule: true,
   default: () => null,
