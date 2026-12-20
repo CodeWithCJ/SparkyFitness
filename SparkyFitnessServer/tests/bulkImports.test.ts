@@ -115,5 +115,8 @@ describe('bulkImports', () => {
     expect(sql).toContain('WHERE kind = $1');
     expect(params[0]).toBe('bls');
     expect(String(params[1])).toMatch(/stopped before it finished/);
+    // The scoped read picks the latest import by updated_at: repairing an old
+    // crashed record must not make it look newer than a completed import.
+    expect(sql).not.toContain('updated_at');
   });
 });

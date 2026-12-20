@@ -505,6 +505,43 @@ describe('catalogAdapter getDetails', () => {
     });
   });
 
+  it('never gives two nutrients one key, even when a literal label looks like a generated one', async () => {
+    // ENERCC and ENERCJ share "Energy"; PROT is literally named
+    // "Energy (ENERCC)", which is what ENERCC would be called.
+    vi.mocked(getCatalogEntryWithSource).mockResolvedValue({
+      source: sourceRow({
+        nutrient_dictionary: {
+          ENERCC: { names: { en: 'Energy' }, unit: 'kcal' },
+          ENERCJ: { names: { en: 'Energy' }, unit: 'kJ' },
+          PROT: { names: { en: 'Energy (ENERCC)' }, unit: 'g' },
+        },
+        column_mapping: { calories: 'ENERCC', protein: 'PROT' },
+      }),
+      item: itemRow({ nutrients: { ENERCC: 372, ENERCJ: 1556, PROT: 13.5 } }),
+    });
+
+    const variant = (
+      (await adapter.getDetails(ctx('en'), 'X123')) as MappedProviderFood
+    ).default_variant;
+
+    // Three nutrients, three keys; the literal label keeps its name.
+    expect(variant.provider_nutrients).toEqual({
+      'Energy (ENERCC)': 13.5,
+      'Energy (ENERCC) #2': 372,
+      'Energy (ENERCJ)': 1556,
+    });
+    expect(variant.provider_nutrient_units).toEqual({
+      'Energy (ENERCC)': 'g',
+      'Energy (ENERCC) #2': 'kcal',
+      'Energy (ENERCJ)': 'kJ',
+    });
+    // Each standard field stays with its own nutrient.
+    expect(variant.provider_nutrient_standard).toEqual({
+      'Energy (ENERCC)': 'protein',
+      'Energy (ENERCC) #2': 'calories',
+    });
+  });
+
   it('keys provider nutrients by the German names when German is requested', async () => {
     vi.mocked(getCatalogEntryWithSource).mockResolvedValue({
       source: sourceRow(),

@@ -26,9 +26,9 @@ import type { XlsxCellValue } from './xlsxStreamReader.js';
  * emitted as plain value arrays, same contract as the tokenizer-based
  * reader this replaces.
  *
- * Limitation vs the generic tokenizer: closing tags are matched by their
- * local name without namespace prefix (Excel writes default-namespace
- * spreadsheetML; prefixed closes are not matched).
+ * Element names are matched by local name, so a namespace-prefixed
+ * worksheet (`<x:c><x:v>1</x:v></x:c>`) parses like the default-namespace one
+ * Excel writes.
  */
 
 const LT = 0x3c; // <
@@ -39,10 +39,8 @@ const SQUOTE = 0x27; // '
 const COLON = 0x3a; // :
 const EQ = 0x3d; // =
 
-const CLOSE_V = Buffer.from('</v');
-const CLOSE_F = Buffer.from('</f');
-const CLOSE_T = Buffer.from('</t');
 const COMMENT_CLOSE = Buffer.from('-->');
+const CLOSE_START = Buffer.from('</');
 
 /**
  * Widest worksheet the OOXML format allows: columns A..XFD, so 0-based index
@@ -103,6 +101,38 @@ function decodeRange(buf: Buffer, start: number, end: number): string {
   }
   const rest = raw.slice(last);
   return text + (hasAmp ? decodeXmlEntities(rest) : rest);
+}
+
+/**
+ * Finds the closing tag of the text element `local` (`v`, `f` or `t`) at or
+ * after `from`, with or without a namespace prefix: `</v>` and `</x:v>` both
+ * match. Returns the offset of its '<' and of its '>'; either is -1 when the
+ * closing tag is not completely buffered yet (the caller keeps the element
+ * buffered, or fails at end of stream).
+ */
+function findClosingTag(
+  buf: Buffer,
+  from: number,
+  local: string
+): { close: number; end: number } {
+  let search = from;
+  for (;;) {
+    const close = buf.indexOf(CLOSE_START, search);
+    if (close === -1) return { close: -1, end: -1 };
+    const end = buf.indexOf(GT, close + 2);
+    if (end === -1) return { close, end: -1 };
+    let nameEnd = close + 2;
+    while (nameEnd < end && !isWhitespaceByte(buf[nameEnd])) nameEnd++;
+    let nameStart = close + 2;
+    for (let i = nameStart; i < nameEnd; i++) {
+      if (buf[i] === COLON) {
+        nameStart = i + 1;
+        break;
+      }
+    }
+    if (bytesEqual(buf, nameStart, nameEnd, local)) return { close, end };
+    search = close + 2;
+  }
 }
 
 export class XlsxSheetByteParser {
@@ -287,15 +317,9 @@ export class XlsxSheetByteParser {
       if (!closing && bytesEqual(buf, nameStart, nameEnd, 'v')) {
         if (this.inCell && !selfClosing) {
           // Atomic: only consume when the whole <v>...</v> is buffered.
-          const close = buf.indexOf(CLOSE_V, gt + 1);
-          if (close === -1) {
+          const { close, end: closeEnd } = findClosingTag(buf, gt + 1, 'v');
+          if (close === -1 || closeEnd === -1) {
             if (final) throw new Error('Invalid sheet XML: truncated <v>');
-            this.pos = lt;
-            break;
-          }
-          const closeEnd = buf.indexOf(GT, close + 3);
-          if (closeEnd === -1) {
-            if (final) throw new Error('Invalid sheet XML: truncated </v>');
             this.pos = lt;
             break;
           }
@@ -308,15 +332,9 @@ export class XlsxSheetByteParser {
       }
       if (!closing && bytesEqual(buf, nameStart, nameEnd, 'f')) {
         if (this.inCell && !selfClosing) {
-          const close = buf.indexOf(CLOSE_F, gt + 1);
-          if (close === -1) {
+          const { close, end: closeEnd } = findClosingTag(buf, gt + 1, 'f');
+          if (close === -1 || closeEnd === -1) {
             if (final) throw new Error('Invalid sheet XML: truncated <f>');
-            this.pos = lt;
-            break;
-          }
-          const closeEnd = buf.indexOf(GT, close + 3);
-          if (closeEnd === -1) {
-            if (final) throw new Error('Invalid sheet XML: truncated </f>');
             this.pos = lt;
             break;
           }
@@ -345,15 +363,9 @@ export class XlsxSheetByteParser {
       }
       if (!closing && bytesEqual(buf, nameStart, nameEnd, 't')) {
         if (this.inCell && this.inInline && !this.inRPh && !selfClosing) {
-          const close = buf.indexOf(CLOSE_T, gt + 1);
-          if (close === -1) {
+          const { close, end: closeEnd } = findClosingTag(buf, gt + 1, 't');
+          if (close === -1 || closeEnd === -1) {
             if (final) throw new Error('Invalid sheet XML: truncated <t>');
-            this.pos = lt;
-            break;
-          }
-          const closeEnd = buf.indexOf(GT, close + 3);
-          if (closeEnd === -1) {
-            if (final) throw new Error('Invalid sheet XML: truncated </t>');
             this.pos = lt;
             break;
           }

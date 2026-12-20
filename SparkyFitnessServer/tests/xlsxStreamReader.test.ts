@@ -308,4 +308,65 @@ describe('xlsxStreamReader', () => {
       ]);
     });
   });
+
+  it('rejects a shared-string table cut off right after a complete item', async () => {
+    // Cut after a complete <si>: the tokenizer sees no broken tag, but the
+    // table is incomplete and every later string would silently read as null.
+    const cut =
+      '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<si><t>Hello</t></si>';
+    const zip = createMockZip([
+      { name: 'xl/workbook.xml', data: WORKBOOK_XML },
+      { name: 'xl/_rels/workbook.xml.rels', data: RELS_XML },
+      { name: 'xl/sharedStrings.xml', data: cut },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        data: sheetXml('<row r="1"><c r="A1" t="s"><v>0</v></c></row>'),
+      },
+      { name: 'xl/worksheets/sheet2.xml', data: sheetXml('') },
+    ]);
+    await withXlsx(zip, async (filePath) => {
+      await expect(openXlsxWorkbook(filePath)).rejects.toThrow(
+        'xl/sharedStrings.xml is incomplete'
+      );
+    });
+  });
+
+  it('accepts an empty but complete shared-string table', async () => {
+    const empty =
+      '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="0" uniqueCount="0"/>';
+    const zip = createMockZip([
+      { name: 'xl/workbook.xml', data: WORKBOOK_XML },
+      { name: 'xl/_rels/workbook.xml.rels', data: RELS_XML },
+      { name: 'xl/sharedStrings.xml', data: empty },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        data: sheetXml('<row r="1"><c r="A1"><v>7</v></c></row>'),
+      },
+      { name: 'xl/worksheets/sheet2.xml', data: sheetXml('') },
+    ]);
+    await withXlsx(zip, async (filePath) => {
+      expect(await readRows(filePath)).toEqual([[7]]);
+    });
+  });
+
+  it('rejects a workbook part cut off after a complete tag', async () => {
+    const cutWorkbook =
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheets><sheet name="Data" sheetId="1" r:id="rId1"/>';
+    const zip = createMockZip([
+      { name: 'xl/workbook.xml', data: cutWorkbook },
+      { name: 'xl/_rels/workbook.xml.rels', data: RELS_XML },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        data: sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>'),
+      },
+    ]);
+    await withXlsx(zip, async (filePath) => {
+      await expect(openXlsxWorkbook(filePath)).rejects.toThrow(
+        'xl/workbook.xml is incomplete'
+      );
+    });
+  });
 });

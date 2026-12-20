@@ -195,4 +195,30 @@ describe('XlsxSheetByteParser', () => {
       for (let i = 0; i < 6; i++) parser.feed(filler);
     }).toThrow('size limit');
   });
+
+  it('parses a namespace-prefixed worksheet, at every split position', () => {
+    const xml =
+      '<x:worksheet xmlns:x="http://example.com"><x:sheetData>' +
+      '<x:row r="1">' +
+      '<x:c r="A1"><x:v>1.5</x:v></x:c>' +
+      '<x:c r="B1" t="inlineStr"><x:is><x:t>Mail &amp; Co</x:t></x:is></x:c>' +
+      '<x:c r="C1" t="str"><x:f>CONCAT()</x:f><x:v>result</x:v></x:c>' +
+      '<x:c r="D1" t="s"><x:v>1</x:v></x:c>' +
+      '</x:row></x:sheetData></x:worksheet>';
+    const expected = [[1.5, 'Mail & Co', 'result', 'World & <Friends>']];
+    const bytes = Buffer.from(xml, 'utf8');
+    for (let split = 0; split <= bytes.length; split++) {
+      expect(
+        parseWith([bytes.subarray(0, split), bytes.subarray(split)])
+      ).toEqual(expected);
+    }
+  });
+
+  it('still reports a prefixed value that is never closed as truncated', () => {
+    const parser = new XlsxSheetByteParser([]);
+    parser.feed(
+      Buffer.from('<x:sheetData><x:row><x:c><x:v>1</x:c></x:row></x:sheetData>')
+    );
+    expect(() => parser.end()).toThrow('truncated');
+  });
 });

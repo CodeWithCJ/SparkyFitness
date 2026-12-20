@@ -114,12 +114,15 @@ BEGIN
 
   -- German Federal Food Code (Bundeslebensmittelschlüssel). A file import has nothing to search
   -- until data goes live, so it ships disabled; the first completed import
-  -- activates the row (services/blsBulkImportService.ts).
+  -- activates the row (services/blsBulkImportService.ts). On a name conflict only an
+  -- existing BLS row is made public: an unrelated provider the administrator
+  -- keeps under the same name stays private.
   INSERT INTO public.external_data_providers (
     user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
   ) VALUES (
     p_admin_user_id, 'German Federal Food Code (Bundeslebensmittelschlüssel)', 'bls', FALSE, TRUE, now(), now()
-  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE;
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'bls';
 END;
 $$;
 
@@ -135,6 +138,7 @@ BEGIN
       user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
     ) VALUES (
       v_admin_id, 'German Federal Food Code (Bundeslebensmittelschlüssel)', 'bls', FALSE, TRUE, now(), now()
-    ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE;
+    ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+      WHERE external_data_providers.provider_type = 'bls';
   END IF;
 END $$;

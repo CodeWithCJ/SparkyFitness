@@ -111,7 +111,9 @@ export async function beginBulkImport<S extends ImportStatus>(
  * belongs to an import that died. Without this, the record would read as running
  * again as soon as another mutation of the same shared resource (a catalog
  * delete) takes the lock, because the status read treats a held lock as proof
- * that the import is alive.
+ * that the import is alive. `updated_at` is left alone on purpose: the scoped
+ * status read picks the latest import by it, so repairing an old crashed
+ * record must not make it look newer than an import that completed since.
  */
 export async function failAbandonedBulkImports(
   client: PoolClient,
@@ -122,8 +124,7 @@ export async function failAbandonedBulkImports(
      SET status = status || jsonb_build_object(
            'isRunning', false,
            'status', 'failed',
-           'error', $2::text),
-         updated_at = now()
+           'error', $2::text)
      WHERE kind = $1 AND status->>'isRunning' = 'true'`,
     [kind, INTERRUPTED_IMPORT_MESSAGE]
   );

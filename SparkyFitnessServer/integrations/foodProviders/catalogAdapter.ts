@@ -276,28 +276,48 @@ function mapDetailsItem(
   const standardBySourceCode = invertColumnMapping(columnMapping);
 
   // The label a nutrient shows under: its localized dictionary name, else its
-  // code. Two codes can share one label (the import accepts that), and the
-  // label is the key of the value, unit and standard-field maps, so a shared
-  // label would let the later nutrient overwrite the earlier one. Colliding
-  // labels get their source code appended; a unique label stays as is.
+  // code. The label is the key of the value, unit and standard-field maps, so
+  // every nutrient needs its own final key, or a later nutrient would
+  // overwrite an earlier one and its metadata would be mixed up. The import
+  // accepts any component labels, so two codes can share one, and a label can
+  // even look like a generated key ("Energy (ENERCC)"). Allocation is
+  // deterministic over the dictionary and the item's codes: a label held by
+  // one code stays as is; codes sharing a label get "<label> (<code>)", with a
+  // numeric suffix if even that is taken by a literal label.
   const labelOf = (code: string): string => {
     const entry = dictionary[code];
     return entry
       ? (pickLocalizedName(entry.names, ctx.language) ?? code)
       : code;
   };
+  const allCodes = [
+    ...new Set([...Object.keys(dictionary), ...Object.keys(nutrients)]),
+  ].sort();
   const codesPerLabel = new Map<string, number>();
-  for (const code of new Set([
-    ...Object.keys(dictionary),
-    ...Object.keys(nutrients),
-  ])) {
+  for (const code of allCodes) {
     const label = labelOf(code);
     codesPerLabel.set(label, (codesPerLabel.get(label) ?? 0) + 1);
   }
-  const keyOf = (code: string): string => {
+  const keyByCode = new Map<string, string>();
+  const usedKeys = new Set<string>();
+  for (const code of allCodes) {
     const label = labelOf(code);
-    return (codesPerLabel.get(label) ?? 0) > 1 ? `${label} (${code})` : label;
-  };
+    if (codesPerLabel.get(label) === 1) {
+      keyByCode.set(code, label);
+      usedKeys.add(label);
+    }
+  }
+  for (const code of allCodes) {
+    if (keyByCode.has(code)) continue;
+    const base = `${labelOf(code)} (${code})`;
+    let key = base;
+    for (let suffix = 2; usedKeys.has(key); suffix++) {
+      key = `${base} #${suffix}`;
+    }
+    keyByCode.set(code, key);
+    usedKeys.add(key);
+  }
+  const keyOf = (code: string): string => keyByCode.get(code) ?? code;
 
   const providerNutrients: Record<string, number> = {};
   const providerNutrientUnits: Record<string, string> = {};

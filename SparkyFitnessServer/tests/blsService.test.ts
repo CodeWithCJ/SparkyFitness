@@ -131,12 +131,12 @@ describe('downloadBlsArchiveToFile', () => {
     await expect(download).rejects.toThrow(/abort/i);
   });
 
-  it('never logs the query string or credentials of the download URL', async () => {
+  it('logs a custom download URL by host only, so no query or path token reaches the log', async () => {
     const { response } = trackedResponse({ status: 200 });
     fetchMock.mockResolvedValueOnce(response);
 
     await downloadBlsArchiveToFile(
-      'https://user:pw@example.com/files/a.zip?token=SECRET#frag',
+      'https://user:pw@example.com/dl/PATHSECRET/a.zip?token=SECRET',
       destination
     );
 
@@ -144,19 +144,29 @@ describe('downloadBlsArchiveToFile', () => {
       .mocked(log)
       .mock.calls.map((call) => call.map(String).join(' '))
       .join('\n');
-    expect(logged).toContain('https://example.com/files/a.zip');
-    expect(logged).not.toContain('SECRET');
-    expect(logged).not.toContain('pw@');
+    expect(logged).toContain('https://example.com/…');
+    for (const secret of ['SECRET', 'PATHSECRET', 'pw@', 'a.zip']) {
+      expect(logged).not.toContain(secret);
+    }
   });
 });
 
 describe('redactUrlForDisplay', () => {
-  it('drops credentials, query and fragment and keeps the rest', () => {
+  it('reduces a custom URL to its host: credentials, path and query can all carry a secret', () => {
     expect(
-      redactUrlForDisplay('https://u:p@example.com:8443/a/b.zip?t=1#x')
-    ).toBe('https://example.com:8443/a/b.zip');
+      redactUrlForDisplay('https://u:p@example.com:8443/a/TOKEN/b.zip?t=1#x')
+    ).toBe('https://example.com:8443/…');
+  });
+
+  it('shows the official download URL whole, it is public', () => {
     expect(
       redactUrlForDisplay('https://blsdb.de/assets/uploads/BLS_4_0_2025_DE.zip')
+    ).toBe('https://blsdb.de/assets/uploads/BLS_4_0_2025_DE.zip');
+    // The same file with a query is still the official one.
+    expect(
+      redactUrlForDisplay(
+        'https://blsdb.de/assets/uploads/BLS_4_0_2025_DE.zip?x=1'
+      )
     ).toBe('https://blsdb.de/assets/uploads/BLS_4_0_2025_DE.zip');
   });
 

@@ -89,15 +89,34 @@ interface SheetDeclaration {
 const RELATIONSHIPS_NAMESPACE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
-/** Tokenizes a small XML part read whole; self-closing tags get a close event. */
-function tokenizeWhole(xml: string): XmlStreamEvent[] {
+/**
+ * Tokenizes a small XML part read whole; self-closing tags get a close event.
+ * The tokenizer only notices a cut inside a tag, so a document cut right after
+ * a complete tag would pass: the element depth is checked too, and a part with
+ * no root element or an unclosed one is refused.
+ */
+function tokenizeWhole(xml: string, part: string): XmlStreamEvent[] {
   const tokenizer = new XmlStreamTokenizer();
-  const events = [...tokenizer.feed(xml), ...tokenizer.end()];
-  return events.flatMap((event) =>
-    event.kind === 'open' && event.selfClosing
-      ? [event, { kind: 'close' as const, name: event.name }]
-      : [event]
+  const events = [...tokenizer.feed(xml), ...tokenizer.end()].flatMap(
+    (event) =>
+      event.kind === 'open' && event.selfClosing
+        ? [event, { kind: 'close' as const, name: event.name }]
+        : [event]
   );
+  let depth = 0;
+  let sawRoot = false;
+  for (const event of events) {
+    if (event.kind === 'open') {
+      depth += 1;
+      sawRoot = true;
+    } else if (event.kind === 'close') {
+      depth -= 1;
+    }
+  }
+  if (!sawRoot || depth !== 0) {
+    throw new Error(`Invalid XLSX archive: ${part} is incomplete`);
+  }
+  return events;
 }
 
 /** The value of the attribute whose local name (prefix stripped) is `local`. */
@@ -131,7 +150,7 @@ function parseSheetDeclarations(
   relsXml: string
 ): SheetDeclaration[] {
   const rels = new Map<string, string>();
-  for (const event of tokenizeWhole(relsXml)) {
+  for (const event of tokenizeWhole(relsXml, 'xl/_rels/workbook.xml.rels')) {
     if (event.kind !== 'open' || event.name !== 'Relationship') continue;
     const id = attributeByLocalName(event.attributes, 'Id');
     const target = attributeByLocalName(event.attributes, 'Target');
@@ -143,7 +162,7 @@ function parseSheetDeclarations(
   const relationshipPrefixes = new Set<string>();
   const sheets: SheetDeclaration[] = [];
   let inSheets = false;
-  for (const event of tokenizeWhole(workbookXml)) {
+  for (const event of tokenizeWhole(workbookXml, 'xl/workbook.xml')) {
     if (event.kind === 'open') {
       for (const [name, value] of Object.entries(event.attributes)) {
         if (name.startsWith('xmlns:') && value === RELATIONSHIPS_NAMESPACE) {
@@ -212,6 +231,12 @@ async function readSharedStrings(
   // run. CDATA content is literal and goes straight to `current`.
   let rawText = '';
   let totalBytes = 0;
+  // Element depth over the whole part: the tokenizer only notices a cut inside
+  // a tag, so a table cut right after a complete <si> would otherwise be
+  // returned as if finished, and the foods whose names were lost with it
+  // skipped without an error.
+  let depth = 0;
+  let sawRoot = false;
 
   const flushText = (): void => {
     if (rawText) {
@@ -255,8 +280,15 @@ async function readSharedStrings(
 
   /** Self-closing tags get a synthetic close event right after their open. */
   const process = (event: XmlStreamEvent): void => {
+    if (event.kind === 'open') {
+      depth += 1;
+      sawRoot = true;
+    } else if (event.kind === 'close') {
+      depth -= 1;
+    }
     handle(event);
     if (event.kind === 'open' && event.selfClosing) {
+      depth -= 1;
       handle({ kind: 'close', name: event.name });
     }
   };
@@ -276,6 +308,9 @@ async function readSharedStrings(
   }
   for (const event of tokenizer.feed(decoder.end())) process(event);
   for (const event of tokenizer.end()) process(event);
+  if (!sawRoot || depth !== 0) {
+    throw new Error(`Invalid XLSX archive: ${entry.path} is incomplete`);
+  }
   return strings;
 }
 

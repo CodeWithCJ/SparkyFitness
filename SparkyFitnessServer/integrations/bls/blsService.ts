@@ -58,17 +58,25 @@ async function blsFetch(url: string, signal?: AbortSignal): Promise<Response> {
 }
 
 /**
- * The URL as it may appear in logs and stored release metadata: no
- * credentials, query string or fragment. An administrator can supply a signed
- * download URL whose token travels in the query (or userinfo); nothing that
- * reads the log or the catalog needs it to identify the release. The default
- * official URL carries none, so it is unchanged. An unparseable value is
- * replaced rather than echoed.
+ * The URL as it may appear in logs and stored release metadata. The official
+ * download URL is public and shown whole. A custom one is reduced to its
+ * host: an administrator can supply a signed link whose secret travels in the
+ * query string or, as some services do, in the path, and a path cannot be told
+ * from a secret. Nothing that reads the log or the catalog needs more than the
+ * host to see where a release came from. An unparseable value is replaced
+ * rather than echoed.
  */
 export function redactUrlForDisplay(url: string): string {
   try {
     const parsed = new URL(url);
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+    const official = new URL(OFFICIAL_BLS_ARCHIVE_URL);
+    if (
+      parsed.origin === official.origin &&
+      parsed.pathname === official.pathname
+    ) {
+      return OFFICIAL_BLS_ARCHIVE_URL;
+    }
+    return `${parsed.protocol}//${parsed.host}/…`;
   } catch {
     return '[invalid URL]';
   }

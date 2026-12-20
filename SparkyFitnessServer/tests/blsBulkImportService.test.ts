@@ -36,10 +36,10 @@ const blsServiceMock = vi.hoisted(() => ({
 vi.mock('../integrations/bls/blsService.js', () => ({
   OFFICIAL_BLS_ARCHIVE_URL: 'https://example.com/BLS_4_0_2025_DE.zip',
   downloadBlsArchiveToFile: blsServiceMock.downloadBlsArchiveToFile,
-  // Same contract as the real helper: no credentials, query or fragment.
+  // Same contract as the real helper for a custom URL: the host only.
   redactUrlForDisplay: (url: string) => {
     const parsed = new URL(url);
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+    return `${parsed.protocol}//${parsed.host}/…`;
   },
 }));
 
@@ -606,9 +606,7 @@ describe('blsBulkImportService', () => {
     );
     const finalUpsert = sourceUpserts[sourceUpserts.length - 1] as QueryCall;
     const releaseMeta = JSON.parse((finalUpsert[1] as unknown[])[6] as string);
-    expect(releaseMeta.sourceUrl).toBe(
-      'https://example.com/BLS_4_0_2025_DE.zip'
-    );
+    expect(releaseMeta.sourceUrl).toBe('https://example.com/…');
     expect(status).toMatchObject({
       isRunning: false,
       status: 'completed',
@@ -616,7 +614,7 @@ describe('blsBulkImportService', () => {
     });
   });
 
-  it('stores no credentials or query token of a custom download URL in the release metadata', async () => {
+  it('stores no credentials, path or query token of a custom download URL in the release metadata', async () => {
     const zip = await buildBlsZip(THREE_FOODS);
     blsServiceMock.downloadBlsArchiveToFile.mockImplementation(
       async (_url: string, destinationPath: string) => {
@@ -624,7 +622,7 @@ describe('blsBulkImportService', () => {
       }
     );
     const started = await startBlsImport('user-1', {
-      url: 'https://user:pw@example.com/files/BLS.zip?token=SECRET#frag',
+      url: 'https://user:pw@example.com/PATHSECRET/BLS.zip?token=SECRET#frag',
     });
     await started!.done;
 
@@ -633,8 +631,9 @@ describe('blsBulkImportService', () => {
       'INSERT INTO system.food_catalog_sources'
     ).at(-1) as QueryCall;
     const releaseMeta = JSON.parse((finalUpsert[1] as unknown[])[6] as string);
-    expect(releaseMeta.sourceUrl).toBe('https://example.com/files/BLS.zip');
+    expect(releaseMeta.sourceUrl).toBe('https://example.com/…');
     expect(JSON.stringify(finalUpsert[1])).not.toContain('SECRET');
+    expect(JSON.stringify(finalUpsert[1])).not.toContain('PATHSECRET');
   });
 
   it('saves progress after each batch of 100 foods', async () => {
@@ -1457,6 +1456,41 @@ describe('blsBulkImportService', () => {
     );
     expect(allSql.indexOf(String(insert![0]))).toBeLessThan(
       allSql.lastIndexOf('COMMIT')
+    );
+  });
+
+  it('fails the import, and keeps the release off, when the BLS name belongs to an unrelated provider', async () => {
+    // No global BLS row exists, and the administrator already owns another
+    // provider under the canonical name: the insert hits the name conflict.
+    // Taking that row over would make it public to every account.
+    existingSourceRow = null;
+    const defaultImpl = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: unknown, params?: unknown) => {
+      const text = String(sql);
+      if (text.includes('UPDATE public.external_data_providers')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (text.includes('INSERT INTO public.external_data_providers')) {
+        // ON CONFLICT DO NOTHING: nothing inserted.
+        expect(text).toContain('DO NOTHING');
+        expect(text).not.toContain('is_public = TRUE\n       WHERE');
+        return { rows: [], rowCount: 0 };
+      }
+      return defaultImpl(sql, params);
+    });
+    const zip = await buildBlsZip(THREE_FOODS);
+    const started = await startBlsImport('user-1', { zip });
+
+    await expect(started!.done).rejects.toThrow(/Rename or delete it/);
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    // The whole release transaction is rolled back, nothing goes live.
+    expect(allSql).toContain('ROLLBACK');
+    expect(allSql).not.toContain('COMMIT');
+    expect(bulkImport.finish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'failed',
+        error: expect.stringContaining('Admin → Global Data Providers'),
+      })
     );
   });
 

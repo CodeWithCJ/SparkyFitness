@@ -657,6 +657,12 @@ async function executeBlsImport(
  * themselves is theirs and stays as it is. If an administrator deleted the
  * seeded global card, it is created again for the importing administrator, so
  * a first import never reports success while BLS is not offered anywhere.
+ *
+ * That insert never takes over an existing row. When no global BLS row exists,
+ * a row of the importing administrator that already carries this name is some
+ * other provider (or a private one): making it public would show it to every
+ * account. The import fails instead, rolling the release back, with a message
+ * saying what to do.
  */
 async function activateGlobalProvider(
   client: PoolClient,
@@ -669,15 +675,19 @@ async function activateGlobalProvider(
     [SOURCE_KEY]
   );
   if ((updated.rowCount ?? 0) > 0) return;
-  await client.query(
+  const inserted = await client.query(
     `INSERT INTO public.external_data_providers
        (user_id, provider_name, provider_type, is_active, is_public,
         created_at, updated_at)
      VALUES ($1, $2, $3, TRUE, TRUE, now(), now())
-     ON CONFLICT (user_id, provider_name) DO UPDATE
-       SET is_active = TRUE, is_public = TRUE, updated_at = now()`,
+     ON CONFLICT (user_id, provider_name) DO NOTHING`,
     [userId, DISPLAY_NAME, SOURCE_KEY]
   );
+  if ((inserted.rowCount ?? 0) === 0) {
+    throw new Error(
+      `The BLS provider could not be enabled: a provider named "${DISPLAY_NAME}" already exists for this administrator and is not the global BLS provider. Rename or delete it, or add the global BLS provider under Admin → Global Data Providers, then import again.`
+    );
+  }
 }
 
 /**

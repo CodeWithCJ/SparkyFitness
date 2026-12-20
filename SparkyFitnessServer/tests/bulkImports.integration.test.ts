@@ -308,4 +308,57 @@ describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
       await deleter.end();
     }
   });
+
+  it('keeps the latest import first when an older crashed one is repaired', async () => {
+    const kind = 'order-test';
+    const scope = { lockScope: 'order-test' };
+    const otherUserId = randomUUID();
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [otherUserId, `bulk-import-${otherUserId}@example.test`]
+    );
+    const deleter = client();
+    try {
+      // Administrator A's import crashed an hour ago and is still recorded as
+      // running; administrator B has completed one since.
+      await db.query(
+        `INSERT INTO system.bulk_imports (user_id, kind, status, updated_at)
+         VALUES ($1, $2, $3, now() - interval '1 hour')`,
+        [userId, kind, running(5)]
+      );
+      await db.query(
+        `INSERT INTO system.bulk_imports (user_id, kind, status, updated_at)
+         VALUES ($1, $2, $3, now())`,
+        [
+          otherUserId,
+          kind,
+          { isRunning: false, status: 'completed', processed: 99 },
+        ]
+      );
+      // A catalog delete repairs A's record while holding the lock.
+      await deleter.connect();
+      await deleter.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+        bulkImportLockKey(kind, userId, scope.lockScope),
+      ]);
+      await failAbandonedBulkImports(deleter as unknown as PoolClient, kind);
+
+      // Repairing A's record must not make it newer than B's result.
+      expect(await readBulkImport(kind, userId, scope)).toMatchObject({
+        status: 'completed',
+        processed: 99,
+      });
+      // The repair itself happened: A's own row is no longer "running".
+      const repaired = await db.query(
+        'SELECT status FROM system.bulk_imports WHERE user_id = $1 AND kind = $2',
+        [userId, kind]
+      );
+      expect(repaired.rows[0].status).toMatchObject({
+        isRunning: false,
+        status: 'failed',
+      });
+    } finally {
+      await deleter.end().catch(() => {});
+      await db.query('DELETE FROM public."user" WHERE id = $1', [otherUserId]);
+    }
+  });
 });
