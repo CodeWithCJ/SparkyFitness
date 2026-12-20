@@ -1,5 +1,10 @@
 name: PR Checks
 
+# Do not add pull_request_review / pull_request_review_comment triggers or fail this
+# check on open review threads: resolving a thread starts no workflow, so the check
+# stayed red after threads were resolved (removed in be1ecca58). The main ruleset
+# blocks merge on open threads, and pr-followup.yml keeps the PR Readiness status.
+# Full reasons: .github/workflows/README.md, "Why review state works this way".
 on:
   pull_request_target:
     types:
