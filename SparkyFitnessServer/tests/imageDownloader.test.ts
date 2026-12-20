@@ -82,7 +82,7 @@ describe('imageDownloader - downloadImage', () => {
     // The stem keeps the source name; the suffix is derived from the full URL
     // so two same-named images on one entity can't overwrite each other.
     expect(result).toMatch(
-      /^\/uploads\/exercises\/ex-ok\/good_[0-9a-f]{8}\.png$/
+      /^\/uploads\/exercises\/ex-ok\/good_[0-9a-f]{8}_[0-9a-f]{12}\.png$/
     );
     const written = await fsp.readFile(
       path.join(TMP_UPLOADS, 'exercises', 'ex-ok', path.basename(result))
@@ -106,7 +106,7 @@ describe('imageDownloader - downloadImage', () => {
     );
 
     expect(result).toMatch(
-      /^\/uploads\/foods\/food-1\/product_[0-9a-f]{8}\.png$/
+      /^\/uploads\/foods\/food-1\/product_[0-9a-f]{8}_[0-9a-f]{12}\.png$/
     );
     const written = await fsp.readFile(
       path.join(TMP_UPLOADS, 'foods', 'food-1', path.basename(result))
@@ -183,7 +183,7 @@ describe('imageDownloader - downloadImage', () => {
     );
 
     expect(result).toMatch(
-      /^\/uploads\/exercises\/ex-no-ext\/image_[0-9a-f]{8}\.png$/
+      /^\/uploads\/exercises\/ex-no-ext\/image_[0-9a-f]{8}_[0-9a-f]{12}\.png$/
     );
     expect(
       fs.existsSync(
@@ -205,7 +205,7 @@ describe('imageDownloader - downloadImage', () => {
     );
 
     expect(result).toMatch(
-      /^\/uploads\/exercises\/ex-safe-ext\/evil_[0-9a-f]{8}\.png$/
+      /^\/uploads\/exercises\/ex-safe-ext\/evil_[0-9a-f]{8}_[0-9a-f]{12}\.png$/
     );
   });
 
@@ -228,7 +228,7 @@ describe('imageDownloader - downloadImage', () => {
     );
 
     expect(result).toMatch(
-      /^\/uploads\/exercises\/ex-redirect\/start_[0-9a-f]{8}\.png$/
+      /^\/uploads\/exercises\/ex-redirect\/start_[0-9a-f]{8}_[0-9a-f]{12}\.png$/
     );
     expect(globalThis.fetch).toHaveBeenNthCalledWith(
       2,
@@ -408,6 +408,92 @@ describe('imageDownloader - downloadImage', () => {
 });
 
 describe('imageDownloader - custom opener', () => {
+  it('never changes a saved file when the picture behind the same address changes', async () => {
+    const url = 'https://cdn.example.com/changing.png';
+    const first = Buffer.from('first-version');
+    const second = Buffer.from('second-version');
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        imageResponse(first, { 'content-type': 'image/png' })
+      )
+      .mockResolvedValueOnce(
+        imageResponse(second, { 'content-type': 'image/png' })
+      )
+      .mockResolvedValueOnce(
+        imageResponse(first, { 'content-type': 'image/png' })
+      );
+
+    const savedFirst = await downloadImage(url, 'ex-changing');
+    const savedSecond = await downloadImage(url, 'ex-changing');
+    const savedAgain = await downloadImage(url, 'ex-changing');
+
+    // A diary entry pointing at the first file still shows the first picture.
+    expect(savedSecond).not.toBe(savedFirst);
+    expect(savedAgain).toBe(savedFirst);
+    const onDisk = (saved: string) =>
+      path.join(TMP_UPLOADS, saved.replace('/uploads/', ''));
+    expect(fs.readFileSync(onDisk(savedFirst))).toEqual(first);
+    expect(fs.readFileSync(onDisk(savedSecond))).toEqual(second);
+    expect(
+      fs
+        .readdirSync(path.dirname(onDisk(savedFirst)))
+        .filter((name) => name.endsWith('.part'))
+    ).toEqual([]);
+  });
+
+  it('keeps the copy already saved when the move onto the same bytes fails', async () => {
+    const url = 'https://cdn.example.com/in-use.png';
+    const bytes = Buffer.from('in-use-bytes');
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        imageResponse(bytes, { 'content-type': 'image/png' })
+      )
+      .mockResolvedValueOnce(
+        imageResponse(bytes, { 'content-type': 'image/png' })
+      );
+    const saved = await downloadImage(url, 'ex-in-use');
+
+    // Windows refuses to replace a file another process has open.
+    const rename = vi
+      .spyOn(fsp, 'rename')
+      .mockRejectedValueOnce(
+        Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
+      );
+    await expect(downloadImage(url, 'ex-in-use')).resolves.toBe(saved);
+    expect(rename).toHaveBeenCalledTimes(1);
+
+    const onDisk = path.join(TMP_UPLOADS, saved.replace('/uploads/', ''));
+    expect(fs.readFileSync(onDisk)).toEqual(bytes);
+    expect(
+      fs
+        .readdirSync(path.dirname(onDisk))
+        .filter((name) => name.endsWith('.part'))
+    ).toEqual([]);
+  });
+
+  it('saves a picture whose source name is close to the file name limit', async () => {
+    const stem = 'a'.repeat(220);
+    const bytes = Buffer.from('long-name-bytes');
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        imageResponse(bytes, { 'content-type': 'image/png' })
+      );
+
+    const saved = await downloadImage(
+      `https://cdn.example.com/${stem}.png`,
+      'ex-long-name'
+    );
+
+    const name = path.basename(saved);
+    expect(name).toMatch(/^a{100}_[0-9a-f]{8}_[0-9a-f]{12}\.png$/);
+    const onDisk = path.join(TMP_UPLOADS, saved.replace('/uploads/', ''));
+    expect(fs.readFileSync(onDisk)).toEqual(bytes);
+    expect(fs.readdirSync(path.dirname(onDisk))).toEqual([name]);
+  });
+
   it('saves a response from the opener without the public-only fetch, named from nameUrl', async () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock;
@@ -428,7 +514,7 @@ describe('imageDownloader - custom opener', () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result).toMatch(
-      /^\/uploads\/foods\/food-provider\/original_[0-9a-f]{8}\.webp$/
+      /^\/uploads\/foods\/food-provider\/original_[0-9a-f]{8}_[0-9a-f]{12}\.webp$/
     );
     expect(
       fs.readFileSync(path.join(TMP_UPLOADS, result.replace('/uploads/', '')))

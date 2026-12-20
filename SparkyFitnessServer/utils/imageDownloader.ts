@@ -111,6 +111,8 @@ async function fetchImageResponse(
   throw new Error('[imageDownloader] Image redirect resolution failed');
 }
 
+const MAX_IMAGE_STEM_LENGTH = 100;
+
 function resolveImageFileName(imageUrl: string, contentType: string): string {
   const allowedExtensions = IMAGE_CONTENT_TYPE_EXTENSIONS.get(contentType);
   if (!allowedExtensions) {
@@ -130,10 +132,13 @@ function resolveImageFileName(imageUrl: string, contentType: string): string {
     .update(imageUrl)
     .digest('hex')
     .slice(0, 8);
+  // Capped so the saved name, with both hashes and the extension, stays well
+  // under the 255-byte file name limit.
   const sourceStem =
     path
       .basename(sourceName, path.extname(sourceName))
-      .replace(/[^a-zA-Z0-9_-]/g, '_') || 'image';
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, MAX_IMAGE_STEM_LENGTH) || 'image';
 
   if (sourceName && allowedExtensions.includes(sourceExtension)) {
     return `${sourceStem}_${urlHash}${sourceExtension}`;
@@ -234,7 +239,6 @@ async function downloadImage(
       contentType
     );
     const entityUploadDir = path.join(domainUploadsDir(domain), entityId);
-    const localImagePath = path.join(entityUploadDir, imageFileName);
 
     await fsp.mkdir(entityUploadDir, { recursive: true });
 
@@ -250,6 +254,7 @@ async function downloadImage(
     }
 
     let downloaded = 0;
+    const contentHash = crypto.createHash('sha256');
     bodyOwnedByPipeline = true;
     const source = Readable.fromWeb(
       response.body as unknown as NodeReadableStream
@@ -270,6 +275,7 @@ async function downloadImage(
             `[imageDownloader] Image exceeds maximum size of ${maxBytes} bytes`
           );
         }
+        contentHash.update(chunk);
         yield chunk;
       }
     }
@@ -279,11 +285,16 @@ async function downloadImage(
     const pipelineSignal = options.signal
       ? AbortSignal.any([pipelineTimeoutSignal, options.signal])
       : pipelineTimeoutSignal;
-    // Written to a file of its own and moved into place only once complete:
-    // two downloads of the same picture for the same entity (a save and an
-    // edit close together) share the final name, and a failed one must not
-    // delete the file the other finished and saved.
-    const partialPath = `${localImagePath}.${crypto.randomUUID()}.part`;
+    // Written to a file of its own and moved into place only once complete,
+    // so a failed download never deletes a file another one finished. The
+    // name is short and independent of the picture's (a long source name
+    // plus a suffix could pass the file name limit), and starts with a dot,
+    // so the public uploads mount never serves a half-written picture.
+    const partialPath = path.join(
+      entityUploadDir,
+      `.${crypto.randomUUID()}.part`
+    );
+    let savedFileName = imageFileName;
     try {
       await pipeline(
         source,
@@ -297,7 +308,27 @@ async function downloadImage(
       if (Date.now() >= deadlineAt) {
         throw new Error('[imageDownloader] Image download deadline exceeded');
       }
-      await fsp.rename(partialPath, localImagePath);
+      // The saved name also carries a hash of the bytes, so a file a diary
+      // entry already points at never changes: the same picture saved again
+      // lands on the same name with the same bytes, and a picture changed at
+      // the source under the same address gets a file of its own.
+      const extension = path.extname(imageFileName);
+      savedFileName = `${path.basename(imageFileName, extension)}_${contentHash
+        .digest('hex')
+        .slice(0, 12)}${extension}`;
+      const savedPath = path.join(entityUploadDir, savedFileName);
+      try {
+        await fsp.rename(partialPath, savedPath);
+      } catch (renameError) {
+        // Another download of the same bytes got there first (a platform that
+        // will not replace a file in use): keep the copy already saved.
+        const alreadySaved = await fsp
+          .access(savedPath)
+          .then(() => true)
+          .catch(() => false);
+        if (!alreadySaved) throw renameError;
+        await fsp.unlink(partialPath).catch(() => {});
+      }
     } catch (streamError) {
       await fsp.unlink(partialPath).catch(() => {});
       if (options.signal?.aborted) {
@@ -317,7 +348,7 @@ async function downloadImage(
       throw streamError;
     }
 
-    return `/uploads/${domain}/${entityId}/${imageFileName}`; // Return web-accessible path
+    return `/uploads/${domain}/${entityId}/${savedFileName}`; // Return web-accessible path
   } catch (error) {
     if (response?.body && !bodyOwnedByPipeline) {
       await response.body.cancel().catch(() => {});

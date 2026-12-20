@@ -62,10 +62,18 @@ const selectedInput = () => ({
 describe('family copy atomic repository', () => {
   const query = vi.fn();
   const release = vi.fn();
+  // The copy's own statements, without the picture lock and unlock around
+  // its transaction.
+  const transactionStatements = () =>
+    query.mock.calls
+      .map(([sql]) => String(sql))
+      .filter((sql) => !sql.includes('pg_advisory_'));
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(getClient).mockResolvedValue({ query, release });
     query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT DISTINCT fem.meal_template_id'))
+        return { rows: [{ meal_template_id: row.meal_id }] };
       if (sql.includes('FROM food_entries fe')) return { rows: [row] };
       if (sql.includes('FROM meal_types'))
         return { rows: [{ id: baseInput.targetMealTypeId }] };
@@ -103,8 +111,7 @@ describe('family copy atomic repository', () => {
     expect(String(query.mock.calls[0][0])).toContain(
       'SELECT DISTINCT fem.meal_template_id'
     );
-    expect(query).toHaveBeenNthCalledWith(
-      2,
+    expect(transactionStatements()[1]).toBe(
       'BEGIN ISOLATION LEVEL SERIALIZABLE'
     );
     expect(query).toHaveBeenCalledWith(expect.stringContaining('FOR SHARE'), [
@@ -131,7 +138,7 @@ describe('family copy atomic repository', () => {
         'copied-container',
       ])
     );
-    expect(query).toHaveBeenLastCalledWith('COMMIT');
+    expect(transactionStatements().at(-1)).toBe('COMMIT');
     expect(release).toHaveBeenCalledOnce();
   });
 
@@ -156,7 +163,7 @@ describe('family copy atomic repository', () => {
     expect(insert?.[1][14]).toBe(100);
     expect(insert?.[1][16]).toBe(120);
     expect(insert?.[1][38]).toBe('Saved note');
-    expect(query).toHaveBeenLastCalledWith('COMMIT');
+    expect(transactionStatements().at(-1)).toBe('COMMIT');
   });
 
   it.each([
@@ -172,7 +179,8 @@ describe('family copy atomic repository', () => {
       const sourceRow = { ...row, user_id: sourceUserId };
       const normalQuery = query.getMockImplementation()!;
       query.mockImplementation(async (sql: string) =>
-        sql.includes('FROM food_entries fe')
+        sql.includes('FROM food_entries fe') &&
+        !sql.includes('SELECT DISTINCT fem.meal_template_id')
           ? { rows: [sourceRow] }
           : normalQuery(sql)
       );
@@ -225,7 +233,7 @@ describe('family copy atomic repository', () => {
         // This optional container link uses ON DELETE SET NULL.
         expect(mealInserts[0][1][1]).toBe(sourceRow.meal_id);
       }
-      expect(query).toHaveBeenLastCalledWith('COMMIT');
+      expect(transactionStatements().at(-1)).toBe('COMMIT');
     }
   );
 
@@ -245,7 +253,7 @@ describe('family copy atomic repository', () => {
       expect(
         query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO'))
       ).toBe(false);
-      expect(query).toHaveBeenLastCalledWith('ROLLBACK');
+      expect(transactionStatements().at(-1)).toBe('ROLLBACK');
     }
   );
 
@@ -264,7 +272,7 @@ describe('family copy atomic repository', () => {
         String(sql).includes('INSERT INTO food_entry_meals')
       )
     ).toBe(true);
-    expect(query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(transactionStatements().at(-1)).toBe('ROLLBACK');
     expect(query).not.toHaveBeenCalledWith('COMMIT');
   });
 
@@ -280,7 +288,7 @@ describe('family copy atomic repository', () => {
     await expect(
       copySelectedFoodEntries(selectedInput())
     ).rejects.toMatchObject({ statusCode: 409 });
-    expect(query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(transactionStatements().at(-1)).toBe('ROLLBACK');
   });
 
   it.each([
@@ -378,7 +386,7 @@ describe('family copy atomic repository', () => {
     const normalQuery = query.getMockImplementation()!;
     query.mockImplementation(async (sql: string) =>
       sql.includes('SELECT DISTINCT fem.meal_template_id')
-        ? { rows: [{ meal_template_id: 'Template-1' }] }
+        ? { rows: [{ meal_template_id: String(row.meal_id).toUpperCase() }] }
         : normalQuery(sql)
     );
     await copyReviewedFoodEntriesFromUser(wholeInput());
@@ -394,17 +402,38 @@ describe('family copy atomic repository', () => {
     expect(lock).toBeGreaterThan(-1);
     expect(begin).toBeGreaterThan(lock);
     expect(unlock).toBeGreaterThan(commit);
-    expect(query.mock.calls[lock][1]).toEqual(['meal-images:template-1']);
-    expect(query.mock.calls[unlock][1]).toEqual(['meal-images:template-1']);
+    const key = `meal-images:${String(row.meal_id).toLowerCase()}`;
+    expect(query.mock.calls[lock][1]).toEqual([key]);
+    expect(query.mock.calls[unlock][1]).toEqual([key]);
     expect(release).toHaveBeenCalledWith(undefined);
+  });
+
+  it('refuses a meal relinked to another template after the lock was taken', async () => {
+    const normalQuery = query.getMockImplementation()!;
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('SELECT DISTINCT fem.meal_template_id')
+        ? { rows: [{ meal_template_id: 'some-other-template' }] }
+        : normalQuery(sql)
+    );
+    await expect(
+      copyReviewedFoodEntriesFromUser(wholeInput())
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect(
+      query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO'))
+    ).toBe(false);
+    expect(transactionStatements().at(-1)).toBe('ROLLBACK');
+    // The locks it did take are still released.
+    expect(
+      query.mock.calls.some(([sql]) =>
+        String(sql).includes('pg_advisory_unlock_shared')
+      )
+    ).toBe(true);
   });
 
   it('drops the connection when the picture locks cannot be released', async () => {
     const normalQuery = query.getMockImplementation()!;
     const unlockFailure = new Error('connection lost');
     query.mockImplementation(async (sql: string) => {
-      if (sql.includes('SELECT DISTINCT fem.meal_template_id'))
-        return { rows: [{ meal_template_id: 'template-1' }] };
       if (sql.includes('pg_advisory_unlock_shared')) throw unlockFailure;
       return normalQuery(sql);
     });
@@ -425,6 +454,6 @@ describe('family copy atomic repository', () => {
     expect(
       query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO'))
     ).toBe(false);
-    expect(query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(transactionStatements().at(-1)).toBe('ROLLBACK');
   });
 });

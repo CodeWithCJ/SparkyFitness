@@ -383,7 +383,9 @@ describe('recipe pictures of a self-hosted provider, end to end', () => {
     const saved = localized![0];
     const prefix = `/uploads/foods/${entityId}/`;
     expect(saved.startsWith(prefix)).toBe(true);
-    expect(saved.slice(prefix.length)).toMatch(/^pic_[0-9a-f]{8}\.png$/);
+    expect(saved.slice(prefix.length)).toMatch(
+      /^pic_[0-9a-f]{8}_[0-9a-f]{12}\.png$/
+    );
     const onDisk = path.join(
       uploadsDir,
       'foods',

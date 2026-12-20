@@ -133,7 +133,9 @@ directory rather than a flag. `finalizeUploadedImages` writes
   bulk food import saves its copies through the same write. The reviewed
   family copy reads the template in a SERIALIZABLE snapshot, which a lock
   taken inside it cannot make newer, so it takes its templates' locks on the
-  connection before BEGIN and releases them after COMMIT. This is best
+  connection before BEGIN and releases them after COMMIT; a meal relinked to
+  another template in between is refused (409) and the copy can be retried.
+  This is best
   effort: when the download fails, or the update of the diary rows fails
   (logged; the food's or meal's own update is kept), those rows keep the
   route path and depend on the provider as described above.
@@ -152,6 +154,13 @@ an image from a food would delete a file past entries still render.
 first and keeps the file when it is still referenced — and keeps it on any error
 too, since an unreferenced file on disk is cheaper than a broken thumbnail in
 someone's history.
+
+A saved file never changes either. `downloadImage` writes to a temporary file
+of its own and moves it into place, and the saved name carries a hash of the
+picture's address and of its bytes (`<name>_<address hash>_<bytes hash>.<ext>`).
+The same picture saved again lands on the same file with the same bytes; a
+picture changed at the source under the same address gets a file of its own, so
+an older entry still shows what was logged.
 
 Food *deletion* was already safe: the food is either hard-deleted along with its
 entries, or hidden (`is_quick_food`) with its row and images intact.

@@ -1126,12 +1126,17 @@ async function copyFoodEntriesWithReview({
          AND fem.meal_template_id IS NOT NULL`,
       sourceParams
     )) as { rows: Array<{ meal_template_id?: unknown }> };
+    const heldTemplateIds = new Set(
+      templates.rows.flatMap(({ meal_template_id }) =>
+        typeof meal_template_id === 'string'
+          ? [meal_template_id.toLowerCase()]
+          : []
+      )
+    );
     releaseImageSnapshots = await holdImageSnapshotSourcesAcrossTransaction(
       client,
       'meal',
-      templates.rows.flatMap(({ meal_template_id }) =>
-        typeof meal_template_id === 'string' ? [meal_template_id] : []
-      )
+      heldTemplateIds
     );
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
     transactionStarted = true;
@@ -1267,6 +1272,15 @@ async function copyFoodEntriesWithReview({
           )) as { rows: SourceMealContainer[] };
           const sourceMeal = sourceMealResult.rows[0];
           if (!sourceMeal) throw reviewedCopyConflict();
+          // The meal was linked to another template after the lookup above, so
+          // its picture lock is not held: ask for a fresh copy rather than
+          // copy a picture a save could move without seeing this row.
+          if (
+            sourceMeal.meal_template_id &&
+            !heldTemplateIds.has(sourceMeal.meal_template_id.toLowerCase())
+          ) {
+            throw reviewedCopyConflict();
+          }
 
           const targetMealResult = (await client.query(
             `INSERT INTO food_entry_meals (
