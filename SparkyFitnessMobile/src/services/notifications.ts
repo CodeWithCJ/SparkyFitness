@@ -12,6 +12,7 @@ import {
 } from '../utils/checkinReminderTimes';
 import { CHALLENGE_WEEK_LEADER_KIND } from '../utils/challenges';
 import { IMMUNIZATION_REMINDER_KIND } from '../utils/immunizationReminders';
+import { ROUTINE_REMINDER_KIND } from '../utils/routineReminders';
 import i18n from '../localization/i18n';
 import { fireSuccessHaptic } from './haptics';
 import {
@@ -36,6 +37,7 @@ export const HYDRATION_CHANNEL_ID = 'hydration';
 export const MOOD_CHECKIN_CHANNEL_ID = 'mood-checkin';
 export const ORAL_CARE_CHANNEL_ID = 'oral-care';
 export const IMMUNIZATION_CHANNEL_ID = 'immunizations';
+export const ROUTINE_CHANNEL_ID = 'routines';
 const MINDFULNESS_CHANNEL_ID = 'mindfulness';
 export const MEDICATION_REMINDER_CHANNEL_ID = 'medication-reminders';
 export const CHALLENGES_CHANNEL_ID = 'challenges';
@@ -334,6 +336,18 @@ export async function ensureOralCareChannel(): Promise<void> {
   });
 }
 
+export async function ensureRoutineChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(ROUTINE_CHANNEL_ID, {
+    name: notificationCopy(
+      'notifications.channels.routines',
+      'Routine reminders'
+    ),
+    importance: AndroidImportance.HIGH,
+    enableVibrate: true,
+  });
+}
+
 export async function ensureImmunizationChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(IMMUNIZATION_CHANNEL_ID, {
@@ -462,6 +476,7 @@ export async function initNotifications(): Promise<void> {
           kind === MOOD_CHECKIN_KIND ||
           kind === ORAL_CARE_REMINDER_KIND ||
           kind === IMMUNIZATION_REMINDER_KIND ||
+          kind === ROUTINE_REMINDER_KIND ||
           kind === CHALLENGE_WEEK_LEADER_KIND;
         // iOS also runs this while the app is frontmost-but-inactive (screen
         // locking, app switcher), where the chime never plays — so there the

@@ -134,6 +134,8 @@ export function choiceFeatureLabel(
       return t('coaches.settings.title', 'Coaches');
     case 'nutriScore':
       return t('settings.features.nutriScore.title', 'Nutri-Score');
+    case 'routines':
+      return t('routines.title', 'Routines');
   }
 }
 

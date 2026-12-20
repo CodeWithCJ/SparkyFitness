@@ -18,6 +18,7 @@ import {
   createCustomCategory,
 } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
+import { routinesKeys } from '@/api/keys/routines';
 import { onboardingKeys } from '@/api/keys/onboarding';
 import { dailyProgressKeys } from '@/api/keys/diary';
 import { reportKeys } from '@/api/keys/reports';
@@ -163,6 +164,7 @@ export const useDeleteCustomMeasurementMutation = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
+      queryClient.invalidateQueries({ queryKey: routinesKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     },
     meta: {
@@ -238,6 +240,7 @@ export const useSaveCustomMeasurementMutation = () => {
     mutationFn: saveCustomMeasurement,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
+      queryClient.invalidateQueries({ queryKey: routinesKeys.all });
       return queryClient.invalidateQueries({ queryKey: checkInKeys.all });
     },
     meta: {

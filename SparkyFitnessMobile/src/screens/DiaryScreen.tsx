@@ -53,6 +53,8 @@ import EmptyDayIllustration from '../components/EmptyDayIllustration';
 import ExerciseSummary from '../components/ExerciseSummary';
 import FoodSummary from '../components/FoodSummary';
 import MeasurementsSummary from '../components/MeasurementsSummary';
+import RoutinesCard from '../components/RoutinesCard';
+import { useRoutinesForDay } from '../hooks/useRoutines';
 import ServingAdjustSheet, {
   type ServingAdjustSheetRef,
 } from '../components/ServingAdjustSheet';
@@ -425,8 +427,15 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     date: selectedDate,
     enabled: isConnected,
   });
+  const { hiddenCustomCategories, isEnabled: isFeatureOn } =
+    useMobileFeatures();
   const { data: customMeasurements, refetch: refetchCustomMeasurements } =
     useCustomMeasurementsByDate(selectedDate, { enabled: isConnected });
+  const { data: routinesData, refetch: refetchRoutines } = useRoutinesForDay(
+    selectedDate,
+    isConnected && isFeatureOn('routines')
+  );
+  const hasRoutinesForDay = (routinesData?.routines ?? []).length > 0;
   const { customNutrients, refetch: refetchCustomNutrients } =
     useCustomNutrients({ enabled: isConnected });
   const { preferences: nutrientPrefs, refetch: refetchNutrientPrefs } =
@@ -454,7 +463,6 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   // off in Settings → Features) are left out as well, and so is a manual row
   // of a raw data series category (#3848), which MeasurementsSummary never
   // shows, so a day holding only such a row still reads as empty.
-  const { hiddenCustomCategories } = useMobileFeatures();
   const manualCustomMeasurements = useMemo(
     () =>
       (customMeasurements ?? []).filter(
@@ -631,6 +639,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         refetch(),
         refetchMeasurements(),
         refetchCustomMeasurements(),
+        refetchRoutines(),
         refetchCustomNutrients(),
         refetchNutrientPrefs(),
         refetchSleep(),
@@ -643,6 +652,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     refetch,
     refetchMeasurements,
     refetchCustomMeasurements,
+    refetchRoutines,
     refetchCustomNutrients,
     refetchNutrientPrefs,
     refetchSleep,
@@ -669,6 +679,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       dayPhotos.length === 0 &&
       naps.length === 0 &&
       bedTime === null &&
+      !hasRoutinesForDay &&
       !activePlans.some((plan) => plan.next_assignment)
     );
   }, [
@@ -681,6 +692,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     dayPhotos,
     naps,
     bedTime,
+    hasRoutinesForDay,
     activePlans,
   ]);
 
@@ -991,6 +1003,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               day={selectedDate}
               navigation={navigation}
             />
+            <RoutinesCard variant="section" selectedDate={selectedDate} />
             <MeasurementsSummary
               measurements={measurements}
               customMeasurements={manualCustomMeasurements}

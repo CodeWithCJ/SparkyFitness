@@ -3934,6 +3934,9 @@
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
       },
+      "routines": {
+        "description": "Scheduled personal-care routines to tick off each day, with streaks and reminders in the mobile app."
+      },
       "symptoms": {
         "description": "Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports."
       },
@@ -7285,7 +7288,39 @@
     "displayNamePlaceholder": "e.g., Morning Blood Sugar Level",
     "nameHelp": "Internal identifier used for syncing",
     "unitPrecisionNote": "Using standard units (like kcal, mmHg, BPM) automatically optimizes chart precision.",
-    "usingStandardUnitsLikeKcal": "💡 Using standard units (like kcal, mmHg, BPM) automatically optimizes chart precision."
+    "usingStandardUnitsLikeKcal": "💡 Using standard units (like kcal, mmHg, BPM) automatically optimizes chart precision.",
+    "booleanDataType": "Yes / No",
+    "routine": {
+      "showAsRoutine": "Show as a routine",
+      "group": "Group (optional)",
+      "groupPlaceholder": "e.g. Care",
+      "notes": "Notes (optional)",
+      "schedule": "Schedule",
+      "everyDay": "Every day",
+      "specificDays": "Specific days",
+      "everyNDays": "Every N days",
+      "intervalDays": "Every N days",
+      "startDate": "Start date",
+      "reminderTimes": "Reminder times",
+      "addReminder": "Add time",
+      "reminderTimeLabel": "Reminder time {{number}}",
+      "removeReminder": "Remove reminder time",
+      "reminderHint": "Reminders are sent by the mobile app."
+    }
+  },
+  "routines": {
+    "title": "Routines",
+    "empty": "No routines yet. Mark a yes/no category as a routine in <link>Settings → Custom categories</link>.",
+    "noneDue": "No routines are due on this day.",
+    "ungrouped": "Other routines",
+    "notDueToday": "Not due today ({{count}})",
+    "streak": "🔥 {{count}}",
+    "streakAria": "Streak of {{count}} days",
+    "showNotes": "Notes",
+    "hideNotes": "Hide notes",
+    "errors": {
+      "save": "Could not save the routine."
+    }
   },
   "customFoodForm": {
     "portions": "Named portions",
@@ -9133,6 +9168,10 @@
   },
   "foodPhoto": {
     "title": "Estimate from a photo",
+    "untitledMeal": "Meal",
+    "mealEstimateTitle": "Meal Estimate",
+    "estimatingMeal": "Estimating meal...",
+    "estimatingMealHint": "Splitting ingredients, gram portions, and macros",
     "captureDescription": "Add one or more photos of the meal. A second angle helps with stacked or mixed dishes.",
     "reviewDescription": "Check each ingredient before logging. Editing the grams recalculates that row.",
     "addPhotos": "Add photos",
@@ -9184,6 +9223,7 @@
       "oneFood": "One food",
       "mealName": "Meal name",
       "hintIngredientsAndMeal": "Each ingredient becomes its own food, and the meal is saved so you can log it again without a photo.",
+      "hintIngredientsAndMealLater": "Each ingredient becomes its own food, and the meal is saved so you can log it again later.",
       "hintIngredientsOnly": "Each ingredient becomes its own food. No reusable meal is saved.",
       "hintOneFood": "Saves the whole plate as a single food, with no breakdown."
     },

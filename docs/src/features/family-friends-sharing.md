@@ -93,6 +93,8 @@ SparkyFitness uses 7 granular permissions to determine exactly what a connected 
 
 **Mood check-ins:** delegates with **Manage Check-in** or **View Reports** access see each of your mood check-ins for a day, including its journal text.
 
+**Routines:** routines are yes/no custom categories with a schedule. They and their daily ticks follow the check-in permission: a delegate with **Manage Check-in** can see and tick them, one with **View Reports** can read them, and cycle categories can never be routines.
+
 **Daily completeness and journal notes:** delegates with **Manage Diary** can set or clear the daily completeness markers (Food, Drinks, Medication, Supplements). Journal notes are private to their owner and are not part of diary access: delegates cannot read or change journal notes, their pictures or custom reflection prompts, even with **Manage Diary** or **View Reports**. Journal notes have their own **Journal** tab and are never shown under Symptoms. An entry type can be one of the standard types or any custom name the writer types. Custom reflection prompts are stored in the owner's private journal settings and only the owner can read, change or reset them.
 
 ---

@@ -71,6 +71,8 @@ import MoodCard from '../components/mood/MoodCard';
 import LabResultsCard from '../components/labs/LabResultsCard';
 import OralCareCard from '../components/oralCare/OralCareCard';
 import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
+import RoutinesCard from '../components/RoutinesCard';
+import { routinesQueryKeyRoot } from '../hooks/useRoutines';
 import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
@@ -629,6 +631,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const oralCareCardVisible = useAppPreferencesStore(
     (s) => s.oralCareCardVisible
   );
+  const routinesCardVisible = useAppPreferencesStore(
+    (s) => s.routinesCardVisible
+  );
   const challengesCardVisible = useAppPreferencesStore(
     (s) => s.challengesCardVisible
   );
@@ -714,6 +719,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       queryClient.invalidateQueries({ queryKey: labMarkersQueryKey }),
       queryClient.invalidateQueries({ queryKey: labLatestQueryKey }),
       queryClient.invalidateQueries({ queryKey: oralCareQueryKeyRoot }),
+      queryClient.invalidateQueries({ queryKey: routinesQueryKeyRoot }),
       // Cycle is one switch for the whole account, which the website or
       // another phone can turn on or off (#3864); CycleCard also owns its
       // cycles and pregnancy queries.
@@ -1357,6 +1363,14 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                   <OralCareCard
                     key="oralCare"
                     navigation={navigation}
+                    selectedDate={selectedDate}
+                  />
+                ) : null;
+              case 'routines':
+                return routinesCardVisible ? (
+                  <RoutinesCard
+                    key="routines"
+                    variant="card"
                     selectedDate={selectedDate}
                   />
                 ) : null;

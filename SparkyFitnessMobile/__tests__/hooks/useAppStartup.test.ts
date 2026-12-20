@@ -82,6 +82,10 @@ jest.mock('../../src/services/coachNotificationHandler', () => ({
   initCoachNotificationResponses: jest.fn(() => jest.fn()),
 }));
 
+jest.mock('../../src/services/routineNotificationHandler', () => ({
+  initRoutineNotificationResponses: jest.fn(() => jest.fn()),
+}));
+
 jest.mock('../../src/services/workoutLiveActivity', () => ({
   initWorkoutLiveActivity: jest.fn().mockResolvedValue(undefined),
 }));

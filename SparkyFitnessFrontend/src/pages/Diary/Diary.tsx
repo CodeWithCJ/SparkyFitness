@@ -10,6 +10,9 @@ import DailyProgress from './DailyProgress';
 import WaterIntake from './WaterIntake';
 import CaffeineCard from './CaffeineCard';
 import BloodAlcoholCard from './BloodAlcoholCard';
+import RoutinesCard from './RoutinesCard';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
+import { useRoutinesForDay } from '@/hooks/CheckIn/useRoutines';
 import DailyScoresCard from './DailyScoresCard';
 import WeightWidgetCard from './WeightWidgetCard';
 import { hasVisibleScores } from './dailyScoresVisibility';
@@ -32,6 +35,7 @@ import {
   Dumbbell,
   HeartPulse,
   Trophy,
+  ListChecks,
 } from 'lucide-react';
 import { DailyHealthMetricsCard } from '@/components/Health/DailyHealthMetricsCard';
 import { useDailyHealthMetrics } from '@/hooks/useGenericHealth';
@@ -430,6 +434,14 @@ const Diary = () => {
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
   const { data: challengeList } = useChallenges(challengesAvailable);
+  const { isShown } = useWebFeatures();
+  const routinesEnabled = isShown('routines');
+  const { data: routinesData } = useRoutinesForDay(
+    selectedDate,
+    routinesEnabled
+  );
+  const hasRoutines =
+    routinesEnabled && (routinesData?.routines.length ?? 0) > 0;
   const myChallenges = useMemo(
     () =>
       challengesAvailable
@@ -596,6 +608,16 @@ const Diary = () => {
       });
     }
 
+    // Only while the Routines feature is on and the person has routines.
+    if (hasRoutines) {
+      list.push({
+        key: 'routines',
+        title: t('routines.title', 'Routines'),
+        icon: ListChecks,
+        render: () => <RoutinesCard date={selectedDate} />,
+      });
+    }
+
     // Last in the registry to match its default tile, which sits below
     // exercise; the grid positions by layout, but keeping the two in the same
     // order stops the next reader wondering which one is authoritative.
@@ -637,6 +659,7 @@ const Diary = () => {
     isActingOnBehalf,
     myChallenges,
     showDailyScores,
+    hasRoutines,
     t,
   ]);
 

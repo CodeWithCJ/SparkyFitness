@@ -13,6 +13,8 @@ export * from './schemas/api/CorosSync.api.zod.ts';
 export * from './schemas/api/ManualSync.api.zod.ts';
 export * from './integrations/manualSync.ts';
 export * from './schemas/api/CustomCategories.api.zod.ts';
+export * from './schemas/api/Routines.api.zod.ts';
+export * from './routines/schedule.ts';
 export * from './schemas/api/CustomMeasurements.api.zod.ts';
 export * from './schemas/api/LatestCustomEntries.api.zod.ts';
 export * from './schemas/api/CheckInMeasurements.api.zod.ts';

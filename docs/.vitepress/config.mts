@@ -175,6 +175,7 @@ export default defineConfig({
             { text: 'Fasting & Mood', link: '/features/check-in/fasting-mood' },
             { text: 'Mindfulness', link: '/features/check-in/mindfulness' },
             { text: 'Oral Care', link: '/features/oral-care' },
+            { text: 'Routines', link: '/features/routines' },
             { text: 'Blood Pressure', link: '/features/check-in/blood-pressure' },
             { text: 'Sleep', link: '/features/check-in/sleep' },
             { text: 'Progress Photos', link: '/features/check-in/photos' },

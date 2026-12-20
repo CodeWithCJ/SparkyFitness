@@ -127,10 +127,19 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
     }
   };
 
-  const dataTypeLabel = (dataType?: string | null) =>
-    dataType === 'text'
-      ? t('customCategoryEdit.dataTypeText', { defaultValue: 'Text' })
-      : t('customCategoryEdit.dataTypeNumeric', { defaultValue: 'Numeric' });
+  const dataTypeLabel = (dataType?: string | null) => {
+    if (dataType === 'text') {
+      return t('customCategoryEdit.dataTypeText', { defaultValue: 'Text' });
+    }
+    if (dataType === 'boolean') {
+      return t('customCategoryEdit.dataTypeBoolean', {
+        defaultValue: 'Yes / No',
+      });
+    }
+    return t('customCategoryEdit.dataTypeNumeric', {
+      defaultValue: 'Numeric',
+    });
+  };
 
   const renderCategory = ({ item }: { item: CustomCategory }) => {
     const label = item.display_name || item.name;
