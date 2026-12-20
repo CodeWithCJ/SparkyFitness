@@ -5,7 +5,12 @@ import {
   cancelRoutineRemindersForAccountChange,
   cancelRoutineRemindersForDay,
   reconcileRoutineReminders,
+  scheduleRoutineSnooze,
 } from '../../src/services/routineReminderService';
+import {
+  accountGeneration,
+  bumpAccountGeneration,
+} from '../../src/offline/accountGeneration';
 import { ROUTINE_REMINDER_KIND } from '../../src/utils/routineReminders';
 import { __resetAlarmRearmForTests } from '../../src/services/reminderRearm';
 
@@ -345,5 +350,23 @@ describe('routine reminder actions', () => {
     expect(mockCancel).toHaveBeenCalledTimes(1);
     expect(mockCancel).toHaveBeenCalledWith('snoozed-r1-2026-12-20');
     expect(mockDismiss).toHaveBeenCalledWith('shown-r1');
+  });
+
+  it('propagates snooze scheduling errors without wedging the queue', async () => {
+    mockSchedule.mockRejectedValueOnce(new Error('schedule failed'));
+    const gen = accountGeneration();
+    await expect(
+      scheduleRoutineSnooze({ content: { title: 'Test' }, trigger: null }, gen)
+    ).rejects.toThrow('schedule failed');
+
+    mockSchedule.mockResolvedValueOnce('snoozed-ok' as never);
+    await expect(
+      scheduleRoutineSnooze({ content: { title: 'Test' }, trigger: null }, gen)
+    ).resolves.toBe(true);
+
+    bumpAccountGeneration();
+    await expect(
+      scheduleRoutineSnooze({ content: { title: 'Test' }, trigger: null }, gen)
+    ).resolves.toBe(false);
   });
 });

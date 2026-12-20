@@ -16,7 +16,7 @@ import { queryClient } from '../hooks/queryClient';
 import {
   customMeasurementsRootQueryKey,
   dailySummaryRootQueryKey,
-  routinesQueryKey,
+  routinesQueryKeyRoot,
 } from '../hooks/queryKeys';
 import {
   useAppPreferencesStore,
@@ -128,7 +128,7 @@ async function handleRoutineDone(
   await setRoutineDone(routineId, date, true, serverConfig);
   await cancelRoutineRemindersForDay(routineId, date);
   if (accountGeneration() === startedGeneration) {
-    void queryClient.invalidateQueries({ queryKey: routinesQueryKey(date) });
+    void queryClient.invalidateQueries({ queryKey: routinesQueryKeyRoot });
     void queryClient.invalidateQueries({
       queryKey: customMeasurementsRootQueryKey,
     });

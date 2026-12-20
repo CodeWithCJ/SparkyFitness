@@ -154,11 +154,17 @@ export async function scheduleRoutineSnooze(
   startedGeneration: number
 ): Promise<boolean> {
   let scheduled = false;
+  let failure: unknown;
   await enqueue(async () => {
     if (accountGeneration() !== startedGeneration) return;
-    await Notifications.scheduleNotificationAsync(request);
-    scheduled = true;
+    try {
+      await Notifications.scheduleNotificationAsync(request);
+      scheduled = true;
+    } catch (error) {
+      failure = error;
+    }
   });
+  if (failure !== undefined) throw failure;
   return scheduled;
 }
 
