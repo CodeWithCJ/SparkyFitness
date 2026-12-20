@@ -869,6 +869,49 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       ]);
     }, 120_000);
 
+    it('rolls back when the connection holding the restore lock is lost', async () => {
+      await resetLive();
+      // Long enough to end the lock's session while it loads.
+      const big = archive(
+        'in-place-lock-lost.tar.gz',
+        dump(
+          'CREATE TABLE t (v text);\n' +
+            "INSERT INTO t VALUES ('restored');\n".repeat(50_000)
+        ),
+        { 'food_images/new.jpg': 'new' }
+      );
+      const restoring = backupService.performRestore(big);
+      let ended = 0;
+      while (ended === 0) {
+        // The load's psql session is open on the live database.
+        const { rows: loading } = await admin.query(
+          `SELECT 1 FROM pg_stat_activity
+            WHERE datname = $1 AND usename = $2 AND application_name = 'psql'`,
+          [DB_NAME, OWNER]
+        );
+        if (loading.length > 0) {
+          const { rowCount } = await admin.query(
+            `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
+              WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted
+                AND ((l.classid::bigint << 32) | l.objid::bigint)
+                    = hashtextextended($1, 0)`,
+            [restoreLock.restoreLockKey(DB_NAME)]
+          );
+          ended = rowCount ?? 0;
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      const result = await restoring;
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('restore lock was lost');
+      expect(await liveRows()).toEqual(['live']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+    }, 120_000);
+
     it('gives up, changing nothing, when a table stays locked', async () => {
       await resetLive();
       // A role the owner may not end, so its lock stays.
