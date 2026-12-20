@@ -293,6 +293,31 @@ async function getNudgeKeysForDay(
   }
 }
 
+/** Exercise session/entry ids that already have a post-workout coach nudge. */
+async function findNudgedExerciseEntryIds(
+  userId: string,
+  entryIds: string[]
+): Promise<Set<string>> {
+  if (entryIds.length === 0) return new Set();
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT exercise_entry_id FROM coach_nudges
+       WHERE user_id = $1 AND exercise_entry_id = ANY($2::uuid[])`,
+      [userId, entryIds]
+    );
+    return new Set(
+      result.rows
+        .map(
+          (row: { exercise_entry_id: string | null }) => row.exercise_entry_id
+        )
+        .filter((id: string | null): id is string => id !== null)
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** Saves the nudge and the chat message that shows it, in one transaction.
  * Returns false (nothing saved) when the same rule already spoke that day. */
 async function insertNudgeWithChatMessage(
@@ -853,6 +878,7 @@ export default {
   countNudgesForDay,
   clearNudgesForDay,
   getNudgeKeysForDay,
+  findNudgedExerciseEntryIds,
   getNudge,
   listNudgeStates,
   countWinsForDay,

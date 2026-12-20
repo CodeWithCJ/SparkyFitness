@@ -88,3 +88,46 @@ it.each(['shoe-starting', 'shoe-retirement'])(
     );
   }
 );
+
+describe('Garmin gear picker', () => {
+  it('is hidden without Garmin gear', () => {
+    render(
+      <ShoeFormDialog
+        open
+        onOpenChange={jest.fn()}
+        shoe={shoe}
+        onSubmit={jest.fn()}
+        isSaving={false}
+      />
+    );
+    expect(document.getElementById('shoe-garmin-gear')).toBeNull();
+  });
+
+  it('shows the picker and keeps an existing link on save', async () => {
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    render(
+      <ShoeFormDialog
+        open
+        onOpenChange={jest.fn()}
+        shoe={{ ...shoe, garmin_gear_uuid: 'abcdef01' }}
+        onSubmit={onSubmit}
+        isSaving={false}
+        garminGear={[
+          {
+            uuid: 'ABCD-EF01',
+            name: 'Trainers',
+            type: 'Shoes',
+            retired: false,
+          },
+        ]}
+      />
+    );
+    expect(document.getElementById('shoe-garmin-gear')).not.toBeNull();
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ garmin_gear_uuid: 'abcdef01' })
+      )
+    );
+  });
+});

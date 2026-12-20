@@ -27,6 +27,7 @@ import { cancelMedicationRemindersForAccountChange } from '../services/medicatio
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import { cancelRoutineRemindersForAccountChange } from '../services/routineReminderService';
+import { cancelCoachNotificationsForAccountChange } from '../services/coachNotificationService';
 import {
   cancelChallengeWeekNotifications,
   dismissDeliveredChallengeWeekNotifications,
@@ -133,64 +134,85 @@ export function useAuth() {
           'WARNING'
         );
       });
-      // Data saved for offline use belongs to the previous account too; the
-      // next refresh downloads the new one's. Waiting uploads are kept and
-      // stay with the account that made them.
-      // Awaited like the cookie sweep below: the documents are keyed by
-      // server configuration, not by account, so a read that overtook this
-      // DELETE would answer from the previous account's copy. Reads of the
-      // saved copy wait for it (and stay closed if it fails, also after a
-      // restart), and work under way for the previous account (a refresh, a
-      // request that stores its answer) is told to stop writing.
-      await beginAccountChange();
-      // A Diary read that ran meanwhile is read again.
-      notifyDiaryDaySaved();
-      // Pictures of the shared exercise library carry no account data, so
-      // that sweep does not hold the switch up.
-      void clearAllOfflineImages().catch((err: unknown) => {
-        addLog(`Failed to clear saved pictures: ${err}`, 'WARNING');
+      // Coach notifications and alert cursors carry only the saved server,
+      // so they are cleared here before any await as well. Keeping the coach
+      // cleanup gate open until beginAccountChange and clearAuthCookies finish
+      // ensures foreground/resume coach fetches cannot race ahead of the
+      // cookie sweep and read the departing account.
+      let releaseCoachIdentityGate!: () => void;
+      const coachIdentityReady = new Promise<void>((resolve) => {
+        releaseCoachIdentityGate = resolve;
       });
-      // The widgets' snapshots carry no account either, and the Quick Settings
-      // tile shows the calorie figure on the lock screen. Cleared in the same
-      // turn as the cache, so no summary of the previous account is pushed
-      // after it.
-      void clearAndroidWidgetSnapshots().catch((err: unknown) => {
-        addLog(`Failed to clear the widget snapshots: ${err}`, 'WARNING');
-      });
-      // The Siri and Shortcuts copy holds the previous login and proxy
-      // headers; the dashboard writes a fresh one once the new identity's
-      // preferences and container load.
-      void clearBackgroundWater().catch((err: unknown) => {
-        addLog(`Failed to clear the shortcut login copy: ${err}`, 'WARNING');
-      });
-      // The multi-select food basket store is the same kind of identity-
-      // carrying global as the caches and the cookie jar below: it holds the
-      // previous account's food ids, meal-type ids, and batch outcomes, and
-      // would happily submit them under the new account. cancelBatch also
-      // invalidates any submission still in flight — its outcomes are
-      // discarded rather than reconciled into the cleared basket.
-      useFoodSearchSelectionStore.getState().cancelBatch();
-      // The guided check-in left part-way belongs to the account that started
-      // it (its saved flags and its mood check-in id), so the next account is
-      // never offered to continue it.
-      useGuidedCheckInStore.getState().clearProgress();
-      // The cookie jar is the third thing carrying identity, and the only one
-      // that survives dropping every cache: it belongs to the native HTTP
-      // client and is keyed by host, not by configured server, so two accounts
-      // on one server share it. The sign-in paths already clear it for exactly
-      // this reason; the identity changes that skip sign-in (switching the
-      // active server, deleting it) reach here instead. Left in place, the
-      // server resolves the stale cookie ahead of the Bearer token this app
-      // sends and answers as the account we just left. Awaited, unlike the
-      // image sweep below, because the next request must not overtake it.
-      // A failure is reported rather than passed over: it leaves a session
-      // cookie that a server which prefers it over the Bearer token would
-      // answer from, so the reader needs to know the sweep did not happen.
-      if (!(await clearAuthCookies())) {
-        addLog(
-          'Identity changed but the cookie jar was not cleared; requests may still carry the previous session.',
-          'ERROR'
+      try {
+        void cancelCoachNotificationsForAccountChange(coachIdentityReady).catch(
+          (err: unknown) => {
+            addLog(
+              `Failed to cancel the coach notifications: ${err}`,
+              'WARNING'
+            );
+          }
         );
+        // Data saved for offline use belongs to the previous account too; the
+        // next refresh downloads the new one's. Waiting uploads are kept and
+        // stay with the account that made them.
+        // Awaited like the cookie sweep below: the documents are keyed by
+        // server configuration, not by account, so a read that overtook this
+        // DELETE would answer from the previous account's copy. Reads of the
+        // saved copy wait for it (and stay closed if it fails, also after a
+        // restart), and work under way for the previous account (a refresh, a
+        // request that stores its answer) is told to stop writing.
+        await beginAccountChange();
+        // A Diary read that ran meanwhile is read again.
+        notifyDiaryDaySaved();
+        // Pictures of the shared exercise library carry no account data, so
+        // that sweep does not hold the switch up.
+        void clearAllOfflineImages().catch((err: unknown) => {
+          addLog(`Failed to clear saved pictures: ${err}`, 'WARNING');
+        });
+        // The widgets' snapshots carry no account either, and the Quick Settings
+        // tile shows the calorie figure on the lock screen. Cleared in the same
+        // turn as the cache, so no summary of the previous account is pushed
+        // after it.
+        void clearAndroidWidgetSnapshots().catch((err: unknown) => {
+          addLog(`Failed to clear the widget snapshots: ${err}`, 'WARNING');
+        });
+        // The Siri and Shortcuts copy holds the previous login and proxy
+        // headers; the dashboard writes a fresh one once the new identity's
+        // preferences and container load.
+        void clearBackgroundWater().catch((err: unknown) => {
+          addLog(`Failed to clear the shortcut login copy: ${err}`, 'WARNING');
+        });
+        // The multi-select food basket store is the same kind of identity-
+        // carrying global as the caches and the cookie jar below: it holds the
+        // previous account's food ids, meal-type ids, and batch outcomes, and
+        // would happily submit them under the new account. cancelBatch also
+        // invalidates any submission still in flight — its outcomes are
+        // discarded rather than reconciled into the cleared basket.
+        useFoodSearchSelectionStore.getState().cancelBatch();
+        // The guided check-in left part-way belongs to the account that started
+        // it (its saved flags and its mood check-in id), so the next account is
+        // never offered to continue it.
+        useGuidedCheckInStore.getState().clearProgress();
+        // The cookie jar is the third thing carrying identity, and the only one
+        // that survives dropping every cache: it belongs to the native HTTP
+        // client and is keyed by host, not by configured server, so two accounts
+        // on one server share it. The sign-in paths already clear it for exactly
+        // this reason; the identity changes that skip sign-in (switching the
+        // active server, deleting it) reach here instead. Left in place, the
+        // server resolves the stale cookie ahead of the Bearer token this app
+        // sends and answers as the account we just left. Awaited, unlike the
+        // image sweep below, because the next request must not overtake it.
+        // A failure is reported rather than passed over: it leaves a session
+        // cookie that a server which prefers it over the Bearer token would
+        // answer from, so the reader needs to know the sweep did not happen.
+        if (!(await clearAuthCookies())) {
+          addLog(
+            'Identity changed but the cookie jar was not cleared; requests may still carry the previous session.',
+            'ERROR'
+          );
+        }
+      } finally {
+        releaseCoachIdentityGate();
       }
       // The cache cleared above does not tell the observers already mounted.
       // Those outside the screens (the medication reminder reconciler, which
