@@ -40,6 +40,16 @@ const PENDING_HEALTH_SYNC_CACHE_REFRESH_KEY = 'pendingHealthSyncCacheRefresh';
 export const COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY =
   '@SparkyFitness/coachNotificationsCleanupPending';
 
+let activeServerConfigTransitions = 0;
+
+/**
+ * True while a server configuration save, active-server switch, or active
+ * deletion is committing. Coach notification cleanup refuses to clear its
+ * pending marker or admit new notifications/cursors until the transition ends.
+ */
+export const hasActiveServerConfigTransition = (): boolean =>
+  activeServerConfigTransitions > 0;
+
 const secureStoreKey = (configId: string) => `apiKey_${configId}`;
 const sessionTokenSecureStoreKey = (configId: string) =>
   `sessionToken_${configId}`;
@@ -98,6 +108,7 @@ export const getSavedServerUrls = async (): Promise<string[]> => {
  * Also sets the saved/updated config as the active one.
  */
 export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
+  activeServerConfigTransitions += 1;
   try {
     // Persist the coach-notification cleanup marker before writing replacement
     // credentials so an exit or failed write before notifyIdentityChanged
@@ -160,6 +171,8 @@ export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
     const message = getErrorMessage(e);
     addLog(`[Storage] Failed to save server config: ${message}`, 'ERROR');
     throw e;
+  } finally {
+    activeServerConfigTransitions -= 1;
   }
 };
 
@@ -373,6 +386,7 @@ export const takeIdentityChangeServerConfigIds = async (): Promise<
 export const setActiveServerConfig = async (
   configId: string
 ): Promise<void> => {
+  activeServerConfigTransitions += 1;
   try {
     await rememberOutgoingServerConfig(configId);
     await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
@@ -382,6 +396,8 @@ export const setActiveServerConfig = async (
     const message = getErrorMessage(e);
     addLog(`[Storage] Failed to set active server config: ${message}`, 'ERROR');
     throw e;
+  } finally {
+    activeServerConfigTransitions -= 1;
   }
 };
 
@@ -429,11 +445,14 @@ export const setOnServerConfigDeleted = (
  * If the deleted config was active, it clears the active config.
  */
 export const deleteServerConfig = async (configId: string): Promise<void> => {
+  let trackingTransition = false;
   try {
     const activeIdBeforeDelete = await AsyncStorage.getItem(
       ACTIVE_SERVER_CONFIG_ID_KEY
     );
     if (activeIdBeforeDelete === configId) {
+      activeServerConfigTransitions += 1;
+      trackingTransition = true;
       await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     }
     let stored = await getRawStoredConfigs();
@@ -452,6 +471,10 @@ export const deleteServerConfig = async (configId: string): Promise<void> => {
       await rememberOutgoingServerConfig(null);
       await AsyncStorage.removeItem(ACTIVE_SERVER_CONFIG_ID_KEY);
     }
+    if (trackingTransition) {
+      activeServerConfigTransitions -= 1;
+      trackingTransition = false;
+    }
     // The config is already gone, so a failure here only leaves unreadable
     // data behind; it must not fail the delete.
     try {
@@ -466,6 +489,10 @@ export const deleteServerConfig = async (configId: string): Promise<void> => {
     const message = getErrorMessage(e);
     addLog(`[Storage] Failed to delete server config: ${message}`, 'ERROR');
     throw e;
+  } finally {
+    if (trackingTransition) {
+      activeServerConfigTransitions -= 1;
+    }
   }
 };
 

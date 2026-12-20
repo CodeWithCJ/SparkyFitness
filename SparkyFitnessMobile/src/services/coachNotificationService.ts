@@ -20,6 +20,7 @@ import {
 import {
   COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY,
   getSavedActiveServerConfigId,
+  hasActiveServerConfigTransition,
 } from './storage';
 import {
   COACHES_CHANNEL_ID,
@@ -268,6 +269,7 @@ async function clearStoredCoachState(): Promise<boolean> {
 }
 
 async function completePendingAccountCleanup(): Promise<boolean> {
+  if (hasActiveServerConfigTransition()) return false;
   const targetVersion = pendingAccountCleanupVersion;
   const scheduledCleared = await clearScheduledCoachNotifications();
   const deliveredCleared = await dismissDeliveredCoachNotifications();
@@ -275,7 +277,12 @@ async function completePendingAccountCleanup(): Promise<boolean> {
   if (!scheduledCleared || !deliveredCleared || !storageCleared) {
     return false;
   }
-  if (targetVersion !== pendingAccountCleanupVersion) return false;
+  if (
+    hasActiveServerConfigTransition() ||
+    targetVersion !== pendingAccountCleanupVersion
+  ) {
+    return false;
+  }
   try {
     await AsyncStorage.removeItem(ACCOUNT_CLEANUP_PENDING_KEY);
   } catch (error) {
@@ -285,13 +292,21 @@ async function completePendingAccountCleanup(): Promise<boolean> {
     );
     return false;
   }
-  if (targetVersion !== pendingAccountCleanupVersion) return false;
+  if (
+    hasActiveServerConfigTransition() ||
+    targetVersion !== pendingAccountCleanupVersion
+  ) {
+    return false;
+  }
   clearedAccountCleanupVersion = targetVersion;
   return true;
 }
 
 async function hasPendingAccountCleanup(): Promise<boolean> {
-  if (clearedAccountCleanupVersion < pendingAccountCleanupVersion) {
+  if (
+    hasActiveServerConfigTransition() ||
+    clearedAccountCleanupVersion < pendingAccountCleanupVersion
+  ) {
     return true;
   }
   return (await AsyncStorage.getItem(ACCOUNT_CLEANUP_PENDING_KEY)) === '1';
@@ -353,6 +368,7 @@ export async function scheduleScopedCoachNotification(
     scope.accountSessionId !== activeSessionId ||
     accountGeneration() !== scope.accountGeneration ||
     clearedAccountCleanupVersion < pendingAccountCleanupVersion ||
+    hasActiveServerConfigTransition() ||
     (scope.isStillEnabled && !scope.isStillEnabled())
   ) {
     return false;
@@ -421,7 +437,9 @@ async function isSameAccountScope(
 ): Promise<boolean> {
   const activeServerId = await currentServerId();
   return (
-    activeServerId === serverId && accountGeneration() === startedGeneration
+    !hasActiveServerConfigTransition() &&
+    activeServerId === serverId &&
+    accountGeneration() === startedGeneration
   );
 }
 
@@ -509,7 +527,8 @@ async function notifyNewCoachMessagesForScope(
       // scope check and native submission registration.
       if (
         accountGeneration() !== startedGeneration ||
-        clearedAccountCleanupVersion < pendingAccountCleanupVersion
+        clearedAccountCleanupVersion < pendingAccountCleanupVersion ||
+        hasActiveServerConfigTransition()
       ) {
         return 0;
       }

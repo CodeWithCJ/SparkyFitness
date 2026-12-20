@@ -26,6 +26,7 @@ jest.mock('../../src/services/storage', () => ({
   COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY:
     '@SparkyFitness/coachNotificationsCleanupPending',
   getSavedActiveServerConfigId: () => mockSavedServerId(),
+  hasActiveServerConfigTransition: () => false,
 }));
 
 jest.mock('../../src/services/notifications', () => ({

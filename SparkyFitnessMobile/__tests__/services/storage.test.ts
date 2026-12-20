@@ -21,6 +21,7 @@ import {
   getSavedServerUrls,
   getSavedActiveServerConfigId,
   COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY,
+  hasActiveServerConfigTransition,
   loadHealthWaterSyncToken,
   saveHealthWaterSyncToken,
   clearHealthWaterSyncToken,
@@ -1029,6 +1030,28 @@ describe('storage', () => {
       expect(
         await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
       ).toBe('1');
+    });
+
+    test('reports hasActiveServerConfigTransition while saveServerConfig or setActiveServerConfig is in flight', async () => {
+      expect(hasActiveServerConfigTransition()).toBe(false);
+      let releaseCredentialWrite!: () => void;
+      jest.spyOn(SecureStore, 'setItemAsync').mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseCredentialWrite = resolve;
+          })
+      );
+
+      const savePromise = saveServerConfig(config);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(hasActiveServerConfigTransition()).toBe(true);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      releaseCredentialWrite();
+      await savePromise;
+      expect(hasActiveServerConfigTransition()).toBe(false);
     });
   });
 

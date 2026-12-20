@@ -21,6 +21,7 @@ const mockFetchChoices = jest.fn();
 const mockHasPermission = jest.fn();
 const mockServerId = jest.fn();
 const mockSavedServerId = jest.fn();
+const mockHasServerTransition = jest.fn();
 const mockCancelMatching = jest.fn();
 jest.mock('../../src/services/api/coachesApi', () => ({
   fetchUnreadCoachMessages: (...args: unknown[]) => mockFetchUnread(...args),
@@ -39,6 +40,7 @@ jest.mock('../../src/services/storage', () => ({
   COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY:
     '@SparkyFitness/coachNotificationsCleanupPending',
   getSavedActiveServerConfigId: () => mockSavedServerId(),
+  hasActiveServerConfigTransition: () => mockHasServerTransition(),
 }));
 jest.mock('../../src/services/notifications', () => ({
   COACHES_CHANNEL_ID: 'coaches',
@@ -78,12 +80,14 @@ beforeEach(async () => {
   mockHasPermission.mockReset();
   mockServerId.mockReset();
   mockSavedServerId.mockReset();
+  mockHasServerTransition.mockReset();
   mockCancelMatching.mockReset();
   mockSchedule.mockReset();
   await AsyncStorage.clear();
   mockHasPermission.mockResolvedValue(true);
   mockServerId.mockResolvedValue('server-1');
   mockSavedServerId.mockResolvedValue('server-1');
+  mockHasServerTransition.mockReturnValue(false);
   mockFetchChoices.mockResolvedValue({
     feature_choices: { mobile: { aiCoaches: true } },
   });
@@ -832,6 +836,88 @@ describe('coachNotificationText', () => {
     expect(await notifyPromise).toBe(1);
     expect(mockFetchChoices).toHaveBeenCalledTimes(1);
     expect(mockFetchUnread).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the persisted cleanup marker intact if a coach check runs during an in-flight server config transition and preserves restart recovery', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotifications:server-1',
+      JSON.stringify({ since: '2026-11-25T15:20:00.000Z', shown: ['old'] })
+    );
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsCleanupPending',
+      '1'
+    );
+
+    // Simulate saveServerConfig / setActiveServerConfig paused after writing
+    // the cleanup marker and before committing credentials / active server.
+    mockHasServerTransition.mockReturnValue(true);
+    mockFetchUnread.mockResolvedValueOnce([message(1)]);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+    expect(mockFetchUnread).not.toHaveBeenCalled();
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect(
+      await AsyncStorage.getItem(
+        '@SparkyFitness/coachNotificationsCleanupPending'
+      )
+    ).toBe('1');
+
+    // Transition finishes, then the identity callback's own marker write and
+    // native cancellation both fail; the marker written before the transition
+    // must still survive on disk for post-restart recovery.
+    mockHasServerTransition.mockReturnValue(false);
+    const pendingSnooze = {
+      identifier: 'snoozed-old-account',
+      content: {
+        categoryIdentifier: 'coach-nudge',
+        data: { kind: COACH_MESSAGE_KIND, serverId: 'server-1' },
+      },
+    } as unknown as Notifications.NotificationRequest;
+    (AsyncStorage.setItem as jest.Mock).mockRejectedValueOnce(
+      new Error('marker rewrite failed')
+    );
+    const getScheduledSpy = jest
+      .spyOn(Notifications, 'getAllScheduledNotificationsAsync')
+      .mockRejectedValueOnce(new Error('native schedule list failed'))
+      .mockResolvedValue([pendingSnooze]);
+    const cancelScheduledSpy = jest
+      .spyOn(Notifications, 'cancelScheduledNotificationAsync')
+      .mockResolvedValue(undefined);
+
+    try {
+      await cancelCoachNotificationsForAccountChange();
+      expect(
+        await AsyncStorage.getItem(
+          '@SparkyFitness/coachNotificationsCleanupPending'
+        )
+      ).toBe('1');
+
+      await jest.isolateModulesAsync(async () => {
+        const restarted =
+          require('../../src/services/coachNotificationService') as typeof import('../../src/services/coachNotificationService');
+        const restartedStore =
+          require('../../src/stores/appPreferencesStore') as typeof import('../../src/stores/appPreferencesStore');
+        await restartedStore.useAppPreferencesStore.persist.rehydrate();
+        restartedStore.useAppPreferencesStore.setState({
+          notificationsEnabled: true,
+          coachNotificationsEnabled: true,
+          mutedCoachNotificationIds: [],
+        });
+
+        mockFetchUnread.mockResolvedValueOnce([message(2)]);
+        expect(await restarted.notifyNewCoachMessages({ now: NOW })).toBe(1);
+        expect(cancelScheduledSpy).toHaveBeenCalledWith('snoozed-old-account');
+        expect(mockFetchUnread).toHaveBeenCalledWith(null);
+        expect(
+          await AsyncStorage.getItem(
+            '@SparkyFitness/coachNotificationsCleanupPending'
+          )
+        ).toBeNull();
+      });
+    } finally {
+      getScheduledSpy.mockRestore();
+      cancelScheduledSpy.mockRestore();
+      await cancelCoachNotificationsForAccountChange();
+    }
   });
 
   it('guards and tracks scoped coach snooze submissions against account changes and stale sessions', async () => {
