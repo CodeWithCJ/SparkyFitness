@@ -73,6 +73,8 @@ export const useUpdatePreferencesMutation = () => {
 let pendingCriticalPowerSaves = 0;
 /** Counts every save started, so only the newest one writes the cache. */
 let latestCriticalPowerSave = 0;
+/** Set when a save left the cache possibly behind the server. */
+let criticalPowerNeedsReread = false;
 
 /** The runner's own critical power (watts) and a way to save or clear it. */
 export const useRunningCriticalPower = () => {
@@ -111,13 +113,19 @@ export const useRunningCriticalPower = () => {
         running_critical_power_watts: value,
       });
     },
-    onSettled: (_data, error) => {
+    onSettled: (_data, error, _value, saved) => {
       pendingCriticalPowerSaves -= 1;
-      // Read the saved row again when the save failed or nothing is cached
-      // (the first read was cancelled, or a profile switch cleared it), but
-      // only once no other save is in flight that the read could overtake.
+      // The saved row needs reading again when a save failed, nothing is
+      // cached (the first read was cancelled, or a profile switch cleared it)
+      // or a save's answer was dropped for a newer one. The read waits until
+      // no save is in flight, so it cannot overtake one.
+      const superseded = saved?.order !== latestCriticalPowerSave;
       const cached = queryClient.getQueryData(preferencesKeys.user());
-      if (pendingCriticalPowerSaves === 0 && (error || !cached)) {
+      if (error || superseded || !cached) {
+        criticalPowerNeedsReread = true;
+      }
+      if (pendingCriticalPowerSaves === 0 && criticalPowerNeedsReread) {
+        criticalPowerNeedsReread = false;
         void queryClient.invalidateQueries({
           queryKey: preferencesKeys.user(),
         });
