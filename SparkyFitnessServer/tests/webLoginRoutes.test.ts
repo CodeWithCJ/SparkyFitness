@@ -215,6 +215,22 @@ describe('POST /web-login/register-ticket', () => {
     expect(mintMock).not.toHaveBeenCalled();
   });
 
+  it('refuses an x-api-key header sent beside a session token', async () => {
+    const res = makeRes();
+    await getHandler('/web-login/register-ticket')(
+      {
+        headers: {
+          authorization: 'Bearer tok-abc',
+          'x-api-key': 'k'.repeat(64),
+        },
+      },
+      res
+    );
+    expect(res.statusCode).toBe(403);
+    expect(getSessionMock).not.toHaveBeenCalled();
+    expect(mintMock).not.toHaveBeenCalled();
+  });
+
   it('returns 401 when the session cannot be resolved', async () => {
     getSessionMock.mockResolvedValue(null);
     const res = makeRes();

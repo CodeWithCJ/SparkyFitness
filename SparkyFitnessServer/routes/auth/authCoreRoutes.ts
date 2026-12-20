@@ -350,9 +350,10 @@ router.post(
 
       const { auth } = authModule;
       // Convert the Bearer session token into the cookie getSession expects.
-      // A ticket stands for a login session, so an API key cannot mint one.
+      // A ticket stands for a login session, so an API key cannot mint one,
+      // whether it comes as the Bearer token or in its own header.
       const { apiKeyToken } = await bridgeBearerAuthHeader(req);
-      if (apiKeyToken) {
+      if (apiKeyToken || req.headers['x-api-key']) {
         return res.status(403).json({
           message: 'Sign in to add a passkey; API keys cannot do this.',
         });
