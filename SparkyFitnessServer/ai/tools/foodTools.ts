@@ -403,12 +403,69 @@ async function resolveFoodLogVariantAndQuantity(args: {
 
 const MAX_MEAL_INGREDIENTS = 100;
 
+type MealMacroKey = 'calories' | 'protein' | 'carbs' | 'fat';
+const MEAL_MACRO_KEYS: readonly MealMacroKey[] = [
+  'calories',
+  'protein',
+  'carbs',
+  'fat',
+];
+
 interface MealMacroTotals {
   calories: number;
   protein: number;
   carbs: number;
   fat: number;
-  hasAny: boolean;
+  hasValue: Record<MealMacroKey, boolean>;
+  incomplete: Record<MealMacroKey, boolean>;
+}
+
+interface ChildMealFoodRow {
+  item_type?: string | null;
+  child_meal_id?: string | null;
+  quantity?: number | string | null;
+  unit?: string | null;
+  serving_size?: number | string | null;
+  serving_unit?: string | null;
+  child_meal_serving_size?: number | string | null;
+  calories?: number | string | null;
+  protein?: number | string | null;
+  carbs?: number | string | null;
+  fat?: number | string | null;
+}
+
+interface MealTemplateRef {
+  id: string;
+  name?: unknown;
+  serving_size?: unknown;
+  serving_unit?: unknown;
+  total_servings?: unknown;
+}
+
+interface ResolvedChildMeal extends MealTemplateRef {
+  name?: string | null;
+  serving_size?: number | string | null;
+  serving_unit?: string | null;
+  total_servings?: number | string | null;
+  foods?: ChildMealFoodRow[] | null;
+}
+
+interface ResolvedFoodRow {
+  id: string;
+  name?: string;
+  default_variant?: PortionVariant | null;
+  variants?: PortionVariant[];
+}
+
+function createMealMacroTotals(): MealMacroTotals {
+  return {
+    calories: 0,
+    protein: 0,
+    carbs: 0,
+    fat: 0,
+    hasValue: { calories: false, protein: false, carbs: false, fat: false },
+    incomplete: { calories: false, protein: false, carbs: false, fat: false },
+  };
 }
 
 type ResolvedMealFood = {
@@ -425,12 +482,13 @@ function addMacroTotals(
   totals: MealMacroTotals,
   scaled: Record<string, number | null>
 ): void {
-  const keys = ['calories', 'protein', 'carbs', 'fat'] as const;
-  for (const key of keys) {
+  for (const key of MEAL_MACRO_KEYS) {
     const val = scaled[key];
     if (typeof val === 'number' && Number.isFinite(val)) {
       totals[key] += val;
-      totals.hasAny = true;
+      totals.hasValue[key] = true;
+    } else {
+      totals.incomplete[key] = true;
     }
   }
 }
@@ -563,8 +621,70 @@ function formatPerServingMacros(
   totals: MealMacroTotals,
   totalServings: number
 ): string | null {
-  if (!totals.hasAny || totalServings <= 0) return null;
-  return `Per serving: ${roundEnergy(totals.calories / totalServings)} kcal | P ${roundNutrient(totals.protein / totalServings)}g | C ${roundNutrient(totals.carbs / totalServings)}g | F ${roundNutrient(totals.fat / totalServings)}g.`;
+  if (totalServings <= 0) return null;
+  const isComplete = (key: MealMacroKey) =>
+    totals.hasValue[key] && !totals.incomplete[key];
+  if (!MEAL_MACRO_KEYS.some(isComplete)) return null;
+  const present = (key: MealMacroKey, unit = '') => {
+    if (!isComplete(key)) return 'unknown';
+    const perServing = totals[key] / totalServings;
+    return `${key === 'calories' ? roundEnergy(perServing) : roundNutrient(perServing)}${unit}`;
+  };
+  return `Per serving: ${present('calories')} kcal | P ${present('protein', 'g')} | C ${present('carbs', 'g')} | F ${present('fat', 'g')}.`;
+}
+
+function resolveMealLogPortion(
+  meal: MealTemplateRef | undefined,
+  quantity: number,
+  requestedUnitRaw: string
+): { ok: true; quantity: number; unit: string } | { ok: false; error: string } {
+  const templateServingUnit =
+    typeof meal?.serving_unit === 'string' && meal.serving_unit.trim() !== ''
+      ? meal.serving_unit
+      : 'serving';
+  const templateUnitNorm = normalizePortionUnit(templateServingUnit);
+  const parsedServingSize = Number(meal?.serving_size);
+  const templateServingSize =
+    Number.isFinite(parsedServingSize) && parsedServingSize > 0
+      ? parsedServingSize
+      : 1;
+  const requestedUnitNorm = normalizePortionUnit(requestedUnitRaw);
+
+  if (requestedUnitNorm === 'serving') {
+    if (templateUnitNorm !== 'serving') {
+      return {
+        ok: true,
+        quantity: roundMealServingValue(quantity * templateServingSize),
+        unit: templateServingUnit,
+      };
+    }
+    return { ok: true, quantity, unit: 'serving' };
+  }
+
+  if (requestedUnitNorm === templateUnitNorm) {
+    return { ok: true, quantity, unit: templateServingUnit };
+  }
+
+  const factor = getConversionFactor(templateUnitNorm, requestedUnitNorm);
+  if (factor !== null) {
+    return {
+      ok: true,
+      quantity: roundMealServingValue(quantity * factor),
+      unit: templateServingUnit,
+    };
+  }
+
+  const mealName = typeof meal?.name === 'string' ? meal.name : '';
+  const allowedUnits =
+    templateUnitNorm === 'serving'
+      ? '"serving"'
+      : `"serving" or "${templateServingUnit}"`;
+  return {
+    ok: false,
+    error: ERRORS.VALIDATION(
+      `Unit "${requestedUnitRaw}" is incompatible with meal "${mealName}" serving unit "${templateServingUnit}". Use ${allowedUnits}.`
+    ),
+  };
 }
 
 async function resolveChildMealIngredient(
@@ -582,8 +702,7 @@ async function resolveChildMealIngredient(
       error: `Ingredient #${idx}: child_meal_id "${childMealId}" is not a valid meal UUID.`,
     };
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let child: any;
+  let child: ResolvedChildMeal;
   try {
     child = await mealService.getMealById(userId, childMealId);
   } catch (error) {
@@ -633,13 +752,17 @@ async function resolveChildMealIngredient(
     (Number(child.serving_size) || 1) * (Number(child.total_servings) || 1);
   const childScale = childYield > 0 ? quantityInBaseUnit / childYield : 0;
   for (const row of child.foods ?? []) {
+    const isLinkedMealRow =
+      row.item_type === 'meal' || Boolean(row.child_meal_id);
     const rowServingSize = Number(row.serving_size) || 1;
+    const servingMultiplier = isLinkedMealRow
+      ? Number(row.child_meal_serving_size) || 1
+      : rowServingSize;
     const rowQty =
-      row.unit === 'serving' &&
+      normalizePortionUnit(row.unit ?? '') === 'serving' &&
       row.serving_unit &&
-      row.serving_unit !== 'serving'
-        ? (Number(row.quantity) || 0) *
-          (Number(row.child_meal_serving_size) || 1)
+      normalizePortionUnit(row.serving_unit) !== 'serving'
+        ? (Number(row.quantity) || 0) * servingMultiplier
         : Number(row.quantity) || 0;
     addMacroTotals(
       totals,
@@ -679,8 +802,7 @@ async function resolveFoodIngredient(
   }
 
   let foodId = item.food_id;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let foodRow: any;
+  let foodRow: ResolvedFoodRow | null | undefined;
   if (foodId) {
     if (!uuidSchema.safeParse(foodId).success) {
       return {
@@ -721,14 +843,14 @@ async function resolveFoodIngredient(
     userId,
     foodId,
     variantId: item.variant_id,
-    foodRow,
+    foodRow: foodRow ?? undefined,
     quantity: item.quantity,
     unit: item.unit,
   });
   if (!resolved.ok) {
     return {
       ok: false,
-      error: `Ingredient #${idx} ("${foodRow.name ?? foodId}"): ${resolved.message}`,
+      error: `Ingredient #${idx} ("${foodRow?.name ?? foodId}"): ${resolved.message}`,
     };
   }
 
@@ -767,13 +889,7 @@ async function resolveMealIngredients(
 > {
   const foods: ResolvedMealFood[] = [];
   const errors: string[] = [];
-  const totals: MealMacroTotals = {
-    calories: 0,
-    protein: 0,
-    carbs: 0,
-    fat: 0,
-    hasAny: false,
-  };
+  const totals = createMealMacroTotals();
 
   for (let i = 0; i < items.length; i++) {
     const idx = i + 1;
@@ -3057,17 +3173,18 @@ Actions:
               }
               let mealId = args.meal_id;
               let mealName = args.meal_name || '';
+              let mealTemplate: MealTemplateRef | undefined;
               if (!mealId && args.meal_name) {
                 // Exact-insensitive name match over the server's substring
                 // search (MCP's `name ILIKE $1 LIMIT 1`).
-                const meals = await mealService.searchMeals(
+                const meals: MealTemplateRef[] = await mealService.searchMeals(
                   userId,
                   args.meal_name
                 );
                 const name = args.meal_name.toLowerCase();
                 const match = meals.find(
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  (m: any) => String(m.name).toLowerCase() === name
+                  (m) =>
+                    typeof m.name === 'string' && m.name.toLowerCase() === name
                 );
                 if (!match) {
                   return ERRORS.VALIDATION(
@@ -3075,13 +3192,16 @@ Actions:
                   );
                 }
                 mealId = match.id;
-                // Meal rows carry arbitrary selected columns, so narrow the
-                // name before assigning it to a string.
                 mealName = typeof match.name === 'string' ? match.name : '';
+                mealTemplate = match;
               } else if (mealId) {
                 try {
-                  const meal = await mealService.getMealById(userId, mealId);
-                  mealName = meal.name;
+                  const meal: MealTemplateRef = await mealService.getMealById(
+                    userId,
+                    mealId
+                  );
+                  mealName = typeof meal.name === 'string' ? meal.name : '';
+                  mealTemplate = meal;
                 } catch (error) {
                   if (
                     error instanceof Error &&
@@ -3094,6 +3214,14 @@ Actions:
                   throw error;
                 }
               }
+              const portion = resolveMealLogPortion(
+                mealTemplate,
+                args.quantity || 1,
+                args.unit || 'serving'
+              );
+              if (!portion.ok) {
+                return portion.error;
+              }
               await foodEntryService.createFoodEntryMeal(
                 userId,
                 actorUserIdFor(userId),
@@ -3103,8 +3231,8 @@ Actions:
                   meal_type_id: mealType.id,
                   entry_date: args.entry_date,
                   name: mealName,
-                  quantity: args.quantity || 1,
-                  unit: args.unit || 'serving',
+                  quantity: portion.quantity,
+                  unit: portion.unit,
                   _clientMealModelVersion: 2,
                 }
               );

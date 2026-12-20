@@ -4845,6 +4845,146 @@ describe('log_meal', () => {
       `Error [VALIDATION]: Meal with ID "${MEAL_ID}" not found.`
     );
   });
+
+  it('converts serving counts into the template serving_unit when logging a custom-unit meal', async () => {
+    vi.mocked(mealService.getMealById).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Soup Batch',
+      serving_size: 250,
+      serving_unit: 'ml',
+      total_servings: 4,
+      foods: [],
+    });
+    vi.mocked(foodEntryService.createFoodEntryMeal).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+
+    const resById = await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 1,
+      },
+      opts
+    );
+
+    expect(resById).toBe(
+      '✅ Meal "Soup Batch" logged for Lunch on 2026-06-10.'
+    );
+    expect(foodEntryService.createFoodEntryMeal).toHaveBeenLastCalledWith(
+      'user-1',
+      'user-1',
+      {
+        user_id: 'user-1',
+        meal_template_id: MEAL_ID,
+        meal_type_id: 'lunch-id',
+        entry_date: '2026-06-10',
+        name: 'Soup Batch',
+        quantity: 250,
+        unit: 'ml',
+        _clientMealModelVersion: 2,
+      }
+    );
+
+    vi.mocked(mealService.searchMeals).mockResolvedValue([
+      {
+        id: MEAL_ID,
+        name: 'Soup Batch',
+        serving_size: 250,
+        serving_unit: 'ml',
+        total_servings: 4,
+        foods: [],
+      },
+    ]);
+
+    await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_name: 'soup batch',
+        meal_type: 'dinner',
+        entry_date: '2026-06-10',
+        quantity: 2,
+        unit: 'servings',
+      },
+      opts
+    );
+
+    expect(foodEntryService.createFoodEntryMeal).toHaveBeenLastCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({
+        meal_template_id: MEAL_ID,
+        quantity: 500,
+        unit: 'ml',
+      })
+    );
+  });
+
+  it('preserves explicit template units, converts compatible units, and rejects incompatible units on log_meal', async () => {
+    vi.mocked(mealService.getMealById).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Soup Batch',
+      serving_size: 250,
+      serving_unit: 'ml',
+      total_servings: 4,
+      foods: [],
+    });
+    vi.mocked(foodEntryService.createFoodEntryMeal).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+
+    await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 250,
+        unit: 'ml',
+      },
+      opts
+    );
+    expect(foodEntryService.createFoodEntryMeal).toHaveBeenLastCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ quantity: 250, unit: 'ml' })
+    );
+
+    await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 0.5,
+        unit: 'l',
+      },
+      opts
+    );
+    expect(foodEntryService.createFoodEntryMeal).toHaveBeenLastCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ quantity: 500, unit: 'ml' })
+    );
+
+    vi.mocked(foodEntryService.createFoodEntryMeal).mockClear();
+    const badUnit = await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 100,
+        unit: 'g',
+      },
+      opts
+    );
+    expect(badUnit).toContain('Error [VALIDATION]');
+    expect(badUnit).toContain('incompatible with meal "Soup Batch"');
+    expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
+  });
 });
 
 describe('list_diary', () => {
@@ -7348,6 +7488,157 @@ describe('create_meal', () => {
     expect(badChildUnit).toContain(
       'incompatible with linked meal serving unit'
     );
+  });
+
+  it('keeps unknown or incomplete macros as unknown in the per-serving confirmation', async () => {
+    const PARTIAL_FOOD_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const PARTIAL_VARIANT_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const partialFoodRow = {
+      id: PARTIAL_FOOD_ID,
+      name: 'Mystery Broth',
+      default_variant: {
+        id: PARTIAL_VARIANT_ID,
+        food_id: PARTIAL_FOOD_ID,
+        serving_size: 100,
+        serving_unit: 'g',
+        is_default: true,
+        calories: 100,
+        protein: null,
+        carbs: null,
+        fat: null,
+      },
+      variants: [],
+    };
+    vi.mocked(foodRepository.getFoodById).mockImplementation(async (id) =>
+      id === PARTIAL_FOOD_ID ? partialFoodRow : eggsRow
+    );
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Partial Macros Meal',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 1,
+    });
+
+    const singlePartial = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Partial Macros Meal',
+        ingredients: [{ food_id: PARTIAL_FOOD_ID, quantity: 100, unit: 'g' }],
+      },
+      opts
+    );
+    expect(singlePartial).toContain(
+      'Per serving: 100 kcal | P unknown | C unknown | F unknown.'
+    );
+
+    const mixedPartial = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Mixed Partial Meal',
+        total_servings: 2,
+        ingredients: [
+          { food_id: FOOD_ID, quantity: 100, unit: 'g' },
+          { food_id: PARTIAL_FOOD_ID, quantity: 100, unit: 'g' },
+        ],
+      },
+      opts
+    );
+    expect(mixedPartial).toContain(
+      'Per serving: 128 kcal | P unknown | C unknown | F unknown.'
+    );
+
+    const allNullRow = {
+      id: PARTIAL_FOOD_ID,
+      name: 'Empty Nutrition',
+      default_variant: {
+        id: PARTIAL_VARIANT_ID,
+        food_id: PARTIAL_FOOD_ID,
+        serving_size: 100,
+        serving_unit: 'g',
+        is_default: true,
+        calories: null,
+        protein: null,
+        carbs: null,
+        fat: null,
+      },
+      variants: [],
+    };
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(allNullRow);
+    const allUnknown = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Unknown Meal',
+        ingredients: [{ food_id: PARTIAL_FOOD_ID, quantity: 100, unit: 'g' }],
+      },
+      opts
+    );
+    expect(allUnknown).not.toContain('Per serving:');
+  });
+
+  it('uses the food serving_size for ordinary food rows measured in servings inside a linked child meal', async () => {
+    const GRANDCHILD_MEAL_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    vi.mocked(mealService.getMealById).mockResolvedValue({
+      id: CHILD_MEAL_ID,
+      name: 'Child Meal',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 1,
+      foods: [
+        {
+          item_type: 'food',
+          food_id: FOOD_ID,
+          child_meal_id: null,
+          child_meal_serving_size: null,
+          quantity: 2,
+          unit: 'serving',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 155,
+          protein: 13,
+          carbs: 1,
+          fat: 11,
+        },
+        {
+          item_type: 'meal',
+          food_id: null,
+          child_meal_id: GRANDCHILD_MEAL_ID,
+          child_meal_serving_size: 250,
+          quantity: 1,
+          unit: 'serving',
+          serving_size: 1000,
+          serving_unit: 'ml',
+          calories: 800,
+          protein: 40,
+          carbs: 80,
+          fat: 20,
+        },
+      ],
+    });
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Parent Meal',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 1,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Parent Meal',
+        ingredients: [
+          { child_meal_id: CHILD_MEAL_ID, quantity: 1, unit: 'serving' },
+        ],
+      },
+      opts
+    );
+
+    // Ordinary food row: 2 servings * 100 g / 100 g * (155, 13, 1, 11) = (310, 26, 2, 22)
+    // Linked meal row: 1 serving * 250 ml / 1000 ml * (800, 40, 80, 20) = (200, 10, 20, 5)
+    // Combined: 510 kcal | P 36g | C 22g | F 27g
+    expect(result).toContain('Per serving: 510 kcal | P 36g | C 22g | F 27g.');
   });
 });
 
