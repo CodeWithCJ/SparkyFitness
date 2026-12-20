@@ -577,13 +577,8 @@ const reconcileRemindersInBackground = async (): Promise<void> => {
   // is signed in when each one is sent, so the account is taken before them.
   // Wait for any in-flight identity change / cookie sweep before capturing the
   // account scope and reading feature choices once for the reminder passes.
-  if (typeof waitForCoachIdentityReady === 'function') {
-    await waitForCoachIdentityReady();
-  }
-  const coachIdentityVersion =
-    typeof coachIdentityReadyVersion === 'function'
-      ? coachIdentityReadyVersion()
-      : undefined;
+  await waitForCoachIdentityReady();
+  const coachIdentityVersion = coachIdentityReadyVersion();
   const accountGeneration = currentAccountGeneration();
   let serverId: string | null | undefined;
   try {
@@ -650,7 +645,7 @@ const notifyCoachesInBackground = async (
   bound: {
     accountGeneration: number;
     serverId: string;
-    coachIdentityVersion?: number;
+    coachIdentityVersion: number;
   }
 ): Promise<void> => {
   const featureState = featureOnState('aiCoaches', read.response);
@@ -694,9 +689,7 @@ const notifyCoachesInBackground = async (
     featureChoices: read.response,
     expectedAccountGeneration: bound.accountGeneration,
     expectedServerId: bound.serverId,
-    ...(bound.coachIdentityVersion !== undefined
-      ? { expectedIdentityReadyVersion: bound.coachIdentityVersion }
-      : {}),
+    expectedIdentityReadyVersion: bound.coachIdentityVersion,
   });
 };
 

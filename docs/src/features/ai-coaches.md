@@ -75,7 +75,7 @@ If you use cycle tracking, coaches take your phase into account in how they word
 
 ## On your phone
 
-When a coach writes, the app shows a **notification**; tapping it opens that coach's thread. The app checks for new messages in its background sync, so on iPhone, where the system decides when background tasks run, a message can arrive a little after the check-in time. Opening the app always shows it. Turn notifications off, or per coach, in **Settings → Coaches**. Messages never pass through any outside push service.
+When a coach writes, the app shows a **notification**; tapping it opens that coach's thread. The app checks for new messages in its background sync, so on iPhone, where the system decides when background tasks run, a message can arrive a little after the check-in time. Opening or returning to the app checks too. Messages older than two hours do not notify; they wait in the coach's chat. Turn notifications off, or per coach, in **Settings → Coaches**. Messages never pass through any outside push service.
 
 ## AI provider
 
