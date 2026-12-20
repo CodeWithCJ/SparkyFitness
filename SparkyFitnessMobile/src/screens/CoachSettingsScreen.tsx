@@ -79,6 +79,21 @@ export default function CoachSettingsScreen({
       value: category.id,
     })),
   ];
+  // A saved habit that left the list (its type changed) stays visible.
+  const habitOptionsFor = (habitId: string) => {
+    if (habitOptions.some((option) => option.value === habitId)) {
+      return habitOptions;
+    }
+    return [
+      ...habitOptions,
+      {
+        label: t('coaches.settings.unavailableHabit', {
+          defaultValue: 'Habit no longer available',
+        }),
+        value: habitId,
+      },
+    ];
+  };
   // Sunday first, as the server's weekday numbers (0 to 6).
   const weekdayOptions = [
     t('coaches.weekdays.0', { defaultValue: 'Sunday' }),
@@ -446,7 +461,7 @@ export default function CoachSettingsScreen({
                             rightAccessory={
                               <BottomSheetPicker
                                 value={habitId}
-                                options={habitOptions}
+                                options={habitOptionsFor(habitId)}
                                 title={t('coaches.settings.focusHabit', {
                                   defaultValue: 'Habit to focus on',
                                 })}

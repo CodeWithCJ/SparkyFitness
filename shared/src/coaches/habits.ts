@@ -10,7 +10,7 @@ const FEATURE_OWNED_CATEGORIES: ReadonlySet<string> = new Set(
  * person made, never a feature's own synced data.
  */
 export function coachHabitCategories<
-  T extends { name: string; data_type: string },
+  T extends { name: string; data_type: string | null },
 >(categories: readonly T[]): T[] {
   return categories.filter(
     (category) =>
