@@ -33,6 +33,28 @@ import {
 } from 'lucide-react';
 import { useTranslation, Trans } from 'react-i18next';
 
+type SourceType = 'official' | 'upload' | 'url';
+
+/**
+ * What is wrong with a typed download link, or null when it is acceptable. The
+ * server enforces the same rules (https only, no credentials or fragment, a
+ * public address), so a link refused here would only fail later in the
+ * background; the address itself is only checked by the server.
+ */
+function customUrlProblem(value: string): 'invalid' | 'notAllowed' | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return 'invalid';
+  }
+  if (url.protocol !== 'https:') return 'invalid';
+  if (url.username || url.password || url.hash || value.includes('#')) {
+    return 'notAllowed';
+  }
+  return null;
+}
+
 interface BlsBulkImportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -49,10 +71,9 @@ export function BlsBulkImportDialog({
   const { mutate: deleteCatalog, isPending: isDeletingCatalog } =
     useDeleteBlsCatalogMutation();
 
-  const [sourceType, setSourceType] = useState<'official' | 'upload'>(
-    'official'
-  );
+  const [sourceType, setSourceType] = useState<SourceType>('official');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [customUrl, setCustomUrl] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   // The release the administrator saw when the confirmation opened. The
   // status keeps polling underneath, so the delete must name this one, not
@@ -88,10 +109,17 @@ export function BlsBulkImportDialog({
     if (!isUploadFormShown) setSelectedFile(null);
   }
 
+  const trimmedUrl = customUrl.trim();
+  const urlProblem = trimmedUrl ? customUrlProblem(trimmedUrl) : null;
+  const isCustomUrlReady = trimmedUrl !== '' && urlProblem === null;
+
   const handleStartImport = () => {
     if (sourceType === 'upload') {
       if (!selectedFile) return;
       startImport({ file: selectedFile });
+    } else if (sourceType === 'url') {
+      if (!isCustomUrlReady) return;
+      startImport({ url: trimmedUrl });
     } else {
       // Official source: no url is sent, so the server downloads the release
       // from its default official BLS URL.
@@ -281,9 +309,7 @@ export function BlsBulkImportDialog({
                 </Label>
                 <Select
                   value={sourceType}
-                  onValueChange={(val) =>
-                    setSourceType(val as 'official' | 'upload')
-                  }
+                  onValueChange={(val) => setSourceType(val as SourceType)}
                 >
                   <SelectTrigger id="bls-source">
                     <SelectValue />
@@ -295,11 +321,57 @@ export function BlsBulkImportDialog({
                         'Download from official source (Default)'
                       )}
                     </SelectItem>
+                    <SelectItem value="url">
+                      {t('settings.bls.customUrl', 'Download from a link')}
+                    </SelectItem>
                     <SelectItem value="upload">
                       {t('settings.bls.uploadZip', 'Upload local ZIP archive')}
                     </SelectItem>
                   </SelectContent>
                 </Select>
+
+                {sourceType === 'url' && (
+                  <div className="space-y-2 pt-2">
+                    <Label htmlFor="bls-custom-url" className="text-xs">
+                      {t('settings.bls.urlLabel', 'Link to a BLS ZIP archive')}
+                    </Label>
+                    <Input
+                      id="bls-custom-url"
+                      type="url"
+                      inputMode="url"
+                      autoComplete="off"
+                      placeholder="https://"
+                      value={customUrl}
+                      onChange={(e) => setCustomUrl(e.target.value)}
+                      aria-invalid={urlProblem !== null}
+                      aria-describedby="bls-custom-url-help"
+                    />
+                    <p
+                      id="bls-custom-url-help"
+                      className={
+                        urlProblem
+                          ? 'text-xs text-destructive'
+                          : 'text-xs text-muted-foreground'
+                      }
+                    >
+                      {urlProblem === 'invalid' &&
+                        t(
+                          'settings.bls.urlInvalid',
+                          'Enter a full link that starts with https://.'
+                        )}
+                      {urlProblem === 'notAllowed' &&
+                        t(
+                          'settings.bls.urlNotAllowed',
+                          'The link must not contain a username, a password or a #fragment.'
+                        )}
+                      {urlProblem === null &&
+                        t(
+                          'settings.bls.urlHelp',
+                          'An https link to a public BLS ZIP archive. Only its host is logged and stored with the release.'
+                        )}
+                    </p>
+                  </div>
+                )}
 
                 {sourceType === 'upload' && (
                   <div className="space-y-2 pt-2">
@@ -374,7 +446,8 @@ export function BlsBulkImportDialog({
                 disabled={
                   isBusy ||
                   isStartingImport ||
-                  (sourceType === 'upload' && !selectedFile)
+                  (sourceType === 'upload' && !selectedFile) ||
+                  (sourceType === 'url' && !isCustomUrlReady)
                 }
               >
                 {isStartingImport ? (

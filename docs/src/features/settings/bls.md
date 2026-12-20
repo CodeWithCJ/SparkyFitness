@@ -9,7 +9,8 @@ German food data: about 7,100 foods with up to 138 nutrients each, in German and
 | Control | What it does |
 | --- | --- |
 | Release summary | The live release: version, number of foods and import time. Before the first import it says none has been imported |
-| Source | **Download from official source (Default)** fetches the fixed BLS 4.0 (2025) release from blsdb.de. It does not look for newer ones. **Upload local ZIP archive** imports any BLS ZIP you downloaded yourself, which is how you import another release |
+| Source | **Download from official source (Default)** fetches the fixed BLS 4.0 (2025) release from blsdb.de and does not look for newer ones. **Download from a link** fetches a BLS ZIP from an `https` link you give, and **Upload local ZIP archive** imports a BLS ZIP you downloaded yourself. Either is how you import another release |
+| Link to a BLS ZIP archive | Shown with the link source. Start Import stays off until it is an `https` link without a username, password or `#fragment` |
 | BLS ZIP archive | Shown with the upload source. A file you chose is dropped when you switch source, close the dialog or start an import |
 | Start Import | Runs the import in the background. Progress shows here and on the card |
 | Close | Closes the dialog. It is off while an import runs |
@@ -22,6 +23,6 @@ German food data: about 7,100 foods with up to 138 nutrients each, in German and
 
 **Delete.** The confirmation covers the release shown when you press **Delete BLS Catalog**. If another admin replaces the release after that, the delete is refused and nothing is removed. Reload the dialog and confirm again. Saved foods and diary entries stay.
 
-**Custom download link.** The API also accepts another `url`. It must be an `https` link to a public address, and a link with a username, password or fragment is refused. A token in the query string or path works, but only the host is logged and stored with the release.
+**Download from a link.** The server downloads the file itself, so the link must point to a public address, and every redirect must stay on `https`. A token in the link's query or path works, but only the host is logged and stored with the release. The API takes the same link as `url`.
 
 The attribution for the data is on [External Providers](/features/settings/external-providers#german-federal-food-code-bundeslebensmittelschlussel).

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { inspect } from 'node:util';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('../utils/outboundUrlPolicy.js', () => ({
@@ -123,6 +124,36 @@ describe('downloadBlsArchiveToFile', () => {
     // Only the first hop was requested, and its body was released.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(state.cancelled).toBe(true);
+  });
+
+  it('does not leak the signed download URL when a redirect is malformed', async () => {
+    const signed = 'https://example.com/dl/PATHSECRET/a.zip?token=SECRET';
+    const { response, state } = trackedResponse({
+      status: 302,
+      headers: { location: 'http://[bad' },
+    });
+    fetchMock.mockResolvedValueOnce(response);
+
+    const failure = await downloadBlsArchiveToFile(signed, destination).then(
+      () => null,
+      (error: unknown) => error
+    );
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe(
+      'The BLS download redirected to an invalid URL.'
+    );
+    // The original URL error carries `input` and `base` (the signed URL) and
+    // would be printed with the rest of it by the error logger.
+    expect((failure as Error).cause).toBeUndefined();
+    expect(Object.keys(failure as object)).not.toContain('base');
+    expect(Object.keys(failure as object)).not.toContain('input');
+    const printed = inspect(failure);
+    for (const secret of ['SECRET', 'PATHSECRET', 'a.zip', 'bad']) {
+      expect(printed).not.toContain(secret);
+    }
+    expect(state.cancelled).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('follows a redirect to another https URL', async () => {

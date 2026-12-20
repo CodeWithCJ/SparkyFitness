@@ -40,8 +40,32 @@ const DOWNLOAD_TIMEOUT_MS = 120_000;
  * the archive itself could be altered in transit.
  */
 function assertHttps(url: string): void {
-  if (new URL(url).protocol !== 'https:') {
+  let protocol: string;
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    // Not the original error: a URL parse error carries the input (and, for a
+    // redirect, the base), which is the signed download link.
+    throw new Error('The BLS download URL is not a valid URL.');
+  }
+  if (protocol !== 'https:') {
     throw new Error('BLS archives can only be downloaded over https.');
+  }
+}
+
+/**
+ * Resolves a redirect target against the URL that issued it. A malformed
+ * `Location` makes `new URL` throw an error whose `input` and `base`
+ * properties hold the target and the full download URL, token included, and
+ * that error ends up in the server log. A fixed-message error without a
+ * `cause` is thrown instead, so the host-only logging guarantee holds on this
+ * path too.
+ */
+function resolveRedirect(location: string, base: string): string {
+  try {
+    return new URL(location, base).toString();
+  } catch {
+    throw new Error('The BLS download redirected to an invalid URL.');
   }
 }
 
@@ -65,7 +89,7 @@ async function blsFetch(url: string, signal?: AbortSignal): Promise<Response> {
     if (!location) {
       return response;
     }
-    currentUrl = new URL(location, currentUrl).toString();
+    currentUrl = resolveRedirect(location, currentUrl);
   }
   throw new Error(`BLS fetch exceeded ${MAX_REDIRECTS} redirects`);
 }

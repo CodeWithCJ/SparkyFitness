@@ -185,6 +185,54 @@ describe('BlsBulkImportDialog', () => {
     expect(startImport).not.toHaveBeenCalled();
   });
 
+  it('offers a custom https link as a third source and sends it trimmed', async () => {
+    mockData = { import: completedImport, catalog: liveCatalog };
+    render(<BlsBulkImportDialog open onOpenChange={() => {}} />);
+
+    await chooseSource('Source', 'Download from a link');
+    const start = screen.getByRole('button', { name: /Start Import/ });
+    // Nothing typed yet.
+    expect(start).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Link to a BLS ZIP archive'), {
+      target: { value: '  https://example.com/files/BLS.zip  ' },
+    });
+    expect(start).toBeEnabled();
+    fireEvent.click(start);
+
+    expect(startImport).toHaveBeenCalledWith({
+      url: 'https://example.com/files/BLS.zip',
+    });
+  });
+
+  it('keeps Start Import off for a link the server would refuse, and says why', async () => {
+    mockData = { import: completedImport, catalog: liveCatalog };
+    render(<BlsBulkImportDialog open onOpenChange={() => {}} />);
+    await chooseSource('Source', 'Download from a link');
+    const input = screen.getByLabelText('Link to a BLS ZIP archive');
+    const start = screen.getByRole('button', { name: /Start Import/ });
+
+    for (const value of ['example.com/bls.zip', 'http://example.com/bls.zip']) {
+      fireEvent.change(input, { target: { value } });
+      expect(start).toBeDisabled();
+      expect(screen.getByText(/starts with https/)).toBeInTheDocument();
+    }
+    for (const value of [
+      'https://user:pw@example.com/bls.zip',
+      'https://example.com/bls.zip#part',
+    ]) {
+      fireEvent.change(input, { target: { value } });
+      expect(start).toBeDisabled();
+      expect(
+        screen.getByText(
+          /must not contain a username, a password or a #fragment/
+        )
+      ).toBeInTheDocument();
+    }
+    fireEvent.click(start);
+    expect(startImport).not.toHaveBeenCalled();
+  });
+
   it('uploads the chosen ZIP while it is still shown', async () => {
     mockData = { import: completedImport, catalog: liveCatalog };
     render(<BlsBulkImportDialog open onOpenChange={() => {}} />);
