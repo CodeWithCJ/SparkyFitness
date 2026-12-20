@@ -1,16 +1,23 @@
 import type { RoutineItem, RoutinesResponse } from '@workspace/shared';
-import { setRoutineDone } from '../../src/services/api/routinesApi';
+import {
+  fetchRoutinesForDay,
+  setRoutineDone,
+} from '../../src/services/api/routinesApi';
 import { apiFetch } from '../../src/services/api/apiClient';
 import { getCacheRow, putCacheRows } from '../../src/offline/cacheStore';
 import { CACHE_COLLECTIONS } from '../../src/offline/collections';
 import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import { __setOfflineDbForTests } from '../../src/offline/db';
+import { getActiveServerConfigId } from '../../src/services/storage';
 import type { OfflineDb } from '../../src/offline/types';
 import type { ServerConfig } from '../../src/services/storage';
 import { createTestDb } from '../helpers/offlineTestDb';
 
 jest.mock('../../src/services/api/apiClient', () => ({
   apiFetch: jest.fn(),
+}));
+jest.mock('../../src/services/storage', () => ({
+  getActiveServerConfigId: jest.fn(async () => 'server-1'),
 }));
 
 const mockApiFetch = jest.mocked(apiFetch);
@@ -150,6 +157,70 @@ describe('setRoutineDone saved copy', () => {
     const saved = await savedDay(db);
     expect(saved?.routines.find((item) => item.id === 'r1')).toEqual(
       routine('r1')
+    );
+  });
+
+  it('invalidates later cached days when a tick changes an earlier day', async () => {
+    const earlier = '2026-12-19';
+    const later = '2026-12-21';
+    await putCacheRows(db, server.id, CACHE_COLLECTIONS.routines, [
+      {
+        key: earlier,
+        payload: {
+          date: earlier,
+          routines: [routine('r1', { done: true, streak: 1 })],
+        },
+      },
+      {
+        key: later,
+        payload: {
+          date: later,
+          routines: [routine('r1', { done: true, streak: 3 })],
+        },
+      },
+    ]);
+    mockApiFetch.mockResolvedValue({
+      id: 'r1',
+      date,
+      done: true,
+      routine: routine('r1', { done: true, streak: 2 }),
+    });
+
+    await setRoutineDone('r1', date, true, server);
+
+    expect(
+      await getCacheRow(db, server.id, CACHE_COLLECTIONS.routines, earlier)
+    ).not.toBeNull();
+    expect(
+      await getCacheRow(db, server.id, CACHE_COLLECTIONS.routines, later)
+    ).toBeNull();
+  });
+
+  it('does not let an earlier GET overwrite a tick saved while it was in flight', async () => {
+    jest.mocked(getActiveServerConfigId).mockResolvedValue('server-1');
+    let resolveGet: (value: unknown) => void = () => {};
+    mockApiFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }) as never
+    );
+
+    const pendingGet = fetchRoutinesForDay(date);
+    mockApiFetch.mockResolvedValueOnce({
+      id: 'r1',
+      date,
+      done: true,
+      routine: routine('r1', { done: true, streak: 4 }),
+    });
+    await setRoutineDone('r1', date, true, server);
+
+    resolveGet({ date, routines: [routine('r1', { done: null, streak: 0 })] });
+    await pendingGet;
+
+    const saved = await savedDay(db);
+    expect(saved?.routines.find((item) => item.id === 'r1')).toEqual(
+      routine('r1', { done: true, streak: 4 })
     );
   });
 });

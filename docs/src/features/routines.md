@@ -20,7 +20,7 @@ A routine is a yes/no custom category with a schedule: brush teeth, shave, skin 
 Open **Settings → Custom categories** and edit a yes/no category, or create one. Turn on **Show as a routine**, then set its group, notes, schedule and up to three reminder times. A routine with no schedule counts as every day.
 
 - **Schedule:** **Every day**, **Specific days** with weekday buttons, or **Every N days** with a start date.
-- **Reminders:** saved on the server, so they follow you to each phone. The mobile app sends them; the website shows them but sends none.
+- **Reminders:** saved on the server, so they follow you to each phone. The mobile app sends them; the website shows them but sends none. A reminder has two buttons: **Done** ticks the routine for that day without opening the app, and **Remind in N min** brings it back later (the same snooze length as medication reminders).
 - **Feature switch:** the website and the mobile app each have their own **Routines** switch in **Settings → Features**. Turning it off on the website hides the Diary widget and the editor section there; turn it off in the mobile app to hide its card and stop its reminders. Your routines and ticks stay saved.
 
 A tick is stored with your habit check-ins, so the AI assistant, coaches and Compare see it as a habit.

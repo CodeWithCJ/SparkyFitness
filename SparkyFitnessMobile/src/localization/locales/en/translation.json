@@ -376,7 +376,8 @@
       "logBrushing": "Log brushing",
       "openCheckin": "Check in",
       "endFast": "End fast",
-      "openCoach": "Open coach"
+      "openCoach": "Open coach",
+      "markDone": "Done"
     },
     "permission": {
       "notificationsOff": "Notifications off",

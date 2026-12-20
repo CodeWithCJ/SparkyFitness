@@ -3,6 +3,7 @@ import type { RoutineItem } from '@workspace/shared';
 
 import {
   cancelRoutineRemindersForAccountChange,
+  cancelRoutineRemindersForDay,
   reconcileRoutineReminders,
 } from '../../src/services/routineReminderService';
 import { ROUTINE_REMINDER_KIND } from '../../src/utils/routineReminders';
@@ -22,6 +23,7 @@ jest.mock('../../src/services/notifications', () => ({
     );
   },
   ROUTINE_CHANNEL_ID: 'routines',
+  ROUTINE_REMINDER_CATEGORY: 'routine-reminder',
 }));
 jest.mock('../../src/services/notificationServerScope', () => ({
   currentServerId: jest.fn(async () => 'server-1'),
@@ -239,5 +241,92 @@ describe('routine reminder fixes', () => {
     ] as never);
     await cancelRoutineRemindersForAccountChange();
     expect(mockDismiss).toHaveBeenCalledWith('routine_r1_20261220_0800');
+  });
+});
+
+describe('routine reminder actions', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetAllScheduled.mockResolvedValue([]);
+    mockGetPresented.mockResolvedValue([]);
+    __resetAlarmRearmForTests();
+  });
+
+  const snoozed = (routineId: string, date: string) => ({
+    identifier: `snoozed-${routineId}-${date}`,
+    content: {
+      data: {
+        kind: ROUTINE_REMINDER_KIND,
+        routineId,
+        date,
+        name: 'Brush teeth',
+        snoozed: true,
+      },
+    },
+  });
+
+  it('puts the Done and snooze buttons on routine reminders', async () => {
+    await reconcileRoutineReminders({
+      mode: 'on',
+      routines: [routine()],
+      today: '2026-12-20',
+      now: new Date(2026, 11, 20, 7, 0),
+    });
+    expect(mockSchedule.mock.calls[0][0].content.categoryIdentifier).toBe(
+      'routine-reminder'
+    );
+  });
+
+  it('keeps a snoozed copy when the planned reminders are rescheduled', async () => {
+    mockGetAllScheduled.mockResolvedValue([
+      snoozed('r1', '2026-12-20'),
+    ] as never);
+    await reconcileRoutineReminders({
+      mode: 'on',
+      routines: [routine({ display_name: 'Floss' })],
+      today: '2026-12-20',
+      now: new Date(2026, 11, 20, 7, 0),
+    });
+    expect(mockCancel).not.toHaveBeenCalledWith('snoozed-r1-2026-12-20');
+    expect(mockSchedule).toHaveBeenCalled();
+  });
+
+  it('drops a snoozed copy once the routine is done today', async () => {
+    mockGetAllScheduled.mockResolvedValue([
+      snoozed('r1', '2026-12-20'),
+    ] as never);
+    await reconcileRoutineReminders({
+      mode: 'on',
+      routines: [routine({ done: true })],
+      today: '2026-12-20',
+      now: new Date(2026, 11, 20, 7, 0),
+    });
+    expect(mockCancel).toHaveBeenCalledWith('snoozed-r1-2026-12-20');
+  });
+
+  it('cancels and clears only that routine and day after Done', async () => {
+    mockGetAllScheduled.mockResolvedValue([
+      snoozed('r1', '2026-12-20'),
+      snoozed('r1', '2026-12-21'),
+      snoozed('r2', '2026-12-20'),
+    ] as never);
+    mockGetPresented.mockResolvedValue([
+      {
+        request: {
+          identifier: 'shown-r1',
+          content: {
+            data: {
+              kind: ROUTINE_REMINDER_KIND,
+              routineId: 'r1',
+              date: '2026-12-20',
+            },
+          },
+        },
+      },
+    ] as never);
+    await cancelRoutineRemindersForDay('r1', '2026-12-20');
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+    expect(mockCancel).toHaveBeenCalledWith('snoozed-r1-2026-12-20');
+    expect(mockDismiss).toHaveBeenCalledWith('shown-r1');
   });
 });

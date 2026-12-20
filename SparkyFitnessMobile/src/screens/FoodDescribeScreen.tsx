@@ -54,6 +54,7 @@ import type {
   RootStackParamList,
 } from '../types/navigation';
 import { closeFoodPhotoFlow } from '../utils/closeFoodPhotoFlow';
+import { createDuplicatePressGuard } from '../utils/duplicatePress';
 
 type Props = FoodPhotoFlowScreenProps<'Describe'>;
 
@@ -291,6 +292,7 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const cancelledRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const allowEstimatePress = useRef(createDuplicatePressGuard()).current;
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
@@ -351,6 +353,7 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
       payloadWeight = parsedWeight;
     }
 
+    if (!allowEstimatePress('estimate')) return;
     cancelledRef.current = false;
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -464,6 +467,7 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
       }
     );
   }, [
+    allowEstimatePress,
     date,
     description,
     mealTypeId,
@@ -535,25 +539,25 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
       </View>
 
-      <ServerGate>
-        <KeyboardAwareScrollView
-          contentContainerClassName="px-4 pt-4 pb-8"
-          bottomOffset={80}
-          keyboardShouldPersistTaps="handled"
-        >
-          {mutation.isPending ? (
-            <View className="flex-1 items-center justify-center py-10">
-              <ActivityIndicator size="large" color={accentPrimary} />
-              <Text className="text-text-primary text-base font-semibold mt-4 text-center">
-                {t('foodDescribe.estimating', {
-                  defaultValue: 'Estimating your meal…',
-                })}
-              </Text>
-              <Button variant="outline" onPress={cancel} className="mt-6">
-                {t('common.cancel', { defaultValue: 'Cancel' })}
-              </Button>
-            </View>
-          ) : (
+      {mutation.isPending ? (
+        <View className="flex-1 items-center justify-center px-4 py-10">
+          <ActivityIndicator size="large" color={accentPrimary} />
+          <Text className="text-text-primary text-base font-semibold mt-4 text-center">
+            {t('foodDescribe.estimating', {
+              defaultValue: 'Estimating your meal…',
+            })}
+          </Text>
+          <Button variant="outline" onPress={cancel} className="mt-6">
+            {t('common.cancel', { defaultValue: 'Cancel' })}
+          </Button>
+        </View>
+      ) : (
+        <ServerGate>
+          <KeyboardAwareScrollView
+            contentContainerClassName="px-4 pt-4 pb-8"
+            bottomOffset={80}
+            keyboardShouldPersistTaps="handled"
+          >
             <>
               <Text className="text-text-primary text-base font-semibold mb-2">
                 {t('foodDescribe.descriptionLabel', {
@@ -661,9 +665,9 @@ const FoodDescribeScreen: React.FC<Props> = ({ navigation, route }) => {
                 onSelect={setWeightUnit}
               />
             </>
-          )}
-        </KeyboardAwareScrollView>
-      </ServerGate>
+          </KeyboardAwareScrollView>
+        </ServerGate>
+      )}
     </View>
   );
 };

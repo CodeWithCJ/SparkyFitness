@@ -5,6 +5,7 @@ import {
   hasNotificationPermission,
   notificationCopy,
   ROUTINE_CHANNEL_ID,
+  ROUTINE_REMINDER_CATEGORY,
 } from './notifications';
 import {
   localDayAndTime,
@@ -42,6 +43,10 @@ interface ScheduledRoutineReminder {
   identifier: string;
   /** The routine name the notification shows, from its data. */
   name: unknown;
+  routineId: unknown;
+  date: unknown;
+  /** A copy scheduled by Remind in N min, outside the planned slots. */
+  snoozed: boolean;
 }
 
 async function scheduledRoutineReminders(): Promise<
@@ -51,7 +56,13 @@ async function scheduledRoutineReminders(): Promise<
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     return scheduled
       .filter((n) => n.content.data?.kind === ROUTINE_REMINDER_KIND)
-      .map((n) => ({ identifier: n.identifier, name: n.content.data?.name }));
+      .map((n) => ({
+        identifier: n.identifier,
+        name: n.content.data?.name,
+        routineId: n.content.data?.routineId,
+        date: n.content.data?.date,
+        snoozed: n.content.data?.snoozed === true,
+      }));
   } catch {
     return [];
   }
@@ -61,10 +72,52 @@ async function scheduledRoutineIds(): Promise<string[]> {
   return (await scheduledRoutineReminders()).map((n) => n.identifier);
 }
 
-/** Cancels every scheduled routine reminder. */
+/** Cancels every scheduled routine reminder, snoozed ones included. */
 export async function cancelRoutineReminders(): Promise<void> {
   const ids = await scheduledRoutineIds();
   await Promise.all(ids.map(cancelById));
+}
+
+/** Cancels the planned slots only; a snoozed copy stays until it fires. */
+async function cancelPlannedRoutineReminders(): Promise<void> {
+  const planned = (await scheduledRoutineReminders()).filter((n) => !n.snoozed);
+  await Promise.all(planned.map((n) => cancelById(n.identifier)));
+}
+
+/**
+ * A routine was ticked from its reminder: cancels its other reminders for that
+ * day (snoozed ones too) and clears the ones already shown.
+ */
+export function cancelRoutineRemindersForDay(
+  routineId: string,
+  date: string
+): Promise<void> {
+  return enqueue(async () => {
+    const matches = (n: { data?: Record<string, unknown> | null }) =>
+      n.data?.kind === ROUTINE_REMINDER_KIND &&
+      n.data?.routineId === routineId &&
+      n.data?.date === date;
+    const scheduled = await scheduledRoutineReminders();
+    await Promise.all(
+      scheduled
+        .filter((n) => n.routineId === routineId && n.date === date)
+        .map((n) => cancelById(n.identifier))
+    );
+    if (typeof Notifications.getPresentedNotificationsAsync !== 'function') {
+      return;
+    }
+    const presented =
+      await Notifications.getPresentedNotificationsAsync().catch(() => []);
+    await Promise.all(
+      presented
+        .filter((n) => matches(n.request.content))
+        .map((n) =>
+          Notifications.dismissNotificationAsync(n.request.identifier).catch(
+            () => undefined
+          )
+        )
+    );
+  });
 }
 
 /** Clears routine reminders already shown in the notification tray. */
@@ -161,18 +214,33 @@ export function reconcileRoutineReminders(
     const wantedIds = planned.map((r) =>
       routineReminderIdentifier(r.categoryId, r.date, r.time)
     );
+    // A snoozed copy of a routine already done today is no longer wanted.
+    const existing = await scheduledRoutineReminders();
+    await Promise.all(
+      existing
+        .filter(
+          (n) =>
+            n.snoozed &&
+            n.date === today &&
+            typeof n.routineId === 'string' &&
+            doneToday.has(n.routineId)
+        )
+        .map((n) => cancelById(n.identifier))
+    );
     if (planned.length === 0) {
-      await cancelRoutineReminders();
+      await cancelPlannedRoutineReminders();
       markAlarmsRearmed('routines');
       return;
     }
     // Current only when the same slots are scheduled with the same routine
     // names: a renamed routine keeps its slots but needs new text.
-    const existing = await scheduledRoutineReminders();
-    const existingNames = new Map(existing.map((n) => [n.identifier, n.name]));
+    const existingPlanned = existing.filter((n) => !n.snoozed);
+    const existingNames = new Map(
+      existingPlanned.map((n) => [n.identifier, n.name])
+    );
     const isCurrent =
       !needsAlarmRearm('routines') &&
-      existing.length === wantedIds.length &&
+      existingPlanned.length === wantedIds.length &&
       planned.every(
         (reminder, index) =>
           existingNames.get(wantedIds[index]) ===
@@ -180,7 +248,7 @@ export function reconcileRoutineReminders(
       );
     if (isCurrent) return;
 
-    await cancelRoutineReminders();
+    await cancelPlannedRoutineReminders();
     if (!(await hasNotificationPermission())) return;
     try {
       await ensureRoutineChannel();
@@ -212,6 +280,7 @@ export function reconcileRoutineReminders(
               { name }
             ),
             sound: true,
+            categoryIdentifier: ROUTINE_REMINDER_CATEGORY,
             data: {
               kind: ROUTINE_REMINDER_KIND,
               routineId: reminder.categoryId,

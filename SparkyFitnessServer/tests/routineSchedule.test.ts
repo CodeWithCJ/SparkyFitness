@@ -238,6 +238,35 @@ describe('routineStreak over long histories', () => {
       )
     ).toBe(0);
   });
+
+  it('does not walk days before the every-n-days anchor without a start date', () => {
+    const started = Date.now();
+    expect(
+      routineStreak(
+        new Set(['0100-01-01', '2019-01-01']),
+        {
+          id: 'r',
+          is_routine: true,
+          schedule_type: 'every_n_days',
+          schedule_interval_days: 1,
+        },
+        '2019-01-01'
+      )
+    ).toBe(0);
+    expect(Date.now() - started).toBeLessThan(250);
+  });
+
+  it('returns zero at once for an incomplete schedule with an old tick', () => {
+    const started = Date.now();
+    expect(
+      routineStreak(
+        new Set(['0100-01-01']),
+        { id: 'r', is_routine: true, schedule_type: 'every_n_days' },
+        '2026-12-20'
+      )
+    ).toBe(0);
+    expect(Date.now() - started).toBeLessThan(250);
+  });
 });
 
 describe('routine start date validation', () => {

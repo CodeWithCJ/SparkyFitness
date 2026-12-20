@@ -8,7 +8,11 @@ import {
 import { setRoutineDone } from '../../src/services/api/routinesApi';
 import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import { initializeI18n } from '../../src/localization/i18n';
-import { createQueryWrapper, createTestQueryClient } from './queryTestUtils';
+import {
+  createQueryWrapper,
+  createTestQueryClient,
+  showServerOnScreen,
+} from './queryTestUtils';
 
 jest.mock('../../src/services/api/routinesApi', () => ({
   fetchRoutinesForDay: jest.fn(),
@@ -52,6 +56,7 @@ beforeEach(() => {
 
 it('shows an error toast and rolls back when saving a routine tick fails', async () => {
   const client = createTestQueryClient();
+  showServerOnScreen(client);
   client.setQueryData(routinesQueryKey(date), response);
   mockSet.mockRejectedValue(new Error('offline'));
   const { result } = renderHook(() => useSetRoutineDone(), {
@@ -71,6 +76,7 @@ it('shows an error toast and rolls back when saving a routine tick fails', async
       text2: 'Could not save the routine.',
     })
   );
+  expect(client.getQueryData(routinesQueryKey(date))).toEqual(response);
   client.clear();
 });
 
@@ -83,6 +89,7 @@ it('does not restore the previous account routines after an account change', asy
       })
   );
   const client = createTestQueryClient();
+  showServerOnScreen(client);
   const key = routinesQueryKey(date);
   client.setQueryData(key, response);
   const { result } = renderHook(() => useSetRoutineDone(), {
@@ -95,6 +102,7 @@ it('does not restore the previous account routines after an account change', asy
       .mutateAsync({ routineId: 'r1', date, done: true })
       .catch(() => undefined);
   });
+  await waitFor(() => expect(mockSet).toHaveBeenCalled());
 
   // The next account signs in: the cache is cleared and the generation moves.
   bumpAccountGeneration();

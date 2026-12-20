@@ -29,6 +29,8 @@ jest.mock('../../src/services/storage', () => ({
   COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY:
     '@SparkyFitness/coachNotificationsCleanupPending',
   getSavedActiveServerConfigId: () => mockSavedServerId(),
+  getActiveServerConfig: () =>
+    Promise.resolve({ id: 'server-1', url: 'https://example.test' }),
   hasActiveServerConfigTransition: () => false,
 }));
 
@@ -48,6 +50,9 @@ jest.mock('../../src/services/notifications', () => ({
   ORAL_CARE_LOG_ACTION: 'oral-care-log',
   ORAL_CARE_REMINDER_CATEGORY: 'oral-care-reminder',
   QUICK_SNOOZE_ACTION: 'quick-snooze',
+  ROUTINE_CHANNEL_ID: 'routines',
+  ROUTINE_DONE_ACTION: 'routine-done',
+  ROUTINE_REMINDER_CATEGORY: 'routine-reminder',
   cancelScheduledNotificationsMatching: (...args: unknown[]) =>
     mockCancelMatching(...args),
   dismissDeliveredNotification: (...args: unknown[]) =>
@@ -63,6 +68,15 @@ jest.mock('../../src/services/api/measurementsApi', () => ({
 }));
 jest.mock('../../src/services/api/oralCareApi', () => ({
   createOralCareSession: jest.fn(),
+}));
+const mockSetRoutineDone = jest.fn();
+const mockCancelRoutineDay = jest.fn();
+jest.mock('../../src/services/api/routinesApi', () => ({
+  setRoutineDone: (...args: unknown[]) => mockSetRoutineDone(...args),
+}));
+jest.mock('../../src/services/routineReminderService', () => ({
+  cancelRoutineRemindersForDay: (...args: unknown[]) =>
+    mockCancelRoutineDay(...args),
 }));
 jest.mock('../../src/services/api/fastingApi', () => ({
   endFast: jest.fn(),
@@ -440,5 +454,79 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
       unsubscribe();
       getScheduledSpy.mockRestore();
     }
+  });
+});
+
+function routineResponse(actionIdentifier: string, id = 'routine_r1_1') {
+  return {
+    actionIdentifier,
+    notification: {
+      date: 1732548600000,
+      request: {
+        identifier: id,
+        content: {
+          title: 'Routine reminder',
+          body: 'Time for Brush teeth',
+          categoryIdentifier: 'routine-reminder',
+          data: {
+            kind: 'routine-reminder',
+            routineId: 'r1',
+            name: 'Brush teeth',
+            date: '2026-12-20',
+            time: '08:00',
+            serverId: 'server-1',
+          },
+        },
+      },
+    },
+  } as unknown as Notifications.NotificationResponse;
+}
+
+describe('quickActionNotificationHandler routine reminders', () => {
+  function listen() {
+    let listener!: (r: Notifications.NotificationResponse) => void;
+    mockAddListener.mockImplementationOnce((cb) => {
+      listener = cb;
+      return { remove: jest.fn() };
+    });
+    initQuickActionNotificationHandler();
+    return listener;
+  }
+
+  it('Done ticks the routine on the reminder day and clears its other reminders', async () => {
+    mockSetRoutineDone.mockResolvedValue({ id: 'r1', done: true });
+    listen()(routineResponse('routine-done'));
+    await flushAsync();
+    expect(mockSetRoutineDone).toHaveBeenCalledWith(
+      'r1',
+      '2026-12-20',
+      true,
+      expect.objectContaining({ id: 'server-1' })
+    );
+    expect(mockCancelRoutineDay).toHaveBeenCalledWith('r1', '2026-12-20');
+    expect(mockDismissDelivered).toHaveBeenCalledWith('routine_r1_1');
+  });
+
+  it('Remind in N min schedules a snoozed copy on the routines channel', async () => {
+    listen()(routineResponse('quick-snooze', 'routine_r1_2'));
+    await flushAsync();
+    expect(mockSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.objectContaining({
+          categoryIdentifier: 'routine-reminder',
+          data: expect.objectContaining({ routineId: 'r1', snoozed: true }),
+        }),
+      })
+    );
+    expect(mockSetRoutineDone).not.toHaveBeenCalled();
+  });
+
+  it('does not snooze while routine reminders are turned off', async () => {
+    appPreferencesStoreModule.useAppPreferencesStore.setState({
+      routineRemindersEnabled: false,
+    });
+    listen()(routineResponse('quick-snooze', 'routine_r1_3'));
+    await flushAsync();
+    expect(mockSchedule).not.toHaveBeenCalled();
   });
 });

@@ -81,6 +81,8 @@ export const FASTING_GOAL_CATEGORY = 'fasting-goal';
 export const FASTING_END_ACTION = 'FASTING_END';
 export const COACH_NUDGE_CATEGORY = 'coach-nudge';
 export const COACH_OPEN_ACTION = 'COACH_OPEN';
+export const ROUTINE_REMINDER_CATEGORY = 'routine-reminder';
+export const ROUTINE_DONE_ACTION = 'ROUTINE_DONE';
 export const QUICK_SNOOZE_ACTION = 'QUICK_SNOOZE';
 export const MEDICATION_TAKEN_ACTION = 'medication-taken';
 export const MEDICATION_SKIP_ACTION = 'medication-skip';
@@ -226,90 +228,53 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
       },
     ]
   );
-  await Notifications.setNotificationCategoryAsync(
-    HYDRATION_REMINDER_CATEGORY,
-    [
+  // A reminder with its own button and Remind in N min, both handled by
+  // quickActionNotificationHandler's reminder table.
+  const reminderCategory = (
+    category: string,
+    action: { id: string; title: string; opensApp?: boolean }
+  ) =>
+    Notifications.setNotificationCategoryAsync(category, [
       {
-        identifier: HYDRATION_LOG_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.logWater',
-          'Log water'
-        ),
-        options: { opensAppToForeground: false },
+        identifier: action.id,
+        buttonTitle: action.title,
+        options: { opensAppToForeground: action.opensApp ?? false },
       },
       {
         identifier: QUICK_SNOOZE_ACTION,
         buttonTitle: remindInTitle,
         options: { opensAppToForeground: false },
       },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(
-    ORAL_CARE_REMINDER_CATEGORY,
-    [
-      {
-        identifier: ORAL_CARE_LOG_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.logBrushing',
-          'Log brushing'
-        ),
-        options: { opensAppToForeground: false },
-      },
-      {
-        identifier: QUICK_SNOOZE_ACTION,
-        buttonTitle: remindInTitle,
-        options: { opensAppToForeground: false },
-      },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(
-    MOOD_CHECKIN_REMINDER_CATEGORY,
-    [
-      {
-        identifier: MOOD_CHECKIN_OPEN_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.openCheckin',
-          'Check in'
-        ),
-        options: { opensAppToForeground: true },
-      },
-      {
-        identifier: QUICK_SNOOZE_ACTION,
-        buttonTitle: remindInTitle,
-        options: { opensAppToForeground: false },
-      },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(FASTING_GOAL_CATEGORY, [
-    {
-      identifier: FASTING_END_ACTION,
-      buttonTitle: notificationCopy(
-        'notifications.actions.endFast',
-        'End fast'
-      ),
-      options: { opensAppToForeground: false },
-    },
-    {
-      identifier: QUICK_SNOOZE_ACTION,
-      buttonTitle: remindInTitle,
-      options: { opensAppToForeground: false },
-    },
-  ]);
-  await Notifications.setNotificationCategoryAsync(COACH_NUDGE_CATEGORY, [
-    {
-      identifier: COACH_OPEN_ACTION,
-      buttonTitle: notificationCopy(
-        'notifications.actions.openCoach',
-        'Open coach'
-      ),
-      options: { opensAppToForeground: true },
-    },
-    {
-      identifier: QUICK_SNOOZE_ACTION,
-      buttonTitle: remindInTitle,
-      options: { opensAppToForeground: false },
-    },
-  ]);
+    ]);
+  await reminderCategory(HYDRATION_REMINDER_CATEGORY, {
+    id: HYDRATION_LOG_ACTION,
+    title: notificationCopy('notifications.actions.logWater', 'Log water'),
+  });
+  await reminderCategory(ORAL_CARE_REMINDER_CATEGORY, {
+    id: ORAL_CARE_LOG_ACTION,
+    title: notificationCopy(
+      'notifications.actions.logBrushing',
+      'Log brushing'
+    ),
+  });
+  await reminderCategory(MOOD_CHECKIN_REMINDER_CATEGORY, {
+    id: MOOD_CHECKIN_OPEN_ACTION,
+    title: notificationCopy('notifications.actions.openCheckin', 'Check in'),
+    opensApp: true,
+  });
+  await reminderCategory(FASTING_GOAL_CATEGORY, {
+    id: FASTING_END_ACTION,
+    title: notificationCopy('notifications.actions.endFast', 'End fast'),
+  });
+  await reminderCategory(COACH_NUDGE_CATEGORY, {
+    id: COACH_OPEN_ACTION,
+    title: notificationCopy('notifications.actions.openCoach', 'Open coach'),
+    opensApp: true,
+  });
+  await reminderCategory(ROUTINE_REMINDER_CATEGORY, {
+    id: ROUTINE_DONE_ACTION,
+    title: notificationCopy('notifications.actions.markDone', 'Done'),
+  });
 }
 
 export async function ensureMoodCheckinChannel(): Promise<void> {

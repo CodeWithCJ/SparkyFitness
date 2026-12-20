@@ -84,10 +84,34 @@ export function routineStreak(
   today: string
 ): number {
   if (!isDayString(today) || !category.is_routine) return 0;
+  const scheduleType = category.schedule_type ?? 'daily';
+  if (
+    scheduleType !== 'daily' &&
+    scheduleType !== 'specific_days' &&
+    scheduleType !== 'every_n_days'
+  ) {
+    return 0;
+  }
+  // A schedule that is incomplete is never due, so no day can add to a streak.
+  if (
+    routineScheduleIssue({
+      schedule_type: scheduleType,
+      schedule_days_of_week: category.schedule_days_of_week,
+      schedule_interval_days: category.schedule_interval_days,
+    }) !== null
+  ) {
+    return 0;
+  }
   const startDate =
     category.schedule_start_date && isDayString(category.schedule_start_date)
       ? category.schedule_start_date
       : null;
+  // No day before the start date is due. Every-n-days without a start date
+  // counts from 2020-01-01, the anchor isScheduleDueOnDate uses, so the walk
+  // must stop there too: an old tick date and a date before the anchor would
+  // otherwise step through hundreds of thousands of never-due days.
+  const dueFloor =
+    startDate ?? (scheduleType === 'every_n_days' ? '2020-01-01' : null);
 
   let cursor = today;
   if (!isRoutineDueOn(category, cursor) || !doneDates.has(cursor)) {
@@ -96,7 +120,7 @@ export function routineStreak(
 
   // Nothing before the earliest completion can extend the streak, so the walk
   // stops there; that bounds it by the history itself, however long the
-  // streak, and ends it for a schedule that is never due.
+  // streak.
   let earliestDone: string | null = null;
   for (const day of doneDates) {
     if (isDayString(day) && (earliestDone === null || day < earliestDone)) {
@@ -107,7 +131,7 @@ export function routineStreak(
 
   let streak = 0;
   while (cursor >= earliestDone) {
-    if (startDate && cursor < startDate) break;
+    if (dueFloor && cursor < dueFloor) break;
     if (isRoutineDueOn(category, cursor)) {
       if (doneDates.has(cursor)) {
         streak += 1;

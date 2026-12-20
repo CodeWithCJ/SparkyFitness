@@ -16,19 +16,49 @@ import { withOfflineFallback } from '../../offline/withOfflineFallback';
 
 const SERVICE = 'Routines API';
 
+/**
+ * Per-day tick version bumped when a tick succeeds so an older GET that
+ * started before the tick cannot overwrite the saved copy with pre-tick state.
+ */
+const tickVersions = new Map<string, number>();
+
 /** Routines for a day with due/done/streak state; falls back to the saved copy offline. */
-export const fetchRoutinesForDay = (date: string): Promise<RoutinesResponse> =>
-  withOfflineFallback<RoutinesResponse>({
-    fetch: () =>
-      apiFetch<RoutinesResponse>({
+export const fetchRoutinesForDay = (
+  date: string
+): Promise<RoutinesResponse> => {
+  const askedUnder = accountGeneration();
+  let versionAtFetch = tickVersions.get(date) ?? 0;
+  return withOfflineFallback<RoutinesResponse>({
+    fetch: () => {
+      versionAtFetch = tickVersions.get(date) ?? 0;
+      return apiFetch<RoutinesResponse>({
         endpoint: `/api/measurements/routines?${new URLSearchParams({ date })}`,
         serviceName: SERVICE,
         operation: 'fetch routines',
-      }),
+      });
+    },
     store: (db, serverConfigId, value) =>
-      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.routines, [
-        { key: date, payload: value },
-      ]),
+      queuedSavedTickWrite(async () => {
+        if (
+          (tickVersions.get(date) ?? 0) !== versionAtFetch ||
+          accountGeneration() !== askedUnder
+        ) {
+          return;
+        }
+        // Check generation inside the exclusive transaction so an account-change
+        // cleanup running concurrently cannot be followed by a stale insert.
+        await db.transaction(async (tx) => {
+          if (
+            (tickVersions.get(date) ?? 0) !== versionAtFetch ||
+            accountGeneration() !== askedUnder
+          ) {
+            return;
+          }
+          await putCacheRows(tx, serverConfigId, CACHE_COLLECTIONS.routines, [
+            { key: date, payload: value },
+          ]);
+        });
+      }),
     read: async (db, serverConfigId) => {
       const row = await getCacheRow(
         db,
@@ -39,6 +69,7 @@ export const fetchRoutinesForDay = (date: string): Promise<RoutinesResponse> =>
       return row ? (row.payload as RoutinesResponse) : null;
     },
   });
+};
 
 /**
  * Runs one saved-tick update at a time in this process. The offline database
@@ -81,13 +112,21 @@ async function keepSavedTick(
       // Read and write in one transaction, so a read that saves the day
       // meanwhile is not overwritten with the copy from before it.
       await db.transaction(async (tx) => {
+        if (accountGeneration() !== askedUnder) return;
+        // Later cached days carry streaks that depend on this day; drop them
+        // so an offline read does not serve a stale streak.
+        await tx.run(
+          `DELETE FROM cache
+           WHERE server_config_id = ? AND collection = ? AND key > ?`,
+          [serverConfigId, CACHE_COLLECTIONS.routines, date]
+        );
         const row = await getCacheRow(
           tx,
           serverConfigId,
           CACHE_COLLECTIONS.routines,
           date
         );
-        if (!row || accountGeneration() !== askedUnder) return;
+        if (!row) return;
         const saved = row.payload as RoutinesResponse;
         await putCacheRows(tx, serverConfigId, CACHE_COLLECTIONS.routines, [
           {
@@ -127,6 +166,7 @@ export const setRoutineDone = async (
     serviceName: SERVICE,
     operation: 'set routine done',
   });
+  tickVersions.set(date, (tickVersions.get(date) ?? 0) + 1);
   await keepSavedTick(
     routineId,
     date,
