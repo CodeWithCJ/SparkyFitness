@@ -408,7 +408,6 @@ export type AppPreferencesData = {
   /** Recent Compare questions, newest first (at most five). */
   compareRecentQuestions: CompareQuestion[];
   addCompareRecentQuestion: (q: CompareQuestion) => void;
-  /** `endDate` of the weight plateau card last dismissed; the card stays hidden for that plateau. */
   /** End date of the last dismissed weight plateau, by account id. */
   weightPlateauDismissedEnd: Record<string, string>;
   setWeightPlateauDismissedEnd: (userId: string, day: string) => void;
