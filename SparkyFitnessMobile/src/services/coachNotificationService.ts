@@ -17,6 +17,7 @@ import {
   belongsToOtherServer,
   currentServerId,
 } from './notificationServerScope';
+import { getSavedActiveServerConfigId } from './storage';
 import {
   COACHES_CHANNEL_ID,
   COACH_NUDGE_CATEGORY,
@@ -34,7 +35,8 @@ import {
 export { COACH_MESSAGE_KIND };
 
 const STATE_KEY_PREFIX = '@SparkyFitness/coachNotifications:';
-const CURSOR_CLEANUP_PENDING_KEY =
+const ACCOUNT_SESSION_KEY = '@SparkyFitness/coachNotificationsSession';
+const ACCOUNT_CLEANUP_PENDING_KEY =
   '@SparkyFitness/coachNotificationsCleanupPending';
 const MAX_REMEMBERED_IDS = 100;
 const MAX_NOTIFICATIONS_PER_RUN = 3;
@@ -45,8 +47,31 @@ const MAX_NOTIFICATION_AGE_MS = 2 * 60 * 60 * 1000;
 const inflightNotifyByScope = new Map<string, Promise<number>>();
 const inflightSchedules = new Set<Promise<unknown>>();
 let accountCleanupTail: Promise<void> = Promise.resolve();
-let pendingCursorCleanupVersion = 0;
-let clearedCursorCleanupVersion = 0;
+let pendingAccountCleanupVersion = 0;
+let clearedAccountCleanupVersion = 0;
+let sessionNonceCounter = 0;
+
+function generateAccountSessionId(): string {
+  sessionNonceCounter += 1;
+  return `${Date.now().toString(36)}-${sessionNonceCounter.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function readActiveAccountSessionId(): Promise<string | null> {
+  const stored = await AsyncStorage.getItem(ACCOUNT_SESSION_KEY);
+  return typeof stored === 'string' && stored.length > 0 ? stored : null;
+}
+
+async function ensureAccountSessionId(
+  startedGeneration: number
+): Promise<string | null> {
+  const existing = await readActiveAccountSessionId();
+  if (accountGeneration() !== startedGeneration) return null;
+  if (existing) return existing;
+  const created = generateAccountSessionId();
+  await AsyncStorage.setItem(ACCOUNT_SESSION_KEY, created);
+  if (accountGeneration() !== startedGeneration) return null;
+  return created;
+}
 
 function isCoachNotificationContent(
   content: Notifications.NotificationContent | undefined,
@@ -160,56 +185,127 @@ export async function cancelCoachNotifications(
   });
 }
 
-async function dismissDeliveredCoachNotifications(): Promise<void> {
+async function clearScheduledCoachNotifications(): Promise<boolean> {
   try {
-    const presented = await Notifications.getPresentedNotificationsAsync();
-    const list = Array.isArray(presented) ? presented : [];
-    await Promise.all(
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const list = Array.isArray(scheduled) ? scheduled : [];
+    const results = await Promise.allSettled(
       list
-        .filter((n) =>
-          isCoachNotificationContent(n.request.content, n.request.identifier)
+        .filter((n) => isCoachNotificationContent(n.content, n.identifier))
+        .map((n) =>
+          Notifications.cancelScheduledNotificationAsync(n.identifier)
         )
-        .map(async (n) => {
-          try {
-            await Notifications.dismissNotificationAsync(n.request.identifier);
-          } catch {
-            // already dismissed
-          }
-        })
     );
-  } catch (error) {
-    addLog(
-      `Delivered coach notifications could not be dismissed after an account change: ${error instanceof Error ? error.message : String(error)}`,
-      'WARNING'
+    const failed = results.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
     );
-  }
-}
-
-async function clearStoredCoachCursors(): Promise<boolean> {
-  const targetVersion = pendingCursorCleanupVersion;
-  try {
-    const cursorKeys = (await AsyncStorage.getAllKeys()).filter((key) =>
-      key.startsWith(STATE_KEY_PREFIX)
-    );
-    if (cursorKeys.length > 0) await AsyncStorage.multiRemove(cursorKeys);
-    if (targetVersion !== pendingCursorCleanupVersion) return false;
-    await AsyncStorage.removeItem(CURSOR_CLEANUP_PENDING_KEY);
-    if (targetVersion !== pendingCursorCleanupVersion) return false;
-    clearedCursorCleanupVersion = targetVersion;
+    if (failed) {
+      addLog(
+        `Scheduled coach notifications could not be cancelled after an account change: ${failed.reason instanceof Error ? failed.reason.message : String(failed.reason)}`,
+        'WARNING'
+      );
+      return false;
+    }
     return true;
   } catch (error) {
     addLog(
-      `Coach notification cursors could not be cleared after an account change: ${error instanceof Error ? error.message : String(error)}`,
+      `Scheduled coach notifications could not be cancelled after an account change: ${error instanceof Error ? error.message : String(error)}`,
       'WARNING'
     );
     return false;
   }
 }
 
-function retryStoredCoachCursorCleanup(): Promise<boolean> {
+async function dismissDeliveredCoachNotifications(): Promise<boolean> {
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    const list = Array.isArray(presented) ? presented : [];
+    const results = await Promise.allSettled(
+      list
+        .filter((n) =>
+          isCoachNotificationContent(n.request.content, n.request.identifier)
+        )
+        .map((n) =>
+          Notifications.dismissNotificationAsync(n.request.identifier)
+        )
+    );
+    const failed = results.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    if (failed) {
+      addLog(
+        `Delivered coach notifications could not be dismissed after an account change: ${failed.reason instanceof Error ? failed.reason.message : String(failed.reason)}`,
+        'WARNING'
+      );
+      return false;
+    }
+    return true;
+  } catch (error) {
+    addLog(
+      `Delivered coach notifications could not be dismissed after an account change: ${error instanceof Error ? error.message : String(error)}`,
+      'WARNING'
+    );
+    return false;
+  }
+}
+
+async function clearStoredCoachState(): Promise<boolean> {
+  try {
+    const keysToRemove = (await AsyncStorage.getAllKeys()).filter(
+      (key) => key.startsWith(STATE_KEY_PREFIX) || key === ACCOUNT_SESSION_KEY
+    );
+    if (keysToRemove.length > 0) await AsyncStorage.multiRemove(keysToRemove);
+    return true;
+  } catch (error) {
+    addLog(
+      `Coach notification state could not be cleared after an account change: ${error instanceof Error ? error.message : String(error)}`,
+      'WARNING'
+    );
+    return false;
+  }
+}
+
+async function completePendingAccountCleanup(): Promise<boolean> {
+  const targetVersion = pendingAccountCleanupVersion;
+  const scheduledCleared = await clearScheduledCoachNotifications();
+  const deliveredCleared = await dismissDeliveredCoachNotifications();
+  const storageCleared = await clearStoredCoachState();
+  if (!scheduledCleared || !deliveredCleared || !storageCleared) {
+    return false;
+  }
+  if (targetVersion !== pendingAccountCleanupVersion) return false;
+  try {
+    await AsyncStorage.removeItem(ACCOUNT_CLEANUP_PENDING_KEY);
+  } catch (error) {
+    addLog(
+      `Coach notification cleanup marker could not be cleared after an account change: ${error instanceof Error ? error.message : String(error)}`,
+      'WARNING'
+    );
+    return false;
+  }
+  if (targetVersion !== pendingAccountCleanupVersion) return false;
+  clearedAccountCleanupVersion = targetVersion;
+  return true;
+}
+
+async function hasPendingAccountCleanup(): Promise<boolean> {
+  if (clearedAccountCleanupVersion < pendingAccountCleanupVersion) {
+    return true;
+  }
+  return (await AsyncStorage.getItem(ACCOUNT_CLEANUP_PENDING_KEY)) === '1';
+}
+
+function retryPendingAccountCleanup(): Promise<boolean> {
   const run = accountCleanupTail
     .catch(() => undefined)
-    .then(() => clearStoredCoachCursors());
+    .then(async () => {
+      try {
+        if (!(await hasPendingAccountCleanup())) return true;
+      } catch {
+        return false;
+      }
+      return completePendingAccountCleanup();
+    });
   accountCleanupTail = run.then(
     () => undefined,
     () => undefined
@@ -218,24 +314,43 @@ function retryStoredCoachCursorCleanup(): Promise<boolean> {
 }
 
 /**
- * Schedules a coach notification request while verifying account/server scope
- * right up to native submission and registering the in-flight promise so
+ * Schedules a coach notification request while verifying account/server/session
+ * scope right up to native submission and registering the in-flight promise so
  * account-change cleanup waits for it before cancelling and dismissing.
+ *
+ * Returns false for definitive scope/preference refusals (account switch,
+ * different/signed-out server, stale account session, pending cleanup, or
+ * disabled toggle). Throws on transient storage or native scheduling errors so
+ * callers can preserve the original banner instead of silently dropping it.
  */
 export async function scheduleScopedCoachNotification(
   request: Notifications.NotificationRequestInput,
   scope: {
     accountGeneration: number;
     serverId: string | null;
+    accountSessionId: string | null;
     isStillEnabled?: () => boolean;
   }
 ): Promise<boolean> {
   await accountCleanupTail.catch(() => undefined);
-  const activeServerId = await currentServerId();
+  if (accountGeneration() !== scope.accountGeneration) return false;
+
+  const needsCleanup = await hasPendingAccountCleanup();
+  if (needsCleanup) {
+    await retryPendingAccountCleanup();
+    return false;
+  }
+
+  const activeServerId = await getSavedActiveServerConfigId();
+  const activeSessionId = await readActiveAccountSessionId();
   if (
     !activeServerId ||
     belongsToOtherServer(scope.serverId, activeServerId) ||
+    !scope.accountSessionId ||
+    !activeSessionId ||
+    scope.accountSessionId !== activeSessionId ||
     accountGeneration() !== scope.accountGeneration ||
+    clearedAccountCleanupVersion < pendingAccountCleanupVersion ||
     (scope.isStillEnabled && !scope.isStillEnabled())
   ) {
     return false;
@@ -254,34 +369,27 @@ export async function scheduleScopedCoachNotification(
  * Another account signed in, or the same one signed in again. Coach
  * notifications and cursor keys are keyed by saved server, so any outgoing
  * submission is awaited first, then scheduled and delivered coach banners are
- * cleared and saved cursors are dropped so a different account on the same
- * server never inherits the previous cursor.
+ * cleared and saved cursors and session tokens are dropped so a different
+ * account on the same server never inherits the previous cursor or snoozes a
+ * previous account's banner.
  */
 export function cancelCoachNotificationsForAccountChange(): Promise<void> {
-  pendingCursorCleanupVersion += 1;
+  pendingAccountCleanupVersion += 1;
   const pendingSchedules = [...inflightSchedules];
   const next = accountCleanupTail
     .catch(() => undefined)
     .then(async () => {
-      // Written before clearing and removed only once cursor deletion succeeds:
-      // if cleanup fails or the app exits first, the next launch clears before
-      // any stored cursor is read.
+      // Written before clearing and removed only once scheduled cancellation,
+      // delivered dismissal, and cursor/session deletion all succeed: if any
+      // step fails or the app exits first, the next run retries all cleanup
+      // sweeps before admitting replacement-account banners or snoozes.
       try {
-        await AsyncStorage.setItem(CURSOR_CLEANUP_PENDING_KEY, '1');
+        await AsyncStorage.setItem(ACCOUNT_CLEANUP_PENDING_KEY, '1');
       } catch {
-        // Cleanup still runs; only the restart safety net is missing.
+        // Cleanup still runs; in-memory pending version still enforces retry.
       }
       await Promise.allSettled(pendingSchedules);
-      try {
-        await cancelCoachNotifications();
-      } catch (error) {
-        addLog(
-          `Scheduled coach notifications could not be cancelled after an account change: ${error instanceof Error ? error.message : String(error)}`,
-          'WARNING'
-        );
-      }
-      await dismissDeliveredCoachNotifications();
-      await clearStoredCoachCursors();
+      await completePendingAccountCleanup();
     });
   accountCleanupTail = next;
   return next;
@@ -315,19 +423,16 @@ async function notifyNewCoachMessagesForScope(
   const cleanupBeforeRun = accountCleanupTail;
   await cleanupBeforeRun.catch(() => undefined);
   if (!(await isSameAccountScope(startedGeneration, serverId))) return 0;
-  let needsCursorCleanup =
-    clearedCursorCleanupVersion < pendingCursorCleanupVersion;
-  if (!needsCursorCleanup) {
-    try {
-      needsCursorCleanup =
-        (await AsyncStorage.getItem(CURSOR_CLEANUP_PENDING_KEY)) === '1';
-    } catch {
-      // Storage unreadable; do not risk reusing a previous account's cursor.
-      return 0;
-    }
+  let needsAccountCleanup = false;
+  try {
+    needsAccountCleanup = await hasPendingAccountCleanup();
+  } catch {
+    // Storage unreadable; do not risk reusing a previous account's cursor or
+    // admitting banners before cleanup status can be verified.
+    return 0;
   }
-  if (needsCursorCleanup) {
-    if (!(await retryStoredCoachCursorCleanup())) return 0;
+  if (needsAccountCleanup) {
+    if (!(await retryPendingAccountCleanup())) return 0;
     if (!(await isSameAccountScope(startedGeneration, serverId))) return 0;
   }
 
@@ -366,6 +471,8 @@ async function notifyNewCoachMessagesForScope(
 
   const shown = [...state.shown];
   if (fresh.length > 0) {
+    const accountSessionId = await ensureAccountSessionId(startedGeneration);
+    if (!accountSessionId) return 0;
     // A headless background task has not initialized i18n yet; set it up
     // before building the Android channel name and notification titles.
     await ensureI18nInitialized(prefs.languagePreference);
@@ -386,11 +493,16 @@ async function notifyNewCoachMessagesForScope(
         }
         return scheduledCount;
       }
-      // Re-check account generation synchronously in the same turn as
-      // Notifications.scheduleNotificationAsync and inflightSchedules.add so
-      // no account switch can land between the async scope check and native
-      // submission registration.
-      if (accountGeneration() !== startedGeneration) return 0;
+      // Re-check account generation and cleanup state synchronously in the
+      // same turn as Notifications.scheduleNotificationAsync and
+      // inflightSchedules.add so no account switch can land between the async
+      // scope check and native submission registration.
+      if (
+        accountGeneration() !== startedGeneration ||
+        clearedAccountCleanupVersion < pendingAccountCleanupVersion
+      ) {
+        return 0;
+      }
       const { title, body } = coachNotificationText(message);
       const schedulePromise = Notifications.scheduleNotificationAsync({
         identifier: `coach_${message.nudge_id}`,
@@ -404,6 +516,7 @@ async function notifyNewCoachMessagesForScope(
             coachId: message.coach_id,
             nudgeId: message.nudge_id,
             serverId,
+            accountSessionId,
           },
         },
         trigger:

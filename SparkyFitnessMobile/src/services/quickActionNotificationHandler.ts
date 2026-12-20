@@ -5,10 +5,8 @@ import { localDateToDay } from '@workspace/shared';
 import { accountGeneration } from '../offline/accountGeneration';
 import { addLog } from './LogService';
 import { scheduleScopedCoachNotification } from './coachNotificationService';
-import {
-  belongsToOtherServer,
-  currentServerId,
-} from './notificationServerScope';
+import { belongsToOtherServer } from './notificationServerScope';
+import { getSavedActiveServerConfigId } from './storage';
 import {
   useAppPreferencesStore,
   whenPreferencesHydrated,
@@ -149,7 +147,8 @@ function isCategoryEnabledForSnooze(
 async function handleQuickSnooze(
   response: Notifications.NotificationResponse,
   startedGeneration: number,
-  notifServerId: string | null
+  notifServerId: string | null,
+  notifAccountSessionId: string | null
 ): Promise<void> {
   const content = response.notification.request.content;
   await whenPreferencesHydrated();
@@ -192,6 +191,7 @@ async function handleQuickSnooze(
     await scheduleScopedCoachNotification(request, {
       accountGeneration: startedGeneration,
       serverId: notifServerId,
+      accountSessionId: notifAccountSessionId,
       isStillEnabled: () =>
         isCategoryEnabledForSnooze(content.categoryIdentifier),
     });
@@ -229,18 +229,25 @@ async function processQuickActionResponse(
     typeof response.notification.request.content.data?.serverId === 'string'
       ? response.notification.request.content.data.serverId
       : null;
-  if (
-    belongsToOtherServer(notifServerId, await currentServerId()) ||
-    accountGeneration() !== startedGeneration
-  ) {
-    await dismissDeliveredNotification(
-      response.notification.request.identifier
-    );
-    return true;
-  }
+  const notifAccountSessionId =
+    typeof response.notification.request.content.data?.accountSessionId ===
+    'string'
+      ? response.notification.request.content.data.accountSessionId
+      : null;
 
   const actionAt = new Date();
   try {
+    const activeServerId = await getSavedActiveServerConfigId();
+    if (
+      belongsToOtherServer(notifServerId, activeServerId) ||
+      accountGeneration() !== startedGeneration
+    ) {
+      await dismissDeliveredNotification(
+        response.notification.request.identifier
+      );
+      return true;
+    }
+
     if (actionId === HYDRATION_LOG_ACTION) {
       await handleHydrationLog(localDateToDay(actionAt));
     } else if (actionId === ORAL_CARE_LOG_ACTION) {
@@ -254,7 +261,12 @@ async function processQuickActionResponse(
         response.notification.request.content.data?.fastId
       );
     } else if (actionId === QUICK_SNOOZE_ACTION) {
-      await handleQuickSnooze(response, startedGeneration, notifServerId);
+      await handleQuickSnooze(
+        response,
+        startedGeneration,
+        notifServerId,
+        notifAccountSessionId
+      );
     }
     await dismissDeliveredNotification(
       response.notification.request.identifier

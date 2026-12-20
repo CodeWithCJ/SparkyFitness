@@ -20,6 +20,7 @@ const mockFetchUnread = jest.fn();
 const mockFetchChoices = jest.fn();
 const mockHasPermission = jest.fn();
 const mockServerId = jest.fn();
+const mockSavedServerId = jest.fn();
 const mockCancelMatching = jest.fn();
 jest.mock('../../src/services/api/coachesApi', () => ({
   fetchUnreadCoachMessages: (...args: unknown[]) => mockFetchUnread(...args),
@@ -33,6 +34,9 @@ jest.mock('../../src/services/notificationServerScope', () => ({
     serverId: string | null | undefined,
     activeServerId: string | null
   ) => Boolean(serverId) && serverId !== activeServerId,
+}));
+jest.mock('../../src/services/storage', () => ({
+  getSavedActiveServerConfigId: () => mockSavedServerId(),
 }));
 jest.mock('../../src/services/notifications', () => ({
   COACHES_CHANNEL_ID: 'coaches',
@@ -71,11 +75,13 @@ beforeEach(async () => {
   mockFetchChoices.mockReset();
   mockHasPermission.mockReset();
   mockServerId.mockReset();
+  mockSavedServerId.mockReset();
   mockCancelMatching.mockReset();
   mockSchedule.mockReset();
   await AsyncStorage.clear();
   mockHasPermission.mockResolvedValue(true);
   mockServerId.mockResolvedValue('server-1');
+  mockSavedServerId.mockResolvedValue('server-1');
   mockFetchChoices.mockResolvedValue({
     feature_choices: { mobile: { aiCoaches: true } },
   });
@@ -101,6 +107,7 @@ describe('notifyNewCoachMessages', () => {
       coachId: 'c1',
       nudgeId: 'n2',
       serverId: 'server-1',
+      accountSessionId: expect.any(String),
     });
     expect(request.content.title).toBe('Recovery');
     expect(request.content.body).toBe('Message 2');
@@ -401,11 +408,33 @@ describe('coachNotificationText', () => {
     ).toBeNull();
   });
 
-  it('clears scheduled notifications, delivered coach notifications, and stored cursors on account change', async () => {
+  it('clears scheduled notifications, delivered coach notifications, and stored state on account change', async () => {
     await AsyncStorage.setItem(
       '@SparkyFitness/coachNotifications:server-1',
       JSON.stringify({ since: '2026-11-25T15:00:00.000Z', shown: ['n1'] })
     );
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsSession',
+      'session-a'
+    );
+    const getScheduledSpy = jest
+      .spyOn(Notifications, 'getAllScheduledNotificationsAsync')
+      .mockResolvedValueOnce([
+        {
+          identifier: 'snoozed-coach-1',
+          content: {
+            categoryIdentifier: 'coach-nudge',
+            data: { kind: COACH_MESSAGE_KIND, serverId: 'server-1' },
+          },
+        } as unknown as Notifications.NotificationRequest,
+        {
+          identifier: 'med_1',
+          content: { data: { kind: 'medication' } },
+        } as unknown as Notifications.NotificationRequest,
+      ]);
+    const cancelScheduledSpy = jest
+      .spyOn(Notifications, 'cancelScheduledNotificationAsync')
+      .mockResolvedValue(undefined);
     const getPresentedSpy = jest
       .spyOn(Notifications, 'getPresentedNotificationsAsync')
       .mockResolvedValueOnce([
@@ -431,13 +460,19 @@ describe('coachNotificationText', () => {
     try {
       await cancelCoachNotificationsForAccountChange();
 
-      expect(mockCancelMatching).toHaveBeenCalledTimes(1);
+      expect(cancelScheduledSpy).toHaveBeenCalledTimes(1);
+      expect(cancelScheduledSpy).toHaveBeenCalledWith('snoozed-coach-1');
       expect(dismissSpy).toHaveBeenCalledTimes(1);
       expect(dismissSpy).toHaveBeenCalledWith('coach_n1');
       expect(
         await AsyncStorage.getItem('@SparkyFitness/coachNotifications:server-1')
       ).toBeNull();
+      expect(
+        await AsyncStorage.getItem('@SparkyFitness/coachNotificationsSession')
+      ).toBeNull();
     } finally {
+      getScheduledSpy.mockRestore();
+      cancelScheduledSpy.mockRestore();
       getPresentedSpy.mockRestore();
       dismissSpy.mockRestore();
     }
@@ -568,7 +603,176 @@ describe('coachNotificationText', () => {
     });
   });
 
-  it('guards and tracks scoped coach snooze submissions against account changes', async () => {
+  it('keeps native notification cleanup pending across failures and restarts until cancellation and dismissal succeed', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotifications:server-1',
+      JSON.stringify({ since: '2026-11-25T15:20:00.000Z', shown: ['old'] })
+    );
+    const pendingSnooze = {
+      identifier: 'snoozed-coach-old',
+      content: {
+        categoryIdentifier: 'coach-nudge',
+        data: { kind: COACH_MESSAGE_KIND, serverId: 'server-1' },
+      },
+    } as unknown as Notifications.NotificationRequest;
+    const deliveredBanner = {
+      request: {
+        identifier: 'coach_old',
+        content: {
+          categoryIdentifier: 'coach-nudge',
+          data: { kind: COACH_MESSAGE_KIND, serverId: 'server-1' },
+        },
+      },
+    } as unknown as Notifications.Notification;
+
+    const getScheduledSpy = jest
+      .spyOn(Notifications, 'getAllScheduledNotificationsAsync')
+      .mockRejectedValueOnce(new Error('native schedule list failed'))
+      .mockResolvedValue([pendingSnooze]);
+    const cancelScheduledSpy = jest
+      .spyOn(Notifications, 'cancelScheduledNotificationAsync')
+      .mockRejectedValueOnce(new Error('native cancel failed'))
+      .mockResolvedValue(undefined);
+    const getPresentedSpy = jest
+      .spyOn(Notifications, 'getPresentedNotificationsAsync')
+      .mockResolvedValue([deliveredBanner]);
+    const dismissSpy = jest
+      .spyOn(Notifications, 'dismissNotificationAsync')
+      .mockRejectedValueOnce(new Error('native dismiss failed'))
+      .mockRejectedValueOnce(new Error('still failing in process'))
+      .mockRejectedValueOnce(new Error('still failing after restart'))
+      .mockResolvedValue(undefined);
+
+    try {
+      // Initial account change fails on listing scheduled notifications and
+      // dismissing delivered banners; marker must stay set even if cursor
+      // deletion itself succeeded.
+      await cancelCoachNotificationsForAccountChange();
+      expect(
+        await AsyncStorage.getItem(
+          '@SparkyFitness/coachNotificationsCleanupPending'
+        )
+      ).toBe('1');
+
+      // Same-process retry fails on cancelScheduledNotificationAsync -> blocks
+      // replacement banners and keeps the marker pending.
+      expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+      expect(mockFetchUnread).not.toHaveBeenCalled();
+      expect(mockSchedule).not.toHaveBeenCalled();
+      expect(
+        await AsyncStorage.getItem(
+          '@SparkyFitness/coachNotificationsCleanupPending'
+        )
+      ).toBe('1');
+
+      // Simulate an app restart before native cleanup succeeded: retry still
+      // fails on dismissNotificationAsync -> blocks replacement banners.
+      await jest.isolateModulesAsync(async () => {
+        const restarted =
+          require('../../src/services/coachNotificationService') as typeof import('../../src/services/coachNotificationService');
+        const restartedStore =
+          require('../../src/stores/appPreferencesStore') as typeof import('../../src/stores/appPreferencesStore');
+        await restartedStore.useAppPreferencesStore.persist.rehydrate();
+        restartedStore.useAppPreferencesStore.setState({
+          notificationsEnabled: true,
+          coachNotificationsEnabled: true,
+          mutedCoachNotificationIds: [],
+        });
+
+        expect(await restarted.notifyNewCoachMessages({ now: NOW })).toBe(0);
+        expect(mockFetchUnread).not.toHaveBeenCalled();
+        expect(mockSchedule).not.toHaveBeenCalled();
+        expect(
+          await AsyncStorage.getItem(
+            '@SparkyFitness/coachNotificationsCleanupPending'
+          )
+        ).toBe('1');
+
+        // Next run after native APIs recover cancels the pending snooze,
+        // dismisses the delivered banner, clears the marker, and admits new alerts.
+        mockFetchUnread.mockResolvedValueOnce([message(1)]);
+        expect(await restarted.notifyNewCoachMessages({ now: NOW })).toBe(1);
+        expect(cancelScheduledSpy).toHaveBeenCalledWith('snoozed-coach-old');
+        expect(dismissSpy).toHaveBeenCalledWith('coach_old');
+        expect(mockFetchUnread).toHaveBeenCalledWith(null);
+        expect(
+          await AsyncStorage.getItem(
+            '@SparkyFitness/coachNotificationsCleanupPending'
+          )
+        ).toBeNull();
+      });
+    } finally {
+      getScheduledSpy.mockRestore();
+      cancelScheduledSpy.mockRestore();
+      getPresentedSpy.mockRestore();
+      dismissSpy.mockRestore();
+      // Reset outer module's in-memory pending cleanup version for later tests.
+      await cancelCoachNotificationsForAccountChange();
+    }
+  });
+
+  it('skips a redundant queued cleanup retry after an earlier post-restart retry already succeeded', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsCleanupPending',
+      '1'
+    );
+    await jest.isolateModulesAsync(async () => {
+      const restarted =
+        require('../../src/services/coachNotificationService') as typeof import('../../src/services/coachNotificationService');
+      const restartedStore =
+        require('../../src/stores/appPreferencesStore') as typeof import('../../src/stores/appPreferencesStore');
+      await restartedStore.useAppPreferencesStore.persist.rehydrate();
+      restartedStore.useAppPreferencesStore.setState({
+        notificationsEnabled: true,
+        coachNotificationsEnabled: true,
+        mutedCoachNotificationIds: [],
+      });
+
+      const getScheduledSpy = jest
+        .spyOn(Notifications, 'getAllScheduledNotificationsAsync')
+        .mockResolvedValue([]);
+      const getPresentedSpy = jest
+        .spyOn(Notifications, 'getPresentedNotificationsAsync')
+        .mockResolvedValue([]);
+
+      try {
+        mockFetchUnread.mockResolvedValueOnce([message(1)]);
+        const [notifyCount, snoozeScheduled] = await Promise.all([
+          restarted.notifyNewCoachMessages({ now: NOW }),
+          restarted.scheduleScopedCoachNotification(
+            {
+              content: { title: 'Recovery', body: 'Snoozed' },
+              trigger: null,
+            },
+            {
+              accountGeneration: accountGeneration(),
+              serverId: 'server-1',
+              accountSessionId: 'stale-session',
+            }
+          ),
+        ]);
+
+        expect(notifyCount).toBe(1);
+        expect(snoozeScheduled).toBe(false);
+        // Only the first retry swept native notifications; the second saw
+        // cleanup was no longer pending and did not wipe the new session.
+        expect(getScheduledSpy).toHaveBeenCalledTimes(1);
+        expect(getPresentedSpy).toHaveBeenCalledTimes(1);
+        expect(
+          await AsyncStorage.getItem('@SparkyFitness/coachNotificationsSession')
+        ).toEqual(expect.any(String));
+      } finally {
+        getScheduledSpy.mockRestore();
+        getPresentedSpy.mockRestore();
+      }
+    });
+  });
+
+  it('guards and tracks scoped coach snooze submissions against account changes and stale sessions', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsSession',
+      'session-a'
+    );
     const startGen = accountGeneration();
     bumpAccountGeneration();
     expect(
@@ -577,12 +781,48 @@ describe('coachNotificationText', () => {
           content: { title: 'Recovery', body: 'Snoozed' },
           trigger: null,
         },
-        { accountGeneration: startGen, serverId: 'server-1' }
+        {
+          accountGeneration: startGen,
+          serverId: 'server-1',
+          accountSessionId: 'session-a',
+        }
       )
     ).toBe(false);
     expect(mockSchedule).not.toHaveBeenCalled();
 
     const activeGen = accountGeneration();
+    // Stale or missing account session is refused even on the same server.
+    expect(
+      await scheduleScopedCoachNotification(
+        {
+          content: { title: 'Recovery', body: 'Snoozed' },
+          trigger: null,
+        },
+        {
+          accountGeneration: activeGen,
+          serverId: 'server-1',
+          accountSessionId: 'session-previous-account',
+        }
+      )
+    ).toBe(false);
+    expect(mockSchedule).not.toHaveBeenCalled();
+
+    // Transient server-lookup failure rejects instead of silently returning false.
+    mockSavedServerId.mockRejectedValueOnce(new Error('storage busy'));
+    await expect(
+      scheduleScopedCoachNotification(
+        {
+          content: { title: 'Recovery', body: 'Snoozed' },
+          trigger: null,
+        },
+        {
+          accountGeneration: activeGen,
+          serverId: 'server-1',
+          accountSessionId: 'session-a',
+        }
+      )
+    ).rejects.toThrow('storage busy');
+
     const order: string[] = [];
     let releaseSnooze!: (id: string) => void;
     mockSchedule.mockImplementationOnce(
@@ -595,33 +835,41 @@ describe('coachNotificationText', () => {
           };
         })
     );
-    mockCancelMatching.mockImplementationOnce(async () => {
-      order.push('cancel');
-    });
+    const getScheduledSpy = jest
+      .spyOn(Notifications, 'getAllScheduledNotificationsAsync')
+      .mockImplementationOnce(async () => {
+        order.push('cancel');
+        return [];
+      });
 
-    const snoozePromise = scheduleScopedCoachNotification(
-      {
-        content: { title: 'Recovery', body: 'Snoozed' },
-        trigger: null,
-      },
-      {
-        accountGeneration: activeGen,
-        serverId: 'server-1',
-        isStillEnabled: () => true,
-      }
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(order).toEqual(['snooze:start']);
+    try {
+      const snoozePromise = scheduleScopedCoachNotification(
+        {
+          content: { title: 'Recovery', body: 'Snoozed' },
+          trigger: null,
+        },
+        {
+          accountGeneration: activeGen,
+          serverId: 'server-1',
+          accountSessionId: 'session-a',
+          isStillEnabled: () => true,
+        }
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(order).toEqual(['snooze:start']);
 
-    bumpAccountGeneration();
-    const cleanupPromise = cancelCoachNotificationsForAccountChange();
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(order).toEqual(['snooze:start']);
+      bumpAccountGeneration();
+      const cleanupPromise = cancelCoachNotificationsForAccountChange();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(order).toEqual(['snooze:start']);
 
-    releaseSnooze('snoozed-1');
-    await cleanupPromise;
-    expect(await snoozePromise).toBe(true);
-    expect(order).toEqual(['snooze:start', 'snooze:done', 'cancel']);
+      releaseSnooze('snoozed-1');
+      await cleanupPromise;
+      expect(await snoozePromise).toBe(true);
+      expect(order).toEqual(['snooze:start', 'snooze:done', 'cancel']);
+    } finally {
+      getScheduledSpy.mockRestore();
+    }
   });
 
   it('stops scheduling remaining banners if coach notifications are disabled mid-batch and persists shown progress', async () => {
@@ -670,9 +918,12 @@ describe('coachNotificationText', () => {
           };
         })
     );
-    mockCancelMatching.mockImplementationOnce(async () => {
-      order.push('cancel');
-    });
+    const getScheduledSpy = jest
+      .spyOn(Notifications, 'getAllScheduledNotificationsAsync')
+      .mockImplementationOnce(async () => {
+        order.push('cancel');
+        return [];
+      });
     const getPresentedSpy = jest
       .spyOn(Notifications, 'getPresentedNotificationsAsync')
       .mockImplementationOnce(async () => {
@@ -716,6 +967,7 @@ describe('coachNotificationText', () => {
       releaseHungFetch([message(2)]);
       expect(await hungRun).toBe(0);
     } finally {
+      getScheduledSpy.mockRestore();
       getPresentedSpy.mockRestore();
     }
   });

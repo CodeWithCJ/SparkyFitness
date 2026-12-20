@@ -1,9 +1,7 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 
-import {
-  accountGeneration,
-  bumpAccountGeneration,
-} from '../../src/offline/accountGeneration';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import { cancelCoachNotificationsForAccountChange } from '../../src/services/coachNotificationService';
 import { initQuickActionNotificationHandler } from '../../src/services/quickActionNotificationHandler';
 import {
@@ -12,16 +10,20 @@ import {
 } from '../../src/services/notifications';
 import * as appPreferencesStoreModule from '../../src/stores/appPreferencesStore';
 
-const mockServerId = jest.fn();
+const mockSavedServerId = jest.fn();
 const mockCancelMatching = jest.fn();
 const mockDismissDelivered = jest.fn();
 
 jest.mock('../../src/services/notificationServerScope', () => ({
-  currentServerId: () => mockServerId(),
+  currentServerId: () => mockSavedServerId(),
   belongsToOtherServer: (
     serverId: string | null | undefined,
     activeServerId: string | null
   ) => Boolean(serverId) && serverId !== activeServerId,
+}));
+
+jest.mock('../../src/services/storage', () => ({
+  getSavedActiveServerConfigId: () => mockSavedServerId(),
 }));
 
 jest.mock('../../src/services/notifications', () => ({
@@ -65,7 +67,15 @@ const mockSchedule = Notifications.scheduleNotificationAsync as jest.Mock;
 const mockAddListener =
   Notifications.addNotificationResponseReceivedListener as jest.Mock;
 
-function coachSnoozeResponse(id: string, serverId = 'server-1') {
+function coachSnoozeResponse(
+  id: string,
+  options?: { serverId?: string; accountSessionId?: string | null }
+) {
+  const serverId = options?.serverId ?? 'server-1';
+  const accountSessionId =
+    options && 'accountSessionId' in options
+      ? options.accountSessionId
+      : 'session-a';
   return {
     actionIdentifier: QUICK_SNOOZE_ACTION,
     notification: {
@@ -81,6 +91,7 @@ function coachSnoozeResponse(id: string, serverId = 'server-1') {
             coachId: 'c1',
             nudgeId: id,
             serverId,
+            ...(accountSessionId ? { accountSessionId } : {}),
           },
         },
       },
@@ -88,13 +99,24 @@ function coachSnoozeResponse(id: string, serverId = 'server-1') {
   } as unknown as Notifications.NotificationResponse;
 }
 
+async function flushAsync() {
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
 beforeEach(async () => {
   jest.clearAllMocks();
-  mockServerId.mockReset();
+  mockSavedServerId.mockReset();
   mockCancelMatching.mockReset();
   mockDismissDelivered.mockReset();
   mockSchedule.mockReset();
-  mockServerId.mockResolvedValue('server-1');
+  await AsyncStorage.clear();
+  await AsyncStorage.setItem(
+    '@SparkyFitness/coachNotificationsSession',
+    'session-a'
+  );
+  mockSavedServerId.mockResolvedValue('server-1');
   mockSchedule.mockResolvedValue('snoozed-id');
   await appPreferencesStoreModule.useAppPreferencesStore.persist.rehydrate();
   appPreferencesStoreModule.useAppPreferencesStore.setState({
@@ -121,13 +143,79 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
     const unsubscribe = initQuickActionNotificationHandler();
     try {
       listener(coachSnoozeResponse('coach_n1'));
-      await new Promise((resolve) => setImmediate(resolve));
-      await new Promise((resolve) => setImmediate(resolve));
+      await flushAsync();
 
       expect(mockSchedule).not.toHaveBeenCalled();
     } finally {
       unsubscribe();
       hydrationSpy.mockRestore();
+    }
+  });
+
+  it('rejects a delayed coach snooze from a previous account on the same server', async () => {
+    let listener!: (r: Notifications.NotificationResponse) => void;
+    mockAddListener.mockImplementationOnce((cb) => {
+      listener = cb;
+      return { remove: jest.fn() };
+    });
+
+    // Previous account switched away and cleanup cleared/rotated the session.
+    bumpAccountGeneration();
+    await cancelCoachNotificationsForAccountChange();
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsSession',
+      'session-b'
+    );
+
+    const unsubscribe = initQuickActionNotificationHandler();
+    try {
+      listener(
+        coachSnoozeResponse('coach_stale', { accountSessionId: 'session-a' })
+      );
+      await flushAsync();
+
+      expect(mockSchedule).not.toHaveBeenCalled();
+      expect(mockDismissDelivered).toHaveBeenCalledWith('coach_stale');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('preserves the original banner and allows retry when submission-time server lookup transiently fails', async () => {
+    let listener!: (r: Notifications.NotificationResponse) => void;
+    mockAddListener.mockImplementationOnce((cb) => {
+      listener = cb;
+      return { remove: jest.fn() };
+    });
+
+    // Entry lookup succeeds; submission-time lookup inside scheduleScopedCoachNotification throws.
+    mockSavedServerId
+      .mockResolvedValueOnce('server-1')
+      .mockRejectedValueOnce(new Error('storage busy'))
+      .mockResolvedValue('server-1');
+
+    const unsubscribe = initQuickActionNotificationHandler();
+    try {
+      const response = coachSnoozeResponse('coach_retry');
+      listener(response);
+      await flushAsync();
+
+      expect(mockSchedule).not.toHaveBeenCalled();
+      expect(mockDismissDelivered).not.toHaveBeenCalled();
+
+      // Replaying the same response succeeds once storage recovers and preserves accountSessionId.
+      listener(response);
+      await flushAsync();
+
+      expect(mockSchedule).toHaveBeenCalledTimes(1);
+      expect(mockSchedule.mock.calls[0][0].content.data).toMatchObject({
+        serverId: 'server-1',
+        accountSessionId: 'session-a',
+        snoozed: true,
+      });
+      expect(mockDismissDelivered).toHaveBeenCalledWith('coach_retry');
+    } finally {
+      unsubscribe();
     }
   });
 
@@ -150,22 +238,22 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
           };
         })
     );
-    mockCancelMatching.mockImplementationOnce(async () => {
-      order.push('cancel');
-    });
+    const getScheduledSpy = jest
+      .spyOn(Notifications, 'getAllScheduledNotificationsAsync')
+      .mockImplementationOnce(async () => {
+        order.push('cancel');
+        return [];
+      });
 
     const unsubscribe = initQuickActionNotificationHandler();
     try {
-      const beforeGen = accountGeneration();
-      expect(typeof beforeGen).toBe('number');
       listener(coachSnoozeResponse('coach_n2'));
-      await new Promise((resolve) => setImmediate(resolve));
-      await new Promise((resolve) => setImmediate(resolve));
+      await flushAsync();
       expect(order).toEqual(['snooze:start']);
 
       bumpAccountGeneration();
       const cleanupPromise = cancelCoachNotificationsForAccountChange();
-      await new Promise((resolve) => setImmediate(resolve));
+      await flushAsync();
       expect(order).toEqual(['snooze:start']);
 
       releaseSchedule('snoozed-2');
@@ -173,6 +261,7 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
       expect(order).toEqual(['snooze:start', 'snooze:done', 'cancel']);
     } finally {
       unsubscribe();
+      getScheduledSpy.mockRestore();
     }
   });
 });
