@@ -62,8 +62,8 @@ import {
   isCardioModality,
   resolveExerciseCalories,
   resolveExerciseModality,
-  setsDurationMinutes,
 } from '@workspace/shared';
+import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { defaultSetForModality } from '@/constants/exercises';
 import { generateClientId } from '@/utils/generateClientId';
 import { useQueryClient } from '@tanstack/react-query';
@@ -559,7 +559,9 @@ const ExerciseCard = ({
         // Calories — keep the device-wide "Active Calories" summary separate
         // from logged workouts so the total can be deduped, not summed (the
         // summary already includes the workouts it overlaps with).
-        const cal = entryCaloriesCounted(entry);
+        // A suppressed overlapping workout adds nothing to the daily total (#2613).
+        const cal =
+          entry.calorie_counted === false ? 0 : entryCaloriesCounted(entry);
         if (cal && !isNaN(cal)) {
           if (entry.exercise_snapshot?.name === 'Active Calories') {
             activeCalories += cal;
@@ -571,14 +573,8 @@ const ExerciseCard = ({
         // Duration & Sets
         if (entry.sets && entry.sets.length > 0) {
           setsCount += entry.sets.length;
-          const setsDuration = setsDurationMinutes(entry.sets);
-          // Fall back to the entry-level duration when the sets carry no
-          // per-set timers (e.g. rep-based sets synced from Hevy).
-          duration +=
-            setsDuration > 0 ? setsDuration : entry.duration_minutes || 0;
-        } else if (entry.duration_minutes) {
-          duration += entry.duration_minutes;
         }
+        duration += entryDurationMinutes(entry);
 
         // Heart Rate
         if (entry.avg_heart_rate) {

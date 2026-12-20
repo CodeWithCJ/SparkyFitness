@@ -16,7 +16,9 @@ export type WritebackMetricId =
   | 'nutrition'
   | 'hydration'
   | 'toothbrushing'
+  | 'mindfulness'
   | 'exercise'
+  | 'vo2Max'
   | BodyWritebackMetricId;
 
 /** Inclusive local-calendar-day range (YYYY-MM-DD) for a targeted writeback removal.
@@ -35,7 +37,9 @@ type WritebackRecordType =
   | 'Nutrition'
   | 'Hydration'
   | 'Toothbrushing'
+  | 'MindfulnessSession'
   | 'ExerciseSession'
+  | 'Vo2Max'
   | BodyWritebackRecordType;
 
 /** The store record type each body metric is written as (#2465). */
@@ -110,6 +114,21 @@ const ALL_WRITEBACK_METRICS: WritebackMetric[] = [
     platforms: ['ios'],
   },
   {
+    id: 'mindfulness',
+    labelKey: 'healthMetrics.mindfulness',
+    defaultLabel: 'Mindfulness',
+    preferenceKey: 'writebackMindfulnessEnabled',
+    recordType: 'MindfulnessSession',
+    permission: { accessType: 'write', recordType: 'MindfulnessSession' },
+    extraPermissions:
+      Platform.OS === 'android'
+        ? [{ accessType: 'read', recordType: 'MindfulnessSession' }]
+        : undefined,
+    platforms: ['android'],
+    icon: require('../assets/icons/health-metrics/stress.png'),
+    category: 'Mindfulness',
+  },
+  {
     // Workouts logged in Sparky as one workout per session, with active energy
     // and distance (#1750): HKWorkout on iOS, ExerciseSessionRecord (with a
     // segment per timed set) on Android. Never provider imports.
@@ -134,6 +153,24 @@ const ALL_WRITEBACK_METRICS: WritebackMetric[] = [
           ]
         : undefined,
     icon: require('../assets/icons/health-metrics/exercise_session.png'),
+    category: 'Exercise',
+  },
+  {
+    // The run-based VO2 max estimate, one record per run day. A model from pace
+    // and heart rate, never a watch reading, so it is off by default, skips a
+    // day another app already has a reading on (when read access allows), and is never imported back
+    // (the read side skips its own records, see shared/vo2Writeback.ts).
+    id: 'vo2Max',
+    labelKey: 'writebackVo2Max.label',
+    defaultLabel: 'Estimated VO2 max',
+    preferenceKey: 'writebackVo2MaxEnabled',
+    recordType: 'Vo2Max',
+    permission: { accessType: 'write', recordType: 'Vo2Max' },
+    // The writer works without read access (it then cannot see other apps' readings).
+    extraPermissions: [
+      { accessType: 'read', recordType: 'Vo2Max', optional: true },
+    ],
+    icon: require('../assets/icons/health-metrics/vo2_max.png'),
     category: 'Exercise',
   },
 ];
@@ -268,4 +305,5 @@ export const WRITEBACK_CATEGORY_ORDER: string[] = [
   'Exercise',
   'Body Measurements',
   'Hygiene',
+  'Mindfulness',
 ];

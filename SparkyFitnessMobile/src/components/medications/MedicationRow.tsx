@@ -27,6 +27,9 @@ const MedicationRow: React.FC<MedicationRowProps> = ({
   const nutrientCount = medication.is_supplement
     ? countNutrients(medication.nutrients)
     : 0;
+  const sourceLabel = medication.source_id
+    ? t('medications.card.fromAppleHealth', { defaultValue: 'Apple Health' })
+    : null;
   const summary = [
     formatLocalizedDoseWithTotal(medication, null, appLocale),
     nutrientCount > 0
@@ -40,6 +43,11 @@ const MedicationRow: React.FC<MedicationRowProps> = ({
   ]
     .filter((part) => part != null && part !== '')
     .join(' · ');
+  // The visible badge is part of what the row says, so a screen reader hears
+  // the source too.
+  const accessibleSummary = [summary, sourceLabel]
+    .filter((part) => part != null && part !== '')
+    .join(' · ');
 
   return (
     <TouchableOpacity
@@ -50,16 +58,23 @@ const MedicationRow: React.FC<MedicationRowProps> = ({
       accessibilityLabel={t('medications.card.medicationA11y', {
         defaultValue: '{{name}}{{summary}}',
         name: medication.name,
-        summary: summary ? `, ${summary}` : '',
+        summary: accessibleSummary ? `, ${accessibleSummary}` : '',
       })}
     >
       <View className="flex-1">
-        <Text
-          className={`text-base ${medication.is_active ? 'text-text-primary' : 'text-text-muted'}`}
-          numberOfLines={1}
-        >
-          {medication.name}
-        </Text>
+        <View className="flex-row items-center gap-2">
+          <Text
+            className={`text-base flex-shrink ${medication.is_active ? 'text-text-primary' : 'text-text-muted'}`}
+            numberOfLines={1}
+          >
+            {medication.name}
+          </Text>
+          {medication.source_id && (
+            <View className="rounded-full border border-border px-1.5 py-0.5">
+              <Text className="text-[10px] text-text-muted">{sourceLabel}</Text>
+            </View>
+          )}
+        </View>
         {summary !== '' && (
           <Text className="text-xs text-text-secondary mt-1" numberOfLines={1}>
             {summary}

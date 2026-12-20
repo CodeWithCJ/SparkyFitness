@@ -1,3 +1,6 @@
+import { isCalorieLinkWorkoutSource } from '@workspace/shared';
+import { mobilityPredicateSql } from './mobilityActivities.js';
+
 /**
  * SQL mirror of `effectiveLoadKg` / `bodyWeightOnDay` in @workspace/shared,
  * for volume sums done in the database. Keep the two in step: a bodyweight
@@ -29,8 +32,23 @@ export function bodyWeightJoinSql(entryAlias: string): string {
 /** The load one set moved, given `bw` from `bodyWeightJoinSql`. */
 export function setLoadSql(entryAlias: string, setAlias: string): string {
   return `CASE WHEN ${entryAlias}.modality = 'bodyweight_reps'
-          THEN GREATEST(0, COALESCE(bw.weight, 0) + COALESCE(${setAlias}.weight, 0))
+          THEN GREATEST(0, (COALESCE(bw.weight, 0) * (COALESCE(${entryAlias}.bodyweight_percentage, 100) / 100.0)) + COALESCE(${setAlias}.weight, 0))
           ELSE ${setAlias}.weight END`;
+}
+
+/**
+ * The volume one set contributed: its load times its reps times the entry's
+ * load convention (`volumeMultiplier` in @workspace/shared, #3157). Estimated
+ * 1RM and PRs use `setLoadSql` alone, so they keep the logging convention.
+ * `setAlias` needs the set's `side`.
+ */
+export function setVolumeSql(entryAlias: string, setAlias: string): string {
+  return `(${setLoadSql(entryAlias, setAlias)} * ${setAlias}.reps
+          * CASE ${entryAlias}.load_convention
+              WHEN 'per_hand' THEN 2
+              WHEN 'per_side' THEN CASE WHEN ${setAlias}.side IS NULL THEN 2 ELSE 1 END
+              ELSE 1
+            END)`;
 }
 
 /**
@@ -41,15 +59,20 @@ export function setLoadSql(entryAlias: string, setAlias: string): string {
  * Word boundaries, not substrings: "crunch" contains "run" and was showing up
  * as cardio. Strength is out even when an old row was stored with category
  * Cardio, or when a gym session has a little distance from walking between
- * sets. Past those exclusions, any positive distance counts: a synced paddle
- * can reuse a "General" reps-only custom exercise and still carry a route.
+ * sets. Mobility, stretching and flexibility stay out even when timed or
+ * when an older device import stored them as Cardio. Past
+ * those exclusions, any positive distance counts: a synced paddle can reuse
+ * a "General" reps-only custom exercise and still carry a route.
  */
 export function cardioPredicateSql(entryAlias?: string): string {
   const c = (column: string) =>
     entryAlias ? `${entryAlias}.${column}` : column;
   return `(
         COALESCE(${c('modality')}, '') NOT IN ('weight_reps', 'weight_duration', 'weight_distance')
-        AND LOWER(COALESCE(${c('category')}, '')) NOT IN ('strength', 'powerlifting', 'olympic weightlifting', 'strongman')
+        AND LOWER(COALESCE(${c('category')}, '')) NOT IN (
+          'strength', 'powerlifting', 'olympic weightlifting', 'strongman'
+        )
+        AND NOT ${mobilityPredicateSql(entryAlias)}
         AND LOWER(${c('exercise_name')}) !~* '\\m(strength|crunch|sit-?up|plank)\\M'
         AND (
           COALESCE(${c('modality')}, '') IN ('duration', 'duration_distance')
@@ -70,4 +93,160 @@ export function cardioPredicateSql(entryAlias?: string): string {
 export function workoutEntryPredicateSql(entryAlias?: string): string {
   const column = entryAlias ? `${entryAlias}.exercise_name` : 'exercise_name';
   return `${column} IS DISTINCT FROM 'Active Calories'`;
+}
+
+/**
+ * SQL mirror of `isCalorieLinkWorkoutSource` in @workspace/shared: true for an
+ * entry logged in SparkyFitness or Hevy, the logged side of a calorie link.
+ * Anything else was synced from a watch or provider.
+ */
+export function loggedSideSql(entryAlias: string): string {
+  return `${normalizedSourceSql(entryAlias)} IN ('', 'manual', 'sparky', 'hevy')`;
+}
+
+/**
+ * The entry's source lowercased with surrounding whitespace removed, tabs and
+ * newlines included like `String.prototype.trim` (plain TRIM only removes
+ * spaces).
+ */
+function normalizedSourceSql(entryAlias: string): string {
+  return `LOWER(REGEXP_REPLACE(COALESCE(${entryAlias}.source, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g'))`;
+}
+
+/**
+ * Sources the app writes besides the logged side of a calorie link: a workout
+ * started from a stored preset, and an exercise of a workout plan
+ * (WORKOUT_PLAN_ENTRY_SOURCE). Lower case, as compared.
+ */
+const APP_EXERCISE_SOURCES = ['workout preset', 'workout plan'];
+
+/**
+ * True for an entry logged in the app rather than recorded by a device: the
+ * logged side of a calorie link (`isCalorieLinkWorkoutSource`) or one of
+ * APP_EXERCISE_SOURCES. Only device recordings are held to
+ * MIN_SYNCED_SESSION_MINUTES. For calorie links see `linkRoleLoggedSql`.
+ */
+function appLoggedSql(entryAlias: string): string {
+  const list = APP_EXERCISE_SOURCES.map((source) => `'${source}'`).join(', ');
+  return `(${loggedSideSql(entryAlias)} OR ${normalizedSourceSql(entryAlias)} IN (${list}))`;
+}
+
+/**
+ * The side of a calorie link an entry is on: an entry holding its own link
+ * keeps the role the link service gave it (`loggedSideSql`; it can take a
+ * preset or plan entry with a source_id as the synced side), any other entry
+ * is logged when `appLoggedSql` says so.
+ */
+function linkRoleLoggedSql(entryAlias: string): string {
+  return `(CASE WHEN ${entryAlias}.calorie_link_id IS NOT NULL
+            THEN ${linkSideLoggedSql(entryAlias)}
+            ELSE ${appLoggedSql(entryAlias)} END)`;
+}
+
+/**
+ * The logged (manual) side of a link: a link between two synced workouts
+ * stores it in `calorie_link_role` (`primary` is the logged side, as shared
+ * `calorieLinkSideOf` reads it), any other link reads it from the source.
+ */
+function linkSideLoggedSql(entryAlias: string): string {
+  return `(CASE ${entryAlias}.calorie_link_role
+            WHEN 'primary' THEN TRUE
+            WHEN 'secondary' THEN FALSE
+            ELSE ${loggedSideSql(entryAlias)} END)`;
+}
+
+/** `linkRoleLoggedSql` for an entry already read from the database. */
+export function isLinkLoggedEntry(
+  source: string | null | undefined,
+  hasOwnLink: boolean,
+  linkRole?: string | null
+): boolean {
+  if (hasOwnLink && linkRole === 'primary') return true;
+  if (hasOwnLink && linkRole === 'secondary') return false;
+  return hasOwnLink
+    ? isCalorieLinkWorkoutSource(source)
+    : isCalorieLinkWorkoutSource(source) ||
+        APP_EXERCISE_SOURCES.includes((source ?? '').trim().toLowerCase());
+}
+
+/** Shortest device-recorded session that counts as a workout, in minutes. */
+export const MIN_SYNCED_SESSION_MINUTES = 5;
+
+/**
+ * The calorie link an exercise entry belongs to: its own, or for an exercise
+ * added to a linked session after the link was made (it has none), the link
+ * of that session's other entries the same day. Null when there is none.
+ */
+export function effectiveLinkSql(entryAlias: string): string {
+  const e = entryAlias;
+  return `COALESCE(${e}.calorie_link_id, (
+            SELECT sibling.calorie_link_id
+            FROM public.exercise_entries sibling
+            WHERE sibling.exercise_preset_entry_id = ${e}.exercise_preset_entry_id
+              AND sibling.user_id = ${e}.user_id
+              AND sibling.entry_date = ${e}.entry_date
+              AND sibling.calorie_link_id IS NOT NULL
+            ORDER BY sibling.calorie_link_id
+            LIMIT 1))`;
+}
+
+/**
+ * The workout session an exercise entry belongs to, unique per day (#4062).
+ * Entries the user linked to a synced workout (`effectiveLinkSql`, both
+ * sides) are one session; otherwise the exercises of one logged or synced
+ * session (`exercise_preset_entry_id`); otherwise the entry alone.
+ */
+export function workoutSessionKeySql(entryAlias: string): string {
+  const e = entryAlias;
+  return `(${e}.entry_date::text || '|' || COALESCE(
+            'l' || ${effectiveLinkSql(e)}::text,
+            'p' || ${e}.exercise_preset_entry_id::text,
+            'e' || ${e}.id::text))`;
+}
+
+/**
+ * `HAVING` condition for a group of one session's entries: it is a workout
+ * unless every entry was recorded by a device and together they last under
+ * MIN_SYNCED_SESSION_MINUTES, like the 2-minute walks a phone records around a
+ * run. A session with an entry of no recorded length (null or 0, as some
+ * providers send) still counts, since its length is unknown.
+ */
+export function countedSessionHavingSql(entryAlias: string): string {
+  return `(BOOL_OR(${appLoggedSql(entryAlias)})
+          OR BOOL_OR(COALESCE(${entryAlias}.duration_minutes, 0) = 0)
+          OR SUM(${entryAlias}.duration_minutes) >= ${MIN_SYNCED_SESSION_MINUTES})`;
+}
+
+/**
+ * True for an entry on the logged side of a link (`linkRoleLoggedSql`) whose
+ * `column` (distance, duration or steps) is already counted by the synced
+ * side it is linked to that day (its own link or its session's,
+ * `effectiveLinkSql`), so sums that add both sides would count it twice. Only
+ * a synced side with a positive value for that column replaces it.
+ */
+export function coveredByLinkedSyncSql(
+  entryAlias: string,
+  column: 'distance' | 'duration_minutes' | 'steps'
+): string {
+  const e = entryAlias;
+  return `(${linkRoleLoggedSql(e)} AND EXISTS (
+            SELECT 1 FROM public.exercise_entries linked
+            WHERE linked.user_id = ${e}.user_id
+              AND linked.calorie_link_id = ${effectiveLinkSql(e)}
+              AND linked.entry_date = ${e}.entry_date
+              AND linked.${column} > 0
+              AND NOT ${linkSideLoggedSql('linked')}))`;
+}
+
+/**
+ * Subquery listing the counted workout sessions of the entries `whereSql`
+ * selects (alias `e`), one row per session with its `entry_date`. Active
+ * Calories rows are left out before grouping.
+ */
+export function countedSessionsSql(whereSql: string): string {
+  return `SELECT MIN(e.entry_date) AS entry_date
+          FROM public.exercise_entries e
+          WHERE ${whereSql} AND ${workoutEntryPredicateSql('e')}
+          GROUP BY ${workoutSessionKeySql('e')}
+          HAVING ${countedSessionHavingSql('e')}`;
 }

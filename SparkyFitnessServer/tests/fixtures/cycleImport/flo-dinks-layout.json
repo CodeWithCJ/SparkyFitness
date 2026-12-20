@@ -1,0 +1,69 @@
+{
+  "operationalData": {
+    "cycles": [
+      {
+        "id": "a",
+        "period_start_date": "2025-03-01 22:00:00.0",
+        "period_end_date": "2025-03-04 22:00:00.0",
+        "period_intensity": "{\"0\": 3, \"1\": 1, \"2\": 2}"
+      }
+    ],
+    "notes": [{ "text": "Felt awful", "date": "2025-03-02 09:00:00.0" }]
+  },
+  "pointEventsManualData": {
+    "point_events_manual_v2": [
+      {
+        "category": "Symptom",
+        "subcategory": "DrawingPain",
+        "local_date": "2025-03-02 00:30:00.0",
+        "date": "2025-03-01 23:30:00.0"
+      },
+      {
+        "category": "Symptom",
+        "subcategory": "VaginalItching",
+        "local_date": "2025-03-03"
+      },
+      {
+        "category": "Mood",
+        "subcategory": "Panic",
+        "local_date": "2025-03-02"
+      },
+      {
+        "category": "Mood",
+        "subcategory": "Swings",
+        "local_date": "2025-03-02"
+      },
+      {
+        "category": "Fluid",
+        "subcategory": "Eggwhite",
+        "local_date": "2025-03-14"
+      },
+      {
+        "category": "Fluid",
+        "subcategory": "ClumpyWhite",
+        "local_date": "2025-03-15"
+      },
+      {
+        "category": "Sex",
+        "subcategory": "SexProtected",
+        "local_date": "2025-03-14"
+      },
+      {
+        "category": "Sex",
+        "subcategory": "HighDrive",
+        "local_date": "2025-03-14"
+      },
+      {
+        "category": "Sex",
+        "subcategory": "SexNone",
+        "local_date": "2025-03-16"
+      },
+      {
+        "category": "Disturber",
+        "subcategory": "Stress",
+        "local_date": "2025-03-14"
+      },
+      { "category": "Bbt", "value": 36.6, "local_date": "2025-03-14" }
+    ]
+  }
+}

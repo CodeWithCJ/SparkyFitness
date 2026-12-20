@@ -655,6 +655,20 @@ const RAW_FORMATTERS: Record<
           '{{count}} brushes'
         ),
 
+  MedicationSync: (records) => {
+    const doses = (records as { kind?: string }[]).filter(
+      (record) => record.kind === 'dose'
+    ).length;
+    return doses === 0
+      ? NO_DATA_DISPLAY
+      : unit(
+          'healthDataDisplay.doses',
+          doses,
+          '{{count}} dose',
+          '{{count}} doses'
+        );
+  },
+
   ExerciseSession: (records) => {
     const totalExerciseMinutes = (
       records as { startTime: string; endTime: string }[]

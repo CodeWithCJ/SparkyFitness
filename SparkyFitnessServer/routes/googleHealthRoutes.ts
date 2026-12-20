@@ -1,6 +1,8 @@
 import { resolveMockDataOptions } from '../utils/mockDataOptions.js';
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import googleHealthIntegrationService from '../integrations/googlehealth/googleHealthService.js';
+import { getClientIp } from '../utils/clientIp.js';
 import googleHealthService from '../services/googleHealthService.js';
 import { log } from '../config/logging.js';
 import authMiddleware from '../middleware/authMiddleware.js';
@@ -16,6 +18,14 @@ import {
 } from '../services/providerSyncClaim.js';
 
 const router = express.Router();
+const googleHealthRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(googleHealthRateLimiter);
 
 /**
  * @swagger
@@ -32,7 +42,8 @@ const router = express.Router();
 router.get(
   '/authorize',
   authMiddleware.authenticate,
-  checkPermissionMiddleware('diary'),
+  // Initiating OAuth is self-only, matching /callback and sibling Oura/Fitbit/Strava routes.
+  requireSelfActor,
   async (req, res, next) => {
     try {
       const userId = req.userId;

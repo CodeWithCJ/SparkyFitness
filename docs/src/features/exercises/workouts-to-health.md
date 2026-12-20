@@ -1,10 +1,16 @@
 # Sending Workouts to Apple Health and Health Connect
 
+![The exercise card on the Diary](/screenshots/diary/cards/exercise.png)
+
 The mobile app can write the workouts you log in SparkyFitness to Apple Health on iPhone and to Health Connect on Android, so other apps (and the Fitness app on iPhone) see them. For writing nutrition, water and the rest, see [Writing to Apple Health and Health Connect](/mobile-app/health-writeback).
 
 ## Turning it on
 
-Open **Settings → Health Sync**, and under **Write to Apple Health** (iPhone) or **Write to Health Connect** (Android) turn on **Exercise**. You are asked for permission to write workouts (exercise sessions), active energy and distance, and to read workouts. The read access is used only to check that a workout is not already there before writing it; on Android nothing is written without it.
+1. Open **Settings → Health Sync**.
+2. Under **Write to Apple Health** (iPhone) or **Write to Health Connect** (Android), turn on **Exercise**.
+3. Allow the permission request for workouts, active energy and distance, and for reading workouts.
+
+You see your workouts appear in Apple Health or Health Connect after the next sync. The read access is used only to check that a workout is not already there before writing it; on Android nothing is written without it.
 
 Writing happens during each sync. When you turn it on, yesterday and today are written. After that, each sync writes the days since the previous one, starting the day before it: if you sync every day, that is yesterday and today; after a few days without syncing it catches up on up to seven days. Editing or deleting a workout updates or removes its copy on the next sync only if the workout's day is in that window, so changes to older workouts are not sent. The same goes for changing an exercise's **Health activity type**: it reaches the workouts written from then on.
 
@@ -32,8 +38,14 @@ Steps are not written: your phone and watch already count them.
 
 Apple Health and Health Connect merge overlapping energy and distance from different apps when they work out daily totals, using the app order in their settings, so writing a workout does not double your daily totals there. SparkyFitness also leaves out the energy and distance it wrote when it reads your daily totals back.
 
-If another app copies workouts out of Apple Health or Health Connect (for example Strava's Apple Health import) and SparkyFitness also syncs from that app, the same workout can come back as a second entry. Turn off that app's import from Apple Health, or link the two entries with the calorie link so it counts once.
+If another app copies workouts out of Apple Health or Health Connect (for example Strava's Apple Health import) and SparkyFitness also syncs from that app, the same workout can come back as a second entry. Turn off that app's import from Apple Health, or link the two entries with the calorie link so it counts once. Two synced workouts can be linked too, such as the same run from Apple Health and Garmin. On the web Diary (the mobile run screen for a synced workout does not offer it yet): open one, choose **Link to the same workout from another source**, pick the other, and choose which calories count. Both estimates are kept and unlinking restores them. This works for single workouts from different sources, not strength sessions.
 
 ## Removing what was written
 
 **Remove from Apple Health** / **Remove from Health Connect** on the same screen deletes what SparkyFitness wrote, either for a date range or for all time. It deletes only the workouts and records SparkyFitness wrote, never workouts from the Apple Watch app or other apps.
+
+## If it does not work
+
+Your workouts do not appear in the health app. Check that **Exercise** is on under **Write to Apple Health** or **Write to Health Connect**, that the permission was allowed, and that a sync has run since you turned it on.
+
+Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

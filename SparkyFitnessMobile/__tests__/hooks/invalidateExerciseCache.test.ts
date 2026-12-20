@@ -1,8 +1,10 @@
 import { invalidateExerciseCache } from '../../src/hooks/invalidateExerciseCache';
 import {
   dailySummaryQueryKey,
+  dailySummaryRangeQueryKey,
   exerciseHistoryQueryKey,
   exerciseStatsQueryKeyRoot,
+  mobilitySessionsRootQueryKey,
   suggestedExercisesQueryKey,
   workoutSessionQueryKeyRoot,
 } from '../../src/hooks/queryKeys';
@@ -41,6 +43,9 @@ describe('invalidateExerciseCache', () => {
       queryKey: [...exerciseStatsQueryKeyRoot],
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: mobilitySessionsRootQueryKey,
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ['activeWorkoutPlan'],
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
@@ -48,5 +53,17 @@ describe('invalidateExerciseCache', () => {
     });
 
     invalidateSpy.mockRestore();
+  });
+
+  test("marks every cached daily-summary range stale, since a workout changes that day's budget", () => {
+    const weekKey = dailySummaryRangeQueryKey('2026-09-16', '2026-09-22');
+    const monthKey = dailySummaryRangeQueryKey('2026-08-24', '2026-09-22');
+    queryClient.setQueryData(weekKey, { days: [] });
+    queryClient.setQueryData(monthKey, { days: [] });
+
+    invalidateExerciseCache(queryClient, '2026-09-22');
+
+    expect(queryClient.getQueryState(weekKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(monthKey)?.isInvalidated).toBe(true);
   });
 });

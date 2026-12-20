@@ -12,14 +12,16 @@ export type BarcodeImageDecodeResult =
   | { status: 'not_found' }
   | { status: 'unreadable' };
 
-// Retail product codes only, the same set the mobile scanner accepts. A
-// screenshot often has other codes in it (a QR code on a web page, for
-// example), and those would only send a useless lookup to the providers.
+// Retail product codes plus the Code 128 and Code 39 store labels (Amazon
+// FNSKU), the same set the mobile scanner accepts. A screenshot often has other
+// codes in it (a QR code on a web page, for example), which are left out.
 const PRODUCT_FORMATS = [
   BarcodeFormat.EAN_13,
   BarcodeFormat.EAN_8,
   BarcodeFormat.UPC_A,
   BarcodeFormat.UPC_E,
+  BarcodeFormat.CODE_128,
+  BarcodeFormat.CODE_39,
 ];
 
 // The longest side of the image at each decode attempt. Phone photos are

@@ -1,6 +1,18 @@
 # Calculation Settings
 
-This page explains how BMR formulas, body fat algorithms, daily energy adjustments, and calorie deficit targets are calculated in **SparkyFitness**.
+![The Calculation Settings section](/screenshots/settings/calculation-settings.png)
+
+How the app turns your profile, your activity and your goal into a calorie target.
+
+## Set it up
+
+1. Open **Settings → Nutrition & Diet → Calculation Settings**.
+2. Choose the **BMR formula** and the activity level your day matches.
+3. Choose the body fat formula, or enter your own body fat.
+4. Pick the goal mode and, if you want one, the safety floor.
+5. Save the section.
+
+The Diary's calorie target then shows the new number, with the breakdown that produced it.
 
 ---
 
@@ -44,7 +56,7 @@ is always used.
 - **It also sets your safety floor.** The Standard Adaptive Safety Floor uses the
   higher of your RMR and the clinical minimum, and your measured BMR _is_ that RMR
   when one is available. So a measured value that differs from the formula moves
-  the floor under your calorie goal, not just the estimate above it.
+  the floor under your calorie goal, not only the estimate above it.
 
 To stop using measured values, turn the setting off in Calculation Settings. That
 covers every source at once. You can also disable BMR sync at the provider — on
@@ -80,6 +92,7 @@ Uses height, weight, and age to estimate body fat:
 This setting determines **how physical activity changes your calorie budget** throughout the day. On the web each option is a card; the full explanation of the one you pick, and any settings that belong to it (the earn-back percentage, activity level, Device Projection options), appear under the cards.
 
 - **Adaptive TDEE:** Estimates expenditure from matching food and weight observations, then introduces changes gradually. Only completed weight days enter the fit. Today's weigh-in can first enter tomorrow's fit; food after that measurement needs a later weigh-in to close its interval. The formula baseline and plausibility band still use the latest profile weight/height snapshot: logging today's weight can therefore change the displayed result when the estimate refreshes, including for historical dates. Historical dates use the settings saved for each day.
+  - **Expenditure over time:** Reports → Measurements has an Expenditure chart that replays this estimate for each past day from your logs and the settings saved for that day. Nothing is stored for it. Days that used the formula fallback are drawn as a separate dashed line, never as a measurement. Because the formula baseline uses the latest profile weight and height, older fallback days reflect today's body, as described above.
   - **Expenditure (Adaptive TDEE):** On the Diary page, "Expenditure" represents your calculated Total Daily Energy Expenditure (TDEE). This is the baseline number from which your deficit/surplus is subtracted.
   - **Evidence needed:** A complete calculation needs at least 2 measured weight dates spanning 14 days, plus 14 qualifying food dates with ≥200 kcal between those measurements, inside a 28-day lookback. The first weight day is included; the final weight day is excluded. Two weights 14 days apart therefore need all 14 intervening daily food intervals. Weight change is fitted to the actual observation dates; missing weight days are not filled or counted. Three regular weekly readings can qualify with MEDIUM confidence; minimal two-reading evidence remains LOW. Before usable evidence exists, the baseline is `BMR × Activity Multiplier`.
   - **Matching food and weight:** `Raw TDEE = Regression-weighted daily intake - (Observed daily weight change in kg × 6,000 kcal/kg)`. Food and activity receive the same positive daily interval weights used by the weight-rate regression, from the first fitted weight date (included) to the last (excluded). Food outside that measured period has no effect on the calculation. With day-only records, this assumes weigh-ins represent a consistent time at day boundaries; a final weigh-in cannot be explained by food eaten afterwards. A new complete calculation is learned only on another completed weight day with enough matching food history.
@@ -110,31 +123,94 @@ This setting determines **how physical activity changes your calorie budget** th
 
 ---
 
-### Percentage macro goals and exercise
+### Macro goals and exercise
 
-**Adjust percentage macro goals with exercise calories** is available in web
-Calculation Settings and mobile Calorie Settings. It is off by default.
+**Adjust macro goals with exercise calories** is in Calculation Settings on the web and
+Calorie Settings in the mobile app. It is off by default.
 
-When enabled, protein, carbohydrate and fat gram targets use your saved percentage
-split and the positive exercise calories credited by your calorie adjustment mode.
-For example, a 2,000 kcal goal plus 500 credited exercise calories uses 2,500 kcal
-for the macro calculation. With 50% exercise earn-back, it uses 2,250 kcal instead.
-The existing fiber calorie allocation is preserved; fiber and micronutrient targets
-do not increase.
+#### How these settings fit together
 
-Fixed goals and goals entered directly in grams stay unchanged. Adaptive targets
-that already include activity do not earn it back again; **Count activity calories
-separately** can credit that day's resolved activity once. Device Projection uses
-the positive exercise-attributable increase above its no-activity budget and the
-base goal, without adding the workout again. Resting-only projection changes are
-not added as exercise.
+Three choices work in order, and each one only matters if the one before it lets exercise through:
 
-Targets follow the selected diary date and update when activity is edited, removed
-or synced. The saved base goals and percentage split remain unchanged. Changes to
-this option apply from today in your timezone, alongside the other recorded
-calorie settings. Earlier days keep their own on/off choice: enabling it does not
-raise past macro targets, and disabling it does not remove past exercise credit.
-Turning it off restores the existing macro calculation from today onward.
+1. **The Calorie goal card** (Adaptive, Dynamic, Fixed, Percentage Earn-Back, Device Projection) decides whether a workout raises your **calorie** goal at all. Fixed and Adaptive goals never add exercise calories, so there is nothing to split.
+2. **Adjust macro goals with exercise calories** decides whether your **macro** goals may grow when the calorie goal grows. Off means they never change.
+3. **Same proportions as my goals** or **Custom split** decides where the extra goes. Percentage goals grow in the same proportions; gram goals stay fixed unless you use **Custom split**.
+
+For example, when a workout adds 200 kcal, **All carbs** gives +50 g carbs, and a 50/50 split of carbs and fat gives +25 g carbs and +11.1 g fat (carbs have 4 kcal per gram, fat 9). Both apps show this as a collapsed **How this works** box under **Split extra calories**.
+
+| Control                                       | What it does                                                                                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Adjust macro goals with exercise calories** | Lets the calories earned back from exercise raise your protein, carbs and fat targets.                                                      |
+| **Same proportions as my goals** (default)    | The earned calories join the calorie total, so macros entered as percentages grow by their own share. Gram and g/kg goals stay as they are. |
+| **Custom split**                              | Splits the earned calories by your own percentages and adds the grams on top of your goals, whether they are in grams, percentages or g/kg. |
+| **All carbs**                                 | 0% protein, 100% carbs, 0% fat.                                                                                                             |
+| **Carbs + fat**                               | 0% protein, 50% carbs, 50% fat, by calories.                                                                                                |
+| **Protein %, Carbs %, Fat %**                 | Your own split in whole numbers.                                                                                                            |
+| **Total**                                     | Must be 100%. The web keeps **Save Preferences** off until it is; the app saves the split once it is.                                       |
+| Example line (web)                            | Shows what 200 kcal from exercise adds with the split on screen.                                                                            |
+| **+N g from exercise**                        | Under protein, carbs or fat in the Diary (web and app) and on the app's Dashboard, the grams that day's exercise added.                     |
+
+**Example.** With goals of 150 g protein, 250 g carbs and 70 g fat, 50% earn-back and a
+400 kcal workout, 200 kcal are earned back. With **All carbs** the day's carbs target is
+300 g; protein stays 150 g and fat 70 g.
+
+The calories are first worked out by your exercise earn-back setting, then split. Exercise
+never takes anything away: no macro goes below your base goal. Fixed goals, and adaptive
+targets that already include activity, earn nothing back. Device Projection counts only the
+increase caused by exercise.
+
+Targets follow the selected diary date and update when activity is edited, removed or
+synced. Your saved goals never change. Changes apply from today in your timezone; earlier
+days keep their own setting. Your custom percentages are kept while the switch is off.
+
+#### Why isn't the exercise split changing anything?
+
+The split divides the calories exercise adds to your goal, so exercise must raise the calorie goal first. A line under the switch says whether it does and what to change.
+
+- **Adaptive** goals already include activity. Use **Dynamic** and turn on **Count activity calories separately**.
+- **Fixed** and **Adaptive** goal modes never add exercise calories. **Percentage** mode needs an earn-back above 0%.
+- [Calorie cycling](#calorie-cycling) is paused for every day (not only workout days) while your goal adds exercise calories back, that is Dynamic or Percentage Earn-Back, or Device Projection, unless Adaptive full-day targets already include activity.
+
+### Body-weight (`g/kg`) macro goals and weigh-ins
+
+In Daily Goals, Edit Goals for Today, Goal Presets (web), and Goals (mobile), you can set Protein, Carbs, and Fat independently in grams (`g`), percentage of calories (`%`), or grams per kilogram of body weight (`g/kg`). When using `g/kg`, you also set a reference weight (prefilled from your latest weigh-in or entered manually in your preferred weight unit), and the saved `g/kg` multiplier and reference weight are preserved alongside the calculated gram target.
+
+**Auto-update g/kg macro goals after weigh-ins** is available in web Calculation Settings and mobile Calorie Settings. It is off by default.
+
+When enabled, any macro configured in `g/kg` automatically recalculates for each diary day using the latest recorded or synced weigh-in on or before that day (manual Check-Ins, Apple Health, Health Connect, Garmin, Withings, Fitbit, Polar, Zepp, or Home Assistant). Gram and percentage targets stay unchanged. Changes apply from today in your timezone; earlier days keep their setting.
+
+### Breastfeeding
+
+Making milk takes energy. Turn this on and SparkyFitness adds it to your calorie goal, and
+steps it down as your baby grows. It is off by default and shown to everyone.
+
+| Control | What it does |
+| --- | --- |
+| **Add calories while breastfeeding** | Turns the extra on. In the app, turning it on first asks for the date of birth. |
+| **Baby's date of birth** | Decides the amount. It must be within the last 3 years. Only you can see it. |
+| **Only breast milk** | The full amount. |
+| **Breast milk and other food or formula** (app: **Mixed feeding**) | Half the amount. |
+| **Extra calories: +N/day** | What today's goal gets. |
+| **How this is worked out** | A short explanation. |
+| **Use my own number** | Replaces the worked-out amount, up to 1500 kcal, at any age. Leave it empty to use the calculation. |
+| **Already included in your measured expenditure** | Shown when your goal comes from a settled Adaptive TDEE. Nothing is added, your own number included. |
+| Missing date | Nothing is added until you enter it. |
+| From 12 months | Nothing is worked out any more; your own number still applies. |
+
+**The amounts.** About 500 kcal a day until the baby has completed 6 months, then about 400
+until 12 months. These are the milk energy figures from the Institute of Medicine's Dietary
+Reference Intakes for Energy (2005); the FAO/WHO/UNU report _Human energy requirements_
+(2004) gives similar costs. The 170 kcal a day the IOM subtracts for weight loss after birth
+is not subtracted here: your weight goal already sets how fast you lose weight, and
+subtracting it again would count the deficit twice.
+
+**Why Adaptive TDEE adds nothing.** Adaptive TDEE is measured from what you eat and how your
+weight moves, so milk is already part of it. It follows changes in feeding over some weeks.
+
+The Diary shows **+N kcal breastfeeding** (or that it is already included), and the target
+breakdown has the same step. Changes apply from today; earlier days keep their setting.
+Family members who can see your diary see the total goal and that line, not your settings
+or the date. It is an estimate, not medical advice; ask your midwife or doctor.
 
 ## 4. Goal Mode & Caloric Deficits
 
@@ -304,8 +380,26 @@ Under the Adaptive method the floor applies whenever the calculated target falls
 These pickers choose a formula for suggesting gram targets for certain nutrient goals, based on your calorie goal, age, and sex:
 
 - **Fat Breakdown Algorithm** (AHA Guidelines / Keto-Adapted / Mediterranean): suggests how to split total fat into saturated, polyunsaturated, monounsaturated, and trans fat.
-- **Mineral Calculation Algorithm** (RDA Standard / Athletic Performance / Heart Health): suggests sodium, potassium, calcium, and iron targets.
-- **Vitamin Calculation Algorithm** (RDA Standard / Immune Support / Antioxidant Focus): suggests Vitamin A and C targets.
+- **Mineral Calculation Algorithm** (RDA Standard / Athletic Performance / Heart Health / D-A-CH Reference Values / EFSA Dietary Reference Values): suggests sodium, potassium, calcium, and iron targets.
+- **Vitamin Calculation Algorithm** (RDA Standard / Immune Support / Antioxidant Focus / D-A-CH Reference Values / EFSA Dietary Reference Values (vitamin A as RE)): suggests Vitamin A and C targets.
 - **Sugar Calculation Algorithm** (WHO Guidelines 10% max / Low-Carb-Keto 5% max / Balanced 15% max): suggests a target for the built-in **Total Sugar** goal, as a percentage of your daily calories.
 
+### D-A-CH and EFSA reference values
+
+These two options take the published reference intakes for sodium, potassium, calcium, iron, vitamin A and vitamin C by age group and sex, instead of the US values behind RDA Standard. Cholesterol stays at 300 mg, as with RDA Standard.
+
+| Option | Source | Age groups |
+| :--- | :--- | :--- |
+| D-A-CH Reference Values (DGE/ÖGE) | "DGE/ÖGE-Referenzwerte für die Nährstoffzufuhr", 3rd edition (September 2025), [dge.de/wissenschaft/referenzwerte](https://www.dge.de/wissenschaft/referenzwerte/) | 10–12, 13–14, 15–18, 19–24, 25–50, 51–64, 65+ |
+| EFSA Dietary Reference Values | EFSA, "Dietary Reference Values for nutrients – Summary report" (2017, [doi 10.2903/sp.efsa.2017.e15121](https://doi.org/10.2903/sp.efsa.2017.e15121)); sodium from EFSA Journal 2019;17(9):5778 ([doi 10.2903/j.efsa.2019.5778](https://doi.org/10.2903/j.efsa.2019.5778)) | 11–14, 15–17, 18–24, 25+ (iron: 12–17, 18+) |
+
+- **Iron for women** depends on whether you menstruate. Set it under **Settings → Profile → Menstruation status** (shown when the gender is Female). Not set, the options use the value for your age: the premenopausal value up to 50 and the postmenopausal value from 51, like RDA Standard. Men and the other options ignore this setting.
+- **Younger than the first age group**, or no date of birth: the options fall back to RDA Standard.
+- **Vitamin A units differ.** EFSA states vitamin A in retinol equivalents (RE), D-A-CH in retinol activity equivalents (RAE). Both values are used as published.
+- Only the six nutrients above are covered. Other vitamins and minerals you track as custom nutrients are not set by these options.
+
 This is different from the **Added Sugars** auto-calculate control described in [Goals → Tracking Added Sugars](/features/goals) — that one computes a limit for a separate, user-created "Added Sugars" custom nutrient using WHO/AHA guidelines, not this Total Sugar percentage.
+
+If it does not work, the calorie target does not change, or the breakdown says the profile is incomplete: fill **date of birth**, **height**, **sex** and **weight** in **Settings → Profile & Account → Profile Information**.
+
+Next step: [Water Tracking](/features/settings/water-tracking) to carry on from here.

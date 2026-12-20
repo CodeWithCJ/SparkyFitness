@@ -4,6 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import foodService from '../services/foodService.js';
 import foodCrudRoutes from '../routes/foodCrudRoutes.js';
+import { FOOD_IMPORT_MAX_ROWS } from '@workspace/shared';
 
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (
@@ -29,7 +30,11 @@ vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../services/foodService.js', () => ({
-  default: { createFood: vi.fn(), updateFood: vi.fn() },
+  default: {
+    createFood: vi.fn(),
+    updateFood: vi.fn(),
+    importFoodsInBulk: vi.fn(),
+  },
 }));
 
 const app = express();
@@ -73,5 +78,28 @@ describe('POST /foods with a client id (offline replay)', () => {
     await request(app).post('/foods').send(body).expect(201);
 
     expect(foodService.createFood).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('POST /foods/import-from-csv validation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(foodService.importFoodsInBulk).mockResolvedValue({} as never);
+  });
+
+  it('rejects non-array and oversized food payloads', async () => {
+    await request(app)
+      .post('/foods/import-from-csv')
+      .send({ foods: 'nope' })
+      .expect(400);
+    await request(app)
+      .post('/foods/import-from-csv')
+      .send({
+        foods: Array.from({ length: FOOD_IMPORT_MAX_ROWS + 1 }, (_, index) => ({
+          name: `Food ${index}`,
+        })),
+      })
+      .expect(400);
+    expect(foodService.importFoodsInBulk).not.toHaveBeenCalled();
   });
 });

@@ -8,12 +8,13 @@ import {
 } from 'react';
 import { View, Text } from 'react-native';
 import Button from './ui/Button';
-import { useSheetBackdrop, useSheetHardwareBack } from './ui/sheetChrome';
 import {
-  BottomSheetModal,
-  BottomSheetView,
-  BottomSheetTextInput,
-} from '@gorhom/bottom-sheet';
+  useSheetBackdrop,
+  useSheetHardwareBack,
+  useSheetEdgeInsets,
+  SheetScrollBody,
+} from './ui/sheetChrome';
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import StepperInput from './StepperInput';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
@@ -73,6 +74,7 @@ const CustomWaterAmountSheet = forwardRef<
 >(({ unit, onSubmit }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [amountText, setAmountText] = useState('0');
   const [surfaceBg, textMuted] = useCSSVariable([
     '--color-surface',
@@ -148,6 +150,7 @@ const CustomWaterAmountSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       enableDynamicSizing
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
@@ -159,7 +162,7 @@ const CustomWaterAmountSheet = forwardRef<
       onChange={handleChange}
       onDismiss={handleDismiss}
     >
-      <BottomSheetView className="px-6 pb-safe-or-8">
+      <SheetScrollBody className="px-6 pb-safe-or-8">
         <View className="items-center mb-5">
           <Text className="text-text-primary text-lg font-semibold text-center">
             {t('waterIntake.customAmountTitle', {
@@ -191,7 +194,7 @@ const CustomWaterAmountSheet = forwardRef<
         >
           {t('waterIntake.logAmount', { defaultValue: 'Log' })}
         </Button>
-      </BottomSheetView>
+      </SheetScrollBody>
     </BottomSheetModal>
   );
 });

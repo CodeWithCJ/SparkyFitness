@@ -95,7 +95,8 @@ export function getFoodEntryMealTypeLabel(
 
 export function groupFoodEntriesByMealType(
   entries: FoodEntry[],
-  mealTypes: MealType[]
+  mealTypes: MealType[],
+  includeEmpty = false
 ): MealGroup[] {
   const typeMap = new Map<string, MealType>();
   for (const mt of mealTypes) {
@@ -159,12 +160,12 @@ export function groupFoodEntriesByMealType(
   const result: MealGroup[] = [];
   for (const mt of mealTypes) {
     const group = groupMap.get(mt.id);
-    if (group) {
+    if (group || (includeEmpty && mt.is_visible)) {
       result.push({
         mealTypeId: mt.id,
         name: mt.name,
         sortOrder: mt.sort_order ?? 999,
-        entries: group.entries,
+        entries: group?.entries ?? [],
         isSystem: mt.user_id === null,
         defaultTime: mt.default_time ?? null,
       });
@@ -273,7 +274,8 @@ function optionalSum(
   field: keyof FoodEntry
 ): number | undefined {
   const hasValue = entries.some((entry) => typeof entry[field] === 'number');
-  return hasValue ? Math.round(sumField(entries, field)) : undefined;
+  // Unrounded: the nutrient list shows one decimal (#2728).
+  return hasValue ? sumField(entries, field) : undefined;
 }
 
 /** Result type for calculateMealNutrition — standard display values plus custom nutrient aggregates. */
@@ -289,9 +291,10 @@ export function calculateMealNutrition(entries: FoodEntry[]): MealNutrition {
       servingSize: 1,
       servingUnit: 'meal',
       calories: Math.round(sumField(entries, 'calories')),
-      protein: Math.round(sumField(entries, 'protein')),
-      carbs: Math.round(sumField(entries, 'carbs')),
-      fat: Math.round(sumField(entries, 'fat')),
+      // Grams stay unrounded; the meal page shows one decimal like the web (#2728).
+      protein: sumField(entries, 'protein'),
+      carbs: sumField(entries, 'carbs'),
+      fat: sumField(entries, 'fat'),
       fiber: optionalSum(entries, 'dietary_fiber'),
       saturatedFat: optionalSum(entries, 'saturated_fat'),
       sodium: optionalSum(entries, 'sodium'),
@@ -309,6 +312,7 @@ export function calculateMealNutrition(entries: FoodEntry[]): MealNutrition {
       // comes from its own arm rather than from here.
       waterMl: optionalSum(entries, 'water_ml'),
       alcoholG: optionalSum(entries, 'alcohol_g'),
+      addedSugars: optionalSum(entries, 'added_sugars'),
     },
     customNutrients: calculateCustomNutrientTotals(entries),
   };
@@ -403,6 +407,7 @@ export type MealFoodNumericField = keyof Pick<
   | 'caffeine_mg'
   | 'water_ml'
   | 'alcohol_g'
+  | 'added_sugars'
   | 'cholesterol'
   | 'vitamin_a'
   | 'vitamin_c'
@@ -426,6 +431,12 @@ export const hasMealFoodField = (
   foods: MealFood[],
   field: MealFoodNumericField
 ): boolean => foods.some((food) => food[field] != null);
+
+/** A Nutri-Score input: one unknown ingredient leaves the meal's total unknown. */
+const hasMealFoodFieldForAll = (
+  foods: MealFood[],
+  field: MealFoodNumericField
+): boolean => foods.length > 0 && foods.every((food) => food[field] != null);
 
 const divide = (
   value: number | undefined,
@@ -470,6 +481,9 @@ export function buildMealDisplayValuesFromFoods(
     caffeineMg: optionalField('caffeine_mg'),
     waterMl: optionalField('water_ml'),
     alcoholG: optionalField('alcohol_g'),
+    addedSugars: hasMealFoodFieldForAll(foods, 'added_sugars')
+      ? divide(sumMealFoodField(foods, 'added_sugars'), safeDivisor)
+      : undefined,
     cholesterol: optionalField('cholesterol'),
     vitaminA: optionalField('vitamin_a'),
     vitaminC: optionalField('vitamin_c'),
@@ -505,6 +519,7 @@ export function mealFoodsToPayload(foods: MealFood[]): MealFoodPayload[] {
     caffeine_mg: food.caffeine_mg,
     water_ml: food.water_ml,
     alcohol_g: food.alcohol_g,
+    added_sugars: food.added_sugars,
     glycemic_index: food.glycemic_index ?? undefined,
     custom_nutrients: food.custom_nutrients,
     serving_size: food.serving_size,
@@ -551,6 +566,7 @@ export function draftToMealFood(
     caffeine_mg: draft.caffeine_mg,
     water_ml: draft.water_ml,
     alcohol_g: draft.alcohol_g,
+    added_sugars: draft.added_sugars,
     glycemic_index: draft.glycemic_index ?? undefined,
     custom_nutrients: draft.custom_nutrients,
   };

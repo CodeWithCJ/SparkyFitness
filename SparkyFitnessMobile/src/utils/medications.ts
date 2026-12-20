@@ -1,7 +1,10 @@
-import type {
-  MedicationDetail,
-  MedicationEntry,
-  SharedScheduleRule,
+import {
+  assignEntriesToDues,
+  doseSlotKey,
+  getDueDosesForDate,
+  type MedicationDetail,
+  type MedicationEntry,
+  type SharedScheduleRule,
 } from '@workspace/shared';
 
 /** A scheduled dose slot on a given day, as produced by getDueDosesForDate. */
@@ -11,27 +14,59 @@ export interface DueDose {
 }
 
 /**
- * True when a logged entry belongs to the given dose slot.
- *
- * Entries logged without schedule attribution (e.g. from the web app) count
- * for any of the medication's scheduled doses, except PRN logs, which never
- * cover a scheduled slot. A null scheduleId matches only the medication's
- * schedule-less entries.
+ * Finds the entry logged for one scheduled dose slot of a day. A null
+ * `scheduleId` (a reminder stored before slots had ids) finds the
+ * medication's first entry logged without a slot.
  */
-export function entryMatchesDose(
-  entry: MedicationEntry,
+export type DoseEntryLookup = (
   medicationId: string,
   scheduleId: string | null
-): boolean {
-  if (scheduleId) {
-    if (entry.schedule_id === scheduleId) return true;
+) => MedicationEntry | undefined;
+
+/**
+ * Matches a day's entries to that day's dose slots, each entry to at most one
+ * slot, with the shared `assignEntriesToDues`: an entry logged without a slot
+ * (from the web, the API or a Shortcut) fills the slot nearest the time it was
+ * taken, never every slot of the medication.
+ *
+ * `medications` must hold the medications whose slots are looked up (others
+ * do not change how these are matched). While they are unknown, or for a slot
+ * not due on `date`, only an entry that names the slot is found.
+ */
+export function doseEntryLookup(
+  medications: readonly MedicationDetail[] | null | undefined,
+  entries: readonly MedicationEntry[] | null | undefined,
+  date: string,
+  timezone: string
+): DoseEntryLookup {
+  const dayEntries = (entries ?? []).filter(
+    (e) => e.entry_date.slice(0, 10) === date
+  );
+  const dues = medications
+    ? getDueDosesForDate([...medications], date, timezone)
+    : [];
+  const assigned = assignEntriesToDues(dues, dayEntries, timezone);
+  return (medicationId, scheduleId) => {
+    if (!scheduleId) {
+      // Prefer a taken or skipped entry, as `isDoseLogged` reads only those.
+      const slotless = dayEntries.filter(
+        (e) => e.medication_id === medicationId && !e.schedule_id
+      );
+      return (
+        slotless.find((e) => e.status === 'taken' || e.status === 'skipped') ??
+        slotless[0]
+      );
+    }
     return (
-      entry.medication_id === medicationId &&
-      !entry.schedule_id &&
-      entry.status !== 'prn_taken'
+      assigned.get(doseSlotKey(medicationId, scheduleId)) ??
+      dayEntries.find(
+        (e) =>
+          e.medication_id === medicationId &&
+          e.schedule_id === scheduleId &&
+          e.status !== 'prn_taken'
+      )
     );
-  }
-  return entry.medication_id === medicationId && !entry.schedule_id;
+  };
 }
 
 export type DoseSlotStatus = 'pending' | 'taken' | 'skipped';
@@ -48,13 +83,10 @@ export function doseSlotStatus(
 
 /** True when the dose slot already has a terminal (taken or skipped) entry. */
 export function isDoseLogged(
-  entries: MedicationEntry[],
+  lookup: DoseEntryLookup,
   medicationId: string,
   scheduleId: string | null
 ): boolean {
-  return entries.some(
-    (e) =>
-      entryMatchesDose(e, medicationId, scheduleId) &&
-      (e.status === 'taken' || e.status === 'skipped')
-  );
+  const status = lookup(medicationId, scheduleId)?.status;
+  return status === 'taken' || status === 'skipped';
 }

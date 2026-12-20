@@ -14,14 +14,23 @@ import type {
 export const mindfulnessDayQueryKey = (date: string, userId?: string) =>
   ['mindfulness', 'day', date, userId ?? 'me'] as const;
 
-export function useMindfulnessDay(date: string, userId?: string) {
+/**
+ * With `enabled` false (the Dashboard card hidden, or mindfulness turned off
+ * in Settings → Features) nothing is fetched, on mount or on focus.
+ */
+export function useMindfulnessDay(
+  date: string,
+  userId?: string,
+  { enabled = true }: { enabled?: boolean } = {}
+) {
+  const fetchDay = Boolean(date) && enabled;
   const query = useQuery({
     queryKey: mindfulnessDayQueryKey(date, userId),
     queryFn: () => fetchMindfulnessDaySummary(date, userId),
-    enabled: Boolean(date),
+    enabled: fetchDay,
   });
 
-  useRefetchOnFocus(query.refetch);
+  useRefetchOnFocus(query.refetch, fetchDay);
 
   return {
     daySummary: query.data,

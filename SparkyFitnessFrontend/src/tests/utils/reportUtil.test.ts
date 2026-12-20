@@ -1,11 +1,19 @@
+import Papa from 'papaparse';
 import {
   exportBodyMeasurements,
+  exportCustomMeasurement,
   exportExerciseEntries,
   exportFoodDiary,
+  formatCustomChartData,
 } from '@/utils/reportUtil';
+import { toCsvLine } from '@/utils/csvLine';
 import { DailyExerciseEntry, DailyFoodEntry } from '@/types/reports';
 import { UserCustomNutrient } from '@/types/customNutrient';
-import type { CheckInMeasurementsResponse } from '@workspace/shared';
+import type {
+  CheckInMeasurementsResponse,
+  CustomCategoriesResponse,
+  CustomMeasurementsResponse,
+} from '@workspace/shared';
 
 // Mock dependencies
 jest.mock('@/i18n', () => ({
@@ -129,6 +137,45 @@ describe('exportFoodDiary', () => {
 
     appendChildSpy.mockRestore();
     removeChildSpy.mockRestore();
+  });
+
+  it('writes unknown added sugars as a blank cell and totals the known part', async () => {
+    jest.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
+    jest.spyOn(document.body, 'removeChild').mockImplementation((node) => node);
+    const base = { entry_date: '2026-08-03', meal_type: 'lunch', unit: 'g' };
+    await exportFoodDiary({
+      loggingLevel: 'INFO',
+      tabularData: [
+        { ...base, food_name: 'Bread', quantity: 1, added_sugars: null },
+        { ...base, food_name: 'Jam', quantity: 1, added_sugars: 0 },
+        // A meal with one known (1 g) and one unknown component.
+        {
+          ...base,
+          food_name: 'Stew',
+          quantity: 1,
+          added_sugars: null,
+          known_added_sugars: 1,
+        },
+      ],
+      energyUnit: 'kcal',
+      customNutrients: [],
+      startDate: '2026-08-03',
+      endDate: '2026-08-03',
+      formatDateInUserTimezone: (date: string | Date) => String(date),
+      convertEnergy: (val: number) => val,
+      showNetCarbs: false,
+    });
+
+    const lines = (await createdBlobs[0]!.text()).split('\n');
+    const cells = (line: string | undefined) =>
+      (line ?? '').slice(1, -1).split('","');
+    const column = cells(lines[0]).indexOf('Added Sugars (g)');
+    const cell = (name: string) =>
+      cells(lines.find((line) => line.includes(`"${name}"`)))[column];
+    expect(column).toBeGreaterThan(-1);
+    expect(cell('Bread')).toBe('');
+    expect(cell('Jam')).toBe('0.0');
+    expect(cell('Total')).toBe('1.0');
   });
 
   it('correctly accumulates custom nutrient totals across multiple entries', async () => {
@@ -321,5 +368,171 @@ describe('exportExerciseEntries', () => {
 
     expect(csv).toContain('"Weight (lbs)"');
     expect(csv).toContain('"200","felt ""strong"", PR"');
+  });
+});
+
+describe('toCsvLine', () => {
+  it('quotes every cell and doubles the quotes inside one', () => {
+    expect(toCsvLine(['12" sub', 'plain', 3, 0])).toBe(
+      '"12"" sub","plain","3","0"'
+    );
+  });
+
+  it('writes an empty cell for null and undefined', () => {
+    expect(toCsvLine([null, undefined, ''])).toBe('"","",""');
+  });
+
+  // CWE-1236: a spreadsheet runs a cell starting with =, +, -, @, a tab or a
+  // carriage return as a formula, even inside quotes.
+  it('puts an apostrophe before a cell a spreadsheet would run as a formula', () => {
+    expect(
+      toCsvLine([
+        '=HYPERLINK("http://x","y")',
+        '+1+1',
+        '-2+3',
+        '@SUM(A1)',
+        '\t=1',
+        '\r=1',
+        '\n=1',
+        '\uFF1D1+1',
+        '\uFF20SUM(A1)',
+      ])
+    ).toBe(
+      `"'=HYPERLINK(""http://x"",""y"")","'+1+1","'-2+3","'@SUM(A1)","'\t=1","'\r=1","'\n=1","'\uFF1D1+1","'\uFF20SUM(A1)"`
+    );
+  });
+
+  it('leaves plain numbers, negative ones included, as numbers', () => {
+    expect(toCsvLine([-5, '-0.5', '+3', '1e3', -1.25, '.5'])).toBe(
+      '"-5","-0.5","+3","1e3","-1.25",".5"'
+    );
+  });
+
+  // The same rule as the Papa.unparse exports (escapeSpreadsheetFormula in
+  // @workspace/shared), so a number with a decimal comma stays a number too.
+  it('follows the shared spreadsheet formula rule', () => {
+    expect(toCsvLine(['-250,5', '-1h 30m', '-'])).toBe(
+      `"-250,5","'-1h 30m","'-"`
+    );
+  });
+});
+
+// Runs the custom measurement export and returns the CSV it would download.
+const exportCustomCsv = async (
+  categoryName: string,
+  value: string
+): Promise<string> => {
+  let csv = '';
+  jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  jest.spyOn(global, 'Blob').mockImplementation((parts) => {
+    csv = String(parts?.[0]);
+    return {} as Blob;
+  });
+  global.URL.createObjectURL = jest.fn(() => 'blob:test-url');
+  global.URL.revokeObjectURL = jest.fn();
+
+  await exportCustomMeasurement({
+    loggingLevel: 'ERROR',
+    startDate: '2026-05-15',
+    endDate: '2026-05-15',
+    category: {
+      id: 'cat-1',
+      name: categoryName,
+      measurement_type: 'JSON',
+    } as unknown as CustomCategoriesResponse,
+    customMeasurementsData: [
+      {
+        category_id: 'cat-1',
+        entry_date: '2026-05-15',
+        entry_timestamp: undefined,
+        value,
+      } as unknown as CustomMeasurementsResponse,
+    ],
+    formatDateInUserTimezone: () => 'May 15, 2026',
+  });
+  return csv;
+};
+
+describe('exportCustomMeasurement', () => {
+  // #3848: Garmin's "Raw Stress Data" is full of quotes, which used to end the
+  // value cell early and break the file.
+  it('keeps a stored data series as one cell, whole', async () => {
+    const series =
+      '{"{\\"time\\":\\"2026-05-15T00:00:00+00:00\\",\\"stress_level\\":30}",' +
+      '"{\\"time\\":\\"2026-05-15T00:03:00+00:00\\",\\"stress_level\\":32}"}';
+
+    const csv = await exportCustomCsv('Raw Stress Data', series);
+
+    const parsed = Papa.parse<string[]>(csv, { skipEmptyLines: true });
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.data).toHaveLength(2);
+    expect(parsed.data[1]).toEqual(['May 15, 2026', '', series]);
+  });
+
+  // CWE-1236: a value someone else could have written (a shared category's
+  // entry) must not open as a live formula in the spreadsheet.
+  it('writes a formula-like value as text', async () => {
+    const csv = await exportCustomCsv('Notes', '=HYPERLINK("http://x","y")');
+
+    const parsed = Papa.parse<string[]>(csv, { skipEmptyLines: true });
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.data[1]).toEqual([
+      'May 15, 2026',
+      '',
+      `'=HYPERLINK("http://x","y")`,
+    ]);
+  });
+});
+
+describe('formatCustomChartData', () => {
+  const reading = (
+    entry_date: string,
+    entry_timestamp: string,
+    value: number,
+    source: string,
+    entry_hour: number | null = null
+  ) =>
+    ({
+      category_id: 'cat-1',
+      entry_date,
+      entry_hour,
+      entry_timestamp,
+      value,
+      notes: null,
+      source,
+    }) as unknown as CustomMeasurementsResponse;
+
+  const format = (frequency: string, rows: CustomMeasurementsResponse[]) =>
+    formatCustomChartData(
+      {
+        id: 'cat-1',
+        name: 'Sample Metric',
+        measurement_type: 'units',
+        frequency,
+      } as unknown as CustomCategoriesResponse,
+      rows,
+      'ERROR',
+      (value) => value,
+      'cm'
+    );
+
+  it('keeps each reading source for hourly and all-readings categories', () => {
+    const points = format('All', [
+      reading('2026-03-01', '2026-03-01T08:00:00Z', 10, 'manual', 8),
+      reading('2026-03-01', '2026-03-01T09:00:00Z', 11, 'withings', 9),
+    ]);
+    expect(points.map((p) => p.source)).toEqual(['manual', 'withings']);
+  });
+
+  it('keeps the source of the latest reading kept for a daily category', () => {
+    const points = format('Daily', [
+      reading('2026-03-01', '2026-03-01T08:00:00Z', 10, 'manual'),
+      reading('2026-03-01', '2026-03-01T20:00:00Z', 12, 'withings'),
+      reading('2026-03-02', '2026-03-02T08:00:00Z', 13, 'manual'),
+    ]);
+    expect(points).toEqual([
+      { date: '2026-03-01', value: 12, notes: null, source: 'withings' },
+      { date: '2026-03-02', value: 13, notes: null, source: 'manual' },
+    ]);
   });
 });

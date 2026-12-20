@@ -12,7 +12,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -36,8 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
@@ -53,19 +49,13 @@ import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.MonitorWeight
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Percent
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -73,12 +63,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +82,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalScrollCaptureInProgress
@@ -118,6 +108,8 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
@@ -138,6 +130,8 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.ListSubHeader
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.Picker
+import androidx.wear.compose.material3.PickerDefaults
 import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.ScrollIndicator
@@ -145,11 +139,11 @@ import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.wear.compose.material3.rememberPickerState
 import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import androidx.wear.compose.ui.tooling.preview.WearPreviewFontScales
 import com.SparkyApps.SparkyFitnessMobile.R
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -253,16 +247,64 @@ fun SparkyListScaffold(
   }
 }
 
+/** Crown pixels per page turn. A bezel click is always one page. */
+internal const val ROTARY_PAGE_PIXELS = 96f
+
 /**
- * Retains rotary scroll binding for legacy [ScalingLazyListState] callers in [NewWorkoutScreens.kt].
+ * Turns rotary pixels into steps: one per bezel click (low-res rotary input, whatever its size),
+ * or one per `pixelsPerStep` of crown turn. Turning back starts a fresh step.
+ */
+internal class RotaryStepAccumulator(private val lowRes: Boolean) {
+  private var accumulated = 0f
+
+  fun steps(deltaPx: Float, pixelsPerStep: Float): Int {
+    if (deltaPx == 0f) return 0
+    if (lowRes) return if (deltaPx > 0f) 1 else -1
+    if (accumulated != 0f && (accumulated > 0f) != (deltaPx > 0f)) accumulated = 0f
+    accumulated += deltaPx
+    val steps = (accumulated / pixelsPerStep).toInt()
+    accumulated -= steps * pixelsPerStep
+    return steps
+  }
+
+  fun reset() {
+    accumulated = 0f
+  }
+}
+
+/** A turn up at the top of a list leaves it only after a pause, so a spin stops at the top. */
+internal class RotaryTopEdge(private val pauseMs: Long = 300L) {
+  private var lastEventMs: Long? = null
+
+  fun leavesTop(eventMs: Long, deltaPx: Float, atTop: Boolean): Boolean {
+    val paused = lastEventMs?.let { eventMs - it >= pauseMs } ?: true
+    lastEventMs = eventMs
+    return paused && atTop && deltaPx < 0f
+  }
+}
+
+/** Galaxy Watch bezels declare this feature; crowns do not. Same check as Wear Compose's own. */
+@Composable
+private fun rememberLowResRotary(): Boolean {
+  val context = LocalContext.current
+  return remember(context) {
+    context.packageManager.hasSystemFeature("android.hardware.rotaryencoder.lowres")
+  }
+}
+
+/**
+ * Wear Compose rotary scrolling for a `ScalingLazyColumn` with `rotaryScrollableBehavior = null`.
+ * Takes focus whenever [isCurrentPage] turns true, since lists under overlays or in a pager don't.
  */
 @Composable
 fun Modifier.wearRotaryScroll(
   listState: ScalingLazyListState,
-  isCurrentPage: Boolean = true
+  isCurrentPage: Boolean = true,
+  onTurnPastTop: (() -> Unit)? = null
 ): Modifier {
   val focusRequester = remember { FocusRequester() }
-  val scope = rememberCoroutineScope()
+  val topEdge = remember { RotaryTopEdge() }
+  val behavior = RotaryScrollableDefaults.behavior(listState)
 
   LaunchedEffect(isCurrentPage) {
     if (isCurrentPage) {
@@ -273,16 +315,27 @@ fun Modifier.wearRotaryScroll(
   }
 
   return this
-    .onRotaryScrollEvent { event ->
-      scope.launch {
-        listState.scrollBy(event.verticalScrollPixels)
+    .then(
+      if (onTurnPastTop != null) {
+        Modifier.onPreRotaryScrollEvent { event ->
+          val leaves = isCurrentPage &&
+            topEdge.leavesTop(event.uptimeMillis, event.verticalScrollPixels, !listState.canScrollBackward)
+          if (leaves) onTurnPastTop()
+          leaves
+        }
+      } else {
+        Modifier
       }
-      true
-    }
-    .focusRequester(focusRequester)
-    .focusable()
+    )
+    // rotaryScrollable takes every turn before the list's children see it, so an inactive list
+    // must let go (the summary's effort rating is a child of its list).
+    .then(if (isCurrentPage) Modifier.rotaryScrollable(behavior, focusRequester) else Modifier)
 }
 
+/**
+ * Calls [onStep] with the steps turned, positive clockwise: one per bezel click, or one per
+ * [pixelsPerStep] of crown turn. Only while [isCurrentPage], which also takes focus.
+ */
 @Composable
 fun Modifier.wearRotaryStepper(
   isCurrentPage: Boolean = true,
@@ -290,11 +343,12 @@ fun Modifier.wearRotaryStepper(
   onStep: (Int) -> Unit
 ): Modifier {
   val focusRequester = remember { FocusRequester() }
-  var accumulator by remember { mutableFloatStateOf(0f) }
+  val lowRes = rememberLowResRotary()
+  val accumulator = remember(lowRes) { RotaryStepAccumulator(lowRes) }
 
   LaunchedEffect(isCurrentPage) {
     if (isCurrentPage) {
-      accumulator = 0f
+      accumulator.reset()
       try {
         focusRequester.requestFocus()
       } catch (_: Throwable) {}
@@ -303,12 +357,9 @@ fun Modifier.wearRotaryStepper(
 
   return this
     .onRotaryScrollEvent { event ->
-      accumulator += event.verticalScrollPixels
-      val steps = (accumulator / pixelsPerStep).toInt()
-      if (steps != 0) {
-        accumulator -= steps * pixelsPerStep
-        onStep(steps)
-      }
+      if (!isCurrentPage) return@onRotaryScrollEvent false
+      val steps = accumulator.steps(event.verticalScrollPixels, pixelsPerStep)
+      if (steps != 0) onStep(steps)
       true
     }
     .focusRequester(focusRequester)
@@ -1325,14 +1376,22 @@ fun WeightEntryPage(store: CheckInStore, isCurrentPage: Boolean = true) {
 
   if (showKeypadFor != null) {
     val mode = showKeypadFor!!
-    WatchKeypadSheet(
+    WatchNumberSheet(
       title = if (mode == "weight") {
         stringResource(R.string.weight_keypad_title, unit.suffix)
       } else {
         stringResource(R.string.weight_body_fat_title)
       },
       initialValue = if (mode == "weight") draftWeight else draftBodyFat,
+      // The same limits CheckInStore clamps to, a tenth at a time.
+      range = when {
+        mode != "weight" -> WheelRange(2.0, 65.0, 0.1)
+        unit == WeightUnit.KG -> WheelRange(20.0, 300.0, 0.1)
+        else -> WheelRange(44.0, 660.0, 0.1)
+      },
+      format = { String.format(Locale.getDefault(), "%.1f", it) },
       allowDecimal = true,
+      startWithKeypad = store.watchContext.value.effectiveSetInputIsKeypad,
       onConfirm = { v ->
         if (mode == "weight") store.setDraftWeight(v) else store.setDraftBodyFat(v)
         showKeypadFor = null
@@ -1733,6 +1792,154 @@ fun WatchKeypadSheet(
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.clickable { onCancel() }
     )
+  }
+}
+
+/**
+ * Picks a number on a wheel turned by the bezel, the crown or a swipe, with a keypad button for
+ * an exact value. [startWithKeypad] opens on the keypad instead.
+ */
+@Composable
+fun WatchNumberSheet(
+  title: String,
+  initialValue: Double,
+  range: WheelRange,
+  format: (Double) -> String,
+  allowDecimal: Boolean,
+  allowNegative: Boolean = false,
+  allowZero: Boolean = false,
+  startWithKeypad: Boolean = false,
+  onConfirm: (Double) -> Unit,
+  onCancel: () -> Unit
+) {
+  var typing by remember { mutableStateOf(startWithKeypad) }
+  var typedStart by remember { mutableDoubleStateOf(initialValue) }
+  if (typing) {
+    WatchKeypadSheet(
+      title = title,
+      initialValue = typedStart,
+      allowDecimal = allowDecimal,
+      allowNegative = allowNegative,
+      allowZero = allowZero,
+      onConfirm = onConfirm,
+      // Cancel goes back to the wheel the keypad was opened from.
+      onCancel = if (startWithKeypad) onCancel else ({ typing = false })
+    )
+  } else {
+    NumberWheel(
+      title = title,
+      // Back from the keypad, the wheel reopens where it was turned (an untouched wheel's exact value).
+      initialValue = typedStart,
+      range = range,
+      format = format,
+      onType = { shown ->
+        typedStart = shown
+        typing = true
+      },
+      onConfirm = onConfirm,
+      onCancel = onCancel
+    )
+  }
+}
+
+/** The wheel half of [WatchNumberSheet]. */
+@Composable
+private fun NumberWheel(
+  title: String,
+  initialValue: Double,
+  range: WheelRange,
+  format: (Double) -> String,
+  onType: (Double) -> Unit,
+  onConfirm: (Double) -> Unit,
+  onCancel: () -> Unit
+) {
+  val pick = remember(range, initialValue) { WheelPick(range, initialValue) }
+  val state = rememberPickerState(range.count, pick.initialIndex, shouldRepeatOptions = false)
+  val focusRequester = remember { FocusRequester() }
+  // Runs every time the wheel is shown, coming back from the keypad included.
+  LaunchedEffect(Unit) {
+    try {
+      focusRequester.requestFocus()
+    } catch (_: Throwable) {}
+  }
+  LaunchedEffect(state, pick) {
+    snapshotFlow { state.selectedOptionIndex }.collect { pick.onSelected(it) }
+  }
+
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(Color.Black)
+      .padding(horizontal = 10.dp, vertical = 16.dp),
+    horizontalAlignment = Alignment.CenterHorizontally
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1
+    )
+    Picker(
+      state = state,
+      contentDescription = { format(range.valueAt(state.selectedOptionIndex)) },
+      modifier = Modifier
+        .weight(1f)
+        .fillMaxWidth()
+        .rotaryScrollable(PickerDefaults.rotarySnapBehavior(state), focusRequester),
+      gradientColor = Color.Black,
+      rotaryScrollableBehavior = null
+    ) { index ->
+      Text(
+        text = format(range.valueAt(index)),
+        style = MaterialTheme.typography.displayMedium,
+        fontWeight = FontWeight.Bold,
+        color = if (index == selectedOptionIndex) {
+          MaterialTheme.colorScheme.onSurface
+        } else {
+          MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        maxLines = 1
+      )
+    }
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      val surface = MaterialTheme.colorScheme.surfaceContainer
+      val onSurface = MaterialTheme.colorScheme.onSurface
+      WheelSheetButton(Icons.Rounded.Close, stringResource(R.string.common_cancel), surface, onSurface) {
+        onCancel()
+      }
+      WheelSheetButton(Icons.Rounded.Dialpad, stringResource(R.string.number_wheel_type_value), surface, onSurface) {
+        onType(pick.value(state.selectedOptionIndex))
+      }
+      WheelSheetButton(Icons.Rounded.Check, stringResource(R.string.common_done), SparkyColors.Green, Color.Black) {
+        onConfirm(pick.value(state.selectedOptionIndex))
+      }
+    }
+  }
+}
+
+@Composable
+private fun WheelSheetButton(
+  icon: ImageVector,
+  description: String,
+  background: Color,
+  tint: Color,
+  onClick: () -> Unit
+) {
+  Box(
+    modifier = Modifier
+      .size(36.dp)
+      .clip(CircleShape)
+      .background(background)
+      .clickable {
+        Haptics.click()
+        onClick()
+      },
+    contentAlignment = Alignment.Center
+  ) {
+    Icon(imageVector = icon, contentDescription = description, tint = tint, modifier = Modifier.size(18.dp))
   }
 }
 
@@ -2553,232 +2760,6 @@ private fun SparkyTrendLineCanvas(
 // ============================================================================
 // 6. NOW PLAYING PAGE
 // ============================================================================
-
-@Composable
-fun NowPlayingPage(store: MediaControlStore, isCurrentPage: Boolean = true) {
-  val phoneMedia by store.phoneMedia.collectAsState()
-  val phoneReachable by store.phoneReachable.collectAsState()
-  val manualTarget by store.manualTarget.collectAsState()
-  val watchPlaying by store.watchPlaying.collectAsState()
-  val watchVolume by store.watchVolume.collectAsState()
-  val watchMaxVolume by store.watchMaxVolume.collectAsState()
-
-  DisposableEffect(isCurrentPage) {
-    store.setPageVisible(isCurrentPage)
-    onDispose {
-      if (isCurrentPage) {
-        store.setPageVisible(false)
-      }
-    }
-  }
-
-  val target = MediaControlLogic.resolveEffectiveTarget(
-    manualTarget = manualTarget,
-    phoneReachable = phoneReachable,
-    watchMusicActive = watchPlaying,
-    phoneMedia = phoneMedia
-  )
-  val isPhoneTarget = target == MediaTarget.PHONE
-  val isPlaying = if (isPhoneTarget) phoneMedia?.isPlaying == true else watchPlaying
-  val volumePercent = if (isPhoneTarget) {
-    phoneMedia?.volumePercent
-  } else if (watchMaxVolume > 0) {
-    ((watchVolume.coerceIn(0, watchMaxVolume) * 100f) / watchMaxVolume).roundToInt()
-  } else {
-    null
-  }
-
-  val primaryText: String
-  val secondaryText: String?
-  val primaryColor: Color
-  if (isPhoneTarget) {
-    val remote = phoneMedia
-    when {
-      remote?.title != null -> {
-        primaryText = remote.title
-        secondaryText = remote.secondaryLabel
-        primaryColor = MaterialTheme.colorScheme.onSurface
-      }
-      remote != null && !remote.hasMetadataAccess -> {
-        primaryText = stringResource(
-          if (remote.isPlaying) R.string.now_playing_playing_on_phone else R.string.now_playing_phone_media
-        )
-        secondaryText = stringResource(R.string.now_playing_enable_track_info)
-        primaryColor = SparkyColors.Cyan
-      }
-      remote != null && remote.hasMetadataAccess -> {
-        if (remote.isPlaying) {
-          primaryText = stringResource(R.string.now_playing_playing_on_phone)
-          secondaryText = remote.secondaryLabel
-          primaryColor = SparkyColors.Cyan
-        } else if (remote.hasSession) {
-          primaryText = remote.appName ?: stringResource(R.string.now_playing_phone_media)
-          secondaryText = remote.artist
-          primaryColor = SparkyColors.Cyan
-        } else {
-          primaryText = stringResource(R.string.now_playing_nothing_playing)
-          secondaryText = null
-          primaryColor = MaterialTheme.colorScheme.onSurfaceVariant
-        }
-      }
-      else -> {
-        primaryText = stringResource(R.string.now_playing_title)
-        secondaryText = null
-        primaryColor = SparkyColors.Cyan
-      }
-    }
-  } else {
-    primaryText = stringResource(
-      if (watchPlaying) R.string.now_playing_playing_on_watch else R.string.now_playing_watch_media
-    )
-    secondaryText = null
-    primaryColor = SparkyColors.Cyan
-  }
-
-  ScreenScaffold { contentPadding ->
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .wearRotaryStepper(isCurrentPage = isCurrentPage, pixelsPerStep = 28f) { steps ->
-          if (steps != 0) store.adjustVolume(steps, target)
-        }
-        .padding(contentPadding)
-        .padding(horizontal = 12.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center
-    ) {
-      CompactButton(
-        onClick = { if (phoneReachable) store.toggleTarget() },
-        enabled = phoneReachable,
-        colors = ButtonDefaults.filledTonalButtonColors(),
-        icon = {
-          Icon(
-            imageVector = if (isPhoneTarget) Icons.Rounded.PhoneAndroid else Icons.Rounded.Watch,
-            contentDescription = null,
-            tint = if (isPhoneTarget) SparkyColors.Cyan else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(CompactButtonDefaults.ExtraSmallIconSize)
-          )
-        },
-        label = {
-          Text(
-            text = stringResource(
-              if (isPhoneTarget) R.string.now_playing_source_phone else R.string.now_playing_source_watch
-            ),
-            maxLines = 1
-          )
-        }
-      )
-
-      Spacer(Modifier.height(5.dp))
-
-      Text(
-        text = primaryText,
-        style = MaterialTheme.typography.titleSmall,
-        color = primaryColor,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
-      )
-      if (secondaryText != null) {
-        Text(
-          text = secondaryText,
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          textAlign = TextAlign.Center,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 1.dp)
-        )
-      }
-
-      Spacer(Modifier.height(7.dp))
-
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        FilledTonalIconButton(
-          onClick = { store.sendTransport(MediaTransportAction.PREVIOUS, target) },
-          shapes = IconButtonDefaults.animatedShapes(),
-          modifier = Modifier.size(38.dp)
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.SkipPrevious,
-            contentDescription = stringResource(R.string.now_playing_previous)
-          )
-        }
-        FilledIconButton(
-          onClick = { store.sendTransport(MediaTransportAction.PLAY_PAUSE, target) },
-          shapes = IconButtonDefaults.animatedShapes(),
-          colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = SparkyColors.Cyan,
-            contentColor = Color.Black
-          ),
-          modifier = Modifier.size(48.dp)
-        ) {
-          Icon(
-            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = stringResource(
-              if (isPlaying) R.string.now_playing_pause else R.string.now_playing_play
-            )
-          )
-        }
-        FilledTonalIconButton(
-          onClick = { store.sendTransport(MediaTransportAction.NEXT, target) },
-          shapes = IconButtonDefaults.animatedShapes(),
-          modifier = Modifier.size(38.dp)
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.SkipNext,
-            contentDescription = stringResource(R.string.now_playing_next)
-          )
-        }
-      }
-
-      Spacer(Modifier.height(6.dp))
-
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        FilledTonalIconButton(
-          onClick = { store.adjustVolume(-1, target) },
-          modifier = Modifier.size(28.dp)
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
-            contentDescription = stringResource(R.string.now_playing_vol_down),
-            modifier = Modifier.size(16.dp)
-          )
-        }
-        if (volumePercent != null) {
-          val formattedVolume = NumberFormat.getPercentInstance(Locale.getDefault())
-            .format(volumePercent / 100.0)
-          Text(
-            text = formattedVolume,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(min = 32.dp)
-          )
-        }
-        FilledTonalIconButton(
-          onClick = { store.adjustVolume(1, target) },
-          modifier = Modifier.size(28.dp)
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-            contentDescription = stringResource(R.string.now_playing_vol_up),
-            modifier = Modifier.size(16.dp)
-          )
-        }
-      }
-    }
-  }
-}
 
 // ============================================================================
 // 7. FASTING PAGE

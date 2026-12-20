@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { coachTemplateKey } from '@workspace/shared';
+
+const WEEKLY = 'coaches.templates.weekly_review.weekly';
 
 const mocks = vi.hoisted(() => ({
   repo: {
@@ -130,6 +133,62 @@ describe('buildSuggestion', () => {
       weekly_rate_kg: -0.5,
     });
     expect(built.facts.days_logged).toBe(12);
+    expect(built.facts.average_intake_percent_of_target).toBe(98);
+    expect(built.facts).not.toHaveProperty('followed_target_percent');
+    // With a target, the weekly review keeps its usual text.
+    expect(coachTemplateKey(WEEKLY, built.facts)).toBe(WEEKLY);
+  });
+
+  it('reports the logged days but no share of a target when there is none', async () => {
+    mocks.getCalorieTargetReview.mockResolvedValue({
+      status: 'no_target',
+      daysLogged: 12,
+      observedKgPerWeek: -0.2,
+      impliedKgPerWeek: null,
+      adherencePercent: null,
+      currentTargetKcal: null,
+      suggestion: null,
+    });
+    const built = await buildSuggestion('u1', 'UTC', 'calorie_target');
+    expect(built).toEqual({
+      suggestion: null,
+      facts: { days_logged: 12, observed_kg_per_week: -0.2 },
+    });
+    // So the weekly review is saved under the text that needs no share.
+    expect(coachTemplateKey(WEEKLY, built.facts)).toBe(`${WEEKLY}_no_target`);
+  });
+
+  it("quotes the weekly weight change in the person's weight unit", async () => {
+    const review = {
+      status: 'on_track',
+      daysLogged: 25,
+      observedKgPerWeek: -0.52,
+      impliedKgPerWeek: -0.75,
+      adherencePercent: 111,
+      currentTargetKcal: 2001,
+      suggestion: null,
+    };
+    mocks.getCalorieTargetReview.mockResolvedValue(review);
+    mocks.getUserPreferences.mockResolvedValue({
+      goal_mode: 'cut',
+      default_weight_unit: 'lbs',
+    });
+    const lbs = await buildSuggestion('u1', 'UTC', 'calorie_target');
+    expect(lbs.facts).toEqual({
+      days_logged: 25,
+      observed_lbs_per_week: -1.15,
+      expected_lbs_per_week: -1.65,
+      average_intake_percent_of_target: 111,
+    });
+
+    mocks.getUserPreferences.mockResolvedValue({
+      goal_mode: 'cut',
+      default_weight_unit: 'kg',
+    });
+    const kg = await buildSuggestion('u1', 'UTC', 'calorie_target');
+    expect(kg.facts.observed_kg_per_week).toBe(-0.52);
+    expect(kg.facts.expected_kg_per_week).toBe(-0.75);
+    expect(kg.facts).not.toHaveProperty('observed_lbs_per_week');
   });
 
   it('never offers a target below the floor, or a trivial change', async () => {

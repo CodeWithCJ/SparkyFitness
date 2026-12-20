@@ -260,9 +260,37 @@ describe('logging', () => {
       { entry_date: day(-3) },
     ]);
     const signals = await getCoachSignals('u1', 'UTC', NOW);
+    expect(mocks.getLoggedDates).toHaveBeenCalledWith('u1');
     expect(signals.days_since_last_log).toBe(1);
     expect(signals.logging_streak_days).toBe(3);
   });
+
+  it('does not cap logging streaks at 61 days and reports gaps beyond 60 days', async () => {
+    mocks.getLoggedDates.mockResolvedValue(
+      Array.from({ length: 90 }, (_, i) => ({ entry_date: day(-i) }))
+    );
+    const streakSignals = await getCoachSignals('u1', 'UTC', NOW);
+    expect(streakSignals.logging_streak_days).toBe(90);
+    expect(streakSignals.days_since_last_log).toBe(0);
+
+    mocks.getLoggedDates.mockResolvedValue([{ entry_date: day(-90) }]);
+    const gapSignals = await getCoachSignals('u1', 'UTC', NOW);
+    expect(gapSignals.logging_streak_days).toBe(0);
+    expect(gapSignals.days_since_last_log).toBe(90);
+  });
+
+  it('ignores future-dated entries when computing streak and gap', async () => {
+    mocks.getLoggedDates.mockResolvedValue([
+      { entry_date: day(2) },
+      { entry_date: day(1) },
+      { entry_date: day(-1) },
+      { entry_date: day(-2) },
+    ]);
+    const signals = await getCoachSignals('u1', 'UTC', NOW);
+    expect(signals.days_since_last_log).toBe(1);
+    expect(signals.logging_streak_days).toBe(2);
+  });
+
   it('is null days with nothing logged', async () => {
     expect(
       (await getCoachSignals('u1', 'UTC', NOW)).days_since_last_log
@@ -303,6 +331,126 @@ describe('optional signals', () => {
     expect(signals.protein_goal_hit_streak_days).toBe(2);
     // 2400 of 2300 is within 10%.
     expect(signals.calorie_goal_hit_streak_days).toBe(4);
+    // One call for today's nutrition and one 14-day chunk for goal streaks.
+    expect(mocks.getNutritionData).toHaveBeenCalledTimes(2);
+  });
+
+  it('walks back past 14 days when a goal streak is still open', async () => {
+    const nutritionDays = new Map(
+      Array.from({ length: 20 }, (_, i) => {
+        const offset = -(i + 1);
+        return [
+          day(offset),
+          {
+            date: day(offset),
+            protein: 150,
+            calories: i < 16 ? 2300 : 1800,
+          },
+        ];
+      })
+    );
+    mocks.getNutritionData.mockImplementation(
+      async (_userId: string, from: string, to: string) =>
+        [...nutritionDays.values()].filter(
+          (row) => row.date >= from && row.date <= to
+        )
+    );
+    mocks.getUserGoalsForRange.mockImplementation(
+      async (_userId: string, from: string, to: string) => {
+        const out: Record<string, { protein: number; calories: number }> = {};
+        for (const [date] of nutritionDays) {
+          if (date >= from && date <= to) {
+            out[date] = { protein: 150, calories: 2300 };
+          }
+        }
+        return out;
+      }
+    );
+
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeGoalStreaks: true,
+    });
+    expect(signals.protein_goal_hit_streak_days).toBe(20);
+    expect(signals.calorie_goal_hit_streak_days).toBe(16);
+    expect(mocks.getNutritionData).toHaveBeenCalledWith(
+      'u1',
+      day(-14),
+      day(-1),
+      []
+    );
+    expect(mocks.getNutritionData).toHaveBeenCalledWith(
+      'u1',
+      day(-42),
+      day(-15),
+      []
+    );
+    // Goal lookup on chunk 2 is narrowed to the contiguous logged tail (-20..-15).
+    expect(mocks.getUserGoalsForRange).toHaveBeenCalledWith(
+      'u1',
+      day(-20),
+      day(-15),
+      true
+    );
+  });
+
+  it('caps goal streaks at 366 days and skips goal lookups when no nutrition is logged', async () => {
+    // Empty chunk: goal lookup for streak range is skipped (only today's goal is fetched).
+    const emptySignals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeGoalStreaks: true,
+    });
+    expect(emptySignals.protein_goal_hit_streak_days).toBe(0);
+    expect(emptySignals.calorie_goal_hit_streak_days).toBe(0);
+    expect(mocks.getUserGoalsForRange).toHaveBeenCalledTimes(1);
+    expect(mocks.getUserGoalsForRange).toHaveBeenCalledWith(
+      'u1',
+      day(0),
+      day(0),
+      true
+    );
+
+    vi.clearAllMocks();
+    mocks.resolveWaterTotalsForDate.mockResolvedValue({ water_ml: 0 });
+    mocks.getRecentExerciseSessions.mockResolvedValue([]);
+    mocks.resolveZonesForUser.mockResolvedValue({
+      floors: [100, 120, 140, 160, 180],
+    });
+    mocks.getSleepHistory.mockResolvedValue([]);
+    mocks.getTrainingLoad.mockResolvedValue({ ratio: null });
+    mocks.getRecentWeights.mockResolvedValue([]);
+    mocks.getLoggedDates.mockResolvedValue([]);
+    mocks.getUserPreferences.mockResolvedValue({ goal_mode: 'maintain' });
+    mocks.getCheckinsForDate.mockResolvedValue([]);
+
+    mocks.getNutritionData.mockImplementation(
+      async (_userId: string, from: string, to: string) => {
+        const rows: { date: string; protein: number; calories: number }[] = [];
+        for (let offset = 1; offset <= 400; offset++) {
+          const d = day(-offset);
+          if (d >= from && d <= to) {
+            rows.push({ date: d, protein: 150, calories: 2300 });
+          }
+        }
+        return rows;
+      }
+    );
+    mocks.getUserGoalsForRange.mockImplementation(
+      async (_userId: string, from: string, to: string) => {
+        const out: Record<string, { protein: number; calories: number }> = {};
+        for (let offset = 0; offset <= 400; offset++) {
+          const d = day(-offset);
+          if (d >= from && d <= to) {
+            out[d] = { protein: 150, calories: 2300 };
+          }
+        }
+        return out;
+      }
+    );
+
+    const capped = await getCoachSignals('u1', 'UTC', NOW, {
+      includeGoalStreaks: true,
+    });
+    expect(capped.protein_goal_hit_streak_days).toBe(366);
+    expect(capped.calorie_goal_hit_streak_days).toBe(366);
   });
 
   it('counts stalled lifts only once there is enough training to judge', async () => {
@@ -334,17 +482,25 @@ describe('optional signals', () => {
     );
   });
 
-  it('reads the focus habit: done today, and its streak', async () => {
+  it('reads the focus habit: done today, and its full streak beyond 61 days', async () => {
     mocks.getHabitHistory.mockResolvedValue([
-      { value: 'true', entry_date: day(0) },
-      { value: 'true', entry_date: day(-1) },
-      { value: 'false', entry_date: day(-2) },
+      ...Array.from({ length: 80 }, (_, i) => ({
+        value: 'true',
+        entry_date: day(-i),
+      })),
+      { value: 'false', entry_date: day(-80) },
     ]);
     const signals = await getCoachSignals('u1', 'UTC', NOW, {
       focusHabitId: 'h1',
     });
+    expect(mocks.getHabitHistory).toHaveBeenCalledWith(
+      'u1',
+      'h1',
+      undefined,
+      day(0)
+    );
     expect(signals.focus_habit_done_today).toBe(1);
-    expect(signals.focus_habit_streak_days).toBe(2);
+    expect(signals.focus_habit_streak_days).toBe(80);
   });
 
   it('gives the cycle phase only when the hub knows it', async () => {

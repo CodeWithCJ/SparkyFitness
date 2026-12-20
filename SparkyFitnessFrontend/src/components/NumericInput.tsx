@@ -61,6 +61,9 @@ export const NumericInput = ({
   );
   const [prevValue, setPrevValue] = useState(value);
   const [prevDecimals, setPrevDecimals] = useState(decimals);
+  // Leaving the field without typing must not round a stored value that has
+  // more decimals than the field shows.
+  const editedRef = useRef(false);
 
   const expressionValue = allowExpressions
     ? evaluateArithmetic(localValue)
@@ -125,8 +128,10 @@ export const NumericInput = ({
       value={localValue}
       onFocus={() => {
         setIsFocused(true);
+        editedRef.current = false;
       }}
       onChange={(e) => {
+        editedRef.current = true;
         setLocalValue(
           allowExpressions && !e.target.value.trim() ? '' : e.target.value
         );
@@ -162,6 +167,10 @@ export const NumericInput = ({
       }}
       onBlur={(e) => {
         setIsFocused(false);
+        if (!editedRef.current) {
+          setLocalValue(formatValue(value, decimals));
+          return;
+        }
         if (allowExpressions) {
           commitExpression();
           return;

@@ -2,19 +2,29 @@ import type { PoolClient } from 'pg';
 import { log } from '../../config/logging.js';
 import { getClient } from '../../db/poolManager.js';
 import { describeError } from '../../utils/errors.js';
-import exerciseEntryRepository from '../../models/exerciseEntry.js';
+import exerciseEntryRepository, {
+  acquireExerciseEntrySyncLockWithClient,
+} from '../../models/exerciseEntry.js';
 import exercisePresetEntryRepository from '../../models/exercisePresetEntryRepository.js';
 import workoutPresetRepository from '../../models/workoutPresetRepository.js';
 import activityDetailsRepository from '../../models/activityDetailsRepository.js';
 import * as workoutTelemetryRepo from '../../models/workoutTelemetryRepository.js';
-import { todayInZone } from '@workspace/shared';
+import {
+  moveEntryToSessionWithClient,
+  upsertSyncedSessionWithClient,
+} from '../../models/syncedWorkoutSessionRepository.js';
+import { instantToDay, todayInZone } from '@workspace/shared';
+import { upsertSamplesByDay } from '../healthMetricSampleWriter.js';
+import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { getOrCreateGarminExercise } from './garminExerciseMapper.js';
 import {
   extractGarminLaps,
   extractGarminGpsPoints,
+  calibrateIndoorTelemetry,
   extractGarminHrZones,
   extractGarminTelemetryFields,
   findGroupForTimestamp,
+  isValidCoordinate,
   ExtractedLap,
   ExtractedGpsPoint,
   UnknownRecord,
@@ -111,6 +121,59 @@ interface SessionExerciseGroup {
 }
 
 /**
+ * The rows a Garmin sync wrote or updated. The cleanup after the writes keeps
+ * exactly these and deletes the other Garmin rows of the range (activities
+ * removed in Garmin Connect). Re-sent activities are updated in place, so
+ * what the person edited on them, such as their own note, survives (#3467).
+ */
+export interface GarminSyncWrites {
+  entryIds: string[];
+  sessionIds: string[];
+  /**
+   * Per-second heart rate of activities with no GPS (indoor runs). Their
+   * points have no coordinates, so the track store drops them; the series is
+   * kept as heart rate samples tagged with the entry once the sync commits.
+   */
+  heartRateSeries?: Array<{
+    entryId: string;
+    readings: Array<{ t: string; bpm: number }>;
+  }>;
+}
+
+const GARMIN_SOURCE = 'garmin';
+
+/**
+ * Writes a sync's `full_activity_data` detail for an entry or a session,
+ * replacing the one written last time: the row is kept across syncs now, and
+ * a plain insert would add another copy on every sync.
+ */
+async function replaceGarminActivityDetail(
+  client: PoolClient,
+  userId: string,
+  target: { exercise_entry_id: string } | { exercise_preset_entry_id: string },
+  detailData: unknown
+) {
+  const targetId =
+    'exercise_entry_id' in target
+      ? target.exercise_entry_id
+      : target.exercise_preset_entry_id;
+  await activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient(
+    client,
+    userId,
+    targetId,
+    GARMIN_SOURCE,
+    'full_activity_data'
+  );
+  await activityDetailsRepository._createActivityDetailWithClient(client, {
+    ...target,
+    provider_name: GARMIN_SOURCE,
+    detail_type: 'full_activity_data',
+    detail_data: detailData,
+    created_by_user_id: userId,
+  });
+}
+
+/**
  * Distributes extracted laps/GPS points across the exercise entries created for a
  * strength session, by matching each item's timestamp to the entry whose active-set
  * time window contains it (falling back to the first entry). Then bulk-inserts each
@@ -127,6 +190,13 @@ async function attachSessionTelemetry(
   if (groups.length === 0) return;
 
   if (laps.length > 0) {
+    // A lap can land on another exercise than last sync, so every entry of
+    // the session starts clean.
+    await workoutTelemetryRepo._deleteExerciseEntryLapsWithClient(
+      client,
+      userId,
+      groups.map((group) => group.id)
+    );
     const lapRows = laps.map((lap) => {
       const group = findGroupForTimestamp(groups, lap.startMs);
       const { startMs: _startMs, endMs: _endMs, ...lapFields } = lap;
@@ -145,6 +215,13 @@ async function attachSessionTelemetry(
   }
 
   if (gpsPoints.length > 0) {
+    // A re-sync can drop or move points between session entries, so clear
+    // existing GPS tracks for every entry of the session first.
+    await workoutTelemetryRepo._deleteExerciseEntryGpsPointsWithClient(
+      client,
+      userId,
+      groups.map((group) => group.id)
+    );
     const gpsRows = gpsPoints.map((pt) => {
       const group = findGroupForTimestamp(groups, pt.timestampMs);
       const { timestampMs: _timestampMs, ...ptFields } = pt;
@@ -176,10 +253,12 @@ async function attachHrZones(
   payload: UnknownRecord
 ) {
   const zones = extractGarminHrZones(payload);
+  // No zones in this payload: keep what is stored rather than blank it.
   if (zones.length === 0) return;
-  await workoutTelemetryRepo._bulkInsertExerciseEntryHrZonesWithClient(
+  await workoutTelemetryRepo._replaceExerciseEntryHrZonesWithClient(
     client,
     userId,
+    exerciseEntryId,
     zones.map((zone) => ({
       user_id: userId,
       exercise_entry_id: exerciseEntryId,
@@ -187,6 +266,103 @@ async function attachHrZones(
       ...zone,
       zone_method: 'device',
     }))
+  );
+}
+
+/**
+ * Stores the per-second heart rate of GPS-less activities as `heart_rate`
+ * samples linked to the entry (the chart of an entry with no track reads
+ * those), replacing only this entry's readings. Runs after the commit and
+ * never throws: the activity itself is already saved.
+ */
+async function storeIndoorHeartRateSeries(
+  userId: string,
+  series: NonNullable<GarminSyncWrites['heartRateSeries']>
+) {
+  if (series.length === 0) return;
+  let tz: string;
+  try {
+    tz = await loadUserTimezone(userId);
+  } catch (error) {
+    log(
+      'warn',
+      `[garminActivityProcessor] Could not load the timezone to store indoor heart rate for user ${userId}: ${describeError(error)}`
+    );
+    return;
+  }
+  for (const { entryId, readings } of series) {
+    try {
+      const times = readings.map((reading) => Date.parse(reading.t));
+      await upsertSamplesByDay(
+        userId,
+        userId,
+        'heart_rate',
+        GARMIN_SOURCE,
+        readings.map((reading) => ({
+          entry_date: instantToDay(reading.t, tz),
+          timestamp: new Date(reading.t),
+          ex: entryId,
+          device_name: 'Garmin Device',
+          bpm: reading.bpm,
+        })),
+        {
+          mode: 'merge',
+          window: {
+            startMs: Math.min(...times),
+            endMs: Math.max(...times),
+          },
+          ex: entryId,
+        }
+      );
+    } catch (error) {
+      log(
+        'warn',
+        `[garminActivityProcessor] Could not store indoor heart rate for entry ${entryId}: ${describeError(error)}`
+      );
+    }
+  }
+}
+
+/**
+ * Writes the session-wide summary Garmin reports for a whole strength
+ * workout (max heart rate, training effect and load, elapsed and moving time,
+ * weather) on the session's first exercise entry, like its zones and laps:
+ * putting it on every entry would repeat one figure per exercise and inflate
+ * anything that sums them. Calories stay per exercise, so the session's
+ * active and resting calories are left out (a stored `active_calories` would
+ * override an entry's own estimate when it is edited).
+ */
+async function attachSessionSummaryTelemetry(
+  client: PoolClient,
+  userId: string,
+  exerciseEntryId: string,
+  payload: UnknownRecord
+) {
+  const fields = extractGarminTelemetryFields(payload);
+  const summary = {
+    max_heart_rate: fields.max_heart_rate,
+    aerobic_training_effect: fields.aerobic_training_effect,
+    anaerobic_training_effect: fields.anaerobic_training_effect,
+    training_load: fields.training_load,
+    vo2_max_estimate: fields.vo2_max_estimate,
+    elapsed_time_seconds: fields.elapsed_time_seconds,
+    moving_time_seconds: fields.moving_time_seconds,
+    weather_temp_celsius: fields.weather_temp_celsius,
+    weather_condition: fields.weather_condition,
+    weather_wind_speed_mps: fields.weather_wind_speed_mps,
+    weather_humidity_percentage: fields.weather_humidity_percentage,
+  };
+  // Only what Garmin reported: the update writes the columns it is given, so
+  // a null would blank a value a previous sync stored.
+  const present = Object.fromEntries(
+    Object.entries(summary).filter(([, value]) => value !== null)
+  );
+  if (Object.keys(present).length === 0) return;
+  await exerciseEntryRepository._updateExerciseEntryTelemetryOnlyWithClient(
+    client,
+    exerciseEntryId,
+    userId,
+    present
   );
 }
 
@@ -211,25 +387,20 @@ export async function processActivitiesAndWorkouts(
   // and workout presets — are written outside it: they are get-or-create
   // lookups whose survival after a rollback is harmless.
   const client = await getClient(userId, userId);
+  const writes: GarminSyncWrites = {
+    entryIds: [],
+    sessionIds: [],
+    heartRateSeries: [],
+  };
   try {
     await client.query('BEGIN');
-    await exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient(
-      client,
-      userId,
-      startDate,
-      endDate,
-      'garmin',
-      'Active Calories'
-    );
-    await exercisePresetEntryRepository.deleteExercisePresetEntriesByEntrySourceAndDateWithClient(
-      client,
-      userId,
-      startDate,
-      endDate,
-      'garmin'
-    );
+    // Serialize concurrent Garmin syncs for this user before locking any
+    // session rows so overlapping runs cannot deadlock.
+    await acquireExerciseEntrySyncLockWithClient(client, userId, GARMIN_SOURCE);
 
-    // Process Activities and Workouts
+    // Process Activities and Workouts. Each one is written first (updated in
+    // place when it was synced before); the cleanup below then removes what
+    // Garmin no longer sends.
     if (activities && Array.isArray(activities)) {
       for (const activityData of activities) {
         const act = activityData as Record<string, Record<string, unknown>>;
@@ -245,18 +416,44 @@ export async function processActivitiesAndWorkouts(
             userId,
             activityData as GarminSessionData,
             client,
-            timezone
+            timezone,
+            writes
           );
         } else if (act.activity) {
           await processGarminSimpleActivity(
             userId,
             activityData as GarminSimpleActivityData,
             client,
-            timezone
+            timezone,
+            writes
           );
         }
         processedCount++;
       }
+
+      // Only with a list of activities to compare against: a payload without
+      // one says nothing about what was removed, so it deletes nothing.
+      // Entries go first (that path clears their calorie links); a session
+      // delete then cascades to anything left under it.
+      await exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient(
+        client,
+        userId,
+        startDate,
+        endDate,
+        GARMIN_SOURCE,
+        'Active Calories',
+        undefined,
+        undefined,
+        writes.entryIds
+      );
+      await exercisePresetEntryRepository.deleteExercisePresetEntriesByEntrySourceAndDateWithClient(
+        client,
+        userId,
+        startDate,
+        endDate,
+        GARMIN_SOURCE,
+        writes.sessionIds
+      );
     }
 
     await client.query('COMMIT');
@@ -266,6 +463,8 @@ export async function processActivitiesAndWorkouts(
   } finally {
     client.release();
   }
+
+  await storeIndoorHeartRateSeries(userId, writes.heartRateSeries ?? []);
 
   // Workout definitions are library rows written outside the transaction, so
   // a failure here must not roll back the activities committed above. Each
@@ -296,7 +495,8 @@ export async function processGarminWorkoutSession(
   userId: string,
   sessionData: GarminSessionData,
   client: PoolClient,
-  timezone = 'UTC'
+  timezone = 'UTC',
+  writes?: GarminSyncWrites
 ) {
   const { activity, exercise_sets } = sessionData;
   const workoutName = activity.activityName || 'Garmin Workout Session';
@@ -334,33 +534,46 @@ export async function processGarminWorkoutSession(
     });
   }
 
-  const exercisePresetEntryData = {
-    user_id: userId,
+  const sessionFields = {
     workout_preset_id: workoutPreset.id,
     name: workoutName,
     description: activity.notes || `Logged session of ${workoutName}`,
     entry_date: entryDate,
-    created_by_user_id: userId,
     notes: `Garmin Workout Session: ${workoutName}`,
-    source: 'garmin',
-    steps: activity.steps || activity.totalSteps || activity.stepCount || 0,
   };
+  const activityId =
+    activity.activityId !== undefined && activity.activityId !== null
+      ? String(activity.activityId)
+      : null;
+  // A session Garmin sent before keeps its row (and the person's name and
+  // notes on it); one stored before sessions kept their id is adopted through
+  // its entries' `<activityId>_<n>` source_ids. Without an activity id there
+  // is nothing to match, so a new session is written as before.
+  const sessionId = activityId
+    ? await upsertSyncedSessionWithClient(
+        client,
+        userId,
+        userId,
+        GARMIN_SOURCE,
+        { ...sessionFields, source_id: activityId },
+        { legacyEntrySourceIdPrefix: `${activityId}_` }
+      )
+    : (
+        await exercisePresetEntryRepository.createExercisePresetEntryWithClient(
+          client,
+          userId,
+          { ...sessionFields, source: GARMIN_SOURCE },
+          userId
+        )
+      ).id;
+  writes?.sessionIds.push(sessionId);
 
-  const newExercisePresetEntry =
-    await exercisePresetEntryRepository.createExercisePresetEntryWithClient(
-      client,
-      userId,
-      exercisePresetEntryData,
-      userId
-    );
-
-  await activityDetailsRepository._createActivityDetailWithClient(client, {
-    exercise_preset_entry_id: newExercisePresetEntry.id,
-    provider_name: 'garmin',
-    detail_type: 'full_activity_data',
-    detail_data: sessionData,
-    created_by_user_id: userId,
-  });
+  await replaceGarminActivityDetail(
+    client,
+    userId,
+    { exercise_preset_entry_id: sessionId },
+    sessionData
+  );
 
   const rawSummarizedSets = Array.isArray(activity.summarizedExerciseSets)
     ? (activity.summarizedExerciseSets as Array<Record<string, unknown>>)
@@ -708,7 +921,7 @@ export async function processGarminWorkoutSession(
         entry_time: entryTime,
         notes: `Garmin Exercise: ${exerciseName}`,
         sets: sets,
-        exercise_preset_entry_id: newExercisePresetEntry.id,
+        exercise_preset_entry_id: sessionId,
         avg_heart_rate: perExerciseAvgHeartRate
           ? Math.round(perExerciseAvgHeartRate)
           : null,
@@ -719,14 +932,37 @@ export async function processGarminWorkoutSession(
           activity.steps || activity.totalSteps || activity.stepCount || 0
         ),
       };
+      if (exerciseEntryData.source_id) {
+        // Garmin strength entries are keyed by position (<activityId>_<index>).
+        // If Garmin removes or reorders an exercise, do not carry a previous
+        // exercise's manual note onto a different exercise at the same slot.
+        await client.query(
+          `UPDATE exercise_entries
+           SET manual_fields = array_remove(manual_fields, 'notes'),
+               notes = $4
+           WHERE user_id = $1 AND source = $2 AND source_id = $3
+             AND (
+               (exercise_id IS NOT NULL AND exercise_id IS DISTINCT FROM $5)
+               OR (exercise_id IS NULL AND exercise_name IS DISTINCT FROM $6)
+             )`,
+          [
+            userId,
+            GARMIN_SOURCE,
+            exerciseEntryData.source_id,
+            exerciseEntryData.notes,
+            exercise.id,
+            exercise.name,
+          ]
+        );
+      }
       const { entry: newEntry } =
         await exerciseEntryRepository._createExerciseEntryWithClient(
           client,
           userId,
           { ...exerciseEntryData, sort_order: exerciseSortOrder },
           userId,
-          'garmin',
-          newExercisePresetEntry.id
+          GARMIN_SOURCE,
+          sessionId
         );
 
       if (!newEntry || !newEntry.id) {
@@ -736,6 +972,16 @@ export async function processGarminWorkoutSession(
         );
         continue;
       }
+
+      // An entry updated in place can still hang under an older session the
+      // cleanup will delete (and a session delete cascades to its entries).
+      await moveEntryToSessionWithClient(
+        client,
+        userId,
+        newEntry.id,
+        sessionId
+      );
+      writes?.entryIds.push(newEntry.id);
 
       createdGroups.push({
         id: newEntry.id,
@@ -772,14 +1018,34 @@ export async function processGarminWorkoutSession(
         createdGroups[0].id,
         sessionData
       );
+      await attachSessionSummaryTelemetry(
+        client,
+        userId,
+        createdGroups[0].id,
+        sessionData
+      );
     }
   }
+}
+
+/** Whether a Garmin workout definition holds any named exercise step. */
+function hasNamedExerciseStep(workoutData: GarminWorkoutDefinitionDto) {
+  const named = (step: GarminWorkoutStepDto): boolean =>
+    step.type === 'RepeatGroupDTO'
+      ? (step.workoutSteps ?? []).some(named)
+      : step.type === 'ExecutableStepDTO' && Boolean(step.exerciseName);
+  return (workoutData.workoutSegments ?? []).some((segment) =>
+    (segment.workoutSteps ?? []).some(named)
+  );
 }
 
 export async function processGarminWorkoutDefinition(
   userId: string,
   workoutData: GarminWorkoutDefinitionDto
 ) {
+  // Runs and other interval workouts (including the ones Sparky sends to
+  // Garmin) have no named exercises, so importing them only left empty presets.
+  if (!hasNamedExerciseStep(workoutData)) return;
   const workoutName = workoutData.workoutName || 'Garmin Workout Definition';
   const description =
     workoutData.description || `Workout definition from Garmin: ${workoutName}`;
@@ -865,7 +1131,8 @@ export async function processGarminSimpleActivity(
   userId: string,
   activityData: GarminSimpleActivityData,
   client: PoolClient,
-  timezone = 'UTC'
+  timezone = 'UTC',
+  writes?: GarminSyncWrites
 ) {
   const { activity } = activityData;
   const garminExerciseName =
@@ -947,18 +1214,38 @@ export async function processGarminSimpleActivity(
       userId,
       exerciseEntryData,
       userId,
-      'garmin'
+      GARMIN_SOURCE
     );
-  await activityDetailsRepository._createActivityDetailWithClient(client, {
-    exercise_entry_id: newEntry.id,
-    provider_name: 'garmin',
-    detail_type: 'full_activity_data',
-    detail_data: activityData,
-    created_by_user_id: userId,
-  });
+  writes?.entryIds.push(newEntry.id);
+  await replaceGarminActivityDetail(
+    client,
+    userId,
+    { exercise_entry_id: newEntry.id },
+    activityData
+  );
 
-  const laps = extractGarminLaps(activityData);
+  // The entry's own distance (kilometres) is the total: a re-sync keeps a
+  // distance the person corrected, and the laps and track must add up to it.
+  const storedKm = Number(newEntry.distance);
+  const totalKm =
+    Number.isFinite(storedKm) && storedKm > 0
+      ? storedKm
+      : typeof activity.distance === 'number'
+        ? activity.distance
+        : null;
+  const { laps, points: gpsPoints } = calibrateIndoorTelemetry(
+    extractGarminLaps(activityData),
+    extractGarminGpsPoints(activityData),
+    totalKm === null ? null : totalKm * 1000
+  );
   if (laps.length > 0) {
+    // The entry is kept across syncs, so last sync's laps go first: the lap
+    // upsert alone would leave extra laps when Garmin reports fewer.
+    await workoutTelemetryRepo._deleteExerciseEntryLapsWithClient(
+      client,
+      userId,
+      [newEntry.id]
+    );
     await workoutTelemetryRepo._bulkInsertExerciseEntryLapsWithClient(
       client,
       userId,
@@ -971,7 +1258,21 @@ export async function processGarminSimpleActivity(
     );
   }
 
-  const gpsPoints = extractGarminGpsPoints(activityData);
+  const hasRoute = gpsPoints.some((pt) =>
+    isValidCoordinate(pt.latitude, pt.longitude)
+  );
+  if (!hasRoute && writes?.heartRateSeries) {
+    // An indoor activity has no fixes, so the daily heart rate views (which
+    // read samples, not the track) would miss it: keep it as samples too.
+    const readings = gpsPoints.flatMap((pt) =>
+      pt.heart_rate_bpm !== null && pt.heart_rate_bpm > 0
+        ? [{ t: pt.timestamp.toISOString(), bpm: pt.heart_rate_bpm }]
+        : []
+    );
+    if (readings.length > 0) {
+      writes.heartRateSeries.push({ entryId: newEntry.id, readings });
+    }
+  }
   if (gpsPoints.length > 0) {
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,

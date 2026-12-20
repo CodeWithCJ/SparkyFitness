@@ -44,4 +44,7 @@
     <string name="widget_kcal_eaten">Съедено %1$s ккал</string>
     <string name="widget_food">Питание</string>
     <string name="widget_amount_of_goal">%1$s / %2$s</string>
+    <string name="widget_kj_left">осталось %1$s кДж</string>
+    <string name="widget_kj_left_empty">- кДж осталось</string>
+    <string name="widget_kj_eaten">Съедено %1$s кДж</string>
 </resources>

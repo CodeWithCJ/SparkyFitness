@@ -1,10 +1,12 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type {
-  CoachBecause,
-  CoachQuestion,
-  CoachSignalSnapshot,
+import {
+  coachTemplateKey,
+  coachTemplateParams,
+  type CoachBecause,
+  type CoachQuestion,
+  type CoachSignalSnapshot,
 } from '@workspace/shared';
 import {
   dispatchAiRequest,
@@ -68,12 +70,20 @@ function factsOf(
 ): string[] {
   return [
     ...because.map((item) => `${item.signal}: ${item.value}`),
-    ...Object.entries(extra).map(([name, value]) => `${name}: ${value}`),
+    ...Object.entries(extra).map(([name, value]) => {
+      const label =
+        name === 'average_intake_percent_of_target'
+          ? `${name} (average daily intake as a percent of the calorie target, not adherence)`
+          : name;
+      return `${label}: ${value}`;
+    }),
   ];
 }
 
 /** The fixed text used with no AI provider, or when the AI fails. English
- * here; the web translates `templateKey` with `templateParams`. */
+ * here; the apps translate `templateKey` with `templateParams`. A text that
+ * quotes a number the message lacks (a weekly review with no calorie target)
+ * is swapped for its sibling by the shared `coachTemplateKey`. */
 export function templateMessage(
   coachKey: string | null,
   ruleId: string,
@@ -84,12 +94,19 @@ export function templateMessage(
 ): { text: string; key: string; params: Record<string, number | string> } {
   const params: Record<string, number | string> = { ...extra };
   for (const item of because) params[item.signal] = item.value;
-  const key = `coaches.templates.${coachKey ?? 'custom'}.${ruleId}${subkey ? `.${subkey}` : ''}`;
+  const key = coachTemplateKey(
+    `coaches.templates.${coachKey ?? 'custom'}.${ruleId}${subkey ? `.${subkey}` : ''}`,
+    params
+  );
   const facts = Object.entries(params)
     .map(([name, value]) => `${name} ${value}`)
     .join(', ');
   const label = coachName ?? `Coach note (${coachKey ?? 'custom'})`;
-  return { text: `${label}${facts ? `: ${facts}` : ''}.`, key, params };
+  return {
+    text: `${label}${facts ? `: ${facts}` : ''}.`,
+    key,
+    params: coachTemplateParams(params),
+  };
 }
 
 const ASK_TEXT: Record<CoachQuestion, string> = {

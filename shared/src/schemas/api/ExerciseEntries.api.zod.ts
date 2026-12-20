@@ -1,12 +1,28 @@
 import { z } from 'zod';
 import { paginationSchema } from './Pagination.api.zod.ts';
-import { exerciseModalitySchema } from './Exercises.api.zod.ts';
+import {
+  exerciseLoadConventionSchema,
+  exerciseModalitySchema,
+} from './Exercises.api.zod.ts';
 import { workoutFormatSchema } from './WorkoutPresets.api.zod.ts';
 import { gpsTrackPointSchema } from '../database/ExerciseEntryGpsPoints.zod.ts';
-import { CALORIE_LINK_RESOLUTIONS } from '../../utils/exerciseCalorieLink.ts';
-import { WORKOUT_SESSION_STATUSES } from '../../constants/exercise.ts';
+import {
+  CALORIE_LINK_RESOLUTIONS,
+  CALORIE_LINK_ROLES,
+} from '../../utils/exerciseCalorieLink.ts';
+import {
+  EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
+  EXERCISE_ENTRY_MAX_SETS,
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_SESSION_MAX_TOTAL_SETS,
+  WORKOUT_SESSION_STATUSES,
+} from '../../constants/exercise.ts';
+import { heartRateSourceSchema } from '../../constants/heartRateSource.ts';
+import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
+import { ACTIVITY_SPORTS } from '../../utils/activitySport.ts';
 
 export const calorieLinkResolutionSchema = z.enum(CALORIE_LINK_RESOLUTIONS);
+export const calorieLinkRoleSchema = z.enum(CALORIE_LINK_ROLES);
 
 /**
  * Derived lifecycle status of a grouped workout session (#1995 phase 1).
@@ -99,6 +115,8 @@ export const exerciseSnapshotResponseSchema = z
     name: z.string(),
     category: z.string().nullable(),
     modality: exerciseModalitySchema.nullable().optional(),
+    load_convention: exerciseLoadConventionSchema.optional(),
+    bodyweight_percentage: z.coerce.number().nullable().optional(),
     images: z.array(z.string()).nullable(),
     primary_muscles: z.array(z.string()).nullable(),
     secondary_muscles: z.array(z.string()).nullable(),
@@ -132,6 +150,9 @@ export const exerciseSnapshotResponseSchema = z
 export const entryExerciseSnapshotResponseSchema =
   exerciseSnapshotResponseSchema.extend({ id: z.string().nullable() });
 
+/** Which side a single-arm or single-leg set was done on. null = both. */
+export const setSideSchema = z.enum(['left', 'right']);
+
 /** A single set within an exercise entry */
 export const exerciseEntrySetResponseSchema = z.object({
   id: z.number(),
@@ -149,6 +170,8 @@ export const exerciseEntrySetResponseSchema = z.object({
   started_at: z.string().nullable().optional(),
   is_pr: z.boolean(),
   rir: z.number().nullable().optional(),
+  // Optional: servers from before side tracking omit it.
+  side: setSideSchema.nullable().optional(),
   // Km. Optional: pre-distance servers omit it.
   distance: z.number().nullable().optional(),
   // Progression & Equipment Fields
@@ -201,6 +224,7 @@ export const exerciseEntrySetRequestSchema = z
     notes: z.string().nullable().optional(),
     rpe: z.number().nullable().optional(),
     rir: z.number().min(RIR_MIN).max(RIR_MAX).nullable().optional(),
+    side: setSideSchema.nullable().optional(),
     completed_at: z.iso.datetime().nullable().optional(),
     // When the set was started. Omitted on an update keeps the stored value,
     // so clients that do not send it yet do not clear it; null clears it.
@@ -236,7 +260,10 @@ export const presetSessionExerciseRequestSchema = z
     increment_type: z.enum(['weight', 'reps']).nullable().optional(),
     increment_value: z.number().positive().nullable().optional(),
     equipment_brand: z.string().nullable().optional(),
-    sets: z.array(exerciseEntrySetRequestSchema).default([]),
+    sets: z
+      .array(exerciseEntrySetRequestSchema)
+      .max(EXERCISE_ENTRY_MAX_SETS)
+      .default([]),
     entry_time: timeStringSchema.nullish(),
     workout_plan_assignment_id: z
       .union([z.string(), z.number()])
@@ -290,7 +317,10 @@ export const createPresetSessionRequestSchema = z
     notes: z.string().nullable().optional(),
     location: workoutLocationRequestSchema,
     source: z.string().default('manual'),
-    exercises: z.array(presetSessionExerciseRequestSchema).optional(),
+    exercises: z
+      .array(presetSessionExerciseRequestSchema)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .optional(),
     workoutPlanAssignmentId: z
       .union([z.string(), z.number()])
       .nullable()
@@ -299,13 +329,30 @@ export const createPresetSessionRequestSchema = z
     // saves once at the end). Live starts omit it; explicit null is stored
     // as null.
     finished_at: z.iso.datetime().nullable().optional(),
-    activity_details: z.array(activityDetailRequestItemSchema).optional(),
+    activity_details: z
+      .array(activityDetailRequestItemSchema)
+      .max(EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+      .optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
     const hasPresetId =
       data.workout_preset_id !== undefined && data.workout_preset_id !== null;
     const hasExercises = data.exercises !== undefined;
+
+    if (data.exercises) {
+      const totalSets = data.exercises.reduce(
+        (sum, exercise) => sum + (exercise.sets?.length ?? 0),
+        0
+      );
+      if (totalSets > WORKOUT_SESSION_MAX_TOTAL_SETS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`,
+          path: ['exercises'],
+        });
+      }
+    }
 
     // Freeform workouts require a non-empty name
     if (!hasPresetId) {
@@ -338,8 +385,15 @@ export const updatePresetSessionRequestSchema = z
     notes: z.string().nullable().optional(),
     location: workoutLocationRequestSchema,
     entry_date: dateStringSchema.optional(),
-    exercises: z.array(presetSessionExerciseRequestSchema).min(1).optional(),
-    activity_details: z.array(activityDetailRequestItemSchema).optional(),
+    exercises: z
+      .array(presetSessionExerciseRequestSchema)
+      .min(1)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .optional(),
+    activity_details: z
+      .array(activityDetailRequestItemSchema)
+      .max(EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+      .optional(),
     // Lifecycle write (#1995 phase 1), piggybacking on the existing save:
     //   timestamp -> the client ends the session (finish)
     //   null      -> the client reopens a partial session (resume)
@@ -351,6 +405,20 @@ export const updatePresetSessionRequestSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
+    if (data.exercises) {
+      const totalSets = data.exercises.reduce(
+        (sum, exercise) => sum + (exercise.sets?.length ?? 0),
+        0
+      );
+      if (totalSets > WORKOUT_SESSION_MAX_TOTAL_SETS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`,
+          path: ['exercises'],
+        });
+      }
+    }
+
     const hasAnyField =
       data.name !== undefined ||
       data.description !== undefined ||
@@ -442,6 +510,12 @@ export const attachExerciseEntryWatchTelemetryRequestSchema = z
      * reached Apple Health gets its cadence filled in afterwards.
      */
     avgCadence: z.number().positive().max(400).nullable().optional(),
+    /**
+     * What measured `hrSamples`: the paired watch or headphones read through
+     * the phone. Stored with the entry so the app can say where the heart
+     * rate came from. Only written together with `hrSamples`.
+     */
+    hrSource: heartRateSourceSchema.optional(),
   })
   .strict()
   .refine(
@@ -490,7 +564,10 @@ export const createExerciseEntryRequestSchema = z
       )
       .nullish(),
     notes: z.string().nullable().optional(),
-    sets: z.array(exerciseEntrySetRequestSchema).optional(),
+    sets: z
+      .array(exerciseEntrySetRequestSchema)
+      .max(EXERCISE_ENTRY_MAX_SETS)
+      .optional(),
     reps: z.coerce.number().nullable().optional(),
     weight: z.coerce.number().nullable().optional(),
     workout_plan_assignment_id: z.string().uuid().nullable().optional(),
@@ -547,7 +624,10 @@ export const createExerciseEntryRequestSchema = z
     ground_contact_time_ms: z.coerce.number().nullable().optional(),
     vertical_oscillation_mm: z.coerce.number().nullable().optional(),
     stride_length_cm: z.coerce.number().nullable().optional(),
-    activity_details: z.array(activityDetailRequestItemSchema).optional(),
+    activity_details: z
+      .array(activityDetailRequestItemSchema)
+      .max(EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS)
+      .optional(),
   })
   .strict();
 
@@ -572,6 +652,8 @@ export const exerciseEntryResponseSchema = z.object({
   notes: z.string().nullable(),
   distance: z.number().nullable(),
   avg_heart_rate: z.number().nullable(),
+  /** What measured the heart rate of a live workout; null when unknown. */
+  hr_source: heartRateSourceSchema.nullish(),
   source: z.string().nullable(),
   image_url: z.string().nullable().optional(),
   exercise_preset_entry_id: z.string().nullable().optional(),
@@ -620,11 +702,30 @@ export const exerciseEntryResponseSchema = z.object({
   gear_external_id: z.string().nullable().optional(),
   workout_effort: z.number().int().min(1).max(10).nullable().optional(),
   shoe_id: z.string().nullable().optional(),
+  bike_id: z.string().nullable().optional(),
   /** Calories the daily balance counts instead of `calories_burned`; null counts the estimate. */
   calories_applied: z.number().nullable().optional(),
+  /**
+   * False when this entry's calories are excluded from the daily burn because
+   * an overlapping workout from the preferred source is counted instead
+   * (#2613). Absent or true means the entry counts.
+   */
+  calorie_counted: z.boolean().optional(),
+  /** Id of the overlapping entry that is counted instead; null when counted. */
+  deduplicated_by: z.string().nullable().optional(),
+  /** The person left this run out of the estimated VO2 max. */
+  exclude_from_vo2_estimate: z.boolean().optional(),
+  /**
+   * The sport the reports read this entry as, worked out on the server from
+   * the unmasked provider data (list responses strip it). Set by the diary and
+   * history lists only for entries with a distance and a duration.
+   */
+  activity_sport: z.enum(ACTIVITY_SPORTS).optional(),
   /** Shared by the two sides of a calorie link; null when not linked. */
   calorie_link_id: z.string().nullable().optional(),
   calorie_link_resolution: calorieLinkResolutionSchema.nullable().optional(),
+  /** Set only on the sides of a link between two synced workouts. */
+  calorie_link_role: calorieLinkRoleSchema.nullable().optional(),
   water_estimated: z.number().nullable().optional(),
   moving_time_seconds: z.number().nullable().optional(),
   elapsed_time_seconds: z.number().nullable().optional(),
@@ -656,10 +757,14 @@ export const exerciseProgressResponseSchema = z.object({
   exercise_preset_entry_name: z.string().nullable().optional(),
   /** Format of the logged workout session (standard, amrap, ...), as stored when it was logged; null for an entry outside a session. Kept a plain string so a new format can't fail the whole list. */
   workout_format: z.string().nullable().optional(),
+  /** True when the entry has a route, laps or time in zone to draw, from any source; summary columns alone do not count. */
   has_telemetry: z.boolean().nullable().optional(),
   category: z.string().nullable().optional(),
   /** The entry's modality; `bodyweight_reps` sets add body weight to load. */
   modality: exerciseModalitySchema.nullable().optional(),
+  /** How the entry's logged weight and reps count toward volume; missing is `total`. */
+  load_convention: exerciseLoadConventionSchema.optional(),
+  bodyweight_percentage: z.coerce.number().nullable().optional(),
   /** The entry's own stored modality (null when unset), as training_review reads it. */
   entry_modality: z.string().nullable().optional(),
   exercise_name: z.string().nullable().optional(),
@@ -814,7 +919,9 @@ export const exerciseStatsResponseSchema = z
   .object({
     bestSet: exerciseSetStatsSchema.nullable(),
     lastSet: exerciseSetStatsSchema.nullable(),
-    recentSessions: z.array(exerciseRecentSessionSchema).max(3),
+    recentSessions: z
+      .array(exerciseRecentSessionSchema)
+      .max(PROGRESSION_HISTORY_SESSIONS),
   })
   .strict();
 
@@ -866,6 +973,10 @@ export const attachExerciseEntryGpsTrackRequestSchema = z
           // Reject a bad instant here. The service used to drop it and still
           // save the rest, which stored a shorter route than the client sent.
           t: z.iso.datetime(),
+          // A phone-recorded route always has fixes; only stored indoor
+          // tracks from device sync leave lat/lon off.
+          lat: z.number(),
+          lon: z.number(),
         })
       )
       .min(2)
@@ -972,7 +1083,13 @@ export const calorieLinkCandidateSchema = z.object({
 });
 
 export const calorieLinkSuggestionsResponseSchema = z.object({
-  /** Sum of the SparkyFitness workout's own estimates. */
+  /**
+   * True when the entry asked about is itself a synced workout, so its
+   * candidates are other synced workouts from another source and the two
+   * sides are "this workout" and "the other one".
+   */
+  anchor_synced: z.boolean().optional(),
+  /** Sum of this workout's own estimates. */
   manual_total_calories: z.number(),
   link: z
     .object({
@@ -990,6 +1107,16 @@ export const setExerciseEntryEffortRequestSchema = z
     rating: z.number().int().min(1).max(10),
   })
   .strict();
+
+/** Leaves one run out of the estimated VO2 max, or puts it back. */
+export const setExerciseEntryVo2EstimateRequestSchema = z
+  .object({
+    excluded: z.boolean(),
+  })
+  .strict();
+export type SetExerciseEntryVo2EstimateRequest = z.infer<
+  typeof setExerciseEntryVo2EstimateRequestSchema
+>;
 export type SetCalorieLinkRequest = z.infer<typeof setCalorieLinkRequestSchema>;
 export type SetCalorieLinkResponse = z.infer<
   typeof setCalorieLinkResponseSchema

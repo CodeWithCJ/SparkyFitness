@@ -27,6 +27,22 @@ You can download the latest APK from our [GitHub releases page](https://github.c
 GitHub APKs after v1.10.0 are signed with a new key, so Android won't update an older GitHub install over the top. Uninstall the app, install the new APK, and sign in again. Uninstalling removes what is stored only on the phone, including your server setup and anything not yet synced, so sync first. Google Play installs aren't affected.
 :::
 
+### Verify the APK
+
+The phone and watch APKs on GitHub (v1.11.0 and later) are signed with a certificate whose SHA-256 fingerprint is:
+
+```
+AF:77:A8:EC:1E:35:72:34:3F:33:F7:7B:29:2C:90:7D:92:C2:52:15:2A:5F:9D:30:21:C2:5F:6B:4C:5F:72:9D
+```
+
+To check a downloaded file, run `apksigner verify --print-certs app-release.apk` (from the Android SDK build tools) and compare the `certificate SHA-256 digest` line. `apksigner` prints it in lowercase without colons:
+
+```
+af77a8ec1e3572343f33f77b292c907d92c252152a5f9d3021c25f6b4c5f729d
+```
+
+Obtainium can pin this fingerprint, so it warns you if an update is signed with a different key. AppVerifier compares it only when you run a check, so check each update you download. Google Play installs are signed by Google and show a different fingerprint.
+
 ### Google Play Beta
 
 The Android version is available as a google play store beta. You can join the beta program to get early access to new features and updates:

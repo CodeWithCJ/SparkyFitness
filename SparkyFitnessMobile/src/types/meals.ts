@@ -42,6 +42,7 @@ export interface MealFood {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
 }
@@ -74,6 +75,7 @@ export interface MealFoodPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
   serving_size?: number;

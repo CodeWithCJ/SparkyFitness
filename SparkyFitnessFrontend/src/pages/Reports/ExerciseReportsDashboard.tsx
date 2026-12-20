@@ -1,18 +1,27 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { LayoutDashboard, Dumbbell, Activity, ChevronDown } from 'lucide-react';
+import {
+  LayoutDashboard,
+  Dumbbell,
+  Activity,
+  ChevronDown,
+  Expand,
+} from 'lucide-react';
 import WorkoutHeatmap from './WorkoutHeatmap';
 import { workoutHeatmapWindow } from '@/utils/workoutHeatmap';
 import {
   useTrainingConsistency,
+  useStrengthVolume,
   useFitnessFatigue,
   useRunEstimates,
   useWorkoutDays,
 } from '@/hooks/Reports/useReports';
 import TrainingConsistencyCard from './TrainingConsistencyCard';
+import StrengthVolumeCard from './StrengthVolumeCard';
 import FitnessFatigueCard from './FitnessFatigueCard';
 import RunEstimatesCard from './RunEstimatesCard';
+import Vo2MaxTrendCard from './Vo2MaxTrendCard';
 import MuscleGroupRecoveryTracker from './MuscleGroupRecoveryTracker';
 import { PrProgressionChart } from './PrProgressionChart';
 import ExerciseVarietyScore from './ExerciseVarietyScore';
@@ -48,7 +57,7 @@ import { MuscleHeatmap } from '@/components/ExerciseCharts/MuscleHeatmap';
 import { PrVisualizationWidget } from '@/components/ExerciseCharts/PrVisualizationWidget';
 import { ActivityTelemetryList } from '@/components/ExerciseCharts/ActivityTelemetryList';
 import { CardioVolumeIntervalChart } from '@/components/ExerciseCharts/CardioVolumeIntervalChart';
-import { CardioSessionList } from '@/components/ExerciseCharts/CardioSessionList';
+import { ExerciseReportSessionList } from '@/components/ExerciseCharts/ExerciseReportSessionList';
 import { ActivityInterrogationFinder } from '@/components/ExerciseCharts/ActivityInterrogationFinder';
 import { CardioPRBadgesWidget } from '@/components/ExerciseCharts/CardioPRBadgesWidget';
 import { MatchedCoursesList } from '@/components/ExerciseCharts/MatchedCoursesList';
@@ -56,9 +65,11 @@ import {
   useExerciseStatsSummary,
   useExercisePRs,
   useMatchedCourses,
+  useBestEfforts,
   queryExerciseActivities,
 } from '@/hooks/Reports/useExerciseStats';
 import {
+  addDays,
   predictRaceTimes,
   runningEfforts,
   todayInZone,
@@ -66,7 +77,10 @@ import {
   type ExerciseProgressResponse,
 } from '@workspace/shared';
 import { useRunningTrends } from '@/hooks/Reports/useRunningTrends';
+import { useVo2MaxReadings } from '@/hooks/Reports/useVo2MaxReadings';
+import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard';
+import { BestEffortsCard } from '@/components/ExerciseCharts/BestEffortsCard';
 import { FitnessTestsCard } from '@/components/ExerciseCharts/FitnessTestsCard';
 import { useFitnessTests } from '@/hooks/Exercises/useFitnessTests';
 
@@ -120,7 +134,7 @@ const ExerciseReportsDashboard = ({
   startDate,
   endDate,
 }: ExerciseReportsDashboardProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const {
     formatDateInUserTimezone,
     weightUnit,
@@ -132,10 +146,9 @@ const ExerciseReportsDashboard = ({
   const unitSystem: 'metric' | 'imperial' =
     distanceUnit === 'miles' ? 'imperial' : 'metric';
 
-  // Domain view selector: 'all' | 'strength' | 'cardio'
-  const [viewMode, setViewMode] = useState<'all' | 'strength' | 'cardio'>(
-    'all'
-  );
+  const [viewMode, setViewMode] = useState<
+    'all' | 'strength' | 'cardio' | 'mobility'
+  >('all');
 
   const [selectedEquipment, setSelectedEquipment] = useState<string | null>(
     null
@@ -179,16 +192,37 @@ const ExerciseReportsDashboard = ({
     activeUserId
   );
   const workoutDays = workoutDaysData?.days ?? [];
-  const { data: trainingConsistency } = useTrainingConsistency(activeUserId);
+  // The Strength view counts only lifting days (#3516).
+  const { data: trainingConsistency } = useTrainingConsistency(
+    activeUserId,
+    viewMode === 'strength' ? 'strength' : 'all'
+  );
+  const { data: strengthVolume } = useStrengthVolume(activeUserId);
   const { data: fitnessFatigue } = useFitnessFatigue(activeUserId);
   const { data: runEstimates } = useRunEstimates(activeUserId);
+  const { data: profile } = useProfileQuery(activeUserId ?? undefined);
+  // The report's dates, or the last year when it has none.
+  const vo2MaxReadings = useVo2MaxReadings(
+    startDate ?? addDays(heatmapToday, -364),
+    endDate ?? heatmapToday,
+    activeUserId ?? undefined
+  );
 
+  const activityGroup =
+    viewMode === 'cardio' || viewMode === 'mobility' ? viewMode : undefined;
+  const statsStart =
+    viewMode === 'mobility'
+      ? (startDate ?? addDays(heatmapToday, -29))
+      : startDate;
+  const statsEnd =
+    viewMode === 'mobility' ? (endDate ?? heatmapToday) : endDate;
   const { data: statsSummary } = useExerciseStatsSummary(
     statsInterval,
-    startDate,
-    endDate,
+    statsStart,
+    statsEnd,
     activeUserId ?? undefined,
-    unitSystem
+    unitSystem,
+    activityGroup
   );
   const { data: prMatrix } = useExercisePRs(
     activeUserId ?? undefined,
@@ -203,6 +237,10 @@ const ExerciseReportsDashboard = ({
     () =>
       prMatrix ? predictRaceTimes(runningEfforts(prMatrix.cardioPRs)) : [],
     [prMatrix]
+  );
+  const { data: bestEfforts } = useBestEfforts(
+    activeUserId ?? undefined,
+    viewMode === 'cardio'
   );
   const { data: matchedCourses } = useMatchedCourses(
     activeUserId ?? undefined,
@@ -223,8 +261,14 @@ const ExerciseReportsDashboard = ({
       category?: string;
       distanceStandard?: string;
       searchKeyword?: string;
-    }) => queryExerciseActivities({ ...params, unitSystem }),
-    [unitSystem]
+    }) =>
+      queryExerciseActivities({
+        ...params,
+        unitSystem,
+        userId: activeUserId ?? undefined,
+        activityGroup: 'cardio',
+      }),
+    [activeUserId, unitSystem]
   );
 
   const selectedExercisesForChart = useMemo(() => {
@@ -232,7 +276,7 @@ const ExerciseReportsDashboard = ({
     // so they stay selected with the extra charts closed. Cardio has its
     // own session list and must not query, even if that flag is still set
     // from the view the user just left.
-    if (viewMode === 'cardio') return [];
+    if (viewMode === 'cardio' || viewMode === 'mobility') return [];
 
     if (selectedExercise && selectedExercise !== 'All') {
       return [selectedExercise];
@@ -770,7 +814,7 @@ const ExerciseReportsDashboard = ({
       {/* Tier 1: View Mode Tabs & Global Interval Selector */}
       <div className="sticky top-0 z-20 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 p-3 rounded-xl border bg-card shadow-sm">
         {/* Domain View Selector */}
-        <div className="self-start inline-flex items-center gap-1 bg-muted p-1 rounded-md">
+        <div className="self-start inline-flex max-w-full flex-wrap items-center gap-1 bg-muted p-1 rounded-md">
           <button
             type="button"
             title={t('exerciseAnalytics.views.all', 'All Workouts')}
@@ -779,6 +823,7 @@ const ExerciseReportsDashboard = ({
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
+            aria-pressed={viewMode === 'all'}
             onClick={() => setViewMode('all')}
           >
             <LayoutDashboard className="w-3.5 h-3.5 mr-1.5" />
@@ -800,6 +845,7 @@ const ExerciseReportsDashboard = ({
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
+            aria-pressed={viewMode === 'strength'}
             onClick={() => setViewMode('strength')}
           >
             <Dumbbell className="w-3.5 h-3.5 mr-1.5" />
@@ -818,6 +864,7 @@ const ExerciseReportsDashboard = ({
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
+            aria-pressed={viewMode === 'cardio'}
             onClick={() => setViewMode('cardio')}
           >
             <Activity className="w-3.5 h-3.5 mr-1.5" />
@@ -828,77 +875,100 @@ const ExerciseReportsDashboard = ({
               {t('exerciseAnalytics.views.cardio', 'Cardio & GPS')}
             </span>
           </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === 'mobility'}
+            className={`inline-flex items-center px-2.5 py-1 rounded font-medium text-xs whitespace-nowrap transition-all ${
+              viewMode === 'mobility'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+            onClick={() => setViewMode('mobility')}
+          >
+            <Expand aria-hidden="true" className="w-3.5 h-3.5 mr-1.5" />
+            {t('exerciseAnalytics.views.mobility', 'Mobility')}
+          </button>
         </div>
 
         {/* Global Interval Selector */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">
-            {t('exerciseAnalytics.interval', 'Group by:')}
-          </span>
-          <div className="flex items-center bg-muted p-1 rounded-md text-xs">
-            {(['day', 'week', 'month', 'year'] as const).map((int) => (
-              <button
-                key={int}
-                onClick={() => {
-                  setStatsInterval(int);
-                  setAggregationLevel(
-                    int === 'day'
-                      ? 'daily'
-                      : int === 'week'
-                        ? 'weekly'
-                        : int === 'month'
-                          ? 'monthly'
-                          : 'yearly'
-                  );
-                }}
-                className={`px-2.5 py-1 rounded font-medium capitalize text-xs transition-all ${
-                  statsInterval === int
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {t(`exerciseAnalytics.intervals.${int}`, int)}
-              </button>
-            ))}
+        {viewMode !== 'mobility' && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              {t('exerciseAnalytics.interval', 'Group by:')}
+            </span>
+            <div className="flex items-center bg-muted p-1 rounded-md text-xs">
+              {(['day', 'week', 'month', 'year'] as const).map((int) => (
+                <button
+                  key={int}
+                  onClick={() => {
+                    setStatsInterval(int);
+                    setAggregationLevel(
+                      int === 'day'
+                        ? 'daily'
+                        : int === 'week'
+                          ? 'weekly'
+                          : int === 'month'
+                            ? 'monthly'
+                            : 'yearly'
+                    );
+                  }}
+                  className={`px-2.5 py-1 rounded font-medium capitalize text-xs transition-all ${
+                    statsInterval === int
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {t(`exerciseAnalytics.intervals.${int}`, int)}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Tier 2: Executive Performance Overview Banner & Heatmap */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Side: KPIs & PR Badges Matrix */}
-        <div className="lg:col-span-7 space-y-6">
-          <KeyStatsWidget
-            data={exerciseDashboardData}
-            weightUnit={weightUnit}
-          />
-          <CardioPRBadgesWidget prData={prMatrix} viewMode={viewMode} />
-          <FitnessFatigueCard data={fitnessFatigue} />
-          <RunEstimatesCard data={runEstimates} />
-          <TrainingConsistencyCard data={trainingConsistency} />
-        </div>
-
-        {/* Right Side: Workout Heatmap Calendar */}
-        <div className="lg:col-span-5">
-          {workoutDays.length > 0 ? (
-            <WorkoutHeatmap
-              workoutDays={workoutDays}
-              today={heatmapToday}
-              rangeStart={startDate ?? undefined}
-              rangeEnd={endDate ?? undefined}
+      {viewMode !== 'mobility' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left Side: KPIs & PR Badges Matrix */}
+          <div className="lg:col-span-7 space-y-6">
+            <KeyStatsWidget
+              data={exerciseDashboardData}
+              weightUnit={weightUnit}
             />
-          ) : (
-            <Card className="h-full border shadow-sm flex items-center justify-center p-6">
-              <p className="text-center text-muted-foreground text-xs py-8">
-                {t(
-                  'exerciseAnalytics.noHeatmapData',
-                  'No workout data available for heatmap.'
-                )}
-              </p>
-            </Card>
-          )}
+            <CardioPRBadgesWidget prData={prMatrix} viewMode={viewMode} />
+            <FitnessFatigueCard data={fitnessFatigue} />
+            <RunEstimatesCard data={runEstimates} />
+            <Vo2MaxTrendCard
+              readings={vo2MaxReadings}
+              profile={profile}
+              today={heatmapToday}
+            />
+            <TrainingConsistencyCard data={trainingConsistency} />
+            <StrengthVolumeCard data={strengthVolume} />
+          </div>
+
+          {/* Right Side: Workout Heatmap Calendar */}
+          <div className="lg:col-span-5">
+            {workoutDays.length > 0 ? (
+              <WorkoutHeatmap
+                workoutDays={workoutDays}
+                today={heatmapToday}
+                rangeStart={startDate ?? undefined}
+                rangeEnd={endDate ?? undefined}
+              />
+            ) : (
+              <Card className="h-full border shadow-sm flex items-center justify-center p-6">
+                <p className="text-center text-muted-foreground text-xs py-8">
+                  {t(
+                    'exerciseAnalytics.noHeatmapData',
+                    'No workout data available for heatmap.'
+                  )}
+                </p>
+              </Card>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Tier 3: Domain Analytics Sections */}
 
@@ -947,13 +1017,21 @@ const ExerciseReportsDashboard = ({
               }
             />
           )}
-          <CardioSessionList
+          {bestEfforts && bestEfforts.efforts.length > 0 && (
+            <BestEffortsCard
+              efforts={bestEfforts.efforts}
+              distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
+              runsAnalyzed={bestEfforts.runsAnalyzed}
+              truncated={bestEfforts.truncated}
+              formatDay={(day) => formatDateInUserTimezone(day, 'MMM d, yyyy')}
+            />
+          )}
+          <ExerciseReportSessionList
             key={`${startDate ?? ''}-${endDate ?? ''}-${unitSystem}-${activeUserId ?? ''}`}
             startDate={startDate}
             endDate={endDate}
             unitSystem={unitSystem}
             formatDate={formatDateInUserTimezone}
-            parseISO={parseISO}
           />
 
           <CardioVolumeIntervalChart summaryData={statsSummary} />
@@ -964,8 +1042,48 @@ const ExerciseReportsDashboard = ({
         </div>
       )}
 
+      {viewMode === 'mobility' && (
+        <div className="space-y-6">
+          {statsSummary && (
+            <Card className="grid grid-cols-2 gap-4 p-4">
+              <div>
+                <p className="text-sm text-muted-foreground">
+                  {t('exerciseAnalytics.cardio.sessionsTitle', 'Sessions')}
+                </p>
+                <p className="text-xl font-semibold">
+                  {statsSummary.totals.workoutCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    'exerciseAnalytics.mobility.totalDuration',
+                    'Total duration'
+                  )}
+                </p>
+                <p className="text-xl font-semibold">
+                  {t('exerciseAnalytics.mobility.duration', {
+                    defaultValue: '{{value}} min',
+                    value: new Intl.NumberFormat(i18n.language, {
+                      maximumFractionDigits: 2,
+                    }).format(statsSummary.totals.totalDurationMinutes),
+                  })}
+                </p>
+              </div>
+            </Card>
+          )}
+          <ExerciseReportSessionList
+            view="mobility"
+            startDate={statsStart}
+            endDate={statsEnd}
+            unitSystem={unitSystem}
+            formatDate={formatDateInUserTimezone}
+          />
+        </div>
+      )}
+
       {/* Tier 4: Synced Activity Logs (Filtered by domain) */}
-      {viewMode !== 'cardio' && (
+      {(viewMode === 'all' || viewMode === 'strength') && (
         <ActivityTelemetryList
           entries={filteredGarminActivityEntries}
           formatDate={formatDateInUserTimezone}

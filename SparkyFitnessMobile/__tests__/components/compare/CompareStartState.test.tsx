@@ -5,9 +5,53 @@ import CompareStartState from '../../../src/components/compare/CompareStartState
 import { initializeI18n } from '../../../src/localization/i18n';
 import { SUGGESTED_QUESTIONS } from '@workspace/shared';
 
+let mockMindfulnessOn = true;
+jest.mock('../../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({
+    isEnabled: (key: string) => key !== 'mindfulness' || mockMindfulnessOn,
+  }),
+}));
+
 describe('CompareStartState', () => {
   beforeAll(async () => {
     await initializeI18n('en');
+  });
+
+  beforeEach(() => {
+    mockMindfulnessOn = true;
+  });
+
+  it('leaves out questions on meditation while mindfulness is off in the app (#3487)', () => {
+    mockMindfulnessOn = false;
+    const recent = [
+      { a: 'meditated', b: 'mood', choice: 'sinceHabit' } as const,
+      { a: 'mood', b: 'energy', choice: 'sameDay' } as const,
+    ];
+    const { getAllByTestId, queryByTestId, queryByText } = render(
+      <CompareStartState recent={recent} onPick={jest.fn()} />
+    );
+    expect(getAllByTestId(/^compare-suggestion-/)).toHaveLength(
+      SUGGESTED_QUESTIONS.length - 1
+    );
+    expect(
+      queryByTestId('compare-suggestion-meditated-mood-sameDay')
+    ).toBeNull();
+    expect(getAllByTestId(/^compare-recent-/)).toHaveLength(1);
+    expect(
+      queryByTestId('compare-recent-meditated-mood-sinceHabit')
+    ).toBeNull();
+    expect(
+      queryByText('Since I started meditating regularly, has mood changed?')
+    ).toBeNull();
+  });
+
+  it('hides the recent list when every recent question is on meditation', () => {
+    mockMindfulnessOn = false;
+    const recent = [{ a: 'meditated', b: 'mood', choice: 'sameDay' } as const];
+    const { queryByText } = render(
+      <CompareStartState recent={recent} onPick={jest.fn()} />
+    );
+    expect(queryByText('Your recent questions')).toBeNull();
   });
 
   it('lists the four suggestions and hides recent when empty', () => {

@@ -250,3 +250,53 @@ describe('ExercisePresetEntryDisplay resume', () => {
     }
   });
 });
+
+describe('ExercisePresetEntryDisplay duration', () => {
+  it('displays recorded exercise durations instead of summing preset rest timers', () => {
+    const completedSession = {
+      ...presetEntry,
+      status: 'completed',
+      exercises: [
+        {
+          id: 'entry-1',
+          duration_minutes: 20,
+          calories_burned: 45,
+          avg_heart_rate: 105,
+          sets: [
+            { duration: null, rest_time: 60 },
+            { duration: null, rest_time: 90 },
+          ],
+        },
+        {
+          id: 'entry-2',
+          duration_minutes: 18,
+          calories_burned: 42,
+          avg_heart_rate: 101,
+          sets: [
+            { duration: null, rest_time: 60 },
+            { duration: null, rest_time: 90 },
+          ],
+        },
+      ],
+    } as unknown as PresetSessionEntry;
+
+    const { getByText, queryByText } = render(
+      <ExercisePresetEntryDisplay
+        presetEntry={completedSession}
+        currentUserId="user-1"
+        handleDelete={jest.fn()}
+        handleDeleteExerciseEntry={jest.fn()}
+        handleEdit={jest.fn()}
+        handleEditExerciseDatabase={jest.fn()}
+        setExerciseToPlay={jest.fn()}
+        setIsPlaybackModalOpen={jest.fn()}
+        energyUnit="kcal"
+        convertEnergy={(value) => value}
+        getEnergyUnitString={() => 'kcal'}
+      />
+    );
+
+    expect(getByText('38m')).toBeInTheDocument();
+    expect(queryByText('5m')).not.toBeInTheDocument();
+  });
+});

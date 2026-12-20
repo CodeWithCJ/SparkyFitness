@@ -2,6 +2,8 @@
 
 SparkyFitness supports integration with external health and fitness data providers to automatically sync your activity and measurements.
 
+![The Data Providers section with its provider cards](/screenshots/settings/data-providers.png)
+
 ---
 
 ## Supported Providers
@@ -11,7 +13,7 @@ SparkyFitness supports integration with the following health and fitness data pr
 - Apple Health (iOS)
 - Google Health Connect (Android)
 - Fitbit
-- Garmin Connect
+- [Garmin Connect](/features/settings/garmin-weight-push) (also sends your weight to Garmin, on request)
 - Oura Ring
 - Withings
 - Polar Flow (partially tested)
@@ -38,12 +40,33 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [MCP tool server](/features/ai-assistant#tools-from-an-outside-mcp-server) (gives chat the tools of another MCP server; admins only, under Admin → Global Data Providers)
 - NIH Dietary Supplement Label Database (fills in a supplement from its barcode; public, no key, active by default — deactivate it to turn it off). Open Food Facts is the fallback for supplement barcodes the NIH database does not have, mostly outside the US; with both off the supplement barcode scan is hidden
 
-## Mealie ingredient meals
+## Sync from the mobile app {#sync-from-the-mobile-app}
 
-Mealie recipes can be imported as editable meals with separate ingredients. The existing option to import a recipe as a single food remains available.
+![The Quick Actions sheet with sync buttons](/screenshots/mobile/cards/quick-actions-sync.png)
 
-1. Add an active Mealie provider under **Settings → Food & Exercise Data Providers**, using your Mealie instance URL and API token.
-2. Open your meals library and choose **Import Mealie ingredients**. Select the provider and recipe. Results use the food search and show declared nutrition per Mealie serving. For a recipe with no declared nutrition, its food details also offer **Import ingredients as a meal**.
+A service you connected on the website can be synced from the app's **+** menu, so you do not have to open the website after a workout. The items are off until you turn them on, and an item shows only while its service is connected.
+
+| Control | What it does |
+| --- | --- |
+| **Settings → Quick Actions → Sync** | Lists **Sync all** and one item for each connected service. Each has a switch (off by default), **Show as** (button, pair or list) and a handle to reorder. It can also be one of the four tiles |
+| **Sync all** | Syncs every connected service, one after another |
+| **Sync Garmin**, **Sync Hevy** and so on | Syncs that service. Services of the same kind, such as two Hevy accounts, sync together |
+| Spinner | A sync is running. The sheet stays open, and a second tap does nothing until it ends |
+| Check badge | The last sync worked. A line under the name says when, for example **Synced 2 minutes ago**. The time also counts a sync from the website or in the background |
+| Warning badge | The sync finished with a problem, such as a Garmin phase that failed, or it did not run. A message says which |
+| **Syncing needs a connection to your server** | You are offline. Nothing is queued; try again when you are back |
+| **already syncing** | The service is already syncing, from the website or on a schedule. Wait for it to finish |
+| **Still syncing on the server** | A long sync, such as a full COROS or Garmin sync, outlasted the app's wait. It may still be running or may have stopped; check back in a minute and refresh the affected views |
+| **This API key can only read** | An API key set to read-only cannot start a sync |
+
+When a sync ends, the Diary, goals, workouts, sleep and measurements refresh. Google Health is included, and the website's **Sync all** button now covers it too. If a long Google Health sync finishes after the three-minute wait, refresh the affected views to see the newly imported data. The Quick Actions screen lists only services you have connected, and says how to connect one when there are none.
+
+## Recipe ingredient meals {#mealie-ingredient-meals}
+
+Mealie, Tandoor and Norish recipes can be imported as editable meals with separate ingredients. The existing option to import a recipe as a single food remains available.
+
+1. Add an active Mealie, Tandoor or Norish provider under **Settings → Food & Exercise Data Providers**, using your instance URL and API token.
+2. Open your meals library and choose **Import recipe ingredients**. Select the provider and recipe. Results use the food search and show declared nutrition per serving. For a recipe with no declared nutrition, its food details also offer **Import ingredients as a meal**. For Tandoor recipes, food-specific gram conversions reported by Tandoor are applied automatically when available.
 3. Match each ingredient to a food with nutrition data. You can search manually or request suggestions. Optional AI matching uses your configured AI service to choose from retrieved foods; review each selection before saving. The numbered rows distinguish the Mealie ingredient from its selected food and amount. Saved choices are suggestions for the same Mealie food and unit across recipes and require confirmation for this import. Use **Forget saved choice** on a row or **Manage saved choices** in the recipe browser to remove a remembered match; this does not change saved meals or diary entries. You can still select a deactivated provider to manage saved choices; activate it in Settings before searching or importing recipes.
 4. Check the quantities and units for the whole recipe. For weighed portions, enter the finished weight of the entire cooked dish in grams, without the pot. Save the meal, then log the amount you ate through the normal meal diary.
 
@@ -57,7 +80,7 @@ Mealie's explicit standard-unit factors are respected, including teaspoons, tabl
 
 If saving times out or returns an uncertain server error, check the meals library before starting again. Retry is blocked within that review, but reopening starts a new import and can create another meal. Deliberate repeated imports remain supported; imports do not have an exactly-once guarantee across reopened reviews.
 
-### Updating nutrition in Mealie
+### Updating nutrition in Mealie (Mealie only)
 
 Saving or editing a meal does not write to Mealie. Use **Sync nutrition to Mealie** to preview the current saved meal's nutrition against the current Mealie recipe and its serving count. The preview lists every supported nutrient, marks partial ingredient coverage, and explains fields that will be skipped. It identifies the saved meal and its save time: correcting a food in your library does not silently replace these saved ingredient values. To include a correction, replace the affected ingredient using the corrected food variant (remove and add it again), check the resulting values, then save the meal. Review the current and proposed values, then choose **Confirm nutrition sync**, or cancel without writing. Your Mealie token must permit recipe updates.
 
@@ -152,3 +175,5 @@ The capture is stored per provider, not per user, and contains raw health data: 
 :::
 
 Join the **CodeWithCJ** community on [Discord](https://discord.gg/vcnMT5cPEA) and reach out if you'd like to share a capture to help us improve the sync logic!
+
+Next step: [External Providers page](/features/settings/external-providers) to carry on from here.

@@ -53,3 +53,14 @@ export type HeartRateDataPoint = {
   maxHr?: number | null;
   avgHr?: number | null;
 };
+
+/**
+ * A day's blood pressure, the average of that day's readings in mmHg. `readings` is how
+ * many went into it, so the tooltip can say when a point stands for more than one.
+ */
+export type BloodPressureTrendPoint = {
+  day: string;
+  systolic: number;
+  diastolic: number;
+  readings: number;
+};

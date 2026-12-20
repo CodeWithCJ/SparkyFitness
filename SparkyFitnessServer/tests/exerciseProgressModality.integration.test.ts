@@ -162,4 +162,44 @@ describe.runIf(RUN)('exercise progress with a NULL entry modality', () => {
     }
     expect(after[0]!.entry_modality).toBe('bodyweight_reps');
   });
+
+  it('sets has_telemetry from laps or time in zone, not summary columns', async () => {
+    const entries = await db.query(
+      `INSERT INTO public.exercise_entries
+         (user_id, exercise_id, entry_date, duration_minutes, calories_burned, avg_heart_rate, source)
+       VALUES ($1, $2, '2027-01-05', 30, 200, 142, 'Manual'),
+              ($1, $2, '2027-01-06', 30, 200, NULL, 'Polar'),
+              ($1, $2, '2027-01-07', 30, 200, NULL, 'Manual')
+       RETURNING id, entry_date::text AS day`,
+      [userId, exerciseId]
+    );
+    const idOn = (day: string) =>
+      entries.rows.find((r: { day: string }) => r.day === day)!.id;
+    await db.query(
+      `INSERT INTO public.exercise_entry_laps
+         (user_id, exercise_entry_id, entry_date, lap_index, start_time, end_time, duration_seconds)
+       VALUES ($1, $2, '2027-01-06', 0, '2027-01-06T08:00:00Z', '2027-01-06T08:30:00Z', 1800)`,
+      [userId, idOn('2027-01-06')]
+    );
+    await db.query(
+      `INSERT INTO public.exercise_entry_hr_zones
+         (user_id, exercise_entry_id, entry_date, zone_index, seconds_in_zone)
+       VALUES ($1, $2, '2027-01-07', 1, 900)`,
+      [userId, idOn('2027-01-07')]
+    );
+
+    const rows = (await getExerciseProgressData(
+      userId,
+      exerciseId,
+      '2027-01-01',
+      '2027-01-31'
+    )) as { exercise_entry_id: string; has_telemetry: boolean }[];
+    const flagOf = (day: string) =>
+      rows.find((r) => r.exercise_entry_id === idOn(day))!.has_telemetry;
+
+    // A typed-in average heart rate alone gives the card nothing to draw.
+    expect(flagOf('2027-01-05')).toBe(false);
+    expect(flagOf('2027-01-06')).toBe(true);
+    expect(flagOf('2027-01-07')).toBe(true);
+  });
 });

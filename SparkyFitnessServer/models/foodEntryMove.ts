@@ -19,6 +19,7 @@ async function moveLinkedWaterEntries(
   userId: string,
   actorId: string,
   foodEntryIds: string[],
+  loggedMealIds: string[],
   targetDate: string
 ): Promise<void> {
   const { rows: linked } = await client.query<{
@@ -28,9 +29,11 @@ async function moveLinkedWaterEntries(
   }>(
     `SELECT id, entry_date::text AS "entryDate", source
      FROM water_intake_entries
-     WHERE user_id = $1 AND food_entry_id = ANY($2::uuid[])
+     WHERE user_id = $1
+       AND (food_entry_id = ANY($2::uuid[])
+            OR food_entry_meal_id = ANY($4::uuid[]))
        AND entry_date <> $3::date`,
-    [userId, foodEntryIds, targetDate]
+    [userId, foodEntryIds, targetDate, loggedMealIds]
   );
   if (linked.length === 0) return;
 
@@ -61,6 +64,33 @@ async function moveLinkedWaterEntries(
 
   for (const { entryDate, source } of totals.values()) {
     await recomputeWaterAggregate(client, userId, actorId, entryDate, source);
+  }
+}
+
+/** Moves a meal-linked drink (#2898) with the logged meal it belongs to. */
+export async function moveMealWaterEntries(
+  userId: string,
+  actorId: string,
+  loggedMealId: string,
+  targetDate: string
+): Promise<void> {
+  const client: PoolClient = await getClient(userId, actorId);
+  try {
+    await client.query('BEGIN');
+    await moveLinkedWaterEntries(
+      client,
+      userId,
+      actorId,
+      [],
+      [loggedMealId],
+      targetDate
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
   }
 }
 
@@ -138,6 +168,7 @@ export async function moveDiaryEntries(
         userId,
         actorId,
         rows.map((row) => row.id),
+        loggedMealIds,
         targetDate
       );
     }

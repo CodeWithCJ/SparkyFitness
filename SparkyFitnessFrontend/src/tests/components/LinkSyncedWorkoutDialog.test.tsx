@@ -210,4 +210,36 @@ describe('LinkSyncedWorkoutDialog', () => {
       screen.getByText('No synced workouts found for this day.')
     ).toBeInTheDocument();
   });
+
+  it('words the dialog for two synced workouts when the entry is itself synced', () => {
+    mockSuggestions = {
+      anchor_synced: true,
+      manual_total_calories: 485,
+      link: null,
+      candidates: [candidate()],
+    };
+    renderDialog();
+
+    expect(
+      screen.getByText('Link the same workout from another source')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('The other workout (425 kcal)')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The synced workout/)).not.toBeInTheDocument();
+  });
+
+  it('says so when no workout from another source is found', () => {
+    mockSuggestions = {
+      anchor_synced: true,
+      manual_total_calories: 485,
+      link: null,
+      candidates: [],
+    };
+    renderDialog();
+
+    expect(
+      screen.getByText('No workouts from another source found for this day.')
+    ).toBeInTheDocument();
+  });
 });

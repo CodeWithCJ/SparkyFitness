@@ -88,7 +88,8 @@ interface DominantArray {
   array: unknown[];
   rebuild: (slice: unknown[]) => unknown;
   label: string;
-  // Replaces the default pagination hint in the truncation note.
+  // Replaces the neutral hint in the truncation note. A paged result still says
+  // where to resume instead.
   hint?: string;
   // Child rows of one kept record that can be trimmed when that record alone
   // still overflows; `rebuild` returns the whole payload with only that record.
@@ -243,19 +244,24 @@ export function truncateJsonRecords(
     Number.isInteger(originalOffset) &&
     originalOffset >= 0;
   // A paginated result comes from a tool that takes offset: say where to
-  // resume. Anything else gets the tool's own hint or the neutral one.
+  // resume, even when the tool has its own hint, as long as records are left
+  // there. Anything else gets the tool's own hint or the neutral one.
   const resumeAt = (kept: number) =>
-    canResume ? offsetHint(originalOffset + kept) : undefined;
-  const rebuild = (slice: unknown[]) => {
-    const rebuilt = target.rebuild(slice);
+    canResume && totalCount > originalOffset + kept
+      ? offsetHint(originalOffset + kept)
+      : undefined;
+  // Page fields for a payload that keeps `kept` records of this page.
+  const withPage = (rebuilt: unknown, kept: number) => {
     if (!canResume) return rebuilt;
-    const nextOffset = originalOffset + slice.length;
+    const nextOffset = originalOffset + kept;
     return {
       ...(rebuilt as Record<string, unknown>),
       has_more: totalCount > nextOffset,
       next_offset: totalCount > nextOffset ? nextOffset : null,
     };
   };
+  const rebuild = (slice: unknown[]) =>
+    withPage(target.rebuild(slice), slice.length);
   // Last resort: the halving loop is down to the first record and it still
   // does not fit with a note. Work on a payload holding only that record of
   // the stream (not `full`, whose arrays can be in another order, e.g. diary
@@ -266,7 +272,7 @@ export function truncateJsonRecords(
   //   offset would skip it, so fall back to the generic hint.
   const sliceFirst = () => {
     const firstOnly = serialize(rebuild(array.slice(0, 1))) ?? '';
-    const wholeNote = `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label} (exceeded ${limit} characters). ${target.hint ?? resumeAt(1) ?? NARROW_HINT}`;
+    const wholeNote = `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label} (exceeded ${limit} characters). ${resumeAt(1) ?? target.hint ?? NARROW_HINT}`;
     if (array.length > 1 && firstOnly.length + wholeNote.length <= limit) {
       return firstOnly + wholeNote;
     }
@@ -282,10 +288,9 @@ export function truncateJsonRecords(
     return cutWithNote(
       firstOnly,
       limit,
-      target.hint ??
-        (canResume && firstVisible
-          ? `The first record is cut off. ${offsetHint(originalOffset + 1)}`
-          : undefined)
+      (firstVisible && resumeAt(1)
+        ? `The first record is cut off. ${resumeAt(1)}`
+        : undefined) ?? target.hint
     );
   };
   if (array.length <= 1 && !target.children) return sliceFirst();
@@ -296,7 +301,7 @@ export function truncateJsonRecords(
     keep = Math.ceil(keep / 2);
     text = serialize(rebuild(array.slice(0, keep)));
   }
-  const hint = target.hint ?? resumeAt(keep) ?? NARROW_HINT;
+  const hint = resumeAt(keep) ?? target.hint ?? NARROW_HINT;
   if (text.length > limit - NOTE_RESERVE && target.children) {
     // One record with many child rows: keep it and drop its trailing children.
     const children = target.children(array[0]);
@@ -310,7 +315,7 @@ export function truncateJsonRecords(
     ) {
       keepChildren = keepChildren > 1 ? Math.ceil(keepChildren / 2) : 0;
       childText = serialize(
-        children.rebuild(children.array.slice(0, keepChildren))
+        withPage(children.rebuild(children.array.slice(0, keepChildren)), 1)
       );
     }
     if (childText.length + childNote(keepChildren).length <= limit) {
@@ -327,11 +332,16 @@ export function truncateJsonRecords(
             : value,
         ])
       );
-      const shortText = serialize({
-        ...(data as Record<string, unknown>),
-        entries: [shortened],
-        sets: [],
-      });
+      const shortText = serialize(
+        withPage(
+          {
+            ...(data as Record<string, unknown>),
+            entries: [shortened],
+            sets: [],
+          },
+          1
+        )
+      );
       const shortNote = `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label}, with its long text shortened and none of its ${children.array.length} sets (exceeded ${limit} characters). ${hint}`;
       if (shortText.length + shortNote.length <= limit) {
         return shortText + shortNote;

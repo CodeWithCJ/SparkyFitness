@@ -14,6 +14,7 @@ import type { SyncWindows } from '../../utils/syncUtils';
 import { prefetchSessionRoutes } from './workoutTelemetry';
 import {
   getAggregatedStepsByDateDetailed,
+  getStepsPerMinuteDetailed,
   getAggregatedActiveCaloriesByDateDetailed,
   getAggregatedTotalCaloriesByDateDetailed,
   getAggregatedDistanceByDateDetailed,
@@ -164,6 +165,7 @@ export const healthReadProvider: HealthReadProvider = {
   readCumulativeByDay,
   readMinMaxAvgByDay,
   readRaw: readHealthRecordsDetailed,
+  readStepsPerMinute: getStepsPerMinuteDetailed,
   readEarliestRecord,
   postProcessRaw,
   prepareInteractiveRead,

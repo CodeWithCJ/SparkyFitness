@@ -1,4 +1,5 @@
 import moment from 'moment';
+import { BLOOD_PRESSURE_CATEGORIES } from '@workspace/shared';
 
 export interface GarminMeasurementMappingEntry {
   targetType: 'check_in' | 'custom';
@@ -309,13 +310,6 @@ const garminMeasurementMapping: GarminMeasurementMappingRecord = {
     measurementType: 'seconds',
     frequency: 'Daily',
   },
-  blood_pressure: {
-    targetType: 'custom',
-    name: 'Blood Pressure',
-    dataType: 'text',
-    measurementType: 'mmHg/bpm',
-    frequency: 'Daily',
-  },
   body_battery_highest: {
     targetType: 'custom',
     name: 'Body Battery Highest',
@@ -490,7 +484,8 @@ const garminMeasurementMapping: GarminMeasurementMappingRecord = {
     targetType: 'custom',
     name: 'Recovery Time',
     dataType: 'numeric',
-    measurementType: 'hours',
+    // Garmin reports recovery time in minutes (garminconnect TrainingReadiness).
+    measurementType: 'minutes',
     frequency: 'Daily',
   },
   training_load: {
@@ -545,6 +540,19 @@ const garminMeasurementMapping: GarminMeasurementMappingRecord = {
   },
 };
 
+// routes.py sends each blood pressure reading as "systolic/diastolic" or
+// "systolic/diastolic, pulse bpm".
+const GARMIN_BLOOD_PRESSURE_PATTERN = /^(\d+)\/(\d+)/;
+
+export function parseGarminBloodPressure(
+  value: unknown
+): { systolic: number; diastolic: number } | null {
+  if (typeof value !== 'string') return null;
+  const match = GARMIN_BLOOD_PRESSURE_PATTERN.exec(value.trim());
+  if (!match) return null;
+  return { systolic: Number(match[1]), diastolic: Number(match[2]) };
+}
+
 /**
  * Extracts and maps raw health and wellness metrics into structured measurement records.
  */
@@ -566,6 +574,26 @@ export function parseGarminHealthMeasurements(
         const calendarDate = moment(calendarDateRaw as string).format(
           'YYYY-MM-DD'
         );
+        // Blood pressure goes into the two numeric categories every source
+        // shares (#3844), not one text category per reading.
+        if (metric === 'blood_pressure') {
+          const reading = parseGarminBloodPressure(entryRecord.value);
+          if (!reading) continue;
+          for (const [type, value] of [
+            [BLOOD_PRESSURE_CATEGORIES.systolic, reading.systolic],
+            [BLOOD_PRESSURE_CATEGORIES.diastolic, reading.diastolic],
+          ] as const) {
+            processed.push({
+              type,
+              value,
+              date: calendarDate,
+              source: 'garmin',
+              dataType: 'numeric',
+              measurementType: 'mmHg',
+            });
+          }
+          continue;
+        }
         for (const key in entryRecord) {
           if (key === 'date') continue;
           let mapping = garminMeasurementMapping[key];

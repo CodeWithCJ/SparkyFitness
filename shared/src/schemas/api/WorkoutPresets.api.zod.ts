@@ -1,5 +1,20 @@
 import { z } from 'zod';
-import { exerciseModalitySchema } from './Exercises.api.zod.ts';
+import {
+  exerciseLoadConventionSchema,
+  exerciseModalitySchema,
+} from './Exercises.api.zod.ts';
+import { presetExerciseMachineSchema } from './GymMachines.api.zod.ts';
+import {
+  AMRAP_BONUS_MULTIPLIER_MAX,
+  AMRAP_BONUS_REPS_MAX,
+  DELOAD_PERCENT_MAX,
+  DELOAD_PERCENT_MIN,
+  FAILURES_ALLOWED_MAX,
+} from '../../types/progression.ts';
+import {
+  EXERCISE_SESSION_MAX_EXERCISES,
+  WORKOUT_PRESET_MAX_TOTAL_SETS,
+} from '../../constants/exercise.ts';
 
 // --- Response contracts ---
 //
@@ -33,6 +48,7 @@ export const workoutPresetExerciseResponseSchema = z.object({
   exercise_name: z.string(),
   category: z.string().nullable(),
   modality: exerciseModalitySchema.optional(),
+  load_convention: exerciseLoadConventionSchema.optional(),
   superset_group: z.number().int().nullable(),
   // Progression & Equipment Fields
   progression_mode: z
@@ -50,10 +66,27 @@ export const workoutPresetExerciseResponseSchema = z.object({
    */
   ramp_increment: z.number().nullable().optional(),
   /**
+   * Failure handling and AMRAP bonus for weight progression (#3834); null =
+   * off (deload_percent and amrap_bonus_multiplier fall back to 10 and 2).
+   * Optional: older servers omit them.
+   */
+  failures_allowed: z.number().int().nullable().optional(),
+  deload_percent: z.number().nullable().optional(),
+  amrap_bonus_reps: z.number().int().nullable().optional(),
+  amrap_bonus_multiplier: z.number().nullable().optional(),
+  /**
    * Library equipment for this exercise. Warm-up rounding uses it to pick the
    * dumbbell step instead of the plate step. Optional: older servers omit it.
    */
   equipment: z.array(z.string()).optional(),
+  /**
+   * Gym machine this exercise is done on (#3990), and that machine's details
+   * so a workout started offline can show them. Null when none is linked or
+   * the reader can't see the machine (someone else's public preset).
+   * Optional: older servers omit them.
+   */
+  machine_id: z.string().nullable().optional(),
+  machine: presetExerciseMachineSchema.nullable().optional(),
   sets: z.array(workoutPresetSetResponseSchema),
 });
 
@@ -132,6 +165,38 @@ export const workoutPresetExerciseRequestSchema = z
       .max(RAMP_INCREMENT_MAX_KG)
       .nullable()
       .optional(),
+    // Failure handling and AMRAP bonus (#3834); ranges match the table checks.
+    failures_allowed: z
+      .number()
+      .int()
+      .min(0)
+      .max(FAILURES_ALLOWED_MAX)
+      .nullable()
+      .optional(),
+    deload_percent: z
+      .number()
+      .min(DELOAD_PERCENT_MIN)
+      .max(DELOAD_PERCENT_MAX)
+      .nullable()
+      .optional(),
+    amrap_bonus_reps: z
+      .number()
+      .int()
+      .positive()
+      .max(AMRAP_BONUS_REPS_MAX)
+      .nullable()
+      .optional(),
+    amrap_bonus_multiplier: z
+      .number()
+      .gt(1)
+      .max(AMRAP_BONUS_MULTIPLIER_MAX)
+      .nullable()
+      .optional(),
+    /**
+     * Gym machine (#3990). Left out keeps the link the same exercise had
+     * before the save (older apps don't send it); null clears it.
+     */
+    machine_id: z.string().uuid().nullable().optional(),
     sets: z.array(workoutPresetSetRequestSchema).optional(),
   })
   .superRefine((val, ctx) => {
@@ -148,26 +213,56 @@ export const workoutPresetExerciseRequestSchema = z
     }
   });
 
-export const workoutPresetCreateRequestSchema = z.object({
-  // Ownership comes from the authenticated request (req.userId), never the
-  // body; strip mode drops the user_id older clients still send.
-  name: z.string().min(1),
-  description: z.string().nullable().optional(),
-  is_public: z.boolean().optional(),
-  workout_format: workoutFormatSchema.optional().default('standard'),
-  time_cap_seconds: z.number().int().positive().nullable().optional(),
-  exercises: z.array(workoutPresetExerciseRequestSchema).default([]),
-});
+function refinePresetTotalSets(
+  value: {
+    exercises?: { sets?: unknown[] }[];
+  },
+  ctx: z.RefinementCtx
+): void {
+  const totalSets = (value.exercises ?? []).reduce(
+    (total, exercise) =>
+      total + (Array.isArray(exercise.sets) ? exercise.sets.length : 0),
+    0
+  );
+  if (totalSets > WORKOUT_PRESET_MAX_TOTAL_SETS) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['exercises'],
+      message: `Workout preset may contain at most ${WORKOUT_PRESET_MAX_TOTAL_SETS} sets in all.`,
+    });
+  }
+}
+
+export const workoutPresetCreateRequestSchema = z
+  .object({
+    // Ownership comes from the authenticated request (req.userId), never the
+    // body; strip mode drops the user_id older clients still send.
+    name: z.string().min(1),
+    description: z.string().nullable().optional(),
+    is_public: z.boolean().optional(),
+    workout_format: workoutFormatSchema.optional().default('standard'),
+    time_cap_seconds: z.number().int().positive().nullable().optional(),
+    exercises: z
+      .array(workoutPresetExerciseRequestSchema)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .default([]),
+  })
+  .superRefine(refinePresetTotalSets);
 
 /** Update is a diff: name/description/exercises may each be omitted. */
-export const workoutPresetUpdateRequestSchema = z.object({
-  name: z.string().min(1).optional(),
-  description: z.string().nullable().optional(),
-  is_public: z.boolean().optional(),
-  workout_format: workoutFormatSchema.optional(),
-  time_cap_seconds: z.number().int().positive().nullable().optional(),
-  exercises: z.array(workoutPresetExerciseRequestSchema).optional(),
-});
+export const workoutPresetUpdateRequestSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    description: z.string().nullable().optional(),
+    is_public: z.boolean().optional(),
+    workout_format: workoutFormatSchema.optional(),
+    time_cap_seconds: z.number().int().positive().nullable().optional(),
+    exercises: z
+      .array(workoutPresetExerciseRequestSchema)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .optional(),
+  })
+  .superRefine(refinePresetTotalSets);
 
 // --- Types ---
 

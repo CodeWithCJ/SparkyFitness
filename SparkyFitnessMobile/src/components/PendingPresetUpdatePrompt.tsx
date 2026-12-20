@@ -65,6 +65,7 @@ function PendingPrompt({
     completedSetIds,
     plannedSetValues,
     previousSessionSets,
+    earlierSessionSets,
     exerciseConfigs,
     weightUnit,
     workoutFormat,
@@ -74,12 +75,19 @@ function PendingPrompt({
       previousSessionSets != null && exerciseConfigs != null
         ? {
             previousSessionSets,
+            earlierSessionSets,
             exerciseConfigs,
             weightUnit,
             workoutFormat,
           }
         : undefined,
-    [previousSessionSets, exerciseConfigs, weightUnit, workoutFormat]
+    [
+      previousSessionSets,
+      earlierSessionSets,
+      exerciseConfigs,
+      weightUnit,
+      workoutFormat,
+    ]
   );
 
   const answer = usePendingPresetUpdateStore((s) => s.answers[sessionId]);

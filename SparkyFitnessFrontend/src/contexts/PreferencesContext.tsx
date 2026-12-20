@@ -15,6 +15,10 @@ import { format, parseISO, startOfDay } from 'date-fns';
 import { getDateLocale } from '@/utils/languageUtils';
 import { normalizeTimeFormat } from '@/utils/timeFormatters';
 import {
+  type CarbDisplayBasis,
+  type FoodQuantityMode,
+  type FoodServingUnitPreference,
+  type NutrientDisplayMode,
   FatBreakdownAlgorithm,
   MineralCalculationAlgorithm,
   VitaminCalculationAlgorithm,
@@ -28,6 +32,7 @@ import {
   useUpdatePreferencesMutation,
 } from '@/hooks/Settings/usePreferences';
 import { useQueryClient } from '@tanstack/react-query';
+import { CARB_DISPLAY_BASES } from '@workspace/shared';
 import {
   useCreateWaterContainerMutation,
   useSetPrimaryWaterContainerMutation,
@@ -49,15 +54,25 @@ import {
   type BacDistributionFormula,
   type BacDisplayUnit,
   DEFAULT_CHART_SCALE_MODE,
+  DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+  DEFAULT_WEIGHT_TREND_METHOD,
+  clampEmaAlpha,
+  isWeightTrendMethod,
+  type WeightTrendMethod,
   DEFAULT_TEMPERATURE_UNIT,
   isTemperatureUnit,
   isGlucoseUnit,
   DEFAULT_GLUCOSE_UNIT,
   CALORIE_CYCLING_DEFAULT_OFFSETS,
+  DEFAULT_EXERCISE_MACRO_SPLIT,
+  type BreastfeedingMode,
+  type ExerciseMacroSplitMode,
+  type CalorieBurnDedupMode,
   parseCalorieCyclingOffsets,
   type CalorieCyclingMode,
   type GlucoseUnit,
   type ChartScaleMode,
+  type FrontOfPackRegion,
   type TemperatureUnit,
   type UserPreferences as SharedUserPreferences,
 } from '@workspace/shared';
@@ -149,6 +164,13 @@ interface PreferencesContextType {
   measurementDecimalPlaces: number;
   chartScaleMode: ChartScaleMode;
   setChartScaleMode: (mode: ChartScaleMode) => void;
+  frontOfPackRegion: FrontOfPackRegion;
+  setFrontOfPackRegion: (region: FrontOfPackRegion) => void;
+  /** How the weight trend on charts is smoothed (display only; never reaches a calorie target). */
+  weightTrendSmoothing: WeightTrendMethod;
+  setWeightTrendSmoothing: (method: WeightTrendMethod) => void;
+  weightTrendEmaAlpha: number;
+  setWeightTrendEmaAlpha: (alpha: number) => void;
   glucoseUnit: GlucoseUnit;
   setGlucoseUnit: (unit: GlucoseUnit) => void;
   temperatureUnit: TemperatureUnit;
@@ -157,8 +179,16 @@ interface PreferencesContextType {
   goalModeCalculationMethod: GoalModeCalculationMethod;
   adaptiveActivitySeparate: boolean;
   adjustMacrosWithExercise: boolean;
+  autoUpdateMacrosWithWeighIn: boolean;
   calorieCyclingMode: CalorieCyclingMode;
   calorieCyclingOffsets: number[];
+  exerciseMacroSplitMode: ExerciseMacroSplitMode;
+  exerciseMacroSplit: number[];
+  /** How overlapping logged and synced workouts count toward the daily burn (#2613). */
+  calorieBurnDedupMode: CalorieBurnDedupMode;
+  breastfeedingMode: BreastfeedingMode;
+  breastfeedingBabyBirthDate: string | null;
+  breastfeedingKcalOverride: number | null;
   goalModeCustomPercentage: number;
   goalModeWeeklyChangeKg: number;
   calorieSafetyFloorMode: CalorieSafetyFloorMode;
@@ -291,6 +321,8 @@ export interface DefaultPreferences {
   include_bmr_in_net_calories: boolean;
   use_external_bmr: boolean;
   show_net_carbs: boolean;
+  carb_display_basis?: CarbDisplayBasis;
+  default_food_serving_unit?: FoodServingUnitPreference;
   ai_assisted_conversions: boolean;
   fat_breakdown_algorithm: FatBreakdownAlgorithm;
   mineral_calculation_algorithm: MineralCalculationAlgorithm;
@@ -300,14 +332,29 @@ export interface DefaultPreferences {
   first_day_of_week: number;
   measurement_decimal_places: number;
   chart_scale_mode: ChartScaleMode;
+  front_of_pack_region: FrontOfPackRegion;
+  weight_trend_smoothing?: WeightTrendMethod;
+  weight_trend_ema_alpha?: number;
+  // Saved on their own by useFoodLoggingPreferences, never by the Save button.
+  default_food_quantity_mode?: FoodQuantityMode;
+  nutrient_display_mode?: NutrientDisplayMode;
+  default_food_share_public?: boolean;
+  default_exercise_share_public?: boolean;
   default_glucose_unit?: GlucoseUnit;
   default_temperature_unit?: TemperatureUnit;
   goal_mode: GoalMode;
   goal_mode_calculation_method: GoalModeCalculationMethod;
   adaptive_activity_separate?: boolean;
   adjust_macros_with_exercise?: boolean;
+  auto_update_macros_with_weigh_in?: boolean;
   calorie_cycling_mode?: CalorieCyclingMode;
   calorie_cycling_offsets?: number[];
+  exercise_macro_split_mode?: ExerciseMacroSplitMode;
+  exercise_macro_split?: number[];
+  calorie_burn_dedup_mode?: CalorieBurnDedupMode;
+  breastfeeding_mode?: BreastfeedingMode;
+  breastfeeding_baby_birth_date?: string | null;
+  breastfeeding_kcal_override?: number | null;
   goal_mode_custom_percentage: number;
   goal_mode_weekly_change_kg: number;
   calorie_safety_floor_mode: SharedUserPreferences['calorie_safety_floor_mode'];
@@ -397,6 +444,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     useState<boolean>(false);
   const [useExternalBmr, setUseExternalBmrState] = useState<boolean>(false);
   const [showNetCarbs, setShowNetCarbsState] = useState<boolean>(false);
+  const [carbDisplayBasis, setCarbDisplayBasisState] =
+    useState<CarbDisplayBasis>('total');
   const [addExerciseWaterToGoal, setAddExerciseWaterToGoalState] =
     useState<boolean>(false);
   const [addFoodWaterToIntake, setAddFoodWaterToIntakeState] =
@@ -425,13 +474,28 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const [firstDayOfWeek, setFirstDayOfWeekState] = useState<DayOfWeek>(0);
   const [measurementDecimalPlaces, setMeasurementDecimalPlacesState] =
     useState<number>(0);
+  const [frontOfPackRegion, setFrontOfPackRegionState] =
+    useState<FrontOfPackRegion>('none');
   const [chartScaleMode, setChartScaleModeState] = useState<ChartScaleMode>(
     DEFAULT_CHART_SCALE_MODE
+  );
+  const [weightTrendSmoothing, setWeightTrendSmoothingState] =
+    useState<WeightTrendMethod>(DEFAULT_WEIGHT_TREND_METHOD);
+  const [weightTrendEmaAlpha, setWeightTrendEmaAlphaState] = useState<number>(
+    DEFAULT_WEIGHT_TREND_EMA_ALPHA
   );
   const [glucoseUnit, setGlucoseUnitState] =
     useState<GlucoseUnit>(DEFAULT_GLUCOSE_UNIT);
   // Only explicit unit edits may overwrite a preference saved by another session.
   const loadedGlucoseUnit = useRef<GlucoseUnit>(DEFAULT_GLUCOSE_UNIT);
+  // What the server held when preferences loaded: a save sends the weight trend choice
+  // only when it was changed here, so another device's newer choice is not overwritten.
+  const loadedWeightTrendSmoothing = useRef<WeightTrendMethod>(
+    DEFAULT_WEIGHT_TREND_METHOD
+  );
+  const loadedWeightTrendEmaAlpha = useRef<number>(
+    DEFAULT_WEIGHT_TREND_EMA_ALPHA
+  );
   const [temperatureUnit, setTemperatureUnitState] = useState<TemperatureUnit>(
     DEFAULT_TEMPERATURE_UNIT
   );
@@ -440,11 +504,42 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     useState<GoalModeCalculationMethod>('manual');
   const [adjustMacrosWithExercise, setAdjustMacrosWithExerciseState] =
     useState(false);
+  const [autoUpdateMacrosWithWeighIn, setAutoUpdateMacrosWithWeighInState] =
+    useState(false);
   const [calorieCyclingMode, setCalorieCyclingModeState] =
     useState<CalorieCyclingMode>('off');
   const [calorieCyclingOffsets, setCalorieCyclingOffsetsState] = useState<
     number[]
   >([...CALORIE_CYCLING_DEFAULT_OFFSETS]);
+  const [exerciseMacroSplitMode, setExerciseMacroSplitModeState] =
+    useState<ExerciseMacroSplitMode>('goal');
+  const [exerciseMacroSplit, setExerciseMacroSplitState] = useState<number[]>([
+    ...DEFAULT_EXERCISE_MACRO_SPLIT,
+  ]);
+  const [calorieBurnDedupMode, setCalorieBurnDedupModeState] =
+    useState<CalorieBurnDedupMode>('off');
+  const [breastfeedingMode, setBreastfeedingModeState] =
+    useState<BreastfeedingMode>('off');
+  const [breastfeedingBabyBirthDate, setBreastfeedingBabyBirthDateState] =
+    useState<string | null>(null);
+  const [breastfeedingKcalOverride, setBreastfeedingKcalOverrideState] =
+    useState<number | null>(null);
+  const [breastfeedingOwnerKey, setBreastfeedingOwnerKey] = useState<
+    string | null
+  >(null);
+  const accountKey = user ? `${user.id}:${user.activeUserId}` : null;
+  const currentAccount = useRef(accountKey);
+  useEffect(() => {
+    currentAccount.current = accountKey;
+  }, [accountKey]);
+  const [prevAccountKey, setPrevAccountKey] = useState(accountKey);
+  if (accountKey !== prevAccountKey) {
+    setPrevAccountKey(accountKey);
+    setBreastfeedingOwnerKey(null);
+    setBreastfeedingModeState('off');
+    setBreastfeedingBabyBirthDateState(null);
+    setBreastfeedingKcalOverrideState(null);
+  }
   const [adaptiveActivitySeparate, setAdaptiveActivitySeparateState] =
     useState(false);
   const [goalModeCustomPercentage, setGoalModeCustomPercentageState] =
@@ -749,11 +844,14 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         language: 'en',
         calorie_goal_adjustment_mode: 'dynamic' as const,
         energy_unit: 'kcal' as const,
+        calorie_burn_dedup_mode: 'off' as const,
         auto_scale_open_food_facts_imports: false,
         auto_scale_online_imports: true,
         selected_diet: 'balanced',
         first_day_of_week: 0,
         show_net_carbs: false,
+        carb_display_basis: 'total',
+        default_food_serving_unit: 'metric',
         ai_assisted_conversions: true,
         calorie_safety_floor_mode: 'standard',
         calorie_safety_floor_value: DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
@@ -801,9 +899,11 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const loadPreferences = useCallback(
     (isCurrent?: () => boolean): Promise<void> => {
       if (!user) return Promise.resolve();
+      const requestAccount = accountKey;
       return fetchUserPreferences()
         .then(async (data) => {
           if (isCurrent && !isCurrent()) return;
+          if (currentAccount.current !== requestAccount) return;
           if (data) {
             setWeightUnitState(data.default_weight_unit);
             setMeasurementUnitState(data.default_measurement_unit);
@@ -862,6 +962,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             );
             setUseExternalBmrState(data.use_external_bmr ?? false);
             setShowNetCarbsState(data.show_net_carbs ?? false);
+            setCarbDisplayBasisState(data.carb_display_basis ?? 'total');
             setAddExerciseWaterToGoalState(
               data.add_exercise_water_to_goal ?? false
             );
@@ -896,6 +997,18 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             setChartScaleModeState(
               data.chart_scale_mode || DEFAULT_CHART_SCALE_MODE
             );
+            setFrontOfPackRegionState(data.front_of_pack_region || 'none');
+            // A server older than this setting sends neither field: the long-standing 7-day average.
+            loadedWeightTrendSmoothing.current = isWeightTrendMethod(
+              data.weight_trend_smoothing
+            )
+              ? data.weight_trend_smoothing
+              : DEFAULT_WEIGHT_TREND_METHOD;
+            loadedWeightTrendEmaAlpha.current = clampEmaAlpha(
+              data.weight_trend_ema_alpha
+            );
+            setWeightTrendSmoothingState(loadedWeightTrendSmoothing.current);
+            setWeightTrendEmaAlphaState(loadedWeightTrendEmaAlpha.current);
             loadedGlucoseUnit.current = isGlucoseUnit(data.default_glucose_unit)
               ? data.default_glucose_unit
               : DEFAULT_GLUCOSE_UNIT;
@@ -912,11 +1025,29 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             setAdjustMacrosWithExerciseState(
               data.adjust_macros_with_exercise ?? false
             );
+            setAutoUpdateMacrosWithWeighInState(
+              data.auto_update_macros_with_weigh_in ?? false
+            );
             setCalorieCyclingModeState(data.calorie_cycling_mode ?? 'off');
             setCalorieCyclingOffsetsState(
               parseCalorieCyclingOffsets(data.calorie_cycling_offsets) ?? [
                 ...CALORIE_CYCLING_DEFAULT_OFFSETS,
               ]
+            );
+            setExerciseMacroSplitModeState(
+              data.exercise_macro_split_mode ?? 'goal'
+            );
+            setExerciseMacroSplitState(
+              data.exercise_macro_split ?? [...DEFAULT_EXERCISE_MACRO_SPLIT]
+            );
+            setCalorieBurnDedupModeState(data.calorie_burn_dedup_mode ?? 'off');
+            setBreastfeedingOwnerKey(requestAccount);
+            setBreastfeedingModeState(data.breastfeeding_mode ?? 'off');
+            setBreastfeedingBabyBirthDateState(
+              data.breastfeeding_baby_birth_date ?? null
+            );
+            setBreastfeedingKcalOverrideState(
+              data.breastfeeding_kcal_override ?? null
             );
             setAdaptiveActivitySeparateState(
               data.adaptive_activity_separate ?? false
@@ -980,6 +1111,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     [
       user,
+      accountKey,
       loggingLevel,
       createDefaultPreferences,
       createDefaultWaterContainer,
@@ -1013,11 +1145,6 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   // The server writes to whoever the session is acting for when a queued save
   // runs, so a save queued for one account or profile is dropped once another
   // one has taken over.
-  const accountKey = user ? `${user.id}:${user.activeUserId}` : null;
-  const currentAccount = useRef(accountKey);
-  useEffect(() => {
-    currentAccount.current = accountKey;
-  }, [accountKey]);
   // Edits of saves still in the queue. Two setters can run before React
   // rerenders, so each new snapshot carries the earlier queued edits too, and
   // only the save that empties the queue reloads, so a reload never shows the
@@ -1184,6 +1311,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         measurement_decimal_places:
           edits.measurementDecimalPlaces ?? measurementDecimalPlaces,
         chart_scale_mode: edits.chartScaleMode ?? chartScaleMode,
+        front_of_pack_region: edits.frontOfPackRegion ?? frontOfPackRegion,
         default_temperature_unit: edits.temperatureUnit ?? temperatureUnit,
         ...((edits.glucoseUnit ?? glucoseUnit) !== loadedGlucoseUnit.current
           ? { default_glucose_unit: edits.glucoseUnit ?? glucoseUnit }
@@ -1195,9 +1323,29 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
           edits.adaptiveActivitySeparate ?? adaptiveActivitySeparate,
         adjust_macros_with_exercise:
           edits.adjustMacrosWithExercise ?? adjustMacrosWithExercise,
+        auto_update_macros_with_weigh_in:
+          edits.autoUpdateMacrosWithWeighIn ?? autoUpdateMacrosWithWeighIn,
         calorie_cycling_mode: edits.calorieCyclingMode ?? calorieCyclingMode,
         calorie_cycling_offsets:
           edits.calorieCyclingOffsets ?? calorieCyclingOffsets,
+        exercise_macro_split_mode:
+          edits.exerciseMacroSplitMode ?? exerciseMacroSplitMode,
+        exercise_macro_split: edits.exerciseMacroSplit ?? exerciseMacroSplit,
+        calorie_burn_dedup_mode:
+          edits.calorieBurnDedupMode ?? calorieBurnDedupMode,
+        // Sent only when edited: the server refuses a date that has become too
+        // old, and a delegate never receives the setting (#1929).
+        ...(edits.breastfeedingMode !== undefined
+          ? { breastfeeding_mode: edits.breastfeedingMode }
+          : {}),
+        ...(edits.breastfeedingBabyBirthDate !== undefined
+          ? {
+              breastfeeding_baby_birth_date: edits.breastfeedingBabyBirthDate,
+            }
+          : {}),
+        ...(edits.breastfeedingKcalOverride !== undefined
+          ? { breastfeeding_kcal_override: edits.breastfeedingKcalOverride }
+          : {}),
         goal_mode_custom_percentage:
           edits.goalModeCustomPercentage ?? goalModeCustomPercentage,
         goal_mode_weekly_change_kg:
@@ -1225,6 +1373,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         bac_display_unit: edits.bacDisplayUnit ?? bacDisplayUnit,
       };
 
+      const smoothingMethod =
+        edits.weightTrendSmoothing ?? weightTrendSmoothing;
+      const smoothingAlpha = edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha;
+
       try {
         // The reload stays in the queue too, so the last reload always runs
         // after the last save and the screen ends on the saved values.
@@ -1232,7 +1384,23 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         await runInOrder(async () => {
           try {
             if (currentAccount.current !== account) return;
-            await updatePreferences(prefsToSave);
+            // Decided here, not when the save was asked for: an earlier save in the
+            // queue may have changed what the server holds since.
+            const smoothing: Partial<DefaultPreferences> = {
+              ...(smoothingMethod !== loadedWeightTrendSmoothing.current
+                ? { weight_trend_smoothing: smoothingMethod }
+                : {}),
+              ...(smoothingAlpha !== loadedWeightTrendEmaAlpha.current
+                ? { weight_trend_ema_alpha: smoothingAlpha }
+                : {}),
+            };
+            await updatePreferences({ ...prefsToSave, ...smoothing });
+            // The server accepted it, so it is the new baseline even if the reload
+            // below fails.
+            if (currentAccount.current === account) {
+              loadedWeightTrendSmoothing.current = smoothingMethod;
+              loadedWeightTrendEmaAlpha.current = smoothingAlpha;
+            }
             // A save queued while the reload waits has newer edits and
             // reloads itself, so this answer is dropped then.
             if (queuedSaves.current === 1)
@@ -1297,14 +1465,21 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      frontOfPackRegion,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
+      exerciseMacroSplitMode,
+      exerciseMacroSplit,
+      calorieBurnDedupMode,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,
@@ -1535,6 +1710,26 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [user, loading, loadPreferences, loadNutrientDisplayPreferences]);
 
+  useEffect(() => {
+    return queryClient.getQueryCache().subscribe((event) => {
+      const qk = event.query.queryKey;
+      if (!Array.isArray(qk) || qk[0] !== 'preferences' || qk[1] !== 'user') {
+        return;
+      }
+      const data = event.query.state.data as
+        { carb_display_basis?: unknown } | undefined;
+      if (
+        data &&
+        typeof data.carb_display_basis === 'string' &&
+        (CARB_DISPLAY_BASES as readonly string[]).includes(
+          data.carb_display_basis
+        )
+      ) {
+        setCarbDisplayBasisState(data.carb_display_basis as CarbDisplayBasis);
+      }
+    });
+  }, [queryClient]);
+
   // Signed out: the saved choices live in localStorage.
   useOnChange([user, loading], () => {
     if (!loading && !user) {
@@ -1594,8 +1789,22 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // --- Context Value Memoization ---
 
+  const breastfeedingForAccount = breastfeedingOwnerKey === accountKey;
+  const scopedBreastfeedingMode: BreastfeedingMode = breastfeedingForAccount
+    ? breastfeedingMode
+    : 'off';
+  const scopedBreastfeedingBabyBirthDate = breastfeedingForAccount
+    ? breastfeedingBabyBirthDate
+    : null;
+  const scopedBreastfeedingKcalOverride = breastfeedingForAccount
+    ? breastfeedingKcalOverride
+    : null;
+
   const contextValue = useMemo(
     () => ({
+      breastfeedingMode: scopedBreastfeedingMode,
+      breastfeedingBabyBirthDate: scopedBreastfeedingBabyBirthDate,
+      breastfeedingKcalOverride: scopedBreastfeedingKcalOverride,
       weightUnit,
       measurementUnit,
       distanceUnit,
@@ -1625,7 +1834,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       bodyFatAlgorithm,
       includeBmrInNetCalories,
       useExternalBmr,
-      showNetCarbs,
+      showNetCarbs: showNetCarbs || carbDisplayBasis === 'excluding_fiber',
       aiAssistedConversions,
       fatBreakdownAlgorithm,
       mineralCalculationAlgorithm,
@@ -1636,14 +1845,21 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      frontOfPackRegion,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
+      exerciseMacroSplitMode,
+      exerciseMacroSplit,
+      calorieBurnDedupMode,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,
@@ -1664,6 +1880,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       setStandardDrinkGrams,
       setMeasurementDecimalPlaces: setMeasurementDecimalPlacesState,
       setChartScaleMode: setChartScaleModeState,
+      setFrontOfPackRegion: setFrontOfPackRegionState,
+      setWeightTrendSmoothing: setWeightTrendSmoothingState,
+      setWeightTrendEmaAlpha: setWeightTrendEmaAlphaState,
       setTemperatureUnit: setTemperatureUnitState,
       setGlucoseUnit: setGlucoseUnitState,
       setGoalMode,
@@ -1721,6 +1940,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       saveAllPreferences,
     }),
     [
+      scopedBreastfeedingMode,
+      scopedBreastfeedingBabyBirthDate,
+      scopedBreastfeedingKcalOverride,
       weightUnit,
       measurementUnit,
       distanceUnit,
@@ -1751,6 +1973,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       includeBmrInNetCalories,
       useExternalBmr,
       showNetCarbs,
+      carbDisplayBasis,
       aiAssistedConversions,
       fatBreakdownAlgorithm,
       mineralCalculationAlgorithm,
@@ -1761,14 +1984,21 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       firstDayOfWeek,
       measurementDecimalPlaces,
       chartScaleMode,
+      frontOfPackRegion,
+      weightTrendSmoothing,
+      weightTrendEmaAlpha,
       temperatureUnit,
       glucoseUnit,
       goalMode,
       goalModeCalculationMethod,
       adaptiveActivitySeparate,
       adjustMacrosWithExercise,
+      autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
+      exerciseMacroSplitMode,
+      exerciseMacroSplit,
+      calorieBurnDedupMode,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,

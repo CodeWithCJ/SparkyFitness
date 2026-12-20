@@ -1,7 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import { isFeatureEnabled, type CoachUnreadMessages } from '@workspace/shared';
+import {
+  coachTemplateKey,
+  coachTemplateText,
+  isFeatureEnabled,
+  type CoachUnreadMessages,
+} from '@workspace/shared';
 import i18n from '../localization/i18n';
 import { fetchUnreadCoachMessages } from './api/coachesApi';
 import { fetchFeatureChoices } from './api/featureChoicesApi';
@@ -9,7 +14,9 @@ import { addLog } from './LogService';
 import { currentServerId } from './notificationServerScope';
 import {
   COACHES_CHANNEL_ID,
+  COACH_NUDGE_CATEGORY,
   COACH_MESSAGE_KIND,
+  cancelScheduledNotificationsMatching,
   ensureCoachesChannel,
   hasNotificationPermission,
 } from './notifications';
@@ -58,7 +65,8 @@ async function writeState(serverId: string, state: CoachNotificationState) {
 }
 
 /** A coach message as notification text: the translated fixed text when no AI
- * wrote it, else the text the AI wrote. */
+ * wrote it, else the text the AI wrote. A translation that still needs a
+ * number the message does not carry gives way to the saved text. */
 export function coachNotificationText(message: CoachUnreadMessages[number]): {
   title: string;
   body: string;
@@ -68,15 +76,17 @@ export function coachNotificationText(message: CoachUnreadMessages[number]): {
     message.coach_name ??
     // i18n-audit-ignore-next-line dynamic-i18n-key -- keys come from the shared coach catalog.
     i18n.t(`coaches.names.${key}`, { defaultValue: key.replace(/_/g, ' ') });
-  let body: unknown = message.text;
-  if (message.template_key) {
-    // i18n-audit-ignore-next-line dynamic-i18n-key -- keys come from the server's coach templates.
-    body = i18n.t(message.template_key, {
-      ...(message.template_params ?? {}),
-      defaultValue: message.text,
-    });
-  }
-  return { title, body: typeof body === 'string' ? body : message.text };
+  if (!message.template_key) return { title, body: message.text };
+  const templateKey = coachTemplateKey(
+    message.template_key,
+    message.template_params
+  );
+  // i18n-audit-ignore-next-line dynamic-i18n-key -- keys come from the server's coach templates.
+  const translated = i18n.t(templateKey, {
+    ...(message.template_params ?? {}),
+    defaultValue: message.text,
+  });
+  return { title, body: coachTemplateText(translated) ?? message.text };
 }
 
 /**
@@ -88,10 +98,24 @@ export function coachNotificationText(message: CoachUnreadMessages[number]): {
  * iOS decides when background tasks run, so a message can notify later than
  * its check-in time; opening the app always shows it.
  */
+export async function cancelCoachNotifications(
+  serverId?: string
+): Promise<void> {
+  await cancelScheduledNotificationsMatching((n) => {
+    const isCoach =
+      n.content.data?.kind === COACH_MESSAGE_KIND ||
+      n.content.categoryIdentifier === COACH_NUDGE_CATEGORY;
+    if (!isCoach) return false;
+    if (!serverId) return true;
+    return n.content.data?.serverId === serverId;
+  });
+}
+
 export async function notifyNewCoachMessages(): Promise<number> {
   try {
     const prefs = useAppPreferencesStore.getState();
     if (!prefs.notificationsEnabled || !prefs.coachNotificationsEnabled) {
+      await cancelCoachNotifications();
       return 0;
     }
     if (!(await hasNotificationPermission())) return 0;
@@ -106,6 +130,7 @@ export async function notifyNewCoachMessages(): Promise<number> {
         cycleEnabled: null,
       })
     ) {
+      await cancelCoachNotifications(serverId);
       return 0;
     }
 
@@ -132,6 +157,7 @@ export async function notifyNewCoachMessages(): Promise<number> {
           title,
           body,
           sound: true,
+          categoryIdentifier: COACH_NUDGE_CATEGORY,
           data: {
             kind: COACH_MESSAGE_KIND,
             coachId: message.coach_id,

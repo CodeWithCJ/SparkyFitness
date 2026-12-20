@@ -1,21 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Alert,
-  AppState,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCSSVariable } from 'uniwind';
 
-import WatchConnectivity from '../../modules/watch-connectivity';
 import { isShownByFeature } from '@workspace/shared';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import FeaturesOffNotice from '../components/FeaturesOffNotice';
-import Icon from '../components/Icon';
 import { ReorderSwitchList } from '../components/ReorderSwitchList';
 import SegmentedControl from '../components/SegmentedControl';
 import SettingsRow from '../components/SettingsRow';
@@ -30,6 +20,7 @@ import {
   type WatchSetInputStyle,
   type WatchWorkoutCountdown,
   type WatchWorkoutTopLine,
+  type WearSetInputStyle,
 } from '../constants/watchPages';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
@@ -58,89 +49,8 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
-  const [textSecondary] = useCSSVariable(['--color-text-secondary']) as [
-    string,
-  ];
   const { isConnected } = useServerConnection();
   const { customNutrients } = useCustomNutrients({ enabled: isConnected });
-  const canConfigureMediaAccess =
-    isAndroid &&
-    typeof WatchConnectivity?.openMediaAccessSettings === 'function';
-  const [mediaAccessEnabled, setMediaAccessEnabled] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!canConfigureMediaAccess || !WatchConnectivity?.isMediaAccessEnabled)
-      return;
-    let cancelled = false;
-    let requestId = 0;
-    const checkAccess = () => {
-      const currentRequest = ++requestId;
-      void WatchConnectivity?.isMediaAccessEnabled?.()
-        .then((enabled) => {
-          if (!cancelled && currentRequest === requestId) {
-            setMediaAccessEnabled(enabled);
-          }
-        })
-        .catch(() => {
-          if (!cancelled && currentRequest === requestId) {
-            setMediaAccessEnabled(false);
-          }
-        });
-    };
-    checkAccess();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        checkAccess();
-      }
-    });
-    return () => {
-      cancelled = true;
-      sub.remove();
-    };
-  }, [canConfigureMediaAccess]);
-
-  const handlePressMediaAccess = useCallback(() => {
-    const opener = WatchConnectivity?.openMediaAccessSettings;
-    if (!opener) return;
-    const openSettings = () => {
-      void opener().catch(() => {
-        Alert.alert(
-          t('watchSettings.mediaAccessOpenErrorTitle', {
-            defaultValue: 'Unable to open Settings',
-          }),
-          t('watchSettings.mediaAccessOpenErrorBody', {
-            defaultValue:
-              'Open Android Settings → Notifications → Notification read, reply & control and enable SparkyFitness Media Controls.',
-          })
-        );
-      });
-    };
-    if (mediaAccessEnabled) {
-      openSettings();
-      return;
-    }
-    Alert.alert(
-      t('watchSettings.mediaAccessDisclosureTitle', {
-        defaultValue: 'Allow Notification Access?',
-      }),
-      t('watchSettings.mediaAccessDisclosureBody', {
-        defaultValue:
-          'Android requires Notification Access to read the currently playing song and artist for your Wear OS watch. SparkyFitness only reads active media sessions and ignores your messages and other notifications.',
-      }),
-      [
-        {
-          text: t('common.cancel', { defaultValue: 'Cancel' }),
-          style: 'cancel',
-        },
-        {
-          text: t('watchSettings.mediaAccessOpenSettings', {
-            defaultValue: 'Open Settings',
-          }),
-          onPress: openSettings,
-        },
-      ]
-    );
-  }, [mediaAccessEnabled, t]);
 
   const watchPageOrder = useAppPreferencesStore((s) => s.watchPageOrder);
   const hiddenWatchPages = useAppPreferencesStore((s) => s.hiddenWatchPages);
@@ -211,6 +121,10 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
   );
   const setWatchSetInputStyle = useAppPreferencesStore(
     (s) => s.setWatchSetInputStyle
+  );
+  const wearSetInputStyle = useAppPreferencesStore((s) => s.wearSetInputStyle);
+  const setWearSetInputStyle = useAppPreferencesStore(
+    (s) => s.setWearSetInputStyle
   );
 
   const { isEnabled: isFeatureOn } = useMobileFeatures();
@@ -363,6 +277,38 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
               ]}
               activeKey={watchSetInputStyle}
               onSelect={setWatchSetInputStyle}
+            />
+          </>
+        )}
+
+        {isAndroid && (
+          <>
+            <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
+              {t('watchSettings.setInputTitle', { defaultValue: 'Set input' })}
+            </Text>
+            <Text className="text-text-secondary text-sm mb-4">
+              {t('watchSettings.setInputDescriptionWearOs', {
+                defaultValue:
+                  'How you enter weight and reps on the watch during a workout: type them on a keypad, or pick them on a wheel you turn with the bezel, the crown or a swipe, 0.5 at a time for weight. The wheel has a keypad button for an exact value.',
+              })}
+            </Text>
+            <SegmentedControl<WearSetInputStyle>
+              segments={[
+                {
+                  key: 'keypad',
+                  label: t('watchSettings.setInputKeypad', {
+                    defaultValue: 'Keypad',
+                  }),
+                },
+                {
+                  key: 'wheel',
+                  label: t('watchSettings.setInputWheel', {
+                    defaultValue: 'Wheel',
+                  }),
+                },
+              ]}
+              activeKey={wearSetInputStyle}
+              onSelect={setWearSetInputStyle}
             />
           </>
         )}
@@ -527,72 +473,6 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
                   value={watchHoldCountdown}
                   onValueChange={setWatchHoldCountdown}
                 />
-              }
-            />
-          </>
-        )}
-
-        {canConfigureMediaAccess && (
-          <>
-            <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
-              {t('watchSettings.mediaControlsTitle', {
-                defaultValue: 'Media controls',
-              })}
-            </Text>
-            <SettingsRow
-              testID="watch-media-access-row"
-              title={t('watchSettings.mediaAccessTitle', {
-                defaultValue: 'Now Playing track info',
-              })}
-              accessibilityLabel={t('watchSettings.mediaAccessA11yLabel', {
-                defaultValue: '{{title}}, {{status}}',
-                title: t('watchSettings.mediaAccessTitle', {
-                  defaultValue: 'Now Playing track info',
-                }),
-                status: mediaAccessEnabled
-                  ? t('watchSettings.mediaAccessEnabled', {
-                      defaultValue: 'Enabled',
-                    })
-                  : t('watchSettings.mediaAccessSetup', {
-                      defaultValue: 'Set up',
-                    }),
-              })}
-              subtitle={
-                mediaAccessEnabled
-                  ? t('watchSettings.mediaAccessEnabledSubtitle', {
-                      defaultValue:
-                        'Your watch shows the current song and artist while controlling phone media during workouts.',
-                    })
-                  : t('watchSettings.mediaAccessDisabledSubtitle', {
-                      defaultValue:
-                        'Play, skip and volume controls work automatically. Allow Notification Access so your watch can also show the current song and artist. Other notifications are ignored.',
-                    })
-              }
-              subtitleNumberOfLines={0}
-              onPress={handlePressMediaAccess}
-              rightAccessory={
-                <View className="flex-row items-center gap-1">
-                  <Text
-                    className={
-                      mediaAccessEnabled
-                        ? 'text-sm font-semibold text-text-success'
-                        : 'text-sm font-medium text-text-secondary'
-                    }
-                  >
-                    {mediaAccessEnabled
-                      ? t('watchSettings.mediaAccessEnabled', {
-                          defaultValue: 'Enabled',
-                        })
-                      : t('watchSettings.mediaAccessSetup', {
-                          defaultValue: 'Set up',
-                        })}
-                  </Text>
-                  <Icon
-                    name="chevron-forward"
-                    size={18}
-                    color={textSecondary}
-                  />
-                </View>
               }
             />
           </>

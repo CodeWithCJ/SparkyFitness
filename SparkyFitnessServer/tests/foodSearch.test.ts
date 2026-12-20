@@ -48,11 +48,17 @@ describe('food model search query builder', () => {
       expect(params[7]).toBe(10);
       expect(params[8]).toBe(0);
 
-      expect(sql).toContain("CONCAT(f.brand, ' ', f.name) ILIKE $1");
-      expect(sql).toContain("CONCAT(f.brand, ' ', f.name) ILIKE $2");
-      expect(sql).toContain("CONCAT(f.brand, ' ', f.name) ILIKE $3");
       expect(sql).toContain(
-        "ORDER BY (CASE WHEN LOWER(f.name) = LOWER($4::text) THEN 0 WHEN f.name ILIKE $5::text THEN 1 WHEN CONCAT(f.brand, ' ', f.name) ~* $6::text THEN 2 WHEN CONCAT(f.brand, ' ', f.name) ILIKE $7::text THEN 3 ELSE 4 END), f.name ASC, f.id ASC"
+        "unaccent(CONCAT(f.brand, ' ', f.name)) ILIKE unaccent($1)"
+      );
+      expect(sql).toContain(
+        "unaccent(CONCAT(f.brand, ' ', f.name)) ILIKE unaccent($2)"
+      );
+      expect(sql).toContain(
+        "unaccent(CONCAT(f.brand, ' ', f.name)) ILIKE unaccent($3)"
+      );
+      expect(sql).toContain(
+        "ORDER BY (CASE WHEN LOWER(unaccent(f.name)) = LOWER(unaccent($4::text)) THEN 0 WHEN unaccent(f.name) ILIKE unaccent($5::text) THEN 1 WHEN unaccent(CONCAT(f.brand, ' ', f.name)) ~* unaccent($6::text) THEN 2 WHEN unaccent(CONCAT(f.brand, ' ', f.name)) ILIKE unaccent($7::text) THEN 3 ELSE 4 END), f.name ASC, f.id ASC"
       );
       expect(sql).toContain('LIMIT $8 OFFSET $9');
     });
@@ -84,7 +90,7 @@ describe('food model search query builder', () => {
         ]);
         expect(sql).toContain('f.provider_type = $3');
         expect(sql).toContain(
-          "ORDER BY (CASE WHEN LOWER(f.name) = LOWER($4::text) THEN 0 WHEN f.name ILIKE $5::text THEN 1 WHEN CONCAT(f.brand, ' ', f.name) ~* $6::text THEN 2 WHEN CONCAT(f.brand, ' ', f.name) ILIKE $7::text THEN 3 ELSE 4 END)"
+          "ORDER BY (CASE WHEN LOWER(unaccent(f.name)) = LOWER(unaccent($4::text)) THEN 0 WHEN unaccent(f.name) ILIKE unaccent($5::text) THEN 1 WHEN unaccent(CONCAT(f.brand, ' ', f.name)) ~* unaccent($6::text) THEN 2 WHEN unaccent(CONCAT(f.brand, ' ', f.name)) ILIKE unaccent($7::text) THEN 3 ELSE 4 END)"
         );
         expect(sql).toContain('LIMIT $8 OFFSET $9');
       });
@@ -189,7 +195,7 @@ describe('food model search query builder', () => {
         0,
       ]);
       expect(sql).toContain(
-        "ORDER BY (CASE WHEN LOWER(f.name) = LOWER($2::text) THEN 0 WHEN f.name ILIKE $3::text THEN 1 WHEN CONCAT(f.brand, ' ', f.name) ~* $4::text THEN 2 WHEN CONCAT(f.brand, ' ', f.name) ILIKE $5::text THEN 3 ELSE 4 END), f.name ASC, f.id ASC"
+        "ORDER BY (CASE WHEN LOWER(unaccent(f.name)) = LOWER(unaccent($2::text)) THEN 0 WHEN unaccent(f.name) ILIKE unaccent($3::text) THEN 1 WHEN unaccent(CONCAT(f.brand, ' ', f.name)) ~* unaccent($4::text) THEN 2 WHEN unaccent(CONCAT(f.brand, ' ', f.name)) ILIKE unaccent($5::text) THEN 3 ELSE 4 END), f.name ASC, f.id ASC"
       );
     });
 
@@ -206,7 +212,7 @@ describe('food model search query builder', () => {
       const [sql] = mockClient.query.mock.calls[0];
 
       expect(sql).toMatch(
-        /ORDER BY \(CASE WHEN LOWER\(f\.name\) = LOWER\(\$2::text\) THEN 0 .* ELSE 4 END\), f\.name DESC/
+        /ORDER BY \(CASE WHEN LOWER\(unaccent\(f\.name\)\) = LOWER\(unaccent\(\$2::text\)\) THEN 0 .* ELSE 4 END\), f\.name DESC/
       );
     });
 
@@ -258,9 +264,15 @@ describe('food model search query builder', () => {
 
       expect(params).toEqual(['%whey%', '%protein%', '%gold%']);
       expect(sql).toContain('SELECT COUNT(*)');
-      expect(sql).toContain("CONCAT(brand, ' ', name) ILIKE $1");
-      expect(sql).toContain("CONCAT(brand, ' ', name) ILIKE $2");
-      expect(sql).toContain("CONCAT(brand, ' ', name) ILIKE $3");
+      expect(sql).toContain(
+        "unaccent(CONCAT(brand, ' ', name)) ILIKE unaccent($1)"
+      );
+      expect(sql).toContain(
+        "unaccent(CONCAT(brand, ' ', name)) ILIKE unaccent($2)"
+      );
+      expect(sql).toContain(
+        "unaccent(CONCAT(brand, ' ', name)) ILIKE unaccent($3)"
+      );
       expect(count).toBe(15);
     });
 

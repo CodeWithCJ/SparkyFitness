@@ -25,8 +25,15 @@ jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
 }));
 
+jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
+  useRefetchOnFocus: jest.fn(),
+}));
+
 jest.mock('../../src/hooks', () => ({
-  useNutrientDisplayPreferences: jest.fn(() => ({ preferences: [] })),
+  useNutrientDisplayPreferences: jest.fn(() => ({
+    preferences: [],
+    refetch: jest.fn(),
+  })),
   useMealTypes: jest.fn(),
   usePreferences: jest.fn(() => ({
     preferences: undefined,
@@ -55,6 +62,13 @@ jest.mock('../../src/hooks', () => ({
 jest.mock('../../src/hooks/useFoodVariants', () => ({
   useFoodVariants: jest.fn(),
   useCreateFoodVariant: jest.fn(),
+}));
+
+jest.mock('../../src/hooks/useFoods', () => ({
+  useFood: jest.fn(() => ({
+    food: { id: 'food-1', user_id: 'user-1' },
+    isLoading: false,
+  })),
 }));
 
 jest.mock('../../src/hooks/useCopyFoodEntry', () => ({
@@ -146,13 +160,29 @@ jest.mock('../../src/components/BottomSheetPicker', () => {
   const { Pressable, Text, View } = require('react-native');
   return {
     __esModule: true,
-    default: ({ options, value, onSelect, renderTrigger }: any) => (
+    default: ({
+      options,
+      value,
+      onSelect,
+      renderTrigger,
+      createOption,
+    }: {
+      options: { label: string; value: string }[];
+      value: string;
+      onSelect: (value: string) => void;
+      renderTrigger?: (props: {
+        onPress: () => void;
+        selectedOption: { label: string; value: string } | undefined;
+      }) => React.ReactNode;
+      createOption?: (query: string) => { label: string } | null;
+    }) => (
       <View>
+        {createOption ? <Text>{createOption('Spoon')?.label}</Text> : null}
         {renderTrigger?.({
           onPress: () => {},
-          selectedOption: options.find((option: any) => option.value === value),
+          selectedOption: options.find((option) => option.value === value),
         })}
-        {options.map((option: any) => (
+        {options.map((option) => (
           <Pressable key={option.value} onPress={() => onSelect(option.value)}>
             <Text>{option.label}</Text>
           </Pressable>
@@ -318,6 +348,15 @@ describe('FoodEntryViewScreen', () => {
     });
   });
 
+  it('shows gram macros to one decimal place, like the web (#2728)', () => {
+    const screen = renderScreen({
+      entry: { ...baseEntry, protein: 12.34, carbs: 6.56, fat: 0.5 },
+    });
+    expect(screen.getByText('12.3g')).toBeTruthy();
+    expect(screen.getByText('6.6g')).toBeTruthy();
+    expect(screen.getByText('0.5g')).toBeTruthy();
+  });
+
   it('does not redirect for a standalone food entry', () => {
     renderScreen();
     expect(navigation.replace).not.toHaveBeenCalled();
@@ -332,7 +371,7 @@ describe('FoodEntryViewScreen', () => {
     expect(screen.getByTestId('verified-badge')).toBeTruthy();
   });
 
-  it('offers the 100 g reference when editing a grouped local entry', () => {
+  it('offers every saved unit when editing a grouped local entry', () => {
     mockUseFoodVariants.mockReturnValue({
       variants: [
         {
@@ -391,7 +430,7 @@ describe('FoodEntryViewScreen', () => {
 
     expect(screen.getByText('1 portion (150 g) (183 cal)')).toBeTruthy();
     expect(screen.getByText('100 g (122 cal)')).toBeTruthy();
-    expect(screen.queryByText('150 g (183 cal)')).toBeNull();
+    expect(screen.getByText('150 g (183 cal)')).toBeTruthy();
   });
 
   it('applies the unit returned from adjust nutrition and saves against that variant', async () => {
@@ -696,5 +735,15 @@ describe('FoodEntryViewScreen', () => {
         })
       );
     });
+  });
+
+  it('offers a typed unit only on your own entry (#4161)', () => {
+    const own = renderScreen();
+    pressAction(own, navigation, 'Edit');
+    expect(own.getByText('Use "Spoon"')).toBeTruthy();
+    own.unmount();
+
+    const other = renderScreen({ entry: { ...baseEntry, user_id: 'other' } });
+    expect(other.queryByText('Use "Spoon"')).toBeNull();
   });
 });

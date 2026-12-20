@@ -1,4 +1,4 @@
-import type { DailyNeedData } from '@workspace/shared';
+import type { DailyNeedData, SleepNightResponse } from '@workspace/shared';
 import type { SleepEntry } from '../../types/sleep';
 import { apiFetch } from './apiClient';
 
@@ -32,5 +32,19 @@ export const fetchDailySleepNeed = async (): Promise<DailyNeedData> => {
     endpoint: '/api/sleep-science/daily-need',
     serviceName: 'Sleep Science API',
     operation: 'fetch daily sleep need',
+  });
+};
+
+/**
+ * One night's device details (score breakdown, sleep need, naps, breathing,
+ * skin temperature) and its overnight series, for the Sleep Details screen.
+ */
+export const fetchSleepNight = async (
+  entryId: string
+): Promise<SleepNightResponse> => {
+  return apiFetch<SleepNightResponse>({
+    endpoint: `/api/sleep/${encodeURIComponent(entryId)}/night`,
+    serviceName: 'Sleep API',
+    operation: 'fetch sleep night',
   });
 };

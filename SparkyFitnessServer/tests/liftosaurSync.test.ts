@@ -5,6 +5,7 @@ import liftosaurService from '../integrations/liftosaur/liftosaurService.js';
 import liftosaurDataProcessor from '../integrations/liftosaur/liftosaurDataProcessor.js';
 import * as measurementsService from '../integrations/liftosaur/liftosaurMeasurementsService.js';
 import { getSystemClient } from '../db/poolManager.js';
+import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
 
 vi.mock('axios');
 vi.mock('../db/poolManager.js');
@@ -15,10 +16,25 @@ vi.mock('../security/encryption.js', () => ({
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
-vi.mock('../integrations/liftosaur/liftosaurDataProcessor.js', () => ({
-  default: {
-    processLiftosaurWorkouts: vi.fn().mockResolvedValue({ workoutsFailed: 0 }),
-  },
+vi.mock(
+  '../integrations/liftosaur/liftosaurDataProcessor.js',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../integrations/liftosaur/liftosaurDataProcessor.js')
+      >();
+    return {
+      fetchedDayRange: actual.fetchedDayRange,
+      default: {
+        processLiftosaurWorkouts: vi
+          .fn()
+          .mockResolvedValue({ workoutsFailed: 0 }),
+      },
+    };
+  }
+);
+vi.mock('../services/importedWorkoutHeartRate.js', () => ({
+  attachHeartRateToImportedWorkouts: vi.fn().mockResolvedValue(0),
 }));
 vi.mock('../integrations/liftosaur/liftosaurMeasurementsService.js', () => ({
   importMeasurementsFromLiftosaur: vi
@@ -135,6 +151,18 @@ describe('liftosaurSync', () => {
       startDate: startDay,
       endDate: new Date().toISOString().slice(0, 10),
     });
+    // Heart rate is filled in for the same days, after the workouts are saved.
+    expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+      'user-1',
+      startDay,
+      new Date().toISOString().slice(0, 10)
+    );
+    expect(
+      vi.mocked(attachHeartRateToImportedWorkouts).mock.invocationCallOrder[0]
+    ).toBeGreaterThan(
+      vi.mocked(liftosaurDataProcessor.processLiftosaurWorkouts).mock
+        .invocationCallOrder[0]!
+    );
   });
 
   it('counts the window in calendar days across a clock change', async () => {
@@ -316,6 +344,40 @@ describe('liftosaurSync', () => {
     expect(
       liftosaurDataProcessor.processLiftosaurWorkouts
     ).not.toHaveBeenCalled();
+    expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
+  });
+
+  it('fills in heart rate across the fetched workouts on a full sync', async () => {
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: {
+        data: {
+          records: [
+            {
+              id: 2,
+              text: '2026-03-05T10:00:00Z / exercises: {\n  Squat / 3x5 100kg\n}',
+            },
+            {
+              id: 1,
+              text: '2026-02-25T10:00:00Z / exercises: {\n  Squat / 3x5 100kg\n}',
+            },
+          ],
+          hasMore: false,
+        },
+      },
+    });
+
+    await liftosaurService.syncLiftosaurData(
+      'user-1',
+      'user-1',
+      true,
+      'provider-123'
+    );
+
+    expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+      'user-1',
+      '2026-02-25',
+      '2026-03-05'
+    );
   });
 
   it('stops paginating when a full sync reports more pages without advancing the cursor', async () => {

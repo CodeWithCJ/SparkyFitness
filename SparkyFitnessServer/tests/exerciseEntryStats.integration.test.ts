@@ -13,7 +13,7 @@
  * seeding via the superuser client and reading back through the RLS-enforced
  * `getClient(userId)` path the model uses. The history endpoint's `exerciseId`
  * session filter (EXISTS over preset children + standalone match) is proven
- * here too, against the same fixture.
+ * here too, along with the Cardio filter for timed stretching and indoor cycling.
  *
  * It seeds and deletes only its own synthetic `@example.test` rows. The gate does
  * a short-timeout connection probe, so it SKIPS cleanly when no database is
@@ -26,6 +26,9 @@ import { getSystemClient, endPool } from '../db/poolManager.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import exercisePresetEntryDb from '../models/exercisePresetEntryRepository.js';
 import { getExerciseEntryHistory } from '../services/exerciseEntryHistoryService.js';
+import exerciseStatsService from '../services/exerciseStatsService.js';
+import { buildExerciseTools } from '../ai/tools/exerciseTools.js';
+import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 async function statsDbReachable(): Promise<boolean> {
   if (process.env.SKIP_RLS_MATRIX === '1') return false;
@@ -90,13 +93,14 @@ const EN7_STANDARD = '00000000-0000-4000-b000-000000000702';
 const EN7_WOD = '00000000-0000-4000-b000-000000000703';
 
 const ALL_EXERCISES = [E1, E2, E3, E4, E5, E6, E7];
+const CARDIO_TEST_DAY = '2026-07-10';
 let presetAId: number;
 let presetBId: number;
 let presetCId: number;
 let presetWodId: number;
 let wodSessionId: string;
 
-describe.runIf(RUN)('exercise stats SQL (warmup + session exclusion)', () => {
+describe.runIf(RUN)('exercise stats SQL', () => {
   beforeAll(async () => {
     const sys = await getSystemClient();
     try {
@@ -110,8 +114,8 @@ describe.runIf(RUN)('exercise stats SQL (warmup + session exclusion)', () => {
         [U]
       );
       await sys.query(
-        'DELETE FROM public.exercises WHERE id = ANY($1::uuid[])',
-        [ALL_EXERCISES]
+        'DELETE FROM public.exercises WHERE id = ANY($1::uuid[]) OR (user_id = $2 AND name = $3)',
+        [ALL_EXERCISES, U, 'Synthetic MCP shoulder mobility']
       );
       await sys.query('DELETE FROM public."user" WHERE id = $1', [U]);
 
@@ -342,6 +346,35 @@ describe.runIf(RUN)('exercise stats SQL (warmup + session exclusion)', () => {
       await insertSet(EN7_STANDARD, 1, 'Working Set', 110, 5);
       await insertEntry(EN7_WOD, E7, wodSessionId, '2026-07-09');
       await insertSet(EN7_WOD, 1, 'Working Set', 150, 20);
+
+      await sys.query(
+        `INSERT INTO public.exercise_entries
+           (user_id, exercise_name, category, modality, duration_minutes, distance, calories_burned, entry_date, source, notes)
+         VALUES
+           ($1, 'Rear shoulder stretch', 'Mobility', 'duration', 5, 0, 10, $2, 'manual', NULL),
+           ($1, 'Doorway chest stretch', 'sTrEtChInG', 'duration', 5, 0, 10, $2, 'manual', NULL),
+           ($1, 'Hamstring stretch', 'Flexibility', 'duration', 5, 0, 10, $2, 'manual', NULL),
+           ($1, 'Stationary bike', 'Cardio', 'duration', 20, 0, 100, $2, 'Health Connect', NULL),
+           ($1, 'Renamed Apple Health session', 'Cardio', 'duration', 11, 0, 10, $2, 'HealthKit',
+             'Source: HealthKit, Activity Type: Flexibility'),
+           ($1, 'Stretching', 'Cardio', 'duration', 12, 0, 10, $2, 'Health Connect', NULL),
+           ($1, 'Yoga', 'Strength', 'weight_reps', 13, 0, 10, $2, 'HealthKit',
+             'Source: HealthKit, Activity Type: Yoga'),
+           ($1, 'Cooldown', 'Cardio', 'duration', 15, 0, 10, $2, 'manual', NULL),
+           ($1, 'Mat Pilates', ' Pilates ', 'duration', 8, 0, 10, $2, 'manual', NULL),
+           ($1, 'Previous stretch', 'Cardio', 'duration', 20, 0, 10, $2::date - 1, 'HealthKit',
+             'Source: HealthKit, Activity Type: Yoga')`,
+        [U, CARDIO_TEST_DAY]
+      );
+      await sys.query(
+        `INSERT INTO public.exercise_entry_hr_zones
+           (user_id, exercise_entry_id, entry_date, zone_index, seconds_in_zone)
+         SELECT user_id, id, entry_date, 1,
+           CASE WHEN exercise_name = 'Stationary bike' THEN 300 ELSE 120 END
+         FROM public.exercise_entries
+         WHERE user_id = $1 AND exercise_name IN ('Renamed Apple Health session', 'Stationary bike')`,
+        [U]
+      );
     } finally {
       sys.release();
     }
@@ -362,14 +395,179 @@ describe.runIf(RUN)('exercise stats SQL (warmup + session exclusion)', () => {
         U,
       ]);
       await sys.query(
-        'DELETE FROM public.exercises WHERE id = ANY($1::uuid[])',
-        [ALL_EXERCISES]
+        'DELETE FROM public.exercises WHERE id = ANY($1::uuid[]) OR (user_id = $2 AND name = $3)',
+        [ALL_EXERCISES, U, 'Synthetic MCP shoulder mobility']
       );
       await sys.query('DELETE FROM public."user" WHERE id = $1', [U]);
     } finally {
       sys.release();
     }
     await endPool();
+  });
+
+  const cardioTestQuery = {
+    startDate: CARDIO_TEST_DAY,
+    endDate: CARDIO_TEST_DAY,
+    page: 1,
+    pageSize: 20,
+    sortBy: 'entry_date',
+    sortOrder: 'desc',
+    unitSystem: 'metric',
+  } as const;
+
+  it('keeps timed stretches in history and indoor cycling in Cardio', async () => {
+    const cardio = await exerciseStatsService.queryExerciseActivities(
+      U,
+      cardioTestQuery
+    );
+    expect(cardio.totalCount).toBe(2);
+    expect(cardio.items.map(({ exerciseName }) => exerciseName).sort()).toEqual(
+      ['Cooldown', 'Stationary bike']
+    );
+    expect(cardio.items).toContainEqual(
+      expect.objectContaining({
+        exerciseName: 'Stationary bike',
+        durationMinutes: 20,
+        distanceMeters: null,
+        hasGpsTrack: false,
+      })
+    );
+
+    const history = await getExerciseEntryHistory(U, 1, 20);
+    expect(history.sessions).toContainEqual(
+      expect.objectContaining({
+        type: 'individual',
+        name: 'Rear shoulder stretch',
+        duration_minutes: 5,
+      })
+    );
+  });
+
+  it('includes existing synced stretches only when the Mobility query opts in', async () => {
+    const query = { ...cardioTestQuery, category: 'mobility' };
+    const exact = await exerciseStatsService.queryExerciseActivities(U, query);
+    expect(exact.items.map(({ exerciseName }) => exerciseName)).toEqual([
+      'Rear shoulder stretch',
+    ]);
+
+    const mobility = await exerciseStatsService.queryExerciseActivities(U, {
+      ...query,
+      includeSyncedMobility: true,
+    });
+    expect(mobility.totalCount).toBe(3);
+    expect(
+      mobility.items.map(({ exerciseName }) => exerciseName).sort()
+    ).toEqual([
+      'Rear shoulder stretch',
+      'Renamed Apple Health session',
+      'Stretching',
+    ]);
+  });
+
+  it('counts the same grouped entries across pages, totals and comparison periods', async () => {
+    const filter = { ...cardioTestQuery, activityGroup: 'mobility' as const };
+    const [first, second, summary, legacySummary, cardioSummary] =
+      await Promise.all([
+        exerciseStatsService.queryExerciseActivities(U, {
+          ...filter,
+          pageSize: 3,
+        }),
+        exerciseStatsService.queryExerciseActivities(U, {
+          ...filter,
+          pageSize: 3,
+          page: 2,
+        }),
+        exerciseStatsService.getExerciseStatsSummary(U, {
+          ...filter,
+          interval: 'day',
+        }),
+        exerciseStatsService.getExerciseStatsSummary(U, {
+          ...cardioTestQuery,
+          category: 'Mobility',
+          includeSyncedMobility: true,
+          interval: 'day',
+        }),
+        exerciseStatsService.getExerciseStatsSummary(U, {
+          ...cardioTestQuery,
+          activityGroup: 'cardio',
+          interval: 'day',
+        }),
+      ]);
+    const items = [...first.items, ...second.items];
+    expect(items.map((item) => item.exerciseName).sort()).toEqual([
+      'Doorway chest stretch',
+      'Hamstring stretch',
+      'Mat Pilates',
+      'Rear shoulder stretch',
+      'Renamed Apple Health session',
+      'Stretching',
+    ]);
+    expect(summary.totals).toMatchObject({
+      workoutCount: first.totalCount,
+      totalDurationMinutes: items.reduce(
+        (total, item) => total + item.durationMinutes,
+        0
+      ),
+    });
+    expect(summary.intervalsBreakdown[0]).toMatchObject({
+      workoutCount: 6,
+      durationMinutes: 46,
+    });
+    expect(summary.comparisonWithPreviousPeriod.durationChangePercent).toBe(
+      130
+    );
+    expect(summary.heartRateZoneDistribution.zone1RecoverySeconds).toBe(120);
+    expect(legacySummary.totals.workoutCount).toBe(3);
+    expect(legacySummary.heartRateZoneDistribution.zone1RecoverySeconds).toBe(
+      120
+    );
+    expect(cardioSummary.totals).toMatchObject({
+      workoutCount: 2,
+      totalDurationMinutes: 35,
+    });
+  });
+
+  it('puts a mobility exercise created and logged by MCP in the shared report group', async () => {
+    const tool = buildExerciseTools(U, 'UTC').sparky_manage_exercise;
+    const exerciseName = 'Synthetic MCP shoulder mobility';
+    const day = '2026-07-14';
+
+    const created = await tool.execute!(
+      { action: 'create_exercise', name: exerciseName, category: 'Mobility' },
+      toolOpts
+    );
+    expect(created).toContain(`Exercise "${exerciseName}" created (ID: `);
+    const logged = await tool.execute!(
+      {
+        action: 'log_exercise',
+        exercise_name: exerciseName,
+        entry_date: day,
+        duration_minutes: 0.75,
+      },
+      toolOpts
+    );
+    expect(logged).toContain(`Exercise logged for ${day}.`);
+    expect(logged).toContain('entry_id:');
+
+    const filter = { ...cardioTestQuery, startDate: day, endDate: day };
+    const mobility = await exerciseStatsService.queryExerciseActivities(U, {
+      ...filter,
+      activityGroup: 'mobility',
+    });
+    expect(mobility.items).toContainEqual(
+      expect.objectContaining({
+        exerciseName,
+        modality: 'duration',
+        durationMinutes: 0.75,
+      })
+    );
+    const cardio = await exerciseStatsService.queryExerciseActivities(
+      U,
+      filter
+    );
+    expect(cardio.items.map((item) => item.exerciseName)).not.toContain(
+      exerciseName
+    );
   });
 
   it('excludes every warmup variant from the best set', async () => {

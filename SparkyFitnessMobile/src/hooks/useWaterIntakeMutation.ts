@@ -248,6 +248,10 @@ export function useWaterIntakeMutation({
   };
 
   const increment = () => {
+    // Until the list has loaded there is no telling whether the person has
+    // containers, so a press then is ignored rather than met with "No Water
+    // Containers" and a jump to the containers screen.
+    if (!isContainersLoaded) return;
     if (!activeContainer) {
       noContainerAlert();
       return;
@@ -305,6 +309,7 @@ export function useWaterIntakeMutation({
   });
 
   const decrement = () => {
+    if (!isContainersLoaded) return;
     if (!activeContainer) {
       noContainerAlert();
       return;

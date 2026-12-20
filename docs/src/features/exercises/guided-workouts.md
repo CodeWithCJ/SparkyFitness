@@ -1,5 +1,7 @@
 # Guided Workouts
 
+![The Guided workouts settings section](/screenshots/settings/guided-workouts.png)
+
 Guided mode talks you through a workout so you don't have to watch the screen. It announces each exercise and its target, counts you in, runs timed sets on their own, reads the exercise instructions, and moves on to the next set when you're done. It works in the live workout player on the web and in the mobile app.
 
 Guided mode is **off by default**. With it off, workouts look and sound exactly as before.
@@ -75,3 +77,7 @@ When you finish a workout on the web, a summary shows how long it took, the calo
 ## Languages
 
 Everything guided mode says (apart from the exercise instructions, which are read as written in your exercise library) goes through the app's translations and follows your app language. Choose a voice that matches that language for the best pronunciation.
+
+If it does not work, you hear nothing. Then check two things: guided mode is on for this device, and the device volume is up. The setting is stored per device and browser, so a new browser starts with guided mode off.
+
+Next step: [Interval & WOD Workouts](/features/exercises/interval-wod-workouts) to carry on from here.

@@ -1,6 +1,7 @@
 import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import {
   confirmDiscardEquivalents,
   confirmSyncPastEntries,
@@ -30,13 +31,19 @@ describe('Polish runtime localization', () => {
     const [title, message, rawButtons] = alertMock.mock.calls[0];
     const buttons = rawButtons as AlertButton[];
 
-    expect(title).toBe('Zapisz wartości odżywcze');
-    expect(message).toContain('Wariant „kubek użytkownika” jest już zapisany.');
+    expect(title).toBe(
+      catalogText('pl', 'foodFormPersistence.saveNutritionTitle')
+    );
+    expect(message).toBe(
+      catalogText('pl', 'foodFormPersistence.overwriteMessage', {
+        unitLabel: 'kubek użytkownika',
+      })
+    );
     expect(message).not.toContain('unitLabel');
     expect(buttons.map((button) => button.text)).toEqual([
-      'Anuluj',
-      'Zapisz jako nowy',
-      'Zaktualizuj istniejący',
+      catalogText('pl', 'common.cancel'),
+      catalogText('pl', 'foodFormPersistence.saveAsNew'),
+      catalogText('pl', 'foodFormPersistence.updateExisting'),
     ]);
 
     buttons[1].onPress?.();
@@ -51,8 +58,8 @@ describe('Polish runtime localization', () => {
     );
     expect(toastMock).toHaveBeenCalledWith({
       type: 'error',
-      text1: 'Brak nazwy',
-      text2: 'Wpisz nazwę produktu.',
+      text1: catalogText('pl', 'foodFormPersistence.missingName'),
+      text2: catalogText('pl', 'foodFormPersistence.nameRequired'),
     });
   });
 });
@@ -79,9 +86,7 @@ describe('confirmSyncPastEntries', () => {
       void confirmSyncPastEntries();
 
       expect(spy).toHaveBeenCalled();
-      expect(buttons().find((b) => b.style === 'cancel')?.text).toBe(
-        "Don't Update"
-      );
+      expect(buttons().find((b) => b.style === 'cancel')?.text).toBe('No');
     });
 
     it('stays a two-way choice', () => {
@@ -98,7 +103,7 @@ describe('confirmSyncPastEntries', () => {
       const result = confirmSyncPastEntries();
 
       buttons()
-        .find((b) => b.text === 'Update')
+        .find((b) => b.text === 'Yes')
         ?.onPress?.();
       await expect(result).resolves.toBe('nutrition');
     });
@@ -108,7 +113,7 @@ describe('confirmSyncPastEntries', () => {
       const result = confirmSyncPastEntries();
 
       buttons()
-        .find((b) => b.text === "Don't Update")
+        .find((b) => b.text === 'No')
         ?.onPress?.();
       await expect(result).resolves.toBe('none');
     });
@@ -221,8 +226,8 @@ describe('confirmVariantOverwrite', () => {
     expect(message).not.toContain('unitLabel');
     expect(buttons.map((button) => button.text)).toEqual([
       'Cancel',
-      'Save as new',
-      'Update existing',
+      'Add as new serving',
+      'Update saved serving',
     ]);
 
     buttons[1].onPress?.();

@@ -1,7 +1,15 @@
 import type { ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, ToggleRight, type LucideIcon } from 'lucide-react';
+import {
+  Apple,
+  Gauge,
+  HeartPulse,
+  Sparkles,
+  Timer,
+  ToggleRight,
+  type LucideIcon,
+} from 'lucide-react';
 import {
   FEATURE_GROUPS,
   FEATURE_KEYS,
@@ -27,6 +35,7 @@ import {
   cycleTabLabel,
   webTabIcon,
 } from '@/constants/webTabs';
+import Tooth from '@/components/icons/Tooth';
 import { CycleSetupPrompt } from './CycleSetupPrompt';
 
 function FeatureIcon({ icon: Icon }: { icon: LucideIcon }) {
@@ -208,6 +217,97 @@ function LabResultsFeatureRow() {
   );
 }
 
+function ImmunizationsFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="immunizations"
+      icon={webTabIcon('immunizations')}
+      label={choiceFeatureLabel(t, 'immunizations')}
+      description={t(
+        'settings.features.immunizations.description',
+        'Keep a record of the vaccines you have had, with dose, lot and next-due date.'
+      )}
+    />
+  );
+}
+
+function BloodPressureFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="bloodPressure"
+      icon={Gauge}
+      label={choiceFeatureLabel(t, 'bloodPressure')}
+      description={t(
+        'settings.features.bloodPressure.description',
+        'Log blood pressure readings and follow the trend in Check-In.'
+      )}
+    />
+  );
+}
+
+function OralCareFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="oralCare"
+      icon={Tooth}
+      label={choiceFeatureLabel(t, 'oralCare')}
+      description={t(
+        'settings.features.oralCare.description',
+        'Log brushing, flossing and the rest, with a daily goal and a streak.'
+      )}
+    />
+  );
+}
+
+function SymptomsFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="symptoms"
+      icon={HeartPulse}
+      label={choiceFeatureLabel(t, 'symptoms')}
+      description={t(
+        'settings.features.symptoms.description',
+        'Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports.'
+      )}
+    />
+  );
+}
+
+function FastingFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="fasting"
+      icon={Timer}
+      label={choiceFeatureLabel(t, 'fasting')}
+      description={t(
+        'settings.features.fasting.description',
+        'Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running.'
+      )}
+    />
+  );
+}
+
+/** Named and drawn like its Check-In tab. */
+function MindfulnessFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="mindfulness"
+      icon={Sparkles}
+      label={choiceFeatureLabel(t, 'mindfulness')}
+      description={t(
+        'settings.features.mindfulness.description',
+        'Log breathing and meditation sessions, with a breathing pacer and a meditation timer.'
+      )}
+    />
+  );
+}
+
 function AiCoachesFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -223,6 +323,21 @@ function AiCoachesFeatureRow() {
   );
 }
 
+function NutriScoreFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="nutriScore"
+      icon={Apple}
+      label={choiceFeatureLabel(t, 'nutriScore')}
+      description={t(
+        'settings.features.nutriScore.description',
+        'Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default.'
+      )}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own row here. */
 function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
   switch (feature) {
@@ -232,12 +347,26 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRow />;
     case 'labResults':
       return <LabResultsFeatureRow />;
+    case 'immunizations':
+      return <ImmunizationsFeatureRow />;
+    case 'bloodPressure':
+      return <BloodPressureFeatureRow />;
+    case 'oralCare':
+      return <OralCareFeatureRow />;
+    case 'symptoms':
+      return <SymptomsFeatureRow />;
+    case 'fasting':
+      return <FastingFeatureRow />;
+    case 'mindfulness':
+      return <MindfulnessFeatureRow />;
     case 'aiCoaches':
       return <AiCoachesFeatureRow />;
     case 'recipesTab':
       // App-only for now (`platforms: ['mobile']`), so the website never
       // offers it; an empty row keeps this switch total.
       return <></>;
+    case 'nutriScore':
+      return <NutriScoreFeatureRow />;
   }
 }
 

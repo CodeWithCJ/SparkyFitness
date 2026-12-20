@@ -182,13 +182,12 @@ export interface CaloriesGoalSegment {
 
 /**
  * Builds the dashed goal line's drawable segments: one flat hold per day at that day's
- * resolved goal, plus a vertical riser wherever the value changed -- the Skia-canvas
- * equivalent of `TrendGoalLine`'s `stepAfter` curve, since this chart draws its own
- * columns rather than going through `CartesianChart`. Returns `null` when no day has a
- * usable (positive) goal, matching `TrendGoalLine`'s "draw nothing" rule.
+ * resolved goal, plus a vertical riser wherever the value changed. Returns `null` when no
+ * day has a usable (positive) goal, matching `TrendGoalLine`'s "draw nothing" rule.
  *
- * Two edge segments extend the first and last resolved values out to the plot's left/right
- * bounds, the same way `TrendGoalLine` extends its own line to the chart edges.
+ * Each day's goal covers that day's whole slot, so a change rises in the gap before the
+ * day it belongs to rather than at the middle of its bar. A day with no goal keeps the
+ * previous day's value, and the first and last values run out to the plot's edges.
  */
 export function buildCaloriesGoalSegments(
   columns: CaloriesBarColumn[],
@@ -203,13 +202,21 @@ export function buildCaloriesGoalSegments(
 
   const yFor = (goal: number) => plotHeight - (goal / maxCalories) * plotHeight;
 
+  // Where each day's slot begins: halfway across the gap after the previous day's bar.
+  // TrendGoalLine's `stepAtDayStart` draws the same rule for the other bar charts.
+  const slotStart = (index: number) => {
+    if (index === 0) return 0;
+    const previous = columns[index - 1];
+    return (previous.x + previous.width + columns[index].x) / 2;
+  };
+
   const resolved = columns
-    .map((column) => ({
-      x: column.x + column.width / 2,
+    .map((column, index) => ({
+      startX: slotStart(index),
       goal: goals[column.dayIndex],
     }))
     .filter(
-      (entry): entry is { x: number; goal: number } =>
+      (entry): entry is { startX: number; goal: number } =>
         entry.goal != null && entry.goal > 0
     );
 
@@ -218,34 +225,24 @@ export function buildCaloriesGoalSegments(
   }
 
   const segments: CaloriesGoalSegment[] = [];
-  const firstY = yFor(resolved[0].goal);
-  segments.push({
-    p1: { x: 0, y: firstY },
-    p2: { x: resolved[0].x, y: firstY },
-  });
-
   for (let i = 0; i < resolved.length; i++) {
-    const current = resolved[i];
-    const currentY = yFor(current.goal);
+    const currentY = yFor(resolved[i].goal);
+    const startX = i === 0 ? 0 : resolved[i].startX;
+    const next = resolved[i + 1];
+    const endX = next ? next.startX : plotWidth;
 
-    if (i < resolved.length - 1) {
-      const next = resolved[i + 1];
+    segments.push({
+      p1: { x: startX, y: currentY },
+      p2: { x: endX, y: currentY },
+    });
+    if (next) {
       const nextY = yFor(next.goal);
-      segments.push({
-        p1: { x: current.x, y: currentY },
-        p2: { x: next.x, y: currentY },
-      });
       if (nextY !== currentY) {
         segments.push({
-          p1: { x: next.x, y: currentY },
-          p2: { x: next.x, y: nextY },
+          p1: { x: endX, y: currentY },
+          p2: { x: endX, y: nextY },
         });
       }
-    } else {
-      segments.push({
-        p1: { x: current.x, y: currentY },
-        p2: { x: plotWidth, y: currentY },
-      });
     }
   }
 

@@ -11,6 +11,7 @@ import {
   useDailySummary,
   useCustomNutrients,
   useFamilyUsers,
+  useMealTypes,
   useNutrientDisplayPreferences,
   useServerConnection,
 } from '../../src/hooks';
@@ -510,6 +511,11 @@ describe('DiaryScreen selection on iOS', () => {
     expect(right).toEqual([
       expect.objectContaining({
         type: 'button',
+        accessibilityLabel: 'diarySelection.setTime',
+        disabled: false,
+      }),
+      expect.objectContaining({
+        type: 'button',
         accessibilityLabel: 'diarySelection.move',
         disabled: false,
       }),
@@ -519,7 +525,7 @@ describe('DiaryScreen selection on iOS', () => {
         disabled: false,
       }),
     ]);
-    const move = right?.[0];
+    const move = right?.[1];
     if (move?.type !== 'button') throw new Error('Expected Move button');
     act(() => move.onPress());
     expect(mockPresentDiaryMove).toHaveBeenCalledWith(
@@ -586,6 +592,45 @@ describe('DiaryScreen custom measurements of a feature turned off', () => {
 
   test('leaves it out while cycle is turned off on purpose', () => {
     mockHiddenCategories = new Set(['menstruation_flow']);
+    const { queryByTestId } = renderScreen();
+    expect(queryByTestId('measurements-summary')).toBeNull();
+  });
+});
+
+// #3848: an older check-in saved a manual copy of Garmin's stress series. It is
+// chart data, so the Diary neither shows it nor counts it as a measurement.
+describe('DiaryScreen manual copy of a raw data series', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockHiddenCategories = new Set();
+    useDiaryDateStore.setState({
+      selectedDate: '2024-06-15',
+      lastKnownToday: getTodayDate(),
+    });
+    configureConnection(true);
+    mockUseNativeIOSTabsActive.mockReturnValue(false);
+    configureFamilyUsers([]);
+    configureOnlineData();
+    mockUseCustomMeasurementsByDate.mockReturnValue({
+      data: [
+        {
+          id: 'raw-1',
+          category_id: 'raw',
+          value:
+            '{"{\\"time\\":\\"2024-06-15T08:00:00+00:00\\",\\"stress_level\\":30}"}',
+          entry_date: '2024-06-15',
+          source: 'manual',
+          custom_categories: {
+            name: 'Raw Stress Data',
+            measurement_type: 'JSON',
+          },
+        },
+      ],
+      refetch: refetchCustomMeasurements,
+    } as unknown as ReturnType<typeof useCustomMeasurementsByDate>);
+  });
+
+  test('does not count it as a measurement of the day', () => {
     const { queryByTestId } = renderScreen();
     expect(queryByTestId('measurements-summary')).toBeNull();
   });
@@ -885,6 +930,35 @@ describe('DiaryScreen sleep cards', () => {
       waiting: [],
     });
   });
+
+  test.each([false, true])(
+    'offline meal sections follow food cache availability (%s)',
+    (cached) => {
+      mockUseServerConnection.mockReturnValue({
+        isConnected: false,
+        status: 'unreachable',
+        refetch: jest.fn(),
+      } as unknown as ReturnType<typeof useServerConnection>);
+      mockUseDailySummary.mockReturnValue({
+        summary: undefined,
+        isLoading: false,
+        isError: false,
+        refetch: refetchSummary,
+      } as ReturnType<typeof useDailySummary>);
+      (useMealTypes as jest.Mock).mockReturnValueOnce({
+        mealTypes: [{ id: 'breakfast', name: 'Breakfast', is_visible: true }],
+      });
+      (useOfflineDiaryDay as jest.Mock).mockReturnValueOnce({
+        saved: null,
+        waiting: [],
+        savedFood: cached ? [] : null,
+      });
+
+      const { queryByTestId } = renderScreen();
+      expect(Boolean(queryByTestId('food-summary'))).toBe(cached);
+      expect(Boolean(queryByTestId('status-view'))).toBe(!cached);
+    }
+  );
 
   test('while offline the day shows the food kept on the phone, with no way to change it', () => {
     mockUseServerConnection.mockReturnValue({

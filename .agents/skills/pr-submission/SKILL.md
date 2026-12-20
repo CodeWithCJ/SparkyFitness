@@ -91,7 +91,7 @@ Read `.github/pull_request_template.md` and populate the body file:
 2. **How to Test**: Concrete steps to run commands, trigger the flow, and verify behavior.
 3. **PR Type**: Mark `[x]` on the applicable type (Issue, New Feature, Refactor, Documentation).
 4. **Checklist**: Mark `[x]` on all applicable mandatory items that were executed. **Keep all other checklist items as-is.**
-5. **Screenshots**: Provide screenshots for UI changes, or `N/A` for backend/headless changes.
+5. **Validation proof**: Attach a screenshot or screen recording for any change that affects web, mobile, server APIs, MCP or chatbot behavior. Test output does not count; CI runs the tests. If the change has no visible effect, tick **No user-visible change** and give a short reason.
 6. **Notes for Reviewers**: Note any relevant configuration keys, architectural decisions, or performance context.
 
 ### Step 5: Push Branch & Create PR
@@ -108,3 +108,6 @@ Read `.github/pull_request_template.md` and populate the body file:
 
 ### Step 6: Final Verification
 Verify the created PR via `gh pr view <number>` to ensure formatting and checklists rendered cleanly.
+
+### Step 7: Watch the PR Checks
+Fix PR Checks failures promptly. If required checklist items, failing CI, or open review conversations remain, a reminder tags the author after 1 hour of inactivity and the PR is converted to draft after 24 hours. Fix the blockers and click **Ready for review** to resubmit.

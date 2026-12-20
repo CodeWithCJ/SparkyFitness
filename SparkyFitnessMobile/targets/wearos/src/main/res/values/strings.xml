@@ -23,6 +23,7 @@
     <string name="complication_custom_unconfigured">Pick a complication</string>
     <string name="complication_custom_of_goal">of %1$s</string>
     <string name="complication_custom_left_unit">%1$s left</string>
+    <string name="complication_custom_off">Off</string>
     <string name="complication_custom_starter_calories_left">Calories left</string>
     <string name="complication_custom_starter_macros">Macros</string>
     <string name="complication_custom_starter_weight">Weight</string>
@@ -68,6 +69,9 @@
     <string name="complication_fasting_long_left">Fast · %1$s left</string>
     <string name="complication_fasting_long_under_min">Fast · &lt;1m left</string>
     <string name="complication_fasting_long_done">Fast · %1$s (Goal met)</string>
+    <string name="complication_fasting_off_short">Off</string>
+    <string name="complication_fasting_long_off">Fasting · Turned off</string>
+    <string name="complication_fasting_turned_off_description">Fasting turned off</string>
     <string name="complication_steps_desc">Steps: %1$d / %2$d</string>
     <string name="complication_steps_long">%1$,d / %2$,d steps</string>
     <string name="complication_sleep_prefix">Sleep</string>
@@ -86,6 +90,7 @@
     <string name="common_retry">Retry</string>
     <string name="common_close">Close</string>
     <string name="keypad_backspace">Delete</string>
+    <string name="number_wheel_type_value">Type a value</string>
     <string name="stepper_decrease_weight">Decrease weight</string>
     <string name="stepper_increase_weight">Increase weight</string>
     <string name="stepper_decrease_weight_by_5">Decrease weight by 5</string>
@@ -155,23 +160,6 @@
     <string name="trend_window_bf_note">No body fat readings in the last 14 days.</string>
     <string name="trend_empty_bf_state">Sync or log body fat to see your trend.</string>
     <string name="trend_empty_state">Log weight on 2 different days in the last 14 days to see your trend chart.</string>
-
-    <!-- Now Playing Screen -->
-    <string name="now_playing_title">Now Playing</string>
-    <string name="now_playing_vol_down">Vol −</string>
-    <string name="now_playing_vol_up">Vol +</string>
-    <string name="now_playing_source_phone">Phone</string>
-    <string name="now_playing_source_watch">Watch</string>
-    <string name="now_playing_playing_on_phone">Playing on phone</string>
-    <string name="now_playing_phone_media">Phone media</string>
-    <string name="now_playing_playing_on_watch">Playing on watch</string>
-    <string name="now_playing_watch_media">Watch media</string>
-    <string name="now_playing_nothing_playing">Nothing playing</string>
-    <string name="now_playing_enable_track_info">Enable track info in phone settings</string>
-    <string name="now_playing_previous">Previous track</string>
-    <string name="now_playing_play">Play</string>
-    <string name="now_playing_pause">Pause</string>
-    <string name="now_playing_next">Next track</string>
 
     <!-- Fasting Screen -->
     <string name="fasting_title">Fasting</string>
@@ -299,8 +287,10 @@
 
     <!-- Workout Foreground Service Notification -->
     <string name="notification_channel_workout_tracking">Workout Tracking</string>
-    <string name="notification_recording_run_hr">Recording run &amp; heart rate</string>
     <string name="notification_recording_workout">Recording workout</string>
+    <string name="notification_workout_paused">%1$s · Paused</string>
+    <string name="ongoing_activity_workout_cd">%1$s in progress, tap to return</string>
+    <string name="ongoing_activity_workout_paused_cd">%1$s paused, tap to return</string>
 
     <!-- Workout & Cardio Screens -->
     <string name="workout_title">Workouts</string>
@@ -324,6 +314,7 @@
     <string name="workout_preset_fallback">Preset</string>
     <string name="workout_keypad_reps">Reps</string>
     <string name="workout_set_counter">Set %1$d/%2$d</string>
+    <string name="workout_heart_rate_cd">Heart rate, %1$d beats per minute</string>
     <string name="workout_step_set_short">S%1$d</string>
     <string name="workout_superset_badge">• SS#%1$d</string>
     <string name="workout_reps_label">reps</string>
@@ -360,6 +351,9 @@
     <string name="workout_skip_exercise">Skip Exercise</string>
     <string name="workout_finish_btn">Finish Workout</string>
     <string name="workout_discard_btn">Discard</string>
+    <string name="workout_saving_finish">Saving workout…</string>
+    <string name="workout_save_failed_title">Couldn\'t save workout</string>
+    <string name="workout_save_failed_msg">Storage write failed. Retry saving or discard.</string>
 
     <string name="workout_complete_title">Workout Complete!</string>
     <plurals name="workout_summary_sets_duration">
@@ -406,6 +400,9 @@
     <string name="workout_new_logged_tag">logged</string>
     <string name="workout_new_superset_with">Superset · %1$s</string>
     <string name="workout_new_set_of">Set %1$d of %2$d</string>
+    <string name="workout_new_set_side">%1$s · %2$s</string>
+    <string name="workout_new_side_left">Left</string>
+    <string name="workout_new_side_right">Right</string>
     <string name="workout_new_warmup_of">Warm-up %1$d of %2$d</string>
     <string name="workout_new_drop_of">Drop %1$d of %2$d</string>
     <string name="workout_new_failure_of">Failure %1$d of %2$d</string>
@@ -527,6 +524,41 @@
     <string name="workout_new_summary_active">Active</string>
     <string name="workout_new_changed_preset">You changed %1$s</string>
     <string name="workout_new_keep_short">Keep</string>
+
+    <!-- Workout Sync Conflicts -->
+    <string name="workout_conflict_title">Sync conflict</string>
+    <plurals name="workout_conflict_count">
+        <item quantity="one">%1$d change needs review</item>
+        <item quantity="other">%1$d changes need review</item>
+    </plurals>
+    <string name="workout_conflict_position">%1$d of %2$d</string>
+    <string name="workout_conflict_review_btn">Review</string>
+    <string name="workout_conflict_watch_change">Watch change</string>
+    <string name="workout_conflict_reason_http">Modified elsewhere (HTTP %1$d)</string>
+    <string name="workout_conflict_op_finish">Finish workout</string>
+    <string name="workout_conflict_op_complete_set">Complete set</string>
+    <string name="workout_conflict_op_undo_set">Undo set</string>
+    <string name="workout_conflict_op_rpe">Update set RPE</string>
+    <string name="workout_conflict_op_generic">Workout update</string>
+    <string name="workout_conflict_server_state">Server state</string>
+    <string name="workout_conflict_checking">Checking server…</string>
+    <string name="workout_conflict_status_finished">Status: Finished</string>
+    <string name="workout_conflict_status_in_progress">Status: In progress</string>
+    <string name="workout_conflict_sets_done">Sets: %1$d / %2$d done</string>
+    <string name="workout_conflict_target_set_named">%1$s · Set %2$d</string>
+    <string name="workout_conflict_target_set_num">Set %1$d</string>
+    <string name="workout_conflict_set_completed">On server: Completed</string>
+    <string name="workout_conflict_set_open">On server: Not completed</string>
+    <string name="workout_conflict_set_rpe">Server RPE: %1$s</string>
+    <string name="workout_conflict_revision">Version: v%1$d</string>
+    <string name="workout_conflict_deleted">Workout was deleted on the server.</string>
+    <string name="workout_conflict_unavailable">Could not reach server. Refresh when online.</string>
+    <string name="workout_conflict_retry_btn">Retry</string>
+    <string name="workout_conflict_dismiss_btn">Dismiss</string>
+    <string name="workout_conflict_refresh_btn">Refresh</string>
+    <string name="workout_conflict_next_btn">Next</string>
+    <string name="workout_conflict_close_btn">Close</string>
+    <string name="workout_conflict_action_failed">Could not save. Try again.</string>
 
     <color name="iconBackground">#FFFFFF</color>
 </resources>

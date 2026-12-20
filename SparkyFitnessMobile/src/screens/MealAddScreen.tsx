@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { useFocusEffect } from '@react-navigation/native';
+import { useQueryClient } from '@tanstack/react-query';
 import { TouchableOpacity as GHTouchableOpacity } from 'react-native-gesture-handler';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useCSSVariable } from 'uniwind';
@@ -29,7 +30,13 @@ import { usableFoodImages } from '../utils/foodImages';
 import StatusView from '../components/StatusView';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import Icon from '../components/Icon';
-import { useCreateMeal, useMeal, useUpdateMeal } from '../hooks';
+import {
+  useCreateMeal,
+  useMeal,
+  usePreferences,
+  useUpdateMeal,
+} from '../hooks';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import FoodImagePicker from '../components/FoodImagePicker';
 import {
   pickerImagesDiffer,
@@ -45,7 +52,10 @@ import AddIngredientSheet, {
 } from '../components/recipes/AddIngredientSheet';
 import MealNutritionCard from '../components/recipes/MealNutritionCard';
 import StepperInput from '../components/StepperInput';
-import { mealIngredientDraftToFoodInfo } from '../types/foodInfo';
+import {
+  mealIngredientDraftToFoodInfo,
+  mealToFoodInfo,
+} from '../types/foodInfo';
 import type { MealFoodPayload, MealIngredientDraft } from '../types/meals';
 import type { FoodUnitVariant } from '../types/foodUnitVariants';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -54,11 +64,17 @@ import {
   formatMacroDisplay,
   formatServingSizeDisplay,
 } from '../utils/foodDetails';
-import { buildMealIngredientDraftFromMealFood } from '../utils/mealBuilderDraft';
+import {
+  buildMealIngredientDraftFromMealFood,
+  linkedMealEditQuantity,
+} from '../utils/mealBuilderDraft';
+import { fetchMeal } from '../services/api/mealsApi';
+import { mealDetailQueryKey } from '../hooks/queryKeys';
 import {
   MEAL_SERVING_PRECISION,
   MEAL_SERVING_UNITS,
   energyFromKcal,
+  toDisplayCarbs,
 } from '@workspace/shared';
 import {
   DECIMAL_INPUT_REGEX,
@@ -97,6 +113,7 @@ interface MealTotals {
   protein: number;
   carbs: number;
   fat: number;
+  fiber: number;
 }
 
 function toMealTotals(ingredients: MealIngredientDraft[]): MealTotals {
@@ -110,9 +127,10 @@ function toMealTotals(ingredients: MealIngredientDraft[]): MealTotals {
       totals.protein += toFiniteNumber(ingredient.protein) * scale;
       totals.carbs += toFiniteNumber(ingredient.carbs) * scale;
       totals.fat += toFiniteNumber(ingredient.fat) * scale;
+      totals.fiber += toFiniteNumber(ingredient.dietary_fiber) * scale;
       return totals;
     },
-    { calories: 0, protein: 0, carbs: 0, fat: 0 }
+    { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }
   );
 }
 
@@ -124,6 +142,11 @@ const mealIngredientToPayload = ({
 const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const { preferences } = usePreferences();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    carbDisplayBasis === 'excluding_fiber';
   const localizedServingUnitOptions = useMemo(
     () =>
       SERVING_UNIT_OPTIONS.map((option) => ({
@@ -135,6 +158,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   const isEditMode = route.params?.mode === 'edit';
   const editMealId = isEditMode ? route.params.mealId : undefined;
   const usesNativeHeader = useNativeIOSHeadersActive();
+  const queryClient = useQueryClient();
   const [accentColor, textMuted] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-muted',
@@ -177,6 +201,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   // total_servings = totalAmount / servingSize on save.
   const [totalAmountText, setTotalAmountText] = useState(importedServings);
   const [ingredients, setIngredients] = useState<MealIngredientDraft[]>([]);
+  const ingredientsRevisionRef = useRef(0);
   const [pickerImages, setPickerImages] = useState<PickerImage[]>(() =>
     importedRecipe?.imageUrl ? toSavedImages([importedRecipe.imageUrl]) : []
   );
@@ -235,6 +260,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
         );
       }
 
+      ingredientsRevisionRef.current += 1;
       setIngredients((currentIngredients) => {
         const nextIngredients = [...currentIngredients];
         if (
@@ -297,6 +323,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   };
 
   const removeIngredient = (index: number) => {
+    ingredientsRevisionRef.current += 1;
     setIngredients((currentIngredients) =>
       currentIngredients.filter(
         (_, ingredientIndex) => ingredientIndex !== index
@@ -335,6 +362,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   const openFullFoodSearch = (query: string) => {
     navigation.push('FoodSearch', {
       pickerMode: 'meal-builder',
+      subMeals: { excludeMealId: editMealId },
       ...(query ? { initialQuery: query } : {}),
     });
   };
@@ -363,17 +391,43 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
     ingredient: MealIngredientDraft,
     ingredientIndex: number
   ) => {
-    // Linked sub-meal ingredients aren't editable in the mobile builder yet
-    // (quantity editing for a linked meal needs a meal-serving picker, not the
-    // food/variant editor below) — remove and re-add via the web app instead.
     if (ingredient.item_type === 'meal') {
-      Toast.show({
-        type: 'info',
-        text1: t('mealBuilder.linkedMeal', { defaultValue: 'Linked meal' }),
-        text2: t('mealBuilder.linkedMealWebEdit', {
-          defaultValue: 'Edit this sub-meal ingredient in the web app.',
-        }),
-      });
+      const childMealId = ingredient.child_meal_id;
+      // A deleted child stays as a snapshot: only Remove makes sense.
+      if (!childMealId) {
+        showIngredientMenu(ingredient, ingredientIndex);
+        return;
+      }
+      const startRevision = ingredientsRevisionRef.current;
+      void (async () => {
+        try {
+          const child = await queryClient.fetchQuery({
+            queryKey: mealDetailQueryKey(childMealId),
+            queryFn: () => fetchMeal(childMealId),
+          });
+          if (ingredientsRevisionRef.current !== startRevision) {
+            return;
+          }
+          if (!navigation.isFocused()) {
+            return;
+          }
+          navigation.navigate('FoodEntryAdd', {
+            item: mealToFoodInfo(child),
+            pickerMode: 'meal-builder',
+            ingredientIndex,
+            returnDepth: 1,
+            initialQuantity: linkedMealEditQuantity(ingredient, child),
+          });
+        } catch {
+          Toast.show({
+            type: 'error',
+            text1: t('mealBuilder.linkedMeal', { defaultValue: 'Linked meal' }),
+            text2: t('mealBuilder.linkedMealLoadFailed', {
+              defaultValue: "Couldn't load this linked meal. Try again.",
+            }),
+          });
+        }
+      })();
       return;
     }
     // Pass the ingredient's stored unit snapshot as a selectedVariantOverride so
@@ -397,6 +451,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
       caffeine_mg: ingredient.caffeine_mg,
       water_ml: ingredient.water_ml,
       alcohol_g: ingredient.alcohol_g,
+      added_sugars: ingredient.added_sugars,
       cholesterol: ingredient.cholesterol,
       vitamin_a: ingredient.vitamin_a,
       vitamin_c: ingredient.vitamin_c,
@@ -418,10 +473,14 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
       ingredient.food_name || t('addSheet.food', { defaultValue: 'Food' }),
       undefined,
       [
-        {
-          text: t('common.edit', { defaultValue: 'Edit' }),
-          onPress: () => editIngredient(ingredient, ingredientIndex),
-        },
+        ...(ingredient.item_type === 'meal' && !ingredient.child_meal_id
+          ? []
+          : [
+              {
+                text: t('common.edit', { defaultValue: 'Edit' }),
+                onPress: () => editIngredient(ingredient, ingredientIndex),
+              },
+            ]),
         {
           text: t('common.delete', { defaultValue: 'Delete' }),
           style: 'destructive',
@@ -522,7 +581,13 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
       return;
     }
 
-    if (ingredients.some((ingredient) => !ingredient.variant_id)) {
+    // A linked meal row has no variant; a deleted child stays as a snapshot.
+    if (
+      ingredients.some(
+        (ingredient) =>
+          ingredient.item_type !== 'meal' && !ingredient.variant_id
+      )
+    ) {
       Toast.show({
         type: 'error',
         text1: t('mealBuilder.errors.missingIngredientTitle', {
@@ -843,7 +908,21 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
         </View>
 
         {ingredients.length > 0 ? (
-          <MealNutritionCard totals={totals} servings={totalServingsCount} />
+          <MealNutritionCard
+            totals={
+              showNetCarbs
+                ? {
+                    ...totals,
+                    carbs: toDisplayCarbs(
+                      totals.carbs,
+                      totals.fiber,
+                      'excluding_fiber'
+                    ),
+                  }
+                : totals
+            }
+            servings={totalServingsCount}
+          />
         ) : null}
 
         <View className="bg-surface rounded-xl p-4 gap-3 shadow-sm">
@@ -893,13 +972,22 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
                   toFiniteNumber(ingredient.protein) * scale
                 );
                 const ingredientCarbs = formatMacroDisplay(
-                  toFiniteNumber(ingredient.carbs) * scale
+                  showNetCarbs
+                    ? toDisplayCarbs(
+                        toFiniteNumber(ingredient.carbs) * scale,
+                        toFiniteNumber(ingredient.dietary_fiber) * scale,
+                        'excluding_fiber'
+                      )
+                    : toFiniteNumber(ingredient.carbs) * scale
                 );
                 const ingredientFat = formatMacroDisplay(
                   toFiniteNumber(ingredient.fat) * scale
                 );
                 const isFirst = index === 0;
-                const ingredientKey = `${ingredient.food_id}-${ingredient.variant_id}-${index}`;
+                const ingredientKey =
+                  ingredient.item_type === 'meal'
+                    ? `meal-${ingredient.child_meal_id ?? ingredient.food_name}-${index}`
+                    : `${ingredient.food_id}-${ingredient.variant_id}-${index}`;
 
                 return (
                   <ReanimatedSwipeable
@@ -989,7 +1077,11 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
                             })}
                             {' \u00b7 '}
                             {ingredientCarbs}g{' '}
-                            {t('nutrition.carbs', { defaultValue: 'carbs' })}
+                            {showNetCarbs
+                              ? t('mealDetail.netCarbs', {
+                                  defaultValue: 'net carbs',
+                                })
+                              : t('nutrition.carbs', { defaultValue: 'carbs' })}
                             {' \u00b7 '}
                             {ingredientFat}g{' '}
                             {t('nutrition.fat', { defaultValue: 'fat' })}

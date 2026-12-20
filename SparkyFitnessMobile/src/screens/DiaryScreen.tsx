@@ -1,3 +1,4 @@
+import DiaryMealSections from '../components/DiaryMealSections';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -5,6 +6,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   hasSupplementNutrition,
   isCardioModality,
+  isRawSeriesCategory,
   resolveExerciseModality,
   type ExerciseSessionResponse,
   type PresetSessionExerciseRequest,
@@ -42,6 +44,7 @@ import DateNavigator from '../components/DateNavigator';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../components/CopyMealSheet';
+import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import DiaryEntrySelectionBar, {
   createDiaryEntrySelectionHeader,
 } from '../components/DiaryEntrySelectionBar';
@@ -113,6 +116,7 @@ import {
 import {
   liveExerciseConfigFromPreset,
   makeDefaultStartSet,
+  normalizeWeightUnit,
 } from '../utils/workoutSession';
 import type { LiveExerciseConfig } from '../utils/workoutSession';
 import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
@@ -220,6 +224,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     enabled: isConnected || isOffline,
   });
   const moveSheetRef = useRef<CopyMealSheetRef>(null);
+  const timeSheetRef = useRef<TimeSheetRef>(null);
   const diarySelection = useDiaryEntrySelection({
     date: selectedDate,
     entries: summary?.foodEntries ?? [],
@@ -253,6 +258,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         cancelSelection: () => selectionActions.current.cancelSelection(),
         confirmDelete: () => selectionActions.current.confirmDelete(),
         openMove: () => selectionActions.current.openMove(),
+        openSetTime: () => timeSheetRef.current?.present(),
       });
       setNativeHeaderItems(headerNavigation, {
         title: selection.title,
@@ -406,7 +412,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   );
 
   const { preferences } = usePreferences();
-  const weightUnit = (preferences?.default_weight_unit as 'kg' | 'lbs') ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const weightMode = preferences?.default_weight_unit ?? 'kg';
@@ -445,14 +451,17 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   // filtered here (before presentation) so MeasurementsSummary never receives
   // them; the component itself re-filters defensively too. Entries of a
   // feature turned off on purpose (the reproductive categories while cycle is
-  // off in Settings → Features) are left out as well.
+  // off in Settings → Features) are left out as well, and so is a manual row
+  // of a raw data series category (#3848), which MeasurementsSummary never
+  // shows, so a day holding only such a row still reads as empty.
   const { hiddenCustomCategories } = useMobileFeatures();
   const manualCustomMeasurements = useMemo(
     () =>
       (customMeasurements ?? []).filter(
         (e) =>
           isManualSource(e.source) &&
-          !hiddenCustomCategories.has(e.custom_categories?.name ?? '')
+          !hiddenCustomCategories.has(e.custom_categories?.name ?? '') &&
+          !isRawSeriesCategory(e.custom_categories)
       ),
     [customMeasurements, hiddenCustomCategories]
   );
@@ -716,6 +725,35 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     }
   };
 
+  const renderFoodSection = (entries: FoodEntry[], offline = false) => {
+    const foodProps = {
+      foodEntries: entries,
+      mealTypes,
+      goals: summary?.goals,
+      calorieGoal: summary?.calorieGoal,
+      onAddFood: () =>
+        navigation.navigate('FoodSearch', { date: selectedDate }),
+      onAdjustServing: (entry: FoodEntry) =>
+        servingSheetRef.current?.present(entry),
+      onPressMealType:
+        offline || diarySelection.isSelecting ? undefined : openMealTypeDetail,
+      getRowSelection: offline ? undefined : diarySelection.rowSelection,
+    };
+    if (!mealTypes.length || diarySelection.isSelecting)
+      return <FoodSummary {...foodProps} />;
+    return (
+      <DiaryMealSections
+        key={selectedDate}
+        {...foodProps}
+        date={selectedDate}
+        offline={offline}
+        onSearch={(mealTypeId) =>
+          navigation.navigate('FoodSearch', { date: selectedDate, mealTypeId })
+        }
+      />
+    );
+  };
+
   const renderOfflineDay = () => {
     const sessions = mergeWaitingWorkouts(
       offlineDay.saved ?? [],
@@ -767,23 +805,15 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         {summary ? (
           <DiaryCalorieMacroSummary
             summary={summary}
-            showNetCarbs={preferences?.show_net_carbs === true}
+            showNetCarbs={
+              preferences?.show_net_carbs === true ||
+              preferences?.carb_display_basis === 'excluding_fiber'
+            }
             customNutrientKeys={customNutrientKeys}
             customNutrients={customNutrients}
           />
         ) : null}
-        {hasFoodDay ? (
-          <FoodSummary
-            foodEntries={offlineFood}
-            mealTypes={mealTypes}
-            goals={summary?.goals}
-            calorieGoal={summary?.calorieGoal}
-            onAdjustServing={(entry) => servingSheetRef.current?.present(entry)}
-            onAddFood={() =>
-              navigation.navigate('FoodSearch', { date: selectedDate })
-            }
-          />
-        ) : null}
+        {hasFoodDay ? renderFoodSection(offlineFood, true) : null}
         {offlineDay.saved == null && sessions.length === 0 && !hasFoodDay ? (
           <StatusView
             inline
@@ -885,12 +915,17 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           summary.calorieGoal > 0) && (
           <DiaryCalorieMacroSummary
             summary={summary}
-            showNetCarbs={preferences?.show_net_carbs === true}
+            showNetCarbs={
+              preferences?.show_net_carbs === true ||
+              preferences?.carb_display_basis === 'excluding_fiber'
+            }
             customNutrientKeys={customNutrientKeys}
             customNutrients={customNutrients}
           />
         )}
-        {isDayEmpty ? (
+        {isDayEmpty && mealTypes.length > 0 ? (
+          renderFoodSection(summary.foodEntries)
+        ) : isDayEmpty ? (
           <>
             <EmptyDayIllustration />
             <Button
@@ -910,22 +945,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               day={selectedDate}
               navigation={navigation}
             />
-            <FoodSummary
-              foodEntries={summary.foodEntries}
-              mealTypes={mealTypes}
-              goals={summary.goals}
-              calorieGoal={summary.calorieGoal}
-              onAddFood={() =>
-                navigation.navigate('FoodSearch', { date: selectedDate })
-              }
-              onAdjustServing={(entry) =>
-                servingSheetRef.current?.present(entry)
-              }
-              onPressMealType={
-                diarySelection.isSelecting ? undefined : openMealTypeDetail
-              }
-              getRowSelection={diarySelection.rowSelection}
-            />
+            {renderFoodSection(summary.foodEntries)}
             <ExerciseSummary
               exerciseEntries={mergeWaitingWorkouts(
                 summary.exerciseEntries,
@@ -1015,6 +1035,12 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           </View>
         </GestureDetector>
         {moveSheet}
+        <TimeSheet
+          ref={timeSheetRef}
+          value=""
+          commitOn="done"
+          onSelectTime={(time) => diarySelection.applyTime(time || null)}
+        />
         <CalendarSheet
           ref={calendarRef}
           selectedDate={selectedDate}
@@ -1034,7 +1060,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const content = (
     <>
       {isSelecting ? (
-        <DiaryEntrySelectionBar {...diarySelection} />
+        <DiaryEntrySelectionBar
+          {...diarySelection}
+          openSetTime={() => timeSheetRef.current?.present()}
+        />
       ) : !isConnectionLoading && (isConnected || isOffline) ? (
         <DateNavigator
           title={t('diary.title', { defaultValue: 'Diary' })}
@@ -1064,6 +1093,12 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       )}
       {renderedContent}
       {moveSheet}
+      <TimeSheet
+        ref={timeSheetRef}
+        value=""
+        commitOn="done"
+        onSelectTime={(time) => diarySelection.applyTime(time || null)}
+      />
       <CalendarSheet
         ref={calendarRef}
         selectedDate={selectedDate}

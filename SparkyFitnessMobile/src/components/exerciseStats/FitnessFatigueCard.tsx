@@ -28,10 +28,10 @@ const LEVEL_COLOR: Record<ReadinessLevel, string> = {
 };
 
 /**
- * Today's readiness to train hard and the fitness / fatigue / form numbers
- * behind it, with the last four weeks of form. Built from workout load, sleep
- * and, when a watch recorded them, resting heart rate and HRV, so it is a guide
- * from your own history, not a measurement.
+ * Today's readiness (recovery) and the fitness / fatigue / form numbers, with
+ * the last four weeks of form. Readiness comes from the last seven nights of
+ * HRV and resting heart rate against the person's usual, and recent sleep;
+ * form is shown for context and not scored. A guide, not a measurement.
  */
 const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
   data,
@@ -56,9 +56,9 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
             'Not recovered. An easy day or rest is the better call.',
         });
       default:
-        return t('exerciseStatistics.fitness.level.noData', {
+        return t('exerciseStatistics.fitness.level.noVitals', {
           defaultValue:
-            'Not enough to go on yet. Log workouts and sleep to see your readiness.',
+            'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.',
         });
     }
   };
@@ -110,7 +110,10 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
     }
   };
 
-  /** "41 ms against your usual 68 ms (median of 9 nights)" under a watch factor. */
+  /**
+   * "41 ms over the last 6 nights; your usual is 65 to 72 ms (from 40 nights)
+   * · last night 38 ms" under a watch factor.
+   */
   const vitalText = (
     factor: ReadinessFactor,
     readiness: FitnessFatigueResponse['readiness']
@@ -118,38 +121,37 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
     if (factor !== 'hrv' && factor !== 'restingHeartRate') return null;
     const vital = readiness.vitals?.[factor];
     if (!vital) return null;
+    const format = (value: number) =>
+      formatLocalizedNumber(value, { maximumFractionDigits: 1 });
+    const unit = factor === 'hrv' ? 'ms' : 'bpm';
     const values = {
-      current: formatLocalizedNumber(vital.current, {
-        maximumFractionDigits: 1,
-      }),
-      baseline: formatLocalizedNumber(vital.baseline, {
-        maximumFractionDigits: 1,
-      }),
-      count: vital.nights,
+      current: format(vital.current),
+      baseline: format(vital.baseline),
+      low: vital.usualLow === undefined ? '' : format(vital.usualLow),
+      high: vital.usualHigh === undefined ? '' : format(vital.usualHigh),
+      recent: vital.recentNights ?? 0,
+      count: vital.nights ?? 0,
+      unit,
     };
-    const hasNights = vital.nights !== undefined;
-    if (factor === 'hrv') {
-      return hasNights
-        ? t('exerciseStatistics.fitness.vital.hrvNights', {
+    const main =
+      vital.usualLow !== undefined && vital.usualHigh !== undefined
+        ? t('exerciseStatistics.fitness.vital.weekRange', {
             ...values,
             defaultValue:
-              '{{current}} ms against your usual {{baseline}} ms (median of {{count}} nights)',
+              '{{current}} {{unit}} over the last {{recent}} nights; your usual is {{low}} to {{high}} {{unit}} (from {{count}} nights)',
           })
-        : t('exerciseStatistics.fitness.vital.hrv', {
+        : t('exerciseStatistics.fitness.vital.weekLearning', {
             ...values,
-            defaultValue: '{{current}} ms against your usual {{baseline}} ms',
+            defaultValue:
+              '{{current}} {{unit}} over the last {{recent}} nights; your usual so far is {{baseline}} {{unit}} (from {{count}} nights)',
           });
-    }
-    return hasNights
-      ? t('exerciseStatistics.fitness.vital.restingHeartRateNights', {
-          ...values,
-          defaultValue:
-            '{{current}} bpm against your usual {{baseline}} bpm (median of {{count}} nights)',
-        })
-      : t('exerciseStatistics.fitness.vital.restingHeartRate', {
-          ...values,
-          defaultValue: '{{current}} bpm against your usual {{baseline}} bpm',
-        });
+    if (vital.lastNight === undefined) return main;
+    const lastNight = t('exerciseStatistics.fitness.vital.lastNight', {
+      value: format(vital.lastNight),
+      unit,
+      defaultValue: 'last night {{value}} {{unit}}',
+    });
+    return `${main} · ${lastNight}`;
   };
 
   const renderBody = () => {
@@ -165,10 +167,15 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
     }
     const { readiness, fitnessFatigue } = data;
     const today = fitnessFatigue.today;
-    const factors = Object.entries(readiness.factors) as [
-      ReadinessFactor,
-      number,
-    ][];
+    // Scored factors (a newer server never sends form), then any watch
+    // measure still learning its usual range.
+    const factors: [ReadinessFactor, number | null][] = [
+      ...(Object.entries(readiness.factors) as [ReadinessFactor, number][]),
+      ...(readiness.learning ?? []).map(
+        (factor) => [factor, null] as [ReadinessFactor, null]
+      ),
+    ];
+    const learning = (readiness.learning ?? []).length > 0;
     const recent = fitnessFatigue.points.slice(-FORM_DAYS);
     const peak = Math.max(1, ...recent.map((point) => Math.abs(point.form)));
     const half = BAR_AREA_HEIGHT / 2;
@@ -188,8 +195,34 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
           </Text>
         </View>
         <Text className={`text-sm mb-3 ${LEVEL_COLOR[readiness.level]}`}>
-          {levelText(readiness.level)}
+          {readiness.level === 'noData' && learning
+            ? t('exerciseStatistics.fitness.level.learningUsual', {
+                defaultValue:
+                  'Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7.',
+              })
+            : levelText(readiness.level)}
         </Text>
+        {(readiness.warnings ?? []).map((warning) => (
+          <Text key={warning} className="text-text-warning text-sm mb-2">
+            {warning === 'respiration'
+              ? t('exerciseStatistics.fitness.warning.respiration', {
+                  defaultValue:
+                    "Your breathing rate last night was well above your usual. This caps today's score; it is not a diagnosis.",
+                })
+              : t('exerciseStatistics.fitness.warning.skinTemperature', {
+                  defaultValue:
+                    "Your skin temperature has been well above your usual two nights running. This caps today's score; it is not a diagnosis.",
+                })}
+          </Text>
+        ))}
+        {readiness.overreachingPattern ? (
+          <Text className="text-text-warning text-sm mb-2">
+            {t('exerciseStatistics.fitness.overreaching', {
+              defaultValue:
+                'HRV is above and resting heart rate below your usual while training is heavy. That can also be a sign of overreaching, so a high score is not an all-clear.',
+            })}
+          </Text>
+        ) : null}
         {factors.map(([factor, score]) => {
           const detail = vitalText(factor, readiness);
           return (
@@ -205,7 +238,11 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
                   {factorLabel(factor)}
                 </Text>
                 <Text className="text-text-secondary text-sm">
-                  {formatLocalizedNumber(score)}
+                  {score === null
+                    ? t('exerciseStatistics.fitness.learningShort', {
+                        defaultValue: 'Learning',
+                      })
+                    : formatLocalizedNumber(score)}
                 </Text>
               </View>
               {detail ? (
@@ -214,6 +251,12 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
             </View>
           );
         })}
+        <Text className="text-text-muted text-xs mt-2">
+          {t('exerciseStatistics.fitness.disclaimer', {
+            defaultValue:
+              'A guide from your own data, not a medical measurement. If how you feel disagrees, go by how you feel.',
+          })}
+        </Text>
         {today ? (
           <>
             <View className="flex-row justify-between mt-3 mb-2">
@@ -296,9 +339,9 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
         })}
       </Text>
       <Text className="text-text-secondary text-xs mt-0.5 mb-3">
-        {t('exerciseStatistics.fitness.subtitle', {
+        {t('exerciseStatistics.fitness.subtitleRecovery', {
           defaultValue:
-            'How ready you are today, from training form, sleep and resting heart rate.',
+            'How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored.',
         })}
       </Text>
       {renderBody()}

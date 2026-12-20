@@ -129,16 +129,28 @@ describe('sparky_get_barcode', () => {
     expect(result).toBe('No food found for barcode 00000000.');
   });
 
-  it('rejects a barcode that is not 8-14 digits', async () => {
+  it('rejects a code that is neither a GTIN nor a store label', async () => {
     const result = await tools.sparky_get_barcode.execute!(
       { action: 'lookup_barcode', barcode: '123' },
       opts
     );
 
     expect(result).toBe(
-      'Error [VALIDATION]: barcode: Barcode must be 8-14 digits'
+      'Error [VALIDATION]: barcode: Barcode must be 8 to 14 digits, or 4 to 48 letters and digits'
     );
     expect(svc.lookupBarcode).not.toHaveBeenCalled();
+  });
+
+  it('accepts an Amazon FNSKU and says no saved food has it', async () => {
+    svc.lookupBarcode.mockResolvedValue({ source: 'not_found', food: null });
+
+    const result = await tools.sparky_get_barcode.execute!(
+      { action: 'lookup_barcode', barcode: 'x00157jh7r' },
+      opts
+    );
+
+    expect(svc.lookupBarcode).toHaveBeenCalled();
+    expect(result).toBe('No saved food has barcode X00157JH7R.');
   });
 
   it('returns a DB error string when the service throws', async () => {

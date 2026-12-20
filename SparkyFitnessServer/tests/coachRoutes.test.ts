@@ -3,7 +3,9 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import errorHandler from '../middleware/errorHandler.js';
-import coachRoutes from '../routes/v2/coachRoutes.js';
+import coachRoutes, {
+  coachEvaluationLimiter,
+} from '../routes/v2/coachRoutes.js';
 import coachService, {
   CoachAnswerError,
   CoachLimitError,
@@ -84,6 +86,7 @@ app.use(errorHandler);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  coachEvaluationLimiter.reset();
   actingAs = 'test-user-id';
 });
 
@@ -294,6 +297,29 @@ describe('coach routes', () => {
       (await request(app).post('/api/v2/coaches/preview').send({ mode: 'x' }))
         .status
     ).toBe(400);
+  });
+
+  it('rate limits coach preview and check-in routes per user', async () => {
+    vi.mocked(coachService.previewBuiltinCoach).mockResolvedValue({
+      would_speak: false,
+    } as never);
+    for (let i = 0; i < 30; i++) {
+      const ok = await request(app).post(
+        '/api/v2/coaches/builtin/consistency/preview'
+      );
+      expect(ok.status).toBe(200);
+    }
+    const limitedPreview = await request(app).post(
+      '/api/v2/coaches/builtin/consistency/preview'
+    );
+    expect(limitedPreview.status).toBe(429);
+    expect(Number(limitedPreview.headers['retry-after'])).toBeGreaterThan(0);
+
+    const limitedCheckin = await request(app).post(
+      '/api/v2/coaches/check-in-now'
+    );
+    expect(limitedCheckin.status).toBe(429);
+    expect(runCheckinNow).not.toHaveBeenCalled();
   });
 
   it('reacts to a message, and refuses a bad reaction', async () => {

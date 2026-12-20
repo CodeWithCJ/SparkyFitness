@@ -11,10 +11,13 @@ import type { FoodEntry } from '../../types/foodEntries';
 import type {
   ExerciseSessionResponse,
   CalorieBalance,
+  DailySummaryRangeResponse,
   SupplementTotals,
   WaterIntakeBreakdown,
   AdjustedGoals,
   CalorieCyclingDay,
+  LactationEnergy,
+  MacroGrams,
 } from '@workspace/shared';
 
 export interface DailySummaryApiResponse {
@@ -33,6 +36,10 @@ export interface DailySummaryApiResponse {
   adjustedGoals?: AdjustedGoals | null;
   /** How calorie cycling set the day's goal (#2327); absent when off or on older servers. */
   calorieCycling?: CalorieCyclingDay;
+  /** Extra calories while breastfeeding (#1929); absent when off. */
+  breastfeeding?: LactationEnergy;
+  /** Macro grams that came from exercise (#1955); absent when none. */
+  exerciseMacroAdded?: MacroGrams;
 }
 
 export const fetchDailySummary = (
@@ -85,3 +92,14 @@ export const fetchDailySummary = (
     .catch(() => undefined);
   return request;
 };
+
+/** Each day's calorie balance, worked out by the server the same way as the Diary's. */
+export const fetchDailySummaryRange = (
+  startDate: string,
+  endDate: string
+): Promise<DailySummaryRangeResponse> =>
+  apiFetch<DailySummaryRangeResponse>({
+    endpoint: `/api/daily-summary/range?${new URLSearchParams({ startDate, endDate }).toString()}`,
+    serviceName: 'Daily Summary API',
+    operation: 'fetch daily summary range',
+  });

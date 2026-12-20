@@ -19,6 +19,7 @@ export const oidcProviderUpdateSchema = z.object({
   is_env_configured: z.boolean().optional(),
   admin_group: z.string().nullable().optional(),
   scope: z.string().nullable().optional(),
+  trust_email_verified: z.boolean().optional(),
 });
 
 export type OidcProviderUpdate = z.infer<typeof oidcProviderUpdateSchema>;

@@ -1,6 +1,7 @@
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { buildTooltipText } from '../../src/components/StepsBarChart';
 import type { StepsDataPoint } from '../../src/hooks/useMeasurementsRange';
+import { catalogText } from '../helpers/catalogText';
 
 const point: StepsDataPoint = {
   day: '2026-06-03',
@@ -21,7 +22,11 @@ describe('StepsBarChart buildTooltipText (locale-aware)', () => {
     await i18n.changeLanguage('pl');
     // The same point rendered under PL must use the Polish step word.
     const plText = buildTooltipText(point, i18n.t);
-    expect(plText).toContain('kroków');
+    expect(plText).toContain(
+      catalogText('pl', 'charts.steps.tooltip_many', {
+        formattedCount: '',
+      }).trim()
+    );
 
     // Rebuilding under PL must differ from the EN copy (no stale English).
     expect(plText).not.toBe(enText);

@@ -12,6 +12,27 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({ timezone: 'UTC', firstDayOfWeek: 1 }),
 }));
 
+const mockSendProgram = jest.fn();
+let mockGarminLinked = false;
+jest.mock('@/hooks/Integrations/useGarminWorkoutPush', () => ({
+  useGarminLinked: () => mockGarminLinked,
+  usePushRunWeekToGarminMutation: () => ({
+    mutate: mockSendProgram,
+    isPending: false,
+  }),
+}));
+
+let mockSentThrough: string | null = null;
+jest.mock('@/hooks/Integrations/useGarminProgramSent', () => ({
+  useGarminProgramSentThrough: () => mockSentThrough,
+}));
+
+beforeEach(() => {
+  mockGarminLinked = false;
+  mockSentThrough = null;
+  mockSendProgram.mockClear();
+});
+
 // 2026-10-14 is a Wednesday.
 const TODAY = '2026-10-14';
 
@@ -130,5 +151,32 @@ describe('TrainingProgramCalendar', () => {
   it('notes that a finished program has nothing left to schedule', () => {
     setup({ next_index: 27, run_days: [1, 3, 5] });
     expect(screen.getByText(/Every workout is done\./)).toBeInTheDocument();
+  });
+
+  it('offers to send every workout to Garmin when it is linked and days are chosen', () => {
+    mockGarminLinked = true;
+    setup({ run_days: [1, 3, 5] });
+    fireEvent.click(screen.getByText('Send all to Garmin'));
+    expect(mockSendProgram).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByText('Send all indoor runs to Garmin'));
+    expect(mockSendProgram).toHaveBeenLastCalledWith(true);
+  });
+
+  it('says when the program was already sent to Garmin', () => {
+    mockGarminLinked = true;
+    mockSentThrough = '2026-11-20';
+    setup({ run_days: [1, 3, 5] });
+    expect(
+      screen.getByTestId('training-program-sent-through')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Send all to Garmin')).toBeInTheDocument();
+  });
+
+  it('leaves the send buttons out when Garmin is not linked or no days are chosen', () => {
+    setup({ run_days: [1, 3, 5] });
+    expect(screen.queryByTestId('training-program-send-garmin')).toBeNull();
+    mockGarminLinked = true;
+    setup();
+    expect(screen.queryByTestId('training-program-send-garmin')).toBeNull();
   });
 });

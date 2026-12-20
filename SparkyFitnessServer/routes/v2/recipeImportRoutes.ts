@@ -151,19 +151,25 @@ const actor = (req: Request) =>
  *       403: {description: Owner-only}
  *       404: {description: No matching saved choice for this owner and provider}
  */
-router.get('/mealie/:providerId/mappings', async (req, res, next) => {
-  try {
-    const { providerId } = recipeImportProviderParamsSchema.parse(req.params);
-    const { page } = recipeImportSavedMappingsQuerySchema.parse(req.query);
-    res.json(
-      await service.listMappings(req.userId, actor(req), providerId, page)
-    );
-  } catch (error) {
-    next(error);
+router.get(
+  ['/:providerId/mappings', '/mealie/:providerId/mappings'],
+  async (req, res, next) => {
+    try {
+      const { providerId } = recipeImportProviderParamsSchema.parse(req.params);
+      const { page } = recipeImportSavedMappingsQuerySchema.parse(req.query);
+      res.json(
+        await service.listMappings(req.userId, actor(req), providerId, page)
+      );
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 router.delete(
-  '/mealie/:providerId/mappings/:mappingId',
+  [
+    '/:providerId/mappings/:mappingId',
+    '/mealie/:providerId/mappings/:mappingId',
+  ],
   async (req, res, next) => {
     try {
       const { providerId, mappingId } = recipeImportMappingParamsSchema.parse(
@@ -182,6 +188,7 @@ router.delete(
     }
   }
 );
+
 /**
  * @swagger
  * /v2/recipe-imports/source:
@@ -223,7 +230,7 @@ router.post('/source', async (req, res, next) => {
     next(error);
   }
 });
-router.post('/mealie/preview', async (req, res, next) => {
+router.post(['/preview', '/mealie/preview'], async (req, res, next) => {
   try {
     res.json(
       await service.preview(
@@ -236,7 +243,7 @@ router.post('/mealie/preview', async (req, res, next) => {
     next(error);
   }
 });
-router.post('/mealie/suggest', async (req, res, next) => {
+router.post(['/suggest', '/mealie/suggest'], async (req, res, next) => {
   try {
     res.json(
       await service.suggest(
@@ -249,7 +256,7 @@ router.post('/mealie/suggest', async (req, res, next) => {
     next(error);
   }
 });
-router.post('/mealie/save', async (req, res, next) => {
+router.post(['/save', '/mealie/save'], async (req, res, next) => {
   try {
     res
       .status(201)

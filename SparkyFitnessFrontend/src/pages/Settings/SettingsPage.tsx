@@ -37,6 +37,7 @@ import AllergenSettings from '@/pages/Settings/AllergenSettings';
 import { DeveloperResources } from './DevloperResources';
 import { AccountSecurity } from './AccountSecurity';
 import { ApiSettings } from './ApiSettings';
+import { WebhooksSettings } from './WebhooksSettings';
 import { OAuthClientSettings } from './OAuthClientSettings';
 import { WaterTrackingSettings } from './WaterTrackingSettings';
 import { FastingSettings } from './FastingSettings';
@@ -500,6 +501,7 @@ const Settings = () => {
               </AccordionContent>
             </AccordionItem>
             <ApiSettings />
+            <WebhooksSettings />
             <OAuthClientSettings />
             <DeveloperResources />
           </Accordion>
