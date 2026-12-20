@@ -398,7 +398,11 @@ export function detectWeightPlateau(
   options: WeightPlateauOptions = {}
 ): WeightPlateau | null {
   if (direction === 'none') return null;
-  const logged = sortedLogged(toTrendSamples(samples));
+  // A weigh-in dated after today would stretch the daily trend across every
+  // day in between, so it is left out.
+  const logged = sortedLogged(toTrendSamples(samples)).filter(
+    (s) => !options.today || s.date <= options.today
+  );
   if (logged.length < PLATEAU_MIN_WEIGH_INS) return null;
   const first = logged[0]!.date;
   const last = logged[logged.length - 1]!;

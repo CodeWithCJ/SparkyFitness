@@ -40,6 +40,7 @@ async function getWeightsSince(
     const result = await client.query(
       `SELECT weight, entry_date FROM check_in_measurements
        WHERE user_id = $1 AND weight IS NOT NULL AND entry_date >= $2
+         AND entry_date <= CURRENT_DATE + 1
        ORDER BY entry_date ASC`,
       [userId, startDate]
     );
