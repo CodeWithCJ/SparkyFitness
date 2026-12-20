@@ -10815,7 +10815,18 @@
       "deloadGuideExample": "Examples: 0 deloads after the first miss; 3 and 10% (StrongLifts 5×5).",
       "amrapBonusGuide": "Weight progression only. When the last working set is an AMRAP set and reaches this many reps, the next increase is the increment times the multiple (2× if left empty).",
       "amrapBonusGuideExample": "Example: 10 reps, 2× (GreySkull LP doubles the jump after 10+ reps on the last set).",
-      "supersetD": "SUPERSET D"
+      "supersetD": "SUPERSET D",
+      "doubleProgression": "Double Progression",
+      "repRange": "Rep Range / Set",
+      "repRangeMin": "Bottom of the range",
+      "repRangeMax": "Top of the range",
+      "repStep": "Rep step / session",
+      "repStepHint": "Reps go up at most to the top of the range. RPE and RIR are saved for your reports but do not change these suggestions.",
+      "deloadHintDouble": "Misses in a row before a deload (0 = after the first miss, empty = just hold the weight). Missed: a set below the bottom, or no more reps than last time at this weight. A deload takes 5% off if left empty, and the reps keep climbing.",
+      "doubleProgressionTitle": "Double Progression (Rep Range, Then Weight)",
+      "doubleProgressionExplained": "Work through a rep range set by set. Each set aims for last time's reps plus the rep step, up to the top of the range. Once every working set reaches the top, the weight goes up by your increment and the sets start again at the bottom.",
+      "bestForDoubleProgression": "• Best for: Machines, dumbbells and accessories where small weight jumps are hard.",
+      "exampleDoubleProgression": "• Example: Range 8–12 at 40 kg. 8, 8, 8 → next time 9, 9, 9. Once you hit 12, 12, 12 → 42.5 kg and back to 8 reps."
     },
     "workoutPlansManager": {
       "openMenu": "Open menu"

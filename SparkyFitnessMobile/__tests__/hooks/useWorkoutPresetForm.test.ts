@@ -108,6 +108,8 @@ describe('presetFormReducer', () => {
       deloadPercent: null,
       amrapBonusReps: null,
       amrapBonusMultiplier: null,
+      repRangeMin: null,
+      repStep: null,
       sets: [
         {
           clientId: 's1',

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PROGRESSION_HISTORY_SESSIONS } from '@workspace/shared';
 import { execFileSync } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -355,7 +356,7 @@ describe('Exercise entry API schemas', () => {
     expect(result.success).toBe(false);
   });
 
-  it('accepts up to 6 recent sessions and rejects more', () => {
+  it('accepts up to PROGRESSION_HISTORY_SESSIONS recent sessions and rejects more', () => {
     const session = {
       entryDate: '2026-05-19',
       sets: [{ setNumber: 1, setType: null, weight: 100, reps: 5 }],
@@ -363,15 +364,21 @@ describe('Exercise entry API schemas', () => {
     const result = runSchema('exerciseStatsResponseSchema', {
       bestSet: null,
       lastSet: null,
-      recentSessions: Array.from({ length: 7 }, () => session),
+      recentSessions: Array.from(
+        { length: PROGRESSION_HISTORY_SESSIONS + 1 },
+        () => session
+      ),
     });
     expect(result.success).toBe(false);
-    const six = runSchema('exerciseStatsResponseSchema', {
+    const most = runSchema('exerciseStatsResponseSchema', {
       bestSet: null,
       lastSet: null,
-      recentSessions: Array.from({ length: 6 }, () => session),
+      recentSessions: Array.from(
+        { length: PROGRESSION_HISTORY_SESSIONS },
+        () => session
+      ),
     });
-    expect(six.success).toBe(true);
+    expect(most.success).toBe(true);
   });
 
   it('keeps workout_format on progress rows', () => {
