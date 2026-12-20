@@ -687,13 +687,18 @@ async function convertPullRequestToDraft(github, pullRequestId, draftToken) {
     }),
   });
   let payload;
+  let parseError = null;
   try {
     payload = await res.json();
-  } catch {
+  } catch (err) {
     payload = null;
+    parseError = err;
   }
   if (!res.ok) {
     throw new Error(payload?.message || `HTTP ${res.status}`);
+  }
+  if (parseError) {
+    throw parseError;
   }
   if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
     throw new Error(

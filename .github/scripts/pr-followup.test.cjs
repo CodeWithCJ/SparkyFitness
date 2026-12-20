@@ -1089,6 +1089,8 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
     step.uses.startsWith('actions/create-github-app-token@'),
   );
   assert.ok(tokenStep);
+  assert.equal(job.environment, 'sync-app');
+  assert.equal(tokenStep['continue-on-error'], true);
   assert.match(tokenStep.uses, /@[0-9a-f]{40}$/);
   assert.equal(tokenStep.with['permission-pull-requests'], 'write');
   const scriptStep = job.steps.find((step) => step.uses.startsWith('actions/github-script@'));
@@ -1135,6 +1137,33 @@ test('draft conversion uses draftToken via GraphQL when provided', async () => {
     assert.equal(requests[0].init.headers.authorization, 'Bearer app-token-123');
     const body = JSON.parse(requests[0].init.body);
     assert.equal(body.variables.pullRequestId, 'PR_kwDOtest42');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('draft conversion fails when a 200 GraphQL response has an unreadable body', async () => {
+  const pr = makePr({ updated_at: ago(26) });
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    },
+  });
+  try {
+    const { results, failures } = await run(
+      {
+        pulls: [pr],
+        commitDates: { abc123: ago(26) },
+        threads: [thread()],
+      },
+      { draftToken: 'app-token-123' },
+    );
+    assert.deepEqual(results.drafted, []);
+    assert.equal(failures.length, 1);
+    assert.match(results.errors[0], /#42:/);
   } finally {
     globalThis.fetch = origFetch;
   }
