@@ -73,7 +73,10 @@ export function parseIngredientLine(line: string): ImportedRecipeIngredient {
   const text = line.replace(/\s+/g, ' ').trim();
   // Split a number stuck to its unit ("250g") and a range ("2-3") apart.
   const tokens = text
-    .replace(/^(\d+(?:[.,]\d+)?)([a-zA-Z]+)\b/, '$1 $2')
+    .replace(
+      /^(\d+(?:[.,]\d+)?|\d+\/\d+|\d*[¼½¾⅓⅔⅛⅜⅝⅞⅕])([a-zA-Z]+)\b/,
+      '$1 $2'
+    )
     .split(' ');
 
   let index = 0;
@@ -101,7 +104,7 @@ export function parseIngredientLine(line: string): ImportedRecipeIngredient {
   let unit: string | null = null;
   if (quantity !== null) {
     const two = `${tokens[index] ?? ''} ${tokens[index + 1] ?? ''}`.trim();
-    const twoUnit = /^fl\.?\s?oz$/i.test(two) ? unitOf(two) : null;
+    const twoUnit = tokens[index + 1] ? unitOf(two) : null;
     if (twoUnit) {
       unit = twoUnit;
       index += 2;

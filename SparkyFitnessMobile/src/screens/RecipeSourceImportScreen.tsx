@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -13,7 +13,10 @@ import {
   readRecipeSource,
   recipeSourceErrorCode,
 } from '../services/api/recipeImportApi';
-import { useRecipeImportAccess } from '../hooks/useRecipeImport';
+import {
+  observeRecipeImportOwner,
+  useRecipeImportAccess,
+} from '../hooks/useRecipeImport';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SegmentedControl from '../components/SegmentedControl';
@@ -47,9 +50,16 @@ export default function RecipeSourceImportScreen({
   const [photoError, setPhotoError] = useState<string | null>(null);
   // A screen left while the server reads must not open the editor later.
   const leftScreen = useRef(false);
+  // The account and server a read was asked under: a result that comes back
+  // after either changed belongs to the previous account and is dropped.
+  const queryClient = useQueryClient();
+  const ownerRef = useRef<ReturnType<typeof observeRecipeImportOwner> | null>(
+    null
+  );
   useEffect(
     () => () => {
       leftScreen.current = true;
+      ownerRef.current?.unsubscribe();
     },
     []
   );
@@ -57,7 +67,7 @@ export default function RecipeSourceImportScreen({
   const mutation = useMutation({
     mutationFn: (request: RecipeSourceRequest) => readRecipeSource(request),
     onSuccess: (recipe: ImportedRecipe) => {
-      if (leftScreen.current) return;
+      if (leftScreen.current || !ownerRef.current?.isCurrent()) return;
       navigation.replace('MealAdd', { importedRecipe: recipe });
     },
   });
@@ -88,6 +98,10 @@ export default function RecipeSourceImportScreen({
     }),
     AI_FAILED: t('recipes.import.errors.AI_FAILED', {
       defaultValue: 'The AI service could not read the recipe. Try again.',
+    }),
+    IMAGE_UNREADABLE: t('recipes.import.errors.IMAGE_UNREADABLE', {
+      defaultValue:
+        'That photo could not be read. Try a smaller JPEG, PNG or WebP.',
     }),
   };
   const errorCode = mutation.error
@@ -139,13 +153,18 @@ export default function RecipeSourceImportScreen({
       (kind === 'text' && text.trim().length > 0) ||
       (kind === 'image' && photo !== null));
 
+  const send = (request: RecipeSourceRequest) => {
+    ownerRef.current?.unsubscribe();
+    ownerRef.current = observeRecipeImportOwner(queryClient);
+    mutation.mutate(request);
+  };
+
   const submit = () => {
     if (!canSubmit) return;
-    if (kind === 'url') mutation.mutate({ kind: 'url', url: url.trim() });
-    else if (kind === 'text')
-      mutation.mutate({ kind: 'text', text: text.trim() });
+    if (kind === 'url') send({ kind: 'url', url: url.trim() });
+    else if (kind === 'text') send({ kind: 'text', text: text.trim() });
     else if (photo)
-      mutation.mutate({
+      send({
         kind: 'image',
         image: photo.base64,
         mimeType: 'image/jpeg',

@@ -381,7 +381,14 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
     !isEditMode &&
     !importedRecipe &&
     mealName.trim() === '' &&
-    ingredients.length === 0;
+    description.trim() === '' &&
+    notes.trim() === '' &&
+    ingredients.length === 0 &&
+    pickerImages.length === 0 &&
+    servingSizeText === '1' &&
+    servingUnit === 'serving' &&
+    totalServingsText === importedServings &&
+    JSON.stringify(recipeDraft) === JSON.stringify(emptyRecipeDraft());
 
   const skipImportedLine = (index: number) => {
     setIngredientsToMatch((lines) => lines.filter((_, i) => i !== index));

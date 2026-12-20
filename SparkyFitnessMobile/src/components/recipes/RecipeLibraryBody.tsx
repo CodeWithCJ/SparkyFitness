@@ -23,7 +23,7 @@ import {
   useServerConnection,
   useProfile,
 } from '../../hooks';
-import { mealToFoodInfo } from '../../types/foodInfo';
+import { mealToPerServingNutrition } from '../../types/foodInfo';
 import {
   filterByOwnership,
   ownershipFilterEmptyState,
@@ -105,7 +105,7 @@ export default function RecipeLibraryBody({
   );
   const tagChips = useMemo(() => recipeTagChips(meals), [meals]);
   const filteredMeals = useMemo(
-    () => filterRecipeLibrary(ownedMeals, filter, mealToFoodInfo),
+    () => filterRecipeLibrary(ownedMeals, filter, mealToPerServingNutrition),
     [ownedMeals, filter]
   );
   const isLoading = isSearchActive
@@ -147,38 +147,40 @@ export default function RecipeLibraryBody({
   ];
   const selectedKey = filterKey(filter);
 
+  const importCard = isConnected ? (
+    <View className="mx-4 mb-3 gap-2 rounded-xl bg-surface p-4 shadow-sm">
+      <View className="flex-row items-center gap-2">
+        <Icon name="sparkles" size={18} color={accentColor} />
+        <Text className="text-base font-semibold text-text-primary">
+          {t('recipes.library.importTitle', {
+            defaultValue: 'Import a recipe',
+          })}
+        </Text>
+      </View>
+      <Text className="text-sm text-text-secondary">
+        {t('recipes.library.importBodySources', {
+          defaultValue:
+            'Paste a recipe link, text or a photo, or bring one in from your Mealie server, and match its ingredients to your foods.',
+        })}
+      </Text>
+      <View className="flex-row flex-wrap gap-2">
+        <Button variant="primary" onPress={onImportSource}>
+          {t('recipes.library.importSource', {
+            defaultValue: 'Link, text or photo',
+          })}
+        </Button>
+        <Button variant="secondary" onPress={onImportMealie}>
+          {t('recipes.library.importMealie', {
+            defaultValue: 'Import Mealie ingredients',
+          })}
+        </Button>
+      </View>
+    </View>
+  ) : null;
+
   const header = (
     <View>
-      {isConnected ? (
-        <View className="mx-4 mb-3 gap-2 rounded-xl bg-surface p-4 shadow-sm">
-          <View className="flex-row items-center gap-2">
-            <Icon name="sparkles" size={18} color={accentColor} />
-            <Text className="text-base font-semibold text-text-primary">
-              {t('recipes.library.importTitle', {
-                defaultValue: 'Import a recipe',
-              })}
-            </Text>
-          </View>
-          <Text className="text-sm text-text-secondary">
-            {t('recipes.library.importBodySources', {
-              defaultValue:
-                'Paste a recipe link, text or a photo, or bring one in from your Mealie server, and match its ingredients to your foods.',
-            })}
-          </Text>
-          <View className="flex-row flex-wrap gap-2">
-            <Button variant="primary" onPress={onImportSource}>
-              {t('recipes.library.importSource', {
-                defaultValue: 'Link, text or photo',
-              })}
-            </Button>
-            <Button variant="secondary" onPress={onImportMealie}>
-              {t('recipes.library.importMealie', {
-                defaultValue: 'Import Mealie ingredients',
-              })}
-            </Button>
-          </View>
-        </View>
-      ) : null}
+      {importCard}
       {meals.length > 0 ? (
         <ScrollView
           horizontal
@@ -353,6 +355,7 @@ export default function RecipeLibraryBody({
           isSearching={isSearching}
         />
       ) : null}
+      {isLoading || isError ? importCard : null}
       <ServerGate offlineCapable>{renderContent()}</ServerGate>
     </>
   );

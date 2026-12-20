@@ -13361,6 +13361,7 @@
       "photoLabel": "Photo of a recipe",
       "photoType": "Choose a JPEG, PNG, WebP or HEIC photo.",
       "photoTooLarge": "That photo is larger than 10 MB.",
+      "photoFailed": "That photo could not be read.",
       "submit": "Read recipe",
       "matchTitle": "Ingredients to match ({{count}})",
       "matchDescription": "Find the food for each line from the recipe. Nutrition comes from the foods you choose; lines you skip are not counted.",
@@ -13375,6 +13376,7 @@
         "NO_RECIPE_FOUND": "No recipe could be found there.",
         "AI_UNAVAILABLE": "Set up an AI service in Settings to read recipes from text or photos.",
         "AI_FAILED": "The AI service could not read the recipe. Try again.",
+        "IMAGE_UNREADABLE": "That photo could not be read. Try a smaller JPEG, PNG or WebP.",
         "generic": "The recipe could not be read. Try again."
       }
     }

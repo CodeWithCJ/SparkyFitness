@@ -52,7 +52,8 @@ function parseMealBody(req: unknown) {
   return parseMultipartBody(
     req,
     ['images', 'foods', 'tags', 'recipe_steps'],
-    'mealData'
+    'mealData',
+    ['tags', 'recipe_steps']
   ) as ReturnType<typeof parseMultipartBody> & {
     name: string;
     images?: string[];

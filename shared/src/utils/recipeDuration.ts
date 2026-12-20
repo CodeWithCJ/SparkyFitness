@@ -24,7 +24,8 @@ export function parseRecipeDurationMinutes(value: unknown): number | null {
     minutes = Number.isFinite(value) ? value : null;
   } else if (typeof value === 'string') {
     const text = value.trim();
-    if (!text) return null;
+    // A real time is short; a long string is refused before any scan.
+    if (!text || text.length > 100) return null;
     const iso = ISO_DURATION.exec(text);
     if (iso && text.length > 1 && text.toUpperCase() !== 'PT') {
       const [, d, h, m, s] = iso;
@@ -36,6 +37,7 @@ export function parseRecipeDurationMinutes(value: unknown): number | null {
     } else if (/^\d+(\.\d+)?$/.test(text)) {
       minutes = Number(text);
     } else {
+      if (/-\s*\d/.test(text)) return null;
       const parts = [...text.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)/gi)];
       if (parts.length === 0) return null;
       let total = 0;

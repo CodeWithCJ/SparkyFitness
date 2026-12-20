@@ -512,11 +512,20 @@ const AI_JSON_SCHEMA = {
           text: { type: 'string' },
           section: { type: ['string', 'null'] },
         },
-        required: ['text'],
+        required: ['text', 'section'],
       },
     },
   },
-  required: ['name', 'ingredients', 'steps'],
+  required: [
+    'name',
+    'description',
+    'servings',
+    'prepMinutes',
+    'cookMinutes',
+    'tags',
+    'ingredients',
+    'steps',
+  ],
 };
 
 /** Shapes the model's JSON into a recipe, or null when it found none. */
@@ -593,15 +602,18 @@ async function readWithAi(
         : 'Set up an AI service to read recipes from text or photos.'
     );
   }
-  if (
-    content.kind === 'image' &&
-    (await checkImageHeader(content.image)) !== 'ok'
-  ) {
-    throw sourceError(
-      422,
-      'IMAGE_UNREADABLE',
-      'That photo could not be read. Try a smaller JPEG, PNG or WebP.'
+  if (content.kind === 'image') {
+    const header = await checkImageHeader(
+      content.image,
+      content.mimeType === 'image/heic'
     );
+    if (header !== 'ok') {
+      throw sourceError(
+        422,
+        'IMAGE_UNREADABLE',
+        'That photo could not be read. Try a smaller JPEG, PNG or WebP.'
+      );
+    }
   }
   const result = await dispatchAiRequest({
     provider: {
@@ -609,6 +621,7 @@ async function readWithAi(
       api_key: config.api_key ?? undefined,
       model_name: config.model_name ?? undefined,
       custom_url: config.custom_url ?? undefined,
+      request_timeout_seconds: config.request_timeout_seconds ?? undefined,
     },
     networkPolicy: await resolveAiNetworkPolicy(config, isAdmin),
     prompt:

@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link2, Loader2 } from 'lucide-react';
 import {
@@ -7,6 +7,7 @@ import {
   RECIPE_SOURCE_LIMITS,
   type ImportedRecipe,
   type RecipeSourceErrorCode,
+  type RecipeSourceRequest,
 } from '@workspace/shared';
 import {
   Dialog,
@@ -45,6 +46,8 @@ const ERROR_DEFAULTS: Record<RecipeSourceErrorCode, string> = {
   AI_UNAVAILABLE:
     'Set up an AI service in Settings to read recipes from text or photos.',
   AI_FAILED: 'The AI service could not read the recipe. Try again.',
+  IMAGE_UNREADABLE:
+    'That photo could not be read. Try a smaller JPEG, PNG or WebP.',
 };
 
 const readFileAsBase64 = (file: File) =>
@@ -73,22 +76,56 @@ export const RecipeSourceImportDialog: React.FC<
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
 
-  const mutation = useRecipeSourceImport((recipe) => {
-    onImported(recipe);
-    onOpenChange(false);
-  });
+  const [encoding, setEncoding] = useState(false);
+  // The read the dialog is waiting on. Closing the dialog or changing the
+  // source clears it, so a late answer never replaces a newer editor draft.
+  const activeRead = useRef<number | null>(null);
+  const readCount = useRef(0);
+
+  const mutation = useRecipeSourceImport(() => undefined);
+
+  const send = (request: RecipeSourceRequest, read: number) => {
+    mutation.mutate(request, {
+      onSuccess: (recipe) => {
+        if (activeRead.current !== read) return;
+        activeRead.current = null;
+        onImported(recipe);
+        onOpenChange(false);
+      },
+    });
+  };
 
   const submit = async () => {
+    readCount.current += 1;
+    const read = readCount.current;
+    activeRead.current = read;
     if (tab === 'url') {
-      mutation.mutate({ kind: 'url', url: url.trim() });
+      send({ kind: 'url', url: url.trim() }, read);
     } else if (tab === 'text') {
-      mutation.mutate({ kind: 'text', text: text.trim() });
+      send({ kind: 'text', text: text.trim() }, read);
     } else if (photo) {
-      mutation.mutate({
-        kind: 'image',
-        image: await readFileAsBase64(photo),
-        mimeType: photo.type as (typeof RECIPE_SOURCE_IMAGE_TYPES)[number],
-      });
+      setEncoding(true);
+      setPhotoError(null);
+      try {
+        const image = await readFileAsBase64(photo);
+        if (activeRead.current !== read) return;
+        send(
+          {
+            kind: 'image',
+            image,
+            mimeType: photo.type as (typeof RECIPE_SOURCE_IMAGE_TYPES)[number],
+          },
+          read
+        );
+      } catch {
+        if (activeRead.current === read) {
+          setPhotoError(
+            t('recipes.import.photoFailed', 'That photo could not be read.')
+          );
+        }
+      } finally {
+        setEncoding(false);
+      }
     }
   };
 
@@ -106,6 +143,7 @@ export const RecipeSourceImportDialog: React.FC<
 
   const canSubmit =
     !mutation.isPending &&
+    !encoding &&
     ((tab === 'url' && url.trim().length > 0) ||
       (tab === 'text' && text.trim().length > 0) ||
       (tab === 'image' && photo !== null));
@@ -137,7 +175,10 @@ export const RecipeSourceImportDialog: React.FC<
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) mutation.reset();
+        if (!next) {
+          activeRead.current = null;
+          mutation.reset();
+        }
         onOpenChange(next);
       }}
     >
@@ -157,6 +198,7 @@ export const RecipeSourceImportDialog: React.FC<
           value={tab}
           onValueChange={(value) => {
             setTab(value as SourceTab);
+            activeRead.current = null;
             mutation.reset();
           }}
         >

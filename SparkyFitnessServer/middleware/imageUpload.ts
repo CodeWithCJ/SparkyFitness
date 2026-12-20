@@ -251,7 +251,8 @@ function stagedFilesFrom(req: unknown): StagedFile[] {
 function parseMultipartBody(
   req: unknown,
   jsonFields: readonly string[] = ['images'],
-  wrapperField = 'data'
+  wrapperField = 'data',
+  strictFields: readonly string[] = []
 ): Record<string, unknown> {
   const { body } = (req ?? {}) as { body?: Record<string, unknown> };
   const raw = body ?? {};
@@ -280,7 +281,9 @@ function parseMultipartBody(
     } catch {
       // A malformed JSON field is treated as absent rather than failing the
       // whole request; validation downstream decides what to do about it.
-      delete result[field];
+      // A strict field keeps its raw text, so validation rejects it instead
+      // of reading it as omitted.
+      if (!strictFields.includes(field)) delete result[field];
     }
   }
 

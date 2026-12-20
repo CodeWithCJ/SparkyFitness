@@ -62,6 +62,8 @@ const minutesSchema = z.preprocess(
 );
 
 function isHttpUrl(value: string): boolean {
+  // The database check needs the two slashes too (`^https?://`).
+  if (!/^https?:\/\//i.test(value)) return false;
   try {
     const url = new URL(value);
     return url.protocol === 'http:' || url.protocol === 'https:';

@@ -98,7 +98,7 @@ Recipes imported from Mealie arrive with their steps, prep and cook times, tags 
 
 Choose **Import a recipe** in the meals library (web) or **Link, text or photo** on the import card of the recipe library (mobile), then:
 
-- **Web link**: paste the address of a recipe page. Your SparkyFitness server opens the page, so the recipe site sees your server rather than your browser or phone. Most recipe sites publish their recipe as structured data (schema.org), which is read directly. A page without it is read by your AI service, if you have one set up. Addresses on a private network are refused unless you are an administrator or the administrator allows them for food providers.
+- **Web link**: paste the address of a recipe page. Your SparkyFitness server opens the page, so the recipe site sees your server rather than your browser or phone. Most recipe sites publish their recipe as structured data (schema.org), which is read directly. A page without it is read by your AI service, if you have one set up. Addresses on a private network are refused unless you are an administrator.
 - **Paste text**: paste the ingredients and steps from anywhere. Your AI service reads them.
 - **Photo**: take or choose a photo of a cookbook page or recipe card (up to 10 MB). Your AI service reads it.
 

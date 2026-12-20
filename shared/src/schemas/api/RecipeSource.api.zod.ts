@@ -79,6 +79,7 @@ export const RECIPE_SOURCE_ERROR_CODES = [
   'NO_RECIPE_FOUND',
   'AI_UNAVAILABLE',
   'AI_FAILED',
+  'IMAGE_UNREADABLE',
 ] as const;
 export type RecipeSourceErrorCode = (typeof RECIPE_SOURCE_ERROR_CODES)[number];
 

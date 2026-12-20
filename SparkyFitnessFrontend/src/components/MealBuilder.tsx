@@ -678,6 +678,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       }),
     });
 
+    if (matchingIngredient) {
+      const matched = matchingIngredient;
+      setIngredientsToMatch((prev) => prev.filter((i) => i !== matched));
+      setMatchingIngredient(null);
+    }
     setIsMealUnitSelectorOpen(false);
     setSelectedMealForQuantitySelection(null);
     setEditingMealComponent(null);
@@ -1981,7 +1986,8 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             editingMealFood?.mealFood.unit ||
             editingMealFood?.mealFood.serving_unit ||
             matchingIngredient?.unit ||
-            'g'
+            // A bare count ("2 eggs") is that many servings, never grams.
+            (matchingIngredient?.quantity != null ? 'serving' : 'g')
           }
           preserveInitialAmountUnit={
             !editingMealFood && matchingIngredient?.quantity != null

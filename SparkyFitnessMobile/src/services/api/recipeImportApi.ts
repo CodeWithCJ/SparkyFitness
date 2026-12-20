@@ -23,13 +23,15 @@ import { ApiError, getApiErrorMessage } from './errors';
 import type { FoodItem } from '../../types/foods';
 import type { ServerConfig } from '../storage';
 import { searchNormalizedExternalFoods } from './externalFoodSearchApi';
+import { AI_TIMEOUT_MS } from '../../utils/concurrency';
 
 const root = '/api/v2/recipe-imports';
 async function request<T>(
   endpoint: string,
   body?: unknown,
   serverConfig?: ServerConfig,
-  method?: 'DELETE'
+  method?: 'DELETE',
+  timeoutMs?: number
 ): Promise<T> {
   try {
     return await apiFetch<T>({
@@ -39,6 +41,7 @@ async function request<T>(
       ...(serverConfig ? { serverConfig } : {}),
       ...(body === undefined ? {} : { method: 'POST', body }),
       ...(method ? { method } : {}),
+      ...(timeoutMs ? { timeoutMs } : {}),
     });
   } catch (error) {
     const message = getApiErrorMessage(error);
@@ -128,7 +131,13 @@ export const fetchRecipeFood = (foodId: string) =>
 
 /** Reads a recipe from a web link, pasted text or a photo; nothing is saved. */
 export const readRecipeSource = (payload: RecipeSourceRequest) =>
-  request<ImportedRecipe>('/source', payload);
+  request<ImportedRecipe>(
+    '/source',
+    payload,
+    undefined,
+    undefined,
+    AI_TIMEOUT_MS
+  );
 
 /** The server's reason a recipe could not be read, when it gave one. */
 export function recipeSourceErrorCode(
