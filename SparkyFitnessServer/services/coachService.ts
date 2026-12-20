@@ -406,6 +406,9 @@ export async function previewBuiltinCoach(
       includeStalls: key === 'training',
       includeGoalStreaks: key === 'nutrition',
       includeCycle: true,
+      includeSteps: true,
+      includeMoodTrend: true,
+      includeSymptoms: true,
     }
   );
 }
@@ -429,6 +432,9 @@ export async function previewDraft(
     includeStalls: true,
     includeGoalStreaks: true,
     includeCycle: true,
+    includeSteps: true,
+    includeMoodTrend: true,
+    includeSymptoms: true,
   });
 }
 

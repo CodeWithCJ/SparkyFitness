@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuiState } from '@assistant-ui/react';
 import {
   coachTemplateKey,
+  coachTemplateParams,
   coachTemplateText,
   readChatCoachMessage,
 } from '@workspace/shared';
@@ -20,7 +21,7 @@ export function useCoachTemplateText(): string | null {
   if (!coach?.templateKey) return null;
   return coachTemplateText(
     t(coachTemplateKey(coach.templateKey, coach.templateParams), {
-      ...coach.templateParams,
+      ...coachTemplateParams(coach.templateParams),
       defaultValue: '',
     })
   );

@@ -20,6 +20,19 @@ const LICENSE_ITEM = '[MANDATORY - ALL] Integrity & License';
 const LICENSE_ITEM_TEXT =
   '**[MANDATORY - ALL] Integrity & License**: I certify this is my own work, free of malicious code, and I agree to the [License terms](https://github.com/CodeWithCJ/SparkyFitness/blob/main/LICENSE).';
 
+// Validation proof labels. The PR template carries the same labels; a test compares
+// them so the workflow and the template cannot drift apart.
+const PROOF_ITEM = '[MANDATORY] Validation proof';
+const LEGACY_PROOF_ITEMS = [
+  '[MANDATORY for UI changes] Validation proof',
+  '[MANDATORY for UI changes] Screenshots',
+];
+const NO_VISIBLE_CHANGE_ITEM = '[ONLY if no proof] No user-visible change';
+// Earlier wording of the same option; still accepted on PRs written with it.
+const LEGACY_NO_VISIBLE_CHANGE_ITEMS = [
+  '[MANDATORY if no proof] No user-visible change',
+];
+
 const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Deliberately owner-only. On a user-owned repo `OWNER` is exactly one person --
@@ -29,6 +42,10 @@ const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 // Other collaborators are NOT exempt: they tick the license box like everyone
 // else. Add 'COLLABORATOR' here only if that should change.
 const EXEMPT_ASSOCIATIONS = ['OWNER'];
+
+// Author associations treated as maintainers for /bot commands. PR follow-up
+// and license exemptions use EXEMPT_ASSOCIATIONS (OWNER only).
+const MAINTAINER_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
 // Head-branch prefixes used by this repo's own automation. Only consulted for
 // branches pushed directly to this repo (see rule 3 in getExemption).
@@ -212,8 +229,13 @@ module.exports = {
   LICENSE_LABEL_DESCRIPTION,
   LICENSE_ITEM,
   LICENSE_ITEM_TEXT,
+  PROOF_ITEM,
+  LEGACY_PROOF_ITEMS,
+  NO_VISIBLE_CHANGE_ITEM,
+  LEGACY_NO_VISIBLE_CHANGE_ITEMS,
   GRACE_MS,
   EXEMPT_ASSOCIATIONS,
+  MAINTAINER_ASSOCIATIONS,
   AUTOMATION_BRANCH_PREFIXES,
   escapeRegex,
   isChecked,

@@ -47,7 +47,17 @@ Open a coach's **When it speaks up** section to switch single rules off or chang
 
 ### Your own coaches
 
-On the website you can **create your own coach**: a name, how it should talk to you, what data it may look at, and when it speaks up. That is either **rules** you build from a list of numbers (protein as a share of your goal, hours since a workout, sleep against your usual, and so on), which use no AI until a rule matches, or **let the AI decide**, where you describe in your own words what to watch for and the AI judges at each check-in whether to speak (about one AI call per check-in). You can have up to ten. In the app they appear in the list and can be switched on or off.
+On the website you can **create your own coach**: a name, how it should talk to you, what data it may look at, and when it speaks up. That is either **rules** you build from a list of numbers (protein as a share of your goal, hours since a workout, sleep against your usual, steps as a share of your goal, today's mood as a share of your usual, days with a symptom in the last 7 days, and so on), which use no AI until a rule matches, or **let the AI decide**, where you describe in your own words what to watch for and the AI judges at each check-in whether to speak (about one AI call per check-in). You can have up to ten. In the app they appear in the list and can be switched on or off.
+
+Three of these numbers need some data of their own:
+
+- **Steps** need a steps goal (**Goals**) and steps recorded today.
+- **Mood** compares today's check-ins with your average over the 14 days before. It needs a mood today and on at least 3 of those days. Only moods you entered yourself count, not ones derived from a device.
+- **Symptoms** counts days, not entries, and includes today. Symptoms logged in the cycle hub are not counted.
+
+Until that data is there, a rule on steps or mood stays quiet.
+
+A rule set to **After a workout** sees only the numbers of that workout. Use a check-in rule for daily numbers such as steps, mood or protein.
 
 ## Messages
 
@@ -77,7 +87,7 @@ If you use cycle tracking, coaches take your phase into account in how they word
 
 ## On your phone
 
-When a coach writes, the app shows a **notification**; tapping it opens that coach's thread. The app checks for new messages in its background sync, so on iPhone, where the system decides when background tasks run, a message can arrive a little after the check-in time. Opening the app always shows it. Turn notifications off, or per coach, in **Settings → Coaches**. Messages never pass through any outside push service.
+When a coach writes, the app shows a **notification**; tapping it opens that coach's thread. The app checks for new messages in its background sync, so on iPhone, where the system decides when background tasks run, a message can arrive a little after the check-in time. Opening or returning to the app checks too. Messages older than two hours do not notify; they wait in the coach's chat. Turn notifications off, or per coach, in **Settings → Coaches**. Messages never pass through any outside push service.
 
 ### Siri and Shortcuts (iPhone)
 

@@ -2,6 +2,12 @@ import React from 'react';
 import { BackHandler, Platform } from 'react-native';
 import { render, act, fireEvent } from '@testing-library/react-native';
 import TimeSheet, { type TimeSheetRef } from '../../src/components/TimeSheet';
+import {
+  HOUR12_MID_OFFSET,
+  HOUR24_MID_OFFSET,
+  MINUTE_MID_OFFSET,
+  TIME_WHEEL_ITEM_HEIGHT,
+} from '../../src/components/TimeWheel';
 import { usePreferences } from '../../src/hooks/usePreferences';
 
 const mockModal: {
@@ -45,8 +51,12 @@ jest.mock('@gorhom/bottom-sheet', () => {
 
 jest.mock('../../src/hooks/usePreferences');
 
-function pickerProps(queries: { getByTestId: (id: string) => any }) {
-  return queries.getByTestId('date-picker').props;
+function scrollWheel(list: { props: Record<string, any> }, index: number) {
+  act(() => {
+    fireEvent(list as any, 'momentumScrollEnd', {
+      nativeEvent: { contentOffset: { y: index * TIME_WHEEL_ITEM_HEIGHT } },
+    });
+  });
 }
 
 describe('TimeSheet', () => {
@@ -59,7 +69,7 @@ describe('TimeSheet', () => {
     mockModal.props = null;
   });
 
-  it('uses 24-hour presentation (use12Hours=false) when preferences set time_format to HH:mm', () => {
+  it('uses 24-hour presentation (no period wheel) when preferences set time_format to HH:mm', () => {
     mockedUsePreferences.mockReturnValue({
       preferences: { time_format: 'HH:mm' },
       isLoading: false,
@@ -71,11 +81,13 @@ describe('TimeSheet', () => {
     const queries = render(
       <TimeSheet value="13:30" onSelectTime={jest.fn()} />
     );
-    const picker = pickerProps(queries);
-    expect(picker.use12Hours).toBe(false);
+    expect(queries.queryByTestId('time-wheel-period-list')).toBeNull();
+    expect(
+      queries.getByTestId('time-wheel-hours-list').props.initialScrollIndex
+    ).toBe(HOUR24_MID_OFFSET + 13);
   });
 
-  it('uses 12-hour presentation (use12Hours=true) when preferences set time_format to h:mm A', () => {
+  it('uses 12-hour presentation (period wheel shown) when preferences set time_format to h:mm A', () => {
     mockedUsePreferences.mockReturnValue({
       preferences: { time_format: 'h:mm A' },
       isLoading: false,
@@ -87,8 +99,13 @@ describe('TimeSheet', () => {
     const queries = render(
       <TimeSheet value="13:30" onSelectTime={jest.fn()} />
     );
-    const picker = pickerProps(queries);
-    expect(picker.use12Hours).toBe(true);
+    expect(queries.getByTestId('time-wheel-period-list')).toBeTruthy();
+    expect(
+      queries.getByTestId('time-wheel-hours-list').props.initialScrollIndex
+    ).toBe(HOUR12_MID_OFFSET + 1);
+    expect(
+      queries.getByTestId('time-wheel-period-list').props.initialScrollIndex
+    ).toBe(1);
   });
 
   it('explicit timeFormat prop overrides preferences', () => {
@@ -103,8 +120,10 @@ describe('TimeSheet', () => {
     const queries = render(
       <TimeSheet value="13:30" onSelectTime={jest.fn()} timeFormat="HH:mm" />
     );
-    const picker = pickerProps(queries);
-    expect(picker.use12Hours).toBe(false);
+    expect(queries.queryByTestId('time-wheel-period-list')).toBeNull();
+    expect(
+      queries.getByTestId('time-wheel-hours-list').props.initialScrollIndex
+    ).toBe(HOUR24_MID_OFFSET + 13);
   });
 
   it('calls onSelectTime when time changes and Done is clicked', () => {
@@ -126,18 +145,55 @@ describe('TimeSheet', () => {
       ref.current?.present();
     });
 
-    act(() => {
-      pickerProps(queries).onChange({
-        date: new Date(2026, 0, 1, 14, 45, 0),
-      });
-    });
+    scrollWheel(
+      queries.getByTestId('time-wheel-hours-list'),
+      HOUR24_MID_OFFSET + 14
+    );
+    scrollWheel(
+      queries.getByTestId('time-wheel-minutes-list'),
+      MINUTE_MID_OFFSET + 45
+    );
 
-    expect(onSelectTime).toHaveBeenCalledWith('14:45');
+    expect(onSelectTime).toHaveBeenLastCalledWith('14:45');
 
     const doneButton = queries.getByText('Done');
     fireEvent.press(doneButton);
 
     expect(onSelectTime).toHaveBeenLastCalledWith('14:45');
+  });
+
+  it('wraps minutes upward from :05 to :59 without changing the hour', () => {
+    mockedUsePreferences.mockReturnValue({
+      preferences: { time_format: 'HH:mm' },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+
+    const onSelectTime = jest.fn();
+    const ref = React.createRef<TimeSheetRef>();
+    const queries = render(
+      <TimeSheet
+        ref={ref}
+        value="09:05"
+        onSelectTime={onSelectTime}
+        commitOn="done"
+      />
+    );
+
+    act(() => {
+      ref.current?.present('09:05');
+    });
+
+    scrollWheel(
+      queries.getByTestId('time-wheel-minutes-list'),
+      MINUTE_MID_OFFSET - 1
+    );
+    fireEvent.press(queries.getByText('Done'));
+
+    expect(onSelectTime).toHaveBeenCalledTimes(1);
+    expect(onSelectTime).toHaveBeenCalledWith('09:59');
   });
 
   it("with commitOn='done', reports only the final time when Done is pressed", () => {
@@ -164,12 +220,22 @@ describe('TimeSheet', () => {
       ref.current?.present();
     });
 
-    act(() => {
-      pickerProps(queries).onChange({ date: new Date(2026, 0, 1, 23, 0, 0) });
-    });
-    act(() => {
-      pickerProps(queries).onChange({ date: new Date(2026, 0, 1, 14, 45, 0) });
-    });
+    scrollWheel(
+      queries.getByTestId('time-wheel-hours-list'),
+      HOUR24_MID_OFFSET + 23
+    );
+    scrollWheel(
+      queries.getByTestId('time-wheel-minutes-list'),
+      MINUTE_MID_OFFSET + 0
+    );
+    scrollWheel(
+      queries.getByTestId('time-wheel-hours-list'),
+      HOUR24_MID_OFFSET + 14
+    );
+    scrollWheel(
+      queries.getByTestId('time-wheel-minutes-list'),
+      MINUTE_MID_OFFSET + 45
+    );
 
     expect(onSelectTime).not.toHaveBeenCalled();
 

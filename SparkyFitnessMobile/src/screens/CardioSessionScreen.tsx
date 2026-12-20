@@ -46,6 +46,8 @@ import LapsTable from '../components/exerciseStats/LapsTable';
 import { lapRows } from '../utils/activityLaps';
 import RunBestEfforts from '../components/exerciseStats/RunBestEfforts';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
+import RunningPowerCard from '../components/exerciseStats/RunningPowerCard';
+import RunningDynamicsCard from '../components/exerciseStats/RunningDynamicsCard';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import ShoePickerCard from '../components/ShoePickerCard';
@@ -183,10 +185,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const unitMeters = distanceUnit === 'miles' ? METERS_PER_MILE : METERS_PER_KM;
   const paceSeries = React.useMemo(
     () =>
-      detail.route.length > 0
-        ? paceSeriesFromTrack(detail.route, unitMeters)
+      // The whole track, not only the route: an indoor run's readings carry
+      // the watch's own distance.
+      detail.track.length > 0
+        ? paceSeriesFromTrack(detail.track, unitMeters)
         : paceSeriesFromDistance(detail.distanceSeries ?? [], unitMeters),
-    [detail.route, detail.distanceSeries, unitMeters]
+    [detail.track, detail.distanceSeries, unitMeters]
   );
   const splits = React.useMemo(
     () =>
@@ -231,15 +235,15 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   }).sport;
   // Grade-adjusted pace models moving on foot; a ride has none.
   const onFoot = ON_FOOT_SPORTS.has(sport);
+  // Heart rate the watch stored apart from the track still reaches the
+  // charts and the power card; with no track at all it becomes the track.
+  const mergedTrack = React.useMemo(
+    () => withHeartRateSamples(detail.track, detail.heartRate),
+    [detail.track, detail.heartRate]
+  );
   const streams = React.useMemo(
-    () =>
-      buildActivityStreams(
-        // Heart rate the watch stored apart from the track still reaches
-        // the charts; with no track at all it becomes the track.
-        withHeartRateSamples(detail.track, detail.heartRate),
-        { gradeAdjust: onFoot }
-      ),
-    [detail.track, detail.heartRate, onFoot]
+    () => buildActivityStreams(mergedTrack, { gradeAdjust: onFoot }),
+    [mergedTrack, onFoot]
   );
   // Pace and heart rate fall back to the older charts when the track lacks
   // them: an indoor session's distance series, or the day's stored samples.
@@ -537,6 +541,14 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           >
             <HeartRateZones zones={detail.zones} />
           </Card>
+        ) : null}
+
+        {isRun ? <RunningPowerCard points={mergedTrack} /> : null}
+        {isRun ? (
+          <RunningDynamicsCard
+            points={mergedTrack}
+            distanceUnit={distanceUnit}
+          />
         ) : null}
       </ScrollView>
     </View>

@@ -1,6 +1,12 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, TouchableOpacity, LayoutAnimation } from 'react-native';
+import {
+  Alert,
+  View,
+  Text,
+  TouchableOpacity,
+  LayoutAnimation,
+} from 'react-native';
 import Animated, {
   useSharedValue,
   useDerivedValue,
@@ -27,6 +33,7 @@ import type { DailySummary } from '../types/dailySummary';
 import type { UserCustomNutrient } from '../hooks/useCustomNutrients';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
+import { formatLocalizedNumber } from '../localization';
 
 const CORE_MACROS = ['protein', 'carbs', 'fat', 'dietary_fiber'] as const;
 const EXTRA_BREAKDOWN_NUTRIENTS = [
@@ -255,6 +262,20 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
 
   const { eaten, goal, remaining, progress } = summary.calorieBalance;
   const projection = summary.calorieBalance.tdeeProjection;
+  const fatLossEstimate = summary.calorieBalance.fatLossEstimate;
+  const fatLossEstimateNote = fatLossEstimate
+    ? fatLossEstimate.isPartialDay
+      ? t('diarySummary.deficitEstimateTodayNote', {
+          defaultValue:
+            'Includes resting burn. Full-day estimate if you eat nothing more today. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
+          kcalPerKg: formatLocalizedNumber(fatLossEstimate.kcalPerKg),
+        })
+      : t('diarySummary.deficitEstimateNote', {
+          defaultValue:
+            'Includes resting burn. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
+          kcalPerKg: formatLocalizedNumber(fatLossEstimate.kcalPerKg),
+        })
+    : '';
   // "High day +250 kcal" when calorie cycling moved today's goal (#2327).
   const cycling = summary.calorieCycling;
   const cyclingAmount =
@@ -410,6 +431,56 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                     defaultValue: 'Device projection',
                   })}
           </Text>
+        </View>
+      )}
+      {fatLossEstimate && (
+        <View
+          className="mt-2 rounded-lg bg-surface px-3 py-2"
+          testID="fat-loss-estimate"
+        >
+          <View className="flex-row items-start justify-between gap-2">
+            <Text className="flex-1 text-xs font-semibold text-text-primary">
+              {fatLossEstimate.deficitKcal >= 0
+                ? t('diarySummary.deficitEstimate', {
+                    defaultValue:
+                      'Estimated deficit: {{deficit}} {{unit}} · ≈ {{grams}} g body fat',
+                    deficit: formatEnergyNumber(
+                      fatLossEstimate.deficitKcal,
+                      energyUnit
+                    ),
+                    unit: energyUnitLabel(energyUnit, t),
+                    grams: formatLocalizedNumber(
+                      fatLossEstimate.fatChangeGrams
+                    ),
+                  })
+                : t('diarySummary.surplusEstimate', {
+                    defaultValue: 'Estimated surplus: {{surplus}} {{unit}}',
+                    surplus: formatEnergyNumber(
+                      Math.abs(fatLossEstimate.deficitKcal),
+                      energyUnit
+                    ),
+                    unit: energyUnitLabel(energyUnit, t),
+                  })}
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t('diarySummary.deficitEstimateInfoLabel', {
+                defaultValue: 'About this estimate',
+              })}
+              hitSlop={8}
+              onPress={() =>
+                Alert.alert(
+                  t('diarySummary.deficitEstimateInfoLabel', {
+                    defaultValue: 'About this estimate',
+                  }),
+                  fatLossEstimateNote
+                )
+              }
+              testID="fat-loss-estimate-info"
+            >
+              <Icon name="info-circle" size={16} color={textSecondary} />
+            </TouchableOpacity>
+          </View>
         </View>
       )}
       {diarySummaryExpanded && (

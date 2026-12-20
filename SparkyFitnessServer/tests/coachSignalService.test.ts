@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   getOverview: vi.fn(),
   getHabitHistory: vi.fn(),
   getCheckinsForDate: vi.fn(),
+  getStepsForDay: vi.fn(),
+  countSymptomDays: vi.fn(),
+  getManualMoodDays: vi.fn(),
 }));
 
 vi.mock('../models/reportRepository.js', () => ({
@@ -28,7 +31,14 @@ vi.mock('../services/hydrationTotalsService.js', () => ({
   default: { resolveWaterTotalsForDate: mocks.resolveWaterTotalsForDate },
 }));
 vi.mock('../models/coachSignalRepository.js', () => ({
-  default: { getRecentExerciseSessions: mocks.getRecentExerciseSessions },
+  default: {
+    getRecentExerciseSessions: mocks.getRecentExerciseSessions,
+    getStepsForDay: mocks.getStepsForDay,
+    countSymptomDays: mocks.countSymptomDays,
+  },
+}));
+vi.mock('../models/compareRepository.js', () => ({
+  default: { getManualMoodDays: mocks.getManualMoodDays },
 }));
 vi.mock('../services/heartRateZoneService.js', () => ({
   default: { resolveZonesForUser: mocks.resolveZonesForUser },
@@ -167,6 +177,11 @@ describe('workouts', () => {
       }),
     ]);
     const signals = await getCoachSignals('u1', 'UTC', NOW);
+    expect(mocks.getRecentExerciseSessions).toHaveBeenCalledWith(
+      'u1',
+      day(-3),
+      day(1)
+    );
     expect(signals.hours_since_strength).toBe(24.1);
     expect(signals.hours_since_hard_cardio).toBe(11.1);
   });
@@ -196,6 +211,89 @@ describe('workouts', () => {
     expect(
       (await getCoachSignals('u1', 'UTC', NOW)).hours_since_hard_cardio
     ).not.toBeNull();
+  });
+
+  it('uses same-day set, session-finish, or creation timestamps when entry_time is null', async () => {
+    // 2026-11-25 18:05 UTC; yesterday's morning lift at 08:30 UTC has no entry_time.
+    mocks.getRecentExerciseSessions.mockResolvedValue([
+      row({
+        entry_time: null,
+        first_set_at: new Date('2026-11-24T08:35:00Z'),
+        session_finished_at: new Date('2026-11-24T09:05:00Z'),
+        created_at: new Date('2026-11-24T08:15:00Z'),
+      }),
+    ]);
+    expect((await getCoachSignals('u1', 'UTC', NOW)).hours_since_strength).toBe(
+      33.5
+    );
+
+    // Without per-set timestamps, prefers same-day session finish over noon.
+    mocks.getRecentExerciseSessions.mockResolvedValue([
+      row({
+        entry_time: null,
+        first_set_at: null,
+        session_finished_at: new Date('2026-11-24T09:05:00Z'),
+        created_at: new Date('2026-11-24T08:15:00Z'),
+      }),
+    ]);
+    expect((await getCoachSignals('u1', 'UTC', NOW)).hours_since_strength).toBe(
+      33
+    );
+
+    // Without session finish, uses same-day created_at so a morning lift is visible before noon.
+    const morningNow = new Date('2026-11-25T10:30:00Z');
+    mocks.getRecentExerciseSessions.mockResolvedValue([
+      row({
+        entry_date: day(0),
+        entry_time: null,
+        first_set_at: null,
+        session_finished_at: null,
+        created_at: new Date('2026-11-25T08:30:00Z'),
+      }),
+    ]);
+    expect(
+      (await getCoachSignals('u1', 'UTC', morningNow)).hours_since_strength
+    ).toBe(2);
+
+    // A backfilled entry logged on a different day falls back to noon on entry_date.
+    mocks.getRecentExerciseSessions.mockResolvedValue([
+      row({
+        entry_date: day(-1),
+        entry_time: null,
+        first_set_at: null,
+        session_finished_at: null,
+        created_at: new Date('2026-11-25T17:00:00Z'),
+      }),
+    ]);
+    expect((await getCoachSignals('u1', 'UTC', NOW)).hours_since_strength).toBe(
+      30.1
+    );
+  });
+
+  it('ignores untouched prefilled workout-plan entries even when created earlier today', async () => {
+    const morningNow = new Date('2026-11-25T09:00:00Z');
+    mocks.getRecentExerciseSessions.mockResolvedValue([
+      row({
+        entry_date: day(0),
+        entry_time: null,
+        first_set_at: null,
+        session_finished_at: null,
+        created_at: new Date('2026-11-25T08:30:00Z'),
+        source: 'workout_plan',
+        edited: false,
+        sets: [{ completed_at: null, started_at: null }],
+        session: {
+          source: 'workout_plan',
+          finished_at: null,
+          edited: false,
+          has_plan_assignment: true,
+          sets: [{ completed_at: null, started_at: null }],
+        },
+      }),
+    ]);
+    expect(
+      (await getCoachSignals('u1', 'UTC', morningNow)).hours_since_strength
+    ).toBeNull();
   });
 });
 
@@ -530,6 +628,94 @@ describe('optional signals', () => {
       (await getCoachSignals('u1', 'UTC', NOW, { includeStalls: true }))
         .stalled_lifts
     ).toBeNull();
+  });
+
+  it('gives today’s steps as a share of the steps goal', async () => {
+    mocks.getUserGoalsForRange.mockResolvedValue({
+      [day(0)]: { target_steps: 8000 },
+    });
+    mocks.getStepsForDay.mockResolvedValue(3000);
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeSteps: true,
+    });
+    expect(mocks.getStepsForDay).toHaveBeenCalledWith('u1', day(0));
+    expect(signals.steps_pct_of_goal).toBe(38);
+  });
+
+  it.each([
+    ['no steps recorded today', null, 8000],
+    ['no steps goal', 3000, null],
+    ['a steps goal of 0', 3000, 0],
+  ])('does not know the steps share with %s', async (_name, steps, goal) => {
+    mocks.getUserGoalsForRange.mockResolvedValue({
+      [day(0)]: { target_steps: goal },
+    });
+    mocks.getStepsForDay.mockResolvedValue(steps);
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeSteps: true,
+    });
+    expect(signals.steps_pct_of_goal).toBeNull();
+  });
+
+  const moods = (...values: [offset: number, mood: number | null][]) =>
+    values.map(([offset, mood]) => ({
+      day: day(offset),
+      mood,
+      energy: null,
+      focus: null,
+    }));
+
+  it('compares today’s mood with the average of the 14 days before', async () => {
+    mocks.getManualMoodDays.mockResolvedValue(
+      moods([-9, 60], [-4, 80], [-1, 70], [0, 42])
+    );
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeMoodTrend: true,
+    });
+    expect(mocks.getManualMoodDays).toHaveBeenCalledWith(
+      'u1',
+      day(-14),
+      day(0)
+    );
+    expect(signals.mood_pct_of_avg).toBe(60);
+  });
+
+  it.each([
+    ['no mood today', moods([-3, 60], [-2, 80], [-1, 70])],
+    [
+      'a check-in without a mood today',
+      moods([-3, 60], [-2, 80], [-1, 70], [0, null]),
+    ],
+    [
+      'fewer than three days to compare with',
+      moods([-3, null], [-2, 80], [-1, 70], [0, 40]),
+    ],
+  ])('gives no mood comparison with %s', async (_name, rows) => {
+    mocks.getManualMoodDays.mockResolvedValue(rows);
+    const signals = await getCoachSignals('u1', 'UTC', NOW, {
+      includeMoodTrend: true,
+    });
+    expect(signals.mood_pct_of_avg).toBeNull();
+  });
+
+  it('counts symptom days over today and the 6 days before, in the person’s zone', async () => {
+    mocks.countSymptomDays.mockResolvedValue(3);
+    const signals = await getCoachSignals('u1', 'Asia/Tokyo', NOW, {
+      includeSymptoms: true,
+    });
+    // 18:05 UTC on the 25th is already the 26th in Tokyo.
+    expect(mocks.countSymptomDays).toHaveBeenCalledWith('u1', day(-5), day(1));
+    expect(signals.symptom_days_last_7).toBe(3);
+  });
+
+  it('does not read steps, the mood history or symptoms unless asked', async () => {
+    const signals = await getCoachSignals('u1', 'UTC', NOW);
+    expect(mocks.getStepsForDay).not.toHaveBeenCalled();
+    expect(mocks.getManualMoodDays).not.toHaveBeenCalled();
+    expect(mocks.countSymptomDays).not.toHaveBeenCalled();
+    expect(signals).not.toHaveProperty('steps_pct_of_goal');
+    expect(signals).not.toHaveProperty('mood_pct_of_avg');
+    expect(signals).not.toHaveProperty('symptom_days_last_7');
   });
 
   it('flags a mood check-in today', async () => {

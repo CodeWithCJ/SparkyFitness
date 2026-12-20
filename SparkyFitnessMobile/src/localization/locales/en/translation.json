@@ -1091,7 +1091,8 @@
     "immunizationImport": "Import record",
     "workoutSplits": "Workout programs",
     "customReports": "Custom charts",
-    "runProgramBrowse": "All programs"
+    "runProgramBrowse": "All programs",
+    "aiServiceForm": "AI service"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -3886,6 +3887,11 @@
     "title": "Summary",
     "projectedTdeeWithUnit": "Projected TDEE: {{value}} {{unit}}",
     "goalModeTargetWithUnit": "Goal Mode target: {{value}} {{unit}}",
+    "deficitEstimate": "Estimated deficit: {{deficit}} {{unit}} · ≈ {{grams}} g body fat",
+    "surplusEstimate": "Estimated surplus: {{surplus}} {{unit}}",
+    "deficitEstimateNote": "Includes resting burn. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.",
+    "deficitEstimateTodayNote": "Includes resting burn. Full-day estimate if you eat nothing more today. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.",
+    "deficitEstimateInfoLabel": "About this estimate",
     "healthConnectProjectionSource": "Device total calories",
     "fallbackProjectionSource": "BMR + active calories fallback",
     "legacyProjectionSource": "Device projection",
@@ -5339,8 +5345,13 @@
   },
   "calorieLink": {
     "action": "Link a synced workout",
+    "actionSynced": "Link to the same workout from another source",
     "linked": "Linked to a synced workout",
     "title": "Link a synced workout",
+    "titleSynced": "Link the same workout from another source",
+    "descriptionSynced": "If another app or device synced this workout too, link the two so its calories count once. Both estimates are kept.",
+    "noneSynced": "No workouts from another source found for this day.",
+    "otherWorkout": "The other workout ({{value}})",
     "description": "If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.",
     "loading": "Looking for synced workouts...",
     "loadError": "Could not load synced workouts.",
@@ -6801,6 +6812,14 @@
     "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
+    "changePreference": "Change preference",
+    "askAgain": "Ask again when copying from yesterday",
+    "future": "Changes apply to future copies only.",
+    "nowHint": "All copied foods will use the current time of day.",
+    "originalHint": "Each food will keep its original time.",
+    "remember": "Don’t ask again on this device",
+    "resetHint": "Tap “Change preference” after copying to ask again.",
+    "useCurrentTime": "Set eaten time to the current time of day",
     "title": "Copy from yesterday",
     "subtitle": "Bring yesterday’s meals into this day",
     "emptySource": "There is nothing to copy from yesterday.",
@@ -6809,6 +6828,7 @@
     "copying": "Copying...",
     "success": "Copied from yesterday",
     "failed": "Failed to copy from yesterday",
+    "preferenceError": "Could not load your saved copy preference.",
     "loadError": "Could not load yesterday’s meals."
   },
   "foodDelete": {
@@ -7947,7 +7967,9 @@
   "workoutPresetLibrary": {},
   "time": {
     "hoursShort": "h",
-    "minutesShort": "m"
+    "minutesShort": "m",
+    "am": "AM",
+    "pm": "PM"
   },
   "exerciseImage": {
     "playAnimation": "Play exercise animation",
@@ -8885,6 +8907,40 @@
       "fromTypical_other": "Estimated from your last {{formattedCount}} runs, so less precise. A hard run of 3 km or more sharpens it.",
       "fromTest": "Set by your latest fitness test. Threshold pace is about {{pace}} {{unit}}."
     },
+    "runPower": {
+      "title": "Running Power",
+      "watts": "{{value}} W",
+      "percent": "{{value}}%",
+      "average": "Average",
+      "max": "Max",
+      "normalized": "Normalized",
+      "variability": "Variability index",
+      "decoupling": "Power to heart rate drift",
+      "zones": "Power zones",
+      "zoneFrom": "from {{value}} W",
+      "zonesBasis": "Zones from a critical power of {{value}} W, estimated as 95% of this run’s best 20 minutes. An easy run under-estimates it, so read zones from a hard effort.",
+      "zonesBasisSet": "Zones from your critical power of {{value}} W.",
+      "saveFailed": "Could not save critical power.",
+      "criticalPower": "Critical power",
+      "criticalPowerPlaceholder": "Watts, {{min}} to {{max}}",
+      "useEstimate": "Use the estimate",
+      "changeCriticalPower": "Change my critical power",
+      "setCriticalPower": "Set my critical power"
+    },
+    "runDynamics": {
+      "title": "Running Dynamics",
+      "ms": "{{value}} ms",
+      "mm": "{{value}} mm",
+      "cm": "{{value}} cm",
+      "signedPercent": "{{value}}%",
+      "groundContact": "Ground contact time",
+      "verticalOscillation": "Vertical oscillation",
+      "strideLength": "Stride length",
+      "verticalRatio": "Vertical ratio",
+      "groundContactDrift": "Ground contact change, start to finish",
+      "groundContactChart": "Ground contact time (ms)",
+      "note": "A lower vertical ratio means less of each step goes up instead of forward. Ground contact time that climbs through a long run is a sign of tiring."
+    },
     "volume": {
       "title": "Weekly Muscle Volume",
       "subtitle": "Hard sets per muscle against {{min}} to {{max}} a week. A set counts 1 for its main muscles and 0.5 for helper muscles; warm-ups and sets logged as easy are left out.",
@@ -8975,11 +9031,11 @@
       "loading": "Loading outside tools…"
     },
     "server": {
-      "title": "Server AI provider",
       "loading": "Checking…",
       "error": "Could not check the AI provider.",
       "none": "No AI provider is configured",
-      "description": "Used for label scans unless an on-device option below handles them. Providers are set up in the web app."
+      "inUseTitle": "In use now",
+      "inUseDescription": "The service your chat and other text AI features use right now. Photos and labels can use a different one, chosen above. Label scans can run on this phone instead, below."
     },
     "onDevice": {
       "title": "On-device (Apple Intelligence)",
@@ -9772,6 +9828,13 @@
       "title": "Warm-up and cool-down",
       "off": "Off"
     },
+    "heat": {
+      "title": "Adjust for heat",
+      "slower": "Hot and humid ({{temperature}}, dew point {{dewPoint}}): pace ranges {{percent}}% slower",
+      "asSet": "Hot and humid ({{temperature}}, dew point {{dewPoint}}): pace ranges as you set them",
+      "tooHot": "Too hot and humid for pace targets ({{temperature}}, dew point {{dewPoint}}): run by heart rate or effort, or move the run to a cooler time. Pace targets are off for this run.",
+      "tooHotKept": "Too hot and humid for pace targets ({{temperature}}, dew point {{dewPoint}}): run by heart rate or effort, or move the run to a cooler time."
+    },
     "paceBand": {
       "title": "Pace alert",
       "description": "Buzzes, and speaks with voice cues on, when you stay outside your pace range.",
@@ -9872,16 +9935,48 @@
       "meals": "Meal calorie distribution",
       "presets": "Goal presets",
       "weekly": "Weekly plans",
-      "goalWeight": "Goal weight"
+      "goalWeight": "Goal weight",
+      "bodyFat": "Body fat goal"
     },
     "goalWeight": {
       "description": "Your target weight. Weight charts use it to show your progress.",
       "placeholder": "Goal weight ({{unit}})",
       "invalid": "Enter a weight above zero.",
-      "save": "Save goal weight",
       "clear": "Clear",
-      "saved": "Goal weight saved.",
-      "saveFailed": "Failed to save goal weight."
+      "dateLabel": "Target date (optional)",
+      "pickDate": "Pick a date",
+      "removeDate": "Remove date",
+      "dateHint": "Pick a day to see the weekly pace it needs. Your calorie goal only changes if you choose to use that pace.",
+      "saveHint": "Changes are saved with Save at the top.",
+      "dateNeedsWeight": "Enter a goal weight to go with the target date."
+    },
+    "goalWeightPlan": {
+      "reached": "You have reached {{goal}}.",
+      "datePassed": "Your target date ({{date}}) has passed. Pick a new date to see the pace it needs.",
+      "requiredLoss": "To reach {{goal}} by {{date}}: lose {{pace}} {{unit}} a week (about {{energy}} a day under maintenance).",
+      "requiredGain": "To reach {{goal}} by {{date}}: gain {{pace}} {{unit}} a week (about {{energy}} a day over maintenance).",
+      "setting": "Your {{mode}} setting: about {{pace}} {{unit}} a week, reaching {{goal}} around {{date}}.",
+      "settingNoReach": "Your {{mode}} setting does not move you toward this goal.",
+      "settingTooSlow": "Your {{mode}} setting moves toward this goal, but too slowly to reach it within two years.",
+      "noSetting": "Once there is a maintenance estimate and a calorie goal, this compares them with your date.",
+      "onCourse": "Your calorie goal is on course for this date.",
+      "onPath": "You are on the planned path.",
+      "ahead_one": "{{count}} day ahead of the planned path.",
+      "ahead_other": "{{count}} days ahead of the planned path.",
+      "behind_one": "{{count}} day behind the planned path.",
+      "behind_other": "{{count}} days behind the planned path.",
+      "wrongDirectionLoss": "Your calorie goal is not set to lose weight; this goal needs a loss.",
+      "wrongDirectionGain": "Your calorie goal is not set to gain weight; this goal needs a gain.",
+      "paceYellow": "This date needs {{percent}}% of your body weight a week, which is on the fast side.",
+      "paceRed": "This date needs {{percent}}% of your body weight a week, which is very fast. A later date is easier to keep up.",
+      "belowFloor": "This pace would put calories under the safe minimum.",
+      "belowFloorEarliest": "This pace would put calories under the safe minimum. The earliest date reachable above it is about {{date}}.",
+      "useLossPace": "Use lose {{pace}} {{unit}} a week",
+      "useGainPace": "Use gain {{pace}} {{unit}} a week",
+      "useHighCut": "Use {{mode}}",
+      "switchToMaintain": "Switch calorie goal to {{mode}}",
+      "belowFloorOff": "This pace would put calories under the standard safe minimum. Your safety floor is off, so nothing will hold it back.",
+      "useFastestAllowed": "Use the fastest allowed: lose {{pace}} {{unit}} a week"
     },
     "meals": {
       "mustBe100": "Meal percentages must total 100%.",
@@ -10012,6 +10107,13 @@
     "cyclingNoteTodayWithUnit": "Calorie cycling is on, so the calories below are your base target and each day is higher or lower. Today it is {{calories}} {{unit}}.",
     "cyclingPausedWeeklyPlan": "Calorie cycling is paused today by an active weekly goal plan. The calories below set today’s plan target directly.",
     "adjustedGoalFailed": "Could not load today’s adjusted goal target.",
+    "bodyFat": {
+      "description": "Your target body fat percentage, for body recomposition. The Body fat chart in Reports draws it as a goal line, projects when you will reach it and estimates the weight it means at your current lean mass.",
+      "methodNote": "Body fat readings vary a lot between methods (smart scales, calipers, tape formulas, DEXA) and even day to day on the same scale. Compare readings from one method, taken the same way.",
+      "placeholder": "Body fat goal (%)",
+      "invalid": "Enter a body fat goal from {{min}}% to {{max}}%.",
+      "clearHint": "Leave it empty and save to remove the goal."
+    },
     "macroCalorieMismatch": "Calories do not match macros (~{{expected}} {{unit}})."
   },
   "reports": {
@@ -10354,7 +10456,13 @@
     "insightWaistDown": "Your waist is down {{amount}}.",
     "insightWaistUp": "Your waist is up {{amount}}.",
     "insightToGoal": "You are {{amount}} from your goal weight.",
-    "insightSteps": "You averaged {{steps}} steps on the days you recorded them."
+    "insightSteps": "You averaged {{steps}} steps on the days you recorded them.",
+    "bodyFatGoal": "Body fat goal",
+    "bodyFatToGoal": "{{amount}} points to go",
+    "impliedGoalWeight": "Goal weight at this lean mass",
+    "impliedGoalWeightHint": "An estimate: your latest weight and body fat, with lean mass kept the same. Body fat readings vary by method.",
+    "bodyFatChartTitle": "Body fat",
+    "bodyFatChartEmpty": "No body fat readings for this period"
   },
   "substancesReport": {
     "title": "Caffeine and alcohol",
@@ -10524,6 +10632,21 @@
       "easeLoad": "Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to bring it back toward your usual?",
       "easeBackAction": "Ease back in",
       "easeBackDismiss": "Not now",
+      "easeReadiness": {
+        "low": "Readiness is low today ({{score}}): {{reason}}. Make today's run {{percent}}% shorter?",
+        "moderate": "Readiness is moderate today ({{score}}): {{reason}}. Make today's run {{percent}}% shorter?",
+        "action": "Ease today",
+        "dismiss": "Keep the plan",
+        "reason": {
+          "sleep": "your recent sleep averaged {{slept}}, under your {{need}}",
+          "sleepShort": "your recent sleep was short",
+          "hrv": "your HRV is {{current}} ms against your usual {{baseline}} ms",
+          "hrvLow": "your HRV is below your usual",
+          "restingHeartRate": "your resting heart rate is {{current}} bpm against your usual {{baseline}} bpm",
+          "restingHeartRateHigh": "your resting heart rate is above your usual",
+          "form": "your training form is low"
+        }
+      },
       "scheduledToday": "Scheduled Today",
       "scheduled": "Scheduled",
       "upNext": "Up next",
@@ -13098,6 +13221,7 @@
       "fiber_pct_of_goal": "Fibre (% of goal)",
       "calories_pct_of_goal": "Calories (% of goal)",
       "water_pct_of_goal": "Water (% of goal)",
+      "steps_pct_of_goal": "Steps (% of goal)",
       "hours_since_strength": "Hours since a strength workout",
       "hours_since_hard_cardio": "Hours since hard cardio",
       "sleep_minutes_vs_avg": "Sleep against your usual",
@@ -13110,6 +13234,8 @@
       "calorie_goal_hit_streak_days": "Days in a row you were on your calorie goal",
       "stalled_lifts": "Lifts that stopped progressing",
       "mood_checkin_today": "Mood check-in today (1 = yes)",
+      "mood_pct_of_avg": "Mood today (% of your usual)",
+      "symptom_days_last_7": "Symptom days (last 7 days)",
       "focus_habit_done_today": "Focus habit done today (1 = yes)",
       "focus_habit_streak_days": "Focus habit streak",
       "cycle_phase": "Cycle phase",
@@ -13821,5 +13947,106 @@
     "wordCount_other": "{{count}} words",
     "pictureCount_one": "{{count}} picture",
     "pictureCount_other": "{{count}} pictures"
+  },
+  "aiServices": {
+    "saveFailed": "Could not save the AI service.",
+    "deleteTitle": "Delete this AI service?",
+    "deleteDescription": "Its API key is deleted too. If it was the service in use, AI features switch to another service you can use, if any.",
+    "deleteFailed": "Could not delete the AI service.",
+    "test": {
+      "apiKeyMissing": "The API key is missing or not valid. Add a valid key and try again.",
+      "customUrlMissing": "This service type needs a URL.",
+      "upstreamError": "The AI service returned an error. Check the API key, model and URL.",
+      "timeout": "The AI service did not answer in time. Check the URL and that the server can be reached.",
+      "unsupported": "This service type is not supported.",
+      "unknown": "The connection test failed. Check the settings and try again.",
+      "running": "Testing…",
+      "button": "Test connection",
+      "ok": "Connected. The service answered.",
+      "requestFailed": "Could not run the test. Check your connection."
+    },
+    "model": {
+      "recommended": "{{model}} (recommended)",
+      "other": "Other model…",
+      "default": "Service default",
+      "placeholder": "Model name"
+    },
+    "problem": {
+      "name": "Give the service a name.",
+      "apiKey": "Enter the API key.",
+      "customUrl": "Enter the server URL.",
+      "model": "Enter the model name."
+    },
+    "fields": {
+      "name": "Name",
+      "namePlaceholder": "My AI service",
+      "type": "Service type",
+      "apiKey": "API key",
+      "apiKeyEditHint": "Leave blank to keep the saved key. A new key is stored encrypted.",
+      "apiKeyOptional": "Not needed for most self-hosted servers.",
+      "customUrl": "Server URL",
+      "model": "Model",
+      "reasoningEffort": "Reasoning effort",
+      "reasoningEffortHint": "More effort gives food and meal questions more thinking time, and can be slower and cost more.",
+      "toolProfile": "Chat tools",
+      "toolProfileHint": "Core keeps only the food, exercise and measurement logging tools, for local or slower models.",
+      "voice": "Offer for voice input",
+      "voiceHint": "Turn on only if the model accepts audio. It then appears in Voice settings.",
+      "systemPrompt": "Extra instructions",
+      "systemPromptHint": "Optional. Added to what Sparky is told.",
+      "enabled": "Enabled",
+      "enabledHint": "Only enabled services can be picked for chat and other AI features."
+    },
+    "toolProfile": {
+      "full": "Full (all tools)",
+      "core": "Core (faster, fewer tools)"
+    },
+    "ollama": {
+      "contextTitle": "Raise Ollama's context window",
+      "contextBody": "Ollama uses a 4096-token context by default and silently cuts off anything longer, which breaks tool calls. Set a larger context (for example 16384) on the Ollama server."
+    },
+    "editTitle": "Edit AI service",
+    "addTitle": "Add AI service",
+    "loadFailed": "Could not load your AI services.",
+    "notFound": "AI service not found.",
+    "updateFailed": "Could not change the AI service.",
+    "sharedName": "{{name}} (from your admin)",
+    "loading": "Loading AI services…",
+    "title": "AI services",
+    "noneEnabled": "No AI service is set up yet. Add one below to use chat, photo logging and label scans.",
+    "noneEnabledSaved": "None of your AI services is turned on. Turn one on below to use chat, photo logging and label scans.",
+    "noneSharedOff": "Your admin has set up AI services, but all of them are turned off.",
+    "noneShared": "Your admin has not set up an AI service for this server yet.",
+    "activeLabel": "Used for chat and AI features",
+    "pickOne": "Pick a service",
+    "visionLabel": "Used for photos and labels",
+    "sameAsActive": "Default",
+    "enableNamed": "Enable {{name}}",
+    "add": "Add AI service",
+    "perUserOff": "Your admin manages the AI services on this server, so you cannot add your own.",
+    "sharedTitle": "From your admin",
+    "sharedOff": "{{details}} · turned off by your admin",
+    "types": {
+      "openai": "OpenAI",
+      "openaiCompatible": "OpenAI compatible",
+      "anthropic": "Anthropic",
+      "google": "Google Gemini",
+      "mistral": "Mistral AI",
+      "groq": "Groq",
+      "ollama": "Ollama",
+      "openrouter": "OpenRouter",
+      "xai": "xAI (Grok)",
+      "perplexity": "Perplexity AI",
+      "meta": "Meta",
+      "opencodeGo": "OpenCode Go",
+      "custom": "Custom"
+    },
+    "effort": {
+      "low": "Low",
+      "medium": "Medium (recommended)",
+      "high": "High",
+      "xhigh": "Extra high",
+      "max": "Maximum"
+    }
   }
 }

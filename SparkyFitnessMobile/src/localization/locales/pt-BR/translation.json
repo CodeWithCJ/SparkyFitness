@@ -186,6 +186,16 @@
       "auto": "Automático",
       "portrait": "Retrato",
       "landscape": "Paisagem"
+    },
+    "nutriScore": {
+      "regionTitle": "Alertas de rotulagem frontal",
+      "regionSubtitle": "Selos de alerta para alto teor de açúcar, gordura, sódio ou calorias.",
+      "regionNone": "Nenhum",
+      "regionBrazil": "Brasil (ANVISA)",
+      "regionChile": "Chile",
+      "regionMexico": "México",
+      "saveFailed": "Não foi possível salvar as configurações de rótulo dos alimentos.",
+      "loadFailed": "Não foi possível carregar a preferência. Toque para tentar de novo."
     }
   },
   "languageSettings": {
@@ -1080,7 +1090,8 @@
     },
     "unitPickerLabel": "Unidade, {{unit}}",
     "notes": "Notas (opcional)",
-    "notesPlaceholder": "ex.: a receita, ou como você prepara"
+    "notesPlaceholder": "ex.: a receita, ou como você prepara",
+    "linkedMealLoadFailed": "Não foi possível carregar esta refeição vinculada. Tente de novo."
   },
   "workoutPresetForm": {
     "formatInterval": "Intervalado / HIIT",
@@ -1986,7 +1997,8 @@
         "onBar": "numa barra de {{bar}} {{unit}}",
         "nearest": "Mais próximo: {{weight}} {{unit}}",
         "perSideLower": "por lado",
-        "calculator": "Calculadora de anilhas"
+        "calculator": "Calculadora de anilhas",
+        "perSideUnitLower": "{{unit}} por lado"
       },
       "planShort": "Plano {{sets}} × {{reps}}",
       "lastTimeShort": "Última vez {{sets}}",
@@ -2152,7 +2164,29 @@
     "oralCare": "Saúde bucal",
     "oralCareHint": "Escovar, fio dental",
     "copyFromYesterday": "Copiar de ontem",
-    "copyFromYesterdayHint": "Repetir refeições"
+    "copyFromYesterdayHint": "Repetir refeições",
+    "syncAll": "Sincronizar tudo",
+    "syncProvider": "Sincronizar {{provider}}",
+    "syncing": "Sincronizando…",
+    "syncedAgo": "Sincronizado {{time}}",
+    "syncNever": "Ainda não sincronizado",
+    "syncedPartlyAgo": "Sincronizado em parte {{time}}",
+    "syncLastFailed": "A última tentativa falhou",
+    "syncOffline": "A sincronização precisa de conexão com o seu servidor.",
+    "syncDoneTitle": "Sincronização concluída",
+    "syncDoneBody_one": "{{count}} serviço sincronizado",
+    "syncDoneBody_other": "{{count}} serviços sincronizados",
+    "syncDoneBody_many": "{{count}} serviços sincronizados",
+    "syncFailedBody": "Não foi possível sincronizar {{providers}}.",
+    "syncPartialGarmin": "O Garmin sincronizou, mas {{phases}} não.",
+    "syncGarminUnreachable": "O serviço do Garmin não está acessível.",
+    "syncPartialZepp": "O Zepp sincronizou com problemas ({{failed}} registros falharam).",
+    "syncBusy": "{{provider}} já está sincronizando.",
+    "syncReadOnlyKey": "Esta chave de API só tem permissão de leitura, então não pode sincronizar.",
+    "syncSlow": "Ainda sincronizando no servidor. Volte a conferir daqui a um minuto.",
+    "syncPhaseHealth": "saúde",
+    "syncPhaseActivities": "atividades",
+    "syncPhaseNutrition": "nutrição"
   },
   "screens": {
     "foods": "Alimentos",
@@ -2638,7 +2672,16 @@
     "yesterdayAt": "Ontem às {{time}}",
     "onDateAt": "{{date}} às {{time}}",
     "today": "Hoje",
-    "yesterday": "Ontem"
+    "yesterday": "Ontem",
+    "minutesAgoShort_one": "há {{count}} min",
+    "minutesAgoShort_other": "há {{count}} min",
+    "minutesAgoShort_many": "há {{count}} min",
+    "hoursAgoShort_one": "há {{count}} h",
+    "hoursAgoShort_other": "há {{count}} h",
+    "hoursAgoShort_many": "há {{count}} h",
+    "daysAgoShort_one": "há {{count}} d",
+    "daysAgoShort_other": "há {{count}} d",
+    "daysAgoShort_many": "há {{count}} d"
   },
   "calorieSettings": {
     "restingEnergy": "Energia em repouso",
@@ -2761,8 +2804,8 @@
       "dailyAdjustment": "Ajuste diário estimado: {{sign}}{{amount}} {{unit}}",
       "estimateHint": "A sua meta semanal é convertida em um ajuste diário de calorias. É uma estimativa; o piso de segurança configurado pode limitar a perda de peso."
     },
-    "adjustMacrosWithExercise": "Ajustar metas de macros em porcentagem com as calorias do exercício",
-    "adjustMacrosWithExerciseHint": "Aumenta as metas de proteína, carboidratos e gordura usando as suas porcentagens salvas quando o exercício acrescenta calorias ao saldo do dia. Respeita as configurações de compensação de calorias do exercício. Metas definidas em gramas não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham.",
+    "adjustMacrosWithExercise": "Ajustar metas de macros com as calorias do exercício",
+    "adjustMacrosWithExerciseHint": "Aumenta as metas de macros quando o exercício acrescenta calorias ao seu dia. Segue a sua configuração de compensação de calorias do exercício. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham.",
     "useMoveRingActiveCalories": "Usar o anel Movimento para as calorias ativas",
     "useMoveRingActiveCaloriesHint": "Desligado por padrão: as calorias ativas vêm do total de Energia Ativa do Apple Saúde. Ligado, elas vêm do seu anel Movimento e batem com o app Fitness. O anel conta o que o Apple Watch e o iPhone medem, e treinos salvos no Apple Saúde por outros apps também podem somar. Um dia sem anel, como quando o acesso à Atividade está desligado, usa o total de Energia Ativa. Vale para os dias sincronizados depois da mudança.",
     "energyUnitKj": "Quilojoules (kJ)",
@@ -2800,7 +2843,8 @@
       "trainingDay": "Treino",
       "restDay": "Descanso",
       "today": "Hoje",
-      "customShort": "Personalizada"
+      "customShort": "Personalizada",
+      "pausedByEarnBackNote": "A ciclagem segue a configuração da sua meta, não os seus treinos. Ela funciona com as metas Fixa e Adaptativa, e com Dinâmica ou Percentual só quando a sua meta Adaptativa já inclui a atividade. Com qualquer outra meta Dinâmica, Percentual ou de Projeção do dispositivo, ela fica pausada todos os dias, registrando treino ou não."
     },
     "energyUnitLabel": "Unidade de energia",
     "energyUnitKcal": "Calorias (kcal)",
@@ -2808,7 +2852,48 @@
     "adaptiveFallbackActivityLevel": "Até a meta adaptativa ter {{days}} dias de registros de alimentos, a sua base é TMB × este nível, antes de aplicar o modo de objetivo, e os seus treinos não são somados por cima. Escolha um nível que inclua os seus treinos.",
     "adaptiveFallbackActivitySeparated": "Até a meta adaptativa ter {{days}} dias de registros de alimentos, a sua base é TMB × este nível, antes de aplicar o modo de objetivo. Descreva a sua atividade fora dos passos e treinos que são contados separadamente.",
     "autoUpdateMacrosWithWeighIn": "Atualizar metas de macros em g/kg após pesagens",
-    "autoUpdateMacrosWithWeighInHint": "Recalcula automaticamente as metas de macros por peso corporal (g/kg) quando uma nova pesagem é registrada ou sincronizada. Metas em gramas e em porcentagem não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham."
+    "autoUpdateMacrosWithWeighInHint": "Recalcula automaticamente as metas de macros por peso corporal (g/kg) quando uma nova pesagem é registrada ou sincronizada. Metas em gramas e em porcentagem não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham.",
+    "exerciseMacroSplit": {
+      "title": "Dividir as calorias extras",
+      "modeGoal": "Igual às minhas metas",
+      "modeGoalSame": "Mesmas proporções das minhas metas",
+      "modeGoalSameHint": "Metas em porcentagem aumentam nas mesmas proporções. Metas em gramas ficam fixas. Use Divisão personalizada para aumentá-las.",
+      "howTitle": "Como funciona",
+      "howStep1": "1. O cartão Meta de calorias acima define se um treino aumenta ou não a sua meta de calorias. As metas Fixa e Adaptativa nunca somam as calorias do exercício, então não há nada para dividir.",
+      "howStep2": "2. \"Ajustar metas de macros com as calorias do exercício\" define se as suas metas de macros podem aumentar quando a meta de calorias aumenta. Desligado, elas nunca mudam.",
+      "howStep3": "3. \"Mesmas proporções das minhas metas\" ou \"Divisão personalizada\" define para onde vai o extra. Metas em porcentagem aumentam nas mesmas proporções; metas em gramas só aumentam com Divisão personalizada.",
+      "howExample": "Exemplo: um treino acrescenta 200 kcal. Tudo em carboidratos dá +50 g de carboidratos. Uma divisão 50/50 entre carboidratos e gordura dá +25 g de carboidratos e +11,1 g de gordura. Carboidratos têm 4 kcal por grama, e gordura tem 9.",
+      "modeCustom": "Divisão personalizada",
+      "hint": "Cada campo é uma porcentagem das calorias extras, não gramas. Somado às suas metas de macros, inclusive as em gramas. Suas metas nunca diminuem.",
+      "presetAllCarbs": "Tudo em carboidratos",
+      "presetCarbsFat": "Carboidratos + gordura",
+      "protein": "Proteína %",
+      "carbs": "Carboidratos %",
+      "fat": "Gordura %",
+      "total": "Total: {{total}}%",
+      "totalInvalid": "Total: {{total}}%. Use números inteiros que somem 100.",
+      "statusActive": "Ativo: as calorias do exercício somadas à sua meta são divididas como definido abaixo.",
+      "statusAdaptiveActivityNotSeparate": "No momento, o exercício não é somado à sua meta de calorias, então não há nada para dividir. Ative \"Contar as calorias de atividade separadamente\" (Adaptativa) ou escolha outro método de cálculo da meta.",
+      "statusAdaptiveNeedsDynamic": "No momento, o exercício não é somado à sua meta de calorias, então não há nada para dividir. Uma meta Adaptativa já inclui a atividade. Mude o modo para Dinâmica e ative \"Contar as calorias de atividade separadamente\", ou escolha outro método de cálculo da meta.",
+      "statusEarnBackZero": "No momento, o exercício não é somado à sua meta de calorias, então não há nada para dividir. A sua compensação de calorias do exercício está em 0%. Defina um valor acima de 0%.",
+      "statusNoEarnBack": "No momento, o exercício não é somado à sua meta de calorias, então não há nada para dividir. As metas Fixa e Adaptativa não somam as calorias do exercício. Mude o modo da meta para Dinâmica ou Percentual."
+    },
+    "breastfeeding": {
+      "title": "Amamentação",
+      "switch": "Acrescentar calorias durante a amamentação",
+      "babyBirthDate": "Data de nascimento do bebê",
+      "selectDate": "Selecionar",
+      "feedingExclusive": "Só leite materno",
+      "feedingPartial": "Aleitamento misto",
+      "extraCalories": "Calorias extras: +{{amount}} {{unit}}/dia",
+      "includedInMeasured": "Já incluído no seu gasto medido",
+      "needsBirthDate": "Informe a data de nascimento do bebê para calcular as calorias extras.",
+      "ended": "A partir dos 12 meses, nenhuma caloria extra é calculada. Use o seu próprio valor se ainda precisar.",
+      "howTitle": "Como é calculado",
+      "howText": "O leite consome cerca de 500 kcal por dia nos primeiros 6 meses e cerca de 400 dos 6 aos 12 meses; metade disso com outros alimentos ou fórmula. A perda de peso não é descontada, porque a sua meta de peso já cobre isso. Quando a sua meta vem do gasto medido, o leite já está contado. É uma estimativa, não uma orientação médica. Consulte a sua obstetriz ou o seu médico.",
+      "override": "Usar meu próprio valor ({{unit}} por dia)",
+      "overrideHint": "Deixe em branco para usar o valor calculado. Até 1.500 kcal."
+    }
   },
   "dashboardSettings": {
     "updateFailed": "Falha ao atualizar a configuração.",
@@ -3518,6 +3603,11 @@
     "bodyweightPercentage": {
       "label": "% do peso corporal",
       "help": "Porcentagem do seu peso corporal movimentada (ex.: 65% em flexões de braço)."
+    },
+    "unitSwitch": {
+      "a11yWeight": "Unidade de peso: {{unit}}. Toque duas vezes para usar {{other}} neste treino",
+      "a11yDistance": "Unidade de distância: {{unit}}. Toque duas vezes para usar {{other}} neste treino",
+      "switchedHint": "Exibido em {{unit}} só neste treino"
     }
   },
   "cycleCard": {
@@ -3968,7 +4058,6 @@
       "analyzing": "Analisando o rótulo...",
       "retake": "Tirar de novo",
       "usePhoto": "Usar foto",
-      "cropHelp": "Arraste os cantos para enquadrar o rótulo nutricional.",
       "cropPhoto": "Foto do rótulo nutricional",
       "cropMove": "Mover o recorte do rótulo",
       "cropTopLeft": "Alça de recorte superior esquerda",
@@ -3987,7 +4076,8 @@
       "scanLabel": "Escanear rótulo nutricional",
       "addManually": "Adicionar alimento à mão",
       "searching": "Consultando o código de barras…",
-      "retry": "Consultar de novo"
+      "retry": "Consultar de novo",
+      "codeNotLinked": "Este código ainda não está vinculado a um alimento. Adicione um alimento com este código, ou adicione-o a um dos seus alimentos, e a próxima leitura vai encontrá-lo."
     },
     "photo": {
       "frameMeal": "Enquadre a refeição inteira",
@@ -4004,7 +4094,8 @@
       "title": "Digitar código de barras",
       "placeholder": "Número do código de barras",
       "useBarcode": "Usar código de barras",
-      "lookup": "Consultar"
+      "lookup": "Consultar",
+      "placeholderCode": "Código de barras ou de etiqueta"
     },
     "accessibility": {
       "chooseLabelPhoto": "Escolher foto do rótulo na galeria",
@@ -4263,7 +4354,8 @@
     "glycemicIndexMedium": "Médio",
     "glycemicIndexHigh": "Alto",
     "glycemicIndexVeryHigh": "Muito alto",
-    "saturatedFatCompact": "Gord. sat."
+    "saturatedFatCompact": "Gord. sat.",
+    "addedSugars": "Açúcares adicionados"
   },
   "foodNutrition": {
     "hideExtra": "Ocultar nutrientes extras ▴",
@@ -4285,7 +4377,12 @@
       "lowDay": "Dia baixo −{{amount}} {{unit}}"
     },
     "hideFullBreakdown": "Ocultar detalhamento completo de nutrientes",
-    "showFullBreakdown": "Mostrar detalhamento completo de nutrientes"
+    "showFullBreakdown": "Mostrar detalhamento completo de nutrientes",
+    "breastfeeding": {
+      "added": "+{{amount}} {{unit}} da amamentação",
+      "included": "Amamentação: incluída no gasto medido"
+    },
+    "fromExercise": "+{{grams}} g do exercício"
   },
   "dateRange": {
     "removeTitle": "Escolha o período a remover",
@@ -4364,7 +4461,12 @@
       "amount": "Quantidade da porção",
       "confirm": "Adicionar porção",
       "add": "+ Adicionar porção",
-      "saveFailed": "Não foi possível salvar todas as porções. Tente salvar de novo."
+      "saveFailed": "Não foi possível salvar todas as porções. Tente salvar de novo.",
+      "errors": {
+        "long": "Use no máximo {{max}} caracteres.",
+        "duplicate": "Este alimento já tem essa unidade.",
+        "chars": "Não use parênteses."
+      }
     },
     "scanNutritionLabel": "Ler tabela nutricional",
     "saltG": "Sal (g)",
@@ -4380,7 +4482,15 @@
     "saveAllPairedServingsDesc": "Atualiza \"{{unitLabel}}\" junto com as porções vinculadas a ela.",
     "saveAsNewServingDesc": "Mantém as porções existentes sem alterações e adiciona uma nova.",
     "calculateFromMacros": "Calcular a partir dos macros",
-    "macroCalorieMismatch": "A energia informada não bate com os macros (~{{expected}} {{unit}})."
+    "macroCalorieMismatch": "A energia informada não bate com os macros (~{{expected}} {{unit}}).",
+    "nutriScoreCategory": "Categoria do Nutri-Score",
+    "nutriScoreCategoryHint": "Bebidas, gorduras, óleos e oleaginosas, queijos e carne vermelha são pontuados de forma diferente dos outros alimentos.",
+    "nutriScoreCategoryGeneral": "Geral",
+    "nutriScoreCategoryBeverage": "Bebida",
+    "nutriScoreCategoryFatOilNut": "Gorduras, óleos e oleaginosas",
+    "nutriScoreCategoryCheese": "Queijo",
+    "nutriScoreCategoryRedMeat": "Carne vermelha",
+    "nutriScoreCategoryUnset": "Não definido"
   },
   "exerciseHistory": {
     "noSetData": "Sem dados de séries",
@@ -5207,7 +5317,8 @@
       "unitNotSavedDetails": "Confira sua conexão e tente novamente.",
       "entryPhotoNotSaved": "Registro salvo, mas não foi possível salvar a foto",
       "foodPhotoNotSaved": "Foto salva neste registro, mas não no alimento",
-      "foodPhotosFull": "Foto salva neste registro. O alimento não tem espaço para mais fotos."
+      "foodPhotosFull": "Foto salva neste registro. O alimento não tem espaço para mais fotos.",
+      "needsConnection": "Isso precisa de conexão com o seu servidor. Tente de novo quando estiver online."
     },
     "actions": {
       "adjustNutrition": "Ajustar nutrientes",
@@ -5236,7 +5347,8 @@
       "entryNotes": "Observação deste registro",
       "entryNotesPlaceholder": "Algum detalhe sobre esta vez em que você comeu",
       "photo": "Foto",
-      "alsoFoodPhoto": "Usar também como foto deste alimento"
+      "alsoFoodPhoto": "Usar também como foto deste alimento",
+      "linkedMealHint": "Adicionada como refeição vinculada. Alterações nela atualizam esta refeição."
     },
     "pickers": {
       "selectServing": "Selecionar porção",
@@ -5502,7 +5614,8 @@
       "invalid": "Código de barras inválido",
       "invalidFormat": "O código de barras precisa ter de 8 a 14 dígitos.",
       "saveFailed": "Não foi possível salvar o código de barras",
-      "removeFailed": "Não foi possível remover o código de barras"
+      "removeFailed": "Não foi possível remover o código de barras",
+      "formatInvalid": "Use de 8 a 14 dígitos, ou de 4 a 48 letras e dígitos."
     },
     "confirm": {
       "inUseTitle": "Código de barras já em uso",
@@ -5527,7 +5640,8 @@
       "forFood": "Para {{foodName}}"
     },
     "help": {
-      "standardFormat": "Códigos de barras padrão têm de 8 a 14 dígitos."
+      "standardFormat": "Códigos de barras padrão têm de 8 a 14 dígitos.",
+      "standardFormatLabels": "Códigos de barras de produtos têm de 8 a 14 dígitos; etiquetas de loja, como os códigos da Amazon, também podem ter letras."
     }
   },
   "workoutDetail": {
@@ -5799,7 +5913,8 @@
       "loadingMealTypes": "As refeições ainda estão carregando. Tente de novo em instantes.",
       "mealTypesLoadFailed": "Falha ao carregar as refeições. Tente novamente.",
       "sharingFailed": "Não foi possível atualizar o compartilhamento",
-      "sharingFailedMessage": "O alimento foi salvo. Tente de novo para mudar quem pode vê-lo."
+      "sharingFailedMessage": "O alimento foi salvo. Tente de novo para mudar quem pode vê-lo.",
+      "barcodeFormat": "Use de 8 a 14 dígitos, ou de 4 a 48 letras e dígitos."
     },
     "shareFoodPublicly": "Compartilhar este alimento publicamente"
   },
@@ -5833,7 +5948,17 @@
     "deleteServingTitle": "Excluir porção?",
     "deleteServingMessage": "Remover \"{{serving}}\" deste alimento? Os registros que já estão no diário não serão afetados.",
     "servingDeleted": "Porção excluída",
-    "servingDeleteFailed": "Não foi possível excluir a porção"
+    "servingDeleteFailed": "Não foi possível excluir a porção",
+    "warning": {
+      "calories": "Alto em calorias",
+      "sugars": "Alto em açúcares",
+      "addedSugars": "Alto em açúcar adicionado",
+      "saturatedFat": "Alto em gordura saturada",
+      "transFat": "Alto em gordura trans",
+      "sodium": "Alto em sódio"
+    },
+    "nutriScoreProvider": "Nutri-Score {{grade}} (do Open Food Facts)",
+    "nutriScoreComputed": "Nutri-Score {{grade}} (calculado pelos nutrientes)"
   },
   "foodEntryView": {
     "saveChanges": "Salvar alterações do registro",
@@ -6618,7 +6743,9 @@
       "whole_one": "inteiro",
       "whole_many": "inteiros",
       "whole_other": "inteiros"
-    }
+    },
+    "useTyped": "Usar \"{{name}}\"",
+    "pickOrType": "Escolha ou digite uma unidade"
   },
   "charts": {
     "weight": {
@@ -6879,7 +7006,8 @@
     "durationHint": "Duração em minutos de {{name}}",
     "distanceHint": "Distância em {{unit}} de {{name}}",
     "markIncomplete": "Marcar {{name}} como não concluído",
-    "complete": "Concluir {{name}}"
+    "complete": "Concluir {{name}}",
+    "distanceLabel": "Distância"
   },
   "exerciseSetRest": {
     "overwriteTitle": "Substituir os tempos de descanso?",
@@ -7101,14 +7229,22 @@
       "volumeInvalid": "O volume precisa ser maior que zero.",
       "servingsInvalid": "As porções por recipiente precisam ser pelo menos 1.",
       "factorInvalid": "O fator de hidratação precisa estar entre 0 e 2.",
-      "foodRequired": "Escolha o alimento que este recipiente contém.",
-      "quantityInvalid": "A quantidade precisa ser maior que zero."
+      "foodRequired": "Escolha o alimento ou a refeição que este recipiente contém.",
+      "quantityInvalid": "A quantidade precisa ser maior que zero.",
+      "mealVolumeRequired": "Informe o volume do copo para uma bebida de refeição."
     },
     "tabWater": "Água",
-    "tabDrink": "Bebida (alimento vinculado)",
+    "tabDrink": "Bebida (alimento ou refeição vinculada)",
     "quantity": "Quantidade",
     "hydrationFactorExample": "Com {{factor}}, cada toque soma {{credited}} {{unit}} à meta de água, dos {{total}} {{unit}} da bebida. Calorias, cafeína e álcool contam sempre por inteiro.",
-    "hydrationFactorApplies": "Vale para as bebidas registradas daqui em diante — os registros anteriores mantêm o fator com que foram feitos."
+    "hydrationFactorApplies": "Vale para as bebidas registradas daqui em diante — os registros anteriores mantêm o fator com que foram feitos.",
+    "linkedItem": "Alimento ou refeição vinculada",
+    "selectFoodOrMeal": "Selecione um alimento ou refeição (opcional)",
+    "mealBadge": "Refeição",
+    "mealUnavailable": "Refeição indisponível",
+    "glassVolume": "Volume do copo",
+    "unlinkItem": "Desvincular",
+    "servingUnit": "porção"
   },
   "activeWorkoutAutosave": {
     "failedTitle": "Treino não salvo",
@@ -7492,7 +7628,9 @@
     "title": "Código de barras",
     "invalid": "O código de barras precisa ter de 8 a 14 dígitos.",
     "help": "Opcional. Códigos de barras padrão têm de 8 a 14 dígitos.",
-    "scan": "Escanear com a câmera"
+    "scan": "Escanear com a câmera",
+    "formatInvalid": "Use de 8 a 14 dígitos, ou de 4 a 48 letras e dígitos.",
+    "helpLabels": "Opcional. Códigos de barras de produtos têm de 8 a 14 dígitos; etiquetas de loja, como os códigos da Amazon, também podem ter letras."
   },
   "cycleHub": {
     "tools": "Ferramentas",
@@ -10640,7 +10778,10 @@
     "chooseCard": "Escolher um bloco",
     "slotLabel": "Bloco {{number}}: {{name}}",
     "slotHint": "Abre uma lista para escolher o que vai aqui",
-    "emptySlot": "Vazio"
+    "emptySlot": "Vazio",
+    "syncTitle": "Sincronizar",
+    "syncDescription": "Sincronize um serviço conectado pelo menu +. Só aparecem os serviços que você conectou.",
+    "syncEmpty": "Conecte o Garmin, o Strava ou outro serviço no site para sincronizá-lo daqui."
   },
   "calorieLink": {
     "action": "Vincular um treino sincronizado",
@@ -11599,7 +11740,8 @@
     "showOtherMatches_one": "{{count}} outra correspondência",
     "showOtherMatches_many": "{{count}} outras correspondências",
     "showOtherMatches_other": "{{count}} outras correspondências",
-    "searchMacrosNetCarbs": "Proteína {{protein}} g · Carboidratos líquidos {{carbs}} g · Gordura {{fat}} g"
+    "searchMacrosNetCarbs": "Proteína {{protein}} g · Carboidratos líquidos {{carbs}} g · Gordura {{fat}} g",
+    "syncAddedSugars": "Açúcares adicionados"
   },
   "oralCareReport": {
     "title": "Saúde bucal",
@@ -11961,6 +12103,14 @@
     "immunizations": {
       "title": "Vacinas",
       "description": "Mantenha um registro das vacinas que você tomou, com dose, lote e data da próxima dose."
+    },
+    "nutriScore": {
+      "title": "Nutri-Score",
+      "description": "Mostra a nota Nutri-Score (de A a E) nos alimentos. É um selo europeu, por isso vem desligado."
+    },
+    "symptoms": {
+      "title": "Sintomas",
+      "description": "Registre sintomas e episódios com a intensidade, os gatilhos e o que ajudou, e acompanhe-os ao longo do tempo. Enquanto estiver desligado, os lembretes de episódios em andamento param e voltam quando você o ligar."
     }
   },
   "offline": {
@@ -12596,7 +12746,8 @@
         }
       },
       "weekly_review": {
-        "weekly": "Sua semana: você seguiu sua meta em cerca de {{followed_target_percent}}% dela, ao longo de {{days_logged}} dias com registro."
+        "weekly": "Sua semana: você seguiu sua meta em cerca de {{followed_target_percent}}% dela, ao longo de {{days_logged}} dias com registro.",
+        "weekly_no_target": "Nenhuma meta diária de calorias definida, então não há com o que comparar os seus {{days_logged}} dias registrados. Defina uma para ver o quanto você se aproxima dela."
       },
       "training": {
         "weekly_plan_review": "Uma olhada semanal no seu plano de treino.",
@@ -12944,7 +13095,7 @@
       "sleepContribution": "O quanto você dormiu nos últimos 7 dias em comparação com o sono de que precisa. Máxima quando você atinge sua necessidade, e menor quanto mais sono faltar.",
       "cardio": "Minutos em cada zona de frequência cardíaca nos seus treinos, ponderados pela zona: a zona 1 vale 1, a zona 5 vale 5.",
       "lifting": "O esforço médio das suas séries de trabalho (PSE, ou 10 menos as repetições em reserva) vezes os minutos vezes 0,5. Séries sem esforço registrado contam como PSE 8.",
-      "outside": "Frequência cardíaca na zona 2 ou acima fora dos seus treinos. Acrescenta no máximo 15% do seu dia mais intenso.",
+      "outside": "Frequência cardíaca na zona 2 ou acima, ou caminhada, fora dos seus treinos. Caminhada rápida (100 passos por minuto ou mais) conta como zona 2, e caminhada mais lenta, como zona 1. Seus dias de caminhada entram no cálculo do seu dia mais intenso, então um dia de muita caminhada é comparado com os seus próprios. A frequência cardíaca além da caminhada acrescenta no máximo 15% do seu dia mais intenso.",
       "duration": "Tempo dormindo em relação ao sono de que você precisa. Máxima ao atingir sua necessidade, zero na metade dela. Dormir mais nunca tira pontos.",
       "regularity": "O quanto o ponto médio do seu sono se manteve constante na última semana. Máxima com variação de até 30 minutos, zero com 90 minutos ou mais.",
       "interruptions": "Tempo acordado depois de adormecer e quantas vezes você acordou. Se a sua fonte não informa esses dados, a eficiência do sono é usada no lugar.",
@@ -13306,5 +13457,13 @@
     "noPassword": "Esta conta ainda não tem senha. O acesso é feito de outra forma, por exemplo, com SSO ou uma chave de acesso.",
     "failed": "Não foi possível alterar a senha. Tente novamente.",
     "signInAgain": "Entre novamente com a nova senha."
+  },
+  "foodUnitAmount": {
+    "title": "Quanto é 1 {{name}}?",
+    "save": "Salvar",
+    "skip": "Pular",
+    "saveFailed": "Não foi possível salvar a unidade",
+    "equals": "1 {{name}} =",
+    "skipHint": "Pule para informar você mesmo os nutrientes desta unidade."
   }
 }

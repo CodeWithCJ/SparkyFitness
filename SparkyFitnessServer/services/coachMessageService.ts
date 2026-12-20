@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   coachTemplateKey,
+  coachTemplateParams,
   type CoachBecause,
   type CoachQuestion,
   type CoachSignalSnapshot,
@@ -69,7 +70,13 @@ function factsOf(
 ): string[] {
   return [
     ...because.map((item) => `${item.signal}: ${item.value}`),
-    ...Object.entries(extra).map(([name, value]) => `${name}: ${value}`),
+    ...Object.entries(extra).map(([name, value]) => {
+      const label =
+        name === 'average_intake_percent_of_target'
+          ? `${name} (average daily intake as a percent of the calorie target, not adherence)`
+          : name;
+      return `${label}: ${value}`;
+    }),
   ];
 }
 
@@ -95,7 +102,11 @@ export function templateMessage(
     .map(([name, value]) => `${name} ${value}`)
     .join(', ');
   const label = coachName ?? `Coach note (${coachKey ?? 'custom'})`;
-  return { text: `${label}${facts ? `: ${facts}` : ''}.`, key, params };
+  return {
+    text: `${label}${facts ? `: ${facts}` : ''}.`,
+    key,
+    params: coachTemplateParams(params),
+  };
 }
 
 const ASK_TEXT: Record<CoachQuestion, string> = {

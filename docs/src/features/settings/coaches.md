@@ -78,7 +78,7 @@ Each coach in the list carries **When it speaks up** (its rules, or **The AI dec
 | When it should speak up | **Only when these rules match**, which uses no AI until a rule matches, or **Let the AI decide**, which needs an AI provider |
 | What should it watch for? | Shown in AI mode. One plain instruction, such as a race date |
 
-A rule has a **When** (**Morning**, **Evening**, **Any check-in**, **After a workout**), a **Number to watch**, a **Comparison** and a **Value**. **Add a rule** adds another, and **and another condition** adds a second test to the same rule. **Preview today** shows whether the rule fires now. **Save** keeps the coach.
+A rule has a **When** (**Morning**, **Evening**, **Any check-in**, **After a workout**), a **Number to watch**, a **Comparison** and a **Value**. **Morning** runs before 12:00, **Evening** runs at 17:00 or later, and a check-in in between runs only **Any check-in** rules. **Add a rule** adds another, and **and another condition** adds a second test to the same rule. **Preview today** shows whether the rule fires now. **Save** keeps the coach.
 
 ## What my coaches know
 

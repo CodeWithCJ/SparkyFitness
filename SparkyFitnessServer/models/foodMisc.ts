@@ -626,6 +626,8 @@ async function updateFoodEntriesSnapshot(
           water_ml = $25,
           alcohol_g = $26,
           added_sugars = $27,
+          allergens = $34::text[],
+          traces = $35::text[],
           -- Right-hand sides read the row as it was, so serving_unit here is
           -- the entry's old unit. Converted rows move to the new unit.
           quantity = COALESCE(
@@ -640,7 +642,7 @@ async function updateFoodEntriesSnapshot(
           END
           -- The user picked "nutrition only", so the photo column is left out
           -- of the statement and every entry keeps the photo it shows today.
-          ${syncImages ? ', images = $34::jsonb' : ''}
+          ${syncImages ? ', images = $36::jsonb' : ''}
        WHERE user_id = $28 AND food_id = $29 AND variant_id = $30
          -- Only the rows locked and read above: an entry logged after that
          -- read would otherwise get the new serving with an unconverted quantity.
@@ -680,11 +682,31 @@ async function updateFoodEntriesSnapshot(
         convertedIds,
         convertedQuantities,
         updatableIds,
+        newSnapshotData.allergens ?? null,
+        newSnapshotData.traces ?? null,
         // Postgres rejects a bind with more parameters than the statement
-        // references, so $34 is only supplied when the SET clause uses it.
+        // references, so $36 is only supplied when the SET clause uses it.
         ...(syncImages ? [JSON.stringify(newSnapshotData.images ?? [])] : []),
       ]
     );
+    // Entries left out above keep their serving and nutrition, but allergen
+    // warnings do not depend on the serving, so they still get the new ones.
+    const skippedIds = rows
+      .map((row) => String(row.id))
+      .filter((id) => !updatableIds.includes(id));
+    if (skippedIds.length > 0) {
+      await client.query(
+        `UPDATE food_entries
+            SET allergens = $1::text[], traces = $2::text[]
+          WHERE user_id = $3 AND id::text = ANY($4::text[])`,
+        [
+          newSnapshotData.allergens ?? null,
+          newSnapshotData.traces ?? null,
+          userId,
+          skippedIds,
+        ]
+      );
+    }
     // Committed before the caller unlinks anything: a file deleted for a
     // transaction that then rolled back would be gone with its row intact.
     await client.query('COMMIT');

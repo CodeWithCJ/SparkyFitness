@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  getGoalWeightPlan,
   getOnboardingStatus,
   resetOnboardingStatus,
+  setTargetBodyFat,
   setTargetWeight,
   skipOnboarding,
   submitOnboardingData,
@@ -94,17 +96,28 @@ export const useSkipOnboarding = () => {
   });
 };
 
+export interface SetTargetWeightInput {
+  targetWeightKg: number | null;
+  /** YYYY-MM-DD, null to clear, or omitted to keep the saved date. */
+  targetDate?: string | null;
+}
+
 export const useSetTargetWeight = (userId: string) => {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
 
   return useMutation({
-    mutationFn: (targetWeightKg: number | null) =>
-      setTargetWeight(targetWeightKg),
+    mutationFn: ({ targetWeightKg, targetDate }: SetTargetWeightInput) =>
+      setTargetWeight(targetWeightKg, targetDate),
     onSuccess: () => {
-      return queryClient.invalidateQueries({
-        queryKey: userKeys.profile(userId),
-      });
+      return Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: userKeys.profile(userId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: onboardingKeys.goalWeightPlan(),
+        }),
+      ]);
     },
     meta: {
       errorMessage: t(
@@ -114,6 +127,56 @@ export const useSetTargetWeight = (userId: string) => {
       successMessage: t(
         'goals.goalsSettings.goalWeightSaved',
         'Goal weight saved.'
+      ),
+    },
+  });
+};
+
+/** The goal weight plan; `enabled` is false until a goal weight is saved. */
+export const useGoalWeightPlan = (enabled: boolean) => {
+  const { t } = useTranslation();
+  return useQuery({
+    queryKey: onboardingKeys.goalWeightPlan(),
+    queryFn: getGoalWeightPlan,
+    enabled,
+    meta: {
+      errorMessage: t(
+        'goals.goalsSettings.goalWeightPlanLoadFailed',
+        'Failed to load the goal weight plan.'
+      ),
+    },
+  });
+};
+
+/** Refreshes the goal weight plan, e.g. after the calorie goal changes. */
+export const useRefreshGoalWeightPlan = () => {
+  const queryClient = useQueryClient();
+  return () =>
+    queryClient.invalidateQueries({
+      queryKey: onboardingKeys.goalWeightPlan(),
+    });
+};
+
+export const useSetTargetBodyFat = (userId: string) => {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+
+  return useMutation({
+    mutationFn: (targetBodyFatPercentage: number | null) =>
+      setTargetBodyFat(targetBodyFatPercentage),
+    onSuccess: () => {
+      return queryClient.invalidateQueries({
+        queryKey: userKeys.profile(userId),
+      });
+    },
+    meta: {
+      errorMessage: t(
+        'goals.goalsSettings.bodyFatGoalSaveFailed',
+        'Failed to save body fat goal.'
+      ),
+      successMessage: t(
+        'goals.goalsSettings.bodyFatGoalSaved',
+        'Body fat goal saved.'
       ),
     },
   });

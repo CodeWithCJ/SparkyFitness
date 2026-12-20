@@ -4,7 +4,7 @@ import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
 } from '../utils/plannedEntrySql.js';
-import type { CalorieLinkResolution } from '@workspace/shared';
+import type { CalorieLinkResolution, CalorieLinkRole } from '@workspace/shared';
 
 /**
  * Challenges storage. Two kinds of access, on purpose:
@@ -136,6 +136,8 @@ export interface MemberEntryRow {
   calorie_link_id: string | null;
   /** How that link was resolved, which decides the side it counts. */
   calorie_link_resolution: CalorieLinkResolution | null;
+  /** The side of a link between two synced workouts (null otherwise). */
+  calorie_link_role?: CalorieLinkRole | null;
   /** The sources of the link's other sides, on any date (null: not linked). */
   calorie_link_sources: (string | null)[] | null;
   elevation_gain_meters: number | null;
@@ -1144,6 +1146,7 @@ async function getMemberEntries(
               e.avg_heart_rate, e.max_heart_rate, e.exercise_name, e.category, e.source,
               e.exercise_id, e.distance, e.active_calories, e.calories_burned,
               e.calories_applied, e.calorie_link_id, e.calorie_link_resolution,
+              e.calorie_link_role,
               CASE WHEN e.calorie_link_id IS NOT NULL THEN ARRAY(
                 SELECT l.source FROM exercise_entries l
                  WHERE l.user_id = e.user_id

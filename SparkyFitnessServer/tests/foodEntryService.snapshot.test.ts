@@ -38,6 +38,8 @@ const historicalEntry = {
   protein: 23.6,
   carbs: 62.2,
   fat: 1.9,
+  allergens: ['en:gluten'],
+  traces: ['en:soybeans'],
 };
 
 function mockUpdateSetup() {
@@ -244,6 +246,68 @@ describe('foodEntryService.updateFoodEntry snapshots', () => {
       calories: 300,
       protein: 23.6,
     });
+  });
+
+  it('sends no allergens or traces when an MCP update preserves the snapshot', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      allergens: ['en:milk'],
+      traces: [],
+    });
+
+    await foodEntryService.updateFoodEntry(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      { quantity: 50, unit: 'g' },
+      { preserveSnapshot: true }
+    );
+
+    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
+      .calls[0]?.[4];
+    expect(snapshot).not.toHaveProperty('allergens');
+    expect(snapshot).not.toHaveProperty('traces');
+  });
+
+  it('refreshes allergens and traces from the variant on a native update', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+      allergens: ['en:milk'],
+      traces: ['en:nuts'],
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      quantity: 50,
+      unit: 'g',
+    });
+
+    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
+      .calls[0]?.[4];
+    expect(snapshot).toMatchObject({
+      allergens: ['en:milk'],
+      traces: ['en:nuts'],
+    });
+  });
+
+  it('clears allergens and traces on refresh when the variant has none', async () => {
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: OLD_VARIANT_ID,
+      serving_size: 100,
+      serving_unit: 'g',
+    });
+
+    await foodEntryService.updateFoodEntry('user-1', 'user-1', ENTRY_ID, {
+      quantity: 50,
+      unit: 'g',
+    });
+
+    const snapshot = vi.mocked(foodRepository.updateFoodEntry).mock
+      .calls[0]?.[4];
+    expect(snapshot).toMatchObject({ allergens: null, traces: null });
   });
 
   it('uses the selected variant nutrition when the variant changes', async () => {

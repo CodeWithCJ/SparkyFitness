@@ -219,6 +219,11 @@ describe('TrendBarChart', () => {
     expect(interior.map((point: { y: number }) => point.y)).toEqual([
       2000, 2000, 2500,
     ]);
+    // Each day after the first starts halfway from the bar before it, so the rise to 2500
+    // sits between the second and third bars rather than at the third bar's middle.
+    expect(interior.map((point: { x: number }) => point.x)).toEqual([
+      10, 20, 40,
+    ]);
   });
 
   test('renders no goal line when no goalValues is supplied', () => {

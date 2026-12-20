@@ -171,7 +171,7 @@ export const coachPreviewResponseSchema = z.object({
   /** Set when the AI decides, so there is nothing to check without it. */
   note: z.enum(['ai_decides']).optional(),
   would_speak: z.boolean(),
-  part: z.enum(['morning', 'evening']),
+  part: z.enum(['morning', 'afternoon', 'evening']),
   matches: z.array(
     z.object({ rule_key: z.string(), because: z.array(coachBecauseSchema) })
   ),

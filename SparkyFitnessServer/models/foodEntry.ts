@@ -695,8 +695,10 @@ async function updateFoodEntry(
         iron = CASE WHEN $42 THEN $27 ELSE iron END,
         glycemic_index = CASE WHEN $42 THEN $28 ELSE glycemic_index END,
         custom_nutrients = CASE WHEN $42 THEN $29 ELSE custom_nutrients END,
-        allergens = CASE WHEN $42 THEN $32 ELSE allergens END,
-        traces = CASE WHEN $42 THEN $33 ELSE traces END,
+        -- Also needs $43: a preserved snapshot carries no allergens or traces
+        -- and keeps the stored ones instead of a stale read.
+        allergens = CASE WHEN $42 AND $43::boolean THEN $32::text[] ELSE allergens END,
+        traces = CASE WHEN $42 AND $43::boolean THEN $33::text[] ELSE traces END,
         entry_time = $34,
         -- NULL means "key omitted": keep whatever override is already stored.
         -- Clearing the override is done by sending an empty array.
@@ -758,6 +760,8 @@ async function updateFoodEntry(
         snapshotData.added_sugars ?? null,
         entryData.cooked_quantity ?? null,
         snapshot !== undefined,
+        snapshotData.allergens !== undefined ||
+          snapshotData.traces !== undefined,
       ]
     );
     const updatedRow = result.rows[0];
@@ -1041,9 +1045,10 @@ async function getFoodEntryByDetails(
   mealType: string,
   entryDate: string,
   variantId: string | null,
-  foodEntryMealId = null
+  foodEntryMealId: string | null = null,
+  providedClient?: PoolClient
 ) {
-  const client = await getClient(userId); // User-specific operation
+  const client = providedClient ?? (await getClient(userId)); // User-specific operation
   try {
     const result = await client.query(
       `SELECT fe.id 
@@ -1062,7 +1067,7 @@ async function getFoodEntryByDetails(
     );
     return result.rows[0]; // Returns the entry if found, otherwise undefined
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
 

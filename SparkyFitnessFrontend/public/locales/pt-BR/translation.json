@@ -144,7 +144,12 @@
       "weightTrendEmaHint": "Cada nova pesagem leva a tendência essa proporção do caminho até ela. Valores mais altos reagem antes; mais baixos escondem mais a oscilação do dia a dia.",
       "noLanguageFound": "Nenhum idioma encontrado.",
       "searchLanguages": "Buscar idiomas...",
-      "selectLanguage": "Selecionar idioma..."
+      "selectLanguage": "Selecionar idioma...",
+      "frontOfPackRegion": "Alertas de rotulagem frontal",
+      "frontOfPackRegionNone": "Nenhum",
+      "frontOfPackRegionBrazil": "Brasil (ANVISA)",
+      "frontOfPackRegionChile": "Chile",
+      "frontOfPackRegionMexico": "México"
     },
     "waterTracking": {
       "title": "Rastreamento de água",
@@ -1594,7 +1599,8 @@
       "restDay": "Descanso",
       "today": "Hoje",
       "modeOffShort": "Desligada",
-      "modeCustomShort": "Personalizada"
+      "modeCustomShort": "Personalizada",
+      "pausedByEarnBackNote": "A ciclagem segue a configuração da sua meta, não os seus treinos. Ela funciona com as metas Fixa e Adaptativa, e com Dinâmica ou Percentual só quando a sua meta Adaptativa já inclui a atividade. Com qualquer outra meta Dinâmica, Percentual ou de Projeção do dispositivo, ela fica pausada todos os dias, registrando treino ou não."
     },
     "webTabs": {
       "title": "Abas",
@@ -1713,6 +1719,13 @@
       },
       "fasting": {
         "description": "Cronometre seus jejuns, com meta, histórico e relatório. Os registros de humor continuam no Check-in, e um jejum já em andamento continua."
+      },
+      "symptoms": {
+        "description": "Registre sintomas e episódios com a intensidade, os gatilhos e o que ajudou, e veja padrões em Relatórios."
+      },
+      "nutriScore": {
+        "title": "Nutri-Score",
+        "description": "Mostra a nota Nutri-Score (de A a E) nos alimentos. É um selo europeu, por isso vem desligado."
       }
     },
     "foodProviders": {
@@ -2701,7 +2714,8 @@
       "netCarbs": "Carboidratos líquidos (g)",
       "caffeine": "Cafeína (mg)",
       "waterContent": "Teor de água (ml)",
-      "alcohol": "Álcool (g)"
+      "alcohol": "Álcool (g)",
+      "addedSugars": "Açúcares adicionados (g)"
     },
     "activityReportLapTable": {
       "calories": "Calorias",
@@ -3972,7 +3986,26 @@
     "hidePortionDetails": "Ocultar detalhes",
     "editPortionDetails": "Editar unidade",
     "removePortion": "Remover porção",
-    "sharePublicLabel": "Compartilhar este alimento publicamente"
+    "sharePublicLabel": "Compartilhar este alimento publicamente",
+    "portionAdded": "\"{{label}}\" adicionada",
+    "portionAddedHint": "Ela está na seção Porções nomeadas. Salve o alimento para mantê-la.",
+    "unitAdded": "\"{{name}}\" adicionada como nova unidade",
+    "unitAddedHint": "Ela é uma nova linha abaixo. Digite os nutrientes para 1 unidade dela e salve o alimento para mantê-la.",
+    "barcodeHelpLabels": "Opcional. Códigos de barras de produtos têm de 8 a 14 dígitos; etiquetas de loja, como os códigos da Amazon, também podem ter letras.",
+    "nutriScoreCategoryLabel": "Categoria do Nutri-Score",
+    "nutriScoreCategoryGeneral": "Geral",
+    "nutriScoreCategoryBeverage": "Bebida",
+    "nutriScoreCategoryFatOilNut": "Gorduras, óleos e oleaginosas",
+    "nutriScoreCategoryCheese": "Queijo",
+    "nutriScoreCategoryRedMeat": "Carne vermelha",
+    "fruitVegLegumePercentLabel": "Frutas, verduras e leguminosas (%)",
+    "unknown": "Desconhecido",
+    "healthScoreHelp": "Usado no Nutri-Score e nos alertas de rotulagem frontal. A categoria define a tabela de pontuação: uma bebida em ml só é avaliada como bebida quando você escolhe Bebida. Açúcares adicionados é um nutriente de cada tamanho de porção acima; deixe em branco se o rótulo não informar.",
+    "portionErrors": {
+      "long": "Use no máximo {{max}} caracteres.",
+      "duplicate": "Este alimento já tem essa unidade.",
+      "chars": "Não use parênteses."
+    }
   },
   "customNutritionForm": {
     "caloriesLabel": "Calorias",
@@ -4275,7 +4308,8 @@
     "manualInput": {
       "title": "Digitar o código de barras",
       "placeholder": "Insira o código de barras",
-      "submitButton": "Enviar código de barras"
+      "submitButton": "Enviar código de barras",
+      "placeholderCode": "Código de barras ou de etiqueta"
     }
   },
   "exerciseHistoryDisplay": {
@@ -4737,7 +4771,13 @@
     "nutrientBreakdown": "Detalhamento diário de nutrientes",
     "nutrientBreakdownDescription": "Progresso de todos os macros e micronutrientes em {{date}}. Clique em um nutriente para ver os alimentos que contribuíram.",
     "setTimeForEntries": "Definir horário dos registros",
-    "setTimeForEntriesDescription": "Escolha quais registros desta refeição atualizar e defina o horário deles."
+    "setTimeForEntriesDescription": "Escolha quais registros desta refeição atualizar e defina o horário deles.",
+    "breastfeeding": {
+      "added": "+{{amount}} {{unit}} da amamentação",
+      "included": "Amamentação: incluída no gasto medido",
+      "stepLabel": "Amamentação:"
+    },
+    "fromExercise": "+{{grams}} g do exercício"
   },
   "foodDiary": {
     "title": "Diário de alimentação",
@@ -4782,7 +4822,9 @@
       "customAmount": "Quantidade personalizada",
       "customAmountTitle": "Registrar quantidade personalizada de água",
       "customAmountDescription": "Informe uma quantidade avulsa em {{unit}} sem alterar seus recipientes.",
-      "logAmount": "Registrar"
+      "logAmount": "Registrar",
+      "linkedMealRemovedTitle": "Refeição removida",
+      "linkedMealRemoved": "A refeição vinculada também foi removida do seu diário alimentar."
     },
     "copyFoodEntryDialog": {
       "title": "Copiar alimentos",
@@ -5596,7 +5638,10 @@
     "type": "Tipo",
     "unit": "Unidade",
     "value": "Valor",
-    "apply": "Aplicar"
+    "apply": "Aplicar",
+    "servingUnit_one": "porção",
+    "servingUnit_other": "porções",
+    "servingUnit_many": "porções"
   },
   "documentationViewer": {
     "loadingAiContext": "Carregando o contexto de IA...",
@@ -5724,7 +5769,8 @@
     "waterContent": "Teor de água",
     "alcohol": "Álcool",
     "abv": "Teor alcoólico (%)",
-    "autoCalculateSelect": "Incluir no cálculo automático em lote"
+    "autoCalculateSelect": "Incluir no cálculo automático em lote",
+    "addedSugars": "Açúcares adicionados"
   },
   "sync": {
     "syncAll": "Sincronizar todas as fontes ativas",
@@ -5735,7 +5781,9 @@
     "syncCompleted_other": "Sincronizadas {{count}} fontes com sucesso.",
     "syncFailed_one": "Falha ao sincronizar {{count}} provedor.",
     "syncFailed_many": "Falha ao sincronizar {{count}} provedores.",
-    "syncFailed_other": "Falha ao sincronizar {{count}} provedores."
+    "syncFailed_other": "Falha ao sincronizar {{count}} provedores.",
+    "alreadyRunning": "{{provider}} já está sincronizando.",
+    "stillRunning": "{{provider}} talvez ainda esteja em andamento no servidor. Volte a conferir em alguns minutos."
   },
   "medications": {
     "tabs": {
@@ -5999,7 +6047,10 @@
       "doseInsufficient": "Requer registros de doses de GLP-1 e anotações de episódios de náusea dentro deste intervalo de datas.",
       "dosesLogged2": "{{display_name}} — {{count}} doses registradas",
       "inj": "({{injections}} aplic.)",
-      "reportingPeriodTo": "Período do relatório: {{startDate}} a {{endDate}}"
+      "reportingPeriodTo": "Período do relatório: {{startDate}} a {{endDate}}",
+      "logTableDescNoSymptoms": "Contagem e horários das doses por dia em {{start}}–{{end}}.",
+      "exportDescNoSymptoms": "Baixe um relatório completo com detalhes dos medicamentos, registros, horários e dados de peso para o seu médico.",
+      "subtitleNoSymptoms": "Analise as doses e as tendências de adesão."
     },
     "fasting": {
       "title": "Cronômetro de jejum para GLP-1 oral",
@@ -6470,10 +6521,53 @@
     "saveErrorDesc": "Falha ao salvar as configurações de cálculo.",
     "useExternalBmr": "Usar a TMB medida dos check-ins e dispositivos sincronizados",
     "useExternalBmrHint": "Desligado por padrão — a fórmula escolhida é sempre usada até você ligar isto. Ligado, uma TMB registrada num check-in ou sincronizada de uma balança inteligente ou app de saúde substitui a fórmula naquele dia, desde que seja fisiologicamente plausível para você. Alguns dispositivos informam a TMB como total acumulado do dia, e não como taxa — por isso é preciso ativar.",
-    "adjustMacrosWithExercise": "Ajustar metas de macros em porcentagem com as calorias do exercício",
-    "adjustMacrosWithExerciseHint": "Aumenta as metas de proteína, carboidratos e gordura usando as suas porcentagens salvas quando o exercício acrescenta calorias ao saldo do dia. Respeita as configurações de compensação de calorias do exercício. Metas definidas em gramas não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham.",
+    "adjustMacrosWithExercise": "Ajustar metas de macros com as calorias do exercício",
+    "adjustMacrosWithExerciseHint": "Aumenta as metas de macros quando o exercício acrescenta calorias ao seu dia. Segue a sua configuração de compensação de calorias do exercício. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham.",
     "autoUpdateMacrosWithWeighIn": "Atualizar metas de macros em g/kg após pesagens",
-    "autoUpdateMacrosWithWeighInHint": "Recalcula automaticamente as metas de macros por peso corporal (g/kg) quando uma nova pesagem é registrada ou sincronizada. Metas em gramas e em porcentagem não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham."
+    "autoUpdateMacrosWithWeighInHint": "Recalcula automaticamente as metas de macros por peso corporal (g/kg) quando uma nova pesagem é registrada ou sincronizada. Metas em gramas e em porcentagem não mudam. As alterações valem a partir de hoje; os dias anteriores mantêm a configuração que tinham.",
+    "exerciseMacroSplitTitle": "Dividir as calorias extras",
+    "exerciseMacroSplitModeGoal": "Igual às minhas metas",
+    "exerciseMacroSplitModeGoalSame": "Mesmas proporções das minhas metas",
+    "exerciseMacroSplitModeGoalSameHint": "Metas em porcentagem aumentam nas mesmas proporções. Metas em gramas ficam fixas. Use Divisão personalizada para aumentá-las.",
+    "exerciseMacroSplitHowTitle": "Como funciona",
+    "exerciseMacroSplitHowStep1": "1. O cartão Meta de calorias acima define se um treino aumenta ou não a sua meta de calorias. As metas Fixa e Adaptativa nunca somam as calorias do exercício, então não há nada para dividir.",
+    "exerciseMacroSplitHowStep2": "2. \"Ajustar metas de macros com as calorias do exercício\" define se as suas metas de macros podem aumentar quando a meta de calorias aumenta. Desligado, elas nunca mudam.",
+    "exerciseMacroSplitHowStep3": "3. \"Mesmas proporções das minhas metas\" ou \"Divisão personalizada\" define para onde vai o extra. Metas em porcentagem aumentam nas mesmas proporções; metas em gramas só aumentam com Divisão personalizada.",
+    "exerciseMacroSplitHowExample": "Exemplo: um treino acrescenta 200 kcal. Tudo em carboidratos dá +50 g de carboidratos. Uma divisão 50/50 entre carboidratos e gordura dá +25 g de carboidratos e +11,1 g de gordura. Carboidratos têm 4 kcal por grama, e gordura tem 9.",
+    "exerciseMacroSplitModeCustom": "Divisão personalizada",
+    "exerciseMacroSplitPresetAllCarbs": "Tudo em carboidratos",
+    "exerciseMacroSplitPresetCarbsFat": "Carboidratos + gordura",
+    "exerciseMacroSplitProtein": "Proteína (% das calorias extras)",
+    "exerciseMacroSplitCarbs": "Carboidratos (% das calorias extras)",
+    "exerciseMacroSplitFat": "Gordura (% das calorias extras)",
+    "exerciseMacroSplitTotal": "Total: {{total}}%",
+    "exerciseMacroSplitTotalInvalid": "Total: {{total}}%. Use números inteiros que somem 100.",
+    "exerciseMacroSplitExample": "{{energy}} kcal do exercício acrescentam {{parts}}.",
+    "exerciseMacroSplitGramsNote": "As porcentagens são partes das calorias extras, então partes iguais dão gramas diferentes (proteína e carboidratos têm 4 kcal por grama; gordura, 9).",
+    "exerciseMacroSplitHint": "Somado às suas metas de macros, inclusive as em gramas. Suas metas nunca diminuem.",
+    "exerciseMacroSplitStatusActive": "Ativo: as calorias do exercício somadas à sua meta são divididas como definido abaixo.",
+    "exerciseMacroSplitStatusAdaptiveActivityNotSeparate": "No momento, o exercício não é somado à sua meta de calorias, então não há nada para dividir. Ative \"Contar as calorias de atividade separadamente\" (Adaptativa) ou escolha outro método de cálculo da meta.",
+    "exerciseMacroSplitStatusAdaptiveNeedsDynamic": "No momento, o exercício não é somado à sua meta de calorias, então não há nada para dividir. Uma meta Adaptativa já inclui a atividade. Mude o modo para Dinâmica e ative \"Contar as calorias de atividade separadamente\", ou escolha outro método de cálculo da meta.",
+    "exerciseMacroSplitStatusEarnBackZero": "No momento, o exercício não é somado à sua meta de calorias, então não há nada para dividir. A sua compensação de calorias do exercício está em 0%. Defina um valor acima de 0%.",
+    "exerciseMacroSplitStatusNoEarnBack": "No momento, o exercício não é somado à sua meta de calorias, então não há nada para dividir. As metas Fixa e Adaptativa não somam as calorias do exercício. Mude o modo da meta para Dinâmica ou Percentual.",
+    "breastfeeding": {
+      "title": "Amamentação",
+      "switch": "Acrescentar calorias durante a amamentação",
+      "babyBirthDate": "Data de nascimento do bebê",
+      "birthDateInvalid": "Escolha uma data dos últimos 3 anos, que não esteja no futuro.",
+      "feedingExclusive": "Só leite materno",
+      "feedingPartial": "Leite materno e outros alimentos ou fórmula",
+      "extraCalories": "Calorias extras: +{{energy}}/dia",
+      "includedInMeasured": "Já incluído no seu gasto medido",
+      "needsBirthDate": "Informe a data de nascimento do bebê para calcular as calorias extras.",
+      "ended": "A partir dos 12 meses, nenhuma caloria extra é calculada. Use o seu próprio valor se ainda precisar.",
+      "howTitle": "Como é calculado",
+      "howText": "O leite consome cerca de 500 kcal por dia nos primeiros 6 meses e cerca de 400 dos 6 aos 12 meses; metade disso com outros alimentos ou fórmula. A perda de peso não é descontada, porque a sua meta de peso já cobre isso. Quando a sua meta vem do gasto medido, o leite já está contado.",
+      "override": "Usar meu próprio valor ({{unit}} por dia)",
+      "overrideHint": "Deixe em branco para usar o valor calculado. Até 1.500 kcal.",
+      "overridePlaceholder": "Usar o valor calculado",
+      "notMedicalAdvice": "É uma estimativa, não uma orientação médica. Consulte a sua obstetriz ou o seu médico."
+    }
   },
   "chat": {
     "toolCategories": {
@@ -6780,7 +6874,8 @@
     "upfrontNote": "Observação: Cada alimento deve ter pelo menos uma variante definida como unidade padrão (Is Default = True).",
     "filterMissingDefault": "Exibir valor padrão ausente ({{count}})",
     "reparsePendingTitle": "Aguarde",
-    "reparsePendingDescription": "Uma mudança de formato ainda está sendo processada. Tente de novo daqui a pouco."
+    "reparsePendingDescription": "Uma mudança de formato ainda está sendo processada. Tente de novo daqui a pouco.",
+    "categoryUnset": "Não definido"
   },
   "workout": {
     "weight": "peso",
@@ -7499,6 +7594,18 @@
       "editMeal": "Editar {{name}}",
       "addMealToPlan": "Adicionar {{name}} ao plano alimentar",
       "editQuantityFor": "Edite a quantidade de {{name}}."
+    },
+    "healthScore": {
+      "nutriScoreProvider": "Nutri-Score {{grade}} (do Open Food Facts)",
+      "nutriScoreComputed": "Nutri-Score {{grade}} (calculado pelos nutrientes)",
+      "warnings": {
+        "calories": "Alto em calorias",
+        "sugars": "Alto em açúcares",
+        "added_sugars": "Alto em açúcar adicionado",
+        "saturated_fat": "Alto em gordura saturada",
+        "trans_fat": "Alto em gordura trans",
+        "sodium": "Alto em sódio"
+      }
     }
   },
   "foodPhoto": {
@@ -8877,7 +8984,7 @@
     "volumePlaceholder": "ex.: 500",
     "servings": "Porções por recipiente",
     "servingsPlaceholder": "ex.: 4",
-    "modeLinked": "Um toque registra o alimento abaixo no diário e soma a água dele.",
+    "modeLinked": "Um toque registra o alimento ou a refeição abaixo no diário e soma a água dele.",
     "modePlain": "Um toque soma este volume de água pura.",
     "unit": "Unidade",
     "liter": "litro",
@@ -8901,9 +9008,9 @@
     "updated": "Recipiente atualizado.",
     "quantity": "Quantidade",
     "tabWater": "Água",
-    "tabDrink": "Bebida (alimento vinculado)",
-    "linkFoodRequired": "Vincule um alimento primeiro",
-    "linkFoodRequiredHint": "Um recipiente de bebida registra um alimento, então escolha o que este recipiente contém.",
+    "tabDrink": "Bebida (alimento ou refeição vinculada)",
+    "linkFoodRequired": "Vincule um alimento ou uma refeição primeiro",
+    "linkFoodRequiredHint": "Um recipiente de bebida registra um alimento ou uma refeição, então escolha o que este recipiente contém.",
     "perPress": "Cada toque registra",
     "changeQuantity": "Mudar quantidade/unidade",
     "hydrationFactorExample": "Com {{factor}}, cada toque soma {{credited}} {{unit}} à meta de água, dos {{total}} {{unit}} da bebida. Calorias, cafeína e álcool contam sempre por inteiro.",
@@ -8915,7 +9022,19 @@
     "linkedFoodServingMeal": "Alimento vinculado: {{food}} ({{serving}}) • {{meal}}",
     "linkedFoodServing": "Alimento vinculado: {{food}} ({{serving}})",
     "linkedFoodMeal": "Alimento vinculado: {{food}} • {{meal}}",
-    "linkedFoodOnly": "Alimento vinculado: {{food}}"
+    "linkedFoodOnly": "Alimento vinculado: {{food}}",
+    "linkFoodOrMeal": "Vincular a um alimento ou refeição",
+    "searchFoodOrMeal": "Busque um alimento ou refeição para vincular",
+    "linkedItem": "Alimento ou refeição vinculada",
+    "mealBadge": "Refeição",
+    "glassVolume": "Volume do copo",
+    "mealQuantityTitle": "Vincular {{name}}",
+    "mealQuantityHint": "Quanto desta refeição um toque registra.",
+    "linkMeal": "Vincular refeição",
+    "mealUnavailable": "Refeição indisponível",
+    "linkedMealServingMeal": "Refeição vinculada: {{meal}} ({{serving}}) • {{mealType}}",
+    "linkedMealServing": "Refeição vinculada: {{meal}} ({{serving}})",
+    "mealNeedsVolume": "Informe o volume do copo para uma bebida de refeição."
   },
   "homeFasting": {
     "startNew": "Começar um novo jejum",
@@ -9922,7 +10041,8 @@
       "pleaseCorrectTheErrorsIn": "Corrija os erros nas variantes de unidade.",
       "atLeastOneVariantMust": "Pelo menos uma variante precisa ser marcada como unidade padrão.",
       "onlyOneVariantCanBe": "Só uma variante pode ser marcada como unidade padrão.",
-      "barcodeMustBe814": "O código de barras precisa ter de 8 a 14 dígitos."
+      "barcodeMustBe814": "O código de barras precisa ter de 8 a 14 dígitos.",
+      "barcodeFormat": "Use de 8 a 14 dígitos, ou de 4 a 48 letras e dígitos."
     },
     "useFoodVariants": {
       "failedToCreateFoodVariant": "Falha ao criar a variante do alimento.",
@@ -10400,7 +10520,8 @@
     "scanModes": {
       "barcode": "Código de barras",
       "label": "Rótulo nutricional"
-    }
+    },
+    "codeNotLinked": "Este código ainda não está vinculado a um alimento. Adicione um alimento com este código, ou adicione-o a um dos seus alimentos, e a próxima leitura vai encontrá-lo."
   },
   "gitHubSponsorButton": {
     "sponsor": "Patrocinar"
@@ -10903,7 +11024,8 @@
     "alternativesFailed": "Não foi possível carregar outras fontes.",
     "retry": "Tentar de novo",
     "noAlternatives": "Não há outras fontes disponíveis.",
-    "useSource": "Usar esta fonte"
+    "useSource": "Usar esta fonte",
+    "codeNotLinked": "Este código ainda não está vinculado a um alimento. Adicione um alimento com este código, ou adicione-o a um dos seus alimentos, e a próxima leitura vai encontrá-lo."
   },
   "numericInput": {
     "mathHint": "Aceita +, -, *, / e parênteses, por exemplo 30*5.",
@@ -11876,7 +11998,8 @@
     "macroProteinVerbose": "{{value}} g de proteína",
     "macroCarbsVerbose": "{{value}} g de carboidratos",
     "macroFatVerbose": "{{value}} g de gordura",
-    "perServingSuffix": "por porção"
+    "perServingSuffix": "por porção",
+    "syncAddedSugars": "Açúcares adicionados"
   },
   "healthActivityTypes": {
     "american_football": "Futebol americano",
@@ -12592,7 +12715,8 @@
         }
       },
       "weekly_review": {
-        "weekly": "Sua semana: você seguiu sua meta em cerca de {{followed_target_percent}}% dela, ao longo de {{days_logged}} dias com registro."
+        "weekly": "Sua semana: você seguiu sua meta em cerca de {{followed_target_percent}}% dela, ao longo de {{days_logged}} dias com registro.",
+        "weekly_no_target": "Nenhuma meta diária de calorias definida, então não há com o que comparar os seus {{days_logged}} dias registrados. Defina uma para ver o quanto você se aproxima dela."
       },
       "training": {
         "weekly_plan_review": "Uma olhada semanal no seu plano de treino.",
@@ -12979,7 +13103,7 @@
       "sleepContribution": "O quanto você dormiu nos últimos 7 dias em comparação com o sono de que precisa. Máxima quando você atinge sua necessidade, e menor quanto mais sono faltar.",
       "cardio": "Minutos em cada zona de frequência cardíaca nos seus treinos, ponderados pela zona: a zona 1 vale 1, a zona 5 vale 5.",
       "lifting": "O esforço médio das suas séries de trabalho (PSE, ou 10 menos as repetições em reserva) vezes os minutos vezes 0,5. Séries sem esforço registrado contam como PSE 8.",
-      "outside": "Frequência cardíaca na zona 2 ou acima fora dos seus treinos. Acrescenta no máximo 15% do seu dia mais intenso.",
+      "outside": "Frequência cardíaca na zona 2 ou acima, ou caminhada, fora dos seus treinos. Caminhada rápida (100 passos por minuto ou mais) conta como zona 2, e caminhada mais lenta, como zona 1. Seus dias de caminhada entram no cálculo do seu dia mais intenso, então um dia de muita caminhada é comparado com os seus próprios. A frequência cardíaca além da caminhada acrescenta no máximo 15% do seu dia mais intenso.",
       "duration": "Tempo dormindo em relação ao sono de que você precisa. Máxima ao atingir sua necessidade, zero na metade dela. Dormir mais nunca tira pontos.",
       "regularity": "O quanto o ponto médio do seu sono se manteve constante na última semana. Máxima com variação de até 30 minutos, zero com 90 minutos ou mais.",
       "interruptions": "Tempo acordado depois de adormecer e quantas vezes você acordou. Se a sua fonte não informa esses dados, a eficiência do sono é usada no lugar.",
@@ -13280,5 +13404,18 @@
     "otherColumns": "Outras colunas. As marcadas são mantidas na nota de cada dia.",
     "ambiguousDates": "Estas datas também podem estar no formato {{format}}. Confira a prévia.",
     "tooLarge": "Este arquivo é grande demais para importar de uma vez (no máximo 10.000 dias e 50.000 sintomas). Divida-o e importe as partes."
+  },
+  "unitCombobox": {
+    "placeholder": "Escolha ou digite uma unidade",
+    "useTyped": "Usar \"{{name}}\"",
+    "noMatches": "Nenhum resultado"
+  },
+  "foodUnitAmount": {
+    "title": "Quanto é 1 {{name}}?",
+    "description": "O tamanho da nova unidade.",
+    "amount": "Quantidade ({{unit}})",
+    "save": "Salvar",
+    "skip": "Pular",
+    "saveFailed": "Não foi possível salvar a unidade"
   }
 }
