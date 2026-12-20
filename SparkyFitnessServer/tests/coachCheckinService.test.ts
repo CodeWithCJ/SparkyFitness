@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     listCoaches: vi.fn(),
     countNudgesForDay: vi.fn(),
     getNudgeKeysForDay: vi.fn(),
+    findNudgedExerciseEntryIds: vi.fn(),
     getProfile: vi.fn(),
     insertNudgeWithChatMessage: vi.fn(),
     countWinsForDay: vi.fn(),
@@ -187,6 +188,28 @@ describe('runCoachCheckins', () => {
       custom: { coach: { coachId: 'coach-1', builtinKey: 'recovery' } },
     });
     expect(chat.metadata.account_user_id).toBeUndefined();
+  });
+
+  it('does not fire evening deficit rules during the 13:00 afternoon check-in', async () => {
+    // 2026-11-25 13:05 in Berlin (UTC+1) is 12:05 UTC.
+    const afternoonNow = new Date('2026-11-25T12:05:00Z');
+    mocks.repo.listCoaches.mockResolvedValue([
+      recoveryRow,
+      {
+        ...recoveryRow,
+        id: 'coach-2',
+        builtin_key: 'nutrition',
+        sort_order: 30,
+      },
+    ]);
+    mocks.getCoachSignals.mockResolvedValue({
+      hours_since_strength: 28,
+      protein_pct_of_goal: 19,
+    });
+    await runCoachCheckins(afternoonNow);
+    expect(mocks.repo.claimCheckin).toHaveBeenCalledOnce();
+    expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+    expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
   });
 
   it('stays quiet when nothing matches, and makes no AI call', async () => {
@@ -642,6 +665,7 @@ describe('runCoachCheckins', () => {
         since: new Date('2026-11-25T17:00:00Z'),
       });
       mocks.repo.listCoaches.mockResolvedValue([recoveryRow]);
+      mocks.repo.findNudgedExerciseEntryIds.mockResolvedValue(new Set());
       mocks.getEntriesCreatedSince.mockResolvedValue([entry()]);
       mocks.describeWorkout.mockReturnValue(workout());
     });
@@ -691,6 +715,125 @@ describe('runCoachCheckins', () => {
       mocks.repo.countNudgesForDay.mockResolvedValue(3);
       await runCoachCheckins(NOW);
       expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('skips sessions that already have a stored nudge before composing an AI message', async () => {
+      mocks.repo.findNudgedExerciseEntryIds.mockResolvedValue(
+        new Set(['session-1'])
+      );
+      await runCoachCheckins(NOW);
+      expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+      expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('evaluates standalone planned rows once edited or started, while skipping untouched ones', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'plan-untouched',
+          exercise_preset_entry_id: null,
+          source: 'Workout Plan',
+          edited: false,
+          sets: [],
+          session: null,
+        }),
+        entry({
+          id: 'plan-logged',
+          exercise_preset_entry_id: null,
+          source: 'Workout Plan',
+          edited: true,
+          sets: [{ started_at: '2026-11-25T17:40:00Z', completed_at: null }],
+          session: null,
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+      const [, nudge] = mocks.repo.insertNudgeWithChatMessage.mock.calls[0];
+      expect(nudge).toMatchObject({ exerciseEntryId: 'plan-logged' });
+    });
+
+    it('skips in-progress, edited-planned, and resumed preset sessions until finished', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'e-plan-edited',
+          exercise_preset_entry_id: 'session-plan-edited',
+          source: 'Workout Plan',
+          edited: true,
+          session: {
+            source: 'Workout Plan',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: true,
+            sets: [],
+          },
+        }),
+        entry({
+          id: 'e-live-in-progress',
+          exercise_preset_entry_id: 'session-live',
+          source: 'sparky',
+          edited: true,
+          session: {
+            source: 'sparky',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: false,
+            sets: [{ started_at: '1', completed_at: '1' }],
+          },
+        }),
+        entry({
+          id: 'e-resumed',
+          exercise_preset_entry_id: 'session-resumed',
+          source: 'Manual',
+          edited: true,
+          session: {
+            source: 'Manual',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: false,
+            sets: [{ started_at: '1', completed_at: null }],
+          },
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+      expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('evaluates finished preset sessions and completed non-live preset sessions', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'e-finished',
+          exercise_preset_entry_id: 'session-finished',
+          source: 'Workout Plan',
+          edited: true,
+          session: {
+            source: 'Workout Plan',
+            finished_at: '2026-11-25T17:55:00Z',
+            edited: true,
+            has_plan_assignment: true,
+            sets: [{ started_at: '1', completed_at: '1' }],
+          },
+        }),
+        entry({
+          id: 'e-manual-preset',
+          exercise_preset_entry_id: 'session-manual-preset',
+          source: 'Workout Preset',
+          edited: false,
+          session: {
+            source: 'Workout Preset',
+            finished_at: null,
+            edited: false,
+            has_plan_assignment: false,
+            sets: [],
+          },
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledTimes(2);
+      expect(
+        mocks.repo.insertNudgeWithChatMessage.mock.calls.map(
+          ([, nudge]) => nudge.exerciseEntryId
+        )
+      ).toEqual(['session-finished', 'session-manual-preset']);
     });
   });
 });

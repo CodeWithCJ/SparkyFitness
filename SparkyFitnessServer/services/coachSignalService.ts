@@ -4,6 +4,7 @@ import {
   heartRateZoneFor,
   instantToDay,
   isPassiveEntry,
+  isPlannedEntryRow,
   loggingStreak,
   localDateTimeToUtc,
   type CoachDirection,
@@ -61,13 +62,35 @@ function hoursBetween(from: Date, to: Date): number {
   );
 }
 
-/** When a diary workout began, in the zone it was recorded in. */
+function sameDayInstant(
+  value: Date | string | null | undefined,
+  entryDate: string,
+  zone: string
+): Date | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return instantToDay(date, zone) === entryDate ? date : null;
+}
+
+/** When a diary workout happened, in the zone it was recorded in. Uses the
+ * explicit `entry_time` when present; otherwise prefers a recorded same-day
+ * timestamp (first set, session finish, or entry creation) before guessing
+ * noon for timeless backfilled rows. */
 function startOf(row: RecentExerciseRow, tz: string): Date {
-  const time = (row.entry_time ?? '12:00:00').slice(0, 5);
-  return localDateTimeToUtc(
-    `${row.entry_date}T${time}`,
-    row.record_timezone ?? tz
-  );
+  const zone = row.record_timezone ?? tz;
+  if (row.entry_time) {
+    return localDateTimeToUtc(
+      `${row.entry_date}T${row.entry_time.slice(0, 5)}`,
+      zone
+    );
+  }
+  const recorded =
+    sameDayInstant(row.first_set_at, row.entry_date, zone) ??
+    sameDayInstant(row.session_finished_at, row.entry_date, zone) ??
+    sameDayInstant(row.created_at, row.entry_date, zone);
+  if (recorded) return recorded;
+  return localDateTimeToUtc(`${row.entry_date}T12:00`, zone);
 }
 
 async function nutritionAndGoals(
@@ -124,6 +147,17 @@ export function describeWorkout(
   };
 }
 
+/** Whether a recent exercise row is a prefilled workout-plan entry that nobody
+ * has started yet (never counts as completed work for coach signals). */
+function isUnstartedPlanRow(row: RecentExerciseRow): boolean {
+  return isPlannedEntryRow({
+    source: row.source ?? null,
+    edited: row.edited ?? false,
+    sets: row.sets ?? null,
+    session: row.session ?? null,
+  });
+}
+
 async function workoutSignals(
   userId: string,
   tz: string,
@@ -133,7 +167,11 @@ async function workoutSignals(
   const [rows, zones] = await Promise.all([
     coachSignalRepository.getRecentExerciseSessions(
       userId,
-      addDays(today, -EXERCISE_LOOKBACK_DAYS)
+      addDays(today, -EXERCISE_LOOKBACK_DAYS),
+      // Include tomorrow's calendar date for workouts recorded in a forward
+      // timezone whose UTC instant is already in the past, while keeping
+      // future prefilled plan weeks out of the bounded scan.
+      addDays(today, 1)
     ),
     heartRateZoneService.resolveZonesForUser(userId),
   ]);
@@ -144,7 +182,8 @@ async function workoutSignals(
       isPassiveEntry({
         name: row.exercise_name,
         durationMinutes: row.duration_minutes,
-      })
+      }) ||
+      isUnstartedPlanRow(row)
     ) {
       continue;
     }
