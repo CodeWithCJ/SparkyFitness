@@ -269,6 +269,81 @@ describe('workoutPresetRoutes request validation', () => {
     });
   });
 
+  it('passes double progression settings through on create', async () => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          progression_mode: 'double_progression',
+          rep_goal: 12,
+          rep_range_min: 8,
+          rep_step: 2,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(201);
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).toMatchObject({
+      progression_mode: 'double_progression',
+      rep_goal: 12,
+      rep_range_min: 8,
+      rep_step: 2,
+    });
+  });
+
+  it('accepts double progression with the range left empty', async () => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          progression_mode: 'double_progression',
+          rep_goal: null,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(201);
+  });
+
+  it.each([
+    // An empty rep goal counts as the default top of 12.
+    [
+      'with the bottom above the default top',
+      { rep_goal: null, rep_range_min: 15 },
+    ],
+    ['with the bottom above the rep goal', { rep_goal: 8, rep_range_min: 12 }],
+    ['with no range to climb', { rep_goal: 8, rep_range_min: 8 }],
+    ['with a rep goal of 1', { rep_goal: 1 }],
+    ['with a rep step above the limit', { rep_goal: 12, rep_step: 11 }],
+  ])('rejects double progression %s with 400', async (_label, fields) => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          progression_mode: 'double_progression',
+          ...fields,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(400);
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
+
   it('keeps a decimal deload and multiplier as sent', async () => {
     const base = validCreateBody();
     const body = {

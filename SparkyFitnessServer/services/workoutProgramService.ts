@@ -92,6 +92,8 @@ interface PresetExerciseRow {
   superset_group?: number | null;
   progression_mode?: WorkoutProgramPreset['exercises'][number]['progressionMode'];
   rep_goal?: number | null;
+  rep_range_min?: number | null;
+  rep_step?: number | null;
   increment_type?: 'weight' | 'reps' | null;
   increment_value?: number | string | null;
   ramp_increment?: number | string | null;
@@ -201,6 +203,8 @@ async function exportPreset(
       supersetGroup: exercise.superset_group ?? null,
       progressionMode: exercise.progression_mode ?? null,
       repGoal: exercise.rep_goal ?? null,
+      repRangeMin: exercise.rep_range_min ?? null,
+      repStep: exercise.rep_step ?? null,
       incrementType: exercise.increment_type ?? null,
       incrementValue: numberOrNull(exercise.increment_value),
       rampIncrement: numberOrNull(exercise.ramp_increment),
@@ -586,6 +590,8 @@ function presetPayload(
       superset_group: exercise.supersetGroup ?? null,
       progression_mode: exercise.progressionMode ?? null,
       rep_goal: exercise.repGoal ?? null,
+      rep_range_min: exercise.repRangeMin ?? null,
+      rep_step: exercise.repStep ?? null,
       increment_type: exercise.incrementType ?? null,
       increment_value: exercise.incrementValue ?? null,
       ramp_increment: exercise.rampIncrement ?? null,

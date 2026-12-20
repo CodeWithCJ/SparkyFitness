@@ -135,18 +135,20 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `name` (string, optional): New name.
   - `description` (string, optional): New description.
   - `is_public` (boolean, optional): Whether the preset is shared publicly.
-  - `exercises` (array or JSON string, optional): Replacement list of `{exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}`. A progression or ramp field left out keeps the exercise's current value (matched by `exercise_id`); `null` clears it.
+  - `exercises` (array or JSON string, optional): Replacement list of `{exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}`. A progression or ramp field left out keeps the exercise's current value (matched by `exercise_id`); `null` clears it.
 
   Progression and ramp fields (also accepted by `create_workout_preset`):
 
-  - `progression_mode`: `rep_goal`, `fixed`, `step_load`, or `manual` (off).
-  - `rep_goal`: total reps (`rep_goal`, `step_load`) or reps per set (`fixed`).
+  - `progression_mode`: `rep_goal`, `fixed`, `step_load`, `double_progression`, or `manual` (off).
+  - `rep_goal`: total reps (`rep_goal`, `step_load`), reps per set (`fixed`), or the top of the rep range (`double_progression`).
+  - `rep_range_min`: `double_progression` only; bottom of the rep range (1 to 100, below `rep_goal`). `null` means 8, and a `null` `rep_goal` means 12.
+  - `rep_step`: `double_progression` only; reps each working set goes up by per workout (1 to 10). `null` means 1.
   - `increment_type`: `weight` or `reps`.
   - `increment_value`: amount added once the goal is met; kilograms for `weight`, a rep count for `reps`.
   - `equipment_brand`: optional equipment or machine brand.
   - `ramp_increment`: kilograms added to each successive working set within one workout (negative ramps down). See [Progression & Per-Set Ramp](/features/exercises/progression-and-per-set-ramp).
   - `failures_allowed`: weight progression only; consecutive sessions (0 to 5) that may miss the goal, holding the weight, before the next one is deloaded. `null` turns it off.
-  - `deload_percent`: percent (1 to 50) taken off each working set's weight on a deload, rounded down to a loadable weight; `null` means 10.
+  - `deload_percent`: percent (1 to 50) taken off each working set's weight on a deload, rounded down to a loadable weight; `null` means 10 (5 for `double_progression`).
   - `amrap_bonus_reps`: weight progression only; reps on the last working AMRAP (or failure) set that earn a larger increment. `null` turns it off.
   - `amrap_bonus_multiplier`: multiple of `increment_value` (above 1, up to 5) the AMRAP bonus adds; `null` means 2.
 
