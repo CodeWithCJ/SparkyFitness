@@ -369,4 +369,18 @@ describe('xlsxStreamReader', () => {
       );
     });
   });
+
+  it('falls back to the conventional worksheet path when the relationships part is absent', async () => {
+    const zip = createMockZip([
+      { name: 'xl/workbook.xml', data: WORKBOOK_XML },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        data: sheetXml('<row r="1"><c r="A1"><v>3</v></c></row>'),
+      },
+      { name: 'xl/worksheets/sheet2.xml', data: sheetXml('') },
+    ]);
+    await withXlsx(zip, async (filePath) => {
+      expect(await readRows(filePath)).toEqual([[3]]);
+    });
+  });
 });

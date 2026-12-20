@@ -100,6 +100,46 @@ describe('downloadBlsArchiveToFile', () => {
     ).rejects.toThrow(/ENOENT/);
   });
 
+  it('refuses to download over plain http, before any request is made', async () => {
+    await expect(
+      downloadBlsArchiveToFile(
+        'http://example.com/a.zip?token=SECRET',
+        destination
+      )
+    ).rejects.toThrow('only be downloaded over https');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a redirect from https to http and releases the redirect response', async () => {
+    const { response, state } = trackedResponse({
+      status: 302,
+      headers: { location: 'http://example.com/elsewhere.zip' },
+    });
+    fetchMock.mockResolvedValueOnce(response);
+
+    await expect(
+      downloadBlsArchiveToFile('https://example.com/a.zip', destination)
+    ).rejects.toThrow('only be downloaded over https');
+    // Only the first hop was requested, and its body was released.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(state.cancelled).toBe(true);
+  });
+
+  it('follows a redirect to another https URL', async () => {
+    const redirect = trackedResponse({
+      status: 301,
+      headers: { location: '/moved/a.zip' },
+    });
+    const final = trackedResponse({ status: 200 });
+    fetchMock
+      .mockResolvedValueOnce(redirect.response)
+      .mockResolvedValueOnce(final.response);
+
+    await downloadBlsArchiveToFile('https://example.com/a.zip', destination);
+
+    expect(fetchMock.mock.calls[1][0]).toBe('https://example.com/moved/a.zip');
+  });
+
   it('rejects an empty download', async () => {
     const { response } = trackedResponse({ status: 200 }, []);
     fetchMock.mockResolvedValueOnce(response);

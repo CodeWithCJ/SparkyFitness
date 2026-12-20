@@ -221,4 +221,33 @@ describe('XlsxSheetByteParser', () => {
     );
     expect(() => parser.end()).toThrow('truncated');
   });
+
+  it('does not take a closing tag inside CDATA or a comment for the end of a value', () => {
+    const xml =
+      '<sheetData><row>' +
+      '<c t="str"><v><![CDATA[A </v> B]]></v></c>' +
+      '<c t="inlineStr"><is><t><![CDATA[x </t> y]]></t></is></c>' +
+      '<x:c t="str"><x:f><!-- </x:f> -->SUM()</x:f><x:v><![CDATA[p </x:v> q]]></x:v></x:c>' +
+      '</row></sheetData>';
+    const expected = [['A </v> B', 'x </t> y', 'p </x:v> q']];
+    const bytes = Buffer.from(xml, 'utf8');
+    for (let split = 0; split <= bytes.length; split++) {
+      expect(
+        parseWith([bytes.subarray(0, split), bytes.subarray(split)])
+      ).toEqual(expected);
+    }
+  });
+
+  it('finds a value end in linear time even when the value is a long run of "</"', () => {
+    // Every "</" is a closing-tag candidate that is not "</v>". Reading each
+    // candidate to the end of the buffer instead of the next "<" would make
+    // this quadratic (seconds at this size).
+    const run = '</'.repeat(100_000);
+    const xml = `<sheetData><row><c t="str"><v>${run}</v></c></row></sheetData>`;
+    const started = performance.now();
+    const rows = parseWith([Buffer.from(xml, 'utf8')]);
+    const elapsed = performance.now() - started;
+    expect(rows).toEqual([[run]]);
+    expect(elapsed).toBeLessThan(1000);
+  });
 });

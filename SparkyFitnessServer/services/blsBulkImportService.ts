@@ -612,9 +612,11 @@ async function executeBlsImport(
     try {
       await upsertCatalogRelease(client, SOURCE_KEY, sourceInput);
       await publishStagedCatalogItems(client, SOURCE_KEY, staging, version);
-      if (!liveVersion) {
-        await activateGlobalProvider(client, userId);
-      }
+      // The first live release switches the global provider on; a re-import
+      // leaves an existing row (and the admin's toggle) alone but still makes
+      // sure one exists, so a catalog whose provider row was removed or
+      // retyped is searchable again after the next import.
+      await ensureGlobalProvider(client, userId, { activate: !liveVersion });
       await updateStatus({
         isRunning: false,
         status: 'completed',
@@ -652,11 +654,14 @@ async function executeBlsImport(
 }
 
 /**
- * Turns the global BLS provider row on for the first live release. The row is
- * the canonical global one (`is_public`): a private row a user created for
- * themselves is theirs and stays as it is. If an administrator deleted the
- * seeded global card, it is created again for the importing administrator, so
- * a first import never reports success while BLS is not offered anywhere.
+ * Makes sure the global BLS provider row exists, and with `activate` (the first
+ * live release) turns it on. The row is the canonical global one
+ * (`is_public`): a private row a user created for themselves is theirs and
+ * stays as it is. Without `activate` an existing row is not touched at all.
+ * If the seeded global card is gone (deleted, or changed to another provider
+ * type, which search requires to be BLS), it is created again, active, for the
+ * importing administrator, so an import never reports success while BLS is not
+ * offered anywhere.
  *
  * That insert never takes over an existing row. When no global BLS row exists,
  * a row of the importing administrator that already carries this name is some
@@ -664,17 +669,28 @@ async function executeBlsImport(
  * account. The import fails instead, rolling the release back, with a message
  * saying what to do.
  */
-async function activateGlobalProvider(
+async function ensureGlobalProvider(
   client: PoolClient,
-  userId: string
+  userId: string,
+  options: { activate: boolean }
 ): Promise<void> {
-  const updated = await client.query(
-    `UPDATE public.external_data_providers
-     SET is_active = TRUE, updated_at = now()
-     WHERE provider_type = $1 AND is_public = TRUE`,
-    [SOURCE_KEY]
-  );
-  if ((updated.rowCount ?? 0) > 0) return;
+  if (options.activate) {
+    const updated = await client.query(
+      `UPDATE public.external_data_providers
+       SET is_active = TRUE, updated_at = now()
+       WHERE provider_type = $1 AND is_public = TRUE`,
+      [SOURCE_KEY]
+    );
+    if ((updated.rowCount ?? 0) > 0) return;
+  } else {
+    const existing = await client.query(
+      `SELECT 1 FROM public.external_data_providers
+       WHERE provider_type = $1 AND is_public = TRUE
+       LIMIT 1`,
+      [SOURCE_KEY]
+    );
+    if (existing.rows.length > 0) return;
+  }
   const inserted = await client.query(
     `INSERT INTO public.external_data_providers
        (user_id, provider_name, provider_type, is_active, is_public,

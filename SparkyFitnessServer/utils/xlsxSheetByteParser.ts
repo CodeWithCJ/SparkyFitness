@@ -40,7 +40,7 @@ const COLON = 0x3a; // :
 const EQ = 0x3d; // =
 
 const COMMENT_CLOSE = Buffer.from('-->');
-const CLOSE_START = Buffer.from('</');
+const CDATA_CLOSE = Buffer.from(']]>');
 
 /**
  * Widest worksheet the OOXML format allows: columns A..XFD, so 0-based index
@@ -109,6 +109,12 @@ function decodeRange(buf: Buffer, start: number, end: number): string {
  * match. Returns the offset of its '<' and of its '>'; either is -1 when the
  * closing tag is not completely buffered yet (the caller keeps the element
  * buffered, or fails at end of stream).
+ *
+ * Text inside a CDATA section or a comment is not markup, so a literal `</v>`
+ * in `<![CDATA[A </v> B]]>` is skipped. The scan is linear: it moves from one
+ * '<' to the next, and a candidate closing tag is read only up to the next
+ * '<' (a tag name cannot contain one), so a run of `</</</…` cannot make every
+ * candidate re-scan the rest of the buffer.
  */
 function findClosingTag(
   buf: Buffer,
@@ -117,21 +123,51 @@ function findClosingTag(
 ): { close: number; end: number } {
   let search = from;
   for (;;) {
-    const close = buf.indexOf(CLOSE_START, search);
-    if (close === -1) return { close: -1, end: -1 };
-    const end = buf.indexOf(GT, close + 2);
-    if (end === -1) return { close, end: -1 };
-    let nameEnd = close + 2;
+    const lt = buf.indexOf(LT, search);
+    if (lt === -1) return { close: -1, end: -1 };
+    if (buf[lt + 1] === 0x21 /* ! */) {
+      const isCdata = buf.toString('latin1', lt, lt + 9) === '<![CDATA[';
+      const isComment =
+        !isCdata && buf[lt + 2] === 0x2d && buf[lt + 3] === 0x2d;
+      if (isCdata || isComment) {
+        const terminator = isCdata ? CDATA_CLOSE : COMMENT_CLOSE;
+        const stop = buf.indexOf(terminator, lt + (isCdata ? 9 : 4));
+        if (stop === -1) return { close: -1, end: -1 };
+        search = stop + terminator.length;
+        continue;
+      }
+    }
+    if (buf[lt + 1] !== SLASH) {
+      search = lt + 1;
+      continue;
+    }
+    // A closing-tag candidate: read to its '>' but never past the next '<'.
+    let end = -1;
+    let i = lt + 2;
+    for (; i < buf.length; i++) {
+      const byte = buf[i];
+      if (byte === GT) {
+        end = i;
+        break;
+      }
+      if (byte === LT) break;
+    }
+    if (i >= buf.length) return { close: lt, end: -1 }; // not complete yet
+    if (end === -1) {
+      search = i; // another '<' came first: not a closing tag, resume there
+      continue;
+    }
+    let nameEnd = lt + 2;
     while (nameEnd < end && !isWhitespaceByte(buf[nameEnd])) nameEnd++;
-    let nameStart = close + 2;
-    for (let i = nameStart; i < nameEnd; i++) {
-      if (buf[i] === COLON) {
-        nameStart = i + 1;
+    let nameStart = lt + 2;
+    for (let k = nameStart; k < nameEnd; k++) {
+      if (buf[k] === COLON) {
+        nameStart = k + 1;
         break;
       }
     }
-    if (bytesEqual(buf, nameStart, nameEnd, local)) return { close, end };
-    search = close + 2;
+    if (bytesEqual(buf, nameStart, nameEnd, local)) return { close: lt, end };
+    search = end + 1;
   }
 }
 

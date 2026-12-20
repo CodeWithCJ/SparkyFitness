@@ -181,6 +181,52 @@ describe.skipIf(!reachable)('food catalog repository (PostgreSQL)', () => {
     expect(result!.totalMatches).toBe(201);
   });
 
+  it('bounds the statement a caller-supplied term list can build', async () => {
+    await setProvider({ active: true, isPublic: true });
+    await insertCatalogItems(tx, SOURCE, LIVE, [
+      item('X1', { de: 'Hafer', en: 'Oat' }),
+    ]);
+    // 10,000 terms and a huge query: only the first few terms, of bounded
+    // length, may become clauses and bind parameters.
+    const terms = [
+      'oat',
+      ...Array.from({ length: 9999 }, () => 'a'.repeat(500)),
+    ];
+    const seen: unknown[][] = [];
+    const spy = {
+      query: (text: string, params?: unknown[]) => {
+        seen.push(params ?? []);
+        return db.query(text, params);
+      },
+    } as unknown as PoolClient;
+
+    const result = await searchCatalogWithSource(
+      spy,
+      SOURCE,
+      terms,
+      terms.join(' '),
+      20
+    );
+
+    // source + 8 term patterns + 4 relevance parameters + limit
+    expect(seen[0].length).toBeLessThanOrEqual(1 + 8 + 4 + 1);
+    for (const param of seen[0]) {
+      // %<term>% with a term of at most 64 characters, or the (bounded) query.
+      if (typeof param === 'string') expect(param.length).toBeLessThan(300);
+    }
+    // The first eight terms are still honored (the 500-character terms were
+    // cut to 64, so none of them matches): no row, and no error.
+    expect(result).toBeNull();
+    const oneTerm = await searchCatalogWithSource(
+      spy,
+      SOURCE,
+      ['oat'],
+      'oat',
+      20
+    );
+    expect(oneTerm!.items).toHaveLength(1);
+  });
+
   it('ranks an exact external id as a best match', async () => {
     await setProvider({ active: true, isPublic: true });
     await insertCatalogItems(tx, SOURCE, LIVE, [

@@ -9,7 +9,22 @@ import { z } from 'zod';
  * as a whole release or not at all.
  */
 export const blsBulkImportRequestSchema = z.object({
-  url: z.string().url().optional(),
+  // https only: a download over plain http exposes a link's token to anyone on
+  // the path, and lets the archive itself be altered on the way.
+  url: z
+    .string()
+    .url()
+    .refine(
+      (value) => {
+        try {
+          return new URL(value).protocol === 'https:';
+        } catch {
+          return false;
+        }
+      },
+      { message: 'The download URL must use https' }
+    )
+    .optional(),
   language: z.enum(['de']).optional().default('de'),
 });
 

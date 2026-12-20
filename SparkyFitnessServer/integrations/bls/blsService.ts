@@ -33,6 +33,18 @@ const MAX_REDIRECTS = 5;
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 
+/**
+ * Archives are only downloaded over https, on every hop. The public-only
+ * network policy accepts http as well, but a custom link can carry a token in
+ * its path or query, which plain http would expose to anyone on the path, and
+ * the archive itself could be altered in transit.
+ */
+function assertHttps(url: string): void {
+  if (new URL(url).protocol !== 'https:') {
+    throw new Error('BLS archives can only be downloaded over https.');
+  }
+}
+
 async function blsFetch(url: string, signal?: AbortSignal): Promise<Response> {
   const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -40,6 +52,7 @@ async function blsFetch(url: string, signal?: AbortSignal): Promise<Response> {
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
     // The guarded fetch re-validates every URL it is given, so each redirect
     // target is checked against the public-only policy before it is requested.
+    assertHttps(currentUrl);
     const response = await guardedFetch(currentUrl, {
       signal: combined,
       headers: { 'User-Agent': 'SparkyFitness/1.0' },

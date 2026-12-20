@@ -147,10 +147,16 @@ function attributeByLocalName(
  */
 function parseSheetDeclarations(
   workbookXml: string,
-  relsXml: string
+  relsXml: string | null
 ): SheetDeclaration[] {
   const rels = new Map<string, string>();
-  for (const event of tokenizeWhole(relsXml, 'xl/_rels/workbook.xml.rels')) {
+  // An absent relationships part is allowed (the conventional worksheet path
+  // is the fallback below); a present one must be complete.
+  const relEvents =
+    relsXml === null
+      ? []
+      : tokenizeWhole(relsXml, 'xl/_rels/workbook.xml.rels');
+  for (const event of relEvents) {
     if (event.kind !== 'open' || event.name !== 'Relationship') continue;
     const id = attributeByLocalName(event.attributes, 'Id');
     const target = attributeByLocalName(event.attributes, 'Target');
@@ -360,7 +366,7 @@ export async function openXlsxWorkbook(
   const workbookXml = await readEntryText(workbookEntry, MAX_META_BYTES);
   const relsXml = relsEntry
     ? await readEntryText(relsEntry, MAX_META_BYTES)
-    : '';
+    : null;
   const sheets = parseSheetDeclarations(workbookXml, relsXml);
 
   let index: number;

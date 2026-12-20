@@ -4,6 +4,9 @@ import type { FoodProviderType } from '@workspace/shared';
 import { getSystemClient } from '../../db/poolManager.js';
 import { log } from '../../config/logging.js';
 import {
+  MAX_CATALOG_SEARCH_QUERY_CHARS,
+  MAX_CATALOG_SEARCH_TERMS,
+  MAX_CATALOG_SEARCH_TERM_CHARS,
   getCatalogEntryWithSource,
   searchCatalogWithSource,
 } from '../../models/foodCatalogRepository.js';
@@ -356,14 +359,25 @@ export function createCatalogAdapter(
       page: number,
       pageSize: number
     ): Promise<ProviderSearchResult> {
-      const normalizedQuery = normalizeSearchText(query).trim();
+      // The query is the caller's, so its size is bounded before anything is
+      // built from it: only the first characters, the first few words and a
+      // fixed length per word reach the statement (limits in
+      // models/foodCatalogRepository.ts).
+      const normalizedQuery = normalizeSearchText(query)
+        .slice(0, MAX_CATALOG_SEARCH_QUERY_CHARS)
+        .trim();
       // Mirror the local library search (buildSqlSearch): split into terms and
       // strip edge punctuation per term, so "Hafer," or any word order still
       // matches. Inner punctuation is kept, same as the local search.
       const terms = normalizedQuery
         .split(/\s+/)
-        .map((term) => term.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
-        .filter((term) => term.length > 0);
+        .map((term) =>
+          term
+            .slice(0, MAX_CATALOG_SEARCH_TERM_CHARS)
+            .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+        )
+        .filter((term) => term.length > 0)
+        .slice(0, MAX_CATALOG_SEARCH_TERMS);
       if (terms.length === 0) {
         return emptyResult(page, pageSize);
       }

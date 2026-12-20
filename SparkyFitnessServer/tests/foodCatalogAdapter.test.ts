@@ -5,7 +5,12 @@ vi.mock('../db/poolManager.js', () => ({
   getSystemClient: vi.fn(),
 }));
 
-vi.mock('../models/foodCatalogRepository.js', () => ({
+vi.mock('../models/foodCatalogRepository.js', async (importOriginal) => ({
+  // The search limits are real constants the adapter applies; only the
+  // database reads are replaced.
+  ...(await importOriginal<
+    typeof import('../models/foodCatalogRepository.js')
+  >()),
   searchCatalogWithSource: vi.fn(),
   getCatalogEntryWithSource: vi.fn(),
 }));
@@ -97,6 +102,39 @@ beforeEach(() => {
 });
 
 describe('catalogAdapter search', () => {
+  it('bounds a caller-supplied query before it becomes SQL', async () => {
+    vi.mocked(searchCatalogWithSource).mockResolvedValue(null);
+    const searchedWith = () =>
+      vi.mocked(searchCatalogWithSource).mock.calls.at(-1) as unknown as [
+        unknown,
+        unknown,
+        string[],
+        string,
+      ];
+
+    // Thousands of short words: one request must not choose how many clauses
+    // and bind parameters the statement has.
+    await adapter.search(ctx('en'), 'oat '.repeat(5000), 1, 20);
+    expect(searchedWith()[2]).toHaveLength(8);
+    expect(searchedWith()[3].length).toBeLessThanOrEqual(200);
+
+    // One enormous word is cut as well.
+    await adapter.search(ctx('en'), 'x'.repeat(5000), 1, 20);
+    expect(searchedWith()[2]).toHaveLength(1);
+    expect(searchedWith()[2][0].length).toBeLessThanOrEqual(64);
+    expect(searchedWith()[3].length).toBeLessThanOrEqual(200);
+  });
+
+  it('keeps an ordinary multi-word query whole', async () => {
+    vi.mocked(searchCatalogWithSource).mockResolvedValue(null);
+
+    await adapter.search(ctx('en'), 'Hafer Flocken Bio, ganz', 1, 20);
+
+    const [, , terms] = vi.mocked(searchCatalogWithSource).mock
+      .calls[0] as unknown as [unknown, unknown, string[]];
+    expect(terms).toEqual(['hafer', 'flocken', 'bio', 'ganz']);
+  });
+
   it('returns an empty result when the source is not live (missing or without a release)', async () => {
     // The joined read answers null for both cases (the SQL filters on
     // s.version IS NOT NULL).

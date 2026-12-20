@@ -366,6 +366,10 @@ describe('blsBulkImportService', () => {
             : [],
         };
       }
+      if (text.includes('SELECT 1 FROM public.external_data_providers')) {
+        // The global BLS provider row exists, unless a test says otherwise.
+        return { rows: [{ '?column?': 1 }] };
+      }
       if (text.includes('COUNT(*)')) {
         // The replaced-foods count of a same-version re-import: none, unless
         // a test says otherwise.
@@ -1385,11 +1389,60 @@ describe('blsBulkImportService', () => {
       'bls',
       'staging: 4.1 (2026)',
     ]);
-    // ...and no statement of the import touches the provider row.
+    // ...and nothing of the import writes the provider row: it only checks
+    // that a global row exists (and finds it).
     for (const call of mockQuery.mock.calls) {
-      expect(String(call[0])).not.toContain('external_data_providers');
-      expect(String(call[0])).not.toContain('SET is_active');
+      const sql = String(call[0]);
+      expect(sql).not.toContain('UPDATE public.external_data_providers');
+      expect(sql).not.toContain('INSERT INTO public.external_data_providers');
+      expect(sql).not.toContain('SET is_active');
     }
+  });
+
+  it('creates the global provider again on a re-import when its row was removed or retyped', async () => {
+    // A release is live, but the only global BLS row is gone (an admin changed
+    // its provider type), so search has nothing to find. The next import
+    // restores it, active, in the release transaction.
+    existingSourceRow = {
+      source_key: 'bls',
+      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      version: '4.0 (2025)',
+      languages: ['de', 'en'],
+      nutrient_dictionary: {},
+      column_mapping: {},
+      release_meta: {},
+    };
+    const defaultImpl = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: unknown, params?: unknown) => {
+      if (
+        String(sql).includes('SELECT 1 FROM public.external_data_providers')
+      ) {
+        return { rows: [], rowCount: 0 };
+      }
+      return defaultImpl(sql, params);
+    });
+    const zip = await buildBlsZip(THREE_FOODS, 'BLS_4_1_Daten_2026_DE.xlsx');
+    const started = await startBlsImport('user-1', { zip });
+    const status = await started!.done;
+    expect(status.status).toBe('completed');
+
+    const insert = mockQuery.mock.calls.find((call) =>
+      String(call[0]).includes('INSERT INTO public.external_data_providers')
+    );
+    expect(insert).toBeDefined();
+    // Never an UPDATE of some other row: a re-import does not switch anything.
+    expect(
+      mockQuery.mock.calls.some((call) =>
+        String(call[0]).includes('UPDATE public.external_data_providers')
+      )
+    ).toBe(false);
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    expect(allSql.indexOf(String(insert![0]))).toBeGreaterThan(
+      allSql.lastIndexOf('BEGIN')
+    );
+    expect(allSql.indexOf(String(insert![0]))).toBeLessThan(
+      allSql.lastIndexOf('COMMIT')
+    );
   });
 
   it('enables the seeded provider row on the first live release', async () => {

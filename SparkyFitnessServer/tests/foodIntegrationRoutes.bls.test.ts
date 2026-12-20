@@ -231,6 +231,20 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       expect(startBlsImport).not.toHaveBeenCalled();
     });
 
+    it('returns 400 for a url that is not https, so no token travels in the clear', async () => {
+      for (const url of [
+        'http://example.com/bls.zip',
+        'http://example.com/bls.zip?token=SECRET',
+        'ftp://example.com/bls.zip',
+      ]) {
+        const res = await request(app)
+          .post('/api/foods/bls/bulk-import')
+          .send({ url });
+        expect(res.statusCode).toBe(400);
+      }
+      expect(startBlsImport).not.toHaveBeenCalled();
+    });
+
     it('treats a blank url like an absent one (official source)', async () => {
       vi.mocked(startBlsImport).mockResolvedValueOnce({
         done: Promise.resolve(COMPLETED_STATUS),

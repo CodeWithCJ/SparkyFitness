@@ -63,6 +63,17 @@ export type CatalogItemInput = {
   groupCode: string | null;
 };
 
+/**
+ * Bounds on what a caller's search string may turn into. Each term becomes its
+ * own `ILIKE` clause and bind parameter, and the relevance ordering evaluates
+ * every term over every row of the release before LIMIT applies, so an
+ * unbounded term list would let one request set the size of the statement.
+ * No real food search needs more than a handful of short words.
+ */
+export const MAX_CATALOG_SEARCH_TERMS = 8;
+export const MAX_CATALOG_SEARCH_TERM_CHARS = 64;
+export const MAX_CATALOG_SEARCH_QUERY_CHARS = 200;
+
 const SOURCE_COLUMNS = `source_key, display_name, version, languages,
   nutrient_dictionary, column_mapping, release_meta,
   created_at, updated_at`;
@@ -268,14 +279,20 @@ export async function searchCatalogWithSource(
   items: FoodCatalogItemRow[];
   totalMatches: number;
 } | null> {
-  const termClauses = terms
+  // Enforced here as well as by the caller: whatever reaches this statement
+  // has a bounded number of clauses, parameters and characters.
+  const boundedTerms = terms
+    .slice(0, MAX_CATALOG_SEARCH_TERMS)
+    .map((term) => term.slice(0, MAX_CATALOG_SEARCH_TERM_CHARS));
+  const boundedQuery = fullQuery.slice(0, MAX_CATALOG_SEARCH_QUERY_CHARS);
+  const termClauses = boundedTerms
     .map((_, i) => `AND i.search_text ILIKE $${i + 2} ESCAPE '\\'`)
     .join('\n       ');
   const relevance = buildSqlRelevanceOrder(
     'candidate.name',
     'candidate.name',
-    fullQuery,
-    terms.length + 2
+    boundedQuery,
+    boundedTerms.length + 2
   );
   const limitParam = relevance.nextParamIndex;
   const result = await client.query<
@@ -299,7 +316,7 @@ export async function searchCatalogWithSource(
      LIMIT $${limitParam}`,
     [
       sourceKey,
-      ...terms.map((term) => `%${escapeLikePattern(term)}%`),
+      ...boundedTerms.map((term) => `%${escapeLikePattern(term)}%`),
       ...relevance.queryParams,
       limit,
     ]
