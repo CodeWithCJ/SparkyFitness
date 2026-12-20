@@ -678,7 +678,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       }),
     });
 
-    if (matchingIngredient) {
+    if (matchingIngredient && !editingMealComponent) {
       const matched = matchingIngredient;
       setIngredientsToMatch((prev) => prev.filter((i) => i !== matched));
       setMatchingIngredient(null);
@@ -2031,7 +2031,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         <MealUnitSelector
           meal={selectedMealForQuantitySelection}
           open={isMealUnitSelectorOpen}
-          onOpenChange={setIsMealUnitSelectorOpen}
+          onOpenChange={(open) => {
+            setIsMealUnitSelectorOpen(open);
+            if (!open) setMatchingIngredient(null);
+          }}
           onSelect={handleMealQuantitySelected}
           initialQuantity={editingMealComponent?.mealFood.quantity}
           initialUnit={editingMealComponent?.mealFood.unit}
