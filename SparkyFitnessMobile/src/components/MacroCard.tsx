@@ -37,8 +37,8 @@ const MacroCard: React.FC<MacroCardProps> = ({
   widthClassName = 'w-[48%]',
 }) => {
   const [barWidth, setBarWidth] = useState(0);
-  const hasGoal = !!(goal && goal > 0);
-  const progress = hasGoal ? consumed / (goal as number) : 0;
+  const hasGoal = goal != null && goal > 0;
+  const progress = hasGoal ? consumed / goal : 0;
   const barHeight = compact ? 6 : 8;
   const borderRadius = compact ? 3 : 4;
   const [trackColor] = useCSSVariable(['--color-progress-track']) as [string];
@@ -89,31 +89,36 @@ const MacroCard: React.FC<MacroCardProps> = ({
 
   return (
     <View className={`${widthClassName} p-1`}>
-      <View className="flex-row justify-between items-center mb-2">
-        <Text
-          className={
-            compact
-              ? 'text-xs font-medium text-text-primary'
-              : 'text-sm font-medium text-text-primary'
-          }
-        >
-          {label}
-        </Text>
-        <Text
-          className={
-            compact
-              ? 'text-[11px] text-text-secondary'
-              : 'text-xs text-text-secondary'
-          }
-        >
-          {goal && goal > 0
-            ? `${Math.round(consumed)}${unit} / ${Math.round(goal)}${unit}`
-            : `${Math.round(consumed)}${unit}`}
-        </Text>
+      {/* The parent stretches each row. Let the header absorb spare height
+          so wrapped labels, amounts and exercise notes keep both tracks level. */}
+      <View className="grow">
+        <View className="flex-row flex-wrap justify-between items-baseline gap-x-2 gap-y-0.5 mb-2">
+          <Text
+            className={
+              compact
+                ? 'max-w-full text-xs font-medium text-text-primary'
+                : 'max-w-full text-sm font-medium text-text-primary'
+            }
+          >
+            {label}
+          </Text>
+          <Text
+            className={
+              compact
+                ? 'max-w-full text-right text-[11px] text-text-secondary'
+                : 'max-w-full text-right text-xs text-text-secondary'
+            }
+            style={{ marginStart: 'auto' }}
+          >
+            {hasGoal
+              ? `${Math.round(consumed)}${unit} / ${Math.round(goal)}${unit}`
+              : `${Math.round(consumed)}${unit}`}
+          </Text>
+        </View>
+        {note ? (
+          <Text className="text-[10px] text-text-muted mb-1">{note}</Text>
+        ) : null}
       </View>
-      {note ? (
-        <Text className="text-[10px] text-text-muted mb-1">{note}</Text>
-      ) : null}
       {hasGoal && (
         <>
           <View
@@ -158,7 +163,11 @@ const MacroCard: React.FC<MacroCardProps> = ({
             )}
           </View>
           {barWidth > 0 && (
-            <Text className="text-[10px] text-text-muted mt-1">
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              className="text-[10px] text-text-muted mt-1"
+            >
               {Math.round(progress * 100)}% ·{' '}
               {(() => {
                 const diff = goal - consumed;

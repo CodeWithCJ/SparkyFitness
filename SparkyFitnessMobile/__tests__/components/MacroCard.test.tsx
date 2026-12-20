@@ -22,6 +22,23 @@ describe('MacroCard', () => {
     expect(getByText('50g / 200g')).toBeTruthy();
   });
 
+  it('lets long labels and amounts wrap inside a growing header above the bar', () => {
+    const { getByText, toJSON } = render(
+      <MacroCard
+        {...baseProps}
+        label="Netto-Kohlenhydrate"
+        consumed={129}
+        goal={215}
+      />
+    );
+    const label = getByText('Netto-Kohlenhydrate');
+    const amount = getByText('129g / 215g');
+    expect(label.props.className).toContain('max-w-full');
+    expect(amount.props.className).toContain('max-w-full');
+    expect(JSON.stringify(toJSON())).toContain('flex-wrap');
+    expect(JSON.stringify(toJSON())).toContain('grow');
+  });
+
   it('omits the goal suffix when no goal is provided', () => {
     const { getByText } = render(<MacroCard {...baseProps} goal={undefined} />);
     expect(getByText('50g')).toBeTruthy();
