@@ -748,8 +748,9 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       await other.connect();
       other.on('error', () => {});
 
-      const result = await backupService.performRestore(
-        restoredArchive('in-place.tar.gz')
+      // As the route runs it: a POST is a write request for the fence.
+      const result = await restoreLock.runAsWriteRequest(() =>
+        backupService.performRestore(restoredArchive('in-place.tar.gz'))
       );
 
       expect(result).toEqual({ success: true });

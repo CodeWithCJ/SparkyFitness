@@ -21,8 +21,10 @@ import {
   restoreInProgress,
   restoreLockKey,
   markRestoreRunning,
+  outsideWriteRequest,
   restoreGenerationComment,
 } from './restoreLock.js';
+import { runOutsideAbortScope } from '../utils/abortScope.js';
 import { UPLOAD_STAGING_DIR } from '../utils/uploadsPath.js';
 import { describeError } from '../utils/errors.js';
 import { fileURLToPath } from 'url';
@@ -1089,7 +1091,12 @@ async function restoreHoldingLock(
       // In place there is no previous database to keep, so the current data
       // is backed up first, once writes have stopped. It is a regular backup:
       // listed, and restorable like any other.
-      const backup = await backUp(true, true);
+      // Part of the restore, not of the request that started it: the pools
+      // refuse a write request or a job a connection while the lock is held,
+      // and the backup reads its settings through them.
+      const backup = await outsideWriteRequest(() =>
+        runOutsideAbortScope(() => backUp(true, true))
+      );
       if (!backup.success || !backup.fileName) {
         throw new Error(
           `Backing up the current data before restoring in place failed, so nothing was changed: ${backup.error ?? 'no backup was written'}`
