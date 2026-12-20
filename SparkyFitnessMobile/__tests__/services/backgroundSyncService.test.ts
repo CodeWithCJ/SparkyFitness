@@ -44,7 +44,9 @@ import {
 import { featureChoicesQueryKey } from '../../src/hooks/queryKeys';
 import {
   cancelCoachNotifications,
+  coachIdentityReadyVersion,
   notifyNewCoachMessages,
+  waitForCoachIdentityReady,
 } from '../../src/services/coachNotificationService';
 import { currentServerId } from '../../src/services/notificationServerScope';
 import {
@@ -116,6 +118,8 @@ jest.mock('../../src/services/symptomReminderService', () => ({
 jest.mock('../../src/services/coachNotificationService', () => ({
   notifyNewCoachMessages: jest.fn(() => Promise.resolve(0)),
   cancelCoachNotifications: jest.fn(() => Promise.resolve()),
+  coachIdentityReadyVersion: jest.fn(() => 0),
+  waitForCoachIdentityReady: jest.fn(() => Promise.resolve()),
 }));
 
 jest.mock('../../src/services/notificationServerScope', () => ({
@@ -2471,12 +2475,16 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
     const mockFetchChoices = jest.mocked(fetchFeatureChoices);
     const mockNotifyCoaches = jest.mocked(notifyNewCoachMessages);
     const mockCancelCoaches = jest.mocked(cancelCoachNotifications);
+    const mockIdentityVersion = jest.mocked(coachIdentityReadyVersion);
+    const mockWaitForIdentity = jest.mocked(waitForCoachIdentityReady);
     const mockCurrentServerId = jest.mocked(currentServerId);
 
     beforeEach(() => {
       __resetAppPreferencesStoreForTests();
       queryClient.clear();
       mockCurrentServerId.mockResolvedValue('server-1');
+      mockIdentityVersion.mockReturnValue(3);
+      mockWaitForIdentity.mockResolvedValue(undefined);
       healthService.loadHealthPreference.mockResolvedValue(false);
     });
 
@@ -2508,11 +2516,13 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
         const expectedGeneration = accountGeneration();
         await triggerManualSync();
 
+        expect(mockWaitForIdentity).toHaveBeenCalledTimes(1);
         expect(mockFetchChoices).toHaveBeenCalledTimes(1);
         expect(mockNotifyCoaches).toHaveBeenCalledWith({
           featureChoices: choices,
           expectedAccountGeneration: expectedGeneration,
           expectedServerId: 'server-1',
+          expectedIdentityReadyVersion: 3,
         });
         expect(order).toEqual(['i18n', 'coaches']);
       } finally {
@@ -2577,10 +2587,14 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
         return { feature_choices: { mobile: { aiCoaches: true } } };
       });
 
+      const expectedGeneration = accountGeneration();
       await triggerManualSync();
 
       expect(mockNotifyCoaches).not.toHaveBeenCalled();
-      expect(mockCancelCoaches).toHaveBeenCalledWith('server-1');
+      expect(mockCancelCoaches).toHaveBeenCalledWith(
+        'server-1',
+        expectedGeneration
+      );
     });
   });
 });

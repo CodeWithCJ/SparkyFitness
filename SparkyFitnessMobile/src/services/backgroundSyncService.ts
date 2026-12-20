@@ -1,7 +1,9 @@
 import * as TaskManager from 'expo-task-manager';
 import {
   cancelCoachNotifications,
+  coachIdentityReadyVersion,
   notifyNewCoachMessages,
+  waitForCoachIdentityReady,
 } from './coachNotificationService';
 import * as BackgroundTask from 'expo-background-task';
 import type {
@@ -573,6 +575,15 @@ const reconcileRemindersInBackground = async (): Promise<void> => {
   // and one that runs after a switch to another server does nothing (an
   // unreadable id binds nothing). The reads below follow whichever account
   // is signed in when each one is sent, so the account is taken before them.
+  // Wait for any in-flight identity change / cookie sweep before capturing the
+  // account scope and reading feature choices once for the reminder passes.
+  if (typeof waitForCoachIdentityReady === 'function') {
+    await waitForCoachIdentityReady();
+  }
+  const coachIdentityVersion =
+    typeof coachIdentityReadyVersion === 'function'
+      ? coachIdentityReadyVersion()
+      : undefined;
   const accountGeneration = currentAccountGeneration();
   let serverId: string | null | undefined;
   try {
@@ -621,6 +632,7 @@ const reconcileRemindersInBackground = async (): Promise<void> => {
       await notifyCoachesInBackground(read, {
         accountGeneration,
         serverId: coachServerId,
+        coachIdentityVersion,
       });
     } catch (error) {
       await logFailure('Coach', error);
@@ -635,7 +647,11 @@ const reconcileRemindersInBackground = async (): Promise<void> => {
  */
 const notifyCoachesInBackground = async (
   read: FeatureChoicesRead,
-  bound: { accountGeneration: number; serverId: string }
+  bound: {
+    accountGeneration: number;
+    serverId: string;
+    coachIdentityVersion?: number;
+  }
 ): Promise<void> => {
   const featureState = featureOnState('aiCoaches', read.response);
   if (featureState === 'unknown') {
@@ -666,7 +682,7 @@ const notifyCoachesInBackground = async (
       currentAccountGeneration() === bound.accountGeneration &&
       activeServerId === bound.serverId
     ) {
-      await cancelCoachNotifications(bound.serverId);
+      await cancelCoachNotifications(bound.serverId, bound.accountGeneration);
     }
     await addLog(
       '[Background Sync] Coach notifications left to the app: it read the feature choices again meanwhile',
@@ -678,6 +694,9 @@ const notifyCoachesInBackground = async (
     featureChoices: read.response,
     expectedAccountGeneration: bound.accountGeneration,
     expectedServerId: bound.serverId,
+    ...(bound.coachIdentityVersion !== undefined
+      ? { expectedIdentityReadyVersion: bound.coachIdentityVersion }
+      : {}),
   });
 };
 

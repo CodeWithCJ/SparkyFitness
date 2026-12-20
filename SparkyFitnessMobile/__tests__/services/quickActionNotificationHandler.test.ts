@@ -6,8 +6,11 @@ import { cancelCoachNotificationsForAccountChange } from '../../src/services/coa
 import { initQuickActionNotificationHandler } from '../../src/services/quickActionNotificationHandler';
 import {
   COACH_NUDGE_CATEGORY,
+  HYDRATION_LOG_ACTION,
+  HYDRATION_REMINDER_CATEGORY,
   QUICK_SNOOZE_ACTION,
 } from '../../src/services/notifications';
+import * as measurementsApi from '../../src/services/api/measurementsApi';
 import * as appPreferencesStoreModule from '../../src/stores/appPreferencesStore';
 
 const mockSavedServerId = jest.fn();
@@ -291,6 +294,54 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
     } finally {
       unsubscribe();
       getPresentedSpy.mockRestore();
+    }
+  });
+
+  it('clears the last notification response immediately for non-coach server writes like hydration log', async () => {
+    let listener!: (r: Notifications.NotificationResponse) => void;
+    mockAddListener.mockImplementationOnce((cb) => {
+      listener = cb;
+      return { remove: jest.fn() };
+    });
+
+    const clearLastSpy = jest.fn();
+    (
+      Notifications as unknown as {
+        clearLastNotificationResponse?: jest.Mock;
+      }
+    ).clearLastNotificationResponse = clearLastSpy;
+    const mockFetchContainers = jest.mocked(
+      measurementsApi.fetchWaterContainers
+    );
+    mockFetchContainers.mockRejectedValueOnce(new Error('network error'));
+    const mockLogWater = jest.mocked(measurementsApi.logCustomWaterAmount);
+    mockLogWater.mockRejectedValueOnce(new Error('write failed'));
+
+    const unsubscribe = initQuickActionNotificationHandler();
+    try {
+      listener({
+        actionIdentifier: HYDRATION_LOG_ACTION,
+        notification: {
+          date: 1732548600000,
+          request: {
+            identifier: 'water_1',
+            content: {
+              categoryIdentifier: HYDRATION_REMINDER_CATEGORY,
+              data: { serverId: 'server-1' },
+            },
+          },
+        },
+      } as unknown as Notifications.NotificationResponse);
+      await flushAsync();
+
+      expect(clearLastSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+      delete (
+        Notifications as unknown as {
+          clearLastNotificationResponse?: jest.Mock;
+        }
+      ).clearLastNotificationResponse;
     }
   });
 

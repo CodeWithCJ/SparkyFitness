@@ -237,7 +237,7 @@ async function processQuickActionResponse(
   if (handledResponseIds.has(responseKey)) return true;
   handledResponseIds.add(responseKey);
 
-  const clearLastResponse = () => {
+  const clearLastResponseIfMatching = () => {
     if (typeof Notifications.clearLastNotificationResponse !== 'function') {
       return;
     }
@@ -255,6 +255,21 @@ async function processQuickActionResponse(
       if (currentKey !== responseKey) return;
     }
     void Notifications.clearLastNotificationResponse();
+  };
+
+  // Only defer clearing the OS last-notification response for coach snoozes
+  // (which perform no server write and need retryability on transient storage
+  // failures). Non-coach actions clear immediately before dispatch so a crash
+  // after a server write cannot replay the write on restart.
+  const deferLastResponseClear =
+    category === COACH_NUDGE_CATEGORY && actionId === QUICK_SNOOZE_ACTION;
+  if (!deferLastResponseClear) {
+    clearLastResponseIfMatching();
+  }
+
+  const clearLastResponse = () => {
+    if (!deferLastResponseClear) return;
+    clearLastResponseIfMatching();
   };
 
   const startedGeneration = accountGeneration();

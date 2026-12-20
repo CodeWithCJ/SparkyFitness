@@ -179,10 +179,25 @@ export function coachNotificationText(message: CoachUnreadMessages[number]): {
  * iOS decides when background tasks run, so a message can notify later than
  * its check-in time; opening the app always shows it while it is still fresh.
  */
+export function coachIdentityReadyVersion(): number {
+  return identityReadyVersion;
+}
+
+export function waitForCoachIdentityReady(): Promise<void> {
+  return accountCleanupTail.catch(() => undefined);
+}
+
 export async function cancelCoachNotifications(
-  serverId?: string
+  serverId?: string,
+  expectedAccountGeneration?: number
 ): Promise<void> {
   await cancelScheduledNotificationsMatching((n) => {
+    if (
+      expectedAccountGeneration !== undefined &&
+      accountGeneration() !== expectedAccountGeneration
+    ) {
+      return false;
+    }
     if (!isCoachNotificationContent(n.content, n.identifier)) return false;
     if (!serverId) return true;
     return n.content.data?.serverId === serverId;
@@ -436,6 +451,8 @@ interface NotifyCoachMessagesOptions {
   expectedAccountGeneration?: number;
   /** Active server id that `featureChoices` was read under. */
   expectedServerId?: string;
+  /** Coach identity-readiness version captured when `featureChoices` was read. */
+  expectedIdentityReadyVersion?: number;
   now?: Date;
 }
 
@@ -484,7 +501,7 @@ async function notifyNewCoachMessagesForScope(
       cycleEnabled: null,
     })
   ) {
-    await cancelCoachNotifications(serverId);
+    await cancelCoachNotifications(serverId, startedGeneration);
     return 0;
   }
 
@@ -592,7 +609,8 @@ export async function notifyNewCoachMessages(
     // coaches are turned off (or permission is revoked), so surviving delivered
     // banners and pending snoozes from a previous account are still swept.
     let cleanupOk = true;
-    const identityVersionBeforeWait = identityReadyVersion;
+    const identityVersionBeforeWait =
+      options?.expectedIdentityReadyVersion ?? identityReadyVersion;
     try {
       await accountCleanupTail.catch(() => undefined);
       if (await hasPendingAccountCleanup()) {

@@ -3,7 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
   COACH_MESSAGE_KIND,
+  cancelCoachNotifications,
   cancelCoachNotificationsForAccountChange,
+  coachIdentityReadyVersion,
   coachNotificationText,
   notifyNewCoachMessages,
   scheduleScopedCoachNotification,
@@ -1007,6 +1009,52 @@ describe('coachNotificationText', () => {
     expect(await notifyPromise).toBe(0);
     expect(mockFetchChoices).toHaveBeenCalledTimes(1);
     expect(mockFetchUnread).not.toHaveBeenCalled();
+  });
+
+  it('discards forwarded featureChoices when an identity gate already completed after the caller captured coachIdentityReadyVersion', async () => {
+    const staleIdentityVersion = coachIdentityReadyVersion();
+    await cancelCoachNotificationsForAccountChange();
+
+    // Forwarded snapshot was read as false before the gate finished; the
+    // successor account actually has aiCoaches enabled.
+    mockFetchChoices.mockResolvedValueOnce({
+      feature_choices: { mobile: { aiCoaches: true } },
+    });
+    mockFetchUnread.mockResolvedValueOnce([message(1)]);
+    expect(
+      await notifyNewCoachMessages({
+        featureChoices: { feature_choices: { mobile: { aiCoaches: false } } },
+        expectedIdentityReadyVersion: staleIdentityVersion,
+        now: NOW,
+      })
+    ).toBe(1);
+    expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+    expect(mockFetchUnread).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips cancelling scheduled coach notifications if account generation changed before filtering', async () => {
+    const oldGeneration = accountGeneration();
+    let capturedPredicate!: (
+      request: Notifications.NotificationRequest
+    ) => boolean;
+    mockCancelMatching.mockImplementationOnce(
+      async (predicate: (n: Notifications.NotificationRequest) => boolean) => {
+        capturedPredicate = predicate;
+      }
+    );
+
+    await cancelCoachNotifications('server-1', oldGeneration);
+    const successorSnooze = {
+      identifier: 'snoozed-successor',
+      content: {
+        categoryIdentifier: 'coach-nudge',
+        data: { kind: COACH_MESSAGE_KIND, serverId: 'server-1' },
+      },
+    } as unknown as Notifications.NotificationRequest;
+
+    expect(capturedPredicate(successorSnooze)).toBe(true);
+    bumpAccountGeneration();
+    expect(capturedPredicate(successorSnooze)).toBe(false);
   });
 
   it('treats an in-flight server config transition during coach snooze as a retryable error', async () => {
