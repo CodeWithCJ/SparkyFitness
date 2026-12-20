@@ -26,6 +26,7 @@ If the reply says no AI service is set, check **Settings → Developer & Integra
 ### Chat Interface
 
 - **Image Upload**: Send photos for food analysis
+- **Meal description**: Describe a meal in words (or dictate it on mobile) and review the estimate card before logging. See [Food Search](/features/food/food-search#describe-a-meal)
 - **Text Input**: Natural language food descriptions, questions, and commands
 - **History**: Persistent chat conversation history with session grouping
 - **Metadata Storage**: Stores structured data like food options, exercise suggestions within chat history

@@ -674,6 +674,13 @@ export type RootStackScreenProps<T extends keyof RootStackParamList> =
 export type SaveMode = 'ingredients_and_meal' | 'ingredients_only' | 'one_food';
 
 export type FoodPhotoFlowParamList = {
+  Describe: {
+    date?: string;
+    mealTypeId?: string;
+    initialDescription?: string;
+    initialTotalWeight?: string;
+    initialWeightUnit?: 'g' | 'oz';
+  };
   Improve: {
     date?: string;
     photo: { uri: string; mimeType?: string };

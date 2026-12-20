@@ -336,7 +336,11 @@ export interface UpdateFoodVariantPayload {
   added_sugars?: number | null;
   abv_percent?: number;
   glycemic_index?: string;
-  custom_nutrients?: Record<string, string | number>;
+  /**
+   * Omit the key to keep the stored custom nutrients. Send `null` to clear
+   * them. Send an object to sanitise and store it.
+   */
+  custom_nutrients?: Record<string, string | number> | null;
   is_default?: boolean;
   source?: 'manual' | 'ai_estimate' | 'imported';
   ai_confidence?: 'high' | 'medium' | 'low' | null;

@@ -356,6 +356,7 @@
       "fueling": "Fueling reminders",
       "moodCheckin": "Mood check-ins",
       "oralCare": "Brushing reminders",
+      "routines": "Routine reminders",
       "mindfulness": "Meditation timer",
       "challenges": "Challenges",
       "coaches": "Coaches",
@@ -377,7 +378,8 @@
       "logBrushing": "Log brushing",
       "openCheckin": "Check in",
       "endFast": "End fast",
-      "openCoach": "Open coach"
+      "openCoach": "Open coach",
+      "markDone": "Done"
     },
     "permission": {
       "notificationsOff": "Notifications off",
@@ -420,6 +422,10 @@
     "oralCare": {
       "title": "Time to brush",
       "body": "Two minutes for your teeth, then log it."
+    },
+    "routine": {
+      "title": "Routine reminder",
+      "body": "Time for {{name}}"
     },
     "brushingTimer": {
       "title": "Brushing done",
@@ -899,6 +905,9 @@
     "exercise": "Exercise",
     "measurements": "Measurements",
     "scanFood": "Scan Food",
+    "describeMeal": "Describe Meal",
+    "describeMealHint": "Type or speak",
+    "describeShort": "Describe",
     "workout": "Workout",
     "liveSets": "Live sets & reps",
     "activity": "Activity",
@@ -1790,6 +1799,8 @@
     "labResultsSubtitle": "Show your latest lab results and which are out of range",
     "oralCare": "Oral care",
     "oralCareSubtitle": "Show brushing against your goal and your streak",
+    "routines": "Routines",
+    "routinesSubtitle": "Show today's routines to tick off, with their streaks",
     "challenges": "Challenges",
     "challengesSubtitle": "Show your place in the challenges you are in"
   },
@@ -1885,6 +1896,9 @@
     "oralCareReminderTimeAccessibility": "Brushing reminder {{number}}, {{time}}",
     "oralCareRemoveReminder": "Remove brushing reminder {{number}}",
     "oralCareAddReminder": "Add reminder",
+    "routines": "Routines",
+    "routineReminders": "Routine reminders",
+    "routineRemindersSubtitle": "A reminder at each routine's scheduled times",
     "challengeWeek": "Week leader",
     "challengeWeekSubtitle": "The last evening of each challenge week: who leads each weekly challenge you are in",
     "challenges": "Challenges",
@@ -3453,6 +3467,10 @@
     "oralCare": {
       "title": "Oral care",
       "description": "Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on."
+    },
+    "routines": {
+      "title": "Routines",
+      "description": "Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on."
     },
     "fasting": {
       "title": "Fasting",
@@ -5181,6 +5199,20 @@
       "otherEquipmentHeading": "Other equipment"
     }
   },
+  "foodDescribe": {
+    "blockedTitle": "Could not estimate this meal",
+    "blockedMessage": "The AI provider declined this description. Reword it and try again.",
+    "title": "Describe meal",
+    "cancel": "Cancel",
+    "estimate": "Estimate",
+    "estimating": "Estimating your meal…",
+    "descriptionLabel": "What did you eat?",
+    "descriptionHint": "e.g. ½ grilled chicken breast, a handful of greens, a slice of cheddar",
+    "inputLabel": "Meal description",
+    "placeholder": "Type or dictate your meal…",
+    "dictate": "Dictate meal",
+    "descriptionTooLong": "Description too long"
+  },
   "foodSearch": {
     "foodResultCard": {
       "tapForFullNutrition": "Tap for full nutrition",
@@ -5194,6 +5226,7 @@
       "allProviders": "All Providers"
     },
     "accessibility": {
+      "describeMeal": "Describe meal",
       "moreFiltered": "More options, filtered to {{filter}}",
       "moreOptions": "More options",
       "clearSearch": "Clear search",
@@ -5970,6 +6003,15 @@
       "body": "This permanently deletes your Sparky chat history. This cannot be undone.",
       "cancel": "Cancel",
       "clear": "Clear"
+    },
+    "mealEstimate": {
+      "title": "Meal estimate",
+      "untitled": "Meal",
+      "totals": "{{energy}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g",
+      "itemAmount": "{{grams}} g · {{energy}}",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more",
+      "review": "Review & log"
     }
   },
   "foodImagePicker": {
@@ -9011,7 +9053,12 @@
     "deleteTitle": "Delete category",
     "deleteMessage": "Delete {{name}}? Measurements logged under it will no longer be available.",
     "deleteSuccess": "Category deleted",
-    "deleteFailed": "Failed to delete category"
+    "deleteFailed": "Failed to delete category",
+    "routineLabel": "Routine",
+    "routineEveryDay": "Every day",
+    "routineSpecificDays": "Specific days",
+    "routineEveryNDays": "Every {{days}} days",
+    "routineReminders": "Reminder times: {{times}}"
   },
   "customCategoryEdit": {
     "createTitle": "Add category",
@@ -9029,6 +9076,33 @@
     "dataType": "Data type",
     "dataTypeNumeric": "Numeric",
     "dataTypeText": "Text",
+    "dataTypeBoolean": "Yes / No",
+    "routine": {
+      "sectionTitle": "Routine",
+      "showAsRoutine": "Show as a routine",
+      "group": "Group (optional)",
+      "groupPlaceholder": "e.g. Care",
+      "notes": "Notes (optional)",
+      "notesPlaceholder": "Anything to remember about this routine",
+      "schedule": "Schedule",
+      "scheduleDaily": "Every day",
+      "scheduleSpecificDays": "Specific days",
+      "scheduleEveryNDays": "Every N days",
+      "daysHint": "Pick the days it is due.",
+      "intervalDays": "Every how many days?",
+      "duplicateReminder": "That reminder time is already set",
+      "startDate": "Start date (YYYY-MM-DD)",
+      "reminders": "Reminder times (optional)",
+      "remindersHint": "Reminders are sent by the mobile app, up to 3 a day.",
+      "removeReminder": "Remove reminder {{number}}",
+      "addReminder": "Add reminder",
+      "errors": {
+        "title": "Check the routine",
+        "days": "Pick at least one weekday.",
+        "interval": "Enter a number of days from 1 to 365.",
+        "startDate": "Enter the start date as YYYY-MM-DD."
+      }
+    },
     "frequency": "Frequency",
     "frequencyAll": "All (unlimited entries)",
     "frequencyDaily": "Daily (one per day)",
@@ -12736,6 +12810,25 @@
     "events": "Event details",
     "eventsInView": "Events in view",
     "noEventsInView": "No timed events in this window."
+  },
+  "routines": {
+    "title": "Routines",
+    "doneCount": "{{done}} of {{total}} done",
+    "nothingDue": "Nothing due today.",
+    "showNotDue_one": "Not due today ({{count}})",
+    "showNotDue_other": "Not due today ({{count}})",
+    "hideNotDue_one": "Hide not due today ({{count}})",
+    "hideNotDue_other": "Hide not due today ({{count}})",
+    "showNotes": "Show notes",
+    "hideNotes": "Hide notes",
+    "stateDone": "done",
+    "stateNotDone": "not done",
+    "toggleA11y": "{{name}}, {{state}}",
+    "streak_one": "🔥 {{count}} day",
+    "streak_other": "🔥 {{count}} days",
+    "errors": {
+      "save": "Could not save the routine."
+    }
   },
   "oralCare": {
     "title": "Oral care",

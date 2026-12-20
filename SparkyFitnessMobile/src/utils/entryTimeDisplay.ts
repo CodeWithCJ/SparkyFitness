@@ -8,6 +8,15 @@ import { getAppLocale } from '../localization';
 export type EntryTimeFormat = 'HH:mm' | 'h:mm A' | 'h:mm a';
 
 /**
+ * A clock time with no day of its own, formatted in UTC so it never moves: on
+ * the day a clock goes forward, 02:30 does not exist in the device's zone and
+ * a Date set to it today would read as 03:30.
+ */
+function clockOnlyDate(hours: number, minutes: number): Date {
+  return new Date(Date.UTC(2020, 0, 1, hours, minutes, 0, 0));
+}
+
+/**
  * Formats a stored entry_time ('HH:MM' or 'HH:MM:SS') for display.
  *
  * The account's `time_format` preference (24h vs 12h) is the source of truth:
@@ -32,8 +41,7 @@ export function formatTimeLabel(
   if (timeFormat === 'HH:mm') return hourMinute;
 
   const [hours, minutes] = hourMinute.split(':').map(Number);
-  const date = new Date();
-  date.setHours(hours, minutes, 0, 0);
+  const date = clockOnlyDate(hours, minutes);
 
   // 12-hour account preference: render with AM/PM per the specified locale.
   if (timeFormat === 'h:mm A' || timeFormat === 'h:mm a') {
@@ -41,6 +49,7 @@ export function formatTimeLabel(
       hour: 'numeric',
       minute: '2-digit',
       hour12: true,
+      timeZone: 'UTC',
     });
   }
 
@@ -48,6 +57,7 @@ export function formatTimeLabel(
   return date.toLocaleTimeString(locale, {
     hour: 'numeric',
     minute: '2-digit',
+    timeZone: 'UTC',
   });
 }
 
@@ -67,13 +77,13 @@ export function formatHourLabel(
   // 24-hour account preference: zero-padded so a column of hours stays aligned.
   if (timeFormat === 'HH:mm') return String(hour24).padStart(2, '0');
 
-  const date = new Date();
-  date.setHours(hour24, 0, 0, 0);
+  const date = clockOnlyDate(hour24, 0);
 
   const usesMeridiem = timeFormat === 'h:mm A' || timeFormat === 'h:mm a';
   return date.toLocaleTimeString(locale, {
     hour: 'numeric',
     ...(usesMeridiem ? { hour12: true } : {}),
+    timeZone: 'UTC',
   });
 }
 

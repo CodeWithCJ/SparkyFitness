@@ -59,6 +59,8 @@ export const CACHE_COLLECTIONS = {
   externalProviders: 'external_providers',
   /** The person's immunization records (one document). */
   immunizations: 'immunizations',
+  /** Routines with due/done/streak state, keyed by YYYY-MM-DD. */
+  routines: 'routines',
   /** The person's saved custom reports (one document). */
   customReports: 'custom_reports',
   /** Markers the offline pack writes about itself. */

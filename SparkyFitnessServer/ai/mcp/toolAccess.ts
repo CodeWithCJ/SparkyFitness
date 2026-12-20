@@ -125,8 +125,9 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   sparky_check_engagement: 'read',
   sparky_get_logging_streak: 'read',
   sparky_get_contextual_nudge: 'read',
-  // vision: both only ask the user's AI provider, like POST /api/foods/scan-label
+  // vision: these only ask the user's AI provider, like POST /api/foods/scan-label
   sparky_analyze_food_image: 'read',
+  sparky_estimate_meal_description: 'read',
   sparky_scan_label: 'read',
   // profile
   sparky_manage_profile: ['get_profile', 'get_preferences'],

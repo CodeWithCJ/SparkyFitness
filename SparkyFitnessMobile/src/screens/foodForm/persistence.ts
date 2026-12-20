@@ -505,6 +505,8 @@ export async function persistFoodEdits({
         water_ml: parseOptional(data.waterMl),
         alcohol_g: parseOptional(data.alcoholG),
         added_sugars: parseOptional(data.addedSugars) ?? null,
+        // In the edit state null means "not loaded yet", not "clear": keep
+        // sending undefined on a plain edit so stored values are not wiped.
         custom_nutrients: customNutrients || undefined,
       }).then((updatedVariant) => {
         updateFoodVariantCache(queryClient, updatedVariant);
