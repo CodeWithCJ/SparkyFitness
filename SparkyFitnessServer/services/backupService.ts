@@ -756,6 +756,8 @@ interface InPlaceLoad {
   after: string;
   /** Runs once the whole dump went through; throwing rolls the load back. */
   beforeCommit: () => Promise<void>;
+  /** The database comment `after` sets, which tells that it committed. */
+  comment: string;
 }
 
 /**
@@ -1131,6 +1133,7 @@ async function assertStillLocked(client: pg.Client, what: string) {
 function inPlaceStatements(client: pg.Client, dbName: string): InPlaceLoad {
   const comment = restoreGenerationComment(randomBytes(8).toString('hex'));
   return {
+    comment,
     // The owner's own sessions (and those of roles it inherits) are ended
     // first, as a swap ends them: a client held across the restore (an import
     // keeps one while it downloads) would otherwise write into the restored
@@ -1156,6 +1159,28 @@ DROP OWNED BY CURRENT_USER;
       assertStillLocked(client, 'the load was rolled back and nothing changed'),
     after: `\nCOMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(comment)};\n`,
   };
+}
+
+/** Whether the database has the comment, or undefined when it cannot tell. */
+async function carriesComment(
+  dbName: string,
+  comment: string
+): Promise<boolean | undefined> {
+  try {
+    const db = await openOwnerClient(dbName);
+    try {
+      const { rows } = await db.query<{ comment: string | null }>(
+        `SELECT shobj_description(oid, 'pg_database') AS comment
+           FROM pg_database WHERE datname = current_database()`
+      );
+      return rows[0]?.comment === comment;
+    } finally {
+      await db.end().catch(() => {});
+    }
+  } catch (error) {
+    log('error', 'Checking whether the restore committed failed:', error);
+    return undefined;
+  }
 }
 
 /** Refuses a restore in place that would leave or touch what it must not. */
@@ -1295,12 +1320,24 @@ async function restoreHoldingLock(
     if (inPlace) {
       log('warn', `Restoring the backup into ${dbName} in place...`);
       // One transaction: a failure rolls back to the data as it was.
-      await loadDump(
-        dumpPath,
-        dbName,
-        roles,
-        inPlaceStatements(client, dbName)
-      );
+      const statements = inPlaceStatements(client, dbName);
+      try {
+        await loadDump(dumpPath, dbName, roles, statements);
+      } catch (error) {
+        // psql can fail after the server committed (the connection lost
+        // before the acknowledgment), and then the uploads must follow.
+        const committed = await carriesComment(dbName, statements.comment);
+        if (committed === false) throw error;
+        if (committed === undefined) {
+          const kept = uploadsStaging;
+          uploadsStaging = undefined;
+          throw new Error(
+            `Loading the backup failed, and whether the database was replaced could not be checked. The restored uploads are kept in ${kept}; the data from before is in ${safetyBackup}.`,
+            { cause: error }
+          );
+        }
+        log('warn', 'psql failed after the load was committed:', error);
+      }
       log(
         'info',
         `Database restored in place; the data from before is in ${safetyBackup}.`

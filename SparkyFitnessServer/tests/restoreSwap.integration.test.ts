@@ -869,6 +869,36 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       ]);
     }, 120_000);
 
+    it('moves the uploads when psql fails after the load committed', async () => {
+      await resetLive();
+      // A psql that loads, then reports a failure, as when the connection
+      // drops before the commit's acknowledgment arrives.
+      const bin = fs.mkdtempSync(path.join(root, 'bin-'));
+      const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
+        .toString()
+        .trim();
+      fs.writeFileSync(
+        path.join(bin, 'psql'),
+        `#!/bin/sh\n"${realPsql}" "$@"\nexit 2\n`,
+        { mode: 0o755 }
+      );
+      const savedPath = process.env.PATH;
+      process.env.PATH = `${bin}:${savedPath}`;
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-unacknowledged.tar.gz')
+        );
+
+        expect(result).toEqual({ success: true });
+      } finally {
+        process.env.PATH = savedPath;
+      }
+      expect(await liveRows()).toEqual(['restored']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'new.jpg',
+      ]);
+    }, 120_000);
+
     it('rolls back when the connection holding the restore lock is lost', async () => {
       await resetLive();
       // Long enough to end the lock's session while it loads.
