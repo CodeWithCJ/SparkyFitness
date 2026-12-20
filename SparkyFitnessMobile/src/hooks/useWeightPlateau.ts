@@ -81,6 +81,10 @@ export function useWeightPlateau({ enabled = true }: { enabled?: boolean }): {
         ? plateau
         : null,
     dismiss: () => {
+      // Hidden at once for this session. Saving to the device follows the
+      // preferences store's own write, like every other preference: if that
+      // write is lost (the app stops first, or storage fails), the calm
+      // notice can come back after a restart, which is harmless.
       if (plateau && userId) setDismissedEnd(userId, plateau.endDate);
     },
   };
