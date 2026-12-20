@@ -10,7 +10,7 @@ The development tools are a collection of utility functions designed to aid deve
 **Tool Names:** `sparky_inspect_schema`, `sparky_get_user_info`, `sparky_get_db_stats`, `sparky_query_table`, `sparky_execute_read_only_sql` (a group of separate tools, not a single one)
 
 ::: warning
-These tools are **off by default**. The in-process `/mcp` server exposes them only when the request authenticates with an **admin** API key **and** they have been turned on — either through **Admin > System Settings** in the web interface, or by the `DEV_TOOLS_ENABLED=true` environment variable, which forces them on regardless of the stored setting. They run with elevated database access (the owner pool, bypassing Row Level Security), so keep them off outside active debugging.
+These tools are **off by default**. The in-process `/mcp` server exposes them only when the request authenticates with an **admin** API key **and** they have been turned on — either through **Admin > System Settings** in the web interface, or by the `DEV_TOOLS_ENABLED=true` environment variable, which forces them on regardless of the stored setting. The SQL tools run with the admin's own database permissions (Row Level Security applies, so they see only what the admin can see in the app), and server files cannot be read. Keep them off outside active debugging.
 :::
 
 ## Tools within Development

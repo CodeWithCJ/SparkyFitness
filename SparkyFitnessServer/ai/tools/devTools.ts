@@ -1,7 +1,11 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { log } from '../../config/logging.js';
-import { getSystemClient, getPoolStats } from '../../db/poolManager.js';
+import {
+  getClient,
+  getSystemClient,
+  getPoolStats,
+} from '../../db/poolManager.js';
 import { resolveIsAdmin } from '../../utils/adminCheck.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { formatSuccess } from './formatting.js';
@@ -62,18 +66,21 @@ async function assertDevAccess(userId: string): Promise<string | null> {
   return null;
 }
 
-// Read-only enforcement for the two SQL-running dev tools. These run on
-// getSystemClient(), which bypasses RLS, so the guarantee has to come from
-// Postgres rather than from keyword matching on the query text: a blocklist
-// both over-blocks (a literal containing "create") and under-blocks
-// (pg_read_file, dblink, lo_import, pg_sleep). BEGIN READ ONLY makes the
-// engine reject any write, and statement_timeout caps runaway queries.
+// Read-only enforcement for the SQL-running dev tools. They run as the
+// non-owner app role with the admin's own RLS context (getClient(userId)), so
+// Postgres refuses file and server functions (pg_read_file, pg_ls_dir,
+// lo_import) by role privileges and RLS limits rows to what the admin can see
+// in the app. BEGIN READ ONLY blocks writes even for the app role, and
+// statement_timeout caps runaway queries. The query text itself is never
+// blocklisted.
 const READ_ONLY_STATEMENT_TIMEOUT = '10s';
 
 async function runReadOnlyQuery(
-  sql: string
+  userId: string,
+  sql: string,
+  params: unknown[] = []
 ): Promise<Record<string, unknown>[]> {
-  const client = await getSystemClient();
+  const client = await getClient(userId);
   try {
     await client.query('BEGIN READ ONLY');
     await client.query(
@@ -85,6 +92,7 @@ async function runReadOnlyQuery(
     // by Postgres itself at parse time with 42601.
     const result = await client.query({
       text: sql,
+      values: params,
       queryMode: 'extended',
     } as unknown as import('pg').QueryConfig);
     await client.query('ROLLBACK');
@@ -110,7 +118,7 @@ export function buildDevTools(userId: string) {
   return {
     sparky_inspect_schema: tool({
       description:
-        'Inspect the database schema to understand available tables and columns. Requires admin access and DEV_TOOLS_ENABLED=true.',
+        'Inspect the database schema to understand available tables and columns. Runs with your own database permissions: you see only rows you could see in the app. Requires admin access and DEV_TOOLS_ENABLED=true.',
       inputSchema: inspectSchemaInput,
       execute: async (rawArgs) => {
         const denied = await assertDevAccess(userId);
@@ -122,17 +130,17 @@ export function buildDevTools(userId: string) {
         }
         const { table } = parsed.data;
 
-        const client = await getSystemClient();
-        try {
-          let schema = 'public';
-          let tableName = table;
-          if (table.includes('.')) {
-            const parts = table.split('.');
-            schema = parts[0];
-            tableName = parts[1];
-          }
+        let schema = 'public';
+        let tableName = table;
+        if (table.includes('.')) {
+          const parts = table.split('.');
+          schema = parts[0];
+          tableName = parts[1];
+        }
 
-          const result = await client.query(
+        try {
+          const rows = await runReadOnlyQuery(
+            userId,
             `SELECT column_name, data_type, is_nullable, column_default, table_schema
              FROM information_schema.columns
              WHERE table_name = $1 AND table_schema = $2
@@ -140,16 +148,24 @@ export function buildDevTools(userId: string) {
             [tableName, schema]
           );
 
-          if (result.rows.length === 0) {
+          if (rows.length === 0) {
             return ERRORS.NOT_FOUND('Table', table);
           }
 
-          const columns = result.rows.map((row: any) => ({
-            column: row.column_name,
-            type: row.data_type,
-            nullable: row.is_nullable === 'YES',
-            default: row.column_default,
-          }));
+          const columns = rows.map((row) => {
+            const value = row as unknown as {
+              column_name: string;
+              data_type: string;
+              is_nullable: string;
+              column_default: string | null;
+            };
+            return {
+              column: value.column_name,
+              type: value.data_type,
+              nullable: value.is_nullable === 'YES',
+              default: value.column_default,
+            };
+          });
 
           return formatSuccess(
             { table, columns, column_count: columns.length },
@@ -158,10 +174,6 @@ export function buildDevTools(userId: string) {
         } catch (error) {
           log('error', '[Dev Tool] inspectSchema error:', error);
           return ERRORS.DB_ERROR(error);
-        } finally {
-          if (client && typeof client.release === 'function') {
-            client.release();
-          }
         }
       },
     }),
@@ -222,7 +234,7 @@ export function buildDevTools(userId: string) {
 
     sparky_query_table: tool({
       description:
-        'Execute a read-only query on a database table for troubleshooting. Requires admin access and DEV_TOOLS_ENABLED=true.',
+        'Execute a read-only query on a database table for troubleshooting. Runs with your own database permissions: you see only rows you could see in the app. Requires admin access and DEV_TOOLS_ENABLED=true.',
       inputSchema: queryTableInput,
       execute: async (rawArgs) => {
         const denied = await assertDevAccess(userId);
@@ -247,7 +259,7 @@ export function buildDevTools(userId: string) {
 
         const querySql = sqlParts.join(' ');
         try {
-          const rows = await runReadOnlyQuery(querySql);
+          const rows = await runReadOnlyQuery(userId, querySql);
           return formatSuccess(
             { table, rows, row_count: rows.length },
             `Query Table: ${table}`
@@ -261,7 +273,7 @@ export function buildDevTools(userId: string) {
 
     sparky_execute_read_only_sql: tool({
       description:
-        'Execute a custom read-only SQL query (SELECT or WITH statements) against Postgres for troubleshooting. Requires admin access and DEV_TOOLS_ENABLED=true.',
+        'Execute a custom read-only SQL query (SELECT or WITH statements) against Postgres for troubleshooting. Runs with your own database permissions: you see only rows you could see in the app. Requires admin access and DEV_TOOLS_ENABLED=true.',
       inputSchema: executeSqlInput,
       execute: async (rawArgs) => {
         const denied = await assertDevAccess(userId);
@@ -281,7 +293,7 @@ export function buildDevTools(userId: string) {
         }
 
         try {
-          const rows = await runReadOnlyQuery(trimmedQuery);
+          const rows = await runReadOnlyQuery(userId, trimmedQuery);
           return formatSuccess(
             {
               query: trimmedQuery,
