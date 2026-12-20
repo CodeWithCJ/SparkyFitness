@@ -967,6 +967,27 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       await held.end().catch(() => {});
     }, 120_000);
 
+    it("leaves other roles' sessions even when the owner may signal them", async () => {
+      await resetLive();
+      await admin.query(`GRANT pg_signal_backend TO ${OWNER}`);
+      const stranger = asStranger();
+      await stranger.connect();
+      stranger.on('error', () => {});
+      try {
+        expect(
+          await backupService.performRestore(
+            restoredArchive('in-place-signal.tar.gz')
+          )
+        ).toEqual({ success: true });
+        expect((await stranger.query('SELECT 1 AS up')).rows).toEqual([
+          { up: 1 },
+        ]);
+      } finally {
+        await admin.query(`REVOKE pg_signal_backend FROM ${OWNER}`);
+        await stranger.end().catch(() => {});
+      }
+    }, 120_000);
+
     it('stops a write request that was admitted before the restore', async () => {
       await resetLive();
       restoreLock.resetRestoreCheckForTests();
