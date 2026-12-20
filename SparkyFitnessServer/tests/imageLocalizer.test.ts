@@ -6,6 +6,14 @@ vi.mock('../utils/imageDownloader.js', () => ({
   MAX_IMAGE_BYTES: 10 * 1024 * 1024,
 }));
 
+const m = vi.hoisted(() => ({ openProviderImage: vi.fn() }));
+vi.mock('../services/foodProviderImageService.js', () => ({
+  openProviderImage: m.openProviderImage,
+}));
+vi.mock('../db/poolManager.js', () => ({
+  signedInUserIdOr: (fallback: string) => `signed-in-for-${fallback}`,
+}));
+
 const { downloadImage } = await import('../utils/imageDownloader.js');
 const { localizeImages, toImageArray, isRemoteImage, resolveImageInput } =
   await import('../utils/imageLocalizer.js');
@@ -290,5 +298,77 @@ describe('localizeImages', () => {
     );
 
     expect(budget.remainingBytes).toBe(4 * 1024 * 1024);
+  });
+});
+
+describe('localizeImages - provider pictures', () => {
+  const PROVIDER = '11111111-1111-4111-8111-111111111111';
+  const proxy = `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent('/media/a.webp')}`;
+
+  it('downloads a provider picture through the provider fetch path as the signed-in person', async () => {
+    const response = new Response('x');
+    m.openProviderImage.mockResolvedValue({
+      response,
+      contentType: 'image/webp',
+      contentLength: 1,
+      sourceUrl: 'https://mealie.lan/media/a.webp',
+    });
+    mockDownloadImage.mockImplementation(async (_image, _id, _domain, opts) => {
+      const signal = new AbortController().signal;
+      const opened = await opts?.openResponse?.(signal, Date.now() + 1000);
+      expect(opened).toBe(response);
+      expect(opts?.nameUrl?.()).toBe('https://mealie.lan/media/a.webp');
+      return '/uploads/foods/food-1/a_12345678.webp';
+    });
+
+    const result = await localizeImages([proxy], 'food-1', 'foods', {
+      userId: 'owner',
+    });
+
+    expect(result).toEqual(['/uploads/foods/food-1/a_12345678.webp']);
+    expect(m.openProviderImage).toHaveBeenCalledWith(
+      'signed-in-for-owner',
+      PROVIDER,
+      '/media/a.webp',
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+  });
+
+  it('keeps the route path when the download fails', async () => {
+    mockDownloadImage.mockRejectedValue(new Error('provider_not_found'));
+    const result = await localizeImages([proxy], 'food-1', 'foods', {
+      userId: 'owner',
+    });
+    expect(result).toBeNull();
+  });
+
+  it('leaves a provider picture alone without a user', async () => {
+    const result = await localizeImages([proxy], 'food-1', 'foods');
+    expect(result).toBeNull();
+    expect(mockDownloadImage).not.toHaveBeenCalled();
+  });
+
+  it('counts provider pictures in the remote download cap', async () => {
+    mockDownloadImage.mockResolvedValue('/uploads/foods/food-1/x.webp');
+    const many = Array.from(
+      { length: 12 },
+      (_v, i) =>
+        `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent(`/m/${i}.webp`)}`
+    );
+    await localizeImages(many, 'food-1', 'foods', { userId: 'owner' });
+    expect(mockDownloadImage).toHaveBeenCalledTimes(10);
+  });
+});
+
+describe('isDownloadableImage', () => {
+  it('accepts remote URLs and provider route paths only', async () => {
+    const { isDownloadableImage } = await import('../utils/imageLocalizer.js');
+    expect(isDownloadableImage('https://cdn.example.com/a.png')).toBe(true);
+    expect(
+      isDownloadableImage(
+        '/api/v2/food-provider-images/11111111-1111-4111-8111-111111111111?src=%2Fa.png'
+      )
+    ).toBe(true);
+    expect(isDownloadableImage('/uploads/foods/1/a.png')).toBe(false);
   });
 });

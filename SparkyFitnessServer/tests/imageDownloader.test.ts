@@ -366,3 +366,52 @@ describe('imageDownloader - downloadImage', () => {
     ).rejects.toThrow(/deadline exceeded/);
   });
 });
+
+describe('imageDownloader - custom opener', () => {
+  it('saves a response from the opener without the public-only fetch, named from nameUrl', async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock;
+    const bytes = Buffer.from('provider-webp');
+    let named = '';
+    const result = await downloadImage(
+      '/api/v2/food-provider-images/p?src=%2Fmedia%2Fa.webp',
+      'food-provider',
+      'foods',
+      {
+        openResponse: async () =>
+          imageResponse(bytes, { 'content-type': 'image/webp' }),
+        nameUrl: () => {
+          named = 'https://mealie.lan/media/original.webp';
+          return named;
+        },
+      }
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result).toMatch(
+      /^\/uploads\/foods\/food-provider\/original_[0-9a-f]{8}\.webp$/
+    );
+    expect(
+      fs.readFileSync(path.join(TMP_UPLOADS, result.replace('/uploads/', '')))
+    ).toEqual(bytes);
+  });
+
+  it('still refuses a disallowed type or an oversized stream from the opener', async () => {
+    await expect(
+      downloadImage('/x', 'food-provider-2', 'foods', {
+        openResponse: async () =>
+          imageResponse('<svg/>', { 'content-type': 'image/svg+xml' }),
+        nameUrl: () => 'https://mealie.lan/a.svg',
+      })
+    ).rejects.toThrow(/disallowed content-type/);
+    await expect(
+      downloadImage('/x', 'food-provider-3', 'foods', {
+        maxBytes: 4,
+        openResponse: async () =>
+          imageResponse(Buffer.from('too-long'), {
+            'content-type': 'image/png',
+          }),
+        nameUrl: () => 'https://mealie.lan/a.png',
+      })
+    ).rejects.toThrow(/exceeds maximum size/);
+  });
+});

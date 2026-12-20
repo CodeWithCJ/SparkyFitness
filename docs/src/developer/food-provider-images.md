@@ -18,7 +18,15 @@ How food photos flow from an external provider into SparkyFitness, which provide
 
 Treat every "unverified" row as unproven: mapping code reading an image field proves the plumbing, **not** that the upstream API populates it.
 
-Mealie, Tandoor, and Norish are self-hosted, so their images are served from the user's own instance. Mealie and Tandoor return relative media paths that are resolved against the configured base URL before download; Norish does the same. Because those URLs are private-network hosts, `localizeImages` may refuse them under its SSRF guard — in that case the remote URL stays in place and the browser loads it directly, which still works for a user on the same network.
+Mealie, Tandoor, and Norish are self-hosted, so their pictures sit on the user's own instance, often on a LAN address, behind an auth proxy or on plain `http`. A phone or browser cannot be expected to load them itself (#4031), so for these three providers the server fetches the picture:
+
+- Search results and food details carry `/api/v2/food-provider-images/<providerId>?src=<path>` instead of the instance URL (`toProviderImagePath` in `utils/foodProviderImagePath.ts`, applied in `services/foodIntegrationService.ts`; contract in `shared/src/schemas/api/FoodProviderImage.api.zod.ts`). The route is `routes/v2/foodProviderImageRoutes.ts`; it needs a signed-in request and streams the picture without storing it.
+- Saving a recipe as a food, or importing it as a meal (`services/recipeImportService.ts`), downloads that one picture into `uploads/` through the same fetch, so the saved copy no longer depends on the instance.
+- A picture on another origin than the provider's base URL (a CDN, S3) stays a plain URL and takes the ordinary public-only download below.
+
+One fetch path, `openProviderImage` in `services/foodProviderImageService.ts`, serves both the route and the save-time download, with the same rules as the provider's own API calls: the provider must be one the signed-in person can use (own, global or family-shared; anything else is a 404), the provider's credentials are sent (and only to the provider's origin; a redirect elsewhere is refused), private addresses are reachable only where the food-provider network policy allows them (`utils/foodProviderPolicy.ts`: admins, the admin toggle or `ALLOW_PRIVATE_NETWORK_FOOD_PROVIDERS`), `src` must be a path on the provider's origin, and only png, jpeg, gif and webp up to 10 MB are served. Errors are short codes (`provider_not_found`, `blocked`, `upstream_status`, `not_an_image`, `too_large`, `timeout`, ...) that never name the instance URL or key. For a provider the person does not own, the network policy is the stricter of the requester's and the owner's, so a shared provider cannot make an admin's view reach an internal host the owner may not. A picture URL on the provider's host but another scheme (Tandoor behind a TLS proxy answers `http://host/...` for `https://host`) is routed too; the path is still fetched from the provider's own origin. The upstream `Content-Length` is never forwarded: `fetch` decodes gzip/br bodies, so the declared size is the compressed one and would cut the picture short or desync the keep-alive socket.
+
+**Older apps and older foods.** A mobile build from before this change shows no picture for these search results (it maps the path under `/uploads/foods/`); saving still works and the saved copy shows. Foods saved before this change keep their old instance URL (no backfill).
 
 ## The pipeline
 
@@ -30,7 +38,7 @@ A provider photo takes the same path regardless of provider:
 4. **Edit form** seeds the image picker. A provider result has no `images` array yet, so `useFoodForm` falls back to `image_source_url || image_url`.
 5. **Save payload** sends the ordered `images` array. Both the create and update branches of `api/Foods/enhancedCustomFoodFormService.ts` must include it.
 6. **Persistence** — `resolveImageInput` in `SparkyFitnessServer/utils/imageLocalizer.ts` normalizes `images` / `image_url` / `image_source_url` into one array.
-7. **Localization** — after commit, `localizeImages` downloads remote `http(s)` URLs into `/uploads/foods/<id>/` and rewrites the column. Failures are non-fatal and leave the remote URL hotlinked. Both `createFood` and `updateFood` in `models/food.ts` do this.
+7. **Localization** — after commit, `localizeImages` downloads remote `http(s)` URLs into `/uploads/foods/<id>/` and rewrites the column. A provider route path (`/api/v2/food-provider-images/...`) is downloaded through `openProviderImage` as the signed-in person; every other URL goes through the public-only guard. Failures are non-fatal and leave the URL or route path in place (the route path still displays). Both `createFood` and `updateFood` in `models/food.ts` do this, and a recipe-import meal does it after its transaction commits (`mealRepository.localizeMealImages`).
 
 Every hop must carry the field. A break at any one of them looks identical from the UI: no image.
 
@@ -109,8 +117,12 @@ Both live in `food_entries.images`, so they are distinguished by upload
 directory rather than a flag. `finalizeUploadedImages` writes
 `/uploads/<domain>/<entityId>/<file>`, so:
 
-- `/uploads/foods/…` (or a remote provider URL) — inherited at log time. A sync
-  may refresh it.
+- `/uploads/foods/…`, a remote provider URL or a provider route path
+  (`/api/v2/food-provider-images/…`) — inherited at log time. A sync may
+  refresh it. A route path is replaced by the local copy once it is saved:
+  after the background download, entries (and logged meals) still holding
+  exactly the food's pre-download value are moved to it, so a diary logged
+  straight from search never depends on the provider.
 - `/uploads/food_entries/…` — the user chose this photo for this entry. A sync
   must never touch it.
 
@@ -135,4 +147,4 @@ entries, or hidden (`is_quick_food`) with its row and images intact.
 - **Search a branded product, not a dish.** "chicken pasta" returns generic entries that have no photo on any provider. Use `nutella`, `oreo`, or a specific packaged item to actually exercise the image path. Absent images there mean the food has no photo upstream, not that something is broken.
 - **Restart the server** after changing provider code — integration services are server-side.
 - **`NormalizedFoodSchema` strips undeclared keys.** Adding a new image-ish field to a mapper without declaring it in the schema means it will never reach the client.
-- Local uploads are stored server-relative (`/uploads/foods/<id>/...`); provider images that failed to download stay absolute. `resolveFoodImageSrc` in the frontend handles both.
+- Local uploads are stored server-relative (`/uploads/foods/<id>/...`); provider images that failed to download stay absolute, and a self-hosted provider picture is a route path (`isFoodProviderImagePath`), a third form. `resolveFoodImageSrc` in the frontend handles all three.

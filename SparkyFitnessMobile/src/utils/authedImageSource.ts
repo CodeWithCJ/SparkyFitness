@@ -1,0 +1,34 @@
+import { getAuthHeaders } from '../services/api/authService';
+import { normalizeUrl } from '../services/api/apiClient';
+import { proxyHeadersToRecord } from '../services/storage';
+import type { ServerConfig } from '../services/storage';
+
+export type AuthedImageSource = {
+  uri: string;
+  headers: Record<string, string>;
+};
+
+/**
+ * Builds a `<SafeImage>` source for an image the server only serves to a
+ * signed-in caller: the reverse-proxy headers plus the session token or API key.
+ *
+ * `serverRelativePath` is appended to the server origin and must already start
+ * with `/` (and carry `/api` when the route needs it).
+ *
+ * Returns null when the server URL is plain `http://` outside development,
+ * because the token would travel in the clear; callers render their fallback.
+ */
+export function buildAuthedImageSource(
+  config: ServerConfig,
+  serverRelativePath: string
+): AuthedImageSource | null {
+  const base = normalizeUrl(config.url);
+  if (!__DEV__ && base.toLowerCase().startsWith('http://')) return null;
+  return {
+    uri: `${base}${serverRelativePath}`,
+    headers: {
+      ...proxyHeadersToRecord(config.proxyHeaders),
+      ...getAuthHeaders(config),
+    },
+  };
+}

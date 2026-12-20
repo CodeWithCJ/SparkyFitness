@@ -1,10 +1,13 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
+import { isFoodProviderImagePath } from '@workspace/shared';
 import {
   getActiveServerConfig,
   proxyHeadersToRecord,
 } from '../services/storage';
 import { normalizeUrl } from '../services/api/apiClient';
+import { subscribeAccountChanged } from '../offline/events';
+import { buildAuthedImageSource } from '../utils/authedImageSource';
 import { addLog } from '../services/LogService';
 import type { ServerConfig } from '../services/storage';
 
@@ -21,9 +24,14 @@ export type GetFoodImageSource = (imagePath: string) => ImageSource | null;
  * server origin. Bare filenames are still handled for legacy rows, matching
  * web's `resolveFoodImageSrc`.
  *
- * No Authorization header is sent — `/uploads` is served statically and the web
- * app loads the same paths with a plain `<img>`. Proxy headers are still needed
- * so reverse-proxy-authenticated servers let the request through.
+ * No Authorization header is sent for `/uploads` — it is served statically and
+ * the web app loads the same paths with a plain `<img>`. Proxy headers are still
+ * needed so reverse-proxy-authenticated servers let the request through.
+ *
+ * The exception is a self-hosted recipe provider's picture
+ * (`/api/v2/food-provider-images/...`, #4031): the server streams it only to a
+ * signed-in caller, so it carries the session token or API key too, and gets no
+ * source at all on a plain `http://` server outside development.
  */
 export function useFoodImageSource() {
   const [config, setConfig] = useState<ServerConfig | null>(null);
@@ -56,9 +64,14 @@ export function useFoodImageSource() {
       if (state === 'active') load();
     });
 
+    // The provider picture route needs a valid session token, so a re-login
+    // without leaving the app must not keep the previous token.
+    const unsubscribeAccount = subscribeAccountChanged(load);
+
     return () => {
       cancelled = true;
       subscription.remove();
+      unsubscribeAccount();
     };
   }, []);
 
@@ -90,13 +103,17 @@ export function useFoodImageSource() {
       const cached = sourceCache.get(imagePath);
       if (cached) return cached;
 
-      let source: ImageSource;
+      let source: ImageSource | null;
       // Absolute URLs (provider images that never localized) — use directly.
       if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
         source = { uri: imagePath, headers: {} };
       } else if (!config) {
         // Don't cache until config resolves, so the path resolves once ready.
         return null;
+      } else if (isFoodProviderImagePath(imagePath)) {
+        // The path already starts with /api/, so it is appended as-is.
+        source = buildAuthedImageSource(config, imagePath);
+        if (!source) return null;
       } else {
         const base = normalizeUrl(config.url);
         // The server mounts uploads at both /uploads and /api/uploads; use the

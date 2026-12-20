@@ -12,7 +12,7 @@ import {
 } from '../utils/dbSearchHelper.js';
 import { isValidProviderType } from '../constants/foodProviders.js';
 import {
-  isRemoteImage,
+  isDownloadableImage,
   localizeImages,
   toImageArray,
   resolveImageInput,
@@ -473,7 +473,9 @@ async function localizeFoodImagesInBackground(
   userId: string
 ): Promise<void> {
   try {
-    const localizedImages = await localizeImages(images, foodId, 'foods');
+    const localizedImages = await localizeImages(images, foodId, 'foods', {
+      userId,
+    });
     if (!localizedImages) {
       return;
     }
@@ -493,6 +495,22 @@ async function localizeFoodImagesInBackground(
         log(
           'debug',
           `[food] Images for ${foodId} changed before localization finished; keeping the newer value`
+        );
+      } else {
+        // An entry logged while the download ran copied the pre-download
+        // value (a provider route path). Move the ones still holding exactly
+        // that value to the local copy; a photo set on an entry stays.
+        const entryWrite = await client.query(
+          'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb',
+          [
+            JSON.stringify(localizedImages),
+            foodId,
+            JSON.stringify(toImageArray(images)),
+          ]
+        );
+        log(
+          'debug',
+          `[food] Refreshed images of ${entryWrite.rowCount ?? 0} diary entries for ${foodId}`
         );
       }
     } finally {
@@ -1720,7 +1738,7 @@ async function createFoodsInBulk(
       );
     }
     totalVariantCount += food.variants.length;
-    const imageCount = (food.images ?? []).filter(isRemoteImage).length;
+    const imageCount = (food.images ?? []).filter(isDownloadableImage).length;
     if (imageCount > FOOD_IMPORT_MAX_IMAGES_PER_FOOD) {
       throw new ValidationError(
         `Food "${food.name}" lists too many images (maximum ${FOOD_IMPORT_MAX_IMAGES_PER_FOOD}).`
@@ -2196,6 +2214,7 @@ async function createFoodsInBulk(
         batch.map(async ({ foodId, images }) => {
           try {
             const localized = await localizeImages(images, foodId, 'foods', {
+              userId,
               deadlineAt,
               budget: imageBudget,
             });

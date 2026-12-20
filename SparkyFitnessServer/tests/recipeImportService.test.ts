@@ -30,6 +30,7 @@ vi.mock('../models/externalProviderRepository.js', () => ({
 vi.mock('../integrations/mealie/mealieService.js', () => ({
   MealieRecipeTooLargeError: class extends Error {},
   default: class {
+    baseUrl = 'https://recipes.example';
     getRecipeDetails = m.recipe;
     patchRecipeNutrition = m.patch;
   },
@@ -1886,5 +1887,31 @@ describe('candidate-only optional AI', () => {
     });
     expect(result.ingredients).toEqual([]);
     expect(m.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('recipe picture', () => {
+  async function saveWith(image: string | null) {
+    const withImage = { ...recipe, ...(image ? { image } : {}) };
+    m.recipe.mockResolvedValue(withImage);
+    await service.save('u', 'u', {
+      providerId: 'p',
+      recipeSlug: 'rice',
+      sourceFingerprint: recipeFingerprint(withImage as MealieIngredientRecipe),
+      mappings: [mapping],
+    });
+    return m.save.mock.calls[0][1] as MealInput;
+  }
+
+  it('is saved as a server route path so the meal copy is fetched with the provider credentials', async () => {
+    const meal = await saveWith('abc');
+    expect(meal.images).toEqual([
+      `/api/v2/food-provider-images/p?src=${encodeURIComponent('/api/media/recipes/recipe/images/original.webp')}`,
+    ]);
+  });
+
+  it('saves no image for a recipe without one', async () => {
+    const meal = await saveWith(null);
+    expect(meal.images).toBeUndefined();
   });
 });

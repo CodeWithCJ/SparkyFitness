@@ -39,15 +39,17 @@ function domainUploadsDir(domain: ImageDomain): string {
 // accept only raster image types/sizes before writing under the served uploads dir.
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
-const MAX_REDIRECTS = 5;
+export const MAX_REDIRECTS = 5;
 const DEFAULT_IMAGE_DOWNLOAD_DEADLINE_MS = 30_000;
-const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>([
-  ['image/png', ['.png']],
-  ['image/jpeg', ['.jpg', '.jpeg']],
-  ['image/gif', ['.gif']],
-  ['image/webp', ['.webp']],
-]);
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+export const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>(
+  [
+    ['image/png', ['.png']],
+    ['image/jpeg', ['.jpg', '.jpeg']],
+    ['image/gif', ['.gif']],
+    ['image/webp', ['.webp']],
+  ]
+);
+export const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 async function fetchImageResponse(
   imageUrl: string,
@@ -164,6 +166,21 @@ async function ensureUploadsDir(domain: ImageDomain) {
  * @returns The web-accessible path to the downloaded image.
  */
 interface DownloadImageOptions {
+  /**
+   * Opens the response itself instead of fetching `imageUrl` through the
+   * public-only guard, for a picture that needs the provider's own address
+   * policy and credentials (a self-hosted recipe provider). The content-type,
+   * size and write rules below still apply.
+   */
+  openResponse?: (
+    signal: AbortSignal | undefined,
+    deadlineAt: number
+  ) => Promise<Response>;
+  /**
+   * Read once the response is open: the absolute URL that names the saved
+   * file when `imageUrl` is not one.
+   */
+  nameUrl?: () => string;
   deadlineAt?: number;
   maxBytes?: number;
   onBytes?: (bytes: number) => void;
@@ -195,11 +212,9 @@ async function downloadImage(
   await ensureUploadsDir(domain);
 
   try {
-    const response = await fetchImageResponse(
-      imageUrl,
-      deadlineAt,
-      options.signal
-    );
+    const response = options.openResponse
+      ? await options.openResponse(options.signal, deadlineAt)
+      : await fetchImageResponse(imageUrl, deadlineAt, options.signal);
     if (!response.ok) {
       throw new Error(
         `[imageDownloader] Upstream returned status ${response.status}`
@@ -210,7 +225,10 @@ async function downloadImage(
       .split(';')[0]
       .trim()
       .toLowerCase();
-    const imageFileName = resolveImageFileName(imageUrl, contentType);
+    const imageFileName = resolveImageFileName(
+      options.nameUrl?.() ?? imageUrl,
+      contentType
+    );
     const entityUploadDir = path.join(domainUploadsDir(domain), entityId);
     const localImagePath = path.join(entityUploadDir, imageFileName);
 

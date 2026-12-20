@@ -173,6 +173,66 @@ function buildMealFoodValues(mealId: string) {
   };
 }
 // --- Meal Template CRUD Operations ---
+/**
+ * Downloads a saved meal's externally-hosted images (and pictures served
+ * through a recipe provider) into uploads and writes the local paths back.
+ * Run after the meal is committed and no pooled connection is held, so network
+ * latency never blocks the database. Failures keep the original values.
+ *
+ * @returns the images the meal holds afterwards.
+ */
+async function localizeMealImages(
+  mealId: string,
+  userId: string | undefined,
+  images: unknown
+): Promise<unknown> {
+  try {
+    const localizedImages = await localizeImages(images, mealId, 'meals', {
+      userId,
+    });
+    if (!localizedImages) return images;
+    const updateClient = await getClient(userId);
+    try {
+      const write = await updateClient.query(
+        'UPDATE meals SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
+        [
+          JSON.stringify(localizedImages),
+          mealId,
+          JSON.stringify(toImageArray(images)),
+        ]
+      );
+      if (write.rowCount === 0) {
+        log(
+          'debug',
+          `[meal] Images for ${mealId} changed before localization finished; keeping the newer value`
+        );
+        return images;
+      }
+      // Meals logged while the download ran copied the pre-download value
+      // into food_entry_meals; move the ones still holding it (see food.ts).
+      const logged = await updateClient.query(
+        'UPDATE food_entry_meals SET images = $1::jsonb WHERE meal_template_id = $2 AND images = $3::jsonb',
+        [
+          JSON.stringify(localizedImages),
+          mealId,
+          JSON.stringify(toImageArray(images)),
+        ]
+      );
+      log(
+        'debug',
+        `[meal] Refreshed images of ${logged.rowCount ?? 0} logged meals for ${mealId}`
+      );
+      return localizedImages;
+    } finally {
+      updateClient.release();
+    }
+  } catch (imageError) {
+    // The meal is already committed; keep it and leave the original values.
+    log('warn', 'Error localizing meal images:', imageError);
+    return images;
+  }
+}
+
 async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
   const client = transactionClient ?? (await getClient(mealData.user_id)); // User-specific operation
   let committed = false;
@@ -223,39 +283,11 @@ async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
     // Pull any externally-hosted images local once the meal has an id. The
     // transaction client is already released, so network latency never holds
     // a pooled connection open.
-    try {
-      const localizedImages = await localizeImages(
-        newMeal.images,
-        newMeal.id,
-        'meals'
-      );
-      if (localizedImages) {
-        const updateClient = await getClient(mealData.user_id);
-        try {
-          const write = await updateClient.query(
-            'UPDATE meals SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
-            [
-              JSON.stringify(localizedImages),
-              newMeal.id,
-              JSON.stringify(toImageArray(newMeal.images)),
-            ]
-          );
-          if (write.rowCount === 0) {
-            log(
-              'debug',
-              `[meal] Images for ${newMeal.id} changed before localization finished; keeping the newer value`
-            );
-          } else {
-            newMeal.images = localizedImages;
-          }
-        } finally {
-          updateClient.release();
-        }
-      }
-    } catch (imageError) {
-      // The meal is already committed; keep it and leave the remote URLs.
-      log('warn', 'Error localizing meal images:', imageError);
-    }
+    newMeal.images = await localizeMealImages(
+      newMeal.id,
+      mealData.user_id,
+      newMeal.images
+    );
 
     return newMeal;
   } catch (error) {
@@ -1129,7 +1161,7 @@ async function removeMealFavorite(userId: string, mealId: string) {
     client.release();
   }
 }
-export { createMeal };
+export { createMeal, localizeMealImages };
 export { getFavoriteMeals, addMealFavorite, removeMealFavorite };
 export { getMeals };
 export { getMealById };
@@ -1160,6 +1192,7 @@ export { getMealSubtreeDepth };
 export { getMealAncestryHeight };
 export default {
   createMeal,
+  localizeMealImages,
   getMeals,
   getMealById,
   updateMeal,

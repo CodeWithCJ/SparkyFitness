@@ -10,6 +10,24 @@ jest.mock('../../src/services/storage', () => ({
   proxyHeadersToRecord: jest.fn(),
 }));
 
+jest.mock('../../src/services/api/authService', () => ({
+  getAuthHeaders: (config: {
+    authType?: string;
+    sessionToken?: string;
+    apiKey?: string;
+  }) => ({
+    Authorization: `Bearer ${
+      config.authType === 'session' && config.sessionToken
+        ? config.sessionToken
+        : config.apiKey
+    }`,
+  }),
+}));
+
+jest.mock('../../src/offline/events', () => ({
+  subscribeAccountChanged: jest.fn(() => jest.fn()),
+}));
+
 jest.mock('../../src/services/api/apiClient', () => ({
   normalizeUrl: (url: string) => url.replace(/\/$/, ''),
 }));
@@ -17,6 +35,7 @@ jest.mock('../../src/services/api/apiClient', () => ({
 // The hook deliberately avoids navigation context, so there is nothing from
 // @react-navigation to mock here — that is the point of the design.
 import { AppState } from 'react-native';
+import { subscribeAccountChanged } from '../../src/offline/events';
 
 const mockGetActiveServerConfig = getActiveServerConfig as jest.MockedFunction<
   typeof getActiveServerConfig
@@ -162,5 +181,90 @@ describe('useFoodImageSource', () => {
     expect(result.current.getImageSource('/uploads/foods/abc/1.jpg')?.uri).toBe(
       'https://other.example/api/uploads/foods/abc/1.jpg'
     );
+  });
+
+  describe('self-hosted provider pictures', () => {
+    const PROXY_PATH =
+      '/api/v2/food-provider-images/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d?src=%2Fmedia%2Frecipes%2Fx.jpg';
+
+    it('serves them from the API origin with the session token and proxy headers', async () => {
+      mockProxyHeadersToRecord.mockReturnValue({ 'X-Auth': 'token' });
+      mockGetActiveServerConfig.mockResolvedValue({
+        ...CONFIG,
+        authType: 'session',
+        sessionToken: 'sess',
+      });
+      const { result } = await renderResolver();
+
+      expect(result.current.getImageSource(PROXY_PATH)).toEqual({
+        uri: `https://example.com${PROXY_PATH}`,
+        headers: { 'X-Auth': 'token', Authorization: 'Bearer sess' },
+      });
+    });
+
+    it('uses the API key for an API-key config', async () => {
+      const { result } = await renderResolver();
+
+      expect(result.current.getImageSource(PROXY_PATH)?.headers).toEqual({
+        Authorization: 'Bearer key',
+      });
+    });
+
+    it('returns no source for a plain http server outside development', async () => {
+      const dev = (global as { __DEV__?: boolean }).__DEV__;
+      (global as { __DEV__?: boolean }).__DEV__ = false;
+      try {
+        mockGetActiveServerConfig.mockResolvedValue({
+          ...CONFIG,
+          url: 'http://example.com',
+        });
+        const { result } = await renderResolver();
+
+        expect(result.current.getImageSource(PROXY_PATH)).toBeNull();
+        // Uploads carry no token, so they still resolve.
+        expect(
+          result.current.getImageSource('/uploads/foods/abc/1.jpg')?.headers
+        ).toEqual({});
+      } finally {
+        (global as { __DEV__?: boolean }).__DEV__ = dev;
+      }
+    });
+
+    it('sends no Authorization with uploads or absolute URLs', async () => {
+      const { result } = await renderResolver();
+
+      expect(
+        result.current.getImageSource('/uploads/foods/abc/1.jpg')?.headers
+      ).toEqual({});
+      expect(
+        result.current.getImageSource('https://cdn.example/x.jpg')?.headers
+      ).toEqual({});
+    });
+
+    it('re-reads the config when the account changes', async () => {
+      mockGetActiveServerConfig.mockResolvedValue({
+        ...CONFIG,
+        authType: 'session',
+        sessionToken: 'old',
+      });
+      const { result } = await renderResolver();
+      expect(result.current.getImageSource(PROXY_PATH)?.headers).toEqual({
+        Authorization: 'Bearer old',
+      });
+
+      mockGetActiveServerConfig.mockResolvedValue({
+        ...CONFIG,
+        authType: 'session',
+        sessionToken: 'new',
+      });
+      const subscribe = subscribeAccountChanged as jest.Mock;
+      await act(async () => {
+        subscribe.mock.calls.forEach(([listener]) => listener());
+      });
+
+      expect(result.current.getImageSource(PROXY_PATH)?.headers).toEqual({
+        Authorization: 'Bearer new',
+      });
+    });
   });
 });
