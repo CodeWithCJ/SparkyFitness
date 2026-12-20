@@ -1291,11 +1291,13 @@ export async function dismissDeliveredFuelingNotifications(): Promise<void> {
           kind === FUELING_DRINK_REMINDER_KIND
         );
       })
-      .map((n) =>
-        Notifications.dismissNotificationAsync(n.request.identifier).catch(
-          () => undefined
-        )
-      )
+      .map(async (n) => {
+        try {
+          await Notifications.dismissNotificationAsync(n.request.identifier);
+        } catch {
+          // already dismissed
+        }
+      })
   );
 }
 
