@@ -13104,6 +13104,8 @@
       "weekday": "Runs on",
       "focusHabit": "Habit to focus on",
       "noHabit": "None yet",
+      "unavailableHabit": "Habit no longer available",
+      "pickHabit": "Pick a habit, or this coach stays quiet. Habits are yes/no custom measurements.",
       "openFeatures": "Open Features"
     },
     "aboutMe": {
