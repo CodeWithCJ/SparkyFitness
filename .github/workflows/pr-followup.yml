@@ -46,20 +46,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      - name: Create SparkyFitness-Sync token
-        id: app_token
-        continue-on-error: true
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          # GITHUB_TOKEN cannot run convertPullRequestToDraft on fork PRs.
-          client-id: Iv23lizuGhwaizMxrvDT
-          private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
-          permission-pull-requests: write
-
       - name: Sweep open PRs
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
-          DRAFT_TOKEN: ${{ steps.app_token.outputs.token }}
+          # GITHUB_TOKEN and GitHub App tokens cannot convert fork PRs to draft.
+          DRAFT_TOKEN: ${{ secrets.PR_DRAFT_TOKEN }}
         with:
           script: |
             const policy = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-policy.cjs`);
