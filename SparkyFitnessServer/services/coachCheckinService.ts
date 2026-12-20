@@ -5,6 +5,7 @@ import {
   coachRulesSchema,
   dailyOutlook,
   dayOfWeek,
+  deriveWorkoutSessionStatus,
   evaluateCoachRules,
   getBuiltinCoach,
   instantHourMinute,
@@ -27,7 +28,9 @@ import aiCoachRepository, {
   type CoachNudgeKind,
   type UserCoachRow,
 } from '../models/aiCoachRepository.js';
-import coachSignalRepository from '../models/coachSignalRepository.js';
+import coachSignalRepository, {
+  type RecentExerciseRow,
+} from '../models/coachSignalRepository.js';
 import cycleRepository from '../models/cycleRepository.js';
 import foodMisc from '../models/foodMisc.js';
 import preferenceRepository from '../models/preferenceRepository.js';
@@ -447,6 +450,27 @@ async function runCheckinForUser(
   }
 }
 
+/** Whether a grouped preset session is still planned or in progress and should
+ * wait for completion before triggering an after-workout coach message. */
+function isUnfinishedPresetSession(
+  session: RecentExerciseRow['session']
+): boolean {
+  if (!session) return false;
+  if (
+    session.finished_at === null &&
+    session.sets.some((set) => (set.started_at ?? null) !== null)
+  ) {
+    return true;
+  }
+  const status = deriveWorkoutSessionStatus({
+    source: session.source,
+    finishedAt: session.finished_at,
+    hasPlanAssignment: session.has_plan_assignment,
+    sets: session.sets,
+  });
+  return status === 'planned' || status === 'in_progress';
+}
+
 /**
  * New workouts since the last scan: each can earn one short message from a
  * coach with an after-workout rule. A sync of old history stays quiet.
@@ -494,6 +518,7 @@ async function runWorkoutScanForUser(
         name: row.exercise_name,
         durationMinutes: row.duration_minutes,
       }) ||
+      isUnfinishedPresetSession(row.session) ||
       isPlannedEntryRow({
         source: row.source ?? null,
         edited: row.edited ?? false,

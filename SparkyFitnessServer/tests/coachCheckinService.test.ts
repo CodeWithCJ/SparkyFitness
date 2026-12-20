@@ -711,6 +711,91 @@ describe('runCoachCheckins', () => {
       const [, nudge] = mocks.repo.insertNudgeWithChatMessage.mock.calls[0];
       expect(nudge).toMatchObject({ exerciseEntryId: 'plan-logged' });
     });
+
+    it('skips in-progress, edited-planned, and resumed preset sessions until finished', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'e-plan-edited',
+          exercise_preset_entry_id: 'session-plan-edited',
+          source: 'Workout Plan',
+          edited: true,
+          session: {
+            source: 'Workout Plan',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: true,
+            sets: [],
+          },
+        }),
+        entry({
+          id: 'e-live-in-progress',
+          exercise_preset_entry_id: 'session-live',
+          source: 'sparky',
+          edited: true,
+          session: {
+            source: 'sparky',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: false,
+            sets: [{ started_at: '1', completed_at: '1' }],
+          },
+        }),
+        entry({
+          id: 'e-resumed',
+          exercise_preset_entry_id: 'session-resumed',
+          source: 'Manual',
+          edited: true,
+          session: {
+            source: 'Manual',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: false,
+            sets: [{ started_at: '1', completed_at: null }],
+          },
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+      expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('evaluates finished preset sessions and completed non-live preset sessions', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'e-finished',
+          exercise_preset_entry_id: 'session-finished',
+          source: 'Workout Plan',
+          edited: true,
+          session: {
+            source: 'Workout Plan',
+            finished_at: '2026-11-25T17:55:00Z',
+            edited: true,
+            has_plan_assignment: true,
+            sets: [{ started_at: '1', completed_at: '1' }],
+          },
+        }),
+        entry({
+          id: 'e-manual-preset',
+          exercise_preset_entry_id: 'session-manual-preset',
+          source: 'Workout Preset',
+          edited: false,
+          session: {
+            source: 'Workout Preset',
+            finished_at: null,
+            edited: false,
+            has_plan_assignment: false,
+            sets: [],
+          },
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledTimes(2);
+      expect(
+        mocks.repo.insertNudgeWithChatMessage.mock.calls.map(
+          ([, nudge]) => nudge.exerciseEntryId
+        )
+      ).toEqual(['session-finished', 'session-manual-preset']);
+    });
   });
 });
 

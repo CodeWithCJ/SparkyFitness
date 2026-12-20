@@ -51,8 +51,9 @@ interface RawRecentExerciseRow extends Omit<
 }
 
 /**
- * Compact O(1) session status for `isPlannedEntryRow`: uses EXISTS instead of
- * aggregating every set of the session onto every diary row.
+ * Compact O(1) session status for `isPlannedEntryRow` and
+ * `deriveWorkoutSessionStatus`: uses EXISTS instead of aggregating every set
+ * of the session onto every diary row.
  */
 function compactPlannedSessionJsonSql(
   presetAlias: string,
@@ -186,8 +187,16 @@ async function getEntriesCreatedSince(
              ee.exercise_preset_entry_id IS NULL
              AND (ee.updated_at > $2 OR sets.last_set_updated_at > $2)
            )
-           OR epe.finished_at > $2
-           OR epe.updated_at > $2
+           OR (
+             epe.finished_at IS NOT NULL
+             AND (
+               epe.finished_at > $2
+               OR (
+                 epe.updated_at > $2
+                 AND epe.finished_at >= $2::timestamptz - INTERVAL '48 hours'
+               )
+             )
+           )
          )
          AND NOT EXISTS (
            SELECT 1 FROM coach_nudges cn
@@ -196,10 +205,22 @@ async function getEntriesCreatedSince(
          )
        ORDER BY GREATEST(
          ee.created_at,
-         COALESCE(ee.updated_at, ee.created_at),
-         COALESCE(epe.finished_at, ee.created_at),
-         COALESCE(epe.updated_at, ee.created_at),
-         COALESCE(sets.last_set_updated_at, ee.created_at)
+         CASE
+           WHEN ee.exercise_preset_entry_id IS NULL
+             THEN GREATEST(
+               COALESCE(ee.updated_at, ee.created_at),
+               COALESCE(sets.last_set_updated_at, ee.created_at)
+             )
+           ELSE ee.created_at
+         END,
+         CASE
+           WHEN epe.finished_at IS NOT NULL
+             THEN GREATEST(
+               epe.finished_at,
+               COALESCE(epe.updated_at, ee.created_at)
+             )
+           ELSE ee.created_at
+         END
        ) DESC NULLS LAST
        LIMIT 200`,
       [userId, since]
