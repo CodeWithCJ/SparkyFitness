@@ -275,18 +275,40 @@ function mapDetailsItem(
   const columnMapping = parseColumnMapping(source.column_mapping);
   const standardBySourceCode = invertColumnMapping(columnMapping);
 
+  // The label a nutrient shows under: its localized dictionary name, else its
+  // code. Two codes can share one label (the import accepts that), and the
+  // label is the key of the value, unit and standard-field maps, so a shared
+  // label would let the later nutrient overwrite the earlier one. Colliding
+  // labels get their source code appended; a unique label stays as is.
+  const labelOf = (code: string): string => {
+    const entry = dictionary[code];
+    return entry
+      ? (pickLocalizedName(entry.names, ctx.language) ?? code)
+      : code;
+  };
+  const codesPerLabel = new Map<string, number>();
+  for (const code of new Set([
+    ...Object.keys(dictionary),
+    ...Object.keys(nutrients),
+  ])) {
+    const label = labelOf(code);
+    codesPerLabel.set(label, (codesPerLabel.get(label) ?? 0) + 1);
+  }
+  const keyOf = (code: string): string => {
+    const label = labelOf(code);
+    return (codesPerLabel.get(label) ?? 0) > 1 ? `${label} (${code})` : label;
+  };
+
   const providerNutrients: Record<string, number> = {};
   const providerNutrientUnits: Record<string, string> = {};
   const providerNutrientStandard: Record<string, string> = {};
   for (const [code, value] of Object.entries(nutrients)) {
-    const entry = dictionary[code];
-    const nutrientName = entry
-      ? (pickLocalizedName(entry.names, ctx.language) ?? code)
-      : code;
-    providerNutrients[nutrientName] = value;
-    if (entry?.unit) providerNutrientUnits[nutrientName] = entry.unit;
+    const nutrientKey = keyOf(code);
+    providerNutrients[nutrientKey] = value;
+    const unit = dictionary[code]?.unit;
+    if (unit) providerNutrientUnits[nutrientKey] = unit;
     const standardField = standardBySourceCode[code];
-    if (standardField) providerNutrientStandard[nutrientName] = standardField;
+    if (standardField) providerNutrientStandard[nutrientKey] = standardField;
   }
 
   return buildPer100gFood({

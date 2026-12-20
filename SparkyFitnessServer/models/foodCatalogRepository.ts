@@ -84,6 +84,54 @@ export async function getCatalogSource(
   return result.rows[0] ?? null;
 }
 
+/**
+ * The source row and the food count of its live release, from one statement
+ * (one snapshot): a release switch cannot commit between the two, so the
+ * version, import time and count always describe the same release. The count
+ * is 0 for a source without a live release.
+ */
+export async function getCatalogSourceWithCount(
+  client: PoolClient,
+  sourceKey: string
+): Promise<{ source: FoodCatalogSourceRow; foodCount: number } | null> {
+  const result = await client.query<
+    FoodCatalogSourceRow & { food_count: number }
+  >(
+    `SELECT ${SOURCE_COLUMNS},
+            (SELECT COUNT(*)::int FROM system.food_catalog_items i
+              WHERE i.source_key = s.source_key
+                AND i.release_version = s.version) AS food_count
+     FROM system.food_catalog_sources s
+     WHERE s.source_key = $1`,
+    [sourceKey]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  const { food_count: foodCount, ...source } = row;
+  return { source, foodCount };
+}
+
+/**
+ * How many of `externalIds` already exist in `releaseVersion`: lets an import
+ * tell the foods a re-import replaces apart from the ones it adds, without
+ * touching the live rows.
+ */
+export async function countCatalogVersionItems(
+  client: PoolClient,
+  sourceKey: string,
+  releaseVersion: string,
+  externalIds: readonly string[]
+): Promise<number> {
+  if (externalIds.length === 0) return 0;
+  const result = await client.query<{ count: number }>(
+    `SELECT COUNT(*)::int AS count FROM system.food_catalog_items
+     WHERE source_key = $1 AND release_version = $2
+       AND external_id = ANY($3)`,
+    [sourceKey, releaseVersion, externalIds]
+  );
+  return result.rows[0]?.count ?? 0;
+}
+
 export async function countCatalogItems(
   client: PoolClient,
   sourceKey: string,
@@ -103,9 +151,14 @@ export async function countCatalogItems(
  * the source read and the item read (one statement = one snapshot). The
  * join condition `i.release_version = s.version` plus the
  * `s.version IS NOT NULL` filter replace a separate loadActiveSource check.
- * Whether BLS is offered at all is the provider row's `is_active` (the
- * provider card toggle), as for every other provider. Returns null when the
- * source is missing or has no live release.
+ *
+ * The same statement enforces the administrator's switch: the global
+ * provider row of the source (`provider_type = source_key`, `is_public`) must
+ * be active. A public provider can be searched without naming a provider id,
+ * so the request path alone cannot tell that BLS was switched off; checking
+ * here means a disabled catalog serves nothing, however it is asked.
+ * Returns null when the source is missing, has no live release or is
+ * switched off.
  */
 
 type JoinedCatalogRow = {
@@ -142,10 +195,18 @@ const JOINED_ITEM_COLUMNS = `i.source_key AS i_source_key,
   i.nutrients AS i_nutrients, i.basis AS i_basis,
   i.household_measures AS i_household_measures, i.group_code AS i_group_code`;
 
-const JOINED_FROM = `FROM system.food_catalog_sources s
+const JOINED_TABLES = `FROM system.food_catalog_sources s
   JOIN system.food_catalog_items i
-    ON i.source_key = s.source_key AND i.release_version = s.version
-  WHERE s.source_key = $1 AND s.version IS NOT NULL`;
+    ON i.source_key = s.source_key AND i.release_version = s.version`;
+
+const JOINED_WHERE = `WHERE s.source_key = $1 AND s.version IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM public.external_data_providers p
+      WHERE p.provider_type = s.source_key
+        AND p.is_public = TRUE AND p.is_active = TRUE)`;
+
+const JOINED_FROM = `${JOINED_TABLES}
+  ${JOINED_WHERE}`;
 
 function joinedSource(row: JoinedCatalogRow): FoodCatalogSourceRow {
   return {
@@ -189,9 +250,12 @@ function joinedItem(row: JoinedCatalogRow): FoodCatalogItemRow {
  * by the meal and exercise searches — instead of alphabetically: an
  * alphabetical pre-selection would keep later-alphabet foods out of the
  * window for broad queries, and the adapter's JS re-ranking would never see
- * them. The adapter re-ranks the window in JS afterwards. `totalMatches` is
- * the true match count (window function, computed before LIMIT), not the
- * window size.
+ * them. The tier is the best one over each localized name and the external
+ * id taken on its own, NOT over the combined `search_text` (which holds every
+ * name plus the id, so an exact name in one language would only ever rate as a
+ * word match). The adapter re-ranks the window in JS afterwards.
+ * `totalMatches` is the true match count (window function, computed before
+ * LIMIT), not the window size.
  */
 export async function searchCatalogWithSource(
   client: PoolClient,
@@ -208,8 +272,8 @@ export async function searchCatalogWithSource(
     .map((_, i) => `AND i.search_text ILIKE $${i + 2} ESCAPE '\\'`)
     .join('\n       ');
   const relevance = buildSqlRelevanceOrder(
-    'i.search_text',
-    'i.search_text',
+    'candidate.name',
+    'candidate.name',
     fullQuery,
     terms.length + 2
   );
@@ -219,9 +283,19 @@ export async function searchCatalogWithSource(
   >(
     `SELECT ${JOINED_SOURCE_COLUMNS}, ${JOINED_ITEM_COLUMNS},
             (COUNT(*) OVER ())::int AS total_matches
-     ${JOINED_FROM}
+     ${JOINED_TABLES}
+     CROSS JOIN LATERAL (
+       SELECT MIN(${relevance.orderClause}) AS tier
+       FROM (
+         SELECT n.value AS name FROM jsonb_each_text(
+           CASE WHEN jsonb_typeof(i.names) = 'object'
+                THEN i.names ELSE '{}'::jsonb END) AS n
+         UNION ALL SELECT i.external_id
+       ) AS candidate
+     ) AS relevance
+     ${JOINED_WHERE}
        ${termClauses}
-     ORDER BY ${relevance.orderClause}, i.search_text ASC, i.external_id ASC
+     ORDER BY relevance.tier, i.search_text ASC, i.external_id ASC
      LIMIT $${limitParam}`,
     [
       sourceKey,
@@ -327,24 +401,10 @@ export async function insertCatalogItems(
   );
 }
 
-/** Removes every item of older releases, keeping only `keepReleaseVersion`. */
-export async function deleteCatalogReleaseItems(
-  client: PoolClient,
-  sourceKey: string,
-  keepReleaseVersion: string
-): Promise<void> {
-  await client.query(
-    `DELETE FROM system.food_catalog_items
-     WHERE source_key = $1 AND release_version <> $2`,
-    [sourceKey, keepReleaseVersion]
-  );
-}
-
 /**
- * Removes every item whose release_version is not in `keepVersions`: orphans
- * of crashed imports. Callers keep only the live release (an empty list
- * clears the whole source); a same-version re-import keeps the live release
- * and replaces its rows batch by batch.
+ * Removes every item whose release_version is not in `keepVersions`: staged
+ * rows of crashed or truncated imports. Callers keep only the live release
+ * (an empty list clears the whole source).
  */
 export async function pruneCatalogVersions(
   client: PoolClient,
@@ -359,55 +419,30 @@ export async function pruneCatalogVersions(
 }
 
 /**
- * Removes items of one release whose external_id is not in `keepExternalIds`.
- * After a same-version re-import, rows of the live release whose foods are
- * absent from the new file were never touched by the batch replace and would
- * otherwise stay searchable as ghost foods. An empty list clears the release.
+ * Makes a staged release the live one. An import writes its foods under a
+ * staging key that no source row points at (so they are invisible to every
+ * reader, and a failed or interrupted import leaves the live release exactly
+ * as it was); this removes every other row of the source (the previous live
+ * rows, including those of a same-version release) and renames the staged
+ * rows to `releaseVersion`. Run it in the same transaction that switches the
+ * source row, so the whole release goes live together or not at all.
  */
-export async function pruneCatalogVersionItems(
+export async function publishStagedCatalogItems(
   client: PoolClient,
   sourceKey: string,
-  releaseVersion: string,
-  keepExternalIds: readonly string[]
+  stagingKey: string,
+  releaseVersion: string
 ): Promise<void> {
   await client.query(
     `DELETE FROM system.food_catalog_items
-     WHERE source_key = $1 AND release_version = $2
-       AND NOT (external_id = ANY($3))`,
-    [sourceKey, releaseVersion, keepExternalIds]
+     WHERE source_key = $1 AND release_version <> $2`,
+    [sourceKey, stagingKey]
   );
-}
-
-/**
- * Removes items of one release: the whole release when `externalIds` is
- * omitted, or just the listed items (a re-import of the release that is
- * currently live replaces them batch by batch, so the catalog stays
- * populated while it runs — insertCatalogItems appends as-is and would
- * otherwise collide with the primary key). Returns the number of rows
- * removed, so the caller can tell replaced rows apart from newly added ones.
- */
-export async function deleteCatalogVersionItems(
-  client: PoolClient,
-  sourceKey: string,
-  releaseVersion: string,
-  externalIds?: readonly string[]
-): Promise<number> {
-  if (externalIds) {
-    if (externalIds.length === 0) return 0;
-    const result = await client.query(
-      `DELETE FROM system.food_catalog_items
-       WHERE source_key = $1 AND release_version = $2
-         AND external_id = ANY($3)`,
-      [sourceKey, releaseVersion, externalIds]
-    );
-    return result.rowCount ?? 0;
-  }
-  const result = await client.query(
-    `DELETE FROM system.food_catalog_items
+  await client.query(
+    `UPDATE system.food_catalog_items SET release_version = $3
      WHERE source_key = $1 AND release_version = $2`,
-    [sourceKey, releaseVersion]
+    [sourceKey, stagingKey, releaseVersion]
   );
-  return result.rowCount ?? 0;
 }
 
 /** Deletes the source row; its items go with it (ON DELETE CASCADE). */

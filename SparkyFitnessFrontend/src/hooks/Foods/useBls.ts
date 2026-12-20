@@ -43,8 +43,11 @@ export function useBlsStatusQuery(options?: { enabled?: boolean }) {
     queryKey: blsKeys.status,
     queryFn: fetchBlsStatus,
     refetchInterval: (q) => {
-      const isRunning = q.state.data?.import?.isRunning;
-      return isRunning ? 2000 : false;
+      // Also while the catalog lock is held after the final status was saved
+      // (cleanup) or by a delete: Start Import and Delete are refused until it
+      // clears, so the dialog has to see it clear.
+      const importStatus = q.state.data?.import;
+      return importStatus?.isRunning || importStatus?.lockHeld ? 2000 : false;
     },
     enabled: options?.enabled,
   });
@@ -119,7 +122,7 @@ export function useDeleteBlsCatalogMutation() {
   const { t } = useTranslation();
 
   return useMutation({
-    mutationFn: deleteBlsCatalog,
+    mutationFn: (releaseId: string) => deleteBlsCatalog(releaseId),
     onSuccess: () => {
       toast({
         title: t('hooks.useBls.blsCatalogDeleted', 'BLS Catalog Deleted'),
@@ -132,6 +135,9 @@ export function useDeleteBlsCatalogMutation() {
       queryClient.invalidateQueries({ queryKey: blsKeys.status });
     },
     onError: (error) => {
+      // A refused delete (the release changed meanwhile) means the dialog is
+      // showing a stale release: reload it.
+      queryClient.invalidateQueries({ queryKey: blsKeys.status });
       const message =
         error instanceof Error
           ? error.message

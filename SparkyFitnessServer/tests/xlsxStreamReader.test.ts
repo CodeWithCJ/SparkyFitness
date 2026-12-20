@@ -252,4 +252,60 @@ describe('xlsxStreamReader', () => {
       );
     });
   });
+
+  it('reads workbook metadata with prefixed elements, any relationships prefix and single quotes', async () => {
+    const workbook =
+      "<?xml version='1.0'?>" +
+      '<x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<x:sheets>' +
+      "<x:sheet name='Data &amp; More' sheetId='1' rel:id='rId7'/>" +
+      '</x:sheets></x:workbook>';
+    const rels =
+      '<pr:Relationships xmlns:pr="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      "<pr:Relationship Id='rId7' Type='http://example.com/worksheet' Target='worksheets/custom.xml'/>" +
+      '</pr:Relationships>';
+    const zip = createMockZip([
+      { name: 'xl/workbook.xml', data: workbook },
+      { name: 'xl/_rels/workbook.xml.rels', data: rels },
+      {
+        name: 'xl/worksheets/custom.xml',
+        data: sheetXml(
+          '<row r="1"><c r="A1" t="inlineStr"><is><t>ok</t></is></c></row>'
+        ),
+      },
+    ]);
+    await withXlsx(zip, async (filePath) => {
+      const stream = await openXlsxWorkbook(filePath);
+      expect(stream.sheetNames).toEqual(['Data & More']);
+      const rows: XlsxCellValue[][] = [];
+      for await (const row of stream.rows) rows.push(row);
+      expect(rows).toEqual([['ok']]);
+    });
+  });
+
+  it('keeps CDATA literal in shared strings and joins entities split across chunks', async () => {
+    const sst =
+      '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<si><t><![CDATA[A &amp; B]]></t></si>' +
+      '<si><t>x &amp; <![CDATA[y &lt; z]]> &lt;w</t></si>' +
+      '</sst>';
+    const zip = createMockZip([
+      { name: 'xl/workbook.xml', data: WORKBOOK_XML },
+      { name: 'xl/_rels/workbook.xml.rels', data: RELS_XML },
+      { name: 'xl/sharedStrings.xml', data: sst },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        data: sheetXml(
+          '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+        ),
+      },
+      { name: 'xl/worksheets/sheet2.xml', data: sheetXml('') },
+    ]);
+    await withXlsx(zip, async (filePath) => {
+      expect(await readRows(filePath)).toEqual([
+        ['A &amp; B', 'x & y &lt; z <w'],
+      ]);
+    });
+  });
 });

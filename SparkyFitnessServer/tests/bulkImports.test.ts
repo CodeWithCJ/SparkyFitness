@@ -5,7 +5,11 @@ vi.mock('../db/poolManager.js', () => ({
 }));
 
 import { getSystemClient } from '../db/poolManager.js';
-import { bulkImportLockKey, readBulkImport } from '../services/bulkImports.js';
+import {
+  bulkImportLockKey,
+  failAbandonedBulkImports,
+  readBulkImport,
+} from '../services/bulkImports.js';
 
 describe('bulkImports', () => {
   const mockQuery = vi.fn();
@@ -79,5 +83,37 @@ describe('bulkImports', () => {
       status: 'failed',
       processed: 10,
     });
+  });
+
+  it('reports the held lock apart from the status for a scoped import only', async () => {
+    mockQuery.mockResolvedValue({
+      rows: [
+        {
+          status: { isRunning: false, status: 'completed', processed: 40 },
+          held: true,
+        },
+      ],
+    });
+    // Cleanup still holds the lock after the final status was saved.
+    expect(
+      await readBulkImport('bls', 'user-2', { lockScope: 'shared-catalog' })
+    ).toMatchObject({ status: 'completed', lockHeld: true });
+    // An unscoped read keeps its old shape.
+    expect(await readBulkImport('cnf', 'user-2')).not.toHaveProperty(
+      'lockHeld'
+    );
+  });
+
+  it('marks only imports recorded as running as interrupted', async () => {
+    await failAbandonedBulkImports(
+      mockClient as unknown as import('pg').PoolClient,
+      'bls'
+    );
+    const [sql, params] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('UPDATE system.bulk_imports');
+    expect(sql).toContain("status->>'isRunning' = 'true'");
+    expect(sql).toContain('WHERE kind = $1');
+    expect(params[0]).toBe('bls');
+    expect(String(params[1])).toMatch(/stopped before it finished/);
   });
 });

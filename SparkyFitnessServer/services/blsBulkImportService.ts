@@ -3,6 +3,7 @@ import type {
   BlsBulkImportStatus,
   BlsCatalogStatusResponse,
 } from '@workspace/shared';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import type { PoolClient } from 'pg';
 import { getSystemClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
-import { isShuttingDown } from '../utils/shutdownHooks.js';
+import { isShuttingDown, shutdownSignal } from '../utils/shutdownHooks.js';
 import { isInternalError } from '../utils/errors.js';
 import { openZipFile } from '../utils/zipFileReader.js';
 import type { ZipFileEntry } from '../utils/zipFileReader.js';
@@ -19,26 +20,28 @@ import type { XlsxCellValue } from '../utils/xlsxStreamReader.js';
 import {
   beginBulkImport,
   bulkImportLockKey,
+  failAbandonedBulkImports,
   readBulkImport,
 } from './bulkImports.js';
 import {
   OFFICIAL_BLS_ARCHIVE_URL,
   downloadBlsArchiveToFile,
+  redactUrlForDisplay,
 } from '../integrations/bls/blsService.js';
 import {
-  countCatalogItems,
-  deleteCatalogReleaseItems,
+  countCatalogVersionItems,
   deleteCatalogSource,
-  deleteCatalogVersionItems,
   getCatalogSource,
+  getCatalogSourceWithCount,
   insertCatalogItems,
-  pruneCatalogVersionItems,
   pruneCatalogVersions,
+  publishStagedCatalogItems,
   upsertCatalogRelease,
 } from '../models/foodCatalogRepository.js';
 import type {
   CatalogItemInput,
   CatalogReleasePatch,
+  FoodCatalogSourceRow,
 } from '../models/foodCatalogRepository.js';
 import type { StandardNutrientField } from '../integrations/foodProviders/per100gMapper.js';
 
@@ -49,7 +52,12 @@ import type { StandardNutrientField } from '../integrations/foodProviders/per100
  * in shape, but writes the shared catalog tables instead of a per-user food
  * library: the advisory lock is scoped to 'shared-catalog' so two admins
  * cannot import concurrently, and a re-import switches the catalog to the new
- * release in one final transaction.
+ * release in one final transaction: the foods are first written under a
+ * staging key no source row points at (invisible to searches), and the final
+ * transaction swaps them in, switches the source row and records the import's
+ * completion together. A failed, truncated or interrupted import, of a new or
+ * of an unchanged version label alike, therefore leaves the live release as
+ * it was.
  *
  * The archive (ZIP of XLSX files, https://blsdb.de) contains the main data
  * sheet (BLS code, German and English name, then three columns per nutrient:
@@ -89,6 +97,15 @@ function attributionForVersion(version: string): string {
   return version === '4.0 (2025)' ? `${base} ${BLS_4_0_DOI}` : base;
 }
 const LANGUAGES = ['de', 'en'];
+/**
+ * Release key the foods of a running import are staged under. No source row
+ * has it as its version (a parsed version never starts like this), so staged
+ * rows are invisible until the final transaction renames them to the release.
+ */
+const STAGING_PREFIX = 'staging: ';
+function stagingKey(version: string): string {
+  return `${STAGING_PREFIX}${version}`;
+}
 const BATCH_SIZE = 100;
 /**
  * Deliberate pause after each inserted batch (ms). Yielding to the event loop
@@ -181,13 +198,18 @@ function deriveColumnMapping(
   return mapping;
 }
 
+/**
+ * Matches on the file name only: a directory called `data/` must not make
+ * every workbook inside it look like the main data sheet.
+ */
 function findZipEntry(
   entries: ZipFileEntry[],
   ...patterns: string[]
 ): ZipFileEntry | undefined {
   return entries.find((entry) => {
     if (entry.isDirectory) return false;
-    const norm = entry.path.toLowerCase().replace(/[\s_-]+/g, '');
+    const fileName = entry.path.split(/[\\/]/).pop() ?? entry.path;
+    const norm = fileName.toLowerCase().replace(/[\s_-]+/g, '');
     return patterns.some((pattern) =>
       norm.includes(pattern.toLowerCase().replace(/[\s_-]+/g, ''))
     );
@@ -382,9 +404,13 @@ async function executeBlsImport(
   );
 
   const componentsEntry = findZipEntry(xlsxEntries, 'components', 'component');
+  // The main sheet is never the components workbook, whatever the two files
+  // are named or nested.
+  const mainCandidates = xlsxEntries.filter(
+    (entry) => entry !== componentsEntry
+  );
   const mainEntry =
-    findZipEntry(xlsxEntries, 'daten', 'data') ??
-    xlsxEntries.find((entry) => entry !== componentsEntry);
+    findZipEntry(mainCandidates, 'daten', 'data') ?? mainCandidates[0];
   if (!mainEntry || !componentsEntry) {
     throw new Error(
       'Invalid BLS ZIP archive: the main data XLSX and the components XLSX were not found.'
@@ -411,11 +437,8 @@ async function executeBlsImport(
   );
   const version = parseBlsVersion(mainEntry.path);
 
-  // The catalog row must exist before any item references it (FK), and a
-  // re-import of the release that is currently live replaces its rows batch
-  // by batch so the catalog stays populated while the import runs.
+  // The catalog row must exist before any item references it (FK).
   const existingSource = await getCatalogSource(client, SOURCE_KEY);
-  const replacesLiveRelease = existingSource?.version === version;
   if (!existingSource) {
     // No release is live until the final switch below.
     const initial: CatalogReleasePatch = {
@@ -428,18 +451,22 @@ async function executeBlsImport(
     };
     await upsertCatalogRelease(client, SOURCE_KEY, initial);
   }
-  // Clear orphans of crashed imports up front: only the live release is
-  // searchable, so every other row is invisible and can go now. This also
-  // clears rows of the target release left behind by a crashed earlier
-  // import, so the batch inserts below cannot collide with them. A
-  // same-version re-import keeps the live (= target) release and replaces
-  // its rows batch by batch below, so the catalog stays populated while it
-  // runs.
+  // Every food is written under a staging key that no source row points at,
+  // so nothing of this import is searchable until the final switch, and the
+  // live release (even one with the same version label) stays untouched while
+  // it runs and after any failure. Clear leftovers of crashed or truncated
+  // imports up front: only the live release is searchable, so every other row
+  // is invisible and can go.
+  const staging = stagingKey(version);
+  const liveVersion = existingSource?.version ?? null;
   await pruneCatalogVersions(
     client,
     SOURCE_KEY,
-    existingSource?.version ? [existingSource.version] : []
+    liveVersion ? [liveVersion] : []
   );
+  // A re-import of the release that is live replaces foods rather than adds
+  // them; only the progress counters need to know which are which.
+  const replacesLiveRelease = liveVersion === version;
 
   const mainWorkbook = await openXlsxWorkbook(mainPath);
   const maxFoods =
@@ -451,8 +478,8 @@ async function executeBlsImport(
   let processed = 0;
   let imported = 0;
   let updated = 0;
-  // External ids this import actually wrote; the final switch uses them to
-  // remove live-release rows the new file no longer contains.
+  // External ids this import has staged: a duplicated code in the file is
+  // skipped (first occurrence wins).
   const seenExternalIds = new Set<string>();
   // Set when the row loop stops early at maxFoods: a truncated import never
   // goes live (the final release switch below is skipped entirely).
@@ -466,24 +493,16 @@ async function executeBlsImport(
     }
     const items = batch;
     batch = [];
-    let replaced = 0;
-    await client.query('BEGIN');
-    try {
-      if (replacesLiveRelease) {
-        replaced = await deleteCatalogVersionItems(
+    // One INSERT is atomic on its own: a failure leaves no half batch.
+    await insertCatalogItems(client, SOURCE_KEY, staging, items);
+    const replaced = replacesLiveRelease
+      ? await countCatalogVersionItems(
           client,
           SOURCE_KEY,
           version,
           items.map((item) => item.externalId)
-        );
-      }
-      await insertCatalogItems(client, SOURCE_KEY, version, items);
-      await client.query('COMMIT');
-    } catch (error) {
-      // A failed ROLLBACK must not mask the error that caused it.
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
-    }
+        )
+      : 0;
     updated += replaced;
     imported += items.length - replaced;
     // The row count of a streamed sheet is only known once the stream ends,
@@ -558,23 +577,27 @@ async function executeBlsImport(
 
   const foodCount = imported + updated;
 
-  // Final step: one transaction that switches the source row to the new
-  // release (with its metadata) and removes the previous release's rows.
-  // A truncated import (maxFoods) skips this entirely: the parsed rows stay
-  // as invisible orphans of the target release (pruned at the next import
-  // start) and the release switch never happens, so a partial import never
-  // goes live. (A truncated same-version re-import has already replaced the
-  // first batches of the live release row-by-row — maxFoods is a test-only
-  // option, no route passes it.) Only
-  // the first live release enables the seeded provider row (BLS ships
-  // disabled — a file import has nothing to search until data goes live);
-  // re-imports leave the admin's provider toggle alone.
+  // Final step: one transaction that makes the staged foods the live release
+  // (replacing every previous row), switches the source row to the new
+  // release with its metadata, and records the import as completed. The
+  // completed status is part of the same commit, so an administrator never
+  // sees a failure next to a catalog that did go live, and a poll that
+  // observes the release also observes its outcome.
+  // A truncated import (maxFoods) skips this entirely: its staged rows stay
+  // invisible (pruned at the next import start) and the release switch never
+  // happens, so a partial import never goes live. Only the first live release
+  // enables the global provider row (BLS ships disabled — a file import has
+  // nothing to search until data goes live); re-imports leave the admin's
+  // provider toggle alone.
   if (!truncated) {
     const releaseMeta = {
+      releaseId: randomUUID(),
       importedAt: new Date().toISOString(),
       foodCount,
       attribution: attributionForVersion(version),
       license: LICENSE,
+      // Never the raw URL: a signed download URL carries its token in the
+      // query, and this metadata is stored for every reader of the catalog.
       sourceUrl,
     };
     const sourceInput: CatalogReleasePatch = {
@@ -588,43 +611,37 @@ async function executeBlsImport(
     await client.query('BEGIN');
     try {
       await upsertCatalogRelease(client, SOURCE_KEY, sourceInput);
-      await deleteCatalogReleaseItems(client, SOURCE_KEY, version);
-      // A same-version re-import replaced only the rows whose foods are in
-      // the new file; remove live-release rows the file no longer contains
-      // so a corrected re-release cannot leave ghost foods searchable. For
-      // any other import every row of the new release was written by this
-      // run (orphans were pruned at start), so this is a no-op.
-      await pruneCatalogVersionItems(client, SOURCE_KEY, version, [
-        ...seenExternalIds,
-      ]);
-      if (!existingSource?.version) {
-        // First live release: enable the seeded provider row so BLS
-        // becomes searchable exactly when it has data. Re-imports skip
-        // this, leaving the admin's provider toggle alone.
-        await client.query(
-          `UPDATE public.external_data_providers
-           SET is_active = TRUE, updated_at = now()
-           WHERE provider_type = $1`,
-          [SOURCE_KEY]
-        );
+      await publishStagedCatalogItems(client, SOURCE_KEY, staging, version);
+      if (!liveVersion) {
+        await activateGlobalProvider(client, userId);
       }
+      await updateStatus({
+        isRunning: false,
+        status: 'completed',
+        progress: 100,
+        total: processed,
+        processed,
+        imported,
+        updated,
+      });
       await client.query('COMMIT');
     } catch (error) {
       // A failed ROLLBACK must not mask the error that caused it.
       await client.query('ROLLBACK').catch(() => {});
       throw error;
     }
+  } else {
+    await updateStatus({
+      isRunning: false,
+      status: 'completed',
+      progress: 100,
+      total: processed,
+      processed,
+      imported,
+      updated,
+    });
   }
 
-  await updateStatus({
-    isRunning: false,
-    status: 'completed',
-    progress: 100,
-    total: processed,
-    processed,
-    imported,
-    updated,
-  });
   log(
     'info',
     truncated
@@ -632,6 +649,35 @@ async function executeBlsImport(
       : `[BLS Bulk Import] Imported ${foodCount} of ${processed} food rows of release ${version} into the catalog (user ${userId}; ${imported} added, ${updated} updated)`
   );
   return { foodCount, version };
+}
+
+/**
+ * Turns the global BLS provider row on for the first live release. The row is
+ * the canonical global one (`is_public`): a private row a user created for
+ * themselves is theirs and stays as it is. If an administrator deleted the
+ * seeded global card, it is created again for the importing administrator, so
+ * a first import never reports success while BLS is not offered anywhere.
+ */
+async function activateGlobalProvider(
+  client: PoolClient,
+  userId: string
+): Promise<void> {
+  const updated = await client.query(
+    `UPDATE public.external_data_providers
+     SET is_active = TRUE, updated_at = now()
+     WHERE provider_type = $1 AND is_public = TRUE`,
+    [SOURCE_KEY]
+  );
+  if ((updated.rowCount ?? 0) > 0) return;
+  await client.query(
+    `INSERT INTO public.external_data_providers
+       (user_id, provider_name, provider_type, is_active, is_public,
+        created_at, updated_at)
+     VALUES ($1, $2, $3, TRUE, TRUE, now(), now())
+     ON CONFLICT (user_id, provider_name) DO UPDATE
+       SET is_active = TRUE, is_public = TRUE, updated_at = now()`,
+    [userId, DISPLAY_NAME, SOURCE_KEY]
+  );
 }
 
 /**
@@ -678,8 +724,15 @@ async function stageBlsArchive(
       await fs.promises.writeFile(zipFilePath, source.zip);
       return { zipFilePath, sourceUrl: null, tempDir };
     }
-    await downloadBlsArchiveToFile(source.url, zipFilePath);
-    return { zipFilePath, sourceUrl: source.url, tempDir };
+    // The shutdown signal stops a slow download (up to two minutes) instead
+    // of letting it outlive the shutdown deadline; the rejection runs the
+    // cleanup below and the job is finished as failed.
+    await downloadBlsArchiveToFile(source.url, zipFilePath, shutdownSignal);
+    return {
+      zipFilePath,
+      sourceUrl: redactUrlForDisplay(source.url),
+      tempDir,
+    };
   } catch (error) {
     await fs.promises
       .rm(tempDir, { recursive: true, force: true })
@@ -797,42 +850,87 @@ async function withCatalogLock<T>(
   }
 }
 
-/**
- * Deletes the BLS catalog (source row; its items go with it via ON DELETE
- * CASCADE). The catalog is instance-wide shared reference data, so no per-user
- * rows are involved. Returns the food count of the release that was live, or
- * { busy: true } while an import holds the shared catalog lock — a delete must
- * never race a running import.
- */
-export async function deleteBlsCatalog(
-  userId?: string
-): Promise<{ deletedCount: number } | { busy: true }> {
-  return withCatalogLock(userId, async (client) => {
-    const source = await getCatalogSource(client, SOURCE_KEY);
-    const deletedCount = source?.version
-      ? await countCatalogItems(client, SOURCE_KEY, source.version)
-      : 0;
-    if (source) await deleteCatalogSource(client, SOURCE_KEY);
-    // The seeded provider row lives in public.external_data_providers and
-    // survives the catalog delete; deactivate it so BLS leaves the search
-    // source dropdown until the next import (the first live release
-    // re-activates it). Also done when the source row is already gone, so a
-    // provider row left active without a catalog is still cleaned up.
-    await client.query(
-      `UPDATE public.external_data_providers
-       SET is_active = FALSE, updated_at = now()
-       WHERE provider_type = $1`,
-      [SOURCE_KEY]
-    );
-    return { deletedCount };
-  });
+/** Defensive read of one string field of release_meta (JSONB is typed unknown). */
+function readReleaseMetaString(
+  releaseMeta: unknown,
+  key: string
+): string | undefined {
+  if (typeof releaseMeta !== 'object' || releaseMeta === null) return undefined;
+  const value = (releaseMeta as Record<string, unknown>)[key];
+  return typeof value === 'string' ? value : undefined;
 }
 
-/** Defensive read of release_meta.importedAt (JSONB is typed unknown). */
-function readImportedAt(releaseMeta: unknown): string | undefined {
-  if (typeof releaseMeta !== 'object' || releaseMeta === null) return undefined;
-  const importedAt = (releaseMeta as Record<string, unknown>).importedAt;
-  return typeof importedAt === 'string' ? importedAt : undefined;
+/**
+ * Identity of the live release as the status shows it and a delete names it:
+ * the id stamped at publication (new for every import, also of an unchanged
+ * version label). A catalog published before ids existed falls back to its
+ * version and import time, which a replacement import changes as well.
+ */
+function releaseIdOf(source: FoodCatalogSourceRow): string {
+  return (
+    readReleaseMetaString(source.release_meta, 'releaseId') ??
+    `${source.version ?? ''}@${readReleaseMetaString(source.release_meta, 'importedAt') ?? ''}`
+  );
+}
+
+/**
+ * Deletes the BLS catalog (source row; its items go with it via ON DELETE
+ * CASCADE) and switches the global provider off, in ONE transaction: a failure
+ * of either leaves both as they were, so BLS can never stay offered with no
+ * catalog behind it. The catalog is instance-wide shared reference data, so no
+ * per-user rows are involved.
+ *
+ * `releaseId` is the release the administrator confirmed (from the status).
+ * It is compared under the shared catalog lock, so a confirmation that went
+ * stale — another administrator imported a replacement meanwhile, or this
+ * request is a retry after a lost answer — cannot delete the successor:
+ * { changed: true } is answered instead and nothing is touched. It is not
+ * needed while no release is live (nothing to mistake), and a catalog that is
+ * already gone is answered as deleted, so a retry succeeds.
+ *
+ * Returns the food count of the release that was live, or { busy: true } while
+ * an import holds the shared catalog lock — a delete must never race a running
+ * import.
+ */
+export async function deleteBlsCatalog(
+  userId?: string,
+  releaseId?: string
+): Promise<{ deletedCount: number } | { busy: true } | { changed: true }> {
+  return withCatalogLock(userId, async (client) => {
+    // The lock is ours, so no import is alive: a record still marked running
+    // belongs to one that died. Mark it, or it would read as running again
+    // while this delete holds the lock.
+    await failAbandonedBulkImports(client, KIND);
+    const found = await getCatalogSourceWithCount(client, SOURCE_KEY);
+    if (
+      found?.source.version &&
+      (releaseId === undefined || releaseIdOf(found.source) !== releaseId)
+    ) {
+      return { changed: true as const };
+    }
+    await client.query('BEGIN');
+    try {
+      if (found) await deleteCatalogSource(client, SOURCE_KEY);
+      // The seeded global provider row lives in public.external_data_providers
+      // and survives the catalog delete; deactivate it so BLS leaves the
+      // search source dropdown until the next import (the first live release
+      // re-activates it). Only the global row: private rows of users are
+      // theirs. Also done when the source row is already gone, so a provider
+      // left active without a catalog is still cleaned up.
+      await client.query(
+        `UPDATE public.external_data_providers
+         SET is_active = FALSE, updated_at = now()
+         WHERE provider_type = $1 AND is_public = TRUE`,
+        [SOURCE_KEY]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      // A failed ROLLBACK must not mask the error that caused it.
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    }
+    return { deletedCount: found?.foodCount ?? 0 };
+  });
 }
 
 /**
@@ -846,20 +944,19 @@ export async function getBlsCatalogStatus(
   const importStatus = await getBlsImportStatus(userId);
   const client = await getSystemClient();
   try {
-    const source = await getCatalogSource(client, SOURCE_KEY);
-    if (!source || !source.version) {
+    // One statement: the version, import time and count are one release.
+    const found = await getCatalogSourceWithCount(client, SOURCE_KEY);
+    const version = found?.source.version;
+    if (!found || !version) {
       return { import: importStatus, catalog: null };
     }
-    const foodCount = await countCatalogItems(
-      client,
-      SOURCE_KEY,
-      source.version
-    );
-    const importedAt = readImportedAt(source.release_meta);
+    const { source, foodCount } = found;
+    const importedAt = readReleaseMetaString(source.release_meta, 'importedAt');
     return {
       import: importStatus,
       catalog: {
-        version: source.version,
+        releaseId: releaseIdOf(source),
+        version,
         foodCount,
         ...(importedAt ? { importedAt } : {}),
         displayName: source.display_name,

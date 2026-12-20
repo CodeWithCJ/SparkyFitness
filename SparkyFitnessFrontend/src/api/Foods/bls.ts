@@ -57,8 +57,19 @@ export async function triggerBlsBulkImport(
   });
 }
 
-export async function deleteBlsCatalog(): Promise<BlsCatalogDeleteResponse> {
-  return apiCall<BlsCatalogDeleteResponse>('/foods/bls', {
-    method: 'DELETE',
-  });
+/**
+ * Deletes the catalog. `releaseId` is the release the administrator saw when
+ * the confirmation opened (status.catalog.releaseId): the server refuses (409)
+ * when the live release is another one, so a stale confirmation can never
+ * delete a replacement imported meanwhile.
+ */
+export async function deleteBlsCatalog(
+  releaseId: string
+): Promise<BlsCatalogDeleteResponse> {
+  return apiCall<BlsCatalogDeleteResponse>(
+    `/foods/bls?releaseId=${encodeURIComponent(releaseId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
 }

@@ -23,7 +23,24 @@ export type XmlStreamEvent =
       selfClosing: boolean;
     }
   | { kind: 'close'; name: string }
-  | { kind: 'text'; text: string };
+  | {
+      kind: 'text';
+      text: string;
+      /**
+       * Set on the content of a CDATA section: its text is literal, so
+       * callers must not entity-decode it (ordinary text still needs it).
+       */
+      cdata?: true;
+    };
+
+/**
+ * Most characters the tokenizer retains for one unfinished construct (a tag, a
+ * comment, a CDATA section). Every feed re-searches the retained construct
+ * from its start, so without a cap a huge never-terminated comment makes the
+ * total work grow quadratically with its size. Real tags, comments and
+ * string items are far smaller.
+ */
+export const MAX_RETAINED_CONSTRUCT_CHARS = 4 * 1024 * 1024;
 
 function localName(name: string): string {
   const colon = name.indexOf(':');
@@ -114,7 +131,11 @@ export class XmlStreamTokenizer {
           pos = lt;
           break;
         }
-        events.push({ kind: 'text', text: buf.slice(lt + 9, end) });
+        events.push({
+          kind: 'text',
+          text: buf.slice(lt + 9, end),
+          cdata: true,
+        });
         pos = end + 3;
         continue;
       }
@@ -175,6 +196,12 @@ export class XmlStreamTokenizer {
     }
 
     this.buf = buf.slice(pos);
+    if (this.buf.length > MAX_RETAINED_CONSTRUCT_CHARS) {
+      this.buf = '';
+      throw new Error(
+        'Invalid XML: an unfinished tag, comment or CDATA section exceeds the size limit'
+      );
+    }
     return events;
   }
 

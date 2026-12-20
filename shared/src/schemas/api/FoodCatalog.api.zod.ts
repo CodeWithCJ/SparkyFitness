@@ -31,12 +31,26 @@ export const blsBulkImportStatusSchema = z.object({
   updated: z.number(),
   error: z.string().optional(),
   lastRunAt: z.string().optional(),
+  /**
+   * Only on a status read: the shared catalog lock is held right now, by this
+   * import's cleanup after its final status was saved or by a catalog delete.
+   * Start and delete are refused (409) until it clears, so clients keep both
+   * disabled and keep polling while it is set.
+   */
+  lockHeld: z.boolean().optional(),
 });
 
 export type BlsBulkImportStatus = z.infer<typeof blsBulkImportStatusSchema>;
 
 /** The BLS release currently held in the catalog, null when none is imported. */
 export const blsCatalogSummarySchema = z.object({
+  /**
+   * Identifies this publication of the release (a new one for every import,
+   * also of an unchanged version label). A delete names the release the
+   * administrator saw, so a confirmation that went stale cannot delete a
+   * replacement imported meanwhile.
+   */
+  releaseId: z.string(),
   version: z.string(),
   foodCount: z.number(),
   importedAt: z.string().datetime().optional(),
@@ -78,6 +92,19 @@ export const blsBulkImportCompletedResponseSchema =
 
 export type BlsBulkImportCompletedResponse = z.infer<
   typeof blsBulkImportCompletedResponseSchema
+>;
+
+/**
+ * The query of DELETE /foods/bls: the release the administrator confirmed. The
+ * server checks it under the catalog lock and refuses (409) when the live
+ * release is another one. Not needed while no release is live.
+ */
+export const blsCatalogDeleteRequestSchema = z.object({
+  releaseId: z.string().min(1).optional(),
+});
+
+export type BlsCatalogDeleteRequest = z.infer<
+  typeof blsCatalogDeleteRequestSchema
 >;
 
 /** The DELETE /foods/bls answer. */

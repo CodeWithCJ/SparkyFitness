@@ -7,6 +7,9 @@ interface ImportStatus {
   error?: string;
 }
 
+const INTERRUPTED_IMPORT_MESSAGE =
+  'The import stopped before it finished. Start it again.';
+
 export interface BulkImport<S> {
   /**
    * The connection holding the import's lock. Write the import's data through
@@ -102,6 +105,31 @@ export async function beginBulkImport<S extends ImportStatus>(
 }
 
 /**
+ * Marks a `kind` import still recorded as running as interrupted. Call it only
+ * while holding that kind's advisory lock on `client`: an import keeps the lock
+ * for its whole life, so a running record found while the lock is free to take
+ * belongs to an import that died. Without this, the record would read as running
+ * again as soon as another mutation of the same shared resource (a catalog
+ * delete) takes the lock, because the status read treats a held lock as proof
+ * that the import is alive.
+ */
+export async function failAbandonedBulkImports(
+  client: PoolClient,
+  kind: string
+): Promise<void> {
+  await client.query(
+    `UPDATE system.bulk_imports
+     SET status = status || jsonb_build_object(
+           'isRunning', false,
+           'status', 'failed',
+           'error', $2::text),
+         updated_at = now()
+     WHERE kind = $1 AND status->>'isRunning' = 'true'`,
+    [kind, INTERRUPTED_IMPORT_MESSAGE]
+  );
+}
+
+/**
  * The latest `kind` import, from whichever instance ran it. With a
  * `lockScope` the import is shared across users, so the read is the latest
  * row of the kind regardless of user (a second admin sees the running
@@ -138,15 +166,22 @@ export async function readBulkImport<S extends ImportStatus>(
       );
     const row = rows[0];
     if (!row) return null;
+    // Scoped imports also report whether the lock is held right now, apart
+    // from the recorded status: the lock outlives the final status save
+    // (cleanup runs after it) and is also taken by other mutations of the
+    // shared resource, such as a catalog delete. Clients keep their
+    // start/delete actions off while it is held, since each would be refused.
+    const lockInfo = options.lockScope ? { lockHeld: row.held } : {};
     if (row.status.isRunning && !row.held) {
       return {
         ...row.status,
+        ...lockInfo,
         isRunning: false,
         status: 'failed',
-        error: 'The import stopped before it finished. Start it again.',
+        error: INTERRUPTED_IMPORT_MESSAGE,
       };
     }
-    return row.status;
+    return { ...row.status, ...lockInfo };
   } finally {
     client.release();
   }

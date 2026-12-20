@@ -124,11 +124,22 @@ describe('deleteBlsCatalog', () => {
       deletedCount: 42,
     });
 
-    const result = await deleteBlsCatalog();
+    const result = await deleteBlsCatalog('release-abc');
 
-    expect(apiCall).toHaveBeenCalledWith('/foods/bls', {
+    // The delete names the release the administrator confirmed.
+    expect(apiCall).toHaveBeenCalledWith('/foods/bls?releaseId=release-abc', {
       method: 'DELETE',
     });
     expect(result.deletedCount).toBe(42);
+  });
+
+  it('encodes the release id in the query', async () => {
+    jest.mocked(apiCall).mockResolvedValue({ message: 'ok', deletedCount: 0 });
+
+    await deleteBlsCatalog('a b&c');
+
+    expect(apiCall).toHaveBeenCalledWith('/foods/bls?releaseId=a%20b%26c', {
+      method: 'DELETE',
+    });
   });
 });

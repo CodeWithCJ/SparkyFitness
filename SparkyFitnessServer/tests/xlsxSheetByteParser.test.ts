@@ -125,4 +125,74 @@ describe('XlsxSheetByteParser', () => {
       expect(rows).toEqual([[1]]);
     }
   });
+
+  it('rejects a worksheet that ends inside a row, a cell or sheetData', () => {
+    // Cut right after a complete tag: nothing is pending, but the file is
+    // not finished, so the rows read so far must not be trusted.
+    const cases = [
+      '<sheetData><row r="1"><c r="A1"><v>1</v></c>',
+      '<sheetData><row r="1"><c r="A1">',
+      '<sheetData><row r="1"><c r="A1"><v>1</v></c></row>',
+    ];
+    for (const xml of cases) {
+      const parser = new XlsxSheetByteParser([]);
+      parser.feed(Buffer.from(xml, 'utf8'));
+      expect(() => parser.end()).toThrow('unclosed row, cell or sheetData');
+    }
+  });
+
+  it('treats a self-closing sheetData as an empty sheet', () => {
+    expect(
+      parseWith([Buffer.from('<worksheet><sheetData/></worksheet>')])
+    ).toEqual([]);
+  });
+
+  it('rejects cell references and implicit columns outside the worksheet', () => {
+    const parser = new XlsxSheetByteParser([]);
+    expect(() =>
+      parser.feed(
+        Buffer.from(
+          '<sheetData><row r="1"><c r="ZZZZZZ1"><v>1</v></c></row></sheetData>'
+        )
+      )
+    ).toThrow('column range');
+
+    // The last legal column (XFD) still works and pads with nulls.
+    const ok = parseWith([
+      Buffer.from('<sheetData><row><c r="XFD1"><v>1</v></c></row></sheetData>'),
+    ]);
+    expect(ok[0]).toHaveLength(16384);
+    expect(ok[0][16383]).toBe(1);
+
+    // Cells without references walk past the last column.
+    const implicit =
+      '<sheetData><row>' +
+      '<c><v>1</v></c>'.repeat(16385) +
+      '</row></sheetData>';
+    expect(() =>
+      new XlsxSheetByteParser([]).feed(Buffer.from(implicit))
+    ).toThrow('column range');
+  });
+
+  it('keeps the content of a CDATA section literal (no entity decoding)', () => {
+    const rows = parseWith([
+      Buffer.from(
+        '<sheetData><row>' +
+          '<c t="inlineStr"><is><t><![CDATA[A &amp; B]]></t></is></c>' +
+          '<c t="str"><v><![CDATA[C &lt; D]]></v></c>' +
+          '<c t="inlineStr"><is><t>E &amp; <![CDATA[F &amp; G]]> &lt;H</t></is></c>' +
+          '</row></sheetData>'
+      ),
+    ]);
+    expect(rows).toEqual([['A &amp; B', 'C &lt; D', 'E & F &amp; G <H']]);
+  });
+
+  it('bounds an unfinished construct instead of re-scanning it forever', () => {
+    const parser = new XlsxSheetByteParser([]);
+    parser.feed(Buffer.from('<sheetData><!-- never closed '));
+    const filler = Buffer.alloc(1024 * 1024, 0x61);
+    expect(() => {
+      for (let i = 0; i < 6; i++) parser.feed(filler);
+    }).toThrow('size limit');
+  });
 });

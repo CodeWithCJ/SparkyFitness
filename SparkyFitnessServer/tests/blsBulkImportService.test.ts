@@ -15,9 +15,13 @@ const bulkImport = vi.hoisted(() => ({
   finish: vi.fn(async () => {}),
 }));
 const beginBulkImportMock = vi.hoisted(() => vi.fn());
+const failAbandonedBulkImportsMock = vi.hoisted(() =>
+  vi.fn(async () => undefined)
+);
 vi.mock('../services/bulkImports.js', () => ({
   beginBulkImport: beginBulkImportMock,
   readBulkImport: vi.fn(),
+  failAbandonedBulkImports: failAbandonedBulkImportsMock,
   bulkImportLockKey: (kind: string, userId: string, lockScope?: string) =>
     `bulk-import:${kind}:${lockScope ?? userId}`,
 }));
@@ -32,6 +36,11 @@ const blsServiceMock = vi.hoisted(() => ({
 vi.mock('../integrations/bls/blsService.js', () => ({
   OFFICIAL_BLS_ARCHIVE_URL: 'https://example.com/BLS_4_0_2025_DE.zip',
   downloadBlsArchiveToFile: blsServiceMock.downloadBlsArchiveToFile,
+  // Same contract as the real helper: no credentials, query or fragment.
+  redactUrlForDisplay: (url: string) => {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  },
 }));
 
 import { getSystemClient } from '../db/poolManager.js';
@@ -325,16 +334,21 @@ describe('blsBulkImportService', () => {
   // Snapshots of every saved status: the service mutates one status object,
   // so mock call arguments alone all show the final state.
   let savedStatuses: Array<Record<string, unknown>>;
+  // How many queries had run when each status was saved: lets a test tell
+  // whether a save happened inside the release transaction.
+  let saveQueryPositions: number[];
 
   beforeEach(() => {
     vi.clearAllMocks();
     existingSourceRow = null;
     lockGranted = true;
     savedStatuses = [];
+    saveQueryPositions = [];
     bulkImport.client = mockClient;
     beginBulkImportMock.mockResolvedValue(bulkImport);
     bulkImport.save.mockImplementation(async (status: unknown) => {
       savedStatuses.push({ ...(status as Record<string, unknown>) });
+      saveQueryPositions.push(mockQuery.mock.calls.length);
     });
     bulkImport.finish.mockResolvedValue(undefined);
     mockQuery.mockImplementation(async (sql: unknown) => {
@@ -346,10 +360,16 @@ describe('blsBulkImportService', () => {
         return { rows: [{ unlocked: true }] };
       }
       if (text.includes('FROM system.food_catalog_sources')) {
-        return { rows: existingSourceRow ? [existingSourceRow] : [] };
+        return {
+          rows: existingSourceRow
+            ? [{ food_count: 42, ...existingSourceRow }]
+            : [],
+        };
       }
       if (text.includes('COUNT(*)')) {
-        return { rows: [{ count: 42 }] };
+        // The replaced-foods count of a same-version re-import: none, unless
+        // a test says otherwise.
+        return { rows: [{ count: 0 }] };
       }
       return { rows: [], rowCount: 1 };
     });
@@ -383,7 +403,9 @@ describe('blsBulkImportService', () => {
       itemInserts[0] as QueryCall
     );
     expect(sourceKey).toBe('bls');
-    expect(releaseVersion).toBe('4.0 (2025)');
+    // The foods are staged under a key no source row points at, so none of
+    // them is searchable before the final switch.
+    expect(releaseVersion).toBe('staging: 4.0 (2025)');
     expect(items).toHaveLength(3);
 
     const oat = items.find((item) => item.externalId === 'C131000')!;
@@ -472,6 +494,9 @@ describe('blsBulkImportService', () => {
     expect(columnMapping.caffeine_mg).toBeUndefined();
     const releaseMeta = JSON.parse(upsertValues[6] as string);
     expect(releaseMeta.foodCount).toBe(3);
+    // Every publication gets its own identity, which a delete must name.
+    expect(releaseMeta.releaseId).toEqual(expect.any(String));
+    expect(releaseMeta.releaseId.length).toBeGreaterThan(8);
     expect(releaseMeta.license).toBe('CC BY 4.0');
     expect(releaseMeta.attribution).toContain('Max Rubner-Institut');
     expect(typeof releaseMeta.importedAt).toBe('string');
@@ -492,6 +517,59 @@ describe('blsBulkImportService', () => {
     );
   });
 
+  it('publishes the staged foods, the release and the completed status in one transaction', async () => {
+    const zip = await buildBlsZip(THREE_FOODS);
+    const started = await startBlsImport('user-1', { zip });
+    await started!.done;
+
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    const begin = allSql.lastIndexOf('BEGIN');
+    const commit = allSql.lastIndexOf('COMMIT');
+    const rename = allSql.findIndex((sql) =>
+      sql.includes('SET release_version = $3')
+    );
+    expect(begin).toBeGreaterThanOrEqual(0);
+    expect(rename).toBeGreaterThan(begin);
+    expect(rename).toBeLessThan(commit);
+    const renameCall = mockQuery.mock.calls[rename] as QueryCall;
+    expect(renameCall[1]).toEqual(['bls', 'staging: 4.0 (2025)', '4.0 (2025)']);
+
+    // The completed status is saved between BEGIN and COMMIT: once the
+    // release is visible so is its outcome.
+    const completedAt = savedStatuses.findIndex(
+      (saved) => saved.status === 'completed'
+    );
+    expect(completedAt).toBeGreaterThanOrEqual(0);
+    expect(saveQueryPositions[completedAt]).toBeGreaterThan(begin);
+    expect(saveQueryPositions[completedAt]).toBeLessThanOrEqual(commit);
+    // No batch insert runs inside that transaction, and none after it.
+    const lastInsert = allSql.reduce(
+      (last, sql, index) =>
+        sql.includes('INSERT INTO system.food_catalog_items') ? index : last,
+      -1
+    );
+    expect(lastInsert).toBeLessThan(begin);
+  });
+
+  it('records no completed status when the release transaction fails to commit', async () => {
+    const zip = await buildBlsZip(THREE_FOODS);
+    const defaultImpl = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: unknown, params?: unknown) => {
+      if (String(sql) === 'COMMIT') throw new Error('connection reset');
+      return defaultImpl(sql, params);
+    });
+    const started = await startBlsImport('user-1', { zip });
+    await expect(started!.done).rejects.toThrow('connection reset');
+    // The transaction was rolled back, so the saved completion cannot stand:
+    // the final status is the failure.
+    expect(
+      mockQuery.mock.calls.some((call) => String(call[0]) === 'ROLLBACK')
+    ).toBe(true);
+    expect(bulkImport.finish).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed', isRunning: false })
+    );
+  });
+
   it('imports from a URL by streaming the download to a temp file', async () => {
     const zip = await buildBlsZip(THREE_FOODS);
     blsServiceMock.downloadBlsArchiveToFile.mockImplementation(
@@ -509,7 +587,9 @@ describe('blsBulkImportService', () => {
     // The download went to a temp file path, not into a memory buffer.
     expect(blsServiceMock.downloadBlsArchiveToFile).toHaveBeenCalledWith(
       'https://example.com/BLS_4_0_2025_DE.zip',
-      expect.any(String)
+      expect.any(String),
+      // The shutdown signal: a slow download stops with the server.
+      expect.any(AbortSignal)
     );
     const itemInserts = callsContaining(
       mockQuery,
@@ -534,6 +614,27 @@ describe('blsBulkImportService', () => {
       status: 'completed',
       imported: 3,
     });
+  });
+
+  it('stores no credentials or query token of a custom download URL in the release metadata', async () => {
+    const zip = await buildBlsZip(THREE_FOODS);
+    blsServiceMock.downloadBlsArchiveToFile.mockImplementation(
+      async (_url: string, destinationPath: string) => {
+        await fs.promises.writeFile(destinationPath, zip);
+      }
+    );
+    const started = await startBlsImport('user-1', {
+      url: 'https://user:pw@example.com/files/BLS.zip?token=SECRET#frag',
+    });
+    await started!.done;
+
+    const finalUpsert = callsContaining(
+      mockQuery,
+      'INSERT INTO system.food_catalog_sources'
+    ).at(-1) as QueryCall;
+    const releaseMeta = JSON.parse((finalUpsert[1] as unknown[])[6] as string);
+    expect(releaseMeta.sourceUrl).toBe('https://example.com/files/BLS.zip');
+    expect(JSON.stringify(finalUpsert[1])).not.toContain('SECRET');
   });
 
   it('saves progress after each batch of 100 foods', async () => {
@@ -596,7 +697,7 @@ describe('blsBulkImportService', () => {
       'INSERT INTO system.food_catalog_items'
     );
     const { releaseVersion } = insertedItems(itemInserts[0] as QueryCall);
-    expect(releaseVersion).toBe('4.1 (2026)');
+    expect(releaseVersion).toBe('staging: 4.1 (2026)');
     // ...and the final transaction removes every other release's rows.
     const switchDelete = mockQuery.mock.calls.find((call) =>
       String(call[0]).includes('release_version <> $2')
@@ -604,7 +705,7 @@ describe('blsBulkImportService', () => {
     expect(switchDelete).toBeDefined();
     expect((switchDelete![1] as unknown[]).slice(0, 2)).toEqual([
       'bls',
-      '4.1 (2026)',
+      'staging: 4.1 (2026)',
     ]);
     // The switch happens inside one transaction: BEGIN precedes the upsert
     // and the delete, COMMIT follows them.
@@ -621,7 +722,7 @@ describe('blsBulkImportService', () => {
     expect(deleteIndex).toBeLessThan(commitIndex);
   });
 
-  it('re-import of the live release replaces its rows batch by batch', async () => {
+  it('stages a same-version re-import without touching the live rows until the final switch', async () => {
     existingSourceRow = {
       source_key: 'bls',
       display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
@@ -636,27 +737,34 @@ describe('blsBulkImportService', () => {
     const status = await started!.done;
     expect(status.status).toBe('completed');
 
-    // The up-front prune keeps the live (and target) release...
+    // The up-front prune keeps the live release...
     const pruneCall = mockQuery.mock.calls.find((call) =>
       String(call[0]).includes('NOT (release_version = ANY')
     );
-    expect(pruneCall).toBeDefined();
     expect(pruneCall![1] as unknown[]).toEqual(['bls', ['4.0 (2025)']]);
-    // ...and each batch deletes its own external ids before inserting.
-    const batchDelete = mockQuery.mock.calls.find(
-      (call) =>
-        String(call[0]).includes('DELETE FROM system.food_catalog_items') &&
-        String(call[0]).includes('ANY') &&
-        !String(call[0]).includes('NOT (release_version = ANY')
+    // ...the new foods are staged under the staging key, not under the live
+    // version (a failure there would leave a mixture of old and new rows)...
+    const inserts = callsContaining(
+      mockQuery,
+      'INSERT INTO system.food_catalog_items'
     );
-    expect(batchDelete).toBeDefined();
-    expect((batchDelete![1] as unknown[])[0]).toBe('bls');
-    expect((batchDelete![1] as unknown[])[1]).toBe('4.0 (2025)');
-    expect((batchDelete![1] as unknown[])[2]).toEqual([
-      'C131000',
-      'C131100',
-      'C131200',
-    ]);
+    expect(insertedItems(inserts[0] as QueryCall).releaseVersion).toBe(
+      'staging: 4.0 (2025)'
+    );
+    // ...and no statement before the final transaction deletes or rewrites a
+    // live row (the prune above keeps it; the batch replace is gone).
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    const begin = allSql.lastIndexOf('BEGIN');
+    allSql.slice(0, begin).forEach((sql, index) => {
+      if (
+        index ===
+        allSql.findIndex((x) => x.includes('NOT (release_version = ANY'))
+      ) {
+        return;
+      }
+      expect(sql).not.toContain('DELETE FROM system.food_catalog_items');
+      expect(sql).not.toContain('UPDATE system.food_catalog_items');
+    });
   });
 
   it('reports replaced rows as updated and new rows as added on a same-version re-import', async () => {
@@ -669,7 +777,7 @@ describe('blsBulkImportService', () => {
       column_mapping: {},
       release_meta: {},
     };
-    // The batch delete reports how many rows actually existed: 2 of the 3
+    // The count of the live release's rows among this batch: 2 of the 3
     // foods were already in the catalog, 1 is new.
     mockQuery.mockImplementation(async (sql: unknown) => {
       const text = String(sql);
@@ -682,12 +790,8 @@ describe('blsBulkImportService', () => {
       if (text.includes('FROM system.food_catalog_sources')) {
         return { rows: [existingSourceRow] };
       }
-      if (
-        text.includes('DELETE FROM system.food_catalog_items') &&
-        text.includes('external_id = ANY') &&
-        !text.includes('NOT (external_id = ANY')
-      ) {
-        return { rows: [], rowCount: 2 };
+      if (text.includes('COUNT(*)') && text.includes('external_id = ANY')) {
+        return { rows: [{ count: 2 }] };
       }
       return { rows: [], rowCount: 1 };
     });
@@ -707,7 +811,7 @@ describe('blsBulkImportService', () => {
     expect(releaseMeta.foodCount).toBe(3);
   });
 
-  it('removes live-release rows the new file no longer contains on a same-version re-import', async () => {
+  it('leaves no live-release food the new file no longer contains on a same-version re-import', async () => {
     existingSourceRow = {
       source_key: 'bls',
       display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
@@ -721,19 +825,23 @@ describe('blsBulkImportService', () => {
     const started = await startBlsImport('user-1', { zip });
     const status = await started!.done;
     expect(status.status).toBe('completed');
-    // The final switch deletes live-release rows whose external ids are not
-    // in the new file, so a corrected re-release cannot leave ghost foods
-    // searchable.
-    const stalePrune = mockQuery.mock.calls.find(
-      (call) =>
-        String(call[0]).includes('DELETE FROM system.food_catalog_items') &&
-        String(call[0]).includes('NOT (external_id = ANY')
+    // The final switch deletes every row that is not staged and renames the
+    // staged ones, so a food the corrected release dropped cannot stay
+    // searchable as a ghost.
+    const publishDelete = mockQuery.mock.calls.find((call) =>
+      String(call[0]).includes('release_version <> $2')
     );
-    expect(stalePrune).toBeDefined();
-    expect(stalePrune![1] as unknown[]).toEqual([
+    expect(publishDelete![1] as unknown[]).toEqual([
       'bls',
+      'staging: 4.0 (2025)',
+    ]);
+    const rename = mockQuery.mock.calls.find((call) =>
+      String(call[0]).includes('SET release_version = $3')
+    );
+    expect(rename![1] as unknown[]).toEqual([
+      'bls',
+      'staging: 4.0 (2025)',
       '4.0 (2025)',
-      ['C131000', 'C131100', 'C131200'],
     ]);
   });
 
@@ -760,14 +868,14 @@ describe('blsBulkImportService', () => {
     );
     expect(pruneCall).toBeDefined();
     expect(pruneCall![1] as unknown[]).toEqual(['bls', []]);
-    // Nothing is live, so no batch replace runs before the inserts.
-    const batchDelete = mockQuery.mock.calls.find(
-      (call) =>
-        String(call[0]).includes('DELETE FROM system.food_catalog_items') &&
-        String(call[0]).includes('external_id = ANY') &&
-        !String(call[0]).includes('NOT (external_id = ANY')
-    );
-    expect(batchDelete).toBeUndefined();
+    // Nothing is live, so no replaced-foods count is needed.
+    expect(
+      mockQuery.mock.calls.some(
+        (call) =>
+          String(call[0]).includes('COUNT(*)') &&
+          String(call[0]).includes('external_id = ANY')
+      )
+    ).toBe(false);
   });
 
   it('skips duplicated BLS codes within one file (first occurrence wins)', async () => {
@@ -855,7 +963,7 @@ describe('blsBulkImportService', () => {
       'INSERT INTO system.food_catalog_items'
     );
     const { releaseVersion } = insertedItems(itemInserts[0] as QueryCall);
-    expect(releaseVersion).toBe('4.0 (2025)');
+    expect(releaseVersion).toBe('staging: 4.0 (2025)');
     // The release keeps its DOI in the stored attribution.
     // The last source upsert is the release switch (an earlier one only
     // registers the source without a version).
@@ -909,9 +1017,9 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      release_meta: {},
+      release_meta: { releaseId: 'release-abc' },
     };
-    const result = await deleteBlsCatalog('user-1');
+    const result = await deleteBlsCatalog('user-1', 'release-abc');
     expect(result).toEqual({ deletedCount: 42 });
 
     // Without this the provider stays in the search source dropdown and
@@ -922,7 +1030,123 @@ describe('blsBulkImportService', () => {
         String(call[0]).includes('is_active = FALSE')
     );
     expect(deactivate).toBeDefined();
+    // Only the global row: private rows of users are not switched off.
+    expect(String(deactivate![0])).toContain('is_public = TRUE');
     expect(deactivate![1]).toEqual(['bls']);
+  });
+
+  it('deletes the catalog and deactivates the provider in one transaction', async () => {
+    existingSourceRow = {
+      source_key: 'bls',
+      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      version: '4.0 (2025)',
+      languages: ['de', 'en'],
+      nutrient_dictionary: {},
+      column_mapping: {},
+      release_meta: { releaseId: 'release-abc' },
+    };
+    await deleteBlsCatalog('user-1', 'release-abc');
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    const begin = allSql.indexOf('BEGIN');
+    const commit = allSql.indexOf('COMMIT');
+    const del = allSql.findIndex((sql) =>
+      sql.includes('DELETE FROM system.food_catalog_sources')
+    );
+    const deactivate = allSql.findIndex((sql) =>
+      sql.includes('UPDATE public.external_data_providers')
+    );
+    expect(begin).toBeGreaterThanOrEqual(0);
+    expect(del).toBeGreaterThan(begin);
+    expect(deactivate).toBeGreaterThan(del);
+    expect(commit).toBeGreaterThan(deactivate);
+  });
+
+  it('rolls the delete back when the provider cannot be deactivated', async () => {
+    existingSourceRow = {
+      source_key: 'bls',
+      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      version: '4.0 (2025)',
+      languages: ['de', 'en'],
+      nutrient_dictionary: {},
+      column_mapping: {},
+      release_meta: { releaseId: 'release-abc' },
+    };
+    const defaultImpl = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: unknown, params?: unknown) => {
+      if (String(sql).includes('UPDATE public.external_data_providers')) {
+        throw new Error('connection reset');
+      }
+      return defaultImpl(sql, params);
+    });
+    await expect(deleteBlsCatalog('user-1', 'release-abc')).rejects.toThrow(
+      'connection reset'
+    );
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    expect(allSql).toContain('ROLLBACK');
+    expect(allSql).not.toContain('COMMIT');
+    // The lock is still released.
+    expect(allSql.some((sql) => sql.includes('pg_advisory_unlock'))).toBe(true);
+  });
+
+  it('refuses a delete that names another release than the live one', async () => {
+    existingSourceRow = {
+      source_key: 'bls',
+      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      version: '4.0 (2025)',
+      languages: ['de', 'en'],
+      nutrient_dictionary: {},
+      column_mapping: {},
+      release_meta: { releaseId: 'release-abc' },
+    };
+    // Another administrator replaced the release after the dialog opened.
+    expect(await deleteBlsCatalog('user-1', 'release-old')).toEqual({
+      changed: true,
+    });
+    // No release id at all is refused too: administrator authority alone does
+    // not say which release was meant.
+    expect(await deleteBlsCatalog('user-1')).toEqual({ changed: true });
+
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    expect(allSql).not.toContain('BEGIN');
+    expect(
+      allSql.some((sql) =>
+        sql.includes('DELETE FROM system.food_catalog_sources')
+      )
+    ).toBe(false);
+    expect(
+      allSql.some((sql) =>
+        sql.includes('UPDATE public.external_data_providers')
+      )
+    ).toBe(false);
+    // The lock is released even though nothing was deleted.
+    expect(allSql.some((sql) => sql.includes('pg_advisory_unlock'))).toBe(true);
+  });
+
+  it('deletes a catalog that has no live release without a release id', async () => {
+    existingSourceRow = {
+      source_key: 'bls',
+      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      version: null,
+      languages: ['de', 'en'],
+      nutrient_dictionary: {},
+      column_mapping: {},
+      release_meta: {},
+    };
+    expect(await deleteBlsCatalog('user-1')).toEqual({ deletedCount: 42 });
+  });
+
+  it('marks an import recorded as running as interrupted before a delete holds the lock', async () => {
+    await deleteBlsCatalog('user-1');
+    expect(failAbandonedBulkImportsMock).toHaveBeenCalledTimes(1);
+    expect(failAbandonedBulkImportsMock).toHaveBeenCalledWith(
+      mockClient,
+      'bls'
+    );
+    // Not when the lock is held elsewhere: that import is alive.
+    failAbandonedBulkImportsMock.mockClear();
+    lockGranted = false;
+    await deleteBlsCatalog('user-1');
+    expect(failAbandonedBulkImportsMock).not.toHaveBeenCalled();
   });
 
   it('writes nothing when the import cannot start (lock held elsewhere)', async () => {
@@ -1107,7 +1331,7 @@ describe('blsBulkImportService', () => {
       'INSERT INTO system.food_catalog_items'
     );
     const { releaseVersion } = insertedItems(itemInserts[0] as QueryCall);
-    expect(releaseVersion).toBe('4.1 (2026)');
+    expect(releaseVersion).toBe('staging: 4.1 (2026)');
     // ...but the live release is never switched: no source upsert at all
     // (the pre-upsert only runs when no source exists) and no delete of the
     // previous release's rows.
@@ -1160,7 +1384,7 @@ describe('blsBulkImportService', () => {
     );
     expect((switchDelete![1] as unknown[]).slice(0, 2)).toEqual([
       'bls',
-      '4.1 (2026)',
+      'staging: 4.1 (2026)',
     ]);
     // ...and no statement of the import touches the provider row.
     for (const call of mockQuery.mock.calls) {
@@ -1191,12 +1415,64 @@ describe('blsBulkImportService', () => {
     );
     expect(providerEnable).toBeDefined();
     expect(String(providerEnable![0])).toContain('SET is_active = TRUE');
+    // Only the canonical global row: a user's private BLS row is theirs.
+    expect(String(providerEnable![0])).toContain('is_public = TRUE');
     expect(providerEnable![1]).toEqual(['bls']);
 
     // The activation happens inside the release-switch transaction.
     const index = allSql.indexOf(String(providerEnable![0]));
     expect(index).toBeGreaterThan(beginIndex);
     expect(index).toBeLessThan(commitIndex);
+  });
+
+  it('creates the global provider row again when an administrator deleted it before the first import', async () => {
+    existingSourceRow = null;
+    const defaultImpl = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: unknown, params?: unknown) => {
+      // The UPDATE of the global row matches nothing.
+      if (String(sql).includes('UPDATE public.external_data_providers')) {
+        return { rows: [], rowCount: 0 };
+      }
+      return defaultImpl(sql, params);
+    });
+    const zip = await buildBlsZip(THREE_FOODS);
+    const started = await startBlsImport('user-1', { zip });
+    const status = await started!.done;
+    expect(status.status).toBe('completed');
+
+    const insert = mockQuery.mock.calls.find((call) =>
+      String(call[0]).includes('INSERT INTO public.external_data_providers')
+    );
+    expect(insert).toBeDefined();
+    expect(insert![1]).toEqual([
+      'user-1',
+      'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      'bls',
+    ]);
+    // Inside the release transaction, so a first import never reports
+    // success while BLS is offered nowhere.
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    expect(allSql.indexOf(String(insert![0]))).toBeGreaterThan(
+      allSql.lastIndexOf('BEGIN')
+    );
+    expect(allSql.indexOf(String(insert![0]))).toBeLessThan(
+      allSql.lastIndexOf('COMMIT')
+    );
+  });
+
+  it('selects the main workbook by file name, not by a data/ directory', async () => {
+    // Both workbooks sit in a directory called `data`, components first: the
+    // directory name must not make the components workbook the main sheet.
+    const main = await buildMainXlsx(THREE_FOODS);
+    const components = await buildComponentsXlsx();
+    const zip = createMockZip([
+      { name: 'data/BLS_4_0_Components_DE_EN.xlsx', data: components },
+      { name: 'data/BLS_4_0_Daten_2025_DE.xlsx', data: main },
+    ]);
+    const started = await startBlsImport('user-1', { zip });
+    const status = await started!.done;
+    expect(status.status).toBe('completed');
+    expect(status.imported).toBe(3);
   });
 
   it('reads the import status through the shared lock scope', async () => {
@@ -1230,10 +1506,21 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      release_meta: { importedAt: '2026-12-19T10:00:00.000Z', foodCount: 42 },
+      release_meta: {
+        releaseId: 'release-abc',
+        importedAt: '2026-12-19T10:00:00.000Z',
+        foodCount: 42,
+      },
     };
     const status = await getBlsCatalogStatus('user-1');
+    // Version, import time and count come from one statement.
+    expect(
+      mockQuery.mock.calls.filter((call) =>
+        String(call[0]).includes('FROM system.food_catalog_sources')
+      )
+    ).toHaveLength(1);
     expect(status.catalog).toEqual({
+      releaseId: 'release-abc',
       version: '4.0 (2025)',
       foodCount: 42,
       importedAt: '2026-12-19T10:00:00.000Z',
@@ -1255,9 +1542,9 @@ describe('blsBulkImportService', () => {
       languages: ['de', 'en'],
       nutrient_dictionary: {},
       column_mapping: {},
-      release_meta: {},
+      release_meta: { releaseId: 'release-abc' },
     };
-    const result = await deleteBlsCatalog('user-1');
+    const result = await deleteBlsCatalog('user-1', 'release-abc');
     expect(result).toEqual({ deletedCount: 42 });
     // The same scoped advisory lock an import holds was tried first...
     const lockCall = mockQuery.mock.calls.find((call) =>

@@ -1,4 +1,7 @@
-import { decodeXmlEntities } from './xmlStreamTokenizer.js';
+import {
+  MAX_RETAINED_CONSTRUCT_CHARS,
+  decodeXmlEntities,
+} from './xmlStreamTokenizer.js';
 import type { XlsxCellValue } from './xlsxStreamReader.js';
 
 /**
@@ -41,6 +44,16 @@ const CLOSE_F = Buffer.from('</f');
 const CLOSE_T = Buffer.from('</t');
 const COMMENT_CLOSE = Buffer.from('-->');
 
+/**
+ * Widest worksheet the OOXML format allows: columns A..XFD, so 0-based index
+ * 16383. A cell reference or implicit column beyond it can only come from a
+ * malformed or hostile file, and would otherwise make the row padding loop
+ * allocate hundreds of millions of null cells.
+ */
+const MAX_COLUMN_INDEX = 16383;
+/** Most bytes retained for one unfinished construct between two feeds. */
+const MAX_RETAINED_BYTES = MAX_RETAINED_CONSTRUCT_CHARS;
+
 /** Cell value types, compared as bytes to avoid string allocation. */
 const TYPE_N = 0;
 const TYPE_S = 1;
@@ -68,19 +81,28 @@ function bytesEqual(
 }
 
 /**
- * Decodes a text range of a buffer. Entity decoding only runs when an '&'
- * is present; CDATA markers are stripped when present.
+ * Decodes a text range of a buffer. Entity references are decoded only in
+ * ordinary text: the content of a CDATA section is literal, so its markers
+ * are stripped and what is inside is kept exactly as written
+ * (`<![CDATA[A &amp; B]]>` is the text `A &amp; B`). Entity decoding only
+ * runs when an '&' is present.
  */
 function decodeRange(buf: Buffer, start: number, end: number): string {
   const raw = buf.toString('utf8', start, end);
   const hasAmp = raw.includes('&');
-  const hasCdata = raw.includes('<![CDATA[');
-  if (!hasAmp && !hasCdata) return raw;
-  let text = raw;
-  if (hasCdata) {
-    text = text.replace(/<!\[CDATA\[/g, '').replace(/\]\]>/g, '');
+  if (!raw.includes('<![CDATA[')) {
+    return hasAmp ? decodeXmlEntities(raw) : raw;
   }
-  return hasAmp ? decodeXmlEntities(text) : text;
+  let text = '';
+  let last = 0;
+  for (const section of raw.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>/g)) {
+    const outside = raw.slice(last, section.index);
+    text += hasAmp ? decodeXmlEntities(outside) : outside;
+    text += section[1];
+    last = section.index + section[0].length;
+  }
+  const rest = raw.slice(last);
+  return text + (hasAmp ? decodeXmlEntities(rest) : rest);
 }
 
 export class XlsxSheetByteParser {
@@ -111,6 +133,14 @@ export class XlsxSheetByteParser {
     this.run(rows, false);
     this.pending = this.pending.slice(this.pos);
     this.pos = 0;
+    // An unfinished tag, comment or value is re-searched from its start on
+    // every feed, so cap what may stay buffered (quadratic work otherwise).
+    if (this.pending.length > MAX_RETAINED_BYTES) {
+      this.pending = Buffer.alloc(0);
+      throw new Error(
+        'Invalid sheet XML: an unfinished construct exceeds the size limit'
+      );
+    }
     return rows;
   }
 
@@ -127,6 +157,14 @@ export class XlsxSheetByteParser {
           'Invalid sheet XML: truncated construct at end of stream'
         );
       }
+    }
+    // A worksheet cut right after a complete tag leaves nothing pending, so
+    // structural completion is checked too: a still-open row, cell or
+    // sheetData means the file ended early and its rows must not be trusted.
+    if (this.inCell || this.inRow || this.inSheetData) {
+      throw new Error(
+        'Invalid sheet XML: the worksheet ends inside an unclosed row, cell or sheetData'
+      );
     }
     return rows;
   }
@@ -213,7 +251,8 @@ export class XlsxSheetByteParser {
       const selfClosing = !closing && gt > lt + 1 && buf[gt - 1] === SLASH;
 
       if (bytesEqual(buf, nameStart, nameEnd, 'sheetData')) {
-        this.inSheetData = !closing;
+        // A self-closing <sheetData/> is an empty sheet, never an open one.
+        this.inSheetData = !closing && !selfClosing;
         this.pos = gt + 1;
         continue;
       }
@@ -387,11 +426,23 @@ export class XlsxSheetByteParser {
       if (b >= 0x41 && b <= 0x5a) n = n * 26 + (b - 0x40);
       else if (b >= 0x61 && b <= 0x7a) n = n * 26 + (b - 0x60);
       else break;
+      if (n - 1 > MAX_COLUMN_INDEX) {
+        throw new Error(
+          'Invalid sheet XML: a cell reference is outside the worksheet column range'
+        );
+      }
     }
     return n - 1;
   }
 
   private finishCell(): void {
+    // Also covers implicit columns (a row of cells without references that
+    // runs past the last column): nothing reaches the padding loop unbounded.
+    if (this.cellCol > MAX_COLUMN_INDEX) {
+      throw new Error(
+        'Invalid sheet XML: a cell is outside the worksheet column range'
+      );
+    }
     const value = this.cellValueFor(this.cellType);
     while (this.row.length < this.cellCol) this.row.push(null);
     this.row[this.cellCol] = value;

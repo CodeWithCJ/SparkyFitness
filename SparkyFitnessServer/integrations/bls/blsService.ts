@@ -1,5 +1,7 @@
 import fs from 'node:fs';
-import { finished } from 'node:stream/promises';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { log } from '../../config/logging.js';
 import {
   createGuardedFetch,
@@ -56,25 +58,49 @@ async function blsFetch(url: string, signal?: AbortSignal): Promise<Response> {
 }
 
 /**
+ * The URL as it may appear in logs and stored release metadata: no
+ * credentials, query string or fragment. An administrator can supply a signed
+ * download URL whose token travels in the query (or userinfo); nothing that
+ * reads the log or the catalog needs it to identify the release. The default
+ * official URL carries none, so it is unchanged. An unparseable value is
+ * replaced rather than echoed.
+ */
+export function redactUrlForDisplay(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  } catch {
+    return '[invalid URL]';
+  }
+}
+
+/**
  * Downloads a BLS release archive (ZIP) straight to a file on disk, following
- * redirects and refusing responses larger than MAX_ARCHIVE_BYTES. The response
- * body is written incrementally with backpressure, so a fast download cannot
- * pile up in memory. Throws on HTTP errors, policy-blocked URLs, timeouts and
- * oversized responses; a partial file may remain at destinationPath on
- * failure (the caller removes its temporary directory).
+ * redirects and refusing responses larger than MAX_ARCHIVE_BYTES. The body is
+ * piped through a byte-counting transform into the file, so backpressure keeps
+ * at most a chunk in memory and every stream error (disk full, aborted
+ * download, size limit) rejects the returned promise instead of surfacing as
+ * an unhandled stream event. Throws on HTTP errors, policy-blocked URLs,
+ * timeouts, an aborted `signal` (the server shutting down) and oversized
+ * responses; a partial file may remain at destinationPath on failure (the
+ * caller removes its temporary directory).
  */
 export async function downloadBlsArchiveToFile(
   url: string,
   destinationPath: string,
   signal?: AbortSignal
 ): Promise<void> {
-  log('info', `Downloading BLS archive from ${url}`);
+  log('info', `Downloading BLS archive from ${redactUrlForDisplay(url)}`);
   const response = await blsFetch(url, signal);
+  // Both early rejections release the response body first, so the connection
+  // is not held until the body is consumed or the timeout fires.
   if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(`Failed to download BLS archive: HTTP ${response.status}`);
   }
   const contentLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(contentLength) && contentLength > MAX_ARCHIVE_BYTES) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(
       `BLS archive announces ${contentLength} bytes, over the ${MAX_ARCHIVE_BYTES} byte limit`
     );
@@ -82,34 +108,27 @@ export async function downloadBlsArchiveToFile(
   if (!response.body) {
     throw new Error('Downloaded BLS archive is empty');
   }
-  const reader = response.body.getReader();
-  const output = fs.createWriteStream(destinationPath);
   let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
+  const limit = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      total += chunk.byteLength;
       if (total > MAX_ARCHIVE_BYTES) {
-        throw new Error(
-          `BLS archive exceeds the ${MAX_ARCHIVE_BYTES} byte download limit`
+        callback(
+          new Error(
+            `BLS archive exceeds the ${MAX_ARCHIVE_BYTES} byte download limit`
+          )
         );
+        return;
       }
-      // The write callback fires once the chunk is flushed, which applies
-      // backpressure so at most one chunk waits in memory.
-      await new Promise<void>((resolve, reject) => {
-        output.write(Buffer.from(value), (error) =>
-          error ? reject(error) : resolve()
-        );
-      });
-    }
-    output.end();
-    await finished(output);
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    output.destroy();
-    throw error;
-  }
+      callback(null, chunk);
+    },
+  });
+  await pipeline(
+    Readable.fromWeb(response.body as unknown as NodeWebReadableStream),
+    limit,
+    fs.createWriteStream(destinationPath),
+    signal ? { signal } : {}
+  );
   if (total === 0) {
     throw new Error('Downloaded BLS archive is empty');
   }

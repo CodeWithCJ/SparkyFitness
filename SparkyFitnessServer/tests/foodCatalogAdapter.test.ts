@@ -466,6 +466,45 @@ describe('catalogAdapter getDetails', () => {
     });
   });
 
+  it('keeps every nutrient when two codes share a label, disambiguating them by code', async () => {
+    // ENERCC and ENERCJ both read "Energy" in English: without a code suffix
+    // the later value would overwrite the earlier one.
+    vi.mocked(getCatalogEntryWithSource).mockResolvedValue({
+      source: sourceRow({
+        nutrient_dictionary: {
+          ENERCC: { names: { en: 'Energy' }, unit: 'kcal' },
+          ENERCJ: { names: { en: 'Energy' }, unit: 'kJ' },
+          PROT: { names: { en: 'Protein' }, unit: 'g' },
+        },
+        column_mapping: { calories: 'ENERCC', protein: 'PROT' },
+      }),
+      item: itemRow({ nutrients: { ENERCC: 372, ENERCJ: 1556, PROT: 13.5 } }),
+    });
+
+    const food = (await adapter.getDetails(
+      ctx('en'),
+      'X123'
+    )) as MappedProviderFood;
+    const variant = food.default_variant;
+
+    // The colliding labels carry their code; the unique one stays as is.
+    expect(variant.provider_nutrients).toEqual({
+      'Energy (ENERCC)': 372,
+      'Energy (ENERCJ)': 1556,
+      Protein: 13.5,
+    });
+    // Value, unit and standard-field metadata use the same key.
+    expect(variant.provider_nutrient_units).toEqual({
+      'Energy (ENERCC)': 'kcal',
+      'Energy (ENERCJ)': 'kJ',
+      Protein: 'g',
+    });
+    expect(variant.provider_nutrient_standard).toEqual({
+      'Energy (ENERCC)': 'calories',
+      Protein: 'protein',
+    });
+  });
+
   it('keys provider nutrients by the German names when German is requested', async () => {
     vi.mocked(getCatalogEntryWithSource).mockResolvedValue({
       source: sourceRow(),

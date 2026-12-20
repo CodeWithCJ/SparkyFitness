@@ -86,36 +86,102 @@ interface SheetDeclaration {
   target: string;
 }
 
+const RELATIONSHIPS_NAMESPACE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+/** Tokenizes a small XML part read whole; self-closing tags get a close event. */
+function tokenizeWhole(xml: string): XmlStreamEvent[] {
+  const tokenizer = new XmlStreamTokenizer();
+  const events = [...tokenizer.feed(xml), ...tokenizer.end()];
+  return events.flatMap((event) =>
+    event.kind === 'open' && event.selfClosing
+      ? [event, { kind: 'close' as const, name: event.name }]
+      : [event]
+  );
+}
+
+/** The value of the attribute whose local name (prefix stripped) is `local`. */
+function attributeByLocalName(
+  attributes: Record<string, string>,
+  local: string,
+  accept: (prefix: string | null) => boolean = () => true
+): string | undefined {
+  for (const [name, value] of Object.entries(attributes)) {
+    const colon = name.indexOf(':');
+    const prefix = colon === -1 ? null : name.slice(0, colon);
+    if (
+      (colon === -1 ? name : name.slice(colon + 1)) === local &&
+      accept(prefix)
+    ) {
+      return decodeXmlEntities(value);
+    }
+  }
+  return undefined;
+}
+
 /**
  * Maps the sheets declared in xl/workbook.xml to their data part via
- * xl/_rels/workbook.xml.rels. Both parts are a few KB and read whole.
+ * xl/_rels/workbook.xml.rels. Both parts are a few KB and read whole, and are
+ * read with the XML tokenizer rather than regular expressions, so prefixed
+ * elements (`<x:sheet>`), any prefix for the relationships namespace and
+ * single-quoted attributes all work, and attribute values are entity-decoded.
  */
 function parseSheetDeclarations(
   workbookXml: string,
   relsXml: string
 ): SheetDeclaration[] {
   const rels = new Map<string, string>();
-  for (const match of relsXml.matchAll(/<Relationship\b[^>]*>/g)) {
-    const tag = match[0];
-    const id = /\bId="([^"]*)"/.exec(tag)?.[1];
-    const target = /\bTarget="([^"]*)"/.exec(tag)?.[1];
+  for (const event of tokenizeWhole(relsXml)) {
+    if (event.kind !== 'open' || event.name !== 'Relationship') continue;
+    const id = attributeByLocalName(event.attributes, 'Id');
+    const target = attributeByLocalName(event.attributes, 'Target');
     if (id && target) rels.set(id, target);
   }
 
+  // Prefixes bound to the relationships namespace (usually `r`, but any
+  // prefix is legal). Declared on the root element, read before <sheet>.
+  const relationshipPrefixes = new Set<string>();
   const sheets: SheetDeclaration[] = [];
-  for (const match of workbookXml.matchAll(/<sheet\b[^>]*>/g)) {
-    const tag = match[0];
-    const name = decodeXmlEntities(/\bname="([^"]*)"/.exec(tag)?.[1] ?? '');
-    const relId =
-      /\br:id="([^"]*)"/.exec(tag)?.[1] ?? /\bid="([^"]*)"/.exec(tag)?.[1];
-    let target = relId ? rels.get(relId) : undefined;
-    if (!target) {
-      // No usable relationship: fall back to the conventional part name.
-      target = `worksheets/sheet${sheets.length + 1}.xml`;
+  let inSheets = false;
+  for (const event of tokenizeWhole(workbookXml)) {
+    if (event.kind === 'open') {
+      for (const [name, value] of Object.entries(event.attributes)) {
+        if (name.startsWith('xmlns:') && value === RELATIONSHIPS_NAMESPACE) {
+          relationshipPrefixes.add(name.slice('xmlns:'.length));
+        }
+      }
+      if (event.name === 'sheets') inSheets = true;
+      if (!inSheets || event.name !== 'sheet') continue;
+      const name = attributeByLocalName(event.attributes, 'name') ?? '';
+      // The relationship id is the `id` attribute in the relationships
+      // namespace; an unprefixed `id` is tolerated like before.
+      const relId =
+        attributeByLocalName(
+          event.attributes,
+          'id',
+          (prefix) => prefix !== null && relationshipPrefixes.has(prefix)
+        ) ??
+        attributeByLocalName(
+          event.attributes,
+          'id',
+          (prefix) => prefix === 'r'
+        ) ??
+        attributeByLocalName(
+          event.attributes,
+          'id',
+          (prefix) => prefix === null
+        );
+      let target = relId ? rels.get(relId) : undefined;
+      if (!target) {
+        // No usable relationship: fall back to the conventional part name.
+        target = `worksheets/sheet${sheets.length + 1}.xml`;
+      }
+      target = target.replace(/^\//, '');
+      if (!target.startsWith('xl/')) target = `xl/${target}`;
+      sheets.push({ name, target });
+    } else if (event.kind === 'close' && event.name === 'sheets') {
+      inSheets = false;
     }
-    target = target.replace(/^\//, '');
-    if (!target.startsWith('xl/')) target = `xl/${target}`;
-    sheets.push({ name, target });
   }
   if (sheets.length === 0) {
     throw new Error(
@@ -141,13 +207,25 @@ async function readSharedStrings(
   let inRPh = false;
   let inT = false;
   let current = '';
+  // Ordinary text of the current <t>, kept raw until the run ends: an entity
+  // can straddle two feeds (`&am` + `p;`), so decoding waits for the whole
+  // run. CDATA content is literal and goes straight to `current`.
+  let rawText = '';
   let totalBytes = 0;
+
+  const flushText = (): void => {
+    if (rawText) {
+      current += decodeXmlEntities(rawText);
+      rawText = '';
+    }
+  };
 
   const handle = (event: XmlStreamEvent): void => {
     if (event.kind === 'open') {
       if (event.name === 'si') {
         inSi = true;
         current = '';
+        rawText = '';
       } else if (event.name === 'rPh' && inSi) {
         inRPh = true;
       } else if (event.name === 't' && inSi && !inRPh) {
@@ -155,16 +233,23 @@ async function readSharedStrings(
       }
     } else if (event.kind === 'close') {
       if (event.name === 'si') {
-        strings.push(decodeXmlEntities(current));
+        flushText();
+        strings.push(current);
         inSi = false;
         inT = false;
       } else if (event.name === 'rPh') {
         inRPh = false;
       } else if (event.name === 't') {
+        flushText();
         inT = false;
       }
     } else if (inSi && inT && !inRPh) {
-      current += event.text;
+      if (event.cdata) {
+        flushText();
+        current += event.text;
+      } else {
+        rawText += event.text;
+      }
     }
   };
 

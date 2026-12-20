@@ -38,6 +38,7 @@ import {
   cnfBulkImportRequestSchema,
   livsmedelsverketBulkImportRequestSchema,
   blsBulkImportRequestSchema,
+  blsCatalogDeleteRequestSchema,
 } from '@workspace/shared';
 import {
   getLivsmedelsverketImportStatus,
@@ -1317,11 +1318,16 @@ router.post(
     try {
       const userId = req.userId;
 
+      // Only an absent or intentionally blank url means "the official
+      // source". Anything else, a non-string included, goes to the schema
+      // untouched so it is refused (400) rather than silently replaced.
       const rawUrl = req.body?.url;
-      const url =
-        typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : undefined;
+      const suppliedUrl =
+        typeof rawUrl === 'string' ? rawUrl.trim() || undefined : rawUrl;
 
-      const validation = blsBulkImportRequestSchema.safeParse({ url });
+      const validation = blsBulkImportRequestSchema.safeParse({
+        url: suppliedUrl,
+      });
 
       if (!validation.success) {
         return res.status(400).json({
@@ -1329,6 +1335,7 @@ router.post(
           details: validation.error.issues,
         });
       }
+      const url = validation.data.url;
 
       const runWait = req.query.wait === 'true';
 
@@ -1395,22 +1402,45 @@ router.get('/bls/status', authenticate, isAdmin, async (req, res, next) => {
  * /foods/bls:
  *   delete:
  *     summary: Delete the BLS catalog (source row and all its items)
+ *     description: Deletes the catalog and switches the global BLS provider off in one transaction. The releaseId of the release shown by GET /foods/bls/status must be given while a release is live, so a stale confirmation cannot delete a replacement.
  *     tags: [External Integrations]
  *     security:
  *       - cookieAuth: []
  *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed (catalog.releaseId of the status). Not needed while no release is live.
  *     responses:
  *       200:
  *         description: Catalog deleted successfully
  *       409:
- *         description: A BLS import is currently running
+ *         description: A BLS import is currently running, or the live release is not the one named by releaseId
  */
 router.delete('/bls', authenticate, isAdmin, async (req, res, next) => {
   try {
-    const result = await deleteBlsCatalog(req.userId);
+    const validation = blsCatalogDeleteRequestSchema.safeParse(req.query);
+    if (!validation.success) {
+      return res.status(400).json({
+        error: 'Invalid request',
+        details: validation.error.issues,
+      });
+    }
+    const result = await deleteBlsCatalog(
+      req.userId,
+      validation.data.releaseId
+    );
     if ('busy' in result) {
       return res.status(409).json({
         error: 'A BLS import is currently running. Try again when it finishes.',
+      });
+    }
+    if ('changed' in result) {
+      return res.status(409).json({
+        error:
+          'The BLS catalog is not the release you confirmed (it was replaced, or no releaseId was given). Reload the status and confirm again.',
       });
     }
     res.json({

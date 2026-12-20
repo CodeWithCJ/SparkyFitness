@@ -108,6 +108,27 @@ describe('XmlStreamTokenizer', () => {
     expect(() => tokenizer.end()).toThrow('truncated tag');
   });
 
+  it('marks CDATA text so callers can keep it literal', () => {
+    const tokenizer = new XmlStreamTokenizer();
+    const events = [
+      ...tokenizer.feed('<t>a &amp; <![CDATA[b &amp; c]]></t>'),
+      ...tokenizer.end(),
+    ];
+    expect(events.filter((event) => event.kind === 'text')).toEqual([
+      { kind: 'text', text: 'a &amp; ' },
+      { kind: 'text', text: 'b &amp; c', cdata: true },
+    ]);
+  });
+
+  it('refuses an unfinished construct that grows past the size limit', () => {
+    const tokenizer = new XmlStreamTokenizer();
+    tokenizer.feed('<!-- never closed ');
+    const filler = 'x'.repeat(1024 * 1024);
+    expect(() => {
+      for (let i = 0; i < 6; i++) tokenizer.feed(filler);
+    }).toThrow('size limit');
+  });
+
   it('decodes predefined entities and numeric character references', () => {
     expect(
       decodeXmlEntities('a &amp; b &lt; c &gt; d &quot;e&quot; &apos;f&apos;')

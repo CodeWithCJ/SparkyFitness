@@ -54,14 +54,39 @@ export function BlsBulkImportDialog({
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  // The release the administrator saw when the confirmation opened. The
+  // status keeps polling underneath, so the delete must name this one, not
+  // whatever is live by the time the button is pressed.
+  const [releaseIdToDelete, setReleaseIdToDelete] = useState<string | null>(
+    null
+  );
 
   const status = data?.import;
   const catalog = data?.catalog;
   const isRunning = status?.isRunning ?? false;
+  // The shared catalog lock outlives the final status (cleanup after it) and
+  // is also held by a delete: Start Import and Delete are refused with a 409
+  // until it clears, so they stay off while it is held.
+  const isCatalogLocked = !isRunning && (status?.lockHeld ?? false);
+  const isBusy = isRunning || isCatalogLocked;
   // A streamed import only knows its row count once the stream ends, so
   // total stays 0 while it runs: show the processed count alone (no
   // "X / 0", no "0 %") until the final status arrives.
   const totalKnown = (status?.total ?? 0) > 0;
+
+  // A file input cannot be set from state, and it is recreated empty whenever
+  // it unmounts: the dialog closing, the progress view replacing the form, a
+  // switch to the official source. Drop the retained file at exactly those
+  // moments, so Start Import can never upload a file the input no longer
+  // shows. (State adjusted while rendering, as React recommends for state that
+  // follows another value, rather than in an effect.)
+  const isUploadFormShown = open && !isRunning && sourceType === 'upload';
+  const [wasUploadFormShown, setWasUploadFormShown] =
+    useState(isUploadFormShown);
+  if (wasUploadFormShown !== isUploadFormShown) {
+    setWasUploadFormShown(isUploadFormShown);
+    if (!isUploadFormShown) setSelectedFile(null);
+  }
 
   const handleStartImport = () => {
     if (sourceType === 'upload') {
@@ -75,8 +100,9 @@ export function BlsBulkImportDialog({
   };
 
   const handleConfirmDelete = () => {
-    deleteCatalog();
+    if (releaseIdToDelete) deleteCatalog(releaseIdToDelete);
     setConfirmDeleteOpen(false);
+    setReleaseIdToDelete(null);
   };
 
   return (
@@ -201,6 +227,18 @@ export function BlsBulkImportDialog({
                 </div>
               )}
 
+              {isCatalogLocked && (
+                <div className="flex items-center gap-2 rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <span>
+                    {t(
+                      'settings.bls.catalogBusy',
+                      'The catalog is finishing up. Start Import and Delete are available again in a moment.'
+                    )}
+                  </span>
+                </div>
+              )}
+
               {catalog ? (
                 <div className="space-y-1 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
                   <div className="text-sm font-medium text-foreground">
@@ -235,7 +273,10 @@ export function BlsBulkImportDialog({
 
               {/* Data Source Selection */}
               <div className="space-y-2">
-                <Label className="text-xs font-semibold uppercase text-muted-foreground">
+                <Label
+                  htmlFor="bls-source"
+                  className="text-xs font-semibold uppercase text-muted-foreground"
+                >
                   {t('settings.bls.sourceLabel', 'Source')}
                 </Label>
                 <Select
@@ -244,7 +285,7 @@ export function BlsBulkImportDialog({
                     setSourceType(val as 'official' | 'upload')
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="bls-source">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -262,7 +303,11 @@ export function BlsBulkImportDialog({
 
                 {sourceType === 'upload' && (
                   <div className="space-y-2 pt-2">
+                    <Label htmlFor="bls-zip-file" className="text-xs">
+                      {t('settings.bls.zipFileLabel', 'BLS ZIP archive')}
+                    </Label>
                     <Input
+                      id="bls-zip-file"
                       type="file"
                       accept=".zip"
                       onChange={(e) => {
@@ -304,8 +349,11 @@ export function BlsBulkImportDialog({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setConfirmDeleteOpen(true)}
-                disabled={isDeletingCatalog}
+                onClick={() => {
+                  setReleaseIdToDelete(catalog.releaseId);
+                  setConfirmDeleteOpen(true);
+                }}
+                disabled={isDeletingCatalog || isCatalogLocked}
                 className="text-destructive hover:bg-destructive/10 self-start"
               >
                 <Trash2 className="mr-1.5 h-3.5 w-3.5" />
@@ -324,7 +372,7 @@ export function BlsBulkImportDialog({
               <Button
                 onClick={handleStartImport}
                 disabled={
-                  isRunning ||
+                  isBusy ||
                   isStartingImport ||
                   (sourceType === 'upload' && !selectedFile)
                 }

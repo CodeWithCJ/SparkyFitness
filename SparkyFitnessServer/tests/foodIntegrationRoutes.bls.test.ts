@@ -99,6 +99,7 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       vi.mocked(getBlsCatalogStatus).mockResolvedValueOnce({
         import: COMPLETED_STATUS,
         catalog: {
+          releaseId: 'release-abc',
           version: '4.0 (2025)',
           foodCount: 7141,
           importedAt: '2026-12-19T10:00:00.000Z',
@@ -110,6 +111,7 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       expect(res.statusCode).toBe(200);
       expect(res.body.import.status).toBe('completed');
       expect(res.body.catalog).toEqual({
+        releaseId: 'release-abc',
         version: '4.0 (2025)',
         foodCount: 7141,
         importedAt: '2026-12-19T10:00:00.000Z',
@@ -218,22 +220,64 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       expect(res.statusCode).toBe(400);
       expect(res.body.error).toBe('Invalid request body');
     });
+
+    it('returns 400 for a url that is not a string instead of importing the official source', async () => {
+      for (const url of [42, true, ['https://example.com/a.zip'], {}]) {
+        const res = await request(app)
+          .post('/api/foods/bls/bulk-import')
+          .send({ url });
+        expect(res.statusCode).toBe(400);
+      }
+      expect(startBlsImport).not.toHaveBeenCalled();
+    });
+
+    it('treats a blank url like an absent one (official source)', async () => {
+      vi.mocked(startBlsImport).mockResolvedValueOnce({
+        done: Promise.resolve(COMPLETED_STATUS),
+      });
+      vi.mocked(getBlsImportStatus).mockResolvedValueOnce(RUNNING_STATUS);
+      const res = await request(app)
+        .post('/api/foods/bls/bulk-import')
+        .send({ url: '   ' });
+      expect(res.statusCode).toBe(202);
+      expect(startBlsImport).toHaveBeenCalledWith('test-user-id', {
+        url: OFFICIAL_BLS_ARCHIVE_URL,
+      });
+    });
   });
 
   describe('DELETE /api/foods/bls', () => {
     it('deletes the catalog', async () => {
       vi.mocked(deleteBlsCatalog).mockResolvedValueOnce({ deletedCount: 7141 });
 
-      const res = await request(app).delete('/api/foods/bls');
+      const res = await request(app).delete(
+        '/api/foods/bls?releaseId=release-abc'
+      );
       expect(res.statusCode).toBe(200);
       expect(res.body.deletedCount).toBe(7141);
-      expect(deleteBlsCatalog).toHaveBeenCalledWith('test-user-id');
+      // The release the administrator confirmed travels with the delete.
+      expect(deleteBlsCatalog).toHaveBeenCalledWith(
+        'test-user-id',
+        'release-abc'
+      );
+    });
+
+    it('returns 409 and deletes nothing when the live release is not the confirmed one', async () => {
+      vi.mocked(deleteBlsCatalog).mockResolvedValueOnce({ changed: true });
+
+      const res = await request(app).delete(
+        '/api/foods/bls?releaseId=release-old'
+      );
+      expect(res.statusCode).toBe(409);
+      expect(res.body.error).toMatch(/not the release you confirmed/);
     });
 
     it('returns 409 while an import holds the catalog lock', async () => {
       vi.mocked(deleteBlsCatalog).mockResolvedValueOnce({ busy: true });
 
-      const res = await request(app).delete('/api/foods/bls');
+      const res = await request(app).delete(
+        '/api/foods/bls?releaseId=release-abc'
+      );
       expect(res.statusCode).toBe(409);
       expect(res.body.error).toMatch(/import is currently running/);
     });
