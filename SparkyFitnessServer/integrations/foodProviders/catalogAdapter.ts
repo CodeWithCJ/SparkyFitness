@@ -11,7 +11,7 @@ import type {
   FoodCatalogItemRow,
   FoodCatalogSourceRow,
 } from '../../models/foodCatalogRepository.js';
-import { rankProviderMatches } from '../../utils/foodRanking.js';
+import { RANKING_NAMES, rankProviderMatches } from '../../utils/foodRanking.js';
 import type { ProviderSearchResult } from '../../services/externalFoodSearchService.js';
 import type { FoodProviderAdapter, ProviderCallContext } from './types.js';
 import { buildPer100gFood, buildSearchSummaryFood } from './per100gMapper.js';
@@ -225,7 +225,7 @@ function mapSearchItem(
     nutrients,
     parseColumnMapping(source.column_mapping)
   );
-  return buildSearchSummaryFood({
+  const food = buildSearchSummaryFood({
     providerType,
     externalId: item.external_id,
     name,
@@ -236,6 +236,14 @@ function mapSearchItem(
     serving_size: 100,
     serving_unit: servingUnitForBasis(item.basis),
   });
+  // Search matches every language's name, so ranking must too: a German
+  // profile searching "oat" would otherwise rank "Salami Kroatische Art"
+  // above "Hafer Flocken" (English: "Oat flakes").
+  const otherNames = Object.values(names ?? {}).filter(
+    (other) => other && other !== name
+  );
+  if (otherNames.length > 0) food[RANKING_NAMES] = otherNames;
+  return food;
 }
 
 function mapDetailsItem(
@@ -349,14 +357,16 @@ export function createCatalogAdapter(
             .filter((food): food is MappedProviderFood => food !== null);
         // Rank the FULL window before slicing the page, so page 1 gets the
         // best matches of the whole window, not just of its slice. The
-        // ranker reads name/brand only, so each food goes in wrapped in
-        // exactly that shape (MappedProviderFood itself has no index
-        // signature and cannot be passed directly).
+        // ranker reads name, brand and the other-language names only, so
+        // each food goes in wrapped in exactly that shape
+        // (MappedProviderFood itself has no index signature and cannot be
+        // passed directly).
         const ranked = rankProviderMatches(
           toFoods(items.slice(0, rankWindow)).map((food) => ({
             food,
             name: food.name,
             brand: food.brand,
+            [RANKING_NAMES]: food[RANKING_NAMES],
           })),
           query
         ).map((entry) => entry.food);

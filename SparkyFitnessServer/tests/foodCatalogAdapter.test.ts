@@ -314,6 +314,33 @@ describe('catalogAdapter search', () => {
     expect(result.pagination.totalCount).toBe(3);
   });
 
+  it('ranks by every language name, so a German profile searching an English word gets the real matches first', async () => {
+    // SQL matched both languages and pre-ranked "Oat flakes" first; the
+    // display name is German, and only "Kroatische" contains "oat".
+    vi.mocked(searchCatalogWithSource).mockResolvedValue({
+      source: sourceRow(),
+      items: [
+        itemRow({
+          external_id: 'S1',
+          names: { de: 'Salami Kroatische Art', en: 'Salami Croatian-type' },
+        }),
+        itemRow({
+          external_id: 'H1',
+          names: { de: 'Hafer Flocken', en: 'Oat flakes' },
+        }),
+      ],
+      totalMatches: 2,
+    });
+
+    const result = await adapter.search(ctx('de'), 'oat', 1, 20);
+    const foods = result.foods as MappedProviderFood[];
+
+    expect(foods.map((f) => f.provider_external_id)).toEqual(['H1', 'S1']);
+    expect(foods[0].name).toBe('Hafer Flocken');
+    // The other names are for ranking only and never reach the response.
+    expect(JSON.stringify(foods)).not.toContain('Oat flakes');
+  });
+
   it('reports the true match count from SQL, not the candidate window size', async () => {
     // The SQL window function counts all matches before LIMIT; the adapter
     // must report that count rather than the number of candidates it received.
