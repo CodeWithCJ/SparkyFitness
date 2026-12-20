@@ -702,42 +702,9 @@ function quantityMatches(
 
 const SLASH_SEPARATOR_PATTERN = /^[^\S\r\n]*\/[^\S\r\n]*$/;
 
-interface CalorieBasis {
-  valuesArePer100: boolean;
-  servingSize: number | null;
-  servingUnit: string | null;
-}
-
-function denominatorMatchesBasis(
-  denom: PrintedQuantity,
-  basis: CalorieBasis
-): boolean {
-  if (
-    !denom.unit ||
-    (!(denom.unit in MASS_UNIT_TO_MG) && !(denom.unit in VOLUME_UNIT_TO_ML))
-  ) {
-    return false;
-  }
-  if (basis.valuesArePer100) {
-    return (
-      quantityMatches(denom, 100, 'g') || quantityMatches(denom, 100, 'ml')
-    );
-  }
-  return (
-    typeof basis.servingSize === 'number' &&
-    basis.servingSize > 0 &&
-    quantityMatches(
-      denom,
-      basis.servingSize,
-      resolveTargetUnit('serving_size', basis.servingUnit)
-    )
-  );
-}
-
 function resolveCalorieQuantities(
   slice: string,
-  quantities: PrintedQuantity[],
-  basis: CalorieBasis
+  quantities: PrintedQuantity[]
 ): PrintedQuantity[] {
   const resolved: PrintedQuantity[] = [];
   for (let i = 0; i < quantities.length; i += 1) {
@@ -754,43 +721,30 @@ function resolveCalorieQuantities(
       ) {
         return [];
       }
-      if (curr.unit === 'kcal' && next.unit === 'kcal') {
+      if (curr.unit === 'kj' && (next.unit === 'kcal' || next.unit === null)) {
+        resolved.push(next);
+      } else if (
+        next.unit === 'kj' &&
+        (curr.unit === 'kcal' || curr.unit === null)
+      ) {
+        resolved.push(curr);
+      } else if (curr.unit === 'kcal' && next.unit === 'kcal') {
         resolved.push(curr, next);
-      } else if (
-        curr.unit === 'kcal' &&
-        (next.unit === 'kj' ||
-          next.unit === null ||
-          denominatorMatchesBasis(next, basis))
-      ) {
-        resolved.push(curr);
-      } else if (
-        next.unit === 'kcal' &&
-        (curr.unit === 'kj' || curr.unit === null)
-      ) {
-        resolved.push(next);
-      } else if (curr.unit === 'kj' && next.unit === null) {
-        resolved.push(next);
-      } else if (next.unit === 'kj' && curr.unit === null) {
-        resolved.push(curr);
       } else {
         return [];
       }
       i += 1;
       continue;
     }
-    if (curr.unit === 'kj') continue;
-    if (curr.unit !== null && curr.unit !== 'kcal') continue;
-    resolved.push(curr);
+    if (curr.unit === 'kcal' || curr.unit === null) {
+      resolved.push(curr);
+    }
   }
   return resolved.length > 2 ? [] : resolved;
 }
 
 /** Quantities printed beside this nutrient, up to the next nutrient or line end. */
-function quantitiesBeside(
-  text: string,
-  key: string,
-  calorieBasis?: CalorieBasis
-): PrintedQuantity[] {
+function quantitiesBeside(text: string, key: string): PrintedQuantity[] {
   const hits = nutrientHits(text);
   const hit = hits.find((item) => item.key === key);
   if (!hit) return [];
@@ -801,15 +755,7 @@ function quantitiesBeside(
   const slice = text.slice(hit.index, end);
   const quantities = printedQuantities(slice);
   if (key !== 'calories') return quantities;
-  return resolveCalorieQuantities(
-    slice,
-    quantities,
-    calorieBasis ?? {
-      valuesArePer100: false,
-      servingSize: null,
-      servingUnit: null,
-    }
-  );
+  return resolveCalorieQuantities(slice, quantities);
 }
 
 const PER_100_HEADER_PATTERN = /\b100\s*(?:g|ml)\b/;
@@ -874,16 +820,11 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
     ['calcium', r.calcium],
     ['iron', r.iron],
   ];
-  const calorieBasis: CalorieBasis = {
-    valuesArePer100: r.values_are_per_100,
-    servingSize: r.serving_size,
-    servingUnit: r.serving_unit,
-  };
   const columnIndexSets: number[][] = [];
   for (const [key, value] of nutrientFields) {
     if (value === null) continue;
     const targetUnit = resolveTargetUnit(key);
-    const quantities = quantitiesBeside(text, key, calorieBasis);
+    const quantities = quantitiesBeside(text, key);
     if (quantities.length === 0) return false;
     if (per100First !== null && quantities.length >= 2) {
       const index = r.values_are_per_100 === per100First ? 0 : 1;
