@@ -107,7 +107,15 @@ export function useFoodImageSource() {
     // without leaving the app must not keep the previous token, and neither
     // must a password change, which replaces the token of the same account.
     // A new config object also rebuilds the source cache below.
-    const unsubscribeAccount = subscribeAccountChanged(load);
+    // On an account change the previous account's config (its token, and the
+    // cache key made from it) goes at once, not when the new read finishes or
+    // never if it fails, so nothing on screen meanwhile loads a picture as the
+    // account that just left.
+    const unsubscribeAccount = subscribeAccountChanged(() => {
+      latestLoad += 1;
+      setLoaded({ config: null, cacheScope: null });
+      load();
+    });
     const unsubscribeToken = subscribeSessionTokenSaved(load);
 
     return () => {

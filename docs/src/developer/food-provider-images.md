@@ -128,13 +128,15 @@ directory rather than a flag. `finalizeUploadedImages` writes
   moment is waited for: it holds a shared advisory lock per food or meal from
   before it reads the pictures until it commits, and the save takes it
   exclusively (`models/diaryImageSnapshotLock.ts`; not `SELECT ... FOR SHARE`,
-  which RLS refuses on a food or meal the person may only read). The reviewed
+  which RLS refuses on a food or meal the person may only read). The key is
+  the lowercased id, since PostgreSQL compares uuids regardless of case. The
+  bulk food import saves its copies through the same write. The reviewed
   family copy reads the template in a SERIALIZABLE snapshot, which a lock
-  cannot make newer, so after its COMMIT it runs `refreshCopiedMealImages`
-  under the same lock. This is best effort: when the download fails, or the
-  update of the diary rows fails (logged; the food's or meal's own update is
-  kept), those rows keep the route path and depend on the provider as
-  described above.
+  taken inside it cannot make newer, so it takes its templates' locks on the
+  connection before BEGIN and releases them after COMMIT. This is best
+  effort: when the download fails, or the update of the diary rows fails
+  (logged; the food's or meal's own update is kept), those rows keep the
+  route path and depend on the provider as described above.
 - `/uploads/food_entries/…` — the user chose this photo for this entry. A sync
   must never touch it.
 

@@ -207,6 +207,28 @@ describe('useFoodImageSource', () => {
       });
     });
 
+    it('drops the previous account at once when the account changes', async () => {
+      mockGetActiveServerConfig.mockResolvedValue({
+        ...CONFIG,
+        authType: 'session',
+        sessionToken: 'leaving',
+      });
+      const { result } = await renderResolver();
+      expect(result.current.getImageSource(PROXY_PATH)).not.toBeNull();
+
+      // The next account's config cannot be read.
+      mockGetActiveServerConfig.mockRejectedValue(new Error('storage'));
+      const subscribe = subscribeAccountChanged as jest.Mock;
+      await act(async () => {
+        subscribe.mock.calls.forEach(([listener]) => listener());
+      });
+
+      expect(result.current.getImageSource(PROXY_PATH)).toBeNull();
+      expect(
+        result.current.getImageSource('/uploads/foods/abc/1.jpg')
+      ).toBeNull();
+    });
+
     it('keeps uploads when the credential scope cannot be made', async () => {
       const crypto = jest.requireMock('expo-crypto') as {
         digestStringAsync: jest.Mock | ((...args: unknown[]) => unknown);

@@ -303,6 +303,46 @@ describe('imageDownloader - downloadImage', () => {
     ).toBe(false);
   });
 
+  it('never deletes a finished copy when a second download of the same picture fails', async () => {
+    const bytes = Buffer.from('finished-png');
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        imageResponse(bytes, { 'content-type': 'image/png' })
+      );
+    const saved = await downloadImage(
+      'https://cdn.example.com/same.png',
+      'ex-same'
+    );
+    const onDisk = path.join(TMP_UPLOADS, saved.replace('/uploads/', ''));
+    expect(fs.readFileSync(onDisk)).toEqual(bytes);
+
+    // The same picture again (a save and an edit close together), cut off
+    // half way: it writes to its own file and removes only that.
+    const tooBig = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(6 * MB));
+        controller.enqueue(new Uint8Array(6 * MB));
+        controller.close();
+      },
+    });
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        imageResponse(tooBig, { 'content-type': 'image/png' })
+      );
+    await expect(
+      downloadImage('https://cdn.example.com/same.png', 'ex-same')
+    ).rejects.toThrow(/exceeds maximum size/);
+
+    expect(fs.readFileSync(onDisk)).toEqual(bytes);
+    expect(
+      fs
+        .readdirSync(path.dirname(onDisk))
+        .filter((name) => name.endsWith('.part'))
+    ).toEqual([]);
+  });
+
   it('aborts a download whose response headers stall past the deadline', async () => {
     globalThis.fetch = vi.fn(
       (_url: RequestInfo | URL, init?: RequestInit) =>

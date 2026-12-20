@@ -19,7 +19,10 @@ import type { PoolClient } from 'pg';
 type ImageSnapshotSource = 'food' | 'meal';
 
 function lockKey(source: ImageSnapshotSource, id: string): string {
-  return `${source}-images:${id}`;
+  // PostgreSQL compares uuids regardless of case, so the key must too: a
+  // request may name a food in upper case while the save reads it from the
+  // database in lower case.
+  return `${source}-images:${id.toLowerCase()}`;
 }
 
 /** Taken by a diary write, inside its transaction, before it reads the pictures. */
@@ -45,53 +48,48 @@ export async function lockImageSnapshotSource(
   ]);
 }
 
-/** A copied logged meal whose stored pictures may predate a picture save. */
-export interface CopiedMealImages {
-  id: string;
-  mealTemplateId: string;
-  /** The pictures the copy stored, as JSON. */
-  images: string;
-}
-
 /**
- * For a copy that read a template's pictures in a SERIALIZABLE snapshot (the
- * reviewed family copy): its snapshot can predate a picture save it then
- * commits after, and no lock taken inside that transaction can make the read
- * newer. Run after its COMMIT, on a client in autocommit: under each
- * template's shared lock (so a save in progress finishes first, and a later
- * one sees these rows), a copied row still holding what it stored takes the
- * template's current pictures once the template holds no provider route path,
- * that is, once the save stored its own copy. Best effort; the caller logs a
- * failure.
+ * For a transaction whose snapshot is fixed at its first statement (REPEATABLE
+ * READ or SERIALIZABLE, such as the reviewed family copy): a lock taken inside
+ * it would wait for a save in progress but still read the older pictures. So
+ * these are session locks, taken on the connection before BEGIN, so the
+ * snapshot is made after any save finished, and held until the returned
+ * function releases them after COMMIT or ROLLBACK, so a later save waits for
+ * the copy and then moves it. The caller must call it, and drop the connection
+ * if it throws, or a pooled connection keeps holding them.
  */
-export async function refreshCopiedMealImages(
+export async function holdImageSnapshotSourcesAcrossTransaction(
   client: PoolClient,
-  rows: CopiedMealImages[]
-): Promise<void> {
-  if (rows.length === 0) return;
-  await client.query('BEGIN');
-  try {
-    const templateIds = [...new Set(rows.map((row) => row.mealTemplateId))];
-    for (const templateId of templateIds.sort()) {
-      await holdImageSnapshotSource(client, 'meal', templateId);
+  source: ImageSnapshotSource,
+  ids: Iterable<string>
+): Promise<() => Promise<void>> {
+  const keys = [...new Set([...ids].map((id) => lockKey(source, id)))].sort();
+  const held: string[] = [];
+  const release = async () => {
+    let failure: unknown;
+    for (const key of held.splice(0).reverse()) {
+      try {
+        await client.query(
+          'SELECT pg_advisory_unlock_shared(hashtextextended($1, 0))',
+          [key]
+        );
+      } catch (error) {
+        failure ??= error;
+      }
     }
-    await client.query(
-      `UPDATE food_entry_meals fem
-       SET images = m.images
-       FROM unnest($1::uuid[], $2::jsonb[]) AS copied(id, images), meals m
-       WHERE fem.id = copied.id
-         AND fem.images = copied.images
-         AND m.id = fem.meal_template_id
-         AND m.images IS DISTINCT FROM copied.images
-         AND CASE WHEN jsonb_typeof(m.images) = 'array' THEN NOT EXISTS (
-           SELECT 1 FROM jsonb_array_elements_text(m.images) AS picture
-           WHERE picture LIKE '/api/v2/food-provider-images/%'
-         ) ELSE false END`,
-      [rows.map((row) => row.id), rows.map((row) => row.images)]
-    );
-    await client.query('COMMIT');
+    if (failure !== undefined) throw failure;
+  };
+  try {
+    for (const key of keys) {
+      await client.query(
+        'SELECT pg_advisory_lock_shared(hashtextextended($1, 0))',
+        [key]
+      );
+      held.push(key);
+    }
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    await release().catch(() => {});
     throw error;
   }
+  return release;
 }

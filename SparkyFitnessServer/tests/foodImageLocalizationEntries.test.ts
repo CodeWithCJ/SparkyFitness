@@ -17,7 +17,7 @@ vi.mock('../utils/imageLocalizer.js', async (importOriginal) => ({
   localizeImages: m.localizeImages,
 }));
 
-const { createFood } = await import('../models/food.js');
+const { createFood, createFoodsInBulk } = await import('../models/food.js');
 const { default: mealRepository } = await import('../models/mealRepository.js');
 const { waitForBackgroundWork } = await import('../utils/shutdownHooks.js');
 
@@ -189,5 +189,47 @@ describe('diary entries follow the local copy of a provider picture', () => {
       'warn',
       expect.stringContaining('Image localization failed')
     );
+  });
+
+  it('a bulk import saves the copy the same way, diary entries included', async () => {
+    m.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('INSERT INTO foods')) {
+        return { rows: [{ id: 'f1', name: 'Pie', brand: null }] };
+      }
+      if (sql.startsWith('UPDATE foods SET images')) {
+        return { rows: [], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    await createFoodsInBulk('u1', [
+      {
+        name: 'Pie',
+        images: [ROUTE_PATH],
+        variants: [{ serving_size: 1, serving_unit: 'g', is_default: true }],
+      },
+      // Only the fields this path reads, as the bulk import test does.
+    ] as never);
+
+    const statements = m.query.mock.calls.map(([sql]) => String(sql));
+    const lock = statements.findIndex((sql) =>
+      sql.startsWith('SELECT pg_advisory_xact_lock(')
+    );
+    const foodUpdate = statements.findIndex((sql) =>
+      sql.startsWith('UPDATE foods SET images')
+    );
+    const entryUpdate = statements.findIndex((sql) =>
+      sql.startsWith('UPDATE food_entries SET images')
+    );
+    expect(lock).toBeGreaterThan(-1);
+    expect(foodUpdate).toBeGreaterThan(lock);
+    expect(entryUpdate).toBeGreaterThan(foodUpdate);
+    expect(statements.indexOf('COMMIT', entryUpdate)).toBeGreaterThan(
+      entryUpdate
+    );
+    expect(m.query.mock.calls[entryUpdate][1]).toEqual([
+      JSON.stringify(LOCAL),
+      'f1',
+      JSON.stringify([ROUTE_PATH]),
+    ]);
   });
 });

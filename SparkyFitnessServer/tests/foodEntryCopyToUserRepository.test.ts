@@ -98,8 +98,13 @@ describe('family copy atomic repository', () => {
       copyReviewedFoodEntriesFromUser(wholeInput())
     ).resolves.toEqual([{ id: 'copied-row' }]);
     expect(getClient).toHaveBeenCalledExactlyOnceWith('recipient', 'actor');
+    // The templates whose pictures the copy takes are read before BEGIN, so
+    // their picture locks can be held across the transaction.
+    expect(String(query.mock.calls[0][0])).toContain(
+      'SELECT DISTINCT fem.meal_template_id'
+    );
     expect(query).toHaveBeenNthCalledWith(
-      1,
+      2,
       'BEGIN ISOLATION LEVEL SERIALIZABLE'
     );
     expect(query).toHaveBeenCalledWith(expect.stringContaining('FOR SHARE'), [
@@ -266,7 +271,9 @@ describe('family copy atomic repository', () => {
   it('maps a selected source serialization race to 409 and rolls back', async () => {
     const normalQuery = query.getMockImplementation()!;
     query.mockImplementation(async (sql: string) => {
-      if (sql.includes('FROM food_entries fe'))
+      // The source read inside the transaction, not the template lookup
+      // before it.
+      if (sql.includes('FROM food_entries fe') && sql.includes('FOR SHARE'))
         throw Object.assign(new Error('Concurrent update'), { code: '40001' });
       return normalQuery(sql);
     });
@@ -366,6 +373,46 @@ describe('family copy atomic repository', () => {
       }
     }
   );
+
+  it('holds the template picture locks from before BEGIN until after COMMIT', async () => {
+    const normalQuery = query.getMockImplementation()!;
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('SELECT DISTINCT fem.meal_template_id')
+        ? { rows: [{ meal_template_id: 'Template-1' }] }
+        : normalQuery(sql)
+    );
+    await copyReviewedFoodEntriesFromUser(wholeInput());
+    const statements = query.mock.calls.map(([sql]) => String(sql));
+    const lock = statements.findIndex((sql) =>
+      sql.includes('pg_advisory_lock_shared')
+    );
+    const begin = statements.indexOf('BEGIN ISOLATION LEVEL SERIALIZABLE');
+    const commit = statements.indexOf('COMMIT');
+    const unlock = statements.findIndex((sql) =>
+      sql.includes('pg_advisory_unlock_shared')
+    );
+    expect(lock).toBeGreaterThan(-1);
+    expect(begin).toBeGreaterThan(lock);
+    expect(unlock).toBeGreaterThan(commit);
+    expect(query.mock.calls[lock][1]).toEqual(['meal-images:template-1']);
+    expect(query.mock.calls[unlock][1]).toEqual(['meal-images:template-1']);
+    expect(release).toHaveBeenCalledWith(undefined);
+  });
+
+  it('drops the connection when the picture locks cannot be released', async () => {
+    const normalQuery = query.getMockImplementation()!;
+    const unlockFailure = new Error('connection lost');
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT DISTINCT fem.meal_template_id'))
+        return { rows: [{ meal_template_id: 'template-1' }] };
+      if (sql.includes('pg_advisory_unlock_shared')) throw unlockFailure;
+      return normalQuery(sql);
+    });
+    await expect(
+      copyReviewedFoodEntriesFromUser(wholeInput())
+    ).resolves.toEqual([{ id: 'copied-row' }]);
+    expect(release).toHaveBeenCalledWith(unlockFailure);
+  });
 
   it('rechecks recipient meal ownership before making any insert', async () => {
     const normalQuery = query.getMockImplementation()!;

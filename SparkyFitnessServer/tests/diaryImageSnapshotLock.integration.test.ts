@@ -36,7 +36,7 @@ const { default: foodEntryMeals } =
 const {
   holdImageSnapshotSource,
   lockImageSnapshotSource,
-  refreshCopiedMealImages,
+  holdImageSnapshotSourcesAcrossTransaction,
 } = await import('../models/diaryImageSnapshotLock.js');
 const { waitForBackgroundWork } = await import('../utils/shutdownHooks.js');
 
@@ -146,6 +146,25 @@ describe.runIf(configured)(
       (await pool.query(`SELECT images FROM ${table} WHERE id = $1`, [id]))
         .rows[0]?.images;
 
+    /**
+     * Ends a test's own connections whatever happened: an open transaction is
+     * rolled back and session locks are freed before the client goes back to
+     * the pool (pg does neither on release), which also unblocks any writer
+     * still waiting on them; those writers are then awaited, so afterEach
+     * never drops the schema under a running query.
+     */
+    async function finish(
+      clients: pg.PoolClient[],
+      pending: Array<Promise<unknown> | undefined> = []
+    ) {
+      for (const client of clients) {
+        await client.query('ROLLBACK').catch(() => {});
+        await client.query('SELECT pg_advisory_unlock_all()').catch(() => {});
+        client.release();
+      }
+      await Promise.allSettled(pending.filter(Boolean));
+    }
+
     it('the food save waits for an entry being logged and then moves it', async () => {
       const local = ['/uploads/foods/x/pie_12345678.png'];
       let finishDownload: (value: string[]) => void = () => {};
@@ -187,9 +206,9 @@ describe.runIf(configured)(
         await waitForBlockedAdvisoryLock();
         await logging.query('COMMIT');
       } finally {
-        logging.release();
+        finishDownload([]);
+        await finish([logging], [waitForBackgroundWork()]);
       }
-      await waitForBackgroundWork();
 
       expect(await imagesOf('foods', food.id)).toEqual(local);
       expect(await imagesOf('food_entries', entryId)).toEqual(local);
@@ -200,7 +219,7 @@ describe.runIf(configured)(
       const { foodId, variantId } = await newFood();
 
       const saving = await pool.connect();
-      let logged: Promise<{ images: unknown }>;
+      let logged: Promise<{ images: unknown }> | undefined;
       try {
         await saving.query('BEGIN');
         await lockImageSnapshotSource(saving, 'food', foodId);
@@ -211,7 +230,8 @@ describe.runIf(configured)(
         logged = createFoodEntry(
           {
             user_id: owner,
-            food_id: foodId,
+            // Upper case on purpose: the lock key must not depend on it.
+            food_id: foodId.toUpperCase(),
             variant_id: variantId,
             meal_type_id: type,
             quantity: 1,
@@ -223,10 +243,10 @@ describe.runIf(configured)(
         await waitForBlockedAdvisoryLock();
         await saving.query('COMMIT');
       } finally {
-        saving.release();
+        await finish([saving], [logged]);
       }
 
-      expect((await logged).images).toEqual(local);
+      expect((await logged!).images).toEqual(local);
     });
 
     it('two entries logged at once do not wait for each other', async () => {
@@ -249,8 +269,7 @@ describe.runIf(configured)(
         )) as { images: unknown };
         expect(entry.images).toEqual([ROUTE_PATH]);
       } finally {
-        await other.query('ROLLBACK');
-        other.release();
+        await finish([other]);
       }
     });
 
@@ -260,7 +279,7 @@ describe.runIf(configured)(
 
       const logging = await pool.connect();
       let loggedId: string;
-      let saved: Promise<unknown>;
+      let saved: Promise<unknown> | undefined;
       try {
         await logging.query('BEGIN');
         const row = (await foodEntryMeals.createFoodEntryMealWithClient(
@@ -286,10 +305,10 @@ describe.runIf(configured)(
         await waitForBlockedAdvisoryLock();
         await logging.query('COMMIT');
       } finally {
-        logging.release();
+        await finish([logging], [saved]);
       }
 
-      expect(await saved).toEqual(local);
+      expect(await saved!).toEqual(local);
       expect(await imagesOf('meals', mealId)).toEqual(local);
       expect(await imagesOf('food_entry_meals', loggedId)).toEqual(local);
     });
@@ -299,7 +318,7 @@ describe.runIf(configured)(
       const mealId = await newMeal();
 
       const saving = await pool.connect();
-      let logged: Promise<{ images: unknown }>;
+      let logged: Promise<{ images: unknown }> | undefined;
       try {
         await saving.query('BEGIN');
         await lockImageSnapshotSource(saving, 'meal', mealId);
@@ -322,34 +341,64 @@ describe.runIf(configured)(
         await waitForBlockedAdvisoryLock();
         await saving.query('COMMIT');
       } finally {
-        saving.release();
+        await finish([saving], [logged]);
       }
 
-      expect((await logged).images).toEqual(local);
+      expect((await logged!).images).toEqual(local);
     });
 
-    describe('a meal copied in a snapshot older than the save', () => {
+    describe('a meal copied in a SERIALIZABLE transaction', () => {
       const local = ['/uploads/meals/x/curry_11111111.png'];
 
-      async function copiedRow(mealId: string, images: unknown) {
-        const row = await pool.query<{ id: string }>(
+      /** What the reviewed family copy writes for one logged meal. */
+      async function copyMeal(client: pg.PoolClient, mealId: string) {
+        const row = await client.query<{ id: string; images: unknown }>(
           `INSERT INTO food_entry_meals
              (user_id, meal_template_id, meal_type_id, entry_date, name,
               quantity, unit, created_by_user_id, updated_by_user_id, images)
            VALUES ($1, $2, $3, '2026-12-03', 'Curry', 1, 'serving', $1, $1,
-                   $4::jsonb)
-           RETURNING id`,
-          [owner, mealId, type, JSON.stringify(images)]
+                   COALESCE((SELECT images FROM meals WHERE id = $2), '[]'::jsonb))
+           RETURNING id, images`,
+          [owner, mealId, type]
         );
-        return row.rows[0]!.id;
+        return row.rows[0]!;
       }
 
-      it('waits for a save in progress and then takes the saved copy', async () => {
+      it('the meal save waits for the copy and then moves it', async () => {
         const mealId = await newMeal();
-        const copyId = await copiedRow(mealId, [ROUTE_PATH]);
+        const copying = await pool.connect();
+        let saved: Promise<unknown> | undefined;
+        let copyId: string;
+        try {
+          const release = await holdImageSnapshotSourcesAcrossTransaction(
+            copying,
+            'meal',
+            [mealId]
+          );
+          await copying.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+          const copied = await copyMeal(copying, mealId);
+          expect(copied.images).toEqual([ROUTE_PATH]);
+          copyId = copied.id;
 
+          m.localizeImages.mockResolvedValueOnce(local);
+          saved = localizeMealImages(mealId, owner, [ROUTE_PATH]);
+          await waitForBlockedAdvisoryLock();
+          await copying.query('COMMIT');
+          await release();
+        } finally {
+          await finish([copying], [saved]);
+        }
+
+        expect(await saved!).toEqual(local);
+        expect(await imagesOf('food_entry_meals', copyId)).toEqual(local);
+      });
+
+      it('a copy that starts during the save reads the saved copy', async () => {
+        const mealId = await newMeal();
         const saving = await pool.connect();
         const copying = await pool.connect();
+        let held: Promise<() => Promise<void>> | undefined;
+        let copyId: string;
         try {
           await saving.query('BEGIN');
           await lockImageSnapshotSource(saving, 'meal', mealId);
@@ -357,75 +406,49 @@ describe.runIf(configured)(
             'UPDATE meals SET images = $1::jsonb WHERE id = $2',
             [JSON.stringify(local), mealId]
           );
-          const refreshed = refreshCopiedMealImages(copying, [
-            {
-              id: copyId,
-              mealTemplateId: mealId,
-              images: JSON.stringify([ROUTE_PATH]),
-            },
+          // Upper case on purpose: the lock key must not depend on it.
+          held = holdImageSnapshotSourcesAcrossTransaction(copying, 'meal', [
+            mealId.toUpperCase(),
           ]);
           await waitForBlockedAdvisoryLock();
           await saving.query('COMMIT');
-          await refreshed;
+
+          const release = await held;
+          // The snapshot is made after the save committed.
+          await copying.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+          const copied = await copyMeal(copying, mealId);
+          copyId = copied.id;
+          await copying.query('COMMIT');
+          await release();
         } finally {
-          saving.release();
-          copying.release();
+          await finish([saving, copying], [held]);
         }
 
         expect(await imagesOf('food_entry_meals', copyId)).toEqual(local);
       });
 
-      it('takes a copy saved before it ran, and leaves a changed row alone', async () => {
-        const mealId = await newMeal();
-        await pool.query('UPDATE meals SET images = $1::jsonb WHERE id = $2', [
-          JSON.stringify(local),
-          mealId,
-        ]);
-        const stale = await copiedRow(mealId, [ROUTE_PATH]);
-        // A photo set on the copied entry since the copy is never replaced.
-        const ownPhoto = ['/uploads/food_entry_meals/y/mine.png'];
-        const changed = await copiedRow(mealId, ownPhoto);
-
-        const client = await pool.connect();
+      it('releases every session lock it took', async () => {
+        const first = await newMeal();
+        const second = await newMeal();
+        const copying = await pool.connect();
         try {
-          await refreshCopiedMealImages(client, [
-            {
-              id: stale,
-              mealTemplateId: mealId,
-              images: JSON.stringify([ROUTE_PATH]),
-            },
-            {
-              id: changed,
-              mealTemplateId: mealId,
-              images: JSON.stringify([ROUTE_PATH]),
-            },
-          ]);
+          const release = await holdImageSnapshotSourcesAcrossTransaction(
+            copying,
+            'meal',
+            [first, second, first]
+          );
+          const heldNow = await copying.query(
+            "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+          );
+          expect(heldNow.rows[0].n).toBe(2);
+          await release();
+          const afterRelease = await copying.query(
+            "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+          );
+          expect(afterRelease.rows[0].n).toBe(0);
         } finally {
-          client.release();
+          await finish([copying]);
         }
-
-        expect(await imagesOf('food_entry_meals', stale)).toEqual(local);
-        expect(await imagesOf('food_entry_meals', changed)).toEqual(ownPhoto);
-      });
-
-      it('keeps the route path while the template has no copy of its own yet', async () => {
-        const mealId = await newMeal();
-        const copyId = await copiedRow(mealId, [ROUTE_PATH]);
-        const client = await pool.connect();
-        try {
-          await refreshCopiedMealImages(client, [
-            {
-              id: copyId,
-              mealTemplateId: mealId,
-              images: JSON.stringify([ROUTE_PATH]),
-            },
-          ]);
-        } finally {
-          client.release();
-        }
-        expect(await imagesOf('food_entry_meals', copyId)).toEqual([
-          ROUTE_PATH,
-        ]);
       });
     });
   }

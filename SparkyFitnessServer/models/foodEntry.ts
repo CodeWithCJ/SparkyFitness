@@ -2,8 +2,7 @@ import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
   holdImageSnapshotSource,
-  refreshCopiedMealImages,
-  type CopiedMealImages,
+  holdImageSnapshotSourcesAcrossTransaction,
 } from './diaryImageSnapshotLock.js';
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
@@ -15,7 +14,6 @@ import type { FoodEntryInput, FoodEntrySnapshot } from '../types/nutrition.js';
 import {
   acceptedCopyFingerprints,
   hasExactReviewedFoodEntrySnapshot,
-  isFoodProviderImagePath,
   sanitizeNotes,
   type CopySelectedFoodEntriesFromUserBody,
   type FoodEntryCopyFingerprintVersion,
@@ -1102,9 +1100,39 @@ async function copyFoodEntriesWithReview({
   const client = await getClient(targetUserId, actingUserId);
   let transactionStarted = false;
   let releaseError: Error | undefined;
-  const copiedMealsWithProviderPictures: CopiedMealImages[] = [];
+  let releaseImageSnapshots: (() => Promise<void>) | undefined;
+  const sourceFilter = selections
+    ? 'fe.id = ANY($3::uuid[])'
+    : 'fe.meal_type_id = $3';
+  const sourceParams = [
+    sourceUserId,
+    sourceDate,
+    selections ? selections.map(({ entryId }) => entryId) : sourceMealTypeId,
+  ];
 
   try {
+    // The copied meals take their template's pictures in this SERIALIZABLE
+    // snapshot, which no lock inside the transaction can make newer. Hold the
+    // templates' picture locks on the connection from before BEGIN until after
+    // COMMIT, so a recipe picture save (#4031) either finishes first or waits
+    // and then moves these rows (models/diaryImageSnapshotLock.ts).
+    const templates = (await client.query(
+      `SELECT DISTINCT fem.meal_template_id
+       FROM food_entries fe
+       JOIN food_entry_meals fem ON fem.id = fe.food_entry_meal_id
+       WHERE fe.user_id = $1
+         AND fe.entry_date = $2
+         AND ${sourceFilter}
+         AND fem.meal_template_id IS NOT NULL`,
+      sourceParams
+    )) as { rows: Array<{ meal_template_id?: unknown }> };
+    releaseImageSnapshots = await holdImageSnapshotSourcesAcrossTransaction(
+      client,
+      'meal',
+      templates.rows.flatMap(({ meal_template_id }) =>
+        typeof meal_template_id === 'string' ? [meal_template_id] : []
+      )
+    );
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
     transactionStarted = true;
 
@@ -1154,15 +1182,9 @@ async function copyFoodEntriesWithReview({
        FROM food_entries fe
        WHERE fe.user_id = $1
          AND fe.entry_date = $2
-         AND ${selections ? 'fe.id = ANY($3::uuid[])' : 'fe.meal_type_id = $3'}
+         AND ${sourceFilter}
        FOR SHARE`,
-      [
-        sourceUserId,
-        sourceDate,
-        selections
-          ? selections.map(({ entryId }) => entryId)
-          : sourceMealTypeId,
-      ]
+      sourceParams
     )) as { rows: ReviewedSourceEntry[] };
     const sourceEntries = sourceResult.rows;
     if (
@@ -1268,7 +1290,7 @@ async function copyFoodEntriesWithReview({
               COALESCE((SELECT images FROM meals WHERE id = $2), '[]'::jsonb),
               $14
             )
-            RETURNING id, meal_template_id, images`,
+            RETURNING id`,
             [
               targetUserId,
               sourceMeal.meal_template_id,
@@ -1285,27 +1307,10 @@ async function copyFoodEntriesWithReview({
               actingUserId,
               sourceMeal.entry_total_servings,
             ]
-          )) as {
-            rows: Array<{
-              id: string;
-              meal_template_id: string | null;
-              images: unknown;
-            }>;
-          };
-          const copiedMeal = targetMealResult.rows[0];
-          targetFoodEntryMealId = copiedMeal?.id ?? null;
+          )) as { rows: Array<{ id: string }> };
+          targetFoodEntryMealId = targetMealResult.rows[0]?.id ?? null;
           if (!targetFoodEntryMealId) {
             throw new Error('Could not create copied meal container.');
-          }
-          if (
-            copiedMeal?.meal_template_id &&
-            toImageArray(copiedMeal.images).some(isFoodProviderImagePath)
-          ) {
-            copiedMealsWithProviderPictures.push({
-              id: copiedMeal.id,
-              mealTemplateId: copiedMeal.meal_template_id,
-              images: JSON.stringify(copiedMeal.images),
-            });
           }
           targetMealIdBySourceMealId.set(
             entry.food_entry_meal_id,
@@ -1396,24 +1401,6 @@ async function copyFoodEntriesWithReview({
     }
 
     await client.query('COMMIT');
-    transactionStarted = false;
-    // The template pictures above were read in this transaction's snapshot,
-    // which can predate a recipe picture save (#4031) that committed meanwhile.
-    try {
-      await refreshCopiedMealImages(client, copiedMealsWithProviderPictures);
-    } catch (refreshError) {
-      log(
-        'warn',
-        '[foodEntry] Could not refresh the pictures of copied meals:',
-        refreshError
-      );
-      // The copy is committed; drop this connection rather than reuse one
-      // that may still be inside the failed refresh.
-      releaseError =
-        refreshError instanceof Error
-          ? refreshError
-          : new Error(String(refreshError));
-    }
     return copiedEntries;
   } catch (error) {
     if (transactionStarted) {
@@ -1428,6 +1415,14 @@ async function copyFoodEntriesWithReview({
     }
     throw error;
   } finally {
+    if (releaseImageSnapshots) {
+      try {
+        await releaseImageSnapshots();
+      } catch (unlockError) {
+        // Dropping the connection ends its session and so frees the locks.
+        releaseError ??= unlockError as Error;
+      }
+    }
     client.release(releaseError);
   }
 }

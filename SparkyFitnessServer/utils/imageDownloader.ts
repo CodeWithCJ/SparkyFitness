@@ -279,11 +279,16 @@ async function downloadImage(
     const pipelineSignal = options.signal
       ? AbortSignal.any([pipelineTimeoutSignal, options.signal])
       : pipelineTimeoutSignal;
+    // Written to a file of its own and moved into place only once complete:
+    // two downloads of the same picture for the same entity (a save and an
+    // edit close together) share the final name, and a failed one must not
+    // delete the file the other finished and saved.
+    const partialPath = `${localImagePath}.${crypto.randomUUID()}.part`;
     try {
       await pipeline(
         source,
         enforceSizeLimit,
-        fs.createWriteStream(localImagePath),
+        fs.createWriteStream(partialPath),
         { signal: pipelineSignal }
       );
       if (options.signal?.aborted) {
@@ -292,8 +297,9 @@ async function downloadImage(
       if (Date.now() >= deadlineAt) {
         throw new Error('[imageDownloader] Image download deadline exceeded');
       }
+      await fsp.rename(partialPath, localImagePath);
     } catch (streamError) {
-      await fsp.unlink(localImagePath).catch(() => {});
+      await fsp.unlink(partialPath).catch(() => {});
       if (options.signal?.aborted) {
         throw new Error('[imageDownloader] Image download aborted', {
           cause: streamError,
