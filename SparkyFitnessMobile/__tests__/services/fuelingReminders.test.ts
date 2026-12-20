@@ -3,6 +3,7 @@ import {
   __resetFuelingReminderStateForTests,
   cancelFuelingSession,
   getFuelingSession,
+  hasUnstoppedFuelingReminders,
   startFuelingSession,
 } from '../../src/services/fuelingReminders';
 import {
@@ -439,6 +440,65 @@ describe('reminders that will not cancel', () => {
 
     await expect(cancelFuelingSession()).rejects.toThrow('disk busy');
     expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['n1', 'n2', 'n3']);
+  });
+
+  it('does not replace a running plan it cannot read', async () => {
+    await startFuelingSession(plan(), NOW);
+    mockSchedule.mockClear();
+    const restore = failReadOf(STORAGE_KEY);
+
+    await expect(startFuelingSession(plan(), NOW)).rejects.toThrow();
+    restore();
+
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect((await getFuelingSession(NOW))?.notificationIds).toEqual([
+      'n1',
+      'n2',
+      'n3',
+    ]);
+  });
+
+  it('reports a failed Stop when the session cannot be read', async () => {
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(['old']));
+    const restore = failReadOf(STORAGE_KEY);
+
+    await expect(cancelFuelingSession()).rejects.toThrow();
+    restore();
+
+    // what was already pending is still tried
+    expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['old']);
+  });
+
+  it('cancels the old reminders even when the list cannot be read again', async () => {
+    await startFuelingSession(plan(), NOW);
+    mockCancel.mockClear();
+    mockSchedule.mockResolvedValueOnce(['m1']);
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const real = getItem.getMockImplementation()!;
+    let pendingReads = 0;
+    getItem.mockImplementation((key: string, ...rest: unknown[]) => {
+      if (key === PENDING_KEY && ++pendingReads === 2) {
+        return Promise.reject(new Error('read failed'));
+      }
+      return real(key, ...rest);
+    });
+
+    const result = await startFuelingSession(plan({ offsetsMin: [30] }), NOW);
+    getItem.mockImplementation(real);
+
+    expect(result.status).toBe('scheduled');
+    expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['n1', 'n2', 'n3']);
+  });
+
+  it('says when reminders of an earlier plan still wait to be stopped', async () => {
+    await startFuelingSession(plan(), NOW);
+    mockCancel.mockImplementation(failFor('n2'));
+    await expect(cancelFuelingSession()).rejects.toThrow();
+    expect(await hasUnstoppedFuelingReminders()).toBe(true);
+
+    mockCancel.mockReset().mockResolvedValue(undefined);
+    await cancelFuelingSession();
+    expect(await hasUnstoppedFuelingReminders()).toBe(false);
   });
 
   it('keeps reminders a scheduler could not roll back', async () => {

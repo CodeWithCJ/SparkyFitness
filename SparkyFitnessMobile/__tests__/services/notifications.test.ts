@@ -802,6 +802,22 @@ describe('notifications service', () => {
       expect(mockCancel).toHaveBeenCalledWith('drink-1');
     });
 
+    it('undoes the chain when notifications are turned off while it is set', async () => {
+      mockSchedule.mockImplementationOnce(async () => {
+        useAppPreferencesStore.getState().setNotificationsEnabled(false);
+        return 'drink-1' as any;
+      });
+
+      const ids = await scheduleDrinkReminderNotifications(
+        [inMinutes(20), inMinutes(40)],
+        150
+      );
+
+      expect(ids).toEqual([]);
+      expect(mockSchedule).toHaveBeenCalledTimes(1);
+      expect(mockCancel).toHaveBeenCalledWith('drink-1');
+    });
+
     it('reports the reminders it could not roll back', async () => {
       mockSchedule
         .mockResolvedValueOnce('drink-1' as any)

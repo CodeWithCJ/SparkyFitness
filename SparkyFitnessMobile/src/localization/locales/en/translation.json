@@ -9377,6 +9377,8 @@
     "notPermitted": "Turn on notifications to get fueling reminders.",
     "startFailed": "Could not set the reminders.",
     "stopFailed": "Some reminders could not be stopped. Stopping is tried again next time.",
+    "unstopped": "Some reminders from an earlier plan could not be stopped.",
+    "stopAgain": "Try stopping again",
     "disclaimer": "General guidance, not medical advice. Practise your plan in training before race day."
   },
   "warmupSettings": {

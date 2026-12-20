@@ -1155,6 +1155,8 @@ export async function scheduleFuelingReminderNotifications(
   for (const time of times) {
     const timeMs = time.getTime();
     if (Number.isNaN(timeMs) || timeMs <= nowMs) continue;
+    // Notifications turned off mid-way: what was set is undone below.
+    if (!useAppPreferencesStore.getState().notificationsEnabled) break;
     try {
       const id = await Notifications.scheduleNotificationAsync({
         content: {
@@ -1201,6 +1203,12 @@ export async function scheduleFuelingReminderNotifications(
       return [];
     }
   }
+  // A switch-off that ran while this chain was being set cancelled the whole
+  // queue only up to that moment, so anything sent after it is undone here.
+  if (!useAppPreferencesStore.getState().notificationsEnabled) {
+    await rollBackFuelingChain(ids, options);
+    return [];
+  }
   return ids;
 }
 
@@ -1221,6 +1229,8 @@ export async function scheduleDrinkReminderNotifications(
   for (const time of times) {
     const timeMs = time.getTime();
     if (Number.isNaN(timeMs) || timeMs <= nowMs) continue;
+    // Notifications turned off mid-way: what was set is undone below.
+    if (!useAppPreferencesStore.getState().notificationsEnabled) break;
     try {
       const id = await Notifications.scheduleNotificationAsync({
         content: {
@@ -1251,6 +1261,12 @@ export async function scheduleDrinkReminderNotifications(
       await rollBackFuelingChain(ids, options);
       return [];
     }
+  }
+  // A switch-off that ran while this chain was being set cancelled the whole
+  // queue only up to that moment, so anything sent after it is undone here.
+  if (!useAppPreferencesStore.getState().notificationsEnabled) {
+    await rollBackFuelingChain(ids, options);
+    return [];
   }
   return ids;
 }

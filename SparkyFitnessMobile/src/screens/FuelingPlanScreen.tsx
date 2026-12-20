@@ -30,6 +30,7 @@ import { requestNotificationPermission } from '../services/notifications';
 import {
   cancelFuelingSession,
   getFuelingSession,
+  hasUnstoppedFuelingReminders,
   startFuelingSession,
   type FuelingSession,
 } from '../services/fuelingReminders';
@@ -120,6 +121,8 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
   >(null);
   const foodSheetRef = useRef<FuelFoodSheetRef>(null);
   const [session, setSession] = useState<FuelingSession | null>(null);
+  // Reminders of an earlier plan that could not be stopped yet.
+  const [unstopped, setUnstopped] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const header = useScreenHeader({
@@ -130,6 +133,7 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
   const refreshSession = useCallback(async () => {
     try {
       setSession(await getFuelingSession());
+      setUnstopped(Boolean(await hasUnstoppedFuelingReminders()));
     } catch (error) {
       addLog(`Reading the fueling session failed: ${String(error)}`, 'ERROR');
     }
@@ -137,13 +141,16 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
 
   useEffect(() => {
     let cancelled = false;
-    getFuelingSession()
-      .then((stored) => {
-        if (!cancelled) setSession(stored);
-      })
-      .catch((error: unknown) => {
-        addLog(`Reading the fueling session failed: ${String(error)}`, 'ERROR');
-      });
+    (async () => {
+      const stored = await getFuelingSession();
+      const left = Boolean(await hasUnstoppedFuelingReminders());
+      if (!cancelled) {
+        setSession(stored);
+        setUnstopped(left);
+      }
+    })().catch((error: unknown) => {
+      addLog(`Reading the fueling session failed: ${String(error)}`, 'ERROR');
+    });
     return () => {
       cancelled = true;
     };
@@ -721,6 +728,29 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
             >
               <Text className="text-text-primary font-semibold">
                 {t('fuelingPlan.stop', { defaultValue: 'Stop reminders' })}
+              </Text>
+            </Pressable>
+          </View>
+        ) : unstopped ? (
+          <View className="bg-surface rounded-xl p-4 mb-4">
+            <Text className="text-text-secondary text-sm">
+              {t('fuelingPlan.unstopped', {
+                defaultValue:
+                  'Some reminders from an earlier plan could not be stopped.',
+              })}
+            </Text>
+            <Pressable
+              testID="fueling-stop-again"
+              accessibilityRole="button"
+              onPress={handleStop}
+              disabled={busy}
+              className="mt-3 py-3 rounded-lg items-center border border-border-subtle"
+              style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+            >
+              <Text className="text-text-primary font-semibold">
+                {t('fuelingPlan.stopAgain', {
+                  defaultValue: 'Try stopping again',
+                })}
               </Text>
             </Pressable>
           </View>
