@@ -636,14 +636,22 @@ function denominatorMatchesExtractionBasis(
     const basisUnit = VOLUME_UNITS.has(normalizedUnit) ? 'ml' : 'g';
     return quantityMatches(denom, 100, basisUnit);
   }
-  return (
-    typeof extraction.serving_size === 'number' &&
-    extraction.serving_size > 0 &&
-    quantityMatches(
-      denom,
-      extraction.serving_size,
-      resolveTargetUnit('serving_size', extraction.serving_unit)
-    )
+  if (
+    typeof extraction.serving_size !== 'number' ||
+    extraction.serving_size <= 0
+  ) {
+    return false;
+  }
+  if (
+    denom.value === 1 &&
+    (denom.unit === 'serving' || denom.unit === 'portion')
+  ) {
+    return true;
+  }
+  return quantityMatches(
+    denom,
+    extraction.serving_size,
+    resolveTargetUnit('serving_size', extraction.serving_unit)
   );
 }
 
@@ -690,15 +698,40 @@ function printedQuantities(
       PER_DENOMINATOR_PREFIX_PATTERN.test(text.slice(0, start))
     ) {
       const prev = results[results.length - 1];
-      if (prev && !/[;|]/.test(text.slice(prev.end, start))) {
+      if (
+        prev &&
+        Number.isFinite(prev.value) &&
+        !prev.denominators &&
+        !/[;|]/.test(text.slice(prev.end, start))
+      ) {
         (prev.denominators ??= []).push(quantity);
       } else {
+        const lastPending = pendingDenominators[pendingDenominators.length - 1];
+        if (lastPending && /[;|]/.test(text.slice(lastPending.end, start))) {
+          results.push({
+            value: Number.NaN,
+            unit: null,
+            start: lastPending.start,
+            end: lastPending.end,
+          });
+          pendingDenominators = [];
+        }
         pendingDenominators.push(quantity);
       }
       continue;
     }
     if (pendingDenominators.length > 0) {
-      quantity.denominators = pendingDenominators;
+      const lastPending = pendingDenominators[pendingDenominators.length - 1];
+      if (/[;|]/.test(text.slice(lastPending.end, start))) {
+        results.push({
+          value: Number.NaN,
+          unit: null,
+          start: lastPending.start,
+          end: lastPending.end,
+        });
+      } else {
+        quantity.denominators = pendingDenominators;
+      }
       pendingDenominators = [];
     }
     results.push(quantity);
@@ -748,15 +781,31 @@ function quantityMatches(
 
 const SLASH_SEPARATOR_PATTERN = /^[^\S\r\n]*\/[^\S\r\n]*$/;
 
-function withMergedDenominators(
+function quantitySpanEnd(q: PrintedQuantity): number {
+  return q.denominators
+    ? Math.max(q.end, ...q.denominators.map((d) => d.end))
+    : q.end;
+}
+
+function withAddedDenominators(
   target: PrintedQuantity,
-  other: PrintedQuantity
+  extra: PrintedQuantity[]
 ): PrintedQuantity {
-  const merged = [
-    ...(target.denominators ?? []),
-    ...(other.denominators ?? []),
-  ];
-  return merged.length > 0 ? { ...target, denominators: merged } : target;
+  if (extra.length === 0) return target;
+  return {
+    ...target,
+    denominators: [...(target.denominators ?? []), ...extra],
+  };
+}
+
+function isBasisDenominatorUnit(unit: string | null): boolean {
+  return (
+    unit !== null &&
+    (unit in MASS_UNIT_TO_MG ||
+      unit in VOLUME_UNIT_TO_ML ||
+      unit === 'serving' ||
+      unit === 'portion')
+  );
 }
 
 function resolveCalorieQuantities(
@@ -767,26 +816,32 @@ function resolveCalorieQuantities(
   for (let i = 0; i < quantities.length; i += 1) {
     const curr = quantities[i];
     const next = quantities[i + 1];
+    const currEnd = quantitySpanEnd(curr);
     if (
       next &&
-      SLASH_SEPARATOR_PATTERN.test(slice.slice(curr.end, next.start))
+      SLASH_SEPARATOR_PATTERN.test(slice.slice(currEnd, next.start))
     ) {
       const afterNext = quantities[i + 2];
+      const nextEnd = quantitySpanEnd(next);
       if (
         afterNext &&
-        SLASH_SEPARATOR_PATTERN.test(slice.slice(next.end, afterNext.start))
+        SLASH_SEPARATOR_PATTERN.test(slice.slice(nextEnd, afterNext.start))
       ) {
         return [];
       }
       if (curr.unit === 'kj' && (next.unit === 'kcal' || next.unit === null)) {
-        resolved.push(withMergedDenominators(next, curr));
+        resolved.push(withAddedDenominators(next, curr.denominators ?? []));
       } else if (
         next.unit === 'kj' &&
         (curr.unit === 'kcal' || curr.unit === null)
       ) {
-        resolved.push(withMergedDenominators(curr, next));
+        resolved.push(withAddedDenominators(curr, next.denominators ?? []));
       } else if (curr.unit === 'kcal' && next.unit === 'kcal') {
         resolved.push(curr, next);
+      } else if (curr.unit === 'kcal' && isBasisDenominatorUnit(next.unit)) {
+        resolved.push(
+          withAddedDenominators(curr, [next, ...(next.denominators ?? [])])
+        );
       } else {
         return [];
       }

@@ -748,8 +748,7 @@ describe('onDeviceLabelScan', () => {
 
     // Ambiguous slash pairs fail closed:
     // bare / kcal ("502 / 120 kcal" and dual-column "400 / 300 kcal"),
-    // bare / bare ("1674 / 400 1255 / 300 kcal"),
-    // kcal / basis denominator ("400 kcal / 100 g" and "400 kcal / 100g | 300 kcal / 75g").
+    // bare / bare ("1674 / 400 1255 / 300 kcal").
     expect(
       isGroundedInLabelText(
         label({
@@ -799,10 +798,12 @@ describe('onDeviceLabelScan', () => {
         })
       )
     ).toBe(false);
+    // Explicit kcal / basis denominators validate against the extraction basis.
     expect(
       isGroundedInLabelText(
         label({
           serving_size: null,
+          serving_unit: 'g',
           calories: 400,
           protein: 10,
           carbs: 60,
@@ -811,27 +812,87 @@ describe('onDeviceLabelScan', () => {
           ocr_text: 'Energy 400 kcal / 100 g\nProtein 10g\nCarbs 60g\nFat 15g',
         })
       )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 40g\nEnergy 400 kcal / 100 g\nProtein 10g\nCarbs 60g\nFat 15g',
+        })
+      )
     ).toBe(false);
+    const dualSlashBasisOcr = [
+      'Serving size 75g',
+      'Per 100g | Per serving',
+      'Energy 400 kcal / 100g | 300 kcal / 75g',
+      'Protein 10g 7.5g',
+      'Carbohydrate 60g 45g',
+      'Fat 15g 11.25g',
+    ].join('\n');
     expect(
       isGroundedInLabelText(
         label({
           serving_size: 75,
+          serving_unit: 'g',
           calories: 400,
           protein: 10,
           carbs: 60,
           fat: 15,
           values_are_per_100: true,
-          ocr_text: [
-            'Serving size 75g',
-            'Per 100g | Per serving',
-            'Energy 400 kcal / 100g | 300 kcal / 75g',
-            'Protein 10g 7.5g',
-            'Carbohydrate 60g 45g',
-            'Fat 15g 11.25g',
-          ].join('\n'),
+          ocr_text: dualSlashBasisOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 75,
+          serving_unit: 'g',
+          calories: 300,
+          protein: 7.5,
+          carbs: 45,
+          fat: 11.25,
+          values_are_per_100: false,
+          ocr_text: dualSlashBasisOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 75,
+          serving_unit: 'g',
+          calories: 400,
+          protein: 7.5,
+          carbs: 45,
+          fat: 11.25,
+          values_are_per_100: false,
+          ocr_text: dualSlashBasisOcr,
         })
       )
     ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 4,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 40g\nEnergy 200 kcal / 1 serving\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
 
     // Unslashed >2-value calorie row ("1674 400 1255 300 kcal") fails closed instead of accepting 1674.
     const unslashedFourValOcr = [
@@ -1211,6 +1272,188 @@ describe('onDeviceLabelScan', () => {
           values_are_per_100: false,
           ocr_text:
             'Serving size 75g\nCalories per 100 g 1674 kJ / 400 kcal\nProtein 10g\nCarbs 60g\nFat 13g',
+        })
+      )
+    ).toBe(false);
+
+    // "per 1 serving" matches a per-serving extraction even when serving_unit is grams.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 180,
+          protein: 4,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g per 1 serving\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 180,
+          protein: 4,
+          carbs: 26,
+          fat: 7,
+          values_are_per_100: true,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g per 1 serving\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+
+    // Consecutive prefix-denominator columns without a pipe keep each denominator bound to its own value.
+    const unseparatedPrefixPerOcr = [
+      'Serving size 75g',
+      'Calories 400 300',
+      'Protein per 100 g 10 g per 75 g 7.5 g',
+      'Carbs 60g 45g',
+      'Fat 13g 9.75g',
+    ].join('\n');
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 75,
+          serving_unit: 'g',
+          calories: 300,
+          protein: 7.5,
+          carbs: 45,
+          fat: 9.75,
+          values_are_per_100: false,
+          ocr_text: unseparatedPrefixPerOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 75,
+          serving_unit: 'g',
+          calories: 300,
+          protein: 10,
+          carbs: 45,
+          fat: 9.75,
+          values_are_per_100: false,
+          ocr_text: unseparatedPrefixPerOcr,
+        })
+      )
+    ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 75,
+          serving_unit: 'g',
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 13,
+          values_are_per_100: true,
+          ocr_text: unseparatedPrefixPerOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 75,
+          serving_unit: 'g',
+          calories: 400,
+          protein: 7.5,
+          carbs: 60,
+          fat: 13,
+          values_are_per_100: true,
+          ocr_text: unseparatedPrefixPerOcr,
+        })
+      )
+    ).toBe(false);
+
+    // Orphaned prefix denominator before "|" reserves column 0 without attaching to column 1.
+    const orphanedPrefixOcr = [
+      'Serving size 40g',
+      'Per 100g | Per serving',
+      'Calories 400 160',
+      'Protein per 100 g | per serving 4 g',
+      'Carbs 60g 24g',
+      'Fat 15g 6g',
+    ].join('\n');
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 160,
+          protein: 4,
+          carbs: 24,
+          fat: 6,
+          values_are_per_100: false,
+          ocr_text: orphanedPrefixOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 400,
+          protein: 4,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: true,
+          ocr_text: orphanedPrefixOcr,
+        })
+      )
+    ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          serving_unit: 'g',
+          calories: 400,
+          protein: 100,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: true,
+          ocr_text: orphanedPrefixOcr,
+        })
+      )
+    ).toBe(false);
+
+    // Slash pair where the first side carries an attached denominator ("1674 kJ per 100 g / 400 kcal")
+    // measures the slash after the denominator and preserves it on the kept kcal value.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          serving_unit: 'g',
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 13,
+          values_are_per_100: true,
+          ocr_text:
+            'Energy 1674 kJ per 100 g / 400 kcal\nProtein 10g\nCarbs 60g\nFat 13g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 75,
+          serving_unit: 'g',
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 13,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 75g\nEnergy 1674 kJ per 100 g / 400 kcal\nProtein 10g\nCarbs 60g\nFat 13g',
         })
       )
     ).toBe(false);
