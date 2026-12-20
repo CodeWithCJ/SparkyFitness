@@ -36,6 +36,7 @@ import {
   MEAL_SERVING_PRECISION,
   MEAL_SERVING_UNITS,
   type MealServingUnit,
+  importedLineAmount,
 } from '@workspace/shared';
 import {
   mealViewOptions,
@@ -79,6 +80,22 @@ import {
   type PickerImage,
 } from '@/utils/imagePickerItems';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
+/** Where a matched import line starts in a linked meal's amount selector. */
+function importedMealAmount(
+  line: ImportedRecipeIngredient | null,
+  meal: Meal
+): { quantity: number; unit: string } | null {
+  if (!line || line.quantity == null || !(line.quantity > 0)) return null;
+  // A bare count ("2 portions") is that many servings of the meal.
+  if (!line.unit) return { quantity: line.quantity, unit: 'serving' };
+  const unit = meal.serving_unit || 'serving';
+  const quantity = importedLineAmount(line, {
+    serving_size: meal.serving_size || 1,
+    serving_unit: unit,
+  });
+  return quantity == null ? null : { quantity, unit };
+}
 
 interface MealBuilderProps {
   mealId?: string; // Optional: if editing an existing meal template
@@ -2040,8 +2057,24 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             }
           }}
           onSelect={handleMealQuantitySelected}
-          initialQuantity={editingMealComponent?.mealFood.quantity}
-          initialUnit={editingMealComponent?.mealFood.unit}
+          initialQuantity={
+            editingMealComponent?.mealFood.quantity ??
+            (editingMealComponent
+              ? undefined
+              : importedMealAmount(
+                  matchingIngredient,
+                  selectedMealForQuantitySelection
+                )?.quantity)
+          }
+          initialUnit={
+            editingMealComponent?.mealFood.unit ??
+            (editingMealComponent
+              ? undefined
+              : importedMealAmount(
+                  matchingIngredient,
+                  selectedMealForQuantitySelection
+                )?.unit)
+          }
           title={
             editingMealComponent
               ? t('mealBuilder.editLinkedMealTitle', {
