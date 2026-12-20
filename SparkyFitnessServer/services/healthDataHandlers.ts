@@ -1,4 +1,6 @@
 import { log } from '../config/logging.js';
+import { dbContextStorage } from '../db/poolManager.js';
+import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
 import measurementRepository from '../models/measurementRepository.js';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb, {
@@ -14,35 +16,58 @@ import moodRepository from '../models/moodRepository.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import * as mindfulnessRepository from '../models/mindfulnessRepository.js';
+import * as oralCareRepository from '../models/oralCareRepository.js';
+import medicationRepository, {
+  type SyncedMedicationRow,
+} from '../models/medicationRepository.js';
+import medicationEntryRepository from '../models/medicationEntryRepository.js';
 import { resolveActivityMapping } from './workoutActivityMapping.js';
+import {
+  recordSyncedBloodPressure,
+  type SyncedBloodPressureReading,
+} from './bloodPressureSyncService.js';
 import {
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
   observedMaxBpm,
+  FEATURE_CUSTOM_CATEGORIES,
   type HrSample,
   type HrZoneBucket,
 } from '@workspace/shared';
+
+const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
+  FEATURE_CUSTOM_CATEGORIES.cycle ?? []
+);
 import heartRateZoneService from './heartRateZoneService.js';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
   type LapWindow,
   type TelemetryGpsPoint,
 } from './workoutTelemetryDerivation.js';
-import { upsertSamplesByDay } from './healthMetricSampleWriter.js';
+import {
+  type FlatHealthSample,
+  upsertSamplesByDay,
+} from './healthMetricSampleWriter.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import {
   BUILT_IN_MOODS,
   instantForDay,
   instantHourMinute,
+  instantHourMinuteInZone,
   instantToDay,
   isDayString,
+  isSkinTemperatureSite,
   MAX_HEALTH_TOTAL_CALORIES_PER_DAY,
+  type SkinTemperatureSite,
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
+  resolveRecordZone,
   todayInZone,
+  SYNCED_MEDICATION_SOURCE,
 } from '@workspace/shared';
 
 /**
@@ -95,8 +120,8 @@ const DEFAULT_UNITS_BY_HEALTH_TYPE = {
   oxygen_saturation: '%',
   OxygenSaturation: '%',
   BloodOxygenSaturation: '%',
-  vo2_max: 'ml/min/kg',
-  Vo2Max: 'ml/min/kg',
+  vo2_max: 'ml/kg/min',
+  Vo2Max: 'ml/kg/min',
   height: 'm',
   Height: 'm',
   neck: 'cm',
@@ -239,6 +264,8 @@ const VALID_SLEEP_STAGE_TYPES = new Set([
   'rem',
   'light',
   'deep',
+  // Asleep, stage unspecified (#4126).
+  'asleep',
   'in_bed',
   'unknown',
 ]);
@@ -347,7 +374,8 @@ async function ingestNutritionFoodEntry(
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   actingUserId: any,
-  parsedDate: string
+  parsedDate: string,
+  entryTime: string | null = null
 ) {
   const { providerType, fallbackName } = resolveProvider(dataEntry.source);
   const trimmedName =
@@ -410,6 +438,10 @@ async function ingestNutritionFoodEntry(
       quantity: 1,
       unit: 'serving',
       entry_date: parsedDate,
+      // Local wall-clock time the record was logged at, so time-dependent
+      // views (caffeine kinetics, diary order) use the real instant instead of
+      // falling back to the meal's default time.
+      ...(entryTime ? { entry_time: entryTime } : {}),
       meal_type: dataEntry.meal_type || 'snacks',
       serving_size: 1,
       serving_unit: 'serving',
@@ -508,14 +540,6 @@ export interface HealthTypeHandler {
 
 // ── Category resolution ─────────────────────────────────────────────────────
 
-// Friendly display names for health-derived categories whose `type` key is technical.
-// Surfaced via custom_categories.display_name, which the web renders as
-// `display_name || name` across check-in, reports, and CSV export.
-export const HEALTH_TYPE_DISPLAY_NAMES: Record<string, string> = {
-  HRV: 'HRV (RMSSD)',
-  HRV_SDNN: 'HRV (SDNN)',
-};
-
 /**
  * Request-scoped category resolver: fetches the user's categories once per
  * request and answers subsequent lookups (and remembers creations) from a
@@ -550,6 +574,18 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
     dataType = 'numeric',
     measurementType = 'N/A'
   ) => {
+    const effectiveActorId =
+      dbContextStorage.getStore()?.authenticatedUserId || actingUserId;
+    if (
+      effectiveActorId &&
+      userId &&
+      effectiveActorId !== userId &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to access this custom category.'
+      );
+    }
     const byName = await loadCategories(userId);
     const displayName = HEALTH_TYPE_DISPLAY_NAMES[categoryName as string];
     const category = byName.get(categoryName);
@@ -831,6 +867,59 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ? todayInZone(await loadUserTimezone(ctx.userId))
     : null;
   const bodyWaterPercentages = await resolveBodyWaterPercentages(entries, ctx);
+
+  // For clinical_import entries, skip weight and height on days that already
+  // have a value in check_in_measurements (or from another entry on that day)
+  // so a multi-year clinical export never silently overwrites a person's own
+  // check-in readings.
+  const clinicalDates = [
+    ...new Set(
+      entries
+        .filter((e) => {
+          if (e.entry?.source !== 'clinical_import' || !e.parsedDate) {
+            return false;
+          }
+          const canonical = TYPE_ALIASES[e.entry?.type] ?? e.entry?.type;
+          return canonical === 'weight' || canonical === 'height';
+        })
+        .map((e) => e.parsedDate)
+    ),
+  ].sort();
+  const occupiedWeightDates = new Set<string>();
+  const occupiedHeightDates = new Set<string>();
+  if (clinicalDates.length > 0) {
+    const existingRows =
+      (await measurementRepository.getCheckInMeasurementsByDateRange(
+        ctx.userId,
+        clinicalDates[0],
+        clinicalDates[clinicalDates.length - 1],
+        ctx.actingUserId ?? null
+      )) ?? [];
+    for (const row of existingRows) {
+      const dateKey =
+        row.entry_date instanceof Date
+          ? row.entry_date.toISOString().slice(0, 10)
+          : String(row.entry_date).slice(0, 10);
+      if (Number(row.weight) > 0) {
+        occupiedWeightDates.add(dateKey);
+      }
+      if (Number(row.height) > 0) {
+        occupiedHeightDates.add(dateKey);
+      }
+    }
+    for (const { entry, parsedDate } of entries) {
+      if (!parsedDate || entry?.source === 'clinical_import') continue;
+      const preparedNonClinical = prepareCheckInMeasurement(entry);
+      if ('error' in preparedNonClinical) continue;
+      if (preparedNonClinical.measurements.weight !== undefined) {
+        occupiedWeightDates.add(parsedDate);
+      }
+      if (preparedNonClinical.measurements.height !== undefined) {
+        occupiedHeightDates.add(parsedDate);
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const prepared =
       bodyWaterPercentages.get(i) ??
@@ -846,6 +935,29 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     if ('error' in prepared) {
       outcomes[i] = { status: 'error', error: prepared.error };
       continue;
+    }
+    if (entries[i].entry?.source === 'clinical_import') {
+      const dateKey = entries[i].parsedDate;
+      if (prepared.measurements.weight !== undefined) {
+        if (occupiedWeightDates.has(dateKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason: 'Weight already exists for this day.',
+          };
+          continue;
+        }
+        occupiedWeightDates.add(dateKey);
+      }
+      if (prepared.measurements.height !== undefined) {
+        if (occupiedHeightDates.has(dateKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason: 'Height already exists for this day.',
+          };
+          continue;
+        }
+        occupiedHeightDates.add(dateKey);
+      }
     }
     if (
       prepared.measurements.bmr !== undefined &&
@@ -967,7 +1079,7 @@ const waterHandler: HealthTypeHandler = {
     const outcomes: HandlerOutcome[] = new Array(entries.length);
     if (entries.length === 0) return outcomes;
 
-    // Group entries by source; each source is upserted independently.
+    // Group additions/updates by source.
     const entriesBySource = new Map<
       string,
       Array<{
@@ -977,9 +1089,45 @@ const waterHandler: HealthTypeHandler = {
         waterMl: number;
       }>
     >();
+
+    // Group deletions by source.
+    const deletionsBySource = new Map<
+      string,
+      Array<{
+        index: number;
+        sourceId: string;
+      }>
+    >();
+
     for (let i = 0; i < entries.length; i++) {
       const item = entries[i];
       const source = (item.entry.source as string) || 'manual';
+
+      if (item.entry.deleted === true || item.entry.action === 'delete') {
+        if (!item.entry.source_id) {
+          outcomes[i] = {
+            status: 'error',
+            error: 'Missing source_id for water deletion',
+          };
+          continue;
+        }
+        if (source === 'manual') {
+          outcomes[i] = {
+            status: 'error',
+            error:
+              'Manual water entries cannot be deleted via health data sync',
+          };
+          continue;
+        }
+        const existingDeletions = deletionsBySource.get(source) || [];
+        existingDeletions.push({
+          index: i,
+          sourceId: String(item.entry.source_id),
+        });
+        deletionsBySource.set(source, existingDeletions);
+        continue;
+      }
+
       if (
         item.entry.value === null ||
         item.entry.value === undefined ||
@@ -1016,13 +1164,106 @@ const waterHandler: HealthTypeHandler = {
       entriesBySource.set(source, existing);
     }
 
+    // Process deletions first
+    for (const [source, deletionGroup] of deletionsBySource) {
+      if (deletionGroup.length === 0) continue;
+      const sourceIds = deletionGroup.map((d) => d.sourceId);
+      try {
+        const affectedDates =
+          await measurementRepository.deleteWaterIntakeSamplesBySourceIds(
+            ctx.userId,
+            ctx.actingUserId,
+            source,
+            sourceIds
+          );
+        // `affectedDates` is group-wide: repeating it on every outcome makes
+        // the response O(entries x distinct dates). Report it once on the first entry, plus a count.
+        deletionGroup.forEach((d, pos) => {
+          outcomes[d.index] = {
+            status: 'success',
+            data: {
+              deleted: true,
+              source_id: d.sourceId,
+              affectedDateCount: affectedDates.length,
+              ...(pos === 0 ? { affectedDates } : {}),
+            },
+          };
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        log(
+          'error',
+          `[waterHandler.handleBatch] deleteWaterIntakeSamplesBySourceIds failed for source '${source}' (${deletionGroup.length} record(s)): ${msg}`,
+          error
+        );
+        deletionGroup.forEach((d) => {
+          outcomes[d.index] = { status: 'error', error: msg };
+        });
+      }
+    }
+
+    // Exclude additions that share (source, source_id) with a tombstone in the same batch
+    // so the deletion is the final state.
+    for (const [source, deletionGroup] of deletionsBySource) {
+      if (deletionGroup.length === 0) continue;
+      const deletedSourceIds = new Set(deletionGroup.map((d) => d.sourceId));
+      const group = entriesBySource.get(source);
+      if (group) {
+        const filteredGroup: typeof group = [];
+        for (const item of group) {
+          const itemSourceId = item.entry.source_id as string | undefined;
+          if (itemSourceId && deletedSourceIds.has(itemSourceId)) {
+            // Tombstone takes precedence over addition with same ID in same batch
+            outcomes[item.index] = {
+              status: 'success',
+              data: {
+                deleted: true,
+                source_id: itemSourceId,
+                supersededByTombstone: true,
+              },
+            };
+          } else {
+            filteredGroup.push(item);
+          }
+        }
+        entriesBySource.set(source, filteredGroup);
+      }
+    }
+
+    // If there are no additions to process, return early without querying primary container
+    const totalAdditions = Array.from(entriesBySource.values()).reduce(
+      (sum, g) => sum + g.length,
+      0
+    );
+    if (totalAdditions === 0) {
+      return outcomes;
+    }
+
     // Synced entries log against the user's default container, same as manual entries.
-    const primaryContainer =
-      await waterContainerRepository.getPrimaryWaterContainerByUserId(
-        ctx.userId
+    let primaryContainerId: number | null = null;
+    let primaryContainerName = 'Default';
+    try {
+      const primaryContainer =
+        await waterContainerRepository.getPrimaryWaterContainerByUserId(
+          ctx.userId
+        );
+      primaryContainerId = primaryContainer?.id ?? null;
+      primaryContainerName = primaryContainer?.name || 'Default';
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      log(
+        'error',
+        `[waterHandler.handleBatch] Failed to fetch primary container: ${msg}`,
+        error
       );
-    const primaryContainerId = primaryContainer?.id ?? null;
-    const primaryContainerName = primaryContainer?.name || 'Default';
+      // Contain container lookup failure to addition outcomes, preserving deletion successes
+      for (const [, group] of entriesBySource) {
+        group.forEach((g) => {
+          outcomes[g.index] = { status: 'error', error: msg };
+        });
+      }
+      return outcomes;
+    }
 
     for (const [source, group] of entriesBySource) {
       if (group.length === 0) continue;
@@ -1912,9 +2153,32 @@ function localEntryTime(iso: string, tz: string): string | null {
   }
 }
 
+/**
+ * Shape check for a workout record, run before the pre-cleanup deletes anything
+ * (#2938) and again by the handler. Returns why the record cannot be stored, or
+ * null when it can.
+ */
+export function invalidWorkoutReason(
+  entry: Record<string, unknown>
+): string | null {
+  const { sets } = entry;
+  if (sets === undefined || sets === null) return null;
+  if (!Array.isArray(sets)) return 'Invalid workout: sets must be an array.';
+  if (
+    sets.some(
+      (set) => typeof set !== 'object' || set === null || Array.isArray(set)
+    )
+  ) {
+    return 'Invalid workout: every set must be an object.';
+  }
+  return null;
+}
+
 const workoutHandler: HealthTypeHandler = {
   async handle(entry, ctx) {
     const { type, source = 'manual' } = entry;
+    const invalidReason = invalidWorkoutReason(entry);
+    if (invalidReason) return { status: 'error', error: invalidReason };
     try {
       const {
         activityType,
@@ -2127,6 +2391,53 @@ const workoutHandler: HealthTypeHandler = {
   },
 };
 
+/** The fields of a nutrition record that decide when it was logged. */
+interface NutritionRecordTime {
+  timestamp?: string | number | null;
+  date?: string | null;
+  entry_date?: string | null;
+  record_timezone?: string | null;
+  record_utc_offset_minutes?: number | null;
+}
+
+// True when the record carries a real instant rather than only a day. Mirrors
+// which field resolveHealthEntryDate takes entryTimestamp from: `timestamp`
+// when it parses, else the `date` / `entry_date` basis.
+function hasLoggedInstant(entry: NutritionRecordTime): boolean {
+  const isInstant = (value: unknown) =>
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    (typeof value === 'string' &&
+      !isDayString(value) &&
+      Number.isFinite(Date.parse(value)));
+  const timestamp = entry.timestamp;
+  if (timestamp && Number.isFinite(new Date(timestamp).getTime())) {
+    return isInstant(timestamp);
+  }
+  return isInstant(entry.date || entry.entry_date);
+}
+
+// Local wall-clock time of a nutrition record, resolved with the same zone
+// precedence the entry date uses (record timezone, then record UTC offset,
+// then the user's timezone), so date and time always agree.
+async function nutritionEntryTime(
+  entry: NutritionRecordTime,
+  ctx: HealthEntryContext
+): Promise<string | null> {
+  // A date-only record has no logged time: the resolver's entryTimestamp is
+  // then a synthesized midnight, which must not become 00:00.
+  if (!hasLoggedInstant(entry) || !ctx.entryTimestamp) return null;
+  const zone = resolveRecordZone(
+    entry.record_timezone,
+    entry.record_utc_offset_minutes
+  );
+  if (zone) {
+    const { hour, minute } = instantHourMinuteInZone(ctx.entryTimestamp, zone);
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
+  }
+  const { tz } = await ctx.getSleepContext();
+  return localEntryTime(ctx.entryTimestamp, tz);
+}
+
 // Ingest a Health Connect NutritionRecord as a food entry
 // (see ingestNutritionFoodEntry).
 const nutritionHandler: HealthTypeHandler = {
@@ -2146,11 +2457,13 @@ const nutritionHandler: HealthTypeHandler = {
       };
     }
     try {
+      const entryTime = await nutritionEntryTime(entry, ctx);
       const foodEntry = await ingestNutritionFoodEntry(
         entry,
         ctx.userId,
         ctx.actingUserId,
-        ctx.parsedDate
+        ctx.parsedDate,
+        entryTime
       );
       return { status: 'success', data: foodEntry };
     } catch (nutritionError) {
@@ -2199,6 +2512,36 @@ const sleepEntryHandler: HealthTypeHandler = {
 const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
   const writes: CustomMeasurementWrite[] = [];
+
+  // For clinical_import entries, preserve distinct intraday timestamps even when
+  // the category itself uses the shared 'Daily' default, and skip readings that
+  // already exist for the same (category, timestamp, source).
+  const clinicalDates = [
+    ...new Set(
+      entries
+        .filter((e) => e.entry?.source === 'clinical_import' && e.parsedDate)
+        .map((e) => e.parsedDate)
+    ),
+  ].sort();
+  const seenClinicalKeys = new Set<string>();
+  if (clinicalDates.length > 0) {
+    const existingRows =
+      (await measurementRepository.getCustomMeasurementEntriesByDateRange(
+        String(ctx.userId),
+        clinicalDates[0],
+        clinicalDates[clinicalDates.length - 1],
+        ctx.actingUserId ?? null,
+        'clinical_import'
+      )) ?? [];
+    for (const row of existingRows) {
+      if (row.source !== 'clinical_import' || !row.entry_timestamp) continue;
+      const tsMs = new Date(row.entry_timestamp).getTime();
+      if (Number.isFinite(tsMs)) {
+        seenClinicalKeys.add(`${row.category_id}|${tsMs}|${row.source}`);
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const { entry, parsedDate, entryTimestamp, entryHour } = entries[i];
     const { value, type, source = 'manual', dataType } = entry;
@@ -2211,18 +2554,35 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       unitFromPayload.trim()
     ) {
       resolvedMeasurementType = unitFromPayload.trim();
+      // Older mobile clients send the mislabeled "ml/min/kg" for VO2 max;
+      // keep the category on the canonical "ml/kg/min".
+      if (
+        (type === 'vo2_max' || type === 'Vo2Max') &&
+        resolvedMeasurementType.toLowerCase() === 'ml/min/kg'
+      ) {
+        resolvedMeasurementType = 'ml/kg/min';
+      }
     } else {
       resolvedMeasurementType =
         // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
         DEFAULT_UNITS_BY_HEALTH_TYPE[type] || 'N/A';
     }
-    const category = await ctx.resolveCategory(
-      ctx.userId,
-      ctx.actingUserId,
-      type,
-      dataType,
-      resolvedMeasurementType
-    );
+    let category;
+    try {
+      category = await ctx.resolveCategory(
+        ctx.userId,
+        ctx.actingUserId,
+        type,
+        dataType,
+        resolvedMeasurementType
+      );
+    } catch (error) {
+      outcomes[i] = {
+        status: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      };
+      continue;
+    }
     if (!category || !category.id) {
       outcomes[i] = {
         status: 'error',
@@ -2242,6 +2602,22 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       }
       processedValue = numericValue;
     }
+    const isClinicalImport = source === 'clinical_import';
+    if (isClinicalImport) {
+      const tsMs = Date.parse(entryTimestamp);
+      if (Number.isFinite(tsMs)) {
+        const clinicalKey = `${category.id}|${tsMs}|${source}`;
+        if (seenClinicalKeys.has(clinicalKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason:
+              'Reading already exists for the same category, time, and source.',
+          };
+          continue;
+        }
+        seenClinicalKeys.add(clinicalKey);
+      }
+    }
     // If data_type is 'text', we use the value as is.
     writes.push({
       index: i,
@@ -2252,7 +2628,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         entryHour,
         entryTimestamp,
         notes: entry.notes, // Pass notes if available
-        frequency: category.frequency, // Pass the frequency from the category
+        frequency: isClinicalImport ? 'All' : category.frequency, // Pass the frequency from the category
         source, // Pass the source
       },
     });
@@ -2409,11 +2785,573 @@ const restingHeartRateHandler = createDailySummaryReadingHandler(
   { min: 20, max: 250, decimals: 0 }
 );
 
-const vo2MaxHandler = createDailySummaryReadingHandler('vo2_max', {
-  min: 10,
-  max: 100,
-  decimals: 1,
-});
+const vo2MaxHandler = createDailySummaryReadingHandler(
+  'vo2_max',
+  VO2_MAX_BOUNDS
+);
+
+// Apple's sleeping wrist temperature arrives as a plain record, one per night.
+// It is kept as a `skin_temperature` sample, not a custom measurement, so the
+// Sleep screen reads it from the same place as Polar's skin temperature.
+const SKIN_TEMPERATURE_BOUNDS = { min: 20, max: 45 };
+
+const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
+  const outcomes: HandlerOutcome[] = new Array(entries.length);
+  // One write per provider and site: wrist and body readings share the
+  // provider's day row, and each write replaces only its own site's samples.
+  interface SiteGroup {
+    provider: string;
+    site: SkinTemperatureSite | undefined;
+    indexes: number[];
+    samples: FlatHealthSample[];
+  }
+  const byProvider = new Map<string, SiteGroup>();
+
+  entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
+    const celsius = parseDailySummaryReading(entry.value);
+    const timestamp = new Date(entryTimestamp);
+    if (
+      celsius === null ||
+      celsius < SKIN_TEMPERATURE_BOUNDS.min ||
+      celsius > SKIN_TEMPERATURE_BOUNDS.max ||
+      !Number.isFinite(timestamp.getTime())
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature value: ${String(entry.value)}`,
+      };
+      return;
+    }
+    // A site the server does not know is refused rather than dropped: written
+    // without one, the merge would treat it as an older reading.
+    if (
+      entry.site !== undefined &&
+      entry.site !== null &&
+      !isSkinTemperatureSite(entry.site)
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature site: ${String(entry.site)}`,
+      };
+      return;
+    }
+    const provider = normalizeHealthSourceProvider(entry.source);
+    const site = isSkinTemperatureSite(entry.site) ? entry.site : undefined;
+    const key = `${provider}|${site ?? ''}`;
+    const group: SiteGroup = byProvider.get(key) ?? {
+      provider,
+      site,
+      indexes: [],
+      samples: [],
+    };
+    group.indexes.push(i);
+    group.samples.push({
+      entry_date: parsedDate,
+      timestamp,
+      celsius: Math.round(celsius * 100) / 100,
+      // Wrist and overnight body temperature both come from one source, so the
+      // site keeps their baselines apart.
+      ...(site ? { site } : {}),
+      device_name: typeof entry.source === 'string' ? entry.source : null,
+    });
+    byProvider.set(key, group);
+  });
+
+  for (const { provider, site, ...group } of byProvider.values()) {
+    try {
+      await upsertSamplesByDay(
+        ctx.userId,
+        ctx.actingUserId,
+        'skin_temperature',
+        provider,
+        group.samples,
+        {
+          // One row per (user, metric, day, provider): replace only the span
+          // these readings cover, so a re-sync does not duplicate a night.
+          mode: 'merge',
+          window: minMax(group.samples.map((s) => s.timestamp.getTime())),
+          ...(site ? { site } : {}),
+        }
+      );
+      for (const i of group.indexes) {
+        outcomes[i] = {
+          status: 'success',
+          data: { metric: 'skin_temperature' },
+        };
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      for (const i of group.indexes) {
+        outcomes[i] = {
+          status: 'error',
+          error: `Failed to store skin temperature: ${message}`,
+        };
+      }
+    }
+  }
+  return outcomes;
+};
+
+const skinTemperatureHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const [outcome] = await skinTemperatureHandleBatch(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome;
+  },
+  handleBatch: skinTemperatureHandleBatch,
+};
+
+// Toothbrushing from a health store (#1862; Apple Health's ToothbrushingEvent,
+// which smart brushes such as Oral-B write). The sample's start and end give
+// the duration. Re-sending a sample updates its row through
+// (user, provider, external_id). A brush the person also logged in Sparky is
+// kept and counted once when read (shared oralCareSessionsCoveredBySync).
+const toothbrushingHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const startTime =
+      typeof entry.startTime === 'string' && entry.startTime
+        ? entry.startTime
+        : null;
+    const endTime =
+      typeof entry.endTime === 'string' && entry.endTime ? entry.endTime : null;
+    const startMs = startTime ? Date.parse(startTime) : Number.NaN;
+    const endMs = endTime ? Date.parse(endTime) : Number.NaN;
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs < startMs) {
+      return {
+        status: 'error',
+        error: 'Invalid Toothbrushing entry: endTime is before startTime.',
+      };
+    }
+    const sentDuration = Number(entry.duration_seconds ?? entry.duration);
+    const durationSeconds =
+      Number.isFinite(sentDuration) && sentDuration > 0
+        ? Math.round(sentDuration)
+        : Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
+          ? Math.round((endMs - startMs) / 1000)
+          : null;
+    const externalId = entry.source_id
+      ? String(entry.source_id)
+      : entry.id
+        ? String(entry.id)
+        : null;
+    try {
+      const result = await oralCareRepository.upsertOralCareSession(
+        ctx.userId,
+        {
+          entry_date: ctx.parsedDate,
+          start_time: startTime,
+          end_time: endTime,
+          // A brushing longer than an hour is not one brushing.
+          duration_seconds:
+            durationSeconds !== null && durationSeconds <= 3600
+              ? durationSeconds
+              : null,
+          care_type: 'brushing',
+          custom_label: null,
+          provider:
+            typeof entry.source === 'string' && entry.source
+              ? entry.source
+              : 'apple_health',
+          external_id: externalId,
+          notes: null,
+        },
+        ctx.actingUserId
+      );
+      return { status: 'success', data: result };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        status: 'error',
+        error: `Failed to process Toothbrushing entry: ${message}`,
+      };
+    }
+  },
+};
+
+// ── Blood pressure ──────────────────────────────────────────────────────────
+
+// Health Connect and Apple Health deliver systolic and diastolic as two
+// records of the same instant; a record may also carry `pulse_bpm`, `arm`
+// (left or right), `body_position` (sitting, standing, lying or reclining) and
+// a `note`, which are kept with the reading. Each is still stored as a custom measurement
+// exactly as before; a record that carries its own `timestamp` is also written
+// to `vitals_entries`, the single home of blood pressure. Records of one
+// instant join into one row; a record without an instant (an older app sends
+// only the day) is not written there, since the day alone would pair readings
+// that were not taken together.
+const BLOOD_PRESSURE_PART: Record<string, 'systolic' | 'diastolic'> = {
+  blood_pressure_systolic: 'systolic',
+  blood_pressure_diastolic: 'diastolic',
+};
+
+const bloodPressureHandleBatch: HandleBatchFn = async (entries, ctx) => {
+  const outcomes = await customMeasurementHandleBatch(entries, ctx);
+  const readings: SyncedBloodPressureReading[] = [];
+  entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
+    if (outcomes[i]?.status !== 'success') return;
+    const part = BLOOD_PRESSURE_PART[String(entry?.type)];
+    // A reading needs a real instant of its own; a missing or unreadable one
+    // falls back to the start of the day, which would merge separate readings.
+    // A bare day ("2026-11-20") parses, but only to midnight UTC, so it is
+    // refused too: readings of one day would then join into one record.
+    const stamp = String(entry.timestamp);
+    if (!part || isDayString(stamp) || !Number.isFinite(Date.parse(stamp))) {
+      return;
+    }
+    const value = Number(entry.value);
+    if (!Number.isFinite(value)) return;
+    // Either record of a pair may carry the optional context; the two halves
+    // are merged by instant and source, and values that are not in the set the
+    // manual routes use are dropped by `recordSyncedBloodPressure`.
+    const rawPulse =
+      entry.pulse_bpm === undefined || entry.pulse_bpm === null
+        ? null
+        : Number(entry.pulse_bpm);
+    readings.push({
+      entryDate: parsedDate,
+      timestamp: entryTimestamp,
+      sourceProvider: normalizeHealthSourceProvider(entry.source),
+      [part]: value,
+      pulse: rawPulse !== null && Number.isFinite(rawPulse) ? rawPulse : null,
+      arm: typeof entry.arm === 'string' ? entry.arm : null,
+      bodyPosition:
+        typeof entry.body_position === 'string' ? entry.body_position : null,
+      note: typeof entry.note === 'string' ? entry.note : null,
+    });
+  });
+  await recordSyncedBloodPressure(
+    String(ctx.userId),
+    String(ctx.actingUserId),
+    readings
+  );
+  return outcomes;
+};
+
+const bloodPressureHandler: HealthTypeHandler = {
+  handle: async (entry, ctx) => {
+    const [outcome] = await bloodPressureHandleBatch(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome;
+  },
+  handleBatch: bloodPressureHandleBatch,
+};
+
+// ── Health-store medications (#2564, Apple Health iOS 26+) ──────────────────
+
+/** Apple's manufactured form → the `medication_types` id Sparky shows. */
+const SYNCED_MEDICATION_FORMS: Record<string, string> = {
+  capsule: 'capsule',
+  cream: 'cream',
+  device: 'other',
+  drops: 'drops',
+  foam: 'cream',
+  gel: 'cream',
+  inhaler: 'inhaler',
+  injection: 'injection',
+  liquid: 'liquid',
+  lotion: 'cream',
+  ointment: 'cream',
+  patch: 'patch',
+  powder: 'powder',
+  spray: 'nasal_spray',
+  suppository: 'suppository',
+  tablet: 'tablet',
+  topical: 'cream',
+  unknown: 'other',
+};
+
+/** Apple's log status → the status Sparky stores. */
+const SYNCED_DOSE_STATUS: Record<string, 'taken' | 'skipped' | 'snoozed'> = {
+  taken: 'taken',
+  skipped: 'skipped',
+  snoozed: 'snoozed',
+};
+
+function syncedString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+/**
+ * One medication from a health store.
+ *
+ * The goal is a list the person can use without retyping it, not a second
+ * source of truth: the row is created without schedules (Apple shares no
+ * times and already sends its own reminders), and a later sync only follows
+ * the archive state while keeping every Sparky-side field as the person set
+ * it. See `upsertSyncedMedication`.
+ */
+const syncedMedicationHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const sourceId = syncedString(entry.source_id);
+    const name = syncedString(entry.name);
+    if (!sourceId || !name) {
+      return {
+        status: 'error',
+        error: 'Invalid Medication entry: name and source_id are required.',
+      };
+    }
+    const generalForm = syncedString(entry.general_form) ?? 'unknown';
+    try {
+      const medication = await medicationRepository.upsertSyncedMedication(
+        ctx.userId,
+        {
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: sourceId,
+          name,
+          display_name: syncedString(entry.nickname),
+          // Only used when the row is created; an existing row keeps its form.
+          type_id: SYNCED_MEDICATION_FORMS[generalForm] ?? 'other',
+          rxnorm_rxcui: syncedString(entry.rxnorm_rxcui),
+          // Apple archives a finished medication; the sync follows that.
+          is_active: entry.is_archived !== true,
+          has_schedule: entry.has_schedule === true,
+        }
+      );
+      return { status: 'success', data: medication };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        status: 'error',
+        error: `Failed to process Medication entry: ${message}`,
+      };
+    }
+  },
+};
+
+/**
+ * Doses logged in a health store, in one batch.
+ *
+ * The medication is resolved first (the app sends medications before doses),
+ * then the dose is written by its provider record id. A dose the person also
+ * logged by hand within {@link SYNCED_DOSE_MERGE_WINDOW_MINUTES} is the same
+ * intake: the repository keeps that manual row and records the Apple sample on
+ * it, so a later time edit cannot import the sample again and a supplement's
+ * nutrients are never counted twice. `not_logged` (Apple's undo) removes the
+ * row the earlier sync wrote.
+ */
+const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
+  preparedEntries,
+  ctx
+) => {
+  const outcomes: HandlerOutcome[] = new Array(preparedEntries.length);
+  const medicationCache = new Map<
+    string,
+    Promise<SyncedMedicationRow | null>
+  >();
+
+  const resolveMedication = (
+    conceptId: string,
+    displayName: string | null
+  ): Promise<SyncedMedicationRow | null> => {
+    let pending = medicationCache.get(conceptId);
+    if (!pending) {
+      pending = (async () => {
+        const found = await medicationRepository.findSyncedMedication(
+          ctx.userId,
+          SYNCED_MEDICATION_SOURCE,
+          conceptId
+        );
+        if (found) return found;
+        // A partial sync can deliver a dose before its medication. The event's
+        // own display name is enough to create the row; a later Medication
+        // record links to it by this same concept id.
+        if (!displayName) return null;
+        return medicationRepository.upsertSyncedMedication(ctx.userId, {
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: conceptId,
+          name: displayName,
+          display_name: null,
+          type_id: null,
+          rxnorm_rxcui: null,
+          is_active: true,
+          has_schedule: false,
+          is_fallback: true,
+        });
+      })();
+      medicationCache.set(conceptId, pending);
+    }
+    return pending;
+  };
+
+  for (let index = 0; index < preparedEntries.length; index++) {
+    const prepared = preparedEntries[index];
+    const entry = prepared.entry;
+    const sourceId = syncedString(entry.source_id);
+    const conceptId = syncedString(entry.medication_source_id);
+    const rawStatus = syncedString(entry.log_status);
+
+    if (!sourceId || !conceptId || !rawStatus) {
+      outcomes[index] = {
+        status: 'error',
+        error:
+          'Invalid MedicationDose entry: medication_source_id, log_status and source_id are required.',
+      };
+      continue;
+    }
+
+    // A reminder the person never answered, or that the system could not
+    // deliver, is not a dose.
+    if (
+      rawStatus === 'not_interacted' ||
+      rawStatus === 'notification_not_sent'
+    ) {
+      outcomes[index] = {
+        status: 'skipped',
+        reason: `Reminder status '${rawStatus}' is not a logged dose.`,
+      };
+      continue;
+    }
+
+    // The person undid the dose in the health store, so the row goes too.
+    if (rawStatus === 'not_logged') {
+      try {
+        await medicationEntryRepository.deleteSyncedEntry(
+          ctx.userId,
+          SYNCED_MEDICATION_SOURCE,
+          sourceId
+        );
+        outcomes[index] = {
+          status: 'success',
+          data: { deleted: true, source_id: sourceId },
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        outcomes[index] = {
+          status: 'error',
+          error: `Failed to remove MedicationDose entry: ${message}`,
+        };
+      }
+      continue;
+    }
+
+    const mappedStatus = SYNCED_DOSE_STATUS[rawStatus];
+    if (!mappedStatus) {
+      outcomes[index] = {
+        status: 'error',
+        error: `Unknown MedicationDose log_status '${rawStatus}'.`,
+      };
+      continue;
+    }
+
+    const takenAtRaw =
+      syncedString(entry.taken_at) ??
+      (prepared.entryTimestamp !== '' ? prepared.entryTimestamp : null);
+    const takenAtMs = takenAtRaw ? Date.parse(takenAtRaw) : Number.NaN;
+    if (!takenAtRaw || !Number.isFinite(takenAtMs)) {
+      outcomes[index] = {
+        status: 'error',
+        error: 'Invalid MedicationDose entry: a valid taken_at is required.',
+      };
+      continue;
+    }
+
+    const scheduledRaw = syncedString(entry.scheduled_for);
+    const scheduledFor =
+      scheduledRaw && Number.isFinite(Date.parse(scheduledRaw))
+        ? scheduledRaw
+        : null;
+    const scheduleType = syncedString(entry.schedule_type) ?? 'scheduled';
+    const status =
+      mappedStatus === 'taken' && scheduleType === 'as_needed'
+        ? 'prn_taken'
+        : mappedStatus;
+
+    try {
+      const medication = await resolveMedication(
+        conceptId,
+        syncedString(entry.medication_name)
+      );
+      if (!medication) {
+        outcomes[index] = {
+          status: 'skipped',
+          reason:
+            'Skipped a dose whose medication is not among the shared Apple Health medications.',
+        };
+        continue;
+      }
+
+      const quantity = Number(entry.dose_quantity);
+      const hasProviderQuantity = Number.isFinite(quantity) && quantity > 0;
+      const providerUnit = syncedString(entry.dose_unit);
+      const doseAmount = hasProviderQuantity
+        ? quantity
+        : (medication.dose_amount ?? null);
+      const result = await medicationEntryRepository.upsertSyncedEntry(
+        ctx.userId,
+        {
+          medication_id: medication.id,
+          status,
+          taken_at: new Date(takenAtMs).toISOString(),
+          scheduled_for: scheduledFor,
+          entry_date: prepared.parsedDate,
+          med_name_snapshot: medication.display_name || medication.name || null,
+          dose_amount_snapshot: doseAmount,
+          dose_amount_from_provider: hasProviderQuantity,
+          dose_unit_snapshot: providerUnit ?? medication.dose_unit ?? null,
+          dose_unit_from_provider: providerUnit !== null,
+          // A supplement's payload is per serving, so its imported doses keep
+          // the day's nutrient total correct.
+          nutrients_snapshot: medication.is_supplement
+            ? (medication.nutrients ?? null)
+            : null,
+          notes: null,
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: sourceId,
+        }
+      );
+      // A manual dose within ten minutes is kept by the repository, which
+      // also records this Apple sample on it. That row has no source_id.
+      const keptManual = result?.source_id !== sourceId;
+      outcomes[index] = keptManual
+        ? { status: 'skipped', reason: 'Dose already logged in SparkyFitness.' }
+        : { status: 'success', data: result };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      outcomes[index] = {
+        status: 'error',
+        error: `Failed to process MedicationDose entry: ${message}`,
+      };
+    }
+  }
+
+  return outcomes;
+};
+
+const syncedMedicationDoseHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const [outcome] = await syncedMedicationDoseHandleBatch(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome;
+  },
+  handleBatch: syncedMedicationDoseHandleBatch,
+};
 
 // ── Registry ────────────────────────────────────────────────────────────────
 
@@ -2441,8 +3379,14 @@ export const HEALTH_TYPE_HANDLERS: Record<string, HealthTypeHandler> = {
   sleep_entry: sleepEntryHandler,
   Mood: moodHandler,
   MindfulnessSession: mindfulnessHandler,
+  Toothbrushing: toothbrushingHandler,
   resting_heart_rate: restingHeartRateHandler,
   vo2_max: vo2MaxHandler,
+  skin_temperature: skinTemperatureHandler,
+  blood_pressure_systolic: bloodPressureHandler,
+  blood_pressure_diastolic: bloodPressureHandler,
+  Medication: syncedMedicationHandler,
+  MedicationDose: syncedMedicationDoseHandler,
 };
 
 // Lookup-only normalization of incoming type spellings to canonical handler
@@ -2472,6 +3416,9 @@ export const TYPE_ALIASES: Record<string, string> = {
   mindfulness_session: 'MindfulnessSession',
   mindfulness: 'MindfulnessSession',
   mindful: 'MindfulnessSession',
+  ToothbrushingEvent: 'Toothbrushing',
+  HKCategoryTypeIdentifierToothbrushingEvent: 'Toothbrushing',
+  toothbrushing: 'Toothbrushing',
   RestingHeartRate: 'resting_heart_rate',
   Vo2Max: 'vo2_max',
 };

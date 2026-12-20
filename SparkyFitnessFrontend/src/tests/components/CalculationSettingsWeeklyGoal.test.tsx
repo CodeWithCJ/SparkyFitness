@@ -27,6 +27,9 @@ const mockPreferences = {
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => mockPreferences,
 }));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ isActingOnBehalf: false }),
+}));
 jest.mock('@/hooks/useInvalidateKeys', () => ({
   useDiaryInvalidation: () => jest.fn(),
   useDailyProgressInvalidation: () => jest.fn(),
@@ -44,6 +47,10 @@ jest.mock('@/hooks/Diary/useDailyProgress', () => ({
 }));
 jest.mock('@/hooks/Diary/useFoodEntries', () => ({
   useDiaryGoals: () => ({ data: { calories: 2000 } }),
+}));
+const mockWeeklyGoalPlans: unknown[] = [];
+jest.mock('@/hooks/Goals/useGoals', () => ({
+  useWeeklyGoalPlans: () => ({ data: mockWeeklyGoalPlans }),
 }));
 jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
   useMostRecentMeasurement: () => ({ data: undefined }),

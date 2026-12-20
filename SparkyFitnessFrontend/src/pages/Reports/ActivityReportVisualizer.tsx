@@ -41,6 +41,7 @@ import { ChartDataPoint } from '@/types/reports';
 import {
   buildWorkoutHeartRateSeries,
   filterGpsTrackOutliers,
+  pointsWithCoordinates,
 } from '@workspace/shared';
 
 interface ActivityReportVisualizerProps {
@@ -275,7 +276,29 @@ const ActivityReportVisualizer = ({
 
   // Distance: prefer chart data (most accurate after conversion), fall back to stats
   let totalActivityDistanceForDisplay: number | null = null;
-  if (allChartData.length > 0 && hasDistanceData) {
+  // The chart carries the last distance across points that have none; that
+  // is not the activity's total, so a track that ends without one falls back
+  // to the saved distance.
+  // Only a GPS track has a last point to check; a chart built from the
+  // provider's own metrics supplies the total itself.
+  const lastPointHasDistance =
+    !gpsPoints ||
+    gpsPoints.length === 0 ||
+    typeof gpsPoints[gpsPoints.length - 1]?.dist === 'number';
+  // A track with no coordinates may hold only part of the distance readings,
+  // so the saved total is preferred there when there is one.
+  const preferSavedTotal =
+    !!gpsPoints &&
+    gpsPoints.length > 0 &&
+    pointsWithCoordinates(gpsPoints).length === 0 &&
+    stats.distance != null &&
+    stats.distance > 0;
+  if (
+    allChartData.length > 0 &&
+    hasDistanceData &&
+    lastPointHasDistance &&
+    !preferSavedTotal
+  ) {
     totalActivityDistanceForDisplay =
       allChartData[allChartData.length - 1]?.distance ?? null;
   } else if (stats.distance != null && stats.distance > 0) {
@@ -467,8 +490,11 @@ const ActivityReportVisualizer = ({
 
   if (variant === 'outdoor') {
     const rawPolyline =
-      gpsPoints && gpsPoints.length > 0
-        ? gpsPoints.map((p) => ({ lat: p.lat, lon: p.lon }))
+      gpsPoints && pointsWithCoordinates(gpsPoints).length > 0
+        ? pointsWithCoordinates(gpsPoints).map((p) => ({
+            lat: p.lat,
+            lon: p.lon,
+          }))
         : activityData?.activity?.details?.geoPolylineDTO?.polyline || [];
     const mapPolyline = filterGpsTrackOutliers(rawPolyline);
     return (
@@ -592,8 +618,11 @@ const ActivityReportVisualizer = ({
 
       {(() => {
         const rawPolyline =
-          gpsPoints && gpsPoints.length > 0
-            ? gpsPoints.map((p) => ({ lat: p.lat, lon: p.lon }))
+          gpsPoints && pointsWithCoordinates(gpsPoints).length > 0
+            ? pointsWithCoordinates(gpsPoints).map((p) => ({
+                lat: p.lat,
+                lon: p.lon,
+              }))
             : activityData?.activity?.details?.geoPolylineDTO?.polyline || [];
         const mapPolyline = filterGpsTrackOutliers(rawPolyline);
         if (mapPolyline.length === 0) return null;

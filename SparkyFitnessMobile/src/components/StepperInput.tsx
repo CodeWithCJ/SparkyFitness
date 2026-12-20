@@ -3,8 +3,8 @@ import {
   View,
   TextInput,
   TouchableOpacity,
-  type NativeSyntheticEvent,
-  type TextInputFocusEventData,
+  type FocusEvent,
+  type TextInputInstance,
   type TextInputProps,
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -105,7 +105,7 @@ interface StepperInputProps {
   /** Extra props forwarded to the text input */
   inputProps?: Partial<TextInputProps>;
   /** Ref forwarded to the underlying text input for imperative focus control */
-  inputRef?: React.Ref<TextInput>;
+  inputRef?: React.Ref<TextInputInstance>;
   /** Accessibility labels for the decrement, input, and increment controls. */
   accessibilityLabels?: {
     decrement?: string;
@@ -114,9 +114,17 @@ interface StepperInputProps {
   };
   /** Compact size for inline use in set rows */
   compact?: boolean;
+  /**
+   * Stretch to the parent's width with a flexible input, keeping the compact
+   * buttons but padding their hit area to 44pt tall. For dense set rows.
+   */
+  fill?: boolean;
+  /**
+   * Drop the −/+ buttons and let the input take the full width. Used when the
+   * value is an arithmetic expression, where stepping is meaningless.
+   */
+  hideSteppers?: boolean;
 }
-
-type TextInputFocusEvent = NativeSyntheticEvent<TextInputFocusEventData>;
 
 function StepperInput({
   value,
@@ -132,6 +140,8 @@ function StepperInput({
   inputRef,
   accessibilityLabels,
   compact = false,
+  fill = false,
+  hideSteppers = false,
 }: StepperInputProps) {
   const [accentColor, borderSubtle] = useCSSVariable([
     '--color-accent-primary',
@@ -139,10 +149,15 @@ function StepperInput({
   ]) as [string, string];
   const [isFocused, setIsFocused] = useState(false);
 
-  const size = compact ? 32 : 40;
+  const size = compact || fill ? 32 : 40;
   const inputWidth = compact ? 48 : 56;
-  const iconSize = compact ? 18 : 20;
-  const fontSize = compact ? 16 : 20;
+  const iconSize = compact || fill ? 18 : 20;
+  const fontSize = compact || fill ? 16 : 20;
+  const buttonHitSlop = fill ? { top: 6, bottom: 6 } : undefined;
+  // When the steppers are hidden, keep the box the same footprint as with them
+  // (two stepper slots + the input) and let the input fill the freed space.
+  const reserveStepperSpace = hideSteppers && !fill;
+  const inputFlex = fill || reserveStepperSpace;
 
   const borderColor = isFocused ? accentColor : borderSubtle;
   const {
@@ -153,33 +168,40 @@ function StepperInput({
 
   return (
     <View
-      className="flex-row items-center bg-raised rounded-lg overflow-hidden"
-      style={{ borderWidth: 1, borderColor }}
+      className={`flex-row items-center bg-raised rounded-lg overflow-hidden ${fill ? 'flex-1' : ''}`}
+      style={{
+        borderWidth: 1,
+        borderColor,
+        ...(reserveStepperSpace ? { width: size + inputWidth + size } : null),
+      }}
     >
-      <TouchableOpacity
-        onPress={onDecrement}
-        style={{
-          width: size,
-          height: size,
-          borderRightWidth: 1,
-          borderRightColor: borderColor,
-        }}
-        className="items-center justify-center"
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabels?.decrement}
-      >
-        <Icon name="remove" size={iconSize} color={accentColor} />
-      </TouchableOpacity>
+      {!hideSteppers && (
+        <TouchableOpacity
+          onPress={onDecrement}
+          style={{
+            width: size,
+            height: size,
+            borderRightWidth: 1,
+            borderRightColor: borderColor,
+          }}
+          className="items-center justify-center"
+          activeOpacity={0.7}
+          hitSlop={buttonHitSlop}
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabels?.decrement}
+        >
+          <Icon name="remove" size={iconSize} color={accentColor} />
+        </TouchableOpacity>
+      )}
       <InputComponent
         ref={inputRef}
         value={value}
         onChangeText={onChangeText}
-        onFocus={(e: TextInputFocusEvent) => {
+        onFocus={(e: FocusEvent) => {
           setIsFocused(true);
           externalOnFocus?.(e);
         }}
-        onBlur={(e: TextInputFocusEvent) => {
+        onBlur={(e: FocusEvent) => {
           setIsFocused(false);
           onBlur?.();
           externalOnBlur?.(e);
@@ -189,30 +211,34 @@ function StepperInput({
         selectTextOnFocus={selectTextOnFocus}
         className="text-text-primary text-base text-center"
         style={{
-          width: inputWidth,
+          ...(inputFlex ? { flex: 1, minWidth: 0 } : { width: inputWidth }),
           height: size,
           fontSize,
           lineHeight: fontSize + 2,
           padding: 0,
+          fontVariant: ['tabular-nums'],
         }}
         accessibilityLabel={accessibilityLabels?.input}
         {...restInputProps}
       />
-      <TouchableOpacity
-        onPress={onIncrement}
-        style={{
-          width: size,
-          height: size,
-          borderLeftWidth: 1,
-          borderLeftColor: borderColor,
-        }}
-        className="items-center justify-center"
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabels?.increment}
-      >
-        <Icon name="add" size={iconSize} color={accentColor} />
-      </TouchableOpacity>
+      {!hideSteppers && (
+        <TouchableOpacity
+          onPress={onIncrement}
+          style={{
+            width: size,
+            height: size,
+            borderLeftWidth: 1,
+            borderLeftColor: borderColor,
+          }}
+          className="items-center justify-center"
+          activeOpacity={0.7}
+          hitSlop={buttonHitSlop}
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabels?.increment}
+        >
+          <Icon name="add" size={iconSize} color={accentColor} />
+        </TouchableOpacity>
+      )}
     </View>
   );
 }

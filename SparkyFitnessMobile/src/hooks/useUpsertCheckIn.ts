@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import { upsertCheckIn } from '../services/api/measurementsApi';
 import {
+  goalWeightPlanQueryKey,
   latestMeasurementsOnOrBeforeRootQueryKey,
   measurementsQueryKey,
 } from './queryKeys';
@@ -42,6 +43,8 @@ export function useUpsertCheckIn(options?: { showErrorToast?: boolean }) {
       queryClient.invalidateQueries({
         queryKey: latestMeasurementsOnOrBeforeRootQueryKey,
       });
+      // The goal weight plan is built from the weigh-in trend.
+      queryClient.invalidateQueries({ queryKey: goalWeightPlanQueryKey });
       refreshHealthSyncCache(queryClient);
     },
     onError: (error) => {

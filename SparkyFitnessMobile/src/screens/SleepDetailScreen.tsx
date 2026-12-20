@@ -1,4 +1,5 @@
-import type { RecordZone } from '@workspace/shared';
+import { sleepScoreOf, type RecordZone } from '@workspace/shared';
+import { sleepScoreCaption } from '../utils/sleepScoreCaption';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -6,16 +7,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Hypnogram from '../components/Hypnogram';
 import SleepBiometrics from '../components/SleepBiometrics';
+import SleepNightSection from '../components/SleepNightSection';
 import SleepStagesBreakdown from '../components/SleepStagesBreakdown';
 import StatusView from '../components/StatusView';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useSkinTemperature } from '../hooks/useSkinTemperature';
 import { useSleepDetail } from '../hooks/useSleepDetail';
 import { getAppLocale } from '../localization';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import type { RootStackScreenProps } from '../types/navigation';
 import type { SleepEntry } from '../types/sleep';
 import { formatDateLabel } from '../utils/dateUtils';
+import { temperatureUnitFor } from '../utils/temperatureUnit';
 import {
   formatClockTime,
   formatSleepDuration,
@@ -78,13 +82,13 @@ const SleepDetailHeader: React.FC<SleepDetailHeaderProps> = ({
             {formatSleepDuration(durationSeconds, t)}
           </Text>
         </View>
-        {entry.sleep_score != null ? (
+        {sleepScoreOf(entry) != null ? (
           <View testID="sleep-score" className="items-end">
             <Text className="text-sm text-text-muted">
-              {t('sleep.score', { defaultValue: 'Score' })}
+              {sleepScoreCaption(entry, t)}
             </Text>
             <Text className="text-3xl font-bold text-text-primary">
-              {Math.round(entry.sleep_score)}
+              {Math.round(sleepScoreOf(entry) ?? 0)}
             </Text>
           </View>
         ) : null}
@@ -127,11 +131,14 @@ const SleepDetailScreen: React.FC<Props> = ({ route }) => {
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
 
-  const { entry, stages, isLoading, isError, refetch } = useSleepDetail(
-    entryId,
-    day
-  );
+  const { entry, isMainSleep, stages, isLoading, isError, refetch } =
+    useSleepDetail(entryId, day);
   const { preferences } = usePreferences();
+  // Skin temperature and the 30-night trends are the night's, so a nap on the
+  // same day shows neither.
+  const skinTemperature = useSkinTemperature(
+    isMainSleep ? entry?.entry_date : undefined
+  );
 
   // Resolved once for the whole screen so the header's bedtime-to-wake range and the
   // hypnogram's axis labels can never disagree about which clock they are on.
@@ -200,16 +207,27 @@ const SleepDetailScreen: React.FC<Props> = ({ route }) => {
         <SleepDetailHeader entry={entry} zone={zone} />
         <Hypnogram stages={stages} zone={zone} />
         <SleepStagesBreakdown entry={entry} />
-        <SleepBiometrics entry={entry} />
+        <SleepBiometrics
+          entry={entry}
+          skinTemperature={skinTemperature}
+          showTrends={isMainSleep}
+          temperatureUnit={temperatureUnitFor(preferences)}
+        />
+        <SleepNightSection
+          entryId={entry.id}
+          entryDate={entry.entry_date}
+          zone={zone}
+          isMainSleep={isMainSleep}
+          showSkinTemperature={skinTemperature?.deviation == null}
+          temperatureUnit={temperatureUnitFor(preferences)}
+          timeAsleepSeconds={entry.time_asleep_in_seconds}
+        />
       </ScrollView>
     );
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {renderContent()}
     </View>

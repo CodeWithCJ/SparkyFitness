@@ -28,6 +28,8 @@ export const foodEntryKeys = {
   byDate: (date: string) => [...foodEntryKeys.all, 'date', date] as const,
   foodIntake: (date: string) =>
     [...foodEntryKeys.all, 'foodIntake', date] as const,
+  lastCooked: (foodId: string) =>
+    [...foodEntryKeys.all, 'lastCooked', foodId] as const,
 };
 
 export const foodEntryMealKeys = {
@@ -59,4 +61,40 @@ export const caffeineKeys = {
   all: ['caffeine'] as const,
   active: (date: string, userId?: string) =>
     [...caffeineKeys.all, 'active', date, userId ?? 'current'] as const,
+};
+
+export const bloodAlcoholKeys = {
+  all: ['bloodAlcohol'] as const,
+  estimate: (date: string) =>
+    [...bloodAlcoholKeys.all, 'estimate', date] as const,
+};
+
+export const dailyCompletenessKeys = {
+  all: ['dailyCompleteness'] as const,
+  day: (date: string) => [...dailyCompletenessKeys.all, 'day', date] as const,
+};
+
+export const journalKeys = {
+  all: ['journal'] as const,
+  lists: () => [...journalKeys.all, 'list'] as const,
+  list: (filters: {
+    startDate?: string;
+    endDate?: string;
+    category?: string;
+    search?: string;
+    tag?: string;
+    status?: string;
+    limit?: number;
+  }) =>
+    [
+      ...journalKeys.lists(),
+      filters.startDate ?? '',
+      filters.endDate ?? '',
+      filters.category ?? '',
+      filters.search ?? '',
+      filters.tag ?? '',
+      filters.status ?? '',
+    ] as const,
+  stats: (today: string) => [...journalKeys.all, 'stats', today] as const,
+  prompts: () => [...journalKeys.all, 'prompts'] as const,
 };

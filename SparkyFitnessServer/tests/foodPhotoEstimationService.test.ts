@@ -29,7 +29,16 @@ vi.mock('undici', () => {
     return { destroy: vi.fn() };
   });
   const buildConnector = vi.fn(() => vi.fn());
-  return { default: { Agent, buildConnector }, Agent, buildConnector };
+  // Pass-through, so assertions on the dispatcher still see the Agent.
+  const Dispatcher1Wrapper = vi.fn(function (inner: unknown) {
+    return inner;
+  });
+  return {
+    default: { Agent, buildConnector, Dispatcher1Wrapper },
+    Agent,
+    buildConnector,
+    Dispatcher1Wrapper,
+  };
 });
 
 // The vision features resolve through the vision pointer, which falls back to
@@ -349,6 +358,61 @@ describe('estimateFoodPhotoNutrition', () => {
       expect(googlePromptText(capturedBody(m))).toContain(
         'User-provided total weight (optional): ""'
       );
+    });
+
+    it('appends a table-plane scale reference when scaleContext is provided', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      await estimateFoodPhotoNutrition({
+        base64Image: TEST_BASE64,
+        mimeType: TEST_MIME,
+        userId: TEST_USER_ID,
+        scaleContext: {
+          frameWidthCm: 41.26,
+          frameHeightCm: 30.84,
+          cameraDistanceCm: 55.37,
+        },
+      });
+      const prompt = googlePromptText(capturedBody(m));
+      expect(prompt).toContain(
+        'Camera scale reference at table plane: the full image frame spans approximately 41.3 cm × 30.8 cm.'
+      );
+      expect(prompt).toContain(
+        'The table plane is approximately 55.4 cm from the camera.'
+      );
+      expect(prompt).toContain(
+        'Use this to calibrate plate diameter and portion gram weights.'
+      );
+    });
+
+    it('omits the camera-distance sentence when cameraDistanceCm is absent', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      await estimateFoodPhotoNutrition({
+        base64Image: TEST_BASE64,
+        mimeType: TEST_MIME,
+        userId: TEST_USER_ID,
+        scaleContext: { frameWidthCm: 40, frameHeightCm: 30 },
+      });
+      const prompt = googlePromptText(capturedBody(m));
+      expect(prompt).toContain(
+        'Camera scale reference at table plane: the full image frame spans approximately 40 cm × 30 cm.'
+      );
+      expect(prompt).not.toContain('cm from the camera.');
+    });
+
+    it('keeps the prompt unchanged when no scaleContext is provided', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      await estimateFoodPhotoNutrition({
+        base64Image: TEST_BASE64,
+        mimeType: TEST_MIME,
+        userId: TEST_USER_ID,
+      });
+      const prompt = googlePromptText(capturedBody(m));
+      expect(prompt).not.toContain('Camera scale reference');
+      expect(
+        prompt.endsWith(
+          'Only ask clarifying questions that would materially change the estimate.'
+        )
+      ).toBe(true);
     });
 
     it('keeps the singular prompt for a single image', async () => {

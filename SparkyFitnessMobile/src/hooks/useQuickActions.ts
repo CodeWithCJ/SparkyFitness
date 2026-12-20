@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Platform } from 'react-native';
 import { ExtensionStorage } from '@bacons/apple-targets';
@@ -11,25 +11,32 @@ import {
   changeWaterIntake,
   fetchWaterContainers,
 } from '../services/api/measurementsApi';
+import { useFeatureOnState } from './useFeatureOnState';
 import { DEFAULT_WATER_CONTAINER_ID } from './useWaterIntakeMutation';
-import {
-  caffeineActiveQueryKey,
-  dailySummaryQueryKey,
-  waterIntakeLogQueryKey,
-} from './queryKeys';
+import { dailySummaryQueryKey, waterIntakeLogQueryKey } from './queryKeys';
+import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
 import { queryClient } from './queryClient';
 import { getTodayDate } from '../utils/dateUtils';
 import { addLog } from '../services/LogService';
 import { refreshBackgroundWaterShortcut } from '../services/backgroundWater';
+import { accountGeneration } from '../offline/accountGeneration';
+import { subscribeAccountChanged } from '../offline/events';
 
 type QuickActionId = 'scan-food' | 'search-food' | 'log-water' | 'fasting';
+
+const FASTING_ACTION_ID: QuickActionId = 'fasting';
 
 /**
  * The shortcuts for this platform. Icons are SF Symbols on iOS and drawables on
  * Android (targets/android-background-water/res, copied in by
- * plugins/withBackgroundWater.ts).
+ * plugins/withBackgroundWater.ts). Fasting is left out while it is turned off
+ * in Settings → Features.
  */
-export function quickActionItems(): QuickActions.Action[] {
+export function quickActionItems({
+  fasting,
+}: {
+  fasting: boolean;
+}): QuickActions.Action[] {
   const ios = Platform.OS === 'ios';
   const items: QuickActions.Action[] = [
     {
@@ -55,9 +62,11 @@ export function quickActionItems(): QuickActions.Action[] {
   ];
   // Android's "Log water" is a native shortcut that logs without opening the
   // app (targets/android-background-water), so it is not one of these.
-  return Platform.OS === 'android'
-    ? items.filter((item) => item.id !== 'log-water')
-    : items;
+  return items.filter(
+    (item) =>
+      (fasting || item.id !== FASTING_ACTION_ID) &&
+      (Platform.OS !== 'android' || item.id !== 'log-water')
+  );
 }
 
 // Registering the shortcuts replaces every dynamic shortcut on Android, the
@@ -92,9 +101,7 @@ async function logWaterDrink(): Promise<void> {
     void queryClient.invalidateQueries({
       queryKey: waterIntakeLogQueryKey(date),
     });
-    void queryClient.invalidateQueries({
-      queryKey: caffeineActiveQueryKey(date),
-    });
+    void invalidateIntakeKinetics(queryClient, date);
     Toast.show({
       type: 'success',
       text1: i18n.t('quickActions.waterLogged', {
@@ -164,11 +171,20 @@ export function useQuickActions(enabled: boolean): void {
   // The titles are read when the items are registered, so a language change
   // has to register them again.
   const language = useTranslation().i18n.language;
+  // So does turning fasting off or on in Settings → Features: the launcher
+  // keeps the list it was last given. While the choices are not known it
+  // stays, as it was before Features. Read from the choices alone, since this
+  // lives outside the screens and has no use for the cycle settings.
+  const fastingOn = useFeatureOnState('fasting').state !== 'off';
+  // An account change clears the query cache, which does not tell the
+  // choices query above; the account-changed event renders this again, so it
+  // reads the new account's switch.
+  useSyncExternalStore(subscribeAccountChanged, accountGeneration);
   useEffect(() => {
     if (!enabled || (Platform.OS !== 'ios' && Platform.OS !== 'android')) {
       return;
     }
-    const items = quickActionItems();
+    const items = quickActionItems({ fasting: fastingOn });
     const registered = QuickActions.setItems(items).catch(() => undefined);
     if (Platform.OS === 'android') {
       void registered.then(restoreLogWaterShortcut);
@@ -178,9 +194,15 @@ export function useQuickActions(enabled: boolean): void {
     // registered here are run: Android's Log water is the native shortcut,
     // whose activity is not exported, so another app cannot log water
     // through this path.
+    // Fasting is the exception: it only opens a screen, which the
+    // sparkyfitnessmobile://fasting link already lets any app do, so a
+    // shortcut pinned or tapped before fasting was turned off still opens
+    // that screen, which then says fasting is off.
     const registeredIds = new Set(items.map((item) => item.id));
     const run = (action: QuickActions.Action): void => {
-      if (registeredIds.has(action.id)) runQuickAction(action.id);
+      if (registeredIds.has(action.id) || action.id === FASTING_ACTION_ID) {
+        runQuickAction(action.id);
+      }
     };
     const initial = QuickActions.initial;
     if (initial && initial !== handledLaunchAction) {
@@ -189,7 +211,7 @@ export function useQuickActions(enabled: boolean): void {
     }
     const subscription = QuickActions.addListener(run);
     return () => subscription.remove();
-  }, [enabled, language]);
+  }, [enabled, language, fastingOn]);
 }
 
 const CONTROL_ROUTE_KEY = 'pendingControlRoute';

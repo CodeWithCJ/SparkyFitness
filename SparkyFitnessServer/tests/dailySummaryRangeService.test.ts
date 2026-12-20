@@ -6,6 +6,10 @@ import {
   computeStepCalories,
 } from '@workspace/shared';
 import { getDailySummaryRange } from '../services/dailySummaryRangeService.js';
+import {
+  attachAdaptiveTdeeForEstimate,
+  attachProjectionExtraKcal,
+} from '../services/calorieBalanceService.js';
 import { getDailySummary } from '../services/dailySummaryService.js';
 import goalService from '../services/goalService.js';
 import foodEntryService from '../services/foodEntryService.js';
@@ -58,7 +62,7 @@ vi.mock('../models/foodMisc.js', () => ({
   default: { getDailySupplementTotals: vi.fn() },
 }));
 vi.mock('../models/genericHealthRepository.js', () => ({
-  getHealthConnectTotalCaloriesByDateRange: vi.fn(),
+  getDeviceTotalCaloriesByDateRange: vi.fn(),
 }));
 vi.mock('../services/bmrService.js', () => ({
   default: { calculateBmr: vi.fn() },
@@ -171,7 +175,7 @@ beforeEach(() => {
     new Map()
   );
   vi.mocked(
-    genericHealthRepository.getHealthConnectTotalCaloriesByDateRange
+    genericHealthRepository.getDeviceTotalCaloriesByDateRange
   ).mockResolvedValue([]);
 
   // ── per-date path ──
@@ -300,15 +304,15 @@ describe('parity with the per-date Diary path', () => {
     }
   );
 
-  test('the Aug 11 row credits 824, not 1415', async () => {
+  test('the Aug 11 row credits 774, not 1415', async () => {
     const { days } = await runRange();
     const row = days.find((entry) => entry.date === '2026-08-11');
 
-    // max(774, 641 + steps), never 641 + 774.
-    expect(row?.burned).toBe(824);
+    // Background step fallback cannot push past device active 774 (#3612).
+    expect(row?.burned).toBe(774);
     expect(row?.burned).not.toBe(1415);
     // The identity the Reports chart uses to turn `remaining` back into a goal.
-    expect(row!.eaten + row!.remaining).toBe(GOAL + 824);
+    expect(row!.eaten + row!.remaining).toBe(GOAL + 774);
   });
 
   test('the steps-only day is credited rather than zeroed', async () => {
@@ -322,15 +326,21 @@ describe('parity with the per-date Diary path', () => {
 });
 
 describe('range mechanics', () => {
-  test('uses the matching Health Connect total for each completed day', async () => {
+  test('uses the matching device total for each completed day', async () => {
     vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
       ...PREFERENCES,
       calorie_goal_adjustment_mode: 'tdee',
       goal_mode: 'maintain',
     });
     vi.mocked(
-      genericHealthRepository.getHealthConnectTotalCaloriesByDateRange
-    ).mockResolvedValue([{ entry_date: '2026-08-08', total_calories: 2300 }]);
+      genericHealthRepository.getDeviceTotalCaloriesByDateRange
+    ).mockResolvedValue([
+      {
+        entry_date: '2026-08-08',
+        source_provider: 'garmin',
+        total_calories: 2300,
+      },
+    ]);
 
     const { days } = await runRange();
     const day = days.find((entry) => entry.date === '2026-08-08');
@@ -385,7 +395,7 @@ describe('range mechanics', () => {
     expect(userRepository.getUserProfile).toHaveBeenCalledTimes(1);
     expect(preferenceRepository.getUserPreferences).toHaveBeenCalledTimes(1);
     expect(
-      genericHealthRepository.getHealthConnectTotalCaloriesByDateRange
+      genericHealthRepository.getDeviceTotalCaloriesByDateRange
     ).toHaveBeenCalledTimes(1);
     // The per-date step query must never be reached from the ranged path.
     expect(measurementRepository.getStepCaloriesForDate).not.toHaveBeenCalled();
@@ -408,7 +418,7 @@ describe('range mechanics', () => {
       measurementRepository.getExternalBmrByDateRange
     ).not.toHaveBeenCalled();
     expect(
-      genericHealthRepository.getHealthConnectTotalCaloriesByDateRange
+      genericHealthRepository.getDeviceTotalCaloriesByDateRange
     ).not.toHaveBeenCalled();
     // The Aug 8 day was steps-only, so with no checkin access it credits nothing.
     expect(days.find((day) => day.date === '2026-08-08')?.burned).toBe(0);
@@ -502,6 +512,48 @@ test('step calories use independently carried measurements for each report date'
     ['2026-08-10', 439],
     ['2026-08-11', 439],
   ]);
+});
+
+test('withholds Adaptive TDEE and milk energy from the range estimate without access', async () => {
+  const date = '2026-08-09';
+  vi.mocked(reportRepository.getNutritionData).mockResolvedValue([
+    { date, calories: 1000 },
+  ]);
+  vi.mocked(
+    exerciseEntryRepository.getDailyExerciseCalorieSplitRange
+  ).mockResolvedValue([]);
+  const dayGoal: Record<string, unknown> = { calories: GOAL };
+  attachAdaptiveTdeeForEstimate(dayGoal, 2600);
+  attachProjectionExtraKcal(dayGoal, 500);
+  vi.mocked(goalService.getUserGoalsForRange).mockResolvedValue({
+    [date]: dayGoal,
+  });
+
+  const { days } = await getDailySummaryRange({
+    actorUserId: 'family-viewer',
+    targetUserId: USER,
+    startDate: date,
+    endDate: date,
+    includeCheckin: false,
+  });
+
+  // 2000 BMR - 1000 eaten = 1000 kcal deficit. Neither the attached Adaptive
+  // TDEE nor the milk energy may change what the family viewer sees.
+  expect(days[0].fatLossEstimate).toEqual({
+    deficitKcal: 1000,
+    fatChangeGrams: 167,
+    kcalPerKg: 6000,
+    isPartialDay: false,
+  });
+
+  const own = await getDailySummaryRange({
+    actorUserId: USER,
+    targetUserId: USER,
+    startDate: date,
+    endDate: date,
+    includeCheckin: true,
+  });
+  expect(own.days[0].fatLossEstimate?.deficitKcal).toBe(1600);
 });
 
 test('uses the earliest later height until dated measurements are available', async () => {

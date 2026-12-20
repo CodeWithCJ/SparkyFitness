@@ -1,5 +1,12 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 
+vi.mock('../db/poolManager.js', () => ({
+  getClient: vi.fn().mockResolvedValue({
+    query: vi.fn().mockResolvedValue({ rows: [] }),
+    release: vi.fn(),
+  }),
+  getSystemClient: vi.fn(),
+}));
 vi.mock('../models/foodRepository.js', () => ({
   default: {
     findVisibleFoodByName: vi.fn(),
@@ -15,6 +22,7 @@ vi.mock('../models/foodRepository.js', () => ({
 vi.mock('../models/foodEntryMealRepository.js', () => ({
   default: {
     createFoodEntryMeal: vi.fn(),
+    createFoodEntryMealWithClient: vi.fn(),
   },
 }));
 
@@ -112,7 +120,7 @@ describe('importFoodDiaryEntriesInBulk', () => {
       expect.objectContaining({
         name: 'Oatmeal',
         provider_type: 'csv_import',
-        is_quick_food: true,
+        is_quick_food: false,
         calories: 150,
       })
     );
@@ -277,6 +285,36 @@ describe('importFoodDiaryEntriesInBulk', () => {
     expect(firstSourceId).toBe(secondSourceId);
   });
 
+  it('saves a row sent in a later request under its place in the whole file', async () => {
+    (foodRepository.findVisibleFoodByName as any).mockResolvedValue({
+      id: 'food-1',
+      default_variant_id: 'variant-1',
+    });
+    (foodRepository.getFoodVariantsByFoodId as any).mockResolvedValue([
+      { id: 'variant-1', serving_unit: 'g', is_default: true },
+    ]);
+    (foodRepository.createFoodEntry as any).mockResolvedValue({
+      id: 'entry-1',
+    });
+
+    // Two identical rows: one alone as row 0, one sent later as row 5000.
+    const row = { ...baseRow };
+    await importFoodDiaryEntriesInBulk('user-1', 'user-1', [row], {});
+    await importFoodDiaryEntriesInBulk(
+      'user-1',
+      'user-1',
+      [row],
+      {},
+      false,
+      'per_portion',
+      [5000]
+    );
+    const calls = (foodRepository.createFoodEntry as any).mock.calls;
+
+    expect(calls[0][0].source_id).not.toBe(calls[1][0].source_id);
+    expect(calls[1][0].source_id).toMatch(/\|5000$/);
+  });
+
   it('creates an ad-hoc meal group when meal_name does not match a saved meal', async () => {
     (mealRepository.searchMeals as any).mockResolvedValue([]);
     (foodEntryMealRepository.createFoodEntryMeal as any).mockResolvedValue({
@@ -323,7 +361,9 @@ describe('importFoodDiaryEntriesInBulk', () => {
       total_servings: 1,
       foods: [],
     });
-    (foodEntryMealRepository.createFoodEntryMeal as any).mockResolvedValue({
+    (
+      foodEntryMealRepository.createFoodEntryMealWithClient as any
+    ).mockResolvedValue({
       id: 'parent-1',
       user_id: 'user-1',
       meal_type_id: 'breakfast-id',
@@ -347,7 +387,10 @@ describe('importFoodDiaryEntriesInBulk', () => {
       {}
     );
 
-    expect(foodEntryMealRepository.createFoodEntryMeal).toHaveBeenCalledWith(
+    expect(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).toHaveBeenCalledWith(
+      expect.anything(),
       expect.objectContaining({ meal_template_id: 'meal-1' }),
       'user-1'
     );

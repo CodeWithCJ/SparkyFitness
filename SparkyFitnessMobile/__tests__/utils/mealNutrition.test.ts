@@ -420,11 +420,31 @@ describe('calculateEntryNutrition / calculateMealNutrition', () => {
       calories: 450,
       protein: 22,
       carbs: 46,
-      fat: 12,
+      fat: 11.5,
       fiber: 8,
       sodium: 300,
     });
     expect(nutrition.values.calcium).toBeUndefined();
+  });
+
+  it('keeps gram totals unrounded so the meal page can show one decimal (#2728)', () => {
+    const nutrition = calculateMealNutrition([
+      entry({
+        calories: 20,
+        protein: 2,
+        carbs: 4,
+        fat: 0.5,
+        dietary_fiber: 2,
+        quantity: 33,
+        serving_size: 100,
+      }),
+    ]);
+
+    expect(nutrition.values.protein).toBeCloseTo(0.66);
+    expect(nutrition.values.carbs).toBeCloseTo(1.32);
+    expect(nutrition.values.fat).toBeCloseTo(0.165);
+    expect(nutrition.values.fiber).toBeCloseTo(0.66);
+    expect(nutrition.values.calories).toBe(7);
   });
 });
 

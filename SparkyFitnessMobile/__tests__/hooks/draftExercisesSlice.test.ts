@@ -95,6 +95,48 @@ describe('draftExercisesReducer REPLACE_EXERCISE', () => {
   });
 });
 
+describe('draftExercisesReducer volume counting', () => {
+  it.each(['per_hand', 'per_side'] as const)(
+    'keeps %s when an exercise is added',
+    (loadConvention) => {
+      const next = draftExercisesReducer([], {
+        type: 'ADD_EXERCISE',
+        exercise: {
+          id: 'exercise-4',
+          name: 'Dumbbell Press',
+          category: 'strength',
+          load_convention: loadConvention,
+        } as Exercise,
+        exerciseClientId: 'ex-new',
+        setClientId: 'set-new',
+        serverId: 'entry-new',
+      });
+
+      expect(next[0].loadConvention).toBe(loadConvention);
+    }
+  );
+
+  it.each(['per_hand', 'per_side'] as const)(
+    'keeps %s when an exercise is replaced',
+    (loadConvention) => {
+      const next = draftExercisesReducer([buildWeightRepsExercise()], {
+        type: 'REPLACE_EXERCISE',
+        clientId: 'ex-1',
+        exercise: {
+          id: 'exercise-5',
+          name: 'Dumbbell Row',
+          category: 'strength',
+          load_convention: loadConvention,
+        } as Exercise,
+        setClientId: 'new-set',
+        serverId: 'new-entry',
+      });
+
+      expect(next[0].loadConvention).toBe(loadConvention);
+    }
+  );
+});
+
 describe('draftExercisesReducer SET_EXERCISE_PROGRESSION', () => {
   it('lands editor patches on the draft fields the preset payload saves', () => {
     const [exercise] = draftExercisesReducer([buildWeightRepsExercise()], {
@@ -208,5 +250,39 @@ describe('draftExercisesReducer ADD_WARMUP_SETS', () => {
         restSec: 60,
       })
     ).toBe(once);
+  });
+});
+
+describe('draftExercisesReducer REPLACE_EXERCISE machine (#3990)', () => {
+  it('clears the replaced exercise machine', () => {
+    const exercises = [
+      {
+        ...buildWeightRepsExercise(),
+        machineId: 'machine-1',
+        machine: {
+          id: 'machine-1',
+          name: 'Chest press',
+          label: 'R04',
+          brand: null,
+          notes: null,
+        },
+      },
+    ];
+
+    const next = draftExercisesReducer(exercises, {
+      type: 'REPLACE_EXERCISE',
+      clientId: 'ex-1',
+      exercise: {
+        id: 'exercise-2',
+        name: 'Butterfly',
+        category: 'strength',
+      } as Exercise,
+      setClientId: 'new-set',
+      serverId: 'new-entry',
+      preserveSets: true,
+    });
+
+    expect(next[0].machineId).toBeNull();
+    expect(next[0].machine).toBeNull();
   });
 });

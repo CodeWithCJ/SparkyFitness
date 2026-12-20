@@ -3,9 +3,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity from '../../modules/watch-connectivity';
 import { ApiError } from './api/errors';
 import { addLog } from './LogService';
-import { getActiveServerConfigId } from './storage';
+import {
+  getActiveServerConfigId,
+  getAllServerConfigs,
+  type ServerConfig,
+} from './storage';
 import { saveWatchRun } from './watchRunSave';
-import type { WatchRunForm } from './stepDistance';
+import { learnFromWatchRun, type WatchRunForm } from './stepDistance';
+import { rememberPendingWatchForm } from './pendingWatchForm';
 import {
   completeProgramWorkout,
   rateProgramWorkout,
@@ -14,7 +19,22 @@ import { setExerciseEntryEffort } from './api/exerciseApi';
 import { queryClient } from '../hooks/queryClient';
 import { invalidateExerciseCache } from '../hooks/invalidateExerciseCache';
 import { toLocalDateString } from '../utils/dateUtils';
-import { parseWatchRunPayload, type WatchRunPayload } from '../utils/watchRun';
+import {
+  getTreadmillCorrection,
+  whenPreferencesHydrated,
+} from '../stores/appPreferencesStore';
+import { correctWatchRunDistance } from '../utils/treadmillCorrection';
+import {
+  parseWatchRunPayload,
+  watchRunPoints,
+  type WatchRunPayload,
+} from '../utils/watchRun';
+import { fitnessTestFromPlanId } from '../utils/watchRunPlans';
+import {
+  measureWatchIndoorTest,
+  measureWatchOutdoorTest,
+} from '../utils/fitnessTest';
+import { saveFitnessTest } from './fitnessTestService';
 
 /**
  * Walks and runs the watch sent that are not in the diary yet. A payload is
@@ -213,11 +233,24 @@ export function enqueueWatchRun(payload: WatchRunPayload): Promise<boolean> {
     ) {
       return false;
     }
+    // A figure typed from the treadmill display is corrected once, here, and
+    // the stored payload carries the result: a retry or the summary never
+    // reads the setting again, so a change in between cannot correct twice.
+    // The setting may not be read from storage yet when a run arrives at launch.
+    await whenPreferencesHydrated();
     const ownerId =
       payload.ownerId !== undefined ? payload.ownerId : (activeOwnerId ?? '');
     await AsyncStorage.setItem(
       QUEUE_KEY,
-      JSON.stringify([...queue, { payload: { ...payload, ownerId } }])
+      JSON.stringify([
+        ...queue,
+        {
+          payload: {
+            ...correctWatchRunDistance(payload, getTreadmillCorrection()),
+            ownerId,
+          },
+        },
+      ])
     );
     return true;
   });
@@ -328,6 +361,51 @@ async function tickOffProgram(
     // Nothing will be ticked off, so there is no program workout to rate and
     // settlement must not wait for one.
     await patchEffort(payload.clientId, { expectsProgram: false });
+  }
+}
+
+/**
+ * A run that followed the watch's fitness test plan is scored like a phone
+ * recording of the test: the time to 5 km, or the distance at the test's own
+ * mark, read from the route (outdoors) or from the run's distance curve
+ * (a treadmill, with the incline the test was started with). A run that never
+ * reached the mark is left an ordinary run. The server replaces the test of an entry, so a retry is safe.
+ */
+async function fileFitnessTest(
+  payload: WatchRunPayload,
+  entryId: string,
+  serverConfig: ServerConfig
+): Promise<void> {
+  const test = fitnessTestFromPlanId(payload.planId);
+  if (!test) return;
+  const indoor = payload.place === 'indoor';
+  const measurement = indoor
+    ? measureWatchIndoorTest(test.type, payload, test.inclinePercent)
+    : measureWatchOutdoorTest(test.type, payload, watchRunPoints(payload));
+  if (!measurement) return;
+  try {
+    // Sent with the account that filed the run, never the one active now: the
+    // entry id belongs to that account.
+    await saveFitnessTest(
+      {
+        test_type: measurement.type,
+        test_date: toLocalDateString(new Date(payload.startedAt)),
+        distance_meters: measurement.distanceMeters,
+        duration_seconds: measurement.durationSeconds,
+        split_distance_meters: measurement.splitDistanceMeters ?? null,
+        exercise_entry_id: entryId,
+        surface: indoor ? 'indoor' : 'outdoor',
+        incline_percent: indoor ? (measurement.inclinePercent ?? null) : null,
+        incline_adjusted: indoor && measurement.inclinePercent != null,
+      },
+      serverConfig
+    );
+  } catch (error) {
+    if (isRetryable(error)) throw error;
+    addLog(
+      `[Watch Run] Could not file the fitness test: ${String(error)}`,
+      'WARNING'
+    );
   }
 }
 
@@ -448,6 +526,24 @@ async function drainOnce(
           ),
         item.form ?? null
       );
+      // The watch's steps may not have reached Apple Health yet, which leaves
+      // the entry without cadence and stride; measure it again later. A jump
+      // rope session has no stride, so there is nothing to wait for.
+      const stepKind = item.payload.kind;
+      if (!form && stepKind !== 'jumpRope') {
+        await rememberPendingWatchForm({
+          entryId,
+          ownerId: item.payload.ownerId ?? activeOwnerId,
+          activity: stepKind,
+          startedAt: item.payload.startedAt,
+          endedAt: item.payload.endedAt,
+          activeSeconds: item.payload.activeSeconds,
+          distanceMeters: item.payload.distanceMeters,
+          taughtDistance:
+            item.payload.place === 'indoor' &&
+            item.payload.estimatedDistanceMeters != null,
+        });
+      }
       await patchEffort(clientId, {
         entryId,
         day: toLocalDateString(new Date(item.payload.startedAt)),
@@ -455,6 +551,12 @@ async function drainOnce(
         expectsProgram: !!item.payload.program && item.payload.planCompleted,
       });
       await tickOffProgram(item.payload, entryId);
+      const ownerConfig = (await getAllServerConfigs()).find(
+        (config) => config.id === item.payload.ownerId
+      );
+      if (ownerConfig) {
+        await fileFitnessTest(item.payload, entryId, ownerConfig);
+      }
       // A treadmill distance entered on the wrist teaches the indoor factor.
       // Before marking done, so a run that stops here is learned on retry.
       if (
@@ -465,7 +567,28 @@ async function drainOnce(
           item.payload.kind,
           item.payload.distanceScale ?? 1,
           item.payload.estimatedDistanceMeters,
-          item.payload.distanceMeters
+          item.payload.distanceMeters,
+          'watch',
+          entryId
+        );
+        // The stride learns from the same figure, from the steps Apple Health
+        // holds over the run. Never asks for Motion & Fitness here: the run is
+        // filed in the background, and a prompt then would come from nowhere.
+        await learnFromWatchRun(
+          {
+            activity: item.payload.kind,
+            startedAt: item.payload.startedAt,
+            finishedAt: item.payload.endedAt,
+            activeSeconds: item.payload.activeSeconds,
+          },
+          item.payload.distanceMeters,
+          entryId,
+          false
+        ).catch((error) =>
+          addLog(
+            `[Watch Run] Could not learn the stride: ${String(error)}`,
+            'WARNING'
+          )
         );
       }
       // Marked done first: a stop between the two steps leaves a queued run

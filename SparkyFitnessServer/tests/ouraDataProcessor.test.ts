@@ -35,7 +35,10 @@ vi.mock('../models/exerciseEntry.js', () => ({
   },
 }));
 vi.mock('../models/activityDetailsRepository.js', () => ({
-  default: { createActivityDetail: vi.fn().mockResolvedValue(undefined) },
+  default: {
+    createActivityDetail: vi.fn().mockResolvedValue(undefined),
+    replaceActivityDetail: vi.fn().mockResolvedValue(undefined),
+  },
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
@@ -54,6 +57,8 @@ import measurementRepository from '../models/measurementRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
+import activityDetailsRepository from '../models/activityDetailsRepository.js';
+import { log } from '../config/logging.js';
 
 const UID = 'user-1';
 const CID = 'user-1';
@@ -368,12 +373,59 @@ describe('processOuraWorkouts', () => {
     source: 'confirmed',
   };
 
+  it('counts saved and failed workouts and keeps the saved ones', async () => {
+    vi.mocked(exerciseEntryRepository.createExerciseEntry)
+      .mockRejectedValueOnce(new Error('insert failed'))
+      .mockResolvedValueOnce({ id: 'entry-2' });
+
+    const result = await processOuraWorkouts(
+      UID,
+      CID,
+      [workout, { ...workout, id: 'w-2' }],
+      'UTC'
+    );
+
+    expect(result).toEqual({ processed: 1, failed: 1 });
+    expect(exerciseEntryRepository.createExerciseEntry).toHaveBeenCalledTimes(
+      2
+    );
+  });
+
+  it('counts a workout as processed and warns when only its activity detail fails', async () => {
+    vi.mocked(
+      activityDetailsRepository.replaceActivityDetail
+    ).mockRejectedValueOnce(new Error('detail failed'));
+
+    const result = await processOuraWorkouts(UID, CID, [workout], 'UTC');
+
+    expect(result).toEqual({ processed: 1, failed: 0 });
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('detail failed')
+    );
+  });
+
+  it('reports nothing for an empty list', async () => {
+    await expect(processOuraWorkouts(UID, CID, [], 'UTC')).resolves.toEqual({
+      processed: 0,
+      failed: 0,
+    });
+  });
+
   it('deletes existing Oura entries for the day, then creates exercise + entry', async () => {
     await processOuraWorkouts(UID, CID, [workout], 'UTC');
 
     expect(
       exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDate
-    ).toHaveBeenCalledWith(UID, '2026-07-15', '2026-07-15', 'Oura');
+    ).toHaveBeenCalledWith(
+      UID,
+      '2026-07-15',
+      '2026-07-15',
+      'Oura',
+      undefined,
+      // The workout sent again is kept and updated in place (#3467).
+      ['w-1']
+    );
 
     expect(exerciseRepository.createExercise).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -397,6 +449,27 @@ describe('processOuraWorkouts', () => {
       CID,
       'Oura'
     );
+  });
+
+  it('replaces the workout detail instead of adding another copy (#3467)', async () => {
+    vi.mocked(
+      exerciseEntryRepository.createExerciseEntry
+    ).mockResolvedValueOnce({ id: 'entry-1' } as never);
+    await processOuraWorkouts(UID, CID, [workout], 'UTC');
+
+    expect(
+      activityDetailsRepository.replaceActivityDetail
+    ).toHaveBeenCalledWith(
+      UID,
+      expect.objectContaining({
+        exercise_entry_id: 'entry-1',
+        provider_name: 'Oura',
+        detail_type: 'workout_summary',
+      })
+    );
+    expect(
+      activityDetailsRepository.createActivityDetail
+    ).not.toHaveBeenCalled();
   });
 
   it('keeps several same-day sessions of one activity as separate entries', async () => {

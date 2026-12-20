@@ -87,6 +87,26 @@ describe('NumericInput', () => {
 
     expect(input).toHaveValue(0);
   });
+
+  it('leaves a stored value with more decimals alone when left without an edit', () => {
+    const STORED = 80.004;
+    const onValueChange = jest.fn();
+    render(
+      <NumericInput
+        aria-label="numeric input"
+        decimals={2}
+        value={STORED}
+        onValueChange={onValueChange}
+      />
+    );
+
+    const input = screen.getByLabelText('numeric input');
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(input).toHaveValue(80);
+  });
 });
 
 const MathInput = (props: Partial<ComponentProps<typeof NumericInput>>) => {

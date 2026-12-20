@@ -9,10 +9,13 @@ import {
   resetReorderDragPreview,
   useReorderRowPreviewStyle,
 } from '../../src/components/WorkoutReorderList';
+import { TIME_WHEEL_WRAPPER_HEIGHT } from '../../src/components/MealTypeTimeWheel';
 import {
-  TIME_WHEEL_CONTAINER_HEIGHT,
-  TIME_WHEEL_WRAPPER_HEIGHT,
-} from '../../src/components/MealTypeTimeWheel';
+  HOUR24_MID_OFFSET,
+  MINUTE_MID_OFFSET,
+  TIME_WHEEL_ITEM_HEIGHT,
+  TIME_WHEEL_VISIBLE_REST,
+} from '../../src/components/TimeWheel';
 import * as mealTypesApi from '../../src/services/api/mealTypesApi';
 
 jest.mock('../../src/components/Icon', () => {
@@ -1263,9 +1266,25 @@ describe('MealTypeSettingsScreen — unified anchor list', () => {
         0
       );
     });
-    // Rotate the wheel to 17:30 (the date-picker mock exposes onChange).
-    const picker = getByTestId('date-picker');
-    fireEvent(picker, 'change', { date: new Date(2024, 0, 1, 17, 30) });
+    // Rotate the wheel to 17:30.
+    const hoursList = getByTestId('time-wheel-hours-list');
+    const minutesList = getByTestId('time-wheel-minutes-list');
+    act(() => {
+      fireEvent(hoursList, 'momentumScrollEnd', {
+        nativeEvent: {
+          contentOffset: {
+            y: (HOUR24_MID_OFFSET + 17) * TIME_WHEEL_ITEM_HEIGHT,
+          },
+        },
+      });
+      fireEvent(minutesList, 'momentumScrollEnd', {
+        nativeEvent: {
+          contentOffset: {
+            y: (MINUTE_MID_OFFSET + 30) * TIME_WHEEL_ITEM_HEIGHT,
+          },
+        },
+      });
+    });
     fireEvent.press(getByLabelText('Save default time')); // A (17:30) — network starts
     await waitFor(() => expect(updateCalls).toBe(1));
 
@@ -1279,8 +1298,6 @@ describe('MealTypeSettingsScreen — unified anchor list', () => {
         0
       );
     });
-    const picker2 = getByTestId('date-picker');
-    fireEvent(picker2, 'change', { date: new Date(2024, 0, 1, 17, 30) });
     fireEvent.press(getByLabelText('Save default time')); // B optimistic; queued
     await act(async () => {});
     expect(updateCalls).toBe(1); // serialized: B's PUT waits for A
@@ -1605,9 +1622,25 @@ describe('MealTypeSettingsScreen — unified anchor list', () => {
           0
         );
       });
-      const picker = getByTestId('date-picker');
+      const hoursList = getByTestId('time-wheel-hours-list');
+      const minutesList = getByTestId('time-wheel-minutes-list');
       const [h, m] = hhmm.split(':').map(Number);
-      fireEvent(picker, 'change', { date: new Date(2024, 0, 1, h, m) });
+      act(() => {
+        fireEvent(hoursList, 'momentumScrollEnd', {
+          nativeEvent: {
+            contentOffset: {
+              y: (HOUR24_MID_OFFSET + h) * TIME_WHEEL_ITEM_HEIGHT,
+            },
+          },
+        });
+        fireEvent(minutesList, 'momentumScrollEnd', {
+          nativeEvent: {
+            contentOffset: {
+              y: (MINUTE_MID_OFFSET + m) * TIME_WHEEL_ITEM_HEIGHT,
+            },
+          },
+        });
+      });
       fireEvent.press(getByLabelText('Save default time'));
     };
 
@@ -1829,9 +1862,25 @@ describe('MealTypeSettingsScreen — unified anchor list', () => {
           0
         );
       });
-      const picker = getByTestId('date-picker');
+      const hoursList = getByTestId('time-wheel-hours-list');
+      const minutesList = getByTestId('time-wheel-minutes-list');
       const [h, m] = hhmm.split(':').map(Number);
-      fireEvent(picker, 'change', { date: new Date(2024, 0, 1, h, m) });
+      act(() => {
+        fireEvent(hoursList, 'momentumScrollEnd', {
+          nativeEvent: {
+            contentOffset: {
+              y: (HOUR24_MID_OFFSET + h) * TIME_WHEEL_ITEM_HEIGHT,
+            },
+          },
+        });
+        fireEvent(minutesList, 'momentumScrollEnd', {
+          nativeEvent: {
+            contentOffset: {
+              y: (MINUTE_MID_OFFSET + m) * TIME_WHEEL_ITEM_HEIGHT,
+            },
+          },
+        });
+      });
       fireEvent.press(getByLabelText('Save default time'));
     };
 
@@ -1909,25 +1958,27 @@ describe('Meal type time wheel — visible on-device picker (device bugfix)', ()
   });
 
   it('dedicated sheet passes the supported picker sizing API to the wheel', async () => {
-    const { findByText, getByLabelText, getByTestId } = renderScreen();
+    const { findByText, getByLabelText, getByTestId, queryByTestId } =
+      renderScreen();
     await findByText('Pre-Workout');
     fireEvent.press(getByLabelText('Default time for Pre-Workout, 17:30'));
-    const picker = getByTestId('date-picker');
-    expect(picker.props.timePicker).toBe(true);
-    expect(picker.props.initialView).toBe('time');
-    expect(picker.props.hideHeader).toBe(true);
+    const wheel = getByTestId('large-time-wheel');
     // 24-hour presentation (no AM/PM column) per the maintainer mockup.
-    expect(picker.props.use12Hours).toBeFalsy();
-    // Full-width stretch contract (the visible-on-Android fix) is on both the
-    // shared wheel root and the picker style.
-    expect(picker.props.style.width).toBe('100%');
-    expect(picker.props.style.alignSelf).toBe('stretch');
-    // Explicit supported container height.
-    expect(picker.props.containerHeight).toBe(TIME_WHEEL_CONTAINER_HEIGHT);
-    // Existing 17:30 seeds the wheel correctly (24h value).
-    const d = picker.props.date as Date;
-    expect(d.getHours()).toBe(17);
-    expect(d.getMinutes()).toBe(30);
+    expect(queryByTestId('time-wheel-period-list')).toBeNull();
+    // Full-width stretch contract (the visible-on-Android fix) and height.
+    expect(wheel.props.style.width).toBe('100%');
+    expect(wheel.props.style.alignSelf).toBe('stretch');
+    expect(wheel.props.style.height).toBe(TIME_WHEEL_WRAPPER_HEIGHT);
+    expect(wheel.props.style.height).toBe(
+      TIME_WHEEL_ITEM_HEIGHT * (1 + TIME_WHEEL_VISIBLE_REST * 2)
+    );
+    // Existing 17:30 seeds the wheels correctly (24h value).
+    expect(getByTestId('time-wheel-hours-list').props.initialScrollIndex).toBe(
+      HOUR24_MID_OFFSET + 17
+    );
+    expect(
+      getByTestId('time-wheel-minutes-list').props.initialScrollIndex
+    ).toBe(MINUTE_MID_OFFSET + 30);
   });
 
   it('unset seeds the current visible time; Save without scrolling commits it', async () => {
@@ -1937,10 +1988,14 @@ describe('Meal type time wheel — visible on-device picker (device bugfix)', ()
       .mockResolvedValue({} as any);
     await findByText('Pre-Workout');
     fireEvent.press(getByLabelText('Default time for Lunch, Not set'));
-    const picker = getByTestId('date-picker');
-    const d = picker.props.date as Date;
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
+    const hourVal =
+      getByTestId('time-wheel-hours-list').props.initialScrollIndex -
+      HOUR24_MID_OFFSET;
+    const minVal =
+      getByTestId('time-wheel-minutes-list').props.initialScrollIndex -
+      MINUTE_MID_OFFSET;
+    const hh = String(hourVal).padStart(2, '0');
+    const mm = String(minVal).padStart(2, '0');
     expect(`${hh}:${mm}`).toMatch(/^\d{2}:\d{2}$/);
     // Save WITHOUT scrolling commits exactly the visible HH:MM.
     fireEvent.press(getByLabelText('Save default time'));
@@ -1962,10 +2017,21 @@ describe('Meal type time wheel — visible on-device picker (device bugfix)', ()
     await waitFor(() =>
       expect(getByLabelText('Save default time')).toBeTruthy()
     );
-    // Scroll the wheel to 18:45 (drive the picker's onChange).
+    // Scroll the wheels to 18:45.
     act(() => {
-      getByTestId('date-picker').props.onChange({
-        date: new Date(2026, 7, 9, 18, 45),
+      fireEvent(getByTestId('time-wheel-hours-list'), 'momentumScrollEnd', {
+        nativeEvent: {
+          contentOffset: {
+            y: (HOUR24_MID_OFFSET + 18) * TIME_WHEEL_ITEM_HEIGHT,
+          },
+        },
+      });
+      fireEvent(getByTestId('time-wheel-minutes-list'), 'momentumScrollEnd', {
+        nativeEvent: {
+          contentOffset: {
+            y: (MINUTE_MID_OFFSET + 45) * TIME_WHEEL_ITEM_HEIGHT,
+          },
+        },
       });
     });
     fireEvent.press(getByLabelText('Save default time'));
@@ -1978,8 +2044,13 @@ describe('Meal type time wheel — visible on-device picker (device bugfix)', ()
   });
 
   it('Create inline wheel uses the same supported sizing; changing it updates submitted default_time', async () => {
-    const { findByText, getByLabelText, getByTestId, getByPlaceholderText } =
-      renderScreen();
+    const {
+      findByText,
+      getByLabelText,
+      getByTestId,
+      queryByTestId,
+      getByPlaceholderText,
+    } = renderScreen();
     const createSpy = jest
       .spyOn(mealTypesApi, 'createMealType')
       .mockResolvedValue({
@@ -1993,17 +2064,26 @@ describe('Meal type time wheel — visible on-device picker (device bugfix)', ()
       .mockResolvedValue({} as any);
     await findByText('Pre-Workout');
     fireEvent.press(getByLabelText('Add meal type'));
-    const picker = getByTestId('date-picker');
-    // Same visible wheel contract as the dedicated sheet: full-width stretch,
-    // 24-hour, supported sizing.
-    expect(picker.props.style.width).toBe('100%');
-    expect(picker.props.style.alignSelf).toBe('stretch');
-    expect(picker.props.use12Hours).toBeFalsy();
-    expect(picker.props.containerHeight).toBe(TIME_WHEEL_CONTAINER_HEIGHT);
-    expect(picker.props.timePicker).toBe(true);
+    // Same visible wheel contract as the dedicated sheet: 24-hour, no period wheel.
+    expect(queryByTestId('time-wheel-period-list')).toBeNull();
+    expect(getByTestId('time-wheel-hours-list')).toBeTruthy();
+    expect(getByTestId('time-wheel-minutes-list')).toBeTruthy();
     fireEvent.changeText(getByPlaceholderText('e.g. Lunch 2.0'), 'Dessert');
     act(() => {
-      picker.props.onChange({ date: new Date(2026, 7, 9, 20, 15) });
+      fireEvent(getByTestId('time-wheel-hours-list'), 'momentumScrollEnd', {
+        nativeEvent: {
+          contentOffset: {
+            y: (HOUR24_MID_OFFSET + 20) * TIME_WHEEL_ITEM_HEIGHT,
+          },
+        },
+      });
+      fireEvent(getByTestId('time-wheel-minutes-list'), 'momentumScrollEnd', {
+        nativeEvent: {
+          contentOffset: {
+            y: (MINUTE_MID_OFFSET + 15) * TIME_WHEEL_ITEM_HEIGHT,
+          },
+        },
+      });
     });
     fireEvent.press(getByLabelText('Create meal type'));
     await waitFor(() => {
@@ -2033,9 +2113,28 @@ describe('Meal type time wheel — visible on-device picker (device bugfix)', ()
       expect(getByLabelText('Save default time')).toBeTruthy()
     );
     act(() => {
-      getAllByTestId('date-picker')[0].props.onChange({
-        date: new Date(2026, 7, 9, 12, 0),
-      });
+      fireEvent(
+        getAllByTestId('time-wheel-hours-list')[0],
+        'momentumScrollEnd',
+        {
+          nativeEvent: {
+            contentOffset: {
+              y: (HOUR24_MID_OFFSET + 12) * TIME_WHEEL_ITEM_HEIGHT,
+            },
+          },
+        }
+      );
+      fireEvent(
+        getAllByTestId('time-wheel-minutes-list')[0],
+        'momentumScrollEnd',
+        {
+          nativeEvent: {
+            contentOffset: {
+              y: (MINUTE_MID_OFFSET + 0) * TIME_WHEEL_ITEM_HEIGHT,
+            },
+          },
+        }
+      );
     });
     // Dismiss via the sheet backdrop — the pending wheel value must be
     // discarded and no update fired.

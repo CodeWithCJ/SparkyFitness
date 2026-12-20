@@ -16,12 +16,19 @@ import {
   formatServingDescription,
   formatServingUnit,
 } from '../../utils/foodDetails';
+import FoodUnitsLine from '../FoodUnitsLine';
 import { mealToFoodInfo } from '../../types/foodInfo';
 import type { FoodInfoItem } from '../../types/foodInfo';
 import type { ExternalFoodItem } from '../../types/externalFoods';
 import type { ExternalProvider } from '../../types/externalProviders';
 import type { ResultRow } from './types';
 import type { OwnershipFilter } from '../../utils/shareStatus';
+import { energyUnitLabel, roundedEnergy } from '../../utils/energyUnit';
+import { useEnergyUnit } from '../../hooks/useEnergyUnit';
+import { usePreferences } from '../../hooks/usePreferences';
+import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
+import { toDisplayCarbs } from '@workspace/shared';
+import { formatLocalizedNumber } from '../../localization';
 
 interface OnlineResultRowProps {
   item: ExternalFoodItem;
@@ -31,9 +38,10 @@ interface OnlineResultRowProps {
   loadingFoodId: string | null;
   getProviderColor: (providerId?: string | null) => string;
   onSelect: (item: ExternalFoodItem, providerId?: string) => Promise<void>;
+  showMacros?: boolean;
 }
 
-const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
+export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
   item,
   badge,
   providerId,
@@ -41,10 +49,20 @@ const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
   loadingFoodId,
   getProviderColor,
   onSelect,
+  showMacros = false,
 }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
+  const { preferences } = usePreferences();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const useNetCarbs =
+    preferences?.show_net_carbs === true ||
+    carbDisplayBasis === 'excluding_fiber';
   const getImageSource = useFoodImageSourceContext();
   const openLightbox = useOpenLightbox();
+  // A provider result shows only the units its search response already
+  // carries: a details call per row would spend the server's single shared
+  // product read on rows nobody opens.
   const image = externalFoodImage(item);
   // Sibling thumbnail, not nested in the row's pressable — see FoodResultRow.
   return (
@@ -107,6 +125,65 @@ const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
             </View>
           ) : null}
           <AllergenBadges allergens={item.allergens} traces={item.traces} />
+          {/* In this column, not the nutrient one: only here can a long
+              units line wrap instead of running off the screen edge. */}
+          <FoodUnitsLine
+            units={item.variants}
+            defaultVariant={{
+              serving_size: item.serving_size,
+              serving_unit: item.serving_unit,
+              serving_description: item.serving_description,
+            }}
+          />
+          {showMacros &&
+            item.recipe_has_nutrition !== false &&
+            (item.has_core_nutrition === false ? (
+              item.has_calories === true ? (
+                <Text className="text-text-secondary text-xs">
+                  {t('foodSearch.foodResultCard.tapForFullNutrition', {
+                    defaultValue: 'Tap for full nutrition',
+                  })}
+                </Text>
+              ) : null
+            ) : (
+              <Text className="text-text-secondary text-xs">
+                {useNetCarbs
+                  ? t('recipeImport.searchMacrosNetCarbs', {
+                      defaultValue:
+                        'Protein {{protein}} g · Net Carbs {{carbs}} g · Fat {{fat}} g',
+                      protein: formatLocalizedNumber(item.protein, {
+                        maximumFractionDigits: 2,
+                      }),
+                      carbs: formatLocalizedNumber(
+                        toDisplayCarbs(
+                          item.carbs,
+                          (item as { dietary_fiber?: number | null })
+                            .dietary_fiber ?? 0,
+                          'excluding_fiber'
+                        ),
+                        {
+                          maximumFractionDigits: 2,
+                        }
+                      ),
+                      fat: formatLocalizedNumber(item.fat, {
+                        maximumFractionDigits: 2,
+                      }),
+                    })
+                  : t('recipeImport.searchMacros', {
+                      defaultValue:
+                        'Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g',
+                      protein: formatLocalizedNumber(item.protein, {
+                        maximumFractionDigits: 2,
+                      }),
+                      carbs: formatLocalizedNumber(item.carbs, {
+                        maximumFractionDigits: 2,
+                      }),
+                      fat: formatLocalizedNumber(item.fat, {
+                        maximumFractionDigits: 2,
+                      }),
+                    })}
+              </Text>
+            ))}
         </View>
         <View className="items-end">
           {loadingFoodId === item.id ? (
@@ -114,8 +191,16 @@ const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
           ) : (
             <>
               <Text className="text-text-primary text-base font-semibold">
-                {Math.round(item.calories)}{' '}
-                {t('foodSearch.labels.caloriesUnit', { defaultValue: 'cal' })}
+                {item.recipe_has_nutrition === false
+                  ? t('recipeImport.noDeclaredNutrition', {
+                      defaultValue: 'No declared nutrition',
+                    })
+                  : item.has_core_nutrition === false &&
+                      item.has_calories !== true
+                    ? t('foodSearch.foodResultCard.tapForNutrition', {
+                        defaultValue: 'Tap for nutrition',
+                      })
+                    : `${roundedEnergy(item.calories, energyUnit)} ${energyUnitLabel(energyUnit, t)}`}
               </Text>
               <Text className="text-text-secondary text-xs">
                 {item.serving_description

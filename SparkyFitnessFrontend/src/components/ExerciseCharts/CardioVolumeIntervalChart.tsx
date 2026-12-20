@@ -12,6 +12,10 @@ import {
 } from 'recharts';
 import type { ExerciseStatsSummaryResponse } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { axisLabelText } from '@/utils/chartUtils';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints, withoutYearSuffix } from '@/utils/yearBoundaryLines';
 
 interface CardioVolumeIntervalChartProps {
   summaryData?: ExerciseStatsSummaryResponse;
@@ -23,6 +27,8 @@ export const CardioVolumeIntervalChart = ({
   onIntervalChange,
 }: CardioVolumeIntervalChartProps) => {
   const { t } = useTranslation();
+  const { energyUnit, convertEnergy, getEnergyUnitString } = usePreferences();
+  const energyLabel = getEnergyUnitString(energyUnit);
   const [metric, setMetric] = useState<'distance' | 'duration' | 'calories'>(
     'distance'
   );
@@ -57,12 +63,17 @@ export const CardioVolumeIntervalChart = ({
   const unitLabel = summaryData.unitSystem === 'imperial' ? 'mi' : 'km';
 
   const chartData = summaryData.intervalsBreakdown.map((pt) => ({
-    label: pt.label,
+    date: pt.startDate,
+    label: /\b\d{4}\b/.test(pt.label)
+      ? pt.label
+      : `${pt.label} ${pt.startDate.slice(0, 4)}`,
     distance: Number(pt.distanceFormatted.toFixed(2)),
     duration: Math.round(pt.durationMinutes),
-    calories: Math.round(pt.caloriesBurned),
+    calories: Math.round(convertEnergy(pt.caloriesBurned, 'kcal', energyUnit)),
     workouts: pt.workoutCount,
   }));
+  const formatInterval = (date: string | number) =>
+    chartData.find((row) => row.date === String(date))?.label ?? String(date);
 
   const dataKey =
     metric === 'distance'
@@ -75,7 +86,7 @@ export const CardioVolumeIntervalChart = ({
       ? `${t('exerciseAnalytics.volume.distance', 'Distance')} (${unitLabel})`
       : metric === 'duration'
         ? `${t('exerciseAnalytics.volume.duration', 'Duration')} (${t('common.min', 'min')})`
-        : `${t('exerciseAnalytics.volume.calories', 'Calories')} (kcal)`;
+        : `${t('exerciseAnalytics.volume.calories', 'Calories')} (${energyLabel})`;
   const barColor =
     metric === 'distance'
       ? '#3b82f6'
@@ -185,8 +196,17 @@ export const CardioVolumeIntervalChart = ({
               vertical={false}
               opacity={0.3}
             />
+            <YearBoundaryLines
+              points={dateAxisPoints(chartData.map((d) => d.date))}
+              mode="point"
+            />
             <XAxis
-              dataKey="label"
+              dataKey="date"
+              tickFormatter={(date) =>
+                summaryData.interval === 'year'
+                  ? formatInterval(date)
+                  : withoutYearSuffix(formatInterval(date))
+              }
               tickLine={false}
               axisLine={false}
               tick={{ fontSize: 11 }}
@@ -202,6 +222,7 @@ export const CardioVolumeIntervalChart = ({
               }
             />
             <Tooltip
+              labelFormatter={(label) => formatInterval(axisLabelText(label))}
               formatter={(val: unknown) => {
                 const n = Number(val ?? 0);
                 const shown =
@@ -211,7 +232,7 @@ export const CardioVolumeIntervalChart = ({
                     ? unitLabel
                     : metric === 'duration'
                       ? t('common.min', 'min')
-                      : 'kcal';
+                      : energyLabel;
                 return [`${shown} ${suffix}`, metricLabel];
               }}
               contentStyle={{ borderRadius: '8px', fontSize: '12px' }}

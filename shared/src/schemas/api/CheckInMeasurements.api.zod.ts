@@ -54,6 +54,14 @@ export const updateCheckInMeasurementsRequestSchema =
       updated_at: true,
     });
 
+/** `GET /measurements/first-measurement-day`: the earliest day with a check-in or custom measurement. */
+export const firstMeasurementDayResponseSchema = z.object({
+  day: z.string().nullable(),
+});
+
+export type FirstMeasurementDayResponse = z.infer<
+  typeof firstMeasurementDayResponseSchema
+>;
 export type RecentCheckInMeasurementsResponse = z.infer<
   typeof recentCheckInMeasurementsSchema
 >;

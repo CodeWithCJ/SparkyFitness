@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Timer, Save, Sparkles, Bell } from 'lucide-react';
 import { AccordionTrigger, AccordionContent } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
@@ -14,12 +15,17 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { FASTING_PRESETS } from '@/constants/fastingPresets';
+import { FASTING_MEAL_DURATION_OPTIONS } from '@workspace/shared';
 import {
   useFastingPreferences,
   useUpdateFastingPreferencesMutation,
 } from '@/hooks/Fasting/useFasting';
 import { toast } from '@/hooks/use-toast';
+import { useSetWebFeatureChoice } from '@/hooks/Settings/useFeatureChoices';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import type { UserFastingPreferences } from '@/types/fasting';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
 
 interface FastingSettingsFormProps {
   preferences: UserFastingPreferences;
@@ -27,6 +33,8 @@ interface FastingSettingsFormProps {
 
 const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
   const { t } = useTranslation();
+  // The threshold is stored as whole kcal (0 to 500) and shown in the account's unit.
+  const { energyUnit, getEnergyUnitString } = usePreferences();
   const updateMutation = useUpdateFastingPreferencesMutation();
 
   const [autoCalculate, setAutoCalculate] = useState(
@@ -46,6 +54,9 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
   );
   const [preEndAlertMinutes, setPreEndAlertMinutes] = useState(
     preferences.pre_end_alert_minutes ?? 30
+  );
+  const [mealDurationMinutes, setMealDurationMinutes] = useState<number>(
+    preferences.meal_duration_minutes ?? 0
   );
   const [eatingWindowAlert, setEatingWindowAlert] = useState(
     preferences.eating_window_alert ?? true
@@ -67,9 +78,10 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
         default_protocol: defaultProtocol,
         target_fasting_hours: targetFastingHours,
         target_eating_hours: targetEatingHours,
-        calorie_threshold: calorieThreshold,
+        calorie_threshold: Math.min(500, Math.round(calorieThreshold)),
         pre_end_alert_minutes: preEndAlertMinutes,
         eating_window_alert: eatingWindowAlert,
+        meal_duration_minutes: mealDurationMinutes,
       });
       toast({
         title: t('settings.preferences.successTitle', 'Success'),
@@ -208,15 +220,23 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
         {/* Calorie Threshold */}
         <div className="space-y-2">
           <Label htmlFor="calorie-threshold">
-            {t('fasting.settings.calorieThreshold', 'Calorie Threshold (kcal)')}
+            {t(
+              'fasting.settings.calorieThresholdWithUnit',
+              'Calorie Threshold ({{unit}})',
+              { unit: getEnergyUnitString(energyUnit) }
+            )}
           </Label>
           <Input
             id="calorie-threshold"
             type="number"
             min={0}
-            max={500}
-            value={calorieThreshold}
-            onChange={(e) => setCalorieThreshold(Number(e.target.value))}
+            max={shownEnergyInput(500, energyUnit)}
+            value={shownEnergyInput(calorieThreshold, energyUnit)}
+            onChange={(e) =>
+              setCalorieThreshold(
+                Number(kcalFromEnergyInput(Number(e.target.value), energyUnit))
+              )
+            }
           />
           <p className="text-xs text-muted-foreground">
             {t(
@@ -225,6 +245,47 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
             )}
           </p>
         </div>
+
+        {/* Meal duration (#4046): only used by automatic fasting */}
+        {autoCalculate && (
+          <div className="space-y-2">
+            <Label htmlFor="meal-duration-minutes">
+              {t('fasting.settings.mealDuration', 'Meal duration')}
+            </Label>
+            <Select
+              value={String(mealDurationMinutes)}
+              onValueChange={(value) => setMealDurationMinutes(Number(value))}
+            >
+              <SelectTrigger id="meal-duration-minutes">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {/* A value saved through the API may not be a preset. */}
+                {[
+                  ...new Set<number>([
+                    ...FASTING_MEAL_DURATION_OPTIONS,
+                    mealDurationMinutes,
+                  ]),
+                ].map((minutes) => (
+                  <SelectItem key={minutes} value={String(minutes)}>
+                    {minutes === 0
+                      ? t('fasting.settings.mealDurationOff', 'Off')
+                      : t('fasting.settings.mealDurationMinutes', {
+                          defaultValue: '{{minutes}} min',
+                          minutes,
+                        })}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'fasting.settings.mealDurationHint',
+                'How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.'
+              )}
+            </p>
+          </div>
+        )}
 
         {/* Pre-End Alert Minutes */}
         <div className="space-y-2">
@@ -294,7 +355,8 @@ const FastingSettingsForm = ({ preferences }: FastingSettingsFormProps) => {
   );
 };
 
-export const FastingSettings = () => {
+/** The saved preferences and their form. Mounted only while fasting shows. */
+const FastingPreferencesPanel = () => {
   const { t } = useTranslation();
   const {
     data: preferences,
@@ -302,6 +364,73 @@ export const FastingSettings = () => {
     isError,
     refetch,
   } = useFastingPreferences();
+
+  if (isError) {
+    return (
+      <div className="h-32 flex flex-col items-center justify-center gap-2 text-sm text-destructive">
+        <p>
+          {t('fasting.settings.errorLoading', 'Failed to load preferences')}
+        </p>
+        <Button variant="outline" size="sm" onClick={() => void refetch()}>
+          {t('fasting.settings.retry', 'Retry')}
+        </Button>
+      </div>
+    );
+  }
+  if (isLoading || !preferences) {
+    return (
+      <div className="h-32 flex items-center justify-center text-muted-foreground text-sm">
+        {t('common.loading', 'Loading...')}
+      </div>
+    );
+  }
+  return (
+    <FastingSettingsForm
+      key={preferences.id || 'fasting-form'}
+      preferences={preferences}
+    />
+  );
+};
+
+/**
+ * In place of the form while fasting is turned off on this website (Settings >
+ * Features). The saved settings are kept, and are not read until it is on.
+ */
+const FastingOffLine = () => {
+  const { t } = useTranslation();
+  const choice = useSetWebFeatureChoice();
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">
+        {t(
+          'fasting.settings.off',
+          'Fasting is turned off on this website. Your settings are kept: turn it on to change them here.'
+        )}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          disabled={choice.state !== 'ready' || choice.isPending}
+          onClick={() => choice.setFeatureOn('fasting', true)}
+        >
+          {t('settings.features.off.turnOn', 'Turn on')}
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/settings?section=features">
+            {t('settings.features.open', 'Open Features')}
+          </Link>
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+export const FastingSettings = () => {
+  const { t } = useTranslation();
+  // The switch is the owner's own: someone acting for them sees the section
+  // as before.
+  const { isShown } = useWebFeatures();
 
   return (
     <>
@@ -316,25 +445,7 @@ export const FastingSettings = () => {
         {t('fasting.settings.title', 'Intermittent Fasting')}
       </AccordionTrigger>
       <AccordionContent className="p-4 pt-0 space-y-6">
-        {isError ? (
-          <div className="h-32 flex flex-col items-center justify-center gap-2 text-sm text-destructive">
-            <p>
-              {t('fasting.settings.errorLoading', 'Failed to load preferences')}
-            </p>
-            <Button variant="outline" size="sm" onClick={() => void refetch()}>
-              {t('fasting.settings.retry', 'Retry')}
-            </Button>
-          </div>
-        ) : isLoading || !preferences ? (
-          <div className="h-32 flex items-center justify-center text-muted-foreground text-sm">
-            {t('common.loading', 'Loading...')}
-          </div>
-        ) : (
-          <FastingSettingsForm
-            key={preferences.id || 'fasting-form'}
-            preferences={preferences}
-          />
-        )}
+        {isShown('fasting') ? <FastingPreferencesPanel /> : <FastingOffLine />}
       </AccordionContent>
     </>
   );

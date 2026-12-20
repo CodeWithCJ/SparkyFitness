@@ -3,6 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import {
   instantToDay,
+  SYMPTOM_TREATMENTS_MAX,
   todayInZone,
   validateCustomFieldValues,
 } from '@workspace/shared';
@@ -57,6 +58,14 @@ export class SymptomConflictError extends Error {
 }
 
 const MAX_PHOTOS_PER_ENTRY = 10;
+
+function assertTreatmentBounds(treatments: unknown[] | null | undefined): void {
+  if (treatments && treatments.length > SYMPTOM_TREATMENTS_MAX) {
+    throw new ValidationError(
+      `An entry can have at most ${SYMPTOM_TREATMENTS_MAX} treatments`
+    );
+  }
+}
 const PG_FOREIGN_KEY_VIOLATION = '23503';
 const PG_CHECK_VIOLATION = '23514';
 
@@ -244,6 +253,11 @@ function reconcileLocations(
 }
 
 async function listEntries(userId: string, query: ListSymptomEntriesQuery) {
+  // An overlapping range is read in the profile timezone, like entry_date.
+  const timezone =
+    query.overlapping && (query.fromDate || query.toDate)
+      ? await loadUserTimezone(userId)
+      : undefined;
   const rows = await symptomRepository.listSymptomEntries(userId, {
     fromDate: query.fromDate ?? undefined,
     toDate: query.toDate ?? undefined,
@@ -252,6 +266,8 @@ async function listEntries(userId: string, query: ListSymptomEntriesQuery) {
     medicationId: query.medicationId,
     source: query.source,
     episodesOnly: query.episodesOnly,
+    overlapping: query.overlapping,
+    timezone,
   });
   return rows.map(toEntryResponse);
 }
@@ -269,6 +285,7 @@ async function getEntry(userId: string, id: string) {
 
 async function createEntry(userId: string, body: CreateSymptomEntryBody) {
   const { treatments, ...fields } = body;
+  assertTreatmentBounds(treatments);
   const tz = await loadUserTimezone(userId);
 
   const anchor = fields.started_at ?? fields.logged_at ?? null;
@@ -321,6 +338,7 @@ async function updateEntry(
   // The source (manual / cycle) identifies where a row came from and is not
   // something an edit may change.
   const { treatments, source: _source, ...fields } = body;
+  assertTreatmentBounds(treatments);
   const tz = await loadUserTimezone(userId);
 
   const startedAt =
@@ -417,6 +435,7 @@ async function endEpisode(
     throw new SymptomConflictError('This episode has already ended');
   }
   assertEpisodeOrder(existing.started_at ?? existing.logged_at, body.ended_at);
+  assertTreatmentBounds(body.treatments);
   try {
     const row = await symptomRepository.endSymptomEpisode(
       userId,

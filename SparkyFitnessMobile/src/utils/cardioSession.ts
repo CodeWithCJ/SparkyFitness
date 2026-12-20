@@ -6,7 +6,7 @@ import type {
   IndividualSessionResponse,
   WorkoutHeartRatePoint,
 } from '@workspace/shared';
-import { canEditGroupedWorkout } from '@workspace/shared';
+import { canEditGroupedWorkout, hasCoordinates } from '@workspace/shared';
 import {
   computeSplits,
   haversineMeters,
@@ -25,9 +25,13 @@ export interface ProjectedRoute {
   d: string;
   start: { x: number; y: number };
   end: { x: number; y: number };
+  /** Places any other point (a marker) in the same box. */
+  project: (point: LatLon) => { x: number; y: number };
 }
 
-type LatLon = Pick<GpsTrackPoint, 'lat' | 'lon'>;
+type LatLon = { lat: number; lon: number };
+/** A point that may lack a fix: an indoor track carries readings only. */
+type MaybeLatLon = Pick<GpsTrackPoint, 'lat' | 'lon'>;
 
 /**
  * The fixes worth drawing, in order: finite, on the globe (maps clamp or
@@ -35,9 +39,11 @@ type LatLon = Pick<GpsTrackPoint, 'lat' | 'lon'>;
  * (what a sensor reports before it has a fix, not a place), and thinned to
  * at most MAX_ROUTE_POINTS while keeping the last one.
  */
-export function usableRoutePoints(points: readonly LatLon[]): LatLon[] {
+export function usableRoutePoints(points: readonly MaybeLatLon[]): LatLon[] {
   const usable = points.filter(
-    (p) =>
+    (p): p is LatLon =>
+      typeof p.lat === 'number' &&
+      typeof p.lon === 'number' &&
       Number.isFinite(p.lat) &&
       Number.isFinite(p.lon) &&
       Math.abs(p.lat) <= 90 &&
@@ -72,7 +78,7 @@ const MAX_LATITUDE_DELTA = 179;
  * first frame. Returns null for fewer than two usable points.
  */
 export function routeRegion(
-  points: readonly LatLon[],
+  points: readonly MaybeLatLon[],
   margin = 1.3
 ): RouteRegion | null {
   const usable = usableRoutePoints(points);
@@ -96,16 +102,25 @@ export function routeRegion(
   };
 }
 
+export interface LongitudeArc {
+  center: number;
+  span: number;
+  west: number;
+  east: number;
+}
+
 /**
  * The shortest arc of longitude holding every point. Sorted around the
  * circle, the points leave one widest empty gap; the route is the rest. For
  * an ordinary route that gap is the one across ±180°, which gives the plain
  * min-to-max span; for a route over the date line it is somewhere else.
  */
-function longitudeSpan(lons: readonly number[]): {
-  center: number;
-  span: number;
-} {
+export function longitudeSpan(lons: readonly number[]): LongitudeArc {
+  if (lons.length === 0) return { center: 0, span: 0, west: 0, east: 0 };
+  if (lons.length === 1) {
+    const lon = lons[0] ?? 0;
+    return { center: lon, span: 0, west: lon, east: lon };
+  }
   const sorted = [...lons].sort((a, b) => a - b);
   const last = sorted.length - 1;
   // The gap after sorted[i] up to the next point, wrapping after the last.
@@ -118,11 +133,12 @@ function longitudeSpan(lons: readonly number[]): {
       gapIndex = i;
     }
   }
-  const start = sorted[(gapIndex + 1) % sorted.length] ?? 0;
+  const west = sorted[(gapIndex + 1) % sorted.length] ?? 0;
+  const east = sorted[gapIndex] ?? 0;
   const span = 360 - widestGap;
-  let center = start + span / 2;
+  let center = west + span / 2;
   if (center >= 180) center -= 360;
-  return { center, span };
+  return { center, span, west, east };
 }
 
 /**
@@ -132,7 +148,7 @@ function longitudeSpan(lons: readonly number[]): {
  * Returns null for fewer than two usable points.
  */
 export function projectRoute(
-  points: readonly LatLon[],
+  points: readonly MaybeLatLon[],
   width: number,
   height: number,
   padding = 12
@@ -176,6 +192,10 @@ export function projectRoute(
     d,
     start: projected[0] ?? { x: 0, y: 0 },
     end: projected[projected.length - 1] ?? { x: 0, y: 0 },
+    project: (point) => ({
+      x: offsetX + (point.lon * lonScale - minX) * scale,
+      y: offsetY + (-point.lat - minY) * scale,
+    }),
   };
 }
 
@@ -315,6 +335,14 @@ export function cardioSessionFromDiaryEntry(
   // matching the server's activity item, so a walk shows no "0 floors".
   const floors = toFiniteNumber(session.floors_climbed);
   const elevationGain = toFiniteNumber(session.elevation_gain_meters);
+  // Unlike the counts above, 0 °C is a real reading; only a missing value is null.
+  const rawWeatherTemp: unknown = session.weather_temp_celsius;
+  const weatherTemp =
+    rawWeatherTemp == null ||
+    (typeof rawWeatherTemp === 'string' && rawWeatherTemp.trim() === '') ||
+    !Number.isFinite(Number(rawWeatherTemp))
+      ? null
+      : Number(rawWeatherTemp);
   return {
     id: session.id,
     userId: '',
@@ -335,8 +363,11 @@ export function cardioSessionFromDiaryEntry(
     formattedPace: null,
     caloriesBurned: session.calories_burned,
     avgHeartRate: session.avg_heart_rate,
+    hrSource: session.hr_source ?? null,
     floorsClimbed: floors > 0 ? floors : null,
     elevationGainMeters: elevationGain > 0 ? elevationGain : null,
+    weatherTempCelsius: weatherTemp,
+    weatherCondition: session.weather_condition ?? null,
     source: session.source,
     notes: session.notes,
     hasGpsTrack: false,
@@ -353,6 +384,13 @@ export interface PacePoint {
 
 /** Each pace reading spans at least this long, which smooths GPS jitter. */
 const PACE_WINDOW_SECONDS = 30;
+/**
+ * A distance series from an indoor run is a pedometer estimate whose rows are
+ * stamped when a reading arrived, not when the distance was covered, so a 30 s
+ * window can be off by several seconds and read 10 to 15% fast. Longer windows
+ * average that out.
+ */
+const DISTANCE_SERIES_PACE_WINDOW_SECONDS = 120;
 /** Readings slower than this (seconds per unit) are standing still. */
 const MAX_PACE_SECONDS = 3600;
 /** Points kept for the chart. */
@@ -381,7 +419,7 @@ export function paceSeriesFromTrack(
     if (samples.length > 0 && t <= samples[samples.length - 1].t) continue;
     if (typeof point.dist === 'number' && Number.isFinite(point.dist)) {
       running = point.dist;
-    } else if (previous) {
+    } else if (previous && hasCoordinates(previous) && hasCoordinates(point)) {
       running += haversineMeters(previous, point);
     }
     previous = point;
@@ -393,7 +431,9 @@ export function paceSeriesFromTrack(
 
 /**
  * A distance recorded against time with no route (an indoor session):
- * `[active seconds, cumulative metres]` rows, in the same windows as a track.
+ * `[active seconds, cumulative metres]` rows, read in longer windows than a
+ * track because the rows are a pedometer estimate (see
+ * `DISTANCE_SERIES_PACE_WINDOW_SECONDS`).
  */
 export function paceSeriesFromDistance(
   rows: readonly (readonly number[])[],
@@ -404,19 +444,24 @@ export function paceSeriesFromDistance(
     .filter((row) => row.length >= 2)
     .map((row) => ({ t: row[0] * 1000, meters: row[1] }))
     .sort((a, b) => a.t - b.t);
-  return paceSeriesFromSamples(samples, unitMeters);
+  return paceSeriesFromSamples(
+    samples,
+    unitMeters,
+    DISTANCE_SERIES_PACE_WINDOW_SECONDS
+  );
 }
 
 function paceSeriesFromSamples(
   samples: readonly { t: number; meters: number }[],
-  unitMeters: number
+  unitMeters: number,
+  windowSeconds: number = PACE_WINDOW_SECONDS
 ): PacePoint[] {
   const series: PacePoint[] = [];
   let anchor = samples[0];
   for (let i = 1; i < samples.length; i++) {
     const sample = samples[i];
     const seconds = (sample.t - anchor.t) / 1000;
-    if (seconds < PACE_WINDOW_SECONDS) continue;
+    if (seconds < windowSeconds) continue;
     const meters = sample.meters - anchor.meters;
     if (meters > 0) {
       const pace = seconds / (meters / unitMeters);
@@ -463,7 +508,8 @@ export function splitsFromTrack(
   const fixes: RecordedPoint[] = [];
   for (const point of points) {
     const t = Date.parse(point.t);
-    if (!Number.isFinite(t)) continue;
+    // An indoor track has no fixes to measure splits along.
+    if (!Number.isFinite(t) || !hasCoordinates(point)) continue;
     // Out of order or repeated: keep the first.
     if (fixes.length > 0 && t <= fixes[fixes.length - 1].t) continue;
     fixes.push({

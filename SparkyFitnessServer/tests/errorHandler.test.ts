@@ -237,6 +237,37 @@ describe('errorHandler', () => {
     );
   });
 
+  it('maps a reversed lab reference range to 400', async () => {
+    const res = await request(
+      appThrowing(
+        withFields(
+          'new row for relation "lab_results" violates check constraint "lab_results_ref_range_check"',
+          { code: '23514', constraint: 'lab_results_ref_range_check' }
+        )
+      )
+    ).get('/boom');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('ref_range_low must not exceed ref_range_high');
+  });
+
+  it('maps a non-finite or negative nutrient amount to 400', async () => {
+    const res = await request(
+      appThrowing(
+        withFields(
+          'new row for relation "food_entries" violates check constraint "food_entries_amounts_finite_nonnegative"',
+          {
+            code: '23514',
+            constraint: 'food_entries_amounts_finite_nonnegative',
+          }
+        )
+      )
+    ).get('/boom');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/finite and non-negative/);
+  });
+
   it('still maps a too-large payload to 413', async () => {
     const res = await request(
       appThrowing(

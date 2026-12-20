@@ -25,6 +25,7 @@ import {
   shareRouteGpx,
   useRoute,
 } from '../services/routeService';
+import { sendRouteToGarmin } from '../services/api/routeApi';
 import { startRunOnWatch } from '../services/watchRunControl';
 import {
   removeRouteFromWatch,
@@ -126,6 +127,29 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
       .finally(() => setWatchBusy(false));
   };
 
+  const sendToGarmin = () => {
+    setBusy(true);
+    void sendRouteToGarmin(id)
+      .then(() =>
+        Toast.show({
+          type: 'success',
+          text1: t('routes.sentToGarmin', {
+            defaultValue:
+              'Sent to Garmin. In Garmin Connect, choose Send to Device for the course, then sync your watch.',
+          }),
+        })
+      )
+      .catch((error: unknown) =>
+        fail(
+          t('routes.sendToGarminFailed', {
+            defaultValue: 'Could not send the route to Garmin',
+          }),
+          error
+        )
+      )
+      .finally(() => setBusy(false));
+  };
+
   const startOnWatch = (kind: 'run' | 'walk') => {
     if (!route) return;
     setBusy(true);
@@ -222,7 +246,7 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
     );
 
   return (
-    <>
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1 bg-background"
@@ -375,6 +399,13 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
                 {t('routes.shareGpx', { defaultValue: 'Share as GPX' })}
               </Button>
               <Button
+                variant="secondary"
+                disabled={busy}
+                onPress={sendToGarmin}
+              >
+                {t('routes.sendToGarmin', { defaultValue: 'Send to Garmin' })}
+              </Button>
+              <Button
                 variant="destructive"
                 loading={deleting}
                 onPress={confirmDelete}
@@ -385,7 +416,7 @@ const RouteDetailScreen: React.FC<Props> = ({ navigation, route: nav }) => {
           </>
         )}
       </ScrollView>
-    </>
+    </View>
   );
 };
 

@@ -1,3 +1,4 @@
+import { ChatMcpServerSettings } from '@/components/ai/ChatMcpServerSettings';
 import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,7 @@ import { GlobalOverrideBanner } from '@/components/ai/GlobalOverrideBanner';
 import { ServiceForm } from '@/components/ai/ServiceForm';
 import { VoiceInputSettings } from '@/components/ai/VoiceInputSettings';
 import { UserServiceListItem } from '@/components/ai/UserServiceListItem';
-import { getModelOptions, requiresApiKey } from '@/utils/aiServiceUtils';
+import { isCustomModelName, requiresApiKey } from '@/utils/aiServiceUtils';
 import {
   useAIServices,
   useActiveAIService,
@@ -181,6 +182,7 @@ const AIServiceSettings = () => {
         chat_tool_profile: globalSetting.chat_tool_profile ?? 'full',
         reasoning_effort: globalSetting.reasoning_effort ?? 'medium',
         supports_audio_input: globalSetting.supports_audio_input,
+        request_timeout_seconds: globalSetting.request_timeout_seconds ?? null,
       };
       await addService(overrideData);
       // Success toast is handled by the mutation meta
@@ -578,11 +580,10 @@ const AIServiceSettings = () => {
     // Clear any prior service's test result so it never lingers on this form.
     resetTestStatus();
     setEditingService(service.id ?? null);
-    const isCustomModel = service.model_name
-      ? !getModelOptions(service.service_type ?? '').includes(
-          service.model_name
-        )
-      : false;
+    const isCustomModel = isCustomModelName(
+      service.service_type ?? '',
+      service.model_name
+    );
     setEditData({
       service_name: service.service_name,
       service_type: service.service_type,
@@ -596,6 +597,7 @@ const AIServiceSettings = () => {
       chat_tool_profile: service.chat_tool_profile ?? 'full',
       reasoning_effort: service.reasoning_effort ?? 'medium',
       supports_audio_input: service.supports_audio_input,
+      request_timeout_seconds: service.request_timeout_seconds ?? null,
     });
   };
 
@@ -619,6 +621,7 @@ const AIServiceSettings = () => {
 
   return (
     <div className="space-y-6">
+      <ChatMcpServerSettings />
       <UserChatPreferences
         key={preferencesData?.auto_clear_history ?? 'inital'}
         defaultPreferences={{

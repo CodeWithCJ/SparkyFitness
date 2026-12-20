@@ -68,6 +68,11 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     /// reason. Also a full snapshot, so only the latest matters; queued ahead
     /// of held targets on activation, since those may name its new sets.
     private var heldPlanUpdate: [String: Any]?
+    /// The newest `complicationConfig`, held the same way and for the same
+    /// reason: the phone sends it as soon as the app opens, which is before the
+    /// session has usually finished activating, and a transfer made then is
+    /// dropped. A full list, so only the latest matters.
+    private var heldComplicationConfig: [String: Any]?
     private let heldLock = NSLock()
 
     /// Queues `payload` now if the session is activated, else holds it for
@@ -79,6 +84,34 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     /// As `transferSetTargets`, for a plan update.
     func transferPlanUpdate(_ payload: [String: Any]) {
         transferOrHold(payload, into: \.heldPlanUpdate)
+    }
+
+    /// Queues the wearer's complications now if the session is activated, else
+    /// holds them for `activationDidCompleteWith`.
+    func transferComplicationConfig(_ payload: [String: Any]) {
+        heldLock.lock()
+        defer { heldLock.unlock() }
+        guard WCSession.default.activationState == .activated else {
+            heldComplicationConfig = payload
+            return
+        }
+        heldComplicationConfig = nil
+        sendComplicationConfigNow(payload)
+    }
+
+    /// Only the newest list matters, so a copy still waiting is cancelled rather
+    /// than left to arrive after it. Also sent live when the watch is reachable,
+    /// so an open watch app has it at once; the watch keeps the newest revision,
+    /// so the two copies cannot undo each other.
+    private func sendComplicationConfigNow(_ payload: [String: Any]) {
+        for transfer in WCSession.default.outstandingUserInfoTransfers
+        where transfer.userInfo["type"] as? String == "complicationConfig" {
+            transfer.cancel()
+        }
+        WCSession.default.transferUserInfo(payload)
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        }
     }
 
     private func transferOrHold(
@@ -174,19 +207,27 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
         error: Error?
     ) {
         if activationState == .activated {
+            // Drained under the lock, as `transferComplicationConfig` sends:
+            // a send made between the release and the drain could queue a
+            // newer list that this older held copy then cancels.
             heldLock.lock()
             let plan = heldPlanUpdate
             let targets = heldSetTargets
+            let complications = heldComplicationConfig
             heldPlanUpdate = nil
             heldSetTargets = nil
-            heldLock.unlock()
+            heldComplicationConfig = nil
             if let plan { session.transferUserInfo(plan) }
             if let targets { session.transferUserInfo(targets) }
+            if let complications { sendComplicationConfigNow(complications) }
+            heldLock.unlock()
         }
-        onReachabilityChange?(session.isReachable)
+        onReachabilityChange?(activationState == .activated ? session.isReachable : false)
     }
 
-    func sessionDidBecomeInactive(_ session: WCSession) {}
+    func sessionDidBecomeInactive(_ session: WCSession) {
+        onReachabilityChange?(false)
+    }
 
     func sessionDidDeactivate(_ session: WCSession) {
         // Re-activate so switching between paired Watches keeps working.
@@ -194,7 +235,11 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     }
 
     func sessionReachabilityDidChange(_ session: WCSession) {
-        onReachabilityChange?(session.isReachable)
+        onReachabilityChange?(session.activationState == .activated ? session.isReachable : false)
+    }
+
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        onReachabilityChange?(session.activationState == .activated ? session.isReachable : false)
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
@@ -509,8 +554,12 @@ public class WatchConnectivityModule: Module {
                     "clientId": payload["clientId"] as? String ?? "",
                     "action": payload["action"] as? String ?? "",
                 ]
-                for key in ["exerciseEntryId", "anchorEntryId", "setId", "exerciseId", "setType"] {
+                for key in ["exerciseEntryId", "anchorEntryId", "setId", "exerciseId", "setType", "side"] {
                     if let value = payload[key] as? String { event[key] = value }
+                }
+                // Values typed on the watch (`setValues`): only the ones sent.
+                for key in ["weightKg", "reps", "distanceKm", "at", "armedAt"] {
+                    if let value = (payload[key] as? NSNumber)?.doubleValue { event[key] = value }
                 }
                 self?.sendEvent("onWorkoutEdit", event)
             }
@@ -518,6 +567,7 @@ public class WatchConnectivityModule: Module {
                 self?.sendEvent("onPresetUpdateAnswer", [
                     "sessionId": payload["sessionId"] as? String ?? "",
                     "update": payload["update"] as? Bool ?? false,
+                    "waiting": payload["waiting"] as? Bool ?? false,
                 ])
             }
             self.delegateHandler.onRecordingControl = { [weak self] payload in
@@ -571,6 +621,7 @@ public class WatchConnectivityModule: Module {
                     "id": payload["id"] as? String ?? "",
                     "text": payload["text"] as? String ?? "",
                     "interrupt": payload["interrupt"] as? Bool ?? false,
+                    "language": payload["language"] as? String ?? "",
                 ])
             }
             self.delegateHandler.onRunFinished = { [weak self] payload in
@@ -611,12 +662,16 @@ public class WatchConnectivityModule: Module {
         }
 
         Function("isReachable") { () -> Bool in
-            guard WCSession.isSupported() else { return false }
+            guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
+                return false
+            }
             return WCSession.default.isReachable
         }
 
         Function("isPaired") { () -> Bool in
-            guard WCSession.isSupported() else { return false }
+            guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
+                return false
+            }
             return WCSession.default.isPaired
         }
 
@@ -653,8 +708,11 @@ public class WatchConnectivityModule: Module {
         /// transfers, and also sent immediately when the watch is reachable.
         /// The watch drops a start for a session it has already ended, so the
         /// queued copy cannot restart a workout a faster `workoutStop` finished.
-        AsyncFunction("startWorkout") { (plan: [String: Any]) -> Void in
-            guard WCSession.isSupported() else { return }
+        AsyncFunction("startWorkout") { (plan: [String: Any]) -> Bool in
+            guard WCSession.isSupported(),
+                  WCSession.default.activationState == .activated,
+                  WCSession.default.isPaired,
+                  WCSession.default.isWatchAppInstalled else { return false }
             var payload = plan.compactMapValues(withoutNulls)
             payload["type"] = "workoutStart"
             WCSession.default.transferUserInfo(payload)
@@ -662,6 +720,33 @@ public class WatchConnectivityModule: Module {
                 WCSession.default.sendMessage(payload, replyHandler: nil, errorHandler: nil)
             }
             Self.launchWatchApp()
+            return true
+        }
+
+        /// One exercise demo picture for the watch's demo page: a small JPEG
+        /// (about 15 KB) sent as `Data` in a message when the watch is
+        /// reachable (a workout running on it normally is), else queued with
+        /// `transferUserInfo` for when it next is. `transferFile` was not used:
+        /// paired simulators report it delivered but never hand the file to
+        /// the watch. The payload names the exercise's cache key and which
+        /// picture (0 start, 1 end); the watch stores it under that name.
+        AsyncFunction("sendExerciseImage") { (image: [String: Any]) throws -> Void in
+            // Rejects instead of returning, so the caller does not mark the
+            // exercise as sent and retries on the next plan send.
+            guard WCSession.isSupported(),
+                let key = image["key"] as? String,
+                let index = (image["index"] as? NSNumber)?.intValue,
+                let uri = image["uri"] as? String,
+                let url = URL(string: uri), url.isFileURL,
+                let data = try? Data(contentsOf: url)
+            else { throw ExerciseImageError.unreadable }
+            let payload: [String: Any] = ["type": "exerciseImage", "key": key, "index": index, "data": data]
+            let session = WCSession.default
+            if session.isReachable {
+                session.sendMessage(payload, replyHandler: nil) { _ in session.transferUserInfo(payload) }
+            } else {
+                session.transferUserInfo(payload)
+            }
         }
 
         /// The live workout's plan again, after an exercise, superset or set
@@ -733,6 +818,17 @@ public class WatchConnectivityModule: Module {
             WCSession.default.transferUserInfo(["type": "routeRemove", "routeId": routeId])
         }
 
+        /// The wearer's custom complications. Queued (and sent live when the
+        /// watch is reachable), and held until the session is activated: the
+        /// phone sends this as the app opens, before activation has usually
+        /// finished. See `transferComplicationConfig`.
+        AsyncFunction("sendComplicationConfig") { (config: [String: Any]) -> Void in
+            guard WCSession.isSupported() else { return }
+            var payload = config.compactMapValues(withoutNulls)
+            payload["type"] = "complicationConfig"
+            self.delegateHandler.transferComplicationConfig(payload)
+        }
+
         /// Pause, resume, lap, finish or discard for the run going on the
         /// watch. Queued as well as sent live so a finish is not lost.
         AsyncFunction("sendRunControl") { (control: [String: Any]) -> Void in
@@ -758,8 +854,14 @@ public class WatchConnectivityModule: Module {
         /// has already closed — a dead workout on screen and the sensor
         /// still sampling. Queued like `startWorkout` for the same reason: a
         /// watch out of range must still hear it eventually.
-        AsyncFunction("stopWorkout") { (sessionId: String, stoppedAt: String, discarded: Bool?) -> Void in
-            guard WCSession.isSupported() else { return }
+        AsyncFunction("stopWorkout") { (sessionId: String, stoppedAt: String, discarded: Bool?, promise: Promise) in
+            guard WCSession.isSupported(),
+                  WCSession.default.activationState == .activated,
+                  WCSession.default.isPaired,
+                  WCSession.default.isWatchAppInstalled else {
+                promise.resolve(false)
+                return
+            }
             let payload: [String: Any] = [
                 "type": "workoutStop",
                 "sessionId": sessionId,
@@ -767,11 +869,25 @@ public class WatchConnectivityModule: Module {
                 "discarded": discarded ?? false,
             ]
             if WCSession.default.isReachable {
-                WCSession.default.sendMessage(payload, replyHandler: nil) { _ in
-                    WCSession.default.transferUserInfo(payload)
-                }
+                WCSession.default.sendMessage(
+                    payload,
+                    replyHandler: { _ in
+                        promise.resolve(true)
+                    },
+                    errorHandler: { _ in
+                        guard WCSession.default.activationState == .activated,
+                              WCSession.default.isPaired,
+                              WCSession.default.isWatchAppInstalled else {
+                            promise.resolve(false)
+                            return
+                        }
+                        WCSession.default.transferUserInfo(payload)
+                        promise.resolve(true)
+                    }
+                )
             } else {
                 WCSession.default.transferUserInfo(payload)
+                promise.resolve(true)
             }
         }
 
@@ -781,7 +897,7 @@ public class WatchConnectivityModule: Module {
         /// that arrives before the plan and ignores an older revision.
         AsyncFunction("updateIntervalTiming") { (timing: [String: Any]) -> Void in
             guard WCSession.isSupported() else { return }
-            var payload = timing
+            var payload = timing.compactMapValues(withoutNulls)
             payload["type"] = "intervalTiming"
             WCSession.default.transferUserInfo(payload)
             if WCSession.default.isReachable {
@@ -1279,6 +1395,11 @@ public class WatchConnectivityModule: Module {
 /// same equivalence.
 private func withoutNulls(_ value: Any) -> Any? {
     if value is NSNull { return nil }
+    if let number = value as? NSNumber,
+       CFGetTypeID(number) != CFBooleanGetTypeID(),
+       !number.doubleValue.isFinite {
+        return nil
+    }
     if let dictionary = value as? [String: Any] {
         return dictionary.compactMapValues(withoutNulls)
     }
@@ -1301,4 +1422,10 @@ private func numberList(_ value: Any?) -> [Double] {
     if let numbers = value as? [NSNumber] { return numbers.map { $0.doubleValue } }
     if let numbers = value as? [Double] { return numbers }
     return []
+}
+
+/// A demo picture the watch could not be handed (unsupported session, bad
+/// payload or an unreadable file).
+private enum ExerciseImageError: Error {
+    case unreadable
 }

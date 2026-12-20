@@ -12,14 +12,15 @@ import {
   MEASURED_BMR_MAX_RATIO_OF_FORMULA,
   type CalorieSafetyFloorMode,
 } from '../constants/calorieConstants.ts';
+import { KJ_PER_KCAL, type EnergyUnit } from './energyUnit.ts';
 
 export function convertEnergyValue(
   value: number,
-  fromUnit: 'kcal' | 'kJ',
-  toUnit: 'kcal' | 'kJ'
+  fromUnit: EnergyUnit,
+  toUnit: EnergyUnit
 ): number {
   if (fromUnit === toUnit) return value;
-  return fromUnit === 'kcal' ? value * 4.184 : value / 4.184;
+  return fromUnit === 'kcal' ? value * KJ_PER_KCAL : value / KJ_PER_KCAL;
 }
 
 export type CalorieGoalAdjustmentMode =
@@ -196,7 +197,14 @@ export function resolveExerciseCalories(
   activeCaloriesFromExercise: number,
   backgroundStepCalories: number
 ): ResolvedExerciseCalories {
-  const workoutPlusSteps = loggedExerciseCalories + backgroundStepCalories;
+  const effectiveBackgroundSteps =
+    activeCaloriesFromExercise > 0
+      ? Math.min(
+          backgroundStepCalories,
+          Math.max(0, activeCaloriesFromExercise - loggedExerciseCalories)
+        )
+      : backgroundStepCalories;
+  const workoutPlusSteps = loggedExerciseCalories + effectiveBackgroundSteps;
 
   if (
     activeCaloriesFromExercise > 0 &&
@@ -606,6 +614,26 @@ export function isGainGoalMode(
   return getGoalModeAdjustment(goalMode, customPercentage) < 0;
 }
 
+export const KCAL_PER_MJ = 239;
+
+/**
+ * Oxford (Henry 2005) weight-only BMR equations, in MJ/day, by age band:
+ * 18-30, 30-60 and 60+. Younger users get the 18-30 band.
+ */
+export function getOxfordCoefficients(
+  age: number,
+  gender: 'male' | 'female'
+): { slope: number; intercept: number } {
+  if (gender === 'male') {
+    if (age < 30) return { slope: 0.0669, intercept: 2.28 };
+    if (age < 60) return { slope: 0.0592, intercept: 2.48 };
+    return { slope: 0.0563, intercept: 2.15 };
+  }
+  if (age < 30) return { slope: 0.0546, intercept: 2.33 };
+  if (age < 60) return { slope: 0.0407, intercept: 2.9 };
+  return { slope: 0.0424, intercept: 2.38 };
+}
+
 export type BmrCalculatorFn = (
   algorithm: string,
   weight: number,
@@ -644,7 +672,8 @@ export function calculateBmr(
   }
 
   if (algorithm === 'Oxford') {
-    return gender === 'male' ? 14.2 * weightKg + 593 : 10.9 * weightKg + 677;
+    const { slope, intercept } = getOxfordCoefficients(age, gender);
+    return KCAL_PER_MJ * (slope * weightKg + intercept);
   }
 
   // Default: Mifflin-St Jeor
@@ -690,6 +719,25 @@ export function calculateMinimumMetabolism(
     : formulaBmr;
 }
 
+export type WeeklyChangeSafetyZone = 'green' | 'yellow' | 'red';
+
+/**
+ * How hard a weekly weight change is, as a share of body weight. Loss tolerates
+ * a faster rate than gain: beyond ~0.5%/week, added weight is increasingly fat
+ * rather than muscle, so the gain thresholds are much tighter. The one rule for
+ * the calorie settings preview and the goal weight target date.
+ */
+export function weeklyChangeSafetyZone(
+  percentOfBodyWeightPerWeek: number,
+  isGain: boolean
+): WeeklyChangeSafetyZone {
+  const percent = Math.abs(percentOfBodyWeightPerWeek);
+  const [yellowThreshold, redThreshold] = isGain ? [0.25, 0.5] : [1.0, 1.5];
+  if (percent > redThreshold) return 'red';
+  if (percent > yellowThreshold) return 'yellow';
+  return 'green';
+}
+
 export interface CalorieTargetResult {
   target: number;
   rmr: number;
@@ -708,7 +756,7 @@ export interface CalorieTargetResult {
   /** True when the goal targets weight gain. */
   isGainGoal: boolean;
   /** Rate-of-change safety rating, thresholded per direction. */
-  safetyZone: 'green' | 'yellow' | 'red';
+  safetyZone: WeeklyChangeSafetyZone;
   /**
    * True when the safety floor overrode the requested target under the adaptive
    * calculation method or the weekly goal mode (including manual calculation).
@@ -942,15 +990,10 @@ export function computeCalorieTarget({
   const projectedWeeklyChangePercent =
     weightKg > 0 ? (Math.abs(projectedWeeklyChangeKg) / weightKg) * 100 : 0;
 
-  // Loss tolerates a faster rate than gain: beyond ~0.5%/week, added weight is
-  // increasingly fat rather than muscle, so the gain thresholds are much tighter.
-  const [yellowThreshold, redThreshold] = isGainGoal ? [0.25, 0.5] : [1.0, 1.5];
-  let safetyZone: 'green' | 'yellow' | 'red' = 'green';
-  if (projectedWeeklyChangePercent > redThreshold) {
-    safetyZone = 'red';
-  } else if (projectedWeeklyChangePercent > yellowThreshold) {
-    safetyZone = 'yellow';
-  }
+  const safetyZone = weeklyChangeSafetyZone(
+    projectedWeeklyChangePercent,
+    isGainGoal
+  );
 
   return {
     target: Math.round(calculatedTarget),

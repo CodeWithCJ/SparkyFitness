@@ -1,8 +1,17 @@
-import { useState } from 'react';
-import { instantHourMinute, dayToUtcRange } from '@workspace/shared';
+import { type FormEvent, useState } from 'react';
+import { instantHourMinute, localDateTimeToUtc } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { TimeInput } from '@/components/ui/TimeInput';
 import {
   Droplet,
@@ -15,10 +24,14 @@ import {
   Minus,
   Trash2,
   Utensils,
+  Pencil,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { convertMlToSelectedUnit } from '@/utils/nutritionCalculations';
+import {
+  convertMlToSelectedUnit,
+  convertSelectedUnitToMl,
+} from '@/utils/nutritionCalculations';
 import { describeContainerPress } from '@/utils/waterContainerLabels';
 import { isManualSource, prettifySource } from '@/utils/sourceLabels';
 import { useWaterContainer } from '@/contexts/WaterContainerContext';
@@ -29,6 +42,7 @@ import {
   useManualWaterIntakeQuery,
   useFoodWaterIntakeQuery,
   useUpdateWaterIntakeMutation,
+  useLogCustomWaterAmountMutation,
   useWaterIntakeLogQuery,
   useDeleteWaterIntakeLogMutation,
   useUpdateWaterIntakeLogTimeMutation,
@@ -60,6 +74,8 @@ const WaterIntake = ({ selectedDate }: WaterIntakeProps) => {
   );
   const { mutate: updateWaterIntake, isPending: loading } =
     useUpdateWaterIntakeMutation();
+  const { mutate: logCustomWater, isPending: loggingCustom } =
+    useLogCustomWaterAmountMutation();
   const { data: logEntries = [] } = useWaterIntakeLogQuery(
     selectedDate,
     userId
@@ -78,6 +94,10 @@ const WaterIntake = ({ selectedDate }: WaterIntakeProps) => {
 
   // State for editing time on a log entry
   const [editingTimeId, setEditingTimeId] = useState<string | null>(null);
+
+  // State for logging a one-off custom water amount
+  const [customDialogOpen, setCustomDialogOpen] = useState(false);
+  const [customAmountInput, setCustomAmountInput] = useState('');
 
   // Derived selected container from standard containers only
   const currentContainer =
@@ -196,23 +216,30 @@ const WaterIntake = ({ selectedDate }: WaterIntakeProps) => {
   const handleTimeChange = (
     entryId: string,
     entryDate: string,
-    newTime: string
+    newTime: string,
+    currentTime: string
   ) => {
+    // Leaving the field without a change saves nothing: re-saving would drop
+    // the stored seconds and, on the day the clocks go back, move a time in
+    // the repeated hour to its second occurrence.
+    if (newTime === currentTime) {
+      setEditingTimeId(null);
+      return;
+    }
     try {
       // entryDate is a Postgres DATE column serialized as UTC midnight
       // (e.g. "2026-05-14T00:00:00.000Z"). Extract the YYYY-MM-DD substring
       // directly — do NOT use instantToDay, which would roll back to the
       // previous day for users west of UTC.
       const datePart = entryDate.substring(0, 10);
-      const timeParts = newTime.split(':');
-      const hours = parseInt(timeParts[0] || '0', 10);
-      const minutes = parseInt(timeParts[1] || '0', 10);
+      const [hours = '0', minutes = '0'] = newTime.split(':');
 
-      // Build a UTC instant from the user's local day + time using dayToUtcRange
-      // dayToUtcRange gives midnight UTC for this day in the user's timezone
-      const { start } = dayToUtcRange(datePart, timezone);
-      const loggedAt = new Date(
-        start.getTime() + hours * 3600000 + minutes * 60000
+      // Convert the wall-clock time on that day in the user's timezone. Adding
+      // elapsed hours to local midnight would be an hour off on the days the
+      // clocks change.
+      const loggedAt = localDateTimeToUtc(
+        `${datePart}T${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}`,
+        timezone
       ).toISOString();
 
       updateLogTime({ logId: entryId, loggedAt });
@@ -238,6 +265,37 @@ const WaterIntake = ({ selectedDate }: WaterIntakeProps) => {
   const displayUnit = containerUnitIsMeaningful
     ? currentContainer.unit
     : water_display_unit;
+
+  const parsedCustomAmount = Number(customAmountInput);
+  const customAmountMl =
+    Number.isFinite(parsedCustomAmount) && parsedCustomAmount > 0
+      ? convertSelectedUnitToMl(parsedCustomAmount, displayUnit)
+      : 0;
+  const isCustomAmountValid =
+    customAmountMl > 0 && customAmountMl <= 9999999.999;
+
+  const handleOpenCustomDialog = () => {
+    setCustomAmountInput('');
+    setCustomDialogOpen(true);
+  };
+
+  const handleCustomAmountSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!userId || !isCustomAmountValid || loggingCustom) return;
+    logCustomWater(
+      {
+        entry_date: selectedDate,
+        water_ml: customAmountMl,
+        user_id: userId,
+      },
+      {
+        onSuccess: () => {
+          setCustomDialogOpen(false);
+          setCustomAmountInput('');
+        },
+      }
+    );
+  };
 
   return (
     <Card className="h-full flex flex-col">
@@ -342,11 +400,20 @@ const WaterIntake = ({ selectedDate }: WaterIntakeProps) => {
             <Minus className="h-4 w-4" />
           </Button>
 
-          <div className="text-center min-w-[70px]">
-            <div className="text-sm font-bold text-blue-600 dark:text-blue-400">
-              {getVolumeDisplay()}
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={handleOpenCustomDialog}
+            disabled={loading || loggingCustom}
+            aria-label={t(
+              'foodDiary.waterIntake.customAmount',
+              'Custom amount'
+            )}
+            title={t('foodDiary.waterIntake.customAmount', 'Custom amount')}
+            className="inline-flex items-center justify-center gap-1.5 min-w-[70px] rounded-full border border-border/60 px-3 py-1 text-center text-sm font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <span>{getVolumeDisplay()}</span>
+            <Pencil className="h-3 w-3 opacity-70 shrink-0" />
+          </button>
 
           <Button
             onClick={() => adjustWater(1)}
@@ -485,7 +552,14 @@ const WaterIntake = ({ selectedDate }: WaterIntakeProps) => {
                             entry.logged_at || entry.created_at
                           )}
                           onBlur={(value) =>
-                            handleTimeChange(entry.id, entry.entry_date, value)
+                            handleTimeChange(
+                              entry.id,
+                              entry.entry_date,
+                              value,
+                              getTimeInputValue(
+                                entry.logged_at || entry.created_at
+                              )
+                            )
                           }
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
@@ -595,6 +669,55 @@ const WaterIntake = ({ selectedDate }: WaterIntakeProps) => {
           </div>
         )}
       </CardContent>
+
+      <Dialog open={customDialogOpen} onOpenChange={setCustomDialogOpen}>
+        <DialogContent className="sm:max-w-xs">
+          <form onSubmit={handleCustomAmountSubmit}>
+            <DialogHeader>
+              <DialogTitle>
+                {t(
+                  'foodDiary.waterIntake.customAmountTitle',
+                  'Log Custom Water Amount'
+                )}
+              </DialogTitle>
+              <DialogDescription>
+                {t('foodDiary.waterIntake.customAmountDescription', {
+                  defaultValue:
+                    'Enter a one-off amount in {{unit}} without changing your containers.',
+                  unit: displayUnit,
+                })}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex items-center gap-2 my-4">
+              <Input
+                type="number"
+                min="0"
+                step="any"
+                inputMode="decimal"
+                autoFocus
+                aria-label={t(
+                  'foodDiary.waterIntake.customAmount',
+                  'Custom amount'
+                )}
+                placeholder="0"
+                value={customAmountInput}
+                onChange={(e) => setCustomAmountInput(e.target.value)}
+              />
+              <span className="text-sm font-medium text-muted-foreground shrink-0">
+                {displayUnit}
+              </span>
+            </div>
+            <DialogFooter>
+              <Button
+                type="submit"
+                disabled={!isCustomAmountValid || loggingCustom}
+              >
+                {t('foodDiary.waterIntake.logAmount', 'Log')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 };

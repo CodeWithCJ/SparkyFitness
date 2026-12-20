@@ -14,10 +14,14 @@ import ReportSummaryCard, {
 import ReportHighlights, {
   type ReportHighlight,
 } from '../components/reports/ReportHighlights';
+import MeasurementTimelineCard from '../components/reports/MeasurementTimelineCard';
 import WeightLineChart from '../components/WeightLineChart';
+import ExpenditureReportCard from '../components/reports/ExpenditureReportCard';
+import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
 import StepsBarChart from '../components/StepsBarChart';
 import StatusView from '../components/StatusView';
 import { resolveWeightGoal } from '../utils/healthTrendGoals';
+import { impliedGoalWeight, parseBodyFatGoal } from '@workspace/shared';
 import type {
   MeasurementMetric,
   MeasurementTrend,
@@ -47,6 +51,7 @@ const MeasurementsReportScreen: React.FC<
   const { isConnected } = useServerConnection();
   const { preferences } = usePreferences({ enabled: isConnected });
   const { profile } = useProfile();
+  const weightTrendOptions = useWeightTrendOptions();
   const { report, isLoading, isError } = useMeasurementsReport({
     window: reportWindow,
   });
@@ -77,6 +82,12 @@ const MeasurementsReportScreen: React.FC<
   if (isLoading || isError) {
     return (
       <ReportScreenLayout header={header} {...rangeProps}>
+        {isSectionShown('measurements.timeline') && (
+          <MeasurementTimelineCard
+            startDate={reportWindow.startDate}
+            endDate={reportWindow.endDate}
+          />
+        )}
         <StatusView
           loading={isLoading}
           icon="chart-bar"
@@ -100,6 +111,11 @@ const MeasurementsReportScreen: React.FC<
     weight: weightFromKg(point.value, chartUnit),
   }));
   const weightGoal = resolveWeightGoal(profile?.target_weight, chartUnit);
+  const bodyFatGoal = parseBodyFatGoal(profile?.target_body_fat_percentage);
+  // The chart plots any single positive series; percent rides in `weight`.
+  const bodyFatSeries = (report?.metrics.body_fat_percentage.points ?? []).map(
+    (point) => ({ day: point.day, weight: point.value })
+  );
 
   const trendRows = (
     metric: MeasurementMetric,
@@ -144,6 +160,42 @@ const MeasurementsReportScreen: React.FC<
       (kg) => weightChangeText(kg)
     ),
   ];
+  const latestBodyFat = m?.body_fat_percentage.latest ?? null;
+  // Kilograms in, so `weightText` handles the user's unit.
+  const impliedWeightKg = impliedGoalWeight(
+    weight?.latest,
+    latestBodyFat,
+    bodyFatGoal
+  );
+  if (bodyFatGoal !== null) {
+    bodyRows.push({
+      label: t('measurementsReport.bodyFatGoal', {
+        defaultValue: 'Body fat goal',
+      }),
+      value: percentText(bodyFatGoal),
+      hint:
+        latestBodyFat === null
+          ? undefined
+          : t('measurementsReport.bodyFatToGoal', {
+              defaultValue: '{{amount}} points to go',
+              amount: fmt(Math.abs(latestBodyFat - bodyFatGoal)),
+            }),
+      testID: 'measurements-body-fat-goal',
+    });
+  }
+  if (impliedWeightKg !== null) {
+    bodyRows.push({
+      label: t('measurementsReport.impliedGoalWeight', {
+        defaultValue: 'Goal weight at this lean mass',
+      }),
+      value: `≈ ${weightText(impliedWeightKg)}`,
+      hint: t('measurementsReport.impliedGoalWeightHint', {
+        defaultValue:
+          'An estimate: your latest weight and body fat, with lean mass kept the same. Body fat readings vary by method.',
+      }),
+      testID: 'measurements-implied-goal-weight',
+    });
+  }
   const tapeAmount = (cm: number) =>
     `${fmt(Math.abs(lengthFromCm(cm, lengthUnit)))} ${lengthUnit === 'cm' ? 'cm' : 'in'}`;
   const tapeChange = (cm: number) => withSign(cm, tapeAmount(cm));
@@ -335,15 +387,32 @@ const MeasurementsReportScreen: React.FC<
 
   return (
     <ReportScreenLayout header={header} {...rangeProps}>
-      {!hasAnything ? (
-        <StatusView
-          icon="chart-bar"
-          iconTone="muted"
-          inline
-          title={t('measurementsReport.empty', {
-            defaultValue: 'No measurements in this period',
-          })}
+      {isSectionShown('measurements.timeline') && (
+        <MeasurementTimelineCard
+          startDate={reportWindow.startDate}
+          endDate={reportWindow.endDate}
         />
+      )}
+      {!hasAnything ? (
+        <>
+          <StatusView
+            icon="chart-bar"
+            iconTone="muted"
+            inline
+            title={t('measurementTimeline.noBodyMeasurements', {
+              defaultValue: 'No body measurements in this period',
+            })}
+          />
+          {/* The estimate comes from earlier weights and food, so a window with no
+              check-ins of its own can still have one worth showing. */}
+          {isSectionShown('measurements.expenditureChart') ? (
+            <ExpenditureReportCard
+              startDate={reportWindow.startDate}
+              endDate={reportWindow.endDate}
+              chartRange={reportWindow.chartRange}
+            />
+          ) : null}
+        </>
       ) : (
         <>
           {isSectionShown('measurements.overview') && highlights.length > 0 ? (
@@ -361,12 +430,38 @@ const MeasurementsReportScreen: React.FC<
               range={reportWindow.chartRange}
               unit={chartUnit}
               goal={weightGoal}
+              trendOptions={weightTrendOptions}
+            />
+          ) : null}
+          {isSectionShown('measurements.expenditureChart') ? (
+            <ExpenditureReportCard
+              startDate={reportWindow.startDate}
+              endDate={reportWindow.endDate}
+              chartRange={reportWindow.chartRange}
             />
           ) : null}
           {isSectionShown('measurements.weight') && weightRows.length > 0 ? (
             <ReportSummaryCard
               title={t('measurementsReport.weight', { defaultValue: 'Weight' })}
               rows={weightRows}
+            />
+          ) : null}
+          {isSectionShown('measurements.bodyComposition') &&
+          bodyFatSeries.length > 0 ? (
+            <WeightLineChart
+              data={bodyFatSeries}
+              isLoading={false}
+              isError={false}
+              range={reportWindow.chartRange}
+              unit="%"
+              goal={bodyFatGoal}
+              title={t('measurementsReport.bodyFatChartTitle', {
+                defaultValue: 'Body fat',
+              })}
+              emptyText={t('measurementsReport.bodyFatChartEmpty', {
+                defaultValue: 'No body fat readings for this period',
+              })}
+              testIDPrefix="body-fat"
             />
           ) : null}
           {isSectionShown('measurements.bodyComposition') &&

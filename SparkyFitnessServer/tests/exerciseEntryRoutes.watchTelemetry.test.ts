@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(
     exerciseEntryService.attachWatchTelemetryToExerciseEntry
-  ).mockResolvedValue(undefined);
+  ).mockResolvedValue(true);
 });
 
 describe('POST /exercise-entries/:id/watch-telemetry', () => {
@@ -73,6 +73,9 @@ describe('POST /exercise-entries/:id/watch-telemetry', () => {
       'actor-123',
       ENTRY_ID,
       hrSamples,
+      undefined,
+      undefined,
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -134,6 +137,9 @@ describe('POST /exercise-entries/:id/watch-telemetry', () => {
       87.4,
       undefined,
       undefined,
+      undefined,
+      undefined,
+      undefined,
       undefined
     );
   });
@@ -152,6 +158,9 @@ describe('POST /exercise-entries/:id/watch-telemetry', () => {
       ENTRY_ID,
       undefined,
       42,
+      undefined,
+      undefined,
+      undefined,
       undefined,
       undefined,
       undefined
@@ -174,8 +183,45 @@ describe('POST /exercise-entries/:id/watch-telemetry', () => {
       undefined,
       12.5,
       undefined,
+      undefined,
+      undefined,
+      undefined,
       undefined
     );
+  });
+
+  it('forwards what measured the heart rate', async () => {
+    const hrSamples = [
+      { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+      { t: '2026-09-17T10:00:05.000Z', bpm: 124 },
+    ];
+
+    await request(app)
+      .post(`/exercise-entries/${ENTRY_ID}/watch-telemetry`)
+      .send({ hrSamples, hrSource: 'headphones' })
+      .expect(204);
+
+    const call = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls[0];
+    expect(call[3]).toEqual(hrSamples);
+    expect(call[10]).toBe('headphones');
+  });
+
+  it('rejects a heart-rate source the server does not know', async () => {
+    await request(app)
+      .post(`/exercise-entries/${ENTRY_ID}/watch-telemetry`)
+      .send({
+        hrSamples: [
+          { t: '2026-09-17T10:00:00.000Z', bpm: 120 },
+          { t: '2026-09-17T10:00:05.000Z', bpm: 124 },
+        ],
+        hrSource: 'chest-strap',
+      })
+      .expect(400);
+    expect(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).not.toHaveBeenCalled();
   });
 
   it('forwards a stride length on its own, and null to clear it', async () => {
@@ -200,8 +246,33 @@ describe('POST /exercise-entries/:id/watch-telemetry', () => {
       undefined,
       undefined,
       101.5,
+      undefined,
+      undefined,
+      undefined,
     ]);
     expect(calls[1][7]).toBeNull();
+  });
+
+  it('forwards an average cadence on its own, and null to clear it', async () => {
+    await request(app)
+      .post(`/exercise-entries/${ENTRY_ID}/watch-telemetry`)
+      .send({ avgCadence: 124 })
+      .expect(204);
+    await request(app)
+      .post(`/exercise-entries/${ENTRY_ID}/watch-telemetry`)
+      .send({ avgCadence: null })
+      .expect(204);
+    await request(app)
+      .post(`/exercise-entries/${ENTRY_ID}/watch-telemetry`)
+      .send({ avgCadence: 0 })
+      .expect(400);
+
+    const calls = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][8]).toBe(124);
+    expect(calls[1][8]).toBeNull();
   });
 
   it('rejects a body carrying neither heart rate nor active energy', async () => {

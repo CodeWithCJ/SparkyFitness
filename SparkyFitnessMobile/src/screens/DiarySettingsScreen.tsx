@@ -48,11 +48,11 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
   const setDiarySummaryVisible = useAppPreferencesStore(
     (s) => s.setDiarySummaryVisible
   );
-  const guidedCheckInEnabled = useAppPreferencesStore(
-    (s) => s.guidedCheckInEnabled
+  const liveDailyTotalsEnabled = useAppPreferencesStore(
+    (s) => s.liveDailyTotalsEnabled
   );
-  const setGuidedCheckInEnabled = useAppPreferencesStore(
-    (s) => s.setGuidedCheckInEnabled
+  const setLiveDailyTotalsEnabled = useAppPreferencesStore(
+    (s) => s.setLiveDailyTotalsEnabled
   );
 
   const queryClient = useQueryClient();
@@ -200,10 +200,7 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -233,25 +230,21 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
               />
             }
           />
-        </SettingsRowGroup>
-
-        <SettingsRowGroup>
           <SettingsRow
-            title={t('diarySettings.guidedCheckIn', {
-              defaultValue: 'Guided check-in',
+            title={t('diarySettings.liveDailyTotals', {
+              defaultValue: 'Live Daily Totals',
             })}
-            subtitle={t('diarySettings.guidedCheckInSubtitle', {
+            subtitle={t('diarySettings.liveDailyTotalsSubtitle', {
               defaultValue:
-                'Adds Check-In to the Add menu: log your mood, measurements and progress photos for the day, one step at a time.',
+                'Show live daily calorie and macro totals when adding or editing food',
             })}
-            subtitleNumberOfLines={0}
             rightAccessory={
               <Switch
-                accessibilityLabel={t('diarySettings.guidedCheckIn', {
-                  defaultValue: 'Guided check-in',
+                accessibilityLabel={t('diarySettings.liveDailyTotals', {
+                  defaultValue: 'Live Daily Totals',
                 })}
-                value={guidedCheckInEnabled}
-                onValueChange={setGuidedCheckInEnabled}
+                value={liveDailyTotalsEnabled}
+                onValueChange={setLiveDailyTotalsEnabled}
               />
             }
           />

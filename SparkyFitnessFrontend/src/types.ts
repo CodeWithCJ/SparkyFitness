@@ -6,7 +6,8 @@ export interface StressDataPoint {
 export interface SleepStageEvent {
   id: string;
   entry_id: string;
-  stage_type: 'awake' | 'rem' | 'light' | 'deep';
+  // `asleep`: asleep, stage unspecified (#4126).
+  stage_type: 'awake' | 'rem' | 'light' | 'deep' | 'asleep';
   start_time: string;
   end_time: string;
   duration_in_seconds: number;
@@ -20,7 +21,10 @@ export interface SleepEntry {
   wake_time: string;
   duration_in_seconds: number;
   time_asleep_in_seconds: number | null;
+  /** What the device reported; null when it gave no score. */
   sleep_score: number | null;
+  /** Sparky's own score, worked out the same way for every source. */
+  sparky_sleep_score?: number | null;
   source: string;
   created_at: string;
   updated_at: string;
@@ -58,16 +62,22 @@ export interface SleepAnalyticsData {
   totalSleepDuration: number;
   timeAsleep: number;
   sleepScore: number;
-  earliestBedtime: string | null;
-  latestWakeTime: string | null;
+  /** Bedtime of the day's main sleep, not of a nap. */
+  mainBedtime: string | null;
+  /** Wake time of the day's main sleep, not of a nap. */
+  mainWakeTime: string | null;
   sleepEfficiency: number;
   sleepDebt: number;
   weight?: number;
   stagePercentages: SleepStageSummary;
   awakePeriods: number;
   totalAwakeDuration: number;
+  /** The day zone (earliest-bedtime session), for the day's stage labels. */
   record_timezone?: string | null;
   record_utc_offset_minutes?: number | null;
+  /** The main sleep's recording zone, for mainBedtime and mainWakeTime. */
+  main_record_timezone?: string | null;
+  main_record_utc_offset_minutes?: number | null;
 }
 
 export interface CombinedSleepData {
@@ -87,4 +97,5 @@ export const SLEEP_STAGE_COLORS = {
   rem: '#C084FC', // purple-400
   light: '#60A5FA', // blue-400
   deep: '#4ADE80', // green-400
+  asleep: '#94A3B8', // slate-400: asleep, stage unspecified (#4126)
 };

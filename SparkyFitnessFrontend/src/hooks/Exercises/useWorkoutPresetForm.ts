@@ -5,6 +5,7 @@ import type {
   WorkoutPresetExercise,
   WorkoutPresetSet,
 } from '@/types/workout';
+import { firstExerciseImage } from '@/utils/exercises';
 import { generateClientId } from '@/utils/generateClientId';
 import { debug } from '@/utils/logging';
 import {
@@ -52,6 +53,9 @@ export function useWorkoutPresetForm({
       initialPreset?.exercises.map((ex) => ({
         ...ex,
         id: ex.id ? String(ex.id) : generateClientId(),
+        // Drops a stray "[" or '"' an earlier save stored, so saving the
+        // preset again repairs it.
+        image_url: firstExerciseImage(ex.image_url) ?? '',
         sets: ex.sets.map((set) => ({
           ...set,
           id: set.id ? String(set.id) : generateClientId(),
@@ -76,8 +80,7 @@ export function useWorkoutPresetForm({
         exercise.modality,
         exercise.category
       );
-      const imageUrl =
-        exercise.images && exercise.images.length > 0 ? exercise.images[0] : '';
+      const imageUrl = firstExerciseImage(exercise.images) ?? '';
       if (replaceTargetIndex !== null) {
         // Swap the exercise identity in place, keeping the entry's already
         // configured sets — the whole point of replace over remove-then-add.
@@ -102,6 +105,9 @@ export function useWorkoutPresetForm({
               exercise,
               category: exercise.category ?? '',
               modality,
+              // The machine belonged to the replaced exercise (#3990).
+              machine_id: null,
+              machine: null,
               sets: modalityChanged
                 ? [
                     {
@@ -382,6 +388,9 @@ export function useWorkoutPresetForm({
       time_cap_seconds: timeCapSeconds,
       exercises: exercises.map((ex, index) => ({
         ...ex,
+        // Always sent, so an exercise added in this form starts without a
+        // machine instead of the server carrying one over (#3990).
+        machine_id: ex.machine_id ?? null,
         sort_order: index,
         sets: ex.sets.map((set) => ({
           ...set,

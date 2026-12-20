@@ -5,22 +5,34 @@ import { log } from '../config/logging.js';
 import format from 'pg-format';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import type { FoodEntryInput, FoodEntrySnapshot } from '../types/nutrition.js';
 import {
+  acceptedCopyFingerprints,
   hasExactReviewedFoodEntrySnapshot,
   sanitizeNotes,
+  type CopySelectedFoodEntriesFromUserBody,
+  type FoodEntryCopyFingerprintVersion,
   type ReviewedFoodEntryFingerprint,
 } from '@workspace/shared';
 
-interface ReviewedFoodEntryCopyInput {
+interface FoodEntryCopyContext {
   targetUserId: string;
   actingUserId: string;
   sourceUserId: string;
   sourceDate: string;
-  sourceMealTypeId: string;
   targetDate: string;
   targetMealTypeId: string;
+  fingerprintVersion?: FoodEntryCopyFingerprintVersion;
+}
+
+interface ReviewedFoodEntryCopyInput extends FoodEntryCopyContext {
+  sourceMealTypeId: string;
   reviewedEntries: ReviewedFoodEntryFingerprint[];
+}
+
+interface SelectedFoodEntryCopyInput extends FoodEntryCopyContext {
+  selections: CopySelectedFoodEntriesFromUserBody['entries'];
 }
 
 interface ReviewedSourceEntry extends FoodEntryInput {
@@ -39,6 +51,24 @@ interface SourceMealContainer {
   unit: string | null;
   legacy_serving_unit_math: boolean;
   entry_total_servings: number | null;
+}
+
+/**
+ * Cooked weight for a copied entry: kept when the quantity is copied as is,
+ * dropped when a different quantity was picked for the copy (#3534).
+ */
+function copiedCookedQuantity(
+  entry: { quantity?: unknown; cooked_quantity?: number | null },
+  pickedQuantity: number | undefined
+): number | null {
+  if (entry.cooked_quantity === null || entry.cooked_quantity === undefined)
+    return null;
+  if (
+    pickedQuantity !== undefined &&
+    Number(pickedQuantity) !== Number(entry.quantity)
+  )
+    return null;
+  return entry.cooked_quantity;
 }
 
 function reviewedCopyConflict() {
@@ -89,6 +119,10 @@ function reviewedCopyConflict() {
  *         unit:
  *           type: string
  *           description: The unit of measurement for the quantity (e.g., grams, oz, serving).
+ *         cooked_quantity:
+ *           type: number
+ *           nullable: true
+ *           description: Cooked weight eaten, in the same unit as quantity (which stays the raw weight). Only for g, kg, oz and lb. Omit on update to keep it; a quantity or unit change without it clears it.
  *         entry_date:
  *           type: string
  *           format: date
@@ -157,12 +191,35 @@ function reviewedCopyConflict() {
  *           type: number
  *         alcohol_g:
  *           type: number
+ *         added_sugars:
+ *           type: number
+ *           nullable: true
+ *           description: Grams of added sugars per serving; null means unknown.
  *         glycemic_index:
  *           type: number
  *         custom_nutrients:
  *           type: object
  *           description: A JSON object for storing custom nutrient data.
  */
+
+const FOOD_ENTRY_CLIENT_ID_INDEX = 'idx_food_entries_user_client_id';
+
+/**
+ * The entry an earlier request with the same client id already created, if
+ * any. Lets the mobile offline queue replay a write without logging it twice.
+ */
+async function findFoodEntryByClientId(
+  client: PoolClient,
+  userId: string,
+  clientId: string
+) {
+  const existing = await client.query(
+    'SELECT * FROM food_entries WHERE user_id = $1 AND client_id = $2',
+    [userId, clientId]
+  );
+  return existing.rows[0];
+}
+
 async function createFoodEntry(
   entryData: FoodEntryInput,
   createdByUserId: string
@@ -174,6 +231,17 @@ async function createFoodEntry(
   const client = await getClient(entryData.user_id, createdByUserId); // User-specific operation
   try {
     await client.query('BEGIN');
+    if (entryData.client_id) {
+      const replayed = await findFoodEntryByClientId(
+        client,
+        entryData.user_id as string,
+        entryData.client_id
+      );
+      if (replayed) {
+        await client.query('ROLLBACK');
+        return replayed;
+      }
+    }
     let mealTypeId = entryData.meal_type_id;
     if (!mealTypeId && entryData.meal_type) {
       const typeRes = await client.query(
@@ -231,6 +299,7 @@ async function createFoodEntry(
         'caffeine_mg',
         'water_ml',
         'alcohol_g',
+        'added_sugars',
         'glycemic_index',
         'serving_size',
         'serving_unit',
@@ -279,6 +348,7 @@ async function createFoodEntry(
         caffeine_mg: entryData.caffeine_mg,
         water_ml: entryData.water_ml,
         alcohol_g: entryData.alcohol_g,
+        added_sugars: entryData.added_sugars,
         glycemic_index: entryData.glycemic_index,
         custom_nutrients: entryData.custom_nutrients || {},
         allergens: entryData.allergens || null,
@@ -293,10 +363,11 @@ async function createFoodEntry(
          created_by_user_id, food_name, brand_name, serving_size, serving_unit, calories, protein, carbs, fat,
          saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat, cholesterol, sodium,
          potassium, dietary_fiber, sugars, vitamin_a, vitamin_c, calcium, iron, glycemic_index, custom_nutrients, allergens, traces, updated_by_user_id,
-         source, source_id, entry_time, images, notes, caffeine_mg, water_ml, alcohol_g
+         source, source_id, entry_time, images, notes, caffeine_mg, water_ml, alcohol_g, added_sugars,
+         cooked_quantity, client_id
        ) VALUES (
          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
-         $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41::jsonb, $42, $43, $44, $45
+         $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41::jsonb, $42, $43, $44, $45, $46, $47, $48
        )
        -- Idempotent re-sync for provider-sourced entries (e.g. Health Connect):
        -- re-ingesting the same record updates it in place. Manual/web entries
@@ -337,10 +408,23 @@ async function createFoodEntry(
            allergens = EXCLUDED.allergens,
            traces = EXCLUDED.traces,
            updated_by_user_id = EXCLUDED.updated_by_user_id,
+           -- A replayed request's key is kept on the row it updated, so a
+           -- repeat of that request finds it; a re-sync without one keeps
+           -- the key already there.
+           client_id = COALESCE(EXCLUDED.client_id, food_entries.client_id),
            entry_time = EXCLUDED.entry_time,
            caffeine_mg = EXCLUDED.caffeine_mg,
            water_ml = EXCLUDED.water_ml,
-           alcohol_g = EXCLUDED.alcohol_g
+           alcohol_g = EXCLUDED.alcohol_g,
+           added_sugars = EXCLUDED.added_sugars,
+           -- A cooked weight the user added belongs to the old quantity: keep
+           -- it only while the re-sync leaves quantity and unit as they were.
+           cooked_quantity = CASE
+             WHEN food_entries.quantity IS DISTINCT FROM EXCLUDED.quantity
+               OR food_entries.unit IS DISTINCT FROM EXCLUDED.unit
+             THEN NULL
+             ELSE food_entries.cooked_quantity
+           END
            -- notes is deliberately absent: it is user-authored, so a provider
            -- re-sync must never overwrite what the user wrote on this entry.
        RETURNING *`,
@@ -397,14 +481,64 @@ async function createFoodEntry(
         snapshot.caffeine_mg,
         snapshot.water_ml,
         snapshot.alcohol_g,
+        snapshot.added_sugars ?? null,
+        // Cooked weight eaten (#3534). The route has already checked it;
+        // provider re-syncs never send it (see DO UPDATE above).
+        entryData.cooked_quantity ?? null,
+        entryData.client_id ?? null,
       ]
     );
     await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {
     await client.query('ROLLBACK');
+    // Two copies of one replayed request raced: the other committed first.
+    if (
+      entryData.client_id &&
+      isUniqueViolationOn(error, FOOD_ENTRY_CLIENT_ID_INDEX)
+    ) {
+      const winner = await findFoodEntryByClientId(
+        client,
+        entryData.user_id as string,
+        entryData.client_id
+      );
+      if (winner) return winner;
+    }
     log('error', 'Error creating food entry with snapshot:', error);
     throw error;
+  } finally {
+    client.release();
+  }
+}
+/**
+ * The amount and unit the person last logged for a food (#3929). Meal
+ * components are left out: their quantities are scaled by the meal portion.
+ */
+async function getLastLoggedPortion(
+  userId: string,
+  foodId: string
+): Promise<{
+  quantity: number;
+  unit: string;
+  variant_id: string | null;
+} | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT quantity, unit, variant_id
+       FROM food_entries
+       WHERE user_id = $1 AND food_id = $2 AND food_entry_meal_id IS NULL
+       ORDER BY entry_date DESC, created_at DESC
+       LIMIT 1`,
+      [userId, foodId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      quantity: Number(row.quantity),
+      unit: String(row.unit),
+      variant_id: row.variant_id ?? null,
+    };
   } finally {
     client.release();
   }
@@ -424,6 +558,7 @@ async function getFoodEntryById(entryId: string, userId: string) {
         fe.entry_date,
         fe.entry_time,
         fe.notes,
+        fe.cooked_quantity,
         fe.meal_plan_template_id,
         fe.food_entry_meal_id, 
         fe.food_name, 
@@ -449,6 +584,7 @@ async function getFoodEntryById(entryId: string, userId: string) {
         fe.caffeine_mg,
         fe.water_ml,
         fe.alcohol_g,
+        fe.added_sugars,
         fe.glycemic_index,
         fe.custom_nutrients,
         fe.allergens,
@@ -493,9 +629,15 @@ async function updateFoodEntry(
   userId: string,
   actingUserId: string,
   entryData: FoodEntryInput,
-  snapshotData: FoodEntrySnapshot
+  snapshot: FoodEntrySnapshot | undefined,
+  syncParentMeal?: { mealTypeId?: string; entryTime?: string }
 ) {
   const client = await getClient(userId, actingUserId); // User-specific operation
+  const snapshotData = snapshot ?? {};
+  const shouldSyncParent =
+    Boolean(syncParentMeal) &&
+    (syncParentMeal?.mealTypeId !== undefined ||
+      syncParentMeal?.entryTime !== undefined);
   let mealTypeId = entryData.meal_type_id;
   if (!mealTypeId && entryData.meal_type) {
     // If we are updating the meal type and only have the name
@@ -506,6 +648,19 @@ async function updateFoodEntry(
     if (typeRes.rows.length > 0) mealTypeId = typeRes.rows[0].id;
   }
   try {
+    if (shouldSyncParent) {
+      await client.query('BEGIN');
+      // Lock the parent meal before any component row to match the
+      // parent-to-component lock order in foodEntryMealRepository.
+      await client.query(
+        `SELECT id
+         FROM food_entry_meals
+         WHERE id = (SELECT food_entry_meal_id FROM food_entries WHERE id = $1)
+           AND user_id = $2
+         FOR UPDATE`,
+        [entryId, userId]
+      );
+    }
     const result = await client.query(
       `UPDATE food_entries SET
         quantity = COALESCE($1, quantity),
@@ -515,31 +670,35 @@ async function updateFoodEntry(
         food_entry_meal_id = COALESCE($5, food_entry_meal_id), -- New column
         meal_type_id = COALESCE($31, meal_type_id), -- Added support to update meal category
         updated_by_user_id = $6,
-        food_name = $7,
-        brand_name = $8,
-        serving_size = $9,
-        serving_unit = $10,
-        calories = $11,
-        protein = $12,
-        carbs = $13,
-        fat = $14,
-        saturated_fat = $15,
-        polyunsaturated_fat = $16,
-        monounsaturated_fat = $17,
-        trans_fat = $18,
-        cholesterol = $19,
-        sodium = $20,
-        potassium = $21,
-        dietary_fiber = $22,
-        sugars = $23,
-        vitamin_a = $24,
-        vitamin_c = $25,
-        calcium = $26,
-        iron = $27,
-        glycemic_index = $28,
-        custom_nutrients = $29,
-        allergens = $32,
-        traces = $33,
+        -- $42 is false when the save changed no nutrition input: the snapshot
+        -- columns keep what is stored, including a concurrent edit's refresh.
+        food_name = CASE WHEN $42 THEN $7 ELSE food_name END,
+        brand_name = CASE WHEN $42 THEN $8 ELSE brand_name END,
+        serving_size = CASE WHEN $42 THEN $9 ELSE serving_size END,
+        serving_unit = CASE WHEN $42 THEN $10 ELSE serving_unit END,
+        calories = CASE WHEN $42 THEN $11 ELSE calories END,
+        protein = CASE WHEN $42 THEN $12 ELSE protein END,
+        carbs = CASE WHEN $42 THEN $13 ELSE carbs END,
+        fat = CASE WHEN $42 THEN $14 ELSE fat END,
+        saturated_fat = CASE WHEN $42 THEN $15 ELSE saturated_fat END,
+        polyunsaturated_fat = CASE WHEN $42 THEN $16 ELSE polyunsaturated_fat END,
+        monounsaturated_fat = CASE WHEN $42 THEN $17 ELSE monounsaturated_fat END,
+        trans_fat = CASE WHEN $42 THEN $18 ELSE trans_fat END,
+        cholesterol = CASE WHEN $42 THEN $19 ELSE cholesterol END,
+        sodium = CASE WHEN $42 THEN $20 ELSE sodium END,
+        potassium = CASE WHEN $42 THEN $21 ELSE potassium END,
+        dietary_fiber = CASE WHEN $42 THEN $22 ELSE dietary_fiber END,
+        sugars = CASE WHEN $42 THEN $23 ELSE sugars END,
+        vitamin_a = CASE WHEN $42 THEN $24 ELSE vitamin_a END,
+        vitamin_c = CASE WHEN $42 THEN $25 ELSE vitamin_c END,
+        calcium = CASE WHEN $42 THEN $26 ELSE calcium END,
+        iron = CASE WHEN $42 THEN $27 ELSE iron END,
+        glycemic_index = CASE WHEN $42 THEN $28 ELSE glycemic_index END,
+        custom_nutrients = CASE WHEN $42 THEN $29 ELSE custom_nutrients END,
+        -- Also needs $43: a preserved snapshot carries no allergens or traces
+        -- and keeps the stored ones instead of a stale read.
+        allergens = CASE WHEN $42 AND $43::boolean THEN $32::text[] ELSE allergens END,
+        traces = CASE WHEN $42 AND $43::boolean THEN $33::text[] ELSE traces END,
         entry_time = $34,
         -- NULL means "key omitted": keep whatever override is already stored.
         -- Clearing the override is done by sending an empty array.
@@ -548,9 +707,12 @@ async function updateFoodEntry(
         -- "key omitted => keep existing" against the stored row, so whatever
         -- arrives here is the value the entry should end up with.
         notes = $36,
-        caffeine_mg = $37,
-        water_ml = $38,
-        alcohol_g = $39
+        caffeine_mg = CASE WHEN $42 THEN $37 ELSE caffeine_mg END,
+        water_ml = CASE WHEN $42 THEN $38 ELSE water_ml END,
+        alcohol_g = CASE WHEN $42 THEN $39 ELSE alcohol_g END,
+        added_sugars = CASE WHEN $42 THEN $40 ELSE added_sugars END,
+        -- Resolved by the service like notes: the value the entry ends up with.
+        cooked_quantity = $41
       WHERE id = $30
       RETURNING *`,
       [
@@ -595,9 +757,55 @@ async function updateFoodEntry(
         snapshotData.caffeine_mg,
         snapshotData.water_ml,
         snapshotData.alcohol_g,
+        snapshotData.added_sugars ?? null,
+        entryData.cooked_quantity ?? null,
+        snapshot !== undefined,
+        snapshotData.allergens !== undefined ||
+          snapshotData.traces !== undefined,
       ]
     );
-    return result.rows[0];
+    const updatedRow = result.rows[0];
+    if (shouldSyncParent && updatedRow?.food_entry_meal_id) {
+      const parentSyncValues = [
+        syncParentMeal?.mealTypeId ?? null,
+        syncParentMeal?.entryTime ?? null,
+        actingUserId,
+        updatedRow.food_entry_meal_id,
+        userId,
+      ];
+      const parentResult = await client.query(
+        `UPDATE food_entry_meals
+         SET meal_type_id = COALESCE($1::uuid, meal_type_id),
+             entry_time = COALESCE($2::time, entry_time),
+             updated_by_user_id = $3,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $4 AND user_id = $5
+         RETURNING id`,
+        parentSyncValues
+      );
+      if (parentResult.rows.length === 0) {
+        throw new Error(
+          'Food entry meal not found or not authorized to update.'
+        );
+      }
+      await client.query(
+        `UPDATE food_entries
+         SET meal_type_id = COALESCE($1::uuid, meal_type_id),
+             entry_time = COALESCE($2::time, entry_time),
+             updated_by_user_id = $3
+         WHERE food_entry_meal_id = $4 AND user_id = $5`,
+        parentSyncValues
+      );
+    }
+    if (shouldSyncParent) {
+      await client.query('COMMIT');
+    }
+    return updatedRow;
+  } catch (error) {
+    if (shouldSyncParent) {
+      await client.query('ROLLBACK');
+    }
+    throw error;
   } finally {
     client.release();
   }
@@ -637,6 +845,7 @@ async function getFoodEntriesByDate(userId: string, selectedDate: string) {
         fe.entry_date,
         fe.entry_time,
         fe.notes,
+        fe.cooked_quantity,
         fe.meal_plan_template_id,
         fe.food_entry_meal_id,
         fe.food_name,
@@ -663,6 +872,7 @@ async function getFoodEntriesByDate(userId: string, selectedDate: string) {
         fe.caffeine_mg,
         fe.water_ml,
         fe.alcohol_g,
+        fe.added_sugars,
         fe.glycemic_index,
         fe.custom_nutrients,
         fe.source,
@@ -707,6 +917,7 @@ async function getFoodEntriesByDateAndMealType(
         fe.entry_date,
         fe.entry_time,
         fe.notes,
+        fe.cooked_quantity,
         fe.meal_plan_template_id,
         fe.food_entry_meal_id,
         fe.food_name,
@@ -733,6 +944,7 @@ async function getFoodEntriesByDateAndMealType(
         fe.caffeine_mg,
         fe.water_ml,
         fe.alcohol_g,
+        fe.added_sugars,
         fe.glycemic_index,
         fe.custom_nutrients,
         f.provider_verified,
@@ -746,7 +958,8 @@ async function getFoodEntriesByDateAndMealType(
        LEFT JOIN foods f ON fe.food_id = f.id
        WHERE fe.user_id = $1
           AND fe.entry_date = $2
-          AND (LOWER(mt.name) = LOWER($3) OR fe.meal_type_id::text = $3)`,
+          AND (LOWER(mt.name) = LOWER($3) OR fe.meal_type_id::text = $3)
+       ORDER BY fe.created_at ASC, fe.id ASC`,
       [userId, date, mealType]
     );
     log(
@@ -778,6 +991,7 @@ async function getFoodEntriesByDateRange(
         fe.entry_date,
         fe.entry_time,
         fe.notes,
+        fe.cooked_quantity,
         fe.meal_plan_template_id,
         fe.food_entry_meal_id,
         fe.food_name,
@@ -804,6 +1018,7 @@ async function getFoodEntriesByDateRange(
         fe.caffeine_mg,
         fe.water_ml,
         fe.alcohol_g,
+        fe.added_sugars,
         fe.glycemic_index, 
         fe.custom_nutrients,
         f.provider_verified,
@@ -830,9 +1045,10 @@ async function getFoodEntryByDetails(
   mealType: string,
   entryDate: string,
   variantId: string | null,
-  foodEntryMealId = null
+  foodEntryMealId: string | null = null,
+  providedClient?: PoolClient
 ) {
-  const client = await getClient(userId); // User-specific operation
+  const client = providedClient ?? (await getClient(userId)); // User-specific operation
   try {
     const result = await client.query(
       `SELECT fe.id 
@@ -851,14 +1067,14 @@ async function getFoodEntryByDetails(
     );
     return result.rows[0]; // Returns the entry if found, otherwise undefined
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
 
-// Copies a complete, reviewed family meal in one serializable transaction.
+// Copies reviewed rows in either direction in one serializable transaction.
 // The source snapshot check belongs next to the writes so an update that races
 // the service's preliminary check cannot leave partially-created containers.
-async function copyReviewedFoodEntriesFromUser({
+async function copyFoodEntriesWithReview({
   targetUserId,
   actingUserId,
   sourceUserId,
@@ -867,7 +1083,13 @@ async function copyReviewedFoodEntriesFromUser({
   targetDate,
   targetMealTypeId,
   reviewedEntries,
-}: ReviewedFoodEntryCopyInput) {
+  selections,
+  fingerprintVersion,
+}: FoodEntryCopyContext & {
+  sourceMealTypeId?: string;
+  reviewedEntries: ReviewedFoodEntryFingerprint[];
+  selections?: CopySelectedFoodEntriesFromUserBody['entries'];
+}) {
   const client = await getClient(targetUserId, actingUserId);
   let transactionStarted = false;
   let releaseError: Error | undefined;
@@ -879,13 +1101,16 @@ async function copyReviewedFoodEntriesFromUser({
     const sourceResult = (await client.query(
       `SELECT
         fe.id,
+        fe.user_id,
         fe.food_id,
+        fe.meal_id,
         fe.meal_type_id,
         fe.quantity,
         fe.unit,
         fe.entry_date,
         fe.entry_time,
         fe.notes,
+        fe.cooked_quantity,
         fe.variant_id,
         fe.meal_plan_template_id,
         fe.food_entry_meal_id,
@@ -913,20 +1138,54 @@ async function copyReviewedFoodEntriesFromUser({
         fe.caffeine_mg,
         fe.water_ml,
         fe.alcohol_g,
+        fe.added_sugars,
         fe.glycemic_index,
         fe.custom_nutrients
        FROM food_entries fe
        WHERE fe.user_id = $1
          AND fe.entry_date = $2
-         AND fe.meal_type_id = $3
+         AND ${selections ? 'fe.id = ANY($3::uuid[])' : 'fe.meal_type_id = $3'}
        FOR SHARE`,
-      [sourceUserId, sourceDate, sourceMealTypeId]
+      [
+        sourceUserId,
+        sourceDate,
+        selections
+          ? selections.map(({ entryId }) => entryId)
+          : sourceMealTypeId,
+      ]
     )) as { rows: ReviewedSourceEntry[] };
     const sourceEntries = sourceResult.rows;
-    if (!hasExactReviewedFoodEntrySnapshot(sourceEntries, reviewedEntries)) {
+    if (
+      !hasExactReviewedFoodEntrySnapshot(
+        sourceEntries,
+        reviewedEntries,
+        acceptedCopyFingerprints(fingerprintVersion)
+      ) ||
+      (selections &&
+        sourceEntries.some(
+          (entry) =>
+            !Number.isFinite(Number(entry.serving_size)) ||
+            Number(entry.serving_size) <= 0
+        ))
+    ) {
       throw reviewedCopyConflict();
     }
 
+    // Recheck destination ownership in the write transaction. A source user's
+    // custom meal type must never be accepted for another user's diary.
+    const targetMealTypeResult = await client.query(
+      'SELECT id FROM meal_types WHERE id = $1 AND (user_id = $2 OR user_id IS NULL)',
+      [targetMealTypeId, targetUserId]
+    );
+    if (targetMealTypeResult.rows.length === 0) {
+      throw Object.assign(new Error('Invalid target meal type.'), {
+        statusCode: 400,
+      });
+    }
+
+    const quantityByEntryId = new Map(
+      selections?.map(({ entryId, quantity }) => [entryId, quantity])
+    );
     const copiedEntries: unknown[] = [];
     const targetMealIdBySourceMealId = new Map<string, string>();
     const existingStandaloneResult = (await client.query(
@@ -952,7 +1211,7 @@ async function copyReviewedFoodEntriesFromUser({
 
     for (const entry of sourceEntries) {
       let targetFoodEntryMealId: string | null = null;
-      if (entry.food_entry_meal_id) {
+      if (!selections && entry.food_entry_meal_id) {
         targetFoodEntryMealId =
           targetMealIdBySourceMealId.get(entry.food_entry_meal_id) ?? null;
 
@@ -1031,6 +1290,11 @@ async function copyReviewedFoodEntriesFromUser({
         if (
           entry.food_id !== null &&
           entry.food_id !== undefined &&
+          // Outbound copies always add every reviewed snapshot. Inbound copies
+          // retain legacy deduplication, including the selected-variant rule.
+          fingerprintVersion !== 'to-user' &&
+          (!selections ||
+            (entry.variant_id !== null && entry.variant_id !== undefined)) &&
           existingStandaloneKeys.has(standaloneKey)
         )
           continue;
@@ -1045,17 +1309,19 @@ async function copyReviewedFoodEntriesFromUser({
           saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
           cholesterol, sodium, potassium, dietary_fiber, sugars, vitamin_a,
           vitamin_c, calcium, iron, caffeine_mg, water_ml, alcohol_g,
-          glycemic_index, custom_nutrients, notes
+          glycemic_index, custom_nutrients, notes, meal_id, added_sugars,
+          cooked_quantity
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
           $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26,
-          $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39
+          $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
+          $41, $42
         ) RETURNING *`,
         [
           targetUserId,
           entry.food_id,
           targetMealTypeId,
-          entry.quantity,
+          quantityByEntryId.get(entry.id) ?? entry.quantity,
           entry.unit,
           targetDate,
           entry.entry_time ?? null,
@@ -1091,6 +1357,12 @@ async function copyReviewedFoodEntriesFromUser({
           entry.glycemic_index,
           sanitizeCustomNutrients(entry.custom_nutrients),
           sanitizeNotes(entry.notes) ?? null,
+          // A source meal deletion must not cascade into the copied snapshot.
+          null,
+          entry.added_sugars ?? null,
+          // The cooked weight belongs to the copied quantity. A quantity
+          // picked in the review no longer matches it, so it is dropped.
+          copiedCookedQuantity(entry, quantityByEntryId.get(entry.id)),
         ]
       );
       copiedEntries.push(...inserted.rows);
@@ -1113,6 +1385,19 @@ async function copyReviewedFoodEntriesFromUser({
   } finally {
     client.release(releaseError);
   }
+}
+
+async function copyReviewedFoodEntriesFromUser(
+  input: ReviewedFoodEntryCopyInput
+) {
+  return copyFoodEntriesWithReview(input);
+}
+
+async function copySelectedFoodEntries(input: SelectedFoodEntryCopyInput) {
+  return copyFoodEntriesWithReview({
+    ...input,
+    reviewedEntries: input.selections,
+  });
 }
 
 /**
@@ -1163,9 +1448,11 @@ async function bulkCreateFoodEntriesWithClient(
         caffeine_mg,
         water_ml,
         alcohol_g,
+        added_sugars,
         glycemic_index,
         custom_nutrients,
-        notes
+        notes,
+        cooked_quantity
       )
       VALUES %L RETURNING *`;
   const values = entriesData.map((entry: FoodEntryInput) => [
@@ -1206,9 +1493,11 @@ async function bulkCreateFoodEntriesWithClient(
     entry.caffeine_mg,
     entry.water_ml,
     entry.alcohol_g,
+    entry.added_sugars ?? null,
     entry.glycemic_index,
     entry.custom_nutrients || {},
     sanitizeNotes(entry.notes) ?? null,
+    entry.cooked_quantity ?? null,
   ]);
   const formattedQuery = format(query, values);
   const result = await client.query(formattedQuery);
@@ -1255,6 +1544,7 @@ async function getFoodEntryComponentsByFoodEntryMealId(
         fe.entry_date,
         fe.entry_time,
         fe.notes,
+        fe.cooked_quantity,
         fe.food_entry_meal_id,
         fe.food_name, 
         fe.brand_name, 
@@ -1280,6 +1570,7 @@ async function getFoodEntryComponentsByFoodEntryMealId(
         fe.caffeine_mg,
         fe.water_ml,
         fe.alcohol_g,
+        fe.added_sugars,
         fe.glycemic_index, 
         fe.custom_nutrients
        FROM food_entries fe
@@ -1331,6 +1622,7 @@ async function getFoodEntriesBatch(
         fe.entry_date,
         fe.entry_time,
         fe.notes,
+        fe.cooked_quantity,
         fe.food_name,
         fe.brand_name, 
         fe.serving_size, 
@@ -1355,6 +1647,7 @@ async function getFoodEntriesBatch(
         fe.caffeine_mg,
         fe.water_ml,
         fe.alcohol_g,
+        fe.added_sugars,
         fe.glycemic_index,
         fe.custom_nutrients
        FROM food_entries fe
@@ -1465,6 +1758,7 @@ export { getFoodEntriesByDateAndMealType };
 export { getFoodEntriesByDateRange };
 export { getFoodEntryByDetails };
 export { copyReviewedFoodEntriesFromUser };
+export { copySelectedFoodEntries };
 export { bulkCreateFoodEntries };
 export { getFoodEntryById };
 export { getFoodEntryComponentsByFoodEntryMealId };
@@ -1472,6 +1766,32 @@ export { deleteFoodEntryComponentsByFoodEntryMealId };
 export { getFoodEntriesBatch };
 export { getRecentFoodEntries };
 export { getFoodUsage };
+
+/**
+ * The person's most recent entry of a food that was weighed cooked (#3534).
+ * Components of a logged meal are left out: meals carry their own batch
+ * cooked weight and never set cooked_quantity.
+ */
+async function getLastCookedFoodEntry(userId: string, foodId: string) {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT fe.id, fe.entry_date, fe.quantity, fe.unit, fe.cooked_quantity
+       FROM food_entries fe
+       WHERE fe.user_id = $1
+         AND fe.food_id = $2
+         AND fe.cooked_quantity IS NOT NULL
+         AND fe.food_entry_meal_id IS NULL
+       ORDER BY fe.entry_date DESC, fe.created_at DESC
+       LIMIT 1`,
+      [userId, foodId]
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
+}
+export { getLastCookedFoodEntry };
 export default {
   createFoodEntry,
   getFoodEntryOwnerId,
@@ -1484,6 +1804,7 @@ export default {
   getFoodEntriesByDateRange,
   getFoodEntryByDetails,
   copyReviewedFoodEntriesFromUser,
+  copySelectedFoodEntries,
   bulkCreateFoodEntries,
   getFoodEntryById,
   getFoodEntryComponentsByFoodEntryMealId,
@@ -1491,6 +1812,8 @@ export default {
   getFoodEntriesBatch,
   getRecentFoodEntries,
   getFoodUsage,
+  getLastCookedFoodEntry,
+  getLastLoggedPortion,
 };
 
 export { bulkCreateFoodEntriesWithClient };

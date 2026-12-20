@@ -99,6 +99,14 @@ describe('convertDraftToPayload', () => {
     });
   });
 
+  test('logs every entry at the batch time when one is set (#2731)', () => {
+    const timed = convertDraftToPayload(makeDraft({ entryTime: '13:45' }));
+    const untimed = convertDraftToPayload(makeDraft({ entryTime: '' }));
+
+    expect(timed.status === 'ok' && timed.payload.entry_time).toBe('13:45');
+    expect(untimed.status === 'ok' && untimed.payload.entry_time).toBeNull();
+  });
+
   test('accepts locale decimal input ("1,5" and "1.5")', () => {
     const eu = convertDraftToPayload(makeDraft({ quantityText: '1,5' }));
     const us = convertDraftToPayload(makeDraft({ quantityText: '1.5' }));

@@ -202,6 +202,48 @@ export async function getAdaptiveSuggestionsSetting(
   }
 }
 
+export async function getVariationSuggestionsSetting(
+  userId: string,
+  authenticatedUserId: string
+): Promise<boolean> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = await client.query(
+      'SELECT variation_suggestions_enabled FROM user_preferences WHERE user_id = $1',
+      [userId]
+    );
+    const row = result.rows[0] as
+      { variation_suggestions_enabled: boolean } | undefined;
+    // No preferences row yet means the column default: on.
+    return row?.variation_suggestions_enabled ?? true;
+  } finally {
+    client.release();
+  }
+}
+
+export async function setVariationSuggestionsSetting(
+  userId: string,
+  enabled: boolean
+): Promise<boolean> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `INSERT INTO user_preferences (
+         user_id, variation_suggestions_enabled, created_at, updated_at
+       ) VALUES ($1, $2, now(), now())
+       ON CONFLICT (user_id) DO UPDATE SET
+         variation_suggestions_enabled = EXCLUDED.variation_suggestions_enabled,
+         updated_at = now()
+       RETURNING variation_suggestions_enabled`,
+      [userId, enabled]
+    );
+    return (result.rows[0] as { variation_suggestions_enabled: boolean })
+      .variation_suggestions_enabled;
+  } finally {
+    client.release();
+  }
+}
+
 export async function setAdaptiveSuggestionsSetting(
   userId: string,
   enabled: boolean
@@ -244,6 +286,8 @@ export interface RecentPerformanceRow {
  * of each exercise between `sinceDay` and `untilDay`, with the feedback that
  * applies to them. The upper bound keeps pre-created future plan entries
  * out; `excludePresetEntryId` keeps the workout in progress out.
+ * `evidenceAfter` keeps only performances logged, or whose feedback was
+ * recorded, after that instant, so feedback already acted on is not reused.
  */
 export async function getRecentPerformancesWithFeedback(
   userId: string,
@@ -252,13 +296,15 @@ export async function getRecentPerformancesWithFeedback(
   sinceDay: string,
   untilDay: string,
   perExercise: number,
-  excludePresetEntryId: string | null
+  excludePresetEntryId: string | null,
+  evidenceAfter: Date | null = null
 ): Promise<RecentPerformanceRow[]> {
   const client = await getClient(userId, authenticatedUserId);
   try {
     const result = await client.query(
       `WITH recent AS (
          SELECT ee.id, ee.exercise_id, ee.entry_date, ee.exercise_preset_entry_id,
+                ee.created_at,
                 row_number() OVER (
                   PARTITION BY ee.exercise_id
                   ORDER BY ee.entry_date DESC, ee.created_at DESC, ee.id DESC
@@ -300,6 +346,10 @@ export async function getRecentPerformancesWithFeedback(
          LEFT JOIN workout_feedback sf
                 ON sf.exercise_preset_entry_id = r.exercise_preset_entry_id
         WHERE r.rn <= $5
+          AND ($7::timestamptz IS NULL
+               OR r.created_at > $7::timestamptz
+               OR xf.updated_at > $7::timestamptz
+               OR sf.updated_at > $7::timestamptz)
         ORDER BY r.exercise_id, r.rn`,
       [
         userId,
@@ -308,6 +358,7 @@ export async function getRecentPerformancesWithFeedback(
         untilDay,
         perExercise,
         excludePresetEntryId,
+        evidenceAfter,
       ]
     );
     return result.rows as RecentPerformanceRow[];

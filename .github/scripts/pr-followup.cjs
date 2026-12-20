@@ -1,0 +1,964 @@
+// PR follow-up automation for .github/workflows/pr-followup.yml.
+//
+// Sweeps open, ready PRs from external contributors and looks for three blockers:
+//   1. PR Checks failed with required actions (missing mandatory checklist items)
+//   2. a `pull_request` workflow run on the head commit ended without success
+//   3. an unresolved review thread where the last comment is not from the PR author
+//
+// After 1 hour without activity it posts one reminder tagging the author. After
+// 24 hours without activity it converts the PR to draft and posts one comment
+// explaining how to resubmit. Draft PRs are skipped so a draft is never processed
+// twice. Activity is the latest head commit, human comment, human review, human
+// PR edit (title, body, labels) or PR Checks comment update; bot comments and
+// bot edits do not count as activity.
+//
+// It also keeps a "PR Readiness #<number>" commit status on each scanned PR's head commit:
+// failure while blockers remain, pending while PR Checks or CI are still missing
+// or running, and success once ready. Every sweep recomputes it, so it clears
+// after a review thread is resolved or CI passes without a new commit.
+
+const { createHash } = require('node:crypto');
+const { EXEMPT_ASSOCIATIONS } = require('./pr-policy.cjs');
+
+const REMINDER_AFTER_MS = 60 * 60 * 1000;
+const DRAFT_AFTER_MS = 24 * 60 * 60 * 1000;
+const REMINDER_AFTER_HOURS = Math.round(REMINDER_AFTER_MS / (60 * 60 * 1000));
+const DRAFT_AFTER_HOURS = Math.round(DRAFT_AFTER_MS / (60 * 60 * 1000));
+
+const VALIDATION_MARKER = '<!-- pr-validation-bot -->';
+const REMINDER_MARKER = '<!-- pr-hygiene-reminder';
+const DRAFT_MARKER = '<!-- pr-hygiene-draft';
+const SUCCESS_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+const READINESS_CONTEXT = 'PR Readiness';
+// The context includes the PR number so two PRs that share a head SHA do not
+// overwrite each other's status.
+const readinessContext = (prNumber) => `${READINESS_CONTEXT} #${prNumber}`;
+const READINESS_DESCRIPTION_MAX = 140;
+const PAGE_LIMIT = 20;
+const VALIDATION_SHA_RE = /<!--\s*pr-validation-sha\s+([0-9a-f]+)\s*-->/i;
+// Paths whose pull_request workflows are expected to report on a changed PR.
+const CI_TRIGGER_PATTERNS = [
+  /^SparkyFitness(?:Frontend|Mobile|Server|Garmin)\//,
+  /^shared\//,
+  /^docs\//,
+  /^custom_components\//,
+  /^tests\/home_assistant\//,
+  /^hacs\.json$/,
+  /^helm\//,
+  /^\.github\/scripts\/(?:pr-policy\.cjs|pr-validation\.test\.cjs|pr-commands(?:\.test)?\.cjs|pr-followup(?:\.test)?\.cjs|automation-allowlist(?:\.test)?\.cjs|strip-invalid-plurals(?:\.test)?\.cjs)$/,
+  /^\.github\/workflows\/(?:ci-tests|docs-test|docs-deploy|home-assistant|pr-validation-tests|pr-validation|pr-commands|pr-followup|helm-tests|sync-translations)\.yml$/,
+  /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/,
+];
+// Human PR timeline events that count as activity. Bot actions (label adds,
+// checklist restores, the sweep's own comments) are filtered by actor.
+const ACTIVITY_EVENTS = new Set([
+  'labeled',
+  'unlabeled',
+  'milestoned',
+  'demilestoned',
+  'base_ref_changed',
+  'head_ref_force_pushed',
+  'ready_for_review',
+  'convert_to_draft',
+]);
+
+const REVIEW_THREADS_QUERY = `
+  query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $number) {
+        reviewThreads(first: 100, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id
+            isResolved
+            comments(last: 1) {
+              nodes {
+                author { login }
+                createdAt
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
+const PR_EDITS_QUERY = `
+  query($owner: String!, $repo: String!, $number: Int!) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $number) {
+        userContentEdits(first: 100) {
+          nodes {
+            editedAt
+            editor { __typename login }
+          }
+        }
+      }
+    }
+  }
+`;
+
+const CONVERT_TO_DRAFT_MUTATION = `
+  mutation($pullRequestId: ID!) {
+    convertPullRequestToDraft(input: { pullRequestId: $pullRequestId }) {
+      pullRequest { id isDraft }
+    }
+  }
+`;
+
+function isBotUser(user) {
+  if (!user) return false;
+  if (user.__typename === 'Bot' || user.type === 'Bot') return true;
+  return /\[bot\]$/i.test(String(user.login || ''));
+}
+
+function toTime(value) {
+  const ms = Date.parse(value || '');
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Neutralize contributor-controlled text before it enters a bot comment.
+ * Breaks HTML entities, angle brackets, @mentions and bare-URL autolinks
+ * with zero-width spaces, so the text stays inert without escaping markdown.
+ */
+function neutralizeText(text) {
+  return String(text || '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/&(?=#\d+;|#x[0-9a-f]+;|[a-z][a-z0-9]+;)/gi, '&\u200b')
+    .replace(/</g, '<\u200b')
+    .replace(/@/g, '@\u200b')
+    .replace(/www\./gi, 'www\u200b.')
+    .replace(/:\/\//g, ':\u200b//');
+}
+
+/**
+ * Escape contributor-controlled text used inside a markdown link label.
+ * Escapes characters that could close or alter the label.
+ */
+function escapeMarkdown(text) {
+  return neutralizeText(text).replace(/([\\`\[\]<>|])/g, '\\$1');
+}
+
+/**
+ * Neutralize a Required Actions line while keeping its own markdown (bold
+ * text and code spans) intact. Changed file names stay inside the code spans
+ * PR Checks wraps them in, so links and mentions cannot become active.
+ */
+function sanitizeActionLine(text) {
+  return neutralizeText(text);
+}
+
+function isOwnerPr(pr, repositoryOwner) {
+  const login = String(pr?.user?.login || '').toLowerCase();
+  if (repositoryOwner && login === String(repositoryOwner).toLowerCase()) return true;
+  return EXEMPT_ASSOCIATIONS.includes(pr?.author_association);
+}
+
+function findValidationComment(comments) {
+  const candidates = (comments || []).filter(
+    (comment) =>
+      isBotUser(comment.user) && String(comment.body || '').includes(VALIDATION_MARKER),
+  );
+  if (candidates.length === 0) return null;
+  return candidates.sort(
+    (a, b) =>
+      toTime(b.updated_at || b.created_at) - toTime(a.updated_at || a.created_at) ||
+      (b.id || 0) - (a.id || 0),
+  )[0];
+}
+
+/** Required Actions listed in the PR Checks bot comment. */
+function parseRequiredActions(body) {
+  const text = String(body || '');
+  if (!text.includes(VALIDATION_MARKER)) return [];
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((line) => /^###\s+❌\s+Required Actions\b/.test(line));
+  if (start === -1) return [];
+  const actions = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^###\s/.test(lines[i])) break;
+    const item = lines[i].match(/^\s*-\s+(.+)$/);
+    if (item) actions.push(item[1].trim());
+  }
+  return actions;
+}
+
+function computeLastActivityMs({
+  createdAt,
+  commitDate,
+  comments,
+  reviews,
+  reviewComments,
+  workflowRuns,
+  validationComment,
+  timelineEvents,
+  contentEdits,
+}) {
+  let last = Math.max(toTime(createdAt), toTime(commitDate));
+  for (const comment of comments || []) {
+    if (isBotUser(comment.user)) continue;
+    last = Math.max(last, toTime(comment.created_at), toTime(comment.updated_at));
+  }
+  for (const review of reviews || []) {
+    if (isBotUser(review.user)) continue;
+    last = Math.max(last, toTime(review.submitted_at));
+  }
+  for (const comment of reviewComments || []) {
+    if (isBotUser(comment.user)) continue;
+    last = Math.max(last, toTime(comment.created_at), toTime(comment.updated_at));
+  }
+  // CI finishing or being re-run is activity too; it also clears a stale failure.
+  for (const run of workflowRuns || []) {
+    last = Math.max(last, toTime(run.updated_at), toTime(run.created_at));
+  }
+  if (validationComment) {
+    last = Math.max(
+      last,
+      toTime(validationComment.updated_at || validationComment.created_at),
+    );
+  }
+  for (const event of timelineEvents || []) {
+    if (!ACTIVITY_EVENTS.has(event.event)) continue;
+    if (isBotUser(event.actor || event.user)) continue;
+    last = Math.max(last, toTime(event.created_at), toTime(event.updated_at));
+  }
+  // The REST timeline omits body and title edits; GraphQL userContentEdits
+  // reports them with the editor, so bot edits can be ignored.
+  for (const edit of contentEdits || []) {
+    if (isBotUser(edit.editor)) continue;
+    last = Math.max(last, toTime(edit.editedAt));
+  }
+  return last;
+}
+
+/** Latest run per workflow on this PR head. */
+function latestWorkflowRuns(runs, prNumber) {
+  const relevant = (runs || []).filter((run) => {
+    if (!prNumber || !Array.isArray(run.pull_requests) || run.pull_requests.length === 0) {
+      return true;
+    }
+    return run.pull_requests.some((pull) => pull.number === prNumber);
+  });
+  const sorted = relevant.sort(
+    (a, b) =>
+      toTime(b.created_at) - toTime(a.created_at) || (b.id || 0) - (a.id || 0),
+  );
+  const latest = new Map();
+  for (const run of sorted) {
+    const workflow = run.workflow_id ?? run.name ?? run.path;
+    if (!latest.has(workflow)) latest.set(workflow, run);
+  }
+  return [...latest.values()];
+}
+
+/** Latest runs still in progress (or waiting for approval) and latest failed runs. */
+function workflowReadiness(runs, prNumber) {
+  const pending = [];
+  const failed = [];
+  for (const run of latestWorkflowRuns(runs, prNumber)) {
+    if (run.status !== 'completed' || run.conclusion === 'action_required') {
+      pending.push(run);
+    } else if (!SUCCESS_CONCLUSIONS.has(run.conclusion)) {
+      failed.push(run);
+    }
+  }
+  return { pending, failed };
+}
+
+/** Latest run per workflow that failed; reminders and drafts use this. */
+function latestFailedWorkflowRuns(runs, prNumber) {
+  return workflowReadiness(runs, prNumber).failed;
+}
+
+function expectsCiWorkflow(filename) {
+  return CI_TRIGGER_PATTERNS.some((pattern) => pattern.test(String(filename || '')));
+}
+
+function validationCommentSha(comment) {
+  const match = String(comment?.body || '').match(VALIDATION_SHA_RE);
+  return match ? match[1].toLowerCase() : '';
+}
+
+function truncateStatus(text) {
+  if (text.length <= READINESS_DESCRIPTION_MAX) return text;
+  return `${text.slice(0, READINESS_DESCRIPTION_MAX - 3)}...`;
+}
+
+function runNames(runs) {
+  return [...new Set(runs.map((run) => run.name || 'Workflow'))].join(', ');
+}
+
+/** State and short description for the PR Readiness commit status. */
+function readinessStatus({
+  requiredActions = [],
+  ciFailed = [],
+  ciPending = [],
+  ciNotStarted = false,
+  threads = [],
+  validationPending = false,
+} = {}) {
+  const failures = [];
+  if (requiredActions.length > 0) {
+    const noun = requiredActions.length === 1 ? 'action' : 'actions';
+    failures.push(
+      `PR Checks failed (${requiredActions.length} required ${noun})`,
+    );
+  }
+  if (ciFailed.length > 0) failures.push(`CI failed (${runNames(ciFailed)})`);
+  if (threads.length > 0) {
+    failures.push(
+      `${threads.length} unresolved thread${threads.length === 1 ? '' : 's'}`,
+    );
+  }
+  if (failures.length > 0) {
+    return {
+      state: 'failure',
+      description: truncateStatus(`Not ready: ${failures.join('; ')}`),
+    };
+  }
+
+  const waiting = [];
+  if (validationPending) waiting.push('PR Checks pending');
+  if (ciPending.length > 0) waiting.push(`CI running (${runNames(ciPending)})`);
+  if (ciNotStarted) waiting.push('CI has not started');
+  if (waiting.length > 0) {
+    return {
+      state: 'pending',
+      description: truncateStatus(`Waiting: ${waiting.join('; ')}`),
+    };
+  }
+  return { state: 'success', description: 'Ready for review' };
+}
+
+/** Unresolved threads where the author did not write the last comment. */
+function threadsNeedingAuthor(threads, authorLogin) {
+  const author = String(authorLogin || '').toLowerCase();
+  return (threads || []).filter((thread) => {
+    if (thread.isResolved) return false;
+    const comments = thread.comments?.nodes || [];
+    const last = comments[comments.length - 1];
+    if (!last) return true;
+    const login = String(last.author?.login || '').toLowerCase();
+    return !author || login !== author;
+  });
+}
+
+/** Stable per-event key: a push or PR edit changes the head or the PR Checks comment. */
+function stateKey(pr, validationComment) {
+  const raw = `${pr.head?.sha || ''}|${validationComment?.updated_at || ''}`;
+  return createHash('sha256').update(raw).digest('hex').slice(0, 16);
+}
+
+function reminderMarker(key) {
+  return `${REMINDER_MARKER} key=${key} -->`;
+}
+
+function draftMarker(key) {
+  return `${DRAFT_MARKER} key=${key} -->`;
+}
+
+function hasReminder(comments, key) {
+  const marker = reminderMarker(key);
+  return (comments || []).some(
+    (comment) =>
+      isBotUser(comment.user) && String(comment.body || '').includes(marker),
+  );
+}
+
+function blockerLines({ requiredActions, failedRuns, threads, validationUrl, prUrl }) {
+  const lines = [];
+  if (requiredActions.length > 0) {
+    const link = validationUrl ? ` ([details](${validationUrl}))` : '';
+    lines.push(`**Required checklist fixes**${link}:`);
+    for (const action of requiredActions) lines.push(`- ${sanitizeActionLine(action)}`);
+    lines.push('');
+  }
+  if (failedRuns.length > 0) {
+    lines.push('**Failing CI runs** on the latest commit:');
+    for (const run of failedRuns) {
+      const name = escapeMarkdown(run.name || 'Workflow');
+      const label = `${name} (${escapeMarkdown(run.conclusion || 'failed')})`;
+      lines.push(run.html_url ? `- [${label}](${run.html_url})` : `- ${label}`);
+    }
+    lines.push('');
+  }
+  if (threads.length > 0) {
+    const noun = threads.length === 1 ? 'thread' : 'threads';
+    lines.push(
+      `**Open review conversations:** ${threads.length} unresolved ${noun} where the last comment is from a bot or reviewer. ` +
+        `Reply or resolve ${threads.length === 1 ? 'it' : 'them'} in [Conversations](${prUrl}).`,
+    );
+    lines.push('');
+  }
+  return lines;
+}
+
+function formatReminder(details) {
+  const {
+    login,
+    key,
+    requiredActions = [],
+    failedRuns = [],
+    threads = [],
+    validationUrl = '',
+    prUrl = '',
+    draftAfterHours = DRAFT_AFTER_HOURS,
+  } = details;
+  const lines = [
+    reminderMarker(key),
+    `@${login} this PR has had no activity for ${REMINDER_AFTER_HOURS} hour${REMINDER_AFTER_HOURS === 1 ? '' : 's'} and still has items that need attention:`,
+    '',
+    ...blockerLines({ requiredActions, failedRuns, threads, validationUrl, prUrl }),
+  ];
+  if (requiredActions.length > 0) {
+    lines.push('Checklist items can be fixed by editing the PR description; no new commit is needed.');
+    lines.push('');
+  }
+  lines.push(
+    'Maintainers may wait to review this PR until these items are fixed. ' +
+      `If the PR has no new activity for ${draftAfterHours} hours, it will be converted to **draft**. ` +
+      'You can then finish the fixes and click **Ready for review** to resubmit.',
+  );
+  return lines.join('\n');
+}
+
+function formatDraftNotice(details) {
+  const {
+    login,
+    key,
+    requiredActions = [],
+    failedRuns = [],
+    threads = [],
+    validationUrl = '',
+    prUrl = '',
+    draftAfterHours = DRAFT_AFTER_HOURS,
+  } = details;
+  return [
+    draftMarker(key),
+    `@${login} this PR was converted to **draft** because it had no activity for ${draftAfterHours} hours and still has items that need attention:`,
+    '',
+    ...blockerLines({ requiredActions, failedRuns, threads, validationUrl, prUrl }),
+    '**How to resubmit:** fix the items above, then click **Ready for review** on this PR. ' +
+      'PR Checks, CI tests and the review bots run again after you resubmit. ' +
+      'Draft PRs with no new commits for 7 days are closed automatically.',
+  ].join('\n');
+}
+
+async function listWorkflowRuns(github, owner, repo, headSha) {
+  const runs = [];
+  for (let page = 1; page <= PAGE_LIMIT; page++) {
+    const { data } = await github.rest.actions.listWorkflowRunsForRepo({
+      owner,
+      repo,
+      head_sha: headSha,
+      event: 'pull_request',
+      per_page: 100,
+      page,
+    });
+    const batch = data?.workflow_runs || [];
+    runs.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return runs;
+}
+
+async function listReviewThreads(github, owner, repo, number) {
+  const threads = [];
+  let cursor = null;
+  for (let page = 0; page < PAGE_LIMIT; page++) {
+    const data = await github.graphql(REVIEW_THREADS_QUERY, {
+      owner,
+      repo,
+      number,
+      cursor,
+    });
+    const connection = data?.repository?.pullRequest?.reviewThreads;
+    if (!connection) break;
+    threads.push(...(connection.nodes || []));
+    if (!connection.pageInfo?.hasNextPage) break;
+    cursor = connection.pageInfo.endCursor;
+  }
+  return threads;
+}
+
+async function listContentEdits(github, owner, repo, number) {
+  const data = await github.graphql(PR_EDITS_QUERY, { owner, repo, number });
+  return data?.repository?.pullRequest?.userContentEdits?.nodes || [];
+}
+
+async function collectPrState(github, owner, repo, pr) {
+  const [
+    comments,
+    reviews,
+    reviewComments,
+    commitResponse,
+    workflowRuns,
+    threads,
+    timelineEvents,
+    contentEdits,
+  ] = await Promise.all([
+    github.paginate(github.rest.issues.listComments, {
+      owner,
+      repo,
+      issue_number: pr.number,
+      per_page: 100,
+    }),
+    github.paginate(github.rest.pulls.listReviews, {
+      owner,
+      repo,
+      pull_number: pr.number,
+      per_page: 100,
+    }),
+    github.paginate(github.rest.pulls.listReviewComments, {
+      owner,
+      repo,
+      pull_number: pr.number,
+      per_page: 100,
+    }),
+    github.rest.repos.getCommit({ owner, repo, ref: pr.head.sha }),
+    listWorkflowRuns(github, owner, repo, pr.head.sha),
+    listReviewThreads(github, owner, repo, pr.number),
+    github.paginate(github.rest.issues.listEventsForTimeline, {
+      owner,
+      repo,
+      issue_number: pr.number,
+      per_page: 100,
+    }),
+    listContentEdits(github, owner, repo, pr.number),
+  ]);
+
+  // A PR marked ready again after being a draft gets fresh CI runs on the same
+  // head SHA. Ignore runs from before the last ready_for_review event so a
+  // prior green run cannot mark the resubmission ready before the new cycle starts.
+  const readyAt = (timelineEvents || [])
+    .filter((event) => event.event === 'ready_for_review')
+    .reduce((max, event) => Math.max(max, toTime(event.created_at)), 0);
+  const cycleRuns = readyAt
+    ? workflowRuns.filter((run) => toTime(run.created_at) >= readyAt)
+    : workflowRuns;
+
+  let ciNotStarted = false;
+  if (cycleRuns.length === 0) {
+    const files = await github.paginate(github.rest.pulls.listFiles, {
+      owner,
+      repo,
+      pull_number: pr.number,
+      per_page: 100,
+    });
+    ciNotStarted = files.some((file) => expectsCiWorkflow(file.filename));
+  }
+
+  const validationComment = findValidationComment(comments);
+  const headSha = String(pr.head?.sha || '').toLowerCase();
+  const commentSha = validationCommentSha(validationComment);
+  const validationStale = Boolean(commentSha && headSha && commentSha !== headSha);
+  // A comment for an older head commit no longer describes this PR.
+  const requiredActions = validationStale
+    ? []
+    : parseRequiredActions(validationComment?.body);
+  const failedRuns = latestFailedWorkflowRuns(cycleRuns, pr.number);
+  const openThreads = threadsNeedingAuthor(threads, pr.user?.login || '');
+  const commitDate =
+    commitResponse.data?.commit?.committer?.date ||
+    commitResponse.data?.commit?.author?.date ||
+    '';
+  const { pending: pendingRuns, failed: ciFailed } = workflowReadiness(
+    cycleRuns,
+    pr.number,
+  );
+  const readiness = readinessStatus({
+    requiredActions,
+    ciFailed,
+    ciPending: pendingRuns,
+    ciNotStarted,
+    threads: openThreads,
+    validationPending: !validationComment || validationStale,
+  });
+  const lastActivityMs = computeLastActivityMs({
+    createdAt: pr.created_at,
+    commitDate,
+    comments,
+    reviews,
+    reviewComments,
+    workflowRuns,
+    validationComment,
+    timelineEvents,
+    contentEdits,
+  });
+  return {
+    comments,
+    validationComment,
+    requiredActions,
+    failedRuns,
+    openThreads,
+    lastActivityMs,
+    readiness,
+  };
+}
+
+/** Create or update the PR Readiness commit status only when it changed. */
+async function syncReadinessStatus({
+  github,
+  owner,
+  repo,
+  pr,
+  readiness,
+  dryRun,
+  results,
+  core,
+}) {
+  const sha = pr.head?.sha;
+  if (!sha) return;
+  if (dryRun) {
+    core.info(
+      `[dry run] PR #${pr.number} PR Readiness: ${readiness.state} (${readiness.description})`,
+    );
+    return;
+  }
+  const context = readinessContext(pr.number);
+  const { data } = await github.rest.repos.getCombinedStatusForRef({
+    owner,
+    repo,
+    ref: sha,
+  });
+  const current = (data?.statuses || []).find(
+    (status) => status.context === context,
+  );
+  if (
+    current &&
+    current.state === readiness.state &&
+    current.description === readiness.description
+  ) {
+    return;
+  }
+  await github.rest.repos.createCommitStatus({
+    owner,
+    repo,
+    sha,
+    context,
+    state: readiness.state,
+    description: readiness.description,
+    target_url: pr.html_url || `https://github.com/${owner}/${repo}/pull/${pr.number}`,
+  });
+  results.readiness.push(`#${pr.number} (${readiness.state})`);
+  core.info(
+    `PR #${pr.number}: PR Readiness is ${readiness.state} (${readiness.description}).`,
+  );
+}
+
+/** A readiness status error must not stop reminders or draft conversion. */
+async function updateReadinessStatus(options) {
+  try {
+    await syncReadinessStatus(options);
+  } catch (error) {
+    const message = error?.message || String(error);
+    options.results.errors.push(`#${options.pr.number} PR Readiness: ${message}`);
+    options.core.warning(
+      `PR #${options.pr.number}: PR Readiness status could not be updated: ${message}`,
+    );
+  }
+}
+
+/**
+ * Convert a PR to draft. Uses `draftToken` when provided (needed for fork PRs
+ * where GITHUB_TOKEN gets "Resource not accessible by integration"), otherwise
+ * falls back to `github.graphql`.
+ */
+async function convertPullRequestToDraft(github, pullRequestId, draftToken) {
+  if (!draftToken) {
+    await github.graphql(CONVERT_TO_DRAFT_MUTATION, { pullRequestId });
+    return;
+  }
+  const graphqlUrl =
+    process.env.GITHUB_GRAPHQL_URL || 'https://api.github.com/graphql';
+  const res = await fetch(graphqlUrl, {
+    method: 'POST',
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${draftToken}`,
+      'content-type': 'application/json',
+      'user-agent': 'sparkyfitness-pr-followup',
+    },
+    body: JSON.stringify({
+      query: CONVERT_TO_DRAFT_MUTATION,
+      variables: { pullRequestId },
+    }),
+  });
+  let payload;
+  let parseError = null;
+  try {
+    payload = await res.json();
+  } catch (err) {
+    payload = null;
+    parseError = err;
+  }
+  if (!res.ok) {
+    throw new Error(payload?.message || `HTTP ${res.status}`);
+  }
+  if (parseError) {
+    throw parseError;
+  }
+  if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
+    throw new Error(
+      `Request failed due to following response errors:\n - ${payload.errors
+        .map((err) => err?.message || String(err))
+        .join('\n - ')}`,
+    );
+  }
+}
+
+/**
+ * Sweep open PRs once. Returns a summary object; tests call this with mocked
+ * GitHub APIs. `dryRun` logs the intended actions without writing anything.
+ */
+async function runFollowup({
+  github,
+  context,
+  core,
+  policy,
+  dryRun = false,
+  now = Date.now(),
+  draftToken = '',
+}) {
+  const { owner, repo } = context.repo;
+  const pulls = await github.paginate(github.rest.pulls.list, {
+    owner,
+    repo,
+    state: 'open',
+    per_page: 100,
+  });
+  const results = {
+    scanned: pulls.length,
+    skipped: [],
+    readiness: [],
+    reminders: [],
+    drafted: [],
+    errors: [],
+  };
+
+  for (const pr of pulls) {
+    const login = pr.user?.login || '';
+    const skip = (reason) => results.skipped.push(`#${pr.number} (${reason})`);
+
+    if (pr.draft) {
+      skip('draft');
+      continue;
+    }
+    if (!login) {
+      skip('deleted author');
+      continue;
+    }
+    if (isBotUser(pr.user) || policy.isAutomation(pr)) {
+      skip('automation');
+      continue;
+    }
+    if (isOwnerPr(pr, owner) || policy.getExemption(pr).exempt) {
+      skip('owner or exempt');
+      continue;
+    }
+
+    try {
+      const {
+        comments,
+        validationComment,
+        requiredActions,
+        failedRuns,
+        openThreads,
+        lastActivityMs,
+        readiness,
+      } = await collectPrState(github, owner, repo, pr);
+
+      await updateReadinessStatus({
+        github,
+        owner,
+        repo,
+        pr,
+        readiness,
+        dryRun,
+        results,
+        core,
+      });
+
+      if (requiredActions.length === 0 && failedRuns.length === 0 && openThreads.length === 0) {
+        continue;
+      }
+
+      const idleMs = now - lastActivityMs;
+      if (!lastActivityMs || idleMs < REMINDER_AFTER_MS) {
+        continue;
+      }
+
+      const key = stateKey(pr, validationComment);
+      const details = {
+        login,
+        key,
+        requiredActions,
+        failedRuns,
+        threads: openThreads,
+        validationUrl: validationComment?.html_url || '',
+        prUrl: pr.html_url || `https://github.com/${owner}/${repo}/pull/${pr.number}`,
+        draftAfterHours: DRAFT_AFTER_HOURS,
+      };
+
+      if (idleMs >= DRAFT_AFTER_MS) {
+        // Re-check right before deciding: the author may have pushed or marked ready.
+        // Dry run runs the same checks and only suppresses the writes.
+        const { data: current } = await github.rest.pulls.get({
+          owner,
+          repo,
+          pull_number: pr.number,
+        });
+        if (
+          current.state !== 'open' ||
+          current.draft ||
+          current.head?.sha !== pr.head.sha
+        ) {
+          core.info(`PR #${pr.number} changed before draft conversion; skipping.`);
+          continue;
+        }
+        // A recent PR update (body edit, label, or thread resolution) is activity.
+        if (current.updated_at && now - toTime(current.updated_at) < REMINDER_AFTER_MS) {
+          core.info(`PR #${pr.number} was updated recently; skipping draft conversion.`);
+          continue;
+        }
+
+        // Re-read blockers right before converting: a resolved thread or a
+        // successful CI re-run may have cleared them since the first read.
+        const fresh = await collectPrState(github, owner, repo, current);
+        await updateReadinessStatus({
+          github,
+          owner,
+          repo,
+          pr: current,
+          readiness: fresh.readiness,
+          dryRun,
+          results,
+          core,
+        });
+        if (
+          fresh.requiredActions.length === 0 &&
+          fresh.failedRuns.length === 0 &&
+          fresh.openThreads.length === 0
+        ) {
+          core.info(`PR #${pr.number}: blockers cleared before draft conversion; skipping.`);
+          continue;
+        }
+        if (now - fresh.lastActivityMs < DRAFT_AFTER_MS) {
+          core.info(`PR #${pr.number} has recent activity; skipping draft conversion.`);
+          continue;
+        }
+
+        // The license enforcer owns PRs that still miss the mandatory Integrity &
+        // License acknowledgment. Drafting them pauses its countdown and can hand
+        // them to the draft closer before that window ends.
+        const licenseMissing =
+          !policy.isChecked ||
+          !policy.isChecked(current.body || '', policy.LICENSE_ITEM);
+        if (licenseMissing) {
+          core.info(
+            `PR #${pr.number}: missing the mandatory Integrity & License checkbox; skipping draft conversion.`,
+          );
+        } else if (dryRun) {
+          results.drafted.push(`#${pr.number} (dry run)`);
+          core.info(`[dry run] Would convert PR #${pr.number} to draft.`);
+          continue;
+        } else {
+          const freshDetails = {
+            ...details,
+            key: stateKey(current, fresh.validationComment),
+            requiredActions: fresh.requiredActions,
+            failedRuns: fresh.failedRuns,
+            threads: fresh.openThreads,
+            validationUrl: fresh.validationComment?.html_url || '',
+          };
+
+          await convertPullRequestToDraft(github, current.node_id, draftToken);
+
+          try {
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr.number,
+              body: formatDraftNotice(freshDetails),
+            });
+          } catch (error) {
+            results.errors.push(`#${pr.number} draft notice: ${error.message}`);
+            core.warning(
+              `PR #${pr.number}: converted to draft but the notice could not be posted: ${error.message}`,
+            );
+          }
+
+          results.drafted.push(`#${pr.number}`);
+          core.info(`Converted PR #${pr.number} to draft.`);
+          continue;
+        }
+      }
+
+      if (hasReminder(comments, key)) {
+        core.info(`PR #${pr.number}: reminder already posted for this PR state.`);
+        continue;
+      }
+
+      if (dryRun) {
+        results.reminders.push(`#${pr.number} (dry run)`);
+        core.info(`[dry run] Would remind @${login} on PR #${pr.number}.`);
+        continue;
+      }
+
+      await github.rest.issues.createComment({
+        owner,
+        repo,
+        issue_number: pr.number,
+        body: formatReminder(details),
+      });
+      results.reminders.push(`#${pr.number}`);
+      core.info(`Reminded @${login} on PR #${pr.number}.`);
+    } catch (error) {
+      const message = error?.message || String(error);
+      results.errors.push(`#${pr.number}: ${message}`);
+      core.warning(`PR #${pr.number}: ${message}`);
+    }
+  }
+
+  const list = (items) => (items.length > 0 ? ` — ${items.join(', ')}` : '');
+  const summary = [
+    '## PR Follow-up',
+    '',
+    `- Open PRs scanned: **${results.scanned}**`,
+    `- Skipped (draft, bot, maintainer or automation): **${results.skipped.length}**`,
+    `- PR Readiness statuses updated: **${results.readiness.length}**${list(results.readiness)}`,
+    `- Reminders posted: **${results.reminders.length}**${list(results.reminders)}`,
+    `- Converted to draft: **${results.drafted.length}**${list(results.drafted)}`,
+    ...(results.errors.length > 0
+      ? [`- Errors: **${results.errors.length}** — ${results.errors.join('; ')}`]
+      : []),
+    ...(dryRun ? ['', '_Dry run: no comments were posted and no PRs were changed._'] : []),
+  ].join('\n');
+  await core.summary.addRaw(summary).write();
+  core.info(summary);
+
+  if (results.errors.length > 0) {
+    core.setFailed(
+      `PR follow-up failed for ${results.errors.length} PR(s). See the job summary.`,
+    );
+  }
+  return results;
+}
+
+module.exports = {
+  findValidationComment,
+  parseRequiredActions,
+  escapeMarkdown,
+  sanitizeActionLine,
+  computeLastActivityMs,
+  latestWorkflowRuns,
+  latestFailedWorkflowRuns,
+  workflowReadiness,
+  readinessStatus,
+  threadsNeedingAuthor,
+  stateKey,
+  reminderMarker,
+  runFollowup,
+};

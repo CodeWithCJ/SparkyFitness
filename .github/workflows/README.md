@@ -10,7 +10,7 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 
 **Purpose**: Run automated tests for Frontend, Backend, Mobile, and Garmin components.
 
-**Triggers**: Pull requests and pushes to `main` branch
+**Triggers**: Pull requests (`opened`, `synchronize`, `reopened`, `ready_for_review`) and pushes to `main` branch. A new push cancels an older PR run. Draft PRs skip the jobs until they are marked ready for review.
 
 **What it does**:
 
@@ -28,52 +28,73 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 
 **Purpose**: Validate that PR submissions follow contribution guidelines and required checkboxes are checked.
 
-**Triggers**: Pull request activity, submitted/dismissed reviews, and created/deleted review comments
+**Triggers**: Pull request activity only (`opened`, `edited`, `synchronize`, `reopened`, `ready_for_review`, `converted_to_draft`). Review and review-comment events do not run it; the `main` ruleset enforces conversation resolution live, and the comment lists the `/bot` commands.
 
 **What it does**:
 
-- Analyzes changed files to detect Frontend, Backend, Mobile, and UI changes
+- Analyzes changed files to detect Frontend, Backend, Mobile, and Shared changes
 - Validates required checkboxes based on change type:
   - **All PRs**: Integrity & License checkbox
-  - **New Features**: Alignment checkbox (issue approval)
+  - **New Features**: restores the Alignment checkbox if deleted (does not fail PR Checks)
   - **Mobile Changes**: Tested on device or emulator checkbox
-  - **UI Changes**: If the Validation proof checkbox is ticked, the body must contain an image or video
+  - **Web, mobile, server and shared changes**: exactly one of **Validation proof** (ticked, with an image or video in the body) or **No user-visible change** (ticked, with a reason of at least 10 characters after `Reason:`). Test output does not count.
   - **AI assistance**: exactly one of four review-depth options. The last two (partly understood / tested only) add the neutral `needs-extra-review` label, which is add-only. Owner and bots are exempt.
 - Enforces the PR title prefix (`feat:`, `fix:`, `docs:`, ...), because labels and the changelog are built from it
 - Fails PRs that touch more than one SQL migration under `SparkyFitnessServer/db/migrations/` (one idempotent migration per PR)
 - Warns when a migration creates a table but `rls_policies.sql` was not updated
 - Typecheck, lint, format, knip and tests are not checkbox items; `ci-tests.yml` enforces them
-- Posts validation results as a comment on the PR
+- Posts validation results as a comment on the PR, with the `/bot` commands and an explanation of the `PR Readiness` status for maintainers
 - Fails the check if required checkboxes are missing
-- Updates the same comment on subsequent edits (no spam)
+- Updates the same comment on subsequent PR events (no spam)
+- Its required actions are read by `pr-followup.yml`, which reminds the author after 1 hour of inactivity and converts the PR to draft after 24 hours
 
-Review events from forks have read-only tokens. They still validate the checklist and unresolved review conversations, with results in the job summary. Labels, checklist restoration, and the PR validation comment are updated only on `pull_request_target` events. Review runs cannot cancel those updates, and policy rules are always loaded from the PR base.
+Policy rules are always loaded from the PR base, never the PR head. Conversation resolution is enforced by the `main` ruleset (`required_review_thread_resolution`), so this workflow does not fail on open threads and does not run when a thread is resolved. Maintainers can use the `PR Readiness #<number>` commit status (maintained by `pr-followup.yml`) to see when open threads, CI and PR Checks are clear.
 
 **Change Detection Logic**:
 
 ```javascript
-hasFrontendChanges = files in SparkyFitnessFrontend/ or src/
+hasFrontendChanges = files in SparkyFitnessFrontend/
 hasBackendChanges = files in SparkyFitnessServer/
 hasMobileChanges = files in SparkyFitnessMobile/
-hasUIChanges = .tsx/.jsx/.css files in components/screens/pages/
+hasSharedChanges = files in shared/
 ```
 
 **Validation Rules**:
 
 - ❌ **ERRORS** (fail the check):
   - Missing "Integrity & License" checkbox (ALL)
-  - Missing "Alignment" checkbox (NEW FEATURES)
   - Missing "Tested on device or emulator" checkbox (MOBILE)
   - Missing or unknown PR title prefix
   - More than one SQL migration file in the PR
   - Zero or more than one "AI assistance" option ticked
+  - App changes (web, mobile, server, shared) with neither "Validation proof" nor "No user-visible change" ticked
+  - Both "Validation proof" and "No user-visible change" ticked
   - "Validation proof" ticked but no image or video in the body
+  - "No user-visible change" ticked without a reason
 - ⚠️ **WARNINGS** (informational):
   - Migration creates a table without an `rls_policies.sql` change
   - Missing description
   - Missing linked issue
 
 **Important**: This workflow prevents contributors from removing checkboxes. If checkboxes are removed, the validation fails.
+
+---
+
+#### `pr-commands.yml`
+
+**Purpose**: Let maintainers ask the review bots for a fresh review from a PR comment.
+
+**Triggers**: `issue_comment` created on an open pull request (top-level comments only).
+
+**What it does**:
+
+- Ignores bots and anyone who is not the repo owner, a member, or a collaborator
+- `/bot`: posts `@coderabbitai resume`, `@coderabbitai review` (incremental review of new commits), and `@strix`
+- `/bot-full`: posts `@coderabbitai full review` and `@strix`
+- Reacts 👍 to the command comment. CodeRabbit needs each command in its own comment, so the workflow posts one comment per bot command.
+- Command rules come from the default branch (`.github/scripts/pr-commands.cjs`), never the PR head; the job does not check out PR code.
+
+The command rules and tests live in `.github/scripts/pr-commands.cjs` and `.github/scripts/pr-commands.test.cjs`.
 
 ---
 
@@ -91,9 +112,19 @@ hasUIChanges = .tsx/.jsx/.css files in components/screens/pages/
 - Re-formats the JSON version files on the release PR branch with Prettier, since release-please writes them with plain `JSON.stringify`
 - When the release PR is merged, creates a **draft** release and its tag, and replaces the body with `.github/release-preamble.md` + GitHub's generated notes (the same body `draft-release.yml` builds)
 
-Nothing ships until a maintainer fills in the Key Highlights and publishes the draft. The `release: published` workflows below run on that publish, as before.
+Nothing ships until a maintainer fills in the Key Highlights and publishes the draft. The `release: published` workflows below start on that publish, but the Docker images and the Android build wait for a maintainer to approve them in the `release` environment (Actions tab, **Review deployments**). The Helm chart, the Umbrel package PR and the release notifications follow once the Docker images are pushed; the Helm chart waits for a second approval in the same environment. The Umbrel App Store submission also waits for approval, after its package PR is merged.
 
-Config lives in `release-please-config.json`; the current version in `.release-please-manifest.json`. By default it runs with `GITHUB_TOKEN`, so CI does not run on the release PR. Set a `RELEASE_PLEASE_TOKEN` secret (PAT or GitHub App token with `contents` and `pull-requests` write) to get CI on it.
+**Release order**: the tag is created on the release PR's merge commit, and the workflows that build the release (Docker images, Android APK, release assets, Helm chart, docs) check out that tag. Anything merged after the release PR misses the release, even if the draft is published later. Before merging it:
+
+1. In Weblate, commit the pending translations (repository maintenance), so the last day of work reaches SparkyFitnessTranslations.
+2. Run **Sync Translations** from `main` (it also runs every night), wait for it to finish, and merge its `chore(i18n): sync translations from Weblate` PR if one is open. If the summary shows that the translations PR step failed, fix the cause and run it again. "Unchanged" with no PR means there is nothing to merge, and a failure on the English PR does not block this step.
+3. Wait for CI and Release Please on `main` to finish.
+4. Merge the release PR and wait for its Release Please run to finish, because it rewrites the draft's body. Then add the Key Highlights and publish the draft.
+5. In the Actions tab, approve the waiting `release` deployments of **Publish Docker Images** and **Build Android APK**. Approve only runs you started: the environment's secrets sign the app and push the images.
+
+The `pull-request-header` in `release-please-config.json` repeats these steps at the top of the release PR. It is missing when the release notes are too long for a PR body, because release-please then replaces the whole body with a link to them.
+
+Config lives in `release-please-config.json`; the current version in `.release-please-manifest.json`. It runs with the SparkyFitness-Sync app token from the `sync-app` environment (only `main` can use it), so CI runs on the release PR. The app is the only actor besides admins that the `Release tags` ruleset lets create, move or delete `v*` tags, so a workflow pushed on another branch cannot mint a release tag with `GITHUB_TOKEN`. Its version-file formatting runs with no token on disk; only the push after it gets the token.
 
 ---
 
@@ -109,9 +140,11 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 #### `auto-docker-deploy.yml`
 
-**Purpose**: Automatically deploy Docker images on version tag pushes
+**Purpose**: Build and push the Docker images for a release
 
-**Triggers**: Push of tags matching `v*.*.*`
+**Triggers**: Release publication, and manual workflow dispatch. Its job runs in the `release` environment, so it waits for a maintainer's approval and can only run from `main` or a `v*` tag. A run from a tag names the images after that tag. Only the newest release moves the `latest` tag, so approving an older release's run late, or dispatching an older tag, does not move it back.
+
+**Requires**: `DOCKER_USERNAME`, `DOCKER_PASSWORD` and `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
 
 ---
 
@@ -119,7 +152,7 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 **Purpose**: Manual Docker deployment workflow
 
-**Triggers**: Manual workflow dispatch
+**Triggers**: Manual workflow dispatch, from `main` or a `v*` tag only. Its job runs in the `release` environment and waits for a maintainer's approval; a dispatch from any other branch fails before it can read the Docker Hub or GHCR credentials.
 
 ---
 
@@ -127,7 +160,20 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 **Purpose**: Create Helm chart releases
 
-**Triggers**: Release publication
+**Triggers**: Completion of `Publish Docker Images` for an actual `release` event, and manual workflow dispatch (pushes a `0.0.0-dev` chart). It waits for the images rather than running on `release: published`, so the chart never points at image tags that do not exist yet. Its job runs in the `release` environment, so it waits for a maintainer's approval and a dispatch from a branch other than `main` cannot push a chart.
+
+**Requires**: `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
+
+#### GHCR publishing
+
+The images (`sparkyfitness-frontend`, `-server`, `-garmin`) and the chart (`charts/sparkyfitness`) are pushed with `GHCR_TOKEN`, a classic personal access token with only the `write:packages` scope, held in the `release` environment. No workflow asks for `packages: write`, but that alone does not stop a workflow pushed on another branch from asking for it. **Required setup**, on each package's **Package settings** page (`sparkyfitness-frontend`, `-server`, `-garmin`, `-mcp`, `charts/sparkyfitness`):
+
+- **Manage Actions access**: set this repository's role to **Read**, or remove it. Only then can `GITHUB_TOKEN` not push the package.
+- **Inherited access**: untick **Inherit access from source repository**. While it is ticked, everyone with write access to this repository, including collaborators, can push the package directly with their own token, with no workflow or approval. Unticking it copies those people into **Manage access** with their roles, so then **Remove** each of them there; the list should end up empty, since the owning account needs no entry.
+
+Check both again after adding a package: a new package starts with inherited access unless the account's default package setting has it unticked.
+
+Create the token at <https://github.com/settings/tokens/new?scopes=write:packages> (that link leaves `repo` unticked; ticking `write:packages` by hand ticks `repo` too, which this token must not have). Rotate it before it expires, or the next release's pushes fail at the GHCR login.
 
 ---
 
@@ -164,7 +210,7 @@ Submitting to the App Store is a separate workflow (`umbrel-app-submit.yml`) tha
 
 The initial App Store submission stays manual (see `umbrel/README.md`): `submission:` has to name a PR that doesn't exist yet, and the Umbrel team wants screenshots on it. This workflow only ever patches a package that already exists upstream, so it is a no-op until that first PR has been merged by the Umbrel team.
 
-**Requires**: the `UMBREL_APPS_TOKEN` secret (a PAT with `public_repo` scope). Without it, the step is skipped with a warning.
+**Requires**: the `UMBREL_APPS_TOKEN` secret (a PAT with `public_repo` scope) in the `release` environment, so the job waits for a maintainer's approval. Do not keep a repository-level copy: a workflow pushed on any branch can read repository secrets. Without it, the step is skipped with a warning.
 
 ---
 
@@ -192,7 +238,7 @@ The initial App Store submission stays manual (see `umbrel/README.md`): `submiss
 
 **Purpose**: Build the signed Android APK and AAB and attach them to the release
 
-**Triggers**: Release publication, and manual workflow dispatch. A manual dispatch only attaches the APK and AAB when run against a release tag; from a branch it builds them without uploading. Not the `v*` tag push: `release-please.yml` creates the tag with the draft, before the release is approved.
+**Triggers**: Release publication, and manual workflow dispatch. Its job runs in the `release` environment, which holds the signing keystore and Maps key, so it waits for a maintainer's approval and can only run from `main` or a `v*` tag. A manual dispatch creates or updates the `v<version>` release with the APK and AAB, so it is not a dry run. Not the `v*` tag push: `release-please.yml` creates the tag with the draft, before the release is approved.
 
 ---
 
@@ -218,33 +264,46 @@ The initial App Store submission stays manual (see `umbrel/README.md`): `submiss
 
 **Purpose**: Bidirectional sync with [SparkyFitnessTranslations](https://github.com/CodeWithCJ/SparkyFitnessTranslations), the repository Weblate is connected to. Pushes the English sources out and pulls every other language back, opening one PR on each side (`i18n/update-english-locales` there, `i18n/sync-weblate-translations` here).
 
-Five Weblate components. The mobile app has four because its surfaces use different formats and placeholder rules (`{{value}}`, `%1$s`, `%@`), so Weblate translates each native file directly and no format conversion sits in between:
+Six Weblate components. The mobile app has four because its surfaces use different formats and placeholder rules (`{{value}}`, `%1$s`, `%@`), so Weblate translates each native file directly and no format conversion sits in between:
 
-| Component | In the translations repo | In this repo |
-| --- | --- | --- |
-| Web | `locales/` | `SparkyFitnessFrontend/public/locales/` |
-| Mobile runtime | `mobile/src/localization/locales/` | `SparkyFitnessMobile/src/localization/locales/` |
-| Mobile Expo metadata | `mobile/locales/` | `SparkyFitnessMobile/locales/` |
+| Component              | In the translations repo             | In this repo                                      |
+| ---------------------- | ------------------------------------ | ------------------------------------------------- |
+| Web                    | `locales/`                           | `SparkyFitnessFrontend/public/locales/`           |
+| Server                 | `server/locales/`                    | `SparkyFitnessServer/locales/`                    |
+| Mobile runtime         | `mobile/src/localization/locales/`   | `SparkyFitnessMobile/src/localization/locales/`   |
+| Mobile Expo metadata   | `mobile/locales/`                    | `SparkyFitnessMobile/locales/`                    |
 | Mobile Android widgets | `mobile/targets/android-widget/res/` | `SparkyFitnessMobile/targets/android-widget/res/` |
-| Mobile iOS widgets | `mobile/targets/widget/` | `SparkyFitnessMobile/targets/widget/` |
+| Mobile iOS widgets     | `mobile/targets/widget/`             | `SparkyFitnessMobile/targets/widget/`             |
 
 A mobile surface missing from the translations repo is skipped with a notice, so the workflow is safe to run before all the components exist; the push side seeds each English source on the first run. `pr-validation.yml` rejects a human PR that edits any non-`en` translation file.
 
 Only locales listed in `SparkyFitnessMobile/src/localization/localeRegistry.json` are shipped on mobile. Others sync in as translation candidates, are reported by the i18n audit as non-blocking diagnostics, and are never bundled. The widget resources are the exception to "sync in": Android compiles every `values-*` directory and the iOS widget target ships every `.lproj` folder, so those two surfaces are pulled for registered locales only and a candidate's widget arrives on the sync after it is registered.
 
-**Triggers**: Manual workflow dispatch only. Requires the `TRANSLATIONS_PAT` secret.
+The workflow merges the English PR there itself, unless it deletes more than 300 lines: once a key leaves the English file, Weblate's cleanup add-on deletes its translations in every language, so a large deletion waits for a maintainer, and the run fails until someone merges it. The PR here is opened as the SparkyFitness-Sync GitHub App, so CI runs on it and `auto-merge-bot-prs.yml` merges it once CI passes. If it is still open when the release PR is ready, merge it first (see `release-please.yml` above). Every run rebuilds both branches, so fix a wrong translation in Weblate, not on the sync branch. The translations repository is treated as untrusted input: the run fails if the copy brings in anything but `.json`, `widget_strings.xml` and `Localizable.strings` files or any symbolic link, Prettier always uses this repository's config (a config file found next to a synced file would be code), and the app token is created only after those steps.
+
+**Triggers**: Every night at 21:41 UTC, and manual workflow dispatch. It runs from `main` only, and the nightly run only in `CodeWithCJ/SparkyFitness`. Requires the `SYNC_APP_PRIVATE_KEY` secret (in the `sync-app` environment) of the SparkyFitness-Sync GitHub App, whose Client ID is written in the workflows, which is installed on both repositories (Contents and Pull requests write, Checks and Commit statuses read) and is on the bypass list of `main`'s ruleset. GitHub sends notifications for scheduled runs only to the user who last modified the `cron` line.
 
 ---
 
 #### `auto-merge-bot-prs.yml`
 
-**Purpose**: Automatically and safely merges clean automated PRs for Translations (`i18n/*`) and Nix hashes (`nix/*`) once all CI checks pass. If there are any merge conflicts, the PR is held untouched for manual review.
+**Purpose**: Automatically and safely merges the clean translations PR (`i18n/*`) once all CI checks pass. The Nix hashes and schema backup PRs merge themselves in their own workflows (below). If there are any merge conflicts, the PR is held untouched for manual review.
 
-Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not** in the allowlist, deliberately: merging that PR is what triggers the App Store submission in `umbrel-app-submit.yml`, so it stays a manual review step. Add `'umbrel/'` to `ALLOWED_BRANCH_PREFIXES` and `'umbrel'` to `ALLOWED_LABELS` only if that gate should be removed.
+It merges with the SparkyFitness-Sync GitHub App token (`SYNC_APP_PRIVATE_KEY`), because `main`'s ruleset requires a review and only the app is on its bypass list. Since that token skips review, a PR qualifies only by its branch prefix, which needs write access to push, and not by a label, which anyone with triage access can add. Every changed file must also match the allowlist in `.github/scripts/automation-allowlist.cjs` (non-English locale files only, listed with the compare API at the exact head merged). The `i18n automation branches` ruleset lets only the app and admins create or push `i18n/**` branches, so a write collaborator cannot push onto the sync branch at all. Web catalogues may put no attributes in a tag (`<Trans>` lets them override a link's `href`, `target` and `rel`), and server email catalogues must be plain text with no HTML tags; mobile shows values as plain text and is not subject to the attribute check. A value that adds a link, web address or email (one that neither its English text nor its version on `main` has) holds the PR for manual review in any catalogue, mobile included: the bot posts one comment listing them, and a maintainer checks and merges by hand. A finished, passing `CI Tests` run for the exact head is required, since `main` has no required status checks and the app skips review; listing check runs alone would miss the test jobs that only appear once Detect Changes finishes. CI passing is still not the safety gate: anyone with write access can post a commit status. The app secrets live in the `sync-app` environment, limited to `main`, so a workflow pushed on another branch cannot read them. A PR opened with `GITHUB_TOKEN` gets no CI, so nothing here merges it.
 
-Umbrel package PRs (`umbrel/*`) are **not** in the allowlist. Add `'umbrel/'` to `ALLOWED_BRANCH_PREFIXES` and `'umbrel'` to `ALLOWED_LABELS` if those should merge themselves too.
+Every workflow that opens a PR in this repository (translations, release-please, Nix hashes, schema backup, Umbrel package, Helm chart version) does it with the app token, so **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** stays off. With it on, a workflow pushed on any branch could approve its own PR with `GITHUB_TOKEN`, and that approval counts toward `main`'s review rule.
 
-**Triggers**: Pull requests (opened, synchronize, labeled, ready_for_review), Check suites completed, and manual workflow dispatch
+Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not** auto-merged, deliberately: merging that PR is what triggers the App Store submission in `umbrel-app-submit.yml`, so it stays a manual review step. Removing that gate takes `'umbrel/'` in this workflow's `ALLOWED_BRANCH_PREFIXES` and in its job `if` (which only lets `i18n/` branches through), plus an `'umbrel/'` entry in `ALLOWED_FILES` in `automation-allowlist.cjs` listing the package files.
+
+**Triggers**: Pull requests (opened, synchronize, labeled, ready_for_review), `CI Tests` runs completed, check suites completed, and manual workflow dispatch. `check_suite` never fires for suites created by GitHub Actions, so `workflow_run` is what catches CI finishing.
+
+---
+
+#### `nix-update-hashes.yml` and `schema-backup.yml`
+
+**Purpose**: Regenerate a derived file on `main` and open a PR with it: the pnpm dependency hashes in `nix/backend.nix` and `nix/frontend.nix` after a lockfile change, and `db_schema_backup.sql` after a migration change. Each PR merges itself right away, because its content is computed from `main` and a review adds nothing. The job that runs the Nix installer or `pnpm install` is read-only and hands the files over as an artifact. A separate `pr` job in the `sync-app` environment opens the PR with the SparkyFitness-Sync app token and merges it with `.github/actions/merge-automation-pr`, pinned to the head commit it pushed and checked against that job's exact file set (`allowed-files`). That job runs only pinned actions. If the merge fails, the run fails and the PR stays open for a maintainer.
+
+**Triggers**: Pushes to `main` that touch `pnpm-lock.yaml` (Nix) or the migrations and schema tooling (schema backup), and manual workflow dispatch
 
 ---
 
@@ -264,6 +323,36 @@ Umbrel package PRs (`umbrel/*`) are **not** in the allowlist. Add `'umbrel/'` to
 
 ---
 
+#### `pr-followup.yml`
+
+**Purpose**: Remind authors of ready external-contributor PRs that have open blockers, convert the PR to draft if it stays inactive, and keep a `PR Readiness #<number>` commit status on each tracked PR.
+
+**Triggers**: Every 15 minutes, and manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs.
+
+**Blockers**:
+
+- Errors listed under **Required Actions** in the PR Checks comment (missing mandatory checklist items, invalid title prefix, too many migrations, non-English locale edits, and other required actions)
+- A `pull_request` workflow run on the head commit that ended without success (`failure`, `timed_out`, `cancelled`, `startup_failure` or `stale`; the latest run per workflow counts, so a later success clears it)
+- An unresolved review thread where the last comment is not from the PR author (a bot or reviewer is waiting for a reply)
+
+**What it does**:
+
+- Scans open, non-draft PRs. Skips bots, automation branches, and PRs from the repo owner (`OWNER`).
+- Maintains a `PR Readiness #<number>` commit status on the head commit of every scanned PR. The PR number in the context keeps the status of two PRs that share a head SHA apart. Drafts are skipped on later sweeps, so a PR converted to draft keeps the status from that sweep until it is marked ready for review again. Bot, owner and exempt PRs get no status.
+  - **failure** when PR Checks has required actions, a CI run on the head ended without success, or an unresolved review thread waits for the author (the last comment is from a bot or reviewer).
+  - **pending** when PR Checks has not commented on this head commit, expected CI has not started, or a CI run on the head is still running or waiting for approval.
+  - **success** (`Ready for review`) when none of those apply.
+  - The status is written only when its state or description changes. Every sweep recomputes it, so resolving a thread or a passing CI run turns it green after the next sweep. It is informational and not a required check; the `main` ruleset still blocks merge on unresolved threads.
+- Measures inactivity from the latest head commit, human issue comment, human review, human review comment, human PR edit (title or body from GraphQL content edits, labels from the timeline), PR Checks comment update, or PR workflow run update. Bot issue comments, bot reviews and bot edits do not count.
+- After **1 hour** of inactivity: posts one reminder that tags the author and lists every blocker. One reminder is kept per head commit and PR Checks state, so later runs do not repeat it while the state is unchanged. The reminder says maintainers may wait to review the PR until the items are fixed.
+- After **24 hours** of inactivity: before converting, it re-reads the PR and all blockers and skips the run if the head changed, the PR was updated in the last hour, the PR is no longer open or ready, or all blockers cleared. Otherwise it converts the PR to **draft** (`convertPullRequestToDraft`) and tags the author. The comment lists the blockers and says to fix them, then click **Ready for review** to resubmit. PRs that still miss the mandatory Integrity & License acknowledgment are not converted to draft, so the countdown in `pr-license-enforcement.yml` keeps running.
+- Draft PRs are skipped, so each resubmission starts a fresh cycle. `ci-tests.yml` also skips drafts, so CI runs again when the author clicks **Ready for review**. Existing draft closure after 7 days without commits still applies.
+- Writes a job summary with readiness status updates, PRs reminded, drafted, and any errors.
+
+The rules and tests live in `.github/scripts/pr-followup.cjs` and `.github/scripts/pr-followup.test.cjs`. Manual dispatch from another branch is skipped, and the checkout uses the run's default-branch commit (`github.sha`), never the PR head.
+
+---
+
 #### `pr-merged-issue-notifier.yml`
 
 **Purpose**: When a PR is merged, automatically replies to linked issues informing reporters that the fix or enhancement is completed and will be available in the upcoming release.
@@ -274,9 +363,17 @@ Umbrel package PRs (`umbrel/*`) are **not** in the allowlist. Add `'umbrel/'` to
 
 #### `release-published-notifier.yml`
 
-**Purpose**: When a new release is published, automatically comments on all issues resolved in that release announcing that the release is now live with links to the release notes.
+**Purpose**: When a new release is out, automatically comments on all issues resolved in that release announcing that the release is now live with links to the release notes.
 
-**Triggers**: Release published (`published`)
+**Triggers**: Completion of `Publish Docker Images` for an actual `release` event, so an issue hears about the release only once its images are pushed.
+
+---
+
+#### `whats-new-drift.yml`
+
+**Purpose**: Keeps one open issue ("What's New screen is out of date") listing the `feat` commits that changed the mobile app since `WHATS_NEW_CONTENT_VERSION` was last bumped. It closes itself once the version is bumped. It only reports; the `whats-new` skill writes the cards. The list is a heads-up, not a complete audit: it matches only `feat` commit subjects and shows at most 40, so other mobile commits need a manual look.
+
+**Triggers**: Pushes to `main` that touch `SparkyFitnessMobile/src/**`, and manual dispatch. Run `.github/scripts/whats-new-drift.sh` locally to see the same list.
 
 ---
 
@@ -284,7 +381,7 @@ Umbrel package PRs (`umbrel/*`) are **not** in the allowlist. Add `'umbrel/'` to
 
 ### Testing Workflows Locally
 
-Run the PR validation regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/pr-validation.test.cjs`. The tests execute the workflow script with read-only review-event API fixtures and run in `pr-validation-tests.yml`.
+Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs`. They run in `pr-validation-tests.yml`.
 
 You can test GitHub Actions locally using [act](https://github.com/nektos/act):
 
@@ -335,4 +432,4 @@ This document should be updated when:
 - Trigger conditions change
 - Validation rules change
 
-Last updated: 2026-09-30
+Last updated: 2026-12-19

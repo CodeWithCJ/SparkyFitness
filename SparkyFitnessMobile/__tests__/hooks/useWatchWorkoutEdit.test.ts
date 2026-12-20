@@ -14,6 +14,7 @@ const actions = {
   addSetToExercise: jest.fn(),
   deleteSet: jest.fn(),
   updateSetField: jest.fn(),
+  addOtherSideSet: jest.fn(),
   removeExercise: jest.fn(),
   doExerciseNow: jest.fn(),
   addExercise: jest.fn(),
@@ -34,7 +35,12 @@ const edit = (
 describe('applyWatchWorkoutEdit', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    useActiveWorkoutStore.setState({ sessionId: 'sess-1', ...actions });
+    useActiveWorkoutStore.setState({
+      sessionId: 'sess-1',
+      completedSetIds: {},
+      watchArmedAt: null,
+      ...actions,
+    });
   });
 
   it('adds a set to the named exercise', async () => {
@@ -65,12 +71,119 @@ describe('applyWatchWorkoutEdit', () => {
     });
   });
 
+  it('puts a weight and reps typed on the watch on the phone before the set is logged', async () => {
+    await edit({ action: 'setValues', setId: '12', weightKg: 50, reps: 8 });
+    expect(actions.updateSetField).toHaveBeenCalledWith('12', {
+      weight: 50,
+      reps: 8,
+    });
+  });
+
+  it('carries only the fields the wearer edited', async () => {
+    await edit({ action: 'setValues', setId: '13', reps: 10 });
+    expect(actions.updateSetField).toHaveBeenCalledWith('13', { reps: 10 });
+  });
+
+  it('ignores a value edit queued from an earlier arm of the same workout', async () => {
+    useActiveWorkoutStore.setState({ watchArmedAt: 100_000 });
+    await edit({
+      action: 'setValues',
+      setId: '17',
+      weightKg: 60,
+      armedAt: 50_000,
+    });
+    expect(actions.updateSetField).not.toHaveBeenCalled();
+    // A workout re-armed a moment later is still another arm.
+    await edit({
+      action: 'setValues',
+      setId: '17',
+      weightKg: 60,
+      armedAt: 99_000,
+    });
+    expect(actions.updateSetField).not.toHaveBeenCalled();
+    // The same arm, off only by rounding.
+    await edit({
+      action: 'setValues',
+      setId: '17',
+      weightKg: 60,
+      armedAt: 100_001,
+    });
+    expect(actions.updateSetField).toHaveBeenCalledWith('17', { weight: 60 });
+  });
+
+  it('keeps what a set was logged with', async () => {
+    useActiveWorkoutStore.setState({ completedSetIds: { '14': 1 } });
+    await edit({ action: 'setValues', setId: '14', weightKg: 60 });
+    expect(actions.updateSetField).not.toHaveBeenCalled();
+  });
+
+  it('drops a late copy of an older edit but keeps a newer one', async () => {
+    await edit({ action: 'setValues', setId: '15', weightKg: 60, at: 2000 });
+    await edit({ action: 'setValues', setId: '15', weightKg: 55, at: 1000 });
+    await edit({ action: 'setValues', setId: '15', weightKg: 65, at: 3000 });
+    expect(actions.updateSetField).toHaveBeenCalledTimes(2);
+    expect(actions.updateSetField).toHaveBeenLastCalledWith('15', {
+      weight: 65,
+    });
+  });
+
+  it('judges each field on its own time, so an older reps edit still lands', async () => {
+    await edit({ action: 'setValues', setId: '16', weightKg: 60, at: 2000 });
+    await edit({ action: 'setValues', setId: '16', reps: 5, at: 1000 });
+    expect(actions.updateSetField).toHaveBeenLastCalledWith('16', { reps: 5 });
+  });
+
+  it('sets a set to the left, right or both sides', async () => {
+    await edit({ action: 'setSetSide', setId: '12', side: 'left' });
+    await edit({ action: 'setSetSide', setId: '12', side: 'right' });
+    await edit({ action: 'setSetSide', setId: '12', side: 'both' });
+    expect(actions.updateSetField).toHaveBeenNthCalledWith(1, '12', {
+      side: 'left',
+    });
+    expect(actions.updateSetField).toHaveBeenNthCalledWith(2, '12', {
+      side: 'right',
+    });
+    expect(actions.updateSetField).toHaveBeenNthCalledWith(3, '12', {
+      side: null,
+    });
+  });
+
+  it('adds the other side of a set', async () => {
+    await edit({ action: 'addOtherSide', setId: '12' });
+    expect(actions.addOtherSideSet).toHaveBeenCalledWith('12');
+  });
+
+  it('applies a repeated side edit once', async () => {
+    const payload = {
+      sessionId: 'sess-1',
+      clientId: 'dup-side',
+      action: 'addOtherSide' as const,
+      setId: '12',
+    };
+    await applyWatchWorkoutEdit(payload);
+    await applyWatchWorkoutEdit(payload);
+    expect(actions.addOtherSideSet).toHaveBeenCalledTimes(1);
+  });
+
   it('loads and adds an exercise', async () => {
     const exercise = { id: 'ex-1', name: 'Bench Press' };
     (fetchExerciseById as jest.Mock).mockResolvedValue(exercise);
     await edit({ action: 'addExercise', exerciseId: 'ex-1' });
     expect(fetchExerciseById).toHaveBeenCalledWith('ex-1');
     expect(actions.addExercise).toHaveBeenCalledWith(exercise);
+  });
+
+  it('forwards watch-minted exerciseEntryId when adding an exercise', async () => {
+    const exercise = { id: 'ex-row', name: 'Barbell Row' };
+    const watchEntryId = '55555555-5555-4555-8555-555555555555';
+    (fetchExerciseById as jest.Mock).mockResolvedValue(exercise);
+    await edit({
+      action: 'addExercise',
+      exerciseId: 'ex-row',
+      exerciseEntryId: watchEntryId,
+    });
+    expect(fetchExerciseById).toHaveBeenCalledWith('ex-row');
+    expect(actions.addExercise).toHaveBeenCalledWith(exercise, watchEntryId);
   });
 
   it('ignores an edit for a workout that is not live', async () => {

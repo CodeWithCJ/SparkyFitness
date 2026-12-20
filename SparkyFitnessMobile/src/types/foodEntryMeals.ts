@@ -28,6 +28,7 @@ export interface FoodEntryMealFood {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
 }
@@ -72,6 +73,7 @@ export interface FoodEntryMeal {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
 
@@ -97,6 +99,11 @@ export interface FoodEntryMealCreateData {
   unit: string;
   entry_total_servings?: number | null;
   foods?: MealFoodPayload[];
+  /**
+   * Replay key (uuid). The server answers a repeat of the same key with the
+   * meal it already stored and logs nothing.
+   */
+  client_id?: string;
 }
 
 export interface FoodEntryMealUpdateData {
@@ -112,5 +119,5 @@ export interface FoodEntryMealUpdateData {
   unit?: string;
   meal_template_id?: string | null;
   entry_total_servings?: number | null;
-  foods: MealFoodPayload[];
+  foods?: MealFoodPayload[];
 }

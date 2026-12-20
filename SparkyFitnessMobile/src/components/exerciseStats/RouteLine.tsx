@@ -10,29 +10,34 @@ const HEIGHT = 220;
 interface RouteLineProps {
   points: readonly Pick<GpsTrackPoint, 'lat' | 'lon'>[];
   accessibilityLabel: string;
+  highlight?: { lat: number; lon: number } | null;
 }
 
 /**
  * The GPS track drawn as a line, with start and finish dots, and no map
- * under it. Shows the shape of the route only; used where no map can be
- * drawn (Android builds without a Google Maps key).
+ * under it. Shows the shape of the route only; used where a map cannot be
+ * drawn, or as an offline fallback when map styles or tiles fail to load.
  */
 const RouteLine: React.FC<RouteLineProps> = ({
   points,
   accessibilityLabel,
+  highlight,
 }) => {
   const [width, setWidth] = useState(0);
-  const [routeColor, startColor, finishColor, trackBg] = useCSSVariable([
-    '--color-accent-primary',
-    '--color-icon-success',
-    '--color-heart-rate',
-    '--color-raised',
-  ]) as [string, string, string, string];
+  const [routeColor, startColor, finishColor, trackBg, markerColor] =
+    useCSSVariable([
+      '--color-accent-primary',
+      '--color-icon-success',
+      '--color-heart-rate',
+      '--color-raised',
+      '--color-text-primary',
+    ]) as [string, string, string, string, string];
 
   const route = useMemo(
     () => (width > 0 ? projectRoute(points, width, HEIGHT) : null),
     [points, width]
   );
+  const marker = route && highlight ? route.project(highlight) : null;
 
   return (
     <View
@@ -68,6 +73,17 @@ const RouteLine: React.FC<RouteLineProps> = ({
             r={4.5}
             fill={startColor}
           />
+          {marker ? (
+            <Circle
+              cx={marker.x}
+              cy={marker.y}
+              r={6}
+              fill={markerColor}
+              stroke={trackBg}
+              strokeWidth={2}
+              testID="route-highlight"
+            />
+          ) : null}
         </Svg>
       ) : null}
     </View>
