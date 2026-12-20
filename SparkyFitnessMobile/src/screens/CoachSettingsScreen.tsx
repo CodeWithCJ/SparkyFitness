@@ -8,7 +8,7 @@ import { formatDate } from '../utils/dateUtils';
 import {
   COACH_DIET_TYPES,
   COACH_TONES,
-  FEATURE_CUSTOM_CATEGORIES,
+  coachHabitCategories,
   getBuiltinCoach,
   MAX_COACH_CHECKIN_TIMES,
   MAX_COACH_MESSAGES_PER_DAY,
@@ -43,11 +43,6 @@ import { coachDescription, coachName } from '../utils/coachLabels';
 import { dayFromNow, normalizeCheckinTimes } from '../utils/coachTimes';
 import type { RootStackScreenProps } from '../types/navigation';
 
-// Synced data of a feature (cycle, GLP-1 check-ins) is never a habit.
-const FEATURE_OWNED_CATEGORIES: ReadonlySet<string> = new Set(
-  Object.values(FEATURE_CUSTOM_CATEGORIES).flatMap((names) => names ?? [])
-);
-
 const NOT_SET = 'none';
 const PAUSE_DAYS = ['3', '7', '14'] as const;
 
@@ -79,16 +74,10 @@ export default function CoachSettingsScreen({
       label: t('coaches.settings.noHabit', { defaultValue: 'None yet' }),
       value: NOT_SET,
     },
-    ...categories
-      .filter(
-        (category) =>
-          category.data_type === 'boolean' &&
-          !FEATURE_OWNED_CATEGORIES.has(category.name)
-      )
-      .map((category) => ({
-        label: category.display_name || category.name,
-        value: category.id,
-      })),
+    ...coachHabitCategories(categories).map((category) => ({
+      label: category.display_name || category.name,
+      value: category.id,
+    })),
   ];
   // Sunday first, as the server's weekday numbers (0 to 6).
   const weekdayOptions = [
