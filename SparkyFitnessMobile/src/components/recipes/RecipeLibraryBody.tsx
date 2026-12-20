@@ -172,7 +172,7 @@ export default function RecipeLibraryBody({
               })}
             </Button>
             <Button variant="secondary" onPress={onImportMealie}>
-              {t('recipeImport.title', {
+              {t('recipes.library.importMealie', {
                 defaultValue: 'Import Mealie ingredients',
               })}
             </Button>

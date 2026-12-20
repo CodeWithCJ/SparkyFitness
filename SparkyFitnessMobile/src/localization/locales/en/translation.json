@@ -13468,7 +13468,8 @@
       "noFilterMatch": "No recipes match this filter",
       "showAll": "Show all",
       "importBodySources": "Paste a recipe link, text or a photo, or bring one in from your Mealie server, and match its ingredients to your foods.",
-      "importSource": "Link, text or photo"
+      "importSource": "Link, text or photo",
+      "importMealie": "Import Mealie ingredients"
     },
     "scaler": {
       "title": "Cook for",
