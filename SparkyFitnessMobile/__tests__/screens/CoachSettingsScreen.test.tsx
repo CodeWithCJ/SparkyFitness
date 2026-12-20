@@ -59,11 +59,13 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
       },
       { id: 'n1', name: 'steps', display_name: 'Steps', data_type: 'numeric' },
     ],
+    isSuccess: true,
   }),
 }));
 
 const mockUpdateBuiltin = jest.fn();
 let mockCoaches: unknown[] = [];
+let mockBuiltinPending = false;
 jest.mock('../../src/hooks/useCoaches', () => {
   const idle = { mutate: jest.fn(), isPending: false, data: undefined };
   return {
@@ -90,7 +92,7 @@ jest.mock('../../src/hooks/useCoaches', () => {
     useUpdateCoachProfile: () => idle,
     useUpdateBuiltinCoach: () => ({
       mutate: mockUpdateBuiltin,
-      isPending: false,
+      isPending: mockBuiltinPending,
     }),
     useUpdateCustomCoach: () => idle,
     useCheckInNow: () => idle,
@@ -115,6 +117,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   mockUpdateBuiltin.mockClear();
+  mockBuiltinPending = false;
 });
 
 describe('CoachSettingsScreen coach settings', () => {
@@ -133,11 +136,53 @@ describe('CoachSettingsScreen coach settings', () => {
       key: 'habits',
       body: { settings: { focus_habit_id: 'h1' } },
     });
+  });
+
+  it('clears a saved habit, and picking the saved one changes nothing', () => {
+    mockCoaches = [builtin('habits', true, { focus_habit_id: 'h1' })];
+    renderScreen();
+    const picker = screen.getByTestId('picker-Habit to focus on');
+    expect(picker.props.value).toBe('h1');
+
+    picker.props.onSelect('h1');
+    expect(mockUpdateBuiltin).not.toHaveBeenCalled();
+
     picker.props.onSelect('none');
-    expect(mockUpdateBuiltin).toHaveBeenLastCalledWith({
+    expect(mockUpdateBuiltin).toHaveBeenCalledWith({
       key: 'habits',
       body: { settings: { focus_habit_id: null } },
     });
+  });
+
+  it('still saves a pick of the saved habit while another save is pending', () => {
+    // Saved h1, a pick of "none" is still saving, then h1 is picked again.
+    mockCoaches = [builtin('habits', true, { focus_habit_id: 'h1' })];
+    mockBuiltinPending = true;
+    renderScreen();
+    screen.getByTestId('picker-Habit to focus on').props.onSelect('h1');
+    expect(mockUpdateBuiltin).toHaveBeenCalledWith({
+      key: 'habits',
+      body: { settings: { focus_habit_id: 'h1' } },
+    });
+  });
+
+  it('shows a habit that is no longer offered but never saves it', () => {
+    mockCoaches = [builtin('habits', true, { focus_habit_id: 'n1' })];
+    renderScreen();
+    const picker = screen.getByTestId('picker-Habit to focus on');
+    expect(picker.props.options.map((o: { value: string }) => o.value)).toEqual(
+      ['none', 'h1', 'n1']
+    );
+    picker.props.onSelect('n1');
+    expect(mockUpdateBuiltin).not.toHaveBeenCalled();
+  });
+
+  it('never saves a habit that is no longer offered, even while saving', () => {
+    mockCoaches = [builtin('habits', true, { focus_habit_id: 'n1' })];
+    mockBuiltinPending = true;
+    renderScreen();
+    screen.getByTestId('picker-Habit to focus on').props.onSelect('n1');
+    expect(mockUpdateBuiltin).not.toHaveBeenCalled();
   });
 
   it('lets the weekly review pick its weekday', () => {

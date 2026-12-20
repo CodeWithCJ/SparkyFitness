@@ -472,10 +472,24 @@ export default function CoachSettingsScreen({
                                 })}
                                 containerStyle={{ minWidth: 150 }}
                                 onSelect={(value) => {
-                                  // Picking what is already saved (including a
-                                  // habit that is no longer offered) changes
-                                  // nothing.
-                                  if (value === habitId) return;
+                                  // A habit that is no longer offered is
+                                  // shown only, never saved again.
+                                  if (
+                                    !habitOptions.some(
+                                      (option) => option.value === value
+                                    )
+                                  ) {
+                                    return;
+                                  }
+                                  // Picking what is saved changes nothing,
+                                  // unless a save is still on its way: then
+                                  // the last pick must still reach the queue.
+                                  if (
+                                    value === habitId &&
+                                    !updateBuiltin.isPending
+                                  ) {
+                                    return;
+                                  }
                                   updateBuiltin.mutate({
                                     key: builtinKey,
                                     body: {
