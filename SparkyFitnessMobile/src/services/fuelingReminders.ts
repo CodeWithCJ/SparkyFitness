@@ -275,11 +275,13 @@ async function clearSession(session: FuelingSession | null): Promise<void> {
   let removeError: unknown = null;
   // True when the session stays as the only record of reminders not cancelled.
   let keepSession = false;
+  // True when its ids were saved to the pending list, so the retry owns them.
+  let recorded = false;
   if (session) {
     // The ids are recorded for cleanup before the session that owns them is
     // removed, so an interrupted Stop still leaves them for the next attempt.
     const pending = await readPendingCancel();
-    const recorded =
+    recorded =
       pending.ok &&
       (await savePendingCancel([...pending.ids, ...session.notificationIds]));
     if (!recorded) {
@@ -295,8 +297,9 @@ async function clearSession(session: FuelingSession | null): Promise<void> {
       }
     }
   }
+  // Unrecorded ids were already cancelled above, so they are not tried twice.
   const allStopped = await retryPendingCancel(
-    session && !keepSession ? session.notificationIds : []
+    session && recorded ? session.notificationIds : []
   );
   // Reminders already delivered keep a Log it button of their own.
   try {
