@@ -81,7 +81,13 @@ export interface WorkoutPlaybackExerciseDraft {
   workout_plan_assignment_id?: string | number | null;
   // Progression fields
   progression_mode?:
-    'rep_goal' | 'fixed' | 'step_load' | 'manual' | string | null;
+    | 'rep_goal'
+    | 'fixed'
+    | 'step_load'
+    | 'manual'
+    | 'double_progression'
+    | string
+    | null;
   rep_goal?: number | null;
   increment_type?: 'weight' | 'reps' | string | null;
   increment_value?: number | null;
@@ -93,6 +99,9 @@ export interface WorkoutPlaybackExerciseDraft {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  /** Double progression: bottom of the rep range and the rep step. */
+  rep_range_min?: number | null;
+  rep_step?: number | null;
   /**
    * The first working set's weight when the ramp was applied (kg). Sets added
    * later continue the ramp from it, never from a weight typed today.
@@ -549,6 +558,8 @@ export function createWorkoutPlaybackDraftFromPreset(
         deload_percent: optionalNumber(exercise.deload_percent),
         amrap_bonus_reps: optionalNumber(exercise.amrap_bonus_reps),
         amrap_bonus_multiplier: optionalNumber(exercise.amrap_bonus_multiplier),
+        rep_range_min: optionalNumber(exercise.rep_range_min),
+        rep_step: optionalNumber(exercise.rep_step),
         sets: (() => {
           // An exercise saved without sets starts with one empty set, as on
           // mobile and the server (#4172), so it still gets its targets. The
@@ -989,7 +1000,13 @@ export interface DraftExerciseTargets {
   engineIncrementKg: number | null;
 }
 
-const PROGRESSION_MODES = ['rep_goal', 'fixed', 'step_load', 'manual'] as const;
+const PROGRESSION_MODES = [
+  'rep_goal',
+  'fixed',
+  'step_load',
+  'manual',
+  'double_progression',
+] as const;
 
 /** The preset's progression and ramp settings the draft exercise carries. */
 function draftExerciseConfig(
@@ -1011,6 +1028,8 @@ function draftExerciseConfig(
     deload_percent: exercise.deload_percent ?? null,
     amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
     amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+    rep_range_min: exercise.rep_range_min ?? null,
+    rep_step: exercise.rep_step ?? null,
   });
 }
 
