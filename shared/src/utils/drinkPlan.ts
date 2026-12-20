@@ -1,3 +1,5 @@
+import { FUELING_MAX_DURATION_MIN } from './fuelingPlan.ts';
+
 export const DRINK_DEFAULT_INTERVAL_MIN = 20;
 export const DRINK_DEFAULT_ML = 150;
 export const DRINK_MIN_INTERVAL_MIN = 5;
@@ -40,7 +42,10 @@ function valid(value: number | null | undefined): number | null {
  * not a target to replace what is lost.
  */
 export function computeDrinkPlan(input: DrinkPlanInput): DrinkPlan {
-  const durationMin = valid(input.durationMin) ?? 0;
+  const durationMin = Math.min(
+    valid(input.durationMin) ?? 0,
+    FUELING_MAX_DURATION_MIN
+  );
   const intervalMin = Math.round(
     clamp(
       valid(input.intervalMin) ?? DRINK_DEFAULT_INTERVAL_MIN,

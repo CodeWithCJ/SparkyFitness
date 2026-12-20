@@ -1,10 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getGutTrainingStartDay } from '../../src/services/gutTrainingStart';
+import { currentServerId } from '../../src/services/notificationServerScope';
 
-const KEY = '@SparkyFitness/gutTrainingStart';
+jest.mock('../../src/services/notificationServerScope', () => ({
+  currentServerId: jest.fn(),
+}));
+
+const mockServerId = currentServerId as jest.Mock;
+const KEY = '@SparkyFitness/gutTrainingStart:server-1';
 
 beforeEach(async () => {
   await AsyncStorage.clear();
+  mockServerId.mockResolvedValue('server-1');
 });
 
 describe('getGutTrainingStartDay', () => {
@@ -22,6 +29,14 @@ describe('getGutTrainingStartDay', () => {
     await getGutTrainingStartDay('2027-01-05', '2026-10-27');
     expect(await getGutTrainingStartDay('2027-01-05', '2026-11-20')).toBe(
       '2026-10-27'
+    );
+  });
+
+  it('keeps the start apart for another server', async () => {
+    await getGutTrainingStartDay('2027-01-05', '2026-10-27');
+    mockServerId.mockResolvedValue('server-2');
+    expect(await getGutTrainingStartDay('2027-01-05', '2026-11-20')).toBe(
+      '2026-11-20'
     );
   });
 

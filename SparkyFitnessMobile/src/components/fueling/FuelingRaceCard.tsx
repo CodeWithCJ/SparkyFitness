@@ -7,7 +7,7 @@ import { buildGutTrainingRamp } from '@workspace/shared';
 import { useRunGoals } from '../../hooks/useRunGoals';
 import { getGutTrainingStartDay } from '../../services/gutTrainingStart';
 import { formatLocalizedNumber } from '../../localization';
-import { getTodayDate } from '../../utils/dateUtils';
+import { useToday } from '../../hooks/useDeviceClock';
 import { formatDateWithYear, formatDayLabel } from '../../utils/dayLabel';
 
 /** How many upcoming steps the card lists. */
@@ -34,7 +34,7 @@ const FuelingRaceCard: React.FC<FuelingRaceCardProps> = ({
   const [accent] = useCSSVariable(['--color-accent-primary']) as [string];
   const raceDay = data?.goals?.race_date ?? null;
   const raceName = data?.goals?.race_name ?? null;
-  const today = getTodayDate();
+  const today = useToday();
 
   // Kept with the race it was read for, so a changed race never briefly uses
   // the previous race's start day.

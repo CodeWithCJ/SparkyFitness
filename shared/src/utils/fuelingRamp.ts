@@ -103,9 +103,7 @@ export function buildGutTrainingRamp(
   for (let i = 0; i < weekCount; i++) {
     weeks.push({
       startDay: addDays(rampStartDay, 7 * i),
-      carbsPerHour: roundToFive(
-        start + ((target - start) * (i + 1)) / weekCount
-      ),
+      carbsPerHour: roundToFive(start + ((target - start) * i) / weekCount),
     });
   }
   weeks.push({ startDay: holdStartDay, carbsPerHour: target });

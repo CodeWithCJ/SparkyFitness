@@ -136,8 +136,21 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
   }, []);
 
   useEffect(() => {
-    void refreshSession();
-  }, [refreshSession]);
+    let cancelled = false;
+    getFuelingSession()
+      .then((stored) => {
+        if (!cancelled) setSession(stored);
+      })
+      .catch((error: unknown) => {
+        addLog(
+          `Reading the fueling session failed: ${String(error)}`,
+          'ERROR'
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const durationMin =
     (parseWhole(hours) ?? 0) * 60 + (parseWhole(minutes) ?? 0);
@@ -333,6 +346,8 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
       await refreshSession();
     } catch (error) {
       addLog(`Starting fueling reminders failed: ${String(error)}`, 'ERROR');
+      // The old session may already be gone; show what is really stored.
+      await refreshSession();
       Toast.show({
         type: 'error',
         text1: t('fuelingPlan.startFailed', {
@@ -372,10 +387,7 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
     formatLocalizedNumber(value, { maximumFractionDigits: 0 });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         keyboardShouldPersistTaps="handled"

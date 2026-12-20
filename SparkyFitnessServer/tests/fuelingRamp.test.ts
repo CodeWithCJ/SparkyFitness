@@ -48,15 +48,16 @@ describe('buildGutTrainingRamp', () => {
     expect(ramp?.status).toBe('ramping');
     expect(ramp?.daysToRace).toBe(70);
     expect(ramp?.rampStartDay).toBe('2026-10-27');
-    // 30 -> 90 over 8 weeks, to the nearest 5
+    // 30 -> 90 over 8 weeks, to the nearest 5; each step comes at the end of
+    // a training week and the target is first reached when the hold begins
     expect(ramp?.weeks.map((w) => w.carbsPerHour)).toEqual([
-      40, 45, 55, 60, 70, 75, 85, 90, 90,
+      30, 40, 45, 55, 60, 70, 75, 85, 90,
     ]);
     expect(ramp?.weeks.at(-1)).toEqual({
       startDay: '2026-12-22',
       carbsPerHour: 90,
     });
-    expect(ramp?.currentCarbsPerHour).toBe(40);
+    expect(ramp?.currentCarbsPerHour).toBe(30);
   });
 
   it('never decreases and ends on the target', () => {
@@ -82,7 +83,7 @@ describe('buildGutTrainingRamp', () => {
     expect(later?.weeks).toEqual(first?.weeks);
     expect(later?.status).toBe('ramping');
     // 24 days in is the fourth week of the build-up
-    expect(later?.currentCarbsPerHour).toBe(60);
+    expect(later?.currentCarbsPerHour).toBe(55);
   });
 
   it('treats a start day in the future as today', () => {
@@ -158,7 +159,8 @@ describe('buildGutTrainingRamp', () => {
       startCarbsPerHour: 40,
     });
     expect(ramp?.startCarbsPerHour).toBe(40);
-    expect(ramp?.weeks[0]?.carbsPerHour).toBeGreaterThan(40);
+    expect(ramp?.weeks[0]?.carbsPerHour).toBe(40);
+    expect(ramp?.weeks[1]?.carbsPerHour).toBeGreaterThan(40);
   });
 });
 
@@ -202,6 +204,11 @@ describe('computeDrinkPlan', () => {
     });
     expect(plan.intervalMin).toBe(5);
     expect(plan.mlPerDrink).toBe(500);
+  });
+
+  it('bounds a huge duration so the list stays small', () => {
+    const plan = computeDrinkPlan({ durationMin: 9_999_999_999 });
+    expect(plan.reminderOffsetsMin.length).toBeLessThanOrEqual(72 * 12);
   });
 
   it('ignores unusable values', () => {

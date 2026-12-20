@@ -99,8 +99,24 @@ describe('computeFuelingPlan', () => {
       overrides: { carbsPerHour: 30 },
     });
     expect(plan.needsFuel).toBe(true);
-    expect(plan.intervalMin).toBe(50);
+    // the 25 g portion is cut to the 23 g the 45 minutes call for
+    expect(plan.portionGrams).toBe(23);
+    expect(plan.intervalMin).toBe(46);
     expect(plan.reminderOffsetsMin).toEqual([]);
+  });
+
+  it('never prescribes more than the session target in one portion', () => {
+    const plan = computeFuelingPlan({
+      durationMin: 60,
+      intensityZone: 1,
+      overrides: { portionGrams: 100 },
+    });
+    expect(plan.portionGrams).toBeLessThanOrEqual(plan.totalCarbsGrams);
+  });
+
+  it('bounds a huge duration so the list stays small', () => {
+    const plan = computeFuelingPlan({ durationMin: 9_999_999_999 });
+    expect(plan.reminderOffsetsMin.length).toBeLessThan(5000);
   });
 
   it('ignores invalid overrides', () => {

@@ -64,7 +64,7 @@ describe('startFuelingSession', () => {
       'Energy gel',
       null
     );
-    const session = await getFuelingSession();
+    const session = await getFuelingSession(NOW);
     expect(session).toEqual({
       startAtMs: at(7).getTime(),
       portionGrams: 25,
@@ -73,16 +73,38 @@ describe('startFuelingSession', () => {
       drink: null,
       reminderCount: 3,
       notificationIds: ['n1', 'n2', 'n3'],
+      endAtMs: at(8, 30).getTime(),
     });
   });
 
-  it('cancels the previous session before scheduling a new one', async () => {
+  it('retires the previous session once the new one is saved', async () => {
     await startFuelingSession(plan(), NOW);
     mockSchedule.mockResolvedValueOnce(['m1']);
     await startFuelingSession(plan({ offsetsMin: [30] }), NOW);
 
     expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['n1', 'n2', 'n3']);
-    expect((await getFuelingSession())?.notificationIds).toEqual(['m1']);
+    expect((await getFuelingSession(NOW))?.notificationIds).toEqual(['m1']);
+  });
+
+  it('keeps the previous session when the replacement cannot be scheduled', async () => {
+    await startFuelingSession(plan(), NOW);
+    mockCancel.mockClear();
+    mockSchedule.mockResolvedValueOnce([]);
+
+    const result = await startFuelingSession(plan(), NOW);
+
+    expect(result).toEqual({ status: 'not_permitted' });
+    expect(mockCancel).not.toHaveBeenCalled();
+    expect((await getFuelingSession(NOW))?.notificationIds).toEqual([
+      'n1',
+      'n2',
+      'n3',
+    ]);
+  });
+
+  it('reports no session once its last reminder has passed', async () => {
+    await startFuelingSession(plan(), NOW);
+    expect(await getFuelingSession(at(8, 31))).toBeNull();
   });
 
   it('keeps the running session when nothing is left to schedule', async () => {
@@ -98,7 +120,7 @@ describe('startFuelingSession', () => {
     expect(result).toEqual({ status: 'nothing_to_schedule' });
     expect(mockSchedule).not.toHaveBeenCalled();
     expect(mockCancel).not.toHaveBeenCalled();
-    expect((await getFuelingSession())?.reminderCount).toBe(3);
+    expect((await getFuelingSession(NOW))?.reminderCount).toBe(3);
   });
 
   it('reports a missing permission and stores nothing', async () => {
@@ -148,7 +170,7 @@ describe('a session with a saved food', () => {
       'Energy gel',
       food
     );
-    expect((await getFuelingSession())?.food).toEqual(food);
+    expect((await getFuelingSession(NOW))?.food).toEqual(food);
   });
 
   it('reads an older session saved without a food', async () => {
@@ -162,7 +184,7 @@ describe('a session with a saved food', () => {
         notificationIds: ['a'],
       })
     );
-    expect((await getFuelingSession())?.food).toBeNull();
+    expect((await getFuelingSession(NOW))?.food).toBeNull();
   });
 });
 
@@ -178,7 +200,7 @@ describe('a session with drink reminders', () => {
       drinkCount: 2,
     });
     expect(mockDrink).toHaveBeenCalledWith([at(7, 20), at(7, 40)], 150);
-    const session = await getFuelingSession();
+    const session = await getFuelingSession(NOW);
     expect(session?.drink).toEqual({ reminderCount: 2, mlPerDrink: 150 });
     expect(session?.notificationIds).toEqual(['n1', 'n2', 'n3', 'd1', 'd2']);
 
@@ -204,7 +226,7 @@ describe('a session with drink reminders', () => {
       drinkCount: 2,
     });
     expect(mockSchedule).not.toHaveBeenCalled();
-    expect((await getFuelingSession())?.notificationIds).toEqual(['d1', 'd2']);
+    expect((await getFuelingSession(NOW))?.notificationIds).toEqual(['d1', 'd2']);
   });
 
   it('cancels the carbohydrate reminders if the drink ones cannot be set', async () => {
@@ -214,7 +236,7 @@ describe('a session with drink reminders', () => {
 
     expect(result).toEqual({ status: 'not_permitted' });
     expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['n1', 'n2', 'n3']);
-    expect(await getFuelingSession()).toBeNull();
+    expect(await getFuelingSession(NOW)).toBeNull();
   });
 
   it('has nothing to schedule when neither chain has a reminder left', async () => {
@@ -240,7 +262,7 @@ describe('a session with drink reminders', () => {
         notificationIds: ['a'],
       })
     );
-    expect((await getFuelingSession())?.drink).toBeNull();
+    expect((await getFuelingSession(NOW))?.drink).toBeNull();
   });
 });
 
@@ -250,7 +272,7 @@ describe('cancelFuelingSession', () => {
     await cancelFuelingSession();
 
     expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['n1', 'n2', 'n3']);
-    expect(await getFuelingSession()).toBeNull();
+    expect(await getFuelingSession(NOW)).toBeNull();
   });
 
   it('does nothing when no session is running', async () => {
@@ -262,6 +284,6 @@ describe('cancelFuelingSession', () => {
 describe('getFuelingSession', () => {
   it('ignores a malformed stored value', async () => {
     await AsyncStorage.setItem(STORAGE_KEY, '{"startAtMs":"x"}');
-    expect(await getFuelingSession()).toBeNull();
+    expect(await getFuelingSession(NOW)).toBeNull();
   });
 });

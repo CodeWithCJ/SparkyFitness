@@ -12155,7 +12155,7 @@
     "printTime": "Time into the run",
     "printAmount": "Take",
     "printTotal": "Carbs so far",
-    "printAmountValue": "{{grams}} g {{product}}",
+    "printAmountValue": "{{grams}} g carbs ({{product}})",
     "printTotalValue": "{{grams}} g",
     "printBlocked": "Allow pop-ups for this site to print the plan.",
     "race": {

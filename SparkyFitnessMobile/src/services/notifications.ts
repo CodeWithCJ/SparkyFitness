@@ -31,6 +31,7 @@ const FUELING_CHANNEL_ID = 'fueling';
 export const FUELING_REMINDER_CATEGORY = 'fueling-reminder';
 export const FUELING_LOG_ACTION = 'fueling-log';
 export const FUELING_REMINDER_KIND = 'fueling';
+export const FUELING_DRINK_REMINDER_KIND = 'fueling-drink';
 export const FASTING_CHANNEL_ID = 'fasting';
 /** Marks the fasting goal and pre-goal alerts, so turning Fasting off can
  * clear every one already shown (#3487). */
@@ -483,7 +484,9 @@ export async function initNotifications(): Promise<void> {
           kind === MOOD_CHECKIN_KIND ||
           kind === ORAL_CARE_REMINDER_KIND ||
           kind === IMMUNIZATION_REMINDER_KIND ||
-          kind === CHALLENGE_WEEK_LEADER_KIND;
+          kind === CHALLENGE_WEEK_LEADER_KIND ||
+          kind === FUELING_REMINDER_KIND ||
+          kind === FUELING_DRINK_REMINDER_KIND;
         // iOS also runs this while the app is frontmost-but-inactive (screen
         // locking, app switcher), where the chime never plays — so there the
         // ping carries the cue itself instead of being hidden as a duplicate.
@@ -1125,6 +1128,7 @@ export async function scheduleFuelingReminderNotifications(
   if (!useAppPreferencesStore.getState().notificationsEnabled) return [];
   if (!(await hasNotificationPermission())) return [];
 
+  const serverId = await currentServerId();
   const nowMs = Date.now();
   const ids: string[] = [];
   for (const time of times) {
@@ -1146,6 +1150,8 @@ export async function scheduleFuelingReminderNotifications(
           categoryIdentifier: FUELING_REMINDER_CATEGORY,
           data: {
             kind: FUELING_REMINDER_KIND,
+            // The Log it button acts on the server that made the plan.
+            ...(serverId ? { serverId } : {}),
             portionGrams: String(portionGrams),
             productName,
             ...(food
@@ -1206,6 +1212,7 @@ export async function scheduleDrinkReminderNotifications(
             { ml: mlPerDrink }
           ),
           sound: true,
+          data: { kind: FUELING_DRINK_REMINDER_KIND },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,

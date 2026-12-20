@@ -18,6 +18,8 @@ export const FUELING_DEFAULT_PORTION_GRAMS = 25;
 export const FUELING_FIRST_REMINDER_MAX_MIN = 45;
 export const FUELING_MAX_CARBS_PER_HOUR = 120;
 export const FUELING_MAX_PORTION_GRAMS = 100;
+/** Longest session planned (72 h); a larger value is read as this, so a typo cannot build a huge list. */
+export const FUELING_MAX_DURATION_MIN = 72 * 60;
 
 /** Highest g/h suggested by default for each level of gut training. */
 export const FUELING_EXPERIENCE_CAPS: Record<FuelingExperience, number> = {
@@ -81,7 +83,10 @@ const ZONE_POSITION: Record<FuelingIntensityZone, number> = {
 };
 
 export function computeFuelingPlan(input: FuelingPlanInput): FuelingPlan {
-  const durationMin = positive(input.durationMin) ?? 0;
+  const durationMin = Math.min(
+    positive(input.durationMin) ?? 0,
+    FUELING_MAX_DURATION_MIN
+  );
   const zone = input.intensityZone ?? 3;
   const experience = input.experience ?? 'intermediate';
   const range = fuelingCarbRange(durationMin);
@@ -100,12 +105,19 @@ export function computeFuelingPlan(input: FuelingPlanInput): FuelingPlan {
     carbsPerHour = Math.round(carbsPerHour / 5) * 5;
   }
 
+  const needsFuel = carbsPerHour > 0 && durationMin > 0;
+  // A portion larger than the whole session target is cut to that target, so
+  // the reminders never prescribe more than the plan's total.
+  const sessionCarbs = Math.max(
+    1,
+    Math.round((carbsPerHour * durationMin) / 60)
+  );
   const portionGrams = Math.min(
     portionOverride ?? FUELING_DEFAULT_PORTION_GRAMS,
-    FUELING_MAX_PORTION_GRAMS
+    FUELING_MAX_PORTION_GRAMS,
+    needsFuel ? sessionCarbs : Infinity
   );
 
-  const needsFuel = carbsPerHour > 0 && durationMin > 0;
   const intervalMin = needsFuel
     ? Math.max(1, Math.round((60 * portionGrams) / carbsPerHour))
     : null;

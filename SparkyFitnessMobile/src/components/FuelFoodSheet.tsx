@@ -72,7 +72,10 @@ const FuelFoodSheet = forwardRef<FuelFoodSheetRef, FuelFoodSheetProps>(
         handleIndicatorStyle={{ backgroundColor: textMuted }}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"
-        onDismiss={() => setSearch('')}
+        onDismiss={() => {
+          setSearch('');
+          setOpen(false);
+        }}
       >
         <View className="px-4 pt-2 pb-3">
           <Text className="text-lg font-semibold text-center text-text-primary mb-3">

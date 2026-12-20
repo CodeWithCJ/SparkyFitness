@@ -193,10 +193,14 @@ const FuelingPlanner: React.FC = () => {
       },
       rows: plan.reminderOffsetsMin.map((offset, index) => ({
         time: formatClock(offset),
-        amount: t('fueling.printAmountValue', '{{grams}} g {{product}}', {
-          grams: plan.portionGrams,
-          product: productLabel,
-        }),
+        amount: t(
+          'fueling.printAmountValue',
+          '{{grams}} g carbs ({{product}})',
+          {
+            grams: plan.portionGrams,
+            product: productLabel,
+          }
+        ),
         total: t('fueling.printTotalValue', '{{grams}} g', {
           grams: plan.portionGrams * (index + 1),
         }),

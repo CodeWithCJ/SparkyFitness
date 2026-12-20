@@ -26,6 +26,8 @@ export interface FuelingSession {
   drink: { reminderCount: number; mlPerDrink: number } | null;
   /** Every scheduled notification, carbohydrate and drink, so Stop reaches all. */
   notificationIds: string[];
+  /** When the last reminder of either chain is due; the session is over after. */
+  endAtMs?: number;
 }
 
 export interface StartFuelingSessionInput {
@@ -96,6 +98,9 @@ async function readSession(): Promise<FuelingSession | null> {
         drink: isDrinkSession(parsed.drink) ? parsed.drink : null,
         reminderCount: parsed.reminderCount,
         notificationIds: parsed.notificationIds,
+        ...(typeof parsed.endAtMs === 'number'
+          ? { endAtMs: parsed.endAtMs }
+          : {}),
       };
     }
     return null;
@@ -112,8 +117,17 @@ async function clearSession(session: FuelingSession): Promise<void> {
 }
 
 /** The scheduled session, or null when none is running. */
-export function getFuelingSession(): Promise<FuelingSession | null> {
-  return enqueue(readSession);
+export function getFuelingSession(
+  now: Date = new Date()
+): Promise<FuelingSession | null> {
+  return enqueue(async () => {
+    const session = await readSession();
+    // Once the last reminder has passed there is nothing left running.
+    if (session?.endAtMs !== undefined && session.endAtMs <= now.getTime()) {
+      return null;
+    }
+    return session;
+  });
 }
 
 /** Cancels and forgets the scheduled session. */
@@ -150,8 +164,9 @@ export function startFuelingSession(
       return { status: 'nothing_to_schedule' };
     }
 
+    // The running session stays until its replacement is saved, so a failed
+    // attempt never leaves the runner with no reminders at all.
     const stored = await readSession();
-    if (stored) await clearSession(stored);
 
     const carbIds =
       times.length > 0
@@ -192,6 +207,9 @@ export function startFuelingSession(
             }
           : null,
       notificationIds,
+      endAtMs: Math.max(
+        ...[...times, ...drinkTimes].map((time) => time.getTime())
+      ),
     };
     try {
       await AsyncStorage.setItem(
@@ -205,6 +223,11 @@ export function startFuelingSession(
         notificationIds.map((id) => cancelScheduledNotification(id))
       );
       throw error;
+    }
+    if (stored) {
+      await Promise.all(
+        stored.notificationIds.map((id) => cancelScheduledNotification(id))
+      );
     }
     return {
       status: 'scheduled',

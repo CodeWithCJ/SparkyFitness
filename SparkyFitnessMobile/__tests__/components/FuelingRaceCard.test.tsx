@@ -5,6 +5,10 @@ import { useRunGoals } from '../../src/hooks/useRunGoals';
 import { getGutTrainingStartDay } from '../../src/services/gutTrainingStart';
 import { getTodayDate, addDays } from '../../src/utils/dateUtils';
 
+jest.mock('../../src/hooks/useDeviceClock', () => ({
+  useToday: () =>
+    jest.requireActual('../../src/utils/dateUtils').getTodayDate(),
+}));
 jest.mock('../../src/hooks/useRunGoals', () => ({ useRunGoals: jest.fn() }));
 jest.mock('../../src/services/gutTrainingStart', () => ({
   getGutTrainingStartDay: jest.fn(),

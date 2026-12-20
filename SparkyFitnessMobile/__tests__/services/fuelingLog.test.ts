@@ -1,6 +1,7 @@
 import { logFuelingPortion } from '../../src/services/fuelingLog';
 import { createFoodEntry } from '../../src/services/api/foodEntriesApi';
 import { fetchMealTypes } from '../../src/services/api/mealTypesApi';
+import { ApiError } from '../../src/services/api/errors';
 import { invalidateFoodCache } from '../../src/hooks/invalidateFoodCache';
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
@@ -79,7 +80,9 @@ describe('logFuelingPortion', () => {
 
   it('falls back to a standalone entry when the saved food is gone', async () => {
     mockCreate
-      .mockRejectedValueOnce(new Error('Food or variant not found'))
+      .mockRejectedValueOnce(
+        new ApiError('Food or variant not found', 404, 'not found')
+      )
       .mockResolvedValueOnce({ entry_date: '2026-10-27' });
 
     await logFuelingPortion({ productName: 'Gel', portionGrams: 22, food });
@@ -92,8 +95,16 @@ describe('logFuelingPortion', () => {
     expect(mockInvalidate).toHaveBeenCalledTimes(1);
   });
 
+  it('does not retry when the failure is not a confirmed refusal', async () => {
+    mockCreate.mockRejectedValue(new Error('network request failed'));
+    await expect(
+      logFuelingPortion({ productName: 'Gel', portionGrams: 22, food })
+    ).rejects.toThrow('network request failed');
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
   it('still fails when even the standalone entry is refused', async () => {
-    mockCreate.mockRejectedValue(new Error('offline'));
+    mockCreate.mockRejectedValue(new ApiError('offline', 404));
     await expect(
       logFuelingPortion({ productName: 'Gel', portionGrams: 22, food })
     ).rejects.toThrow('offline');

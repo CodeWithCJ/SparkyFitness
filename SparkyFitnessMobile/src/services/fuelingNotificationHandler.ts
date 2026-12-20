@@ -7,6 +7,10 @@ import {
   FUELING_REMINDER_KIND,
 } from './notifications';
 import { logFuelingPortion } from './fuelingLog';
+import {
+  belongsToOtherServer,
+  currentServerId,
+} from './notificationServerScope';
 import { addLog } from './LogService';
 import i18n from '../localization/i18n';
 
@@ -42,27 +46,34 @@ function logIfActioned(response: Notifications.NotificationResponse): boolean {
       ? { foodId, variantId, servingSize, servingUnit }
       : null;
 
-  void logFuelingPortion({ productName, portionGrams, food })
-    .then(() => {
-      Toast.show({
-        type: 'success',
-        text1: i18n.t('fuelingPlan.logged', {
-          defaultValue: 'Logged {{grams}} g of carbs.',
-          grams: portionGrams,
-        }),
-      });
-    })
-    .catch((error: unknown) => {
-      // Let the same notification be actioned again if the log did not land.
-      lastHandledKey = null;
-      addLog(`Logging a fueling portion failed: ${String(error)}`, 'ERROR');
-      Toast.show({
-        type: 'error',
-        text1: i18n.t('fuelingPlan.logFailed', {
-          defaultValue: 'Could not log the carbs. Add them to your diary.',
-        }),
-      });
+  const planServerId =
+    typeof content.data?.serverId === 'string' ? content.data.serverId : null;
+
+  void (async () => {
+    // A plan made under another server or account is not this one's to log.
+    if (belongsToOtherServer(planServerId, await currentServerId())) {
+      addLog('Ignored a fueling reminder from another server', 'WARNING');
+      return;
+    }
+    await logFuelingPortion({ productName, portionGrams, food });
+    Toast.show({
+      type: 'success',
+      text1: i18n.t('fuelingPlan.logged', {
+        defaultValue: 'Logged {{grams}} g of carbs.',
+        grams: portionGrams,
+      }),
     });
+  })().catch((error: unknown) => {
+    // Let the same notification be actioned again if the log did not land.
+    lastHandledKey = null;
+    addLog(`Logging a fueling portion failed: ${String(error)}`, 'ERROR');
+    Toast.show({
+      type: 'error',
+      text1: i18n.t('fuelingPlan.logFailed', {
+        defaultValue: 'Could not log the carbs. Add them to your diary.',
+      }),
+    });
+  });
   return true;
 }
 
