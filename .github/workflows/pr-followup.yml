@@ -36,6 +36,7 @@ jobs:
       github.repository == 'CodeWithCJ/SparkyFitness' &&
       github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
+    environment: sync-app
     timeout-minutes: 15
     steps:
       - name: Check out follow-up rules
@@ -45,12 +46,25 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
+      - name: Create SparkyFitness-Sync token
+        id: app_token
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          # GITHUB_TOKEN cannot run convertPullRequestToDraft on fork PRs.
+          client-id: Iv23lizuGhwaizMxrvDT
+          private-key: ${{ secrets.SYNC_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
       - name: Sweep open PRs
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          DRAFT_TOKEN: ${{ steps.app_token.outputs.token }}
         with:
           script: |
             const policy = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-policy.cjs`);
             const followup = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-followup.cjs`);
             const inputs = context.payload.inputs || {};
             const dryRun = inputs.dry_run === true || String(inputs.dry_run) === 'true';
-            await followup.runFollowup({ github, context, core, policy, dryRun });
+            const draftToken = process.env.DRAFT_TOKEN || '';
+            await followup.runFollowup({ github, context, core, policy, dryRun, draftToken });

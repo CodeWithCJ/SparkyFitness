@@ -676,7 +676,7 @@ test('recent human activity pauses the reminder and draft steps', async () => {
   assert.deepEqual(result.results.drafted, []);
 });
 
-test('draft, maintainer, bot, automation, and blocked-free PRs are skipped', async () => {
+test('draft, owner, bot, automation, and blocked-free PRs are skipped; member and collaborator PRs are tracked', async () => {
   const validation = validationComment([
     '**[MANDATORY]** Check the "Integrity & License" checkbox.',
   ]);
@@ -708,6 +708,8 @@ test('draft, maintainer, bot, automation, and blocked-free PRs are skipped', asy
     ],
     comments: {
       1: [validation],
+      3: [validationComment([])],
+      4: [validationComment([])],
       7: [validationComment([])],
     },
     threads: [],
@@ -717,12 +719,13 @@ test('draft, maintainer, bot, automation, and blocked-free PRs are skipped', asy
   const result = await run(state);
   assert.equal(result.calls.comments.length, 0);
   assert.equal(result.calls.drafts.length, 0);
-  assert.equal(result.results.skipped.length, 6);
+  assert.equal(result.results.skipped.length, 4);
   assert.deepEqual(result.results.reminders, []);
-  // Only PR #7 is tracked; draft, maintainer, bot and automation PRs get no status.
+  // PRs #3 (MEMBER), #4 (COLLABORATOR) and #7 (CONTRIBUTOR) are tracked;
+  // draft, owner, bot and automation PRs get no status.
   assert.deepEqual(
     result.calls.statuses.map((status) => status.sha),
-    ['sha7'],
+    ['sha3', 'sha4', 'sha7'],
   );
 });
 
@@ -1082,12 +1085,88 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.equal(checkout.with['persist-credentials'], false);
   assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
   assert.equal(checkout.with.ref, '${{ github.sha }}');
+  const tokenStep = job.steps.find((step) =>
+    step.uses.startsWith('actions/create-github-app-token@'),
+  );
+  assert.ok(tokenStep);
+  assert.equal(job.environment, 'sync-app');
+  assert.equal(tokenStep['continue-on-error'], true);
+  assert.match(tokenStep.uses, /@[0-9a-f]{40}$/);
+  assert.equal(tokenStep.with['permission-pull-requests'], 'write');
   const scriptStep = job.steps.find((step) => step.uses.startsWith('actions/github-script@'));
   assert.match(checkout.uses, /@[0-9a-f]{40}$/);
   assert.match(scriptStep.uses, /@[0-9a-f]{40}$/);
+  assert.equal(scriptStep.env.DRAFT_TOKEN, '${{ steps.app_token.outputs.token }}');
   assert.match(scriptStep.with.script, /pr-followup\.cjs/);
   assert.match(scriptStep.with.script, /pr-policy\.cjs/);
   assert.match(scriptStep.with.script, /dryRun/);
+  assert.match(scriptStep.with.script, /draftToken/);
+});
+
+test('draft conversion uses draftToken via GraphQL when provided', async () => {
+  const pr = makePr({ updated_at: ago(26) });
+  const requests = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          convertPullRequestToDraft: {
+            pullRequest: { id: 'PR_kwDOtest42', isDraft: true },
+          },
+        },
+      }),
+    };
+  };
+  try {
+    const { results, calls, failures } = await run(
+      {
+        pulls: [pr],
+        commitDates: { abc123: ago(26) },
+        threads: [thread()],
+      },
+      { draftToken: 'app-token-123' },
+    );
+    assert.deepEqual(failures, []);
+    assert.deepEqual(results.drafted, ['#42']);
+    assert.deepEqual(calls.drafts, []);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].init.headers.authorization, 'Bearer app-token-123');
+    const body = JSON.parse(requests[0].init.body);
+    assert.equal(body.variables.pullRequestId, 'PR_kwDOtest42');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('draft conversion fails when a 200 GraphQL response has an unreadable body', async () => {
+  const pr = makePr({ updated_at: ago(26) });
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    },
+  });
+  try {
+    const { results, failures } = await run(
+      {
+        pulls: [pr],
+        commitDates: { abc123: ago(26) },
+        threads: [thread()],
+      },
+      { draftToken: 'app-token-123' },
+    );
+    assert.deepEqual(results.drafted, []);
+    assert.equal(failures.length, 1);
+    assert.match(results.errors[0], /#42:/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 test('the workflow script reads dry_run and calls runFollowup', async () => {

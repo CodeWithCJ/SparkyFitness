@@ -18,7 +18,7 @@
 // after a review thread is resolved or CI passes without a new commit.
 
 const { createHash } = require('node:crypto');
-const { MAINTAINER_ASSOCIATIONS } = require('./pr-policy.cjs');
+const { EXEMPT_ASSOCIATIONS } = require('./pr-policy.cjs');
 
 const REMINDER_AFTER_MS = 60 * 60 * 1000;
 const DRAFT_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -150,10 +150,10 @@ function sanitizeActionLine(text) {
   return neutralizeText(text);
 }
 
-function isMaintainerPr(pr, repositoryOwner) {
+function isOwnerPr(pr, repositoryOwner) {
   const login = String(pr?.user?.login || '').toLowerCase();
   if (repositoryOwner && login === String(repositoryOwner).toLowerCase()) return true;
-  return MAINTAINER_ASSOCIATIONS.includes(pr?.author_association);
+  return EXEMPT_ASSOCIATIONS.includes(pr?.author_association);
 }
 
 function findValidationComment(comments) {
@@ -662,10 +662,66 @@ async function updateReadinessStatus(options) {
 }
 
 /**
+ * Convert a PR to draft. Uses `draftToken` when provided (needed for fork PRs
+ * where GITHUB_TOKEN gets "Resource not accessible by integration"), otherwise
+ * falls back to `github.graphql`.
+ */
+async function convertPullRequestToDraft(github, pullRequestId, draftToken) {
+  if (!draftToken) {
+    await github.graphql(CONVERT_TO_DRAFT_MUTATION, { pullRequestId });
+    return;
+  }
+  const graphqlUrl =
+    process.env.GITHUB_GRAPHQL_URL || 'https://api.github.com/graphql';
+  const res = await fetch(graphqlUrl, {
+    method: 'POST',
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${draftToken}`,
+      'content-type': 'application/json',
+      'user-agent': 'sparkyfitness-pr-followup',
+    },
+    body: JSON.stringify({
+      query: CONVERT_TO_DRAFT_MUTATION,
+      variables: { pullRequestId },
+    }),
+  });
+  let payload;
+  let parseError = null;
+  try {
+    payload = await res.json();
+  } catch (err) {
+    payload = null;
+    parseError = err;
+  }
+  if (!res.ok) {
+    throw new Error(payload?.message || `HTTP ${res.status}`);
+  }
+  if (parseError) {
+    throw parseError;
+  }
+  if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
+    throw new Error(
+      `Request failed due to following response errors:\n - ${payload.errors
+        .map((err) => err?.message || String(err))
+        .join('\n - ')}`,
+    );
+  }
+}
+
+/**
  * Sweep open PRs once. Returns a summary object; tests call this with mocked
  * GitHub APIs. `dryRun` logs the intended actions without writing anything.
  */
-async function runFollowup({ github, context, core, policy, dryRun = false, now = Date.now() }) {
+async function runFollowup({
+  github,
+  context,
+  core,
+  policy,
+  dryRun = false,
+  now = Date.now(),
+  draftToken = '',
+}) {
   const { owner, repo } = context.repo;
   const pulls = await github.paginate(github.rest.pulls.list, {
     owner,
@@ -698,8 +754,8 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
       skip('automation');
       continue;
     }
-    if (isMaintainerPr(pr, owner) || policy.getExemption(pr).exempt) {
-      skip('maintainer or exempt');
+    if (isOwnerPr(pr, owner) || policy.getExemption(pr).exempt) {
+      skip('owner or exempt');
       continue;
     }
 
@@ -818,9 +874,7 @@ async function runFollowup({ github, context, core, policy, dryRun = false, now 
             validationUrl: fresh.validationComment?.html_url || '',
           };
 
-          await github.graphql(CONVERT_TO_DRAFT_MUTATION, {
-            pullRequestId: current.node_id,
-          });
+          await convertPullRequestToDraft(github, current.node_id, draftToken);
 
           try {
             await github.rest.issues.createComment({

@@ -337,8 +337,8 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 **What it does**:
 
-- Scans open, non-draft PRs. Skips bots, automation branches, and PRs from the owner, members, or collaborators.
-- Maintains a `PR Readiness #<number>` commit status on the head commit of every scanned PR. The PR number in the context keeps the status of two PRs that share a head SHA apart. Drafts are skipped on later sweeps, so a PR converted to draft keeps the status from that sweep until it is marked ready for review again. Bot, maintainer and exempt PRs get no status.
+- Scans open, non-draft PRs. Skips bots, automation branches, and PRs from the repo owner (`OWNER`).
+- Maintains a `PR Readiness #<number>` commit status on the head commit of every scanned PR. The PR number in the context keeps the status of two PRs that share a head SHA apart. Drafts are skipped on later sweeps, so a PR converted to draft keeps the status from that sweep until it is marked ready for review again. Bot, owner and exempt PRs get no status.
   - **failure** when PR Checks has required actions, a CI run on the head ended without success, or an unresolved review thread waits for the author (the last comment is from a bot or reviewer).
   - **pending** when PR Checks has not commented on this head commit, expected CI has not started, or a CI run on the head is still running or waiting for approval.
   - **success** (`Ready for review`) when none of those apply.
