@@ -327,7 +327,13 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 **Purpose**: Remind authors of ready external-contributor PRs that have open blockers, convert the PR to draft if it stays inactive, and keep a `PR Readiness #<number>` commit status on each tracked PR.
 
-**Triggers**: Every 15 minutes, and manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs.
+**Triggers**:
+
+- Every 15 minutes, at :07, :22, :37 and :52. GitHub runs schedules on a best-effort basis and delays or drops them under load, worst at the top of the hour, so a schedule alone can leave a status hours old.
+- When a `CI Tests` or `PR Checks` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
+- Manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs. The optional `pr_number` input checks only that PR.
+- Runs queue per target (`pr-followup-<pr_number | head SHA | all>`), so a pending run for one PR never replaces a pending run for another.
+- Resolving a review thread starts no workflow (GitHub Actions has no event for it), so that change shows at the next run. For CodeRabbit threads, CodeRabbit's own request-changes / auto-approval workflow (`.coderabbit.yaml`, when enabled) shows the state on the PR straight away.
 
 **Blockers**:
 
@@ -342,7 +348,7 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
   - **failure** when PR Checks has required actions, a CI run on the head ended without success, or an unresolved review thread waits for the author (the last comment is from a bot or reviewer).
   - **pending** when PR Checks has not commented on this head commit, expected CI has not started, or a CI run on the head is still running or waiting for approval.
   - **success** (`Ready for review`) when none of those apply.
-  - The status is written only when its state or description changes. Every sweep recomputes it, so resolving a thread or a passing CI run turns it green after the next sweep. It is informational and not a required check; the `main` ruleset still blocks merge on unresolved threads.
+  - The status is written only when its state or description changes. Every run recomputes it, so a passing CI run turns it green when that run finishes, and a resolved thread after the next run. It is informational and not a required check; the `main` ruleset still blocks merge on unresolved threads.
 - Measures inactivity from the latest head commit, human issue comment, human review, human review comment, human PR edit (title or body from GraphQL content edits, labels from the timeline), PR Checks comment update, or PR workflow run update. Bot issue comments, bot reviews and bot edits do not count.
 - After **1 hour** of inactivity: posts one reminder that tags the author and lists every blocker. One reminder is kept per head commit and PR Checks state, so later runs do not repeat it while the state is unchanged. The reminder says maintainers may wait to review the PR until the items are fixed.
 - After **24 hours** of inactivity: before converting, it re-reads the PR and all blockers and skips the run if the head changed, the PR was updated in the last hour, the PR is no longer open or ready, or all blockers cleared. Otherwise it converts the PR to **draft** (`convertPullRequestToDraft`) and tags the author. The comment lists the blockers and says to fix them, then click **Ready for review** to resubmit. PRs that still miss the mandatory Integrity & License acknowledgment are not converted to draft, so the countdown in `pr-license-enforcement.yml` keeps running.

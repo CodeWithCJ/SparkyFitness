@@ -1038,7 +1038,7 @@ test('a failed draft notice is reported without stopping other PRs', async () =>
     { updated_at: ago(25), created_at: ago(30) },
   );
   const result = await run({
-    pulls: [pr, makePr({ number: 43, head: { sha: 'def456' } })],
+    pulls: [pr, makePr({ number: 43, head: { ...makePr().head, sha: 'def456' } })],
     comments: {
       42: [validation],
       43: [validationComment(['**[MANDATORY]** Check the box.'])],
@@ -1067,20 +1067,29 @@ test('path-filtered CI workflows restart on ready_for_review', () => {
 });
 
 test('the follow-up workflow runs every 15 minutes with pinned actions and dry-run dispatch', () => {
-  assert.equal(workflow.on.schedule[0].cron, '*/15 * * * *');
+  // Off the top of the hour, where GitHub delays and drops scheduled runs.
+  assert.equal(workflow.on.schedule[0].cron, '7,22,37,52 * * * *');
+  assert.deepEqual(workflow.on.workflow_run.workflows, ['CI Tests', 'PR Checks']);
+  assert.deepEqual(workflow.on.workflow_run.types, ['completed']);
   assert.equal(workflow.on.workflow_dispatch.inputs.dry_run.type, 'boolean');
+  assert.equal(workflow.on.workflow_dispatch.inputs.pr_number.type, 'string');
   assert.equal(workflow.permissions.contents, 'read');
   assert.equal(workflow.permissions.actions, 'read');
   assert.equal(workflow.permissions['pull-requests'], 'write');
   assert.equal(workflow.permissions.issues, 'write');
   assert.equal(workflow.permissions.statuses, 'write');
-  assert.equal(workflow.concurrency.group, 'pr-followup');
+  assert.equal(
+    workflow.concurrency.group,
+    "pr-followup-${{ github.event.inputs.pr_number || github.event.workflow_run.head_sha || 'all' }}",
+  );
   const job = workflow.jobs.followup;
   assert.match(job.if, /github\.repository == 'CodeWithCJ\/SparkyFitness'/);
   assert.match(
     job.if,
     /github\.ref_name == github\.event\.repository\.default_branch/,
   );
+  assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request'/);
+  assert.match(job.if, /github\.event\.workflow_run\.event == 'pull_request_target'/);
   const checkout = job.steps.find((step) => step.uses.startsWith('actions/checkout@'));
   assert.equal(checkout.with['persist-credentials'], false);
   assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
@@ -1094,6 +1103,9 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.match(scriptStep.with.script, /pr-policy\.cjs/);
   assert.match(scriptStep.with.script, /dryRun/);
   assert.match(scriptStep.with.script, /draftToken/);
+  // The head SHA reaches the script through env only, never interpolated into it.
+  assert.equal(scriptStep.env.RUN_HEAD_SHA, '${{ github.event.workflow_run.head_sha }}');
+  assert.doesNotMatch(scriptStep.with.script, /\$\{\{/);
 });
 
 test('draft conversion uses draftToken via GraphQL when provided', async () => {
@@ -1193,4 +1205,124 @@ test('the workflow script reads dry_run and calls runFollowup', async () => {
   );
   assert.deepEqual(failures, []);
   assert.match(getSummary(), /Dry run/);
+});
+
+test('parsePrNumber and parseHeadSha accept only clean values', () => {
+  assert.equal(followup.parsePrNumber('4326'), 4326);
+  assert.equal(followup.parsePrNumber(' 42 '), 42);
+  for (const bad of ['', '0', '-1', '12a', '1e3', '42; rm', null, undefined]) {
+    assert.equal(followup.parsePrNumber(bad), null, String(bad));
+  }
+  const sha = 'a'.repeat(40);
+  assert.equal(followup.parseHeadSha(sha), sha);
+  assert.equal(followup.parseHeadSha(sha.toUpperCase()), sha);
+  for (const bad of ['', 'abc123', `${sha}0`, `${'g'.repeat(40)}`, null]) {
+    assert.equal(followup.parseHeadSha(bad), null, String(bad));
+  }
+});
+
+test('a single-PR run reads only that PR and sets its PR Readiness', async () => {
+  const target = makePr({ number: 42 });
+  const other = makePr({ number: 43, head: { ...makePr().head, sha: 'def456' } });
+  const { results, calls, getSummary } = await run(
+    { pulls: [target, other], threads: [thread()] },
+    { prNumber: 42 },
+  );
+  assert.equal(results.scanned, 1);
+  assert.deepEqual(calls.pullsGet, [42]);
+  assert.ok(calls.statuses.every((status) => status.context === 'PR Readiness #42'));
+  assert.ok(calls.statuses.some((status) => status.state === 'failure'));
+  assert.match(getSummary(), /Scope: PR #42/);
+});
+
+test('a single-PR run for a closed or missing PR does nothing', async () => {
+  const closed = makePr({ number: 42, state: 'closed' });
+  const { results, calls } = await run({ pulls: [closed] }, { prNumber: 42 });
+  assert.equal(results.scanned, 0);
+  assert.equal(calls.statuses.length, 0);
+});
+
+test('a finished CI run re-checks only the open PRs at its head commit', async () => {
+  const sha = 'b'.repeat(40);
+  const atHead = makePr({ number: 42, head: { ...makePr().head, sha } });
+  const elsewhere = makePr({ number: 43, head: { ...makePr().head, sha: 'c'.repeat(40) } });
+  const { results, calls, getSummary } = await run(
+    { pulls: [atHead, elsewhere], threads: [thread()] },
+    { headSha: sha },
+  );
+  assert.equal(results.scanned, 1);
+  assert.ok(calls.statuses.length > 0);
+  assert.ok(calls.statuses.every((status) => status.context === 'PR Readiness #42'));
+  assert.match(getSummary(), /Scope: open PRs at bbbbbbb/);
+});
+
+test('the workflow script narrows the sweep from pr_number and the finished run', async () => {
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const script = workflow.jobs.followup.steps.find((step) =>
+    step.uses.startsWith('actions/github-script@'),
+  ).with.script;
+  const runScript = new AsyncFunction('github', 'context', 'core', 'require', 'process', script);
+  const workspace = resolve(__dirname, '../..');
+
+  const dispatch = makeCore();
+  const gets = [];
+  await runScript(
+    {
+      rest: {
+        pulls: {
+          list: async () => ({}),
+          get: async ({ pull_number }) => {
+            gets.push(pull_number);
+            return { data: { number: pull_number, state: 'closed' } };
+          },
+        },
+      },
+      paginate: async () => [],
+    },
+    {
+      eventName: 'workflow_dispatch',
+      repo: { owner: 'owner', repo: 'repo' },
+      payload: { inputs: { dry_run: 'true', pr_number: '4326' } },
+    },
+    dispatch.core,
+    require,
+    { env: { GITHUB_WORKSPACE: workspace } },
+  );
+  assert.deepEqual(gets, [4326]);
+  assert.match(dispatch.getSummary(), /Scope: PR #4326/);
+
+  const badInput = makeCore();
+  await runScript(
+    { rest: { pulls: { list: async () => ({}) } }, paginate: async () => [] },
+    {
+      eventName: 'workflow_dispatch',
+      repo: { owner: 'owner', repo: 'repo' },
+      payload: { inputs: { pr_number: 'abc' } },
+    },
+    badInput.core,
+    require,
+    { env: { GITHUB_WORKSPACE: workspace } },
+  );
+  assert.equal(badInput.failures.length, 1);
+
+  const finished = makeCore();
+  await runScript(
+    { rest: { pulls: { list: async () => ({}) } }, paginate: async () => [] },
+    { eventName: 'workflow_run', repo: { owner: 'owner', repo: 'repo' }, payload: {} },
+    finished.core,
+    require,
+    { env: { GITHUB_WORKSPACE: workspace, RUN_HEAD_SHA: 'd'.repeat(40) } },
+  );
+  assert.match(finished.getSummary(), /Scope: open PRs at ddddddd/);
+
+  const noSha = makeCore();
+  await runScript(
+    { rest: { pulls: { list: async () => ({}) } }, paginate: async () => [] },
+    { eventName: 'workflow_run', repo: { owner: 'owner', repo: 'repo' }, payload: {} },
+    noSha.core,
+    require,
+    { env: { GITHUB_WORKSPACE: workspace, RUN_HEAD_SHA: 'not-a-sha' } },
+  );
+  assert.equal(noSha.getSummary(), '');
+  assert.deepEqual(noSha.failures, []);
 });
