@@ -441,6 +441,7 @@ export * from './utils/skinTemperatureNights.ts';
 export * from './utils/runningEstimates.ts';
 export * from './utils/vo2Max.ts';
 export * from './utils/vo2MaxReadings.ts';
+export * from './utils/runningPowerDynamics.ts';
 export * from './utils/routeGeometry.ts';
 export * from './utils/routeGenerate.ts';
 export * from './utils/routeGpx.ts';
