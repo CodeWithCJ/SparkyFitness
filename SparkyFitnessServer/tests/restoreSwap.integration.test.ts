@@ -1029,6 +1029,41 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(await liveRows()).toEqual(['live']);
     }, 60_000);
 
+    it('stops before the load when a grant elsewhere comes after the check', async () => {
+      await resetLive();
+      const elsewhere = `${DB_NAME}_late_grant`;
+      await admin.query(`CREATE DATABASE ${elsewhere}`);
+      try {
+        const restoring = backupService.performRestore(
+          restoredArchive('in-place-late-grant.tar.gz')
+        );
+        // The restore unpacks the archive once the up-front check passed.
+        while (
+          !fs.readdirSync(backups).some((f) => f.startsWith('restore_temp_'))
+        ) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        await admin.query(`GRANT CONNECT ON DATABASE ${elsewhere} TO ${OWNER}`);
+
+        const result = await restoring;
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain(`database ${elsewhere}`);
+        // DROP OWNED never ran, so the grant is still there.
+        const { rows } = await admin.query(
+          `SELECT EXISTS (
+             SELECT 1 FROM pg_database d, aclexplode(d.datacl) a
+              WHERE d.datname = $1 AND a.grantee = $2::regrole
+           ) AS granted`,
+          [elsewhere, OWNER]
+        );
+        expect(rows).toEqual([{ granted: true }]);
+      } finally {
+        await admin.query(`DROP DATABASE ${elsewhere}`);
+      }
+      expect(await liveRows()).toEqual(['live']);
+    }, 120_000);
+
     it('refuses up front when the owner holds a grant on a server setting', async () => {
       await resetLive();
       await admin.query(`GRANT SET ON PARAMETER log_statement TO ${OWNER}`);
