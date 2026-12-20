@@ -2408,7 +2408,20 @@ CREATE TABLE public.custom_categories (
     created_by_user_id uuid,
     updated_by_user_id uuid,
     display_name character varying(100),
-    CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text])))
+    is_routine boolean DEFAULT false NOT NULL,
+    routine_group text,
+    notes text,
+    schedule_type text,
+    schedule_days_of_week smallint[],
+    schedule_interval_days integer,
+    schedule_start_date date,
+    reminder_times text[],
+    CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text]))),
+    CONSTRAINT custom_categories_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 500))),
+    CONSTRAINT custom_categories_routine_boolean_check CHECK (((NOT is_routine) OR (data_type = 'boolean'::text))),
+    CONSTRAINT custom_categories_routine_group_length_check CHECK (((routine_group IS NULL) OR (char_length(routine_group) <= 40))),
+    CONSTRAINT custom_categories_schedule_interval_days_check CHECK (((schedule_interval_days IS NULL) OR ((schedule_interval_days >= 1) AND (schedule_interval_days <= 365)))),
+    CONSTRAINT custom_categories_schedule_type_check CHECK (((schedule_type IS NULL) OR (schedule_type = ANY (ARRAY['daily'::text, 'specific_days'::text, 'every_n_days'::text]))))
 );
 
 
