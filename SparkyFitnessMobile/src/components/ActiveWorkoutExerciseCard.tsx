@@ -574,21 +574,6 @@ function ActiveWorkoutExerciseCard({
     optionalText(exercise.rep_step)
   );
   const isDoubleProgression = editMode === 'double_progression';
-  // Double progression: the bottom stays at least one rep under the top. A
-  // bottom typed too high is held there; a top lowered under a set bottom
-  // takes the bottom with it once the field is left.
-  const parsedRepGoal = () => {
-    const num = parseInt(editRepGoal, 10);
-    return isNaN(num) ? null : num;
-  };
-  const commitRepRangeMin = (text: string, top: number | null) => {
-    const bounded = boundedRepRangeMin(
-      text.trim() ? parseInt(text, 10) : null,
-      top
-    );
-    handleCommitProgression({ repRangeMin: bounded });
-    return bounded;
-  };
   const isWeightProgression =
     isDoubleProgression ||
     ((editMode === 'rep_goal' || editMode === 'fixed') &&
@@ -659,6 +644,24 @@ function ActiveWorkoutExerciseCard({
     },
     [handleCommitProgression, weightUnit]
   );
+  // Double progression: the bottom stays at least one rep under the top. A
+  // bottom typed too high is held there; a top lowered under a set bottom
+  // takes the bottom with it once the field is left.
+  const parsedRepGoal = () => {
+    const num = parseInt(editRepGoal, 10);
+    return isNaN(num) ? null : num;
+  };
+  const commitRepRangeMin = (
+    text: string,
+    top: number | null
+  ): number | null => {
+    const bounded = boundedRepRangeMin(
+      text.trim() ? parseInt(text, 10) : null,
+      top
+    );
+    handleCommitProgression({ repRangeMin: bounded });
+    return bounded;
+  };
 
   // Typed text is kept while typing and stored bounded; on blur the field
   // shows the bounded value, so what is shown is what will be saved.

@@ -397,16 +397,14 @@ export const SortableExerciseItem = ({
       // from the default range instead. A kept per-set target becomes the
       // top, held at 2 or more, and a kept bottom stays under it, so the
       // preset can be saved without touching the fields.
-      let top: number | null;
       if (progressionMode === 'rep_goal' || progressionMode === 'step_load') {
-        top = null;
         setRepGoal('');
         onExerciseFieldChange?.(exerciseIndex, 'rep_goal', null);
         setRepRangeMin('');
         onExerciseFieldChange?.(exerciseIndex, 'rep_range_min', null);
       } else {
         const kept = parsedRepGoal();
-        top = boundedDoubleProgressionTop(kept);
+        const top = boundedDoubleProgressionTop(kept);
         if (top !== kept) {
           setRepGoal(optionalText(top));
           onExerciseFieldChange?.(exerciseIndex, 'rep_goal', top);
