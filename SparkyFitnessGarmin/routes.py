@@ -280,6 +280,16 @@ async def get_gear(request_data: GearRequest):
         raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
     except GarminConnectConnectionError as error:
         raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    except HTTPException:
+        raise
+    except Exception as error:
+        # Anything else (an unexpected answer from Garmin's gear service) is
+        # logged with its trace and reported with its cause, not as a bare 500.
+        logger.exception("Reading Garmin gear failed")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Garmin gear read failed: {type(error).__name__}: {error}",
+        )
 
 
 MAX_WEIGH_INS = 14
