@@ -98,6 +98,7 @@ const SyncRangeDialog = ({
       case 'polar':
         return 'Polar';
       case 'garmin':
+      case 'garmin_personal':
         return 'Garmin';
       case 'hevy':
         return 'Hevy';

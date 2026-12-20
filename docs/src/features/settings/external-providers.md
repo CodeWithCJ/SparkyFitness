@@ -13,7 +13,8 @@ SparkyFitness supports integration with the following health and fitness data pr
 - Apple Health (iOS)
 - Google Health Connect (Android)
 - Fitbit
-- Garmin Connect
+- [Garmin](/features/settings/garmin) (Personal API key)
+- Garmin (unofficial, email and password)
 - Oura Ring
 - Withings
 - Polar Flow (partially tested)

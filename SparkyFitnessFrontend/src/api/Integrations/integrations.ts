@@ -198,6 +198,20 @@ export const loginGarmin = async (
   });
 };
 
+/**
+ * Connects Garmin with a Personal API key (Garmin Connect, Settings, Personal
+ * API Token). The server checks the key with Garmin before saving it, and it
+ * replaces a sign-in connection.
+ */
+export const connectGarminPersonalApi = async (
+  apiKey: string
+): Promise<GarminLoginResponse> => {
+  return apiCall('/integrations/garmin/personal/connect', {
+    method: 'POST',
+    body: JSON.stringify({ api_key: apiKey }),
+  });
+};
+
 export type PushRunWorkoutResult =
   | { status: 'no_workout' }
   | {

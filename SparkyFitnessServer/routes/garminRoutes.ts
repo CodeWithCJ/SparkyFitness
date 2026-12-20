@@ -17,7 +17,7 @@ import {
   pushWorkoutPlanToGarmin,
   MAX_PLAN_WEEKS,
 } from '../services/garminWorkoutPushService.js';
-import { isDayString } from '@workspace/shared';
+import { GARMIN_PERSONAL_PROVIDER_TYPE, isDayString } from '@workspace/shared';
 import {
   getGarminSyncPhaseErrors,
   isGarminServiceUnreachable,
@@ -56,6 +56,11 @@ interface GarminStatusResponse {
   serviceReachable?: boolean;
   /** `garmin` (sign-in) or `garmin_personal` (Personal API key). */
   providerType?: string;
+  /**
+   * A Personal API key connection whose key Garmin refused (deleted, replaced
+   * or expired in Garmin Connect); syncing needs a new key.
+   */
+  keyRefused?: boolean;
   message: string;
 }
 
@@ -689,6 +694,10 @@ router.get(
           serviceReachable:
             await garminConnectService.checkGarminMicroserviceHealth(),
           providerType: provider.provider_type,
+          // Connecting always stores a token, and a refused key clears it.
+          keyRefused:
+            provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE &&
+            !provider.token_expires_at,
           // externalUserId: provider.external_user_id ? `${provider.external_user_id.substring(0, 4)}...` : null, // Example masking
           message: 'Garmin Connect is linked.',
         };

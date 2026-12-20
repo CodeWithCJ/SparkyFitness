@@ -270,3 +270,42 @@ describe('getEnrichedProviders Garmin last sync', () => {
     expect(garmin.garmin_last_status_check).toBeNull();
   });
 });
+
+describe('getEnrichedProviders Garmin Personal API key', () => {
+  const enrich = async (status: Record<string, unknown>) => {
+    jest.mocked(apiCall).mockReset();
+    jest.mocked(apiCall).mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/external-providers') {
+        return [
+          { id: 'garmin-1', provider_type: 'garmin_personal', is_active: true },
+        ];
+      }
+      return {
+        isLinked: true,
+        lastUpdated: '2026-11-01T08:00:00Z',
+        lastSyncAt: '2026-11-05T08:00:00Z',
+        tokenExpiresAt: '2026-11-06T08:00:00Z',
+        providerType: 'garmin_personal',
+        ...status,
+      };
+    });
+    const [garmin] = await getEnrichedProviders();
+    if (!garmin) throw new Error('Expected an enriched Garmin provider.');
+    return garmin;
+  };
+
+  it('reads the Garmin status and hides the self-renewing token expiry', async () => {
+    const garmin = await enrich({ keyRefused: false });
+
+    expect(garmin.garmin_connect_status).toBe('linked');
+    expect(garmin.garmin_last_status_check).toBe('2026-11-05T08:00:00Z');
+    expect(garmin.garmin_token_expires).toBeNull();
+    expect(garmin.garmin_key_refused).toBe(false);
+  });
+
+  it('carries a refused key through to the card', async () => {
+    const garmin = await enrich({ keyRefused: true });
+
+    expect(garmin.garmin_key_refused).toBe(true);
+  });
+});

@@ -95,6 +95,18 @@ export async function getGarminConnection(
 }
 
 /**
+ * Garmin refused the stored key (deleted, replaced or expired in Garmin
+ * Connect). Thrown by an `exchange` so the stored token is cleared and the
+ * connection reads as needing a new key until one is connected.
+ */
+export class PersonalApiKeyRefusedError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'PersonalApiKeyRefusedError';
+  }
+}
+
+/**
  * Hands the Personal API connection to `exchange` with the row locked, and
  * stores the token it returns. Overlapping syncs then wait for one exchange
  * and reuse its token instead of each trading the key again. `exchange`
@@ -119,7 +131,23 @@ export async function refreshPersonalApiToken(
       const rows = result.rows as ConnectionRow[];
       if (!rows[0]) return null;
       const connection = await toConnection(rows[0]);
-      const token = await exchange(connection);
+      let token: PersonalApiToken | null;
+      try {
+        token = await exchange(connection);
+      } catch (error) {
+        if (error instanceof PersonalApiKeyRefusedError) {
+          // A connection with a key and no token is one Garmin refused:
+          // connecting always stores a token, so nothing else leaves it so.
+          await client.query(
+            `UPDATE external_data_providers
+             SET encrypted_access_token = NULL, access_token_iv = NULL,
+                 access_token_tag = NULL, token_expires_at = NULL, updated_at = NOW()
+             WHERE user_id = $1 AND provider_name = 'garmin' AND provider_type = $2`,
+            [userId, GARMIN_PERSONAL_PROVIDER_TYPE]
+          );
+        }
+        throw error;
+      }
       if (!token) {
         return connection.accessToken && connection.tokenExpiresAt
           ? {

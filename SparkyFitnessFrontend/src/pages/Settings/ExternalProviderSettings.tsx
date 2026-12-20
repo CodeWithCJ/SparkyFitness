@@ -53,6 +53,8 @@ export interface ExternalDataProvider {
   /** false when the Garmin microservice did not answer the status check. */
   garmin_service_reachable?: boolean | null;
   garmin_token_expires?: string | null;
+  /** Garmin refused the stored Personal API key; a new one is needed. */
+  garmin_key_refused?: boolean;
   withings_last_sync_at?: string | null;
   withings_token_expires?: string | null;
   fitbit_last_sync_at?: string | null;

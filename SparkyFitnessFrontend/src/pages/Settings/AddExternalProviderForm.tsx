@@ -21,6 +21,7 @@ import {
   useConnectStravaMutation,
   useConnectWithingsMutation,
   useLoginGarminMutation,
+  useConnectGarminPersonalApiMutation,
   useSyncHevyMutation,
   useSyncLiftosaurMutation,
   useSyncIntervalsMutation,
@@ -37,7 +38,10 @@ import {
   isProviderTypeOffered,
   validateProvider,
 } from '@/utils/settings';
-import { MCP_SERVER_PROVIDER_TYPE } from '@workspace/shared';
+import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
+  MCP_SERVER_PROVIDER_TYPE,
+} from '@workspace/shared';
 import { ProviderSpecificFields } from './ProviderSpecificFields';
 import { ProviderSyncFrequencyFields } from './ProviderSyncFrequencyFields';
 import { useToast } from '@/hooks/use-toast';
@@ -72,6 +76,10 @@ const AddExternalProviderForm = ({
     useSyncZeppBridgeMutation();
   const { mutateAsync: loginGarmin, isPending: isLoggingInGarmin } =
     useLoginGarminMutation();
+  const {
+    mutateAsync: connectGarminPersonalApi,
+    isPending: isConnectingGarminPersonalApi,
+  } = useConnectGarminPersonalApiMutation();
   const { mutateAsync: createExternalProvider, isPending: isCreatingProvider } =
     useCreateExternalProviderMutation();
   const { mutateAsync: createGlobalProvider, isPending: isCreatingGlobal } =
@@ -98,6 +106,7 @@ const AddExternalProviderForm = ({
     isSyncingIntervals ||
     isSyncingZeppBridge ||
     isLoggingInGarmin ||
+    isConnectingGarminPersonalApi ||
     isCreatingProvider ||
     isCreatingGlobal ||
     isConnectingFitbit ||
@@ -191,6 +200,17 @@ const AddExternalProviderForm = ({
           throw new Error(garminData?.error || 'Garmin login failed.');
         }
 
+        createdProvider = garminData.provider as CreatedProvider;
+      } else if (newProvider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
+        // The server checks the key with Garmin before it saves anything.
+        const garminData = await connectGarminPersonalApi(
+          (newProvider.app_key || '').trim()
+        );
+        if (garminData?.status !== 'success' || !garminData.provider) {
+          throw new Error(
+            garminData?.error || 'Garmin did not accept the key.'
+          );
+        }
         createdProvider = garminData.provider as CreatedProvider;
       } else {
         const appId =

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-20_
 
 SparkyFitness Server is the backend API package for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessServer/`.
 
@@ -35,6 +35,7 @@ If a task also touches `shared/`, the frontend, or the mobile app, read the rele
 - Main domains: food and meal tracking, exercise logging, shoe and bike inventory, health and sleep data, sleep science, fasting, medications, symptom and episode tracking, mood, menstrual cycle and pregnancy, reporting, AI chat, onboarding, identity, admin tooling, and external provider integrations
 - Main domains: food and meal tracking, exercise logging, health and sleep data, sleep science, fasting, medications, symptom and episode tracking, mood, menstrual cycle and pregnancy, reporting, AI chat, onboarding, identity, admin tooling, NFC action tags, challenges and group leaderboards, and external provider integrations
 - External provider integrations include the Intervals.icu API-key provider (`routes/intervalsRoutes.ts`, `integrations/intervals/`) for activities and wellness, and the ZeppBridge pull provider (Amazfit / Zepp, #301)
+- Garmin Personal API key connections (`garmin_personal`): `POST /api/integrations/garmin/personal/connect` stores the key (`models/garminPersonalApiRepository.ts`), which the Garmin microservice exchanges for a 24-hour token, refreshed on a 401/403; a key Garmin refuses clears the token and the status route reports `keyRefused`. The API has no activity details, so the microservice sends each activity's original FIT file (`original_file`, base64, at most 8 MB) and `integrations/garminconnect/garminPersonalActivityFiles.ts` adds laps, samples, zones and sets from it; the summary's own values win, and a bad file keeps the summary alone
 - Several server instances can share one database; each scheduled job tick runs on one of them, claimed in `system.scheduled_jobs` (`services/scheduledJobs.ts`)
 - Canadian Nutrient File and Livsmedelsverket import progress lives in `system.bulk_imports` (`services/bulkImports.ts`), so any instance reports it
 

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-*Last updated: 2026-12-18*
+*Last updated: 2026-12-20*
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -105,6 +105,7 @@ Mealie ingredient meals use `shared/src/schemas/api/RecipeImport.api.zod.ts` and
 - **Period-history imports have one home (#1819):** every format is a parser in `shared/src/cycle/import.ts` returning one day-per-entry shape; `POST /api/v2/cycle/import` (owner-only) saves it without overwriting anything already logged, so a repeat adds nothing. A new source app is one more parser there.
 - **Estimated blood alcohol has one source of truth:** `shared/src/nutrients/alcoholKinetics.ts`. Server, web, mobile and AI tools never re-derive BAC; clients draw with `bloodAlcoholCurve(doses, bacModelOf(response), ...)` and `bloodAlcoholChartWindow`. It is always shown with the rough-estimate, not-for-driving disclaimer, and nothing (UI, API, tool text, docs) states a time when the level reaches zero.
 - **Workout activity cards and source names never list providers.** Which workouts get a web activity card comes from the server's `has_telemetry` (a route, laps or time in zone, from any source; summary columns alone do not count). A source's display name comes from `sourceDisplayName` (`shared/src/utils/sourceDisplayName.ts`), which names sources made in the app (`isUserOriginatedSource`) Sparky and needs an entry only when a brand differs from its tag (`healthkit` → Apple Health, `ZeppBridge` → Zepp). A new provider needs no web or mobile change for either.
+- **Two Garmin connections, one at a time:** `garmin` (Garmin (unofficial), email and password) and `garmin_personal` (Garmin Personal API key, read-only, global site only) share data source `garmin`; `shared/src/constants/garminProviderTypes.ts` (`GARMIN_PROVIDER_TYPES`, `isGarminProviderType`) is how any package asks "is this Garmin". Never compare to `'garmin'` alone. Sending workouts to Garmin (`useGarminLinked` on web, `fetchGarminLinked` on mobile) is offered only for `garmin`. User guide: `docs/src/features/settings/garmin.md`.
 - **Exercise write-back activity types have one source:** `shared/src/constants/healthActivityTypes.ts` (each key's Apple Health and Health Connect type, the name/category guess) and `healthConnectSegments.ts` (per-set segments and androidx's compatibility rules). The per-exercise override is `exercises.health_activity_type`, copied onto each `exercise_entries` row; NULL is Automatic. Never map activity types in a package.
 - Prefer the shared timezone helpers from `@workspace/shared` and `SparkyFitnessServer/utils/timezoneLoader.ts` for day-string logic. Avoid `toISOString().split('T')[0]` for user-facing or business-logic dates.
 - Keep `YYYY-MM-DD` values as calendar-day strings until you reach a database or external API boundary that needs UTC instants.

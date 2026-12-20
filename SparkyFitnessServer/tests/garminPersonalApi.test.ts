@@ -28,6 +28,7 @@ vi.mock('../models/externalProviderRepository.js', () => ({
   },
 }));
 vi.mock('../models/garminPersonalApiRepository.js', () => ({
+  PersonalApiKeyRefusedError: class PersonalApiKeyRefusedError extends Error {},
   getGarminConnection: vi.fn(),
   refreshPersonalApiToken: vi.fn(),
   saveGarminPersonalApiConnection: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('../models/garminPersonalApiRepository.js', () => ({
 
 const {
   getGarminConnection,
+  PersonalApiKeyRefusedError,
   refreshPersonalApiToken,
   saveGarminPersonalApiConnection,
 } = await import('../models/garminPersonalApiRepository.js');
@@ -100,6 +102,40 @@ beforeEach(() => {
 });
 
 describe('reading Garmin data with a Personal API key', () => {
+  it('reports a key Garmin refuses as refused, so the token is cleared', async () => {
+    storedConnection(null);
+    post.mockImplementation(async (url: string) => {
+      if (url.includes('/auth/garmin/personal/token')) throw refused(401);
+      return { data: { data: {} } };
+    });
+
+    const attempt = garminConnectService.fetchGarminHealthAndWellnessChunk(
+      'user-1',
+      '2026-09-01',
+      '2026-09-07'
+    );
+
+    const error = await attempt.catch((caught: unknown) => caught);
+    expect((error as Error).cause).toBeInstanceOf(PersonalApiKeyRefusedError);
+    expect(dataCalls()).toHaveLength(0);
+  });
+
+  it('does not treat a Garmin outage as a refused key', async () => {
+    storedConnection(null);
+    post.mockImplementation(async (url: string) => {
+      if (url.includes('/auth/garmin/personal/token')) throw refused(502);
+      return { data: { data: {} } };
+    });
+
+    const error = await garminConnectService
+      .fetchGarminHealthAndWellnessChunk('user-1', '2026-09-01', '2026-09-07')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).cause).not.toBeInstanceOf(
+      PersonalApiKeyRefusedError
+    );
+  });
+
   it('sends the stored token while it has more than an hour left', async () => {
     storedConnection(5 * HOUR);
 

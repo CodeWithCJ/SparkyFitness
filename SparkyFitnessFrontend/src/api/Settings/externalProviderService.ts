@@ -9,6 +9,7 @@ import { apiCall, HttpApiError } from '@/api/api';
 import { DataProvider } from '@/types/settings';
 import {
   ExternalProviderTypes,
+  isGarminProviderType,
   type CorosSyncResult,
   type GarminManualSyncResponse,
 } from '@workspace/shared';
@@ -86,6 +87,7 @@ export const createExternalProvider = async (
       sync_frequency: [
         'withings',
         'garmin',
+        'garmin_personal',
         'fitbit',
         'oura',
         'googlehealth',
@@ -582,6 +584,10 @@ export interface GarminStatusResponse {
   tokenExpiresAt: string;
   /** Whether the Garmin microservice answered; only sent while linked. */
   serviceReachable?: boolean;
+  /** `garmin` (sign-in) or `garmin_personal` (Personal API key). */
+  providerType?: string;
+  /** Garmin refused the stored Personal API key; a new one is needed. */
+  keyRefused?: boolean;
 }
 
 export const fetchGarminStatus = async (): Promise<GarminStatusResponse> => {
@@ -743,14 +749,21 @@ export const getEnrichedProviders = async (): Promise<
 
       try {
         switch (provider.provider_type) {
-          case 'garmin': {
+          case 'garmin':
+          case 'garmin_personal': {
             const status = await fetchGarminStatus();
             enriched.garmin_connect_status = status.isLinked
               ? 'linked'
               : 'disconnected';
             enriched.garmin_last_status_check = status.lastSyncAt ?? null;
             enriched.garmin_service_reachable = status.serviceReachable ?? null;
-            enriched.garmin_token_expires = status.tokenExpiresAt;
+            // A key connection trades its key for a new token by itself, so
+            // the token's expiry is nothing the person has to act on.
+            enriched.garmin_token_expires =
+              provider.provider_type === 'garmin_personal'
+                ? null
+                : status.tokenExpiresAt;
+            enriched.garmin_key_refused = status.keyRefused ?? false;
             enriched.has_token = status.isLinked;
             break;
           }
@@ -844,7 +857,7 @@ export const getEnrichedProviders = async (): Promise<
           provider.provider_name,
           error
         );
-        if (provider.provider_type === 'garmin') {
+        if (isGarminProviderType(provider.provider_type)) {
           enriched.garmin_connect_status = 'disconnected';
           enriched.garmin_last_status_check = null;
           enriched.garmin_service_reachable = null;

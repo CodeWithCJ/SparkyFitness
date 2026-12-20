@@ -17,6 +17,7 @@ import { WeatherProviderFields } from './WeatherProviderFields';
 import { McpServerFields } from './McpServerFields';
 import { FoodProviderApiKeyField } from './FoodProviderApiKeyField';
 import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
   MCP_SERVER_PROVIDER_TYPE,
   getFoodProviderMetadata,
 } from '@workspace/shared';
@@ -811,6 +812,34 @@ export const EditProviderForm = ({
             </div>
           )}
         </>
+      )}
+      {editData.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE && (
+        <div
+          role={provider.garmin_key_refused ? 'alert' : undefined}
+          className={
+            provider.garmin_key_refused
+              ? 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4'
+              : 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4'
+          }
+        >
+          <span className="font-medium">
+            {provider.garmin_key_refused
+              ? t(
+                  'settings.editProviderForm.garminPersonalApiKeyRefused',
+                  'Garmin no longer accepts this key'
+                )
+              : t(
+                  'settings.editProviderForm.connectedToGarminWithApiKey',
+                  'Connected to Garmin with a Personal API key'
+                )}
+          </span>
+          <p className="text-sm text-muted-foreground mt-2">
+            {t(
+              'settings.editProviderForm.garminPersonalApiKeyReplace',
+              'The key is stored encrypted and is never shown again. To use a new key, disconnect first and add Garmin again.'
+            )}
+          </p>
+        </div>
       )}
       {editData.provider_type === 'fitbit' && (
         <>

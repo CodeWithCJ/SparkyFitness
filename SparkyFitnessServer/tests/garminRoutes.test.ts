@@ -347,6 +347,7 @@ describe('GET /integrations/garmin/status', () => {
         lastSyncAt: provider.last_sync_at,
         tokenExpiresAt: provider.token_expires_at,
         providerType: 'garmin',
+        keyRefused: false,
         serviceReachable: reachable,
         message: 'Garmin Connect is linked.',
       });
@@ -365,6 +366,30 @@ describe('GET /integrations/garmin/status', () => {
 
     expect(res.body.lastSyncAt).toBeNull();
   });
+
+  it.each([
+    ['2026-06-09T10:00:00.000Z', false],
+    [null, true],
+  ])(
+    'reports a key connection with token expiry %s as keyRefused=%s',
+    async (tokenExpiresAt, keyRefused) => {
+      (
+        externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+      ).mockResolvedValue({
+        ...provider,
+        provider_type: 'garmin_personal',
+        token_expires_at: tokenExpiresAt,
+      });
+      vi.mocked(
+        garminConnectService.checkGarminMicroserviceHealth
+      ).mockResolvedValue(true);
+
+      const res = await request(app).get('/integrations/garmin/status');
+
+      expect(res.body.providerType).toBe('garmin_personal');
+      expect(res.body.keyRefused).toBe(keyRefused);
+    }
+  );
 
   it('does not check the microservice without a linked account', async () => {
     (

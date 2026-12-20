@@ -154,6 +154,35 @@ describe('ProviderCard token expiry', () => {
     }
   );
 
+  it('tells a Personal API key connection that Garmin refused its key', () => {
+    renderCard(
+      linkedProvider('garmin_personal', {
+        garmin_connect_status: 'linked',
+        garmin_last_status_check: lastSync,
+        garmin_key_refused: true,
+      })
+    );
+
+    expect(
+      screen.getByText(/Garmin no longer accepts this Personal API key/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Last Sync:/)).toBeInTheDocument();
+  });
+
+  it('shows no refused-key notice while the key works', () => {
+    renderCard(
+      linkedProvider('garmin_personal', {
+        garmin_connect_status: 'linked',
+        garmin_last_status_check: lastSync,
+        garmin_key_refused: false,
+      })
+    );
+
+    expect(
+      screen.queryByText(/no longer accepts this Personal API key/)
+    ).not.toBeInTheDocument();
+  });
+
   it('still shows the Polar token expiry', () => {
     renderCard(
       linkedProvider('polar', {

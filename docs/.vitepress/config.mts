@@ -339,6 +339,7 @@ export default defineConfig({
             { text: 'Polar', link: '/features/settings/polar' },
             { text: 'COROS', link: '/features/settings/coros' },
             { text: 'ZeppBridge (Amazfit / Zepp)', link: '/features/settings/zeppbridge' },
+            { text: 'Garmin', link: '/features/settings/garmin' },
             { text: 'Intervals.icu', link: '/features/settings/intervals' },
             { text: 'Liftosaur', link: '/features/settings/liftosaur' },
             { text: 'Hevy', link: '/features/settings/hevy' },

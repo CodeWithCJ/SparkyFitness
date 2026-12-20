@@ -23,6 +23,7 @@ import { addDays, GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
 import { expandPersonalApiActivities } from './garminPersonalActivityFiles.js';
 import {
   getGarminConnection,
+  PersonalApiKeyRefusedError,
   refreshPersonalApiToken,
   saveGarminPersonalApiConnection,
   type PersonalApiToken,
@@ -465,12 +466,28 @@ async function getGarminCredentials(
     if (!stored.apiKey) {
       throw new Error('The Garmin Personal API key is missing; connect again.');
     }
-    return exchangeGarminPersonalApiKey(userId, stored.apiKey);
+    try {
+      return await exchangeGarminPersonalApiKey(userId, stored.apiKey);
+    } catch (error: unknown) {
+      if (isRefusedKey(error)) {
+        throw new PersonalApiKeyRefusedError(
+          'Garmin no longer accepts this Personal API key; connect a new one.',
+          { cause: error }
+        );
+      }
+      throw error;
+    }
   });
   if (!token) {
     throw new Error('Garmin tokens not found for this user.');
   }
   return { personal_api_token: token.accessToken };
+}
+
+/** Garmin turned the key down itself (401/403), not a network or rate-limit failure. */
+function isRefusedKey(error: unknown): boolean {
+  const status = statusCodeOf(error);
+  return status === 401 || status === 403;
 }
 
 function isAuthRejection(error: unknown): boolean {
