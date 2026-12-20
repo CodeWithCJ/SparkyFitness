@@ -1547,7 +1547,9 @@
         "restingRange": "La FC au repos doit être un nombre entier de {{min}} à {{max}} bpm.",
         "needsResting": "Les zones de réserve cardiaque nécessitent une FC au repos.",
         "customFloors": "Chaque zone doit commencer au-dessus de la précédente, entre 30 et 250 bpm."
-      }
+      },
+      "importGarmin": "Importer depuis Garmin",
+      "garminFailed": "Impossible de lire les zones de fréquence cardiaque depuis Garmin Connect."
     },
     "routingProvider": {
       "baseUrlLabel": "URL du serveur Valhalla",
@@ -2401,7 +2403,12 @@
     "presets": "modèles",
     "startWorkout": "Démarrer la séance",
     "emptyPresetError": "Impossible de démarrer ou d'enregistrer un modèle de séance sans exercice.",
-    "stats": "Statistiques"
+    "stats": "Statistiques",
+    "garminError": "Impossible d'envoyer la séance vers Garmin Connect.",
+    "garminSent": "Envoyé vers Garmin Connect",
+    "garminSentHint": "{{name}} arrivera sur votre montre à sa prochaine synchronisation, dans Entraînement → Entraînements.",
+    "garminSentUnmatched": "{{name}} arrivera sur votre montre à sa prochaine synchronisation. Garmin n'a pas d'équivalent exact pour : {{exercises}}. Ils sont envoyés comme étapes génériques, avec leur nom en note.",
+    "sendToGarmin": "Envoyer vers Garmin"
   },
   "workoutPlansManager": {
     "addPlanButton": "Ajouter un plan",
@@ -2441,7 +2448,13 @@
     "activePlanLabel": "Plan actif : {{name}}",
     "failedToLoadActivePlan": "Échec du chargement du plan d'entraînement actif.",
     "currentOfTotal": "({{current}} sur {{total}})",
-    "regenerationFailed": "Enregistré, mais l'actualisation du journal a échoué. Veuillez réessayer."
+    "regenerationFailed": "Enregistré, mais l'actualisation du journal a échoué. Veuillez réessayer.",
+    "garminError": "Impossible d'envoyer le plan vers Garmin Connect.",
+    "garminNothing": "Aucune séance à envoyer",
+    "garminSent": "Envoyé vers Garmin Connect",
+    "garminSentHint": "Les séances du {{from}} au {{to}} ({{days}}) sont dans votre calendrier Garmin et arriveront sur votre montre à sa prochaine synchronisation.",
+    "garminSentUnmatched": "Les séances du {{from}} au {{to}} ({{days}}) sont dans votre calendrier Garmin. Garmin n'a pas d'équivalent exact pour : {{exercises}}. Ils sont envoyés comme étapes génériques, avec leur nom en note.",
+    "sendToGarmin": "Envoyer les 4 prochaines semaines vers Garmin"
   },
   "exerciseCard": {
     "noEntries": "Aucune donnée d'exercice pour aujourd’hui.",
@@ -10343,7 +10356,21 @@
       "scheduled": "Prévu",
       "scheduledToday": "Prévue aujourd'hui",
       "title": "{{title}} · {{minutes}} min",
-      "upNext": "À suivre"
+      "upNext": "À suivre",
+      "garminError": "Impossible d'envoyer la séance vers Garmin Connect.",
+      "garminNothing": "Aucune séance à envoyer",
+      "garminSent": "Envoyé vers Garmin Connect",
+      "garminSentHint": "{{name}} arrivera sur votre montre à sa prochaine synchronisation, dans Entraînement → Entraînements.",
+      "sendToGarmin": "Envoyer vers Garmin",
+      "garminWeekSent": "Envoyé vers Garmin Connect",
+      "garminWeekSentHint_other": "{{count}} séances sont dans votre calendrier Garmin et arriveront sur votre montre à sa prochaine synchronisation.",
+      "garminWeekSentHint_one": "{{count}} séance est dans votre calendrier Garmin et arrivera sur votre montre à sa prochaine synchronisation.",
+      "garminWeekSentHint_many": "{{count}} séances sont dans votre calendrier Garmin et arriveront sur votre montre à sa prochaine synchronisation.",
+      "sendWeek": "Envoyer la semaine vers Garmin",
+      "alreadySent": "Ce programme est déjà dans votre calendrier Garmin.",
+      "sendWeekHint": "Place dans votre calendrier Garmin les séances que votre programme prévoit dans les 7 prochains jours. Un nouvel envoi les remplace au lieu d'ajouter des doublons.",
+      "sendTreadmill": "Envoyer la course en intérieur vers Garmin",
+      "sendTreadmillHint": "Retire les cibles d'allure et garde les cibles de fréquence cardiaque. En intérieur, la montre estime l'allure grâce à son accéléromètre : c'est approximatif tant qu'elle ne s'est pas calibrée sur quelques sorties en extérieur, et moins précis si vous tenez les barres d'appui."
     },
     "calendar": {
       "done": "Terminé",
@@ -10384,7 +10411,10 @@
       "cutOff_other": "{{count}} séances ne tiennent pas avant votre date objectif.",
       "showAll_one": "Afficher {{count}}",
       "showAll_many": "Afficher les {{count}}",
-      "showAll_other": "Afficher les {{count}}"
+      "showAll_other": "Afficher les {{count}}",
+      "sendAllToGarmin": "Tout envoyer vers Garmin",
+      "sentThrough": "Envoyé vers Garmin jusqu'au {{date}}. Un nouvel envoi les remplace.",
+      "sendAllToGarminTreadmill": "Envoyer toutes les courses en intérieur vers Garmin"
     },
     "card": {
       "actionsHint": "« Passer » avance sans faire cette séance. « Recommencer » revient à la première séance.",
@@ -10444,7 +10474,8 @@
       "back": "Exercices",
       "intro": "Suivez un plan qui progresse semaine après semaine. Choisissez un programme pour voir ce qu'il implique, puis lancez-le quand vous êtes prêt.",
       "ownOnly": "Les programmes d'entraînement sont personnels. Revenez sur votre propre compte pour voir les vôtres.",
-      "title": "Programmes d'entraînement"
+      "title": "Programmes d'entraînement",
+      "browseIntro": "Parcourir un programme ci-dessous ne change jamais celui que vous suivez."
     },
     "picker": {
       "current": "Programme en cours",
@@ -10455,7 +10486,12 @@
       "weeksRuns": "{{weeks}} semaines, {{runs}} séances par semaine",
       "runsPerWeekOption_one": "{{count}} sortie par semaine",
       "runsPerWeekOption_many": "{{count}} sorties par semaine",
-      "runsPerWeekOption_other": "{{count}} sorties par semaine"
+      "runsPerWeekOption_other": "{{count}} sorties par semaine",
+      "showWeeks": "Afficher toutes les semaines",
+      "hideWeeks": "Masquer les semaines",
+      "week": "Semaine {{week}}",
+      "workoutRun": "Sortie {{number}} · {{total}} min, dont {{effort}} min d'effort",
+      "workoutWalk": "Marche {{number}} · {{total}} min, dont {{effort}} min de marche rapide"
     },
     "programs": {
       "advancedMarathon": {
@@ -13173,7 +13209,8 @@
       "add": "Ajouter à mes séances",
       "hideSessions": "Masquer les séances",
       "showSessions": "Afficher les séances",
-      "summary": "{{days}} jours par semaine, {{sessions}} séances en rotation"
+      "summary": "{{days}} jours par semaine, {{sessions}} séances en rotation",
+      "minutes": "environ {{minutes}} min"
     },
     "filters": {
       "any": "Tous",
@@ -13205,7 +13242,8 @@
       "none": "Aucun programme ne correspond à ces filtres. Essayez-en d'autres.",
       "back": "Exercices",
       "ownOnly": "Ajouter un programme modifie votre propre bibliothèque et vos plans. Revenez à votre propre compte pour en ajouter un.",
-      "title": "Programmes d'entraînement"
+      "title": "Programmes d'entraînement",
+      "finder": "Trouver mon programme"
     },
     "sessions": {
       "arms": "Bras",
@@ -13290,7 +13328,33 @@
     "entry": {
       "description": "Vous débutez en musculation ? Choisissez un programme, par exemple corps entier, haut / bas du corps ou poussée / tirage / jambes, et ajoutez-le à vos modèles et à vos plans en une seule étape.",
       "open": "Parcourir les programmes",
-      "title": "Programmes d'entraînement prêts à l'emploi"
+      "title": "Programmes d'entraînement prêts à l'emploi",
+      "finder": "Trouver mon programme"
+    },
+    "finder": {
+      "back": "Programmes d'entraînement",
+      "beginnerYears": "Débutant, moins d'un an",
+      "intermediateYears": "Intermédiaire, plus d'un an",
+      "minutesOption": "{{minutes}} minutes",
+      "title": "Trouver mon programme",
+      "intro": "Répondez à quelques questions pour obtenir le programme prêt à l'emploi le plus proche, adapté à la durée d'entraînement souhaitée et à un muscle auquel vous voulez accorder plus d'attention.",
+      "experience": "Expérience d'entraînement",
+      "minutes": "Durée de la séance",
+      "focus": "Muscle à privilégier",
+      "balanced": "Programme équilibré",
+      "bestMatch": "Le plus proche.",
+      "matches": "Correspond à tout ce que vous avez demandé.",
+      "differs": "Le plus proche de votre demande : {{differences}}.",
+      "differsDays": "{{days}} jours par semaine",
+      "differsGoal": "un programme pour {{goal}}",
+      "differsLevel": "un programme de niveau {{level}}"
+    },
+    "focus": {
+      "arms": "Bras",
+      "chest": "Pectoraux",
+      "core": "Sangle abdominale",
+      "legs": "Jambes",
+      "shoulders": "Épaules"
     }
   },
   "bikes": {

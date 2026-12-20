@@ -1768,7 +1768,8 @@
     "immunizationEdit": "Modifier la vaccination",
     "immunizationImport": "Importer un carnet",
     "dailyScores": "Scores quotidiens",
-    "workoutSplits": "Programmes d'entraînement"
+    "workoutSplits": "Programmes d'entraînement",
+    "runProgramBrowse": "Tous les programmes"
   },
   "healthMetrics": {
     "steps": "Pas",
@@ -4621,7 +4622,6 @@
       "analyzing": "Analyse de l'étiquette…",
       "retake": "Reprendre",
       "usePhoto": "Utiliser",
-      "cropHelp": "Faites glisser les coins pour cadrer l'étiquette nutritionnelle.",
       "cropPhoto": "Photo de l'étiquette nutritionnelle",
       "cropMove": "Déplacer le cadrage",
       "cropTopLeft": "Poignée de cadrage en haut à gauche",
@@ -8641,7 +8641,10 @@
     },
     "goBack": "Retour",
     "followRoadsTooMany": "« Suivre les routes » est limité à {{max}} points. Annulez des points ou désactivez cette option pour enregistrer.",
-    "mapAttribution": "© OpenMapTiles © OpenStreetMap"
+    "mapAttribution": "© OpenMapTiles © OpenStreetMap",
+    "sendToGarmin": "Envoyer vers Garmin",
+    "sentToGarmin": "Envoyé vers Garmin. Dans Garmin Connect, choisissez Envoyer vers l'appareil pour ce parcours, puis synchronisez votre montre.",
+    "sendToGarminFailed": "Impossible d'envoyer le parcours vers Garmin"
   },
   "voiceSettings": {
     "title": "Saisie vocale",
@@ -9754,6 +9757,17 @@
       "later": "Reporter mon objectif : {{date}}",
       "lower": "Prévoir plutôt : {{distance}}",
       "continue": "Continuer quand même"
+    },
+    "browse": {
+      "open": "Parcourir tous les programmes",
+      "openHint": "Consultez n'importe quel programme semaine par semaine. Votre plan reste tel quel.",
+      "intro": "Parcourez n'importe quel programme, semaine par semaine. Rien ici ne change le plan que vous suivez.",
+      "current": "Programme en cours",
+      "showWeeks": "Afficher toutes les semaines",
+      "hideWeeks": "Masquer les semaines",
+      "week": "Semaine {{week}}",
+      "workoutRun": "Sortie {{number}} · {{total}} min, dont {{effort}} min d'effort",
+      "workoutWalk": "Marche {{number}} · {{total}} min, dont {{effort}} min de marche rapide"
     }
   },
   "paceReference": {
@@ -10729,7 +10743,12 @@
       "needsResting": "Les zones de réserve cardiaque nécessitent une FC au repos.",
       "customFloors": "Chaque zone doit commencer au-dessus de la précédente, entre 30 et 250 bpm.",
       "saveFailed": "Impossible d'enregistrer. Vérifiez les valeurs et réessayez."
-    }
+    },
+    "garminImport": "Utiliser les zones Garmin",
+    "garminReading": "Lecture de Garmin Connect…",
+    "garminImported": "Zones Garmin remplies. Enregistrez pour les conserver.",
+    "garminHint": "Remplit, depuis votre compte Garmin, les zones, la fréquence cardiaque max et la fréquence cardiaque au repos si elle est vide, en zones personnalisées. Enregistrez pour les conserver.",
+    "garminFailed": "Garmin Connect n'a pas partagé de zones de fréquence cardiaque. Vérifiez que votre compte Garmin est lié et synchronisé, puis réessayez."
   },
   "barcodeSources": {
     "currentSource": "Source : {{name}}",
@@ -13226,7 +13245,8 @@
       "add": "Ajouter à mes séances",
       "hideSessions": "Masquer les séances",
       "showSessions": "Afficher les séances",
-      "summary": "{{days}} jours par semaine, {{sessions}} séances en rotation"
+      "summary": "{{days}} jours par semaine, {{sessions}} séances en rotation",
+      "sessionMinutes": "{{name}} · environ {{minutes}} min"
     },
     "filters": {
       "any": "Tous",
@@ -13259,7 +13279,8 @@
     },
     "page": {
       "intro": "Des programmes de musculation prêts à l'emploi pour bien démarrer. Chaque exercice a une plage de répétitions : atteignez le haut de la plage à chaque série et la séance suivante vous proposera un peu plus de charge. Ajoutez-en un, puis modifiez ce que vous voulez.",
-      "none": "Aucun programme ne correspond à ces filtres. Essayez-en d'autres."
+      "none": "Aucun programme ne correspond à ces filtres. Essayez-en d'autres.",
+      "finder": "Trouver mon programme"
     },
     "sessions": {
       "arms": "Bras",
@@ -13340,6 +13361,28 @@
       "garage": "Salle à domicile",
       "gym": "Salle de sport",
       "home": "À la maison"
+    },
+    "finder": {
+      "title": "Trouver mon programme",
+      "intro": "Répondez à quelques questions pour obtenir le programme prêt à l'emploi le plus proche, adapté à la durée d'entraînement souhaitée et à un muscle auquel vous voulez accorder plus d'attention.",
+      "experience": "Expérience d'entraînement",
+      "minutes": "Durée de la séance",
+      "focus": "Muscle à privilégier",
+      "balanced": "Programme équilibré",
+      "bestMatch": "Le plus proche.",
+      "matches": "Correspond à tout ce que vous avez demandé.",
+      "differs": "Le plus proche de votre demande : {{differences}}.",
+      "differsDays": "{{days}} jours par semaine",
+      "differsGoal": "un programme pour {{goal}}",
+      "differsLevel": "un programme de niveau {{level}}",
+      "minutesShort": "{{minutes}} min"
+    },
+    "focus": {
+      "arms": "Bras",
+      "chest": "Pectoraux",
+      "core": "Sangle abdominale",
+      "legs": "Jambes",
+      "shoulders": "Épaules"
     }
   },
   "bikes": {
@@ -13466,5 +13509,30 @@
     "saveFailed": "Impossible d'enregistrer l'unité",
     "equals": "1 {{name}} =",
     "skipHint": "Passez pour saisir vous-même les nutriments de cette unité."
+  },
+  "garminPush": {
+    "alreadySent": "Ce programme est déjà dans votre calendrier Garmin.",
+    "sentThrough": "Envoyé vers Garmin jusqu'au {{date}}. Un nouvel envoi les remplace.",
+    "error": "Impossible d'envoyer la séance vers Garmin Connect",
+    "nothing": "Aucune séance à envoyer",
+    "planSentHint_one": "{{count}} séance du {{from}} au {{to}} est dans votre calendrier Garmin et arrivera sur votre montre à sa prochaine synchronisation.",
+    "planSentHint_other": "{{count}} séances du {{from}} au {{to}} sont dans votre calendrier Garmin et arriveront sur votre montre à sa prochaine synchronisation.",
+    "planSentHint_many": "{{count}} séances du {{from}} au {{to}} sont dans votre calendrier Garmin et arriveront sur votre montre à sa prochaine synchronisation.",
+    "planSentUnmatched_one": "{{count}} séance du {{from}} au {{to}} est dans votre calendrier Garmin. Garmin n'a pas d'équivalent exact pour : {{exercises}}. Ils sont envoyés comme étapes génériques, avec leur nom en note.",
+    "planSentUnmatched_other": "{{count}} séances du {{from}} au {{to}} sont dans votre calendrier Garmin. Garmin n'a pas d'équivalent exact pour : {{exercises}}. Ils sont envoyés comme étapes génériques, avec leur nom en note.",
+    "planSentUnmatched_many": "{{count}} séances du {{from}} au {{to}} sont dans votre calendrier Garmin. Garmin n'a pas d'équivalent exact pour : {{exercises}}. Ils sont envoyés comme étapes génériques, avec leur nom en note.",
+    "send": "Envoyer vers Garmin",
+    "sendPlan": "Envoyer les 4 prochaines semaines vers Garmin",
+    "sendAll": "Tout envoyer vers Garmin",
+    "sendAllTreadmill": "Envoyer toutes les courses en intérieur vers Garmin",
+    "sendTreadmill": "Envoyer la course en intérieur vers Garmin",
+    "sendWeek": "Envoyer la semaine vers Garmin",
+    "sending": "Envoi…",
+    "sent": "Envoyé vers Garmin Connect",
+    "sentHint": "{{name}} arrivera sur votre montre à sa prochaine synchronisation, dans Entraînement → Entraînements.",
+    "sentUnmatched": "{{name}} arrivera sur votre montre à sa prochaine synchronisation. Garmin n'a pas d'équivalent exact pour : {{exercises}}. Ils sont envoyés comme étapes génériques, avec leur nom en note.",
+    "weekSentHint_one": "{{count}} séance est dans votre calendrier Garmin et arrivera sur votre montre à sa prochaine synchronisation.",
+    "weekSentHint_other": "{{count}} séances sont dans votre calendrier Garmin et arriveront sur votre montre à sa prochaine synchronisation.",
+    "weekSentHint_many": "{{count}} séances sont dans votre calendrier Garmin et arriveront sur votre montre à sa prochaine synchronisation."
   }
 }
