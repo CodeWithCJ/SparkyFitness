@@ -77,13 +77,16 @@ describe('coachSignalRepository', () => {
     expect(mocks.release).toHaveBeenCalledOnce();
   });
 
-  it('gates preset updated_at selection in getEntriesCreatedSince on finished_at being set and recent', async () => {
+  it('bounds getEntriesCreatedSince by entry_date and gates preset updated_at on recent finished_at', async () => {
     const since = new Date('2026-11-25T17:00:00Z');
     await coachSignalRepository.getEntriesCreatedSince('u1', since);
 
     expect(mocks.query).toHaveBeenCalledOnce();
     const [sql, params] = mocks.query.mock.calls[0] as [string, unknown[]];
     expect(params).toEqual(['u1', since]);
+    expect(sql).toContain(
+      "ee.entry_date >= (($2::timestamptz AT TIME ZONE 'UTC') - INTERVAL '2 days')::date"
+    );
     expect(sql).toContain('epe.finished_at IS NOT NULL');
     expect(sql).toContain(
       "epe.finished_at >= $2::timestamptz - INTERVAL '48 hours'"

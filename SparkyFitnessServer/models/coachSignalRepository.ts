@@ -181,6 +181,7 @@ async function getEntriesCreatedSince(
        ) detail ON true
        LEFT JOIN exercises e ON e.id = ee.exercise_id
        WHERE ee.user_id = $1
+         AND ee.entry_date >= (($2::timestamptz AT TIME ZONE 'UTC') - INTERVAL '2 days')::date
          AND (
            ee.created_at > $2
            OR (
