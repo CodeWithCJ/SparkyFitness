@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS public.plate_bars (
     CONSTRAINT plate_bars_weight_check CHECK (weight >= 0 AND weight <= 100)
 );
 
+-- Row-level security is on from the start, so the application role sees no
+-- bar until the owner-only policy from rls_policies.sql is in place.
+ALTER TABLE public.plate_bars ENABLE ROW LEVEL SECURITY;
+
 -- Copy the bars saved so far, in their order. Only bars the API could have
 -- saved are copied, so an odd stored value cannot stop the migration; a bar
 -- already copied is left as it is.
@@ -122,6 +126,8 @@ CREATE TABLE IF NOT EXISTS public.exercise_equipment_links (
     CONSTRAINT exercise_equipment_links_one_target
         CHECK (num_nonnulls(bar_id, gym_machine_id) = 1)
 );
+
+ALTER TABLE public.exercise_equipment_links ENABLE ROW LEVEL SECURITY;
 
 CREATE INDEX IF NOT EXISTS idx_exercise_equipment_links_exercise_id
     ON public.exercise_equipment_links(exercise_id);
