@@ -29,8 +29,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { requestNotificationPermission } from '../services/notifications';
 import {
   cancelFuelingSession,
-  getFuelingSession,
-  hasUnstoppedFuelingReminders,
+  getFuelingStatus,
   subscribeFuelingSession,
   startFuelingSession,
   type FuelingSession,
@@ -133,24 +132,28 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
 
   const refreshSession = useCallback(async () => {
     try {
-      setSession(await getFuelingSession());
-      setUnstopped(Boolean(await hasUnstoppedFuelingReminders()));
+      // One read for both, so a failed read never hides Stop.
+      const status = await getFuelingStatus();
+      setSession(status.session);
+      setUnstopped(status.unstopped);
     } catch (error) {
       addLog(`Reading the fueling session failed: ${String(error)}`, 'ERROR');
+      // Unknown is not none: keep Stop on offer.
+      setUnstopped(true);
     }
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const stored = await getFuelingSession();
-      const left = Boolean(await hasUnstoppedFuelingReminders());
+      const status = await getFuelingStatus();
       if (!cancelled) {
-        setSession(stored);
-        setUnstopped(left);
+        setSession(status.session);
+        setUnstopped(status.unstopped);
       }
     })().catch((error: unknown) => {
       addLog(`Reading the fueling session failed: ${String(error)}`, 'ERROR');
+      if (!cancelled) setUnstopped(true);
     });
     return () => {
       cancelled = true;

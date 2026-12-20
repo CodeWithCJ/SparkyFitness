@@ -4,6 +4,7 @@ import FuelingPlanScreen from '../../src/screens/FuelingPlanScreen';
 import {
   cancelFuelingSession,
   getFuelingSession,
+  getFuelingStatus,
   startFuelingSession,
 } from '../../src/services/fuelingReminders';
 import { requestNotificationPermission } from '../../src/services/notifications';
@@ -70,7 +71,7 @@ jest.mock('../../src/components/FuelFoodSheet', () => {
 
 jest.mock('../../src/services/fuelingReminders', () => ({
   getFuelingSession: jest.fn(),
-  hasUnstoppedFuelingReminders: jest.fn().mockResolvedValue(false),
+  getFuelingStatus: jest.fn(),
   subscribeFuelingSession: jest.fn(() => () => undefined),
   startFuelingSession: jest.fn(),
   cancelFuelingSession: jest.fn(),
@@ -93,6 +94,11 @@ jest.mock('@react-navigation/native', () => ({
 const mockGetSession = getFuelingSession as jest.MockedFunction<
   typeof getFuelingSession
 >;
+const mockGetStatus = getFuelingStatus as jest.MockedFunction<
+  typeof getFuelingStatus
+>;
+// What still waits to be stopped, beside the session the tests set.
+let mockUnstopped = false;
 const mockStart = startFuelingSession as jest.MockedFunction<
   typeof startFuelingSession
 >;
@@ -115,6 +121,12 @@ describe('FuelingPlanScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetSession.mockResolvedValue(null);
+    mockUnstopped = false;
+    // The screen reads the plan and what waits to be stopped in one call.
+    mockGetStatus.mockImplementation(async () => ({
+      session: await mockGetSession(),
+      unstopped: mockUnstopped,
+    }));
     mockPermission.mockResolvedValue('granted');
     mockStart.mockResolvedValue({ status: 'scheduled', reminderCount: 6 });
     mockCancel.mockResolvedValue(undefined);
@@ -231,6 +243,25 @@ describe('FuelingPlanScreen', () => {
       fireEvent.press(getByTestId('fueling-start'));
     });
     expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it('keeps Stop on offer while reminders still wait to be stopped', async () => {
+    mockUnstopped = true;
+    const { findByTestId, queryByTestId } = renderScreen();
+
+    const again = await findByTestId('fueling-stop-again');
+    expect(queryByTestId('fueling-stop')).toBeNull();
+    await act(async () => {
+      fireEvent.press(again);
+    });
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Stop on offer when the plan cannot be read', async () => {
+    mockGetStatus.mockRejectedValueOnce(new Error('read failed'));
+    const { findByTestId } = renderScreen();
+
+    expect(await findByTestId('fueling-stop-again')).toBeTruthy();
   });
 
   it('stops a running session', async () => {

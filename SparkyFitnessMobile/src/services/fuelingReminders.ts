@@ -273,20 +273,31 @@ async function clearSession(session: FuelingSession | null): Promise<void> {
   // A failed removal must not keep the reminders from being cancelled; it is
   // reported after them.
   let removeError: unknown = null;
+  // True when the session stays as the only record of reminders not cancelled.
+  let keepSession = false;
   if (session) {
     // The ids are recorded for cleanup before the session that owns them is
     // removed, so an interrupted Stop still leaves them for the next attempt.
     const pending = await readPendingCancel();
-    if (pending.ok) {
-      await savePendingCancel([...pending.ids, ...session.notificationIds]);
+    const recorded =
+      pending.ok &&
+      (await savePendingCancel([...pending.ids, ...session.notificationIds]));
+    if (!recorded) {
+      // With no saved copy, the session is their only record: it is removed
+      // only once every one of its reminders is cancelled.
+      keepSession = (await cancelIds(session.notificationIds)).length > 0;
     }
-    try {
-      await AsyncStorage.removeItem(FUELING_SESSION_STORAGE_KEY);
-    } catch (error) {
-      removeError = error;
+    if (!keepSession) {
+      try {
+        await AsyncStorage.removeItem(FUELING_SESSION_STORAGE_KEY);
+      } catch (error) {
+        removeError = error;
+      }
     }
   }
-  const allStopped = await retryPendingCancel(session?.notificationIds ?? []);
+  const allStopped = await retryPendingCancel(
+    session && !keepSession ? session.notificationIds : []
+  );
   // Reminders already delivered keep a Log it button of their own.
   try {
     await dismissDeliveredFuelingNotifications();
@@ -294,7 +305,7 @@ async function clearSession(session: FuelingSession | null): Promise<void> {
     // the tray is cleaned up on a best-effort basis
   }
   if (removeError) throw removeError;
-  if (!allStopped) {
+  if (keepSession || !allStopped) {
     throw new Error('Could not cancel every fueling reminder');
   }
 }
@@ -328,16 +339,32 @@ export function cancelFuelingSession(): Promise<void> {
   });
 }
 
-/**
- * Whether reminders of an earlier plan still wait to be stopped, so the
- * screen can offer Stop again after the session itself is gone.
- */
-export function hasUnstoppedFuelingReminders(): Promise<boolean> {
+export interface FuelingStatus {
+  /** The running plan, or null when none is running or it cannot be read. */
+  session: FuelingSession | null;
+  /**
+   * True when reminders may still wait to be stopped: an earlier plan's that
+   * would not cancel, or any while the stored plan or that list cannot be
+   * read. The screen keeps Stop on offer while it is true.
+   */
+  unstopped: boolean;
+}
+
+/** The plan and what still waits to be stopped, read together in one pass. */
+export function getFuelingStatus(
+  now: Date = new Date()
+): Promise<FuelingStatus> {
   return enqueue(async () => {
-    // A session that cannot be read may still have reminders scheduled.
-    if (!(await readStoredSession()).ok) return true;
+    const read = await readStoredSession();
     const pending = await readPendingCancel();
-    return !pending.ok || pending.ids.length > 0;
+    const unstopped = !read.ok || !pending.ok || pending.ids.length > 0;
+    if (!read.ok) return { session: null, unstopped };
+    const session = read.session;
+    // Once the last reminder has passed there is nothing left running.
+    if (session?.endAtMs !== undefined && session.endAtMs <= now.getTime()) {
+      return { session: null, unstopped };
+    }
+    return { session, unstopped };
   });
 }
 

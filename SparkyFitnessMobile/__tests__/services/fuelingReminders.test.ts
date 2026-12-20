@@ -3,7 +3,7 @@ import {
   __resetFuelingReminderStateForTests,
   cancelFuelingSession,
   getFuelingSession,
-  hasUnstoppedFuelingReminders,
+  getFuelingStatus,
   startFuelingSession,
   subscribeFuelingSession,
 } from '../../src/services/fuelingReminders';
@@ -495,11 +495,11 @@ describe('reminders that will not cancel', () => {
     await startFuelingSession(plan(), NOW);
     mockCancel.mockImplementation(failFor('n2'));
     await expect(cancelFuelingSession()).rejects.toThrow();
-    expect(await hasUnstoppedFuelingReminders()).toBe(true);
+    expect((await getFuelingStatus(NOW)).unstopped).toBe(true);
 
     mockCancel.mockReset().mockResolvedValue(undefined);
     await cancelFuelingSession();
-    expect(await hasUnstoppedFuelingReminders()).toBe(false);
+    expect((await getFuelingStatus(NOW)).unstopped).toBe(false);
   });
 
   it('records the ids for cleanup before Stop removes the session', async () => {
@@ -524,9 +524,54 @@ describe('reminders that will not cancel', () => {
   });
 
   it('keeps Stop on offer while the session cannot be read', async () => {
+    await startFuelingSession(plan(), NOW);
     const restore = failReadOf(STORAGE_KEY);
-    expect(await hasUnstoppedFuelingReminders()).toBe(true);
+    expect(await getFuelingStatus(NOW)).toEqual({
+      session: null,
+      unstopped: true,
+    });
     restore();
+  });
+
+  it('reads the plan and what waits to be stopped together', async () => {
+    await startFuelingSession(plan(), NOW);
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(['old']));
+
+    const status = await getFuelingStatus(NOW);
+
+    expect(status.session?.notificationIds).toEqual(['n1', 'n2', 'n3']);
+    expect(status.unstopped).toBe(true);
+  });
+
+  it('keeps the plan when Stop cannot record its reminders and one will not cancel', async () => {
+    await startFuelingSession(plan(), NOW);
+    mockCancel.mockImplementation(failFor('n2'));
+    const restore = failReadOf(PENDING_KEY);
+
+    await expect(cancelFuelingSession()).rejects.toThrow();
+    restore();
+
+    // the plan is still the record of its reminders, so Stop stays on offer
+    expect((await getFuelingSession(NOW))?.notificationIds).toEqual([
+      'n1',
+      'n2',
+      'n3',
+    ]);
+    mockCancel.mockReset().mockResolvedValue(undefined);
+    await cancelFuelingSession();
+    expect(await getFuelingSession(NOW)).toBeNull();
+  });
+
+  it('removes the plan once all its reminders cancel, even unrecorded', async () => {
+    await startFuelingSession(plan(), NOW);
+    const restore = failReadOf(PENDING_KEY);
+
+    // the pending list itself could not be read, so Stop still reports it
+    await expect(cancelFuelingSession()).rejects.toThrow();
+    restore();
+
+    expect(mockCancel.mock.calls.map(([id]) => id)).toEqual(['n1', 'n2', 'n3']);
+    expect(await getFuelingSession(NOW)).toBeNull();
   });
 
   it('tells listeners when a Stop or a start changes the plan', async () => {
