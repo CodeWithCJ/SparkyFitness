@@ -3,6 +3,7 @@ import { emailLoginGuard } from './middleware/emailLoginGuard.js';
 import { passkeyLoginGuard } from './middleware/passkeyLoginGuard.js';
 import { magicLinkLoginGuard } from './middleware/magicLinkLoginGuard.js';
 import { restoreWriteFence } from './middleware/restoreWriteFence.js';
+import { blsImportJsonTooLarge } from './middleware/blsImportRequestLimit.js';
 import { UPLOAD_STAGING_DIR, isSafePathSegment } from './utils/uploadsPath.js';
 
 import fs from 'fs';
@@ -347,6 +348,9 @@ app.use(
 // refused (413) before anything is buffered. Multipart uploads are not JSON
 // and pass through untouched.
 app.use('/api/foods/bls/bulk-import', express.json({ limit: '64kb' }));
+// An oversized body is answered with a message about this route, not the
+// shared handler's image-size one.
+app.use('/api/foods/bls/bulk-import', blsImportJsonTooLarge);
 // Middleware to parse JSON bodies for all incoming requests
 // Increased limit to 50mb to accommodate image uploads. A public demo instance
 // takes a much lower cap: the routes that need the headroom (image analysis,
