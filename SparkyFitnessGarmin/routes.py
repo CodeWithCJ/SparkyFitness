@@ -16,8 +16,11 @@ from garminconnect import (
 )
 
 # Import from your new files
+from weight_push import push_weigh_in
 from schemas import (
     GarminLoginRequest,
+    GearRequest,
+    PushWeightRequest,
     HealthAndWellnessRequest,
     HeartRateZonesRequest,
     ActivitiesAndWorkoutsRequest,
@@ -233,6 +236,91 @@ async def push_course_route(request_data: PushCourseRequest):
         }
     except ValueError as error:
         raise HTTPException(status_code=502, detail=f"Garmin rejected the course: {error}")
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+
+
+GEAR_PAGE_SIZE = 100
+GEAR_MAX_PAGES = 20
+
+
+@router.post("/data/gear")
+async def get_gear(request_data: GearRequest):
+    """The gear (shoes, bikes, ...) on the person's Garmin account."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        # Read every page: an account can hold more gear than one request returns.
+        gear = []
+        for start in range(0, GEAR_MAX_PAGES * GEAR_PAGE_SIZE, GEAR_PAGE_SIZE):
+            page = await safe_garmin_call(garmin.get_gear_list, start, GEAR_PAGE_SIZE)
+            gear.extend(page or [])
+            if not page or len(page) < GEAR_PAGE_SIZE:
+                break
+        else:
+            # Every page up to the cap was full: fail only if a record exists
+            # beyond it, so an account with exactly the cap is read in full.
+            beyond = await safe_garmin_call(
+                garmin.get_gear_list, GEAR_MAX_PAGES * GEAR_PAGE_SIZE, 1
+            )
+            if beyond:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Garmin gear list exceeds {GEAR_MAX_PAGES * GEAR_PAGE_SIZE} items.",
+                )
+        return {
+            "status": "success",
+            "gear": gear,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    except HTTPException:
+        raise
+    except Exception as error:
+        # Anything else (an unexpected answer from Garmin's gear service) is
+        # logged with its trace and reported with its cause, not as a bare 500.
+        logger.exception("Reading Garmin gear failed")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Garmin gear read failed: {type(error).__name__}: {error}",
+        )
+
+
+MAX_WEIGH_INS = 14
+
+
+@router.post("/data/push_weight")
+async def push_weight(request_data: PushWeightRequest):
+    """Send weigh-ins to the person's Garmin account, skipping ones it already has."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    if len(request_data.entries) > MAX_WEIGH_INS:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_WEIGH_INS} weigh-ins per request.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        results = []
+        for entry in request_data.entries:
+            outcome = await safe_garmin_call(push_weigh_in, garmin, entry.model_dump())
+            results.append({"date": entry.date, "status": outcome})
+        return {
+            "status": "success",
+            "results": results,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin rejected the weigh-in: {error}")
     except GarminConnectAuthenticationError as error:
         raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
     except GarminConnectTooManyRequestsError as error:

@@ -14,6 +14,7 @@ import {
   type ExerciseModality,
   type ExerciseSessionResponse,
   type CalorieLinkResolution,
+  type CalorieLinkRole,
   isExerciseLoadConvention,
 } from '@workspace/shared';
 
@@ -214,6 +215,8 @@ function _buildExerciseEntryWithSnapshot(
     calorie_link_resolution:
       (entryData.calorie_link_resolution as CalorieLinkResolution | null) ??
       null,
+    calorie_link_role:
+      (entryData.calorie_link_role as CalorieLinkRole | null) ?? null,
     entry_date: _dateToString(entryData.entry_date),
     entry_time: (entryData.entry_time as string) ?? null,
     notes: (entryData.notes as string) ?? null,

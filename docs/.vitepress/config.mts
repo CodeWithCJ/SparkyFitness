@@ -338,6 +338,7 @@ export default defineConfig({
             { text: 'Google Health Connect', link: '/features/settings/google-health' },
             { text: 'Polar', link: '/features/settings/polar' },
             { text: 'COROS', link: '/features/settings/coros' },
+            { text: 'Garmin weight', link: '/features/settings/garmin-weight-push' },
             { text: 'ZeppBridge (Amazfit / Zepp)', link: '/features/settings/zeppbridge' },
             { text: 'Intervals.icu', link: '/features/settings/intervals' },
             { text: 'Liftosaur', link: '/features/settings/liftosaur' },

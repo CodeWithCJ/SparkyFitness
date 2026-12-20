@@ -21,7 +21,7 @@ export const workoutPresetExercisesSchema = z.object({
   superset_group: z.number().nullable(),
   // Progression & Equipment Fields
   progression_mode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .nullable()
     .optional(),
   rep_goal: z.number().int().nullable().optional(),
@@ -37,6 +37,8 @@ export const workoutPresetExercisesSchema = z.object({
   deload_percent: z.number().nullable().optional(),
   amrap_bonus_reps: z.number().int().nullable().optional(),
   amrap_bonus_multiplier: z.number().nullable().optional(),
+  rep_range_min: z.number().int().nullable().optional(),
+  rep_step: z.number().int().nullable().optional(),
   // Manually added like ramp_increment. Gym machine this exercise is done on
   // (#3990); null = none. ON DELETE SET NULL.
   machine_id: z.string().nullable().optional(),
@@ -53,7 +55,7 @@ export const workoutPresetExercisesInitializerSchema = z.object({
   superset_group: z.number().optional().nullable(),
   // Progression & Equipment Fields
   progression_mode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .optional()
     .nullable(),
   rep_goal: z.number().int().optional().nullable(),
@@ -69,6 +71,8 @@ export const workoutPresetExercisesInitializerSchema = z.object({
   deload_percent: z.number().optional().nullable(),
   amrap_bonus_reps: z.number().int().optional().nullable(),
   amrap_bonus_multiplier: z.number().optional().nullable(),
+  rep_range_min: z.number().int().optional().nullable(),
+  rep_step: z.number().int().optional().nullable(),
   machine_id: z.string().optional().nullable(),
 });
 
@@ -83,7 +87,7 @@ export const workoutPresetExercisesMutatorSchema = z.object({
   superset_group: z.number().optional().nullable(),
   // Progression & Equipment Fields
   progression_mode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .optional()
     .nullable(),
   rep_goal: z.number().int().optional().nullable(),
@@ -99,6 +103,8 @@ export const workoutPresetExercisesMutatorSchema = z.object({
   deload_percent: z.number().optional().nullable(),
   amrap_bonus_reps: z.number().int().optional().nullable(),
   amrap_bonus_multiplier: z.number().optional().nullable(),
+  rep_range_min: z.number().int().optional().nullable(),
+  rep_step: z.number().int().optional().nullable(),
   machine_id: z.string().optional().nullable(),
 });
 

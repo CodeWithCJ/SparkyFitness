@@ -5,6 +5,7 @@ import foodEntryService, {
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
 import foodEntryMealRepository from '../models/foodEntryMealRepository.js';
+import { createMockDbClient } from './helpers/mockDbClient.js';
 import { getClient } from '../db/poolManager.js';
 
 vi.mock('../models/foodRepository.js', () => ({
@@ -20,6 +21,9 @@ vi.mock('../models/foodRepository.js', () => ({
     getFoodEntryByDetails: vi.fn(),
     bulkCreateFoodEntries: vi.fn(),
   },
+}));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: async () => 'UTC',
 }));
 vi.mock('../models/mealType.js');
 vi.mock('../models/foodEntryMealRepository');
@@ -187,9 +191,12 @@ describe('getLastCookedFoodEntry (#3534)', () => {
   });
 });
 
+const client = createMockDbClient([]);
+
 describe('copying a meal keeps cooked_quantity (#3534)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getClient).mockResolvedValue(client);
     vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
       { id: 'meal-lunch', name: 'Lunch', user_id: null },
     ]);
@@ -230,7 +237,8 @@ describe('copying a meal keeps cooked_quantity (#3534)', () => {
           cooked_quantity: null,
         }),
       ],
-      'user-1'
+      'user-1',
+      { client }
     );
   });
 });
@@ -256,7 +264,14 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     entry_time: '08:00',
   };
 
+  const lock = [
+    expect.stringContaining('pg_advisory_xact_lock'),
+    ['user-1', '2026-11-14', 'meal-breakfast'],
+  ];
+
   function setupCopy() {
+    vi.clearAllMocks();
+    vi.mocked(getClient).mockResolvedValue(client);
     vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
       { id: 'meal-breakfast', name: 'Breakfast', user_id: null },
     ]);
@@ -272,12 +287,73 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([]);
   }
 
+  it('uses the new time for the meal, its foods and retry matching', async () => {
+    setupCopy();
+    const meal = {
+      ...ORIGINAL_MEAL,
+      id: 'new-meal',
+      entry_date: '2026-11-14',
+      entry_time: '10:45:00',
+    };
+    vi.mocked(foodEntryMealRepository.getFoodEntryMealsByDate)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([meal]);
+    vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).mockResolvedValue(meal);
+    vi.mocked(foodRepository.getFoodEntryByDetails)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ id: 'already-copied' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-14T10:45:13Z'));
+      const copy = () =>
+        copyFoodEntries(
+          'user-1',
+          'user-1',
+          '2026-11-13',
+          'Breakfast',
+          '2026-11-14',
+          'Breakfast',
+          true
+        );
+      await copy();
+      expect(await copy()).toEqual([]);
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledTimes(1);
+      expect(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).toHaveBeenCalledWith(
+        client,
+        expect.objectContaining({ entry_time: '10:45:00' }),
+        'user-1',
+        null
+      );
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenLastCalledWith(
+        [
+          expect.objectContaining({
+            entry_time: '10:45:00',
+            food_entry_meal_id: 'new-meal',
+          }),
+        ],
+        'user-1',
+        { client }
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('creates a container when the target date is empty', async () => {
     setupCopy();
     vi.mocked(
       foodEntryMealRepository.getFoodEntryMealsByDate
     ).mockResolvedValue([]);
-    vi.mocked(foodEntryMealRepository.createFoodEntryMeal).mockResolvedValue({
+    vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).mockResolvedValue({
       id: 'new-meal',
     });
     await copyFoodEntries(
@@ -288,13 +364,122 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
       '2026-11-14',
       'Breakfast'
     );
-    expect(foodEntryMealRepository.createFoodEntryMeal).toHaveBeenCalledTimes(
-      1
+    expect(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).toHaveBeenCalledTimes(1);
+    expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
+      [expect.objectContaining({ food_entry_meal_id: 'new-meal' })],
+      'user-1',
+      { client }
+    );
+    expect(client.query.mock.calls).toEqual([['BEGIN'], lock, ['COMMIT']]);
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back the new container when writing its foods fails', async () => {
+    setupCopy();
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDate
+    ).mockResolvedValue([]);
+    vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).mockResolvedValue({ id: 'new-meal' });
+    vi.mocked(foodRepository.bulkCreateFoodEntries).mockRejectedValueOnce(
+      new Error('insert failed')
+    );
+    await expect(
+      copyFoodEntries(
+        'user-1',
+        'actor',
+        '2026-11-13',
+        'Breakfast',
+        '2026-11-14',
+        'Breakfast'
+      )
+    ).rejects.toThrow('insert failed');
+    expect(getClient).toHaveBeenCalledWith('user-1', 'actor');
+    expect(foodEntryMealRepository.getFoodEntryMealById).toHaveBeenCalledWith(
+      'orig-meal',
+      'user-1',
+      client
+    );
+    expect(
+      foodEntryMealRepository.getFoodEntryMealsByDate
+    ).toHaveBeenCalledWith('user-1', '2026-11-14', client);
+    expect(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).toHaveBeenCalledWith(
+      client,
+      expect.objectContaining({ entry_date: '2026-11-14' }),
+      'actor',
+      null
     );
     expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
       [expect.objectContaining({ food_entry_meal_id: 'new-meal' })],
-      'user-1'
+      'user-1',
+      { client }
     );
+    expect(client.query.mock.calls).toEqual([['BEGIN'], lock, ['ROLLBACK']]);
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the insert error and discards the client once if rollback also fails', async () => {
+    setupCopy();
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDate
+    ).mockResolvedValue([]);
+    vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).mockResolvedValue({ id: 'new-meal' });
+
+    // An insert can fail just before the connection drops. If ROLLBACK then
+    // fails, callers still need the original cause. Discard the connection
+    // because its transaction state is unknown. A second release in finally
+    // would itself throw and mask the insert error.
+    const insertError = new Error('insert failed');
+    vi.mocked(foodRepository.bulkCreateFoodEntries).mockRejectedValueOnce(
+      insertError
+    );
+    client.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockRejectedValueOnce(new Error('connection lost during rollback'));
+
+    await expect(
+      copyFoodEntries(
+        'user-1',
+        'user-1',
+        '2026-11-13',
+        'Breakfast',
+        '2026-11-14',
+        'Breakfast'
+      )
+    ).rejects.toBe(insertError);
+    expect(client.query.mock.calls).toEqual([['BEGIN'], lock, ['ROLLBACK']]);
+    expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('finishes a duplicate-only copy without inserting foods', async () => {
+    setupCopy();
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDate
+    ).mockResolvedValue([ORIGINAL_MEAL]);
+    vi.mocked(foodRepository.getFoodEntryByDetails).mockResolvedValue({
+      id: 'already-copied',
+    });
+    await expect(
+      copyFoodEntries(
+        'user-1',
+        'user-1',
+        '2026-11-13',
+        'Breakfast',
+        '2026-11-14',
+        'Breakfast'
+      )
+    ).resolves.toEqual([]);
+    expect(foodRepository.bulkCreateFoodEntries).not.toHaveBeenCalled();
+    expect(client.query.mock.calls).toEqual([['BEGIN'], lock, ['COMMIT']]);
+    expect(client.release).toHaveBeenCalledTimes(1);
   });
 
   it('reuses the container a failed copy already made, so a retry does not duplicate', async () => {
@@ -319,7 +504,9 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
       '2026-11-14',
       'Breakfast'
     );
-    expect(foodEntryMealRepository.createFoodEntryMeal).not.toHaveBeenCalled();
+    expect(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).not.toHaveBeenCalled();
     // The per-entry check is scoped to the reused container, so it matches
     // there and the entry is linked to it.
     expect(foodRepository.getFoodEntryByDetails).toHaveBeenCalledWith(
@@ -328,11 +515,13 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
       'meal-breakfast',
       '2026-11-14',
       null,
-      'new-meal'
+      'new-meal',
+      client
     );
     expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
       [expect.objectContaining({ food_entry_meal_id: 'new-meal' })],
-      'user-1'
+      'user-1',
+      { client }
     );
   });
 
@@ -365,27 +554,12 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     vi.mocked(
       foodEntryMealRepository.getFoodEntryMealsByDate
     ).mockResolvedValue([]);
-    // Echo the created row back (with an id) so the working list holds the
-    // fields the matcher reads. The param is a supertype of FoodEntryMealInput
-    // (its required fields) so the mock satisfies the repository's signature.
-    vi.mocked(foodEntryMealRepository.createFoodEntryMeal).mockImplementation(
-      (payload: {
-        user_id: string;
-        entry_date: string;
-        name: string;
-        entry_time?: string | null;
-        meal_type_id?: string | null;
-        notes?: string | null;
-        quantity?: number | null;
-      }) =>
-        Promise.resolve({
-          id: `created-${
-            vi.mocked(foodEntryMealRepository.createFoodEntryMeal).mock.calls
-              .length
-          }`,
-          ...payload,
-        })
-    );
+    vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).mockImplementation(async (_client, payload) => ({
+      ...payload,
+      id: `created-${payload.quantity}`,
+    }));
     await copyFoodEntries(
       'user-1',
       'user-1',
@@ -396,12 +570,16 @@ describe('copying a meal reuses an existing target container (#3679)', () => {
     );
     // Both containers are created, not merged: the second is not matched
     // against the first, so it gets its own container.
-    expect(foodEntryMealRepository.createFoodEntryMeal).toHaveBeenCalledTimes(
-      2
-    );
-    expect(foodEntryMealRepository.createFoodEntryMeal).toHaveBeenCalledWith(
+    expect(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).toHaveBeenCalledTimes(2);
+    expect(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).toHaveBeenCalledWith(
+      client,
       expect.objectContaining({ quantity: 2, notes: 'extra fruit' }),
-      'user-1'
+      'user-1',
+      'created-1'
     );
   });
 });

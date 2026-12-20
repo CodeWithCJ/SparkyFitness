@@ -6,6 +6,17 @@ import type { FoodEntry } from '../../src/types/foodEntries';
 import { useFoodEntriesRange } from '../../src/hooks/useFoodEntriesRange';
 
 const mockCopy = jest.fn();
+const mockChoice = {
+  retry: undefined as (() => void) | undefined,
+  visible: true,
+  enabled: false,
+  skipPrompt: true,
+  change: jest.fn(),
+};
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: () => mockChoice,
+}));
+
 jest.mock('../../src/hooks/useCopyFromYesterday', () => ({
   useCopyFromYesterday: () => ({
     copyFromYesterday: mockCopy,
@@ -99,4 +110,69 @@ it('opens food search in an empty meal and offers only the matching previous mea
     startDate: '2026-02-28',
     endDate: '2026-02-28',
   });
+});
+
+it('confirms the inline shortcut before saving the local preference', () => {
+  mockCopy.mockClear();
+  mockChoice.skipPrompt = false;
+  jest.mocked(useFoodEntriesRange).mockReturnValue({
+    data: [oats],
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <DiaryMealSections
+        foodEntries={[]}
+        mealTypes={types}
+        date="2026-03-01"
+        onSearch={jest.fn()}
+      />
+    </QueryClientProvider>
+  );
+  expect(
+    view.queryByText('Set eaten time to the current time of day')
+  ).toBeNull();
+  fireEvent.press(view.getByText('Copy from yesterday'));
+  expect(mockCopy).not.toHaveBeenCalled();
+  fireEvent(
+    view.getByLabelText('Set eaten time to the current time of day'),
+    'valueChange',
+    true
+  );
+  fireEvent.press(view.getByText('Don’t ask again on this device'));
+  fireEvent.press(view.getByText('Copy'));
+  expect(mockChoice.change).toHaveBeenCalledWith(true, true);
+  expect(mockCopy.mock.calls[0][0].useCurrentTime).toBe(true);
+});
+
+it('offers retry in place of a blocked yesterday shortcut', () => {
+  const retry = jest.fn();
+  jest.mocked(useFoodEntriesRange).mockReturnValue({
+    data: [oats],
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  mockChoice.visible = false;
+  mockChoice.retry = retry;
+  try {
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DiaryMealSections
+          foodEntries={[]}
+          mealTypes={types}
+          date="2026-03-01"
+          onSearch={jest.fn()}
+        />
+      </QueryClientProvider>
+    );
+    expect(view.queryByText('Copy from yesterday')).toBeNull();
+    fireEvent.press(view.getByText('Retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  } finally {
+    mockChoice.visible = true;
+    mockChoice.retry = undefined;
+  }
 });

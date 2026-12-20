@@ -10,6 +10,7 @@ import { parseGarminHealthMeasurements } from '../integrations/garminconnect/gar
 import { log } from '../config/logging.js';
 import moment from 'moment';
 import garminService from '../services/garminService.js';
+import garminWeightPush from '../integrations/garminconnect/garminWeightPush.js';
 import {
   pushNextRunWorkoutToGarmin,
   pushRunProgramWeekToGarmin,
@@ -1025,4 +1026,106 @@ router.post(
     }
   }
 );
+/**
+ * @swagger
+ * /integrations/garmin/weight-push:
+ *   get:
+ *     summary: Whether weigh-ins are sent to Garmin Connect, and how many days were sent
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ pushWeight, pushedDays, pushedSince }"
+ *   put:
+ *     summary: Turn the nightly send of weight and body fat to Garmin Connect on or off
+ *     description: Owner only.
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [enabled]
+ *             properties:
+ *               enabled: { type: boolean }
+ *     responses:
+ *       200:
+ *         description: "{ pushWeight }"
+ *       400:
+ *         description: enabled is not a boolean
+ */
+router.get(
+  '/weight-push',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      res.status(200).json(await garminWeightPush.getPushStatus(req.userId));
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/weight-push',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+      if (typeof enabled !== 'boolean') {
+        return res.status(400).json({ error: 'enabled must be a boolean' });
+      }
+      const pushWeight = await garminWeightPush.setPushEnabled(
+        req.userId,
+        enabled
+      );
+      res.status(200).json({ pushWeight });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /integrations/garmin/weight-push/run:
+ *   post:
+ *     summary: Send the last three days of weigh-ins to Garmin Connect now
+ *     description: Owner only. Skips a day Garmin already has a matching weigh-in for.
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ sent, alreadyOnGarmin }"
+ *       502:
+ *         description: Garmin could not be reached or rejected the weigh-in
+ */
+router.post(
+  '/weight-push/run',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      const started = await startProviderSync(
+        { userId: req.userId, providerType: 'garmin' },
+        () => garminWeightPush.pushWeight(req.userId)
+      );
+      if (!started) {
+        res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
+        return;
+      }
+      res.status(200).json(await started.running);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 export default router;

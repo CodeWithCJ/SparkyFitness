@@ -12,6 +12,7 @@ import { formatLocalizedNumber } from '../localization';
 import FormInput from '../components/FormInput';
 import FormScreenChrome from '../components/FormScreenChrome';
 import GoalPresetsSection from '../components/GoalPresetsSection';
+import BodyFatGoalCard from '../components/BodyFatGoalCard';
 import GoalWeightSection from '../components/GoalWeightSection';
 import WeeklyGoalPlansSection from '../components/WeeklyGoalPlansSection';
 import MealDistributionEditor from '../components/MealDistributionEditor';
@@ -27,6 +28,17 @@ import {
 } from '../hooks';
 import type { MealType } from '../types/mealTypes';
 import { useLatestMeasurementsOnOrBefore } from '../hooks/useMeasurements';
+import { useSetTargetBodyFat, useSetTargetWeight } from '../hooks/useProfile';
+import { useGoalWeightDraft } from '../hooks/useGoalWeightDraft';
+import {
+  BODY_FAT_GOAL_MAX_PERCENT,
+  BODY_FAT_GOAL_MIN_PERCENT,
+  parseBodyFatGoal,
+} from '@workspace/shared';
+import {
+  bodyFatGoalSave,
+  isBodyFatDraftInvalid,
+} from '../utils/bodyFatGoalDraft';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import {
   useAdjustedDailyGoal,
@@ -349,7 +361,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
   const { saveGoals, isPending: isSavingGoals } = useSaveGoalsMutation();
   const saveDirections = useSaveNutrientGoalPreferences();
   const [isSavingDirections, setIsSavingDirections] = useState(false);
-  const isPending = isSavingGoals || isSavingDirections;
+  const isPendingGoals = isSavingGoals || isSavingDirections;
   const [initialDirections] = useState(() =>
     directions ? toDirectionDrafts(directions) : {}
   );
@@ -388,6 +400,21 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     preferences?.carb_display_basis === 'excluding_fiber' ||
     preferences?.show_net_carbs === true;
   const { profile } = useProfile();
+  const { mutateAsync: saveTargetBodyFat, isPending: isSavingBodyFat } =
+    useSetTargetBodyFat();
+  // The body fat goal lives on the profile, not the goal row. `null` while
+  // untouched, so a profile that loads after the form still shows.
+  const savedBodyFat = parseBodyFatGoal(profile?.target_body_fat_percentage);
+  const savedBodyFatText =
+    savedBodyFat === null
+      ? ''
+      : formatLocalizedNumber(savedBodyFat, { maximumFractionDigits: 1 });
+  const [bodyFatDraft, setBodyFatDraft] = useState<string | null>(null);
+  const goalWeight = useGoalWeightDraft();
+  const { saveTargetWeight, isSaving: isSavingWeight } = useSetTargetWeight();
+  const isPending = isPendingGoals || isSavingBodyFat || isSavingWeight;
+  const bodyFatText = bodyFatDraft ?? savedBodyFatText;
+  const bodyFatInvalid = isBodyFatDraftInvalid(bodyFatDraft);
   const { latestMeasurements } = useLatestMeasurementsOnOrBefore({ date });
   const latestWeightKg =
     Number(latestMeasurements?.weight) > 0
@@ -897,8 +924,46 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
         });
       }
     }
+    // Only an edited field is saved: unchanged, it keeps the stored goal.
+    const bodyFatUpdate = bodyFatGoalSave(bodyFatDraft, savedBodyFat);
+    if (bodyFatUpdate.kind === 'invalid') {
+      Toast.show({
+        type: 'error',
+        text1: t('goals.bodyFat.invalid', {
+          defaultValue: 'Enter a body fat goal from {{min}}% to {{max}}%.',
+          min: BODY_FAT_GOAL_MIN_PERCENT,
+          max: BODY_FAT_GOAL_MAX_PERCENT,
+        }),
+      });
+      return;
+    }
+    // The goal weight and its date, checked before anything is written.
+    const weightUpdate = goalWeight.buildSave();
+    if (weightUpdate.kind === 'invalid') {
+      Toast.show({
+        type: 'error',
+        text1:
+          weightUpdate.reason === 'date-without-weight'
+            ? t('goals.goalWeight.dateNeedsWeight', {
+                defaultValue: 'Enter a goal weight to go with the target date.',
+              })
+            : t('goals.goalWeight.invalid', {
+                defaultValue: 'Enter a weight above zero.',
+              }),
+      });
+      return;
+    }
     try {
       await saveGoals({ date, goals: next, cascade: true });
+      if (weightUpdate.kind === 'save') {
+        await saveTargetWeight({
+          targetWeightKg: weightUpdate.targetWeightKg,
+          targetDate: weightUpdate.targetDate,
+        });
+      }
+      if (bodyFatUpdate.kind === 'save') {
+        await saveTargetBodyFat(bodyFatUpdate.value);
+      }
       if (directionUpdates.length > 0) {
         setIsSavingDirections(true);
         try {
@@ -928,6 +993,11 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     initialDirections,
     saveDirections,
     saveGoals,
+    bodyFatDraft,
+    savedBodyFat,
+    saveTargetBodyFat,
+    goalWeight,
+    saveTargetWeight,
     onDone,
     t,
   ]);
@@ -1572,7 +1642,16 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
           {sectionTitle(
             t('goals.sections.goalWeight', { defaultValue: 'Goal weight' })
           )}
-          <GoalWeightSection />
+          <GoalWeightSection draft={goalWeight} disabled={isPending} />
+          {sectionTitle(
+            t('goals.sections.bodyFat', { defaultValue: 'Body fat goal' })
+          )}
+          <BodyFatGoalCard
+            value={bodyFatText}
+            onChange={setBodyFatDraft}
+            invalid={bodyFatInvalid}
+            disabled={isPending}
+          />
           {sectionTitle(
             t('goals.sections.presets', { defaultValue: 'Goal presets' })
           )}

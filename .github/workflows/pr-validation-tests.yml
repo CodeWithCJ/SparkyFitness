@@ -3,18 +3,26 @@ name: PR Validation Tests
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/scripts/pr-policy.cjs"
       - ".github/scripts/pr-validation.test.cjs"
+      - ".github/scripts/pr-commands.cjs"
+      - ".github/scripts/pr-commands.test.cjs"
+      - ".github/scripts/pr-followup.cjs"
+      - ".github/scripts/pr-followup.test.cjs"
       - ".github/scripts/automation-allowlist.cjs"
       - ".github/scripts/automation-allowlist.test.cjs"
       - ".github/scripts/strip-invalid-plurals.cjs"
       - ".github/scripts/strip-invalid-plurals.test.cjs"
       - ".github/workflows/sync-translations.yml"
       - ".github/workflows/pr-validation.yml"
+      - ".github/workflows/pr-commands.yml"
+      - ".github/workflows/pr-followup.yml"
+      - ".github/workflows/pr-review-activity.yml"
       - ".github/workflows/pr-validation-tests.yml"
   push:
     branches: [main]
@@ -24,16 +32,27 @@ on:
       - "pnpm-workspace.yaml"
       - ".github/scripts/pr-policy.cjs"
       - ".github/scripts/pr-validation.test.cjs"
+      - ".github/scripts/pr-commands.cjs"
+      - ".github/scripts/pr-commands.test.cjs"
+      - ".github/scripts/pr-followup.cjs"
+      - ".github/scripts/pr-followup.test.cjs"
       - ".github/scripts/automation-allowlist.cjs"
       - ".github/scripts/automation-allowlist.test.cjs"
       - ".github/scripts/strip-invalid-plurals.cjs"
       - ".github/scripts/strip-invalid-plurals.test.cjs"
       - ".github/workflows/sync-translations.yml"
       - ".github/workflows/pr-validation.yml"
+      - ".github/workflows/pr-commands.yml"
+      - ".github/workflows/pr-followup.yml"
+      - ".github/workflows/pr-review-activity.yml"
       - ".github/workflows/pr-validation-tests.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  group: pr-validation-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -47,4 +66,4 @@ jobs:
         with:
           node-version: "26"
       - run: pnpm install --filter . --frozen-lockfile --ignore-scripts
-      - run: node --test .github/scripts/pr-validation.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs
+      - run: node --test .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs

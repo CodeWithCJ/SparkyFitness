@@ -550,7 +550,10 @@
       "doseInsufficient": "需要此日期范围内有 GLP-1 剂量记录和恶心日志.",
       "dosesLogged2": "{{display_name}} — 已记录 {{count}} 次剂量",
       "inj": "（{{injections}} 次注射）",
-      "reportingPeriodTo": "报告期间：{{startDate}} 至 {{endDate}}"
+      "reportingPeriodTo": "报告期间：{{startDate}} 至 {{endDate}}",
+      "logTableDescNoSymptoms": "{{start}}–{{end}} 期间每天的用药次数和时间。",
+      "exportDescNoSymptoms": "下载一份完整报告给医生，包含药物数据、记录、时间安排和体重数据。",
+      "subtitleNoSymptoms": "分析用药次数和依从趋势。"
     },
     "subtype": {
       "all": "全部",
@@ -756,7 +759,8 @@
     "caffeine": "咖啡因",
     "waterContent": "水分含量",
     "alcohol": "酒精",
-    "abv": "酒精度（%）"
+    "abv": "酒精度（%）",
+    "addedSugars": "添加糖"
   },
   "calculationSettings": {
     "showNetCarbs": "显示净碳水数值（总碳水减去纤维素含量）",
@@ -795,10 +799,53 @@
     "selectEnergyUnitPlaceholder": "选择能量单位",
     "useExternalBmr": "使用检查和同步设备测得的 BMR",
     "useExternalBmrHint": "默认关闭——在你开启之前，始终使用你选择的公式。开启后，检查记录中记录的 BMR，或从智能秤／健康服务同步的 BMR，会在当天取代公式（前提是对你来说生理上合理）。有些设备报告的 BMR 是每日累计总量而非速率，因此这项功能需要手动开启。",
-    "adjustMacrosWithExercise": "按运动热量调整百分比营养目标",
-    "adjustMacrosWithExerciseHint": "当运动为每日预算增加热量时，按你保存的百分比提高蛋白质、碳水与脂肪目标。会遵循运动赚回设置。以克为单位的目标不变。更改从今天起生效；之前的日子维持原设置。",
+    "adjustMacrosWithExercise": "按运动热量调整三大营养素目标",
+    "adjustMacrosWithExerciseHint": "当运动为你当天增加热量时，提高三大营养素目标。会遵循你的运动回补设置。更改从今天起生效，之前的天数保留原有设置。",
     "autoUpdateMacrosWithWeighIn": "称重后自动更新 g/kg 营养目标",
-    "autoUpdateMacrosWithWeighInHint": "每次记录或同步新体重，即自动重算按体重（g/kg）计算的营养目标。克数和百分比目标不变。更改自今天起生效；之前日期保留原设置。"
+    "autoUpdateMacrosWithWeighInHint": "每次记录或同步新体重，即自动重算按体重（g/kg）计算的营养目标。克数和百分比目标不变。更改自今天起生效；之前日期保留原设置。",
+    "exerciseMacroSplitTitle": "分配额外热量",
+    "exerciseMacroSplitModeGoal": "与我的目标相同",
+    "exerciseMacroSplitModeGoalSame": "与我的目标采用相同比例",
+    "exerciseMacroSplitModeGoalSameHint": "百分比目标会按相同比例增长。以克为单位的目标保持不变，若要让它增长请改用自定义分配。",
+    "exerciseMacroSplitHowTitle": "运作方式",
+    "exerciseMacroSplitHowStep1": "1. 上方的热量目标卡片决定运动是否会提高你的热量目标。固定和自适应目标永远不会加上运动热量，因此没有可分配的部分。",
+    "exerciseMacroSplitHowStep2": "2.“按运动热量调整三大营养素目标”决定热量目标提高时，三大营养素目标是否可以跟着提高。关闭就永远不变。",
+    "exerciseMacroSplitHowStep3": "3.“与我的目标采用相同比例”或“自定义分配”决定额外热量分配到哪里。百分比目标按相同比例增长；以克为单位的目标只有自定义分配才会增长。",
+    "exerciseMacroSplitHowExample": "示例：一次运动增加 200 kcal。全部分给碳水就是 +50 g 碳水。碳水和脂肪各半则是 +25 g 碳水和 +11.1 g 脂肪。碳水每克 4 kcal，脂肪每克 9 kcal。",
+    "exerciseMacroSplitModeCustom": "自定义分配",
+    "exerciseMacroSplitPresetAllCarbs": "全部碳水",
+    "exerciseMacroSplitPresetCarbsFat": "碳水 + 脂肪",
+    "exerciseMacroSplitProtein": "蛋白质（额外热量百分比）",
+    "exerciseMacroSplitCarbs": "碳水（额外热量百分比）",
+    "exerciseMacroSplitFat": "脂肪（额外热量百分比）",
+    "exerciseMacroSplitTotal": "合计：{{total}}%",
+    "exerciseMacroSplitTotalInvalid": "合计：{{total}}%。请使用加起来等于 100 的整数。",
+    "exerciseMacroSplitExample": "运动的 {{energy}} kcal 会增加 {{parts}}。",
+    "exerciseMacroSplitGramsNote": "百分比是额外热量的份额，因此相同份额换算的克数不同（蛋白质和碳水每克 4 kcal，脂肪 9 kcal）。",
+    "exerciseMacroSplitHint": "加在你的三大营养素目标之上，同样以克显示。你的目标永远不会降低。",
+    "exerciseMacroSplitStatusActive": "已启用：加入你目标的运动热量，会按下方设置分配。",
+    "exerciseMacroSplitStatusAdaptiveActivityNotSeparate": "运动目前没有加入你的热量目标，因此没有可分配的部分。请开启“活动热量单独计算”（自适应），或选择其他目标计算方式。",
+    "exerciseMacroSplitStatusAdaptiveNeedsDynamic": "运动目前没有加入你的热量目标，因此没有可分配的部分。自适应目标本身已包含活动量。请将模式改为动态并开启“活动热量单独计算”，或选择其他目标计算方式。",
+    "exerciseMacroSplitStatusEarnBackZero": "运动目前没有加入你的热量目标，因此没有可分配的部分。你的运动回补为 0%。请调到 0% 以上。",
+    "exerciseMacroSplitStatusNoEarnBack": "运动目前没有加入你的热量目标，因此没有可分配的部分。固定和自适应目标不会加上运动热量。请将目标模式改为动态或百分比。",
+    "breastfeeding": {
+      "title": "母乳喂养",
+      "switch": "喂养期间增加热量",
+      "babyBirthDate": "宝宝出生日期",
+      "birthDateInvalid": "请选择过去 3 年内、不是未来的日期。",
+      "feedingExclusive": "只喂母乳",
+      "feedingPartial": "母乳加其他食物或配方奶",
+      "extraCalories": "额外热量：每天 +{{energy}}",
+      "includedInMeasured": "已包含在你的实测消耗中",
+      "needsBirthDate": "输入宝宝出生日期，才能计算额外热量。",
+      "ended": "满 12 个月后不再计算额外热量。如果仍有需要，请自行填写数值。",
+      "howTitle": "计算方式",
+      "howText": "前 6 个月哺乳约每天 500 kcal，6 至 12 个月约 400 kcal；若搭配其他食物或配方奶则减半。体重下降不会扣除，因为你的体重目标已包含。若目标来自实测消耗，母乳已计入。",
+      "override": "使用我自己的数值（每天 {{unit}}）",
+      "overrideHint": "留空则使用计算出的数值。上限 1500 kcal。",
+      "overridePlaceholder": "使用计算出的数值",
+      "notMedicalAdvice": "这只是估算，不是医疗建议。请咨询你的助产士或医生。"
+    }
   },
   "exercise": {
     "title": "运动管理",
@@ -1616,7 +1663,9 @@
     "syncingAll": "正在同步全部数据源...",
     "noActiveProviders": "不存在可同步的启用数据源。",
     "syncCompleted_other": "成功同步 {{count}} 个数据源。",
-    "syncFailed_other": "{{count}} 个数据源同步失败。"
+    "syncFailed_other": "{{count}} 个数据源同步失败。",
+    "alreadyRunning": "{{provider}} 正在同步中。",
+    "stillRunning": "{{provider}} 可能仍在服务器上运行。请几分钟后再查看。"
   },
   "settings": {
     "profileInformation": {
@@ -1784,7 +1833,12 @@
       "weightTrendEmaHint": "每次新称重会让趋势线朝它移动该比例。数值较高反应较快；较低则能隐藏更多每日波动。",
       "noLanguageFound": "找不到语言。",
       "searchLanguages": "搜索语言…",
-      "selectLanguage": "选择语言…"
+      "selectLanguage": "选择语言…",
+      "frontOfPackRegion": "包装正面警示",
+      "frontOfPackRegionNone": "无",
+      "frontOfPackRegionBrazil": "巴西（ANVISA）",
+      "frontOfPackRegionChile": "智利",
+      "frontOfPackRegionMexico": "墨西哥"
     },
     "waterTracking": {
       "title": "饮水量记录设置",
@@ -3244,7 +3298,8 @@
       "markTraining": "将{{day}}设为训练日",
       "chartHintTraining": "点选柱形查看当天。点选日期下方的图标可在训练与休息间切换。",
       "chartHintCustom": "点选柱形查看当天，或上下拖动。可在下方微调所选日期。",
-      "previewTargetForDay": "每日热量目标（{{day}}）："
+      "previewTargetForDay": "每日热量目标（{{day}}）：",
+      "pausedByEarnBackNote": "循环遵循你的目标设置，而不是运动。它适用于固定和自适应目标；动态或百分比目标只有在你的自适应目标已包含活动量时才会运行。其他动态、百分比或设备估算目标，则每天都会暂停，无论你是否记录运动。"
     },
     "webTabs": {
       "title": "标签页",
@@ -3307,6 +3362,13 @@
       },
       "fasting": {
         "description": "计时断食，附目标、历史与报告。心情检视仍留在「检视」，进行中的断食会继续运行。"
+      },
+      "symptoms": {
+        "description": "记录症状和发作情况，包含严重程度、诱因和有效的应对方式，并在报告中查看趋势。"
+      },
+      "nutriScore": {
+        "title": "Nutri-Score 营养评分",
+        "description": "在食物上显示 Nutri-Score 营养评分 等级（A 至 E）。这是欧洲标签，因此默认关闭。"
       }
     },
     "foodProviders": {
@@ -3909,7 +3971,8 @@
     "type": "类型",
     "unit": "单位",
     "value": "数值",
-    "apply": "应用"
+    "apply": "应用",
+    "servingUnit_other": "份"
   },
   "diary": {
     "nutritionSummary": "营养摄入汇总",
@@ -4360,7 +4423,13 @@
     "nutrientBreakdown": "每日营养素细分",
     "nutrientBreakdownDescription": "{{date}} 全部三大营养素和微量营养素的进度。点击任一营养素，即可查看有哪些食物贡献。",
     "setTimeForEntries": "设置记录时间",
-    "setTimeForEntriesDescription": "选择该餐中要更新的记录，再设置时间。"
+    "setTimeForEntriesDescription": "选择该餐中要更新的记录，再设置时间。",
+    "breastfeeding": {
+      "added": "+{{amount}} {{unit}} 母乳喂养",
+      "included": "母乳喂养：已包含在实测消耗",
+      "stepLabel": "母乳喂养："
+    },
+    "fromExercise": "+{{grams}} g 来自运动"
   },
   "foodDiary": {
     "title": "饮食日记",
@@ -4408,7 +4477,9 @@
       "customAmount": "自定义份量",
       "customAmountTitle": "记录自定义水分份量",
       "customAmountDescription": "以 {{unit}} 输入一次性份量，不会更改你的容器。",
-      "logAmount": "记录"
+      "logAmount": "记录",
+      "linkedMealRemovedTitle": "餐食已移除",
+      "linkedMealRemoved": "关联的餐食也已从食物日记中移除。"
     },
     "copyFoodEntryDialog": {
       "title": "拷贝饮食记录",
@@ -5178,7 +5249,8 @@
       "iron": "铁 (mg)",
       "caffeine": "咖啡因（毫克）",
       "waterContent": "水分含量（毫升）",
-      "alcohol": "酒精（克）"
+      "alcohol": "酒精（克）",
+      "addedSugars": "添加糖（g）"
     },
     "exerciseEntriesExportHeaders": {
       "date": "日期",
@@ -6273,7 +6345,8 @@
     "manualInput": {
       "title": "手动输入条形码",
       "placeholder": "填写条形码编号",
-      "submitButton": "提交条形码"
+      "submitButton": "提交条形码",
+      "placeholderCode": "条码或标签编号"
     },
     "buttons": {
       "switchToCameraScan": "切换至相机扫码模式",
@@ -6410,7 +6483,26 @@
     "hidePortionDetails": "隐藏详情",
     "editPortionDetails": "编辑单位",
     "removePortion": "移除份量",
-    "sharePublicLabel": "公开分享该食物"
+    "sharePublicLabel": "公开分享该食物",
+    "portionAdded": "已添加“{{label}}”",
+    "portionAddedHint": "它位于“具名份量”部分。保存食物后才会保留。",
+    "unitAdded": "已添加“{{name}}”作为新单位",
+    "unitAddedHint": "它是下方新增的一行。填写 1 个的营养素，再保存食物后才会保留。",
+    "barcodeHelpLabels": "可选。产品条码为 8 至 14 位数字；店铺标签（例如 Amazon 编号）也可能含英文字母。",
+    "nutriScoreCategoryLabel": "Nutri-Score 营养评分 类别",
+    "nutriScoreCategoryGeneral": "一般",
+    "nutriScoreCategoryBeverage": "饮品",
+    "nutriScoreCategoryFatOilNut": "脂肪、油和坚果",
+    "nutriScoreCategoryCheese": "奶酪",
+    "nutriScoreCategoryRedMeat": "红肉",
+    "fruitVegLegumePercentLabel": "水果、蔬菜和豆类（%）",
+    "unknown": "未知",
+    "healthScoreHelp": "用于计算 Nutri-Score 营养评分 和包装正面警示。类别会决定采用哪个评分表：以 ml 计的饮品，只有选择“饮品”才会按饮品评分。添加糖是上方各份量的营养素；标签未标示请留空。",
+    "portionErrors": {
+      "long": "最多使用 {{max}} 个字符。",
+      "duplicate": "该食物已有这个单位。",
+      "chars": "请勿使用括号。"
+    }
   },
   "customMeasurements": {
     "title": "自定义身体指标记录 - {{date}}",
@@ -7400,7 +7492,8 @@
     "filterMissingDefault": "显示缺少默认项（{{count}}）",
     "showAllRows": "显示所有行（{{count}}）",
     "reparsePendingTitle": "请稍候",
-    "reparsePendingDescription": "格式更改仍在处理中。请稍后再试。"
+    "reparsePendingDescription": "格式更改仍在处理中。请稍后再试。",
+    "categoryUnset": "未设置"
   },
   "openFoodFactsContribution": {
     "title": "贡献到 Open Food Facts",
@@ -7477,6 +7570,18 @@
       "editMeal": "编辑 {{name}}",
       "addMealToPlan": "将 {{name}} 加入餐点计划",
       "editQuantityFor": "编辑 {{name}} 的份量。"
+    },
+    "healthScore": {
+      "nutriScoreProvider": "Nutri-Score 营养评分 {{grade}} 级（来自 Open Food Facts）",
+      "nutriScoreComputed": "Nutri-Score 营养评分 {{grade}} 级（按营养素计算）",
+      "warnings": {
+        "calories": "热量高",
+        "sugars": "糖分高",
+        "added_sugars": "添加糖高",
+        "saturated_fat": "饱和脂肪高",
+        "trans_fat": "反式脂肪高",
+        "sodium": "钠含量高"
+      }
     }
   },
   "nutrientGoalDirection": {
@@ -8593,7 +8698,7 @@
     "servingsCount_other": "{{count}} 份",
     "deleted": "饮水容器已删除.",
     "primaryUpdated": "主容器已更新.",
-    "modeLinked": "按一下即可将下方食物记录到日记中，并计入其水分。",
+    "modeLinked": "按一下就会将下方的食物或餐食记入日记，并计入其水分。",
     "modePlain": "按一下即可计入此容量的纯净水。",
     "unlinkFood": "取消关联",
     "selectMealType": "餐别",
@@ -8607,9 +8712,9 @@
     "updated": "水容器已更新。",
     "quantity": "数量",
     "tabWater": "水",
-    "tabDrink": "饮品（已关联食物）",
-    "linkFoodRequired": "请先关联食物",
-    "linkFoodRequiredHint": "饮品容器会记录食物，请选择这个容器所装的食物。",
+    "tabDrink": "饮品（已关联食物或餐食）",
+    "linkFoodRequired": "请先关联食物或餐食",
+    "linkFoodRequiredHint": "饮品容器会记录食物或餐食，因此请选择这个容器所盛装的项。",
     "perPress": "每按一下记录",
     "changeQuantity": "更改数量／单位",
     "hydrationFactorExample": "以 {{factor}} 计算，每按一下会从饮品的 {{total}} {{unit}} 中，将 {{credited}} {{unit}} 加入你的水分环。热量、咖啡因与酒精一律全额计入。",
@@ -8621,7 +8726,19 @@
     "linkedFoodServingMeal": "已关联食物：{{food}}（{{serving}}）• {{meal}}",
     "linkedFoodServing": "已关联食物：{{food}}（{{serving}}）",
     "linkedFoodMeal": "已关联食物：{{food}} • {{meal}}",
-    "linkedFoodOnly": "已关联食物：{{food}}"
+    "linkedFoodOnly": "已关联食物：{{food}}",
+    "linkFoodOrMeal": "关联食物或餐食",
+    "searchFoodOrMeal": "搜索要关联的食物或餐食",
+    "linkedItem": "已关联的食物或餐食",
+    "mealBadge": "餐食",
+    "glassVolume": "杯容量",
+    "mealQuantityTitle": "关联 {{name}}",
+    "mealQuantityHint": "按一下会记录这个餐食多少份。",
+    "linkMeal": "关联餐食",
+    "mealUnavailable": "餐食不可用",
+    "linkedMealServingMeal": "已关联餐食：{{meal}}（{{serving}}）• {{mealType}}",
+    "linkedMealServing": "已关联餐食：{{meal}}（{{serving}}）",
+    "mealNeedsVolume": "餐食饮品请填写杯容量。"
   },
   "homeFasting": {
     "startNew": "开始新的禁食",
@@ -9846,7 +9963,8 @@
       "pleaseCorrectTheErrorsIn": "请修正单位变体中的错误。",
       "atLeastOneVariantMust": "至少一个变体必须标记为默认单位。",
       "onlyOneVariantCanBe": "只能有一个变体标记为默认单位。",
-      "barcodeMustBe814": "条码必须为 8-14 位数字。"
+      "barcodeMustBe814": "条码必须为 8-14 位数字。",
+      "barcodeFormat": "请使用 8 至 14 位数字，或 4 至 48 位英文字母和数字。"
     },
     "useFoodVariants": {
       "failedToCreateFoodVariant": "无法创建食物变体。",
@@ -10324,7 +10442,8 @@
     "scanModes": {
       "barcode": "条码",
       "label": "营养标签"
-    }
+    },
+    "codeNotLinked": "该条码尚未关联到食物。请添加一个使用该条码的食物，或加入你现有的食物中，下次扫描就会找到。"
   },
   "gitHubSponsorButton": {
     "sponsor": "赞助"
@@ -10805,7 +10924,8 @@
     "alternativesFailed": "其他来源加载失败。",
     "retry": "重试",
     "noAlternatives": "没有其他可用来源。",
-    "useSource": "使用该来源"
+    "useSource": "使用该来源",
+    "codeNotLinked": "该条码尚未关联到食物。请添加一个使用该条码的食物，或加入你现有的食物中，下次扫描就会找到。"
   },
   "numericInput": {
     "mathHint": "支持 +、-、*、/ 和括号，例如 30*5。",
@@ -11637,7 +11757,8 @@
     "hideAlternatives": "隐藏其他匹配",
     "ingredientCount_other": "{{count}} 项食材",
     "noFoodMatchedYet": "尚未匹配到食物 — 请搜索或运行建议。",
-    "otherMatches_other": "另有 {{count}} 个匹配"
+    "otherMatches_other": "另有 {{count}} 个匹配",
+    "syncAddedSugars": "添加糖"
   },
   "oralCare": {
     "title": "口腔护理",
@@ -12451,7 +12572,8 @@
         }
       },
       "weekly_review": {
-        "weekly": "你这一周：在 {{days_logged}} 个有记录的日子，大约 {{followed_target_percent}}% 达到目标。"
+        "weekly": "你这一周：在 {{days_logged}} 个有记录的日子，大约 {{followed_target_percent}}% 达到目标。",
+        "weekly_no_target": "尚未设置每日热量目标，因此无法与你已记录的 {{days_logged}} 天比较。设置后即可查看你的遵循程度。"
       },
       "training": {
         "weekly_plan_review": "每周查看你的训练计划。",
@@ -12830,7 +12952,7 @@
       "sleepContribution": "你最近 7 天的睡眠量对比你需要的睡眠。达到需求即满分，差得越远分数越低。",
       "cardio": "运动时各心率区的分钟数，按区加权：第 1 区计 1，第 5 区计 5。",
       "lifting": "正式组的平均出力（RPE，或 10 减去保留次数）乘以分钟数再乘 0.5。未记录出力的组别视为 RPE 8。",
-      "outside": "运动以外处于第 2 区或以上的心率。最多只会加你最辛苦那天的 15%。",
+      "outside": "运动以外的心率，处于第 2 区以上，或步行。快走（每分钟 100 步以上）视为第 2 区，较慢的步行视为第 1 区。步行较多的日子会计入你最辛苦的那一天，因此步行量大的一天是与你自己比较。步行以外的心率最多只增加你最辛苦那天的 15%。",
       "duration": "睡眠时间对比你需要的睡眠。达到需求即满分，只有一半即 0 分。睡得越长不会扣分。",
       "regularity": "最近一周你睡眠中段有多稳定。30 分钟内即满分，90 分钟或以上即 0 分。",
       "interruptions": "入睡后清醒的时间和醒来次数。如果你的来源未提供，则改用睡眠效率。",
@@ -13117,5 +13239,18 @@
     "range_other": "{{count}} 天，{{from}} 至 {{to}}",
     "import_other": "导入 {{count}} 天",
     "keptExisting_other": "{{count}} 个数值原本已记录，已按原样保留。"
+  },
+  "foodUnitAmount": {
+    "title": "1 {{name}} 是多少？",
+    "save": "保存",
+    "skip": "跳过",
+    "saveFailed": "无法保存单位",
+    "description": "新单位的大小。",
+    "amount": "数量（{{unit}}）"
+  },
+  "unitCombobox": {
+    "placeholder": "选择或输入单位",
+    "useTyped": "使用“{{name}}”",
+    "noMatches": "没有匹配的项"
   }
 }

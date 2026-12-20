@@ -1,12 +1,27 @@
 /** Fixed texts that quote a number the message may not carry, with the
  * sibling text to show without it. Keys only: the words live in each app. */
 const TEXT_WITHOUT_FACT: Record<string, { fact: string; key: string }> = {
-  // No daily calorie target: nothing to have followed.
   'coaches.templates.weekly_review.weekly': {
-    fact: 'followed_target_percent',
+    fact: 'average_intake_percent_of_target',
     key: 'coaches.templates.weekly_review.weekly_no_target',
   },
 };
+
+/** Older messages and translations use the original weekly percentage name.
+ * Supply both names for interpolation without changing the saved facts. */
+export function coachTemplateParams<T>(
+  params: Record<string, T> | null | undefined
+): Record<string, T> {
+  const percent =
+    params?.['average_intake_percent_of_target'] ??
+    params?.['followed_target_percent'];
+  if (percent == null) return params ?? {};
+  return {
+    ...params,
+    average_intake_percent_of_target: percent,
+    followed_target_percent: percent,
+  };
+}
 
 /**
  * The key of the fixed text a coach message is shown with: its own, or the
@@ -20,7 +35,7 @@ export function coachTemplateKey(
 ): string {
   const sibling = TEXT_WITHOUT_FACT[key];
   if (!sibling) return key;
-  const value = params?.[sibling.fact];
+  const value = coachTemplateParams(params)[sibling.fact];
   return value === undefined || value === null ? sibling.key : key;
 }
 

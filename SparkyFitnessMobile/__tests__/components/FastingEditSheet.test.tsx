@@ -3,6 +3,10 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import FastingEditSheet, {
   type FastingEditSheetRef,
 } from '../../src/components/FastingEditSheet';
+import {
+  MINUTE_MID_OFFSET,
+  TIME_WHEEL_ITEM_HEIGHT,
+} from '../../src/components/TimeWheel';
 import { initializeI18n } from '../../src/localization/i18n';
 import type { FastingLog } from '../../src/types/fasting';
 
@@ -175,6 +179,86 @@ describe('FastingEditSheet', () => {
       expect(mockUpdateMutate.mock.calls[0][0].updates).not.toHaveProperty(
         'outcome'
       );
+    });
+
+    it('wraps minutes on the inline TimeWheel and preserves chosen time across calendar day taps', () => {
+      const { ref, screen } = renderSheet();
+      act(() => ref.current?.present(completedFast));
+
+      // Open the Start picker.
+      fireEvent.press(screen.getByText('Started'));
+
+      const initialStart = new Date(completedFast.start_time);
+      const expectedHour = initialStart.getHours();
+
+      // Scroll minutes upward from :00 (index 300) to :59 (index 299).
+      act(() => {
+        fireEvent(
+          screen.getByTestId('time-wheel-minutes-list'),
+          'momentumScrollEnd',
+          {
+            nativeEvent: {
+              contentOffset: {
+                y: (MINUTE_MID_OFFSET - 1) * TIME_WHEEL_ITEM_HEIGHT,
+              },
+            },
+          }
+        );
+      });
+
+      // Tap a different calendar day — the chosen :59 minute and hour must survive.
+      act(() => {
+        screen.getByTestId('date-picker').props.onChange({
+          date: new Date(2026, 10, 30, 0, 0, 0),
+        });
+      });
+
+      fireEvent.press(screen.getByText('Save changes'));
+
+      const { updates } = mockUpdateMutate.mock.calls[0][0];
+      const savedStart = new Date(updates.start_time);
+      expect(savedStart.getFullYear()).toBe(2026);
+      expect(savedStart.getMonth()).toBe(10);
+      expect(savedStart.getDate()).toBe(30);
+      expect(savedStart.getHours()).toBe(expectedHour);
+      expect(savedStart.getMinutes()).toBe(59);
+    });
+
+    it('preserves a calendar tap when a pending TimeWheel change fires in the same batch', () => {
+      const { ref, screen } = renderSheet();
+      act(() => ref.current?.present(completedFast));
+
+      fireEvent.press(screen.getByText('Started'));
+
+      const initialStart = new Date(completedFast.start_time);
+      const expectedHour = initialStart.getHours();
+
+      act(() => {
+        screen.getByTestId('date-picker').props.onChange({
+          date: new Date(2026, 10, 29, 0, 0, 0),
+        });
+        fireEvent(
+          screen.getByTestId('time-wheel-minutes-list'),
+          'momentumScrollEnd',
+          {
+            nativeEvent: {
+              contentOffset: {
+                y: (MINUTE_MID_OFFSET + 45) * TIME_WHEEL_ITEM_HEIGHT,
+              },
+            },
+          }
+        );
+      });
+
+      fireEvent.press(screen.getByText('Save changes'));
+
+      const { updates } = mockUpdateMutate.mock.calls[0][0];
+      const savedStart = new Date(updates.start_time);
+      expect(savedStart.getFullYear()).toBe(2026);
+      expect(savedStart.getMonth()).toBe(10);
+      expect(savedStart.getDate()).toBe(29);
+      expect(savedStart.getHours()).toBe(expectedHour);
+      expect(savedStart.getMinutes()).toBe(45);
     });
   });
 });

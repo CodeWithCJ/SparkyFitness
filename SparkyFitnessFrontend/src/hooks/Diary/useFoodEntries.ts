@@ -195,13 +195,21 @@ export const useCopyFoodEntriesMutation = () => {
       sourceMealType,
       targetDate,
       targetMealType,
+      useCurrentTime,
     }: {
       sourceDate: string;
       sourceMealType: string;
       targetDate: string;
       targetMealType: string;
+      useCurrentTime?: boolean;
     }) =>
-      copyFoodEntries(sourceDate, sourceMealType, targetDate, targetMealType),
+      copyFoodEntries(
+        sourceDate,
+        sourceMealType,
+        targetDate,
+        targetMealType,
+        useCurrentTime
+      ),
     onSuccess: () => invalidate(),
     meta: {
       successMessage: t('diary.copySuccess', 'Entries copied successfully.'),
@@ -218,13 +226,14 @@ export const useCopyFoodEntriesFromYesterdayMutation = () => {
     mutationFn: ({
       mealType,
       targetDate,
+      useCurrentTime,
     }: {
       mealType: string;
       targetDate: string;
-    }) => copyFoodEntriesFromYesterday(mealType, targetDate),
+      useCurrentTime?: boolean;
+    }) => copyFoodEntriesFromYesterday(mealType, targetDate, useCurrentTime),
     onSuccess: () => invalidate(),
     meta: {
-      successMessage: t('diary.copySuccess', 'Entries copied from yesterday.'),
       errorMessage: t('diary.copyError', 'Failed to copy entries.'),
     },
   });

@@ -18,6 +18,7 @@ import {
   createCustomCategory,
 } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
+import { onboardingKeys } from '@/api/keys/onboarding';
 import { dailyProgressKeys } from '@/api/keys/diary';
 import { reportKeys } from '@/api/keys/reports';
 
@@ -67,11 +68,13 @@ export const useFirstMeasurementDay = (
 
 export const useRecentStandardMeasurements = (
   startDate: string,
-  endDate: string
+  endDate: string,
+  enabled = true
 ) => {
   return useQuery({
     queryKey: checkInKeys.recentStandard(startDate, endDate),
     queryFn: () => fetchRecentStandardMeasurements(startDate, endDate),
+    enabled,
     meta: {
       errorMessage: i18n.t(
         'checkIn.failedToLoadRecentStandard',
@@ -186,6 +189,10 @@ export const useUpdateCheckInMeasurementFieldMutation = () => {
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: reportKeys.all });
+      // The goal weight plan is built from the weigh-in trend.
+      queryClient.invalidateQueries({
+        queryKey: onboardingKeys.goalWeightPlan(),
+      });
     },
     meta: {
       errorMessage: t(
@@ -209,6 +216,9 @@ export const useSaveCheckInMeasurementsMutation = () => {
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: reportKeys.all });
+      queryClient.invalidateQueries({
+        queryKey: onboardingKeys.goalWeightPlan(),
+      });
     },
     meta: {
       errorMessage: t(

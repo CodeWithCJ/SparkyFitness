@@ -2385,7 +2385,7 @@ CREATE TABLE public.coach_profile (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT chk_coach_profile_diet_type CHECK (((diet_type IS NULL) OR (diet_type = ANY (ARRAY['omnivore'::text, 'vegetarian'::text, 'vegan'::text, 'pescatarian'::text, 'keto'::text, 'halal'::text, 'kosher'::text, 'other'::text])))),
     CONSTRAINT chk_coach_profile_lengths CHECK (((length(foods_avoid) <= 500) AND (length(foods_prefer) <= 500) AND (length(notes) <= 1000))),
-    CONSTRAINT chk_coach_profile_max_messages CHECK (((max_messages_per_day >= 1) AND (max_messages_per_day <= 5))),
+    CONSTRAINT chk_coach_profile_max_messages CHECK (((max_messages_per_day >= 1) AND (max_messages_per_day <= 50))),
     CONSTRAINT chk_coach_profile_pause_reason CHECK (((pause_reason IS NULL) OR (pause_reason = ANY (ARRAY['sick'::text, 'travel'::text, 'injury'::text, 'other'::text])))),
     CONSTRAINT chk_coach_profile_times CHECK (((cardinality(checkin_times) >= 1) AND (cardinality(checkin_times) <= 4))),
     CONSTRAINT chk_coach_profile_tone CHECK (((tone IS NULL) OR (tone = ANY (ARRAY['friendly'::text, 'direct'::text, 'encouraging'::text, 'neutral'::text]))))
@@ -2821,6 +2821,7 @@ CREATE TABLE public.exercise_entries (
     load_convention text DEFAULT 'total'::text NOT NULL,
     exclude_from_vo2_estimate boolean,
     hr_source text,
+    calorie_link_role text,
     bike_id uuid,
     bodyweight_percentage numeric(5,2) DEFAULT 100 NOT NULL,
     CONSTRAINT chk_exercise_entries_calorie_link_resolution CHECK (((calorie_link_resolution IS NULL) OR (calorie_link_resolution = ANY (ARRAY['sparkyfitness'::text, 'synced'::text, 'higher'::text, 'lower'::text, 'average'::text, 'custom'::text])))),
@@ -3805,6 +3806,19 @@ COMMENT ON COLUMN public.foods.provider_nutriscore_grade IS 'Nutri-Score grade a
 --
 
 COMMENT ON COLUMN public.foods.nutri_score_category IS 'Which Nutri-Score algorithm applies: general, beverage, fat_oil_nut, cheese or red_meat. NULL = general. A volume serving unit never implies a beverage (soup and nut butters are measured by volume too).';
+
+
+--
+-- Name: garmin_weight_pushes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.garmin_weight_pushes (
+    user_id uuid NOT NULL,
+    entry_date date NOT NULL,
+    weight_kg numeric NOT NULL,
+    body_fat_percentage numeric,
+    pushed_at timestamp with time zone DEFAULT now() NOT NULL
+);
 
 
 --
@@ -4960,8 +4974,33 @@ CREATE TABLE public.onboarding_data (
     meals_per_day integer,
     activity_level character varying(20),
     add_burned_calories boolean,
-    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    target_weight_date date,
+    target_weight_set_on date,
+    target_body_fat_percentage numeric(4,1),
+    CONSTRAINT onboarding_data_target_body_fat_percentage_range CHECK (((target_body_fat_percentage IS NULL) OR ((target_body_fat_percentage >= (3)::numeric) AND (target_body_fat_percentage <= (60)::numeric))))
 );
+
+
+--
+-- Name: COLUMN onboarding_data.target_weight_date; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.onboarding_data.target_weight_date IS 'Calendar day the person wants to reach target_weight. Advisory only: it suggests a weekly pace and never changes calorie goals by itself.';
+
+
+--
+-- Name: COLUMN onboarding_data.target_weight_set_on; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.onboarding_data.target_weight_set_on IS 'Calendar day (profile timezone) the goal weight or its date last changed; the start of the planned path.';
+
+
+--
+-- Name: COLUMN onboarding_data.target_body_fat_percentage; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.onboarding_data.target_body_fat_percentage IS 'Target body fat percentage (3 to 60), or NULL for no goal. Set beside target_weight on the Goals page; drives the Body Fat % chart goal line and projected goal date.';
 
 
 --
@@ -5469,6 +5508,7 @@ CREATE TABLE public.shoes (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by_user_id uuid,
     updated_by_user_id uuid,
+    garmin_gear_uuid character varying(64),
     CONSTRAINT shoes_distances_check CHECK (((starting_distance_km >= (0)::numeric) AND (retirement_distance_km > (0)::numeric))),
     CONSTRAINT shoes_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'retired'::character varying])::text[])))
 );
@@ -6355,6 +6395,8 @@ CREATE TABLE public.user_preferences (
     breastfeeding_baby_birth_date date,
     breastfeeding_kcal_override smallint,
     calorie_burn_dedup_mode text DEFAULT 'off'::text NOT NULL,
+    running_critical_power_watts integer,
+    garmin_push_weight boolean DEFAULT false NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -6389,6 +6431,7 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_nutrient_display_mode_check CHECK ((nutrient_display_mode = ANY (ARRAY['consumed'::text, 'remaining'::text, 'both'::text]))),
     CONSTRAINT user_preferences_openfoodfacts_product_language_check CHECK ((openfoodfacts_product_language ~ '^[a-z]{2}$'::text)),
     CONSTRAINT user_preferences_resting_heart_rate_check CHECK (((resting_heart_rate IS NULL) OR ((resting_heart_rate >= 25) AND (resting_heart_rate <= 150)))),
+    CONSTRAINT user_preferences_running_critical_power_watts_check CHECK (((running_critical_power_watts IS NULL) OR ((running_critical_power_watts >= 50) AND (running_critical_power_watts <= 600)))),
     CONSTRAINT user_preferences_standard_drink_grams_range CHECK (((standard_drink_grams > (0)::numeric) AND (standard_drink_grams <= (50)::numeric))),
     CONSTRAINT user_preferences_time_format_check CHECK ((time_format = ANY (ARRAY['HH:mm'::text, 'h:mm A'::text, 'h:mm a'::text]))),
     CONSTRAINT user_preferences_timezone_not_empty CHECK (((timezone IS NULL) OR (timezone <> ''::text))),
@@ -6649,6 +6692,13 @@ COMMENT ON COLUMN public.user_preferences.default_exercise_share_public IS 'New 
 --
 
 COMMENT ON COLUMN public.user_preferences.variation_suggestions_enabled IS 'Show the "you have done this in most recent workouts, try a variation?" suggestion during workouts.';
+
+
+--
+-- Name: COLUMN user_preferences.running_critical_power_watts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.running_critical_power_watts IS 'Runner''s own critical power in watts (50 to 600), the base of the five running power zones. NULL = estimate from the run.';
 
 
 --
@@ -7252,10 +7302,14 @@ CREATE TABLE public.workout_preset_exercises (
     amrap_bonus_reps smallint,
     amrap_bonus_multiplier numeric,
     machine_id uuid,
+    rep_range_min smallint,
+    rep_step smallint,
     CONSTRAINT workout_preset_exercises_amrap_bonus_multiplier_range CHECK (((amrap_bonus_multiplier IS NULL) OR ((amrap_bonus_multiplier > (1)::numeric) AND (amrap_bonus_multiplier <= (5)::numeric)))),
     CONSTRAINT workout_preset_exercises_amrap_bonus_reps_range CHECK (((amrap_bonus_reps IS NULL) OR ((amrap_bonus_reps >= 1) AND (amrap_bonus_reps <= 100)))),
     CONSTRAINT workout_preset_exercises_deload_percent_range CHECK (((deload_percent IS NULL) OR ((deload_percent >= (1)::numeric) AND (deload_percent <= (50)::numeric)))),
-    CONSTRAINT workout_preset_exercises_failures_allowed_range CHECK (((failures_allowed IS NULL) OR ((failures_allowed >= 0) AND (failures_allowed <= 5))))
+    CONSTRAINT workout_preset_exercises_failures_allowed_range CHECK (((failures_allowed IS NULL) OR ((failures_allowed >= 0) AND (failures_allowed <= 5)))),
+    CONSTRAINT workout_preset_exercises_rep_range_min_range CHECK (((rep_range_min IS NULL) OR ((rep_range_min >= 1) AND (rep_range_min <= 100)))),
+    CONSTRAINT workout_preset_exercises_rep_step_range CHECK (((rep_step IS NULL) OR ((rep_step >= 1) AND (rep_step <= 10))))
 );
 
 
@@ -7299,6 +7353,20 @@ COMMENT ON COLUMN public.workout_preset_exercises.amrap_bonus_reps IS 'Reps on t
 --
 
 COMMENT ON COLUMN public.workout_preset_exercises.amrap_bonus_multiplier IS 'Increment multiple for the AMRAP bonus; null = 2';
+
+
+--
+-- Name: COLUMN workout_preset_exercises.rep_range_min; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercises.rep_range_min IS 'Double progression: bottom of the rep range (rep_goal is the top, null = 12); null = 8';
+
+
+--
+-- Name: COLUMN workout_preset_exercises.rep_step; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercises.rep_step IS 'Double progression: reps each working set goes up by per session; null = 1';
 
 
 --
@@ -7718,6 +7786,14 @@ ALTER TABLE ONLY public.check_in_photos
 
 
 --
+-- Name: exercise_entries chk_exercise_entries_calorie_link_role; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_entries
+    ADD CONSTRAINT chk_exercise_entries_calorie_link_role CHECK (((calorie_link_role IS NULL) OR ((calorie_link_id IS NOT NULL) AND (calorie_link_role = ANY (ARRAY['primary'::text, 'secondary'::text]))))) NOT VALID;
+
+
+--
 -- Name: vitals_entries chk_vitals_arm; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8107,6 +8183,14 @@ ALTER TABLE ONLY public.food_variants
 
 ALTER TABLE ONLY public.foods
     ADD CONSTRAINT foods_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: garmin_weight_pushes garmin_weight_pushes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_weight_pushes
+    ADD CONSTRAINT garmin_weight_pushes_pkey PRIMARY KEY (user_id, entry_date);
 
 
 --
@@ -10509,6 +10593,13 @@ CREATE UNIQUE INDEX idx_shoes_user_default ON public.shoes USING btree (user_id)
 
 
 --
+-- Name: idx_shoes_user_garmin_gear; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_shoes_user_garmin_gear ON public.shoes USING btree (user_id, garmin_gear_uuid) WHERE (garmin_gear_uuid IS NOT NULL);
+
+
+--
 -- Name: idx_shoes_user_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12342,6 +12433,14 @@ ALTER TABLE ONLY public.food_favorites
 
 ALTER TABLE ONLY public.foods
     ADD CONSTRAINT foods_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: garmin_weight_pushes garmin_weight_pushes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_weight_pushes
+    ADD CONSTRAINT garmin_weight_pushes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -14444,6 +14543,12 @@ ALTER TABLE public.food_variants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.foods ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: garmin_weight_pushes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.garmin_weight_pushes ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: goal_presets; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -15410,6 +15515,13 @@ CREATE POLICY owner_policy ON public.food_assistant_preferences USING ((user_id 
 --
 
 CREATE POLICY owner_policy ON public.food_assistant_tasks USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: garmin_weight_pushes owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.garmin_weight_pushes USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -17570,6 +17682,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.food_variants TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.foods TO sparky_app;
+
+
+--
+-- Name: TABLE garmin_weight_pushes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.garmin_weight_pushes TO sparky_app;
 
 
 --

@@ -1,4 +1,7 @@
-import DiaryMealSections from '../components/DiaryMealSections';
+import { useCopyTime } from '../hooks/useCopyTime';
+import DiaryMealSections, {
+  YesterdayChoiceModal,
+} from '../components/DiaryMealSections';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -189,6 +192,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   useEffect(() => {
     navigation.setParams({ selectedDate });
   }, [navigation, selectedDate]);
+
+  // Keep the toast editor available when changing days replaces the meal list.
+  const [editingCopy, setEditingCopy] = useState(false);
+  const yesterdayChoice = useCopyTime('yesterday');
 
   // The photo-day markers are fetched on first calendar open rather than at
   // mount: a user who never opens the picker should not pay a request for it.
@@ -759,6 +766,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     return (
       <DiaryMealSections
         key={selectedDate}
+        onEditPreference={() => setEditingCopy(true)}
         {...foodProps}
         date={selectedDate}
         offline={offline}
@@ -938,9 +946,16 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         )}
-        {isDayEmpty && mealTypes.length > 0 ? (
-          renderFoodSection(summary.foodEntries)
-        ) : isDayEmpty ? (
+        {!isDayEmpty && (
+          <WakeUpCard
+            entry={wakeUp}
+            day={selectedDate}
+            navigation={navigation}
+          />
+        )}
+        {/* Keep the meal section mounted when the first copy fills an empty
+            day. Its success toast can still open the preference dialog. */}
+        {isDayEmpty && mealTypes.length === 0 ? (
           <>
             <EmptyDayIllustration />
             <Button
@@ -954,13 +969,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             </Button>
           </>
         ) : (
+          renderFoodSection(summary.foodEntries)
+        )}
+        {!isDayEmpty && (
           <>
-            <WakeUpCard
-              entry={wakeUp}
-              day={selectedDate}
-              navigation={navigation}
-            />
-            {renderFoodSection(summary.foodEntries)}
             <ExerciseSummary
               exerciseEntries={mergeWaitingWorkouts(
                 summary.exerciseEntries,
@@ -1033,6 +1045,12 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   };
 
   const renderedContent = renderContent();
+  const preferenceEditor = editingCopy && yesterdayChoice.visible && (
+    <YesterdayChoiceModal
+      choice={yesterdayChoice}
+      onClose={() => setEditingCopy(false)}
+    />
+  );
   const moveSheet = (
     <CopyMealSheet
       ref={moveSheetRef}
@@ -1050,6 +1068,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           </View>
         </GestureDetector>
         {moveSheet}
+        {preferenceEditor}
         <TimeSheet
           ref={timeSheetRef}
           value=""
@@ -1108,6 +1127,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       )}
       {renderedContent}
       {moveSheet}
+      {preferenceEditor}
       <TimeSheet
         ref={timeSheetRef}
         value=""

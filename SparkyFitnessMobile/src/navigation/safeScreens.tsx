@@ -94,6 +94,7 @@ import PlateInventoryScreen from '../screens/PlateInventoryScreen';
 import MachinesScreen from '../screens/MachinesScreen';
 import MachineFormScreen from '../screens/MachineFormScreen';
 import AiSettingsScreen from '../screens/AiSettingsScreen';
+import AiServiceFormScreen from '../screens/AiServiceFormScreen';
 import FoodSettingsScreen from '../screens/FoodSettingsScreen';
 import CustomNutrientsScreen from '../screens/CustomNutrientsScreen';
 import CustomNutrientFormScreen from '../screens/CustomNutrientFormScreen';
@@ -295,6 +296,7 @@ export const SafePlateInventory = withErrorBoundary(PlateInventoryScreen, 'Plate
 export const SafeMachines = withErrorBoundary(MachinesScreen, 'Machines', { canGoBack: true });
 export const SafeMachineForm = withErrorBoundary(MachineFormScreen, 'MachineForm', { canGoBack: true });
 export const SafeAiSettings = withErrorBoundary(AiSettingsScreen, 'AiSettings', { canGoBack: true });
+export const SafeAiServiceForm = withErrorBoundary(AiServiceFormScreen, 'AiServiceForm', { canGoBack: true });
 export const SafeFoodSettings = withErrorBoundary(FoodSettingsScreen, 'FoodSettings', { canGoBack: true });
 export const SafeCustomNutrients = withErrorBoundary(CustomNutrientsScreen, 'CustomNutrients', { canGoBack: true });
 export const SafeCustomNutrientForm = withErrorBoundary(CustomNutrientFormScreen, 'CustomNutrientForm', { canGoBack: true });
