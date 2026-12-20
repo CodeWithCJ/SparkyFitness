@@ -43,10 +43,6 @@ export function useAutoSyncOnOpen({
   const foregroundAutoSyncWindowRef = useRef(false);
   const backgroundEnteredAtRef = useRef<number | null>(null);
   const wasInBackgroundRef = useRef(false);
-  const initialRouteRef = useRef(initialRoute);
-  useEffect(() => {
-    initialRouteRef.current = initialRoute;
-  }, [initialRoute]);
 
   const setForegroundAutoSyncWindowState = useCallback((isOpen: boolean) => {
     foregroundAutoSyncWindowRef.current = isOpen;
@@ -177,10 +173,10 @@ export function useAutoSyncOnOpen({
 
           const timeAway =
             enteredAt !== null ? Date.now() - enteredAt : Infinity;
-          if (
-            initialRouteRef.current === 'Tabs' &&
-            timeAway >= FOREGROUND_COACH_CHECK_MIN_AWAY_MS
-          ) {
+          if (timeAway >= FOREGROUND_COACH_CHECK_MIN_AWAY_MS) {
+            // `notifyNewCoachMessages` checks the active server itself, so
+            // returning after onboarding completes works without a restart
+            // while pre-onboarding returns safely no-op.
             void notifyNewCoachMessages();
           }
           if (timeAway < FOREGROUND_SYNC_MIN_AWAY_MS) return;

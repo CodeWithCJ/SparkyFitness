@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
   COACH_MESSAGE_KIND,
+  cancelCoachNotificationsForAccountChange,
   coachNotificationText,
   notifyNewCoachMessages,
 } from '../../src/services/coachNotificationService';
@@ -352,5 +353,82 @@ describe('coachNotificationText', () => {
     ).toBe(0);
     expect(mockCancelMatching).not.toHaveBeenCalled();
     expect(mockFetchUnread).not.toHaveBeenCalled();
+  });
+
+  it('aborts without advancing state if the account changes during currentServerId or inside the scheduling loop', async () => {
+    const stale = message(1, { created_at: '2026-11-25T10:00:00.000Z' });
+    mockFetchUnread.mockResolvedValueOnce([stale]);
+    // 1: initial currentServerId() in notifyNewCoachMessages
+    // 2: isSameAccountScope after accountCleanupTail
+    // 3: isSameAccountScope after fetchFeatureChoices
+    // 4: isSameAccountScope after fetchUnreadCoachMessages -> bump generation during await!
+    mockServerId
+      .mockResolvedValueOnce('server-1')
+      .mockResolvedValueOnce('server-1')
+      .mockResolvedValueOnce('server-1')
+      .mockImplementationOnce(async () => {
+        bumpAccountGeneration();
+        return 'server-1';
+      });
+
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+    expect(
+      await AsyncStorage.getItem('@SparkyFitness/coachNotifications:server-1')
+    ).toBeNull();
+
+    // Account changes between the 1st and 2nd notification in a batch
+    mockFetchUnread.mockResolvedValueOnce([message(1), message(2)]);
+    mockSchedule.mockImplementationOnce(async () => {
+      bumpAccountGeneration();
+      return 'id-1';
+    });
+
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(
+      await AsyncStorage.getItem('@SparkyFitness/coachNotifications:server-1')
+    ).toBeNull();
+  });
+
+  it('clears scheduled notifications, delivered coach notifications, and stored cursors on account change', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotifications:server-1',
+      JSON.stringify({ since: '2026-11-25T15:00:00.000Z', shown: ['n1'] })
+    );
+    const getPresentedSpy = jest
+      .spyOn(Notifications, 'getPresentedNotificationsAsync')
+      .mockResolvedValueOnce([
+        {
+          request: {
+            identifier: 'coach_n1',
+            content: {
+              data: { kind: COACH_MESSAGE_KIND, serverId: 'server-1' },
+            },
+          },
+        } as unknown as Notifications.Notification,
+        {
+          request: {
+            identifier: 'med_1',
+            content: { data: { kind: 'medication' } },
+          },
+        } as unknown as Notifications.Notification,
+      ]);
+    const dismissSpy = jest
+      .spyOn(Notifications, 'dismissNotificationAsync')
+      .mockResolvedValue(undefined);
+
+    try {
+      await cancelCoachNotificationsForAccountChange();
+
+      expect(mockCancelMatching).toHaveBeenCalledTimes(1);
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+      expect(dismissSpy).toHaveBeenCalledWith('coach_n1');
+      expect(
+        await AsyncStorage.getItem('@SparkyFitness/coachNotifications:server-1')
+      ).toBeNull();
+    } finally {
+      getPresentedSpy.mockRestore();
+      dismissSpy.mockRestore();
+    }
   });
 });

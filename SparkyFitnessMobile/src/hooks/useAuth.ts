@@ -26,6 +26,7 @@ import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncServic
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
+import { cancelCoachNotificationsForAccountChange } from '../services/coachNotificationService';
 import {
   cancelChallengeWeekNotifications,
   dismissDeliveredChallengeWeekNotifications,
@@ -125,6 +126,11 @@ export function useAuth() {
           `Failed to cancel the symptom episode nudges: ${err}`,
           'WARNING'
         );
+      });
+      // Coach notifications and alert cursors carry only the saved server,
+      // so they are cleared here before any await as well.
+      void cancelCoachNotificationsForAccountChange().catch((err: unknown) => {
+        addLog(`Failed to cancel the coach notifications: ${err}`, 'WARNING');
       });
       // Data saved for offline use belongs to the previous account too; the
       // next refresh downloads the new one's. Waiting uploads are kept and

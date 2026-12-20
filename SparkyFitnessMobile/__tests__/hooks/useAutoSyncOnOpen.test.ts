@@ -304,16 +304,18 @@ describe('useAutoSyncOnOpen foreground-return sync', () => {
     jest.useRealTimers();
   });
 
-  it('checks coach messages when returning to Tabs after at least one minute away', async () => {
+  it('checks coach messages when returning after at least one minute away even if mounted on Onboarding', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-08-03T10:00:00Z'));
     mockHappyPathServices();
     mockLoadSyncOnOpenEnabled.mockResolvedValue(false);
     const syncMutation = buildSyncMutation();
 
-    renderHook(() => useAutoSyncOnOpen({ initialRoute: 'Tabs', syncMutation }));
+    renderHook(() =>
+      useAutoSyncOnOpen({ initialRoute: 'Onboarding', syncMutation })
+    );
     await flushAsync();
-    mockNotifyCoaches.mockClear();
+    expect(mockNotifyCoaches).not.toHaveBeenCalled();
 
     await act(async () => {
       await appStateHandler?.('background');
