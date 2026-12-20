@@ -339,6 +339,14 @@ app.use(
   demoRestrictionGuard,
   mcpRoutes
 );
+// The BLS import route is the one /api/ path the proxy lets take a large body
+// (an uploaded archive, docker/nginx.conf), and its only JSON body is
+// `{ url }`. This parser runs before authentication like every one here, so it
+// is capped far below the global limit and mounted first: a body it accepts is
+// marked as parsed and the global parser skips it, and one over the cap is
+// refused (413) before anything is buffered. Multipart uploads are not JSON
+// and pass through untouched.
+app.use('/api/foods/bls/bulk-import', express.json({ limit: '64kb' }));
 // Middleware to parse JSON bodies for all incoming requests
 // Increased limit to 50mb to accommodate image uploads. A public demo instance
 // takes a much lower cap: the routes that need the headroom (image analysis,
