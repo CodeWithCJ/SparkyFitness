@@ -9,7 +9,11 @@ import {
   type ConnectRetryOptions,
 } from '../db/connectRetry.js';
 
-const lockName = 'sparkyfitness:schema-initialization';
+/**
+ * Held while migrations and policies are applied, by a boot and by a restore
+ * in place upgrading the live database, so two never apply the same one.
+ */
+export const SCHEMA_INITIALIZATION_LOCK = 'sparkyfitness:schema-initialization';
 
 // Long enough to ride out a database restart or primary switchover while this
 // instance boots, short enough that a database that is really gone still ends
@@ -50,12 +54,14 @@ async function initializeDatabase(): Promise<void> {
       'SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3'
     );
     log('info', 'Waiting for the database initialization lock...');
-    await client.query('SELECT pg_advisory_lock(hashtext($1))', [lockName]);
+    await client.query('SELECT pg_advisory_lock(hashtext($1))', [
+      SCHEMA_INITIALIZATION_LOCK,
+    ]);
     await applyMigrations(client);
     await applyRlsPolicies(client);
     const { rows } = await client.query<{ unlocked: boolean }>(
       'SELECT pg_advisory_unlock(hashtext($1)) AS unlocked',
-      [lockName]
+      [SCHEMA_INITIALIZATION_LOCK]
     );
     if (rows[0]?.unlocked !== true) {
       throw new Error('Failed to release the schema initialization lock.');
