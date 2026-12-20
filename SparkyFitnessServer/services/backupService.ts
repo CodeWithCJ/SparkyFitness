@@ -754,6 +754,8 @@ function skipStatementsThisInstallCannotRun(roles: InstallRoles) {
 interface InPlaceLoad {
   before: string;
   after: string;
+  /** Runs once the whole dump went through; throwing rolls the load back. */
+  beforeCommit: () => Promise<void>;
 }
 
 /**
@@ -888,7 +890,10 @@ async function loadDump(
       yield `\\restrict ${restrictKey}\n`;
       if (inPlace) yield `BEGIN;\n${inPlace.before}`;
       yield* source;
-      if (inPlace) yield `${inPlace.after}COMMIT;\n`;
+      if (inPlace) {
+        await inPlace.beforeCommit();
+        yield `${inPlace.after}COMMIT;\n`;
+      }
     },
     psql.stdin
   );
@@ -1108,6 +1113,21 @@ const IN_PLACE_LOCK_TIMEOUT = '15s';
  * comment marks the database as restored in the same transaction (see
  * restoreLock.liveDatabaseId).
  */
+/**
+ * The restore lock is a session lock: once its connection is gone another
+ * instance may start a restore, so this one must not change anything more.
+ */
+async function assertStillLocked(client: pg.Client, what: string) {
+  try {
+    await client.query('SELECT 1');
+  } catch (error) {
+    throw new Error(
+      `The connection holding the restore lock was lost, so ${what}.`,
+      { cause: error }
+    );
+  }
+}
+
 function inPlaceStatements(client: pg.Client, dbName: string): InPlaceLoad {
   const comment = restoreGenerationComment(randomBytes(8).toString('hex'));
   return {
@@ -1132,6 +1152,8 @@ SELECT count(pg_terminate_backend(a.pid))
             = hashtextextended(${client.escapeLiteral(restoreLockKey(dbName))}, 0));
 DROP OWNED BY CURRENT_USER;
 `,
+    beforeCommit: () =>
+      assertStillLocked(client, 'the load was rolled back and nothing changed'),
     after: `\nCOMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(comment)};\n`,
   };
 }
@@ -1316,6 +1338,10 @@ async function restoreHoldingLock(
         { cause: error }
       );
     }
+    await assertStillLocked(
+      client,
+      `the uploads were not moved. The database was restored; the restored uploads are in ${staged}`
+    );
     try {
       await swapUploads(staged, retiredUploads);
     } catch (error) {
