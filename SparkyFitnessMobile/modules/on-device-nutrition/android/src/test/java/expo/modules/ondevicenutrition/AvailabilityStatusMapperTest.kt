@@ -2,6 +2,7 @@ package expo.modules.ondevicenutrition
 
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.GenAiException
+import com.google.mlkit.genai.prompt.Candidate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,5 +86,15 @@ class AvailabilityStatusMapperTest {
       )
     )
     assertFalse(AvailabilityStatusMapper.indicatesUnavailable(RuntimeException("other")))
+  }
+
+  @Test
+  fun classifiesTruncatedFinishReason() {
+    assertTrue(
+      AvailabilityStatusMapper.isTruncatedFinishReason(Candidate.FinishReason.MAX_TOKENS)
+    )
+    assertFalse(AvailabilityStatusMapper.isTruncatedFinishReason(Candidate.FinishReason.STOP))
+    assertFalse(AvailabilityStatusMapper.isTruncatedFinishReason(Candidate.FinishReason.OTHER))
+    assertFalse(AvailabilityStatusMapper.isTruncatedFinishReason(null))
   }
 }

@@ -2,11 +2,12 @@ package expo.modules.ondevicenutrition
 
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.GenAiException
+import com.google.mlkit.genai.prompt.Candidate
 
 /**
  * Maps ML Kit GenAI [FeatureStatus] integer constants into the JS-facing
  * availability strings shared across Android and TypeScript callers, and
- * classifies [GenAiException] error codes for multimodal fallback handling.
+ * classifies [GenAiException] error codes and candidate finish reasons.
  */
 internal object AvailabilityStatusMapper {
   const val STATUS_AVAILABLE = "available"
@@ -21,6 +22,9 @@ internal object AvailabilityStatusMapper {
       FeatureStatus.DOWNLOADING -> STATUS_DOWNLOADING
       else -> STATUS_UNAVAILABLE
     }
+
+  fun isTruncatedFinishReason(finishReason: Int?): Boolean =
+    finishReason == Candidate.FinishReason.MAX_TOKENS
 
   fun indicatesUnavailable(error: Throwable): Boolean {
     val genAi = error as? GenAiException ?: return false

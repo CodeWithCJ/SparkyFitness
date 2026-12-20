@@ -361,25 +361,57 @@ describe('groundSupplementLabel', () => {
     ).toBeNull();
   });
 
-  it('does not split on percentages inside parentheses', () => {
+  it('does not split on percentages inside parentheses or unparenthesized composition notes', () => {
     const label = groundSupplementLabel(
       extraction({
         ocr_text: [
           'Vitamin A (100% as beta-carotene) 900 mcg 100%',
-          'Vitamin D (100% as cholecalciferol) 25 mcg 125% Calcium 210 mg 16%',
+          'Vitamin A 100% as beta-carotene 900 mcg 100% Calcium 210 mg 16%',
+          'Vitamin D (100% as cholecalciferol) 25 mcg 125% Zinc 11 mg 100%',
         ].join('\n'),
         ingredients: [
           { name: 'Vitamin A', amount: 900, unit: 'mcg' },
-          { name: 'Vitamin D', amount: 25, unit: 'mcg' },
           { name: 'Calcium', amount: 210, unit: 'mg' },
+          { name: 'Vitamin D', amount: 25, unit: 'mcg' },
+          { name: 'Zinc', amount: 11, unit: 'mg' },
         ],
       })
     );
     expect(label?.ingredients.map((i) => [i.name, i.amount, i.unit])).toEqual([
       ['Vitamin A', 900, 'mcg'],
-      ['Vitamin D', 25, 'mcg'],
       ['Calcium', 210, 'mg'],
+      ['Vitamin D', 25, 'mcg'],
+      ['Zinc', 11, 'mg'],
     ]);
+
+    // Single-column unparenthesized composition percentage stays attached to its amount.
+    const singleCol = groundSupplementLabel(
+      extraction({
+        ocr_text: 'Vitamin A 100% as beta-carotene 900 mcg 100%',
+        ingredients: [{ name: 'Vitamin A', amount: 900, unit: 'mcg' }],
+      })
+    );
+    expect(singleCol?.ingredients).toEqual([
+      { name: 'Vitamin A', amount: 900, unit: 'mcg' },
+    ]);
+
+    // A %DV-only first column must still split before the next ingredient so amounts are never borrowed.
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin A 100% Zinc 11 mg 100%',
+          ingredients: [{ name: 'Vitamin A', amount: 11, unit: 'mg' }],
+        })
+      )
+    ).toBeNull();
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin A 100% Zinc 11 mg 100%',
+          ingredients: [{ name: 'Zinc', amount: 11, unit: 'mg' }],
+        })
+      )?.ingredients
+    ).toEqual([{ name: 'Zinc', amount: 11, unit: 'mg' }]);
   });
 });
 

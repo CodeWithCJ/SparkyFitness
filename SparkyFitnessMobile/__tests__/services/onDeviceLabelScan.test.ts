@@ -301,6 +301,66 @@ describe('onDeviceLabelScan', () => {
     ).toBe(true);
   });
 
+  it('grounds mass nutrients converted across equivalent units while rejecting mismatched units', () => {
+    // Sodium 0.5g -> 500 mg, Fiber 500mg -> 0.5 g, Iron 200mcg -> 0.2 mg
+    expect(
+      isGroundedInLabelText(
+        label({
+          sodium: 500,
+          fiber: 0.5,
+          iron: 0.2,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g\nSodium 0.5g 22%\nFiber 500mg\nIron 200mcg',
+        })
+      )
+    ).toBe(true);
+
+    // Sodium 500g is 500,000 mg, not 500 mg.
+    expect(
+      isGroundedInLabelText(
+        label({
+          sodium: 500,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g\nSodium 500g',
+        })
+      )
+    ).toBe(false);
+
+    // Headerless dual-column where both columns convert to the same mass keeps all matching column indexes.
+    const dualOcr = [
+      'Calories 100 90',
+      'Protein 400mg 0.4g',
+      'Carbohydrate 16g 14.4g',
+      'Fat 4g 3.6g',
+    ].join('\n');
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          values_are_per_100: true,
+          calories: 90,
+          protein: 0.4,
+          carbs: 14.4,
+          fat: 3.6,
+          ocr_text: dualOcr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          values_are_per_100: true,
+          calories: 100,
+          protein: 0.4,
+          carbs: 14.4,
+          fat: 4,
+          ocr_text: dualOcr,
+        })
+      )
+    ).toBe(false);
+  });
+
   it('recognizes standard FDA short-form abbreviations such as Potas., Serv. size, Sat. Fat, Cholest., and Total Carb.', () => {
     const fdaOcr = [
       'Nutrition Facts',
@@ -816,5 +876,47 @@ describe('onDeviceLabelScan', () => {
       isAvailable: false,
       downloadProgress: null,
     });
+  });
+
+  it('polls an external in-progress download until it settles and stops on unsubscribe', async () => {
+    jest.useFakeTimers();
+    try {
+      mockModule.isAvailable.mockReturnValue(false);
+      mockModule.getAvailabilityStatus = jest
+        .fn()
+        .mockResolvedValueOnce('downloading')
+        .mockResolvedValueOnce('downloading')
+        .mockResolvedValueOnce('available');
+
+      const listener = jest.fn();
+      const unsubscribe = subscribeOnDeviceLabelScanStatus(listener);
+
+      expect(await checkOnDeviceLabelScanStatus()).toBe('downloading');
+      expect(getOnDeviceLabelScanSnapshot().status).toBe('downloading');
+
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(mockModule.getAvailabilityStatus).toHaveBeenCalledTimes(2);
+      expect(getOnDeviceLabelScanSnapshot().status).toBe('downloading');
+
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(mockModule.getAvailabilityStatus).toHaveBeenCalledTimes(3);
+      expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+        status: 'available',
+        isAvailable: true,
+      });
+
+      // No further polls once status leaves 'downloading'.
+      await jest.advanceTimersByTimeAsync(6000);
+      expect(mockModule.getAvailabilityStatus).toHaveBeenCalledTimes(3);
+
+      // Verify unsubscribe cancels a pending poll timer cleanly.
+      mockModule.getAvailabilityStatus.mockResolvedValue('downloading');
+      expect(await checkOnDeviceLabelScanStatus()).toBe('downloading');
+      unsubscribe();
+      await jest.advanceTimersByTimeAsync(6000);
+      expect(mockModule.getAvailabilityStatus).toHaveBeenCalledTimes(4);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

@@ -473,7 +473,16 @@ class OnDeviceNutritionModule : Module() {
         }
       }
 
-    val text = multimodalResponse.candidates.firstOrNull()?.text?.trim().orEmpty()
+    val candidate = multimodalResponse.candidates.firstOrNull()
+    if (AvailabilityStatusMapper.isTruncatedFinishReason(candidate?.finishReason)) {
+      Log.w(TAG, "On-device model response truncated at MAX_TOKENS")
+      throw CodedException(
+        "ERR_TRUNCATED",
+        "Model response was truncated at token limit",
+        null
+      )
+    }
+    val text = candidate?.text?.trim().orEmpty()
     if (text.isEmpty()) {
       throw CodedException("ERR_GENERATION_FAILED", "Model returned an empty response", null)
     }

@@ -546,4 +546,41 @@ class NutritionResponseParserTest {
     assertEquals(15.0, ingredients[4]["amount"] as Double, 1e-6)
     assertEquals("mg", ingredients[4]["unit"])
   }
+
+  @Test
+  fun preservesConvertsAndValidatesServingSizeUnit() {
+    val adoptedQuoted =
+      NutritionResponseParser.parseNutritionLabel("""{"serving_size": "2 oz", "calories": 100}""", "ocr")
+    assertEquals(2.0, adoptedQuoted["serving_size"] as Double, 1e-6)
+    assertEquals("oz", adoptedQuoted["serving_unit"])
+
+    val adoptedUnquoted =
+      NutritionResponseParser.parseNutritionLabel("""{"serving_size": 2 oz, "calories": 100}""", "ocr")
+    assertEquals(2.0, adoptedUnquoted["serving_size"] as Double, 1e-6)
+    assertEquals("oz", adoptedUnquoted["serving_unit"])
+
+    val convertedMass =
+      NutritionResponseParser.parseNutritionLabel(
+        """{"serving_size": "0.5 kg", "serving_unit": "g", "calories": 100}""",
+        "ocr"
+      )
+    assertEquals(500.0, convertedMass["serving_size"] as Double, 1e-6)
+    assertEquals("g", convertedMass["serving_unit"])
+
+    val convertedVolume =
+      NutritionResponseParser.parseNutritionLabel(
+        """{"serving_size": "0.25 l", "serving_unit": "ml", "calories": 100}""",
+        "ocr"
+      )
+    assertEquals(250.0, convertedVolume["serving_size"] as Double, 1e-6)
+    assertEquals("ml", convertedVolume["serving_unit"])
+
+    val contradictory =
+      NutritionResponseParser.parseNutritionLabel(
+        """{"serving_size": "2 oz", "serving_unit": "g", "calories": 100}""",
+        "ocr"
+      )
+    assertNull(contradictory["serving_size"])
+    assertEquals("g", contradictory["serving_unit"])
+  }
 }

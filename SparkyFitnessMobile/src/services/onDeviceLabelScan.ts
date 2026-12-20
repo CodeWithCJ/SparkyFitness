@@ -13,6 +13,8 @@ const MAX_MG = 20000;
 // Atwater energy from macros may differ from the printed value (rounding,
 // fiber, sugar alcohols), so allow a generous band before distrusting it.
 const ENERGY_TOLERANCE = 0.35;
+const DOWNLOAD_POLL_INTERVAL_MS = 2000;
+const GROUNDING_EPSILON = 1e-6;
 
 export interface OnDeviceLabelScanSnapshot {
   status: OnDeviceAvailabilityStatus;
@@ -27,6 +29,7 @@ let isChecking = false;
 let downloadProgress: OnDeviceDownloadProgressEvent | null = null;
 let inFlightCheck: Promise<OnDeviceAvailabilityStatus> | null = null;
 let inFlightDownload: Promise<'available' | 'unavailable'> | null = null;
+let downloadPollTimer: ReturnType<typeof setTimeout> | null = null;
 let statusGeneration = 0;
 let snapshot: OnDeviceLabelScanSnapshot = {
   status: 'unavailable',
@@ -79,6 +82,43 @@ function syncSnapshot(): boolean {
   return true;
 }
 
+function clearDownloadPollTimer(): void {
+  if (downloadPollTimer !== null) {
+    clearTimeout(downloadPollTimer);
+    downloadPollTimer = null;
+  }
+}
+
+function syncDownloadPoll(): void {
+  const shouldPoll =
+    cachedStatus === 'downloading' &&
+    inFlightDownload === null &&
+    inFlightCheck === null &&
+    listeners.size > 0 &&
+    typeof OnDeviceNutritionModule?.getAvailabilityStatus === 'function';
+
+  if (!shouldPoll) {
+    clearDownloadPollTimer();
+    return;
+  }
+
+  if (downloadPollTimer !== null) {
+    return;
+  }
+
+  downloadPollTimer = setTimeout(() => {
+    downloadPollTimer = null;
+    if (
+      cachedStatus !== 'downloading' ||
+      inFlightDownload !== null ||
+      listeners.size === 0
+    ) {
+      return;
+    }
+    void checkOnDeviceLabelScanStatus();
+  }, DOWNLOAD_POLL_INTERVAL_MS);
+}
+
 function notifyListeners(): void {
   if (!syncSnapshot()) return;
   for (const listener of listeners) {
@@ -90,8 +130,10 @@ export function subscribeOnDeviceLabelScanStatus(
   listener: () => void
 ): () => void {
   listeners.add(listener);
+  syncDownloadPoll();
   return () => {
     listeners.delete(listener);
+    syncDownloadPoll();
   };
 }
 
@@ -164,6 +206,7 @@ export async function checkOnDeviceLabelScanStatus(): Promise<OnDeviceAvailabili
       isChecking = false;
       inFlightCheck = null;
       notifyListeners();
+      syncDownloadPoll();
     }
   })();
 
@@ -198,6 +241,7 @@ export async function downloadOnDeviceLabelScanModel(): Promise<
 
   const downloadModel = OnDeviceNutritionModule.downloadModel;
   statusGeneration += 1;
+  clearDownloadPollTimer();
   cachedStatus = 'downloading';
   downloadProgress = { status: 'started' };
   notifyListeners();
@@ -252,6 +296,7 @@ export async function downloadOnDeviceLabelScanModel(): Promise<
       }
       inFlightDownload = null;
       notifyListeners();
+      syncDownloadPoll();
     }
   })();
 
@@ -259,6 +304,7 @@ export async function downloadOnDeviceLabelScanModel(): Promise<
 }
 
 export function __resetOnDeviceLabelScanStateForTests(): void {
+  clearDownloadPollTimer();
   cachedStatus = null;
   isChecking = false;
   downloadProgress = null;
@@ -377,14 +423,74 @@ function nutrientHits(text: string): { key: string; index: number }[] {
   return hits;
 }
 
-function printedNumbers(text: string): number[] {
-  return (text.match(NUMBER_PATTERN) ?? [])
-    .map(parsePrintedNumber)
-    .filter((value) => Number.isFinite(value));
+type MassUnit = 'g' | 'mg';
+
+const MASS_FIELD_UNITS: Readonly<Record<string, MassUnit>> = {
+  protein: 'g',
+  carbs: 'g',
+  fat: 'g',
+  fiber: 'g',
+  saturated_fat: 'g',
+  trans_fat: 'g',
+  sugars: 'g',
+  sodium: 'mg',
+  cholesterol: 'mg',
+  potassium: 'mg',
+  calcium: 'mg',
+  iron: 'mg',
+};
+
+const MASS_UNIT_TO_MG: Readonly<Record<string, number>> = {
+  kg: 1_000_000,
+  g: 1_000,
+  mg: 1,
+  mcg: 0.001,
+  µg: 0.001,
+  μg: 0.001,
+};
+
+interface PrintedQuantity {
+  value: number;
+  massUnit: string | null;
 }
 
-/** Numbers printed beside this nutrient, up to the next nutrient or line end. */
-function numbersBeside(text: string, key: string): number[] {
+function printedQuantities(text: string): PrintedQuantity[] {
+  const results: PrintedQuantity[] = [];
+  for (const match of text.matchAll(new RegExp(NUMBER_PATTERN.source, 'g'))) {
+    const value = parsePrintedNumber(match[0]);
+    if (!Number.isFinite(value)) continue;
+    const after = text.slice((match.index ?? 0) + match[0].length);
+    const unitMatch = /^\s*(kg|mg|mcg|µg|μg|g)(?![a-zA-Zµμ])/i.exec(after);
+    results.push({
+      value,
+      massUnit: unitMatch ? unitMatch[1].toLowerCase() : null,
+    });
+  }
+  return results;
+}
+
+function quantityMatches(
+  printed: PrintedQuantity,
+  expected: number,
+  key: string
+): boolean {
+  const fieldUnit = MASS_FIELD_UNITS[key];
+  if (!fieldUnit || !printed.massUnit) {
+    return printed.value === expected;
+  }
+  const factorToMg = MASS_UNIT_TO_MG[printed.massUnit];
+  if (factorToMg === undefined) {
+    return printed.value === expected;
+  }
+  const converted =
+    fieldUnit === 'mg'
+      ? printed.value * factorToMg
+      : (printed.value * factorToMg) / 1_000;
+  return Math.abs(converted - expected) <= GROUNDING_EPSILON;
+}
+
+/** Quantities printed beside this nutrient, up to the next nutrient or line end. */
+function quantitiesBeside(text: string, key: string): PrintedQuantity[] {
   const hits = nutrientHits(text);
   const hit = hits.find((item) => item.key === key);
   if (!hit) return [];
@@ -392,7 +498,7 @@ function numbersBeside(text: string, key: string): number[] {
   let end = next?.index ?? text.length;
   const newline = text.indexOf('\n', hit.index);
   if (newline >= 0 && newline < end) end = newline;
-  return printedNumbers(text.slice(hit.index, end));
+  return printedQuantities(text.slice(hit.index, end));
 }
 
 const PER_100_HEADER_PATTERN = /\b100\s*(?:g|ml)\b/;
@@ -431,7 +537,9 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
     !r.values_are_per_100 &&
     typeof r.serving_size === 'number' &&
     r.serving_size > 0 &&
-    !numbersBeside(text, 'serving_size').includes(r.serving_size)
+    !quantitiesBeside(text, 'serving_size').some((q) =>
+      quantityMatches(q, r.serving_size!, 'serving_size')
+    )
   ) {
     return false;
   }
@@ -447,7 +555,10 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
     ['iron', r.iron],
   ];
   for (const [key, value] of optionalFields) {
-    if (value !== null && !numbersBeside(text, key).includes(value)) {
+    if (
+      value !== null &&
+      !quantitiesBeside(text, key).some((q) => quantityMatches(q, value, key))
+    ) {
       return false;
     }
   }
@@ -458,23 +569,30 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
     ['carbs', r.carbs],
     ['fat', r.fat],
   ];
-  const columnIndexes: number[] = [];
+  const columnIndexSets: number[][] = [];
   for (const [key, value] of fields) {
     if (value === null) continue;
-    const numbers = numbersBeside(text, key);
-    if (numbers.length === 0) return false;
-    if (per100First !== null && numbers.length >= 2) {
+    const quantities = quantitiesBeside(text, key);
+    if (quantities.length === 0) return false;
+    if (per100First !== null && quantities.length >= 2) {
       const index = r.values_are_per_100 === per100First ? 0 : 1;
-      if (numbers[index] !== value) return false;
+      if (!quantityMatches(quantities[index], value, key)) return false;
     } else {
-      const index = numbers.indexOf(value);
-      if (index < 0) return false;
-      if (numbers.length >= 2) columnIndexes.push(index);
+      const matchedIndexes: number[] = [];
+      for (let i = 0; i < quantities.length; i += 1) {
+        if (quantityMatches(quantities[i], value, key)) {
+          matchedIndexes.push(i);
+        }
+      }
+      if (matchedIndexes.length === 0) return false;
+      if (quantities.length >= 2) columnIndexSets.push(matchedIndexes);
     }
   }
   return (
-    columnIndexes.length === 0 ||
-    columnIndexes.every((index) => index === columnIndexes[0])
+    columnIndexSets.length === 0 ||
+    columnIndexSets[0].some((col) =>
+      columnIndexSets.every((set) => set.includes(col))
+    )
   );
 }
 

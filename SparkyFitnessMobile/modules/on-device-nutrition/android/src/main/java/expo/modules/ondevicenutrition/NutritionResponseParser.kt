@@ -49,8 +49,32 @@ internal object NutritionResponseParser {
       "kg" to 1_000_000.0
     )
 
+  private val VOLUME_UNIT_TO_ML =
+    mapOf(
+      "ml" to 1.0,
+      "cl" to 10.0,
+      "dl" to 100.0,
+      "l" to 1000.0
+    )
+
   private val SERVING_UNITS =
-    setOf("mcg", "mg", "g", "kg", "ml", "l", "oz", "kcal", "iu")
+    setOf(
+      "mcg",
+      "mg",
+      "g",
+      "kg",
+      "ml",
+      "cl",
+      "dl",
+      "l",
+      "oz",
+      "cup",
+      "tbsp",
+      "tsp",
+      "piece",
+      "slice",
+      "scoop"
+    )
 
   private val NUTRITION_KEYS =
     setOf(
@@ -101,11 +125,13 @@ internal object NutritionResponseParser {
       throw NutritionParseException("Response JSON does not contain nutrition label fields")
     }
 
+    val (servingSize, servingUnit) = parseServingSizeAndUnit(obj)
+
     return mapOf(
       "name" to optNonNullString(obj, "name"),
       "brand" to optNonNullString(obj, "brand"),
-      "serving_size" to optFiniteDouble(obj, ExpectedUnit.ANY, "serving_size", "servingSize"),
-      "serving_unit" to optNullableString(obj, "serving_unit", "servingUnit"),
+      "serving_size" to servingSize,
+      "serving_unit" to servingUnit,
       "calories" to optFiniteDouble(obj, ExpectedUnit.KCAL, "calories"),
       "protein" to optFiniteDouble(obj, ExpectedUnit.GRAMS, "protein"),
       "carbs" to optFiniteDouble(obj, ExpectedUnit.GRAMS, "carbs"),
@@ -503,8 +529,16 @@ internal object NutritionResponseParser {
       "kcal", "cal" -> "kcal"
       "kj" -> "kj"
       "ml" -> "ml"
+      "cl" -> "cl"
+      "dl" -> "dl"
       "l" -> "l"
       "oz" -> "oz"
+      "cup", "cups" -> "cup"
+      "tbsp" -> "tbsp"
+      "tsp" -> "tsp"
+      "piece", "pieces" -> "piece"
+      "slice", "slices" -> "slice"
+      "scoop", "scoops" -> "scoop"
       "iu" -> "iu"
       else -> null
     }
@@ -515,6 +549,35 @@ internal object NutritionResponseParser {
     val converted = value * (fromFactor / toFactor)
     if (!converted.isFinite()) return null
     return if (converted == 0.0) 0.0 else converted
+  }
+
+  private fun convertVolume(value: Double, fromUnit: String, toUnit: String): Double? {
+    val fromFactor = VOLUME_UNIT_TO_ML[fromUnit] ?: return null
+    val toFactor = VOLUME_UNIT_TO_ML[toUnit] ?: return null
+    val converted = value * (fromFactor / toFactor)
+    if (!converted.isFinite()) return null
+    return if (converted == 0.0) 0.0 else converted
+  }
+
+  private fun parseServingSizeAndUnit(obj: JSONObject): Pair<Double?, String?> {
+    val explicitUnit = optNullableString(obj, "serving_unit", "servingUnit")
+    val quantity = parseQuantity(firstPresentRaw(obj, "serving_size", "servingSize"))
+      ?: return Pair(null, explicitUnit)
+    val attachedUnit = quantity.unit ?: return Pair(quantity.value, explicitUnit)
+    if (!SERVING_UNITS.contains(attachedUnit)) {
+      return Pair(null, explicitUnit)
+    }
+    if (explicitUnit == null) {
+      return Pair(quantity.value, attachedUnit)
+    }
+    val targetUnit = normalizeUnitToken(explicitUnit) ?: explicitUnit.trim().lowercase()
+    if (attachedUnit == targetUnit) {
+      return Pair(quantity.value, explicitUnit)
+    }
+    val converted =
+      convertMass(quantity.value, fromUnit = attachedUnit, toUnit = targetUnit)
+        ?: convertVolume(quantity.value, fromUnit = attachedUnit, toUnit = targetUnit)
+    return Pair(converted, explicitUnit)
   }
 
   private fun parseQuantity(raw: Any?): ParsedQuantity? {

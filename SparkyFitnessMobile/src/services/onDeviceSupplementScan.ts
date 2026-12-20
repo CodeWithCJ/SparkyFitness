@@ -78,10 +78,25 @@ function normalizeSupplementUnit(unit: string): string {
   return lower === 'µg' || lower === 'μg' ? 'mcg' : lower;
 }
 
+/** Every amount on the slice except a %DV, whatever its unit. */
+function ingredientAmounts(text: string): { value: number; unit: string }[] {
+  const found: { value: number; unit: string }[] = [];
+  for (const num of completeNumbers(text)) {
+    const after = text.slice(num.index + num.raw.length);
+    const unitMatch = /^\s*([^\s\d,.;|]+)/.exec(after);
+    if (!unitMatch) continue;
+    const printed = unitMatch[1].replace(/[^a-zA-Z%µμ]+$/g, '').toLowerCase();
+    if (!printed || printed.startsWith('%') || printed === 'dv') continue;
+    found.push({ value: num.value, unit: normalizeSupplementUnit(printed) });
+  }
+  return found;
+}
+
 /**
  * Splits a row into independent column slices on ";", "|", or a "%"-column
- * boundary outside parentheses before the next ingredient name (never
- * splitting "% DV" or percentages inside parenthetical notes).
+ * boundary outside parentheses once the current slice already has an
+ * ingredient amount (never splitting "% DV" or composition percentages like
+ * "Vitamin A 100% as beta-carotene 900 mcg").
  */
 function splitRowSegments(row: string): string[] {
   const segments: string[] = [];
@@ -107,7 +122,9 @@ function splitRowSegments(row: string): string[] {
     if (
       ch === '%' &&
       parenDepth === 0 &&
-      /^\s*(?!dv\b)[a-z]/i.test(row.slice(i + 1))
+      /^\s*(?!dv\b)[a-z]/i.test(row.slice(i + 1)) &&
+      (ingredientAmounts(row.slice(start, i + 1)).length > 0 ||
+        !/^\s*(?:as|from|of)\b/i.test(row.slice(i + 1)))
     ) {
       segments.push(row.slice(start, i + 1));
       start = i + 1;
@@ -115,20 +132,6 @@ function splitRowSegments(row: string): string[] {
   }
   segments.push(row.slice(start));
   return segments;
-}
-
-/** Every amount on the slice except a %DV, whatever its unit. */
-function ingredientAmounts(text: string): { value: number; unit: string }[] {
-  const found: { value: number; unit: string }[] = [];
-  for (const num of completeNumbers(text)) {
-    const after = text.slice(num.index + num.raw.length);
-    const unitMatch = /^\s*([^\s\d,.;|]+)/.exec(after);
-    if (!unitMatch) continue;
-    const printed = unitMatch[1].replace(/[^a-zA-Z%µμ]+$/g, '').toLowerCase();
-    if (!printed || printed.startsWith('%') || printed === 'dv') continue;
-    found.push({ value: num.value, unit: normalizeSupplementUnit(printed) });
-  }
-  return found;
 }
 
 /**
