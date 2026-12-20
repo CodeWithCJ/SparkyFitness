@@ -235,6 +235,38 @@ describe('queued runs', () => {
     });
   });
 
+  it('sends the follow-ups under the id an older server gave the entry', async () => {
+    await queueRecordedRun({
+      ...input,
+      programTick: { programId: 'p1', index: 2 },
+      fitnessTest: {
+        test_type: '5k',
+        test_date: '2026-11-16',
+        distance_meters: 5000,
+        duration_seconds: 1500,
+        surface: 'outdoor',
+      },
+    });
+    mockSave.mockResolvedValue({
+      entryId: 'server-made-id',
+      entryDate: '2026-11-16',
+      form: null,
+    });
+    mockTick.mockResolvedValue(undefined);
+    mockTest.mockResolvedValue({} as never);
+    const summary = await drainOutbox('manual');
+    expect(summary).toEqual({ synced: 3, remaining: 0 });
+    expect(mockTick).toHaveBeenCalledWith(
+      'p1',
+      2,
+      '2026-11-16',
+      'server-made-id'
+    );
+    expect(mockTest.mock.calls[0]![0]).toMatchObject({
+      exercise_entry_id: 'server-made-id',
+    });
+  });
+
   it('drops a follow-up the server refuses once the run is uploaded', async () => {
     await queueRecordedRun({
       ...input,

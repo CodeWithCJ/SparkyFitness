@@ -38,6 +38,7 @@ import {
   DEFAULT_CSV_FORMAT,
   PROGRESSION_HISTORY_SESSIONS,
   type ActivitySport,
+  type CreateExerciseEntryRequest,
   type CreatePresetSessionRequest,
   type PresetSessionExerciseRequest,
   type PresetSessionResponse,
@@ -3167,16 +3168,15 @@ function isExerciseEntryIdTaken(error: unknown): boolean {
  * second entry. Without an `id` it behaves exactly like `createExerciseEntry`.
  */
 async function createOrReplayExerciseEntry(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryData: any,
+  authenticatedUserId: string,
+  actingUserId: string,
+  entryData: CreateExerciseEntryRequest,
   options: { skipDuplicateCheck?: boolean; entrySource?: string } = {}
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<{ entry: any; replayed: boolean }> {
-  const clientEntryId: string | null = entryData?.id ?? null;
+): Promise<{
+  entry: Awaited<ReturnType<typeof createExerciseEntry>>;
+  replayed: boolean;
+}> {
+  const clientEntryId: string | null = entryData.id ?? null;
   const findOwn = async () => {
     if (clientEntryId === null) return null;
     const existing = await exerciseEntryDb.getExerciseEntryById(

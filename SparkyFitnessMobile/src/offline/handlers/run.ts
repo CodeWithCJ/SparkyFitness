@@ -11,7 +11,11 @@ import {
   attachExerciseEntryWatchTelemetry,
   deleteExerciseEntry,
 } from '../../services/api/exerciseApi';
-import { getOutboxRow, updateOutboxRow } from '../outbox';
+import {
+  getOutboxRow,
+  listUnconfirmedOutbox,
+  updateOutboxRow,
+} from '../outbox';
 import { sendResultFromError } from '../syncEngine';
 import type { OutboxHandler, OutboxRow, SendResult } from '../types';
 import {
@@ -31,6 +35,41 @@ const refreshDiary = (row: OutboxRow) => {
 };
 
 /**
+ * A server older than the offline upload ignores the id the phone made and
+ * gives the entry its own. The follow-ups (program tick, fitness test, a later
+ * delete) were queued under the phone's id, so they are pointed at the
+ * server's before they are sent.
+ */
+async function pointFollowUpsAt(
+  row: OutboxRow,
+  phoneId: string,
+  serverId: string
+): Promise<void> {
+  const db = await getOfflineDb();
+  for (const other of await listUnconfirmedOutbox(db, row.serverConfigId)) {
+    if (
+      other.kind === RUN_PROGRAM_TICK &&
+      other.entityId === `run-program:${phoneId}`
+    ) {
+      const tick = other.payload as QueuedProgramTickPayload;
+      await updateOutboxRow(db, other.id, {
+        payload: { ...tick, entryId: serverId },
+      });
+    } else if (
+      other.kind === RUN_FITNESS_TEST &&
+      other.entityId === `run-test:${phoneId}`
+    ) {
+      const test = other.payload as QueuedFitnessTestPayload;
+      await updateOutboxRow(db, other.id, {
+        payload: { body: { ...test.body, exercise_entry_id: serverId } },
+      });
+    } else if (other.kind === RUN_DELETE && other.entityId === phoneId) {
+      await updateOutboxRow(db, other.id, { payload: { id: serverId } });
+    }
+  }
+}
+
+/**
  * Sends a recorded run: the entry (created under the id the phone made, so a
  * repeat finds it), the shoe, the route and the heart rate. What each attempt
  * got done is written back to the row as it goes, so a connection lost half
@@ -39,7 +78,7 @@ const refreshDiary = (row: OutboxRow) => {
 async function sendRecordedRun(row: OutboxRow): Promise<SendResult> {
   const payload = row.payload as QueuedRecordingPayload;
   try {
-    await saveRecordedActivity(
+    const saved = await saveRecordedActivity(
       payload.session,
       payload.points,
       payload.distanceUnit,
@@ -87,6 +126,9 @@ async function sendRecordedRun(row: OutboxRow): Promise<SendResult> {
         appleZones: after.appleZones,
       });
     }
+    if (saved.entryId !== payload.entryId) {
+      await pointFollowUpsAt(row, payload.entryId, saved.entryId);
+    }
     return { outcome: 'synced' };
   } catch (error) {
     return sendResultFromError(error);
@@ -133,7 +175,10 @@ async function sendFitnessTest(row: OutboxRow): Promise<SendResult> {
 /** Removes a run from the server that the person deleted after it got there. */
 async function sendRunDelete(row: OutboxRow): Promise<SendResult> {
   try {
-    await deleteExerciseEntry(row.entityId);
+    // The payload holds the entry's id on the server, which is not the one the
+    // row is keyed by when an older server made its own.
+    const { id } = row.payload as { id?: string };
+    await deleteExerciseEntry(id ?? row.entityId);
     return { outcome: 'synced' };
   } catch (error) {
     // Already gone is what was asked for.
