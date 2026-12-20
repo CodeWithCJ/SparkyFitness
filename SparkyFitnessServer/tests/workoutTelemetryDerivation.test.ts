@@ -278,4 +278,60 @@ describe('moving time and moving speed', () => {
       laps[0].duration_seconds
     );
   });
+
+  it('excludes an auto-pause gap when cumulative distance does not advance', () => {
+    const points: TelemetryGpsPoint[] = [];
+    // 60 s at 5 m/s, a 300 s pause with no points, then 60 s at 5 m/s.
+    for (let s = 0; s <= 60; s += 2) {
+      points.push({ t: at(s), lat: 0, lon: 0, speed: 5, dist: s * 5 });
+    }
+    for (let s = 0; s <= 60; s += 2) {
+      points.push({
+        t: at(360 + s),
+        lat: 0,
+        lon: 0,
+        speed: 5,
+        dist: 300 + s * 5,
+      });
+    }
+    expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(120);
+    const laps = deriveLaps(
+      [{ lap_index: 1, start_time: at(0), end_time: at(421) }],
+      points,
+      []
+    );
+    expect(laps[0].moving_time_seconds).toBe(120);
+  });
+
+  it('excludes a pause gap with small GPS drift below the stop threshold', () => {
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 0, lon: 0, speed: 5, dist: 0 },
+      { t: at(10), lat: 0, lon: 0, speed: 5, dist: 50 },
+      // 300 s pause where cumulative distance drifted by only 15 m (0.05 m/s).
+      { t: at(310), lat: 0, lon: 0, speed: 5, dist: 65 },
+      { t: at(320), lat: 0, lon: 0, speed: 5, dist: 115 },
+    ];
+    expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(20);
+  });
+
+  it('still counts a moving gap when cumulative distance advances', () => {
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 0, lon: 0, speed: 5, dist: 0 },
+      // 30 s GPS dropout while still moving 150 m.
+      { t: at(30), lat: 0, lon: 0, speed: 5, dist: 150 },
+      { t: at(35), lat: 0, lon: 0, speed: 5, dist: 175 },
+    ];
+    expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(35);
+  });
+
+  it('keeps 1 Hz moving ticks when cumulative distance steps every other sample', () => {
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 0, lon: 0, speed: 3, dist: 0 },
+      { t: at(1), lat: 0, lon: 0, speed: 3, dist: 0 },
+      { t: at(2), lat: 0, lon: 0, speed: 3, dist: 6 },
+      { t: at(3), lat: 0, lon: 0, speed: 3, dist: 6 },
+      { t: at(4), lat: 0, lon: 0, speed: 3, dist: 12 },
+    ];
+    expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(4);
+  });
 });
