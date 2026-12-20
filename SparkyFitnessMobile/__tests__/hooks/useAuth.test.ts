@@ -97,6 +97,9 @@ jest.mock('../../src/services/immunizationReminderService', () => ({
 jest.mock('../../src/services/symptomReminderService', () => ({
   cancelSymptomNudgesForAccountChange: jest.fn().mockResolvedValue(undefined),
 }));
+jest.mock('../../src/services/fuelingReminders', () => ({
+  cancelFuelingSession: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('../../src/services/challengeWeekNotificationService', () => ({
   cancelChallengeWeekNotifications: jest.fn().mockResolvedValue(true),
   dismissDeliveredChallengeWeekNotifications: jest

@@ -25,6 +25,7 @@ import { refreshClientCertificateHosts } from '../services/clientCertificate';
 import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncService';
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
+import { cancelFuelingSession } from '../services/fuelingReminders';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import {
   cancelChallengeWeekNotifications,
@@ -125,6 +126,11 @@ export function useAuth() {
           `Failed to cancel the symptom episode nudges: ${err}`,
           'WARNING'
         );
+      });
+      // A running fueling plan names the previous account's product and saved
+      // food, so it goes here too, in its own queue before any await.
+      void cancelFuelingSession().catch((err: unknown) => {
+        addLog(`Failed to cancel the fueling plan: ${err}`, 'WARNING');
       });
       // Data saved for offline use belongs to the previous account too; the
       // next refresh downloads the new one's. Waiting uploads are kept and
