@@ -253,6 +253,7 @@ const PlateInventorySection: React.FC<{ canWrite: boolean }> = ({
         open={open}
         onOpenChange={setOpen}
         initial={config}
+        expectedUpdatedAt={stored?.updated_at ?? null}
         hasSaved={stored != null}
         onSubmit={(data) => save.mutateAsync(data)}
         onReset={() => {

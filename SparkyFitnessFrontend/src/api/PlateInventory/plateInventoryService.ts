@@ -13,7 +13,11 @@ export const fetchPlateInventory =
 export const savePlateInventory = async (
   data: SavePlateInventoryBody
 ): Promise<PlateInventoryResponse> => {
-  return api.put('/v2/plate-inventory', { body: data });
+  // The plates dialog shows a failed save itself.
+  return api.put('/v2/plate-inventory', {
+    body: data,
+    suppressErrorToast: true,
+  });
 };
 
 export const deletePlateInventory = async (): Promise<{ success: boolean }> => {

@@ -25,6 +25,7 @@ import {
   barLabel,
   formatPlateWeight,
 } from '@/components/PlateCalculator/plateFormat';
+import { isPlateInventoryChanged } from '@/hooks/PlateInventory/usePlateInventory';
 
 interface PlateRow {
   key: string;
@@ -72,6 +73,8 @@ interface PlateInventoryDialogProps {
   onOpenChange: (open: boolean) => void;
   /** What is saved now, or the preset for the person's unit. */
   initial: PlateInventoryConfig;
+  /** `updated_at` of the saved inventory `initial` shows, null when none. */
+  expectedUpdatedAt: string | null;
   hasSaved: boolean;
   onSubmit: (
     data: ReturnType<typeof inventoryConfigToBody>
@@ -83,6 +86,7 @@ interface PlateInventoryDialogProps {
 const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
   onOpenChange,
   initial,
+  expectedUpdatedAt,
   hasSaved,
   onSubmit,
   onReset,
@@ -91,9 +95,9 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
   const { t } = useTranslation();
   const [draft, setDraft] = useState<DraftState>(() => toDraft(initial));
   const [error, setError] = useState<string | null>(null);
-  // The bars this form opened with: only those can be removed by this save,
-  // so a bar added elsewhere meanwhile (and its exercise links) is kept.
-  const [basedOnBarIds] = useState(() => initial.bars.map((bar) => bar.id));
+  // The inventory this form opened with: a save is refused once another
+  // window or device has saved since, so it never overwrites that.
+  const [openedFrom] = useState(expectedUpdatedAt);
 
   const patch = (changes: Partial<DraftState>) =>
     setDraft((current) => ({ ...current, ...changes }));
@@ -130,7 +134,7 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
       })),
       collars_enabled: draft.collarsEnabled,
       collar_weight: Number(draft.collarWeight || 0),
-      based_on_bar_ids: basedOnBarIds,
+      expected_updated_at: openedFrom,
     });
     if (!parsed.success) {
       setError(
@@ -142,10 +146,22 @@ const PlateInventoryForm: React.FC<Omit<PlateInventoryDialogProps, 'open'>> = ({
       return;
     }
     setError(null);
-    await onSubmit({
-      ...parsed.data,
-      plates: [...parsed.data.plates].sort((a, b) => b.weight - a.weight),
-    });
+    try {
+      await onSubmit({
+        ...parsed.data,
+        plates: [...parsed.data.plates].sort((a, b) => b.weight - a.weight),
+      });
+    } catch (saveError) {
+      setError(
+        isPlateInventoryChanged(saveError)
+          ? t(
+              'plates.changedElsewhere',
+              'Your plates and bars were changed somewhere else after you opened this. Close it and open it again to see them, then make your change again.'
+            )
+          : t('plates.failedToSave', 'Failed to save plates and bars.')
+      );
+      return;
+    }
     onOpenChange(false);
   };
 

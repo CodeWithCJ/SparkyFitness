@@ -1,6 +1,5 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
-import { BARS_MAX } from '@workspace/shared';
 import type {
   PlateBar,
   PlateInventoryResponse,
@@ -123,12 +122,27 @@ export async function getPlateInventory(
 }
 
 /**
+ * A save refused because the inventory changed after the form was opened
+ * (`expected_updated_at` no longer matches), or because a save that does not
+ * say which inventory it was edited from would delete a bar an exercise is
+ * linked to. Nothing is changed.
+ */
+export class PlateInventoryChangedError extends Error {
+  constructor() {
+    super('Your plates and bars changed since this form was opened');
+    this.name = 'PlateInventoryChangedError';
+  }
+}
+
+/**
  * Creates or replaces the person's inventory on a client inside a
  * transaction. Bars are rows of `plate_bars`, kept by id: a bar left out of
- * the list is deleted, which also removes the exercise links to it, but only
- * when the client saw it (`based_on_bar_ids`; without that field every bar
- * left out goes, as older clients expect). The JSON `bars` column is still
- * written so an older server reads the same bars.
+ * the list is deleted, which also removes the exercise links to it. A save
+ * edited from an inventory that has changed since is refused, so it never
+ * deletes or overwrites what it did not see; one from an older client (no
+ * `expected_updated_at`) is refused only when it would delete a linked bar.
+ * The JSON `bars` column is still written so an older server reads the same
+ * bars.
  */
 async function savePlateInventoryWithClient(
   client: PoolClient,
@@ -136,6 +150,18 @@ async function savePlateInventoryWithClient(
   data: SavePlateInventoryBody,
   actor: string
 ): Promise<PlateInventoryResponse> {
+  const expected = data.expected_updated_at;
+  if (expected !== undefined) {
+    // Locked until commit, so nothing changes between the check and the save.
+    const current = await client.query<{ updated_at: Date }>(
+      'SELECT updated_at FROM plate_inventories WHERE user_id = $1 FOR UPDATE',
+      [userId]
+    );
+    const stored = current.rows[0] ? toIso(current.rows[0].updated_at) : null;
+    if (stored !== (expected === null ? null : toIso(expected))) {
+      throw new PlateInventoryChangedError();
+    }
+  }
   const result = await client.query(
     `INSERT INTO plate_inventories (
        user_id, weight_unit, bars, plates, collars_enabled, collar_weight,
@@ -149,6 +175,7 @@ async function savePlateInventoryWithClient(
        collar_weight = EXCLUDED.collar_weight,
        updated_by_user_id = EXCLUDED.updated_by_user_id,
        updated_at = NOW()
+     WHERE NOT $8::boolean
      RETURNING ${COLUMNS}`,
     [
       userId,
@@ -158,60 +185,32 @@ async function savePlateInventoryWithClient(
       data.collars_enabled,
       data.collar_weight,
       actor,
+      // Edited from no inventory: one saved meanwhile is not replaced.
+      expected === null,
     ]
   );
+  if (!result.rows[0]) throw new PlateInventoryChangedError();
   const sentIds = data.bars.map((bar) => bar.id);
-  // Only a bar the client saw can be deleted by leaving it out; one another
-  // session added since stays, and so do the exercise links to it.
+  if (expected === undefined) {
+    // Checked under the row lock the save now holds; a link being written
+    // takes a share lock on the same row first (exerciseEquipmentLinkRepository),
+    // so it is either seen here or waits and then finds its bar gone.
+    const linked = await client.query(
+      `SELECT 1 FROM exercise_equipment_links
+        WHERE user_id = $1 AND bar_id IS NOT NULL
+          AND NOT (bar_id = ANY($2::text[]))
+        LIMIT 1`,
+      [userId, sentIds]
+    );
+    if ((linked.rowCount ?? 0) > 0) throw new PlateInventoryChangedError();
+  }
   await client.query(
     `DELETE FROM plate_bars
-      WHERE user_id = $1 AND NOT (id = ANY($2::text[]))
-        AND ($3::text[] IS NULL OR id = ANY($3::text[]))`,
-    [userId, sentIds, data.based_on_bar_ids ?? null]
+      WHERE user_id = $1 AND NOT (id = ANY($2::text[]))`,
+    [userId, sentIds]
   );
   await upsertBars(client, userId, data.bars, actor);
-  const bars = await placeUnseenBars(client, userId, sentIds);
-  return mapRow(result.rows[0], bars);
-}
-
-/**
- * Puts the bars the client did not see after the ones it sent, up to
- * `BARS_MAX` in all (any beyond that are deleted), and writes the JSON list
- * again when any were kept. Returns the person's bars in their order.
- */
-async function placeUnseenBars(
-  client: PoolClient,
-  userId: string,
-  sentIds: string[]
-): Promise<PlateBar[]> {
-  const stored = await readBars(client, userId);
-  const sent = new Set(sentIds);
-  const unseen = stored.filter((bar) => !sent.has(bar.id));
-  if (unseen.length === 0) return stored;
-  const room = Math.max(0, BARS_MAX - sentIds.length);
-  const kept = unseen.slice(0, room);
-  const dropped = unseen.slice(room);
-  if (dropped.length > 0) {
-    await client.query(
-      'DELETE FROM plate_bars WHERE user_id = $1 AND id = ANY($2::text[])',
-      [userId, dropped.map((bar) => bar.id)]
-    );
-  }
-  if (kept.length > 0) {
-    await client.query(
-      `UPDATE plate_bars b
-          SET position = (k.ord - 1 + $3)::smallint
-         FROM unnest($2::text[]) WITH ORDINALITY AS k(id, ord)
-        WHERE b.user_id = $1 AND b.id = k.id`,
-      [userId, kept.map((bar) => bar.id), sentIds.length]
-    );
-  }
-  const bars = [...stored.filter((bar) => sent.has(bar.id)), ...kept];
-  await client.query(
-    'UPDATE plate_inventories SET bars = $2::jsonb WHERE user_id = $1',
-    [userId, JSON.stringify(bars)]
-  );
-  return bars;
+  return mapRow(result.rows[0], await readBars(client, userId));
 }
 
 /**

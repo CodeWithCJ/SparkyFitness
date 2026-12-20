@@ -1,11 +1,15 @@
 import express from 'express';
-import { savePlateInventoryBodySchema } from '@workspace/shared';
+import {
+  PLATE_INVENTORY_CHANGED,
+  savePlateInventoryBodySchema,
+} from '@workspace/shared';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
 import {
   deletePlateInventory,
   getPlateInventory,
+  PlateInventoryChangedError,
   savePlateInventory,
 } from '../../models/plateInventoryRepository.js';
 
@@ -93,6 +97,14 @@ router.get('/', async (req, res, next) => {
  *                     pairs: {type: integer, minimum: 0, maximum: 20}
  *               collars_enabled: {type: boolean}
  *               collar_weight: {type: number, minimum: 0, maximum: 100}
+ *               expected_updated_at:
+ *                 type: string
+ *                 format: date-time
+ *                 nullable: true
+ *                 description: >-
+ *                   The updated_at of the inventory the edit started from
+ *                   (null when none was saved). A save from an inventory
+ *                   that has changed since is refused with 409.
  *     responses:
  *       200:
  *         description: The saved inventory
@@ -100,6 +112,11 @@ router.get('/', async (req, res, next) => {
  *         description: Invalid request body
  *       403:
  *         description: Not the owner of this inventory
+ *       409:
+ *         description: >-
+ *           The inventory changed since the edit started (code
+ *           PLATE_INVENTORY_CHANGED), or a save without expected_updated_at
+ *           would delete a bar an exercise is linked to. Nothing changed.
  *       500:
  *         description: Internal server error
  */
@@ -121,6 +138,11 @@ router.put('/', async (req, res, next) => {
     );
     res.json(saved);
   } catch (error) {
+    if (error instanceof PlateInventoryChangedError) {
+      return res
+        .status(409)
+        .json({ error: error.message, code: PLATE_INVENTORY_CHANGED });
+    }
     next(error);
   }
 });

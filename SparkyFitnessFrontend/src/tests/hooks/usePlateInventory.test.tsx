@@ -7,6 +7,7 @@ import {
   useSavePlateInventoryMutation,
 } from '@/hooks/PlateInventory/usePlateInventory';
 import { plateInventoryKeys } from '@/api/keys/plateInventory';
+import { HttpApiError } from '@/api/api';
 import { OPTIONAL_READ_WAIT_MS } from '@/utils/withDeadline';
 import {
   fetchPlateInventory,
@@ -74,6 +75,35 @@ describe('useSavePlateInventoryMutation', () => {
       })
     );
     expect(mockInvalidateLinks).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the inventory again when a save is refused as changed elsewhere', async () => {
+    (savePlateInventory as jest.Mock).mockRejectedValue(
+      new HttpApiError('changed', 409, 'PLATE_INVENTORY_CHANGED')
+    );
+    const client = new QueryClient();
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    const { result } = renderHook(() => useSavePlateInventoryMutation(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await act(async () => {
+      await result.current
+        .mutateAsync({
+          weight_unit: 'kg',
+          bars: [{ id: 'b', name: null, kind: 'barbell', weight: 20 }],
+          plates: [],
+          collars_enabled: false,
+          collar_weight: 0,
+          expected_updated_at: '2026-12-01T10:00:00.000Z',
+        })
+        .catch(() => undefined);
+    });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: plateInventoryKeys.all,
+    });
+    expect(mockInvalidateLinks).not.toHaveBeenCalled();
   });
 });
 

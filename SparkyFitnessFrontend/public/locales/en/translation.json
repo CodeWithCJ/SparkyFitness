@@ -11964,6 +11964,7 @@
     "resetToStandard": "Reset to standard",
     "invalid": "Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.",
     "failedToLoad": "Failed to load your plates and bars.",
+    "changedElsewhere": "Your plates and bars were changed somewhere else after you opened this. Close it and open it again to see them, then make your change again.",
     "failedToSave": "Failed to save plates and bars.",
     "failedToReset": "Failed to reset plates and bars.",
     "saved": "Plates and bars saved.",

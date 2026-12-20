@@ -58,6 +58,13 @@ async function ensureBar(
   barId: string,
   actor: string
 ): Promise<void> {
+  // Waits for a plates-and-bars save in progress, and holds it off until this
+  // link commits, so a save never deletes a bar under a link it did not see
+  // (see savePlateInventoryWithClient).
+  await client.query(
+    'SELECT 1 FROM plate_inventories WHERE user_id = $1 FOR SHARE',
+    [userId]
+  );
   if (await barExists(client, userId, barId)) return;
   if (barId.startsWith('preset-')) {
     const preference = await client.query<{ default_weight_unit: string }>(

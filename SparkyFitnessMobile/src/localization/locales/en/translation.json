@@ -11791,6 +11791,7 @@
     "collarWeight": "Weight of one collar ({{unit}})",
     "invalid": "Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.",
     "saveFailed": "Failed to save plates and bars",
+    "changedElsewhere": "They were changed on another device after you opened this. Go back and open it again to see them, then make your change again.",
     "resetTitle": "Reset to standard?",
     "resetDescription": "Your saved plates and bars are removed and the standard set is used again.",
     "resetToStandard": "Reset to standard",

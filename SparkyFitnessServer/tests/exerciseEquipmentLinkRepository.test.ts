@@ -79,6 +79,16 @@ describe('exerciseEquipmentLinkRepository', () => {
     expect(sqls()[0]).toBe('BEGIN');
     expect(sqls().at(-1)).toBe('COMMIT');
     expect(release).toHaveBeenCalledOnce();
+    // Takes the inventory row's share lock before looking for the bar, so a
+    // plates-and-bars save runs before or after it, never in between.
+    const lockAt = sqls().findIndex((sql) =>
+      sql.includes('FROM plate_inventories WHERE user_id = $1 FOR SHARE')
+    );
+    const barAt = sqls().findIndex((sql) =>
+      sql.includes('SELECT 1 FROM plate_bars')
+    );
+    expect(lockAt).toBeGreaterThan(-1);
+    expect(lockAt).toBeLessThan(barAt);
   });
 
   it('answers null for an exercise the person cannot see', async () => {

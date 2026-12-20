@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { presetInventory } from '@workspace/shared';
 import { PlateInventoryDialog } from '@/pages/Exercises/PlateInventoryDialog';
+import { HttpApiError } from '@/api/api';
 
 const renderDialog = (
   props: Partial<React.ComponentProps<typeof PlateInventoryDialog>> = {}
@@ -13,6 +14,7 @@ const renderDialog = (
       open
       onOpenChange={onOpenChange}
       initial={presetInventory('kg')}
+      expectedUpdatedAt={null}
       hasSaved={false}
       onSubmit={onSubmit}
       onReset={onReset}
@@ -92,15 +94,39 @@ describe('PlateInventoryDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('names the bars it opened with, so only those can be deleted', async () => {
-    const { onSubmit } = renderDialog();
-    const opened = presetInventory('kg').bars.map((bar) => bar.id);
-    fireEvent.click(screen.getAllByRole('button', { name: /Remove bar/ })[0]!);
+  it('sends the version of the inventory it opened with', async () => {
+    const { onSubmit } = renderDialog({
+      expectedUpdatedAt: '2026-12-01T10:00:00.000Z',
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
-    const body = onSubmit.mock.calls[0]![0];
-    expect(body.based_on_bar_ids).toEqual(opened);
-    expect(body.bars.map((b: { id: string }) => b.id)).toEqual(opened.slice(1));
+    expect(onSubmit.mock.calls[0]![0].expected_updated_at).toBe(
+      '2026-12-01T10:00:00.000Z'
+    );
+  });
+
+  it('stays open and says so when the plates were changed somewhere else', async () => {
+    const onSubmit = jest
+      .fn()
+      .mockRejectedValue(
+        new HttpApiError('changed', 409, 'PLATE_INVENTORY_CHANGED')
+      );
+    const { onOpenChange } = renderDialog({ onSubmit });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText(/changed somewhere else after you opened this/)
+    ).toBeTruthy();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('stays open and shows any other failed save in place', async () => {
+    const onSubmit = jest.fn().mockRejectedValue(new HttpApiError('boom', 500));
+    const { onOpenChange } = renderDialog({ onSubmit });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(
+      await screen.findByText('Failed to save plates and bars.')
+    ).toBeTruthy();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it('removes a bar but keeps at least one', () => {

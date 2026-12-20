@@ -1,10 +1,12 @@
 import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
-import type {
-  GymMachineResponse,
-  SavePlateInventoryBody,
+import {
+  PLATE_INVENTORY_CHANGED,
+  type GymMachineResponse,
+  type SavePlateInventoryBody,
 } from '@workspace/shared';
+import { HttpApiError } from '@/api/api';
 import {
   deletePlateInventory,
   fetchPlateInventory,
@@ -70,6 +72,12 @@ export const useLoadPlateInventory = () => {
   }, [queryClient, isActingOnBehalf]);
 };
 
+/** Whether a save was refused because the inventory changed after the form opened. */
+export const isPlateInventoryChanged = (error: unknown): boolean =>
+  error instanceof HttpApiError &&
+  error.status === 409 &&
+  error.code === PLATE_INVENTORY_CHANGED;
+
 export const useSavePlateInventoryMutation = () => {
   const queryClient = useQueryClient();
   const invalidateLinks = useInvalidateExerciseEquipmentLinks();
@@ -81,12 +89,16 @@ export const useSavePlateInventoryMutation = () => {
       // equipment its linked exercises count as.
       invalidateLinks();
     },
+    onError: (error) => {
+      // Read the latest, so reopening the form starts from it.
+      if (isPlateInventoryChanged(error)) {
+        queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+      }
+    },
     meta: {
       successMessage: i18n.t('plates.saved', 'Plates and bars saved.'),
-      errorMessage: i18n.t(
-        'plates.failedToSave',
-        'Failed to save plates and bars.'
-      ),
+      // The dialog shows why a save failed, next to the form.
+      silentError: true,
     },
   });
 };

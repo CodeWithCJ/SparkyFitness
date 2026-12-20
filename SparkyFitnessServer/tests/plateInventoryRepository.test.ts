@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
-import { BARS_MAX } from '@workspace/shared';
 import {
   deletePlateInventory,
   getPlateInventory,
+  PlateInventoryChangedError,
   savePlateInventory,
 } from '../models/plateInventoryRepository.js';
 
@@ -33,13 +33,21 @@ const query = vi.fn(
 );
 const release = vi.fn();
 
-/** Inventory queries answer the inventory row, bar reads the bar rows. */
+const noRows = { rows: [], rowCount: 0 };
+const isLinkCheck = (sql: string) =>
+  sql.trim().startsWith('SELECT 1 FROM exercise_equipment_links');
+
+/**
+ * Inventory queries answer the inventory row, bar reads the bar rows; no
+ * exercise is linked to a bar.
+ */
 function answerRowsAndBars() {
-  query.mockImplementation(async (sql: string) =>
-    sql.includes('FROM plate_bars') && sql.trim().startsWith('SELECT')
+  query.mockImplementation(async (sql: string) => {
+    if (isLinkCheck(sql)) return noRows;
+    return sql.includes('FROM plate_bars') && sql.trim().startsWith('SELECT')
       ? { rows: barRows, rowCount: barRows.length }
-      : { rows: [row], rowCount: 1 }
-  );
+      : { rows: [row], rowCount: 1 };
+  });
 }
 
 const body = {
@@ -113,11 +121,7 @@ describe('plateInventoryRepository', () => {
     );
     expect(deleteAt).toBeGreaterThan(-1);
     expect(insertAt).toBeGreaterThan(deleteAt);
-    expect(query.mock.calls[deleteAt]?.[1]).toEqual([
-      'user-1',
-      ['b1', 'ssb'],
-      null,
-    ]);
+    expect(query.mock.calls[deleteAt]?.[1]).toEqual(['user-1', ['b1', 'ssb']]);
     const [insertSql, insertParams] = query.mock.calls[insertAt]!;
     expect(insertSql).toContain('WITH ORDINALITY');
     expect(insertSql).toContain('ON CONFLICT (user_id, id) DO UPDATE');
@@ -130,74 +134,151 @@ describe('plateInventoryRepository', () => {
     expect(sqls.at(-1)).toBe('COMMIT');
   });
 
-  it('deletes only bars the client saw, and keeps one added elsewhere after the sent ones', async () => {
-    // Stored: b1 and ssb. This client opened with b1 only (ssb was added by
-    // another session since), and saves b1.
-    answerRowsAndBars();
-    const saved = await savePlateInventory('user-1', {
-      ...body,
-      bars: [body.bars[0]!],
-      based_on_bar_ids: ['b1'],
+  describe('a save edited from a known inventory (expected_updated_at)', () => {
+    /** Answers the locked read with `storedAt` (no row when null). */
+    function answerStoredAt(storedAt: string | null, upsertRows = [row]) {
+      query.mockImplementation(async (sql: string) => {
+        const text = sql.trim();
+        if (text.startsWith('SELECT updated_at FROM plate_inventories')) {
+          return storedAt === null
+            ? { rows: [], rowCount: 0 }
+            : { rows: [{ updated_at: new Date(storedAt) }], rowCount: 1 };
+        }
+        if (text.startsWith('INSERT INTO plate_inventories')) {
+          return { rows: upsertRows, rowCount: upsertRows.length };
+        }
+        if (text.includes('FROM plate_bars') && text.startsWith('SELECT')) {
+          return { rows: barRows, rowCount: barRows.length };
+        }
+        return { rows: [], rowCount: 0 };
+      });
+    }
+    const ran = (start: string) =>
+      query.mock.calls.some(([sql]) => sql.trim().startsWith(start));
+
+    it('saves when the stored inventory is the one the form opened, checked under a row lock', async () => {
+      answerStoredAt('2026-10-24T00:00:00.123456Z');
+      await savePlateInventory('user-1', {
+        ...body,
+        expected_updated_at: '2026-10-24T00:00:00.123Z',
+      });
+      const lock = query.mock.calls.find(([sql]) =>
+        sql.includes('SELECT updated_at FROM plate_inventories')
+      );
+      expect(lock?.[0]).toContain('FOR UPDATE');
+      expect(ran('DELETE FROM plate_bars')).toBe(true);
+      expect(ran('INSERT INTO plate_bars')).toBe(true);
+      // A form that knows the inventory may delete any bar it left out.
+      expect(ran('SELECT 1 FROM exercise_equipment_links')).toBe(false);
+      expect(query.mock.calls.at(-1)?.[0]).toBe('COMMIT');
     });
-    const deleteCall = query.mock.calls.find(([sql]) =>
-      sql.trim().startsWith('DELETE FROM plate_bars')
-    );
-    expect(deleteCall?.[0]).toContain('id = ANY($3::text[])');
-    expect(deleteCall?.[1]).toEqual(['user-1', ['b1'], ['b1']]);
-    const reposition = query.mock.calls.find(([sql]) =>
-      sql.trim().startsWith('UPDATE plate_bars')
-    );
-    expect(reposition?.[1]).toEqual(['user-1', ['ssb'], 1]);
-    const jsonWrite = query.mock.calls.find(([sql]) =>
-      sql.trim().startsWith('UPDATE plate_inventories SET bars')
-    );
-    expect(JSON.parse(jsonWrite?.[1]?.[1] as string)).toEqual([
-      { id: 'b1', name: null, kind: 'barbell', weight: 20 },
-      { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: 30 },
-    ]);
-    expect(saved.bars.map((bar) => bar.id)).toEqual(['b1', 'ssb']);
+
+    it('refuses, changing nothing, when the inventory was saved again since', async () => {
+      answerStoredAt('2026-10-25T09:00:00.000Z');
+      await expect(
+        savePlateInventory('user-1', {
+          ...body,
+          expected_updated_at: '2026-10-24T00:00:00.000Z',
+        })
+      ).rejects.toBeInstanceOf(PlateInventoryChangedError);
+      expect(ran('INSERT INTO plate_inventories')).toBe(false);
+      expect(ran('DELETE FROM plate_bars')).toBe(false);
+      expect(query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+    });
+
+    it('refuses when the inventory it opened was reset since', async () => {
+      answerStoredAt(null);
+      await expect(
+        savePlateInventory('user-1', {
+          ...body,
+          expected_updated_at: '2026-10-24T00:00:00.000Z',
+        })
+      ).rejects.toBeInstanceOf(PlateInventoryChangedError);
+      expect(ran('INSERT INTO plate_inventories')).toBe(false);
+    });
+
+    it('refuses a form opened before any inventory once one is saved', async () => {
+      answerStoredAt('2026-10-24T00:00:00.000Z');
+      await expect(
+        savePlateInventory('user-1', { ...body, expected_updated_at: null })
+      ).rejects.toBeInstanceOf(PlateInventoryChangedError);
+      expect(ran('INSERT INTO plate_inventories')).toBe(false);
+    });
+
+    it('creates the first inventory, but never replaces one another save created meanwhile', async () => {
+      answerStoredAt(null);
+      await savePlateInventory('user-1', {
+        ...body,
+        expected_updated_at: null,
+      });
+      const upsert = query.mock.calls.find(([sql]) =>
+        sql.trim().startsWith('INSERT INTO plate_inventories')
+      );
+      expect(upsert?.[0]).toContain('WHERE NOT $8::boolean');
+      expect(upsert?.[1]?.[7]).toBe(true);
+
+      vi.clearAllMocks();
+      // The other save committed between the read and the insert: the
+      // conditional update leaves its row alone and returns none.
+      answerStoredAt(null, []);
+      await expect(
+        savePlateInventory('user-1', { ...body, expected_updated_at: null })
+      ).rejects.toBeInstanceOf(PlateInventoryChangedError);
+      expect(ran('DELETE FROM plate_bars')).toBe(false);
+    });
   });
 
-  it('never keeps more bars than the limit: an unseen bar past it is deleted', async () => {
-    const full = Array.from({ length: BARS_MAX }, (_, i) => ({
-      id: `bar-${i}`,
-      name: null,
-      kind: 'barbell' as const,
-      weight: 20,
-    }));
-    const stored = [
-      ...full.map((bar) => ({ ...bar, weight: '20.000' })),
-      { id: 'ssb', name: 'Safety squat bar', kind: 'other', weight: '30.000' },
-    ];
-    query.mockImplementation(async (sql: string) =>
-      sql.includes('FROM plate_bars') && sql.trim().startsWith('SELECT')
-        ? { rows: stored, rowCount: stored.length }
-        : { rows: [row], rowCount: 1 }
-    );
-    const saved = await savePlateInventory('user-1', {
-      ...body,
-      bars: full,
-      based_on_bar_ids: full.map((bar) => bar.id),
-    });
-    const dropped = query.mock.calls.find(
-      ([sql, params]) =>
-        sql.trim().startsWith('DELETE FROM plate_bars') && params?.length === 2
-    );
-    expect(dropped?.[1]).toEqual(['user-1', ['ssb']]);
-    expect(saved.bars).toHaveLength(BARS_MAX);
-  });
+  describe('a save from an older client (no expected_updated_at)', () => {
+    function answerLinked(linked: boolean) {
+      query.mockImplementation(async (sql: string) => {
+        const text = sql.trim();
+        if (text.startsWith('SELECT 1 FROM exercise_equipment_links')) {
+          return linked
+            ? { rows: [{}], rowCount: 1 }
+            : { rows: [], rowCount: 0 };
+        }
+        if (text.includes('FROM plate_bars') && text.startsWith('SELECT')) {
+          return { rows: barRows, rowCount: barRows.length };
+        }
+        return { rows: [row], rowCount: 1 };
+      });
+    }
 
-  it('writes no extra statements when every stored bar was sent', async () => {
-    answerRowsAndBars();
-    await savePlateInventory('user-1', {
-      ...body,
-      based_on_bar_ids: ['b1', 'ssb'],
+    it('saves as before when no linked bar would be deleted', async () => {
+      answerLinked(false);
+      await savePlateInventory('user-1', body);
+      const check = query.mock.calls.find(([sql]) =>
+        sql.trim().startsWith('SELECT 1 FROM exercise_equipment_links')
+      );
+      expect(check?.[1]).toEqual(['user-1', ['b1', 'ssb']]);
+      const sqls = query.mock.calls.map(([sql]) => sql.trim());
+      // Checked after the inventory row is locked by the upsert, before any
+      // bar is deleted.
+      const upsertAt = sqls.findIndex((sql) =>
+        sql.startsWith('INSERT INTO plate_inventories')
+      );
+      const checkAt = sqls.findIndex((sql) =>
+        sql.startsWith('SELECT 1 FROM exercise_equipment_links')
+      );
+      const deleteAt = sqls.findIndex((sql) =>
+        sql.startsWith('DELETE FROM plate_bars')
+      );
+      expect(upsertAt).toBeLessThan(checkAt);
+      expect(checkAt).toBeLessThan(deleteAt);
+      expect(sqls.at(-1)).toBe('COMMIT');
     });
-    const sqls = query.mock.calls.map(([sql]) => sql.trim());
-    expect(sqls.some((sql) => sql.startsWith('UPDATE plate_bars'))).toBe(false);
-    expect(
-      sqls.some((sql) => sql.startsWith('UPDATE plate_inventories SET bars'))
-    ).toBe(false);
+
+    it('refuses, changing nothing, when it would delete a bar an exercise is linked to', async () => {
+      answerLinked(true);
+      await expect(
+        savePlateInventory('user-1', { ...body, bars: [body.bars[0]!] })
+      ).rejects.toBeInstanceOf(PlateInventoryChangedError);
+      const sqls = query.mock.calls.map(([sql]) => sql.trim());
+      expect(sqls.some((sql) => sql.startsWith('DELETE FROM plate_bars'))).toBe(
+        false
+      );
+      expect(sqls.at(-1)).toBe('ROLLBACK');
+    });
   });
 
   it('touches no exercise', async () => {
@@ -211,6 +292,7 @@ describe('plateInventoryRepository', () => {
   it('rolls back and releases the client when the save fails', async () => {
     query.mockImplementation(async (sql: string) => {
       if (sql.includes('INSERT INTO plate_bars')) throw new Error('boom');
+      if (isLinkCheck(sql)) return noRows;
       return { rows: [row], rowCount: 1 };
     });
     await expect(savePlateInventory('user-1', body)).rejects.toThrow('boom');

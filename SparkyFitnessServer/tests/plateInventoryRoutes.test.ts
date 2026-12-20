@@ -11,6 +11,7 @@ vi.mock('../models/plateInventoryRepository.js', () => ({
   getPlateInventory: vi.fn(),
   savePlateInventory: vi.fn(),
   deletePlateInventory: vi.fn(),
+  PlateInventoryChangedError: class PlateInventoryChangedError extends Error {},
 }));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -110,6 +111,34 @@ describe('Plate inventory routes (v2)', () => {
       expect.objectContaining({ weight_unit: 'kg', collars_enabled: true }),
       'test-user-id'
     );
+  });
+
+  it('answers 409 with a code when the inventory changed since the edit began', async () => {
+    vi.mocked(plateRepo.savePlateInventory).mockRejectedValue(
+      new plateRepo.PlateInventoryChangedError()
+    );
+    const res = await request(app)
+      .put('/api/v2/plate-inventory')
+      .send({
+        ...validBody(),
+        expected_updated_at: '2026-10-24T00:00:00.000Z',
+      });
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('PLATE_INVENTORY_CHANGED');
+    expect(plateRepo.savePlateInventory).toHaveBeenCalledWith(
+      'test-user-id',
+      expect.objectContaining({
+        expected_updated_at: '2026-10-24T00:00:00.000Z',
+      }),
+      'test-user-id'
+    );
+  });
+
+  it('refuses an expected_updated_at that is not a time', async () => {
+    const res = await request(app)
+      .put('/api/v2/plate-inventory')
+      .send({ ...validBody(), expected_updated_at: 'yesterday' });
+    expect(res.statusCode).toBe(400);
   });
 
   it('accepts the standard bars with their own preset ids', async () => {

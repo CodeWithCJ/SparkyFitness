@@ -21,6 +21,7 @@ import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePreferences } from '../hooks/usePreferences';
 import {
+  isPlateInventoryChanged,
   usePlateInventory,
   usePlateInventoryMutations,
 } from '../hooks/usePlateInventory';
@@ -83,21 +84,23 @@ type PlateInventoryMutations = ReturnType<typeof usePlateInventoryMutations>;
 
 const PlateInventoryForm: React.FC<{
   initial: PlateInventoryConfig;
+  /** `updated_at` of the saved inventory `initial` shows, null when none. */
+  expectedUpdatedAt: string | null;
   hasSaved: boolean;
   onDone: () => void;
   mutations: PlateInventoryMutations;
   /** The header's Save button calls whatever the form last put here. */
   saveRef: React.MutableRefObject<(() => void) | null>;
-}> = ({ initial, hasSaved, onDone, mutations, saveRef }) => {
+}> = ({ initial, expectedUpdatedAt, hasSaved, onDone, mutations, saveRef }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { saveMutation, resetMutation } = mutations;
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
   const [error, setError] = useState<string | null>(null);
-  // The bars this form opened with: only those can be removed by this save,
-  // so a bar added elsewhere meanwhile (and its exercise links) is kept.
-  const [basedOnBarIds] = useState(() => initial.bars.map((bar) => bar.id));
+  // The inventory this form opened with: a save is refused once another
+  // device has saved since, so it never overwrites that.
+  const [openedFrom] = useState(expectedUpdatedAt);
   const isBusy = saveMutation.isPending || resetMutation.isPending;
 
   const patch = (changes: Partial<Draft>) =>
@@ -121,7 +124,7 @@ const PlateInventoryForm: React.FC<{
     const parsed = savePlateInventoryBodySchema.safeParse({
       weight_unit: draft.unit,
       collars_enabled: draft.collarsEnabled,
-      based_on_bar_ids: basedOnBarIds,
+      expected_updated_at: openedFrom,
       bars: draft.bars.map((b) => ({
         id: b.id,
         name: b.name.trim() === '' ? null : b.name.trim(),
@@ -160,7 +163,12 @@ const PlateInventoryForm: React.FC<{
             text1: t('plates.saveFailed', {
               defaultValue: 'Failed to save plates and bars',
             }),
-            text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+            text2: isPlateInventoryChanged(e)
+              ? t('plates.changedElsewhere', {
+                  defaultValue:
+                    'They were changed on another device after you opened this. Go back and open it again to see them, then make your change again.',
+                })
+              : t('common.tryAgain', { defaultValue: 'Please try again.' }),
           });
         },
       }
@@ -495,7 +503,7 @@ const PlateInventoryScreen: React.FC<Props> = ({ navigation }) => {
   const { preferences } = usePreferences();
   const weightUnit: PlateUnit =
     preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
-  const { inventory, hasSaved, isLoading, isError, refetch } =
+  const { inventory, hasSaved, updatedAt, isLoading, isError, refetch } =
     usePlateInventory(weightUnit);
 
   const mutations = usePlateInventoryMutations();
@@ -538,6 +546,7 @@ const PlateInventoryScreen: React.FC<Props> = ({ navigation }) => {
         <PlateInventoryForm
           key={hasSaved ? 'saved' : 'standard'}
           initial={inventory}
+          expectedUpdatedAt={updatedAt}
           hasSaved={hasSaved}
           onDone={() => navigation.goBack()}
           mutations={mutations}

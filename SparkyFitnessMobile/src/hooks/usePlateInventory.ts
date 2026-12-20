@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   inventoryConfigFrom,
+  PLATE_INVENTORY_CHANGED,
   plateMachineFor,
   usesPlates,
   type PlateLoadedMachineFields,
@@ -14,6 +15,7 @@ import {
   fetchPlateInventory,
   savePlateInventory,
 } from '../services/api/plateInventoryApi';
+import { ApiError } from '../services/api/errors';
 import { plateInventoryQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 import { invalidateEquipmentLinkCaches } from './useExerciseMutations';
@@ -42,10 +44,27 @@ export function usePlateInventory(fallbackUnit: PlateUnit) {
   return {
     inventory,
     hasSaved: stored != null,
+    /** `updated_at` of the saved inventory, null when none is saved. */
+    updatedAt: stored?.updated_at ?? null,
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: query.refetch,
   };
+}
+
+/** Whether a save was refused because the inventory changed after the form opened. */
+export function isPlateInventoryChanged(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.statusCode !== 409) return false;
+  try {
+    const body: unknown = JSON.parse(error.body ?? '');
+    return (
+      typeof body === 'object' &&
+      body !== null &&
+      (body as { code?: unknown }).code === PLATE_INVENTORY_CHANGED
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function usePlateInventoryMutations() {
@@ -63,6 +82,10 @@ export function usePlateInventoryMutations() {
       // A removed bar loses its exercise links, and a bar's kind decides the
       // equipment its linked exercises count as.
       invalidateEquipmentLinkCaches(queryClient);
+    },
+    onError: (error) => {
+      // Read the latest, so opening the screen again starts from it.
+      if (isPlateInventoryChanged(error)) refresh();
     },
   });
   const resetMutation = useMutation({
