@@ -750,6 +750,64 @@ describe('onDeviceLabelScan', () => {
         })
       )
     ).toBe(true);
+    // Equivalent metric per-100 volume ("1 dl" = 100 ml) and matching per-serving denominator ("50 g") pass.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          calories: 200,
+          protein: 10,
+          carbs: 25,
+          fat: 6,
+          values_are_per_100: true,
+          ocr_text: 'Energy 200 kcal / 1 dl\nProtein 10g\nCarbs 25g\nFat 6g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 50,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 10,
+          carbs: 25,
+          fat: 6,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 50 g\nEnergy 200 kcal / 50 g\nProtein 10g\nCarbs 25g\nFat 6g',
+        })
+      )
+    ).toBe(true);
+    // Per-100 denominator ("400 kcal / 100 g") must not pass when values_are_per_100 is false,
+    // and mismatched denominators ("400 kcal / 50 g" for per-100) fail closed.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: false,
+          ocr_text:
+            'Serving size 40g\nEnergy 400 kcal / 100 g\nProtein 10g\nCarbs 60g\nFat 15g',
+        })
+      )
+    ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: null,
+          calories: 400,
+          protein: 10,
+          carbs: 60,
+          fat: 15,
+          values_are_per_100: true,
+          ocr_text: 'Energy 400 kcal / 50 g\nProtein 10g\nCarbs 60g\nFat 15g',
+        })
+      )
+    ).toBe(false);
 
     // Ambiguous slash pair ("1674 / 400") without a unit on either side fails closed.
     const ambiguousSlashOcr = [

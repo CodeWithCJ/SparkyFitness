@@ -360,17 +360,20 @@ describe('groundSupplementLabel', () => {
       )
     ).toBeNull();
 
-    // Composition percentages (parenthesized or not) stay attached to their ingredient.
+    // Composition percentages (parenthesized or not) stay attached to their ingredient,
+    // including when the matched ingredient name itself starts inside parentheses.
     const composition = groundSupplementLabel(
       extraction({
         ocr_text: [
           'Vitamin A (100% as beta-carotene) 900 mcg 100%',
           'Vitamin D 100% as cholecalciferol 25 mcg 125% | Zinc 11 mg 100%',
+          'Vitamin C (as Ascorbic Acid 100%) 90 mg',
         ].join('\n'),
         ingredients: [
           { name: 'Vitamin A', amount: 900, unit: 'mcg' },
           { name: 'Vitamin D', amount: 25, unit: 'mcg' },
           { name: 'Zinc', amount: 11, unit: 'mg' },
+          { name: 'Ascorbic Acid', amount: 90, unit: 'mg' },
         ],
       })
     );
@@ -380,7 +383,26 @@ describe('groundSupplementLabel', () => {
       ['Vitamin A', 900, 'mcg'],
       ['Vitamin D', 25, 'mcg'],
       ['Zinc', 11, 'mg'],
+      ['Ascorbic Acid', 90, 'mg'],
     ]);
+
+    // Reject borrowing another column's amount across an in-segment % boundary without splitting the row.
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin A 100% Selenium 55 µg 100%',
+          ingredients: [{ name: 'Vitamin A', amount: 55, unit: 'mcg' }],
+        })
+      )
+    ).toBeNull();
+    expect(
+      groundSupplementLabel(
+        extraction({
+          ocr_text: 'Vitamin A 100% DV Selenium 55 µg 100%',
+          ingredients: [{ name: 'Vitamin A', amount: 55, unit: 'mcg' }],
+        })
+      )
+    ).toBeNull();
 
     // Reject repeated ingredient names on a flattened multi-serving row so duplicate doses are not grounded.
     expect(

@@ -79,17 +79,59 @@ function normalizeSupplementUnit(unit: string): string {
 }
 
 /** Every amount on the slice except a %DV, whatever its unit. */
-function ingredientAmounts(text: string): { value: number; unit: string }[] {
-  const found: { value: number; unit: string }[] = [];
+function ingredientAmounts(
+  text: string
+): { value: number; unit: string; index: number; end: number }[] {
+  const found: { value: number; unit: string; index: number; end: number }[] =
+    [];
   for (const num of completeNumbers(text)) {
     const after = text.slice(num.index + num.raw.length);
     const unitMatch = /^\s*([^\s\d,.;|]+)/.exec(after);
     if (!unitMatch) continue;
     const printed = unitMatch[1].replace(/[^a-zA-Z%µμ]+$/g, '').toLowerCase();
     if (!printed || printed.startsWith('%') || printed === 'dv') continue;
-    found.push({ value: num.value, unit: normalizeSupplementUnit(printed) });
+    found.push({
+      value: num.value,
+      unit: normalizeSupplementUnit(printed),
+      index: num.index,
+      end: num.index + num.raw.length + unitMatch[0].length,
+    });
   }
   return found;
+}
+
+/**
+ * True when `segment[rangeStart..rangeEnd]` (between an ingredient name and an
+ * amount) crosses a `%` outside parentheses that is not a composition phrase
+ * ("as", "from", "of"), which indicates the amount belongs to a different column.
+ * Starts from the parenthesis depth accumulated in `segment[0..rangeStart]`.
+ */
+function hasColumnBreakPercent(
+  segment: string,
+  rangeStart: number,
+  rangeEnd: number
+): boolean {
+  if (rangeStart >= rangeEnd) return false;
+  let parenDepth = 0;
+  for (let i = 0; i < rangeStart; i += 1) {
+    if (segment[i] === '(') parenDepth += 1;
+    else if (segment[i] === ')' && parenDepth > 0) parenDepth -= 1;
+  }
+  for (let i = rangeStart; i < rangeEnd; i += 1) {
+    const ch = segment[i];
+    if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      if (parenDepth > 0) parenDepth -= 1;
+    } else if (
+      ch === '%' &&
+      parenDepth === 0 &&
+      !/^\s*(?:as|from|of)\b/i.test(segment.slice(i + 1, rangeEnd))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -113,16 +155,23 @@ function rowGroundsIngredient(
   let nameMatches = 0;
   let grounded = 0;
   for (const segment of row.split(/[;|]/)) {
-    const matches = segment.match(namePattern)?.length ?? 0;
-    if (matches === 0) continue;
-    nameMatches += matches;
-    if (matches !== 1) continue;
+    const matches = [...segment.matchAll(namePattern)];
+    if (matches.length === 0) continue;
+    nameMatches += matches.length;
+    if (matches.length !== 1) continue;
     const amounts = ingredientAmounts(segment);
     if (
       amounts.length === 1 &&
       amounts[0].unit === normalized &&
       amounts[0].value === amount
     ) {
+      const nameStart = matches[0].index ?? 0;
+      const nameEnd = nameStart + matches[0][0].length;
+      const [rangeStart, rangeEnd] =
+        nameEnd <= amounts[0].index
+          ? [nameEnd, amounts[0].index]
+          : [amounts[0].end, nameStart];
+      if (hasColumnBreakPercent(segment, rangeStart, rangeEnd)) continue;
       grounded += 1;
     }
   }
