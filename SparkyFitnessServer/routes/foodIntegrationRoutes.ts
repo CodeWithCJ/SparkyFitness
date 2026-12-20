@@ -47,7 +47,6 @@ import {
 } from '../services/livsmedelsverketBulkImportService.js';
 import {
   startBlsImport,
-  getBlsImportStatus,
   getBlsCatalogStatus,
   deleteBlsCatalog,
   OFFICIAL_BLS_ARCHIVE_URL,
@@ -1368,7 +1367,10 @@ router.post(
 
       return res.status(202).json({
         message: 'Bulk import started',
-        status: await getBlsImportStatus(userId),
+        // The admitted run's own status. A second read here could fail after
+        // the job is already running (an error for an import that started),
+        // or describe another administrator's later run.
+        status: started.status,
       });
     } catch (error) {
       next(error);

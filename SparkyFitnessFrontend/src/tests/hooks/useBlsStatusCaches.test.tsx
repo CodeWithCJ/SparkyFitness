@@ -48,10 +48,12 @@ function status(
   };
 }
 
-function setup() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function setup(client?: QueryClient) {
+  const queryClient =
+    client ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
   const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -114,6 +116,29 @@ describe('useBlsStatusQuery cache invalidation follows the live release', () => 
 
     await waitFor(() =>
       expect(foodCacheInvalidations(invalidate).length).toBeGreaterThan(0)
+    );
+  });
+
+  it('keeps its baseline across mounts: a change made while it was unmounted is noticed', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    jest.mocked(fetchBlsStatus).mockResolvedValueOnce(status('release-a'));
+    const first = setup(client);
+    await waitFor(() => expect(first.hook.result.current.data).toBeDefined());
+    first.hook.unmount();
+    // The cached status is gone with the observer's data being stale; the
+    // catalog changed elsewhere in the meantime.
+    client.removeQueries({ queryKey: ['bls', 'status'] });
+
+    jest.mocked(fetchBlsStatus).mockResolvedValueOnce(status('release-b'));
+    const second = setup(client);
+    await waitFor(() => expect(second.hook.result.current.data).toBeDefined());
+
+    await waitFor(() =>
+      expect(foodCacheInvalidations(second.invalidate).length).toBeGreaterThan(
+        0
+      )
     );
   });
 

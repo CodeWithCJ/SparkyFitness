@@ -777,7 +777,10 @@ export async function startBlsImport(
   userId: string,
   source: { zip: Buffer } | { url: string },
   options: BlsSyncOptions = {}
-): Promise<{ done: Promise<BlsBulkImportStatus> } | null> {
+): Promise<{
+  done: Promise<BlsBulkImportStatus>;
+  status: BlsBulkImportStatus;
+} | null> {
   const status: BlsBulkImportStatus = {
     ...idleStatus(userId),
     isRunning: true,
@@ -789,6 +792,10 @@ export async function startBlsImport(
   });
   if (!job) return null;
 
+  // What the caller is told about the run it was admitted to: a copy taken
+  // now, because the job keeps updating its own status object, and the
+  // shared status read could by then describe another run.
+  const admitted: BlsBulkImportStatus = { ...status };
   const done = (async () => {
     let tempDir: string | null = null;
     try {
@@ -829,7 +836,7 @@ export async function startBlsImport(
     }
     return status;
   })();
-  return { done };
+  return { done, status: admitted };
 }
 
 /**

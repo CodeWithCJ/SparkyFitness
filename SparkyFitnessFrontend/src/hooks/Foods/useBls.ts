@@ -16,6 +16,15 @@ import { useToast } from '@/hooks/use-toast';
 import { v2FoodKeys } from '@/hooks/Foods/useFoodsV2';
 import { externalProviderKeys } from '@/api/keys/settings';
 
+/**
+ * The last live release each QueryClient has seen, kept outside the hook so
+ * it survives the hook unmounting: a catalog change made while no admin
+ * screen was mounted is noticed on the next mount instead of being taken
+ * for the baseline. (Not query data: that is dropped after its gcTime, an
+ * hour here, and the provider list it protects stays fresh for a day.)
+ */
+const lastSeenReleaseId = new WeakMap<QueryClient, string | null>();
+
 export const blsKeys = {
   status: ['bls', 'status'] as const,
 };
@@ -38,7 +47,6 @@ export function useBlsStatusQuery(options?: { enabled?: boolean }) {
   const queryClient = useQueryClient();
   const prevIsRunningRef = useRef<boolean | undefined>(undefined);
   const lastInvalidatedRunRef = useRef<string | undefined>(undefined);
-  const releaseIdRef = useRef<string | null | undefined>(undefined);
 
   const query = useQuery({
     queryKey: blsKeys.status,
@@ -84,14 +92,15 @@ export function useBlsStatusQuery(options?: { enabled?: boolean }) {
   // identity, not only the latest job: the status shows the latest job of any
   // administrator, so a release another administrator put live can be followed
   // by a failed or stopped attempt that replaces "completed" before this tab
-  // ever sees it. The first observation is the baseline; a different release
-  // (or none, after a delete elsewhere) on a later one means the cached search
-  // results and provider list are stale.
+  // ever sees it. The first observation this session is the baseline; a
+  // different release (or none, after a delete elsewhere) on a later one, in
+  // this mount or a later one, means the cached search results and provider
+  // list are stale.
   useEffect(() => {
     if (!query.data) return;
     const current = query.data.catalog?.releaseId ?? null;
-    const previous = releaseIdRef.current;
-    releaseIdRef.current = current;
+    const previous = lastSeenReleaseId.get(queryClient);
+    lastSeenReleaseId.set(queryClient, current);
     if (previous !== undefined && previous !== current) {
       invalidateFoodSearchCaches(queryClient);
     }

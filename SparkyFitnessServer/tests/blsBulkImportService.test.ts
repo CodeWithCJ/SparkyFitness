@@ -521,6 +521,25 @@ describe('blsBulkImportService', () => {
     );
   });
 
+  it('returns a snapshot of the admitted run that the job does not keep changing', async () => {
+    const zip = await buildBlsZip(THREE_FOODS);
+    const started = await startBlsImport('user-1', { zip });
+    const admitted = started!.status;
+    expect(admitted).toMatchObject({
+      userId: 'user-1',
+      isRunning: true,
+      status: 'running',
+      processed: 0,
+    });
+    expect(admitted.lastRunAt).toEqual(expect.any(String));
+
+    // The job finishes and keeps mutating its own status object; the copy the
+    // caller got is unchanged.
+    await started!.done;
+    expect(admitted).toMatchObject({ isRunning: true, status: 'running' });
+    expect(admitted.processed).toBe(0);
+  });
+
   it('publishes the staged foods, the release and the completed status in one transaction', async () => {
     const zip = await buildBlsZip(THREE_FOODS);
     const started = await startBlsImport('user-1', { zip });

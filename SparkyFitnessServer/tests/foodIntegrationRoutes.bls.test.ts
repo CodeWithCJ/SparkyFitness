@@ -136,6 +136,7 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
     it('handles file upload with wait=true', async () => {
       vi.mocked(startBlsImport).mockResolvedValueOnce({
         done: Promise.resolve(COMPLETED_STATUS),
+        status: RUNNING_STATUS,
       });
 
       const res = await request(app)
@@ -155,8 +156,8 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
     it('handles URL import asynchronously by default', async () => {
       vi.mocked(startBlsImport).mockResolvedValueOnce({
         done: Promise.resolve(COMPLETED_STATUS),
+        status: RUNNING_STATUS,
       });
-      vi.mocked(getBlsImportStatus).mockResolvedValueOnce(RUNNING_STATUS);
 
       const res = await request(app)
         .post('/api/foods/bls/bulk-import')
@@ -170,11 +171,32 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       });
     });
 
+    it('answers 202 with the admitted run, without a second status read that could fail or describe another run', async () => {
+      const admitted = {
+        ...RUNNING_STATUS,
+        lastRunAt: '2026-12-20T10:00:00.000Z',
+      };
+      vi.mocked(startBlsImport).mockResolvedValueOnce({
+        done: Promise.resolve(COMPLETED_STATUS),
+        status: admitted,
+      });
+      // A read that would fail, or return another administrator's later run.
+      vi.mocked(getBlsImportStatus).mockRejectedValue(new Error('db down'));
+
+      const res = await request(app)
+        .post('/api/foods/bls/bulk-import')
+        .send({ url: 'https://example.com/bls.zip' });
+
+      expect(res.statusCode).toBe(202);
+      expect(res.body.status).toEqual(admitted);
+      expect(getBlsImportStatus).not.toHaveBeenCalled();
+    });
+
     it('falls back to the official archive URL', async () => {
       vi.mocked(startBlsImport).mockResolvedValueOnce({
         done: Promise.resolve(COMPLETED_STATUS),
+        status: RUNNING_STATUS,
       });
-      vi.mocked(getBlsImportStatus).mockResolvedValueOnce(RUNNING_STATUS);
 
       const res = await request(app)
         .post('/api/foods/bls/bulk-import')
@@ -199,8 +221,8 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
     it('ignores a maxFoods field instead of passing it to the service', async () => {
       vi.mocked(startBlsImport).mockResolvedValueOnce({
         done: Promise.resolve(COMPLETED_STATUS),
+        status: RUNNING_STATUS,
       });
-      vi.mocked(getBlsImportStatus).mockResolvedValueOnce(RUNNING_STATUS);
 
       const res = await request(app)
         .post('/api/foods/bls/bulk-import')
@@ -248,8 +270,8 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
     it('treats a blank url like an absent one (official source)', async () => {
       vi.mocked(startBlsImport).mockResolvedValueOnce({
         done: Promise.resolve(COMPLETED_STATUS),
+        status: RUNNING_STATUS,
       });
-      vi.mocked(getBlsImportStatus).mockResolvedValueOnce(RUNNING_STATUS);
       const res = await request(app)
         .post('/api/foods/bls/bulk-import')
         .send({ url: '   ' });
