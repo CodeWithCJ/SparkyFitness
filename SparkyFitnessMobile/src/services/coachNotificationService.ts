@@ -38,7 +38,10 @@ const MAX_NOTIFICATIONS_PER_RUN = 3;
 const MAX_NOTIFICATION_AGE_MS = 2 * 60 * 60 * 1000;
 
 const inflightNotifyByScope = new Map<string, Promise<number>>();
+const inflightSchedules = new Set<Promise<unknown>>();
 let accountCleanupTail: Promise<void> = Promise.resolve();
+let pendingCursorCleanupVersion = 0;
+let clearedCursorCleanupVersion = 0;
 
 function isCoachNotificationContent(
   content: Notifications.NotificationContent | undefined,
@@ -155,8 +158,9 @@ export async function cancelCoachNotifications(
 async function dismissDeliveredCoachNotifications(): Promise<void> {
   try {
     const presented = await Notifications.getPresentedNotificationsAsync();
+    const list = Array.isArray(presented) ? presented : [];
     await Promise.all(
-      presented
+      list
         .filter((n) =>
           isCoachNotificationContent(n.request.content, n.request.identifier)
         )
@@ -176,16 +180,40 @@ async function dismissDeliveredCoachNotifications(): Promise<void> {
   }
 }
 
+async function clearStoredCoachCursors(): Promise<boolean> {
+  const targetVersion = pendingCursorCleanupVersion;
+  try {
+    const cursorKeys = (await AsyncStorage.getAllKeys()).filter((key) =>
+      key.startsWith(STATE_KEY_PREFIX)
+    );
+    if (cursorKeys.length > 0) await AsyncStorage.multiRemove(cursorKeys);
+    if (targetVersion > clearedCursorCleanupVersion) {
+      clearedCursorCleanupVersion = targetVersion;
+    }
+    return true;
+  } catch (error) {
+    addLog(
+      `Coach notification cursors could not be cleared after an account change: ${error instanceof Error ? error.message : String(error)}`,
+      'WARNING'
+    );
+    return false;
+  }
+}
+
 /**
  * Another account signed in, or the same one signed in again. Coach
- * notifications and cursor keys are keyed by saved server, so scheduled and
- * delivered coach banners are cleared and saved cursors are dropped so a
- * different account on the same server never inherits the previous cursor.
+ * notifications and cursor keys are keyed by saved server, so any outgoing
+ * submission is awaited first, then scheduled and delivered coach banners are
+ * cleared and saved cursors are dropped so a different account on the same
+ * server never inherits the previous cursor.
  */
 export function cancelCoachNotificationsForAccountChange(): Promise<void> {
+  pendingCursorCleanupVersion += 1;
+  const pendingSchedules = [...inflightSchedules];
   const next = accountCleanupTail
     .catch(() => undefined)
     .then(async () => {
+      await Promise.allSettled(pendingSchedules);
       try {
         await cancelCoachNotifications();
       } catch (error) {
@@ -195,17 +223,7 @@ export function cancelCoachNotificationsForAccountChange(): Promise<void> {
         );
       }
       await dismissDeliveredCoachNotifications();
-      try {
-        const cursorKeys = (await AsyncStorage.getAllKeys()).filter((key) =>
-          key.startsWith(STATE_KEY_PREFIX)
-        );
-        if (cursorKeys.length > 0) await AsyncStorage.multiRemove(cursorKeys);
-      } catch (error) {
-        addLog(
-          `Coach notification cursors could not be cleared after an account change: ${error instanceof Error ? error.message : String(error)}`,
-          'WARNING'
-        );
-      }
+      await clearStoredCoachCursors();
     });
   accountCleanupTail = next;
   return next;
@@ -236,8 +254,13 @@ async function notifyNewCoachMessagesForScope(
   startedGeneration: number,
   options?: NotifyCoachMessagesOptions
 ): Promise<number> {
-  await accountCleanupTail.catch(() => undefined);
+  const cleanupBeforeRun = accountCleanupTail;
+  await cleanupBeforeRun.catch(() => undefined);
   if (!(await isSameAccountScope(startedGeneration, serverId))) return 0;
+  if (clearedCursorCleanupVersion < pendingCursorCleanupVersion) {
+    if (!(await clearStoredCoachCursors())) return 0;
+    if (!(await isSameAccountScope(startedGeneration, serverId))) return 0;
+  }
 
   // Coaches are off unless the person turned them on in this app.
   const choices =
@@ -280,8 +303,22 @@ async function notifyNewCoachMessagesForScope(
     await ensureCoachesChannel();
     for (const message of fresh) {
       if (!(await isSameAccountScope(startedGeneration, serverId))) return 0;
+      const currentPrefs = useAppPreferencesStore.getState();
+      if (
+        !currentPrefs.notificationsEnabled ||
+        !currentPrefs.coachNotificationsEnabled
+      ) {
+        const scheduledCount = shown.length - state.shown.length;
+        if (
+          scheduledCount > 0 &&
+          (await isSameAccountScope(startedGeneration, serverId))
+        ) {
+          await writeState(serverId, { since: state.since, shown });
+        }
+        return scheduledCount;
+      }
       const { title, body } = coachNotificationText(message);
-      await Notifications.scheduleNotificationAsync({
+      const schedulePromise = Notifications.scheduleNotificationAsync({
         identifier: `coach_${message.nudge_id}`,
         content: {
           title,
@@ -298,6 +335,12 @@ async function notifyNewCoachMessagesForScope(
         trigger:
           Platform.OS === 'android' ? { channelId: COACHES_CHANNEL_ID } : null,
       });
+      inflightSchedules.add(schedulePromise);
+      try {
+        await schedulePromise;
+      } finally {
+        inflightSchedules.delete(schedulePromise);
+      }
       shown.push(message.nudge_id);
     }
   }

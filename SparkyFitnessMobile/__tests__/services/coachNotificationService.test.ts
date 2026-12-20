@@ -63,6 +63,12 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockFetchUnread.mockReset();
+  mockFetchChoices.mockReset();
+  mockHasPermission.mockReset();
+  mockServerId.mockReset();
+  mockCancelMatching.mockReset();
+  mockSchedule.mockReset();
   await AsyncStorage.clear();
   mockHasPermission.mockResolvedValue(true);
   mockServerId.mockResolvedValue('server-1');
@@ -70,6 +76,7 @@ beforeEach(async () => {
     feature_choices: { mobile: { aiCoaches: true } },
   });
   mockFetchUnread.mockResolvedValue([]);
+  mockSchedule.mockResolvedValue('mock-id');
   // The store restores itself from storage; wait so it cannot overwrite these.
   await useAppPreferencesStore.persist.rehydrate();
   useAppPreferencesStore.setState({
@@ -429,6 +436,124 @@ describe('coachNotificationText', () => {
     } finally {
       getPresentedSpy.mockRestore();
       dismissSpy.mockRestore();
+    }
+  });
+
+  it('retries failed cursor cleanup before fetching for the next account and aborts if cleanup still fails', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotifications:server-1',
+      JSON.stringify({ since: '2026-11-25T15:20:00.000Z', shown: ['old'] })
+    );
+    const getAllKeysMock = AsyncStorage.getAllKeys as jest.Mock;
+    getAllKeysMock
+      .mockRejectedValueOnce(new Error('storage busy'))
+      .mockRejectedValueOnce(new Error('still busy'));
+
+    await cancelCoachNotificationsForAccountChange();
+
+    // Still failing -> does not reuse old cursor or fetch messages
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(0);
+    expect(mockFetchUnread).not.toHaveBeenCalled();
+
+    // Next attempt succeeds -> clears old cursor and fetches with since=null
+    mockFetchUnread.mockResolvedValueOnce([message(1)]);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
+    expect(mockFetchUnread).toHaveBeenCalledWith(null);
+  });
+
+  it('stops scheduling remaining banners if coach notifications are disabled mid-batch and persists shown progress', async () => {
+    const initialSince = '2026-11-25T15:00:00.000Z';
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotifications:server-1',
+      JSON.stringify({ since: initialSince, shown: [] })
+    );
+    mockFetchUnread.mockResolvedValueOnce([message(1), message(2)]);
+    mockSchedule.mockImplementationOnce(async () => {
+      useAppPreferencesStore.setState({ coachNotificationsEnabled: false });
+      return 'id-1';
+    });
+
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(
+        (await AsyncStorage.getItem(
+          '@SparkyFitness/coachNotifications:server-1'
+        )) ?? '{}'
+      )
+    ).toEqual({ since: initialSince, shown: ['n1'] });
+
+    // Re-enabling notifies only the unscheduled message without repeating n1.
+    useAppPreferencesStore.setState({ coachNotificationsEnabled: true });
+    mockSchedule.mockClear();
+    mockFetchUnread.mockResolvedValueOnce([message(1), message(2)]);
+    expect(await notifyNewCoachMessages({ now: NOW })).toBe(1);
+    expect(mockFetchUnread).toHaveBeenLastCalledWith(initialSince);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(mockSchedule.mock.calls[0][0].identifier).toBe('coach_n2');
+  });
+
+  it('waits for an in-flight notification submission without blocking on a pending network fetch during account change', async () => {
+    const order: string[] = [];
+    let releaseSchedule!: (value: string) => void;
+    mockFetchUnread.mockResolvedValueOnce([message(1)]);
+    mockSchedule.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          order.push('schedule:start');
+          releaseSchedule = (id) => {
+            order.push('schedule:done');
+            resolve(id);
+          };
+        })
+    );
+    mockCancelMatching.mockImplementationOnce(async () => {
+      order.push('cancel');
+    });
+    const getPresentedSpy = jest
+      .spyOn(Notifications, 'getPresentedNotificationsAsync')
+      .mockImplementationOnce(async () => {
+        order.push('dismiss');
+        return [];
+      });
+
+    try {
+      const notifyPromise = notifyNewCoachMessages({ now: NOW });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(order).toEqual(['schedule:start']);
+
+      bumpAccountGeneration();
+      const cleanupPromise = cancelCoachNotificationsForAccountChange();
+      await new Promise((resolve) => setImmediate(resolve));
+      // Cleanup must wait until the outgoing native submission settles.
+      expect(order).toEqual(['schedule:start']);
+
+      releaseSchedule('coach_n1');
+      await cleanupPromise;
+      expect(await notifyPromise).toBe(0);
+      expect(order).toEqual([
+        'schedule:start',
+        'schedule:done',
+        'cancel',
+        'dismiss',
+      ]);
+
+      // A hung network fetch from the previous account must not stall cleanup.
+      let releaseHungFetch!: (value: unknown) => void;
+      mockFetchUnread.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            releaseHungFetch = resolve;
+          })
+      );
+      const hungRun = notifyNewCoachMessages({ now: NOW });
+      await new Promise((resolve) => setImmediate(resolve));
+      bumpAccountGeneration();
+      await cancelCoachNotificationsForAccountChange();
+      releaseHungFetch([message(2)]);
+      expect(await hungRun).toBe(0);
+    } finally {
+      getPresentedSpy.mockRestore();
     }
   });
 });
