@@ -306,6 +306,12 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
       .mockResolvedValueOnce('server-1')
       .mockRejectedValueOnce(new Error('storage busy'))
       .mockResolvedValue('server-1');
+    const clearLastSpy = jest.fn();
+    (
+      Notifications as unknown as {
+        clearLastNotificationResponse?: jest.Mock;
+      }
+    ).clearLastNotificationResponse = clearLastSpy;
 
     const unsubscribe = initQuickActionNotificationHandler();
     try {
@@ -315,6 +321,7 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
 
       expect(mockSchedule).not.toHaveBeenCalled();
       expect(mockDismissDelivered).not.toHaveBeenCalled();
+      expect(clearLastSpy).not.toHaveBeenCalled();
 
       // Replaying the same response succeeds once storage recovers and preserves accountSessionId.
       listener(response);
@@ -327,8 +334,14 @@ describe('quickActionNotificationHandler coach snooze account guards', () => {
         snoozed: true,
       });
       expect(mockDismissDelivered).toHaveBeenCalledWith('coach_retry');
+      expect(clearLastSpy).toHaveBeenCalledTimes(1);
     } finally {
       unsubscribe();
+      delete (
+        Notifications as unknown as {
+          clearLastNotificationResponse?: jest.Mock;
+        }
+      ).clearLastNotificationResponse;
     }
   });
 

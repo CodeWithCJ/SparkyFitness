@@ -52,6 +52,7 @@ const inflightSchedules = new Set<Promise<unknown>>();
 let accountCleanupTail: Promise<void> = Promise.resolve();
 let pendingAccountCleanupVersion = 0;
 let clearedAccountCleanupVersion = 0;
+let identityReadyVersion = 0;
 let sessionNonceCounter = 0;
 
 function generateAccountSessionId(): string {
@@ -271,6 +272,7 @@ async function clearStoredCoachState(): Promise<boolean> {
 async function completePendingAccountCleanup(): Promise<boolean> {
   if (hasActiveServerConfigTransition()) return false;
   const targetVersion = pendingAccountCleanupVersion;
+  await Promise.allSettled([...inflightSchedules]);
   const scheduledCleared = await clearScheduledCoachNotifications();
   const deliveredCleared = await dismissDeliveredCoachNotifications();
   const storageCleared = await clearStoredCoachState();
@@ -351,6 +353,9 @@ export async function scheduleScopedCoachNotification(
 ): Promise<boolean> {
   await accountCleanupTail.catch(() => undefined);
   if (accountGeneration() !== scope.accountGeneration) return false;
+  if (hasActiveServerConfigTransition()) {
+    throw new Error('Server configuration transition in progress');
+  }
 
   const needsCleanup = await hasPendingAccountCleanup();
   if (needsCleanup) {
@@ -360,6 +365,9 @@ export async function scheduleScopedCoachNotification(
 
   const activeServerId = await getSavedActiveServerConfigId();
   const activeSessionId = await readActiveAccountSessionId();
+  if (hasActiveServerConfigTransition()) {
+    throw new Error('Server configuration transition in progress');
+  }
   if (
     !activeServerId ||
     belongsToOtherServer(scope.serverId, activeServerId) ||
@@ -368,7 +376,6 @@ export async function scheduleScopedCoachNotification(
     scope.accountSessionId !== activeSessionId ||
     accountGeneration() !== scope.accountGeneration ||
     clearedAccountCleanupVersion < pendingAccountCleanupVersion ||
-    hasActiveServerConfigTransition() ||
     (scope.isStillEnabled && !scope.isStillEnabled())
   ) {
     return false;
@@ -416,6 +423,7 @@ export function cancelCoachNotificationsForAccountChange(
       if (waitUntilReady) {
         await waitUntilReady.catch(() => undefined);
       }
+      identityReadyVersion += 1;
     });
   accountCleanupTail = next;
   return next;
@@ -584,6 +592,7 @@ export async function notifyNewCoachMessages(
     // coaches are turned off (or permission is revoked), so surviving delivered
     // banners and pending snoozes from a previous account are still swept.
     let cleanupOk = true;
+    const identityVersionBeforeWait = identityReadyVersion;
     try {
       await accountCleanupTail.catch(() => undefined);
       if (await hasPendingAccountCleanup()) {
@@ -592,6 +601,16 @@ export async function notifyNewCoachMessages(
     } catch {
       cleanupOk = false;
     }
+    const effectiveOptions =
+      options &&
+      'featureChoices' in options &&
+      identityReadyVersion !== identityVersionBeforeWait
+        ? {
+            expectedAccountGeneration: options.expectedAccountGeneration,
+            expectedServerId: options.expectedServerId,
+            now: options.now,
+          }
+        : options;
     if (
       options?.expectedAccountGeneration !== undefined &&
       accountGeneration() !== options.expectedAccountGeneration
@@ -637,7 +656,7 @@ export async function notifyNewCoachMessages(
     const run = notifyNewCoachMessagesForScope(
       serverId,
       startedGeneration,
-      options
+      effectiveOptions
     )
       .catch((error) => {
         addLog(

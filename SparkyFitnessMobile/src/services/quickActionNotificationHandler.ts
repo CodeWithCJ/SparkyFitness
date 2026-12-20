@@ -236,9 +236,26 @@ async function processQuickActionResponse(
   const responseKey = `${response.notification.request.identifier}:${deliveryDate}:${actionId}`;
   if (handledResponseIds.has(responseKey)) return true;
   handledResponseIds.add(responseKey);
-  if (typeof Notifications.clearLastNotificationResponse === 'function') {
+
+  const clearLastResponse = () => {
+    if (typeof Notifications.clearLastNotificationResponse !== 'function') {
+      return;
+    }
+    const currentLast =
+      typeof Notifications.getLastNotificationResponse === 'function'
+        ? Notifications.getLastNotificationResponse()
+        : null;
+    if (currentLast) {
+      const currentDeliveryDate =
+        typeof currentLast.notification.date === 'number' &&
+        Number.isFinite(currentLast.notification.date)
+          ? String(currentLast.notification.date)
+          : '';
+      const currentKey = `${currentLast.notification.request.identifier}:${currentDeliveryDate}:${currentLast.actionIdentifier}`;
+      if (currentKey !== responseKey) return;
+    }
     void Notifications.clearLastNotificationResponse();
-  }
+  };
 
   const startedGeneration = accountGeneration();
   const notifServerId =
@@ -268,6 +285,7 @@ async function processQuickActionResponse(
           response.notification.request.identifier
         );
       }
+      clearLastResponse();
       return true;
     }
 
@@ -295,12 +313,14 @@ async function processQuickActionResponse(
           response.notification.request.identifier,
           notifAccountSessionId
         );
+        clearLastResponse();
         return true;
       }
     }
     await dismissDeliveredNotification(
       response.notification.request.identifier
     );
+    clearLastResponse();
     return true;
   } catch (err) {
     handledResponseIds.delete(responseKey);

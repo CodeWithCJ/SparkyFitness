@@ -166,7 +166,7 @@ export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
     // be offered to must follow now, not after the steps below that can fail.
     notifyServerConfigsChanged();
     activeServerConfigCache = undefined;
-    await setActiveServerConfig(config.id);
+    await setActiveServerConfigInternal(config.id, false);
   } catch (e) {
     const message = getErrorMessage(e);
     addLog(`[Storage] Failed to save server config: ${message}`, 'ERROR');
@@ -380,16 +380,16 @@ export const takeIdentityChangeServerConfigIds = async (): Promise<
   return [...ids];
 };
 
-/**
- * Sets a specific server configuration as the active one.
- */
-export const setActiveServerConfig = async (
-  configId: string
+const setActiveServerConfigInternal = async (
+  configId: string,
+  markCoachCleanupPending: boolean
 ): Promise<void> => {
   activeServerConfigTransitions += 1;
   try {
     await rememberOutgoingServerConfig(configId);
-    await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
+    if (markCoachCleanupPending) {
+      await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
+    }
     await AsyncStorage.setItem(ACTIVE_SERVER_CONFIG_ID_KEY, configId);
     activeServerConfigCache = undefined;
   } catch (e) {
@@ -400,6 +400,12 @@ export const setActiveServerConfig = async (
     activeServerConfigTransitions -= 1;
   }
 };
+
+/**
+ * Sets a specific server configuration as the active one.
+ */
+export const setActiveServerConfig = async (configId: string): Promise<void> =>
+  setActiveServerConfigInternal(configId, true);
 
 let onServerConfigsChanged: (() => void) | null = null;
 

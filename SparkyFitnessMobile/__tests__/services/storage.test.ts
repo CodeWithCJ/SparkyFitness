@@ -982,17 +982,13 @@ describe('storage', () => {
     test('a save still notifies when making it the active server fails', async () => {
       const onChanged = jest.fn();
       setOnServerConfigsChanged(onChanged);
-      // Save writes the cleanup marker, the server list, the active-switch
-      // cleanup marker, then the active server id: let the first three through
-      // and fail only the active-server write.
+      // Save writes the cleanup marker, the server list, then the active server
+      // id: let the first two through and fail only the active-server write.
       const realSetItem = jest
         .mocked(AsyncStorage.setItem)
         .getMockImplementation()!;
       jest
         .spyOn(AsyncStorage, 'setItem')
-        .mockImplementationOnce((key: string, value: string) =>
-          realSetItem(key, value)
-        )
         .mockImplementationOnce((key: string, value: string) =>
           realSetItem(key, value)
         )

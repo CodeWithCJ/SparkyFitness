@@ -920,6 +920,117 @@ describe('coachNotificationText', () => {
     }
   });
 
+  it('waits for in-flight submissions before a retry cleanup sweeps and clears the marker', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsSession',
+      'session-a'
+    );
+    const order: string[] = [];
+    let releaseSchedule!: (id: string) => void;
+    mockSchedule.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          order.push('schedule:start');
+          releaseSchedule = (id) => {
+            order.push('schedule:done');
+            resolve(id);
+          };
+        })
+    );
+    const getScheduledSpy = jest
+      .spyOn(Notifications, 'getAllScheduledNotificationsAsync')
+      .mockImplementationOnce(async () => {
+        order.push('sweep');
+        return [];
+      });
+
+    try {
+      const snoozePromise = scheduleScopedCoachNotification(
+        {
+          content: { title: 'Recovery', body: 'Snoozed' },
+          trigger: null,
+        },
+        {
+          accountGeneration: accountGeneration(),
+          serverId: 'server-1',
+          accountSessionId: 'session-a',
+        }
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(order).toEqual(['schedule:start']);
+
+      // Simulate a durable marker written by storage.ts while the outgoing
+      // native submission is still in flight.
+      await AsyncStorage.setItem(
+        '@SparkyFitness/coachNotificationsCleanupPending',
+        '1'
+      );
+      const retryNotify = notifyNewCoachMessages({ now: NOW });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(order).toEqual(['schedule:start']);
+
+      releaseSchedule('snoozed-late');
+      await snoozePromise;
+      await retryNotify;
+      expect(order).toEqual(['schedule:start', 'schedule:done', 'sweep']);
+      expect(
+        await AsyncStorage.getItem(
+          '@SparkyFitness/coachNotificationsCleanupPending'
+        )
+      ).toBeNull();
+    } finally {
+      getScheduledSpy.mockRestore();
+    }
+  });
+
+  it('discards forwarded featureChoices after waiting on an identity-change cookie gate and re-fetches fresh choices', async () => {
+    let releaseCookies!: () => void;
+    const cookieGate = new Promise<void>((resolve) => {
+      releaseCookies = resolve;
+    });
+    const cleanupPromise = cancelCoachNotificationsForAccountChange(cookieGate);
+
+    // Caller forwarded an outdated "on" snapshot read before cookies cleared;
+    // the successor account actually has aiCoaches turned off.
+    mockFetchChoices.mockResolvedValueOnce({
+      feature_choices: { mobile: { aiCoaches: false } },
+    });
+    const notifyPromise = notifyNewCoachMessages({
+      featureChoices: { feature_choices: { mobile: { aiCoaches: true } } },
+      now: NOW,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockFetchChoices).not.toHaveBeenCalled();
+
+    releaseCookies();
+    await cleanupPromise;
+    expect(await notifyPromise).toBe(0);
+    expect(mockFetchChoices).toHaveBeenCalledTimes(1);
+    expect(mockFetchUnread).not.toHaveBeenCalled();
+  });
+
+  it('treats an in-flight server config transition during coach snooze as a retryable error', async () => {
+    await AsyncStorage.setItem(
+      '@SparkyFitness/coachNotificationsSession',
+      'session-a'
+    );
+    mockHasServerTransition.mockReturnValue(true);
+    await expect(
+      scheduleScopedCoachNotification(
+        {
+          content: { title: 'Recovery', body: 'Snoozed' },
+          trigger: null,
+        },
+        {
+          accountGeneration: accountGeneration(),
+          serverId: 'server-1',
+          accountSessionId: 'session-a',
+        }
+      )
+    ).rejects.toThrow('Server configuration transition in progress');
+    expect(mockSchedule).not.toHaveBeenCalled();
+  });
+
   it('guards and tracks scoped coach snooze submissions against account changes and stale sessions', async () => {
     await AsyncStorage.setItem(
       '@SparkyFitness/coachNotificationsSession',
