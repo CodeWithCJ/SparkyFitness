@@ -270,3 +270,19 @@ describe('fetchRecipePage', () => {
     ).rejects.toMatchObject({ code: 'NOT_HTML' });
   });
 });
+
+describe('page parsing cost', () => {
+  it('reads a page of unterminated tags in linear time', () => {
+    const html = '<script '.repeat(100_000) + '<p>Soup</p><';
+    const started = Date.now();
+    htmlToText(html);
+    extractStructuredRecipe(html, null);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('still drops script and style elements from the text', () => {
+    expect(
+      htmlToText('<style>p{}</style><p>Soup</p><script>x()</script>')
+    ).toBe('Soup');
+  });
+});

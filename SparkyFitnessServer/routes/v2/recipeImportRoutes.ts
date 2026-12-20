@@ -10,6 +10,7 @@ import service from '../../services/recipeImportService.js';
 import { readRecipeSource } from '../../services/recipeSourceService.js';
 import { recipeSourceRequestSchema } from '@workspace/shared';
 import { RecipeImportError } from '../../services/recipeImportMath.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import {
   recipeImportPreviewRequestSchema,
   recipeImportSaveRequestSchema,
@@ -218,8 +219,19 @@ router.delete(
  *       422: {description: No recipe found, the page is not HTML or too large, or no AI service is set up}
  *       502: {description: The page or the AI service could not be reached}
  */
+const recipeSourceRateLimiter = createUserRateLimiter(10, 10 * 60_000);
 router.post('/source', async (req, res, next) => {
   try {
+    const retryAfter = recipeSourceRateLimiter.hit(
+      req.authenticatedUserId ?? req.userId
+    );
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      res.status(429).json({
+        error: 'Too many recipe imports. Please try again shortly.',
+      });
+      return;
+    }
     res.json(
       await readRecipeSource(
         req.userId,

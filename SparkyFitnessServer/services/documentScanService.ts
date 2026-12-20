@@ -104,7 +104,9 @@ type ImageHeaderCheck = 'ok' | 'too_many_pixels' | 'unreadable';
  * whose header cannot be read is refused rather than passed on: nothing past
  * this point can bound it, and a photo with no readable header is not one.
  */
-async function checkImageHeader(base64: string): Promise<ImageHeaderCheck> {
+export async function checkImageHeader(
+  base64: string
+): Promise<ImageHeaderCheck> {
   try {
     const { width, height, format } = await sharp(
       Buffer.from(base64, 'base64'),

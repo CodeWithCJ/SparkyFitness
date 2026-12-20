@@ -14,10 +14,12 @@ import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
 import {
   createGuardedFetch,
   isOutboundUrlBlockedError,
+  PUBLIC_ONLY_AI_NETWORK_POLICY,
   resolveAiNetworkPolicy,
   resolveFoodProviderNetworkPolicy,
 } from '../utils/outboundUrlPolicy.js';
 import { RecipeImportError } from './recipeImportMath.js';
+import { checkImageHeader } from './documentScanService.js';
 import { log } from '../config/logging.js';
 
 /*
@@ -64,9 +66,100 @@ export function decodeEntities(text: string): string {
   });
 }
 
+/**
+ * Replaces every `<...>` with a space. Scans by index so a page full of
+ * unterminated tags costs time in proportion to its size, not its square.
+ */
+function stripTags(value: string): string {
+  let out = '';
+  let pos = 0;
+  for (;;) {
+    const open = value.indexOf('<', pos);
+    if (open === -1) break;
+    const close = value.indexOf('>', open + 1);
+    if (close === -1) break;
+    out += value.slice(pos, open) + ' ';
+    pos = close + 1;
+  }
+  return out + value.slice(pos);
+}
+
+const DROPPED_ELEMENTS = new Set([
+  'script',
+  'style',
+  'noscript',
+  'svg',
+  'head',
+]);
+
+/** Removes whole `<script>`, `<style>` and similar elements, in one pass. */
+function removeDroppedElements(html: string): string {
+  const lower = html.toLowerCase();
+  const noCloser = new Set<string>();
+  let out = '';
+  let pos = 0;
+  let i = 0;
+  for (;;) {
+    i = lower.indexOf('<', i);
+    if (i === -1) break;
+    let end = i + 1;
+    while (end < lower.length) {
+      const c = lower.charCodeAt(end);
+      if (c < 97 || c > 122) break;
+      end += 1;
+    }
+    const name = lower.slice(i + 1, end);
+    const next = lower.charCodeAt(end);
+    const boundary = !(
+      (next >= 48 && next <= 57) ||
+      (next >= 97 && next <= 122) ||
+      next === 95
+    );
+    if (!DROPPED_ELEMENTS.has(name) || !boundary || noCloser.has(name)) {
+      i += 1;
+      continue;
+    }
+    const closing = `</${name}>`;
+    const close = lower.indexOf(closing, end);
+    if (close === -1) {
+      noCloser.add(name);
+      i += 1;
+      continue;
+    }
+    out += html.slice(pos, i) + ' ';
+    pos = close + closing.length;
+    i = pos;
+  }
+  return out + html.slice(pos);
+}
+
+/** The bodies of the page's JSON-LD script elements, found by index. */
+function jsonLdBlocks(html: string): string[] {
+  const lower = html.toLowerCase();
+  const blocks: string[] = [];
+  let pos = 0;
+  for (;;) {
+    const open = lower.indexOf('<script', pos);
+    if (open === -1) break;
+    const tagEnd = lower.indexOf('>', open);
+    if (tagEnd === -1) break;
+    const close = lower.indexOf('</script>', tagEnd + 1);
+    if (close === -1) break;
+    if (
+      /type\s*=\s*["']application\/ld\+json["']/.test(
+        lower.slice(open, tagEnd)
+      )
+    ) {
+      blocks.push(html.slice(tagEnd + 1, close));
+    }
+    pos = close + '</script>'.length;
+  }
+  return blocks;
+}
+
 /** Text with tags removed, entities decoded and whitespace collapsed. */
 function cleanText(value: string): string {
-  return decodeEntities(value.replace(/<[^>]*>/g, ' '))
+  return decodeEntities(stripTags(value))
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -74,9 +167,7 @@ function cleanText(value: string): string {
 /** The visible text of a page, for the AI to read when it has no Recipe data. */
 export function htmlToText(html: string): string {
   return cleanText(
-    html
-      .replace(/<(script|style|noscript|svg|head)\b[\s\S]*?<\/\1>/gi, ' ')
-      .replace(/<\/(p|div|li|h[1-6]|br|tr)>/gi, '\n')
+    removeDroppedElements(html).replace(/<\/(p|div|li|h[1-6]|br|tr)>/gi, '\n')
   ).slice(0, AI_TEXT_MAX_LENGTH);
 }
 
@@ -180,13 +271,10 @@ export function extractStructuredRecipe(
   pageUrl: string | null
 ): ImportedRecipe | null {
   const base = pageUrl ? new URL(pageUrl) : null;
-  const blocks = html.matchAll(
-    /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi
-  );
-  for (const [, body] of blocks) {
+  for (const body of jsonLdBlocks(html)) {
     let parsed: Json;
     try {
-      parsed = JSON.parse(body!.trim());
+      parsed = JSON.parse(body.trim());
     } catch {
       continue;
     }
@@ -349,8 +437,12 @@ export async function fetchRecipePage(
   rawUrl: string,
   isAdmin: boolean
 ): Promise<{ url: string; html: string }> {
+  // The address is typed by the caller, so only an admin may reach a private
+  // network with it; the LAN allowance for food sources is not borrowed here.
   const guardedFetch = createGuardedFetch(
-    await resolveFoodProviderNetworkPolicy(isAdmin)
+    isAdmin
+      ? await resolveFoodProviderNetworkPolicy(true)
+      : PUBLIC_ONLY_AI_NETWORK_POLICY
   );
   let url = parseHttpUrl(rawUrl);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -503,6 +595,16 @@ async function readWithAi(
       sourceUrl
         ? 'This page has no recipe data, and no AI service is set up to read it.'
         : 'Set up an AI service to read recipes from text or photos.'
+    );
+  }
+  if (
+    content.kind === 'image' &&
+    (await checkImageHeader(content.image)) !== 'ok'
+  ) {
+    throw sourceError(
+      422,
+      'IMAGE_UNREADABLE',
+      'That photo could not be read. Try a smaller JPEG, PNG or WebP.'
     );
   }
   const result = await dispatchAiRequest({
