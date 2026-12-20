@@ -71,6 +71,8 @@ export const useUpdatePreferencesMutation = () => {
 
 /** Saves in flight, across every editor: a recovery read waits for the last. */
 let pendingCriticalPowerSaves = 0;
+/** Counts every save started, so only the newest one writes the cache. */
+let latestCriticalPowerSave = 0;
 
 /** The runner's own critical power (watts) and a way to save or clear it. */
 export const useRunningCriticalPower = () => {
@@ -87,36 +89,39 @@ export const useRunningCriticalPower = () => {
       patchUserPreferences({ running_critical_power_watts: value }),
     onMutate: async () => {
       pendingCriticalPowerSaves += 1;
+      latestCriticalPowerSave += 1;
       // An older read still in flight must not land after the save.
       await queryClient.cancelQueries({ queryKey: preferencesKeys.user() });
-      return activeUserId.current;
+      return {
+        startedFor: activeUserId.current,
+        order: latestCriticalPowerSave,
+      };
     },
-    onSettled: (_data, error) => {
-      pendingCriticalPowerSaves -= 1;
-      // The read was cancelled before the save: bring it back, but only once
-      // no other save is in flight that it could overtake.
-      if (error && pendingCriticalPowerSaves === 0) {
-        void queryClient.invalidateQueries({
-          queryKey: preferencesKeys.user(),
-        });
-      }
-    },
-    onSuccess: (_response, value, startedFor) => {
-      // An answer that lands after the account changed is another account's.
-      if (startedFor !== activeUserId.current) return;
+    onSuccess: (_response, value, saved) => {
+      // An answer that lands after the account changed is another account's,
+      // and one from a save that a later save has replaced is out of date.
+      if (saved.startedFor !== activeUserId.current) return;
+      if (saved.order !== latestCriticalPowerSave) return;
       const current = queryClient.getQueryData(preferencesKeys.user());
-      if (!current) {
-        // Nothing cached yet (the first read was cancelled) or the cache was
-        // cleared by a profile switch: read the saved row again.
-        void queryClient.invalidateQueries({ queryKey: preferencesKeys.user() });
-        return;
-      }
+      if (!current) return;
       // Only this field: the response is a whole row that may be older than
       // another setting saved in the meantime.
       queryClient.setQueryData(preferencesKeys.user(), {
         ...(current as object),
         running_critical_power_watts: value,
       });
+    },
+    onSettled: (_data, error) => {
+      pendingCriticalPowerSaves -= 1;
+      // Read the saved row again when the save failed or nothing is cached
+      // (the first read was cancelled, or a profile switch cleared it), but
+      // only once no other save is in flight that the read could overtake.
+      const cached = queryClient.getQueryData(preferencesKeys.user());
+      if (pendingCriticalPowerSaves === 0 && (error || !cached)) {
+        void queryClient.invalidateQueries({
+          queryKey: preferencesKeys.user(),
+        });
+      }
     },
   });
   const watts =
