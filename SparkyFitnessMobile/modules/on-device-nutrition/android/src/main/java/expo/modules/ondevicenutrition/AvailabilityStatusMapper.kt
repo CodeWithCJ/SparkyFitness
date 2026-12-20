@@ -37,6 +37,26 @@ internal object AvailabilityStatusMapper {
     }
   }
 
+  fun isPermanentUnavailabilityError(error: Throwable): Boolean {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth < 16) {
+      if (indicatesUnavailable(current)) return true
+      if (
+        current is SecurityException ||
+          current is UnsupportedOperationException ||
+          current is ClassNotFoundException ||
+          current is NoClassDefFoundError ||
+          current is LinkageError
+      ) {
+        return true
+      }
+      current = current.cause
+      depth += 1
+    }
+    return false
+  }
+
   fun shouldRetryTextOnly(error: Throwable): Boolean {
     val genAi = error as? GenAiException ?: return true
     return when (genAi.errorCode) {

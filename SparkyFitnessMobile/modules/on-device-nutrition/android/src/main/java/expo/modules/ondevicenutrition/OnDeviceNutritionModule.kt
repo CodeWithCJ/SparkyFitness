@@ -114,9 +114,20 @@ class OnDeviceNutritionModule : Module() {
           promise.reject(CodedException("ERR_CANCELLED", "Availability check cancelled", e))
           throw e
         } catch (t: Throwable) {
-          Log.d(TAG, "On-device model unavailable: ${t.message}")
-          availableCache.set(false)
-          promise.resolve(AvailabilityStatusMapper.STATUS_UNAVAILABLE)
+          if (AvailabilityStatusMapper.isPermanentUnavailabilityError(t)) {
+            Log.d(TAG, "On-device model unavailable: ${t.message}")
+            availableCache.set(false)
+            promise.resolve(AvailabilityStatusMapper.STATUS_UNAVAILABLE)
+          } else {
+            Log.w(TAG, "Transient failure checking on-device model status: ${t.message}")
+            promise.reject(
+              CodedException(
+                "ERR_STATUS_CHECK",
+                t.message ?: "Failed to check on-device model status",
+                t
+              )
+            )
+          }
         }
       }
     }

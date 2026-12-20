@@ -471,6 +471,59 @@ const VOLUME_UNIT_TO_ML: Readonly<Record<string, number>> = {
   ml: 1,
 };
 
+const UNIT_ALIASES: Readonly<Record<string, string>> = {
+  kilogram: 'kg',
+  kilograms: 'kg',
+  gram: 'g',
+  grams: 'g',
+  milligram: 'mg',
+  milligrams: 'mg',
+  microgram: 'mcg',
+  micrograms: 'mcg',
+  µg: 'mcg',
+  μg: 'mcg',
+  milliliter: 'ml',
+  milliliters: 'ml',
+  millilitre: 'ml',
+  millilitres: 'ml',
+  liter: 'l',
+  liters: 'l',
+  litre: 'l',
+  litres: 'l',
+  cal: 'kcal',
+  floz: 'fl oz',
+  cups: 'cup',
+  tablespoon: 'tbsp',
+  tablespoons: 'tbsp',
+  teaspoon: 'tsp',
+  teaspoons: 'tsp',
+  pieces: 'piece',
+  pc: 'piece',
+  pcs: 'piece',
+  slices: 'slice',
+  tablets: 'tablet',
+  capsules: 'capsule',
+  scoops: 'scoop',
+  packets: 'packet',
+  bars: 'bar',
+  cans: 'can',
+  bottles: 'bottle',
+  servings: 'serving',
+  lbs: 'lb',
+};
+
+const EXPLICIT_UNIT_PATTERN =
+  /^\s*(fl\.?\s*oz\.?|kilograms?|milligrams?|micrograms?|grams?|millilit(?:er|re)s?|lit(?:er|re)s?|tablespoons?|teaspoons?|kg|mg|mcg|µg|μg|g|ml|cl|dl|l|kcal|cal|kj|iu|oz\.?|cups?|tbsp\.?|tsp\.?|pieces?|pcs?\.?|slices?|tablets?|capsules?|scoops?|packets?|bars?|cans?|bottles?|servings?|lbs?\.?)(?![a-zA-Zµμ])/i;
+
+function normalizeUnitToken(raw: string): string {
+  const compact = raw
+    .trim()
+    .toLowerCase()
+    .replace(/\./g, '')
+    .replace(/\s+/g, ' ');
+  return UNIT_ALIASES[compact] ?? compact;
+}
+
 interface PrintedQuantity {
   value: number;
   unit: string | null;
@@ -482,12 +535,12 @@ function printedQuantities(text: string): PrintedQuantity[] {
     const value = parsePrintedNumber(match[0]);
     if (!Number.isFinite(value)) continue;
     const after = text.slice((match.index ?? 0) + match[0].length);
-    const unitMatch = /^\s*(kg|mg|mcg|µg|μg|g|ml|cl|dl|l)(?![a-zA-Zµμ])/i.exec(
-      after
-    );
+    // Exclude % Daily Value percentages from nutrient/serving quantities.
+    if (/^\s*%/.test(after)) continue;
+    const unitMatch = EXPLICIT_UNIT_PATTERN.exec(after);
     results.push({
       value,
-      unit: unitMatch ? unitMatch[1].toLowerCase() : null,
+      unit: unitMatch ? normalizeUnitToken(unitMatch[1]) : null,
     });
   }
   return results;
@@ -497,11 +550,10 @@ function resolveTargetUnit(
   key: string,
   servingUnit?: string | null
 ): string | null {
+  if (key === 'calories') return 'kcal';
   if (key === 'serving_size') {
-    const normalized = servingUnit?.trim().toLowerCase() ?? '';
-    return normalized in MASS_UNIT_TO_MG || normalized in VOLUME_UNIT_TO_ML
-      ? normalized
-      : null;
+    const raw = servingUnit?.trim();
+    return normalizeUnitToken(raw || 'g');
   }
   return MASS_FIELD_UNITS[key] ?? null;
 }
@@ -528,7 +580,7 @@ function quantityMatches(
     const converted = (printed.value * printedVolume) / expectedVolume;
     return Math.abs(converted - expected) <= GROUNDING_EPSILON;
   }
-  return printed.value === expected;
+  return printed.unit === expectedUnit && printed.value === expected;
 }
 
 /** Quantities printed beside this nutrient, up to the next nutrient or line end. */
@@ -540,7 +592,10 @@ function quantitiesBeside(text: string, key: string): PrintedQuantity[] {
   let end = next?.index ?? text.length;
   const newline = text.indexOf('\n', hit.index);
   if (newline >= 0 && newline < end) end = newline;
-  return printedQuantities(text.slice(hit.index, end));
+  const quantities = printedQuantities(text.slice(hit.index, end));
+  return key === 'calories'
+    ? quantities.filter((q) => q.unit !== 'kj')
+    : quantities;
 }
 
 const PER_100_HEADER_PATTERN = /\b100\s*(?:g|ml)\b/;
@@ -589,7 +644,12 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
       return false;
     }
   }
-  const optionalFields: [string, number | null][] = [
+  const per100First = per100ColumnIsFirst(text);
+  const nutrientFields: [string, number | null][] = [
+    ['calories', r.calories],
+    ['protein', r.protein],
+    ['carbs', r.carbs],
+    ['fat', r.fat],
     ['fiber', r.fiber],
     ['saturated_fat', r.saturated_fat],
     ['trans_fat', r.trans_fat],
@@ -600,26 +660,8 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
     ['calcium', r.calcium],
     ['iron', r.iron],
   ];
-  for (const [key, value] of optionalFields) {
-    const targetUnit = resolveTargetUnit(key);
-    if (
-      value !== null &&
-      !quantitiesBeside(text, key).some((q) =>
-        quantityMatches(q, value, targetUnit)
-      )
-    ) {
-      return false;
-    }
-  }
-  const per100First = per100ColumnIsFirst(text);
-  const fields: [string, number | null][] = [
-    ['calories', r.calories],
-    ['protein', r.protein],
-    ['carbs', r.carbs],
-    ['fat', r.fat],
-  ];
   const columnIndexSets: number[][] = [];
-  for (const [key, value] of fields) {
+  for (const [key, value] of nutrientFields) {
     if (value === null) continue;
     const targetUnit = resolveTargetUnit(key);
     const quantities = quantitiesBeside(text, key);

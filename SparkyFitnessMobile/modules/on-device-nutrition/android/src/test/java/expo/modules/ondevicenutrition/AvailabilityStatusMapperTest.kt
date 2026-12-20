@@ -97,4 +97,52 @@ class AvailabilityStatusMapperTest {
     assertFalse(AvailabilityStatusMapper.isTruncatedFinishReason(Candidate.FinishReason.OTHER))
     assertFalse(AvailabilityStatusMapper.isTruncatedFinishReason(null))
   }
+
+  @Test
+  fun classifiesPermanentUnavailabilityVsTransientErrors() {
+    assertTrue(
+      AvailabilityStatusMapper.isPermanentUnavailabilityError(
+        GenAiException("not available", null, GenAiException.ErrorCode.NOT_AVAILABLE)
+      )
+    )
+    assertTrue(
+      AvailabilityStatusMapper.isPermanentUnavailabilityError(
+        RuntimeException(
+          "wrapped",
+          GenAiException("missing feature", null, GenAiException.ErrorCode.FEATURE_NOT_FOUND)
+        )
+      )
+    )
+    assertTrue(
+      AvailabilityStatusMapper.isPermanentUnavailabilityError(
+        UnsupportedOperationException("unsupported device")
+      )
+    )
+    assertTrue(
+      AvailabilityStatusMapper.isPermanentUnavailabilityError(
+        SecurityException("permission denied")
+      )
+    )
+    assertTrue(
+      AvailabilityStatusMapper.isPermanentUnavailabilityError(
+        NoClassDefFoundError("missing play services class")
+      )
+    )
+
+    assertFalse(
+      AvailabilityStatusMapper.isPermanentUnavailabilityError(
+        GenAiException("busy", null, GenAiException.ErrorCode.BUSY)
+      )
+    )
+    assertFalse(
+      AvailabilityStatusMapper.isPermanentUnavailabilityError(
+        IllegalStateException("binder timeout")
+      )
+    )
+    assertFalse(
+      AvailabilityStatusMapper.isPermanentUnavailabilityError(
+        RuntimeException("transient ipc error")
+      )
+    )
+  }
 }

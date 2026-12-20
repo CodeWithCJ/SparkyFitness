@@ -398,7 +398,7 @@ describe('onDeviceLabelScan', () => {
       )
     ).toBe(false);
 
-    // Non-metric serving units like cup/oz continue matching by number.
+    // Non-metric serving units like cup/oz match their own unit and reject mismatched units.
     expect(
       isGroundedInLabelText(
         label({
@@ -409,6 +409,111 @@ describe('onDeviceLabelScan', () => {
         })
       )
     ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
+          serving_unit: 'g',
+          ocr_text:
+            'Serving size 2 oz\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
+          serving_unit: 'cup',
+          ocr_text:
+            'Serving size 2 cups\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
+          serving_unit: 'fl oz',
+          ocr_text:
+            'Serving size 2 fl.oz.\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+  });
+
+  it('excludes %DV tokens from nutrient grounding and rejects kJ as kcal', () => {
+    // 8% Daily Value must never match protein: 8.
+    expect(
+      isGroundedInLabelText(
+        label({
+          protein: 8,
+          ocr_text:
+            'Serving size 40g\nCalories 180\nProtein 4g 8%\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+
+    // EU Energy with kJ / kcal grounds kcal and ignores kJ.
+    expect(
+      isGroundedInLabelText(
+        label({
+          calories: 200,
+          ocr_text:
+            'Serving size 40g\nEnergy 840 kJ / 200 kcal\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          calories: 840,
+          ocr_text:
+            'Serving size 40g\nEnergy 840 kJ / 200 kcal\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+  });
+
+  it('enforces dual-column selection for optional nutrients', () => {
+    const ocr = [
+      'Serving size 40g',
+      'Per 100g | Per serving',
+      'Calories 400 160',
+      'Protein 10g 4g',
+      'Carbohydrate 60g 24g',
+      'Fat 15g 6g',
+      'Sodium 0.5g 0.2g',
+    ].join('\n');
+
+    // Per-serving extraction must accept 200 mg (0.2g) and reject 500 mg (0.5g from per-100g column).
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 160,
+          protein: 4,
+          carbs: 24,
+          fat: 6,
+          sodium: 200,
+          values_are_per_100: false,
+          ocr_text: ocr,
+        })
+      )
+    ).toBe(true);
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 40,
+          calories: 160,
+          protein: 4,
+          carbs: 24,
+          fat: 6,
+          sodium: 500,
+          values_are_per_100: false,
+          ocr_text: ocr,
+        })
+      )
+    ).toBe(false);
   });
 
   it('recognizes standard FDA short-form abbreviations such as Potas., Serv. size, Sat. Fat, Cholest., and Total Carb.', () => {
