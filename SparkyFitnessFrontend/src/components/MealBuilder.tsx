@@ -2033,7 +2033,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           open={isMealUnitSelectorOpen}
           onOpenChange={(open) => {
             setIsMealUnitSelectorOpen(open);
-            if (!open) setMatchingIngredient(null);
+            if (!open) {
+              setMatchingIngredient(null);
+              setSelectedMealForQuantitySelection(null);
+              setEditingMealComponent(null);
+            }
           }}
           onSelect={handleMealQuantitySelected}
           initialQuantity={editingMealComponent?.mealFood.quantity}
