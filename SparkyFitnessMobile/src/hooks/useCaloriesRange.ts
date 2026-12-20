@@ -25,10 +25,7 @@ interface UseCaloriesRangeOptions {
 
 interface CaloriesRangeResult {
   caloriesData: CaloriesDataPoint[];
-  /** Mean calories across every day in the window, zero-fill days included -- a day with
-   * nothing logged is a real zero (see the comment below), not a missing value to exclude,
-   * so it pulls the average down like any other day would. `null` only when the window
-   * itself is empty. */
+  /** Historical mean, excluding the unfinished local day. */
   averageCalories: number | null;
 }
 
@@ -56,8 +53,7 @@ export function useCaloriesRange({
     select: (entries) => {
       const byDay = new Map(entries.map((entry) => [entry.date, entry]));
 
-      // A day with no logged food genuinely means zero eaten, so every day in the window
-      // gets a bar rather than being omitted the way a missing weigh-in is (#1587).
+      // Keep every chart slot, including today and days without a log.
       const caloriesData: CaloriesDataPoint[] = [];
       for (let dayOffset = 0; dayOffset < days; dayOffset++) {
         const day = addDays(today, -(days - 1 - dayOffset));
@@ -72,7 +68,9 @@ export function useCaloriesRange({
       }
 
       const averageCalories = average(
-        caloriesData.map((point) => point.calories)
+        caloriesData
+          .filter((point) => point.day < today && point.calories > 0)
+          .map((point) => point.calories)
       );
 
       return { caloriesData, averageCalories };

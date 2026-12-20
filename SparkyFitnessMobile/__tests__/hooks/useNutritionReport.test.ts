@@ -22,6 +22,10 @@ jest.mock('../../src/services/api/goalsApi', () => ({
 jest.mock('../../src/services/api/dailySummaryApi', () => ({
   fetchDailySummaryRange: jest.fn(),
 }));
+let mockToday = '2026-12-03';
+jest.mock('../../src/hooks/useDeviceClock', () => ({
+  useToday: () => mockToday,
+}));
 const focusEffects: (() => void)[] = [];
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (effect: () => void) => {
@@ -65,6 +69,7 @@ const balance = (
 
 describe('useNutritionReport', () => {
   beforeEach(() => {
+    mockToday = '2026-12-03';
     jest.clearAllMocks();
     focusEffects.length = 0;
     mockFetchNutritionTrends.mockImplementation(async (startDate) =>
@@ -77,6 +82,27 @@ describe('useNutritionReport', () => {
       '2026-12-01': baseGoal,
       '2026-12-02': baseGoal,
     });
+  });
+
+  it('keeps today visible and includes it in statistics only after local midnight', async () => {
+    mockToday = '2026-12-02';
+    mockFetchDailySummaryRange.mockResolvedValue({ days: [] });
+    const { result, rerender } = renderHook(
+      () => useNutritionReport({ window }),
+      {
+        wrapper: createQueryWrapper(createTestQueryClient()),
+      }
+    );
+    await waitFor(() =>
+      expect(result.current.report?.insights.averages?.calories).toBe(2600)
+    );
+    expect(
+      result.current.report?.series.map((point) => point.calories)
+    ).toEqual([2600, 1300]);
+    expect(result.current.report?.points).toHaveLength(1);
+    mockToday = '2026-12-03';
+    rerender(undefined);
+    expect(result.current.report?.insights.averages?.calories).toBe(1950);
   });
 
   it('measures each day against its goal plus the calories exercise earned back', async () => {

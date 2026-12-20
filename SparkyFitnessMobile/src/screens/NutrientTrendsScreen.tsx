@@ -48,8 +48,8 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  const { data, isLoading, isError } = useNutritionTrends({ range });
-  const { startDate, endDate } = trendRangeBounds(range);
+  const { data, isLoading, isError, today } = useNutritionTrends({ range });
+  const { startDate, endDate } = trendRangeBounds(range, today);
   const sources = useFoodEntriesRange({ startDate, endDate });
 
   // Map historical trend data to extract values for this specific nutrient
@@ -68,11 +68,14 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   // Compute stats
   const stats = useMemo(() => {
     if (chartData.length === 0) {
-      return { average: 0, peak: 0, peakDay: '' };
+      return { average: null, peak: 0, peakDay: '' };
     }
 
-    const sum = chartData.reduce((acc, point) => acc + point.value, 0);
-    const average = sum / chartData.length;
+    const eligible = chartData.filter(
+      (point, index) => point.day < today && data[index].calories > 0
+    );
+    const sum = eligible.reduce((acc, point) => acc + point.value, 0);
+    const average = eligible.length ? sum / eligible.length : null;
 
     let peak = 0;
     let peakDay = '';
@@ -84,7 +87,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     });
 
     return { average, peak, peakDay };
-  }, [chartData]);
+  }, [chartData, data, today]);
 
   const formattedPeakDay = useMemo(() => {
     if (!stats.peakDay) return '';
@@ -165,12 +168,9 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
               })}
             </Text>
             <Text className="text-text-primary text-sm font-semibold">
-              {stats.average % 1 !== 0
-                ? formatLocalizedNumber(stats.average, {
-                    maximumFractionDigits: 1,
-                  })
-                : formatLocalizedNumber(stats.average)}{' '}
-              {unit}
+              {stats.average == null
+                ? '—'
+                : `${formatLocalizedNumber(stats.average, { maximumFractionDigits: 1 })} ${unit}`}
             </Text>
           </View>
 
@@ -217,10 +217,12 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
                   })}
                 </Text>
                 <Text className="text-text-primary text-sm font-semibold">
-                  {t('nutrientTrends.labels.percentOfGoal', {
-                    defaultValue: '{{percent}}% of goal',
-                    percent: Math.round((stats.average / goal) * 100),
-                  })}
+                  {stats.average == null
+                    ? '—'
+                    : t('nutrientTrends.labels.percentOfGoal', {
+                        defaultValue: '{{percent}}% of goal',
+                        percent: Math.round((stats.average / goal) * 100),
+                      })}
                 </Text>
               </View>
             </>

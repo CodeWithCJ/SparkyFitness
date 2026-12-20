@@ -27,7 +27,6 @@ import CaloriesBarChart from '../components/CaloriesBarChart';
 import StatusView from '../components/StatusView';
 import Icon from '../components/Icon';
 import { formatTooltipDate } from '../components/charts/chartFormatting';
-import { average } from '../utils/mathUtils';
 import {
   buildNutrientAverages,
   percentChange,
@@ -74,10 +73,7 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
     });
 
   const insights = report?.insights ?? null;
-  const averageCalories = useMemo(
-    () => average(report?.series.map((point) => point.calories) ?? []),
-    [report]
-  );
+  const averageCalories = insights?.averages?.calories ?? null;
 
   const { isConnected } = useServerConnection();
   const { customNutrients } = useCustomNutrients({ enabled: isConnected });
@@ -589,8 +585,8 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
           icon="chart-bar"
           iconTone="muted"
           inline
-          title={t('nutritionReport.empty', {
-            defaultValue: 'No food logged in this period',
+          title={t('nutritionReport.noCompletedDays', {
+            defaultValue: 'No completed days with food logs in this period',
           })}
         />
       )}

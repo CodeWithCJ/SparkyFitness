@@ -10147,7 +10147,7 @@
     "daysLogged": "Days logged",
     "dailyAverages": "Daily averages",
     "loadFailed": "Failed to load nutrition data",
-    "empty": "No food logged in this period",
+    "noCompletedDays": "No completed days with food logs in this period",
     "kcalWithUnit": "{{value}} {{unit}}",
     "grams": "{{value}} g",
     "changeHint": "{{change}} vs previous {{days}} days",

@@ -1,3 +1,4 @@
+import { useToday } from './useDeviceClock';
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { fetchNutritionTrends } from '../services/api/reportsApi';
@@ -47,6 +48,7 @@ const emptyPoint = {
  * Dashboard's calories page, so they are not refetched when both are open.
  */
 export function useNutritionReport({ window }: { window: ReportWindow }) {
+  const today = useToday();
   const { startDate, endDate, days } = window;
   const previousEnd = addDays(startDate, -1);
   const previousStart = addDays(previousEnd, -(days - 1));
@@ -102,25 +104,33 @@ export function useNutritionReport({ window }: { window: ReportWindow }) {
       const dailyGoals = goalByDay[point.date];
       return dailyGoals ? dailyGoals.calories : null;
     });
+    // Keep the full chart and goal line. Only completed calendar days feed statistics.
+    const historical = points.filter((point) => point.date < today);
+    const previousPoints = (previous.data ?? []).filter(
+      (point) => point.date < today
+    );
     const macroGoals = {
-      protein: points.map((point) => goalByDay[point.date]?.protein ?? null),
-      carbs: points.map((point) => goalByDay[point.date]?.carbs ?? null),
-      fat: points.map((point) => goalByDay[point.date]?.fat ?? null),
+      protein: historical.map(
+        (point) => goalByDay[point.date]?.protein ?? null
+      ),
+      carbs: historical.map((point) => goalByDay[point.date]?.carbs ?? null),
+      fat: historical.map((point) => goalByDay[point.date]?.fat ?? null),
     };
     return {
       series: toCaloriesSeries(points),
-      points,
-      previousPoints: previous.data ?? [],
-      dayGoalSets: points.map((point) => goalByDay[point.date] ?? null),
+      points: historical,
+      previousPoints,
+      dayGoalSets: historical.map((point) => goalByDay[point.date] ?? null),
       goals: dayGoals,
       insights: buildNutritionInsights(
-        points,
-        previous.data ?? [],
-        dayGoals,
+        historical,
+        previousPoints,
+        dayGoals.slice(0, historical.length),
         macroGoals
       ),
     };
   }, [
+    today,
     current.data,
     previous.data,
     goals.data,

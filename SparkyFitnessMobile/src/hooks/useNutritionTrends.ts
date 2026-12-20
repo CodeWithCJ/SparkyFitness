@@ -1,3 +1,4 @@
+import { useToday } from './useDeviceClock';
 import { useQuery } from '@tanstack/react-query';
 import {
   fetchNutritionTrends,
@@ -45,7 +46,8 @@ export function useNutritionTrends({
   range,
   enabled = true,
 }: UseNutritionTrendsOptions) {
-  const { startDate, endDate: today } = trendRangeBounds(range);
+  const today = useToday();
+  const { startDate } = trendRangeBounds(range, today);
   const days = TREND_RANGE_DAYS[range];
 
   const query = useQuery({
@@ -96,6 +98,7 @@ export function useNutritionTrends({
 
   return {
     data: query.data ?? [],
+    today,
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: query.refetch,

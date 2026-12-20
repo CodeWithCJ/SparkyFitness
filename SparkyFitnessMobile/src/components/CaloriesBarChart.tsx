@@ -48,9 +48,7 @@ type CaloriesBarChartProps = {
   isLoading: boolean;
   isError: boolean;
   range: HealthTrendDateRange;
-  /** Mean calories across every day in the window (#1587's "average to date"), zero-fill
-   * days included since they're real zeros, not missing data. Shown as a headline tile the
-   * same way Sleep shows its averages. */
+  /** Mean intake on eligible past days, or null when none qualify. */
   averageCalories: number | null;
   /** The resolved calorie goal for each day in `data`, same order. A day omitted or
    * `<= 0` draws no segment for that day; the whole line is omitted when none resolve. */
