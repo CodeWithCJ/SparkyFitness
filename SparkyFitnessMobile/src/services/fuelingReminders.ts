@@ -60,6 +60,28 @@ export type StartFuelingSessionResult =
 
 let queue: Promise<unknown> = Promise.resolve();
 
+// Screens showing the plan, told when it may have changed (a Stop, a start,
+// or the cleanup on an account change), so none keeps showing a stale plan.
+const sessionListeners = new Set<() => void>();
+
+/** Calls `listener` whenever the stored plan may have changed. */
+export function subscribeFuelingSession(listener: () => void): () => void {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
+function notifySessionChanged(): void {
+  sessionListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch (error) {
+      addLog(`Fueling session listener failed: ${String(error)}`, 'ERROR');
+    }
+  });
+}
+
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
   const run = queue.then(task);
   queue = run.catch((error: unknown) => {
@@ -252,6 +274,12 @@ async function clearSession(session: FuelingSession | null): Promise<void> {
   // reported after them.
   let removeError: unknown = null;
   if (session) {
+    // The ids are recorded for cleanup before the session that owns them is
+    // removed, so an interrupted Stop still leaves them for the next attempt.
+    const pending = await readPendingCancel();
+    if (pending.ok) {
+      await savePendingCancel([...pending.ids, ...session.notificationIds]);
+    }
     try {
       await AsyncStorage.removeItem(FUELING_SESSION_STORAGE_KEY);
     } catch (error) {
@@ -288,11 +316,15 @@ export function getFuelingSession(
 /** Cancels and forgets the scheduled session. */
 export function cancelFuelingSession(): Promise<void> {
   return enqueue(async () => {
-    const read = await readStoredSession();
-    // Unreadable is not proof there is nothing to stop: retry what is pending
-    // and report the Stop as failed.
-    await clearSession(read.ok ? read.session : null);
-    if (!read.ok) throw new Error('Could not read the fueling session');
+    try {
+      const read = await readStoredSession();
+      // Unreadable is not proof there is nothing to stop: retry what is
+      // pending and report the Stop as failed.
+      await clearSession(read.ok ? read.session : null);
+      if (!read.ok) throw new Error('Could not read the fueling session');
+    } finally {
+      notifySessionChanged();
+    }
   });
 }
 
@@ -302,6 +334,8 @@ export function cancelFuelingSession(): Promise<void> {
  */
 export function hasUnstoppedFuelingReminders(): Promise<boolean> {
   return enqueue(async () => {
+    // A session that cannot be read may still have reminders scheduled.
+    if (!(await readStoredSession()).ok) return true;
     const pending = await readPendingCancel();
     return !pending.ok || pending.ids.length > 0;
   });
@@ -423,6 +457,7 @@ export function startFuelingSession(
       await addPendingCancel(await cancelIds(notificationIds));
       throw error;
     }
+    notifySessionChanged();
     // The new session is committed. Stopping the old reminders is reported
     // apart from it and never turns the start into a failure.
     let previousStopped = false;
@@ -447,4 +482,5 @@ export function startFuelingSession(
 export function __resetFuelingReminderStateForTests(): void {
   queue = Promise.resolve();
   unsavedPending = new Set();
+  sessionListeners.clear();
 }

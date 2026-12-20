@@ -31,6 +31,7 @@ import {
   cancelFuelingSession,
   getFuelingSession,
   hasUnstoppedFuelingReminders,
+  subscribeFuelingSession,
   startFuelingSession,
   type FuelingSession,
 } from '../services/fuelingReminders';
@@ -155,6 +156,16 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
       cancelled = true;
     };
   }, []);
+
+  // Read the plan again when it changes elsewhere, such as the cleanup on an
+  // account change, so the screen never shows reminders that were cancelled.
+  useEffect(
+    () =>
+      subscribeFuelingSession(() => {
+        void refreshSession();
+      }),
+    [refreshSession]
+  );
 
   const durationMin =
     (parseWhole(hours) ?? 0) * 60 + (parseWhole(minutes) ?? 0);

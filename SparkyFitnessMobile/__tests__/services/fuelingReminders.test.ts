@@ -5,6 +5,7 @@ import {
   getFuelingSession,
   hasUnstoppedFuelingReminders,
   startFuelingSession,
+  subscribeFuelingSession,
 } from '../../src/services/fuelingReminders';
 import {
   cancelScheduledNotification,
@@ -499,6 +500,45 @@ describe('reminders that will not cancel', () => {
     mockCancel.mockReset().mockResolvedValue(undefined);
     await cancelFuelingSession();
     expect(await hasUnstoppedFuelingReminders()).toBe(false);
+  });
+
+  it('records the ids for cleanup before Stop removes the session', async () => {
+    await startFuelingSession(plan(), NOW);
+    const writes: string[] = [];
+    const setItem = AsyncStorage.setItem as jest.Mock;
+    const real = setItem.getMockImplementation()!;
+    setItem.mockImplementation((key: string, value: string) => {
+      if (key === PENDING_KEY) writes.push(value);
+      return real(key, value);
+    });
+    // The process stops before any cancellation answers.
+    mockCancel.mockImplementation(() => new Promise<void>(() => undefined));
+
+    void cancelFuelingSession();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    setItem.mockImplementation(real);
+
+    expect(writes.map((value) => JSON.parse(value))).toEqual([
+      ['n1', 'n2', 'n3'],
+    ]);
+  });
+
+  it('keeps Stop on offer while the session cannot be read', async () => {
+    const restore = failReadOf(STORAGE_KEY);
+    expect(await hasUnstoppedFuelingReminders()).toBe(true);
+    restore();
+  });
+
+  it('tells listeners when a Stop or a start changes the plan', async () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeFuelingSession(listener);
+
+    await startFuelingSession(plan(), NOW);
+    await cancelFuelingSession();
+    unsubscribe();
+    await cancelFuelingSession();
+
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 
   it('keeps reminders a scheduler could not roll back', async () => {

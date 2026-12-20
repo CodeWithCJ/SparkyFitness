@@ -71,6 +71,7 @@ jest.mock('../../src/components/FuelFoodSheet', () => {
 jest.mock('../../src/services/fuelingReminders', () => ({
   getFuelingSession: jest.fn(),
   hasUnstoppedFuelingReminders: jest.fn().mockResolvedValue(false),
+  subscribeFuelingSession: jest.fn(() => () => undefined),
   startFuelingSession: jest.fn(),
   cancelFuelingSession: jest.fn(),
 }));
