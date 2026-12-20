@@ -273,7 +273,11 @@ async function createFoodEntry(
           foodSnapshotQuery.rows[0].custom_nutrients || {};
       }
       if (foodSnapshotQuery.rows.length === 0) {
-        throw new Error('Food or variant not found for snapshotting.');
+        // A 404 lets a client tell a deleted food from any other failure.
+        throw Object.assign(
+          new Error('Food or variant not found for snapshotting.'),
+          { statusCode: 404 }
+        );
       }
       snapshot = foodSnapshotQuery.rows[0];
       // Apply inline nutrition overrides if provided by the client.
