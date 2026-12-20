@@ -3,11 +3,13 @@ import { useFoodImageSource } from '../../src/hooks/useFoodImageSource';
 import {
   getActiveServerConfig,
   proxyHeadersToRecord,
+  subscribeSessionTokenSaved,
 } from '../../src/services/storage';
 
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfig: jest.fn(),
   proxyHeadersToRecord: jest.fn(),
+  subscribeSessionTokenSaved: jest.fn(() => jest.fn()),
 }));
 
 jest.mock('../../src/services/api/authService', () => ({
@@ -265,6 +267,43 @@ describe('useFoodImageSource', () => {
       expect(result.current.getImageSource(PROXY_PATH)?.headers).toEqual({
         Authorization: 'Bearer new',
       });
+    });
+
+    it('re-reads the config when the session token is replaced (password change)', async () => {
+      mockGetActiveServerConfig.mockResolvedValue({
+        ...CONFIG,
+        authType: 'session',
+        sessionToken: 'before',
+      });
+      const { result } = await renderResolver();
+      const before = result.current.getImageSource(PROXY_PATH);
+      expect(before?.headers).toEqual({ Authorization: 'Bearer before' });
+
+      mockGetActiveServerConfig.mockResolvedValue({
+        ...CONFIG,
+        authType: 'session',
+        sessionToken: 'after',
+      });
+      const subscribe = subscribeSessionTokenSaved as jest.Mock;
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        subscribe.mock.calls.forEach(([listener]) => listener());
+      });
+
+      const after = result.current.getImageSource(PROXY_PATH);
+      expect(after).not.toBe(before);
+      expect(after?.headers).toEqual({ Authorization: 'Bearer after' });
+    });
+
+    it('stops listening for token changes on unmount', async () => {
+      const unsubscribe = jest.fn();
+      (subscribeSessionTokenSaved as jest.Mock).mockReturnValueOnce(
+        unsubscribe
+      );
+      const { unmount } = renderHook(() => useFoodImageSource());
+      await act(async () => {});
+      unmount();
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -40,7 +40,7 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [MCP tool server](/features/ai-assistant#tools-from-an-outside-mcp-server) (gives chat the tools of another MCP server; admins only, under Admin → Global Data Providers)
 - NIH Dietary Supplement Label Database (fills in a supplement from its barcode; public, no key, active by default — deactivate it to turn it off). Open Food Facts is the fallback for supplement barcodes the NIH database does not have, mostly outside the US; with both off the supplement barcode scan is hidden
 
-Recipe pictures from Mealie, Tandoor and Norish load through your SparkyFitness server, so they also show away from home or when your recipe instance sits behind a login. A food or meal you save from a recipe keeps its own copy of the picture.
+Recipe pictures from Mealie, Tandoor and Norish load through your SparkyFitness server, so they also show away from home or when your recipe instance sits behind a login. When you save a food or meal from a recipe, SparkyFitness tries to keep its own copy of the picture; if that download fails, the picture keeps loading through your server from the recipe instance.
 
 ## Sync from the mobile app {#sync-from-the-mobile-app}
 

@@ -20,8 +20,8 @@ Treat every "unverified" row as unproven: mapping code reading an image field pr
 
 Mealie, Tandoor, and Norish are self-hosted, so their pictures sit on the user's own instance, often on a LAN address, behind an auth proxy or on plain `http`. A phone or browser cannot be expected to load them itself (#4031), so for these three providers the server fetches the picture:
 
-- Search results and food details carry `/api/v2/food-provider-images/<providerId>?src=<path>` instead of the instance URL (`toProviderImagePath` in `utils/foodProviderImagePath.ts`, applied in `services/foodIntegrationService.ts`; contract in `shared/src/schemas/api/FoodProviderImage.api.zod.ts`). The route is `routes/v2/foodProviderImageRoutes.ts`; it needs a signed-in request and streams the picture without storing it.
-- Saving a recipe as a food, or importing it as a meal (`services/recipeImportService.ts`), downloads that one picture into `uploads/` through the same fetch, so the saved copy no longer depends on the instance.
+- Search results and food details carry `/api/v2/food-provider-images/<providerId>?src=<path>` instead of the instance URL (`toProviderImagePath` in `utils/foodProviderImagePath.ts`, applied in `services/foodIntegrationService.ts`; contract in `shared/src/schemas/api/FoodProviderImage.api.zod.ts`). The route is `routes/v2/foodProviderImageRoutes.ts`; it needs a signed-in request and streams the picture without storing it. The answer may be cached by the browser for a day but varies on `Cookie`, `Authorization` and `X-API-Key`, so a different sign-in asks the server again. A picture on the provider's host whose path the route would refuse (`isFoodProviderImageSrc`) is dropped (`null`), never handed out as the instance URL.
+- Saving a recipe as a food, or importing it as a meal (`services/recipeImportService.ts`), downloads that one picture into `uploads/` through the same fetch, so the saved copy no longer depends on the instance. If that download fails, the food or meal keeps the route path and the picture keeps loading through the server.
 - A picture on another origin than the provider's base URL (a CDN, S3) stays a plain URL and takes the ordinary public-only download below.
 
 One fetch path, `openProviderImage` in `services/foodProviderImageService.ts`, serves both the route and the save-time download, with the same rules as the provider's own API calls: the provider must be one the signed-in person can use (own, global or family-shared; anything else is a 404), the provider's credentials are sent (and only to the provider's origin; a redirect elsewhere is refused), private addresses are reachable only where the food-provider network policy allows them (`utils/foodProviderPolicy.ts`: admins, the admin toggle or `ALLOW_PRIVATE_NETWORK_FOOD_PROVIDERS`), `src` must be a path on the provider's origin, and only png, jpeg, gif and webp up to 10 MB are served. Errors are short codes (`provider_not_found`, `blocked`, `upstream_status`, `not_an_image`, `too_large`, `timeout`, ...) that never name the instance URL or key. For a provider the person does not own, the network policy is the stricter of the requester's and the owner's, so a shared provider cannot make an admin's view reach an internal host the owner may not. A picture URL on the provider's host but another scheme (Tandoor behind a TLS proxy answers `http://host/...` for `https://host`) is routed too; the path is still fetched from the provider's own origin. The upstream `Content-Length` is never forwarded: `fetch` decodes gzip/br bodies, so the declared size is the compressed one and would cut the picture short or desync the keep-alive socket.
@@ -121,8 +121,9 @@ directory rather than a flag. `finalizeUploadedImages` writes
   (`/api/v2/food-provider-images/…`) — inherited at log time. A sync may
   refresh it. A route path is replaced by the local copy once it is saved:
   after the background download, entries (and logged meals) still holding
-  exactly the food's pre-download value are moved to it, so a diary logged
-  straight from search never depends on the provider.
+  exactly the food's pre-download value are moved to it, even when the food
+  or meal itself was edited meanwhile, so a diary logged straight from search
+  never depends on the provider.
 - `/uploads/food_entries/…` — the user chose this photo for this entry. A sync
   must never touch it.
 

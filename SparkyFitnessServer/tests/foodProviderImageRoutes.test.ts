@@ -72,6 +72,8 @@ describe('GET /v2/food-provider-images/:providerId', () => {
     // The upstream length is never forwarded; Node chunks the answer.
     expect(res.headers['content-length']).toBeUndefined();
     expect(res.headers['cache-control']).toBe('private, max-age=86400');
+    // A cached copy is only reused for the same credentials.
+    expect(res.headers['vary']).toBe('Cookie, Authorization, X-API-Key');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['content-security-policy']).toBe("default-src 'none'");
     expect(m.open).toHaveBeenCalledWith(

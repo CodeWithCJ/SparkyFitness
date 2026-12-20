@@ -78,10 +78,19 @@ describe('diary entries follow the local copy of a provider picture', () => {
     ]);
   });
 
-  it('leaves entries alone when the food changed meanwhile', async () => {
+  it('still moves entries holding the old value when the food changed meanwhile', async () => {
     await createWith(0);
     expect(sqlOf('UPDATE foods SET images')).toHaveLength(1);
-    expect(sqlOf('UPDATE food_entries')).toHaveLength(0);
+    // The food keeps its newer value; entries that copied the pre-download
+    // value get the local copy of that same picture (the guard keeps others).
+    const entryUpdates = sqlOf('UPDATE food_entries SET images');
+    expect(entryUpdates).toHaveLength(1);
+    expect(entryUpdates[0][0]).toContain('images = $3::jsonb');
+    expect(entryUpdates[0][1]).toEqual([
+      JSON.stringify(LOCAL),
+      'f1',
+      JSON.stringify([ROUTE_PATH]),
+    ]);
   });
 
   it('moves logged meals still holding the old value after the meal update', async () => {
@@ -105,9 +114,70 @@ describe('diary entries follow the local copy of a provider picture', () => {
     ]);
   });
 
-  it('leaves logged meals alone when the meal changed meanwhile', async () => {
+  it('leaves an edited meal alone, still moves logged meals and returns the images it was given', async () => {
+    m.localizeImages.mockResolvedValue(['/uploads/meals/m1/a.png']);
     m.query.mockResolvedValue({ rows: [], rowCount: 0 });
-    await mealRepository.localizeMealImages('m1', 'u1', [ROUTE_PATH]);
-    expect(sqlOf('UPDATE food_entry_meals')).toHaveLength(0);
+    const result = await mealRepository.localizeMealImages('m1', 'u1', [
+      ROUTE_PATH,
+    ]);
+    // The meal was edited while the download ran, so its row keeps the newer
+    // value and the caller gets back exactly what it passed in.
+    expect(result).toEqual([ROUTE_PATH]);
+    const logged = sqlOf('UPDATE food_entry_meals SET images');
+    expect(logged).toHaveLength(1);
+    expect(logged[0][1]).toEqual([
+      JSON.stringify(['/uploads/meals/m1/a.png']),
+      'm1',
+      JSON.stringify([ROUTE_PATH]),
+    ]);
+  });
+
+  it('returns the local copy when only the logged meal refresh fails', async () => {
+    m.localizeImages.mockResolvedValue(['/uploads/meals/m1/a.png']);
+    m.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('UPDATE food_entry_meals')) {
+        throw new Error('connection lost');
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    const result = await mealRepository.localizeMealImages('m1', 'u1', [
+      ROUTE_PATH,
+    ]);
+    expect(result).toEqual(['/uploads/meals/m1/a.png']);
+    expect(m.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the food updated when only the diary entry refresh fails', async () => {
+    const { log } = await import('../config/logging.js');
+    m.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('INSERT INTO foods')) {
+        return { rows: [{ id: 'f1', user_id: 'u1', images: [ROUTE_PATH] }] };
+      }
+      if (sql.includes('INSERT INTO food_variants')) {
+        return { rows: [{ id: 'v1' }] };
+      }
+      if (sql.startsWith('UPDATE food_entries')) {
+        throw new Error('connection lost');
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    await createFood({
+      name: 'Pie',
+      user_id: 'u1',
+      images: [ROUTE_PATH],
+      serving_size: 1,
+      serving_unit: 'g',
+    } as Parameters<typeof createFood>[0]);
+    await waitForBackgroundWork();
+    expect(sqlOf('UPDATE foods SET images')).toHaveLength(1);
+    expect(vi.mocked(log)).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('Could not refresh diary entry images for f1'),
+      expect.any(Error)
+    );
+    expect(vi.mocked(log)).not.toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('Image localization failed')
+    );
   });
 });

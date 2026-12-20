@@ -93,7 +93,13 @@ router.get('/:providerId', async (req: Request, res: Response) => {
     // The upstream Content-Length is never forwarded: fetch decodes a gzip or
     // br body, so the declared size is the compressed one and would cut the
     // picture short (or desync the keep-alive socket). Node chunks the answer.
+    // The browser may keep the picture for a day, but only for the same
+    // credentials: a shared browser where someone else signs in, or a
+    // different key, asks the server again, which checks provider access.
     res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.vary('Cookie');
+    res.vary('Authorization');
+    res.vary('X-API-Key');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'");
 

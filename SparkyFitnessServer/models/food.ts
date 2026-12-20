@@ -496,10 +496,13 @@ async function localizeFoodImagesInBackground(
           'debug',
           `[food] Images for ${foodId} changed before localization finished; keeping the newer value`
         );
-      } else {
-        // An entry logged while the download ran copied the pre-download
-        // value (a provider route path). Move the ones still holding exactly
-        // that value to the local copy; a photo set on an entry stays.
+      }
+      // An entry logged while the download ran copied the pre-download value
+      // (a provider route path). Move the ones still holding exactly that
+      // value to the local copy of the same picture, even when the food itself
+      // was edited meanwhile; a photo set on an entry stays. A failure here
+      // leaves those entries on the route path, which still loads.
+      try {
         const entryWrite = await client.query(
           'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb',
           [
@@ -511,6 +514,12 @@ async function localizeFoodImagesInBackground(
         log(
           'debug',
           `[food] Refreshed images of ${entryWrite.rowCount ?? 0} diary entries for ${foodId}`
+        );
+      } catch (refreshError) {
+        log(
+          'warn',
+          `[food] Could not refresh diary entry images for ${foodId}:`,
+          refreshError
         );
       }
     } finally {

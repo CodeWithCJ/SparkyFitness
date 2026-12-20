@@ -201,28 +201,39 @@ async function localizeMealImages(
           JSON.stringify(toImageArray(images)),
         ]
       );
-      if (write.rowCount === 0) {
+      const mealUpdated = (write.rowCount ?? 0) > 0;
+      if (!mealUpdated) {
         log(
           'debug',
           `[meal] Images for ${mealId} changed before localization finished; keeping the newer value`
         );
-        return images;
       }
       // Meals logged while the download ran copied the pre-download value
-      // into food_entry_meals; move the ones still holding it (see food.ts).
-      const logged = await updateClient.query(
-        'UPDATE food_entry_meals SET images = $1::jsonb WHERE meal_template_id = $2 AND images = $3::jsonb',
-        [
-          JSON.stringify(localizedImages),
-          mealId,
-          JSON.stringify(toImageArray(images)),
-        ]
-      );
-      log(
-        'debug',
-        `[meal] Refreshed images of ${logged.rowCount ?? 0} logged meals for ${mealId}`
-      );
-      return localizedImages;
+      // into food_entry_meals; move the ones still holding it to the local
+      // copy of the same picture, even when the meal was edited meanwhile
+      // (see food.ts). A failure here leaves those rows on the route path,
+      // which still loads, and never undoes the meal's own update.
+      try {
+        const logged = await updateClient.query(
+          'UPDATE food_entry_meals SET images = $1::jsonb WHERE meal_template_id = $2 AND images = $3::jsonb',
+          [
+            JSON.stringify(localizedImages),
+            mealId,
+            JSON.stringify(toImageArray(images)),
+          ]
+        );
+        log(
+          'debug',
+          `[meal] Refreshed images of ${logged.rowCount ?? 0} logged meals for ${mealId}`
+        );
+      } catch (refreshError) {
+        log(
+          'warn',
+          `[meal] Could not refresh logged meal images for ${mealId}:`,
+          refreshError
+        );
+      }
+      return mealUpdated ? localizedImages : images;
     } finally {
       updateClient.release();
     }

@@ -37,7 +37,9 @@ function isOnProviderHost(url: URL, provider: URL): boolean {
 /**
  * The server route that serves `imageUrl` when it is a picture on the
  * provider's own origin; anything else (another host, a CDN, no provider, an
- * unparsable value) comes back unchanged so it stays a plain URL.
+ * unparsable value) comes back unchanged so it stays a plain URL. A picture on
+ * the provider's own host whose path the route would refuse comes back as
+ * null, so no client is ever handed a URL on the provider's host.
  */
 export function toProviderImagePath(
   imageUrl: string | null | undefined,
@@ -57,6 +59,6 @@ export function toProviderImagePath(
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return imageUrl;
   if (!isOnProviderHost(url, new URL(providerOrigin))) return imageUrl;
   const src = `${url.pathname}${url.search}`;
-  if (!isFoodProviderImageSrc(src)) return imageUrl;
+  if (!isFoodProviderImageSrc(src)) return null;
   return buildFoodProviderImagePath(providerId, src);
 }

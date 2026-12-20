@@ -151,6 +151,25 @@ describe('toProviderImagePath', () => {
     );
   });
 
+  it('hands out nothing for a same-host picture the route would refuse', () => {
+    expect(
+      toProviderImagePath(
+        'https://mealie.lan//a.png',
+        PROVIDER,
+        'https://mealie.lan'
+      )
+    ).toBeNull();
+    const long = `https://mealie.lan/${'a'.repeat(2100)}.png`;
+    expect(
+      toProviderImagePath(long, PROVIDER, 'https://mealie.lan')
+    ).toBeNull();
+    // Off-host pictures are never routed, so they stay plain URLs.
+    const offHost = 'https://cdn.example//a.png';
+    expect(toProviderImagePath(offHost, PROVIDER, 'https://mealie.lan')).toBe(
+      offHost
+    );
+  });
+
   it('leaves unparsable and relative values unchanged', () => {
     expect(toProviderImagePath('not a url', PROVIDER, 'https://x')).toBe(
       'not a url'

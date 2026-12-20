@@ -414,4 +414,50 @@ describe('imageDownloader - custom opener', () => {
       })
     ).rejects.toThrow(/exceeds maximum size/);
   });
+
+  it('releases the body when a check fails before the download starts', async () => {
+    const openWith = (status: number, headers: Record<string, string>) => {
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({
+        pull() {
+          // Never answers, like a stalled upstream: only cancel ends it.
+        },
+        cancel,
+      });
+      return {
+        cancel,
+        open: async () => new Response(body, { status, headers }),
+      };
+    };
+
+    const rejected = openWith(403, { 'content-type': 'text/plain' });
+    await expect(
+      downloadImage('/x', 'food-provider-4', 'foods', {
+        openResponse: rejected.open,
+        nameUrl: () => 'https://mealie.lan/a.png',
+      })
+    ).rejects.toThrow(/status 403/);
+    expect(rejected.cancel).toHaveBeenCalledTimes(1);
+
+    const wrongType = openWith(200, { 'content-type': 'text/html' });
+    await expect(
+      downloadImage('/x', 'food-provider-5', 'foods', {
+        openResponse: wrongType.open,
+        nameUrl: () => 'https://mealie.lan/a.png',
+      })
+    ).rejects.toThrow(/disallowed content-type/);
+    expect(wrongType.cancel).toHaveBeenCalledTimes(1);
+
+    const declaredTooBig = openWith(200, {
+      'content-type': 'image/png',
+      'content-length': String(20 * MB),
+    });
+    await expect(
+      downloadImage('/x', 'food-provider-6', 'foods', {
+        openResponse: declaredTooBig.open,
+        nameUrl: () => 'https://mealie.lan/a.png',
+      })
+    ).rejects.toThrow(/exceeds maximum size/);
+    expect(declaredTooBig.cancel).toHaveBeenCalledTimes(1);
+  });
 });

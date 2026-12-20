@@ -211,8 +211,12 @@ async function downloadImage(
   }
   await ensureUploadsDir(domain);
 
+  // Until the pipeline reads the body, a failed check must release it here;
+  // otherwise the upstream connection stays open until the deadline.
+  let response: Response | undefined;
+  let bodyOwnedByPipeline = false;
   try {
-    const response = options.openResponse
+    response = options.openResponse
       ? await options.openResponse(options.signal, deadlineAt)
       : await fetchImageResponse(imageUrl, deadlineAt, options.signal);
     if (!response.ok) {
@@ -246,6 +250,7 @@ async function downloadImage(
     }
 
     let downloaded = 0;
+    bodyOwnedByPipeline = true;
     const source = Readable.fromWeb(
       response.body as unknown as NodeReadableStream
     );
@@ -308,6 +313,9 @@ async function downloadImage(
 
     return `/uploads/${domain}/${entityId}/${imageFileName}`; // Return web-accessible path
   } catch (error) {
+    if (response?.body && !bodyOwnedByPipeline) {
+      await response.body.cancel().catch(() => {});
+    }
     const message = error instanceof Error ? error.message : String(error);
     log(
       'error',

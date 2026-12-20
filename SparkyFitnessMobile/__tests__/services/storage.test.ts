@@ -18,6 +18,8 @@ import {
   clearSessionToken,
   takeIdentityChangeServerConfigIds,
   setOnServerConfigsChanged,
+  saveSessionToken,
+  subscribeSessionTokenSaved,
   getSavedServerUrls,
   getSavedActiveServerConfigId,
   loadHealthWaterSyncToken,
@@ -339,6 +341,51 @@ describe('storage', () => {
       const configs = await getAllServerConfigs();
 
       expect(configs[0].apiKey).toBe('');
+    });
+  });
+
+  describe('saveSessionToken', () => {
+    test('tells listeners once the new token is stored', async () => {
+      const listener = jest.fn(async () => {
+        const stored = await SecureStore.getItemAsync('sessionToken_cfg-1');
+        expect(stored).toBe('new-token');
+      });
+      const unsubscribe = subscribeSessionTokenSaved(listener);
+      await saveSessionToken('cfg-1', 'new-token');
+      expect(listener).toHaveBeenCalledTimes(1);
+      await listener.mock.results[0].value;
+      unsubscribe();
+      await saveSessionToken('cfg-1', 'newer-token');
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    test('does not tell listeners when the write fails', async () => {
+      (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(
+        new Error('keychain locked')
+      );
+      const listener = jest.fn();
+      const unsubscribe = subscribeSessionTokenSaved(listener);
+      await expect(saveSessionToken('cfg-1', 'new-token')).rejects.toThrow(
+        'keychain locked'
+      );
+      expect(listener).not.toHaveBeenCalled();
+      unsubscribe();
+    });
+
+    test('a failing listener neither fails the save nor stops the others', async () => {
+      const failing = jest.fn(() => {
+        throw new Error('listener broke');
+      });
+      const other = jest.fn();
+      const unsubscribeFailing = subscribeSessionTokenSaved(failing);
+      const unsubscribeOther = subscribeSessionTokenSaved(other);
+      await expect(
+        saveSessionToken('cfg-1', 'new-token')
+      ).resolves.toBeUndefined();
+      expect(failing).toHaveBeenCalledTimes(1);
+      expect(other).toHaveBeenCalledTimes(1);
+      unsubscribeFailing();
+      unsubscribeOther();
     });
   });
 

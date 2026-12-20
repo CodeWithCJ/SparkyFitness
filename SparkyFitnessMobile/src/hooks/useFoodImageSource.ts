@@ -4,6 +4,7 @@ import { isFoodProviderImagePath } from '@workspace/shared';
 import {
   getActiveServerConfig,
   proxyHeadersToRecord,
+  subscribeSessionTokenSaved,
 } from '../services/storage';
 import { normalizeUrl } from '../services/api/apiClient';
 import { subscribeAccountChanged } from '../offline/events';
@@ -65,13 +66,17 @@ export function useFoodImageSource() {
     });
 
     // The provider picture route needs a valid session token, so a re-login
-    // without leaving the app must not keep the previous token.
+    // without leaving the app must not keep the previous token, and neither
+    // must a password change, which replaces the token of the same account.
+    // A new config object also rebuilds the source cache below.
     const unsubscribeAccount = subscribeAccountChanged(load);
+    const unsubscribeToken = subscribeSessionTokenSaved(load);
 
     return () => {
       cancelled = true;
       subscription.remove();
       unsubscribeAccount();
+      unsubscribeToken();
     };
   }, []);
 
