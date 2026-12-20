@@ -6395,6 +6395,7 @@ CREATE TABLE public.user_preferences (
     breastfeeding_baby_birth_date date,
     breastfeeding_kcal_override smallint,
     calorie_burn_dedup_mode text DEFAULT 'off'::text NOT NULL,
+    running_critical_power_watts integer,
     garmin_push_weight boolean DEFAULT false NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
@@ -6430,6 +6431,7 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_nutrient_display_mode_check CHECK ((nutrient_display_mode = ANY (ARRAY['consumed'::text, 'remaining'::text, 'both'::text]))),
     CONSTRAINT user_preferences_openfoodfacts_product_language_check CHECK ((openfoodfacts_product_language ~ '^[a-z]{2}$'::text)),
     CONSTRAINT user_preferences_resting_heart_rate_check CHECK (((resting_heart_rate IS NULL) OR ((resting_heart_rate >= 25) AND (resting_heart_rate <= 150)))),
+    CONSTRAINT user_preferences_running_critical_power_watts_check CHECK (((running_critical_power_watts IS NULL) OR ((running_critical_power_watts >= 50) AND (running_critical_power_watts <= 600)))),
     CONSTRAINT user_preferences_standard_drink_grams_range CHECK (((standard_drink_grams > (0)::numeric) AND (standard_drink_grams <= (50)::numeric))),
     CONSTRAINT user_preferences_time_format_check CHECK ((time_format = ANY (ARRAY['HH:mm'::text, 'h:mm A'::text, 'h:mm a'::text]))),
     CONSTRAINT user_preferences_timezone_not_empty CHECK (((timezone IS NULL) OR (timezone <> ''::text))),
@@ -6690,6 +6692,13 @@ COMMENT ON COLUMN public.user_preferences.default_exercise_share_public IS 'New 
 --
 
 COMMENT ON COLUMN public.user_preferences.variation_suggestions_enabled IS 'Show the "you have done this in most recent workouts, try a variation?" suggestion during workouts.';
+
+
+--
+-- Name: COLUMN user_preferences.running_critical_power_watts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.running_critical_power_watts IS 'Runner''s own critical power in watts (50 to 600), the base of the five running power zones. NULL = estimate from the run.';
 
 
 --
