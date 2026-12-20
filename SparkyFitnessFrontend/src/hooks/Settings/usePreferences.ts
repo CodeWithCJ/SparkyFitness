@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { apiCall } from '@/api/api';
 import { preferencesKeys } from '@/api/keys/settings';
 import {
@@ -69,25 +69,37 @@ export const useUpdatePreferencesMutation = () => {
   });
 };
 
+/** Saves in flight, across every editor: a recovery read waits for the last. */
+let pendingCriticalPowerSaves = 0;
+
 /** The runner's own critical power (watts) and a way to save or clear it. */
 export const useRunningCriticalPower = () => {
   const { data } = useQuery(preferencesOptions.user());
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const activeUserId = useRef(user?.activeUserId);
-  activeUserId.current = user?.activeUserId;
+  useEffect(() => {
+    activeUserId.current = user?.activeUserId;
+  }, [user?.activeUserId]);
   // A partial update: the POST upsert would reset every setting not sent.
   const mutation = useMutation({
     mutationFn: (value: number | null) =>
       patchUserPreferences({ running_critical_power_watts: value }),
     onMutate: async () => {
+      pendingCriticalPowerSaves += 1;
       // An older read still in flight must not land after the save.
       await queryClient.cancelQueries({ queryKey: preferencesKeys.user() });
       return activeUserId.current;
     },
-    onError: () => {
-      // The read was cancelled before the save: bring it back.
-      void queryClient.invalidateQueries({ queryKey: preferencesKeys.user() });
+    onSettled: (_data, error) => {
+      pendingCriticalPowerSaves -= 1;
+      // The read was cancelled before the save: bring it back, but only once
+      // no other save is in flight that it could overtake.
+      if (error && pendingCriticalPowerSaves === 0) {
+        void queryClient.invalidateQueries({
+          queryKey: preferencesKeys.user(),
+        });
+      }
     },
     onSuccess: (_response, value, startedFor) => {
       // An answer that lands after the account changed is another account's.
