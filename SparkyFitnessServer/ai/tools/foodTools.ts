@@ -420,6 +420,30 @@ interface MealMacroTotals {
   incomplete: Record<MealMacroKey, boolean>;
 }
 
+const MEAL_SNAPSHOT_NUMERIC_KEYS = [
+  'calories',
+  'protein',
+  'carbs',
+  'fat',
+  'saturated_fat',
+  'polyunsaturated_fat',
+  'monounsaturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'dietary_fiber',
+  'sugars',
+  'vitamin_a',
+  'vitamin_c',
+  'calcium',
+  'iron',
+  'caffeine_mg',
+  'water_ml',
+  'alcohol_g',
+  'added_sugars',
+] as const;
+
 interface ChildMealFoodRow {
   item_type?: string | null;
   child_meal_id?: string | null;
@@ -432,6 +456,8 @@ interface ChildMealFoodRow {
   protein?: number | string | null;
   carbs?: number | string | null;
   fat?: number | string | null;
+  custom_nutrients?: Record<string, unknown> | null;
+  [key: string]: unknown;
 }
 
 interface MealTemplateRef {
@@ -521,6 +547,7 @@ function copyVariantNutritionSnapshot(
     caffeine_mg: (variant.caffeine_mg as number | string | null) ?? null,
     water_ml: (variant.water_ml as number | string | null) ?? null,
     alcohol_g: (variant.alcohol_g as number | string | null) ?? null,
+    added_sugars: (variant.added_sugars as number | string | null) ?? null,
     glycemic_index: (variant.glycemic_index as string | null) ?? null,
     custom_nutrients:
       (variant.custom_nutrients as Record<string, unknown> | null) ?? null,
@@ -637,7 +664,9 @@ function resolveMealLogPortion(
   meal: MealTemplateRef | undefined,
   quantity: number,
   requestedUnitRaw: string
-): { ok: true; quantity: number; unit: string } | { ok: false; error: string } {
+):
+  | { ok: true; quantity: number; unit: string; entryTotalServings?: number }
+  | { ok: false; error: string } {
   const templateServingUnit =
     typeof meal?.serving_unit === 'string' && meal.serving_unit.trim() !== ''
       ? meal.serving_unit
@@ -648,42 +677,62 @@ function resolveMealLogPortion(
     Number.isFinite(parsedServingSize) && parsedServingSize > 0
       ? parsedServingSize
       : 1;
+  const parsedTotalServings = Number(meal?.total_servings);
+  const entryTotalServings =
+    Number.isFinite(parsedTotalServings) && parsedTotalServings > 0
+      ? templateUnitNorm === 'serving'
+        ? parsedTotalServings
+        : templateServingSize * parsedTotalServings
+      : undefined;
   const requestedUnitNorm = normalizePortionUnit(requestedUnitRaw);
+
+  let resolvedQuantity: number;
+  let resolvedUnit: string;
 
   if (requestedUnitNorm === 'serving') {
     if (templateUnitNorm !== 'serving') {
+      resolvedQuantity = roundMealServingValue(quantity * templateServingSize);
+      resolvedUnit = templateServingUnit;
+    } else {
+      resolvedQuantity = quantity;
+      resolvedUnit = 'serving';
+    }
+  } else if (requestedUnitNorm === templateUnitNorm) {
+    resolvedQuantity = quantity;
+    resolvedUnit = templateServingUnit;
+  } else {
+    const factor = getConversionFactor(templateUnitNorm, requestedUnitNorm);
+    if (factor === null) {
+      const mealName = typeof meal?.name === 'string' ? meal.name : '';
+      const allowedUnits =
+        templateUnitNorm === 'serving'
+          ? '"serving"'
+          : `"serving" or "${templateServingUnit}"`;
       return {
-        ok: true,
-        quantity: roundMealServingValue(quantity * templateServingSize),
-        unit: templateServingUnit,
+        ok: false,
+        error: ERRORS.VALIDATION(
+          `Unit "${requestedUnitRaw}" is incompatible with meal "${mealName}" serving unit "${templateServingUnit}". Use ${allowedUnits}.`
+        ),
       };
     }
-    return { ok: true, quantity, unit: 'serving' };
+    resolvedQuantity = roundMealServingValue(quantity * factor);
+    resolvedUnit = templateServingUnit;
   }
 
-  if (requestedUnitNorm === templateUnitNorm) {
-    return { ok: true, quantity, unit: templateServingUnit };
-  }
-
-  const factor = getConversionFactor(templateUnitNorm, requestedUnitNorm);
-  if (factor !== null) {
+  if (resolvedQuantity <= 0) {
     return {
-      ok: true,
-      quantity: roundMealServingValue(quantity * factor),
-      unit: templateServingUnit,
+      ok: false,
+      error: ERRORS.VALIDATION(
+        `Quantity rounds to zero in unit "${resolvedUnit}". Use a larger amount.`
+      ),
     };
   }
 
-  const mealName = typeof meal?.name === 'string' ? meal.name : '';
-  const allowedUnits =
-    templateUnitNorm === 'serving'
-      ? '"serving"'
-      : `"serving" or "${templateServingUnit}"`;
   return {
-    ok: false,
-    error: ERRORS.VALIDATION(
-      `Unit "${requestedUnitRaw}" is incompatible with meal "${mealName}" serving unit "${templateServingUnit}". Use ${allowedUnits}.`
-    ),
+    ok: true,
+    quantity: resolvedQuantity,
+    unit: resolvedUnit,
+    entryTotalServings,
   };
 }
 
@@ -725,12 +774,12 @@ async function resolveChildMealIngredient(
   let quantityInBaseUnit: number;
 
   if (requestedUnitNorm === 'serving') {
-    storedQty = roundMealServingValue(item.quantity);
-    storedUnit = 'serving';
     quantityInBaseUnit =
       childUnitNorm !== 'serving'
         ? item.quantity * (Number(child.serving_size) || 1)
         : item.quantity;
+    storedQty = roundMealServingValue(quantityInBaseUnit);
+    storedUnit = childUnitNorm !== 'serving' ? childServingUnit : 'serving';
   } else if (requestedUnitNorm === childUnitNorm) {
     storedQty = roundMealServingValue(item.quantity);
     storedUnit = childServingUnit;
@@ -748,10 +797,26 @@ async function resolveChildMealIngredient(
     quantityInBaseUnit = item.quantity * factor;
   }
 
+  if (storedQty <= 0) {
+    return {
+      ok: false,
+      error: `Ingredient #${idx} ("${child.name ?? childMealId}"): quantity rounds to zero in the stored unit. Use a larger amount.`,
+    };
+  }
+
   const childYield =
     (Number(child.serving_size) || 1) * (Number(child.total_servings) || 1);
   const childScale = childYield > 0 ? quantityInBaseUnit / childYield : 0;
-  for (const row of child.foods ?? []) {
+  const childRows = child.foods ?? [];
+  const childRecipeTotals: Record<string, number> = {};
+  const childRecipeKnown: Record<string, boolean> = {};
+  for (const key of MEAL_SNAPSHOT_NUMERIC_KEYS) {
+    childRecipeTotals[key] = 0;
+    childRecipeKnown[key] = childRows.length > 0;
+  }
+  const childCustomNutrients: Record<string, number> = {};
+
+  for (const row of childRows) {
     const isLinkedMealRow =
       row.item_type === 'meal' || Boolean(row.child_meal_id);
     const rowServingSize = Number(row.serving_size) || 1;
@@ -764,6 +829,34 @@ async function resolveChildMealIngredient(
       normalizePortionUnit(row.serving_unit) !== 'serving'
         ? (Number(row.quantity) || 0) * servingMultiplier
         : Number(row.quantity) || 0;
+    const rowScale = rowServingSize > 0 ? rowQty / rowServingSize : 0;
+    for (const key of MEAL_SNAPSHOT_NUMERIC_KEYS) {
+      const rawVal = row[key];
+      const numericVal = Number(rawVal);
+      if (
+        rawVal !== null &&
+        rawVal !== undefined &&
+        rawVal !== '' &&
+        Number.isFinite(numericVal)
+      ) {
+        childRecipeTotals[key] += numericVal * rowScale;
+      } else {
+        childRecipeKnown[key] = false;
+      }
+    }
+    if (
+      row.custom_nutrients &&
+      typeof row.custom_nutrients === 'object' &&
+      !Array.isArray(row.custom_nutrients)
+    ) {
+      for (const [name, value] of Object.entries(row.custom_nutrients)) {
+        const numericVal = Number(value);
+        if (Number.isFinite(numericVal)) {
+          childCustomNutrients[name] =
+            (childCustomNutrients[name] || 0) + numericVal * rowScale;
+        }
+      }
+    }
     addMacroTotals(
       totals,
       scaleNutritionForConsumedAmount(rowQty * childScale, rowServingSize, {
@@ -775,6 +868,19 @@ async function resolveChildMealIngredient(
     );
   }
 
+  const childSnapshot: Record<string, unknown> = {
+    serving_size: childYield,
+    serving_unit: childServingUnit,
+    glycemic_index: null,
+    custom_nutrients:
+      Object.keys(childCustomNutrients).length > 0
+        ? childCustomNutrients
+        : null,
+  };
+  for (const key of MEAL_SNAPSHOT_NUMERIC_KEYS) {
+    childSnapshot[key] = childRecipeKnown[key] ? childRecipeTotals[key] : null;
+  }
+
   return {
     ok: true,
     food: {
@@ -782,6 +888,7 @@ async function resolveChildMealIngredient(
       child_meal_id: childMealId,
       quantity: storedQty,
       unit: storedUnit,
+      ...childSnapshot,
     },
   };
 }
@@ -855,6 +962,12 @@ async function resolveFoodIngredient(
   }
 
   const storedQty = roundMealServingValue(resolved.quantity);
+  if (storedQty <= 0) {
+    return {
+      ok: false,
+      error: `Ingredient #${idx} ("${foodRow?.name ?? foodId}"): quantity rounds to zero in the stored unit. Use a larger amount.`,
+    };
+  }
   addMacroTotals(
     totals,
     scaleNutritionForConsumedAmount(storedQty, resolved.variant.serving_size, {
@@ -3233,6 +3346,9 @@ Actions:
                   name: mealName,
                   quantity: portion.quantity,
                   unit: portion.unit,
+                  ...(portion.entryTotalServings !== undefined
+                    ? { entry_total_servings: portion.entryTotalServings }
+                    : {}),
                   _clientMealModelVersion: 2,
                 }
               );

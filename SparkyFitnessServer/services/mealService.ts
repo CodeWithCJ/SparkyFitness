@@ -322,9 +322,17 @@ async function resolveChildMealSnapshot(
   const child = await mealRepository.getMealById(childMealId, userId);
   if (!child) return null;
   const totals: Record<string, number> = {};
-  for (const key of RESOLVED_NUTRIENT_KEYS) totals[key] = 0;
-  // A Nutri-Score input: one unknown ingredient leaves the total unknown.
-  let addedSugarsKnown = (child.foods || []).length > 0;
+  const known: Record<string, boolean> = {};
+  const hasRows = (child.foods || []).length > 0;
+  for (const key of RESOLVED_NUTRIENT_KEYS) {
+    totals[key] = 0;
+    known[key] = hasRows;
+  }
+  const isKnownNumber = (value: unknown): boolean =>
+    value !== null &&
+    value !== undefined &&
+    value !== '' &&
+    Number.isFinite(Number(value));
   const custom: Record<string, number> = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const addCustom = (source: any, factor: number) => {
@@ -352,10 +360,12 @@ async function resolveChildMealSnapshot(
             : Number(row.quantity) || 0;
         const factor = subServing > 0 ? quantityInBaseUnit / subServing : 0;
         for (const key of RESOLVED_NUTRIENT_KEYS) {
-          totals[key] += (Number(sub[key]) || 0) * factor;
+          if (isKnownNumber(sub[key])) {
+            totals[key] += Number(sub[key]) * factor;
+          } else {
+            known[key] = false;
+          }
         }
-        if (sub.added_sugars === null || sub.added_sugars === undefined)
-          addedSugarsKnown = false;
         addCustom(sub.custom_nutrients, factor);
         continue;
       }
@@ -363,26 +373,33 @@ async function resolveChildMealSnapshot(
 
     // Fallback for foods or deleted sub-meals (where child_meal_id is null or not found)
     const serving = Number(row.serving_size) || 1;
+    const servingMultiplier = isMealIngredient(row)
+      ? Number(row.child_meal_serving_size) || 1
+      : serving;
     const quantityInBaseUnit =
       row.unit === 'serving' &&
       row.serving_unit &&
       row.serving_unit !== 'serving'
-        ? (Number(row.quantity) || 0) *
-          (Number(row.child_meal_serving_size) || 1)
+        ? (Number(row.quantity) || 0) * servingMultiplier
         : Number(row.quantity) || 0;
     const per = serving > 0 ? quantityInBaseUnit / serving : 0;
     for (const key of RESOLVED_NUTRIENT_KEYS) {
-      totals[key] += (Number(row[key]) || 0) * per;
+      if (isKnownNumber(row[key])) {
+        totals[key] += Number(row[key]) * per;
+      } else {
+        known[key] = false;
+      }
     }
-    if (row.added_sugars === null || row.added_sugars === undefined)
-      addedSugarsKnown = false;
     addCustom(row.custom_nutrients, per);
   }
   const servingSize =
     (Number(child.serving_size) || 1) * (Number(child.total_servings) || 1);
+  const resolvedNutrients: Record<string, number | null> = {};
+  for (const key of RESOLVED_NUTRIENT_KEYS) {
+    resolvedNutrients[key] = known[key] ? totals[key] : null;
+  }
   const snapshot: ResolvedChildSnapshot = {
-    ...totals,
-    added_sugars: addedSugarsKnown ? totals.added_sugars : null,
+    ...resolvedNutrients,
     custom_nutrients: custom,
     serving_size: servingSize,
     serving_unit: child.serving_unit || 'serving',

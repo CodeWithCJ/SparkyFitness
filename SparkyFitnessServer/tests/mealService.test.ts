@@ -773,4 +773,119 @@ describe('mealService validation', () => {
       expect(await resolvedAddedSugars([food(5), food(0)])).toBe(5);
     });
   });
+
+  describe('linked sub-meal recursive snapshot resolution', () => {
+    const PARENT_ID = 'parent-meal';
+    const SUB_ID = 'sub-meal';
+
+    it('uses the food serving_size for ordinary food rows measured in servings', async () => {
+      vi.mocked(mealRepository.getMealById).mockImplementation(((id: string) =>
+        Promise.resolve(
+          id === PARENT_ID
+            ? {
+                id: PARENT_ID,
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: SUB_ID,
+                    quantity: 1,
+                    unit: 'serving',
+                  },
+                ],
+              }
+            : {
+                id: SUB_ID,
+                name: 'Sub Meal',
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'food',
+                    food_id: 'eggs',
+                    child_meal_id: null,
+                    child_meal_serving_size: null,
+                    quantity: 2,
+                    unit: 'serving',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 155,
+                    protein: 13,
+                    carbs: 1,
+                    fat: 11,
+                  },
+                ],
+              }
+        )) as never);
+
+      const meal = await mealService.getMealById('user-1', PARENT_ID);
+      expect(meal.foods[0].calories).toBe(310);
+      expect(meal.foods[0].protein).toBe(26);
+      expect(meal.foods[0].carbs).toBe(2);
+      expect(meal.foods[0].fat).toBe(22);
+    });
+
+    it('preserves unknown macros as null through recursive resolution while summing known ones', async () => {
+      vi.mocked(mealRepository.getMealById).mockImplementation(((id: string) =>
+        Promise.resolve(
+          id === PARENT_ID
+            ? {
+                id: PARENT_ID,
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: SUB_ID,
+                    quantity: 1,
+                    unit: 'serving',
+                  },
+                ],
+              }
+            : {
+                id: SUB_ID,
+                name: 'Sub Meal',
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'food',
+                    food_id: 'f1',
+                    quantity: 100,
+                    unit: 'g',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 200,
+                    protein: 20,
+                    carbs: 10,
+                    fat: 5,
+                  },
+                  {
+                    item_type: 'food',
+                    food_id: 'f2',
+                    quantity: 100,
+                    unit: 'g',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 100,
+                    protein: null,
+                    carbs: 5,
+                    fat: 2,
+                  },
+                ],
+              }
+        )) as never);
+
+      const meal = await mealService.getMealById('user-1', PARENT_ID);
+      expect(meal.foods[0].calories).toBe(300);
+      expect(meal.foods[0].protein).toBeNull();
+      expect(meal.foods[0].carbs).toBe(15);
+      expect(meal.foods[0].fat).toBe(7);
+    });
+  });
 });

@@ -4884,6 +4884,7 @@ describe('log_meal', () => {
         name: 'Soup Batch',
         quantity: 250,
         unit: 'ml',
+        entry_total_servings: 1000,
         _clientMealModelVersion: 2,
       }
     );
@@ -4983,6 +4984,20 @@ describe('log_meal', () => {
     );
     expect(badUnit).toContain('Error [VALIDATION]');
     expect(badUnit).toContain('incompatible with meal "Soup Batch"');
+    expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
+
+    const tinyLog = await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 0.0000000001,
+        unit: 'l',
+      },
+      opts
+    );
+    expect(tinyLog).toContain('Error [VALIDATION]');
     expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
   });
 });
@@ -7049,6 +7064,7 @@ describe('create_meal', () => {
       caffeine_mg: null,
       water_ml: null,
       alcohol_g: null,
+      added_sugars: 5,
       glycemic_index: 'High',
       custom_nutrients: { selenium: 7.5 },
     },
@@ -7106,6 +7122,7 @@ describe('create_meal', () => {
           carbs: 1.1,
           fat: 11,
           sodium: 124,
+          added_sugars: null,
         }),
         expect.objectContaining({
           item_type: 'food',
@@ -7119,6 +7136,7 @@ describe('create_meal', () => {
           protein: 2.7,
           carbs: 28,
           fat: 0.3,
+          added_sugars: 5,
           glycemic_index: 'High',
           custom_nutrients: { selenium: 7.5 },
         }),
@@ -7369,12 +7387,18 @@ describe('create_meal', () => {
       'user-1',
       expect.objectContaining({
         foods: [
-          {
+          expect.objectContaining({
             item_type: 'meal',
             child_meal_id: CHILD_MEAL_ID,
-            quantity: 2,
-            unit: 'serving',
-          },
+            quantity: 100,
+            unit: 'ml',
+            serving_size: 200,
+            serving_unit: 'ml',
+            calories: 400,
+            protein: 4,
+            carbs: 20,
+            fat: 32,
+          }),
         ],
       })
     );
@@ -7463,12 +7487,14 @@ describe('create_meal', () => {
             unit: 'piece',
             calories: 70,
           }),
-          {
+          expect.objectContaining({
             item_type: 'meal',
             child_meal_id: CHILD_MEAL_ID,
             quantity: 500,
             unit: 'ml',
-          },
+            serving_size: 1000,
+            serving_unit: 'ml',
+          }),
         ],
       })
     );
@@ -7639,6 +7665,82 @@ describe('create_meal', () => {
     // Linked meal row: 1 serving * 250 ml / 1000 ml * (800, 40, 80, 20) = (200, 10, 20, 5)
     // Combined: 510 kcal | P 36g | C 22g | F 27g
     expect(result).toContain('Per serving: 510 kcal | P 36g | C 22g | F 27g.');
+    expect(mealService.createMeal).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        foods: [
+          expect.objectContaining({
+            item_type: 'meal',
+            child_meal_id: CHILD_MEAL_ID,
+            serving_size: 1,
+            serving_unit: 'serving',
+            calories: 510,
+            protein: 36,
+            carbs: 22,
+            fat: 27,
+          }),
+        ],
+      })
+    );
+  });
+
+  it('rejects ingredients whose rounded stored quantity becomes zero', async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue({
+      id: FOOD_ID,
+      name: 'Tiny Spice',
+      default_variant: {
+        id: VARIANT_ID,
+        food_id: FOOD_ID,
+        serving_size: 1,
+        serving_unit: 'serving',
+        calories: 10,
+        protein: 0,
+        carbs: 2,
+        fat: 0,
+      },
+      variants: [],
+    });
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.getMealById).mockResolvedValue({
+      id: CHILD_MEAL_ID,
+      name: 'Broth',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 1,
+      foods: [],
+    });
+
+    const tinyFoodRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Zero Qty Food',
+        ingredients: [
+          { food_id: FOOD_ID, quantity: 0.0000004, unit: 'serving' },
+        ],
+      },
+      opts
+    );
+    expect(tinyFoodRes).toContain('Error [VALIDATION]');
+    expect(tinyFoodRes).toContain('rounds to zero');
+    expect(mealService.createMeal).not.toHaveBeenCalled();
+
+    const tinyChildRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Zero Qty Child',
+        ingredients: [
+          {
+            child_meal_id: CHILD_MEAL_ID,
+            quantity: 0.0000004,
+            unit: 'serving',
+          },
+        ],
+      },
+      opts
+    );
+    expect(tinyChildRes).toContain('Error [VALIDATION]');
+    expect(tinyChildRes).toContain('rounds to zero');
+    expect(mealService.createMeal).not.toHaveBeenCalled();
   });
 });
 
