@@ -63,6 +63,42 @@ describe('persistFoodEdits custom nutrients', () => {
     );
   });
 
+  it('omits custom_nutrients on a serving-only edit when they are not loaded', async () => {
+    const saved = await persistFoodEdits({
+      queryClient: new QueryClient(),
+      foodId: 'food-1',
+      variantId: 'variant-1',
+      customNutrients: null,
+      data: { ...formValues, servingSize: '50' },
+      variantInitialValues: formValues,
+      variantInitialCustomNutrients: null,
+      foodInitialValues: formValues,
+    });
+
+    expect(saved).toBe(true);
+    const payload = mockedUpdateFoodVariant.mock.calls[0][1];
+    expect(payload).toEqual(
+      expect.not.objectContaining({ custom_nutrients: expect.anything() })
+    );
+  });
+
+  it('omits custom_nutrients on a serving-only edit when they are undefined', async () => {
+    const saved = await persistFoodEdits({
+      queryClient: new QueryClient(),
+      foodId: 'food-1',
+      variantId: 'variant-1',
+      data: { ...formValues, servingSize: '50' },
+      variantInitialValues: formValues,
+      variantInitialCustomNutrients: { Zinc: 3 },
+      foodInitialValues: formValues,
+    });
+
+    expect(saved).toBe(true);
+    const payload = mockedUpdateFoodVariant.mock.calls[0][1];
+    expect('custom_nutrients' in payload).toBe(true);
+    expect(payload.custom_nutrients).toBeUndefined();
+  });
+
   it('sends nothing when neither the fields nor the custom nutrients changed', async () => {
     const saved = await persistFoodEdits({
       queryClient: new QueryClient(),
