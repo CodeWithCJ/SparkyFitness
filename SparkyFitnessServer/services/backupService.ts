@@ -14,6 +14,7 @@ import { resetPool } from '../db/poolManager.js';
 import type { PoolClient } from 'pg';
 import { applyMigrations } from '../utils/dbMigrations.js';
 import { applyRlsPolicies } from '../utils/applyRlsPolicies.js';
+import { SCHEMA_INITIALIZATION_LOCK } from '../utils/initializeDatabase.js';
 import {
   liveDatabaseId,
   openOwnerClient,
@@ -905,6 +906,11 @@ async function loadDump(
 async function upgradeRestoredDatabase(database: string) {
   const client = await openOwnerClient(database);
   try {
+    // In place this is the live database, which a starting instance may be
+    // upgrading too; its lock is freed when the client ends.
+    await client.query('SELECT pg_advisory_lock(hashtext($1))', [
+      SCHEMA_INITIALIZATION_LOCK,
+    ]);
     // Both only query through the client they are given.
     await applyMigrations(client as unknown as PoolClient);
     await applyRlsPolicies(client as unknown as PoolClient);

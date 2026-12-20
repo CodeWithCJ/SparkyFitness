@@ -992,6 +992,43 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       await held.end().catch(() => {});
     }, 120_000);
 
+    it('upgrades only once a starting instance is done with the schema', async () => {
+      await resetLive();
+      // A boot holding the schema initialization lock (a superuser session,
+      // which the load leaves alone).
+      const booting = new pg.Client({ ...target, database: DB_NAME });
+      await booting.connect();
+      const { SCHEMA_INITIALIZATION_LOCK } =
+        await import('../utils/initializeDatabase.js');
+      await booting.query('SELECT pg_advisory_lock(hashtext($1))', [
+        SCHEMA_INITIALIZATION_LOCK,
+      ]);
+      let settled = false;
+      const restoring = backupService
+        .performRestore(restoredArchive('in-place-booting.tar.gz'))
+        .finally(() => (settled = true));
+      const waitsForBoot = async () => {
+        const { rows } = await booting.query(
+          `SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+            WHERE d.datname = current_database() AND l.locktype = 'advisory'
+              AND NOT l.granted AND l.objid::int = hashtext($1)`,
+          [SCHEMA_INITIALIZATION_LOCK]
+        );
+        return rows.length > 0;
+      };
+      try {
+        while (!settled && !(await waitsForBoot())) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        // Loaded, and waiting on the boot before it upgrades.
+        expect(settled).toBe(false);
+        expect(await liveRows()).toEqual(['restored']);
+      } finally {
+        await booting.end();
+      }
+      expect(await restoring).toEqual({ success: true });
+    }, 120_000);
+
     it("leaves other roles' sessions even when the owner may signal them", async () => {
       await resetLive();
       await admin.query(`GRANT pg_signal_backend TO ${OWNER}`);
