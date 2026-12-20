@@ -75,8 +75,9 @@ export function useWeightPlateau({ enabled = true }: { enabled?: boolean }): {
   }, [active, query.data, direction, today, trendOptions]);
 
   return {
+    // The dismissal belongs to an account, so the card waits for the profile.
     plateau:
-      plateau && !isWeightPlateauDismissed(plateau, dismissedEnd)
+      plateau && userId && !isWeightPlateauDismissed(plateau, dismissedEnd)
         ? plateau
         : null,
     dismiss: () => {
