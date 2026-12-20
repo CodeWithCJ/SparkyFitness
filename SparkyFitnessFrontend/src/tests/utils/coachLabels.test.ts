@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next';
+import { COACH_SIGNAL_KEYS } from '@workspace/shared';
 import { becauseText, coachName } from '@/utils/coachLabels';
+import en from '../../../public/locales/en/translation.json';
 
 // Returns the default value, so the test reads the English wording.
 const t = ((key: string, defaultValue?: string) =>
@@ -22,5 +24,11 @@ describe('coachLabels', () => {
   it('names a custom coach by its own name and a built-in by its key', () => {
     expect(coachName(t, null, 'Race prep')).toBe('Race prep');
     expect(coachName(t, 'recovery', null)).toBe('recovery');
+  });
+
+  it('has an English name for every signal a rule can watch', () => {
+    expect(Object.keys(en.coaches.signals).sort()).toEqual(
+      [...COACH_SIGNAL_KEYS].sort()
+    );
   });
 });

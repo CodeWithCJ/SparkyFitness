@@ -13,6 +13,7 @@ import {
 } from '../services/healthConnectService';
 import { HEALTH_METRICS } from '../HealthMetrics';
 import { flushPendingHealthSyncCacheRefresh } from '../services/backgroundSyncService';
+import { notifyNewCoachMessages } from '../services/coachNotificationService';
 import {
   tryClaimAutoSync,
   isForegroundAutoSyncWindowOpen,
@@ -112,6 +113,8 @@ export function useAutoSyncOnOpen({
   useEffect(() => {
     if (initialRoute !== 'Tabs') return;
 
+    void notifyNewCoachMessages();
+
     const triggerColdStartSync = async () => {
       const syncOnOpen = await loadSyncOnOpenEnabled();
       if (!syncOnOpen) return;
@@ -147,6 +150,7 @@ export function useAutoSyncOnOpen({
 
   useEffect(() => {
     const FOREGROUND_SYNC_MIN_AWAY_MS = 5 * 60 * 1000;
+    const FOREGROUND_COACH_CHECK_MIN_AWAY_MS = 60 * 1000;
 
     const subscription = AppState.addEventListener(
       'change',
@@ -169,6 +173,12 @@ export function useAutoSyncOnOpen({
 
           const timeAway =
             enteredAt !== null ? Date.now() - enteredAt : Infinity;
+          if (timeAway >= FOREGROUND_COACH_CHECK_MIN_AWAY_MS) {
+            // `notifyNewCoachMessages` checks the active server itself, so
+            // returning after onboarding completes works without a restart
+            // while pre-onboarding returns safely no-op.
+            void notifyNewCoachMessages();
+          }
           if (timeAway < FOREGROUND_SYNC_MIN_AWAY_MS) return;
 
           const config = await getActiveServerConfig();

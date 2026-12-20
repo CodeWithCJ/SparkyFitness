@@ -23,9 +23,18 @@ Distances follow your distance unit (kilometres or miles). They are stored in ki
 - **Web:** open a cardio entry (a run, walk or ride) from your diary, pick the shoe under **Shoe**, and save.
 - **Mobile:** open the run from your diary (or from **Exercise Statistics**) and use **Shoe**. A new run is saved with your default pair automatically; change it from the session screen if you wore a different one.
 
-A shoe you change or remove on a run stays that way when the run syncs again. Garmin is the exception: a Garmin sync replaces its runs, so a change you made to a Garmin run's shoe is lost on its next sync.
+A shoe you change or remove on a run stays that way when the run syncs again.
 
 A pair's mileage is its starting mileage plus the distance of every run linked to it. Changing or removing the link, editing the distance, or deleting the run updates the total.
+
+## Linking a pair to Garmin gear
+
+If you keep your shoes as gear in Garmin Connect, link the pair so Garmin runs land on it by themselves. On the web, open the pair in **Equipment**, pick the gear under **Garmin gear** and save (the picker appears when a Garmin account is linked and has gear).
+
+- A Garmin run that used that gear is linked to the pair when it syncs, ahead of your default pair. A re-sync does not change the shoe of a run that is already in your diary.
+- Garmin runs already in your diary that used the gear and have no shoe yet are linked when you save. A shoe you set on a run yourself is never replaced.
+- A piece of gear can belong to one pair only. Linking it to a second pair is refused.
+- Only the account owner can read the Garmin gear list; family members acting on your behalf don't see the picker.
 
 ## Wear and retirement
 

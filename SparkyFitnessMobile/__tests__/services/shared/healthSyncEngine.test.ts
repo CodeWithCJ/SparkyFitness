@@ -473,11 +473,11 @@ describe('collectHealthData', () => {
     });
   });
 
-  test('a timed-out metric is rejected and later batches are skipped', async () => {
+  test('a timed-out metric is rejected and unstarted metrics are skipped', async () => {
     jest.useFakeTimers();
     try {
       const provider = fakeProvider({
-        // First batch (3 metrics) never resolves; the timeout fires for all three.
+        // The first 3 metrics never resolve; the timeout fires for all three.
         readRaw: jest.fn(() => new Promise(() => {})),
       });
       const metrics = ['A', 'B', 'C', 'D'].map((recordType) =>

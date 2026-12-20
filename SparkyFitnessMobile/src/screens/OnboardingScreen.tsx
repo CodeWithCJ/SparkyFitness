@@ -50,6 +50,7 @@ import {
   type ProxyHeader,
 } from '../services/storage';
 import { addLog } from '../services/LogService';
+import { notifyNewCoachMessages } from '../services/coachNotificationService';
 import {
   clientCertificateConnectionHint,
   isClientCertificateSupported,
@@ -205,6 +206,7 @@ export default function OnboardingScreen({ navigation }: Props) {
   const finishWithConnection = () => {
     void markCurrentVersionSeen();
     queryClient.invalidateQueries({ queryKey: serverConnectionQueryKey });
+    void notifyNewCoachMessages();
     navigation.replace('Tabs', { screen: 'Dashboard' });
   };
 
