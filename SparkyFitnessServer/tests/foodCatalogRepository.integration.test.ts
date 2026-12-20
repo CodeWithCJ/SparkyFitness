@@ -112,13 +112,17 @@ describe.skipIf(!reachable)('food catalog repository (PostgreSQL)', () => {
       [SOURCE]
     );
     await db.query(
-      `UPDATE public.external_data_providers SET is_active = FALSE
-       WHERE provider_type = $1`,
-      [SOURCE]
-    );
-    await db.query(
       'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
       [adminId, `catalog-repo-${adminId}@example.test`]
+    );
+    // Each test sets up its own global BLS provider row, and there can be only
+    // one. Clear whatever exists, after the user is created: on a fresh
+    // database the first user becomes the admin and the first-admin trigger
+    // seeds the default global providers, BLS among them.
+    await db.query(
+      `DELETE FROM public.external_data_providers
+       WHERE provider_type = $1 AND is_public = TRUE`,
+      [SOURCE]
     );
     await upsertCatalogRelease(tx, SOURCE, {
       displayName: 'Test catalog',
