@@ -770,10 +770,27 @@ export function resolveLiveSetTargets(
   ).length;
   // A weight increase adaptive coaching adds on its own starts a double
   // progression's sets at the bottom of the range, as the engine's does.
+  // Only when the weight really goes up: a bodyweight or assisted set, or
+  // one at the top of a machine's stack, keeps its weight and its reps.
   const adaptiveRaisedDoubleProgression =
     config?.progression_mode === 'double_progression' &&
     engineIncrementKg == null &&
-    progressionIncrementKg != null;
+    progressionIncrementKg != null &&
+    (previousSets ?? []).some((previous) => {
+      const setType =
+        (previous as ProgressionPreviousSet).set_type ?? previous.setType;
+      if (isWarmupOrDropSetType(setType)) return false;
+      const weight = previous.weight ?? 0;
+      return (
+        weight > 0 &&
+        progressedWeightKg(
+          weight,
+          progressionIncrementKg,
+          config.machine?.weight_stack ?? null,
+          weightUnit
+        ) > weight
+      );
+    });
   const progressionRepTargets = adaptive.blockIncrease
     ? null
     : adaptiveRaisedDoubleProgression

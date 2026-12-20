@@ -11,6 +11,8 @@ import {
   DEFAULT_AMRAP_BONUS_MULTIPLIER,
   defaultDeloadPercentFor,
   doubleProgressionBottom,
+  doubleProgressionRangeProblem,
+  DOUBLE_PROGRESSION_RANGE_MESSAGES,
   DEFAULT_DOUBLE_PROGRESSION_REP_STEP,
   decideAdaptiveAdjustment,
   adaptiveAdjustmentForMode,
@@ -201,10 +203,15 @@ function formatPresetProgression(ex: WorkoutPresetExerciseRow): string | null {
     );
   }
   if (isSet(ex.increment_value)) {
+    // Double progression always raises the weight, whatever type is stored.
+    const incrementType =
+      mode === 'double_progression'
+        ? 'weight'
+        : (ex.increment_type ?? 'weight');
     const unit =
-      ex.increment_type === 'reps' || mode === 'step_load' ? ' reps' : 'kg';
+      incrementType === 'reps' || mode === 'step_load' ? ' reps' : 'kg';
     parts.push(
-      `increment_type ${ex.increment_type ?? 'weight'}`,
+      `increment_type ${incrementType}`,
       `increment_value ${ex.increment_value}${unit}`
     );
   }
@@ -808,6 +815,31 @@ function toPresetExercises(
       sets: ex.sets ? toRepoSets(ex.sets) : undefined,
     };
   });
+}
+
+// The preset API's double progression range rule, applied to the settings a
+// preset will store (after merging what the model left out), so the AI tools
+// can't save a range the editors and the preset API refuse.
+function presetRangeError(
+  exercises: readonly {
+    progression_mode?: string | null;
+    rep_goal?: number | null;
+    rep_range_min?: number | null;
+  }[]
+): string | null {
+  for (const [index, exercise] of exercises.entries()) {
+    const problem = doubleProgressionRangeProblem(
+      exercise.progression_mode,
+      exercise.rep_goal,
+      exercise.rep_range_min
+    );
+    if (problem) {
+      return ERRORS.VALIDATION(
+        `Exercise ${index + 1}: ${DOUBLE_PROGRESSION_RANGE_MESSAGES[problem]}`
+      );
+    }
+  }
+  return null;
 }
 
 // The log_workout fields presets have no column for. parsePresetExercises
@@ -2986,6 +3018,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
               }
               const parsed = parsePresetExercises(args.exercises);
               if (!parsed.ok) return parsed.error;
+              const createExercises = toPresetExercises(parsed.exercises);
+              const createRangeError = presetRangeError(createExercises);
+              if (createRangeError) return createRangeError;
               const preset = await workoutPresetService.createWorkoutPreset(
                 userId,
                 {
@@ -2995,7 +3030,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   is_public: args.is_public ?? false,
                   workout_format: args.workout_format || 'standard',
                   time_cap_seconds: args.time_cap_seconds ?? null,
-                  exercises: toPresetExercises(parsed.exercises),
+                  exercises: createExercises,
                 }
               );
               return formatConfirmation(
@@ -3042,6 +3077,23 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 }
               }
               try {
+                // Merged with the settings the model left out, then checked
+                // as a whole, so a new bottom can't land above a kept top.
+                const updateExercises = exercises
+                  ? toPresetExercises(
+                      exercises,
+                      (
+                        await workoutPresetService.getWorkoutPresetById(
+                          userId,
+                          args.preset_id
+                        )
+                      )?.exercises ?? []
+                    )
+                  : undefined;
+                const updateRangeError = updateExercises
+                  ? presetRangeError(updateExercises)
+                  : null;
+                if (updateRangeError) return updateRangeError;
                 const preset = await workoutPresetService.updateWorkoutPreset(
                   userId,
                   args.preset_id,
@@ -3051,17 +3103,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                     is_public: args.is_public,
                     workout_format: args.workout_format,
                     time_cap_seconds: args.time_cap_seconds,
-                    exercises: exercises
-                      ? toPresetExercises(
-                          exercises,
-                          (
-                            await workoutPresetService.getWorkoutPresetById(
-                              userId,
-                              args.preset_id
-                            )
-                          )?.exercises ?? []
-                        )
-                      : undefined,
+                    exercises: updateExercises,
                   }
                 );
                 return formatConfirmation(

@@ -392,14 +392,29 @@ export const SortableExerciseItem = ({
       onExerciseFieldChange?.(exerciseIndex, 'increment_type', nextType);
     }
     onExerciseFieldChange?.(exerciseIndex, 'progression_mode', val);
-    // A total rep goal (24 for 3 x 8) is no top of a per-set range: start
-    // from the default range instead.
-    if (
-      val === 'double_progression' &&
-      (progressionMode === 'rep_goal' || progressionMode === 'step_load')
-    ) {
-      setRepGoal('');
-      onExerciseFieldChange?.(exerciseIndex, 'rep_goal', null);
+    if (val === 'double_progression') {
+      // A total rep goal (24 for 3 x 8) is no top of a per-set range: start
+      // from the default range instead. A kept per-set target becomes the
+      // top, held at 2 or more, and a kept bottom stays under it, so the
+      // preset can be saved without touching the fields.
+      let top: number | null;
+      if (progressionMode === 'rep_goal' || progressionMode === 'step_load') {
+        top = null;
+        setRepGoal('');
+        onExerciseFieldChange?.(exerciseIndex, 'rep_goal', null);
+        setRepRangeMin('');
+        onExerciseFieldChange?.(exerciseIndex, 'rep_range_min', null);
+      } else {
+        const kept = parsedRepGoal();
+        top = boundedDoubleProgressionTop(kept);
+        if (top !== kept) {
+          setRepGoal(optionalText(top));
+          onExerciseFieldChange?.(exerciseIndex, 'rep_goal', top);
+        }
+        if (repRangeMin.trim()) {
+          setRepRangeMin(optionalText(commitRepRangeMin(repRangeMin, top)));
+        }
+      }
     }
     commitIncrementValue(incrementValue, nextType, val);
   };
@@ -447,7 +462,10 @@ export const SortableExerciseItem = ({
     mode: typeof progressionMode
   ) => {
     const num = text ? parseFloat(text) : NaN;
-    const isWeight = type === 'weight' && mode !== 'step_load';
+    // Double progression always raises the weight, whatever type is stored.
+    const isWeight =
+      mode === 'double_progression' ||
+      (type === 'weight' && mode !== 'step_load');
     onExerciseFieldChange?.(
       exerciseIndex,
       'increment_value',

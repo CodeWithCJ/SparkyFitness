@@ -98,6 +98,27 @@ export function boundedDoubleProgressionTop(
 }
 
 /**
+ * Why a double progression range can't be saved, or null when it can: the
+ * top needs room for a range (2 or more) and the bottom must stay under the
+ * top (the rep goal, or the default top when it is left empty). Other modes
+ * are not checked. Shared by every writer (preset API, program files, AI
+ * tools) so they accept the same ranges.
+ */
+export function doubleProgressionRangeProblem(
+  progressionMode: string | null | undefined,
+  repGoal: number | null | undefined,
+  repRangeMin: number | null | undefined
+): 'rep_goal' | 'rep_range_min' | null {
+  if (progressionMode !== 'double_progression') return null;
+  if (repGoal != null && repGoal < DOUBLE_PROGRESSION_TOP_MIN)
+    return 'rep_goal';
+  if (repRangeMin != null && repRangeMin >= doubleProgressionTop(repGoal)) {
+    return 'rep_range_min';
+  }
+  return null;
+}
+
+/**
  * A bottom typed in an editor, held within what can be saved: a whole number
  * from 1 to one under the top. Null when empty or when the top leaves no room
  * under it (the default bottom then applies).

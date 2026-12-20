@@ -618,12 +618,26 @@ function evaluateDoubleProgression(
   const repDifference = totalRepsAchieved - config.targetSets * range.top;
   const fromBottom = doubleProgressionRestartReps(config, config.targetSets);
 
+  const goalMet = sessionMeetsGoal(config, lastPerformance.sets);
+  const multiplier = goalMet
+    ? amrapBonusMultiplier(config, lastPerformance.sets)
+    : 1;
+  const newWeight = goalMet
+    ? increasedWeight(
+        config,
+        lastPerformance.baseWeight,
+        config.incrementValue * multiplier
+      )
+    : lastPerformance.baseWeight;
+
   if (
-    sessionMeetsGoal(config, lastPerformance.sets) &&
-    !(lastPerformance.baseWeight > 0)
+    goalMet &&
+    (!(lastPerformance.baseWeight > 0) ||
+      !(newWeight > lastPerformance.baseWeight))
   ) {
-    // No load to add to (bodyweight or assisted): the sets stay at the top
-    // instead of starting again at the bottom for the same weight.
+    // No heavier weight to go to (bodyweight or assisted, or the top of a
+    // machine's stack): the sets stay at the top instead of starting again
+    // at the bottom for the same weight.
     return {
       goalAchieved: true,
       status: 'MAINTAIN_TARGET',
@@ -636,13 +650,7 @@ function evaluateDoubleProgression(
     };
   }
 
-  if (sessionMeetsGoal(config, lastPerformance.sets)) {
-    const multiplier = amrapBonusMultiplier(config, lastPerformance.sets);
-    const newWeight = increasedWeight(
-      config,
-      lastPerformance.baseWeight,
-      config.incrementValue * multiplier
-    );
+  if (goalMet) {
     return {
       goalAchieved: true,
       status:

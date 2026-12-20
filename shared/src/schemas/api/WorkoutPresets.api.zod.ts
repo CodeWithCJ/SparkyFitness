@@ -9,8 +9,7 @@ import {
   AMRAP_BONUS_REPS_MAX,
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
-  DOUBLE_PROGRESSION_TOP_MIN,
-  doubleProgressionTop,
+  doubleProgressionRangeProblem,
   FAILURES_ALLOWED_MAX,
   REP_RANGE_MIN_MAX,
   REP_STEP_MAX,
@@ -150,6 +149,12 @@ export const workoutPresetSetRequestSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
+/** Why a double progression range is refused, by the field at fault. */
+export const DOUBLE_PROGRESSION_RANGE_MESSAGES = {
+  rep_goal: 'A double progression rep goal needs room for a range (2 or more)',
+  rep_range_min: 'The bottom of the rep range must be below the rep goal',
+} as const;
+
 /** workout_preset_exercises.ramp_increment is numeric(6,2). */
 export const RAMP_INCREMENT_MAX_KG = 9999.99;
 
@@ -239,27 +244,16 @@ export const workoutPresetExerciseRequestSchema = z
     }
     // A double progression range is at least one rep wide: the bottom stays
     // under its top (the rep goal, or the default top when it is left empty).
-    if (
-      val.progression_mode === 'double_progression' &&
-      val.rep_goal != null &&
-      val.rep_goal < DOUBLE_PROGRESSION_TOP_MIN
-    ) {
+    const rangeProblem = doubleProgressionRangeProblem(
+      val.progression_mode,
+      val.rep_goal,
+      val.rep_range_min
+    );
+    if (rangeProblem) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message:
-          'A double progression rep goal needs room for a range (2 or more)',
-        path: ['rep_goal'],
-      });
-    }
-    if (
-      val.progression_mode === 'double_progression' &&
-      val.rep_range_min != null &&
-      val.rep_range_min >= doubleProgressionTop(val.rep_goal)
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'The bottom of the rep range must be below the rep goal',
-        path: ['rep_range_min'],
+        message: DOUBLE_PROGRESSION_RANGE_MESSAGES[rangeProblem],
+        path: [rangeProblem],
       });
     }
   });

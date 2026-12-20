@@ -422,6 +422,42 @@ describe('SortableExerciseItem replace/duplicate exercise actions', () => {
       });
       expect(onExerciseFieldChange).toHaveBeenCalledWith(0, 'rep_goal', null);
       expect(screen.getByLabelText('Top of the range')).toHaveValue(null);
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(
+        0,
+        'rep_range_min',
+        null
+      );
+    });
+
+    it('holds a kept fixed target of 1 at 2 when switching to Double', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        { progression_mode: 'fixed', increment_type: 'weight', rep_goal: 1 },
+        'kg'
+      );
+      fireEvent.change(screen.getByDisplayValue('Fixed Target'), {
+        target: { value: 'double_progression' },
+      });
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(0, 'rep_goal', 2);
+      expect(screen.getByLabelText('Top of the range')).toHaveValue(2);
+    });
+
+    it('stores a double progression increment as weight whatever type is stored', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        {
+          progression_mode: 'double_progression',
+          increment_type: 'reps',
+          rep_goal: 12,
+        },
+        'lbs'
+      );
+      fireEvent.change(screen.getByPlaceholderText('+5'), {
+        target: { value: '10' },
+      });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'increment_value',
+        expect.closeTo(4.536, 3)
+      );
     });
 
     it('stores the rep range and rep step of a double progression', () => {

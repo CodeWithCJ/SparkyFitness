@@ -633,7 +633,10 @@ function ActiveWorkoutExerciseCard({
   const commitIncrementValue = useCallback(
     (text: string, mode: typeof editMode, type: 'weight' | 'reps') => {
       const num = parseDecimalInput(text);
-      const isWeight = mode !== 'step_load' && type === 'weight';
+      // Double progression always raises the weight, whatever type is stored.
+      const isWeight =
+        mode === 'double_progression' ||
+        (mode !== 'step_load' && type === 'weight');
       handleCommitProgression({
         incrementValue: isNaN(num)
           ? null
@@ -1261,15 +1264,37 @@ function ActiveWorkoutExerciseCard({
                               progressionMode: tab.key,
                               incrementType: newIncType,
                             });
-                            // A total rep goal (24 for 3 x 8) is no top of a
-                            // per-set range: start from the default range.
-                            if (
-                              tab.key === 'double_progression' &&
-                              (editMode === 'rep_goal' ||
-                                editMode === 'step_load')
-                            ) {
-                              setEditRepGoal('');
-                              handleCommitProgression({ repGoal: null });
+                            if (tab.key === 'double_progression') {
+                              // A total rep goal (24 for 3 x 8) is no top of a
+                              // per-set range: start from the default range. A
+                              // kept per-set target becomes the top, held at 2
+                              // or more, and a kept bottom stays under it, so
+                              // the preset saves without touching the fields.
+                              if (
+                                editMode === 'rep_goal' ||
+                                editMode === 'step_load'
+                              ) {
+                                setEditRepGoal('');
+                                setEditRepRangeMin('');
+                                handleCommitProgression({
+                                  repGoal: null,
+                                  repRangeMin: null,
+                                });
+                              } else {
+                                const kept = parsedRepGoal();
+                                const top = boundedDoubleProgressionTop(kept);
+                                if (top !== kept) {
+                                  setEditRepGoal(optionalText(top));
+                                  handleCommitProgression({ repGoal: top });
+                                }
+                                if (editRepRangeMin.trim()) {
+                                  setEditRepRangeMin(
+                                    optionalText(
+                                      commitRepRangeMin(editRepRangeMin, top)
+                                    )
+                                  );
+                                }
+                              }
                             }
                             commitIncrementValue(
                               editIncrementValue,

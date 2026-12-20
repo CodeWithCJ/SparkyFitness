@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   NO_ADAPTIVE_ADJUSTMENT,
+  doubleProgressionRangeProblem,
+  workoutProgramPresetExerciseSchema,
   boundedDoubleProgressionTop,
   adaptiveAdjustmentForMode,
   boundedRepRangeMin,
@@ -358,6 +360,29 @@ describe('double progression in the live set targets', () => {
     expect(targets.values.slice(1).map((v) => v.reps)).toEqual([8, 8, 8]);
   });
 
+  it('keeps a bodyweight set at the top when feedback asks for more', () => {
+    const tooEasyTwice: ExerciseCoachingSignal = {
+      exercise_id: 'lib-1',
+      last_performed_date: '2026-12-15',
+      days_since_last_performed: 3,
+      last_difficulty: 'too_easy',
+      last_pain: null,
+      too_easy_streak: 2,
+      too_hard_streak: 0,
+      pain_streak: 0,
+      avg_rpe: null,
+      avg_rir: null,
+      sessions_in_variation_window: 1,
+    };
+    const targets = resolveLiveSetTargets(
+      exercise,
+      previous(0, [12, 12, 12]),
+      { ...sources, coachingSignals: { 'lib-1': tooEasyTwice } },
+      []
+    );
+    expect(targets.values.slice(1).map((v) => v.reps)).toEqual([12, 12, 12]);
+  });
+
   it('works with the range left empty (8 to 12)', () => {
     const targets = resolveLiveSetTargets(
       exercise,
@@ -476,5 +501,59 @@ describe('adaptive coaching in double progression', () => {
     expect(adaptiveAdjustmentForMode(tooEasy, 'double_progression')).toBe(
       tooEasy
     );
+  });
+});
+
+describe('double progression review cases', () => {
+  it('keeps the sets at the top of a machine stack that has no heavier weight', () => {
+    const result = evaluateProgression(
+      {
+        ...config,
+        machineStack: {
+          unit: 'kg',
+          ranges: [{ from: 10, step: 10, to: 40 }],
+          add_ons: [],
+        },
+      },
+      lastSession(40, [12, 12, 12])
+    );
+    expect(result.status).toBe('MAINTAIN_TARGET');
+    expect(result.suggestedWeight).toBe(40);
+    expect(result.repTargets).toEqual([12, 12, 12]);
+  });
+
+  it('refuses ranges with no room to climb, wherever they are written', () => {
+    expect(doubleProgressionRangeProblem('double_progression', 1, null)).toBe(
+      'rep_goal'
+    );
+    expect(doubleProgressionRangeProblem('double_progression', 8, 12)).toBe(
+      'rep_range_min'
+    );
+    expect(doubleProgressionRangeProblem('double_progression', null, 15)).toBe(
+      'rep_range_min'
+    );
+    expect(
+      doubleProgressionRangeProblem('double_progression', null, null)
+    ).toBe(null);
+    expect(doubleProgressionRangeProblem('fixed', 1, 12)).toBeNull();
+  });
+
+  it('refuses a workout program file with an impossible range', () => {
+    const exercise = {
+      exercise: 'e1',
+      progressionMode: 'double_progression' as const,
+      repGoal: 8,
+      repRangeMin: 12,
+      sets: [],
+    };
+    expect(workoutProgramPresetExerciseSchema.safeParse(exercise).success).toBe(
+      false
+    );
+    expect(
+      workoutProgramPresetExerciseSchema.safeParse({
+        ...exercise,
+        repRangeMin: 6,
+      }).success
+    ).toBe(true);
   });
 });

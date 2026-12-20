@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { EXERCISE_MODALITIES } from '../../constants/exercise.ts';
-import { REP_RANGE_MIN_MAX, REP_STEP_MAX } from '../../types/progression.ts';
+import {
+  REP_RANGE_MIN_MAX,
+  REP_STEP_MAX,
+  doubleProgressionRangeProblem,
+} from '../../types/progression.ts';
+import { DOUBLE_PROGRESSION_RANGE_MESSAGES } from './WorkoutPresets.api.zod.ts';
 
 /**
  * A workout program file: a preset, or a plan with the presets it runs, as a
@@ -74,33 +79,56 @@ export const workoutProgramSetSchema = z.object({
 
 export type WorkoutProgramSet = z.infer<typeof workoutProgramSetSchema>;
 
-export const workoutProgramPresetExerciseSchema = z.object({
-  /** `key` of an entry in the file's `exercises`. */
-  exercise: key,
-  supersetGroup: z.number().int().min(0).max(1000).nullable().optional(),
-  progressionMode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
-    .nullable()
-    .optional(),
-  repGoal: z.number().int().positive().max(1000).nullable().optional(),
-  /** Double progression: bottom of the rep range and the rep step. */
-  repRangeMin: z
-    .number()
-    .int()
-    .positive()
-    .max(REP_RANGE_MIN_MAX)
-    .nullable()
-    .optional(),
-  repStep: z.number().int().positive().max(REP_STEP_MAX).nullable().optional(),
-  incrementType: z.enum(['weight', 'reps']).nullable().optional(),
-  /** kg for a weight increment, reps for a reps increment. */
-  incrementValue: z.number().positive().max(1000).nullable().optional(),
-  /** kg per working set within one session; negative ramps down. */
-  rampIncrement: z.number().min(-9999.99).max(9999.99).nullable().optional(),
-  sets: z
-    .array(workoutProgramSetSchema)
-    .max(WORKOUT_PROGRAM_LIMITS.setsPerExercise),
-});
+export const workoutProgramPresetExerciseSchema = z
+  .object({
+    /** `key` of an entry in the file's `exercises`. */
+    exercise: key,
+    supersetGroup: z.number().int().min(0).max(1000).nullable().optional(),
+    progressionMode: z
+      .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
+      .nullable()
+      .optional(),
+    repGoal: z.number().int().positive().max(1000).nullable().optional(),
+    /** Double progression: bottom of the rep range and the rep step. */
+    repRangeMin: z
+      .number()
+      .int()
+      .positive()
+      .max(REP_RANGE_MIN_MAX)
+      .nullable()
+      .optional(),
+    repStep: z
+      .number()
+      .int()
+      .positive()
+      .max(REP_STEP_MAX)
+      .nullable()
+      .optional(),
+    incrementType: z.enum(['weight', 'reps']).nullable().optional(),
+    /** kg for a weight increment, reps for a reps increment. */
+    incrementValue: z.number().positive().max(1000).nullable().optional(),
+    /** kg per working set within one session; negative ramps down. */
+    rampIncrement: z.number().min(-9999.99).max(9999.99).nullable().optional(),
+    sets: z
+      .array(workoutProgramSetSchema)
+      .max(WORKOUT_PROGRAM_LIMITS.setsPerExercise),
+  })
+  // The same range rule as a preset save, so an imported file can't store a
+  // range the editors and the preset API refuse.
+  .superRefine((exercise, ctx) => {
+    const problem = doubleProgressionRangeProblem(
+      exercise.progressionMode,
+      exercise.repGoal,
+      exercise.repRangeMin
+    );
+    if (problem) {
+      ctx.addIssue({
+        code: 'custom',
+        message: DOUBLE_PROGRESSION_RANGE_MESSAGES[problem],
+        path: [problem === 'rep_goal' ? 'repGoal' : 'repRangeMin'],
+      });
+    }
+  });
 
 export const workoutProgramPresetSchema = z.object({
   key,

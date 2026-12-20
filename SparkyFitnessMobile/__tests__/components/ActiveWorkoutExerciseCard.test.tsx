@@ -1073,8 +1073,29 @@ describe('ActiveWorkoutExerciseCard', () => {
       fireEvent.press(getByText('Double'));
       expect(onUpdateProgression).toHaveBeenCalledWith('ex-uuid-1', {
         repGoal: null,
+        repRangeMin: null,
       });
       expect(getByLabelText('Top of the range').props.value).toBe('');
+    });
+
+    it('holds a kept fixed target of 1 at 2 when switching to Double', () => {
+      const onUpdateProgression = jest.fn();
+      const { getByLabelText, getByText } = renderCard(true, {
+        mode: 'edit',
+        onUpdateProgression,
+        exercise: {
+          ...makeExercise(),
+          progression_mode: 'fixed',
+          increment_type: 'weight',
+          rep_goal: 1,
+        },
+      });
+      fireEvent.press(getByLabelText('Toggle progression settings'));
+      fireEvent.press(getByText('Double'));
+      expect(onUpdateProgression).toHaveBeenCalledWith('ex-uuid-1', {
+        repGoal: 2,
+      });
+      expect(getByLabelText('Top of the range').props.value).toBe('2');
     });
 
     it('commits the rep range and rep step of a double progression', () => {
