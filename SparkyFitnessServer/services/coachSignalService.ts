@@ -161,7 +161,11 @@ async function workoutSignals(
   const [rows, zones] = await Promise.all([
     coachSignalRepository.getRecentExerciseSessions(
       userId,
-      addDays(today, -EXERCISE_LOOKBACK_DAYS)
+      addDays(today, -EXERCISE_LOOKBACK_DAYS),
+      // Include tomorrow's calendar date for workouts recorded in a forward
+      // timezone whose UTC instant is already in the past, while keeping
+      // future prefilled plan weeks out of the bounded scan.
+      addDays(today, 1)
     ),
     heartRateZoneService.resolveZonesForUser(userId),
   ]);

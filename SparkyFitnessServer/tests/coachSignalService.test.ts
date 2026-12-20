@@ -166,6 +166,11 @@ describe('workouts', () => {
       }),
     ]);
     const signals = await getCoachSignals('u1', 'UTC', NOW);
+    expect(mocks.getRecentExerciseSessions).toHaveBeenCalledWith(
+      'u1',
+      day(-3),
+      day(1)
+    );
     expect(signals.hours_since_strength).toBe(24.1);
     expect(signals.hours_since_hard_cardio).toBe(11.1);
   });

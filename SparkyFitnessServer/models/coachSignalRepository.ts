@@ -96,10 +96,11 @@ function toRecentExerciseRow(raw: RawRecentExerciseRow): RecentExerciseRow {
   };
 }
 
-/** Exercise entries from `sinceDay` on, newest first, for the coach signals. */
+/** Exercise entries from `sinceDay` (through optional `throughDay`), newest first, for the coach signals. */
 async function getRecentExerciseSessions(
   userId: string,
-  sinceDay: string
+  sinceDay: string,
+  throughDay?: string
 ): Promise<RecentExerciseRow[]> {
   const client = await getClient(userId);
   try {
@@ -132,10 +133,10 @@ async function getRecentExerciseSessions(
        LEFT JOIN exercises e ON e.id = ee.exercise_id
        WHERE ee.user_id = $1
          AND ee.entry_date >= $2
-         AND ee.entry_date <= ($2::date + INTERVAL '3 days')::date
+         AND ($3::date IS NULL OR ee.entry_date <= $3::date)
        ORDER BY ee.entry_date DESC, ee.entry_time DESC NULLS LAST, ee.created_at DESC
-       LIMIT $3`,
-      [userId, sinceDay, RECENT_EXERCISE_SESSIONS_LIMIT]
+       LIMIT $4`,
+      [userId, sinceDay, throughDay ?? null, RECENT_EXERCISE_SESSIONS_LIMIT]
     );
     return (result.rows as RawRecentExerciseRow[]).map(toRecentExerciseRow);
   } finally {
