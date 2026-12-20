@@ -361,6 +361,56 @@ describe('onDeviceLabelScan', () => {
     ).toBe(false);
   });
 
+  it('grounds serving_size across compatible mass and volume units and rejects incompatible units', () => {
+    // 0.5 kg -> 500 g
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 500,
+          serving_unit: 'g',
+          ocr_text:
+            'Serving size 0.5 kg\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+
+    // 0.25 l -> 250 ml
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 250,
+          serving_unit: 'ml',
+          ocr_text:
+            'Serving size 0.25 l\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+
+    // 500 ml must NOT ground as 500 g
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 500,
+          serving_unit: 'g',
+          ocr_text:
+            'Serving size 500 ml\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(false);
+
+    // Non-metric serving units like cup/oz continue matching by number.
+    expect(
+      isGroundedInLabelText(
+        label({
+          serving_size: 2,
+          serving_unit: 'oz',
+          ocr_text:
+            'Serving size 2 oz\nCalories 180\nProtein 4g\nCarbs 26g\nFat 7g',
+        })
+      )
+    ).toBe(true);
+  });
+
   it('recognizes standard FDA short-form abbreviations such as Potas., Serv. size, Sat. Fat, Cholest., and Total Carb.', () => {
     const fdaOcr = [
       'Nutrition Facts',
@@ -915,6 +965,63 @@ describe('onDeviceLabelScan', () => {
       unsubscribe();
       await jest.advanceTimersByTimeAsync(6000);
       expect(mockModule.getAvailabilityStatus).toHaveBeenCalledTimes(4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps polling across bounded transient errors during external download and falls back after retry limit', async () => {
+    jest.useFakeTimers();
+    try {
+      mockModule.isAvailable.mockReturnValue(false);
+      mockModule.getAvailabilityStatus = jest
+        .fn()
+        .mockResolvedValueOnce('downloading')
+        .mockRejectedValueOnce(new Error('transient 1'))
+        .mockRejectedValueOnce(new Error('transient 2'))
+        .mockResolvedValueOnce('available');
+
+      const unsubscribe = subscribeOnDeviceLabelScanStatus(jest.fn());
+
+      expect(await checkOnDeviceLabelScanStatus()).toBe('downloading');
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(getOnDeviceLabelScanSnapshot().status).toBe('downloading');
+
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(getOnDeviceLabelScanSnapshot().status).toBe('downloading');
+
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+        status: 'available',
+        isAvailable: true,
+      });
+
+      // Exceeding 3 consecutive transient errors transitions to unavailable and stops polling.
+      mockModule.getAvailabilityStatus = jest
+        .fn()
+        .mockResolvedValueOnce('downloading')
+        .mockRejectedValue(new Error('persistent failure'));
+
+      expect(await checkOnDeviceLabelScanStatus()).toBe('downloading');
+      await jest.advanceTimersByTimeAsync(2000); // error 1
+      expect(getOnDeviceLabelScanSnapshot().status).toBe('downloading');
+      await jest.advanceTimersByTimeAsync(2000); // error 2
+      expect(getOnDeviceLabelScanSnapshot().status).toBe('downloading');
+      await jest.advanceTimersByTimeAsync(2000); // error 3
+      expect(getOnDeviceLabelScanSnapshot().status).toBe('downloading');
+      await jest.advanceTimersByTimeAsync(2000); // error 4 -> exceeds bound
+      expect(getOnDeviceLabelScanSnapshot()).toMatchObject({
+        status: 'unavailable',
+        isAvailable: false,
+      });
+
+      const callsAtFallback =
+        mockModule.getAvailabilityStatus.mock.calls.length;
+      await jest.advanceTimersByTimeAsync(6000);
+      expect(mockModule.getAvailabilityStatus).toHaveBeenCalledTimes(
+        callsAtFallback
+      );
+      unsubscribe();
     } finally {
       jest.useRealTimers();
     }

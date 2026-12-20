@@ -14,6 +14,7 @@ const MAX_MG = 20000;
 // fiber, sugar alcohols), so allow a generous band before distrusting it.
 const ENERGY_TOLERANCE = 0.35;
 const DOWNLOAD_POLL_INTERVAL_MS = 2000;
+const MAX_CONSECUTIVE_DOWNLOAD_POLL_ERRORS = 3;
 const GROUNDING_EPSILON = 1e-6;
 
 export interface OnDeviceLabelScanSnapshot {
@@ -30,6 +31,7 @@ let downloadProgress: OnDeviceDownloadProgressEvent | null = null;
 let inFlightCheck: Promise<OnDeviceAvailabilityStatus> | null = null;
 let inFlightDownload: Promise<'available' | 'unavailable'> | null = null;
 let downloadPollTimer: ReturnType<typeof setTimeout> | null = null;
+let consecutiveDownloadPollErrors = 0;
 let statusGeneration = 0;
 let snapshot: OnDeviceLabelScanSnapshot = {
   status: 'unavailable',
@@ -148,6 +150,7 @@ export function isOnDeviceLabelScanAvailable(): boolean {
 
 export async function checkOnDeviceLabelScanStatus(): Promise<OnDeviceAvailabilityStatus> {
   if (!OnDeviceNutritionModule) {
+    consecutiveDownloadPollErrors = 0;
     cachedStatus = null;
     isChecking = false;
     notifyListeners();
@@ -155,6 +158,7 @@ export async function checkOnDeviceLabelScanStatus(): Promise<OnDeviceAvailabili
   }
 
   if (typeof OnDeviceNutritionModule.getAvailabilityStatus !== 'function') {
+    consecutiveDownloadPollErrors = 0;
     cachedStatus = null;
     isChecking = false;
     const status: OnDeviceAvailabilityStatus = safeNativeIsAvailable()
@@ -185,6 +189,7 @@ export async function checkOnDeviceLabelScanStatus(): Promise<OnDeviceAvailabili
       if (generation !== statusGeneration || inFlightDownload) {
         return inFlightDownload ? 'downloading' : computeEffectiveStatus();
       }
+      consecutiveDownloadPollErrors = 0;
       const nextStatus = normalizeAvailabilityStatus(rawStatus);
       cachedStatus = nextStatus;
       if (nextStatus !== 'downloading') {
@@ -199,6 +204,14 @@ export async function checkOnDeviceLabelScanStatus(): Promise<OnDeviceAvailabili
       if (generation !== statusGeneration || inFlightDownload) {
         return inFlightDownload ? 'downloading' : computeEffectiveStatus();
       }
+      if (
+        cachedStatus === 'downloading' &&
+        consecutiveDownloadPollErrors < MAX_CONSECUTIVE_DOWNLOAD_POLL_ERRORS
+      ) {
+        consecutiveDownloadPollErrors += 1;
+        return 'downloading';
+      }
+      consecutiveDownloadPollErrors = 0;
       cachedStatus = 'unavailable';
       downloadProgress = null;
       return 'unavailable';
@@ -241,6 +254,7 @@ export async function downloadOnDeviceLabelScanModel(): Promise<
 
   const downloadModel = OnDeviceNutritionModule.downloadModel;
   statusGeneration += 1;
+  consecutiveDownloadPollErrors = 0;
   clearDownloadPollTimer();
   cachedStatus = 'downloading';
   downloadProgress = { status: 'started' };
@@ -305,6 +319,7 @@ export async function downloadOnDeviceLabelScanModel(): Promise<
 
 export function __resetOnDeviceLabelScanStateForTests(): void {
   clearDownloadPollTimer();
+  consecutiveDownloadPollErrors = 0;
   cachedStatus = null;
   isChecking = false;
   downloadProgress = null;
@@ -449,9 +464,16 @@ const MASS_UNIT_TO_MG: Readonly<Record<string, number>> = {
   μg: 0.001,
 };
 
+const VOLUME_UNIT_TO_ML: Readonly<Record<string, number>> = {
+  l: 1_000,
+  dl: 100,
+  cl: 10,
+  ml: 1,
+};
+
 interface PrintedQuantity {
   value: number;
-  massUnit: string | null;
+  unit: string | null;
 }
 
 function printedQuantities(text: string): PrintedQuantity[] {
@@ -460,33 +482,53 @@ function printedQuantities(text: string): PrintedQuantity[] {
     const value = parsePrintedNumber(match[0]);
     if (!Number.isFinite(value)) continue;
     const after = text.slice((match.index ?? 0) + match[0].length);
-    const unitMatch = /^\s*(kg|mg|mcg|µg|μg|g)(?![a-zA-Zµμ])/i.exec(after);
+    const unitMatch = /^\s*(kg|mg|mcg|µg|μg|g|ml|cl|dl|l)(?![a-zA-Zµμ])/i.exec(
+      after
+    );
     results.push({
       value,
-      massUnit: unitMatch ? unitMatch[1].toLowerCase() : null,
+      unit: unitMatch ? unitMatch[1].toLowerCase() : null,
     });
   }
   return results;
 }
 
+function resolveTargetUnit(
+  key: string,
+  servingUnit?: string | null
+): string | null {
+  if (key === 'serving_size') {
+    const normalized = servingUnit?.trim().toLowerCase() ?? '';
+    return normalized in MASS_UNIT_TO_MG || normalized in VOLUME_UNIT_TO_ML
+      ? normalized
+      : null;
+  }
+  return MASS_FIELD_UNITS[key] ?? null;
+}
+
 function quantityMatches(
   printed: PrintedQuantity,
   expected: number,
-  key: string
+  expectedUnit: string | null
 ): boolean {
-  const fieldUnit = MASS_FIELD_UNITS[key];
-  if (!fieldUnit || !printed.massUnit) {
+  if (!expectedUnit || !printed.unit) {
     return printed.value === expected;
   }
-  const factorToMg = MASS_UNIT_TO_MG[printed.massUnit];
-  if (factorToMg === undefined) {
-    return printed.value === expected;
+  const expectedMass = MASS_UNIT_TO_MG[expectedUnit];
+  if (expectedMass !== undefined) {
+    const printedMass = MASS_UNIT_TO_MG[printed.unit];
+    if (printedMass === undefined) return false;
+    const converted = (printed.value * printedMass) / expectedMass;
+    return Math.abs(converted - expected) <= GROUNDING_EPSILON;
   }
-  const converted =
-    fieldUnit === 'mg'
-      ? printed.value * factorToMg
-      : (printed.value * factorToMg) / 1_000;
-  return Math.abs(converted - expected) <= GROUNDING_EPSILON;
+  const expectedVolume = VOLUME_UNIT_TO_ML[expectedUnit];
+  if (expectedVolume !== undefined) {
+    const printedVolume = VOLUME_UNIT_TO_ML[printed.unit];
+    if (printedVolume === undefined) return false;
+    const converted = (printed.value * printedVolume) / expectedVolume;
+    return Math.abs(converted - expected) <= GROUNDING_EPSILON;
+  }
+  return printed.value === expected;
 }
 
 /** Quantities printed beside this nutrient, up to the next nutrient or line end. */
@@ -536,12 +578,16 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
   if (
     !r.values_are_per_100 &&
     typeof r.serving_size === 'number' &&
-    r.serving_size > 0 &&
-    !quantitiesBeside(text, 'serving_size').some((q) =>
-      quantityMatches(q, r.serving_size!, 'serving_size')
-    )
+    r.serving_size > 0
   ) {
-    return false;
+    const servingTargetUnit = resolveTargetUnit('serving_size', r.serving_unit);
+    if (
+      !quantitiesBeside(text, 'serving_size').some((q) =>
+        quantityMatches(q, r.serving_size!, servingTargetUnit)
+      )
+    ) {
+      return false;
+    }
   }
   const optionalFields: [string, number | null][] = [
     ['fiber', r.fiber],
@@ -555,9 +601,12 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
     ['iron', r.iron],
   ];
   for (const [key, value] of optionalFields) {
+    const targetUnit = resolveTargetUnit(key);
     if (
       value !== null &&
-      !quantitiesBeside(text, key).some((q) => quantityMatches(q, value, key))
+      !quantitiesBeside(text, key).some((q) =>
+        quantityMatches(q, value, targetUnit)
+      )
     ) {
       return false;
     }
@@ -572,15 +621,16 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
   const columnIndexSets: number[][] = [];
   for (const [key, value] of fields) {
     if (value === null) continue;
+    const targetUnit = resolveTargetUnit(key);
     const quantities = quantitiesBeside(text, key);
     if (quantities.length === 0) return false;
     if (per100First !== null && quantities.length >= 2) {
       const index = r.values_are_per_100 === per100First ? 0 : 1;
-      if (!quantityMatches(quantities[index], value, key)) return false;
+      if (!quantityMatches(quantities[index], value, targetUnit)) return false;
     } else {
       const matchedIndexes: number[] = [];
       for (let i = 0; i < quantities.length; i += 1) {
-        if (quantityMatches(quantities[i], value, key)) {
+        if (quantityMatches(quantities[i], value, targetUnit)) {
           matchedIndexes.push(i);
         }
       }
