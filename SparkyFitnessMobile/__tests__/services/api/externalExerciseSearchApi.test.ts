@@ -276,10 +276,10 @@ describe('externalExerciseSearchApi', () => {
     it('parses JSON-stringified images returned by free-exercise-db import', async () => {
       const responseData = {
         id: 'ex-1',
-        name: 'One-Arm Kettlebell Clean',
+        name: 'One-Arm Kettlebell Clean', // i18n-literal-ok
         source: 'free-exercise-db',
         images:
-          '["One-Arm_Kettlebell_Clean/0.jpg","One-Arm_Kettlebell_Clean/1.jpg"]',
+          '["One-Arm_Kettlebell_Clean/0.jpg","One-Arm_Kettlebell_Clean/1.jpg"]', // i18n-literal-ok
       };
       mockGetActiveServerConfig.mockResolvedValue(testConfig);
       mockFetch.mockResolvedValue({
@@ -289,14 +289,14 @@ describe('externalExerciseSearchApi', () => {
 
       const result = await importExercise(
         'free-exercise-db',
-        'One-Arm_Kettlebell_Clean'
+        'One-Arm_Kettlebell_Clean' // i18n-literal-ok
       );
 
       expect(result.images).toEqual([
-        'One-Arm_Kettlebell_Clean/0.jpg',
-        'One-Arm_Kettlebell_Clean/1.jpg',
+        'One-Arm_Kettlebell_Clean/0.jpg', // i18n-literal-ok
+        'One-Arm_Kettlebell_Clean/1.jpg', // i18n-literal-ok
       ]);
-      expect(result.images[0]).toBe('One-Arm_Kettlebell_Clean/0.jpg');
+      expect(result.images[0]).toBe('One-Arm_Kettlebell_Clean/0.jpg'); // i18n-literal-ok
     });
 
     it('parses JSON-stringified images returned by wger import', async () => {
