@@ -298,6 +298,26 @@ describe('CopyFromYesterdaySheet', () => {
     expect(onCopy).not.toHaveBeenCalled();
   });
 
+  it('leaves the default meal unchecked when only another meal has entries', () => {
+    useDailySummaryMock.mockReturnValue({
+      summary: { foodEntries: [{ meal_type: 'Lunch' }] },
+      isLoading: false,
+    });
+    const onCopy = jest.fn();
+    const ref = createRef<CopyFromYesterdaySheetRef>();
+    const view = render(<CopyFromYesterdaySheet ref={ref} onCopy={onCopy} />);
+    act(() => ref.current?.present('2026-11-20'));
+
+    expect(
+      view.getByRole('checkbox', { name: 'Breakfast', checked: false })
+    ).toBeDisabled();
+    expect(view.getByLabelText('Copy Selected')).toBeDisabled();
+
+    fireEvent.press(view.getByRole('checkbox', { name: 'Lunch' }));
+    fireEvent.press(view.getByLabelText('Copy Selected'));
+    expect(onCopy.mock.calls[0][0].mealIds).toEqual(['lunch-id']);
+  });
+
   it('disables a single meal with no source entries while keeping the rest selectable', () => {
     useDailySummaryMock.mockReturnValue({
       summary: { foodEntries: [{ meal_type: 'Breakfast' }] },
