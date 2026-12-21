@@ -221,4 +221,12 @@ describe('foodFormState — carbohydrate display basis', () => {
     expect(precise.carbs).toBe(25);
     expect(precise.fiber).toBe(5);
   });
+
+  it('buildPreciseNumericValuesFromVariant keeps unrounded net carbs', () => {
+    const precise = buildPreciseNumericValuesFromVariant(
+      makeVariant({ carbs: 20.125, dietary_fiber: 5 }),
+      'excluding_fiber'
+    );
+    expect(precise.carbs).toBe(15.125);
+  });
 });

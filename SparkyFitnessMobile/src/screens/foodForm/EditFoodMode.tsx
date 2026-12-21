@@ -1586,6 +1586,7 @@ export function EditFoodMode({
       {header}
 
       <FoodForm
+        carbDisplayBasis={carbDisplayBasis}
         onSubmit={(data) => {
           void handleSubmit(data);
         }}

@@ -260,6 +260,20 @@ export function normalizeSelectedUnitSelection(
   };
 }
 
+/**
+ * Unrounded carbohydrates in the display basis for the form's precise mirror.
+ * Display text is rounded by formatFoodFormNumber separately.
+ */
+export function carbsForDisplayBasis(
+  totalCarbs: number,
+  fiber: number | null | undefined,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
+): number {
+  if (carbDisplayBasis !== 'excluding_fiber') return totalCarbs;
+  const fiberValue = Math.max(0, Number(fiber) || 0);
+  return Math.max(0, totalCarbs - fiberValue);
+}
+
 export function applyVariantToFormState(
   previous: FoodFormData,
   variant: FoodUnitVariant,
@@ -353,9 +367,9 @@ export function buildPreciseNumericValuesFromVariant(
     calories: toPreciseFormString(variant.calories),
     protein: toPreciseFormString(variant.protein),
     carbs: toPreciseFormString(
-      toDisplayCarbs(
+      carbsForDisplayBasis(
         variant.carbs,
-        variant.dietary_fiber ?? 0,
+        variant.dietary_fiber,
         carbDisplayBasis
       )
     ),

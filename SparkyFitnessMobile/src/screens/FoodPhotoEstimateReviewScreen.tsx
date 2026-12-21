@@ -968,6 +968,7 @@ const FoodPhotoEstimateReviewScreen: React.FC<Props> = ({
         // prefilled from the estimate totals.
         <FoodForm
           initialValues={initialFormValues}
+          carbDisplayBasis="total"
           onSubmit={handleSubmit}
           submitLabel={t('common.next', { defaultValue: 'Next' })}
           convertServingSizeOnUnitChange

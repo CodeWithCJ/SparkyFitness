@@ -4,7 +4,6 @@ import {
   getFoodPortionUnit,
   macroCalorieMismatch,
   parseNamedFoodPortion,
-  toDisplayCarbs,
   toStoredTotalCarbs,
 } from '@workspace/shared';
 import React, {
@@ -70,6 +69,7 @@ import {
   buildDisplayFormState,
   buildPreciseNumericValues,
   buildPreciseNumericValuesFromVariant,
+  carbsForDisplayBasis,
   formatScaledInput,
   getScaledVariantNumericValue,
   isPositiveNumber,
@@ -93,6 +93,7 @@ import {
   shouldOfferAiConversion,
   sodiumMgToSaltGrams,
   type AiConfidence,
+  type CarbDisplayBasis,
   type ConfidenceTone,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
@@ -108,6 +109,12 @@ export interface FoodFormRefreshPatch {
 
 export interface FoodFormProps {
   initialValues?: Partial<FoodFormData>;
+  /**
+   * Carbohydrate basis of the values this form reads and submits. Defaults to
+   * the account preference; callers whose values are already total
+   * carbohydrates (such as the photo estimate review) pass 'total'.
+   */
+  carbDisplayBasis?: CarbDisplayBasis;
   /** Merge provider-refreshed values into the live draft without remounting. */
   refreshPatch?: FoodFormRefreshPatch | null;
   nutritionLabelScan?: NutritionLabelScan;
@@ -265,6 +272,7 @@ const macroGrams = (text: string): number | null => {
 
 const FoodForm: React.FC<FoodFormProps> = ({
   initialValues,
+  carbDisplayBasis: carbDisplayBasisProp,
   refreshPatch,
   nutritionLabelScan,
   onSubmit,
@@ -395,10 +403,14 @@ const FoodForm: React.FC<FoodFormProps> = ({
     enabled: userAiConfigAllowed === true,
   });
   const { preferences: userPreferences } = usePreferences();
-  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const { carbDisplayBasis: preferredCarbDisplayBasis } =
+    useFoodLoggingPreferences();
+  const carbDisplayBasis = carbDisplayBasisProp ?? preferredCarbDisplayBasis;
   const useNetCarbs =
-    userPreferences?.show_net_carbs === true ||
-    userPreferences?.carb_display_basis === 'excluding_fiber';
+    carbDisplayBasisProp !== undefined
+      ? carbDisplayBasis === 'excluding_fiber'
+      : userPreferences?.show_net_carbs === true ||
+        userPreferences?.carb_display_basis === 'excluding_fiber';
   const aiEstimatesAvailable =
     userAiConfigAllowed === true &&
     !!activeAiServiceSetting &&
@@ -448,6 +460,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const lastServingSizeRef = useRef(
     parseDecimalInput(initialValues?.servingSize ?? '')
   );
+  // Remembers total carbs across a total -> net switch that clamps the shown
+  // net carbs at zero (fiber > total), so switching back restores the total.
+  const clampedNetCarbsTotalRef = useRef<number | null>(null);
 
   // A compatible-unit draft selection changes the form inside a state updater,
   // which runs during render. The refs that go with it (the precise numeric
@@ -463,6 +478,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   });
   useLayoutEffect(() => {
     if (!pendingCompatibleDraft) return;
+    clampedNetCarbsTotalRef.current = null;
     const next = resolveCompatibleDraft(
       latestFormRef.current,
       pendingCompatibleDraft.variant,
@@ -492,6 +508,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
       return;
     }
     appliedRefreshRevisionRef.current = refreshPatch.revision;
+    clampedNetCarbsTotalRef.current = null;
     preciseNumericValuesRef.current = {
       ...preciseNumericValuesRef.current,
       ...buildPreciseNumericValues(refreshPatch.values),
@@ -586,6 +603,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   };
 
   const update = (field: keyof FoodFormData, value: string) => {
+    clampedNetCarbsTotalRef.current = null;
     // Manual nutrition edits on an AI-tagged unit immediately take ownership
     // away from AI — the saved variant becomes 'manual' so it isn't mislabeled.
     // servingSize is intentionally excluded: that's a scale op, not a value
@@ -826,6 +844,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     appliedCarbDisplayBasisRef.current = carbDisplayBasis;
 
     if (selectionChanged) {
+      clampedNetCarbsTotalRef.current = null;
       const current = latestSelectionRef.current;
       if (!current || current.kind === 'draft') return;
       const nextPrecise = {
@@ -857,10 +876,19 @@ const FoodForm: React.FC<FoodFormProps> = ({
     const fiber =
       preciseNumericValuesRef.current.fiber ?? parseDecimalInput(draft.fiber);
     const fiberValue = Number.isFinite(fiber) ? fiber : 0;
-    const nextCarbs =
-      carbDisplayBasis === 'excluding_fiber'
-        ? toDisplayCarbs(carbs, fiberValue, 'excluding_fiber')
-        : toStoredTotalCarbs(carbs, fiberValue, 'excluding_fiber');
+    let nextCarbs: number;
+    if (carbDisplayBasis === 'excluding_fiber') {
+      const rawNetCarbs = carbs - fiberValue;
+      clampedNetCarbsTotalRef.current = rawNetCarbs < 0 ? carbs : null;
+      nextCarbs = Math.max(0, rawNetCarbs);
+    } else {
+      const clampedTotal = clampedNetCarbsTotalRef.current;
+      nextCarbs =
+        clampedTotal !== null && carbs === 0
+          ? clampedTotal
+          : carbs + fiberValue;
+      clampedNetCarbsTotalRef.current = null;
+    }
     preciseNumericValuesRef.current = {
       ...preciseNumericValuesRef.current,
       carbs: nextCarbs,
@@ -913,6 +941,23 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const handleUnitSelectorSelection = async (
     selection: FoodUnitSelectionResult
   ) => {
+    // Auto-converted unit drafts come from a saved variant, so their carbs are
+    // total carbs. Convert them to the active display basis once, before the
+    // parent stores the selection, so later renders and Save agree.
+    const selectionForForm: FoodUnitSelectionResult =
+      selection.kind === 'draft' && selection.requiresNutritionUpdate !== true
+        ? {
+            ...selection,
+            variant: {
+              ...selection.variant,
+              carbs: carbsForDisplayBasis(
+                selection.variant.carbs,
+                selection.variant.dietary_fiber,
+                carbDisplayBasis
+              ),
+            },
+          }
+        : selection;
     // For incompatible swaps that surface the manual-update banner, capture
     // the unit so the inline AI button knows what it's converting FROM. The
     // scaling anchor itself is always the food's trusted default variant (see
@@ -934,7 +979,8 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
 
     const nextSelection = normalizeSelectedUnitSelection(
-      (await unitSelector?.onUnitSelectionChange?.(selection)) ?? selection
+      (await unitSelector?.onUnitSelectionChange?.(selectionForForm)) ??
+        selectionForForm
     );
 
     if (!nextSelection) return;
@@ -1016,6 +1062,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     setSwapContext(null);
     setAutoScaleNutrition(false);
     setHasTouchedAutoScale(true);
+    clampedNetCarbsTotalRef.current = null;
     preciseNumericValuesRef.current = { servingSize: 1 };
     lastServingSizeRef.current = 1;
     setForm((previous) => {
@@ -1094,6 +1141,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     if (!built) throw new Error('No serving to measure the unit against');
     const variant = typedUnitDraft(built);
     const draft: FoodUnitSelectionResult = { kind: 'draft', variant };
+    clampedNetCarbsTotalRef.current = null;
     preciseNumericValuesRef.current =
       buildPreciseNumericValuesFromVariant(variant);
     lastServingSizeRef.current = 1;
@@ -1227,11 +1275,18 @@ const FoodForm: React.FC<FoodFormProps> = ({
         alcoholG: anchor.alcohol_g,
         addedSugars: anchor.added_sugars ?? undefined,
       };
+      const scaledAnchorFiber = Number.isFinite(anchor.dietary_fiber)
+        ? (anchor.dietary_fiber as number) * ratio
+        : 0;
       NUTRITION_FIELDS.forEach((field) => {
         const anchorValue =
           anchorNutritionByField[field as NumericFoodFormField];
         if (!Number.isFinite(anchorValue)) return;
-        const next = (anchorValue as number) * ratio;
+        const scaled = (anchorValue as number) * ratio;
+        const next =
+          field === 'carbs'
+            ? carbsForDisplayBasis(scaled, scaledAnchorFiber, carbDisplayBasis)
+            : scaled;
         scaledNutrition[field] = formatScaledInput(next);
         scaledPreciseUpdates[field as NumericFoodFormField] = next;
       });
@@ -1249,6 +1304,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
 
       // Apply scaled nutrition + clear banner. We don't change servingSize or
       // servingUnit — the row already has the user's chosen new unit.
+      clampedNetCarbsTotalRef.current = null;
       preciseNumericValuesRef.current = nextPreciseValues;
       setForm((prev) => ({ ...prev, ...scaledNutrition }));
       setShowManualUpdateBanner(false);
@@ -1509,6 +1565,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   // written after the render that shows it has committed.
   useLayoutEffect(() => {
     if (!nutritionLabelScan) return;
+    clampedNetCarbsTotalRef.current = null;
     preciseNumericValuesRef.current = {
       ...preciseNumericValuesRef.current,
       ...buildPreciseNumericValues(

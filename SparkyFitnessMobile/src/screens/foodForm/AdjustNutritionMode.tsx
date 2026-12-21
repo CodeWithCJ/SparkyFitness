@@ -756,6 +756,7 @@ export function AdjustNutritionMode({
       {header}
 
       <FoodForm
+        carbDisplayBasis={carbDisplayBasis}
         onSubmit={handleSubmit}
         submitRequestRef={submitRequestRef}
         initialValues={initialValues}
