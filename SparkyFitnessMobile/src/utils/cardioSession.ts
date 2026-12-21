@@ -5,18 +5,22 @@ import type {
   StoredZoneMethod,
   GpsTrackPoint,
   IndividualSessionResponse,
+  TimedGpsPosition,
   WorkoutHeartRatePoint,
 } from '@workspace/shared';
 import {
+  MAX_GPS_HOP_SPEED_MPS,
+  PAUSE_GAP_SECONDS,
   canEditGroupedWorkout,
   computeTimeInZones,
+  evaluateGpsHop,
   hasCoordinates,
+  haversineMeters,
 } from '@workspace/shared';
 import {
   METERS_PER_KM,
   METERS_PER_MILE,
   computeSplits,
-  haversineMeters,
   withSplitHeartRate,
   type RecordedPoint,
   type RecordedSplit,
@@ -589,50 +593,133 @@ const MAX_PACE_SECONDS = 3600;
 /** Points kept for the chart. */
 const MAX_PACE_POINTS = 400;
 
+interface PaceSample {
+  t: number;
+  meters: number;
+  /** True when this sample starts a new stretch (e.g. after a pause gap). */
+  breakBefore?: boolean;
+}
+
 /**
  * Pace along a recorded or imported route: for each stretch of at least
  * `PACE_WINDOW_SECONDS` between trackpoints, the seconds per kilometer or mile
  * over it, plotted at the distance where it ended. Stretches that are
  * standing still are left out, so a red light is a gap and not a spike to an
  * hour per kilometer. Uses each point's own `dist` when the track carries it,
- * and falls back to the path length between fixes.
+ * and falls back to the outlier-filtered path length between fixes
+ * (`MAX_GPS_HOP_SPEED_MPS` cap, resetting across `PAUSE_GAP_SECONDS` gaps).
  */
 export function paceSeriesFromTrack(
   points: readonly GpsTrackPoint[],
   unitMeters: number
 ): PacePoint[] {
   if (points.length < 2 || !(unitMeters > 0)) return [];
-  const samples: { t: number; meters: number }[] = [];
-  let running = 0;
-  let lastPositioned: (GpsTrackPoint & { lat: number; lon: number }) | null =
-    null;
-  let lastPositionedMeters = 0;
+
+  const candidates: {
+    t: number;
+    dist: number | null;
+    pos: TimedGpsPosition | null;
+  }[] = [];
   for (const point of points) {
     const t = Date.parse(point.t);
     if (!Number.isFinite(t)) continue;
     // Out of order: leave the running distance and the last GPS fix alone.
-    if (samples.length > 0 && t <= samples[samples.length - 1].t) continue;
-    const dist =
-      typeof point.dist === 'number' && Number.isFinite(point.dist)
-        ? point.dist
-        : null;
-    if (hasCoordinates(point)) {
-      if (dist !== null) {
-        running = dist;
-      } else if (lastPositioned) {
-        running = Math.max(
-          running,
-          lastPositionedMeters + haversineMeters(lastPositioned, point)
-        );
-      }
-      lastPositioned = point;
-      lastPositionedMeters = running;
-    } else if (dist !== null) {
-      running = dist;
-    } else {
+    if (candidates.length > 0 && t <= candidates[candidates.length - 1].t) {
       continue;
     }
-    samples.push({ t, meters: running });
+    const dist =
+      typeof point.dist === 'number' &&
+      Number.isFinite(point.dist) &&
+      point.dist >= 0
+        ? point.dist
+        : null;
+    const pos: TimedGpsPosition | null = hasCoordinates(point)
+      ? { t, lat: point.lat, lon: point.lon }
+      : null;
+    if (pos === null && dist === null) continue;
+    candidates.push({ t, dist, pos });
+  }
+
+  const nextPosAfter: (TimedGpsPosition | null)[] =
+    new Array<TimedGpsPosition | null>(candidates.length).fill(null);
+  let upcomingPos: TimedGpsPosition | null = null;
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    nextPosAfter[i] = upcomingPos;
+    const pos = candidates[i].pos;
+    if (pos !== null) upcomingPos = pos;
+  }
+
+  const samples: PaceSample[] = [];
+  let running = 0;
+  let lastPositioned: TimedGpsPosition | null = null;
+  let lastPositionedMeters = 0;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const { t, dist, pos } = candidates[i];
+    const hasTrackPause =
+      samples.length > 0 &&
+      t - samples[samples.length - 1].t > PAUSE_GAP_SECONDS * 1000;
+    let breakBefore = hasTrackPause;
+
+    if (pos !== null) {
+      if (dist !== null) {
+        running = dist;
+        lastPositioned = pos;
+        lastPositionedMeters = running;
+      } else if (lastPositioned) {
+        const dtSeconds = (t - lastPositioned.t) / 1000;
+        const nextPos = nextPosAfter[i] ?? null;
+        const { hopMeters, nextAnchor, isIsolatedSpike } = evaluateGpsHop(
+          lastPositioned,
+          pos,
+          nextPos,
+          MAX_GPS_HOP_SPEED_MPS,
+          PAUSE_GAP_SECONDS
+        );
+        if (isIsolatedSpike) {
+          // Reject isolated GPS teleport outlier without advancing the anchor
+          // or emitting a sample, so the next fix measures from the prior good fix.
+          lastPositioned = nextAnchor;
+          continue;
+        }
+        const isPauseGap = dtSeconds > PAUSE_GAP_SECONDS;
+        const isSpeedCapJump =
+          !isPauseGap &&
+          hopMeters === 0 &&
+          haversineMeters(lastPositioned, pos) / dtSeconds >
+            MAX_GPS_HOP_SPEED_MPS;
+        if (isSpeedCapJump && nextPos === null) {
+          // Reject a trailing GPS teleport outlier at the end of the track.
+          continue;
+        }
+        if (isPauseGap || isSpeedCapJump) {
+          const hasInterveningDist =
+            samples.length > 0 &&
+            samples[samples.length - 1].t > lastPositioned.t;
+          lastPositioned = nextAnchor;
+          lastPositionedMeters = running;
+          if (!hasTrackPause && (isPauseGap || hasInterveningDist)) {
+            // A GPS blackout or jump occurred while coordinate-free `dist`
+            // samples kept the track moving: reset the GPS anchor without
+            // stamping the previous `dist` onto this timestamp or breaking
+            // the active `dist` pace window.
+            continue;
+          }
+          breakBefore = true;
+        } else {
+          running = Math.max(running, lastPositionedMeters + hopMeters);
+          lastPositioned = nextAnchor;
+          lastPositionedMeters = running;
+        }
+      } else {
+        lastPositioned = pos;
+        lastPositionedMeters = running;
+      }
+    } else if (dist !== null) {
+      running = dist;
+    }
+
+    samples.push({ t, meters: running, breakBefore });
   }
 
   return paceSeriesFromSamples(samples, unitMeters);
@@ -661,14 +748,19 @@ export function paceSeriesFromDistance(
 }
 
 function paceSeriesFromSamples(
-  samples: readonly { t: number; meters: number }[],
+  samples: readonly PaceSample[],
   unitMeters: number,
   windowSeconds: number = PACE_WINDOW_SECONDS
 ): PacePoint[] {
+  if (samples.length < 2) return [];
   const series: PacePoint[] = [];
   let anchor = samples[0];
   for (let i = 1; i < samples.length; i++) {
     const sample = samples[i];
+    if (sample.breakBefore) {
+      anchor = sample;
+      continue;
+    }
     const seconds = (sample.t - anchor.t) / 1000;
     if (seconds < windowSeconds) continue;
     const meters = sample.meters - anchor.meters;

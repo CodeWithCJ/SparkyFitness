@@ -861,6 +861,109 @@ describe('paceSeriesFromTrack', () => {
       expect(p.paceSeconds).toBeCloseTo(250, 0);
     }
   });
+
+  it('rejects isolated GPS teleport outliers without inflating distance or emitting bogus pace', () => {
+    // Exact outlier case: A (0 s, 0 m) -> B (10 s, ~5 km away) -> C (40 s, ~10 m from A),
+    // all without `dist`. Without the speed cap, B inflates distance to ~10 km and
+    // emits a bogus ~4 s/km pace point.
+    expect(
+      paceSeriesFromTrack([at(0, 0), at(10, 5000), at(40, 10)], KM)
+    ).toEqual([]);
+
+    // Continuing at 4 m/s from C confirms cumulative distance stayed ~10 m at C
+    // (0.13 km at 70 s, 0.25 km at 100 s — not ~10.13 km).
+    const continued = paceSeriesFromTrack(
+      [at(0, 0), at(10, 5000), at(40, 10), at(70, 130), at(100, 250)],
+      KM
+    );
+    expect(continued).toHaveLength(2);
+    expect(continued[0].distance).toBeCloseTo(0.13, 2);
+    expect(continued[0].paceSeconds).toBeCloseTo(250, 0);
+    expect(continued[1].distance).toBeCloseTo(0.25, 2);
+    expect(continued[1].paceSeconds).toBeCloseTo(250, 0);
+
+    // Running 4 m/s across an isolated 5 km spike measures C directly from A.
+    const steadyAcrossSpike = paceSeriesFromTrack(
+      [at(0, 0), at(10, 5000), at(40, 160)],
+      KM
+    );
+    expect(steadyAcrossSpike).toHaveLength(1);
+    expect(steadyAcrossSpike[0].distance).toBeCloseTo(0.16, 2);
+    expect(steadyAcrossSpike[0].paceSeconds).toBeCloseTo(250, 0);
+
+    // A trailing teleport spike at the end of a track is also ignored.
+    expect(
+      paceSeriesFromTrack([at(0, 0), at(20, 80), at(35, 5000)], KM)
+    ).toEqual([]);
+  });
+
+  it('resets the GPS baseline and pace window across a pause gap (> 60 s) without dist', () => {
+    // 40 s at 4 m/s (160 m), 120 s pause displaced 500 m north, then 30 s at 4 m/s (120 m).
+    const track = [
+      at(0, 0),
+      at(10, 40),
+      at(20, 80),
+      at(30, 120),
+      at(40, 160),
+      at(160, 660),
+      at(170, 700),
+      at(180, 740),
+      at(190, 780),
+    ];
+
+    const series = paceSeriesFromTrack(track, KM);
+    expect(series).toHaveLength(2);
+    expect(series[0].distance).toBeCloseTo(0.12, 2);
+    expect(series[0].paceSeconds).toBeCloseTo(250, 0);
+    // 160 m before pause + 120 m after pause = 280 m (500 m pause displacement excluded,
+    // and no slow pace point averaged across the pause gap).
+    expect(series[1].distance).toBeCloseTo(0.28, 2);
+    expect(series[1].paceSeconds).toBeCloseTo(250, 0);
+  });
+
+  it('recovers cleanly from a cold-start GPS glitch without inflating distance', () => {
+    const track = [at(0, 5000), at(10, 0), at(20, 40), at(30, 80), at(40, 120)];
+
+    const series = paceSeriesFromTrack(track, KM);
+    expect(series).toHaveLength(1);
+    expect(series[0].distance).toBeCloseTo(0.12, 2);
+    expect(series[0].paceSeconds).toBeCloseTo(250, 0);
+  });
+
+  it('preserves pace when a GPS-only fix arrives after > 60 s of coordinate-free dist samples', () => {
+    const distOnly = (seconds: number, dist: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      dist,
+    });
+    // Continuous 4 m/s run: GPS+dist at 0 s, distance-only every 10 s through
+    // 70 s, GPS-only at 80 s (> 60 s since last GPS fix), then distance-only
+    // through 120 s. Must not stamp the 70 s distance onto 80 s and inflate
+    // the next pace window to ~187.5 s/km.
+    const track: GpsTrackPoint[] = [
+      at(0, 0, { dist: 0 }),
+      distOnly(10, 40),
+      distOnly(20, 80),
+      distOnly(30, 120),
+      distOnly(40, 160),
+      distOnly(50, 200),
+      distOnly(60, 240),
+      distOnly(70, 280),
+      at(80, 320),
+      distOnly(90, 360),
+      distOnly(100, 400),
+      distOnly(110, 440),
+      distOnly(120, 480),
+    ];
+
+    const series = paceSeriesFromTrack(track, KM);
+    expect(series).toHaveLength(4);
+    expect(series.map((p) => Number(p.distance.toFixed(2)))).toEqual([
+      0.12, 0.24, 0.36, 0.48,
+    ]);
+    for (const p of series) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+  });
 });
 
 describe('paceSeriesFromDistance', () => {
