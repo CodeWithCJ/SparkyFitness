@@ -695,20 +695,22 @@ export function computeCalorieBalance({
   const sparkyfitnessBurned = computeSparkyfitnessBurned(bmr, activityLevel);
   let goalCalories = adjustedGoalCalories;
 
+  // The whole day's burn: Device Projection's TDEE, and maintenance in every mode.
+  const dayBurn = projectDayBurn({
+    bmr,
+    activityLevel,
+    activityCalories: exerciseCaloriesBurned,
+    workoutCalories: exercise.otherCalories,
+    deviceTotalCalories,
+    deviceRestingCalories,
+    deviceTotalDayFraction: deviceTotalDayFraction ?? dayFraction,
+    dayFraction,
+    usualActivityCalories,
+  });
+
   let tdeeAdjustment = 0;
   let tdeeProjection: CalorieBalance['tdeeProjection'] = null;
   if (adjustmentMode === 'tdee' || adjustmentMode === 'smart') {
-    const dayBurn = projectDayBurn({
-      bmr,
-      activityLevel,
-      activityCalories: exerciseCaloriesBurned,
-      workoutCalories: exercise.otherCalories,
-      deviceTotalCalories,
-      deviceRestingCalories,
-      deviceTotalDayFraction: deviceTotalDayFraction ?? dayFraction,
-      dayFraction,
-      usualActivityCalories,
-    });
     const projectedBurn = dayBurn.burn;
     const goalModeAdjustment = getGoalModeDailyAdjustment(
       userPreferences?.goal_mode || 'maintain',
@@ -801,34 +803,34 @@ export function computeCalorieBalance({
 
   const progress = computeCalorieProgress(eatenCalories, remaining);
 
-  // Daily fat-loss estimate (#1992): full-day expenditure minus intake. Device
-  // Projection already projects the full day and is what the goal shows in
-  // tdee/smart modes, so prefer its burn. Otherwise use the settled Adaptive
-  // TDEE when the goal used one, falling back to resting burn plus resolved
-  // activity. Device Projection and the fallback add unmeasured milk energy
-  // (#1929); Adaptive TDEE already includes it as measured expenditure. Hidden
-  // without a known BMR or any logged intake, because an empty day would read
-  // as a large deficit. The estimate must not widen what a family viewer can
-  // infer: strip milk energy for non-owners and Adaptive TDEE unless the caller
-  // may read check-in data.
+  // Maintenance (#3933) and the daily fat-loss estimate (#1992) share one
+  // full-day expenditure. Device Projection's burn is what the goal shows in
+  // tdee/smart modes, so it comes first. Otherwise the settled Adaptive TDEE
+  // when the goal used one, else the same whole-day estimate Device Projection
+  // makes (`projectDayBurn`), so a morning reads as the day ahead rather than
+  // the burn so far. Device Projection and the estimate add unmeasured milk
+  // energy (#1929); Adaptive TDEE already includes it as measured expenditure.
+  // Both need a known BMR, and the fat-loss line also needs logged intake,
+  // because an empty day would read as a large deficit. Neither may widen what
+  // a family viewer can infer: strip milk energy for non-owners and Adaptive
+  // TDEE unless the caller may read check-in data.
   const estimateExtraGoalKcal = includeExtraGoalKcalInEstimate
     ? extraGoalKcal
     : 0;
   const estimateAdaptiveTdeeKcal = includeAdaptiveTdeeInEstimate
     ? adaptiveTdeeKcal
     : null;
+  const adaptiveMaintenance =
+    !tdeeProjection && estimateAdaptiveTdeeKcal && estimateAdaptiveTdeeKcal > 0
+      ? estimateAdaptiveTdeeKcal
+      : null;
   const estimatedExpenditure =
-    tdeeProjection && tdeeProjection.projectedBurn > 0
-      ? tdeeProjection.projectedBurn + estimateExtraGoalKcal
-      : bmr > 0
-        ? estimateAdaptiveTdeeKcal && estimateAdaptiveTdeeKcal > 0
-          ? estimateAdaptiveTdeeKcal
-          : bmr + exerciseCaloriesBurned + estimateExtraGoalKcal
-        : 0;
+    bmr > 0 ? (adaptiveMaintenance ?? dayBurn.burn + estimateExtraGoalKcal) : 0;
   const fatLossEstimate =
     bmr > 0
       ? estimateFatChangeFromDeficit(estimatedExpenditure, eatenCalories)
       : null;
+  const isPartialDay = dayFraction < 1;
 
   return {
     eaten: Math.round(eatenCalories),
@@ -845,7 +847,17 @@ export function computeCalorieBalance({
       ? {
           fatLossEstimate: {
             ...fatLossEstimate,
-            isPartialDay: dayFraction < 1,
+            isPartialDay,
+          },
+        }
+      : {}),
+    ...(estimatedExpenditure > 0
+      ? {
+          maintenance: {
+            calories: Math.round(estimatedExpenditure),
+            remaining: Math.round(estimatedExpenditure - eatenCalories),
+            source: adaptiveMaintenance !== null ? 'adaptive' : 'day_estimate',
+            isPartialDay,
           },
         }
       : {}),

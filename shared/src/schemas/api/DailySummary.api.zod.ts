@@ -27,6 +27,23 @@ export const fatLossEstimateSchema = z.object({
 export type FatLossEstimate = z.infer<typeof fatLossEstimateSchema>;
 
 /**
+ * Maintenance for the day (#3933): the whole day's expected burn, so what's
+ * left to maintenance can sit next to what's left to target.
+ */
+export const maintenanceSchema = z.object({
+  /** The whole day's expected burn, kcal. */
+  calories: z.number(),
+  /** Maintenance minus what's eaten, kcal. Negative once past it. */
+  remaining: z.number(),
+  /** The settled Adaptive TDEE, or the day's own burn estimate. */
+  source: z.enum(['adaptive', 'day_estimate']),
+  /** True while the day is still in progress. */
+  isPartialDay: z.boolean(),
+});
+
+export type Maintenance = z.infer<typeof maintenanceSchema>;
+
+/**
  * How Device Projection estimated a day still in progress (#3933): the whole
  * day's resting burn, plus workouts, plus everyday activity so far or the
  * person's usual amount, whichever is larger. Absent for a finished day, which
@@ -73,6 +90,7 @@ export const calorieBalanceSchema = z.object({
     })
     .nullable(),
   fatLossEstimate: fatLossEstimateSchema.optional(),
+  maintenance: maintenanceSchema.optional(),
 });
 
 export type CalorieBalance = z.infer<typeof calorieBalanceSchema>;

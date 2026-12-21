@@ -16,7 +16,6 @@ const now = new Date('2026-12-21T09:00:00Z');
 const options = {
   date: today,
   timezone: 'UTC',
-  adjustmentMode: 'tdee',
   includeCheckin: true,
   now,
 };
@@ -90,12 +89,9 @@ describe('getUsualActivityCalories', () => {
     ).resolves.toBeNull();
   });
 
-  it.each([
-    ['a finished day', { date: '2026-12-20' }],
-    ['a fixed calorie goal', { adjustmentMode: 'dynamic' }],
-  ])('loads nothing for %s', async (_case, override) => {
+  it('loads nothing for a finished day', async () => {
     await expect(
-      getUsualActivityCalories('user-1', { ...options, ...override })
+      getUsualActivityCalories('user-1', { ...options, date: '2026-12-20' })
     ).resolves.toBeNull();
     expect(
       exerciseEntryRepository.getDailyExerciseCalorieSplitRange

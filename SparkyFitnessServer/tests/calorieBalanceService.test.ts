@@ -1158,6 +1158,93 @@ describe('daily fat-loss estimate (#1992)', () => {
   });
 });
 
+describe('maintenance (#3933)', () => {
+  const tdee = {
+    timezone: 'UTC',
+    activity_level: 'not_much',
+    calorie_goal_adjustment_mode: 'tdee',
+    include_bmr_in_net_calories: false,
+  };
+
+  test('expects the whole day in every mode, not just the burn so far', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 600,
+        exercise: { activeCalories: 0, otherCalories: 450, activitySteps: 0 },
+        dayFraction: 0.4,
+      })
+    );
+
+    // Dynamic mode: resting all day + the workout + the usual 400 still to come.
+    expect(balance.maintenance).toEqual({
+      calories: BMR + 450 + 400,
+      remaining: BMR + 450 + 400 - 600,
+      source: 'day_estimate',
+      isPartialDay: true,
+    });
+  });
+
+  test("is Device Projection's burn, the same figure the target starts from", () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        eatenCalories: 1200,
+        deviceTotalCalories: 1600,
+        deviceRestingCalories: 1100,
+        exercise: { activeCalories: 500, otherCalories: 0, activitySteps: 0 },
+        userPreferences: tdee,
+        dayFraction: 0.5,
+      })
+    );
+
+    expect(balance.maintenance?.calories).toBe(
+      balance.tdeeProjection?.projectedBurn
+    );
+    expect(balance.maintenance?.remaining).toBe(2700 - 1200);
+  });
+
+  test('uses the settled Adaptive TDEE when the goal does', () => {
+    const balance = computeCalorieBalance(
+      inputs({ eatenCalories: 2900, adaptiveTdeeKcal: 2600 })
+    );
+
+    expect(balance.maintenance).toMatchObject({
+      calories: 2600,
+      remaining: -300,
+      source: 'adaptive',
+    });
+  });
+
+  test('uses a finished day’s device total', () => {
+    const balance = computeCalorieBalance(
+      inputs({ deviceTotalCalories: 2750, dayFraction: 1 })
+    );
+
+    expect(balance.maintenance).toMatchObject({
+      calories: 2750,
+      isPartialDay: false,
+    });
+  });
+
+  test('agrees with the fat-loss estimate', () => {
+    const balance = computeCalorieBalance(
+      inputs({ eatenCalories: 1500, dayFraction: 0.5 })
+    );
+
+    expect(balance.fatLossEstimate?.deficitKcal).toBe(
+      balance.maintenance?.remaining
+    );
+  });
+
+  test('shows before anything is eaten, and not without a BMR', () => {
+    expect(
+      computeCalorieBalance(inputs({ eatenCalories: 0 })).maintenance?.remaining
+    ).toBe(BMR);
+
+    vi.mocked(bmrService.calculateBmr).mockReturnValue(0);
+    expect(computeCalorieBalance(inputs()).maintenance).toBeUndefined();
+  });
+});
+
 describe('sumFoodEntryCalories', () => {
   test('scales per-serving values by quantity', () => {
     expect(

@@ -220,15 +220,11 @@ export async function getDailySummaryRange({
 
   const tz = userPreferences?.timezone || 'UTC';
   const now = new Date();
-  // Only today and later days are still in progress, and they all share the
-  // current settings, so the range's last day decides whether it is needed.
+  // Only today and later days are still in progress, so the range's last day
+  // decides whether it is needed.
   const usualActivityCalories = await getUsualActivityCalories(targetUserId, {
     date: endDate,
     timezone: tz,
-    adjustmentMode:
-      userPreferences &&
-      preferencesOnDay(userPreferences, calorieRuleHistory, endDate)
-        ?.calorie_goal_adjustment_mode,
     includeCheckin,
     now,
   });

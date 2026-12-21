@@ -14,6 +14,8 @@ The ring shows the calories left, and three numbers sit under it.
 | burned | Resting burn plus activity. Hover it for the split |
 | goal | The target for the day |
 
+Under the ring, a line shows what's left to maintenance, such as `1950 kcal left to maintenance`, so you can see both while cutting. Maintenance is your burn for the whole day: resting burn for the whole day, workouts so far, and everyday activity so far or your usual amount, whichever is more. Your usual amount is the median of the last four weeks, or comes from your **Activity Level** until there's a week of it. With the Adaptive method and a settled Adaptive TDEE, maintenance is that TDEE. Past maintenance the line reads `320 kcal over maintenance`, and a finished day reads `under maintenance`. The **info** icon beside it says where the figure came from.
+
 When calories are a target range, the ring shows the range and how much is left inside it, and the goal reads `1700–1900`.
 
 When exercise calories are earned back, the goal shows the base plus the credit, with a line under it such as `2200 + 874 burned`.
@@ -33,7 +35,7 @@ The blue box lists what made up the burn:
 
 ## Estimated fat change
 
-When you have logged food and your burn is known, a line shows the day's estimated deficit and the body fat it roughly equals, such as `Estimated deficit: 320 kcal · ≈ 53 g body fat`. It includes resting burn. For today the line is a full-day estimate assuming you eat nothing more that day; a day with more food than burn shows only the estimated surplus. The estimate uses the Device Projection burn when present (the same burn the Device Projection card shows), else the settled Adaptive TDEE when available, else resting burn plus activity. It uses 6,000 kcal per kg, the same value as the app's other weight-change estimates. Hover or focus the **info** icon beside the line (tap it in the app) for these details. It is a rough estimate, not medical advice. The line is hidden on a day with no logged food.
+When you have logged food and your burn is known, a line shows the day's estimated deficit and the body fat it roughly equals, such as `Estimated deficit: 320 kcal · ≈ 53 g body fat`. It includes resting burn. For today the line is a full-day estimate assuming you eat nothing more that day; a day with more food than burn shows only the estimated surplus. The estimate uses the same burn as maintenance, so the deficit matches what's left to maintenance. It uses 6,000 kcal per kg, the same value as the app's other weight-change estimates. Hover or focus the **info** icon beside the line (tap it in the app) for these details. It is a rough estimate, not medical advice. The line is hidden on a day with no logged food.
 
 ## How today's target is calculated
 

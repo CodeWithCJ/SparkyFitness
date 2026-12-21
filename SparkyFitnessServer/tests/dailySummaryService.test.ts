@@ -290,11 +290,12 @@ describe('dailySummaryService', () => {
       includeCheckin: false,
     });
 
-    // 1800 BMR + 300 active calories - 500 eaten = 1600 kcal deficit. The
-    // attached Adaptive TDEE and milk energy must not change it.
+    // 1800 BMR + the 360 a light activity level expects (300 so far) - 500
+    // eaten = 1660 kcal deficit. The attached Adaptive TDEE and milk energy
+    // must not change it.
     expect(family.calorieBalance.fatLossEstimate).toEqual({
-      deficitKcal: 1600,
-      fatChangeGrams: 267,
+      deficitKcal: 1660,
+      fatChangeGrams: 277,
       kcalPerKg: 6000,
       isPartialDay: true,
     });
@@ -509,7 +510,6 @@ describe('dailySummaryService', () => {
     expect(getUsualActivityCalories).toHaveBeenCalledWith(targetUserId, {
       date,
       timezone: 'UTC',
-      adjustmentMode: 'tdee',
       includeCheckin: true,
     });
   });
@@ -549,6 +549,35 @@ describe('dailySummaryService', () => {
       2000
     );
     expect(result.calorieBalance.tdeeProjection?.projectedBurn).toBe(2360);
+  });
+
+  test('gives today a whole-day maintenance outside Device Projection', async () => {
+    vi.mocked(getUsualActivityCalories).mockResolvedValue(500);
+    vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
+      bmr_algorithm: 'Mifflin-St Jeor',
+      activity_level: 'not_much',
+      calorie_goal_adjustment_mode: 'dynamic',
+      exercise_calorie_percentage: 100,
+      include_bmr_in_net_calories: false,
+      tdee_allow_negative_adjustment: false,
+      timezone: 'UTC',
+    });
+
+    const result = await getDailySummary({
+      actorUserId,
+      targetUserId,
+      date,
+      includeCheckin: true,
+    });
+
+    // 1800 BMR for the whole day + the usual 500, as only 300 has happened yet.
+    expect(result.calorieBalance.maintenance).toEqual({
+      calories: 2300,
+      remaining: 1800,
+      source: 'day_estimate',
+      isPartialDay: true,
+    });
+    expect(result.calorieBalance.fatLossEstimate?.deficitKcal).toBe(1800);
   });
 
   test('returns null projection outside TDEE-style modes', async () => {

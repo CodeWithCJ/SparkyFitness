@@ -39,6 +39,7 @@ import {
   DEFAULT_EXERCISE_MACRO_SPLIT,
   lactationEnergy,
   isMeasuredExpenditureGoal,
+  normalizeCalorieGoalAdjustmentMode,
   resolveMacroGrams,
   type CalorieCyclingDay,
   type CalorieTargetResult,
@@ -233,12 +234,15 @@ async function getUserGoalsForRange(
         ),
         // Today and later days share the current settings, so the range's
         // last day decides whether Device Projection needs the history.
-        getUsualActivityCalories(userId, {
-          date: endDate,
-          timezone: userPreferences.timezone || 'UTC',
-          adjustmentMode: preferencesOn(endDate)?.calorie_goal_adjustment_mode,
-          includeCheckin: includeMacroCheckin,
-        }),
+        normalizeCalorieGoalAdjustmentMode(
+          preferencesOn(endDate)?.calorie_goal_adjustment_mode
+        ) === 'tdee'
+          ? getUsualActivityCalories(userId, {
+              date: endDate,
+              timezone: userPreferences.timezone || 'UTC',
+              includeCheckin: includeMacroCheckin,
+            })
+          : null,
       ]);
       if (includeMacroCheckin && anyDeviceProjectionDay) {
         const totals =

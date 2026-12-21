@@ -135,34 +135,26 @@ export interface UsualActivityOptions {
   /** The day being balanced. Only a day still in progress needs the history. */
   date: string;
   timezone: string;
-  /** The day's calorie goal adjustment mode. Only Device Projection uses it. */
-  adjustmentMode: string | null | undefined;
   includeCheckin: boolean;
   now?: Date;
 }
 
 /**
  * The everyday activity a person usually gets outside their logged workouts,
- * for Device Projection to expect by the end of a day in progress (#3933).
+ * expected by the end of a day in progress (#3933): Device Projection's
+ * target and every mode's maintenance use it.
  *
  * It is the median over the finished days of the last four weeks that
  * recorded any, so a rest day or a forgotten watch doesn't drag it about.
- * Null when Device Projection isn't estimating a day in progress, or there
- * isn't a week of history yet, and the activity level is used instead.
+ * Null for a finished day, or without a week of history yet, and the
+ * activity level is used instead.
  */
 export async function getUsualActivityCalories(
   userId: string,
-  {
-    date,
-    timezone,
-    adjustmentMode,
-    includeCheckin,
-    now = new Date(),
-  }: UsualActivityOptions
+  { date, timezone, includeCheckin, now = new Date() }: UsualActivityOptions
 ): Promise<number | null> {
   const today = instantToDay(now, timezone);
-  if ((adjustmentMode !== 'tdee' && adjustmentMode !== 'smart') || date < today)
-    return null;
+  if (date < today) return null;
   const startDate = addDays(today, -USUAL_ACTIVITY_WINDOW_DAYS);
   const endDate = addDays(today, -1);
   try {

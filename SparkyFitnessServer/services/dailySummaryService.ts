@@ -190,12 +190,7 @@ export async function getDailySummary({
           exerciseStats.activitySteps
         )
       : 0,
-    getUsualActivityCalories(targetUserId, {
-      date,
-      timezone,
-      adjustmentMode: dayPreferences?.calorie_goal_adjustment_mode,
-      includeCheckin,
-    }),
+    getUsualActivityCalories(targetUserId, { date, timezone, includeCheckin }),
   ]);
 
   const deviceProjectionSnapshot = resolveDeviceProjectionSnapshot({

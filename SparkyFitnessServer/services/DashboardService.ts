@@ -14,7 +14,10 @@ import nutrientGoalPreferenceService from './nutrientGoalPreferenceService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { getUsualActivityCalories } from './adaptiveActivityService.js';
 import { log } from '../config/logging.js';
-import { resolveBackgroundStepCalories } from '@workspace/shared';
+import {
+  normalizeCalorieGoalAdjustmentMode,
+  resolveBackgroundStepCalories,
+} from '@workspace/shared';
 import {
   computeCalorieBalance,
   deviceProjectionTotalOf,
@@ -128,12 +131,17 @@ async function getDashboardStats(
     const dayPreferences =
       userPreferences &&
       preferencesOnDay(userPreferences, calorieRuleHistory, date);
-    const usualActivityCalories = await getUsualActivityCalories(userId, {
-      date,
-      timezone,
-      adjustmentMode: dayPreferences?.calorie_goal_adjustment_mode,
-      includeCheckin,
-    });
+    // The dashboard shows no maintenance, so only Device Projection needs it.
+    const usualActivityCalories =
+      normalizeCalorieGoalAdjustmentMode(
+        dayPreferences?.calorie_goal_adjustment_mode
+      ) === 'tdee'
+        ? await getUsualActivityCalories(userId, {
+            date,
+            timezone,
+            includeCheckin,
+          })
+        : null;
 
     const balance = computeCalorieBalance({
       date,

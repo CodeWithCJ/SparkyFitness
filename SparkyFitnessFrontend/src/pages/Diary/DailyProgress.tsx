@@ -41,6 +41,7 @@ import { getEnergyUnitString } from '@/utils/nutritionCalculations';
 import { formatWeight } from '@/utils/numberFormatting';
 import { EnergyCircle } from './EnergyProgressCircle';
 import { DayInProgressBreakdown } from './DayInProgressBreakdown';
+import { MaintenanceLine } from './MaintenanceLine';
 import {
   ACTIVITY_MULTIPLIERS,
   computeCalorieTarget,
@@ -417,6 +418,9 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                 : undefined
             }
           />
+          {calorieBalance.maintenance && (
+            <MaintenanceLine maintenance={calorieBalance.maintenance} />
+          )}
           {/* Energy Breakdown */}
           <div className="grid grid-cols-3 gap-2 text-center text-sm">
             {/* Eaten */}
