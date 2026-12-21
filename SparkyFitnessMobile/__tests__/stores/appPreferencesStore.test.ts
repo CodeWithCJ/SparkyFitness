@@ -363,6 +363,7 @@ describe('appPreferencesStore', () => {
         'healthTrends',
         'mindfulness',
         'oralCare',
+        'routines',
         'labResults',
         'challenges',
       ]);

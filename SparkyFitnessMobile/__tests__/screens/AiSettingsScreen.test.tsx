@@ -5,6 +5,7 @@ beforeAll(() =>
   i18n.addResourceBundle('en', 'translation', translations, true, true)
 );
 import React from 'react';
+import { Platform } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   fetchChatMcpServers,
@@ -15,10 +16,26 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import AiSettingsScreen from '../../src/screens/AiSettingsScreen';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
+import type {
+  OnDeviceAvailabilityStatus,
+  OnDeviceDownloadProgressEvent,
+} from '../../modules/on-device-nutrition';
 
-let mockAvailable = true;
-jest.mock('../../src/services/onDeviceLabelScan', () => ({
-  isOnDeviceLabelScanAvailable: () => mockAvailable,
+let mockOnDeviceStatus: OnDeviceAvailabilityStatus = 'available';
+let mockOnDeviceChecking = false;
+let mockDownloadProgress: OnDeviceDownloadProgressEvent | null = null;
+const mockDownloadModel = jest.fn<Promise<'available' | 'unavailable'>, []>();
+const mockRefreshStatus = jest.fn<Promise<OnDeviceAvailabilityStatus>, []>();
+
+jest.mock('../../src/hooks/useOnDeviceLabelScanStatus', () => ({
+  useOnDeviceLabelScanStatus: () => ({
+    status: mockOnDeviceStatus,
+    isAvailable: mockOnDeviceStatus === 'available',
+    isChecking: mockOnDeviceChecking,
+    downloadProgress: mockDownloadProgress,
+    downloadModel: mockDownloadModel,
+    refresh: mockRefreshStatus,
+  }),
 }));
 jest.mock('../../src/hooks/useActiveAiServiceSetting', () => ({
   useActiveAiServiceSetting: () => ({
@@ -41,7 +58,10 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
 
 const renderScreen = () => {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
   });
   const result = render(
     <QueryClientProvider client={client}>
@@ -54,11 +74,22 @@ const renderScreen = () => {
   return { ...result, client };
 };
 
+const originalPlatformOS = Platform.OS;
+
 beforeEach(() => {
   jest.clearAllMocks();
+  Platform.OS = originalPlatformOS;
   jest.mocked(fetchChatMcpServers).mockResolvedValue({ servers: [] });
-  mockAvailable = true;
+  mockOnDeviceStatus = 'available';
+  mockOnDeviceChecking = false;
+  mockDownloadProgress = null;
+  mockDownloadModel.mockResolvedValue('available');
+  mockRefreshStatus.mockResolvedValue('available');
   useAppPreferencesStore.setState({ onDeviceLabelScanEnabled: false });
+});
+
+afterAll(() => {
+  Platform.OS = originalPlatformOS;
 });
 
 describe('AiSettingsScreen', () => {
@@ -87,11 +118,82 @@ describe('AiSettingsScreen', () => {
   });
 
   it('hides the toggle where Apple Intelligence is unavailable', async () => {
-    mockAvailable = false;
+    Platform.OS = 'ios';
+    mockOnDeviceStatus = 'unavailable';
     const { queryByTestId, getByText, client } = renderScreen();
     await waitFor(() => expect(client.isFetching()).toBe(0));
     expect(queryByTestId('ai-label-scan-switch')).toBeNull();
-    expect(getByText(/Not available on this device/)).toBeTruthy();
+    expect(getByText('On-device (Apple Intelligence)')).toBeTruthy();
+    expect(getByText(/Apple Intelligence turned on and ready/)).toBeTruthy();
+  });
+
+  it('shows Gemini Nano copy and toggle when available on Android', async () => {
+    Platform.OS = 'android';
+    mockOnDeviceStatus = 'available';
+    const { getByTestId, getByText, client } = renderScreen();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(getByText('On-device (Gemini Nano)')).toBeTruthy();
+    expect(getByText(/Gemini Nano on this device/)).toBeTruthy();
+    expect(getByTestId('ai-label-scan-switch')).toBeTruthy();
+  });
+
+  it('shows download card and starts download when model is downloadable on Android', async () => {
+    Platform.OS = 'android';
+    mockOnDeviceStatus = 'downloadable';
+    const { getByTestId, getByText, queryByTestId, client } = renderScreen();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(queryByTestId('ai-label-scan-switch')).toBeNull();
+    expect(getByText('Model download required')).toBeTruthy();
+    fireEvent.press(getByTestId('ai-on-device-download-button'));
+    expect(mockDownloadModel).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows determinate download progress and blocks duplicate taps while downloading', async () => {
+    Platform.OS = 'android';
+    mockOnDeviceStatus = 'downloading';
+    mockDownloadProgress = {
+      status: 'progress',
+      bytesDownloaded: 50 * 1024 * 1024,
+      totalBytesToDownload: 200 * 1024 * 1024,
+    };
+    const { getByTestId, getByText, client } = renderScreen();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(getByTestId('ai-on-device-downloading-card')).toBeTruthy();
+    expect(getByText('25% (50 / 200 MB)')).toBeTruthy();
+    const button = getByTestId('ai-on-device-download-button');
+    expect(button.props.accessibilityState?.disabled).toBe(true);
+    fireEvent.press(button);
+    expect(mockDownloadModel).not.toHaveBeenCalled();
+  });
+
+  it('shows indeterminate downloading copy when total size is unknown', async () => {
+    Platform.OS = 'android';
+    mockOnDeviceStatus = 'downloading';
+    mockDownloadProgress = { status: 'started' };
+    const { getByText, client } = renderScreen();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(
+      getByText(/Downloading the on-device model\. Label scans will use/)
+    ).toBeTruthy();
+  });
+
+  it('shows checking text while Android availability check is in progress', async () => {
+    Platform.OS = 'android';
+    mockOnDeviceStatus = 'unavailable';
+    mockOnDeviceChecking = true;
+    const { getByText, queryByText, client } = renderScreen();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(getByText('Checking on-device AI availability…')).toBeTruthy();
+    expect(queryByText(/Not available on this device/)).toBeNull();
+  });
+
+  it('shows Android AICore unavailable copy when unsupported', async () => {
+    Platform.OS = 'android';
+    mockOnDeviceStatus = 'unavailable';
+    const { getByText, queryByTestId, client } = renderScreen();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(queryByTestId('ai-label-scan-switch')).toBeNull();
+    expect(getByText(/Android AICore and Gemini Nano/)).toBeTruthy();
   });
 });
 

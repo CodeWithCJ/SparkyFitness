@@ -249,6 +249,10 @@ export const checkInPhotoDatesQueryKey = [
 ] as const;
 
 export const customCategoriesQueryKey = ['customCategories'] as const;
+/** Root of every routine day query; category edits and ticks refresh it. */
+export const routinesQueryKeyRoot = ['routines'] as const;
+export const routinesQueryKey = (date: string) =>
+  [...routinesQueryKeyRoot, date] as const;
 /** Root of every per-day custom-entry list; each row embeds its category info. */
 export const customMeasurementsRootQueryKey = ['customMeasurements'] as const;
 

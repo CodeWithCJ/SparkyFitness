@@ -2408,7 +2408,20 @@ CREATE TABLE public.custom_categories (
     created_by_user_id uuid,
     updated_by_user_id uuid,
     display_name character varying(100),
-    CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text])))
+    is_routine boolean DEFAULT false NOT NULL,
+    routine_group text,
+    notes text,
+    schedule_type text,
+    schedule_days_of_week smallint[],
+    schedule_interval_days integer,
+    schedule_start_date date,
+    reminder_times text[],
+    CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text]))),
+    CONSTRAINT custom_categories_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 500))),
+    CONSTRAINT custom_categories_routine_boolean_check CHECK (((NOT is_routine) OR (data_type = 'boolean'::text))),
+    CONSTRAINT custom_categories_routine_group_length_check CHECK (((routine_group IS NULL) OR (char_length(routine_group) <= 40))),
+    CONSTRAINT custom_categories_schedule_interval_days_check CHECK (((schedule_interval_days IS NULL) OR ((schedule_interval_days >= 1) AND (schedule_interval_days <= 365)))),
+    CONSTRAINT custom_categories_schedule_type_check CHECK (((schedule_type IS NULL) OR (schedule_type = ANY (ARRAY['daily'::text, 'specific_days'::text, 'every_n_days'::text]))))
 );
 
 
@@ -7302,10 +7315,14 @@ CREATE TABLE public.workout_preset_exercises (
     amrap_bonus_reps smallint,
     amrap_bonus_multiplier numeric,
     machine_id uuid,
+    rep_range_min smallint,
+    rep_step smallint,
     CONSTRAINT workout_preset_exercises_amrap_bonus_multiplier_range CHECK (((amrap_bonus_multiplier IS NULL) OR ((amrap_bonus_multiplier > (1)::numeric) AND (amrap_bonus_multiplier <= (5)::numeric)))),
     CONSTRAINT workout_preset_exercises_amrap_bonus_reps_range CHECK (((amrap_bonus_reps IS NULL) OR ((amrap_bonus_reps >= 1) AND (amrap_bonus_reps <= 100)))),
     CONSTRAINT workout_preset_exercises_deload_percent_range CHECK (((deload_percent IS NULL) OR ((deload_percent >= (1)::numeric) AND (deload_percent <= (50)::numeric)))),
-    CONSTRAINT workout_preset_exercises_failures_allowed_range CHECK (((failures_allowed IS NULL) OR ((failures_allowed >= 0) AND (failures_allowed <= 5))))
+    CONSTRAINT workout_preset_exercises_failures_allowed_range CHECK (((failures_allowed IS NULL) OR ((failures_allowed >= 0) AND (failures_allowed <= 5)))),
+    CONSTRAINT workout_preset_exercises_rep_range_min_range CHECK (((rep_range_min IS NULL) OR ((rep_range_min >= 1) AND (rep_range_min <= 100)))),
+    CONSTRAINT workout_preset_exercises_rep_step_range CHECK (((rep_step IS NULL) OR ((rep_step >= 1) AND (rep_step <= 10))))
 );
 
 
@@ -7349,6 +7366,20 @@ COMMENT ON COLUMN public.workout_preset_exercises.amrap_bonus_reps IS 'Reps on t
 --
 
 COMMENT ON COLUMN public.workout_preset_exercises.amrap_bonus_multiplier IS 'Increment multiple for the AMRAP bonus; null = 2';
+
+
+--
+-- Name: COLUMN workout_preset_exercises.rep_range_min; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercises.rep_range_min IS 'Double progression: bottom of the rep range (rep_goal is the top, null = 12); null = 8';
+
+
+--
+-- Name: COLUMN workout_preset_exercises.rep_step; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercises.rep_step IS 'Double progression: reps each working set goes up by per session; null = 1';
 
 
 --

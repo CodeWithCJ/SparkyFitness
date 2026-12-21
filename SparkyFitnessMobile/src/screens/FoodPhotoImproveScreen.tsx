@@ -39,6 +39,7 @@ import { addLog } from '../services/LogService';
 import { parseDecimalInput, DECIMAL_INPUT_REGEX } from '../utils/numericInput';
 import { mapEstimateError } from '../utils/foodPhotoEstimate';
 import { downscaleFoodPhoto } from '../utils/pickImage';
+import { closeFoodPhotoFlow } from '../utils/closeFoodPhotoFlow';
 
 type Props = FoodPhotoFlowScreenProps<'Improve'>;
 
@@ -572,7 +573,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
                 mealTypeId: mealTypeId ?? undefined,
               });
             } else {
-              parent?.popToTop();
+              closeFoodPhotoFlow(parent);
             }
           }
         },
@@ -607,9 +608,11 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
         <Button
           variant="ghost"
           onPress={() =>
-            navigation
-              .getParent<NativeStackNavigationProp<RootStackParamList>>()
-              ?.popToTop()
+            closeFoodPhotoFlow(
+              navigation.getParent<
+                NativeStackNavigationProp<RootStackParamList>
+              >()
+            )
           }
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           className="z-10 p-0"

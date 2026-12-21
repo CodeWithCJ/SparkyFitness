@@ -18,6 +18,8 @@ import {
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
   FAILURES_ALLOWED_MAX,
+  REP_RANGE_MIN_MAX,
+  REP_STEP_MAX,
   RIR_MAX,
   RIR_MIN,
   WORKOUT_LOCATION_MAX_LENGTH,
@@ -516,11 +518,11 @@ export const presetSetSchema = z
 // (matched by exercise_id); null clears it.
 const presetProgressionFields = {
   progression_mode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .nullable()
     .optional()
     .describe(
-      'Between-session overload: rep_goal (total reps across working sets), fixed (reps per set), step_load (raise reps at the same load), manual (off)'
+      'Between-session overload: rep_goal (total reps across working sets), fixed (reps per set), step_load (raise reps at the same load), double_progression (reps per set climb from rep_range_min to rep_goal, then the weight goes up and the sets start at rep_range_min again), manual (off)'
     ),
   rep_goal: z.coerce
     .number()
@@ -528,7 +530,29 @@ const presetProgressionFields = {
     .positive()
     .nullable()
     .optional()
-    .describe('Total reps (rep_goal/step_load) or reps per set (fixed)'),
+    .describe(
+      'Total reps (rep_goal/step_load) or reps per set (fixed); for double_progression the top of the rep range'
+    ),
+  rep_range_min: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(REP_RANGE_MIN_MAX)
+    .nullable()
+    .optional()
+    .describe(
+      'double_progression only: bottom of the rep range, below rep_goal. Null = 8 (and a null rep_goal = 12)'
+    ),
+  rep_step: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(REP_STEP_MAX)
+    .nullable()
+    .optional()
+    .describe(
+      'double_progression only: reps each working set goes up by per session. Null = 1'
+    ),
   increment_type: z
     .enum(['weight', 'reps'])
     .nullable()
@@ -584,7 +608,7 @@ const presetProgressionFields = {
     .nullable()
     .optional()
     .describe(
-      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10'
+      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10 (5 for double_progression)'
     ),
   amrap_bonus_reps: z.coerce
     .number()
@@ -642,6 +666,30 @@ export const presetExerciseSchema = z
         path: ['increment_value'],
       });
     }
+    if (
+      val.progression_mode === 'double_progression' &&
+      typeof val.rep_goal === 'number' &&
+      typeof val.rep_range_min === 'number' &&
+      val.rep_range_min >= val.rep_goal
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'rep_range_min must be below rep_goal',
+        path: ['rep_range_min'],
+      });
+    }
+    if (
+      val.progression_mode === 'double_progression' &&
+      typeof val.rep_goal === 'number' &&
+      val.rep_goal < 2
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'A double_progression rep_goal needs room for a range (2 or more)',
+        path: ['rep_goal'],
+      });
+    }
   });
 
 export const presetExerciseArraySchema = z
@@ -663,7 +711,7 @@ export const presetExerciseArraySchema = z
 const presetExercisesInputSchema = z
   .union([presetExerciseArraySchema, z.string()])
   .describe(
-    'Exercises as an array of objects or a JSON string; each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}'
+    'Exercises as an array of objects or a JSON string; each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}'
   );
 
 export type PresetExerciseInput = z.infer<typeof presetExerciseSchema>;
@@ -1056,7 +1104,7 @@ const updateWorkoutPresetSchema = z
       .describe(
         'Replacement exercises as an array of objects or a JSON string; when provided, REPLACES the entire exercise list, ' +
           'so call get_workout_preset first and include every exercise that should remain (not just the ones being changed). ' +
-          'Each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}'
+          'Each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}'
       ),
   })
   .strict();
@@ -1327,7 +1375,7 @@ export const manageExerciseInput = z.object({
       'Exercises as array of objects or JSON string — for log_workout / create_workout_preset / update_workout_preset. ' +
         'On log_workout each item is {exercise_id?|exercise_name?, notes?, duration_minutes?, calories_burned?, distance? (km), avg_heart_rate?, superset_group?, sets?:[{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]}, in the order done; null or "" means not set. ' +
         'On update_workout_preset this REPLACES the full exercise list, so call get_workout_preset first and include every exercise that should remain. ' +
-        'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}; items sharing the same superset_group are grouped as a superset. ' +
+        'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}; items sharing the same superset_group are grouped as a superset. ' +
         'progression_* / increment_* are between-session overload (increment_value is kg for weight); failures_allowed + deload_percent deload a lift after repeated missed sessions, and amrap_bonus_reps + amrap_bonus_multiplier give a bigger jump after a strong last AMRAP set. ramp_increment is kg added to each successive working set within ONE session (negative ramps down). ' +
         'On update, a progression or ramp field left out keeps the current value; null clears it.'
     ),

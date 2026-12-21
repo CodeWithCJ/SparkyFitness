@@ -175,6 +175,7 @@ export default defineConfig({
             { text: 'Fasting & Mood', link: '/features/check-in/fasting-mood' },
             { text: 'Mindfulness', link: '/features/check-in/mindfulness' },
             { text: 'Oral Care', link: '/features/oral-care' },
+            { text: 'Routines', link: '/features/routines' },
             { text: 'Blood Pressure', link: '/features/check-in/blood-pressure' },
             { text: 'Sleep', link: '/features/check-in/sleep' },
             { text: 'Progress Photos', link: '/features/check-in/photos' },
@@ -218,6 +219,7 @@ export default defineConfig({
             { text: 'Bike Inventory', link: '/features/exercises/bike-inventory' },
             { text: 'Gym Machines', link: '/features/exercises/gym-machines' },
             { text: 'Plate Calculator', link: '/features/exercises/plate-calculator' },
+            { text: 'Fueling Plan', link: '/features/exercises/fueling-plan' },
             {
               text: 'Switching Units in a Workout',
               link: '/features/exercises/switching-units-in-a-workout',

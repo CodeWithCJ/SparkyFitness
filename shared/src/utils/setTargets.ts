@@ -15,6 +15,7 @@ import type { WorkoutFormat } from '../schemas/api/WorkoutPresets.api.zod.ts';
 import type { ProgressionEvaluationResult } from '../types/progression.ts';
 import {
   NO_ADAPTIVE_ADJUSTMENT,
+  adaptiveAdjustmentForMode,
   adaptiveWeightStepKg,
   applyAdaptiveLoadFactorKg,
   decideAdaptiveAdjustment,
@@ -31,6 +32,7 @@ import {
   adaptiveAdjustmentForProgression,
   applyDeloadFactorKg,
   distributeProgressionReps,
+  doubleProgressionRestartReps,
   evaluateProgression,
 } from './progressionEngine.ts';
 import { scaleSavedWarmupKg, type WarmupOptions } from './warmupSets.ts';
@@ -471,8 +473,12 @@ export function resolveAssumedSetValues(
 export interface LiveExerciseConfig {
   /** The gym machine linked in the preset and its settings (#3990). */
   machine?: PresetExerciseMachine | null;
-  progression_mode?: 'rep_goal' | 'fixed' | 'step_load' | 'manual' | null;
+  progression_mode?:
+    'rep_goal' | 'fixed' | 'step_load' | 'manual' | 'double_progression' | null;
   rep_goal?: number | null;
+  /** Double progression: bottom of the rep range and the rep step. */
+  rep_range_min?: number | null;
+  rep_step?: number | null;
   increment_type?: 'weight' | 'reps' | null;
   increment_value?: number | null;
   equipment_brand?: string | null;
@@ -503,6 +509,8 @@ export function liveExerciseConfigFromPreset(
     machine: exercise.machine ?? null,
     progression_mode: exercise.progression_mode ?? null,
     rep_goal: exercise.rep_goal ?? null,
+    rep_range_min: optionalNumber(exercise.rep_range_min),
+    rep_step: optionalNumber(exercise.rep_step),
     increment_type: exercise.increment_type ?? null,
     increment_value:
       exercise.increment_value != null
@@ -536,12 +544,25 @@ export function evaluateExerciseProgression(
   weightUnit: 'kg' | 'lbs',
   earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[]
 ): ProgressionEvaluationResult | null {
-  if (!config.rep_goal && config.progression_mode !== 'fixed') return null;
+  // Fixed mode and double progression work with their defaults when no rep
+  // goal is set; the other modes have nothing to progress against.
+  if (
+    !config.rep_goal &&
+    config.progression_mode !== 'fixed' &&
+    config.progression_mode !== 'double_progression'
+  ) {
+    return null;
+  }
   // Target sets are working sets: warm-ups and drop sets are left out, as
   // the engine leaves them out of the goal.
   const workingSets = sets.filter((s) => !isWarmupOrDropSetType(s.set_type));
   const progressionMode = config.progression_mode ?? 'rep_goal';
-  const incrementType = config.increment_type ?? 'weight';
+  // Double progression raises the reps through its range on its own, so its
+  // increment is always the weight step.
+  const incrementType =
+    progressionMode === 'double_progression'
+      ? 'weight'
+      : (config.increment_type ?? 'weight');
   const incrementValue = config.increment_value ?? 2.5;
   // Step-load always raises reps, so its increment is a count even when the
   // stored increment_type says weight (the repository's default).
@@ -576,6 +597,8 @@ export function evaluateExerciseProgression(
       progressionMode,
       targetSets: workingSets.length || 3,
       repGoal: config.rep_goal,
+      repRangeMin: config.rep_range_min ?? null,
+      repStep: config.rep_step ?? null,
       incrementType,
       incrementValue: incrementIsWeight
         ? storedWeightInUnit(incrementValue, weightUnit)
@@ -649,7 +672,7 @@ export function liveAdaptiveAdjustment(
   exercise: Pick<SetTargetExercise, 'id' | 'exercise_id'>,
   sources: Pick<
     LiveAssumeSources,
-    'coachingSignals' | 'declinedAdaptive' | 'workoutFormat'
+    'coachingSignals' | 'declinedAdaptive' | 'workoutFormat' | 'exerciseConfigs'
   >
 ): AdaptiveAdjustment {
   if ((sources.workoutFormat ?? 'standard') !== 'standard') {
@@ -659,8 +682,9 @@ export function liveAdaptiveAdjustment(
     return NO_ADAPTIVE_ADJUSTMENT;
   }
   if (exercise.exercise_id == null) return NO_ADAPTIVE_ADJUSTMENT;
-  return decideAdaptiveAdjustment(
-    sources.coachingSignals?.[exercise.exercise_id]
+  return adaptiveAdjustmentForMode(
+    decideAdaptiveAdjustment(sources.coachingSignals?.[exercise.exercise_id]),
+    sources.exerciseConfigs?.[String(exercise.id)]?.progression_mode
   );
 }
 
@@ -741,13 +765,46 @@ export function resolveLiveSetTargets(
     : adaptive.addIncrement && engineIncrementKg == null
       ? adaptiveIncrementKgFor(config, weightUnit)
       : engineIncrementKg;
+  const workingSetCount = exercise.sets.filter(
+    (s) => !isWarmupOrDropSetType(s.set_type)
+  ).length;
+  // A weight increase adaptive coaching adds on its own starts a double
+  // progression's sets at the bottom of the range, as the engine's does.
+  // Only when the weight really goes up: a bodyweight or assisted set, or
+  // one at the top of a machine's stack, keeps its weight and its reps.
+  // Checked on the history paired with today's working sets, the same
+  // pairing the weights are taken from, so a set from last time with no
+  // counterpart today can't restart the reps.
+  const alignedPrevious = alignPreviousSets(exercise.sets, previousSets);
+  const adaptiveRaisedDoubleProgression =
+    config?.progression_mode === 'double_progression' &&
+    engineIncrementKg == null &&
+    progressionIncrementKg != null &&
+    exercise.sets.some((set, index) => {
+      if (isWarmupOrDropSetType(set.set_type)) return false;
+      const weight = alignedPrevious[index]?.weight ?? 0;
+      return (
+        weight > 0 &&
+        progressedWeightKg(
+          weight,
+          progressionIncrementKg,
+          config.machine?.weight_stack ?? null,
+          weightUnit
+        ) > weight
+      );
+    });
   const progressionRepTargets = adaptive.blockIncrease
     ? null
-    : distributeProgressionReps(
-        progression,
-        config?.progression_mode ?? 'rep_goal',
-        exercise.sets.filter((s) => !isWarmupOrDropSetType(s.set_type)).length
-      );
+    : adaptiveRaisedDoubleProgression
+      ? doubleProgressionRestartReps(
+          { repGoal: config.rep_goal, repRangeMin: config.rep_range_min },
+          workingSetCount
+        )
+      : distributeProgressionReps(
+          progression,
+          config?.progression_mode ?? 'rep_goal',
+          workingSetCount
+        );
   const rampIncrementKg =
     (sources.workoutFormat ?? 'standard') === 'standard'
       ? (config?.ramp_increment ?? null)
@@ -788,10 +845,12 @@ function adaptiveIncrementKgFor(
   config: LiveExerciseConfig | undefined,
   weightUnit: 'kg' | 'lbs'
 ): number {
+  // Double progression's increment is always the weight step.
   if (
     config?.increment_value != null &&
-    (config.increment_type ?? 'weight') === 'weight' &&
-    config.progression_mode !== 'step_load'
+    (config.progression_mode === 'double_progression' ||
+      ((config.increment_type ?? 'weight') === 'weight' &&
+        config.progression_mode !== 'step_load'))
   ) {
     return Number(config.increment_value);
   }

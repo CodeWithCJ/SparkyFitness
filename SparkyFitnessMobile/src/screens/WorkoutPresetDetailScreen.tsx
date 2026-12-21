@@ -320,6 +320,8 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           deload_percent: exercise.deload_percent ?? null,
           amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
           amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+          rep_range_min: exercise.rep_range_min ?? null,
+          rep_step: exercise.rep_step ?? null,
           // A copy of your own preset keeps its machines (#3990); someone
           // else's machines can't be linked from your account. While the
           // profile is still unknown the links are kept, never dropped.
