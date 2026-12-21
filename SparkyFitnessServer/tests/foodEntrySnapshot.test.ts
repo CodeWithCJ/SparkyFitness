@@ -506,6 +506,40 @@ describe('foodRepository snapshot functions', () => {
       expect(params[32]).toEqual(['e1']);
     });
 
+    it('syncs a case variant the readers lowercase', async () => {
+      // Readers lowercase `unit` before comparing, so a food spelling its serving
+      // `G` can take a logged `g` with it without rescaling the amount.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '120',
+              serving_size: '100',
+              serving_unit: 'g',
+              unit: 'g',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 100, serving_unit: 'G' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual(['e1']);
+      expect(params[31]).toEqual([120]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
     it('keeps a logged volume unit when the snapshot spelling is not reader-safe', async () => {
       // The water total reads `unit` by exact string and rejects `milliliters`,
       // so an entry logged `ml` keeps `ml` even when the food spells it out.
