@@ -334,4 +334,19 @@ describe('moving time and moving speed', () => {
     ];
     expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(4);
   });
+
+  it('returns 0 instead of omitting moving_time_seconds when every moving-speed interval is a paused gap', () => {
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 0, lon: 0, speed: 5, dist: 0 },
+      { t: at(300), lat: 0, lon: 0, speed: 5, dist: 0 },
+    ];
+    const telemetry = deriveWorkoutTelemetry(points, []);
+    expect(telemetry.moving_time_seconds).toBe(0);
+    const laps = deriveLaps(
+      [{ lap_index: 1, start_time: at(0), end_time: at(301) }],
+      points,
+      []
+    );
+    expect(laps[0].moving_time_seconds).toBe(0);
+  });
 });

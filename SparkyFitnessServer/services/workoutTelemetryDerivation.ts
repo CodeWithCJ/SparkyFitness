@@ -77,6 +77,7 @@ function movingTimeSeconds(
 ): number | null {
   if (points.length < 2) return null;
   let total = 0;
+  let skippedPausedGap = false;
   for (let i = 1; i < points.length; i += 1) {
     const prevMs = Date.parse(points[i - 1].t);
     const currMs = Date.parse(points[i].t);
@@ -105,12 +106,14 @@ function movingTimeSeconds(
         (currDist - prevDist) / gapSeconds <= thresholdMps &&
         speed * gapSeconds > 1
       ) {
+        skippedPausedGap = true;
         continue;
       }
       total += gapSeconds;
     }
   }
-  return total > 0 ? Math.round(total) : null;
+  if (total > 0) return Math.round(total);
+  return skippedPausedGap ? 0 : null;
 }
 
 /** Mean speed across only the samples above the stop threshold. */
