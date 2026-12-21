@@ -14,6 +14,7 @@ import {
   addDays,
   buildWorkoutHeartRateSeries,
   instantToDay,
+  isCalorieAggregateEntry,
   workoutClockWindow,
   type GpsTrackPoint,
   type HealthMetricSamples,
@@ -341,14 +342,6 @@ async function getSamplesByEntryId(
   return { kind: 'found', activity: combineSources(entry, sources) };
 }
 
-// Daily calorie totals some providers log as exercise entries. The web heart
-// rate report leaves them out of its workouts, so a day's background samples
-// are not matched to them either.
-const isCalorieAggregate = (entry: ExerciseEntryHeader): boolean => {
-  const name = (entry.exercise_name ?? '').toLowerCase();
-  return name.includes('active calories') || name.includes('resting calories');
-};
-
 function pick(
   sampled: ActivitySamples[],
   backgroundOnly: boolean
@@ -417,7 +410,9 @@ async function getActivitySamples(
     return pick(sampled, false);
   }
 
-  const candidates = entries.filter((e) => !isCalorieAggregate(e));
+  const candidates = entries.filter(
+    (e) => !isCalorieAggregateEntry(e.exercise_name)
+  );
   if (candidates.length === 0) return { kind: 'not_found' };
   const sampled: ActivitySamples[] = [];
   for (const entry of candidates) {
