@@ -512,4 +512,5 @@
     <string name="workout_new_set_side">%1$s · %2$s</string>
     <string name="workout_new_side_left">Esquerdo</string>
     <string name="workout_new_side_right">Direito</string>
+    <string name="number_wheel_type_value">Digite um valor</string>
 </resources>

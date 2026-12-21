@@ -7881,11 +7881,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "伺服器 AI 供應商",
       "loading": "檢查中…",
       "error": "無法檢查 AI 供應商.",
-      "none": "未設定任何 AI 供應商",
-      "description": "除非下面有裝置內選項處理，否則用嚟掃描標籤，供應商喺網頁版設定."
+      "none": "未設定任何 AI 供應商"
     },
     "onDevice": {
       "title": "裝置內（Apple Intelligence）",
@@ -8930,10 +8928,7 @@
       "description": "您想達到嘅體重。體重圖表會用佢顯示進度.",
       "placeholder": "目標體重（{{unit}}）",
       "invalid": "輸入大於零嘅體重.",
-      "save": "儲存目標體重",
-      "clear": "清除",
-      "saved": "目標體重已儲存.",
-      "saveFailed": "儲存目標體重失敗."
+      "clear": "清除"
     },
     "cyclingNoteTodayWithUnit": "已開啟熱量循環，所以下面嘅熱量係基礎目標，每日會高啲或者低啲。今日係 {{calories}} {{unit}}.",
     "cyclingPausedWeeklyPlan": "今日熱量循環因每週目標計劃生效而暫停。下面嘅熱量就係今日計劃目標.",
