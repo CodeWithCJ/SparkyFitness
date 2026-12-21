@@ -23,6 +23,7 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [ZeppBridge (Amazfit / Zepp)](/features/settings/zeppbridge)
 - [Canadian Nutrient File (Health Canada)](/features/settings/canadian-nutrient-file)
 - [Swedish Food Agency (Livsmedelsverket)](/features/settings/livsmedelsverket)
+- German Federal Food Code (Bundeslebensmittelschlüssel) — section below
 - [CookTool](/features/settings/cooktool)
 - [NutrientGraph](/features/settings/nutrientgraph)
 - [Food Info](/features/settings/food-info)
@@ -123,6 +124,16 @@ The Swedish Food Agency (_Livsmedelsverket_) publishes the authoritative Swedish
 SparkyFitness supports both **live on-demand search** across the official open data API in Swedish and English, as well as **offline bulk catalog import** to cache the entire catalog locally.
 
 For setup instructions, import options, and licensing information, see the [Swedish Food Agency Documentation](/features/settings/livsmedelsverket).
+
+## German Federal Food Code (Bundeslebensmittelschlüssel)
+
+The German Federal Food Code (Bundeslebensmittelschlüssel, BLS) is Germany's national nutrient database, published by the Max Rubner-Institut: about 7,100 foods with up to 138 nutrients each, in German and English. It is free open data licensed under Creative Commons Attribution 4.0 (CC BY 4.0) and requires no account or API key.
+
+Unlike the live-searched providers, the BLS works as an **imported catalog** (#3478): an admin imports a BLS release on the provider card (**Bulk Import / Sync**, official download or ZIP upload), and the foods are stored in their own catalog tables instead of being bulk-copied into anyone's food library. Everyone searches the catalog like any other provider — results carry a **BLS** badge — and picking a food saves your own copy, with custom nutrients matched against your own settings. Re-importing a newer release never touches diaries, meals, plans or foods you already saved. BLS starts out disabled — an imported catalog has nothing to search before data exists — and the first completed import enables it automatically. After that, the admin turns BLS on or off with the provider card's switch, like any other provider, and the server serves no BLS result while it is off. An import goes live all at once, so a failed import leaves the release that was live as it was, and **Delete BLS Catalog** removes the release and switches the provider off together.
+
+For the import dialog, its controls and deleting the catalog, see the [German Federal Food Code guide](/features/settings/bls).
+
+*Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imported and reformatted by SparkyFitness (values kept as published per 100 g; float artifacts rounded). The Max Rubner-Institut does not endorse SparkyFitness.*
 
 ## Open Food Facts Accounts and Contributions
 
