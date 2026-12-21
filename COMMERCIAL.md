@@ -2,7 +2,7 @@
 
 **In short:**
 
-- **Self-hosting SparkyFitness for personal and non-commercial use is free.** That means yourself, your family, or a nonprofit community that earns no revenue from it. There is no subscription, no hosting fee and no paywall on features.
+- **Self-hosting SparkyFitness for personal and non-commercial use is free.** That means yourself, your family, friends or a nonprofit community that earns no revenue from it. There is no subscription, no hosting fee and no paywall on features.
 - **If a business uses SparkyFitness to make money or win customers, directly or indirectly, it needs written permission, usually given through a commercial arrangement with the project** (a sponsorship, revenue share or commercial license).
 
 This page explains where that line is, so that personal and non-commercial users and businesses both know where they stand.
