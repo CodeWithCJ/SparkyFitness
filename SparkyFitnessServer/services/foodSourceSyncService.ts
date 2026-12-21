@@ -9,7 +9,7 @@ import {
   type FoodSourceSyncJobResponse,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
-import { isShuttingDown } from '../utils/shutdownHooks.js';
+import { isShuttingDown, trackBackgroundWork } from '../utils/shutdownHooks.js';
 import preferenceService from './preferenceService.js';
 import foodRepository from '../models/foodRepository.js';
 import foodCoreService, {
@@ -24,6 +24,7 @@ import {
   fetchRefreshedProviderFood,
 } from './foodProviderRefreshService.js';
 import {
+  foodSourceLinkMatches,
   planFoodRefresh,
   type ExistingFoodForSync,
   type ExistingVariantForSync,
@@ -304,8 +305,17 @@ async function processSyncItem(
       ) {
         return { kind: 'lost_claim' as const };
       }
+      const foodForSync = currentFood as unknown as ExistingFoodForSync;
+      if (
+        !foodSourceLinkMatches(foodForSync, {
+          providerType: source.providerType,
+          externalId: source.externalId,
+        })
+      ) {
+        return { kind: 'skip' as const, reason: 'source_changed' };
+      }
       const plan = planFoodRefresh({
-        food: currentFood as unknown as ExistingFoodForSync,
+        food: foodForSync,
         variants: currentVariants as unknown as ExistingVariantForSync[],
         providerFood: refreshed,
         providerType: source.providerType,
@@ -349,10 +359,12 @@ async function processSyncItem(
   if (plan.foodUpdates.images !== undefined) {
     // Mirror provider-hosted photos locally after the row commits, matching a
     // normal food update; it guards against overwriting a newer image value.
-    void foodRepository.localizeFoodImagesInBackground(
-      item.food_id,
-      plan.foodUpdates.images,
-      job.user_id
+    trackBackgroundWork(
+      foodRepository.localizeFoodImagesInBackground(
+        item.food_id,
+        plan.foodUpdates.images,
+        job.user_id
+      )
     );
   }
 

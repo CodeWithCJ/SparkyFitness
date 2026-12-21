@@ -76,8 +76,10 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
   const activeQuery = useActiveFoodSourceSyncQuery(true);
   const activeJobId = activeQuery.data?.job?.id ?? null;
   // Retain a discovered job ID in state so a later /active refetch returning
-  // null cannot disable polling before the terminal status is observed.
-  if (activeJobId && jobId !== activeJobId) {
+  // null cannot disable polling before the terminal status is observed. Adopt
+  // it only when no job is tracked, so a locally started job's terminal status
+  // is handled before switching to another job found through /active.
+  if (activeJobId && jobId === null) {
     setJobId(activeJobId);
   }
   // Keep tracking an active job even when the dialog is closed so completion

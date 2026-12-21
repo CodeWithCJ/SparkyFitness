@@ -85,6 +85,21 @@ export interface FoodSyncPlan {
   hasChanges: boolean;
 }
 
+/**
+ * True when the food still points at the provider record the refreshed data was
+ * fetched for. A food whose source link changed while the request was in flight
+ * must not take the earlier product's nutrition.
+ */
+export function foodSourceLinkMatches(
+  food: Pick<ExistingFoodForSync, 'provider_type' | 'provider_external_id'>,
+  fetched: { providerType: string; externalId: string }
+): boolean {
+  return (
+    (food.provider_type ?? null) === fetched.providerType &&
+    (food.provider_external_id ?? null) === fetched.externalId
+  );
+}
+
 function toFiniteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const numeric = Number(value);

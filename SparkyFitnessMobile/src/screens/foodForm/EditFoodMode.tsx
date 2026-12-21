@@ -425,9 +425,6 @@ export function EditFoodMode({
         });
         return;
       }
-      const storedDefaultVariant =
-        savedUnitVariants.find((variant) => variant.is_default) ??
-        fallbackVariant;
       const savedBaseSize = parseDecimalInput(
         String(baseVariant.serving_size ?? '')
       );
@@ -440,7 +437,6 @@ export function EditFoodMode({
               .filter(
                 (candidate) =>
                   candidate.id !== baseVariant.id &&
-                  candidate.id !== storedDefaultVariant?.id &&
                   variantsHaveEquivalentNutrients(baseVariant, candidate)
               )
               .map((candidate) => {
@@ -584,23 +580,35 @@ export function EditFoodMode({
         refreshedValues.nutriScoreCategory =
           refreshed.nutri_score_category as FoodFormData['nutriScoreCategory'];
       }
-      setRefreshedHiddenFields({
-        variantId: requestVariantId,
-        polyunsaturated_fat: reportedScaled('polyunsaturated_fat')
-          ? nextVariant.polyunsaturated_fat
-          : undefined,
-        monounsaturated_fat: reportedScaled('monounsaturated_fat')
-          ? nextVariant.monounsaturated_fat
-          : undefined,
-        glycemic_index: nextVariant.glycemic_index,
+      setRefreshedHiddenFields((previous) => {
+        const sameVariant = previous?.variantId === requestVariantId;
+        return {
+          variantId: requestVariantId,
+          polyunsaturated_fat: reportedScaled('polyunsaturated_fat')
+            ? nextVariant.polyunsaturated_fat
+            : sameVariant
+              ? previous?.polyunsaturated_fat
+              : undefined,
+          monounsaturated_fat: reportedScaled('monounsaturated_fat')
+            ? nextVariant.monounsaturated_fat
+            : sameVariant
+              ? previous?.monounsaturated_fat
+              : undefined,
+          glycemic_index: nextVariant.glycemic_index,
+        };
       });
       refreshRevisionRef.current += 1;
       setRefreshPatch({
         revision: refreshRevisionRef.current,
         values: refreshedValues,
       });
-      if (Object.keys(mergedCustom).length > 0) {
-        setCurrentCustomNutrients(mergedCustom);
+      if (Object.keys(providerCustom).length > 0) {
+        // Only provider-reported keys replace the live draft; edits made to
+        // other custom nutrients while the request was pending stay intact.
+        setCurrentCustomNutrients((current) => ({
+          ...(current ?? {}),
+          ...providerCustom,
+        }));
       }
       const providerImage =
         refreshed.images?.[0] ||
@@ -861,11 +869,22 @@ export function EditFoodMode({
       data: FoodFormData,
       selection?: FoodUnitSelectionResult | null,
       customNutrientsForVariant?: Record<string, string | number> | null
-    ) =>
-      withRefreshedHiddenFields(
-        buildVariantFromFormData(data, selection, customNutrientsForVariant)
-      ),
-    [withRefreshedHiddenFields]
+    ) => {
+      const variant = buildVariantFromFormData(
+        data,
+        selection,
+        customNutrientsForVariant
+      );
+      return withRefreshedHiddenFields({
+        ...variant,
+        carbs: toStoredTotalCarbs(
+          variant.carbs,
+          variant.dietary_fiber ?? 0,
+          carbDisplayBasis
+        ),
+      });
+    },
+    [carbDisplayBasis, withRefreshedHiddenFields]
   );
 
   const buildGroupNutrition = useCallback(

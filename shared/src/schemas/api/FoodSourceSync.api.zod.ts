@@ -82,6 +82,7 @@ export const foodSourceSyncReasonLabels: Record<string, string> = {
   food_not_found: 'Food not found in your library',
   no_active_provider: 'No active provider is configured',
   source_not_found: 'Not found at source',
+  source_changed: 'Source link changed during sync',
   missing_core_nutrition: 'Source has no core nutrition',
   no_unit_conversion: 'Serving unit cannot be converted',
   missing_variant: 'Food has no serving to update',

@@ -4,6 +4,7 @@ import {
   scaleVariantNutrients,
 } from '@workspace/shared';
 import {
+  foodSourceLinkMatches,
   planFoodRefresh,
   type ExistingFoodForSync,
   type ExistingVariantForSync,
@@ -555,6 +556,35 @@ describe('planFoodRefresh', () => {
       (fields.custom_nutrients as Record<string, number>).FiberPlus
     ).toBeCloseTo(1.134, 2);
     expect((fields.custom_nutrients as Record<string, number>).Mine).toBe(5);
+  });
+});
+
+describe('foodSourceLinkMatches', () => {
+  it('matches only the provider type and external id that were fetched', () => {
+    expect(
+      foodSourceLinkMatches(food, {
+        providerType: 'openfoodfacts',
+        externalId: '123',
+      })
+    ).toBe(true);
+    expect(
+      foodSourceLinkMatches(food, {
+        providerType: 'openfoodfacts',
+        externalId: '456',
+      })
+    ).toBe(false);
+    expect(
+      foodSourceLinkMatches(food, {
+        providerType: 'usda',
+        externalId: '123',
+      })
+    ).toBe(false);
+    expect(
+      foodSourceLinkMatches(
+        { provider_type: null, provider_external_id: null },
+        { providerType: 'openfoodfacts', externalId: '123' }
+      )
+    ).toBe(false);
   });
 });
 
