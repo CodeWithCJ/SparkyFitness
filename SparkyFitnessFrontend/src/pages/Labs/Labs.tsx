@@ -225,7 +225,7 @@ const Labs = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <Card>
             <CardContent className="p-0">
               <ul
@@ -253,7 +253,7 @@ const Labs = () => {
                         </div>
                       </div>
                       {marker.latest && (
-                        <div className="flex items-center gap-2">
+                        <div className="flex max-w-[60%] shrink-0 items-center gap-2">
                           <span className="text-sm">
                             {labResultText(marker.latest)}
                           </span>
