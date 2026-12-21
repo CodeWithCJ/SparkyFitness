@@ -79,6 +79,25 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
     }
   });
 
+  it('keeps a write wrapped at any depth away from read-only keys', () => {
+    for (const args of [
+      { action: 'list_diary', list_diary: { delete_entry: { entry_id: 'e' } } },
+      {
+        action: 'list_diary',
+        list_diary: { search_food: { action: 'merge_foods' } },
+      },
+      { action: 'list_diary', list_diary: { action: null } },
+    ]) {
+      expect(isToolCallAllowedReadOnly('sparky_manage_food', args)).toBe(false);
+    }
+    expect(
+      isToolCallAllowedReadOnly('sparky_manage_food', {
+        action: 'list_diary',
+        list_diary: { entry_date: 'today' },
+      })
+    ).toBe(true);
+  });
+
   it('keeps known writers away from read-only keys', () => {
     expect(isToolAvailableReadOnly('sparky_log_food_photo')).toBe(false);
     for (const [tool, action] of [

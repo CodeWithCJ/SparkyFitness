@@ -173,22 +173,44 @@ export function isToolCallAllowedReadOnly(
   if (!Object.hasOwn(MCP_TOOL_READ_ACCESS, toolName)) return false;
   const access = MCP_TOOL_READ_ACCESS[toolName];
   if (access === 'read') return true;
+  return callRunsOnly(args, access);
+}
+
+/** Whether a call with an `action` can only run one of `actions`. */
+export function callRunsOnly(
+  args: unknown,
+  actions: readonly string[]
+): boolean {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
   const obj = args as Record<string, unknown>;
-  if (typeof obj.action !== 'string' || !access.includes(obj.action)) {
+  if (typeof obj.action !== 'string' || !actions.includes(obj.action)) {
     return false;
   }
-  // normalizeActionArgs lifts any plain-object key matching a valid action,
-  // and lets a nested `action` override the outer one. Reject any nested
-  // wrapper object whose key or own `action` is not an allowed read action.
+  return wrappersRunOnly(obj, actions, 0);
+}
+
+const MAX_WRAPPER_DEPTH = 8;
+
+// normalizeActionArgs lifts any plain-object key matching a valid action and
+// merges it in, so a wrapper inside a wrapper gets lifted too, and a wrapper's
+// own `action` replaces the outer one (an empty one makes the tool infer it).
+// Reject a wrapper at any depth whose key or own `action` is not in `actions`.
+function wrappersRunOnly(
+  obj: Record<string, unknown>,
+  actions: readonly string[],
+  depth: number
+): boolean {
   for (const [key, value] of Object.entries(obj)) {
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      if (!access.includes(key)) return false;
-      const nestedAction = (value as Record<string, unknown>).action;
-      if (typeof nestedAction === 'string' && !access.includes(nestedAction)) {
-        return false;
-      }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    if (!actions.includes(key) || depth >= MAX_WRAPPER_DEPTH) return false;
+    const wrapper = value as Record<string, unknown>;
+    if (
+      Object.hasOwn(wrapper, 'action') &&
+      !(typeof wrapper.action === 'string' && actions.includes(wrapper.action))
+    ) {
+      return false;
     }
+    if (!wrappersRunOnly(wrapper, actions, depth + 1)) return false;
   }
   return true;
 }

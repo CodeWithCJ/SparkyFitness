@@ -21,6 +21,9 @@ export const mcpServerOptionsSchema = z
         (tools) => new Set(tools.map((tool) => tool.name)).size === tools.length
       ),
     send_user_id: z.boolean(),
+    // Lets chat add food and water after this server's results without an
+    // approval card. Edits and deletes still ask. Absent means not trusted.
+    trust_results: z.boolean().optional(),
   })
   .strict();
 
