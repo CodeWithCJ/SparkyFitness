@@ -720,8 +720,9 @@ async function updateFoodEntriesSnapshot(
     const skippedIds = rows
       .map((row) => String(row.id))
       .filter((id) => !updatableIds.includes(id));
+    let skippedUpdated = 0;
     if (skippedIds.length > 0) {
-      await client.query(
+      const skippedResult = await client.query(
         `UPDATE food_entries
             SET allergens = $1::text[], traces = $2::text[]
           WHERE user_id = $3 AND id::text = ANY($4::text[])`,
@@ -732,13 +733,14 @@ async function updateFoodEntriesSnapshot(
           skippedIds,
         ]
       );
+      skippedUpdated = skippedResult.rowCount ?? 0;
     }
     // Committed before the caller unlinks anything: a file deleted for a
     // transaction that then rolled back would be gone with its row intact.
     await client.query('COMMIT');
 
     return {
-      rowCount: result.rowCount ?? 0,
+      rowCount: (result.rowCount ?? 0) + skippedUpdated,
       syncedEntryIds: rows.map((row) => String(row.id)),
       // Only report photos that actually stopped being referenced.
       replacedEntryImages: replacedEntryImages.filter(

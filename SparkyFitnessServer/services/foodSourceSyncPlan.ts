@@ -5,6 +5,7 @@
 import {
   REFRESH_SCALABLE_FIELDS,
   getVariantRefreshRatio,
+  parseNamedFoodPortion,
   scaleVariantNutrients,
   variantsHaveEquivalentNutrients,
   type RefreshNutrientValues,
@@ -151,6 +152,7 @@ const NORMALIZED_FIELD_LABELS: Record<string, string[]> = {
     'saturated fats',
     'saturated fatty acids',
     'saturatedfat',
+    'fatty acids, saturated, total',
   ],
   polyunsaturated_fat: [
     'polyunsaturated fat',
@@ -164,7 +166,7 @@ const NORMALIZED_FIELD_LABELS: Record<string, string[]> = {
   ],
   trans_fat: ['trans fat', 'trans fatty acids', 'transfat'],
   cholesterol: ['cholesterol'],
-  sodium: ['sodium', 'salt'],
+  sodium: ['sodium', 'salt', 'sodium, na'],
   potassium: ['potassium'],
   dietary_fiber: ['fiber', 'dietary fiber', 'fibre', 'dietary fibre'],
   sugars: ['sugars', 'sugar', 'total sugars'],
@@ -180,6 +182,27 @@ const NORMALIZED_FIELD_LABELS: Record<string, string[]> = {
 
 function normalizeLabel(label: string): string {
   return label.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * A stored default may be a named portion ("1 bar (40 g)"). Normalize its
+ * serving to the explicit metric definition before deriving other variants so
+ * the refresh ratio also works from that source.
+ */
+function refreshServingBasis(variant: ExistingVariantForSync): {
+  serving_size: number | string | null | undefined;
+  serving_unit: string;
+} {
+  const unit = String(variant.serving_unit ?? '');
+  const portion = parseNamedFoodPortion(unit);
+  if (!portion) {
+    return { serving_size: variant.serving_size, serving_unit: unit };
+  }
+  const count = toPositiveNumber(variant.serving_size) ?? 1;
+  return {
+    serving_size: roundScaled(portion.amount * count),
+    serving_unit: portion.unit,
+  };
 }
 
 /**
@@ -430,10 +453,7 @@ export function planFoodRefresh(params: {
         variantsHaveEquivalentNutrients(variant, candidate)
     );
     const converted = getVariantRefreshRatio(
-      {
-        serving_size: defaultVariant.serving_size,
-        serving_unit: defaultVariant.serving_unit,
-      },
+      refreshServingBasis(defaultVariant),
       {
         serving_size: variant.serving_size,
         serving_unit: variant.serving_unit,

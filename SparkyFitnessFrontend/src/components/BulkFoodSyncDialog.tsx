@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
@@ -84,11 +84,26 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
 
   const job: FoodSourceSyncJob | undefined =
     jobQuery.data?.job ?? activeQuery.data?.job ?? undefined;
+  const jobStatus = job?.status;
+
+  // A finished job stays on screen while the dialog is open, but closing it or
+  // letting it finish while closed drops the terminal job so the next open
+  // shows the fresh selection. Active jobs keep polling while closed.
+  const wasOpenRef = useRef(isOpen);
+  const refetchActiveJob = activeQuery.refetch;
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (isOpen && !wasOpen) {
+      void refetchActiveJob();
+    }
+  }, [isOpen, refetchActiveJob]);
 
   const handleOpenChange = (open: boolean) => {
-    if (open) {
-      activeQuery.refetch();
-    } else {
+    if (!open) {
+      if (jobStatus && !isActiveStatus(jobStatus)) {
+        setJobId(null);
+      }
       setRetryTargets(null);
       setStartError(null);
       setUpdateDiaryEntries(false);
@@ -98,8 +113,11 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
   };
 
   const handleFinished = React.useCallback(() => {
+    if (!isOpen) {
+      setJobId(null);
+    }
     onFinished?.();
-  }, [onFinished]);
+  }, [isOpen, onFinished]);
 
   useInvalidateOnSyncFinished(jobPollId, job?.status, handleFinished);
 
@@ -118,15 +136,14 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
       syncableFoods.map((food) => ({ id: food.id, name: food.name })),
     [retryTargets, syncableFoods]
   );
+  const syncLimitExceeded = startTargets.length > FOOD_SOURCE_SYNC_MAX_FOODS;
 
   const handleStart = async () => {
     setStartError(null);
-    if (startTargets.length === 0) return;
+    if (startTargets.length === 0 || syncLimitExceeded) return;
     try {
       const result = await startMutation.mutateAsync({
-        foodIds: startTargets
-          .slice(0, FOOD_SOURCE_SYNC_MAX_FOODS)
-          .map((target) => target.id),
+        foodIds: startTargets.map((target) => target.id),
         updateDiaryEntries,
         syncDiaryPhotos: updateDiaryEntries && syncDiaryPhotos,
       });
@@ -245,13 +262,24 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
         {!hasJob && (
           <div className="space-y-4">
             <div className="rounded-lg border bg-muted/40 p-3 text-sm">
-              <p className="font-medium">
-                {t('foodSourceSync.selectedFoods', {
-                  defaultValue: '{{count}} selected foods will be synced',
-                  count: startTargets.length,
-                })}
-              </p>
-              {startTargets.length > 0 ? (
+              {syncLimitExceeded ? (
+                <p className="font-medium text-destructive">
+                  {t('foodSourceSync.tooManySelected', {
+                    defaultValue:
+                      'Select at most {{max}} foods to sync at once. {{selected}} are selected.',
+                    max: FOOD_SOURCE_SYNC_MAX_FOODS,
+                    selected: startTargets.length,
+                  })}
+                </p>
+              ) : (
+                <p className="font-medium">
+                  {t('foodSourceSync.selectedFoods', {
+                    defaultValue: '{{count}} selected foods will be synced',
+                    count: startTargets.length,
+                  })}
+                </p>
+              )}
+              {syncLimitExceeded ? null : startTargets.length > 0 ? (
                 <p className="mt-1 text-xs text-muted-foreground line-clamp-2">
                   {startTargets
                     .slice(0, 3)
@@ -498,7 +526,11 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
           {!hasJob && (
             <Button
               onClick={() => void handleStart()}
-              disabled={startTargets.length === 0 || startMutation.isPending}
+              disabled={
+                startTargets.length === 0 ||
+                syncLimitExceeded ||
+                startMutation.isPending
+              }
             >
               {startMutation.isPending && (
                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />

@@ -3975,6 +3975,7 @@
     "refreshingFromSource": "Refreshing…",
     "refreshedFromSource": "Refreshed from source",
     "refreshedFromSourceReview": "Review the values and save to apply.",
+    "refreshStale": "The serving changed while refreshing. Try again.",
     "refreshFromSourceFailed": "Could not refresh food from source.",
     "refreshUnitMismatch": "Cannot convert the source serving to this food's serving unit.",
     "portions": {

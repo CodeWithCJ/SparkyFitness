@@ -413,6 +413,97 @@ describe('planFoodRefresh', () => {
     expect(fields).not.toHaveProperty('serving_unit');
   });
 
+  it('derives metric variants after a stored named-portion default is refreshed', () => {
+    const plan = planFoodRefresh({
+      food,
+      variants: [
+        {
+          ...defaultVariant,
+          serving_size: 1,
+          serving_unit: 'bar (40 g)',
+        },
+        {
+          id: 'v-100g',
+          is_default: false,
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 180,
+          protein: 4,
+          carbs: 8,
+          fat: 1,
+        },
+      ],
+      providerFood: {
+        ...providerFood,
+        default_variant: {
+          ...providerFood.default_variant,
+          serving_size: 100,
+          serving_unit: 'g',
+          provider_nutrients: {
+            'energy kcal': 200,
+            proteins: 10,
+            carbohydrates: 20,
+            fat: 4,
+          },
+        },
+      },
+      providerType: 'openfoodfacts',
+    });
+    const defaultFields =
+      plan.variantUpdates.find((update) => update.id === 'v-default')?.fields ??
+      {};
+    const metricFields =
+      plan.variantUpdates.find((update) => update.id === 'v-100g')?.fields ??
+      {};
+    expect(defaultFields.calories).toBe(80);
+    expect(metricFields.calories).toBe(200);
+    expect(metricFields).not.toHaveProperty('serving_size');
+    expect(metricFields).not.toHaveProperty('serving_unit');
+  });
+
+  it('recognizes CNF provider nutrient labels and keeps omitted nutrients', () => {
+    const plan = planFoodRefresh({
+      food,
+      variants: [
+        {
+          ...defaultVariant,
+          sodium: 40,
+          saturated_fat: 9,
+          potassium: 555,
+        },
+      ],
+      providerFood: {
+        ...providerFood,
+        default_variant: {
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 10,
+          carbs: 20,
+          fat: 4,
+          sodium: 0,
+          saturated_fat: 0,
+          potassium: 0,
+          provider_nutrients: {
+            'energy kcal': 200,
+            proteins: 10,
+            carbohydrates: 20,
+            fat: 4,
+            'Sodium, Na': 0,
+            'Fatty acids, saturated, total': 0,
+          },
+        },
+      },
+      providerType: 'cnf',
+    });
+    const fields =
+      plan.variantUpdates.find((update) => update.id === 'v-default')?.fields ??
+      {};
+    expect(fields.sodium).toBe(0);
+    expect(fields.saturated_fat).toBe(0);
+    expect(fields).not.toHaveProperty('potassium');
+  });
+
   it('keeps non-default omitted values, merges only reported custom nutrients and copies ABV unscaled', () => {
     const plan = planFoodRefresh({
       food,

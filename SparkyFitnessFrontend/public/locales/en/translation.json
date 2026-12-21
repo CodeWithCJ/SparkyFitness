@@ -14050,6 +14050,7 @@
     "title": "Sync from source",
     "description": "Refresh the selected foods from the provider they came from. Your default serving and unit stay the same; provider values are rescaled to match. Photos are only added when a food has none.",
     "selectedFoods": "{{count}} selected foods will be synced",
+    "tooManySelected": "Select at most {{max}} foods to sync at once. {{selected}} are selected.",
     "noEligibleFoods": "None of the selected foods has a linked source. Select foods imported from a provider.",
     "optionsTitle": "Also update",
     "updateDiaryEntries": "Update past diary entries",

@@ -29,6 +29,7 @@ export const foodSourceSyncJobItemsSchema = z.object({
   attempts: z.number().int(),
   diary_entries_updated: z.number().int(),
   locked_at: z.coerce.date().nullable(),
+  claim_token: z.string().uuid().nullable(),
   processed_at: z.coerce.date().nullable(),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),

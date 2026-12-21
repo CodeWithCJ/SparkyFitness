@@ -51,6 +51,7 @@ export interface FoodSourceSyncJobItemRow {
   attempts: number;
   diary_entries_updated: number;
   locked_at: Date | null;
+  claim_token: string | null;
   processed_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -77,7 +78,7 @@ const JOB_COLUMNS = `
 const ITEM_COLUMNS = `
   id, job_id, user_id, food_id, food_name, provider_type,
   status, outcome, reason, detail, attempts, diary_entries_updated,
-  locked_at, processed_at, created_at, updated_at
+  locked_at, claim_token, processed_at, created_at, updated_at
 `;
 
 function normalizeOptions(raw: unknown): FoodSourceSyncOptions {
@@ -264,7 +265,8 @@ export async function requestCancelFoodSourceSyncJob(
     if (changed) {
       await client.query(
         `UPDATE food_source_sync_job_items
-            SET status = 'cancelled', locked_at = NULL, updated_at = now()
+            SET status = 'cancelled', locked_at = NULL, claim_token = NULL,
+                updated_at = now()
           WHERE job_id = $1 AND user_id = $2 AND status = 'pending'`,
         [jobId, userId]
       );
@@ -303,7 +305,8 @@ export async function sweepFoodSourceSyncJobs(): Promise<{
     // Any pending item left on a cancel-requested job stops now.
     await client.query(
       `UPDATE food_source_sync_job_items i
-          SET status = 'cancelled', locked_at = NULL, updated_at = now()
+          SET status = 'cancelled', locked_at = NULL, claim_token = NULL,
+              updated_at = now()
          FROM food_source_sync_jobs j
         WHERE i.job_id = j.id
           AND j.cancel_requested = TRUE
@@ -315,9 +318,11 @@ export async function sweepFoodSourceSyncJobs(): Promise<{
           SET status = CASE WHEN j.cancel_requested THEN 'cancelled' ELSE 'done' END,
               outcome = CASE WHEN j.cancel_requested THEN NULL ELSE 'failed' END,
               reason = CASE WHEN j.cancel_requested THEN NULL ELSE 'worker_timeout' END,
-              detail = NULL, locked_at = NULL, processed_at = now(), updated_at = now()
+              detail = NULL, locked_at = NULL, claim_token = NULL,
+              processed_at = now(), updated_at = now()
          FROM food_source_sync_jobs j
         WHERE i.job_id = j.id
+          AND j.status IN ('queued', 'running')
           AND i.status = 'processing'
           AND i.locked_at < now() - make_interval(mins => $1)
           AND i.attempts >= $2
@@ -327,11 +332,12 @@ export async function sweepFoodSourceSyncJobs(): Promise<{
     const reset = await client.query(
       `UPDATE food_source_sync_job_items i
           SET status = CASE WHEN j.cancel_requested THEN 'cancelled' ELSE 'pending' END,
-              locked_at = NULL,
+              locked_at = NULL, claim_token = NULL,
               processed_at = CASE WHEN j.cancel_requested THEN now() ELSE i.processed_at END,
               updated_at = now()
          FROM food_source_sync_jobs j
         WHERE i.job_id = j.id
+          AND j.status IN ('queued', 'running')
           AND i.status = 'processing'
           AND i.locked_at < now() - make_interval(mins => $1)
           AND i.attempts < $2
@@ -478,13 +484,16 @@ export async function claimNextFoodSourceSyncItem(
     const result = await client.query(
       `UPDATE food_source_sync_job_items
           SET status = 'processing', attempts = attempts + 1,
-              locked_at = now(), updated_at = now()
+              locked_at = now(), claim_token = gen_random_uuid(),
+              updated_at = now()
         WHERE id = (
           SELECT id FROM food_source_sync_job_items
            WHERE job_id = $1 AND status = 'pending'
-             AND NOT EXISTS (
+             AND EXISTS (
                SELECT 1 FROM food_source_sync_jobs j
-                WHERE j.id = $1 AND j.cancel_requested = TRUE
+                WHERE j.id = $1
+                  AND j.status IN ('queued', 'running')
+                  AND j.cancel_requested = FALSE
              )
            ORDER BY created_at ASC, food_name ASC, id ASC
            FOR UPDATE SKIP LOCKED
@@ -500,10 +509,40 @@ export async function claimNextFoodSourceSyncItem(
 }
 
 /**
+ * True while this exact claim still holds the item inside a transaction.
+ * A stale-claim sweep resets the item and the next claim gets a new token, so
+ * the previous worker can no longer apply or acknowledge the work.
+ */
+export async function isFoodSourceSyncItemClaimCurrent(
+  client: PoolClient,
+  item: Pick<FoodSourceSyncJobItemRow, 'id' | 'job_id' | 'claim_token'>
+): Promise<boolean> {
+  if (!item.claim_token) return false;
+  const result = await client.query(
+    `SELECT 1
+       FROM food_source_sync_job_items i
+      WHERE i.id = $1 AND i.job_id = $2
+        AND i.status = 'processing'
+        AND i.claim_token = $3::uuid
+        AND i.locked_at IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM food_source_sync_jobs j
+           WHERE j.id = i.job_id AND j.status IN ('queued', 'running')
+        )
+      FOR UPDATE OF i`,
+    [item.id, item.job_id, item.claim_token]
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
+/**
  * Puts a claimed item back in the queue without counting the attempt, unless
  * its job was cancelled or asked to cancel, in which case it becomes cancelled.
  */
-export async function deferFoodSourceSyncItem(itemId: string): Promise<void> {
+export async function deferFoodSourceSyncItem(
+  itemId: string,
+  claimToken: string | null
+): Promise<void> {
   const client = await getSystemClient();
   try {
     await client.query(
@@ -514,14 +553,15 @@ export async function deferFoodSourceSyncItem(itemId: string): Promise<void> {
               attempts = CASE
                 WHEN j.cancel_requested OR j.status NOT IN ('queued', 'running')
                 THEN i.attempts ELSE GREATEST(i.attempts - 1, 0) END,
-              locked_at = NULL,
+              locked_at = NULL, claim_token = NULL,
               processed_at = CASE
                 WHEN j.cancel_requested OR j.status NOT IN ('queued', 'running')
                 THEN now() ELSE i.processed_at END,
               updated_at = now()
          FROM food_source_sync_jobs j
-        WHERE i.id = $1 AND i.job_id = j.id AND i.status = 'processing'`,
-      [itemId]
+        WHERE i.id = $1 AND i.job_id = j.id AND i.status = 'processing'
+          AND i.claim_token = $2::uuid`,
+      [itemId, claimToken]
     );
   } finally {
     client.release();
@@ -530,6 +570,7 @@ export async function deferFoodSourceSyncItem(itemId: string): Promise<void> {
 
 export async function completeFoodSourceSyncItem(
   itemId: string,
+  claimToken: string | null,
   outcome: FoodSourceSyncItemOutcome,
   reason: string | null,
   detail: unknown | null,
@@ -539,12 +580,13 @@ export async function completeFoodSourceSyncItem(
   try {
     await client.query(
       `UPDATE food_source_sync_job_items
-          SET status = 'done', outcome = $2, reason = $3, detail = $4::jsonb,
-              diary_entries_updated = $5, locked_at = NULL,
+          SET status = 'done', outcome = $3, reason = $4, detail = $5::jsonb,
+              diary_entries_updated = $6, locked_at = NULL, claim_token = NULL,
               processed_at = now(), updated_at = now()
-        WHERE id = $1 AND status = 'processing'`,
+        WHERE id = $1 AND status = 'processing' AND claim_token = $2::uuid`,
       [
         itemId,
+        claimToken,
         outcome,
         reason,
         detail === null ? null : JSON.stringify(detail),
@@ -573,14 +615,14 @@ export async function refreshFoodSourceSyncJobProgress(
               skipped_items = s.skipped_count,
               failed_items = s.failed_count,
               status = CASE
-                WHEN j.status = 'cancelled' THEN 'cancelled'
+                WHEN j.status IN ('cancelled', 'failed') THEN j.status
                 WHEN j.cancel_requested AND s.pending_count = 0
                   AND s.processing_count = 0 THEN 'cancelled'
                 WHEN s.pending_count = 0 AND s.processing_count = 0 THEN 'done'
                 ELSE j.status
               END,
               finished_at = CASE
-                WHEN j.status = 'cancelled' THEN j.finished_at
+                WHEN j.status IN ('cancelled', 'failed') THEN j.finished_at
                 WHEN s.pending_count = 0 AND s.processing_count = 0
                 THEN COALESCE(j.finished_at, now())
                 ELSE j.finished_at
@@ -626,8 +668,19 @@ export async function failFoodSourceSyncJob(
     );
     await client.query(
       `UPDATE food_source_sync_job_items
-          SET status = 'cancelled', locked_at = NULL, updated_at = now()
-        WHERE job_id = $1 AND status = 'pending'`,
+          SET status = 'cancelled', locked_at = NULL, claim_token = NULL,
+              updated_at = now()
+        WHERE job_id = $1 AND status IN ('pending', 'processing')`,
+      [jobId]
+    );
+    await client.query(
+      `UPDATE food_source_sync_jobs j
+          SET processed_items = (SELECT COUNT(*)::int FROM food_source_sync_job_items i WHERE i.job_id = j.id AND i.status = 'done'),
+              updated_items = (SELECT COUNT(*)::int FROM food_source_sync_job_items i WHERE i.job_id = j.id AND i.outcome = 'updated'),
+              unchanged_items = (SELECT COUNT(*)::int FROM food_source_sync_job_items i WHERE i.job_id = j.id AND i.outcome = 'unchanged'),
+              skipped_items = (SELECT COUNT(*)::int FROM food_source_sync_job_items i WHERE i.job_id = j.id AND i.outcome = 'skipped'),
+              failed_items = (SELECT COUNT(*)::int FROM food_source_sync_job_items i WHERE i.job_id = j.id AND i.outcome = 'failed')
+        WHERE j.id = $1`,
       [jobId]
     );
     await client.query('COMMIT');
@@ -1005,6 +1058,7 @@ export default {
   claimNextFoodSourceSyncJob,
   getFoodSourceSyncJobForWorker,
   claimNextFoodSourceSyncItem,
+  isFoodSourceSyncItemClaimCurrent,
   deferFoodSourceSyncItem,
   completeFoodSourceSyncItem,
   refreshFoodSourceSyncJobProgress,

@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS public.food_source_sync_job_items (
     attempts INTEGER NOT NULL DEFAULT 0,
     diary_entries_updated INTEGER NOT NULL DEFAULT 0,
     locked_at TIMESTAMPTZ,
+    claim_token UUID,
     processed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

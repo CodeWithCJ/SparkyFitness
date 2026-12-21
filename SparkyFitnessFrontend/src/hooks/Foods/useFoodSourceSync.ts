@@ -97,9 +97,11 @@ export const useInvalidateOnSyncFinished = (
   onFinished: () => void
 ) => {
   const invalidate = useInvalidateAfterFoodSourceSync();
+  const queryClient = useQueryClient();
   const finished = Boolean(jobId) && Boolean(status) && !isJobActive(status);
   useEffect(() => {
     if (!finished || !jobId) return;
+    queryClient.setQueryData(foodSourceSyncKeys.active(), { job: null });
     invalidate();
     onFinished();
     // Only run when a job finishes, not on every poll.

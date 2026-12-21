@@ -393,6 +393,7 @@ class NorishService {
     // Asked even where the recipe states its macros: the other nutrients
     // come from its ingredients.
     data.nutrition = await this.getRecipeNutrition(id, fetchOptions);
+    fetchOptions.signal?.throwIfAborted();
     log('debug', `Successfully retrieved details for Norish recipe: ${id}`);
     norishRecipeCache.set(cacheKey, {
       data,
@@ -438,6 +439,7 @@ class NorishService {
           : timeoutSignal,
       });
       if (!response.ok) {
+        options.signal?.throwIfAborted();
         log(
           'debug',
           `Norish nutrition for ${id} unavailable: ${response.status} ${response.statusText}`
@@ -445,8 +447,12 @@ class NorishService {
         return null;
       }
       const data: unknown = await response.json();
+      options.signal?.throwIfAborted();
       return isNorishNutrition(data) ? data : null;
     } catch (error) {
+      // A caller giving up must not fall back to null and cache the recipe
+      // without its nutrition; only an unavailable endpoint does that.
+      if (options.signal?.aborted) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       log('error', `Error during Norish recipe nutrition retrieval: ${msg}`);
       return null;

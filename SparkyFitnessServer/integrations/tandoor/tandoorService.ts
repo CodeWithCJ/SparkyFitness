@@ -392,10 +392,14 @@ class TandoorService {
     this.propertyTypesPromise = (async () => {
       try {
         const authHeader = tandoorAuthorizationHeader(this.accessToken);
+        const timeoutSignal = AbortSignal.timeout(30000);
         const response = await resolveFoodFetch(this.networkPolicy)(
           url.toString(),
           {
             method: 'GET',
+            signal: options.signal
+              ? AbortSignal.any([options.signal, timeoutSignal])
+              : timeoutSignal,
             headers: {
               Authorization: authHeader,
               Accept: 'application/json',

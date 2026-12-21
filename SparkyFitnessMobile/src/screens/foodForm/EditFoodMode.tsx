@@ -289,6 +289,17 @@ export function EditFoodMode({
     }
   }
   const [currentVariantId, setCurrentVariantId] = useState(variantId);
+  const selectionVersionRef = useRef(0);
+  const liveServingRef = useRef({
+    servingSize: initialValues.servingSize ?? '',
+    servingUnit: initialValues.servingUnit ?? '',
+  });
+  const handleServingChange = useCallback(
+    (servingSize: string, servingUnit: string) => {
+      liveServingRef.current = { servingSize, servingUnit };
+    },
+    []
+  );
   const [refreshPatch, setRefreshPatch] = useState<{
     revision: number;
     values: Partial<FoodFormData>;
@@ -320,19 +331,38 @@ export function EditFoodMode({
 
   const handleRefreshFromSource = useCallback(async () => {
     if (!foodId || isRefreshingFromSource) return;
+    const requestVariantId = currentVariantId;
+    const requestSelectionVersion = selectionVersionRef.current;
+    const servingAtStart = liveServingRef.current;
     setIsRefreshingFromSource(true);
     try {
       const { food: refreshed } = await refreshFoodFromSource(foodId);
+      if (
+        selectionVersionRef.current !== requestSelectionVersion ||
+        liveServingRef.current.servingSize !== servingAtStart.servingSize ||
+        liveServingRef.current.servingUnit !== servingAtStart.servingUnit
+      ) {
+        Toast.show({
+          type: 'error',
+          text1: t('foodForm.refreshStale', {
+            defaultValue: 'The serving changed while refreshing. Try again.',
+          }),
+        });
+        return;
+      }
       const providerVariant = refreshed.default_variant;
       const baseVariant =
-        savedUnitVariants.find((variant) => variant.id === currentVariantId) ??
+        savedUnitVariants.find((variant) => variant.id === requestVariantId) ??
         fallbackVariant;
-      const existingSize = parseDecimalInput(
-        String(baseVariant?.serving_size ?? initialValues.servingSize ?? '')
-      );
+      const existingSize =
+        parseDecimalInput(servingAtStart.servingSize) ||
+        parseDecimalInput(
+          String(baseVariant?.serving_size ?? initialValues.servingSize ?? '')
+        );
       const existingUnit = (
-        baseVariant?.serving_unit ??
-        initialValues.servingUnit ??
+        servingAtStart.servingUnit.trim() ||
+        baseVariant?.serving_unit ||
+        initialValues.servingUnit ||
         ''
       ).trim();
       if (
@@ -457,7 +487,7 @@ export function EditFoodMode({
           refreshed.nutri_score_category as FoodFormData['nutriScoreCategory'];
       }
       setRefreshedHiddenFields({
-        variantId: currentVariantId,
+        variantId: requestVariantId,
         polyunsaturated_fat: nextVariant.polyunsaturated_fat,
         monounsaturated_fat: nextVariant.monounsaturated_fat,
         glycemic_index: nextVariant.glycemic_index,
@@ -644,6 +674,13 @@ export function EditFoodMode({
         }
       }
 
+      const selectionChanged =
+        selection.kind !== 'existing' ||
+        selection.variant.id !== currentVariantId;
+      if (selectionChanged) {
+        selectionVersionRef.current += 1;
+        setRefreshedHiddenFields(null);
+      }
       if (selection.kind === 'existing') {
         setPendingUnitSelection(selection);
         setCurrentVariantId(selection.variant.id ?? variantId);
@@ -1003,15 +1040,27 @@ export function EditFoodMode({
         // the existing variant or save as a new one.
         // Custom nutrients sit outside the form fields; a change to them alone
         // still asks before overwriting the saved variant.
-        const activeStoredCustom = variants?.find(
+        const activeStoredVariant = variants?.find(
           (v) => v.id === currentVariantId
-        )?.custom_nutrients;
+        );
+        const activeStoredCustom = activeStoredVariant?.custom_nutrients;
+        const hiddenNutritionChanged =
+          (refreshedPolyunsaturatedFat !== undefined &&
+            (refreshedPolyunsaturatedFat ?? null) !==
+              (activeStoredVariant?.polyunsaturated_fat ?? null)) ||
+          (refreshedMonounsaturatedFat !== undefined &&
+            (refreshedMonounsaturatedFat ?? null) !==
+              (activeStoredVariant?.monounsaturated_fat ?? null)) ||
+          (refreshedGlycemicIndex !== undefined &&
+            (refreshedGlycemicIndex ?? null) !==
+              (activeStoredVariant?.glycemic_index ?? null));
         const nutritionChanged =
           hasFoodFormChanges(
             variantBaselineValues,
             data,
             FOOD_VARIANT_FIELDS
           ) ||
+          hiddenNutritionChanged ||
           (currentCustomNutrients != null &&
             !customNutrientsMatch(currentCustomNutrients, activeStoredCustom));
         let effectiveCurrentRows = currentRows;
@@ -1328,6 +1377,7 @@ export function EditFoodMode({
         }}
         submitRequestRef={submitRequestRef}
         initialValues={initialValues}
+        onServingChange={handleServingChange}
         refreshPatch={refreshPatch}
         nutritionLabelScan={params.pendingNutritionLabelScan}
         submitLabel={SAVE_LABEL}

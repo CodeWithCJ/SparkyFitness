@@ -444,15 +444,20 @@ interface ImageOwner {
   entityId: string;
 }
 
-// A diary row that still displays the path. Diary entries snapshot their
-// parent's photo at log time, so a path dropped from a food can still be the
-// picture a past meal shows, and the file outlives the food's own reference.
+// A diary row or food that still displays the path. Diary entries snapshot
+// their parent's photo at log time, so a path dropped from a food can still be
+// the picture a past meal shows, and a food can also list a diary photo path
+// after an update. The file outlives both references.
 const DIARY_REFERENCE_SQL = `SELECT 1
      FROM food_entries
     WHERE images @> $1::jsonb
     UNION ALL
    SELECT 1
      FROM food_entry_meals
+    WHERE images @> $1::jsonb
+    UNION ALL
+   SELECT 1
+     FROM foods
     WHERE images @> $1::jsonb`;
 
 // The owning food or saved meal itself, which may hold the file again by the

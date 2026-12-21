@@ -294,6 +294,14 @@ async function processSyncItem(
     job.user_id,
     item.food_id,
     async ({ client, food: currentFood, variants: currentVariants }) => {
+      if (
+        !(await foodSourceSyncRepository.isFoodSourceSyncItemClaimCurrent(
+          client,
+          item
+        ))
+      ) {
+        return { kind: 'lost_claim' as const };
+      }
       const plan = planFoodRefresh({
         food: currentFood as unknown as ExistingFoodForSync,
         variants: currentVariants as unknown as ExistingVariantForSync[],
@@ -328,6 +336,9 @@ async function processSyncItem(
   );
   if (!locked.found) {
     return outcome('skipped', 'food_not_found');
+  }
+  if (locked.result.kind === 'lost_claim') {
+    return { interrupted: true };
   }
   if (locked.result.kind === 'skip') {
     return outcome('skipped', locked.result.reason);
@@ -404,7 +415,7 @@ async function processJob(
       if (!item) return;
       if (Date.now() >= deadline) {
         await foodSourceSyncRepository
-          .deferFoodSourceSyncItem(item.id)
+          .deferFoodSourceSyncItem(item.id, item.claim_token)
           .catch(() => undefined);
         interrupted = true;
         stop = true;
@@ -418,13 +429,17 @@ async function processJob(
           return;
         }
         if (result.deferred) {
-          await foodSourceSyncRepository.deferFoodSourceSyncItem(item.id);
+          await foodSourceSyncRepository.deferFoodSourceSyncItem(
+            item.id,
+            item.claim_token
+          );
           deferred = true;
           stop = true;
           return;
         }
         await foodSourceSyncRepository.completeFoodSourceSyncItem(
           item.id,
+          item.claim_token,
           result.outcome,
           result.reason,
           result.detail,
@@ -439,6 +454,7 @@ async function processJob(
         await foodSourceSyncRepository
           .completeFoodSourceSyncItem(
             item.id,
+            item.claim_token,
             'failed',
             'update_failed',
             null,

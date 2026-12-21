@@ -21,8 +21,20 @@ const syncRouterRateLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
 });
+// Jobs are owner-only (never delegated): the worker runs with the job owner's
+// provider credentials, so a switched-profile delegate must not queue them.
+const ownerOnly: express.RequestHandler = (req, res, next) => {
+  if (!req.authenticatedUserId || req.userId !== req.authenticatedUserId) {
+    res
+      .status(403)
+      .json({ error: 'Only the food owner can sync foods from source.' });
+    return;
+  }
+  next();
+};
+
 router.use(syncRouterRateLimiter);
-router.use(authenticate, checkPermissionMiddleware('diary'));
+router.use(authenticate, ownerOnly, checkPermissionMiddleware('diary'));
 
 const syncStartRateLimiter = createUserRateLimiter(10, 60_000);
 const syncReadRateLimiter = createUserRateLimiter(120, 60_000);
