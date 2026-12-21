@@ -22,7 +22,10 @@ import {
 import { UuidParamSchema } from '../../schemas/measurementSchemas.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import { canAccessUserData } from '../../utils/permissionUtils.js';
-import { stripNutritionWritesWithoutDiaryAccess } from '../../utils/supplementNutritionAccess.js';
+import {
+  isBareSlotDecision,
+  stripNutritionWritesWithoutDiaryAccess,
+} from '../../utils/supplementNutritionAccess.js';
 import { getClient } from '../../db/poolManager.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import medicationRepository from '../../models/medicationRepository.js';
@@ -138,10 +141,39 @@ const resolveIsSupplement = async (
     medicationId,
     entryId,
     scheduleId,
-  }: { medicationId?: string; entryId?: string; scheduleId?: string }
+    slot,
+  }: {
+    medicationId?: string;
+    entryId?: string;
+    scheduleId?: string;
+    slot?: { medicationId: string; scheduleId: string; entryDate?: string };
+  }
 ): Promise<boolean> => {
   const client = await getClient(userId);
   try {
+    if (slot) {
+      // A bare slot decision can complete the slot's snoozed row (the
+      // repository replay). That row keeps feeding the report through its
+      // historical nutrients_snapshot even after the medication loses its
+      // supplement classification, so the snapshot counts as much as the
+      // flag here - exactly the entry-id test, scoped to the row the write
+      // would actually transition.
+      const res = await client.query(
+        `SELECT (m.is_supplement OR me.nutrients_snapshot IS NOT NULL)
+                  AS is_supplement
+           FROM medication_entries me
+           LEFT JOIN medications m ON m.id = me.medication_id
+          WHERE me.user_id = $1 AND me.medication_id = $2
+            AND me.schedule_id = $3
+            AND me.entry_date = COALESCE($4::date, CURRENT_DATE)
+            AND me.status = 'snoozed'
+          LIMIT 1`,
+        [userId, slot.medicationId, slot.scheduleId, slot.entryDate ?? null]
+      );
+      if (res.rows[0]?.is_supplement === true) return true;
+      // No snoozed row carrying nutrition to protect: fall through to the
+      // medication's current flag.
+    }
     if (scheduleId) {
       // A schedule's dose_amount becomes the entry's dose_amount_snapshot, which the
       // report multiplies the nutrient payload by, so editing it changes future
@@ -190,6 +222,11 @@ const requireDiaryForSupplementDose = (
     medicationId?: string;
     entryId?: string;
     scheduleId?: string;
+    slot?: {
+      medicationId: string;
+      scheduleId: string;
+      entryDate?: string;
+    };
   }
 ): RequestHandler => {
   return async (req, res, next) => {
@@ -854,9 +891,38 @@ router.post(
 router.get('/entries', listEntries);
 router.post(
   '/entries',
-  requireDiaryForSupplementDose((req) => ({
-    medicationId: asUuid(req.body?.medication_id as string | undefined),
-  })),
+  requireDiaryForSupplementDose((req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const medicationId = asUuid(body.medication_id as string | undefined);
+    const scheduleId = asUuid(body.schedule_id as string | undefined);
+    // A bare slot decision (batch mark, reminder POST) can complete the
+    // slot's snoozed row through the repository replay. When that row
+    // still carries a nutrient snapshot from before the medication lost
+    // its supplement classification, the current flag no longer says so -
+    // check the row the write would transition, the way the entry-id gate
+    // checks history. Only a terminal request (taken/skipped, or the
+    // taken default) can transition, so anything else passes through to
+    // the flag check. Invalid ids/dates are left out and fail validation
+    // in the handler.
+    const canTransition =
+      body.status === undefined ||
+      body.status === 'taken' ||
+      body.status === 'skipped';
+    const entryDate =
+      typeof body.entry_date === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(body.entry_date)
+        ? body.entry_date
+        : undefined;
+    return {
+      medicationId,
+      ...(medicationId !== undefined &&
+      scheduleId !== undefined &&
+      canTransition &&
+      isBareSlotDecision(body)
+        ? { slot: { medicationId, scheduleId, entryDate } }
+        : {}),
+    };
+  }),
   createEntry
 );
 router.put(

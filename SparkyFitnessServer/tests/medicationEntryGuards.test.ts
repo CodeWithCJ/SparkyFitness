@@ -134,14 +134,16 @@ describe('updateEntry expected_status precondition', () => {
 });
 
 describe('createEntry repeat-safe scheduled writes', () => {
-  it('replays the stored row instead of inserting a second one', async () => {
+  it('returns the stored terminal decision instead of inserting a second one', async () => {
+    // The governing terminal check runs ahead of the import merge: a slot
+    // that already carries a decision returns it untouched, whatever a
+    // nearby imported row might otherwise have claimed.
     query
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
       .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
-      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
       .mockResolvedValueOnce({
-        rows: [{ id: 'entry-1', status: 'taken' }], // slot already has a row
+        rows: [{ id: 'entry-1', status: 'taken' }], // slot already decided
       })
       .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
@@ -149,11 +151,10 @@ describe('createEntry repeat-safe scheduled writes', () => {
 
     expect(result).toEqual({ id: 'entry-1', status: 'taken' });
     expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
-    const replay = findCall('COALESCE($4::date, CURRENT_DATE)');
-    expect(replay).toBeDefined();
-    expect(replay?.[0]).toContain("status <> 'prn_taken'");
-    expect(replay?.[1][2]).toBe('sched-1');
-    expect(replay?.[1][3]).toBe('2026-12-21');
+    const decided = findCall("status IN ('taken', 'skipped')");
+    expect(decided).toBeDefined();
+    expect(decided![1][2]).toBe('sched-1');
+    expect(decided![1][3]).toBe('2026-12-21');
   });
 
   it('completes a snoozed slot with a bare decision instead of replaying the snooze', async () => {
@@ -165,6 +166,7 @@ describe('createEntry repeat-safe scheduled writes', () => {
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
       .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
       .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
@@ -204,6 +206,7 @@ describe('createEntry repeat-safe scheduled writes', () => {
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
       .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
       .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-1', status: 'snoozed' }], // read as snoozed
@@ -224,6 +227,7 @@ describe('createEntry repeat-safe scheduled writes', () => {
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
       .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
       .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
@@ -239,11 +243,62 @@ describe('createEntry repeat-safe scheduled writes', () => {
     expect(findCall("status = 'snoozed'")).toBeUndefined();
   });
 
+  it('returns the governing terminal decision over a newer snooze and a nearby import', async () => {
+    // A named skip and a newer snooze coexist (detailed creates bypass the
+    // replay, and an update can set snoozed). The shared matcher governs
+    // the slot by its terminal entry, so the bare decision returns the
+    // skip untouched: it must not complete the snooze as taken, and it
+    // must not claim a nearby imported row either. The merge scan is
+    // deliberately left unmocked - reaching it fails the test.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-skip', status: 'skipped' }], // governing decision
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+
+    expect(result).toEqual({ id: 'entry-skip', status: 'skipped' });
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('inserts the requested decision when the row vanished under the transition', async () => {
+    // The transition lost the race AND the refreshed slot read is empty:
+    // the row moved to another day or slot, or was removed. The request
+    // must not resolve with the stale snooze - the slot holds no matching
+    // dose, so the decision is inserted.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot read as snoozed
+      })
+      .mockResolvedValueOnce({ rows: [] }) // transition: moved or removed
+      .mockResolvedValueOnce({ rows: [] }) // refreshed slot read: empty
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-9', status: 'taken' }], // INSERT
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+
+    expect(result).toEqual({ id: 'entry-9', status: 'taken' });
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+
   it('inserts when the slot has no stored row yet', async () => {
     query
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
       .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
       .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
       .mockResolvedValueOnce({ rows: [] }) // slot replay check: empty
       .mockResolvedValueOnce({ rows: [{ id: 'entry-9', status: 'taken' }] }) // INSERT

@@ -3,6 +3,7 @@ import {
   MedicationEntryConflictError,
   MedicationEntryReferenceError,
 } from '../utils/medicationEntryErrors.js';
+import { isBareSlotDecision } from '../utils/supplementNutritionAccess.js';
 import {
   isDuplicateOfSyncedDose,
   isManualDuplicateOfSyncedDose,
@@ -90,6 +91,49 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       // totals stay immutable even if the medication's nutrients are edited later.
       // Non-supplement entries (incl. GLP-1 injections) leave this NULL.
       nutrientsSnapshot = med.is_supplement ? (med.nutrients ?? null) : null;
+    }
+
+    // A bare slot decision: the create only asks for the slot's status. It
+    // is computed here because every check below keys on it - the slot
+    // decision is established before any import association is changed or
+    // any snooze is completed.
+    const bareSlotDecision = isBareSlotDecision(data);
+    const isScheduledBareDecision =
+      medicationId !== null &&
+      Boolean(data.schedule_id) &&
+      bareSlotDecision &&
+      scheduleType !== 'prn';
+
+    // Establish the slot decision first: the shared adherence matcher
+    // governs a slot by its terminal entry, so a bare decision for a slot
+    // that already carries one (a named skip, or a taken dose recorded
+    // after this writer's snapshot) returns that entry untouched. It must
+    // not claim a nearby imported row, and it must not complete a
+    // coexisting newer snooze over the terminal decision the day already
+    // has - either would write a second terminal decision the matcher
+    // never acknowledges.
+    if (isScheduledBareDecision) {
+      const decided = await client.query(
+        `SELECT ${ENTRY_COLS}
+           FROM medication_entries
+          WHERE user_id = $1 AND medication_id = $2 AND schedule_id = $3
+            AND entry_date = COALESCE($4::date, CURRENT_DATE)
+            AND status IN ('taken', 'skipped')
+            AND (source IS NULL OR source <> $5)
+          ORDER BY created_at DESC
+          LIMIT 1`,
+        [
+          userId,
+          medicationId,
+          data.schedule_id,
+          data.entry_date ?? null,
+          SYNCED_MEDICATION_SOURCE,
+        ]
+      );
+      if (decided.rows[0]) {
+        await client.query('COMMIT');
+        return decided.rows[0];
+      }
     }
 
     // A dose logged by hand within ten minutes of an imported one is the same
@@ -214,22 +258,11 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // a caller can name a prn schedule while omitting the status, which
     // defaults to taken. Stored prn_taken rows never match either. Imported
     // rows are handled by the merge above; schedule-less logs have no slot
-    // to collide on.
-    const isAbsent = (value: unknown) => value === undefined || value === null;
-    const bareSlotDecision =
-      data.status !== 'prn_taken' &&
-      isAbsent(data.notes) &&
-      isAbsent(data.custom_fields) &&
-      isAbsent(data.scheduled_for) &&
-      isAbsent(data.med_name_snapshot) &&
-      isAbsent(data.dose_amount_snapshot) &&
-      isAbsent(data.dose_unit_snapshot);
-    if (
-      medicationId &&
-      data.schedule_id &&
-      bareSlotDecision &&
-      scheduleType !== 'prn'
-    ) {
+    // to collide on. The governing terminal check above already returned
+    // any decided slot, so the stored row read here can only be a snooze:
+    // the replay returns it, and a bare terminal request completes it
+    // under a guard.
+    if (isScheduledBareDecision) {
       const replaySelect = `SELECT ${ENTRY_COLS}
            FROM medication_entries
           WHERE user_id = $1 AND medication_id = $2 AND schedule_id = $3
@@ -283,11 +316,18 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
             return completed.rows[0];
           }
           const refreshed = await client.query(replaySelect, replayParams);
+          if (refreshed.rows[0]) {
+            await client.query('COMMIT');
+            return refreshed.rows[0];
+          }
+          // The row moved to another day or slot, or was removed, under
+          // the transition: the slot holds no matching dose now. Fall
+          // through and insert the requested decision instead of
+          // resolving with a stale snooze that no longer matches it.
+        } else {
           await client.query('COMMIT');
-          return refreshed.rows[0] ?? existingSlot.rows[0];
+          return existingSlot.rows[0];
         }
-        await client.query('COMMIT');
-        return existingSlot.rows[0];
       }
     }
 
@@ -540,10 +580,14 @@ async function upsertSyncedEntry(
         // status it had then (the shared matcher already accepted its status
         // family, so a manual `taken` matches an Apple `prn_taken`), and the
         // same medication, time and day - a timestamp match alone must not
-        // associate an intake with a manual row kept for another date.
-        // Claimed doses are left out of the SELECT, so another unclaimed
-        // dose nearby is tried first; a dose edited during the sync falls
-        // through to the INSERT instead.
+        // associate an intake with a manual row kept for another date. A
+        // genuine cross-day intake is deliberately not coalesced: each day
+        // keeps its own row (the provider's sample on the day it belongs
+        // to, the person's mark on the day they selected), and the
+        // consumed-source marker keeps a re-sync from importing the sample
+        // a second time. Claimed doses are left out of the SELECT, so
+        // another unclaimed dose nearby is tried first; a dose edited
+        // during the sync falls through to the INSERT instead.
         const kept = await client.query(
           `UPDATE medication_entries
               SET custom_fields = COALESCE(custom_fields, '{}'::jsonb)
