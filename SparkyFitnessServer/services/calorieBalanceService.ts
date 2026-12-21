@@ -873,26 +873,33 @@ export function computeExerciseMacroCredit(
   const actual = computeCalorieBalance(macroInputs);
   // The same day without its activity. The device only counts when it decided
   // the actual day (its resting burn, its total as the floor, or a finished
-  // day's total), and then as its resting part, so only activity earns credit
-  // and device figures the actual day rejected stay rejected. Without a
-  // resting part of its own, the total less the day's activity stands in.
+  // day's total), and then less only the logged activity inside its total:
+  // never below its own resting part, so activity it never counted takes
+  // nothing off, and everyday movement it counted earns nothing. Device
+  // figures the actual day rejected stay rejected.
   const projection = actual.tdeeProjection;
   const usedDevice = projection?.source === 'health_connect_total';
-  const restingSoFar = usedDevice
-    ? (deviceRestingSoFar(
+  const deviceResting = usedDevice
+    ? deviceRestingSoFar(
         inputs.deviceTotalCalories,
         inputs.deviceRestingCalories
-      ) ?? Math.max(0, Number(inputs.deviceTotalCalories) - activity))
+      )
+    : null;
+  const totalWithoutActivity = usedDevice
+    ? Math.max(
+        deviceResting ?? 0,
+        Number(inputs.deviceTotalCalories) - activity
+      )
     : null;
   const withoutActivity = computeCalorieBalance({
     ...macroInputs,
     exercise: { activeCalories: 0, otherCalories: 0, activitySteps: 0 },
     backgroundStepCalories: 0,
-    deviceTotalCalories: restingSoFar,
+    deviceTotalCalories: totalWithoutActivity,
     // Only a resting part the actual day used, so BMR stays BMR.
     deviceRestingCalories:
       projection?.dayInProgress?.restingSource === 'device'
-        ? restingSoFar
+        ? deviceResting
         : null,
   });
   return Math.max(

@@ -565,6 +565,25 @@ describe('dayFraction / tdee projection', () => {
     expect(credit(null)).toBe(500);
   });
 
+  test('macro credit on a finished day earns nothing for everyday movement the device counted', () => {
+    // 2400 is 1400 resting and 1000 the device counted as active, only 200 of
+    // it a logged workout. The other 800 is walking about, not exercise.
+    const credit = computeExerciseMacroCredit(
+      inputs({
+        eatenCalories: 0,
+        adjustedGoalCalories: 1800,
+        exercise: { activeCalories: 0, otherCalories: 200, activitySteps: 0 },
+        userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+        deviceTotalCalories: 2400,
+        deviceRestingCalories: 1400,
+        deviceTotalDayFraction: 1,
+        dayFraction: 1,
+      })
+    );
+
+    expect(credit).toBe(200);
+  });
+
   test('a day in progress counts its workout once and expects the usual activity still to come (#3933)', () => {
     const balance = computeCalorieBalance(
       inputs({
