@@ -34,7 +34,10 @@ export interface CopyFromYesterdaySheetRef {
 
 interface CopyFromYesterdaySheetProps {
   isPending?: boolean;
-  onCopy: (payload: CopyFromYesterdayPayload) => void;
+  onCopy: (
+    payload: CopyFromYesterdayPayload,
+    options: { onSuccess: () => void }
+  ) => void;
 }
 
 /**
@@ -48,6 +51,7 @@ const CopyFromYesterdaySheet = forwardRef<
 >(({ isPending = false, onCopy }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const presentation = useRef(0);
   const { sheetStyle } = useSheetEdgeInsets();
 
   const [surfaceBg, textMuted, accentPrimary, textPrimary] = useCSSVariable([
@@ -91,6 +95,7 @@ const CopyFromYesterdaySheet = forwardRef<
 
   useImperativeHandle(ref, () => ({
     present: (date: string) => {
+      presentation.current += 1;
       setTargetDate(date);
       // Pre-check the clock-guess meal; the rest start unchecked.
       setCheckedMealIds(
@@ -118,7 +123,10 @@ const CopyFromYesterdaySheet = forwardRef<
     },
     [markOpen]
   );
-  const handleDismiss = useCallback(() => setIsOpen(false), []);
+  const handleDismiss = useCallback(() => {
+    presentation.current += 1;
+    setIsOpen(false);
+  }, []);
 
   useSheetHardwareBack(isOpen, () => bottomSheetRef.current?.dismiss());
 
@@ -168,12 +176,28 @@ const CopyFromYesterdaySheet = forwardRef<
   }, [mealTypes, checkedMealIds, isMealEnabled]);
 
   const waitingForChoice = checkedIds.length === 1 && !copyTime.visible;
+  const submit = useCallback(
+    (payload: CopyFromYesterdayPayload) => {
+      if (isPending) return;
+      // Keep the selection on failure. A late success belongs only to the
+      // sheet that submitted it, even if the user reopened it for the same day.
+      const opened = presentation.current;
+      onCopy(payload, {
+        onSuccess: () => {
+          if (opened === presentation.current)
+            bottomSheetRef.current?.dismiss();
+        },
+      });
+    },
+    [isPending, onCopy]
+  );
+
   const handleCopySelected = useCallback(() => {
     // While the source summary loads, isMealEnabled is true for every meal, so
     // the pre-checked meal keeps checkedIds nonempty and the button would copy
     // a possibly-empty meal. Wait until availability is known.
     if (summaryLoading || waitingForChoice || checkedIds.length === 0) return;
-    onCopy({
+    submit({
       kind: 'selected',
       mealIds: checkedIds,
       targetDate,
@@ -185,14 +209,14 @@ const CopyFromYesterdaySheet = forwardRef<
     waitingForChoice,
     checkedIds,
     targetDate,
-    onCopy,
+    submit,
     copyTime.enabled,
   ]);
 
   const handleCopyAll = useCallback(() => {
     if (!hasAnySourceEntries) return;
-    onCopy({ kind: 'all', targetDate });
-  }, [hasAnySourceEntries, targetDate, onCopy]);
+    submit({ kind: 'all', targetDate });
+  }, [hasAnySourceEntries, targetDate, submit]);
 
   return (
     <BottomSheetModal
