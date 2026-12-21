@@ -3968,6 +3968,12 @@
     "removeFailed": "Failed to remove photo"
   },
   "foodForm": {
+    "refreshFromSource": "Refresh from source",
+    "refreshingFromSource": "Refreshing…",
+    "refreshedFromSource": "Refreshed from source",
+    "refreshedFromSourceReview": "Review the values and save to apply.",
+    "refreshFromSourceFailed": "Could not refresh food from source.",
+    "refreshUnitMismatch": "Cannot convert the source serving to this food's serving unit.",
     "portions": {
       "title": "Named portions",
       "help": "Keep this food in grams or milliliters and add portions such as a packet or bottle.",

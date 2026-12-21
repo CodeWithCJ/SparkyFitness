@@ -9,14 +9,12 @@ import { clientRequestIdSchema, FOOD_IMPORT_MAX_ROWS } from '@workspace/shared';
 import foodService from '../services/foodService.js';
 import foodRepository from '../models/foodRepository.js';
 import preferenceService from '../services/preferenceService.js';
-import externalProviderService from '../services/externalProviderService.js';
+import { normalizeFoodForResponse } from '../services/foodProviderDetailService.js';
 import {
-  fetchProviderFoodDetails,
-  enrichWithCustomNutrients,
-  normalizeFoodForResponse,
-} from '../services/foodProviderDetailService.js';
+  resolveFoodProviderSource,
+  fetchRefreshedProviderFood,
+} from '../services/foodProviderRefreshService.js';
 import { NormalizedFoodSchema } from '../schemas/foodSchemas.js';
-import { FoodWithProviderNutrients } from '../utils/foodUtils.js';
 import labelScanService, {
   type LabelScanErrorCategory,
 } from '../services/labelScanService.js';
@@ -28,7 +26,6 @@ import type {
 import {
   FOOD_ESTIMATE_TEXT_MAX_LENGTH,
   foodPhotoScaleContextSchema,
-  isPublicFoodProvider,
 } from '@workspace/shared';
 import { backfillOffAllergens } from '../utils/backfillAllergens.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
@@ -1447,54 +1444,34 @@ router.post(
       );
       const language = userPrefs?.language || 'en';
 
-      // The foods table only stores the source type and external id, so
-      // resolve the caller's active provider row for that type to pass along
-      // as providerId. If the user has more than one active provider of the
-      // same type, there is no way to tell which one the food was imported
-      // from; the first match wins and a warning is logged for visibility.
-      const providers =
-        await externalProviderService.getExternalDataProvidersForUser(
-          req.authenticatedUserId,
-          req.authenticatedUserId
-        );
-      const activeProviders = providers.filter(
-        (p) => p.provider_type === food.provider_type && p.is_active
-      );
-      if (activeProviders.length > 1) {
-        log(
-          'warn',
-          `Multiple active ${food.provider_type} providers for user ${req.authenticatedUserId}; using the first match.`,
-          activeProviders.map((p) => ({
-            id: p.id,
-            provider_name: p.provider_name,
-          }))
-        );
-      }
-      const providerId =
-        typeof activeProviders[0]?.id === 'string'
-          ? activeProviders[0].id
-          : undefined;
-      if (!isPublicFoodProvider(food.provider_type) && !providerId) {
-        return res.status(400).json({
-          error: `No active ${food.provider_type} provider is configured.`,
-        });
-      }
-
-      const refreshed = await fetchProviderFoodDetails({
+      // The foods table only stores the source type and external id; the
+      // shared helper resolves the caller's active provider row for that type
+      // and warns when more than one matches.
+      const source = await resolveFoodProviderSource({
         credentialUserId: req.authenticatedUserId,
         dataUserId: req.userId,
-        providerType: food.provider_type,
-        externalId: food.provider_external_id,
-        providerId,
+        food,
+      });
+      if (!source.ok) {
+        if (source.reason === 'no_active_provider') {
+          return res.status(400).json({
+            error: `No active ${food.provider_type} provider is configured.`,
+          });
+        }
+        return res.status(404).json({ error: 'Food not found.' });
+      }
+
+      const refreshed = await fetchRefreshedProviderFood({
+        credentialUserId: req.authenticatedUserId,
+        dataUserId: req.userId,
+        providerType: source.providerType,
+        externalId: source.externalId,
+        providerId: source.providerId,
         language,
       });
       if (!refreshed) {
         return res.status(404).json({ error: 'Food not found at source.' });
       }
-
-      await enrichWithCustomNutrients(req.userId, [
-        refreshed,
-      ] as FoodWithProviderNutrients[]);
 
       const normalized = NormalizedFoodSchema.parse(
         normalizeFoodForResponse(refreshed)

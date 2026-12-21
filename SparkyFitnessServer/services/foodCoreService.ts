@@ -1328,7 +1328,7 @@ async function updateSnapshotForVariant(
     allergens: variant.allergens ?? null,
     traces: variant.traces ?? null,
   };
-  const { replacedEntryImages, syncedEntryIds } =
+  const { replacedEntryImages, syncedEntryIds, rowCount } =
     await foodRepository.updateFoodEntriesSnapshot(
       authenticatedUserId,
       String(food.id),
@@ -1358,6 +1358,7 @@ async function updateSnapshotForVariant(
     authenticatedUserId,
     String(variant.id)
   );
+  return rowCount ?? 0;
 }
 /**
  * `syncImages` distinguishes the two "update past entries" choices: `true`
@@ -1376,6 +1377,7 @@ async function updateFoodEntriesSnapshot(
     if (!food) {
       throw new Error('Food not found.');
     }
+    let updatedEntries = 0;
     if (variantId) {
       // Single variant path
       const variant = await foodRepository.getFoodVariantById(
@@ -1385,7 +1387,7 @@ async function updateFoodEntriesSnapshot(
       if (!variant) {
         throw new Error('Food variant not found.');
       }
-      await updateSnapshotForVariant(
+      updatedEntries += await updateSnapshotForVariant(
         authenticatedUserId,
         food,
         variant,
@@ -1398,7 +1400,7 @@ async function updateFoodEntriesSnapshot(
         authenticatedUserId
       );
       for (const variant of variants) {
-        await updateSnapshotForVariant(
+        updatedEntries += await updateSnapshotForVariant(
           authenticatedUserId,
           food,
           variant,
@@ -1406,7 +1408,10 @@ async function updateFoodEntriesSnapshot(
         );
       }
     }
-    return { message: 'Food entries updated successfully.' };
+    return {
+      message: 'Food entries updated successfully.',
+      updatedEntries,
+    };
   } catch (error) {
     log(
       'error',

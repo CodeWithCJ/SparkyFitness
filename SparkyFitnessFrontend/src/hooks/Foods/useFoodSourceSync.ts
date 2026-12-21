@@ -1,0 +1,105 @@
+import { useCallback, useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { FoodSourceSyncJobResponse } from '@workspace/shared';
+import { foodKeys, foodVariantKeys, mealPlanKeys } from '@/api/keys/meals';
+import {
+  cancelFoodSourceSync,
+  getActiveFoodSourceSync,
+  getFoodSourceSyncJob,
+  startFoodSourceSync,
+  type StartFoodSourceSyncPayload,
+} from '@/api/Foods/foodSourceSyncService';
+import { useFoodEntryInvalidation } from '../useInvalidateKeys';
+
+export const FOOD_SOURCE_SYNC_POLL_MS = 1500;
+
+export const foodSourceSyncKeys = {
+  all: ['foodSourceSync'] as const,
+  active: () => [...foodSourceSyncKeys.all, 'active'] as const,
+  job: (jobId: string) => [...foodSourceSyncKeys.all, 'job', jobId] as const,
+};
+
+function isJobActive(status: string | undefined): boolean {
+  return status === 'queued' || status === 'running';
+}
+
+/**
+ * Fetches the active job once when the dialog opens. The dialog then polls that
+ * job by id with useFoodSourceSyncJobQuery until it finishes, so the final
+ * result stays on screen after the active endpoint returns null.
+ */
+export const useActiveFoodSourceSyncQuery = (enabled: boolean) =>
+  useQuery({
+    queryKey: foodSourceSyncKeys.active(),
+    queryFn: getActiveFoodSourceSync,
+    enabled,
+    staleTime: 0,
+    refetchInterval: false,
+  });
+
+export const useFoodSourceSyncJobQuery = (jobId: string | null) =>
+  useQuery({
+    queryKey: foodSourceSyncKeys.job(jobId ?? ''),
+    queryFn: () => getFoodSourceSyncJob(jobId ?? ''),
+    enabled: Boolean(jobId),
+    staleTime: 0,
+    refetchInterval: (query) =>
+      query.state.data?.job && isJobActive(query.state.data.job.status)
+        ? FOOD_SOURCE_SYNC_POLL_MS
+        : false,
+  });
+
+export const useStartFoodSourceSyncMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: StartFoodSourceSyncPayload) =>
+      startFoodSourceSync(payload),
+    onSuccess: (data) => {
+      queryClient.setQueryData(foodSourceSyncKeys.job(data.job.id), data);
+      queryClient.setQueryData(
+        foodSourceSyncKeys.active(),
+        isJobActive(data.job.status) ? { job: data.job } : { job: null }
+      );
+    },
+  });
+};
+
+export const useCancelFoodSourceSyncMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => cancelFoodSourceSync(jobId),
+    onSuccess: (data: FoodSourceSyncJobResponse) => {
+      queryClient.setQueryData(foodSourceSyncKeys.job(data.job.id), data);
+      queryClient.setQueryData(foodSourceSyncKeys.active(), { job: null });
+    },
+  });
+};
+
+/** Invalidates library, variants, meal plans and diary views after a sync. */
+export const useInvalidateAfterFoodSourceSync = () => {
+  const queryClient = useQueryClient();
+  const invalidateFoodEntries = useFoodEntryInvalidation();
+  return useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: foodKeys.all });
+    queryClient.invalidateQueries({ queryKey: foodVariantKeys.all });
+    queryClient.invalidateQueries({ queryKey: mealPlanKeys.all });
+    invalidateFoodEntries();
+  }, [invalidateFoodEntries, queryClient]);
+};
+
+/** Invalidates once each time a job reaches a terminal state. */
+export const useInvalidateOnSyncFinished = (
+  jobId: string | null,
+  status: string | undefined,
+  onFinished: () => void
+) => {
+  const invalidate = useInvalidateAfterFoodSourceSync();
+  const finished = Boolean(jobId) && Boolean(status) && !isJobActive(status);
+  useEffect(() => {
+    if (!finished || !jobId) return;
+    invalidate();
+    onFinished();
+    // Only run when a job finishes, not on every poll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished, jobId]);
+};

@@ -41,7 +41,7 @@ import {
   formVariantToFoodVariant,
   sanitizeGlycemicIndexFrontend,
 } from '@/utils/foodForm';
-import { nutrientFields, UNSCALED_NUTRIENT_FIELDS } from '@/constants/foodForm';
+import { nutrientFields } from '@/constants/foodForm';
 import {
   getConversionFactor,
   shouldOfferAiConversion,
@@ -51,6 +51,8 @@ import {
   getFoodPortionUnit,
   isCalculatedFoodPortion,
   parseNamedFoodPortion,
+  getVariantRefreshRatio,
+  scaleVariantNutrients,
   type FoodPortionDefinition,
   type NutriScoreCategory,
 } from '@workspace/shared';
@@ -152,37 +154,10 @@ function scaleVariantNutrition(
   ratio: number,
   precision: number = 4
 ): FormFoodVariant {
-  const scaledVariant = {
+  return {
     ...variant,
+    ...scaleVariantNutrients(variant, ratio, precision),
   };
-
-  nutrientFields.forEach((nutrient) => {
-    if (UNSCALED_NUTRIENT_FIELDS.includes(nutrient)) return;
-    const raw: unknown = variant[nutrient];
-    // Blank or null means unknown; Number() would turn it into 0.
-    if (raw === null || raw === undefined || raw === '') return;
-    const originalValue = Number(variant[nutrient]);
-    if (!isNaN(originalValue)) {
-      scaledVariant[nutrient] = Number(
-        (originalValue * ratio).toFixed(precision)
-      );
-    }
-  });
-
-  if (variant.custom_nutrients) {
-    const scaledCustomNutrients = { ...variant.custom_nutrients };
-    Object.keys(variant.custom_nutrients).forEach((name) => {
-      const originalValue = Number(variant.custom_nutrients?.[name]);
-      if (!isNaN(originalValue)) {
-        scaledCustomNutrients[name] = Number(
-          (originalValue * ratio).toFixed(precision)
-        );
-      }
-    });
-    scaledVariant.custom_nutrients = scaledCustomNutrients;
-  }
-
-  return scaledVariant;
 }
 
 /**
@@ -201,16 +176,22 @@ function rescaleVariantsFromRefreshedDefault(
   if (baseSize === null) return variants;
   return variants.map((variant) => {
     if (variant.is_default) return variant;
-    const factor = getConversionFactor(
-      String(refreshedDefault.serving_unit ?? ''),
-      String(variant.serving_unit ?? '')
+    const converted = getVariantRefreshRatio(
+      {
+        serving_size: refreshedDefault.serving_size,
+        serving_unit: refreshedDefault.serving_unit,
+      },
+      {
+        serving_size: variant.serving_size,
+        serving_unit: variant.serving_unit,
+      },
+      (variant.equivalents ?? []).map((equivalent) => ({
+        serving_size: equivalent.serving_size,
+        serving_unit: equivalent.serving_unit,
+      }))
     );
-    const size = toPositiveNumber(variant.serving_size);
-    if (factor === null || size === null) return variant;
-    const scaled = scaleVariantNutrition(
-      refreshedDefault,
-      (size / baseSize) * factor
-    );
+    if (!converted) return variant;
+    const scaled = scaleVariantNutrition(refreshedDefault, converted.ratio);
     return {
       ...variant,
       ...scaled,
@@ -1528,7 +1509,7 @@ export function useCustomFoodForm({
         water_ml: scaled.water_ml,
         alcohol_g: scaled.alcohol_g,
         added_sugars: scaled.added_sugars,
-        // Not scaled -- see UNSCALED_NUTRIENT_FIELDS.
+        // ABV is unscaled: it is a property of the liquid, not the serving.
         abv_percent: scaled.abv_percent,
         custom_nutrients: scaled.custom_nutrients
           ? { ...scaled.custom_nutrients }
@@ -1594,6 +1575,18 @@ export function useCustomFoodForm({
         nutri_score_category:
           refreshed.nutri_score_category ?? prev.nutri_score_category,
       }));
+
+      // Photos are fill-only: bring in the provider's photo only when the
+      // food has none yet, never replacing one the person already has.
+      const providerImage =
+        refreshed.images?.[0] ||
+        refreshed.image_source_url ||
+        refreshed.image_url;
+      if (providerImage) {
+        setImageItems((prev) =>
+          prev.length > 0 ? prev : toSavedImages([providerImage])
+        );
+      }
 
       const incoming = refreshed.default_variant;
       if (!incoming) return;

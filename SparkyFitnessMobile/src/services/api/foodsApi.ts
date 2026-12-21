@@ -1,7 +1,11 @@
 import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import { postPayloadWithImages } from './imageUploadClient';
-import type { FoodHealthScore, NutriScoreCategory } from '@workspace/shared';
+import type {
+  FoodHealthScore,
+  NormalizedFood,
+  NutriScoreCategory,
+} from '@workspace/shared';
 import type { ImageUploadArgs } from '../../utils/pickerImages';
 import { putCacheRows } from '../../offline/cacheStore';
 import {
@@ -562,5 +566,21 @@ export const deleteFood = async (
     serviceName: 'Foods API',
     operation: 'delete food',
     method: 'DELETE',
+  });
+};
+
+/**
+ * Re-fetches a food's data from its external provider as a preview. Nothing is
+ * saved: the edit form applies the values locally and the normal save writes
+ * them (then offers to sync past diary entries).
+ */
+export const refreshFoodFromSource = async (
+  foodId: string
+): Promise<{ food: NormalizedFood }> => {
+  return apiFetch<{ food: NormalizedFood }>({
+    endpoint: `/api/foods/${encodeURIComponent(foodId)}/refresh-from-source`,
+    serviceName: 'Foods API',
+    operation: 'refresh food from source',
+    method: 'POST',
   });
 };

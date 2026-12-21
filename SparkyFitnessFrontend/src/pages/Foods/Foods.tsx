@@ -61,6 +61,7 @@ import {
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import BulkActionToolbar from '@/components/BulkActionToolbar';
 import BulkDeleteDialog from '@/components/BulkDeleteDialog';
+import BulkFoodSyncDialog from '@/components/BulkFoodSyncDialog';
 import { DataTable } from '@/components/ui/DataTable';
 import {
   ColumnDef,
@@ -184,6 +185,20 @@ const FoodDatabaseManager = () => {
   });
 
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
+  const [showBulkSyncDialog, setShowBulkSyncDialog] = useState(false);
+
+  const selectedSyncFoods = useMemo(() => {
+    return (
+      foodData?.foods.filter(
+        (food) =>
+          selectedIds.has(food.id) &&
+          canEdit(food) &&
+          food.user_id === user?.id &&
+          Boolean(food.provider_type) &&
+          Boolean(food.provider_external_id)
+      ) ?? []
+    );
+  }, [canEdit, foodData?.foods, selectedIds, user?.id]);
 
   const editableFoodIds = useMemo(() => {
     return foodData?.foods.filter((f) => canEdit(f)).map((f) => f.id) || [];
@@ -780,6 +795,8 @@ const FoodDatabaseManager = () => {
           setRowSelection({});
         }}
         onDelete={() => setShowBulkDeleteDialog(true)}
+        onSync={() => setShowBulkSyncDialog(true)}
+        syncDisabled={selectedSyncFoods.length === 0}
         onSelectAll={(checked) => {
           if (checked) {
             selectAll(editableFoodIds);
@@ -807,6 +824,16 @@ const FoodDatabaseManager = () => {
           defaultValue: `Remove these ${selectedCount} foods from your library and from any meals and meal plans. Entries you have already logged are kept in your diary.`,
         })}
         onConfirm={handleBulkDeleteConfirm}
+      />
+
+      <BulkFoodSyncDialog
+        isOpen={showBulkSyncDialog}
+        onOpenChange={setShowBulkSyncDialog}
+        foods={selectedSyncFoods}
+        onFinished={() => {
+          clearSelection();
+          setRowSelection({});
+        }}
       />
 
       {/* Meal Management Section */}

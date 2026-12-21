@@ -6,7 +6,9 @@ import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getFoodPortionUnit,
+  getVariantRefreshRatio,
   parseNamedFoodPortion,
+  scaleVariantNutrients,
   toStoredTotalCarbs,
   type FoodHealthScore,
 } from '@workspace/shared';
@@ -21,6 +23,7 @@ import ActionSheet, {
   type ActionSheetRef,
 } from '../../components/ActionSheet';
 import FoodForm, { type FoodFormData } from '../../components/FoodForm';
+import Button from '../../components/ui/Button';
 import FoodImagePicker from '../../components/FoodImagePicker';
 import { ScanNutritionLabelButton } from './ScanNutritionLabelButton';
 import { usableFoodImages } from '../../utils/foodImages';
@@ -40,6 +43,7 @@ import {
   fetchFoodHealthScore,
   fetchFoodVariants,
   deleteFoodVariant,
+  refreshFoodFromSource,
   setDefaultFoodVariant,
   updateFoodVariant,
   updateFood,
@@ -54,6 +58,7 @@ import type { FoodVariantDetail } from '../../types/foods';
 import type {
   EquivalentUnit,
   FoodUnitSelectionResult,
+  FoodUnitVariant,
 } from '../../types/foodUnitVariants';
 import {
   buildLocalUnitVariants,
@@ -283,6 +288,10 @@ export function EditFoodMode({
     }
   }
   const [currentVariantId, setCurrentVariantId] = useState(variantId);
+  const [refreshedInitialValues, setRefreshedInitialValues] =
+    useState<Partial<FoodFormData> | null>(null);
+  const [formRevision, setFormRevision] = useState(0);
+  const [isRefreshingFromSource, setIsRefreshingFromSource] = useState(false);
   const [variantBaselineValues, setVariantBaselineValues] = useState<
     Partial<FoodFormData>
   >(() => {
@@ -295,6 +304,142 @@ export function EditFoodMode({
   const [currentCustomNutrients, setCurrentCustomNutrients] = useState<
     Record<string, string | number> | null | undefined
   >(customNutrients);
+
+  const canRefreshFromSource = Boolean(
+    item?.provider_type && item?.provider_external_id
+  );
+
+  const handleRefreshFromSource = useCallback(async () => {
+    if (!foodId || isRefreshingFromSource) return;
+    setIsRefreshingFromSource(true);
+    try {
+      const { food: refreshed } = await refreshFoodFromSource(foodId);
+      const providerVariant = refreshed.default_variant;
+      const baseVariant =
+        savedUnitVariants.find((variant) => variant.id === currentVariantId) ??
+        fallbackVariant;
+      const existingSize = parseDecimalInput(
+        String(baseVariant?.serving_size ?? initialValues.servingSize ?? '')
+      );
+      const existingUnit = (
+        baseVariant?.serving_unit ??
+        initialValues.servingUnit ??
+        ''
+      ).trim();
+      if (
+        !providerVariant ||
+        !baseVariant ||
+        !(existingSize > 0) ||
+        !existingUnit
+      ) {
+        Toast.show({
+          type: 'error',
+          text1: t('foodForm.refreshFromSourceFailed', {
+            defaultValue: 'Could not refresh food from source.',
+          }),
+        });
+        return;
+      }
+      const converted = getVariantRefreshRatio(
+        {
+          serving_size: providerVariant.serving_size,
+          serving_unit: providerVariant.serving_unit,
+        },
+        { serving_size: existingSize, serving_unit: existingUnit }
+      );
+      if (!converted) {
+        Toast.show({
+          type: 'error',
+          text1: t('foodForm.refreshUnitMismatch', {
+            defaultValue:
+              "Cannot convert the source serving to this food's serving unit.",
+          }),
+        });
+        return;
+      }
+      const scaled = scaleVariantNutrients(
+        providerVariant as unknown as FoodUnitVariant,
+        converted.ratio
+      );
+      const existingCustom =
+        currentCustomNutrients ?? baseVariant.custom_nutrients ?? null;
+      const providerCustom = (scaled.custom_nutrients ?? {}) as Record<
+        string,
+        string | number
+      >;
+      const mergedCustom: Record<string, string | number> = {
+        ...(existingCustom ?? {}),
+        ...providerCustom,
+      };
+      const nextVariant: FoodUnitVariant = {
+        ...baseVariant,
+        ...scaled,
+        id: baseVariant.id,
+        food_id: baseVariant.food_id,
+        is_default: baseVariant.is_default,
+        serving_size: existingSize,
+        serving_unit: existingUnit,
+        custom_nutrients:
+          Object.keys(mergedCustom).length > 0
+            ? mergedCustom
+            : baseVariant.custom_nutrients,
+      };
+      const nextValues = buildFormValuesFromVariant(
+        nextVariant,
+        carbDisplayBasis
+      );
+      const nextInitialValues: Partial<FoodFormData> = {
+        ...initialValues,
+        ...nextValues,
+        name: refreshed.name || initialValues.name,
+        brand: refreshed.brand ?? initialValues.brand,
+        nutriScoreCategory:
+          refreshed.nutri_score_category ?? initialValues.nutriScoreCategory,
+        notes: initialValues.notes,
+      };
+      setRefreshedInitialValues(nextInitialValues);
+      if (Object.keys(mergedCustom).length > 0) {
+        setCurrentCustomNutrients(mergedCustom);
+      }
+      setFormRevision((revision) => revision + 1);
+      const providerImage =
+        refreshed.images?.[0] ||
+        refreshed.image_source_url ||
+        refreshed.image_url;
+      if (providerImage && pickerImages.length === 0) {
+        setPickerImages(toSavedImages([providerImage]));
+      }
+      Toast.show({
+        type: 'success',
+        text1: t('foodForm.refreshedFromSource', {
+          defaultValue: 'Refreshed from source',
+        }),
+        text2: t('foodForm.refreshedFromSourceReview', {
+          defaultValue: 'Review the values and save to apply.',
+        }),
+      });
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: t('foodForm.refreshFromSourceFailed', {
+          defaultValue: 'Could not refresh food from source.',
+        }),
+      });
+    } finally {
+      setIsRefreshingFromSource(false);
+    }
+  }, [
+    carbDisplayBasis,
+    currentCustomNutrients,
+    currentVariantId,
+    fallbackVariant,
+    foodId,
+    initialValues,
+    isRefreshingFromSource,
+    pickerImages.length,
+    savedUnitVariants,
+    t,
+  ]);
 
   const [portionDraft, setPortionDraft] = useState<EditableFoodPortion[]>([]);
   const [portionSeeded, setPortionSeeded] = useState(false);
@@ -1052,11 +1197,12 @@ export function EditFoodMode({
       {header}
 
       <FoodForm
+        key={`edit-food-form-${formRevision}`}
         onSubmit={(data) => {
           void handleSubmit(data);
         }}
         submitRequestRef={submitRequestRef}
-        initialValues={initialValues}
+        initialValues={refreshedInitialValues ?? initialValues}
         nutritionLabelScan={params.pendingNutritionLabelScan}
         submitLabel={SAVE_LABEL}
         showNotes
@@ -1065,6 +1211,24 @@ export function EditFoodMode({
         hideSubmitButton={usesNativeHeader}
         headerChildren={
           <View className="mb-4">
+            {canRefreshFromSource && (
+              <Button
+                variant="secondary"
+                className="mb-3"
+                disabled={isSubmitting || isRefreshingFromSource}
+                onPress={() => {
+                  void handleRefreshFromSource();
+                }}
+              >
+                {isRefreshingFromSource
+                  ? t('foodForm.refreshingFromSource', {
+                      defaultValue: 'Refreshing…',
+                    })
+                  : t('foodForm.refreshFromSource', {
+                      defaultValue: 'Refresh from source',
+                    })}
+              </Button>
+            )}
             <ScanNutritionLabelButton
               navigation={navigation}
               returnKey={routeKey}
