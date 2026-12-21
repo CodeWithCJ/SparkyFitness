@@ -396,6 +396,10 @@ describe('MealTypeDetailScreen', () => {
     });
 
     expect(view.getAllByTestId('food-row')).toHaveLength(2);
+    const renderedIds = mockSwipeableFoodRow.mock.calls.map(
+      ([props]) => (props.entry as FoodEntry).id
+    );
+    expect(new Set(renderedIds)).toEqual(new Set(['1', '2']));
   });
 
   it('falls back to the literal historical name for a deleted type', () => {
