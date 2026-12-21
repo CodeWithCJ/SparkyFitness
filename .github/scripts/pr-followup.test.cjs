@@ -548,6 +548,114 @@ test('a reminder for the same PR state is not posted twice', async () => {
   assert.deepEqual(result.results.errors, []);
 });
 
+const conflictingPr = (overrides = {}) =>
+  makePr({ mergeable: false, mergeable_state: 'dirty', ...overrides });
+
+test('a PR with merge conflicts gets one notice tagging the author without waiting for idle time', async () => {
+  const pr = makePr({ updated_at: ago(0.1) });
+  const result = await run(
+    { pulls: [pr], refreshed: { 42: conflictingPr({ updated_at: ago(0.1) }) } },
+    { now: NOW },
+  );
+  assert.equal(result.calls.comments.length, 1);
+  const { body, issue_number: issueNumber } = result.calls.comments[0];
+  assert.equal(issueNumber, 42);
+  assert.match(body, /@contributor this PR has merge conflicts with `main`/);
+  assert.match(body, /update your branch/);
+  assert.ok(body.includes(followup.conflictMarker('abc123')));
+  assert.deepEqual(result.results.conflicts, ['#42']);
+  assert.deepEqual(result.results.reminders, []);
+  assert.deepEqual(result.results.errors, []);
+  assert.match(result.getSummary(), /Merge conflict notices posted: \*\*1\*\* — #42/);
+});
+
+test('the merge conflict notice is not repeated for the same head commit but is for a new one', async () => {
+  const existing = {
+    id: 78,
+    user: { login: 'github-actions[bot]', type: 'Bot' },
+    body: followup.conflictMarker('abc123'),
+  };
+  const same = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr() },
+    comments: { 42: [existing] },
+  });
+  assert.equal(same.calls.comments.length, 0);
+  assert.deepEqual(same.results.conflicts, []);
+
+  const newHead = { ...makePr().head, sha: 'def456' };
+  const pushed = await run({
+    pulls: [makePr({ head: newHead })],
+    refreshed: { 42: conflictingPr({ head: newHead }) },
+    comments: { 42: [existing] },
+  });
+  assert.equal(pushed.calls.comments.length, 1);
+  assert.ok(pushed.calls.comments[0].body.includes(followup.conflictMarker('def456')));
+});
+
+test('a PR whose merge state is unknown or clean gets no conflict notice', async () => {
+  const unknown = await run({
+    pulls: [makePr()],
+    refreshed: { 42: makePr({ mergeable: null, mergeable_state: 'unknown' }) },
+  });
+  assert.equal(unknown.calls.comments.length, 0);
+  const clean = await run({
+    pulls: [makePr()],
+    refreshed: { 42: makePr({ mergeable: true, mergeable_state: 'clean' }) },
+  });
+  assert.equal(clean.calls.comments.length, 0);
+  assert.equal(followup.isConflicting({ mergeable: null }), false);
+  assert.equal(followup.isConflicting({ mergeable_state: 'dirty' }), true);
+});
+
+test('draft, owner and bot PRs get no conflict notice', async () => {
+  const result = await run({
+    pulls: [
+      makePr({ number: 50, draft: true }),
+      makePr({ number: 51, user: { login: 'owner', type: 'User' } }),
+      makePr({ number: 52, user: { login: 'dependabot[bot]', type: 'Bot' } }),
+    ],
+    refreshed: {
+      50: conflictingPr({ number: 50, draft: true }),
+      51: conflictingPr({ number: 51 }),
+      52: conflictingPr({ number: 52 }),
+    },
+  });
+  assert.equal(result.calls.comments.length, 0);
+  assert.deepEqual(result.results.conflicts, []);
+});
+
+test('a PR drafted or closed since the sweep listed it gets no conflict notice', async () => {
+  for (const change of [{ draft: true }, { state: 'closed' }]) {
+    const result = await run({
+      pulls: [makePr()],
+      refreshed: { 42: conflictingPr(change) },
+    });
+    assert.equal(result.calls.comments.length, 0);
+    assert.deepEqual(result.results.conflicts, []);
+    assert.deepEqual(result.results.errors, []);
+  }
+});
+
+test('dry run reports a merge conflict notice without posting it', async () => {
+  const result = await run(
+    { pulls: [makePr()], refreshed: { 42: conflictingPr() } },
+    { dryRun: true },
+  );
+  assert.equal(result.calls.comments.length, 0);
+  assert.deepEqual(result.results.conflicts, ['#42 (dry run)']);
+});
+
+test('a failed merge conflict notice is reported without stopping the sweep', async () => {
+  const result = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr() },
+    commentError: new Error('comment denied'),
+  });
+  assert.equal(result.results.errors.length, 1);
+  assert.match(result.results.errors[0], /merge conflict notice: comment denied/);
+});
+
 test('an inactive PR with blockers is converted to draft after 24 hours', async () => {
   const pr = makePr({ updated_at: ago(26) });
   const validation = validationComment(
@@ -1241,7 +1349,7 @@ test('a single-PR run reads only that PR and sets its PR Readiness', async () =>
     { prNumber: 42 },
   );
   assert.equal(results.scanned, 1);
-  assert.deepEqual(calls.pullsGet, [42]);
+  assert.ok(calls.pullsGet.length > 0 && calls.pullsGet.every((number) => number === 42));
   assert.ok(calls.statuses.every((status) => status.context === 'PR Readiness #42'));
   assert.ok(calls.statuses.some((status) => status.state === 'failure'));
   assert.match(getSummary(), /Scope: PR #42/);
