@@ -712,9 +712,13 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
         Toast.show({
           type: 'info',
           text1: onDeviceResult
-            ? t('foodScan.labelReadOnDevice', {
-                defaultValue: 'Label read on this iPhone',
-              })
+            ? Platform.OS === 'ios'
+              ? t('foodScan.labelReadOnDevice', {
+                  defaultValue: 'Label read on this iPhone',
+                })
+              : t('foodScan.labelReadOnThisDevice', {
+                  defaultValue: 'Label read on this device',
+                })
             : t('foodScan.labelReadByServer', {
                 defaultValue: 'Label read by the server AI',
               }),

@@ -94,6 +94,7 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
   },
   oralCare: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  routines: { group: 'health', defaultEnabled: true, storage: 'choices' },
   symptoms: { group: 'health', defaultEnabled: true, storage: 'choices' },
   fasting: { group: 'nutrition', defaultEnabled: true, storage: 'choices' },
   mindfulness: { group: 'wellbeing', defaultEnabled: true, storage: 'choices' },

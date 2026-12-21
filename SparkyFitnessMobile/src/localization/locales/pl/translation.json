@@ -1054,7 +1054,8 @@
     "workoutSplits": "Programy treningowe",
     "runProgramBrowse": "Wszystkie programy",
     "dailyScoresForDay": "Dzienne wyniki · {{day}}",
-    "customReports": "Własne wykresy"
+    "customReports": "Własne wykresy",
+    "aiServiceForm": "Usługa AI"
   },
   "healthMetrics": {
     "steps": "Kroki",
@@ -3781,7 +3782,12 @@
       "added": "+{{amount}} {{unit}} karmienie piersią",
       "included": "Karmienie piersią: uwzględnione w zmierzonym wydatku energetycznym"
     },
-    "fromExercise": "+{{grams}} g z treningu"
+    "fromExercise": "+{{grams}} g z treningu",
+    "deficitEstimate": "Szacowany deficyt: {{deficit}} {{unit}} · ≈ {{grams}} g tkanki tłuszczowej",
+    "surplusEstimate": "Szacowana nadwyżka: {{surplus}} {{unit}}",
+    "deficitEstimateNote": "Uwzględnia spalanie spoczynkowe. Zgrubny szacunek przy {{kcalPerKg}} kcal na kg. To nie porada medyczna.",
+    "deficitEstimateTodayNote": "Uwzględnia spalanie spoczynkowe. Szacunek na cały dzień, jeśli nie zjesz już nic więcej. Zgrubny szacunek przy {{kcalPerKg}} kcal na kg. To nie porada medyczna.",
+    "deficitEstimateInfoLabel": "O tym szacunku"
   },
   "dateRange": {
     "removeTitle": "Wybierz zakres dat do usunięcia",
@@ -7200,7 +7206,9 @@
   },
   "time": {
     "hoursShort": "godz.",
-    "minutesShort": "min"
+    "minutesShort": "min",
+    "am": "AM",
+    "pm": "PM"
   },
   "exerciseImage": {
     "playAnimation": "Odtwórz animację ćwiczenia",
@@ -8467,11 +8475,11 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Serwerowy dostawca AI",
       "loading": "Sprawdzanie…",
       "error": "Nie udało się sprawdzić dostawcy AI.",
       "none": "Nie skonfigurowano dostawcy AI",
-      "description": "Używany do skanowania etykiet, chyba że obsłuży je opcja na urządzeniu poniżej. Dostawcy konfiguruje się w aplikacji webowej."
+      "inUseTitle": "Obecnie w użyciu",
+      "inUseDescription": "Usługa, której czat i inne funkcje AI oparte na tekście używają teraz. Zdjęcia i etykiety mogą używać innej, wybranej powyżej. Skanowanie etykiet może zamiast tego działać na tym telefonie, poniżej."
     },
     "onDevice": {
       "title": "Na urządzeniu (Apple Intelligence)",
@@ -9300,7 +9308,14 @@
       "zoneCheck": "Kontrola strefy: przebiegnij tę sama płaską, znaną trasę z tym samym wysiłkiem co poprzednio i zanotuj tempo i odczucie łatwości. Jeśli to samo tętno daje teraz szybsze tempo, Twoja wydolność tlenowa rośnie.",
       "driftNote": "Tętno dryfuje w górę o kilka uderzeń podczas długiego biegu, dlatego górna granica zakresu lekko się poluzowuje po 20 minutach."
     },
-    "calories": "Kalorie (szac.)"
+    "calories": "Kalorie (szac.)",
+    "heat": {
+      "title": "Korekta ze względu na upał",
+      "slower": "Gorąco i wilgotno ({{temperature}}, punkt rosy {{dewPoint}}): zakresy tempa {{percent}}% wolniejsze",
+      "asSet": "Gorąco i wilgotno ({{temperature}}, punkt rosy {{dewPoint}}): zakresy tempa bez zmian (jak ustawiono)",
+      "tooHot": "Zbyt gorąco i wilgotno na cele tempa ({{temperature}}, punkt rosy {{dewPoint}}): biegnij według tętna lub wysiłku albo przenieś bieg na chłodniejszą porę. Cele tempa są wyłączone dla tego biegu.",
+      "tooHotKept": "Zbyt gorąco i wilgotno na cele tempa ({{temperature}}, punkt rosy {{dewPoint}}): biegnij według tętna lub wysiłku albo przenieś bieg na chłodniejszą porę."
+    }
   },
   "goals": {
     "title": "Cele",
@@ -9329,7 +9344,8 @@
       "meals": "Rozkład kalorii na posiłki",
       "presets": "Szablony celów",
       "weekly": "Plany tygodniowe",
-      "goalWeight": "Docelowa masa ciała"
+      "goalWeight": "Docelowa masa ciała",
+      "bodyFat": "Cel tkanki tłuszczowej"
     },
     "meals": {
       "mustBe100": "Procenty posiłków muszą sumować się do 100%.",
@@ -9466,10 +9482,13 @@
       "description": "Twoja docelowa masa ciała. Wykresy masy ciała używają jej do pokazywania postępów.",
       "placeholder": "Docelowa masa ciała ({{unit}})",
       "invalid": "Wpisz masę ciała większą od zera.",
-      "save": "Zapisz docelową masę ciała",
       "clear": "Wyczyść",
-      "saved": "Docelowa masa ciała zapisana.",
-      "saveFailed": "Nie udało się zapisać docelowej masy ciała."
+      "dateLabel": "Data docelowa (opcjonalnie)",
+      "pickDate": "Wybierz datę",
+      "removeDate": "Usuń datę",
+      "dateHint": "Wybierz dzień, aby zobaczyć wymagane tygodniowe tempo. Twój cel kaloryczny zmieni się tylko wtedy, gdy wybierzesz użycie tego tempa.",
+      "saveHint": "Zmiany zapisujesz przyciskiem Zapisz u góry.",
+      "dateNeedsWeight": "Wpisz docelową masę ciała, aby móc ustawić datę docelową."
     },
     "goalsSettings": {
       "unitGramsShort": "g",
@@ -9483,7 +9502,46 @@
     "mealDistribution": {
       "mustBe100": "Aby zapisać, suma musi wynosić 100%"
     },
-    "macroCalorieMismatch": "Kalorie nie zgadzają się z makroskładnikami (~{{expected}} {{unit}})."
+    "macroCalorieMismatch": "Kalorie nie zgadzają się z makroskładnikami (~{{expected}} {{unit}}).",
+    "goalWeightPlan": {
+      "reached": "Osiągnięto {{goal}}.",
+      "datePassed": "Twoja data docelowa ({{date}}) minęła. Wybierz nową datę, aby zobaczyć wymagane tempo.",
+      "requiredLoss": "Aby osiągnąć {{goal}} do {{date}}: utrata {{pace}} {{unit}} tygodniowo (około {{energy}} dziennie poniżej utrzymania).",
+      "requiredGain": "Aby osiągnąć {{goal}} do {{date}}: przyrost {{pace}} {{unit}} tygodniowo (około {{energy}} dziennie powyżej utrzymania).",
+      "setting": "Twoje ustawienie „{{mode}}”: około {{pace}} {{unit}} tygodniowo, osiągnięcie {{goal}} około {{date}}.",
+      "settingNoReach": "Twoje ustawienie „{{mode}}” nie przybliża Cię do tego celu.",
+      "settingTooSlow": "Twoje ustawienie „{{mode}}” przybliża Cię do tego celu, ale zbyt wolno, aby osiągnąć go w ciągu dwóch lat.",
+      "noSetting": "Gdy dostępne są szacunek utrzymania i cel kaloryczny, porówna je z Twoją datą.",
+      "onCourse": "Twój cel kaloryczny prowadzi do osiągnięcia celu w tej dacie.",
+      "onPath": "Jesteś na zaplanowanej ścieżce.",
+      "ahead_one": "{{count}} dzień wyprzedzenia zaplanowanej ścieżki.",
+      "ahead_other": "{{count}} days ahead of the planned path.",
+      "ahead_few": "{{count}} dni wyprzedzenia zaplanowanej ścieżki.",
+      "ahead_many": "{{count}} dni wyprzedzenia zaplanowanej ścieżki.",
+      "behind_one": "{{count}} dzień opóźnienia względem zaplanowanej ścieżki.",
+      "behind_other": "{{count}} days behind the planned path.",
+      "behind_few": "{{count}} dni opóźnienia względem zaplanowanej ścieżki.",
+      "behind_many": "{{count}} dni opóźnienia względem zaplanowanej ścieżki.",
+      "wrongDirectionLoss": "Twój cel kaloryczny nie jest ustawiony na utratę masy ciała; ten cel wymaga utraty.",
+      "wrongDirectionGain": "Twój cel kaloryczny nie jest ustawiony na przyrost masy ciała; ten cel wymaga przyrostu.",
+      "paceYellow": "Ta data wymaga {{percent}}% masy ciała tygodniowo, co jest dość szybkim tempem.",
+      "paceRed": "Ta data wymaga {{percent}}% masy ciała tygodniowo, co jest bardzo szybkim tempem. Późniejsza data jest łatwiejsza do utrzymania.",
+      "belowFloor": "To tempo obniżyłoby kalorie poniżej bezpiecznego minimum.",
+      "belowFloorEarliest": "To tempo obniżyłoby kalorie poniżej bezpiecznego minimum. Najwcześniejsza możliwa data powyżej niego to około {{date}}.",
+      "useLossPace": "Użyj utraty {{pace}} {{unit}} tygodniowo",
+      "useGainPace": "Użyj przyrostu {{pace}} {{unit}} tygodniowo",
+      "useHighCut": "Użyj „{{mode}}”",
+      "switchToMaintain": "Przełącz cel kaloryczny na „{{mode}}”",
+      "belowFloorOff": "To tempo obniżyłoby kalorie poniżej standardowego bezpiecznego minimum. Twoje bezpieczne minimum jest wyłączone, więc nic go nie powstrzyma.",
+      "useFastestAllowed": "Użyj najszybszego dozwolonego tempa: utrata {{pace}} {{unit}} tygodniowo"
+    },
+    "bodyFat": {
+      "description": "Twój docelowy procent tkanki tłuszczowej na potrzeby rekompozycji sylwetki. Wykres „Tkanka tłuszczowa” w sekcji Raporty rysuje go jako linię celu, prognozuje, kiedy go osiągniesz, i szacuje masę ciała, jaką to oznacza przy Twojej obecnej beztłuszczowej masie.",
+      "methodNote": "Wyniki pomiaru tkanki tłuszczowej mogą się znacznie różnić między metodami (inteligentne wagi, fałdomierze, wzory z taśmy, DEXA), a nawet z dnia na dzień na tej samej wadze. Porównuj wyniki z jednej metody, wykonane w ten sam sposób.",
+      "placeholder": "Cel tkanki tłuszczowej (%)",
+      "invalid": "Wprowadź cel tkanki tłuszczowej od {{min}}% do {{max}}%.",
+      "clearHint": "Pozostaw puste i zapisz, aby usunąć cel."
+    }
   },
   "reports": {
     "title": "Raporty",
@@ -9830,7 +9888,13 @@
     "insightWaistDown": "Twoja talia zmniejszyła się o {{amount}}.",
     "insightWaistUp": "Twoja talia zwiększyła się o {{amount}}.",
     "insightToGoal": "Do docelowej masy ciała brakuje Ci {{amount}}.",
-    "insightSteps": "W dniach z zapisami robiłeś średnio {{steps}} kroków."
+    "insightSteps": "W dniach z zapisami robiłeś średnio {{steps}} kroków.",
+    "bodyFatGoal": "Cel tkanki tłuszczowej",
+    "bodyFatToGoal": "Brakuje {{amount}} punktów procentowych",
+    "impliedGoalWeight": "Docelowa masa ciała przy tej beztłuszczowej masie",
+    "impliedGoalWeightHint": "Szacunek: Twoja ostatnia masa ciała i tkanka tłuszczowa przy założeniu, że beztłuszczowa masa się nie zmienia. Wyniki pomiaru tkanki tłuszczowej różnią się w zależności od metody.",
+    "bodyFatChartTitle": "Tkanka tłuszczowa",
+    "bodyFatChartEmpty": "Brak odczytów tkanki tłuszczowej w tym okresie"
   },
   "substancesReport": {
     "title": "Kofeina i alkohol",
@@ -10014,7 +10078,22 @@
       "start": "Rozpocznij",
       "title": "Tydzień {{week}}, bieg {{run}} · {{minutes}} min",
       "titleWalk": "Tydzień {{week}}, spacer {{walk}} · {{minutes}} min",
-      "titleCustom": "{{title}} · {{minutes}} min"
+      "titleCustom": "{{title}} · {{minutes}} min",
+      "easeReadiness": {
+        "low": "Dzisiejsza gotowość jest niska ({{score}}): {{reason}}. Skrócić dzisiejszy bieg o {{percent}}%?",
+        "moderate": "Dzisiejsza gotowość jest umiarkowana ({{score}}): {{reason}}. Skrócić dzisiejszy bieg o {{percent}}%?",
+        "action": "Ułatw dziś",
+        "dismiss": "Zachowaj plan",
+        "reason": {
+          "sleep": "ostatnie noce to średnio {{slept}} snu, poniżej Twojej potrzeby ({{need}})",
+          "sleepShort": "ostatni sen był za krótki",
+          "hrv": "Twoja HRV wynosi {{current}} ms, a zwykle {{baseline}} ms",
+          "hrvLow": "Twoja HRV jest poniżej Twojej zwykłej wartości",
+          "restingHeartRate": "Twoje tętno spoczynkowe wynosi {{current}} bpm, a zwykle {{baseline}} bpm",
+          "restingHeartRateHigh": "Twoje tętno spoczynkowe jest powyżej Twojej zwykłej wartości",
+          "form": "Twoja forma treningowa jest niska"
+        }
+      }
     },
     "calendar": {
       "title": "Harmonogram",
@@ -11033,7 +11112,12 @@
     "linkError": "Nie udało się powiązać treningów.",
     "unlinkError": "Nie udało się odwiązać treningów.",
     "caloriesWithUnit": "{{value}} {{unit}}",
-    "customLabelWithUnit": "Suma dla sesji ({{unit}})"
+    "customLabelWithUnit": "Suma dla sesji ({{unit}})",
+    "actionSynced": "Powiąż z tym samym treningiem z innego źródła",
+    "titleSynced": "Powiąż ten sam trening z innego źródła",
+    "descriptionSynced": "Jeśli inna aplikacja lub urządzenie też zsynchronizowały ten trening, powiąż oba, aby jego kalorie liczyły się raz. Obie estymacje są zachowane.",
+    "noneSynced": "Nie znaleziono treningów z innego źródła z tego dnia.",
+    "otherWorkout": "Inny trening ({{value}})"
   },
   "guidedCheckIn": {
     "stepOfTotal": "Wpis dnia: krok {{step}} z {{total}}",
@@ -14138,6 +14222,107 @@
       "symptomCount": "Epizody objawów",
       "oralCareSessions": "Sesje higieny jamy ustnej",
       "brushingMinutes": "Czas szczotkowania"
+    }
+  },
+  "aiServices": {
+    "saveFailed": "Nie udało się zapisać usługi AI.",
+    "deleteTitle": "Usunąć tę usługę AI?",
+    "deleteDescription": "Jej klucz API również zostanie usunięty. Jeśli była używana, funkcje AI przełączą się na inną dostępną usługę, jeśli istnieje.",
+    "deleteFailed": "Nie udało się usunąć usługi AI.",
+    "test": {
+      "apiKeyMissing": "Brakuje klucza API lub jest nieprawidłowy. Dodaj prawidłowy klucz i spróbuj ponownie.",
+      "customUrlMissing": "Ten typ usługi wymaga podania adresu URL.",
+      "upstreamError": "Usługa AI zwróciła błąd. Sprawdź klucz API, model i adres URL.",
+      "timeout": "Usługa AI nie odpowiedziała w wymaganym czasie. Sprawdź adres URL i dostępność serwera.",
+      "unsupported": "Ten typ usługi nie jest obsługiwany.",
+      "unknown": "Test połączenia nie powiódł się. Sprawdź ustawienia i spróbuj ponownie.",
+      "running": "Sprawdzanie…",
+      "button": "Sprawdź połączenie",
+      "ok": "Połączono. Usługa odpowiedziała.",
+      "requestFailed": "Nie udało się wykonać testu. Sprawdź połączenie."
+    },
+    "model": {
+      "recommended": "{{model}} (zalecany)",
+      "other": "Inny model…",
+      "default": "Domyślny usługi",
+      "placeholder": "Nazwa modelu"
+    },
+    "problem": {
+      "name": "Nadaj usłudze nazwę.",
+      "apiKey": "Wprowadź klucz API.",
+      "customUrl": "Wprowadź adres URL serwera.",
+      "model": "Wprowadź nazwę modelu."
+    },
+    "fields": {
+      "name": "Nazwa",
+      "namePlaceholder": "Moja usługa AI",
+      "type": "Typ usługi",
+      "apiKey": "Klucz API",
+      "apiKeyEditHint": "Pozostaw puste, aby zachować zapisany klucz. Nowy klucz zostanie zapisany w postaci zaszyfrowanej.",
+      "apiKeyOptional": "Nie jest potrzebny dla większości serwerów hostowanych samodzielnie.",
+      "customUrl": "Adres URL serwera",
+      "model": "Model",
+      "reasoningEffort": "Poziom rozumowania",
+      "reasoningEffortHint": "Wyższy poziom daje pytaniom o produkty i posiłki więcej czasu na rozumowanie, ale może być wolniejszy i kosztować więcej.",
+      "toolProfile": "Narzędzia czatu",
+      "toolProfileHint": "Podstawowy zostawia tylko narzędzia do zapisywania produktów, ćwiczeń i pomiarów, przydatny dla modeli lokalnych lub wolniejszych.",
+      "voice": "Udostępnij do wprowadzania głosowego",
+      "voiceHint": "Włącz tylko wtedy, gdy model akceptuje audio. Pojawi się wtedy w ustawieniach Głosu.",
+      "systemPrompt": "Dodatkowe instrukcje",
+      "systemPromptHint": "Opcjonalne. Dodawane do instrukcji przekazywanych Sparky.",
+      "enabled": "Włączone",
+      "enabledHint": "Tylko włączone usługi można wybrać do czatu i innych funkcji AI."
+    },
+    "toolProfile": {
+      "full": "Pełny (wszystkie narzędzia)",
+      "core": "Podstawowy (szybszy, mniej narzędzi)"
+    },
+    "ollama": {
+      "contextTitle": "Zwiększ okno kontekstu Ollamy",
+      "contextBody": "Ollama domyślnie używa kontekstu o długości 4096 tokenów i po cichu obcina dłuższe dane, co psuje wywołania narzędzi. Ustaw większy kontekst (na przykład 16384) na serwerze Ollama."
+    },
+    "editTitle": "Edytuj usługę AI",
+    "addTitle": "Dodaj usługę AI",
+    "loadFailed": "Nie udało się wczytać Twoich usług AI.",
+    "notFound": "Nie znaleziono usługi AI.",
+    "updateFailed": "Nie udało się zmienić usługi AI.",
+    "sharedName": "{{name}} (od Twojego administratora)",
+    "loading": "Wczytywanie usług AI…",
+    "title": "Usługi AI",
+    "noneEnabled": "Nie skonfigurowano jeszcze żadnej usługi AI. Dodaj usługę poniżej, aby korzystać z czatu, zapisywania ze zdjęć i skanowania etykiet.",
+    "noneEnabledSaved": "Żadna z Twoich usług AI nie jest włączona. Włącz którąś poniżej, aby korzystać z czatu, zapisywania ze zdjęć i skanowania etykiet.",
+    "noneSharedOff": "Twój administrator skonfigurował usługi AI, ale wszystkie są wyłączone.",
+    "noneShared": "Twój administrator nie skonfigurował jeszcze usługi AI dla tego serwera.",
+    "activeLabel": "Używana do czatu i funkcji AI",
+    "pickOne": "Wybierz usługę",
+    "visionLabel": "Używana do zdjęć i etykiet",
+    "sameAsActive": "Domyślnie",
+    "enableNamed": "Włącz {{name}}",
+    "add": "Dodaj usługę AI",
+    "perUserOff": "Twój administrator zarządza usługami AI na tym serwerze, więc nie możesz dodawać własnych.",
+    "sharedTitle": "Od Twojego administratora",
+    "sharedOff": "{{details}} · wyłączona przez Twojego administratora",
+    "types": {
+      "openai": "OpenAI",
+      "openaiCompatible": "Kompatybilne z OpenAI",
+      "anthropic": "Anthropic",
+      "google": "Google Gemini",
+      "mistral": "Mistral AI",
+      "groq": "Groq",
+      "ollama": "Ollama",
+      "openrouter": "OpenRouter",
+      "xai": "xAI (Grok)",
+      "perplexity": "Perplexity AI",
+      "meta": "Meta",
+      "opencodeGo": "OpenCode Go",
+      "custom": "Własny"
+    },
+    "effort": {
+      "low": "Niski",
+      "medium": "Średni (zalecany)",
+      "high": "Wysoki",
+      "xhigh": "Bardzo wysoki",
+      "max": "Maksymalny"
     }
   }
 }

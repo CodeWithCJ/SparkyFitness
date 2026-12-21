@@ -1,6 +1,12 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import type { LabelScanSource } from '../services/labelScanSession';
 
 interface LabelScanSourceBannerProps {
@@ -18,11 +24,16 @@ const LabelScanSourceBanner: React.FC<LabelScanSourceBannerProps> = ({
   busy = false,
 }) => {
   const { t } = useTranslation();
+  const isIOS = Platform.OS === 'ios';
   const readBy =
     source === 'device'
-      ? t('foodScan.labelReadOnDevice', {
-          defaultValue: 'Label read on this iPhone',
-        })
+      ? isIOS
+        ? t('foodScan.labelReadOnDevice', {
+            defaultValue: 'Label read on this iPhone',
+          })
+        : t('foodScan.labelReadOnThisDevice', {
+            defaultValue: 'Label read on this device',
+          })
       : t('foodScan.labelReadByServer', {
           defaultValue: 'Label read by the server AI',
         });
@@ -31,9 +42,13 @@ const LabelScanSourceBanner: React.FC<LabelScanSourceBannerProps> = ({
       ? t('foodScan.retryWithServer', {
           defaultValue: 'Read again with the server AI',
         })
-      : t('foodScan.retryOnDevice', {
-          defaultValue: 'Read again on this iPhone',
-        });
+      : isIOS
+        ? t('foodScan.retryOnDevice', {
+            defaultValue: 'Read again on this iPhone',
+          })
+        : t('foodScan.retryOnThisDevice', {
+            defaultValue: 'Read again on this device',
+          });
 
   return (
     <View className="bg-surface rounded-xl p-3 mb-4 shadow-sm">

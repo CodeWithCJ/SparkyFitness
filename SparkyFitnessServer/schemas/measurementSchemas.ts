@@ -4,6 +4,8 @@ import {
   isDayString,
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
+  routineFieldsShape,
+  routineFieldsSchema,
 } from '@workspace/shared';
 
 const coerceLegacyNumber = (value: unknown) => {
@@ -221,6 +223,36 @@ const customCategoryFrequency = z.preprocess(
   })
 );
 
+function addRoutineFieldIssues(
+  value: {
+    is_routine?: boolean;
+    data_type?: string | null;
+  } & Record<string, unknown>,
+  ctx: z.RefinementCtx
+) {
+  const routineResult = routineFieldsSchema.safeParse(value);
+  if (!routineResult.success) {
+    for (const issue of routineResult.error.issues) {
+      ctx.addIssue({
+        code: 'custom',
+        path: issue.path,
+        message: issue.message,
+      });
+    }
+  }
+  if (
+    value.is_routine === true &&
+    value.data_type &&
+    value.data_type !== 'boolean'
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['is_routine'],
+      message: 'Only yes/no categories can be routines',
+    });
+  }
+}
+
 export const CreateCustomCategoryBodySchema = z
   .object({
     name: requiredLegacyString('name'),
@@ -228,8 +260,19 @@ export const CreateCustomCategoryBodySchema = z
     frequency: customCategoryFrequency,
     measurement_type: requiredLegacyString('measurement_type'),
     data_type: nullableOptionalLegacyString,
+    ...routineFieldsShape,
   })
-  .loose();
+  .loose()
+  .superRefine((value, ctx) => {
+    addRoutineFieldIssues(value, ctx);
+    if (value.is_routine === true && value.data_type !== 'boolean') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['is_routine'],
+        message: 'Only yes/no categories can be routines',
+      });
+    }
+  });
 
 export type CreateCustomCategoryBody = z.infer<
   typeof CreateCustomCategoryBodySchema
@@ -246,8 +289,25 @@ export const UpdateCustomCategoryBodySchema = z
     ),
     measurement_type: optionalLegacyString,
     data_type: nullableOptionalLegacyString,
+    ...routineFieldsShape,
   })
-  .loose();
+  .loose()
+  // Field formats come from routineFieldsShape above. Whether the schedule is
+  // complete depends on the saved row (an update keeps the fields it omits),
+  // so the service checks that against the category as it will be saved.
+  .superRefine((value, ctx) => {
+    if (
+      value.is_routine === true &&
+      value.data_type &&
+      value.data_type !== 'boolean'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['is_routine'],
+        message: 'Only yes/no categories can be routines',
+      });
+    }
+  });
 
 export type UpdateCustomCategoryBody = z.infer<
   typeof UpdateCustomCategoryBodySchema

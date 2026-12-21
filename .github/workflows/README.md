@@ -323,11 +323,22 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 ---
 
+#### `pr-review-activity.yml`
+
+**Purpose**: Relay for `pr-followup.yml`. Runs on `pull_request_review` (`submitted`, `dismissed`) and `pull_request_review_comment` (`created`), covering CodeRabbit and Strix reviews as well as standalone replies in review threads. On fork PRs this event gets a read-only token and no secrets, so the job only logs the PR number. Its completion starts `pr-followup.yml` through `workflow_run`, which runs from the default branch and refreshes `PR Readiness` for the open PR at that head commit. It has `permissions: {}`, checks out nothing, and skips drafts.
+
 #### `pr-followup.yml`
 
 **Purpose**: Remind authors of ready external-contributor PRs that have open blockers, convert the PR to draft if it stays inactive, and keep a `PR Readiness #<number>` commit status on each tracked PR.
 
-**Triggers**: Every 15 minutes, and manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs.
+**Triggers**:
+
+- Every 15 minutes, at :07, :22, :37 and :52. GitHub runs schedules on a best-effort basis and delays or drops them under load, worst at the top of the hour, so a schedule alone can leave a status hours old.
+- When a `CI Tests`, `PR Checks` or `PR Review Activity` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
+- Manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs. The optional `pr_number` input checks only that PR.
+- Runs queue per target (`pr-followup-<pr_number | head SHA | all>`), so a pending run for one PR never replaces a pending run for another.
+- When a comment is posted on an open PR (`issue_comment`, which always runs from the default branch). The run checks only that PR. Comments by `github-actions[bot]` are ignored.
+- Resolving a review thread starts no workflow (GitHub Actions has no event for it), so that change shows at the next comment, review, push, CI run or scheduled sweep. PR Readiness is a status, not a failing PR Checks result, so it cannot stay stuck red after the thread is resolved; the `main` ruleset blocks merge on open threads in real time.
 
 **Blockers**:
 
@@ -342,7 +353,7 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
   - **failure** when PR Checks has required actions, a CI run on the head ended without success, or an unresolved review thread waits for the author (the last comment is from a bot or reviewer).
   - **pending** when PR Checks has not commented on this head commit, expected CI has not started, or a CI run on the head is still running or waiting for approval.
   - **success** (`Ready for review`) when none of those apply.
-  - The status is written only when its state or description changes. Every sweep recomputes it, so resolving a thread or a passing CI run turns it green after the next sweep. It is informational and not a required check; the `main` ruleset still blocks merge on unresolved threads.
+  - The status is written only when its state or description changes. Every run recomputes it, so a passing CI run turns it green when that run finishes, and a resolved thread after the next run. It is informational and not a required check; the `main` ruleset still blocks merge on unresolved threads.
 - Measures inactivity from the latest head commit, human issue comment, human review, human review comment, human PR edit (title or body from GraphQL content edits, labels from the timeline), PR Checks comment update, or PR workflow run update. Bot issue comments, bot reviews and bot edits do not count.
 - After **1 hour** of inactivity: posts one reminder that tags the author and lists every blocker. One reminder is kept per head commit and PR Checks state, so later runs do not repeat it while the state is unchanged. The reminder says maintainers may wait to review the PR until the items are fixed.
 - After **24 hours** of inactivity: before converting, it re-reads the PR and all blockers and skips the run if the head changed, the PR was updated in the last hour, the PR is no longer open or ready, or all blockers cleared. Otherwise it converts the PR to **draft** (`convertPullRequestToDraft`) and tags the author. The comment lists the blockers and says to fix them, then click **Ready for review** to resubmit. PRs that still miss the mandatory Integrity & License acknowledgment are not converted to draft, so the countdown in `pr-license-enforcement.yml` keeps running.
@@ -350,6 +361,20 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 - Writes a job summary with readiness status updates, PRs reminded, drafted, and any errors.
 
 The rules and tests live in `.github/scripts/pr-followup.cjs` and `.github/scripts/pr-followup.test.cjs`. Manual dispatch from another branch is skipped, and the checkout uses the run's default-branch commit (`github.sha`), never the PR head.
+
+#### Why review state works this way (read before changing)
+
+Each point below was tried, broke, or was ruled out. Change one only with a new reason.
+
+- **PR Checks does not fail on open review threads.** It used to (`95ccea74a`, triggered by `pull_request_review` and `pull_request_review_comment`). Resolving a thread starts no workflow on GitHub, so the failed check stayed red after every thread was resolved, until the next push or comment. It was removed in `be1ecca58`. Do not add review triggers or a thread check back to `pr-validation.yml`.
+- **Merging is gated by the `main` ruleset, not by a workflow.** `required_review_thread_resolution` blocks merge while any thread is open and updates the moment a thread is resolved. `PR Readiness` is information for maintainers and authors, not a required check.
+- **The 15-minute schedule alone is not enough.** GitHub runs schedules best effort and drops them under load, worst at the top of the hour. On 2026-12-20 the sweep ran about every 5 hours, so a PR showed `PR Readiness` green while new CodeRabbit threads were open (PR #4326). The cron stays as a backup, offset to :07/:22/:37/:52, and per-PR runs on activity do the real work.
+- **Review events go through a relay.** A `pull_request_review` run on a fork PR gets a read-only token and no secrets, so it cannot write a status. `pr-review-activity.yml` has no permissions and does nothing. Its completion starts `pr-followup.yml` through `workflow_run`, which runs from `main` with write access. Do not give the relay permissions, secrets or a checkout, and do not rename it without updating `workflows:` in `pr-followup.yml`.
+- **Runs find the PR by head SHA.** `workflow_run.pull_requests` is empty for fork PRs. The SHA and the comment's PR number reach the script through `env`, never `${{ }}` inside the script, and are validated there.
+- **Comments run `pr-followup.yml` directly.** `issue_comment` always runs from `main`, with write access, also for forks. Comments from `github-actions[bot]` are skipped, so the workflow's own reminders cannot loop.
+- **Concurrency is per target** (`pr-followup-<pr_number | issue number | head SHA | all>`). With one shared group GitHub keeps only one pending run, so a run for one PR would silently replace a run for another.
+- **Resolving a thread alone still waits** for the next comment, review, push, CI run or sweep. Fixing that needs a GitHub App webhook (`pull_request_review_thread`), which is not an Actions trigger. That was judged not worth an external service.
+- **CodeRabbit auto-approval (`reviews.auto_approvals`) is deliberately off.** Authors can resolve CodeRabbit's threads on their own PR without fixing anything, which would produce a bot "Approved" that looks like a sign-off, and might count toward the required approval on paths outside `CODEOWNERS`.
 
 ---
 

@@ -136,6 +136,8 @@ export function choiceFeatureLabel(
       return t('settings.features.recipesTab.label', 'Recipes tab');
     case 'nutriScore':
       return t('settings.features.nutriScore.title', 'Nutri-Score');
+    case 'routines':
+      return t('routines.title', 'Routines');
   }
 }
 

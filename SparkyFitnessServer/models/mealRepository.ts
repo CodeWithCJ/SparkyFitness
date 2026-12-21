@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { lockImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { sanitizeNotes } from '@workspace/shared';
 import type { PoolClient } from 'pg';
 import type {
@@ -36,7 +37,11 @@ import {
   buildSqlSearch,
   buildSqlRelevanceOrder,
 } from '../utils/dbSearchHelper.js';
-import { localizeImages, toImageArray } from '../utils/imageLocalizer.js';
+import {
+  localizeImages,
+  savedCopiesPresent,
+  toImageArray,
+} from '../utils/imageLocalizer.js';
 // --- Helpers ---
 // Shared column list + joins for reading a meal's ingredient rows (meal_foods).
 // A row is polymorphic (item_type 'food' | 'meal'): food rows carry the food
@@ -173,6 +178,101 @@ function buildMealFoodValues(mealId: string) {
   };
 }
 // --- Meal Template CRUD Operations ---
+/**
+ * Downloads a saved meal's externally-hosted images (and pictures served
+ * through a recipe provider) into uploads and writes the local paths back.
+ * Run after the meal is committed and no pooled connection is held, so network
+ * latency never blocks the database. Failures keep the original values.
+ *
+ * @returns the images the meal holds afterwards.
+ */
+async function localizeMealImages(
+  mealId: string,
+  userId: string | undefined,
+  images: unknown
+): Promise<unknown> {
+  try {
+    const localizedImages = await localizeImages(images, mealId, 'meals', {
+      userId,
+    });
+    if (!localizedImages) return images;
+    const updateClient = await getClient(userId);
+    try {
+      await updateClient.query('BEGIN');
+      // Waits for meals being logged from this template and holds new ones
+      // back until COMMIT, so none keeps the pre-download value
+      // (models/diaryImageSnapshotLock.ts).
+      await lockImageSnapshotSource(updateClient, 'meal', mealId);
+      // See writeLocalizedFoodImages: a copy removed by cleanup in between is
+      // never handed out.
+      if (!(await savedCopiesPresent(images, localizedImages))) {
+        log(
+          'warn',
+          `[meal] A saved picture of ${mealId} was removed before it was stored; keeping the original value`
+        );
+        await updateClient.query('ROLLBACK');
+        return images;
+      }
+      const write = await updateClient.query(
+        'UPDATE meals SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
+        [
+          JSON.stringify(localizedImages),
+          mealId,
+          JSON.stringify(toImageArray(images)),
+        ]
+      );
+      const mealUpdated = (write.rowCount ?? 0) > 0;
+      if (!mealUpdated) {
+        log(
+          'debug',
+          `[meal] Images for ${mealId} changed before localization finished; keeping the newer value`
+        );
+      }
+      // Meals logged from the template copied the pre-download value into
+      // food_entry_meals; move the ones still holding it to the local copy of
+      // the same picture, even when the meal was edited meanwhile (see
+      // food.ts). Best effort: a failure here keeps the meal's own update and
+      // leaves those rows on the route path, which still loads for anyone who
+      // can use the provider.
+      await updateClient.query('SAVEPOINT refresh_logged_meal_images');
+      try {
+        const logged = await updateClient.query(
+          'UPDATE food_entry_meals SET images = $1::jsonb WHERE meal_template_id = $2 AND images = $3::jsonb',
+          [
+            JSON.stringify(localizedImages),
+            mealId,
+            JSON.stringify(toImageArray(images)),
+          ]
+        );
+        log(
+          'debug',
+          `[meal] Refreshed images of ${logged.rowCount ?? 0} logged meals for ${mealId}`
+        );
+      } catch (refreshError) {
+        await updateClient.query(
+          'ROLLBACK TO SAVEPOINT refresh_logged_meal_images'
+        );
+        log(
+          'warn',
+          `[meal] Could not refresh logged meal images for ${mealId}:`,
+          refreshError
+        );
+      }
+      await updateClient.query('COMMIT');
+      return mealUpdated ? localizedImages : images;
+    } catch (writeError) {
+      await updateClient.query('ROLLBACK').catch(() => {});
+      throw writeError;
+    } finally {
+      updateClient.release();
+    }
+  } catch (imageError) {
+    // The meal is already committed; keep it and leave the original values.
+    log('warn', 'Error localizing meal images:', imageError);
+    return images;
+  }
+}
+
 async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
   const client = transactionClient ?? (await getClient(mealData.user_id)); // User-specific operation
   let committed = false;
@@ -228,39 +328,11 @@ async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
     // Pull any externally-hosted images local once the meal has an id. The
     // transaction client is already released, so network latency never holds
     // a pooled connection open.
-    try {
-      const localizedImages = await localizeImages(
-        newMeal.images,
-        newMeal.id,
-        'meals'
-      );
-      if (localizedImages) {
-        const updateClient = await getClient(mealData.user_id);
-        try {
-          const write = await updateClient.query(
-            'UPDATE meals SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
-            [
-              JSON.stringify(localizedImages),
-              newMeal.id,
-              JSON.stringify(toImageArray(newMeal.images)),
-            ]
-          );
-          if (write.rowCount === 0) {
-            log(
-              'debug',
-              `[meal] Images for ${newMeal.id} changed before localization finished; keeping the newer value`
-            );
-          } else {
-            newMeal.images = localizedImages;
-          }
-        } finally {
-          updateClient.release();
-        }
-      }
-    } catch (imageError) {
-      // The meal is already committed; keep it and leave the remote URLs.
-      log('warn', 'Error localizing meal images:', imageError);
-    }
+    newMeal.images = await localizeMealImages(
+      newMeal.id,
+      mealData.user_id,
+      newMeal.images
+    );
 
     return newMeal;
   } catch (error) {
@@ -1166,7 +1238,7 @@ async function removeMealFavorite(userId: string, mealId: string) {
     client.release();
   }
 }
-export { createMeal };
+export { createMeal, localizeMealImages };
 export { getFavoriteMeals, addMealFavorite, removeMealFavorite };
 export { getMeals };
 export { getMealById };
@@ -1197,6 +1269,7 @@ export { getMealSubtreeDepth };
 export { getMealAncestryHeight };
 export default {
   createMeal,
+  localizeMealImages,
   getMeals,
   getMealById,
   updateMeal,

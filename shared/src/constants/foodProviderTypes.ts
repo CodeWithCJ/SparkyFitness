@@ -20,6 +20,7 @@ export const FOOD_PROVIDER_TYPES = [
   'swissfood',
   'canadian-nutrient-file',
   'livsmedelsverket',
+  'bls',
   'cooktool',
   'nutrientgraph',
   'food-info',
@@ -216,6 +217,26 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     licenseName: 'Creative Commons Attribution 4.0 (CC BY 4.0)',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     attributionText: 'Swedish Food Agency (Livsmedelsverket)',
+  },
+  // Instance-wide mass-imported catalog (system.food_catalog_*, #3478): an
+  // admin imports a BLS release into the catalog tables and search/details
+  // are served from there, not from blsdb.de at request time.
+  bls: {
+    id: 'bls',
+    displayName: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+    shortName: 'BLS',
+    credentials: 'none',
+    isPublic: true,
+    needsDetailFetch: true,
+    supportsBarcode: false,
+    supportsBulkImport: true,
+    portalUrl: 'https://blsdb.de',
+    supportedLanguages: ['de', 'en'],
+    defaultLanguage: 'de',
+    licenseName: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attributionText:
+      'Max Rubner-Institut: Bundeslebensmittelschlüssel (BLS) — Deutsche Nährstoffdatenbank. Karlsruhe. Licensed under CC BY 4.0; the imported release version is shown with the catalog status.',
   },
   cooktool: {
     id: 'cooktool',

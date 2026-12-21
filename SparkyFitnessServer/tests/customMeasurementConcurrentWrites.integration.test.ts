@@ -51,14 +51,18 @@ describe.runIf(RUN)('one custom measurement reading per slot', () => {
   let gate: pg.Client;
   const userId = randomUUID();
 
-  const createCategory = async (name: string, frequency: string) =>
+  const createCategory = async (
+    name: string,
+    frequency: string,
+    dataType = 'numeric'
+  ) =>
     (
       await db.query(
         `INSERT INTO public.custom_categories
            (user_id, name, measurement_type, frequency, data_type)
-         VALUES ($1, $2, 'cm', $3, 'numeric')
+         VALUES ($1, $2, 'cm', $3, $4)
          RETURNING id`,
-        [userId, name, frequency]
+        [userId, name, frequency, dataType]
       )
     ).rows[0].id as string;
 
@@ -172,7 +176,7 @@ describe.runIf(RUN)('one custom measurement reading per slot', () => {
   });
 
   it('keeps one habit log when two logs for the day overlap', async () => {
-    const habit = await createCategory('Stretch', 'Daily');
+    const habit = await createCategory('Stretch', 'Daily', 'boolean');
 
     await raceWrites(gate, db, 'custom_measurements', [
       () => habitRepository.upsertHabitLog(userId, habit, '2026-09-20', 'true'),

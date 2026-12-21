@@ -918,6 +918,9 @@ jest.mock('expo-crypto', () => {
 
   return {
     __esModule: true,
+    CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+    digestStringAsync: async (_algorithm, data) =>
+      require('crypto').createHash('sha256').update(data).digest('hex'),
     randomUUID: () => webcrypto.randomUUID(),
     getRandomBytes: (count) => webcrypto.getRandomValues(new Uint8Array(count)),
     AESEncryptionKey: WatchTelemetryTestKey,

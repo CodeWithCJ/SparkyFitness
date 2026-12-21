@@ -1,6 +1,7 @@
 import { initializeI18n } from '../../src/localization/i18n';
 import {
   formatDateToTimeLabel,
+  formatHourLabel,
   formatTimeLabel,
   is12HourTimeFormat,
 } from '../../src/utils/entryTimeDisplay';
@@ -62,5 +63,16 @@ describe('entry time display respects account time_format', () => {
     expect(formatDateToTimeLabel(instant, 'HH:mm')).toBe(
       `${pad(instant.getHours())}:${pad(instant.getMinutes())}`
     );
+  });
+
+  test('formatTimeLabel keeps a clock time on the day the clock goes forward', () => {
+    jest.useFakeTimers({ now: new Date('2026-03-08T12:00:00Z') });
+    try {
+      expect(formatTimeLabel('02:30', 'h:mm a', 'en-US')).toBe('2:30 AM');
+      expect(formatTimeLabel('02:30', 'HH:mm')).toBe('02:30');
+      expect(formatHourLabel(2, 'h:mm a', 'en-US')).toBe('2 AM');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

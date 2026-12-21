@@ -5,6 +5,7 @@ import {
   Apple,
   Gauge,
   HeartPulse,
+  ListChecks,
   Sparkles,
   Timer,
   ToggleRight,
@@ -262,6 +263,21 @@ function OralCareFeatureRow() {
   );
 }
 
+function RoutinesFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="routines"
+      icon={ListChecks}
+      label={choiceFeatureLabel(t, 'routines')}
+      description={t(
+        'settings.features.routines.description',
+        'Scheduled personal-care routines to tick off each day, with streaks and reminders in the mobile app.'
+      )}
+    />
+  );
+}
+
 function SymptomsFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -353,6 +369,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRow />;
     case 'oralCare':
       return <OralCareFeatureRow />;
+    case 'routines':
+      return <RoutinesFeatureRow />;
     case 'symptoms':
       return <SymptomsFeatureRow />;
     case 'fasting':

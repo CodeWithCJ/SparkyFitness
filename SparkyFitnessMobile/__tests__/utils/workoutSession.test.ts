@@ -2043,6 +2043,28 @@ describe('workoutSession', () => {
       ]);
     });
 
+    it('sends the double progression range and rep step', () => {
+      const payload = buildPresetExercisesPayload(
+        [
+          makeDraftExercise({
+            progressionMode: 'double_progression',
+            repGoal: 12,
+            repRangeMin: 8,
+            repStep: 2,
+          }),
+          makeDraftExercise({ exerciseId: 'ex-2' }),
+        ],
+        'kg'
+      );
+      expect(payload[0]).toMatchObject({
+        progression_mode: 'double_progression',
+        rep_goal: 12,
+        rep_range_min: 8,
+        rep_step: 2,
+      });
+      expect(payload[1]).toMatchObject({ rep_range_min: null, rep_step: null });
+    });
+
     it('preserves exercises with zero sets so saving an unrelated edit does not delete them', () => {
       const payload = buildPresetExercisesPayload(
         [
@@ -5944,6 +5966,22 @@ describe('workoutSession', () => {
             expect(liveExerciseConfigFromPreset({})).toMatchObject({
               failures_allowed: null,
               amrap_bonus_reps: null,
+            });
+          });
+
+          it('picks the double progression range and step up from a preset exercise', () => {
+            expect(
+              liveExerciseConfigFromPreset({
+                progression_mode: 'double_progression',
+                rep_goal: 12,
+                rep_range_min: 8,
+                rep_step: 2,
+              })
+            ).toMatchObject({
+              progression_mode: 'double_progression',
+              rep_goal: 12,
+              rep_range_min: 8,
+              rep_step: 2,
             });
           });
 

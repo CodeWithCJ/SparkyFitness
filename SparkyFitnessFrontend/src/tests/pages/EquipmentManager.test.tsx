@@ -6,6 +6,7 @@ import { useShoes } from '@/hooks/Shoes/useShoes';
 
 jest.mock('@/hooks/Shoes/useShoes', () => ({
   useShoes: jest.fn(),
+  useGarminGear: () => ({ data: undefined }),
   useCreateShoeMutation: () => ({
     mutateAsync: jest.fn(),
     isPending: false,
@@ -96,6 +97,7 @@ const shoe = (overrides: Partial<ShoeResponse>): ShoeResponse => ({
   brand: 'Nike',
   model: null,
   nickname: null,
+  garmin_gear_uuid: null,
   purchase_date: null,
   purchase_price: null,
   starting_distance_km: 0,

@@ -3,6 +3,7 @@ import { emailLoginGuard } from './middleware/emailLoginGuard.js';
 import { passkeyLoginGuard } from './middleware/passkeyLoginGuard.js';
 import { magicLinkLoginGuard } from './middleware/magicLinkLoginGuard.js';
 import { restoreWriteFence } from './middleware/restoreWriteFence.js';
+import { blsImportJsonTooLarge } from './middleware/blsImportRequestLimit.js';
 import { UPLOAD_STAGING_DIR, isSafePathSegment } from './utils/uploadsPath.js';
 
 import fs from 'fs';
@@ -117,6 +118,7 @@ import labReportRoutesV2 from './routes/v2/labReportRoutes.js';
 import immunizationRoutesV2 from './routes/v2/immunizationRoutes.js';
 import heartRateZoneRoutesV2 from './routes/v2/heartRateZoneRoutes.js';
 import recipeImportRoutesV2 from './routes/v2/recipeImportRoutes.js';
+import foodProviderImageRoutesV2 from './routes/v2/foodProviderImageRoutes.js';
 import clinicalRecordRoutesV2 from './routes/v2/clinicalRecordRoutes.js';
 import runProgramRoutesV2 from './routes/v2/runProgramRoutes.js';
 import fitnessTestRoutesV2 from './routes/v2/fitnessTestRoutes.js';
@@ -339,6 +341,17 @@ app.use(
   demoRestrictionGuard,
   mcpRoutes
 );
+// The BLS import route is the one /api/ path the proxy lets take a large body
+// (an uploaded archive, docker/nginx.conf), and its only JSON body is
+// `{ url }`. This parser runs before authentication like every one here, so it
+// is capped far below the global limit and mounted first: a body it accepts is
+// marked as parsed and the global parser skips it, and one over the cap is
+// refused (413) before anything is buffered. Multipart uploads are not JSON
+// and pass through untouched.
+app.use('/api/foods/bls/bulk-import', express.json({ limit: '64kb' }));
+// An oversized body is answered with a message about this route, not the
+// shared handler's image-size one.
+app.use('/api/foods/bls/bulk-import', blsImportJsonTooLarge);
 // Middleware to parse JSON bodies for all incoming requests
 // Increased limit to 50mb to accommodate image uploads. A public demo instance
 // takes a much lower cap: the routes that need the headroom (image analysis,
@@ -478,7 +491,7 @@ app.use(async (req, res, next) => {
     // API keys of any scope must not reach Better Auth's account-level
     // mutations, passkey registration, or admin routes. These routes never
     // pass through `authenticate`, so check here.
-    if (await isApiKeyAuthRouteBlocked(req)) {
+    if (isApiKeyAuthRouteBlocked(req)) {
       log(
         'warn',
         `[AUTH HANDLER] API key refused for ${req.method} ${req.path}`
@@ -914,6 +927,7 @@ app.use('/api/v2/lab-reports', labReportRoutesV2);
 app.use('/api/v2/immunizations', immunizationRoutesV2);
 app.use('/api/v2/heart-rate-zones', heartRateZoneRoutesV2);
 app.use('/api/v2/recipe-imports', recipeImportRoutesV2);
+app.use('/api/v2/food-provider-images', foodProviderImageRoutesV2);
 app.use('/api/v2/clinical-records', clinicalRecordRoutesV2);
 app.use('/api/v2/run-program', runProgramRoutesV2);
 app.use('/api/v2/fitness-tests', fitnessTestRoutesV2);

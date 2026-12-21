@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import mealRepository from './mealRepository.js';
+import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   recipeImportStoredSourceSchema,
   type RecipeImportStoredSource,
@@ -122,6 +123,26 @@ async function save(
   source: SourceWrite,
   mappings: MappingWrite[]
 ): Promise<RecipeImportStoredSource> {
+  const { provenance, images } = await saveInTransaction(
+    userId,
+    meal,
+    source,
+    mappings
+  );
+  // The meal is committed and no connection is held: pull its picture local
+  // (a recipe provider's picture is fetched with the provider's credentials).
+  // In the background, as for foods: a slow provider must not hold up the save.
+  trackBackgroundWork(
+    mealRepository.localizeMealImages(provenance.mealId, userId, images)
+  );
+  return provenance;
+}
+async function saveInTransaction(
+  userId: string,
+  meal: MealInput,
+  source: SourceWrite,
+  mappings: MappingWrite[]
+): Promise<{ provenance: RecipeImportStoredSource; images: unknown }> {
   const client: PoolClient = await getClient(userId, userId);
   try {
     await client.query('BEGIN');
@@ -152,7 +173,7 @@ async function save(
         ]
       );
     await client.query('COMMIT');
-    return provenance;
+    return { provenance, images: created.images };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

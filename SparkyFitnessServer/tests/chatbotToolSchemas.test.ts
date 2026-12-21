@@ -196,6 +196,8 @@ describe('published (flat) chatbot tool schemas', () => {
         'estimate_confidence',
         'meal_id',
         'meal_name',
+        'ingredients',
+        'total_servings',
         'search_type',
         'sort',
         'used_only',
@@ -246,6 +248,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'create_food',
         'search_meal',
         'log_meal',
+        'create_meal',
         'list_diary',
         'delete_entry',
         'delete_food',
@@ -863,6 +866,92 @@ describe('strict discriminated-union validation schemas', () => {
         meal_type_id: '66666666-6666-4666-8666-666666666666',
       }).success
     ).toBe(true);
+  });
+
+  it('manageFoodSchema accepts create_meal with ingredients, servings, and custom serving_unit', () => {
+    const basic = manageFoodSchema.safeParse({
+      action: 'create_meal',
+      meal_name: 'Chicken Rice Bowl',
+      ingredients: [
+        {
+          food_id: '11111111-1111-4111-8111-111111111111',
+          quantity: 600,
+          unit: 'g',
+        },
+        { food_name: 'White Rice', quantity: 400, unit: 'g' },
+      ],
+      total_servings: 4,
+    });
+    expect(basic.success).toBe(true);
+
+    const jsonString = manageFoodSchema.safeParse({
+      action: 'create_meal',
+      meal_name: 'Tomato Soup',
+      ingredients: '[{"food_name":"Tomato","quantity":1000,"unit":"g"}]',
+      total_servings: 4,
+      serving_size: 250,
+      serving_unit: 'milliliters',
+      description: 'Batch soup',
+      notes: 'Simmer 30 minutes.',
+    });
+    expect(jsonString.success).toBe(true);
+    if (jsonString.success && jsonString.data.action === 'create_meal') {
+      expect(jsonString.data.serving_unit).toBe('ml');
+    }
+
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'create_meal',
+        meal_name: 'Bad Servings',
+        ingredients: [{ food_name: 'Oats', quantity: 100, unit: 'g' }],
+        total_servings: 0,
+      }).success
+    ).toBe(false);
+
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'create_meal',
+        meal_name: 'Bad Serving Unit',
+        ingredients: [{ food_name: 'Oats', quantity: 100, unit: 'g' }],
+        serving_unit: 'bucket',
+      }).success
+    ).toBe(false);
+
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'create_meal',
+        meal_name: 'Bad Qty',
+        ingredients: [{ food_name: 'Oats', quantity: 0, unit: 'g' }],
+      }).success
+    ).toBe(false);
+  });
+
+  it('manageFoodSchema accepts optional serving fields on save_as_meal_template', () => {
+    const valid = manageFoodSchema.safeParse({
+      action: 'save_as_meal_template',
+      entry_date: '2026-06-10',
+      meal_type: 'dinner',
+      meal_name: 'Chili',
+      total_servings: 6,
+      serving_size: 300,
+      serving_unit: 'grams',
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success && valid.data.action === 'save_as_meal_template') {
+      expect(valid.data.serving_unit).toBe('g');
+      expect(valid.data.total_servings).toBe(6);
+      expect(valid.data.serving_size).toBe(300);
+    }
+
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'save_as_meal_template',
+        entry_date: '2026-06-10',
+        meal_type: 'dinner',
+        meal_name: 'Chili',
+        total_servings: -1,
+      }).success
+    ).toBe(false);
   });
 
   it('manageFoodSchema rejects fields that do not belong to the action', () => {

@@ -86,6 +86,8 @@ import type { NativeStackHeaderItemMenu } from '@react-navigation/native-stack';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { ALL_PROVIDERS_VALUE } from '../constants/foodProviders';
 import { isFoodSelectionMode } from '../utils/foodPickerMode';
+import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
+import { isFoodPhotoAvailable } from '../services/api/aiSettingsApi';
 
 type FoodSearchScreenProps = RootStackScreenProps<'FoodSearch'>;
 
@@ -536,6 +538,22 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   const openMealAdd = useCallback(() => {
     navigation.navigate('MealAdd');
   }, [navigation]);
+
+  const aiSettingQuery = useActiveAiServiceSetting({
+    enabled: isConnected && !selectionPickerMode && !recipeImportTarget,
+    staleTime: 0,
+  });
+  const describeMealAvailable = isFoodPhotoAvailable(
+    aiSettingQuery.data ?? null
+  );
+
+  const openDescribeMeal = useCallback(() => {
+    if (recipeImportTarget || selectionPickerMode) return;
+    navigation.navigate('FoodPhotoFlow', {
+      screen: 'Describe',
+      params: { date, mealTypeId: mealTypeId ?? undefined },
+    });
+  }, [navigation, date, mealTypeId, selectionPickerMode, recipeImportTarget]);
 
   const openFoodScan = useCallback(() => {
     if (recipeImportTarget) return;
@@ -1375,17 +1393,32 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
             <Icon name="close" size={20} color={textMuted} />
           </Button>
         ) : !recipeImportTarget ? (
-          <Button
-            variant="header"
-            onPress={openFoodScan}
-            hitSlop={8}
-            className="ml-2"
-            accessibilityLabel={t('foodSearch.accessibility.scanFood', {
-              defaultValue: 'Scan Food',
-            })}
-          >
-            <Icon name="scan" size={20} color={headerActionColor} />
-          </Button>
+          <>
+            {describeMealAvailable && !selectionPickerMode ? (
+              <Button
+                variant="header"
+                onPress={openDescribeMeal}
+                hitSlop={8}
+                className="ml-2"
+                accessibilityLabel={t('foodSearch.accessibility.describeMeal', {
+                  defaultValue: 'Describe meal',
+                })}
+              >
+                <Icon name="microphone" size={20} color={headerActionColor} />
+              </Button>
+            ) : null}
+            <Button
+              variant="header"
+              onPress={openFoodScan}
+              hitSlop={8}
+              className="ml-2"
+              accessibilityLabel={t('foodSearch.accessibility.scanFood', {
+                defaultValue: 'Scan Food',
+              })}
+            >
+              <Icon name="scan" size={20} color={headerActionColor} />
+            </Button>
+          </>
         ) : null}
       </View>
 

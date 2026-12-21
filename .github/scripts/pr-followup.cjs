@@ -15,7 +15,9 @@
 // It also keeps a "PR Readiness #<number>" commit status on each scanned PR's head commit:
 // failure while blockers remain, pending while PR Checks or CI are still missing
 // or running, and success once ready. Every sweep recomputes it, so it clears
-// after a review thread is resolved or CI passes without a new commit.
+// after a review thread is resolved or CI passes without a new commit. A sweep can
+// be narrowed to one PR (`prNumber`) or to the open PRs at one head commit (`headSha`,
+// used when a CI Tests or PR Checks run finishes).
 
 const { createHash } = require('node:crypto');
 const { EXEMPT_ASSOCIATIONS } = require('./pr-policy.cjs');
@@ -710,8 +712,43 @@ async function convertPullRequestToDraft(github, pullRequestId, draftToken) {
 }
 
 /**
+ * The open PRs one sweep looks at: one PR by number (manual dispatch), the open
+ * PRs whose head is `headSha` (a finished CI or PR Checks run; GitHub leaves
+ * `workflow_run.pull_requests` empty for fork PRs, so the head SHA is the link),
+ * or every open PR (the scheduled sweep).
+ */
+async function listTargetPulls(github, owner, repo, { prNumber, headSha }) {
+  if (prNumber) {
+    const { data } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+    return data && data.state === 'open' ? [data] : [];
+  }
+  const pulls = await github.paginate(github.rest.pulls.list, {
+    owner,
+    repo,
+    state: 'open',
+    per_page: 100,
+  });
+  if (headSha) return pulls.filter((pr) => pr.head?.sha === headSha);
+  return pulls;
+}
+
+/** A dispatch input or event value as a positive PR number, else null. */
+function parsePrNumber(value) {
+  const text = String(value ?? '').trim();
+  if (!/^[1-9][0-9]{0,9}$/.test(text)) return null;
+  return Number(text);
+}
+
+/** A full 40-character commit SHA, else null. */
+function parseHeadSha(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  return /^[0-9a-f]{40}$/.test(text) ? text : null;
+}
+
+/**
  * Sweep open PRs once. Returns a summary object; tests call this with mocked
  * GitHub APIs. `dryRun` logs the intended actions without writing anything.
+ * `prNumber` or `headSha` narrows the sweep to the matching open PRs.
  */
 async function runFollowup({
   github,
@@ -721,14 +758,11 @@ async function runFollowup({
   dryRun = false,
   now = Date.now(),
   draftToken = '',
+  prNumber = null,
+  headSha = null,
 }) {
   const { owner, repo } = context.repo;
-  const pulls = await github.paginate(github.rest.pulls.list, {
-    owner,
-    repo,
-    state: 'open',
-    per_page: 100,
-  });
+  const pulls = await listTargetPulls(github, owner, repo, { prNumber, headSha });
   const results = {
     scanned: pulls.length,
     skipped: [],
@@ -923,9 +957,15 @@ async function runFollowup({
   }
 
   const list = (items) => (items.length > 0 ? ` — ${items.join(', ')}` : '');
+  const scope = prNumber
+    ? `PR #${prNumber}`
+    : headSha
+      ? `open PRs at ${headSha.slice(0, 7)}`
+      : 'all open PRs';
   const summary = [
     '## PR Follow-up',
     '',
+    `- Scope: ${scope}`,
     `- Open PRs scanned: **${results.scanned}**`,
     `- Skipped (draft, bot, maintainer or automation): **${results.skipped.length}**`,
     `- PR Readiness statuses updated: **${results.readiness.length}**${list(results.readiness)}`,
@@ -960,5 +1000,7 @@ module.exports = {
   threadsNeedingAuthor,
   stateKey,
   reminderMarker,
+  parsePrNumber,
+  parseHeadSha,
   runFollowup,
 };

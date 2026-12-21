@@ -1,3 +1,5 @@
+import { CopyYesterdayButton } from './CopyYesterdayButton';
+import { type CopyTimeChoice } from './CopyTimeToggle';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -14,7 +16,6 @@ import {
 import {
   Edit,
   Trash2,
-  History,
   Utensils,
   ClipboardCopy,
   Copy,
@@ -38,7 +39,6 @@ import {
 } from '@/utils/nutrientUtils';
 import { toDisplayCarbs } from '@workspace/shared';
 import {
-  useCopyFoodEntriesFromYesterdayMutation,
   useUpdateFoodEntryMutation,
   useUpdateFoodEntryMealMutation,
 } from '@/hooks/Diary/useFoodEntries';
@@ -247,6 +247,8 @@ interface MealCardProps {
     itemType: 'foodEntry' | 'foodEntryMeal'
   ) => Promise<void>;
   getEntryNutrition: (entry: FoodEntry | FoodEntryMeal) => MealTotals;
+  copyTimeChoice?: CopyTimeChoice;
+  onEditCopyPreference?: () => void;
   onCopyClick: (mealType: string) => void;
   /** Copies one logged food; omitted where copying isn't offered. */
   onCopyEntry?: (entry: FoodEntry) => void;
@@ -270,6 +272,8 @@ const MealCard = ({
   onEditEntry,
   onRemoveEntry,
   getEntryNutrition,
+  copyTimeChoice,
+  onEditCopyPreference,
   onCopyClick,
   onCopyEntry,
   onCopyFamilyClick,
@@ -317,8 +321,6 @@ const MealCard = ({
   };
   const [searchParams] = useSearchParams();
   const highlightFoodId = searchParams.get('highlight') ?? null;
-  const { mutate: copyFoodEntriesFromYesterday } =
-    useCopyFoodEntriesFromYesterdayMutation();
   const { mutateAsync: updateFoodEntry } = useUpdateFoodEntryMutation();
   const { mutateAsync: updateFoodEntryMeal } = useUpdateFoodEntryMealMutation();
 
@@ -458,13 +460,6 @@ const MealCard = ({
   const mealHasImages = meal.entries.some(
     (item) => mealCardEntryImages(item).length > 0
   );
-
-  const handleCopyFromYesterday = () => {
-    copyFoodEntriesFromYesterday({
-      mealType: meal.type,
-      targetDate: selectedDate,
-    });
-  };
 
   return (
     <>
@@ -619,16 +614,14 @@ const MealCard = ({
               >
                 <Users className="w-4 h-4" />
               </Button>
-              <Button
-                size="default"
-                onClick={handleCopyFromYesterday}
-                title={t(
-                  'diary.copyAllFromYesterday',
-                  'Copy all from yesterday'
-                )}
-              >
-                <History className="w-4 h-4" />
-              </Button>
+              <CopyYesterdayButton
+                key={selectedDate}
+                name={meal.name}
+                mealType={meal.type}
+                targetDate={selectedDate}
+                choice={copyTimeChoice}
+                onEditPreference={onEditCopyPreference}
+              />
               <Button
                 size="default"
                 onClick={() => onConvertToMealClick(meal.type)}

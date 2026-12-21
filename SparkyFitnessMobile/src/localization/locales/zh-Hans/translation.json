@@ -7881,11 +7881,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "服务器 AI 提供商",
       "loading": "检查中…",
       "error": "无法检查 AI 提供商。",
-      "none": "未配置任何 AI 提供商",
-      "description": "除非下方有设备端选项处理，否则用于标签扫描。提供商在网页版配置。"
+      "none": "未配置任何 AI 提供商"
     },
     "onDevice": {
       "title": "设备端（Apple Intelligence）",
@@ -8930,10 +8928,7 @@
       "description": "你想达到的体重。体重图表会用它显示进度。",
       "placeholder": "目标体重（{{unit}}）",
       "invalid": "请输入大于零的体重。",
-      "save": "保存目标体重",
-      "clear": "清除",
-      "saved": "目标体重已保存。",
-      "saveFailed": "保存目标体重失败。"
+      "clear": "清除"
     },
     "cyclingNoteTodayWithUnit": "已启用热量循环，因此下方的热量为基础目标，每天会较高或较低。今天为 {{calories}} {{unit}}。",
     "cyclingPausedWeeklyPlan": "今天热量循环因每周目标计划生效而暂停。下方的热量即为今天的计划目标。",
