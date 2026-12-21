@@ -717,7 +717,8 @@ async function remindAboutConflict({
       repo,
       pull_number: pr.number,
     });
-    if (!isConflicting(pull)) return;
+    // The PR may have been drafted or closed since the sweep listed it.
+    if (pull.draft || pull.state === 'closed' || !isConflicting(pull)) return;
     const key = String(pull.head?.sha || pr.head?.sha || '');
     if (!key || hasConflictNotice(comments, key)) return;
     if (dryRun) {

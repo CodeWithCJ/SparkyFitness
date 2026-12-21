@@ -625,6 +625,17 @@ test('draft, owner and bot PRs get no conflict notice', async () => {
   assert.deepEqual(result.results.conflicts, []);
 });
 
+test('a PR drafted or closed since the sweep listed it gets no conflict notice', async () => {
+  for (const change of [{ draft: true }, { state: 'closed' }]) {
+    const result = await run({
+      pulls: [makePr()],
+      refreshed: { 42: conflictingPr(change) },
+    });
+    assert.equal(result.calls.comments.length, 0);
+    assert.deepEqual(result.results.conflicts, []);
+  }
+});
+
 test('dry run reports a merge conflict notice without posting it', async () => {
   const result = await run(
     { pulls: [makePr()], refreshed: { 42: conflictingPr() } },
