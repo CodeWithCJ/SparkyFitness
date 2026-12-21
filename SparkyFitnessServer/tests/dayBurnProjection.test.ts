@@ -183,7 +183,11 @@ describe('deviceRestingSoFar', () => {
     expect(deviceRestingSoFar(1500, null, 300)).toBe(1200);
   });
 
+  it('counts the whole total as resting when the device reports no activity', () => {
+    expect(deviceRestingSoFar(1500, null, 0)).toBe(1500);
+  });
+
   it('gives nothing when the device only reports a total', () => {
-    expect(deviceRestingSoFar(1500, null, 0)).toBeNull();
+    expect(deviceRestingSoFar(1500, null, null)).toBeNull();
   });
 });

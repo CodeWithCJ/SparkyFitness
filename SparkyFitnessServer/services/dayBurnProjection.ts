@@ -83,18 +83,22 @@ const positive = (value: number | null | undefined): number | null =>
 
 /**
  * The resting part of a device total: the device's own resting figure, or its
- * total minus its active calories. Null when the device gives neither.
+ * total minus its active calories. A reported zero of active calories makes
+ * the whole total resting; missing ones (null) give nothing.
  */
 export function deviceRestingSoFar(
   total: number | null | undefined,
   reportedResting: number | null | undefined,
-  activeCalories: number
+  activeCalories: number | null | undefined
 ): number | null {
   const sum = positive(total);
   if (sum === null) return null;
   const reported = positive(reportedResting);
   if (reported !== null && reported <= sum) return reported;
-  return activeCalories > 0 && activeCalories <= sum
+  return typeof activeCalories === 'number' &&
+    Number.isFinite(activeCalories) &&
+    activeCalories >= 0 &&
+    activeCalories <= sum
     ? sum - activeCalories
     : null;
 }

@@ -517,6 +517,27 @@ describe('dayFraction / tdee projection', () => {
     expect(credit).toBe(1200);
   });
 
+  test('macro credit keeps the device floor without its activity', () => {
+    // 2500 resting by noon scales to an implausible 5000, so resting is BMR,
+    // but the 2600 the device has counted is the floor. Without the 100 of
+    // activity the floor is 2500, so only that 100 earns credit.
+    const credit = computeExerciseMacroCredit(
+      inputs({
+        eatenCalories: 0,
+        adjustedGoalCalories: 2000,
+        exercise: { activeCalories: 100, otherCalories: 0, activitySteps: 0 },
+        userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+        deviceTotalCalories: 2600,
+        deviceRestingCalories: 2500,
+        deviceTotalDayFraction: 0.5,
+        dayFraction: 0.5,
+        usualActivityCalories: 400,
+      })
+    );
+
+    expect(credit).toBe(100);
+  });
+
   test('macro credit on a finished day counts only the activity inside the device total', () => {
     // The device counted 300 active of its 2600, so 2300 was resting. The 200
     // kcal of logged workouts it never saw did not raise the target either.
@@ -807,6 +828,21 @@ describe('resolveDeviceProjectionSnapshot', () => {
     });
 
     expect(snapshot.deviceRestingCalories).toBe(1000);
+  });
+
+  test('counts the whole total as resting when the device reports no activity yet', () => {
+    const snapshot = resolveDeviceProjectionSnapshot({
+      date: '2026-08-20',
+      timezone: 'UTC',
+      now: new Date('2026-08-20T12:00:00Z'),
+      deviceTotal: {
+        totalCalories: 1200,
+        activeCalories: 0,
+        capturedAt: new Date('2026-08-20T12:00:00Z'),
+      },
+    });
+
+    expect(snapshot.deviceRestingCalories).toBe(1200);
   });
 
   test('treats a completed day and its recorded total as final', () => {

@@ -752,15 +752,18 @@ export async function upsertDailyHealthMetrics(
          -- snapshot and its capture time together, never independently. A NULL
          -- incoming stamp only fills a NULL slot: the comparison is NULL, so a
          -- stamped total is never displaced by an unordered legacy write.
-         -- The active and resting parts belong to that snapshot, so a write
-         -- whose total loses keeps them too (Device Projection reads them
-         -- against the total's capture time). Writes without a total merge as
-         -- before.
+         -- The active and resting parts belong to that snapshot (Device
+         -- Projection reads them against the total's capture time): a write
+         -- whose total loses keeps the stored parts, and one whose total wins
+         -- brings its own, even when it has none. Writes without a total merge
+         -- as before.
          active_calories = CASE
            WHEN EXCLUDED.total_calories IS NOT NULL
              AND daily_health_metrics.total_calories_captured_at IS NOT NULL
              AND (EXCLUDED.total_calories_captured_at > daily_health_metrics.total_calories_captured_at) IS NOT TRUE
            THEN daily_health_metrics.active_calories
+           WHEN EXCLUDED.total_calories IS NOT NULL
+           THEN EXCLUDED.active_calories
            ELSE COALESCE(EXCLUDED.active_calories, daily_health_metrics.active_calories)
          END,
          bmr_calories = CASE
@@ -768,6 +771,8 @@ export async function upsertDailyHealthMetrics(
              AND daily_health_metrics.total_calories_captured_at IS NOT NULL
              AND (EXCLUDED.total_calories_captured_at > daily_health_metrics.total_calories_captured_at) IS NOT TRUE
            THEN daily_health_metrics.bmr_calories
+           WHEN EXCLUDED.total_calories IS NOT NULL
+           THEN EXCLUDED.bmr_calories
            ELSE COALESCE(EXCLUDED.bmr_calories, daily_health_metrics.bmr_calories)
          END,
          total_calories = CASE

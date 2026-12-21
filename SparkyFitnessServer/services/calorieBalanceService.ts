@@ -314,6 +314,12 @@ export function resolveDeviceProjectionSnapshot({
   const totalCalories = Number(deviceTotal?.totalCalories);
   const total =
     Number.isFinite(totalCalories) && totalCalories > 0 ? totalCalories : null;
+  // A reported zero is a figure (no activity yet); a missing one is not.
+  const rawActive = deviceTotal?.activeCalories;
+  const activeCalories =
+    rawActive === null || rawActive === undefined || rawActive === ''
+      ? null
+      : Number(rawActive);
 
   return {
     deviceTotalCalories: total,
@@ -322,7 +328,7 @@ export function resolveDeviceProjectionSnapshot({
     deviceRestingCalories: deviceRestingSoFar(
       total,
       Number(deviceTotal?.restingCalories),
-      Number(deviceTotal?.activeCalories) || 0
+      activeCalories
     ),
     deviceTotalDayFraction: isCompletedDay
       ? 1
@@ -876,19 +882,19 @@ export function computeExerciseMacroCredit(
     },
   };
   const actual = computeCalorieBalance(macroInputs);
-  // The same day without its activity, on the resting burn the actual day
-  // used: the device's when its figures counted, otherwise BMR. So only
-  // activity earns credit, and device figures the actual day rejected stay
-  // rejected.
+  // The same day without its activity. The device only counts when it decided
+  // the actual day (its resting burn, its total as the floor, or a finished
+  // day's total), and then as its resting part, so only activity earns credit
+  // and device figures the actual day rejected stay rejected.
   const projection = actual.tdeeProjection;
-  const usedDeviceResting = projection?.dayInProgress
-    ? projection.dayInProgress.restingSource === 'device'
-    : projection?.source === 'health_connect_total';
-  const restingSoFar = usedDeviceResting
+  const usedDevice = projection?.source === 'health_connect_total';
+  const restingSoFar = usedDevice
     ? (deviceRestingSoFar(
         inputs.deviceTotalCalories,
         inputs.deviceRestingCalories,
-        inputs.exercise.activeCalories
+        inputs.exercise.activeCalories > 0
+          ? inputs.exercise.activeCalories
+          : null
       ) ?? Math.max(0, Number(inputs.deviceTotalCalories) - activity))
     : null;
   const withoutActivity = computeCalorieBalance({
@@ -896,7 +902,11 @@ export function computeExerciseMacroCredit(
     exercise: { activeCalories: 0, otherCalories: 0, activitySteps: 0 },
     backgroundStepCalories: 0,
     deviceTotalCalories: restingSoFar,
-    deviceRestingCalories: restingSoFar,
+    // Only a resting part the actual day used, so BMR stays BMR.
+    deviceRestingCalories:
+      projection?.dayInProgress?.restingSource === 'device'
+        ? restingSoFar
+        : null,
   });
   return Math.max(
     0,
