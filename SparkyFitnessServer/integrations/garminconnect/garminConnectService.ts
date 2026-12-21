@@ -1145,6 +1145,68 @@ async function pushWeighIns(
   }
 }
 
+export interface WaterChangeToSend {
+  date: string;
+  /** Millilitres to add to Garmin's total for the day; negative takes away. */
+  change_ml: number;
+}
+
+export interface WaterChangeResult {
+  date: string;
+  status: 'sent' | 'no_change';
+  change_ml: number;
+}
+
+/**
+ * Adds each day's change to the person's Garmin hydration total. Garmin adds
+ * every log to the day, so the answer lists only the days it took; `error`
+ * says why the rest were not sent.
+ */
+async function pushWaterChanges(
+  userId: string,
+  entries: WaterChangeToSend[]
+): Promise<{ results: WaterChangeResult[]; error: string | null }> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    const response = await postWithRetry<{
+      results?: WaterChangeResult[];
+      error?: string | null;
+      new_tokens?: GarminTokenPayload;
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/data/push_water`,
+      { user_id: userId, tokens, entries },
+      // A write is never retried: a repeat would add the water twice.
+      0
+    );
+    if (response.data.new_tokens) {
+      try {
+        await saveRefreshedGarminTokens(
+          userId,
+          tokens,
+          response.data.new_tokens
+        );
+      } catch (saveError: unknown) {
+        log(
+          'error',
+          `Could not save refreshed Garmin tokens for user ${userId} after sending water:`,
+          saveError
+        );
+      }
+    }
+    return {
+      results: response.data.results ?? [],
+      error: response.data.error ?? null,
+    };
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error sending water for user ${userId}:`, errorData);
+    throw garminIntegrationError(
+      `Failed to send water to Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
 export {
   garminLogin,
   garminResumeLogin,
@@ -1166,6 +1228,7 @@ export {
   checkGarminMicroserviceHealth,
   pushCourse,
   pushWeighIns,
+  pushWaterChanges,
 };
 
 export default {
@@ -1189,4 +1252,5 @@ export default {
   checkGarminMicroserviceHealth,
   pushCourse,
   pushWeighIns,
+  pushWaterChanges,
 };

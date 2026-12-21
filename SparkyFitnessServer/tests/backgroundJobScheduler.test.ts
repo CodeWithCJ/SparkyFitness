@@ -39,6 +39,9 @@ vi.mock('../models/sleepScoreRepository.js', () => ({
 vi.mock('../integrations/garminconnect/garminWeightPush.js', () => ({
   runNightlyWeightPush: vi.fn(),
 }));
+vi.mock('../integrations/garminconnect/garminWaterPush.js', () => ({
+  runScheduledWaterPush: vi.fn(),
+}));
 vi.mock('../integrations/intervals/intervalsNutritionPush.js', () => ({
   runNightlyNutritionPush: mocks.intervalsPush,
 }));
@@ -84,6 +87,15 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '25 * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'garmin-water-push',
+        noOverlap: true,
+        distributed: true,
+      })
+    );
     // Challenges: score queue every minute, nightly catch-up, hourly finalise.
     expect(mocks.schedule).toHaveBeenCalledWith(
       '* * * * *',
@@ -118,7 +130,7 @@ describe('scheduleBackgroundJobs', () => {
         noOverlap: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(9);
+    expect(mocks.schedule).toHaveBeenCalledTimes(10);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

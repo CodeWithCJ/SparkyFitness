@@ -17,10 +17,12 @@ from garminconnect import (
 
 # Import from your new files
 from weight_push import push_weigh_in
+from water_push import push_water_change
 from schemas import (
     GarminLoginRequest,
     GearRequest,
     PushWeightRequest,
+    PushWaterRequest,
     HealthAndWellnessRequest,
     HeartRateZonesRequest,
     ActivitiesAndWorkoutsRequest,
@@ -328,6 +330,48 @@ async def push_weight(request_data: PushWeightRequest):
         raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
     except GarminConnectConnectionError as error:
         raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+
+
+MAX_WATER_DAYS = 14
+
+
+@router.post("/data/push_water")
+async def push_water(request_data: PushWaterRequest):
+    """Add each day's change in water to the person's Garmin hydration total.
+
+    Garmin adds every log to the day, so a day must never be sent twice. The
+    days are sent one by one and the answer lists only the days Garmin took:
+    the first one that fails stops the rest, and its error is returned beside
+    them, so the server records exactly what Garmin now holds."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    if len(request_data.entries) > MAX_WATER_DAYS:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_WATER_DAYS} days per request.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    results = []
+    error_text = None
+    for entry in request_data.entries:
+        try:
+            outcome = await safe_garmin_call(push_water_change, garmin, entry.model_dump())
+        except Exception as error:  # noqa: BLE001 - reported to the server, not raised
+            logger.warning(f"Garmin refused the water for {entry.date}: {type(error).__name__}")
+            error_text = f"Garmin refused the water for {entry.date}: {error}"
+            break
+        results.append({"date": entry.date, "status": outcome, "change_ml": entry.change_ml})
+    return {
+        "status": "success" if error_text is None else "partial",
+        "results": results,
+        "error": error_text,
+        "new_tokens": json.loads(garmin.client.dumps()),
+    }
 
 
 @router.post("/data/health_and_wellness")

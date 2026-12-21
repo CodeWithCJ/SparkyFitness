@@ -11,6 +11,7 @@ import { log } from '../config/logging.js';
 import moment from 'moment';
 import garminService from '../services/garminService.js';
 import garminWeightPush from '../integrations/garminconnect/garminWeightPush.js';
+import garminWaterPush from '../integrations/garminconnect/garminWaterPush.js';
 import {
   pushNextRunWorkoutToGarmin,
   pushRunProgramWeekToGarmin,
@@ -332,8 +333,17 @@ router.post(
         'info',
         `[GARMIN_SYNC] Processing metrics from Garmin. Available metrics: ${Object.keys(healthWellnessData.data || {}).join(', ')}`
       );
+      // Garmin's hydration total includes the water this app sent it.
+      const measurementData = healthWellnessData.data;
+      if (measurementData && Array.isArray(measurementData.hydration)) {
+        measurementData.hydration =
+          (await garminWaterPush.subtractPushedWater(
+            userId,
+            measurementData.hydration
+          )) ?? [];
+      }
       processedHealthData.push(
-        ...parseGarminHealthMeasurements(healthWellnessData.data)
+        ...parseGarminHealthMeasurements(measurementData)
       );
       log(
         'info',
@@ -1116,6 +1126,110 @@ router.post(
       const started = await startProviderSync(
         { userId: req.userId, providerType: 'garmin' },
         () => garminWeightPush.pushWeight(req.userId)
+      );
+      if (!started) {
+        res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
+        return;
+      }
+      res.status(200).json(await started.running);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /integrations/garmin/water-push:
+ *   get:
+ *     summary: Whether water is sent to Garmin Connect, and how many days were sent
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ pushWater, pushedDays, pushedSince }"
+ *   put:
+ *     summary: Turn the hourly send of water to Garmin Connect on or off
+ *     description: Owner only.
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [enabled]
+ *             properties:
+ *               enabled: { type: boolean }
+ *     responses:
+ *       200:
+ *         description: "{ pushWater }"
+ *       400:
+ *         description: enabled is not a boolean
+ */
+router.get(
+  '/water-push',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      res.status(200).json(await garminWaterPush.getPushStatus(req.userId));
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/water-push',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+      if (typeof enabled !== 'boolean') {
+        return res.status(400).json({ error: 'enabled must be a boolean' });
+      }
+      const pushWater = await garminWaterPush.setPushEnabled(
+        req.userId,
+        enabled
+      );
+      res.status(200).json({ pushWater });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /integrations/garmin/water-push/run:
+ *   post:
+ *     summary: Send the last three days of water to Garmin Connect now
+ *     description: Owner only. Sends only the change since the last send for each day.
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ sent }"
+ *       409:
+ *         description: A Garmin sync or send is already running
+ *       502:
+ *         description: Garmin could not be reached or refused a day
+ */
+router.post(
+  '/water-push/run',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      const started = await startProviderSync(
+        { userId: req.userId, providerType: 'garmin' },
+        () => garminWaterPush.pushWater(req.userId)
       );
       if (!started) {
         res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
