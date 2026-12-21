@@ -71,6 +71,7 @@ jest.mock('expo-location/next', () => ({
     watchPosition: jest.fn(),
     ensureBackgroundSessionStarted: jest.fn(),
     stopBackgroundSession: jest.fn(),
+    getBackgroundSessionStatus: jest.fn(),
   },
 }));
 

@@ -120,6 +120,8 @@ const AUDIO_CUES_PREF_KEY = '@SparkyFitness/gpsRecording/audioCues';
 const HEART_RATE_KEY = '@SparkyFitness/gpsRecording/heartRate';
 const chunkKey = (index: number) =>
   `@SparkyFitness/gpsRecording/chunk/${index}`;
+/** Marks a framework background session that still has to be stopped. */
+const FRAMEWORK_SESSION_KEY = '@SparkyFitness/gpsRecording/frameworkSession';
 /** Points per stored chunk: bounds how much is rewritten on each fix. */
 const CHUNK_SIZE = 100;
 
@@ -230,6 +232,12 @@ export interface RecordingSession {
    * an earlier build, which were all outdoors.
    */
   indoor?: boolean;
+  /**
+   * Set when this recording's updates use Android's framework provider
+   * (phones without Google Play Services). Kept so a relaunch uses the same
+   * provider even if Play Services becomes available in between.
+   */
+  locationProvider?: 'framework';
   /**
    * Android hardware step counter (steps since boot) when this walk or run
    * started. Finish subtracts a new reading. Absent on iOS, on a ride, and
@@ -451,7 +459,14 @@ export function hydrate(): Promise<void> {
     hydrated = (async () => {
       try {
         const raw = await AsyncStorage.getItem(SESSION_KEY);
-        if (!raw) return;
+        const frameworkStarted =
+          (await AsyncStorage.getItem(FRAMEWORK_SESSION_KEY)) !== null;
+        if (!raw) {
+          // An interrupted Finish or Discard can leave the native background
+          // service behind: clear it so it cannot restart with no recording.
+          if (frameworkStarted) await stopFrameworkSession();
+          return;
+        }
         const stored = JSON.parse(raw) as RecordingSession;
         const loaded: RecordedPoint[] = [];
         for (let index = 0; ; index++) {
@@ -474,8 +489,17 @@ export function hydrate(): Promise<void> {
         // task on the legacy path. Pick the session back up with a fresh one;
         // only the watcher, because hydrate can run in the background and a
         // started background session comes back by itself when the app is
-        // next in front.
-        restartFrameworkWatch();
+        // next in front. Any other restored recording must not leave a native
+        // framework session behind after an interrupted Finish or Discard.
+        if (
+          stored.status !== 'finished' &&
+          !stored.indoor &&
+          usesFrameworkUpdates()
+        ) {
+          restartFrameworkWatch();
+        } else if (frameworkStarted) {
+          await stopFrameworkSession();
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         addLog(
@@ -1204,6 +1228,14 @@ async function stopFrameworkSession(): Promise<void> {
       `[GPS Recording] Could not stop location updates: ${message}`,
       'WARNING'
     );
+    return;
+  }
+  try {
+    // The native stop clears the persisted options; no reconciliation is
+    // needed after this succeeds.
+    await AsyncStorage.removeItem(FRAMEWORK_SESSION_KEY);
+  } catch {
+    // Keep the marker so the next hydrate tries to stop the session again.
   }
 }
 
@@ -1230,6 +1262,15 @@ function watchFrameworkLocation(): void {
 }
 
 /**
+ * Whether the recording's updates use Android's framework provider. A
+ * recording started on it keeps it after a relaunch, even if Play Services
+ * becomes available; otherwise the phone's choice applies.
+ */
+function usesFrameworkUpdates(): boolean {
+  return session?.locationProvider === 'framework' || usesFrameworkLocation();
+}
+
+/**
  * Recreates the framework watcher for a live outdoor recording when it is
  * missing: after a relaunch (hydrate), or when the app comes back to the front
  * after the watcher could not start (for example location services were off).
@@ -1239,10 +1280,10 @@ function watchFrameworkLocation(): void {
 function restartFrameworkWatch(): void {
   if (frameworkWatch !== null) return;
   if (
-    !usesFrameworkLocation() ||
     !session ||
     session.status === 'finished' ||
-    session.indoor
+    session.indoor ||
+    !usesFrameworkUpdates()
   ) {
     return;
   }
@@ -1311,19 +1352,21 @@ async function startUpdates(
   notification: StartRecordingOptions['notification'],
   autoPause: boolean
 ): Promise<void> {
-  if (usesFrameworkLocation()) {
+  if (usesFrameworkUpdates()) {
     try {
+      await AsyncStorage.setItem(FRAMEWORK_SESSION_KEY, '1');
       await LocationNext.Location.ensureBackgroundSessionStarted({
         notificationTitle: notification.title,
         notificationBody: notification.body,
         stopOnTaskRemoved: false,
       });
     } catch (error) {
-      // The native call saves the session options before it starts the
-      // service. A failed start must not leave those options behind to
-      // restart a ghost foreground service. An existing watcher stays
-      // untouched; a failed resume stops updates itself.
-      if (frameworkWatch === null) await stopFrameworkSession();
+      // A foreground retry can have created a watcher while the native start
+      // was pending. Dispose it and clear the persisted options so nothing
+      // keeps collecting without a recording, and a failed start cannot leave
+      // options that restart a ghost foreground service.
+      disposeFrameworkWatch();
+      await stopFrameworkSession();
       throw error;
     }
     disposeFrameworkWatch();
@@ -1464,6 +1507,8 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
       ...(options.program && intervals ? { program: options.program } : {}),
       ...(options.fitnessTest ? { fitnessTest: options.fitnessTest } : {}),
       savedEntryId: null,
+      ...(!indoor &&
+        usesFrameworkLocation() && { locationProvider: 'framework' as const }),
       ...(indoor && { indoor: true }),
       ...(stepCounterAtStart != null && { stepCounterAtStart }),
     };
@@ -1478,7 +1523,10 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
       try {
         await startUpdates(options.notification, options.autoPause === true);
       } catch (error) {
+        // Clear the session before any await so a foreground retry cannot
+        // create another watcher for a start that has already failed.
         session = null;
+        disposeFrameworkWatch();
         await persistSession();
         throw error;
       }
@@ -1504,11 +1552,18 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
 
 /** Whether the location task or watcher is currently running. */
 async function updatesRunning(): Promise<boolean> {
-  if (usesFrameworkLocation()) {
+  if (usesFrameworkUpdates()) {
     if (!frameworkWatch) return false;
     try {
       const status = frameworkWatch.status();
-      return status.isStarted && status.isHandleAlive;
+      // A foreground retry can leave a watcher running without the background
+      // session (after a failed resume stopped it). Treat that as not running
+      // so Resume starts the session again before the screen locks.
+      return (
+        status.isStarted &&
+        status.isHandleAlive &&
+        LocationNext.Location.getBackgroundSessionStatus().unthrottled
+      );
     } catch {
       return false;
     }
@@ -1619,7 +1674,7 @@ export async function setRecordingAutoPause(
     publish();
     if (
       !session.indoor &&
-      !usesFrameworkLocation() &&
+      !usesFrameworkUpdates() &&
       (await updatesRunning())
     ) {
       try {

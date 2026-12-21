@@ -19,11 +19,13 @@ jest.mock('expo-location/next', () => ({
     ensureBackgroundSessionStarted: jest.fn(),
     stopBackgroundSession: jest.fn(),
     getPosition: jest.fn(),
+    getBackgroundSessionStatus: jest.fn(),
   },
 }));
+let mockUsesFrameworkLocation = true;
 jest.mock('../../src/services/location/deviceLocation', () => ({
   isAndroidPlatform: () => true,
-  usesFrameworkLocation: () => true,
+  usesFrameworkLocation: () => mockUsesFrameworkLocation,
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 jest.mock('../../src/services/stepCounter', () => ({
@@ -56,7 +58,9 @@ import {
   getGpsRecordingSnapshot,
   hydrate,
   ingestFixes,
+  pauseRecording,
   resetRecordingStateForTests,
+  resumeRecording,
   setRecordingAutoPause,
   startRecording,
   type RecordingSession,
@@ -68,9 +72,12 @@ const mockedEnsureStarted = LocationNext.Location
   .ensureBackgroundSessionStarted as jest.Mock;
 const mockedStopSession = LocationNext.Location
   .stopBackgroundSession as jest.Mock;
+const mockedBackgroundStatus = LocationNext.Location
+  .getBackgroundSessionStatus as jest.Mock;
 const notification = { title: 'Recording', body: 'Tracking' };
 const T0 = Date.UTC(2026, 11, 21, 10, 0, 0);
 const SESSION_KEY = '@SparkyFitness/gpsRecording/session';
+const FRAMEWORK_SESSION_KEY = '@SparkyFitness/gpsRecording/frameworkSession';
 // AppState listeners are registered when the service module loads, before the
 // beforeEach mock reset, so keep their handlers here.
 const appStateHandlers = (
@@ -125,6 +132,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
   resetRecordingStateForTests();
+  mockUsesFrameworkLocation = true;
   mockedLocation.hasServicesEnabledAsync.mockResolvedValue(true);
   mockedLocation.requestForegroundPermissionsAsync.mockResolvedValue({
     granted: true,
@@ -134,6 +142,11 @@ beforeEach(async () => {
   mockedLocation.stopLocationUpdatesAsync.mockResolvedValue(undefined);
   mockedEnsureStarted.mockResolvedValue(undefined);
   mockedStopSession.mockResolvedValue(undefined);
+  mockedBackgroundStatus.mockReturnValue({
+    state: 'PROMOTED',
+    stopOnTaskRemoved: false,
+    unthrottled: true,
+  });
   currentWatch = {
     dispose: jest.fn(),
     status: jest.fn(() => ({ isStarted: true, isHandleAlive: true })),
@@ -154,6 +167,9 @@ describe('recording without Google Play Services', () => {
     expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
     expect(mockedWatchPosition).toHaveBeenCalledWith(
       expect.objectContaining({ profile: 'fitness' })
+    );
+    expect(getGpsRecordingSnapshot().session?.locationProvider).toBe(
+      'framework'
     );
   });
 
@@ -238,6 +254,35 @@ describe('recording without Google Play Services', () => {
     expect(mockedStopSession).toHaveBeenCalledTimes(1);
   });
 
+  it('disposes a watcher created while a failed start was pending', async () => {
+    let rejectEnsure: (error: Error) => void = () => undefined;
+    mockedEnsureStarted.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectEnsure = reject;
+        })
+    );
+    const starting = startRecording({ activity: 'run', notification });
+    for (
+      let i = 0;
+      i < 20 && mockedEnsureStarted.mock.calls.length === 0;
+      i++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(mockedEnsureStarted).toHaveBeenCalledTimes(1);
+
+    emitAppState('active');
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+
+    rejectEnsure(new Error('not allowed'));
+
+    await expect(starting).rejects.toThrow('not allowed');
+    expect(currentWatch.dispose).toHaveBeenCalledTimes(1);
+    expect(mockedStopSession).toHaveBeenCalledTimes(1);
+    expect(getGpsRecordingSnapshot().session).toBeNull();
+  });
+
   it('keeps the running watcher when auto-pause changes', async () => {
     await startRecording({ activity: 'run', notification });
 
@@ -247,6 +292,39 @@ describe('recording without Google Play Services', () => {
     expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
     expect(mockedEnsureStarted).toHaveBeenCalledTimes(1);
     expect(mockedStopSession).not.toHaveBeenCalled();
+  });
+
+  it('keeps the watcher on resume while the background session is running', async () => {
+    await startRecording({ activity: 'run', notification });
+    await pauseRecording();
+
+    await resumeRecording(notification);
+
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+    expect(mockedEnsureStarted).toHaveBeenCalledTimes(1);
+    expect(currentWatch.dispose).not.toHaveBeenCalled();
+  });
+
+  it('starts the background session on resume when only the watcher is running', async () => {
+    await startRecording({ activity: 'run', notification });
+    await pauseRecording();
+    const firstWatch = currentWatch;
+    currentWatch = {
+      dispose: jest.fn(),
+      status: jest.fn(() => ({ isStarted: true, isHandleAlive: true })),
+    };
+    mockedWatchPosition.mockImplementationOnce(() => currentWatch);
+    mockedBackgroundStatus.mockReturnValueOnce({
+      state: 'NOT_RUNNING',
+      stopOnTaskRemoved: false,
+      unthrottled: false,
+    });
+
+    await resumeRecording(notification);
+
+    expect(mockedEnsureStarted).toHaveBeenCalledTimes(2);
+    expect(firstWatch.dispose).toHaveBeenCalledTimes(1);
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(2);
   });
 
   it('releases the watcher and stops the background session on finish', async () => {
@@ -311,6 +389,18 @@ describe('restoring a recording without Google Play Services', () => {
     }
   );
 
+  it('keeps the framework watcher for a framework recording when Play Services is available again', async () => {
+    mockUsesFrameworkLocation = false;
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(sessionEntry({ locationProvider: 'framework' }))
+    );
+
+    await hydrate();
+
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+  });
+
   it('does not restart the watcher for an indoor recording', async () => {
     await AsyncStorage.setItem(
       SESSION_KEY,
@@ -333,6 +423,35 @@ describe('restoring a recording without Google Play Services', () => {
     await hydrate();
 
     expect(mockedWatchPosition).not.toHaveBeenCalled();
+  });
+
+  it('stops a leftover framework session after an interrupted finish', async () => {
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(
+        sessionEntry({
+          status: 'finished',
+          finishedAt: T0 + 60_000,
+          locationProvider: 'framework',
+        })
+      )
+    );
+    await AsyncStorage.setItem(FRAMEWORK_SESSION_KEY, '1');
+
+    await hydrate();
+
+    expect(mockedWatchPosition).not.toHaveBeenCalled();
+    expect(mockedStopSession).toHaveBeenCalledTimes(1);
+    expect(await AsyncStorage.getItem(FRAMEWORK_SESSION_KEY)).toBeNull();
+  });
+
+  it('stops a leftover framework session when no recording was restored', async () => {
+    await AsyncStorage.setItem(FRAMEWORK_SESSION_KEY, '1');
+
+    await hydrate();
+
+    expect(mockedStopSession).toHaveBeenCalledTimes(1);
+    expect(await AsyncStorage.getItem(FRAMEWORK_SESSION_KEY)).toBeNull();
   });
 
   it('retries a failed watcher restart when the app returns to the foreground', async () => {
