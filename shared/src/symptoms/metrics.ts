@@ -103,16 +103,17 @@ const LOW_WATER_ML = 1500;
 const ALCOHOL =
   /\b(wines?|beers?|lagers?|ciders?|vodka|whiske?y|rum|gin|cocktails?|liquor|alcohol)\b/i;
 const NON_ALCOHOLIC_FOOD =
-  /\b(?:non[- ]?alcoholic|alcohol[- ]?free|(?:(?:red|white|balsamic|rice|apple|sherry|champagne)\s+)*(?:wine|cider)\s+vinegar|(?:fruit|shrimp|prawn|crab|seafood|lobster|oyster)\s+cocktails?|cocktails?\s+(?:sauce|sausages?|weenies?|franks?|onions?|tomatoes?))\b/gi;
-const HARD_PREFIXED_DRINK =
+  /\b(?:(?:non[- ]?alcoholic|alcohol[- ]?free)(?:\s+(?:wines?|beers?|lagers?|ciders?|cocktails?|spirits?|drinks?|beverages?))?|(?:(?:red|white|balsamic|rice|apple|sherry|champagne)\s+)?(?:wine|cider)\s+vinegar|(?:fruit|shrimp|prawn|crab|seafood|lobster|oyster)\s+cocktails?|cocktails?\s+(?:sauce|sausages?|weenies?|franks?|onions?|tomatoes?))\b/gi;
+const HARD_DRINK =
+  /\bhard\s+(?:apple ciders?|root beers?|ginger beers?|birch beers?)\b/gi;
+const SOFT_DRINK =
   /\b(?:apple ciders?|root beers?|ginger beers?|birch beers?)\b/gi;
 
 function hasAlcoholInFoodName(name: string): boolean {
-  if (/\b(non[- ]?alcoholic|alcohol[- ]?free)\b/i.test(name)) return false;
-  let cleaned = name.replace(NON_ALCOHOLIC_FOOD, ' ');
-  if (!/\bhard\b/i.test(cleaned)) {
-    cleaned = cleaned.replace(HARD_PREFIXED_DRINK, ' ');
-  }
+  const cleaned = name
+    .replace(NON_ALCOHOLIC_FOOD, ' ')
+    .replace(HARD_DRINK, ' alcohol ')
+    .replace(SOFT_DRINK, ' ');
   return ALCOHOL.test(cleaned);
 }
 const CAFFEINE =

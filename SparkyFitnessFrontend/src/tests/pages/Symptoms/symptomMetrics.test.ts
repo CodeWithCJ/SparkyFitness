@@ -315,6 +315,7 @@ describe('analyzeEpisodeFactors', () => {
             'Fruit cocktail',
             'Fruit cocktails',
             'Non-alcoholic beer',
+            'Hard candy and root beer',
           ],
         }
       ),
@@ -322,20 +323,24 @@ describe('analyzeEpisodeFactors', () => {
     expect(find(results, 'alcohol')).toBeUndefined();
   });
 
-  it('still detects hard cider, hard root beer, and whiskey', () => {
+  it('still detects hard cider, hard root beer, whiskey, and mixed names with wine', () => {
     const results = analyzeEpisodeFactors(
       [
         { id: 'a', triggers: [] },
         { id: 'b', triggers: [] },
         { id: 'c', triggers: [] },
+        { id: 'd', triggers: [] },
       ],
       {
         a: withDays({ foods: ['Hard apple cider'] }),
         b: withDays({ foods: ['Scotch whisky'] }),
         c: withDays({ foods: ['Hard root beer'] }),
+        d: withDays({
+          foods: ['Non-alcoholic beer battered fish with wine sauce'],
+        }),
       }
     );
-    expect(find(results, 'alcohol')?.count).toBe(3);
+    expect(find(results, 'alcohol')?.count).toBe(4);
   });
 
   it('detects alcohol from alcohol_g even when the name has no keyword', () => {
