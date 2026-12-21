@@ -86,7 +86,7 @@ const CalendarContent = ({
     () => getCalendarMonthNames(appLocale),
     [appLocale]
   );
-  const markedDayComponent = useMarkedDayComponent({
+  const { Day } = useMarkedDayComponent({
     markedDates,
     textPrimary,
     textMuted,
@@ -136,8 +136,23 @@ const CalendarContent = ({
     [pickerView]
   );
 
-  const [sy, sm, sd] = selectedDate.split('-').map(Number);
-  const selectedDateValue = new Date(sy, sm - 1, sd);
+  // Picker 3.3.0 ignores January (month 0) on mount and can reset its grid
+  // to the date prop on rerender. Anchor it in the visible month, but only
+  // highlight the actual selection, including on days with a photo dot.
+  const monthStart = new Date(visible.year, visible.month, 1);
+  const showSelection =
+    visible.year === initialYear && visible.month === initialMonth - 1;
+  const pickerDate = showSelection ? dayToPickerDate(selectedDate) : monthStart;
+
+  // Bounds also move the grid to the nearest allowed date. In a month
+  // entirely outside them, disable every day without moving the grid.
+  const min = minDate ? dayToPickerDate(minDate) : undefined;
+  const max = maxDate ? dayToPickerDate(maxDate) : undefined;
+  const disabledMonth =
+    pickerView === 'day' &&
+    ((min && min >= new Date(visible.year, visible.month + 1, 1)) ||
+      (max && max < monthStart));
+
   const handleChange = useCallback(
     ({ date }: { date: DateType }) => {
       if (!date) return;
@@ -254,15 +269,17 @@ const CalendarContent = ({
       </View>
       <DateTimePicker
         mode="single"
-        date={selectedDateValue}
+        date={pickerDate}
         onChange={handleChange}
-        month={visible.month}
-        year={visible.year}
+        // Setting either control makes the picker switch to the day grid.
+        month={pickerView === 'day' ? visible.month : undefined}
+        year={pickerView === 'day' ? visible.year : undefined}
         onMonthChange={handleMonthChange}
         onYearChange={handleYearChange}
         initialView={pickerView}
-        minDate={minDate ? dayToPickerDate(minDate) : undefined}
-        maxDate={maxDate ? dayToPickerDate(maxDate) : undefined}
+        minDate={disabledMonth ? undefined : min}
+        maxDate={disabledMonth ? undefined : max}
+        disabledDates={disabledMonth ? () => true : undefined}
         hideHeader
         locale={presentation.locale}
         firstDayOfWeek={presentation.firstDayOfWeek}
@@ -273,7 +290,10 @@ const CalendarContent = ({
         // stays the same, preventing a stale 'month'/'year' remount.
         key={`calendar-${presentation.locale}-${presentation.firstDayOfWeek}-${visible.month}-${visible.year}-${pickerMountVersion}`}
         components={{
-          ...markedDayComponent,
+          Day:
+            Day &&
+            ((day) =>
+              Day({ ...day, isSelected: showSelection && day.isSelected })),
           Weekday: (weekday) => (
             <View style={{ minWidth: 30 }}>
               <Text
@@ -296,8 +316,10 @@ const CalendarContent = ({
           ),
         }}
         styles={{
-          selected: { backgroundColor: accentPrimary },
-          selected_label: { color: '#FFFFFF' },
+          ...(showSelection && {
+            selected: { backgroundColor: accentPrimary },
+            selected_label: { color: '#FFFFFF' },
+          }),
           today: { borderColor: accentPrimary, borderWidth: 1 },
           day_label: { color: textPrimary },
           weekday_label: { color: textSecondary },
