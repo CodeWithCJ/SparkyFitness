@@ -301,21 +301,25 @@ export function effortSamplesFromGpsTrack(
 
   const samples: EffortSample[] = [];
   let meters = 0;
-  timed.forEach((p, i) => {
-    const before = timed[i - 1];
+  let lastPositioned:
+    ((typeof timed)[number] & { lat: number; lon: number }) | null = null;
+  timed.forEach((p) => {
     if (deviceDistance) {
       meters = (p.dist as number) - (first.dist as number);
-    } else if (before) {
-      if (!hasCoordinates(before) || !hasCoordinates(p)) {
-        samples.push({ seconds: p.ms / 1000, meters });
-        return;
-      }
-      const leg = haversineMeters(before, p);
+      samples.push({ seconds: p.ms / 1000, meters });
+      return;
+    }
+    if (!hasCoordinates(p)) return;
+    if (lastPositioned) {
+      const leg = haversineMeters(lastPositioned, p);
       // A leg faster than the sport can go is a GPS jump (a jump and its
       // return would both count as distance), so its distance is dropped.
       // The device's own distance is trusted as recorded.
-      if (leg / ((p.ms - before.ms) / 1000) <= maxSpeedMps) meters += leg;
+      if (leg / ((p.ms - lastPositioned.ms) / 1000) <= maxSpeedMps) {
+        meters += leg;
+      }
     }
+    lastPositioned = p;
     samples.push({ seconds: p.ms / 1000, meters });
   });
   return samples;

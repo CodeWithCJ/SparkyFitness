@@ -207,6 +207,21 @@ describe('effortSamplesFromGpsTrack', () => {
     const effort = fastestEffort(effortSamplesFromGpsTrack(track), 1000);
     expect(effort?.seconds).toBeCloseTo(250, 0);
   });
+
+  it('bridges GPS legs cleanly across interleaved coordinate-free sensor points', () => {
+    const mixed = [
+      { t: new Date(Date.UTC(2026, 0, 1, 8, 0, 0)).toISOString(), hr: 130 },
+      point(5, 0),
+      { t: new Date(Date.UTC(2026, 0, 1, 8, 0, 7)).toISOString(), hr: 140 },
+      point(10, 20),
+      { t: new Date(Date.UTC(2026, 0, 1, 8, 0, 12)).toISOString(), hr: 145 },
+      point(15, 40),
+    ];
+    const samples = effortSamplesFromGpsTrack(mixed);
+    expect(samples).toHaveLength(3);
+    expect(samples[2]?.seconds - (samples[0]?.seconds ?? 0)).toBe(10);
+    expect(samples[2]?.meters).toBeCloseTo(40, 0);
+  });
 });
 
 describe('effortSamplesFromDistanceSeries', () => {

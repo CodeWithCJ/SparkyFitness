@@ -4,7 +4,13 @@ import type {
   HealthMetricStates,
 } from '../../types/healthRecords';
 
-const REQUIRED_HEALTH_PERMISSION_VERSION = 5;
+// Android Health Connect permission schema version (iOS queries HealthKit
+// directly via hasUnrequestedHealthPermissions). Bump whenever an already-
+// enabled Android metric gains new required or optional permissions:
+// - v5: re-request enabled permissions after nutrition/caffeine updates
+// - v6: optional workout enrichment read permissions (BasalMetabolicRate,
+//   ElevationGained, FloorsClimbed) for exerciseSession
+const REQUIRED_HEALTH_PERMISSION_VERSION = 6;
 const REQUIRED_HEALTH_PERMISSION_VERSION_KEY = 'healthPermissionsVersion';
 
 type PermissionedMetric = {
@@ -18,6 +24,13 @@ interface MigrateEnabledMetricPermissionsParams {
   metrics: PermissionedMetric[];
   loadHealthPreference: <T>(key: string) => Promise<T | null>;
   saveHealthPreference: <T>(key: string, value: T) => Promise<void>;
+  /**
+   * When provided, inspects permissions currently granted by Health Connect
+   * before opening the permission sheet. Installs that already hold every
+   * enabled permission (for example, v5 installs without `exerciseSession`
+   * enabled) quietly advance to the current version without prompting.
+   */
+  getGrantedHealthPermissions?: () => Promise<PermissionRequest[]>;
   requestHealthPermissions: (
     permissions: PermissionRequest[]
   ) => Promise<boolean>;
@@ -47,11 +60,22 @@ interface MigrateEnabledMetricPermissionsParams {
   requiredExtraPermissions?: PermissionRequest[];
 }
 
+const hasPermission = (
+  granted: readonly PermissionRequest[],
+  target: PermissionRequest
+): boolean =>
+  granted.some(
+    (item) =>
+      item.recordType === target.recordType &&
+      item.accessType === target.accessType
+  );
+
 export const migrateEnabledMetricPermissionsIfNeeded = async ({
   healthMetricStates,
   metrics,
   loadHealthPreference,
   saveHealthPreference,
+  getGrantedHealthPermissions,
   requestHealthPermissions,
   requestGrantedHealthPermissions,
   logTag,
@@ -61,7 +85,10 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
   const storedVersion = await loadHealthPreference<number>(
     REQUIRED_HEALTH_PERMISSION_VERSION_KEY
   );
-  if (storedVersion === REQUIRED_HEALTH_PERMISSION_VERSION) {
+  if (
+    typeof storedVersion === 'number' &&
+    storedVersion >= REQUIRED_HEALTH_PERMISSION_VERSION
+  ) {
     return true;
   }
 
@@ -85,6 +112,20 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
   }
 
   try {
+    if (getGrantedHealthPermissions) {
+      const alreadyGranted = await getGrantedHealthPermissions();
+      const hasMissingPermission = enabledPermissions.some(
+        (permission) => !hasPermission(alreadyGranted, permission)
+      );
+      if (!hasMissingPermission) {
+        await saveHealthPreference(
+          REQUIRED_HEALTH_PERMISSION_VERSION_KEY,
+          REQUIRED_HEALTH_PERMISSION_VERSION
+        );
+        return true;
+      }
+    }
+
     let granted: boolean;
     if (requestGrantedHealthPermissions) {
       const requiredPermissions = [
@@ -94,11 +135,7 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
       const grantedPermissions =
         await requestGrantedHealthPermissions(enabledPermissions);
       granted = requiredPermissions.every((required) =>
-        grantedPermissions.some(
-          (g) =>
-            g.recordType === required.recordType &&
-            g.accessType === required.accessType
-        )
+        hasPermission(grantedPermissions, required)
       );
     } else {
       granted = await requestHealthPermissions(enabledPermissions);

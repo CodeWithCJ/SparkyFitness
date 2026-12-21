@@ -198,7 +198,7 @@ interface ParsedSample {
   lon: number | null;
 }
 
-interface TimedPosition {
+export interface TimedGpsPosition {
   t: number;
   lat: number;
   lon: number;
@@ -261,13 +261,17 @@ function timedGpsHopMeters(
  * looking one positioned fix ahead (`next`) to distinguish an isolated
  * mid-track teleport spike from a cold-start glitch or multi-point jump.
  */
-function evaluateGpsHop(
-  prev: TimedPosition,
-  curr: TimedPosition,
-  next: TimedPosition | null,
+export function evaluateGpsHop(
+  prev: TimedGpsPosition,
+  curr: TimedGpsPosition,
+  next: TimedGpsPosition | null,
   maxSpeedMps: number,
   pauseGapSeconds: number
-): { hopMeters: number; nextAnchor: TimedPosition; isIsolatedSpike: boolean } {
+): {
+  hopMeters: number;
+  nextAnchor: TimedGpsPosition;
+  isIsolatedSpike: boolean;
+} {
   const dtSeconds = (curr.t - prev.t) / 1000;
   const hop = timedGpsHopMeters(
     prev,
@@ -332,19 +336,26 @@ export function computeRouteDistanceMeters(
   const valid = points.filter(hasValidPosition);
   if (valid.length < 2) return null;
 
-  const timed: TimedPosition[] = [];
+  const timed: TimedGpsPosition[] = [];
+  let isSorted = true;
   for (const p of valid) {
     if (typeof p.t === 'string') {
       const ms = Date.parse(p.t);
       if (Number.isFinite(ms)) {
+        if (
+          timed.length > 0 &&
+          ms < (timed[timed.length - 1] as TimedGpsPosition).t
+        ) {
+          isSorted = false;
+        }
         timed.push({ t: ms, lat: p.lat, lon: p.lon });
       }
     }
   }
 
   if (timed.length >= 2) {
-    timed.sort((a, b) => a.t - b.t);
-    const deduped: TimedPosition[] = [];
+    if (!isSorted) timed.sort((a, b) => a.t - b.t);
+    const deduped: TimedGpsPosition[] = [];
     for (const point of timed) {
       const last = deduped[deduped.length - 1];
       if (last && point.t <= last.t) continue;
@@ -353,11 +364,11 @@ export function computeRouteDistanceMeters(
     if (deduped.length < 2) return null;
 
     let total = 0;
-    let anchor = deduped[0] as TimedPosition;
+    let anchor = deduped[0] as TimedGpsPosition;
     for (let i = 1; i < deduped.length; i++) {
-      const curr = deduped[i] as TimedPosition;
+      const curr = deduped[i] as TimedGpsPosition;
       const next =
-        i + 1 < deduped.length ? (deduped[i + 1] as TimedPosition) : null;
+        i + 1 < deduped.length ? (deduped[i + 1] as TimedGpsPosition) : null;
       const { hopMeters, nextAnchor } = evaluateGpsHop(
         anchor,
         curr,
@@ -396,18 +407,27 @@ function parseSamples(
     sourceIndex: number;
     t: number;
   }> = [];
+  let isSorted = true;
   for (let i = 0; i < track.length; i++) {
     const sample = track[i] as ActivityTrackSample;
     const t = Date.parse(sample.t);
-    if (Number.isFinite(t)) timed.push({ sample, sourceIndex: i, t });
+    if (Number.isFinite(t)) {
+      if (
+        timed.length > 0 &&
+        t < (timed[timed.length - 1] as (typeof timed)[number]).t
+      ) {
+        isSorted = false;
+      }
+      timed.push({ sample, sourceIndex: i, t });
+    }
   }
-  timed.sort((a, b) => a.t - b.t);
+  if (!isSorted) timed.sort((a, b) => a.t - b.t);
 
   const unique: Array<{
     sample: ActivityTrackSample;
     sourceIndex: number;
     t: number;
-    pos: TimedPosition | null;
+    pos: TimedGpsPosition | null;
   }> = [];
   for (const entry of timed) {
     const last = unique[unique.length - 1];
@@ -420,9 +440,9 @@ function parseSamples(
     });
   }
 
-  const nextPosAfter: Array<TimedPosition | null> =
-    new Array<TimedPosition | null>(unique.length).fill(null);
-  let upcomingPos: TimedPosition | null = null;
+  const nextPosAfter: Array<TimedGpsPosition | null> =
+    new Array<TimedGpsPosition | null>(unique.length).fill(null);
+  let upcomingPos: TimedGpsPosition | null = null;
   for (let i = unique.length - 1; i >= 0; i--) {
     nextPosAfter[i] = upcomingPos;
     const pos = (unique[i] as (typeof unique)[number]).pos;
@@ -431,7 +451,7 @@ function parseSamples(
 
   const parsed: ParsedSample[] = [];
   let running: number | null = null;
-  let anchorPos: TimedPosition | null = null;
+  let anchorPos: TimedGpsPosition | null = null;
   let anchorMeters: number | null = null;
   for (let i = 0; i < unique.length; i++) {
     const { sample, sourceIndex, t, pos } = unique[

@@ -8,13 +8,14 @@
  */
 
 import {
-  computeRouteDistanceMeters,
   deriveGpsTrackMetrics,
+  evaluateGpsHop,
   hasCoordinates,
   haversineMeters,
   MAX_GPS_HOP_SPEED_MPS,
   PAUSE_GAP_SECONDS,
   type HrSample,
+  type TimedGpsPosition,
 } from '@workspace/shared';
 
 /** A GPS or indoor trackpoint as it arrives on the wire (short keys). */
@@ -116,6 +117,27 @@ function locationObservationOf(
   return { ms, dist, measuredDist, coords };
 }
 
+// Hard cumulative sample-visit budget across all laps in a single `deriveLaps`
+// call. Legitimate non-overlapping 50,000-point workouts with 1,000 laps sum to
+// <= 50,000 visits and run at full speed; adversarial overlapping full-session
+// laps (e.g. 1,000 x 10,000 = 10M visits) exceed this budget in O(laps * log N)
+// and bail out immediately before per-lap aggregation (CWE-400).
+export const MAX_LAP_SAMPLE_WORK = 250_000;
+
+/**
+ * Smallest index `i` in `[0, sorted.length]` with `sorted[i] >= target`.
+ */
+function lowerBound(sorted: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sorted[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /**
  * Time actually spent moving, integrated over the real (possibly uneven)
  * gaps between samples rather than assumed to be evenly spaced.
@@ -128,38 +150,47 @@ function locationObservationOf(
  * pause-gap guard so synthetic GPS distance never vetoes device speed). When
  * device `speed` is absent, falls back to consecutive usable distance or
  * coordinate observations within `PAUSE_GAP_SECONDS` and
- * `MAX_GPS_HOP_SPEED_MPS`, crediting only the uncredited portion after any
- * intervening speed sample.
+ * `MAX_GPS_HOP_SPEED_MPS` (preferring device `measuredDist` when both points
+ * carry it, else validated coordinate hops, else derived `dist`), crediting
+ * only the uncredited portion after any intervening speed sample.
  */
 function movingTimeSeconds(
   points: readonly MovingTimePoint[],
-  thresholdMps: number
+  thresholdMps: number,
+  timestampsMs?: readonly number[],
+  lo = 0,
+  hi = points.length
 ): number | null {
-  if (points.length < 2) return null;
+  if (hi - lo < 2) return null;
   let total = 0;
   let skippedPausedGap = false;
   let lastLoc: MovingLocationObservation | null = null;
   let lastEvaluatedMs: number | null = null;
 
-  const firstMs = Date.parse(points[0].t);
+  const msAt = (index: number): number =>
+    timestampsMs !== undefined && index < timestampsMs.length
+      ? timestampsMs[index]
+      : Date.parse(points[index].t);
+
+  const firstMs = msAt(lo);
   if (Number.isFinite(firstMs)) {
-    lastLoc = locationObservationOf(points[0], firstMs);
-    if (isNum(points[0].speed) || lastLoc !== null) {
+    lastLoc = locationObservationOf(points[lo], firstMs);
+    if (isNum(points[lo].speed) || lastLoc !== null) {
       lastEvaluatedMs = firstMs;
     }
   }
 
-  for (let i = 1; i < points.length; i += 1) {
+  for (let i = lo + 1; i < hi; i += 1) {
     const prev = points[i - 1];
     const curr = points[i];
-    const currMs = Date.parse(curr.t);
+    const currMs = msAt(i);
     if (!Number.isFinite(currMs)) continue;
 
     const currLoc = locationObservationOf(curr, currMs);
     const speed = curr.speed;
 
     if (isNum(speed)) {
-      const prevMs = Date.parse(prev.t);
+      const prevMs = msAt(i - 1);
       const anchorMs =
         lastEvaluatedMs ?? (Number.isFinite(prevMs) ? prevMs : null);
       if (anchorMs !== null && currMs > anchorMs) {
@@ -217,13 +248,19 @@ function movingTimeSeconds(
 
     let hopMeters: number | null = null;
     if (
+      isNum(lastLoc.measuredDist) &&
+      isNum(currLoc.measuredDist) &&
+      currLoc.measuredDist >= lastLoc.measuredDist
+    ) {
+      hopMeters = currLoc.measuredDist - lastLoc.measuredDist;
+    } else if (lastLoc.coords !== null && currLoc.coords !== null) {
+      hopMeters = haversineMeters(lastLoc.coords, currLoc.coords);
+    } else if (
       lastLoc.dist !== null &&
       currLoc.dist !== null &&
       currLoc.dist >= lastLoc.dist
     ) {
       hopMeters = currLoc.dist - lastLoc.dist;
-    } else if (lastLoc.coords !== null && currLoc.coords !== null) {
-      hopMeters = haversineMeters(lastLoc.coords, currLoc.coords);
     }
 
     if (hopMeters !== null) {
@@ -257,17 +294,30 @@ function movingTimeSeconds(
 /** Mean speed across only the samples above the stop threshold. */
 function movingSpeedMps(
   points: readonly TelemetryGpsPoint[],
-  thresholdMps: number
+  thresholdMps: number,
+  lo = 0,
+  hi = points.length
 ): number | null {
-  const moving = points
-    .map((p) => p.speed)
-    .filter((s): s is number => isNum(s) && s > thresholdMps);
-  return round(mean(moving), 3);
+  let sum = 0;
+  let count = 0;
+  for (let i = lo; i < hi; i += 1) {
+    const s = points[i].speed;
+    if (isNum(s) && s > thresholdMps) {
+      sum += s;
+      count += 1;
+    }
+  }
+  return round(count > 0 ? sum / count : null, 3);
 }
 
-interface PreparedTelemetryPoints {
-  /** Chronological un-enriched points preserving original device `dist` / `speed`. */
+interface SortedTelemetryPoints {
+  /** Chronological un-enriched points (timed prefix first, untimed tail after). */
   original: readonly TelemetryGpsPoint[];
+  /** Parsed epoch ms aligned 1-to-1 with the timed prefix `original[0..timestampsMs.length - 1]`. */
+  timestampsMs: readonly number[];
+}
+
+interface PreparedTelemetryPoints extends SortedTelemetryPoints {
   /** Chronological points with 30 s smoothed GPS speeds + spike-filtered dist. */
   enriched: readonly TelemetryGpsPoint[];
   /**
@@ -279,18 +329,31 @@ interface PreparedTelemetryPoints {
   forMovingTime: readonly MovingTimePoint[];
 }
 
-function sortByTimestamp(
+function sortTelemetryPoints(
   points: readonly TelemetryGpsPoint[]
-): TelemetryGpsPoint[] {
+): SortedTelemetryPoints {
+  if (points.length === 0) return { original: [], timestampsMs: [] };
   const timed: Array<{ point: TelemetryGpsPoint; ms: number }> = [];
   const untimed: TelemetryGpsPoint[] = [];
+  let isSorted = true;
   for (const point of points) {
     const ms = Date.parse(point.t);
-    if (Number.isFinite(ms)) timed.push({ point, ms });
-    else untimed.push(point);
+    if (Number.isFinite(ms)) {
+      if (timed.length > 0 && ms < timed[timed.length - 1].ms) {
+        isSorted = false;
+      }
+      timed.push({ point, ms });
+    } else {
+      untimed.push(point);
+    }
   }
-  timed.sort((a, b) => a.ms - b.ms);
-  return [...timed.map((entry) => entry.point), ...untimed];
+  if (!isSorted) timed.sort((a, b) => a.ms - b.ms);
+  const timestampsMs = timed.map((entry) => entry.ms);
+  const original =
+    untimed.length === 0 && isSorted
+      ? points
+      : [...timed.map((entry) => entry.point), ...untimed];
+  return { original, timestampsMs };
 }
 
 /**
@@ -302,19 +365,24 @@ function sortByTimestamp(
  * their original readings untouched so existing device telemetry and pause-gap
  * rules behave identically.
  */
-function prepareTelemetryPoints(
-  points: readonly TelemetryGpsPoint[]
+function enrichTelemetryPoints(
+  sorted: SortedTelemetryPoints
 ): PreparedTelemetryPoints {
-  if (points.length < 2) {
-    return { original: points, enriched: points, forMovingTime: points };
+  const { original, timestampsMs } = sorted;
+  if (original.length < 2) {
+    return {
+      original,
+      timestampsMs,
+      enriched: original,
+      forMovingTime: original,
+    };
   }
-  const original = sortByTimestamp(points);
   if (original.every((p) => isNum(p.speed) && p.speed >= 0)) {
     const forMovingTime: MovingTimePoint[] = original.map((p) => ({
       ...p,
       measuredDist: isNum(p.dist) && p.dist >= 0 ? p.dist : null,
     }));
-    return { original, enriched: original, forMovingTime };
+    return { original, timestampsMs, enriched: original, forMovingTime };
   }
   const tagged = original.map((p) => ({
     ...p,
@@ -332,7 +400,13 @@ function prepareTelemetryPoints(
       measuredDist: _measuredDist,
     })
   );
-  return { original, enriched, forMovingTime };
+  return { original, timestampsMs, enriched, forMovingTime };
+}
+
+function prepareTelemetryPoints(
+  points: readonly TelemetryGpsPoint[]
+): PreparedTelemetryPoints {
+  return enrichTelemetryPoints(sortTelemetryPoints(points));
 }
 
 const isNum = (v: unknown): v is number =>
@@ -361,16 +435,24 @@ const round = (value: number | null, digits = 2): number | null =>
   value === null ? null : Number(value.toFixed(digits));
 
 /**
- * Distance covered across a run of points.
+ * Distance covered across a chronologically sorted slice `[lo, hi)` whose
+ * parallel timestamps live in `timestampsMs`.
  *
  * Prefers cumulative `dist` (it accounts for GPS smoothing the raw coordinates
- * don't reflect) and falls back to outlier-filtered great-circle distance.
+ * don't reflect) and falls back to outlier-filtered great-circle distance
+ * computed directly over the already-sorted slice without re-parsing or
+ * re-sorting.
  */
-function distanceOver(points: readonly TelemetryGpsPoint[]): number | null {
-  if (points.length < 2) return null;
+function distanceOverSlice(
+  points: readonly TelemetryGpsPoint[],
+  timestampsMs: readonly number[],
+  lo: number,
+  hi: number
+): number | null {
+  if (hi - lo < 2) return null;
 
-  const first = points[0];
-  const last = points[points.length - 1];
+  const first = points[lo];
+  const last = points[hi - 1];
   if (
     isNum(first.dist) &&
     first.dist >= 0 &&
@@ -380,7 +462,33 @@ function distanceOver(points: readonly TelemetryGpsPoint[]): number | null {
     return last.dist - first.dist;
   }
 
-  return computeRouteDistanceMeters(points);
+  const deduped: TimedGpsPosition[] = [];
+  for (let i = lo; i < hi; i += 1) {
+    const coords = validCoords(points[i]);
+    if (!coords) continue;
+    const t = timestampsMs[i];
+    const prev = deduped[deduped.length - 1];
+    if (prev && t <= prev.t) continue;
+    deduped.push({ t, lat: coords.lat, lon: coords.lon });
+  }
+  if (deduped.length < 2) return null;
+
+  let total = 0;
+  let anchor = deduped[0];
+  for (let i = 1; i < deduped.length; i += 1) {
+    const curr = deduped[i];
+    const next = i + 1 < deduped.length ? deduped[i + 1] : null;
+    const { hopMeters, nextAnchor } = evaluateGpsHop(
+      anchor,
+      curr,
+      next,
+      MAX_GPS_HOP_SPEED_MPS,
+      PAUSE_GAP_SECONDS
+    );
+    total += hopMeters;
+    anchor = nextAnchor;
+  }
+  return total > 0 ? total : null;
 }
 
 /**
@@ -408,43 +516,62 @@ const ELEVATION_MIN_DELTA_METERS = 1.0;
  * callers use it for gain/loss and for min/max so every elevation figure on a
  * workout comes from the same series.
  */
-function smoothedAltitudes(points: readonly TelemetryGpsPoint[]): number[] {
+function smoothedAltitudes(
+  points: readonly TelemetryGpsPoint[],
+  timestampsMs?: readonly number[],
+  lo = 0,
+  hi = points.length
+): number[] {
   const samples: Array<{ ms: number; alt: number }> = [];
-  for (const p of points) {
+  let isSorted = true;
+  for (let i = lo; i < hi; i += 1) {
+    const p = points[i];
     if (!isNum(p.alt)) continue;
-    const ms = Date.parse(p.t);
+    const ms =
+      timestampsMs !== undefined && i < timestampsMs.length
+        ? timestampsMs[i]
+        : Date.parse(p.t);
     if (!Number.isFinite(ms)) continue;
+    if (samples.length > 0 && ms < samples[samples.length - 1].ms) {
+      isSorted = false;
+    }
     samples.push({ ms, alt: p.alt });
   }
   if (samples.length === 0) {
     // No usable timestamps: fall back to the raw altitudes so a track with
     // broken time still reports something rather than silently nothing.
-    return points.map((p) => p.alt).filter((alt): alt is number => isNum(alt));
+    const raw: number[] = [];
+    for (let i = lo; i < hi; i += 1) {
+      const alt = points[i].alt;
+      if (isNum(alt)) raw.push(alt);
+    }
+    return raw;
   }
-  samples.sort((a, b) => a.ms - b.ms);
+  if (!isSorted) samples.sort((a, b) => a.ms - b.ms);
 
   const halfMs = ELEVATION_SMOOTHING_HALF_WINDOW_SECONDS * 1000;
   const out: number[] = [];
-  let lo = 0;
-  let hi = 0;
+  let loIdx = 0;
+  let hiIdx = 0;
   let sum = 0;
   for (let i = 0; i < samples.length; i += 1) {
     const centre = samples[i].ms;
-    while (hi < samples.length && samples[hi].ms <= centre + halfMs) {
-      sum += samples[hi].alt;
-      hi += 1;
+    while (hiIdx < samples.length && samples[hiIdx].ms <= centre + halfMs) {
+      sum += samples[hiIdx].alt;
+      hiIdx += 1;
     }
-    while (samples[lo].ms < centre - halfMs) {
-      sum -= samples[lo].alt;
-      lo += 1;
+    while (samples[loIdx].ms < centre - halfMs) {
+      sum -= samples[loIdx].alt;
+      loIdx += 1;
     }
-    out.push(sum / (hi - lo));
+    out.push(sum / (hiIdx - loIdx));
   }
   return out;
 }
 
 /**
- * Cumulative positive and negative altitude change across a run of points.
+ * Cumulative positive and negative altitude change across a smoothed altitude
+ * series.
  *
  * Summing every positive sample-to-sample delta counts GPS/barometer jitter as
  * climb: on a real Apple Watch walk that produced 34.7 m of "gain" against the
@@ -458,11 +585,10 @@ function smoothedAltitudes(points: readonly TelemetryGpsPoint[]): number[] {
  * being banked repeatedly. Calibrated against that Apple Fitness track: this
  * yields 13.0 m against Apple's 13.1 m.
  */
-function elevationDeltas(points: readonly TelemetryGpsPoint[]): {
+function elevationDeltasFromAltitudes(altitudes: readonly number[]): {
   gain: number | null;
   loss: number | null;
 } {
-  const altitudes = smoothedAltitudes(points);
   if (altitudes.length < 2) return { gain: null, loss: null };
 
   let gain = 0;
@@ -495,28 +621,15 @@ function elevationDeltas(points: readonly TelemetryGpsPoint[]): {
 }
 
 /**
- * Samples falling inside [start, end).
- *
- * Half-open so a point landing exactly on a boundary is counted once, by the
- * later lap, rather than inflating both laps around it.
- */
-function withinWindow<T extends { t: string }>(
-  samples: readonly T[],
-  startMs: number,
-  endMs: number
-): T[] {
-  return samples.filter((s) => {
-    const ms = Date.parse(s.t);
-    return Number.isFinite(ms) && ms >= startMs && ms < endMs;
-  });
-}
-
-/**
  * Fills in each lap's aggregates from the workout's GPS and HR series.
  *
  * Laps with no samples in range still come back, carrying their duration and
  * nulls: a lap the device recorded is real even if telemetry is missing for it,
  * and dropping it would silently renumber the rest.
+ *
+ * Uses O(log N) binary search over pre-sorted timestamp arrays and enforces
+ * `MAX_LAP_SAMPLE_WORK` across all laps so adversarial overlapping lap windows
+ * cannot trigger quadratic CPU work (CWE-400).
  */
 export function deriveLaps(
   laps: readonly LapWindow[],
@@ -525,20 +638,86 @@ export function deriveLaps(
 ): DerivedLap[] {
   if (!Array.isArray(laps) || laps.length === 0) return [];
 
+  const sortedGps = sortTelemetryPoints(gpsPoints);
+  const pointTimestampsMs = sortedGps.timestampsMs;
+
+  const timedHr: Array<{ sample: HrSample; ms: number }> = [];
+  let hrSorted = true;
+  for (const sample of hrSamples) {
+    const ms = Date.parse(sample.t);
+    if (!Number.isFinite(ms)) continue;
+    if (timedHr.length > 0 && ms < timedHr[timedHr.length - 1].ms) {
+      hrSorted = false;
+    }
+    timedHr.push({ sample, ms });
+  }
+  if (!hrSorted) timedHr.sort((a, b) => a.ms - b.ms);
+  const hrTimestampsMs = timedHr.map((entry) => entry.ms);
+  const orderedHrSamples = timedHr.map((entry) => entry.sample);
+
+  interface PlannedLap {
+    lap: LapWindow;
+    valid: boolean;
+    durationSeconds: number;
+    gpsLo: number;
+    gpsHi: number;
+    hrLo: number;
+    hrHi: number;
+  }
+
+  const planned: PlannedLap[] = [];
+  let totalSampleWork = 0;
+  for (const lap of laps) {
+    const startMs = Date.parse(lap.start_time);
+    const endMs = Date.parse(lap.end_time);
+    const valid = Number.isFinite(startMs) && Number.isFinite(endMs);
+    const durationSeconds =
+      valid && endMs > startMs ? Math.round((endMs - startMs) / 1000) : 0;
+
+    if (!valid || endMs <= startMs) {
+      planned.push({
+        lap,
+        valid,
+        durationSeconds,
+        gpsLo: 0,
+        gpsHi: 0,
+        hrLo: 0,
+        hrHi: 0,
+      });
+      continue;
+    }
+
+    // Half-open [startMs, endMs) so a boundary point is counted once, by the
+    // later lap, rather than inflating both laps around it.
+    const gpsLo = lowerBound(pointTimestampsMs, startMs);
+    const gpsHi = lowerBound(pointTimestampsMs, endMs);
+    const hrLo = lowerBound(hrTimestampsMs, startMs);
+    const hrHi = lowerBound(hrTimestampsMs, endMs);
+
+    totalSampleWork += gpsHi - gpsLo + (hrHi - hrLo);
+    if (totalSampleWork > MAX_LAP_SAMPLE_WORK) {
+      return [];
+    }
+
+    planned.push({
+      lap,
+      valid: true,
+      durationSeconds,
+      gpsLo,
+      gpsHi,
+      hrLo,
+      hrHi,
+    });
+  }
+
   const {
     original: originalPoints,
     enriched: enrichedPoints,
     forMovingTime: movingTimePoints,
-  } = prepareTelemetryPoints(gpsPoints);
+  } = enrichTelemetryPoints(sortedGps);
 
-  return laps
-    .map((lap) => {
-      const startMs = Date.parse(lap.start_time);
-      const endMs = Date.parse(lap.end_time);
-      const valid = Number.isFinite(startMs) && Number.isFinite(endMs);
-      const durationSeconds =
-        valid && endMs > startMs ? Math.round((endMs - startMs) / 1000) : 0;
-
+  return planned
+    .map(({ lap, valid, durationSeconds, gpsLo, gpsHi, hrLo, hrHi }) => {
       if (!valid) {
         return {
           ...lap,
@@ -558,47 +737,101 @@ export function deriveLaps(
         };
       }
 
-      const lapOriginalPoints = withinWindow(originalPoints, startMs, endMs);
-      const points = withinWindow(enrichedPoints, startMs, endMs);
-      const lapMovingPoints = withinWindow(movingTimePoints, startMs, endMs);
-      const hr = withinWindow(hrSamples, startMs, endMs);
-
       // Heart rate comes from the dedicated series when present (indoor
       // workouts have HR but no GPS) and otherwise from the points themselves.
-      const hrValues = hr.length
-        ? hr.map((s) => s.bpm).filter(isNum)
-        : points.map((p) => p.hr).filter(isNum);
+      let hrSum = 0;
+      let hrCount = 0;
+      let hrMax = -Infinity;
+      if (hrHi > hrLo) {
+        for (let i = hrLo; i < hrHi; i += 1) {
+          const bpm = orderedHrSamples[i].bpm;
+          if (isNum(bpm)) {
+            hrSum += bpm;
+            hrCount += 1;
+            if (bpm > hrMax) hrMax = bpm;
+          }
+        }
+      } else {
+        for (let i = gpsLo; i < gpsHi; i += 1) {
+          const bpm = enrichedPoints[i].hr;
+          if (isNum(bpm)) {
+            hrSum += bpm;
+            hrCount += 1;
+            if (bpm > hrMax) hrMax = bpm;
+          }
+        }
+      }
 
-      const speeds = points.map((p) => p.speed).filter(isNum);
-      const cadences = points.map((p) => p.cad).filter(isNum);
-      const powers = points.map((p) => p.power).filter(isNum);
-      const { gain, loss } = elevationDeltas(points);
+      let speedSum = 0;
+      let speedCount = 0;
+      let speedMax = -Infinity;
+      let cadSum = 0;
+      let cadCount = 0;
+      let powerSum = 0;
+      let powerCount = 0;
+      for (let i = gpsLo; i < gpsHi; i += 1) {
+        const p = enrichedPoints[i];
+        if (isNum(p.speed)) {
+          speedSum += p.speed;
+          speedCount += 1;
+          if (p.speed > speedMax) speedMax = p.speed;
+        }
+        if (isNum(p.cad)) {
+          cadSum += p.cad;
+          cadCount += 1;
+        }
+        if (isNum(p.power)) {
+          powerSum += p.power;
+          powerCount += 1;
+        }
+      }
 
-      const avgHr = mean(hrValues);
-      const maxHr = max(hrValues);
+      const altitudes = smoothedAltitudes(
+        enrichedPoints,
+        pointTimestampsMs,
+        gpsLo,
+        gpsHi
+      );
+      const { gain, loss } = elevationDeltasFromAltitudes(altitudes);
+
+      const avgHr = hrCount > 0 ? hrSum / hrCount : null;
+      const maxHr = hrCount > 0 ? hrMax : null;
 
       return {
         ...lap,
         duration_seconds: durationSeconds,
         // Use un-enriched points so a synthetic GPS dist=0 on a lap boundary
         // point is never subtracted from a device cumulative distance counter.
-        distance_meters: round(distanceOver(lapOriginalPoints)),
+        distance_meters: round(
+          distanceOverSlice(originalPoints, pointTimestampsMs, gpsLo, gpsHi)
+        ),
         calories: null,
         avg_heart_rate: avgHr === null ? null : Math.round(avgHr),
         max_heart_rate: maxHr === null ? null : Math.round(maxHr),
-        avg_speed_mps: round(mean(speeds), 3),
-        max_speed_mps: round(max(speeds), 3),
-        avg_cadence: round(mean(cadences), 1),
-        avg_power_watts: round(mean(powers), 1),
+        avg_speed_mps: round(speedCount > 0 ? speedSum / speedCount : null, 3),
+        max_speed_mps: round(speedCount > 0 ? speedMax : null, 3),
+        avg_cadence: round(cadCount > 0 ? cadSum / cadCount : null, 1),
+        avg_power_watts: round(
+          powerCount > 0 ? powerSum / powerCount : null,
+          1
+        ),
         elevation_gain_meters: round(gain),
         elevation_loss_meters: round(loss),
         // HealthKit and Health Connect expose no per-lap moving/paused split,
         // so derive it from the samples in this lap's window.
         moving_time_seconds: movingTimeSeconds(
-          lapMovingPoints,
-          STOP_SPEED_THRESHOLD_MPS
+          movingTimePoints,
+          STOP_SPEED_THRESHOLD_MPS,
+          pointTimestampsMs,
+          gpsLo,
+          gpsHi
         ),
-        avg_moving_speed_mps: movingSpeedMps(points, STOP_SPEED_THRESHOLD_MPS),
+        avg_moving_speed_mps: movingSpeedMps(
+          enrichedPoints,
+          STOP_SPEED_THRESHOLD_MPS,
+          gpsLo,
+          gpsHi
+        ),
       };
     })
     .sort((a, b) => a.lap_index - b.lap_index);
@@ -613,8 +846,11 @@ export function deriveWorkoutTelemetry(
   gpsPoints: readonly TelemetryGpsPoint[] = [],
   hrSamples: readonly HrSample[] = []
 ): Record<string, number | null> {
-  const { enriched: enrichedPoints, forMovingTime: movingTimePoints } =
-    prepareTelemetryPoints(gpsPoints);
+  const {
+    enriched: enrichedPoints,
+    forMovingTime: movingTimePoints,
+    timestampsMs,
+  } = prepareTelemetryPoints(gpsPoints);
 
   const hrValues = hrSamples.length
     ? hrSamples.map((s) => s.bpm).filter(isNum)
@@ -627,8 +863,8 @@ export function deriveWorkoutTelemetry(
   // measured on, or the workout reports a floor it never actually reached.
   // Raw min on a real Apple Watch walk was 6.9 m against Apple's 8.8 m, an
   // artefact of a single noisy sample.
-  const altitudes = smoothedAltitudes(enrichedPoints);
-  const { gain, loss } = elevationDeltas(enrichedPoints);
+  const altitudes = smoothedAltitudes(enrichedPoints, timestampsMs);
+  const { gain, loss } = elevationDeltasFromAltitudes(altitudes);
 
   const avgHr = mean(hrValues);
   const maxHr = max(hrValues);
@@ -651,7 +887,8 @@ export function deriveWorkoutTelemetry(
     // and Garmin send their own moving_time and win via the caller's merge.
     moving_time_seconds: movingTimeSeconds(
       movingTimePoints,
-      STOP_SPEED_THRESHOLD_MPS
+      STOP_SPEED_THRESHOLD_MPS,
+      timestampsMs
     ),
     avg_moving_speed_mps: movingSpeedMps(
       enrichedPoints,

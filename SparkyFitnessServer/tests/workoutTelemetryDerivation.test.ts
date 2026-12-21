@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
+  MAX_LAP_SAMPLE_WORK,
   type LapWindow,
   type TelemetryGpsPoint,
 } from '../services/workoutTelemetryDerivation.js';
@@ -132,6 +133,107 @@ describe('deriveLaps', () => {
   it('returns laps ordered by index', () => {
     const laps = deriveLaps([LAPS[1], LAPS[0]], [], []);
     expect(laps.map((l) => l.lap_index)).toEqual([1, 2]);
+  });
+
+  it('bails out deterministically when overlapping laps exceed MAX_LAP_SAMPLE_WORK (CWE-400)', () => {
+    // Exact boundary check: 1,000 points x 250 laps === MAX_LAP_SAMPLE_WORK
+    // succeeds, while 251 laps (251,000 visits) bails out with [].
+    const boundaryPoints: TelemetryGpsPoint[] = Array.from(
+      { length: 1_000 },
+      (_, i) => ({ t: at(i), hr: 140, speed: 3 })
+    );
+    const maxBudgetLaps = Math.floor(
+      MAX_LAP_SAMPLE_WORK / boundaryPoints.length
+    );
+    const atBudget: LapWindow[] = Array.from(
+      { length: maxBudgetLaps },
+      (_, i) => ({
+        lap_index: i + 1,
+        start_time: at(0),
+        end_time: at(boundaryPoints.length),
+      })
+    );
+    expect(deriveLaps(atBudget, boundaryPoints, [])).toHaveLength(
+      maxBudgetLaps
+    );
+    expect(
+      deriveLaps(
+        [
+          ...atBudget,
+          {
+            lap_index: maxBudgetLaps + 1,
+            start_time: at(0),
+            end_time: at(boundaryPoints.length),
+          },
+        ],
+        boundaryPoints,
+        []
+      )
+    ).toEqual([]);
+
+    // Adversarial 1,000 full-session overlapping laps over 10,000 GPS points
+    // bails out immediately in O(laps * log N) with a generous CI-safe ceiling.
+    const pointCount = 10_000;
+    const points: TelemetryGpsPoint[] = Array.from(
+      { length: pointCount },
+      (_, i) => ({
+        t: at(i),
+        lat: 51.0 + i * 0.00004,
+        lon: 0.0,
+        alt: 100 + (i % 10),
+        hr: 140,
+      })
+    );
+    const overlappingLaps: LapWindow[] = Array.from(
+      { length: 1_000 },
+      (_, i) => ({
+        lap_index: i + 1,
+        start_time: at(0),
+        end_time: at(pointCount),
+      })
+    );
+
+    const started = performance.now();
+    const result = deriveLaps(overlappingLaps, points, []);
+    const elapsedMs = performance.now() - started;
+
+    expect(result).toEqual([]);
+    expect(elapsedMs).toBeLessThan(2_000);
+  });
+
+  it('derives 100 legitimate non-overlapping laps over 10,000 points accurately within bounded time', () => {
+    const pointCount = 10_000;
+    const lapCount = 100;
+    const lapSeconds = pointCount / lapCount; // 100 s per lap
+    const points: TelemetryGpsPoint[] = Array.from(
+      { length: pointCount },
+      (_, i) => ({
+        t: at(i),
+        lat: 51.0 + i * 0.00004, // ~4.45 m/s
+        lon: 0.0,
+        alt: 50 + (i % 20) * 0.1,
+        hr: 130 + (Math.floor(i / lapSeconds) % 20),
+      })
+    );
+    const laps: LapWindow[] = Array.from({ length: lapCount }, (_, i) => ({
+      lap_index: i + 1,
+      start_time: at(i * lapSeconds),
+      end_time: at((i + 1) * lapSeconds),
+    }));
+
+    const started = performance.now();
+    const derived = deriveLaps(laps, points, []);
+    const elapsedMs = performance.now() - started;
+
+    expect(elapsedMs).toBeLessThan(2_000);
+    expect(derived).toHaveLength(lapCount);
+    expect(derived[0].duration_seconds).toBe(lapSeconds);
+    expect(derived[0].avg_heart_rate).toBe(130);
+    expect(derived[0].moving_time_seconds).toBe(lapSeconds - 1);
+    expect(derived[0].distance_meters).toBeGreaterThan(420);
+    expect(derived[0].distance_meters).toBeLessThan(460);
+    expect(derived[lapCount - 1].lap_index).toBe(lapCount);
+    expect(derived[lapCount - 1].avg_heart_rate).toBe(149);
   });
 });
 
@@ -596,5 +698,22 @@ describe('GPS-only speed derivation (no device speed)', () => {
     // Half-open [0, 60) and [60, 120) each contain 12 points -> 11 x 5 s = 55 s.
     expect(laps[0].moving_time_seconds).toBe(55);
     expect(laps[1].moving_time_seconds).toBe(55);
+  });
+
+  it('uses coordinate hop when only one observation carries measuredDist in no-speed movingTimeSeconds', () => {
+    // Point 0 omits device `dist` (receives synthetic GPS dist=0 from
+    // deriveGpsTrackMetrics), while points at 30 s and 50 s carry device
+    // cumulative distance (5000 m and 5100 m) across ~100 m GPS steps with no
+    // speed field. The 0->30 s hop must use the validated coordinate hop (~100 m
+    // -> ~3.34 m/s) instead of subtracting synthetic 0 from 5000 m, crediting
+    // the full 50 s moving time rather than only 20 s.
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 51, lon: 0 },
+      { t: at(30), lat: 51.0009, lon: 0, dist: 5000 },
+      { t: at(50), lat: 51.0018, lon: 0, dist: 5100 },
+    ];
+    expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(50);
+    const laps = deriveLaps([LAPS[0]], points, []);
+    expect(laps[0].moving_time_seconds).toBe(50);
   });
 });

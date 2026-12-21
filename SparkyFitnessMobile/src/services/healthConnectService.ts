@@ -120,6 +120,7 @@ export const refreshEnabledMetricPermissions = async (
     metrics: HEALTH_METRICS,
     loadHealthPreference,
     saveHealthPreference,
+    getGrantedHealthPermissions: HealthConnect.getGrantedHealthPermissions,
     requestHealthPermissions,
     requestGrantedHealthPermissions,
     logTag: '[HealthConnectService]',

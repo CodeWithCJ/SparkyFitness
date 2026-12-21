@@ -53,18 +53,23 @@ export interface FlatGpsPointRow {
 const hasFiniteNumber = (v: number | null | undefined): v is number =>
   typeof v === 'number' && Number.isFinite(v);
 
-function flatRowToTrackPoint(pt: FlatGpsPointRow): GpsTrackPoint {
+function flatRowToTrackPoint(pt: FlatGpsPointRow): GpsTrackPoint | null {
   const point: GpsTrackPoint = {
     t: pt.timestamp.toISOString(),
   };
-  if (
-    hasFiniteNumber(pt.latitude) &&
-    hasFiniteNumber(pt.longitude) &&
-    pt.latitude >= -90 &&
-    pt.latitude <= 90 &&
-    pt.longitude >= -180 &&
-    pt.longitude <= 180
-  ) {
+  const hasLatInput = pt.latitude !== undefined && pt.latitude !== null;
+  const hasLonInput = pt.longitude !== undefined && pt.longitude !== null;
+  if (hasLatInput || hasLonInput) {
+    if (
+      !hasFiniteNumber(pt.latitude) ||
+      !hasFiniteNumber(pt.longitude) ||
+      pt.latitude < -90 ||
+      pt.latitude > 90 ||
+      pt.longitude < -180 ||
+      pt.longitude > 180
+    ) {
+      return null;
+    }
     point.lat = pt.latitude;
     point.lon = pt.longitude;
   }
@@ -220,6 +225,61 @@ export async function getLapsForExerciseEntry(
   }
 }
 
+function groupTrackPointsByEntry(
+  points: FlatGpsPointRow[]
+): Map<string, { entry_date: string; points: GpsTrackPoint[] }> {
+  const byEntry = new Map<
+    string,
+    { entry_date: string; points: GpsTrackPoint[] }
+  >();
+  for (const pt of points) {
+    const trackPoint = flatRowToTrackPoint(pt);
+    if (!trackPoint) continue;
+    const group = byEntry.get(pt.exercise_entry_id);
+    if (group) {
+      group.points.push(trackPoint);
+    } else {
+      byEntry.set(pt.exercise_entry_id, {
+        entry_date: pt.entry_date,
+        points: [trackPoint],
+      });
+    }
+  }
+  for (const [exerciseEntryId, group] of byEntry) {
+    group.points.sort((a, b) => a.t.localeCompare(b.t));
+    group.points = keepTrackPoints(group.points);
+    if (group.points.length === 0) {
+      byEntry.delete(exerciseEntryId);
+    }
+  }
+  return byEntry;
+}
+
+async function _upsertGroupedExerciseEntryGpsPointsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  byEntry: ReadonlyMap<string, { entry_date: string; points: GpsTrackPoint[] }>,
+  entryIds: readonly string[]
+): Promise<ExerciseEntryGpsPoints[]> {
+  const rows: ExerciseEntryGpsPoints[] = [];
+  for (const exerciseEntryId of entryIds) {
+    const group = byEntry.get(exerciseEntryId);
+    if (!group || group.points.length === 0) continue;
+    const res = (await client.query(
+      `INSERT INTO exercise_entry_gps_points
+        (user_id, exercise_entry_id, entry_date, points)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (exercise_entry_id) DO UPDATE SET
+         entry_date = EXCLUDED.entry_date,
+         points = EXCLUDED.points
+       RETURNING *`,
+      [userId, exerciseEntryId, group.entry_date, JSON.stringify(group.points)]
+    )) as { rows: ExerciseEntryGpsPoints[] };
+    if (res.rows[0]) rows.push(res.rows[0]);
+  }
+  return rows;
+}
+
 // 2. Workout GPS Points — one row per exercise_entry_id (per workout), holding
 // the whole track as a JSONB array. A 45-minute run at 1Hz is ~2,700 rows under
 // the old per-point design; this is 1. See
@@ -230,13 +290,42 @@ export async function bulkInsertExerciseEntryGpsPoints(
   points: FlatGpsPointRow[]
 ): Promise<ExerciseEntryGpsPoints[]> {
   if (!points || points.length === 0) return [];
+  const byEntry = groupTrackPointsByEntry(points);
+  if (byEntry.size === 0) return [];
+
+  const entryIds = [...byEntry.keys()].sort();
   const client = await getClient(userId, actingUserId);
   try {
-    return await _bulkInsertExerciseEntryGpsPointsWithClient(
-      client as unknown as TelemetryDbClient,
-      userId,
-      points
-    );
+    await client.query('BEGIN');
+    try {
+      // Lock target parent exercise_entries rows in deterministic ascending id
+      // order so concurrent full GPS uploads and partial/merge uploads
+      // serialize cleanly (ON CONFLICT DO UPDATE on an existing row skips FK
+      // FOR KEY SHARE when exercise_entry_id is unchanged).
+      const locked = (await client.query(
+        'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR UPDATE',
+        [entryIds, userId]
+      )) as { rows: { id: string }[] };
+      const lockedIds = new Set(locked.rows.map((row) => row.id.toLowerCase()));
+      const survivingIds = entryIds.filter((id) =>
+        lockedIds.has(id.toLowerCase())
+      );
+      if (survivingIds.length === 0) {
+        await client.query('ROLLBACK');
+        return [];
+      }
+      const rows = await _upsertGroupedExerciseEntryGpsPointsWithClient(
+        client as unknown as TelemetryDbClient,
+        userId,
+        byEntry,
+        survivingIds
+      );
+      await client.query('COMMIT');
+      return rows;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
   } finally {
     if (client && typeof client.release === 'function') client.release();
   }
@@ -261,50 +350,71 @@ export async function _bulkInsertExerciseEntryGpsPointsWithClient(
   points: FlatGpsPointRow[]
 ): Promise<ExerciseEntryGpsPoints[]> {
   if (!points || points.length === 0) return [];
+  const byEntry = groupTrackPointsByEntry(points);
+  if (byEntry.size === 0) return [];
+  const entryIds = [...byEntry.keys()].sort();
+  return _upsertGroupedExerciseEntryGpsPointsWithClient(
+    client,
+    userId,
+    byEntry,
+    entryIds
+  );
+}
 
-  const byEntry = new Map<
-    string,
-    { entry_date: string; points: GpsTrackPoint[] }
-  >();
-  for (const pt of points) {
-    const group = byEntry.get(pt.exercise_entry_id);
-    const trackPoint = flatRowToTrackPoint(pt);
-    if (group) {
-      group.points.push(trackPoint);
-    } else {
-      byEntry.set(pt.exercise_entry_id, {
-        entry_date: pt.entry_date,
-        points: [trackPoint],
-      });
-    }
-  }
-  for (const group of byEntry.values()) {
-    group.points.sort((a, b) => a.t.localeCompare(b.t));
-    group.points = keepTrackPoints(group.points);
-  }
-
-  {
-    const rows: ExerciseEntryGpsPoints[] = [];
-    for (const [exerciseEntryId, group] of byEntry) {
-      if (group.points.length === 0) continue;
-      const res = (await client.query(
-        `INSERT INTO exercise_entry_gps_points
-          (user_id, exercise_entry_id, entry_date, points)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (exercise_entry_id) DO UPDATE SET
-           entry_date = EXCLUDED.entry_date,
-           points = EXCLUDED.points
-         RETURNING *`,
-        [
-          userId,
-          exerciseEntryId,
-          group.entry_date,
-          JSON.stringify(group.points),
-        ]
+/**
+ * Atomically locks the parent `exercise_entries` row (`FOR UPDATE`), reads any
+ * existing `exercise_entry_gps_points` for `exerciseEntryId`, passes them to
+ * `mergeFn`, and upserts the merged points inside the same transaction.
+ *
+ * Serializes concurrent partial or coordinate-free telemetry uploads against
+ * the same workout so overlapping syncs cannot clobber each other's route or
+ * sensor series.
+ */
+export async function upsertExerciseEntryGpsPointsWithMerge(
+  userId: string,
+  actingUserId: string,
+  exerciseEntryId: string,
+  mergeFn: (
+    existingPoints: GpsTrackPoint[]
+  ) => FlatGpsPointRow[] | Promise<FlatGpsPointRow[]>
+): Promise<ExerciseEntryGpsPoints[]> {
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query('BEGIN');
+    try {
+      const locked = (await client.query(
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [exerciseEntryId, userId]
+      )) as { rows: { id: string }[] };
+      if (locked.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return [];
+      }
+      const existingRes = (await client.query(
+        'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
+        [exerciseEntryId]
       )) as { rows: ExerciseEntryGpsPoints[] };
-      if (res.rows[0]) rows.push(res.rows[0]);
+      const existingRow = existingRes.rows[0];
+      const existingPoints = existingRow
+        ? keepTrackPoints(existingRow.points || [])
+        : [];
+      const mergedRows = await mergeFn(existingPoints);
+      const rows =
+        mergedRows.length > 0
+          ? await _bulkInsertExerciseEntryGpsPointsWithClient(
+              client as unknown as TelemetryDbClient,
+              userId,
+              mergedRows
+            )
+          : [];
+      await client.query('COMMIT');
+      return rows;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     }
-    return rows;
+  } finally {
+    if (client && typeof client.release === 'function') client.release();
   }
 }
 

@@ -604,18 +604,27 @@ export function paceSeriesFromTrack(
   if (points.length < 2 || !(unitMeters > 0)) return [];
   const samples: { t: number; meters: number }[] = [];
   let running = 0;
-  let previous: GpsTrackPoint | null = null;
+  let lastPositioned: (GpsTrackPoint & { lat: number; lon: number }) | null =
+    null;
   for (const point of points) {
     const t = Date.parse(point.t);
     if (!Number.isFinite(t)) continue;
-    // Out of order: leave the running distance and the previous fix alone.
+    // Out of order: leave the running distance and the last GPS fix alone.
     if (samples.length > 0 && t <= samples[samples.length - 1].t) continue;
-    if (typeof point.dist === 'number' && Number.isFinite(point.dist)) {
-      running = point.dist;
-    } else if (previous && hasCoordinates(previous) && hasCoordinates(point)) {
-      running += haversineMeters(previous, point);
+    const hasDist =
+      typeof point.dist === 'number' && Number.isFinite(point.dist);
+    if (hasCoordinates(point)) {
+      if (hasDist) {
+        running = point.dist as number;
+      } else if (lastPositioned) {
+        running += haversineMeters(lastPositioned, point);
+      }
+      lastPositioned = point;
+    } else if (hasDist) {
+      running = point.dist as number;
+    } else {
+      continue;
     }
-    previous = point;
     samples.push({ t, meters: running });
   }
 

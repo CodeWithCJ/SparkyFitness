@@ -777,6 +777,36 @@ describe('paceSeriesFromTrack', () => {
 
     expect(best).toBeLessThan(100);
   });
+
+  it('bridges GPS legs across interleaved coordinate-free sensor points on mixed tracks', () => {
+    const sensorOnly = (seconds: number, hr: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      hr,
+    });
+    // 4 m/s (250 s/km) outdoor run with leading and interleaved HR-only points
+    // and no per-point `dist`.
+    const gpsOnly = Array.from({ length: 13 }, (_, i) => at(i * 10, i * 40));
+    const mixed: GpsTrackPoint[] = [sensorOnly(-5, 130)];
+    for (let i = 0; i < gpsOnly.length; i++) {
+      mixed.push(gpsOnly[i]);
+      if (i < gpsOnly.length - 1) {
+        mixed.push(sensorOnly(i * 10 + 5, 150 + i));
+      }
+    }
+
+    const expected = paceSeriesFromTrack(gpsOnly, KM);
+    const actual = paceSeriesFromTrack(mixed, KM);
+
+    expect(actual).toEqual(expected);
+    expect(actual.length).toBeGreaterThan(0);
+    for (const p of actual) expect(p.paceSeconds).toBeCloseTo(250, 0);
+    expect(actual[actual.length - 1].distance).toBeCloseTo(0.48, 2);
+
+    // A track made only of coordinate-free sensor points without `dist` emits no pace points.
+    expect(
+      paceSeriesFromTrack([sensorOnly(0, 140), sensorOnly(60, 150)], KM)
+    ).toEqual([]);
+  });
 });
 
 describe('paceSeriesFromDistance', () => {

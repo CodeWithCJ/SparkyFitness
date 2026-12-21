@@ -115,6 +115,23 @@ const uniquePermissionRequests = (
   );
 
 /**
+ * Returns the read/write health permissions currently granted in Health Connect.
+ */
+export const getGrantedHealthPermissions = async (): Promise<
+  PermissionRequest[]
+> => {
+  const grantedPermissions = (await getGrantedPermissions()) as {
+    accessType?: string;
+    recordType?: string;
+  }[];
+  return grantedPermissions.filter(
+    (permission): permission is PermissionRequest =>
+      (permission.accessType === 'read' || permission.accessType === 'write') &&
+      typeof permission.recordType === 'string'
+  );
+};
+
+/**
  * Requests the permissions and returns the requested ones that came back
  * granted. The person can decline some, and an older Health Connect can't
  * grant record types it doesn't support, so callers that request many at once

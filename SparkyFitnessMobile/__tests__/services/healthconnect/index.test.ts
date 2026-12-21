@@ -1,5 +1,6 @@
 import {
   initHealthConnect,
+  getGrantedHealthPermissions,
   requestHealthPermissions,
   requestGrantedHealthPermissions,
   ensureHistoryReadPermission,
@@ -215,6 +216,27 @@ describe('initHealthConnect', () => {
     const result = await initHealthConnect();
 
     expect(result).toBe(false);
+  });
+});
+
+describe('getGrantedHealthPermissions', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('returns granted read and write permissions from Health Connect', async () => {
+    mockGetGrantedPermissions.mockResolvedValue([
+      { recordType: 'Steps', accessType: 'read' },
+      { recordType: 'Weight', accessType: 'write' },
+      { recordType: 'InvalidEntry', accessType: 'unknown' },
+    ]);
+
+    const granted = await getGrantedHealthPermissions();
+
+    expect(granted).toEqual([
+      { recordType: 'Steps', accessType: 'read' },
+      { recordType: 'Weight', accessType: 'write' },
+    ]);
   });
 });
 

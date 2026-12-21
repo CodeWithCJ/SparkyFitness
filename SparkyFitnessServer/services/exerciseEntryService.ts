@@ -804,7 +804,8 @@ async function attachLapsToExerciseEntry(
     // does not count.
     const track = (await client.query(
       `SELECT 1 FROM exercise_entry_gps_points
-        WHERE exercise_entry_id = $1 AND (points -> 0) ? 'lat'
+        WHERE exercise_entry_id = $1
+          AND ((points -> 0) ? 'lat' OR jsonb_path_exists(points, '$[*].lat'))
         LIMIT 1`,
       [exerciseEntryId]
     )) as { rows: unknown[] };
@@ -950,7 +951,8 @@ async function setExerciseEntryDistance(
     // treadmill distance can still be corrected.
     const track = (await client.query(
       `SELECT 1 FROM exercise_entry_gps_points
-        WHERE exercise_entry_id = $1 AND (points -> 0) ? 'lat'
+        WHERE exercise_entry_id = $1
+          AND ((points -> 0) ? 'lat' OR jsonb_path_exists(points, '$[*].lat'))
         LIMIT 1`,
       [exerciseEntryId]
     )) as { rows: unknown[] };
