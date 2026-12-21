@@ -1017,6 +1017,24 @@ test('blockers cleared before draft conversion are skipped', async () => {
   );
 });
 
+test('blockers cleared before draft conversion also move the label to PASS', async () => {
+  const pr = makePr({ updated_at: ago(26), labels: [labelNamed('FAIL')] });
+  const validation = validationComment([], {
+    updated_at: ago(25),
+    created_at: ago(30),
+  });
+  let threadReads = 0;
+  const result = await run({
+    pulls: [pr],
+    comments: { 42: [validation] },
+    commitDates: { abc123: ago(26) },
+    threads: () => (++threadReads === 1 ? [thread()] : []),
+  });
+  assert.equal(result.calls.drafts.length, 0);
+  assert.deepEqual(result.calls.labelsAdded, [{ number: 42, labels: ['PASS'] }]);
+  assert.deepEqual(result.calls.labelsRemoved, [{ number: 42, name: 'FAIL' }]);
+});
+
 test('recent human activity pauses the reminder and draft steps', async () => {
   const pr = makePr();
   const validation = validationComment(

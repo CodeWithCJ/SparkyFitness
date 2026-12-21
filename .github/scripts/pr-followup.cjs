@@ -1113,6 +1113,8 @@ async function runFollowup({
           results,
           core,
         });
+        // `current` was read after the first label write, so it shows the label as it is now.
+        await syncResultLabel(labelOptions(current, resultLabelFor(fresh.readiness.state)));
         if (
           fresh.requiredActions.length === 0 &&
           fresh.failedRuns.length === 0 &&
