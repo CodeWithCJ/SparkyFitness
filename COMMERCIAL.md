@@ -33,7 +33,7 @@ Get written permission before you start if SparkyFitness is used as part of a bu
 
 - Managed hosting or hosted SparkyFitness subscriptions.
 - VPS providers advertising SparkyFitness as a ready-to-deploy app.
-- One-click deployment templates, recipes or preconfigured images on commercial platforms or marketplaces.
+- One-click deployment templates, recipes or preconfigured images on commercial platforms or marketplaces, except the volunteer templates that earn nothing described in section 4.
 - Resellers, hosting bundles, or listings that earn usage revenue, commissions or publisher payouts.
 
 ### Hosting providers and platforms (indirect)
