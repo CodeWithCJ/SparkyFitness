@@ -239,6 +239,12 @@ export interface RecordingSession {
    */
   locationProvider?: 'framework';
   /**
+   * Notification shown by the Android foreground service on the framework
+   * path. Kept so hydration can start the background session again after the
+   * app was killed between saving the session and starting it.
+   */
+  notification?: { title: string; body: string };
+  /**
    * Android hardware step counter (steps since boot) when this walk or run
    * started. Finish subtracts a new reading. Absent on iOS, on a ride, and
    * when the counter could not be read. A reboot resets it.
@@ -496,6 +502,22 @@ export function hydrate(): Promise<void> {
           !stored.indoor &&
           usesFrameworkUpdates()
         ) {
+          // Start the native background session from the saved notification
+          // in case the app was killed before it started. In the background
+          // Android can refuse the service start; the call still saves the
+          // options and the service starts when the app is next in front.
+          if (stored.notification) {
+            try {
+              await startFrameworkBackgroundSession(stored.notification);
+            } catch (error) {
+              const message =
+                error instanceof Error ? error.message : String(error);
+              addLog(
+                `[GPS Recording] Could not start background session: ${message}`,
+                'WARNING'
+              );
+            }
+          }
           restartFrameworkWatch();
         } else if (frameworkStarted) {
           await stopFrameworkSession();
@@ -555,22 +577,29 @@ export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
           addLog('[GPS Recording] Auto-paused', 'INFO');
           cueEvent(session, 'autoPaused');
         } else if (step.action.type === 'resume') {
-          session = {
-            ...session,
-            status: 'recording',
-            pausedMs:
-              session.pausedMs +
-              Math.max(
-                0,
-                step.action.at - (session.pausedAt ?? step.action.at)
-              ),
-            pausedAt: null,
-            seg: session.seg + 1,
-            autoPaused: false,
-          };
-          sessionChanged = true;
-          addLog('[GPS Recording] Auto-resumed', 'INFO');
-          cueEvent(session, 'resumed');
+          if (usesFrameworkUpdates() && !frameworkBackgroundSessionRunning()) {
+            // A failed manual resume can leave only a foreground watcher.
+            // Stay paused rather than switch back to recording without the
+            // background session that keeps capture alive when locked.
+            autoPauseState = INITIAL_AUTO_PAUSE_STATE;
+          } else {
+            session = {
+              ...session,
+              status: 'recording',
+              pausedMs:
+                session.pausedMs +
+                Math.max(
+                  0,
+                  step.action.at - (session.pausedAt ?? step.action.at)
+                ),
+              pausedAt: null,
+              seg: session.seg + 1,
+              autoPaused: false,
+            };
+            sessionChanged = true;
+            addLog('[GPS Recording] Auto-resumed', 'INFO');
+            cueEvent(session, 'resumed');
+          }
         }
       }
       if (session.status !== 'recording') continue;
@@ -1270,6 +1299,32 @@ function usesFrameworkUpdates(): boolean {
   return session?.locationProvider === 'framework' || usesFrameworkLocation();
 }
 
+/** Whether the native framework background session can deliver in the background. */
+function frameworkBackgroundSessionRunning(): boolean {
+  try {
+    return LocationNext.Location.getBackgroundSessionStatus().unthrottled;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Starts the framework background session with its notification. The marker
+ * is written first so a process kill during the start is reconciled on the
+ * next hydrate.
+ */
+async function startFrameworkBackgroundSession(notification: {
+  title: string;
+  body: string;
+}): Promise<void> {
+  await AsyncStorage.setItem(FRAMEWORK_SESSION_KEY, '1');
+  await LocationNext.Location.ensureBackgroundSessionStarted({
+    notificationTitle: notification.title,
+    notificationBody: notification.body,
+    stopOnTaskRemoved: false,
+  });
+}
+
 /**
  * Recreates the framework watcher for a live outdoor recording when it is
  * missing: after a relaunch (hydrate), or when the app comes back to the front
@@ -1354,12 +1409,7 @@ async function startUpdates(
 ): Promise<void> {
   if (usesFrameworkUpdates()) {
     try {
-      await AsyncStorage.setItem(FRAMEWORK_SESSION_KEY, '1');
-      await LocationNext.Location.ensureBackgroundSessionStarted({
-        notificationTitle: notification.title,
-        notificationBody: notification.body,
-        stopOnTaskRemoved: false,
-      });
+      await startFrameworkBackgroundSession(notification);
     } catch (error) {
       // A foreground retry can have created a watcher while the native start
       // was pending. Dispose it and clear the persisted options so nothing
@@ -1508,7 +1558,13 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
       ...(options.fitnessTest ? { fitnessTest: options.fitnessTest } : {}),
       savedEntryId: null,
       ...(!indoor &&
-        usesFrameworkLocation() && { locationProvider: 'framework' as const }),
+        usesFrameworkLocation() && {
+          locationProvider: 'framework' as const,
+          notification: {
+            title: options.notification.title,
+            body: options.notification.body,
+          },
+        }),
       ...(indoor && { indoor: true }),
       ...(stepCounterAtStart != null && { stepCounterAtStart }),
     };
@@ -1562,7 +1618,7 @@ async function updatesRunning(): Promise<boolean> {
       return (
         status.isStarted &&
         status.isHandleAlive &&
-        LocationNext.Location.getBackgroundSessionStatus().unthrottled
+        frameworkBackgroundSessionRunning()
       );
     } catch {
       return false;

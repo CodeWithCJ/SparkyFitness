@@ -171,6 +171,9 @@ describe('recording without Google Play Services', () => {
     expect(getGpsRecordingSnapshot().session?.locationProvider).toBe(
       'framework'
     );
+    expect(getGpsRecordingSnapshot().session?.notification).toEqual(
+      notification
+    );
   });
 
   it('feeds a watched position into the recording with its fields mapped', async () => {
@@ -327,6 +330,54 @@ describe('recording without Google Play Services', () => {
     expect(mockedWatchPosition).toHaveBeenCalledTimes(2);
   });
 
+  it('does not auto-resume while the background session is down', async () => {
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(
+        sessionEntry({
+          status: 'paused',
+          pausedAt: T0 + 6000,
+          autoPause: true,
+          autoPaused: true,
+          locationProvider: 'framework',
+          notification,
+        })
+      )
+    );
+    mockedBackgroundStatus.mockReturnValue({
+      state: 'NOT_RUNNING',
+      stopOnTaskRemoved: false,
+      unthrottled: false,
+    });
+    await hydrate();
+    const movingFix = (seconds: number, metersNorth: number) => ({
+      t: T0 + seconds * 1000,
+      lat: 51.5 + metersNorth / 111_194.9,
+      lon: -0.12,
+      hacc: 5,
+      speed: 3,
+    });
+
+    await ingestFixes([movingFix(7, 6), movingFix(9, 12), movingFix(11, 18)]);
+
+    expect(getGpsRecordingSnapshot().session?.status).toBe('paused');
+    expect(getGpsRecordingSnapshot().session?.autoPaused).toBe(true);
+
+    mockedBackgroundStatus.mockReturnValue({
+      state: 'PROMOTED',
+      stopOnTaskRemoved: false,
+      unthrottled: true,
+    });
+    await ingestFixes([
+      movingFix(12, 24),
+      movingFix(14, 30),
+      movingFix(16, 36),
+    ]);
+
+    expect(getGpsRecordingSnapshot().session?.status).toBe('recording');
+    expect(getGpsRecordingSnapshot().session?.autoPaused).toBe(false);
+  });
+
   it('releases the watcher and stops the background session on finish', async () => {
     await startRecording({ activity: 'run', notification });
 
@@ -399,6 +450,25 @@ describe('restoring a recording without Google Play Services', () => {
     await hydrate();
 
     expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the background session when restoring a framework recording', async () => {
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(
+        sessionEntry({ locationProvider: 'framework', notification })
+      )
+    );
+
+    await hydrate();
+
+    expect(mockedEnsureStarted).toHaveBeenCalledWith({
+      notificationTitle: 'Recording',
+      notificationBody: 'Tracking',
+      stopOnTaskRemoved: false,
+    });
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+    expect(await AsyncStorage.getItem(FRAMEWORK_SESSION_KEY)).toBe('1');
   });
 
   it('does not restart the watcher for an indoor recording', async () => {
