@@ -315,6 +315,8 @@ describe('analyzeEpisodeFactors', () => {
             'Fruit cocktail',
             'Fruit cocktails',
             'Non-alcoholic beer',
+            'Alcohol-free gin',
+            'Non-alcoholic red wine',
             'Hard candy and root beer',
           ],
         }
