@@ -377,6 +377,40 @@ describe('recording without Google Play Services', () => {
     expect(getGpsRecordingSnapshot().session?.status).toBe('recording');
   });
 
+  it('drops a queued fix measured before the resumed segment', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(T0 + 12_000);
+    try {
+      await AsyncStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify(
+          sessionEntry({
+            status: 'paused',
+            pausedAt: T0 + 6000,
+            locationProvider: 'framework',
+            notification,
+          })
+        )
+      );
+      await hydrate();
+      await resumeRecording(notification);
+      const queuedFix = (seconds: number) => ({
+        t: T0 + seconds * 1000,
+        lat: 51.5,
+        lon: -0.12,
+        hacc: 5,
+        speed: 3,
+      });
+
+      await ingestFixes([queuedFix(10), queuedFix(13)]);
+
+      expect(getGpsRecordingSnapshot().points.map((point) => point.t)).toEqual([
+        T0 + 13_000,
+      ]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('does not auto-resume while the background session is down', async () => {
     await AsyncStorage.setItem(
       SESSION_KEY,

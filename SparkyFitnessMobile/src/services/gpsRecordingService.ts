@@ -147,6 +147,12 @@ export interface RecordingSession {
   hadPause?: boolean;
   /** Current stretch; goes up on every resume. */
   seg: number;
+  /**
+   * Epoch ms when the current segment started after a resume on the
+   * framework path. A fix measured before it is not part of the route, even
+   * when its queued ingestion runs after the resume.
+   */
+  segmentStartAt?: number;
   /** Whether the recording pauses itself when the person stops moving. */
   autoPause?: boolean;
   /** True while paused by auto-pause rather than by the person. */
@@ -589,6 +595,9 @@ export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
                 ),
               pausedAt: null,
               seg: session.seg + 1,
+              ...(usesFrameworkUpdates() && {
+                segmentStartAt: step.action.at,
+              }),
               autoPaused: false,
             };
             sessionChanged = true;
@@ -598,6 +607,14 @@ export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
         }
       }
       if (session.status !== 'recording') continue;
+      if (
+        usesFrameworkUpdates() &&
+        session.segmentStartAt !== undefined &&
+        fix.t < session.segmentStartAt
+      ) {
+        // Measured during the pause; its queued ingestion ran after Resume.
+        continue;
+      }
       const accepted = acceptFix(
         points[points.length - 1],
         fix,
@@ -1701,6 +1718,7 @@ export function resumeRecording(
       pausedMs: paused.pausedMs + (now - (paused.pausedAt ?? now)),
       pausedAt: null,
       seg: paused.seg + 1,
+      ...(usesFrameworkUpdates() && { segmentStartAt: now }),
       autoPaused: false,
     };
     autoPauseState = INITIAL_AUTO_PAUSE_STATE;
