@@ -3334,7 +3334,7 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
   wasLastFailureConflict: () => boolean;
   resolveConflictWithLocalCopy: (target?: {
     sessionId: string;
-    runKey: string;
+    runKey: ActiveWorkoutRunKey;
   }) => Promise<boolean>;
 } {
   const editing = options?.editing ?? false;
@@ -3505,7 +3505,7 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
   const resolveConflictWithLocalCopy = useCallback(
     async (target?: {
       sessionId: string;
-      runKey: string;
+      runKey: ActiveWorkoutRunKey;
     }): Promise<boolean> => {
       if (inFlightRef.current != null) {
         await inFlightRef.current;
@@ -3590,26 +3590,60 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
       };
       const reconciledCompletedSetIds = remapSetRecord(live.completedSetIds);
       const reconciledSetStartedAt = remapSetRecord(live.setStartedAt);
+      const reconciledPrSetIds = remapSetRecord(live.prSetIds);
       const prePutLocalRevision = live.sessionRevision;
+      const sentEntryIds = reconciledSession.exercises.map((ex) => ex.id);
+      const sentSetIds = reconciledSession.exercises.map((ex) =>
+        ex.sets.map((s) => String(s.id))
+      );
+      const priorMeta = {
+        notes: live.session.notes ?? null,
+        description: live.session.description ?? null,
+        entry_date: live.session.entry_date ?? undefined,
+        finished_at: live.session.finished_at ?? null,
+        activity_details: live.session.activity_details ?? [],
+      };
 
       const updateBody = buildActiveWorkoutUpdateBody({
         ...live,
         session: reconciledSession,
         completedSetIds: reconciledCompletedSetIds,
         setStartedAt: reconciledSetStartedAt,
+        prSetIds: reconciledPrSetIds,
       });
 
-      let saved: PresetSessionResponse;
+      let saved!: PresetSessionResponse;
       try {
         saved = await updateWorkout(expectedSessionId, {
           ...updateBody,
           revision: serverRev,
         });
       } catch (error) {
-        lastFailureWasServerAway = serverMayBeDown(error);
-        lastFailureWasConflict =
-          error instanceof ApiError && error.statusCode === 409;
-        return false;
+        let recovered = false;
+        if (serverMayBeDown(error)) {
+          try {
+            const probe = await getWorkout(expectedSessionId);
+            const probeRev =
+              probe.revision != null ? Number(probe.revision) : null;
+            if (
+              probeRev != null &&
+              Number.isInteger(probeRev) &&
+              probeRev > serverRev &&
+              serverSessionStrictlyMatchesPayload(probe, updateBody, priorMeta)
+            ) {
+              saved = probe;
+              recovered = true;
+            }
+          } catch {
+            // Probe failed; fall through to normal failure handling.
+          }
+        }
+        if (!recovered) {
+          lastFailureWasServerAway = serverMayBeDown(error);
+          lastFailureWasConflict =
+            error instanceof ApiError && error.statusCode === 409;
+          return false;
+        }
       }
 
       const postSave = useActiveWorkoutStore.getState();
@@ -3626,34 +3660,57 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
       lastFailureWasConflict = false;
       lastFailureWasServerAway = false;
 
+      if (recreatedIds.size > 0) {
+        useActiveWorkoutStore.setState((prev) => {
+          if (
+            prev.sessionId !== expectedSessionId ||
+            activeWorkoutRunKey(prev) !== expectedRunKey ||
+            prev.session == null
+          ) {
+            return prev;
+          }
+          return {
+            session: {
+              ...prev.session,
+              exercises: prev.session.exercises.map((ex) => ({
+                ...ex,
+                sets: ex.sets.map((s) => {
+                  const mapped = recreatedIds.get(String(s.id));
+                  return mapped != null ? { ...s, id: Number(mapped) } : s;
+                }),
+              })),
+            },
+            completedSetIds: remapSetRecord(prev.completedSetIds),
+            setStartedAt: remapSetRecord(prev.setStartedAt),
+            prSetIds: remapSetRecord(prev.prSetIds),
+          };
+        });
+      }
+
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(
+          saved,
+          prePutLocalRevision,
+          sentEntryIds,
+          sentSetIds
+        );
+
       const savedRev =
         saved.revision != null && Number.isInteger(Number(saved.revision))
           ? Number(saved.revision)
           : serverRev;
-      const editedWhileSaving =
-        postSave.sessionRevision !== prePutLocalRevision;
       useActiveWorkoutStore.setState((prev) => {
         if (
           prev.sessionId !== expectedSessionId ||
-          activeWorkoutRunKey(prev) !== expectedRunKey ||
-          prev.session == null
+          activeWorkoutRunKey(prev) !== expectedRunKey
         ) {
           return prev;
         }
         return {
-          session: editedWhileSaving
-            ? { ...prev.session, revision: savedRev }
-            : saved,
-          completedSetIds: editedWhileSaving
-            ? remapSetRecord(prev.completedSetIds)
-            : reconciledCompletedSetIds,
-          setStartedAt: editedWhileSaving
-            ? remapSetRecord(prev.setStartedAt)
-            : reconciledSetStartedAt,
           acknowledgedServerRevision: savedRev,
           offlineBaseRevision: null,
           watchSaveConflictBaseRevision: null,
-          hasUnsavedChanges: editedWhileSaving,
           pendingAutosaveAttempts: Array.isArray(prev.pendingAutosaveAttempts)
             ? prev.pendingAutosaveAttempts.filter(
                 (a) =>
@@ -3666,11 +3723,13 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
         };
       });
 
-      const entryDate = saved.entry_date ?? postSave.session.entry_date ?? null;
+      const afterAdopt = useActiveWorkoutStore.getState();
+      const entryDate =
+        saved.entry_date ?? afterAdopt.session?.entry_date ?? null;
       if (entryDate) {
         invalidateExerciseCache(queryClient, normalizeDate(entryDate));
       }
-      if (editedWhileSaving) {
+      if (afterAdopt.hasUnsavedChanges) {
         return flush();
       }
       return true;

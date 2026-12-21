@@ -6,8 +6,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import type { PresetSessionResponse } from '@workspace/shared';
 import type { WorkoutDurationSheetRef } from '../components/WorkoutDurationSheet';
-import type { CompletedSetMap } from '../stores/activeWorkoutStore';
-import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import type {
+  ActiveWorkoutRunKey,
+  CompletedSetMap,
+} from '../stores/activeWorkoutStore';
+import {
+  activeWorkoutRunKey,
+  useActiveWorkoutStore,
+} from '../stores/activeWorkoutStore';
 import { ApiError } from '../services/api/errors';
 import { getWorkout, updateWorkout } from '../services/api/exerciseApi';
 import { checkServerConnection } from '../services/api/healthDataApi';
@@ -26,7 +32,7 @@ interface UseActiveWorkoutFinishArgs {
   wasLastFailureConflict?: () => boolean;
   resolveConflictWithLocalCopy?: (target?: {
     sessionId: string;
-    runKey: string;
+    runKey: ActiveWorkoutRunKey;
   }) => Promise<boolean>;
   durationSheetRef: React.RefObject<WorkoutDurationSheetRef | null>;
   safeGoBack: () => void;
@@ -151,12 +157,7 @@ export function useActiveWorkoutFinish({
         if (wasLastFailureConflict?.()) {
           const conflictState = useActiveWorkoutStore.getState();
           const conflictSessionId = conflictState.sessionId;
-          const conflictRunKey =
-            conflictState.startedAt != null
-              ? String(conflictState.startedAt)
-              : conflictSessionId != null
-                ? `session:${conflictSessionId}`
-                : null;
+          const conflictRunKey = activeWorkoutRunKey(conflictState);
           Alert.alert(
             t('workout.saveConflictTitle', {
               defaultValue: 'Workout changed elsewhere',
