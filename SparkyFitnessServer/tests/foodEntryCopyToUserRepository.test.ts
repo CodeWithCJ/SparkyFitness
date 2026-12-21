@@ -448,7 +448,10 @@ describe('family copy atomic repository', () => {
     // (a fenced connection): the session still holds that lock, so it must
     // not go back to the pool.
     const normalQuery = query.getMockImplementation()!;
-    const fenced = new Error('query refused');
+    // Two errors, so the test sees which one the copy passes on: the refused
+    // lock, never the failed cleanup after it.
+    const acquireError = new Error('lock refused');
+    const unlockError = new Error('unlock refused');
     let locksTaken = 0;
     query.mockImplementation(async (sql: string) => {
       if (sql.includes('SELECT DISTINCT fem.meal_template_id')) {
@@ -461,18 +464,24 @@ describe('family copy atomic repository', () => {
       }
       if (sql.includes('pg_advisory_lock_shared')) {
         locksTaken += 1;
-        if (locksTaken === 2) throw fenced;
+        if (locksTaken === 2) throw acquireError;
         return { rows: [] };
       }
-      if (sql.includes('pg_advisory_unlock_shared')) throw fenced;
+      if (sql.includes('pg_advisory_unlock_shared')) throw unlockError;
       return normalQuery(sql);
     });
 
     await expect(copyReviewedFoodEntriesFromUser(wholeInput())).rejects.toBe(
-      fenced
+      acquireError
     );
 
-    expect(release).toHaveBeenCalledWith(fenced);
+    expect(release).toHaveBeenCalledWith(acquireError);
+    // The cleanup was tried: it is the failed unlock that leaves a lock held.
+    expect(
+      query.mock.calls.some(([sql]) =>
+        String(sql).includes('pg_advisory_unlock_shared')
+      )
+    ).toBe(true);
     expect(
       query.mock.calls.some(([sql]) => String(sql).startsWith('BEGIN'))
     ).toBe(false);
