@@ -6,8 +6,12 @@ import mealPlanTemplateService from './mealPlanTemplateService.js';
 import mealTypeRepository from '../models/mealType.js';
 import { log } from '../config/logging.js';
 import { ValidationError } from '../utils/errors.js';
+import {
+  MEAL_RECIPE_FIELD_KEYS,
+  mealRecipeFieldsSchema,
+  roundMealServingValue,
+} from '@workspace/shared';
 import { sanitizeNumeric, sanitizeNutrientFields } from '../models/food.js';
-import { roundMealServingValue } from '@workspace/shared';
 import type { MealTypes } from '@workspace/shared';
 
 interface ServingFields {
@@ -127,6 +131,31 @@ function normalizeServingFields(
   // in this case, but normalize defensively for any caller that doesn't.
   if (data.serving_unit === 'serving' && data.serving_size !== undefined) {
     data.serving_size = 1;
+  }
+}
+/**
+ * Validates and normalizes the recipe fields (steps, times, tags, source) a
+ * meal create or update carries, in place. Only keys the caller sent are
+ * touched, so an update that omits them leaves the stored values alone.
+ */
+function normalizeRecipeFields(data: Record<string, unknown>) {
+  const present: Record<string, unknown> = {};
+  for (const key of MEAL_RECIPE_FIELD_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(data, key)) {
+      present[key] = data[key];
+    }
+  }
+  if (Object.keys(present).length === 0) return;
+  const parsed = mealRecipeFieldsSchema.safeParse(present);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const field = issue?.path.join('.') || 'recipe';
+    throw new ValidationError(
+      `Invalid recipe field ${field}: ${issue?.message ?? 'invalid value'}.`
+    );
+  }
+  for (const key of MEAL_RECIPE_FIELD_KEYS) {
+    if (key in present) data[key] = parsed.data[key];
   }
 }
 // Maximum linked-sub-meal nesting depth. A meal that links other meals may be
@@ -447,6 +476,7 @@ async function createMeal(userId: string, mealData: CreateMealData) {
   try {
     mealData.user_id = userId;
     normalizeServingFields(mealData, { mode: 'create' });
+    normalizeRecipeFields(mealData);
     await validateMealIngredients(userId, mealData.foods, null);
     const newMeal = await mealRepository.createMeal(mealData);
     log(
@@ -575,6 +605,7 @@ async function updateMeal(
       updateData.serving_size = 1;
     }
     normalizeServingFields(updateData, { mode: 'update' });
+    normalizeRecipeFields(updateData);
     if (updateData.foods !== undefined) {
       await validateMealIngredients(userId, updateData.foods, mealId);
     }

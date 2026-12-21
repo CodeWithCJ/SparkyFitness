@@ -104,6 +104,14 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
     platforms: ['web', 'mobile'],
   },
+  // The app's Library tab becomes the recipe library (the rest of Library is
+  // one tap away from it). Off by default; the app only for now.
+  recipesTab: {
+    group: 'nutrition',
+    defaultEnabled: false,
+    storage: 'choices',
+    platforms: ['mobile'],
+  },
   // Regional label, rejected or restricted in several countries: off by default.
   nutriScore: { group: 'nutrition', defaultEnabled: false, storage: 'choices' },
 } as const satisfies Record<string, FeatureDefinition>;

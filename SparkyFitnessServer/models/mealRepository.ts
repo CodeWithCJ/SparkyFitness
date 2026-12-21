@@ -280,8 +280,8 @@ async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
   try {
     if (!transactionClient) await client.query('BEGIN');
     const mealResult = await client.query(
-      `INSERT INTO meals (user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, now(), now()) RETURNING id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at`,
+      `INSERT INTO meals (user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13::text[], $14::jsonb, now(), now()) RETURNING id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at`,
       [
         mealData.user_id,
         mealData.name,
@@ -292,6 +292,11 @@ async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
         mealData.total_servings,
         JSON.stringify(toImageArray(mealData.images)),
         sanitizeNotes(mealData.notes) ?? null,
+        mealData.prep_minutes ?? null,
+        mealData.cook_minutes ?? null,
+        mealData.source_url ?? null,
+        mealData.tags ?? [],
+        JSON.stringify(mealData.recipe_steps ?? []),
       ]
     );
     const newMeal = mealResult.rows[0];
@@ -344,7 +349,7 @@ async function getMeals(userId: string, filter = 'all') {
   const client = await getClient(userId); // User-specific operation
   try {
     let query = `
-      SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at
+      SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at
       FROM meals
       WHERE 1=1`; // Start with a true condition to easily append AND clauses
     const queryParams = [];
@@ -396,7 +401,7 @@ async function searchMeals(
     }
 
     let query = `
-      SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes
+      SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps
       FROM meals
       ${whereSql}
       ORDER BY ${orderClause}`;
@@ -421,7 +426,7 @@ async function getMealById(
   const client = transactionClient ?? (await getClient(userId)); // User-specific operation (RLS will handle access)
   try {
     const mealResult = await client.query(
-      `SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at
+      `SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at
        FROM meals WHERE id = $1`,
       [mealId]
     );
@@ -459,9 +464,14 @@ async function updateMeal(
         total_servings = COALESCE($6, total_servings),
         images = COALESCE($7::jsonb, images),
         notes = CASE WHEN $8::boolean THEN $9 ELSE notes END,
+        prep_minutes = CASE WHEN $11::boolean THEN $12::integer ELSE prep_minutes END,
+        cook_minutes = CASE WHEN $13::boolean THEN $14::integer ELSE cook_minutes END,
+        source_url = CASE WHEN $15::boolean THEN $16::text ELSE source_url END,
+        tags = COALESCE($17::text[], tags),
+        recipe_steps = COALESCE($18::jsonb, recipe_steps),
         updated_at = now()
        WHERE id = $10
-       RETURNING id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at`,
+       RETURNING id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at`,
       [
         updateData.name,
         updateData.description,
@@ -478,6 +488,18 @@ async function updateMeal(
         notesKeyPresent,
         notesValue,
         mealId,
+        // Recipe fields: an omitted key leaves the stored value, null clears a
+        // time or the source, and an empty array clears tags or steps.
+        updateData.prep_minutes !== undefined,
+        updateData.prep_minutes ?? null,
+        updateData.cook_minutes !== undefined,
+        updateData.cook_minutes ?? null,
+        updateData.source_url !== undefined,
+        updateData.source_url ?? null,
+        updateData.tags ?? null,
+        updateData.recipe_steps === undefined
+          ? null
+          : JSON.stringify(updateData.recipe_steps),
       ]
     );
     const updatedMeal = result.rows[0];
@@ -812,6 +834,11 @@ async function getRecentMeals(userId: string, limit = 3) {
         m.total_servings,
         m.images,
         m.notes,
+        m.prep_minutes,
+        m.cook_minutes,
+        m.source_url,
+        m.tags,
+        m.recipe_steps,
         m.created_at,
         m.updated_at,
         lu.last_used_date
@@ -865,6 +892,11 @@ async function getTopMeals(userId: string, limit = 3) {
         m.total_servings,
         m.images,
         m.notes,
+        m.prep_minutes,
+        m.cook_minutes,
+        m.source_url,
+        m.tags,
+        m.recipe_steps,
         m.created_at,
         m.updated_at,
         COUNT(*) AS usage_count
@@ -1114,7 +1146,7 @@ async function getPublicMeals(userId: string) {
   const client = await getClient(userId); // User-specific operation for RLS
   try {
     const result =
-      await client.query(`SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at
+      await client.query(`SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at
        FROM meals
        WHERE is_public = TRUE
        ORDER BY name ASC`);
@@ -1132,7 +1164,7 @@ async function getFamilyMeals(userId: string) {
     // For now, let's assume it fetches meals shared with the user via family access.
     // This might need to be refined based on actual family sharing implementation.
     const result = await client.query(
-      `SELECT m.id, m.user_id, m.name, m.description, m.is_public, m.serving_size, m.serving_unit, m.total_servings, m.images, m.notes, m.created_at, m.updated_at
+      `SELECT m.id, m.user_id, m.name, m.description, m.is_public, m.serving_size, m.serving_unit, m.total_servings, m.images, m.notes, m.prep_minutes, m.cook_minutes, m.source_url, m.tags, m.recipe_steps, m.created_at, m.updated_at
        FROM meals m
        JOIN family_access fa ON m.user_id = fa.owner_user_id
        WHERE fa.family_user_id = $1 AND fa.is_active = TRUE
@@ -1160,6 +1192,11 @@ async function getFavoriteMeals(userId: string) {
         m.total_servings,
         m.images,
         m.notes,
+        m.prep_minutes,
+        m.cook_minutes,
+        m.source_url,
+        m.tags,
+        m.recipe_steps,
         m.created_at,
         m.updated_at,
         ff.created_at AS favorited_at

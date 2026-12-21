@@ -219,7 +219,9 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     }
   }, [refetch, refetchRecentMeals, refetchTopMeals, landingMealsEnabled]);
 
-  const [searchText, setSearchText] = useState('');
+  const [searchText, setSearchText] = useState(
+    () => route.params?.initialQuery ?? ''
+  );
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [loadingFood, setLoadingFood] = useState<{
     id: string;

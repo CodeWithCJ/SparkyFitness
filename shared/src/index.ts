@@ -249,6 +249,11 @@ export * from './utils/exerciseCalorieLink.ts';
 export * from './utils/calorieBurnDeduplication.ts';
 export * from './utils/servingSizeConversions.ts';
 export * from './utils/cookedWeight.ts';
+export * from './utils/recipeDuration.ts';
+export * from './utils/recipeDraft.ts';
+export * from './utils/recipeLibrary.ts';
+export * from './utils/recipeScale.ts';
+export * from './utils/ingredientLine.ts';
 export * from './utils/saltSodium.ts';
 export * from './utils/nutrientMatching.ts';
 export * from './utils/search.ts';
@@ -477,6 +482,8 @@ export * from './utils/runGoals.ts';
 export * from './utils/workoutEmojis.ts';
 
 export * from './schemas/api/RecipeImport.api.zod.ts';
+export * from './schemas/api/Recipe.api.zod.ts';
+export * from './schemas/api/RecipeSource.api.zod.ts';
 export * from './schemas/database/RecipeImports.zod.ts';
 export * from './schemas/database/RecipeFoodMappings.zod.ts';
 

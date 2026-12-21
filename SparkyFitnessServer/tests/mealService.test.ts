@@ -119,6 +119,35 @@ describe('mealService validation', () => {
       ).rejects.toMatchObject({ name: 'ValidationError' });
     });
 
+    it('normalizes recipe steps on create', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (mealRepository as any).createMeal.mockResolvedValue({ id: 'meal-1' });
+      await mealService.createMeal('user-1', {
+        name: 'Soup',
+        foods: [],
+        recipe_steps: [{ text: ' Boil water ', timer_seconds: 300 }],
+        prep_minutes: 5,
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const payload = (mealRepository as any).createMeal.mock.calls[0][0];
+      expect(payload.recipe_steps).toEqual([
+        { text: 'Boil water', section: null, timer_seconds: 300 },
+      ]);
+      expect(payload.prep_minutes).toBe(5);
+    });
+
+    it('rejects an empty recipe step on create', async () => {
+      await expect(
+        mealService.createMeal('user-1', {
+          name: 'Soup',
+          foods: [],
+          recipe_steps: [{ text: '' }],
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((mealRepository as any).createMeal).not.toHaveBeenCalled();
+    });
+
     it('defaults serving_size and total_servings to 1 when missing on create', async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (mealRepository as any).createMeal.mockResolvedValue({
@@ -247,6 +276,32 @@ describe('mealService validation', () => {
       ).rejects.toMatchObject({ name: 'ValidationError' });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       expect((mealRepository as any).updateMeal).not.toHaveBeenCalled();
+    });
+
+    it('rejects invalid recipe fields before writing', async () => {
+      await expect(
+        mealService.updateMeal('user-1', 'meal-1', {
+          source_url: 'javascript:alert(1)',
+        })
+      ).rejects.toMatchObject({
+        name: 'ValidationError',
+        message: expect.stringContaining('source_url'),
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((mealRepository as any).updateMeal).not.toHaveBeenCalled();
+    });
+
+    it('passes only the recipe keys that were sent, normalized', async () => {
+      await mealService.updateMeal('user-1', 'meal-1', {
+        tags: [' Dinner', 'dinner', 'Quick'],
+        cook_minutes: '20',
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const payload = (mealRepository as any).updateMeal.mock.calls[0][2];
+      expect(payload.tags).toEqual(['Dinner', 'Quick']);
+      expect(payload.cook_minutes).toBe(20);
+      expect('recipe_steps' in payload).toBe(false);
+      expect('prep_minutes' in payload).toBe(false);
     });
 
     it('forces serving_size to 1 when serving_unit is switched to "serving"', async () => {
