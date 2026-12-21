@@ -239,15 +239,17 @@ export interface RecordingSession {
    */
   indoor?: boolean;
   /**
-   * Set when this recording's updates use Android's framework provider
-   * (phones without Google Play Services). Kept so a relaunch uses the same
-   * provider even if Play Services becomes available in between.
+   * The location provider saved with this outdoor recording. A framework
+   * recording keeps that provider after a relaunch; a legacy recording falls
+   * back to it when Play Services is unavailable on the new launch.
    */
-  locationProvider?: 'framework';
+  locationProvider?: 'framework' | 'legacy';
   /**
-   * Notification shown by the Android foreground service on the framework
-   * path. Kept so hydration can start the background session again after the
-   * app was killed between saving the session and starting it.
+   * Notification shown by the Android foreground service when this recording
+   * uses the framework path. Kept for legacy recordings too so a launch
+   * without Play Services can hand capture over, and kept across relaunches
+   * so hydration can start the background session again after the app was
+   * killed between saving the session and starting it.
    */
   notification?: { title: string; body: string };
   /**
@@ -508,13 +510,39 @@ export function hydrate(): Promise<void> {
           !stored.indoor &&
           usesFrameworkUpdates()
         ) {
+          if (stored.locationProvider === 'legacy') {
+            // Play Services is gone on this launch: transfer the recording to
+            // the framework provider, retire the old task and save the new
+            // owner so later relaunches keep it.
+            try {
+              if (
+                await Location.hasStartedLocationUpdatesAsync(
+                  GPS_RECORDING_TASK_NAME
+                )
+              ) {
+                await Location.stopLocationUpdatesAsync(
+                  GPS_RECORDING_TASK_NAME
+                );
+              }
+            } catch (error) {
+              const message =
+                error instanceof Error ? error.message : String(error);
+              addLog(
+                `[GPS Recording] Could not stop legacy location task: ${message}`,
+                'WARNING'
+              );
+            }
+            session = { ...stored, locationProvider: 'framework' };
+            await persistSession();
+            publish();
+          }
           // Start the native background session from the saved notification
           // in case the app was killed before it started. In the background
           // Android can refuse the service start; the call still saves the
           // options and the service starts when the app is next in front.
-          if (stored.notification) {
+          if (session.notification) {
             try {
-              await startFrameworkBackgroundSession(stored.notification);
+              await startFrameworkBackgroundSession(session.notification);
             } catch (error) {
               logBackgroundSessionError(error);
             }
@@ -546,6 +574,16 @@ export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
     let sessionChanged = false;
     let pointsRewritten = false;
     for (const fix of fixes) {
+      // A fix measured before the resumed segment started cannot affect the
+      // route or the auto-pause detector, even when it arrives from a queued
+      // ingestion job after Resume.
+      if (
+        usesFrameworkUpdates() &&
+        session.segmentStartAt !== undefined &&
+        fix.t < session.segmentStartAt
+      ) {
+        continue;
+      }
       if (session.autoPause && isWatchingForAutoPause(session)) {
         countAutoPauseFix(fix);
         const step = stepAutoPause(
@@ -596,7 +634,10 @@ export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
               pausedAt: null,
               seg: session.seg + 1,
               ...(usesFrameworkUpdates() && {
-                segmentStartAt: step.action.at,
+                segmentStartAt: Math.max(
+                  session.segmentStartAt ?? step.action.at,
+                  step.action.at
+                ),
               }),
               autoPaused: false,
             };
@@ -607,14 +648,6 @@ export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
         }
       }
       if (session.status !== 'recording') continue;
-      if (
-        usesFrameworkUpdates() &&
-        session.segmentStartAt !== undefined &&
-        fix.t < session.segmentStartAt
-      ) {
-        // Measured during the pause; its queued ingestion ran after Resume.
-        continue;
-      }
       const accepted = acceptFix(
         points[points.length - 1],
         fix,
@@ -1598,14 +1631,15 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
       ...(options.program && intervals ? { program: options.program } : {}),
       ...(options.fitnessTest ? { fitnessTest: options.fitnessTest } : {}),
       savedEntryId: null,
-      ...(!indoor &&
-        usesFrameworkLocation() && {
-          locationProvider: 'framework' as const,
-          notification: {
-            title: options.notification.title,
-            body: options.notification.body,
-          },
-        }),
+      ...(!indoor && {
+        locationProvider: usesFrameworkLocation()
+          ? ('framework' as const)
+          : ('legacy' as const),
+        notification: {
+          title: options.notification.title,
+          body: options.notification.body,
+        },
+      }),
       ...(indoor && { indoor: true }),
       ...(stepCounterAtStart != null && { stepCounterAtStart }),
     };

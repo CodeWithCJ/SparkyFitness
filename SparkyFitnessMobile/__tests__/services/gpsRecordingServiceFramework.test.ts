@@ -411,6 +411,48 @@ describe('recording without Google Play Services', () => {
     }
   });
 
+  it('keeps the resumed boundary when queued fixes predate it with auto-pause on', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(T0 + 30_000);
+    try {
+      await AsyncStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify(
+          sessionEntry({
+            status: 'paused',
+            pausedAt: T0 + 5000,
+            autoPause: true,
+            autoPaused: false,
+            locationProvider: 'framework',
+            notification,
+          })
+        )
+      );
+      await hydrate();
+      await resumeRecording(notification);
+      const queuedFix = (seconds: number, speed: number) => ({
+        t: T0 + seconds * 1000,
+        lat: 51.5,
+        lon: -0.12,
+        hacc: 5,
+        speed,
+      });
+
+      await ingestFixes([
+        queuedFix(10, 0),
+        queuedFix(18, 0),
+        queuedFix(20, 3),
+        queuedFix(24, 3),
+      ]);
+
+      const snapshot = getGpsRecordingSnapshot();
+      expect(snapshot.session?.status).toBe('recording');
+      expect(snapshot.session?.segmentStartAt).toBe(T0 + 30_000);
+      expect(snapshot.points).toEqual([]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
   it('does not auto-resume while the background session is down', async () => {
     await AsyncStorage.setItem(
       SESSION_KEY,
@@ -550,6 +592,31 @@ describe('restoring a recording without Google Play Services', () => {
     });
     expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
     expect(await AsyncStorage.getItem(FRAMEWORK_SESSION_KEY)).toBe('1');
+  });
+
+  it('transfers a restored legacy recording when Play Services is unavailable', async () => {
+    mockedLocation.hasStartedLocationUpdatesAsync.mockResolvedValueOnce(true);
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(sessionEntry({ locationProvider: 'legacy', notification }))
+    );
+
+    await hydrate();
+
+    expect(mockedLocation.stopLocationUpdatesAsync).toHaveBeenCalledWith(
+      GPS_RECORDING_TASK_NAME
+    );
+    expect(mockedEnsureStarted).toHaveBeenCalledWith({
+      notificationTitle: 'Recording',
+      notificationBody: 'Tracking',
+      stopOnTaskRemoved: false,
+    });
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+    expect(getGpsRecordingSnapshot().session?.locationProvider).toBe(
+      'framework'
+    );
+    const stored = await AsyncStorage.getItem(SESSION_KEY);
+    expect(JSON.parse(stored ?? '{}').locationProvider).toBe('framework');
   });
 
   it('does not restart the watcher for an indoor recording', async () => {
