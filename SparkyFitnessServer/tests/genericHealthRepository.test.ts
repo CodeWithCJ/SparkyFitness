@@ -120,7 +120,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       ),
       expect.arrayContaining([totalCaloriesCapturedAt])
     );
-    expect(mockQuery.mock.calls[0]?.[1]).toHaveLength(46);
+    expect(mockQuery.mock.calls[0]?.[1]).toHaveLength(47);
     expect(mockQuery.mock.calls[0]?.[1]?.[12]).toEqual(totalCaloriesCapturedAt);
   });
 
@@ -181,6 +181,49 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     expect(mockQuery.mock.calls[1]?.[1]?.[12]).toEqual(olderCapturedAt);
   });
 
+  it('keeps the resting part with the total it arrived with', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 'daily-1' }] });
+
+    await genericHealthRepo.upsertDailyHealthMetrics('user-1', 'user-1', {
+      user_id: 'user-1',
+      entry_date: '2026-07-29',
+      source_provider: 'garmin',
+      active_calories: 400,
+      bmr_calories: 800,
+      total_calories: 1200,
+      total_calories_resting: 800,
+      total_calories_captured_at: new Date('2026-07-29T12:00:00Z'),
+    });
+
+    const sql = String(mockQuery.mock.calls[0]?.[0]);
+    expect(sql).toMatch(
+      /total_calories_resting = CASE\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+AND \(\s+daily_health_metrics\.total_calories_captured_at IS NULL\s+OR EXCLUDED\.total_calories_captured_at > daily_health_metrics\.total_calories_captured_at\s+\)\s+THEN EXCLUDED\.total_calories_resting\s+ELSE daily_health_metrics\.total_calories_resting\s+END/
+    );
+    // The day's own measurements merge as before.
+    expect(sql).toMatch(
+      /bmr_calories = COALESCE\(EXCLUDED\.bmr_calories, daily_health_metrics\.bmr_calories\),/
+    );
+    expect(sql).toMatch(
+      /active_calories = COALESCE\(EXCLUDED\.active_calories, daily_health_metrics\.active_calories\),/
+    );
+    expect(mockQuery.mock.calls[0]?.[1]?.[46]).toBe(800);
+  });
+
+  it('stores no resting part without a total', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 'daily-1' }] });
+
+    await genericHealthRepo.upsertDailyHealthMetrics('user-1', 'user-1', {
+      user_id: 'user-1',
+      entry_date: '2026-07-29',
+      source_provider: 'garmin',
+      bmr_calories: 800,
+      total_calories_resting: 800,
+    });
+
+    expect(mockQuery.mock.calls[0]?.[1]?.[10]).toBe(800);
+    expect(mockQuery.mock.calls[0]?.[1]?.[46]).toBeNull();
+  });
+
   it('gets one device total per day from every source', async () => {
     const capturedAt = new Date('2026-07-29T12:00:00Z');
     mockQuery.mockResolvedValueOnce({
@@ -231,6 +274,9 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     expect(sql).toMatch(
       /COALESCE\(total_calories_captured_at, updated_at, created_at\) AS captured_at/
     );
+    // The total's own resting part, for Device Projection.
+    expect(sql).toMatch(/total_calories_resting::float8 AS resting_calories/);
+    expect(sql).not.toMatch(/bmr_calories|active_calories/);
     expect(sql).not.toMatch(/source_provider =/);
     expect(mockQuery.mock.calls[0]?.[1]).toEqual([
       'user-1',
