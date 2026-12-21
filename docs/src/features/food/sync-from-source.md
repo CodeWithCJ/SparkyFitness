@@ -19,7 +19,7 @@ Open **Foods** in the top bar, press **Select**, tick the foods and press **Sync
 | **Close** | Closes the dialog. A running job keeps going in the background; a finished job clears when you close it |
 | **Sync in progress** | A button on the Foods page while a job runs in the background. Press it to reopen the dialog |
 
-The food's name, brand and reported nutrition change to the provider's values; stored values the provider does not report stay as they are. Your default serving and unit stay the same; provider values are rescaled to match. Photos are only added to foods that have none. Your own meals that use these foods show the refreshed nutrition. Meal plans, templates and other people's meals are not changed.
+The food's name, brand and reported nutrition change to the provider's values; stored values the provider does not report stay as they are. Your default serving and unit stay the same; provider values are rescaled to match. Photos are only added to foods that have none. Your own meals that use these foods show the refreshed nutrition. Meal plan and template assignments stay in place, but linked food details such as the name can show the refreshed values. Other people's meals are not changed.
 
 ## Try it first
 

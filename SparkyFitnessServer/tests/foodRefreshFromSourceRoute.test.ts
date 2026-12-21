@@ -257,7 +257,7 @@ describe('POST /foods/:id/refresh-from-source', () => {
     );
   });
 
-  it('resolves the provider row of the signed-in delegate for a delegated food', async () => {
+  it('rejects a switched-profile delegate before resolving providers', async () => {
     authState.userId = 'owner-1';
     authState.authenticatedUserId = 'delegate-1';
     vi.mocked(foodService.getFoodById).mockResolvedValue({
@@ -267,41 +267,14 @@ describe('POST /foods/:id/refresh-from-source', () => {
 
     const res = await request(app).post('/foods/food-1/refresh-from-source');
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe(
+      'Only the food owner can refresh foods from source.'
+    );
+    expect(foodService.getFoodById).not.toHaveBeenCalled();
     expect(
       externalProviderService.getExternalDataProvidersForUser
-    ).toHaveBeenCalledWith('delegate-1', 'delegate-1');
-    expect(fetchProviderFoodDetails).toHaveBeenCalledWith({
-      credentialUserId: 'delegate-1',
-      dataUserId: 'owner-1',
-      providerType: 'usda',
-      externalId: 'ext-1',
-      providerId: 'prov-1',
-      language: 'de',
-    });
-    expect(enrichWithCustomNutrients).toHaveBeenCalledWith('owner-1', [
-      refreshedFood,
-    ]);
-  });
-
-  it('does not read the owner provider rows when a delegate has no provider', async () => {
-    authState.userId = 'owner-1';
-    authState.authenticatedUserId = 'delegate-1';
-    vi.mocked(foodService.getFoodById).mockResolvedValue({
-      ...usdaFood,
-      user_id: 'owner-1',
-    });
-    vi.mocked(
-      externalProviderService.getExternalDataProvidersForUser
-    ).mockResolvedValue([]);
-
-    const res = await request(app).post('/foods/food-1/refresh-from-source');
-
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBe('No active usda provider is configured.');
-    expect(
-      externalProviderService.getExternalDataProvidersForUser
-    ).toHaveBeenCalledWith('delegate-1', 'delegate-1');
+    ).not.toHaveBeenCalled();
     expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
   });
 });

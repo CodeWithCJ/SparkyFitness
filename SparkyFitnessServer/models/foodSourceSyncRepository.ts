@@ -396,11 +396,16 @@ export async function sweepFoodSourceSyncJobs(): Promise<{
 }
 
 /**
- * Claims the oldest queued/running job that still has pending items and marks
- * it running. Safe to call from every instance: the row lock is skipped while
- * another worker claims it.
+ * Claims the least recently updated queued/running job that still has pending
+ * items and marks it running. Progress refreshes bump updated_at, so a job
+ * deferred by provider backpressure moves behind other jobs. Safe to call from
+ * every instance: the row lock is skipped while another worker claims it.
  */
-export async function claimNextFoodSourceSyncJob(): Promise<string | null> {
+export async function claimNextFoodSourceSyncJob(
+  options: {
+    excludeJobIds?: string[];
+  } = {}
+): Promise<string | null> {
   const client = await getSystemClient();
   try {
     await client.query('BEGIN');
@@ -409,13 +414,15 @@ export async function claimNextFoodSourceSyncJob(): Promise<string | null> {
          FROM food_source_sync_jobs j
         WHERE j.status IN ('queued', 'running')
           AND j.cancel_requested = FALSE
+          AND NOT (j.id = ANY($1::uuid[]))
           AND EXISTS (
             SELECT 1 FROM food_source_sync_job_items i
              WHERE i.job_id = j.id AND i.status = 'pending'
           )
-        ORDER BY j.created_at ASC
+        ORDER BY j.updated_at ASC, j.created_at ASC
         LIMIT 1
-        FOR UPDATE OF j SKIP LOCKED`
+        FOR UPDATE OF j SKIP LOCKED`,
+      [options.excludeJobIds ?? []]
     );
     const row = result.rows[0] as
       { id: string; status: FoodSourceSyncJobStatus } | undefined;

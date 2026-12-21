@@ -14,6 +14,7 @@ import preferenceService from './preferenceService.js';
 import foodRepository from '../models/foodRepository.js';
 import foodCoreService, {
   FoodEntriesSnapshotUpdateError,
+  type PreloadedSnapshotSource,
 } from './foodCoreService.js';
 import foodSourceSyncRepository, {
   type FoodSourceSyncJobItemRow,
@@ -343,7 +344,24 @@ async function processSyncItem(
               : null,
         }
       );
-      return { kind: 'plan' as const, plan };
+      // The diary snapshot uses the exact revision committed in this locked
+      // transaction, not a later re-read of food and variants that could mix
+      // two owner edits.
+      const snapshotSource: PreloadedSnapshotSource = {
+        food: {
+          ...currentFood,
+          ...plan.foodUpdates,
+        } as unknown as PreloadedSnapshotSource['food'],
+        variants: currentVariants.map((variant) => {
+          const update = plan.variantUpdates.find(
+            (candidate) => String(candidate.id) === String(variant.id)
+          );
+          return (update
+            ? { ...variant, ...update.fields }
+            : variant) as unknown as PreloadedSnapshotSource['variants'][number];
+        }),
+      };
+      return { kind: 'plan' as const, plan, snapshotSource };
     }
   );
   if (!locked.found) {
@@ -356,6 +374,7 @@ async function processSyncItem(
     return outcome('skipped', locked.result.reason);
   }
   const plan = locked.result.plan;
+  const snapshotSource = locked.result.snapshotSource;
   if (plan.foodUpdates.images !== undefined) {
     // Mirror provider-hosted photos locally after the row commits, matching a
     // normal food update; it guards against overwriting a newer image value.
@@ -382,7 +401,8 @@ async function processSyncItem(
       job.user_id,
       item.food_id,
       '',
-      job.options.sync_diary_photos
+      job.options.sync_diary_photos,
+      snapshotSource
     );
     diaryEntriesUpdated = snapshot.updatedEntries ?? 0;
   }
@@ -492,7 +512,7 @@ async function processJob(
 /**
  * One scheduler tick: sweep stale work, then claim jobs with pending items and
  * process up to `maxItems` of them. Deferred Open Food Facts items wait for a
- * later tick.
+ * later tick and do not stop other jobs from getting a turn.
  */
 export async function runFoodSourceSyncTick(
   options: { maxItems?: number; deadlineMs?: number } = {}
@@ -511,12 +531,15 @@ export async function runFoodSourceSyncTick(
   }
 
   let totalProcessed = 0;
+  const deferredJobIds = new Set<string>();
   while (
     totalProcessed < maxItems &&
     Date.now() < deadline &&
     !isShuttingDown()
   ) {
-    const jobId = await foodSourceSyncRepository.claimNextFoodSourceSyncJob();
+    const jobId = await foodSourceSyncRepository.claimNextFoodSourceSyncJob({
+      excludeJobIds: [...deferredJobIds],
+    });
     if (!jobId) break;
     const job =
       await foodSourceSyncRepository.getFoodSourceSyncJobForWorker(jobId);
@@ -525,7 +548,13 @@ export async function runFoodSourceSyncTick(
       const result = await processJob(job, maxItems - totalProcessed, deadline);
       totalProcessed += result.processed;
       await foodSourceSyncRepository.refreshFoodSourceSyncJobProgress(jobId);
-      if (result.deferred || result.interrupted) break;
+      if (result.interrupted) break;
+      if (result.deferred) {
+        // Progress refresh bumped updated_at, so this job waits for a later
+        // tick while other jobs can run in the rest of this tick.
+        deferredJobIds.add(jobId);
+        continue;
+      }
     } catch (error) {
       log(
         'error',

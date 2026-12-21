@@ -1288,6 +1288,11 @@ async function getFoodsNeedingReview(authenticatedUserId: string) {
   }
 }
 
+export interface PreloadedSnapshotSource {
+  food: FoodInput;
+  variants: FoodVariantInput[];
+}
+
 async function updateSnapshotForVariant(
   authenticatedUserId: string,
   food: FoodInput,
@@ -1392,20 +1397,30 @@ async function updateFoodEntriesSnapshotWithCount(
   authenticatedUserId: string,
   foodId: string,
   variantId: string,
-  syncImages: boolean = true
+  syncImages: boolean = true,
+  preloaded?: PreloadedSnapshotSource
 ) {
   let updatedEntries = 0;
   try {
-    const food = await foodRepository.getFoodById(foodId, authenticatedUserId);
+    // Callers that just committed a refresh can pass the exact food/variant
+    // revision they wrote, instead of re-reading food and variants separately
+    // and risking a mixed snapshot from two owner edits.
+    const food = preloaded
+      ? preloaded.food
+      : await foodRepository.getFoodById(foodId, authenticatedUserId);
     if (!food) {
       throw new Error('Food not found.');
     }
     if (variantId) {
       // Single variant path
-      const variant = await foodRepository.getFoodVariantById(
-        variantId,
-        authenticatedUserId
-      );
+      const variant = preloaded
+        ? preloaded.variants.find(
+            (candidate) => String(candidate.id) === variantId
+          )
+        : await foodRepository.getFoodVariantById(
+            variantId,
+            authenticatedUserId
+          );
       if (!variant) {
         throw new Error('Food variant not found.');
       }
@@ -1420,10 +1435,12 @@ async function updateFoodEntriesSnapshotWithCount(
       );
     } else {
       // All variants path
-      const variants = await foodRepository.getFoodVariantsByFoodId(
-        foodId,
-        authenticatedUserId
-      );
+      const variants = preloaded
+        ? preloaded.variants
+        : await foodRepository.getFoodVariantsByFoodId(
+            foodId,
+            authenticatedUserId
+          );
       for (const variant of variants) {
         await updateSnapshotForVariant(
           authenticatedUserId,

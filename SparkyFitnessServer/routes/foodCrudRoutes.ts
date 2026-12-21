@@ -1411,7 +1411,7 @@ router.delete('/:id', authenticate, async (req, res, next) => {
  *       400:
  *         description: Food ID is required, the food has no external source, or no active provider is configured.
  *       403:
- *         description: User does not own this food.
+ *         description: User does not own this food or is acting as a delegate.
  *       404:
  *         description: Food not found or no longer available at its source.
  */
@@ -1419,6 +1419,14 @@ router.post(
   '/:id/refresh-from-source',
   authenticate,
   async (req, res, next) => {
+    // Owner-only: provider credentials and the network-policy subject must come
+    // from the same user. A switched-profile delegate could otherwise borrow
+    // the owner's provider row or permission.
+    if (!req.authenticatedUserId || req.userId !== req.authenticatedUserId) {
+      return res.status(403).json({
+        error: 'Only the food owner can refresh foods from source.',
+      });
+    }
     const { id } = req.params;
     if (!id) {
       return res.status(400).json({ error: 'Food ID is required.' });
@@ -1448,6 +1456,8 @@ router.post(
       // shared helper resolves the caller's active provider row for that type
       // and warns when more than one matches.
       const source = await resolveFoodProviderSource({
+        // The guard above guarantees actor and data context are the same user,
+        // so provider credentials and network-policy permission cannot diverge.
         credentialUserId: req.authenticatedUserId,
         dataUserId: req.authenticatedUserId,
         food,

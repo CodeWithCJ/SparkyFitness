@@ -586,7 +586,7 @@ export function EditFoodMode({
       if (typeof refreshed.name === 'string' && refreshed.name.trim()) {
         refreshedValues.name = refreshed.name;
       }
-      if (typeof refreshed.brand === 'string') {
+      if (typeof refreshed.brand === 'string' && refreshed.brand.trim()) {
         refreshedValues.brand = refreshed.brand;
       }
       if (typeof refreshed.nutri_score_category === 'string') {
