@@ -6834,7 +6834,11 @@
     "successDays_one": "Meal copied to {{count}} day",
     "successDays_other": "Meal copied to {{count}} days",
     "failedDays": "Copied to {{copied}} of {{total}} days",
-    "failedDaysList": "Not copied: {{days}}"
+    "failedDaysList": "Not copied: {{days}}",
+    "jumpTitle": "Go to {{day}}?",
+    "jumpMessage": "Open the day you copied to, or stay here to copy something else.",
+    "jumpStay": "Stay",
+    "jumpGo": "Go to day"
   },
   "copyFromYesterday": {
     "changePreference": "Change preference",

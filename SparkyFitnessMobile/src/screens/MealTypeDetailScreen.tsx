@@ -25,6 +25,7 @@ import ServerGate from '../components/ServerGate';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useDailySummary, useServerConnection, useMealTypes } from '../hooks';
 import { useCopyFoodEntries } from '../hooks/useCopyFoodEntries';
+import { useOfferJumpToCopiedDay } from '../hooks/useOfferJumpToCopiedDay';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatDateLabel } from '../utils/dateUtils';
@@ -138,12 +139,16 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     [isSystemMealType, summary, mealTypeName]
   );
 
+  const offerJumpToCopiedDay = useOfferJumpToCopiedDay();
   const {
     copyMeal,
     copyMealToDays,
     isPending: isCopying,
   } = useCopyFoodEntries({
-    onSuccess: () => copySheetRef.current?.dismiss(),
+    onSuccess: (payload) => {
+      copySheetRef.current?.dismiss();
+      offerJumpToCopiedDay(payload.sourceDate, payload.targetDate);
+    },
     onManySuccess: () => copySheetRef.current?.dismiss(),
   });
   // "other" is a synthetic bucket that aggregates every non-standard meal type,
