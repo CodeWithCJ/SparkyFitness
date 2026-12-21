@@ -6,7 +6,7 @@ import { queryProviderForPreferences } from '../screens/helpers/preferencesQuery
 // The picker can render a different month from its month/year props.
 jest.unmock('react-native-ui-datepicker');
 
-describe('CalendarSheet year boundaries', () => {
+describe('CalendarSheet navigation', () => {
   it.each([
     ['2026-12-20', 'Next month', 'January', '2027-01-02'],
     ['2027-01-20', 'Previous month', 'December', '2026-12-02'],
@@ -93,6 +93,77 @@ describe('CalendarSheet year boundaries', () => {
     fireEvent.press(getByText('2027'));
     fireEvent.press(getByLabelText('Select month'));
     fireEvent.press(getByText('January'));
+    fireEvent.press(getByText('2'));
+    expect(onSelectDate).toHaveBeenCalledWith('2027-01-02');
+  });
+
+  it.each([
+    {
+      start: '2027-02-20',
+      minDate: '2027-02-01',
+      shortcut: 'Select month',
+      target: 'February',
+      expected: '2027-02-02',
+    },
+    {
+      start: '2027-01-20',
+      minDate: '2027-01-01',
+      shortcut: 'Select year',
+      target: '2027',
+      expected: '2027-12-02',
+    },
+    {
+      start: '2026-11-20',
+      maxDate: '2026-11-30',
+      shortcut: 'Select month',
+      target: 'November',
+      expected: '2026-11-02',
+    },
+    {
+      start: '2026-12-20',
+      maxDate: '2026-12-31',
+      shortcut: 'Select year',
+      target: '2026',
+      expected: '2026-01-02',
+    },
+  ])(
+    'returns from a disabled month by choosing $target in the shortcut grid',
+    ({ start, minDate, maxDate, shortcut, target, expected }) => {
+      const { Wrapper } = queryProviderForPreferences();
+      const onSelectDate = jest.fn();
+      const { getByLabelText, getByText } = render(
+        <CalendarSheet
+          selectedDate={start}
+          onSelectDate={onSelectDate}
+          minDate={minDate}
+          maxDate={maxDate}
+        />,
+        { wrapper: Wrapper }
+      );
+
+      fireEvent.press(
+        getByLabelText(minDate ? 'Previous month' : 'Next month')
+      );
+      expect(getByText('2')).toBeDisabled();
+      fireEvent.press(getByLabelText(shortcut));
+      fireEvent.press(getByLabelText(target));
+      expect(onSelectDate).not.toHaveBeenCalled();
+      fireEvent.press(getByText('2'));
+      expect(onSelectDate).toHaveBeenCalledWith(expected);
+    }
+  );
+
+  it('keeps the browsed month when the parent rerenders with a new callback', () => {
+    const { Wrapper } = queryProviderForPreferences();
+    const onSelectDate = jest.fn();
+    const { getByLabelText, getByText, rerender } = render(
+      <CalendarSheet selectedDate="2026-12-20" onSelectDate={jest.fn()} />,
+      { wrapper: Wrapper }
+    );
+    fireEvent.press(getByLabelText('Next month'));
+    rerender(
+      <CalendarSheet selectedDate="2026-12-20" onSelectDate={onSelectDate} />
+    );
     fireEvent.press(getByText('2'));
     expect(onSelectDate).toHaveBeenCalledWith('2027-01-02');
   });
