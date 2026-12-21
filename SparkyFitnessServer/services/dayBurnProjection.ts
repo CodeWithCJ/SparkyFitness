@@ -140,7 +140,7 @@ export function projectDayBurn(inputs: DayBurnInputs): DayBurn {
 
   if (dayFraction >= 1) {
     return coversActivity &&
-      total >= Math.max(bmr * 0.5, MIN_CALORIE_SAFETY_FLOOR)
+      Math.round(total) >= Math.max(bmr * 0.5, MIN_CALORIE_SAFETY_FLOOR)
       ? { burn: Math.round(total), fromDevice: true }
       : { burn: Math.round(bmr + activityCalories), fromDevice: false };
   }

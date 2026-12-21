@@ -196,10 +196,10 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
 
     const sql = String(mockQuery.mock.calls[0]?.[0]);
     expect(sql).toMatch(
-      /active_calories = CASE\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+AND daily_health_metrics\.total_calories_captured_at IS NOT NULL\s+AND \(EXCLUDED\.total_calories_captured_at > daily_health_metrics\.total_calories_captured_at\) IS NOT TRUE\s+THEN daily_health_metrics\.active_calories\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+THEN EXCLUDED\.active_calories\s+ELSE COALESCE\(EXCLUDED\.active_calories, daily_health_metrics\.active_calories\)\s+END/
+      /active_calories = CASE\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+AND daily_health_metrics\.total_calories_captured_at IS NOT NULL\s+AND \(EXCLUDED\.total_calories_captured_at > daily_health_metrics\.total_calories_captured_at\) IS NOT TRUE\s+THEN daily_health_metrics\.active_calories\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+THEN EXCLUDED\.active_calories\s+WHEN daily_health_metrics\.total_calories IS NOT NULL\s+THEN daily_health_metrics\.active_calories\s+ELSE COALESCE\(EXCLUDED\.active_calories, daily_health_metrics\.active_calories\)\s+END/
     );
     expect(sql).toMatch(
-      /bmr_calories = CASE\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+AND daily_health_metrics\.total_calories_captured_at IS NOT NULL\s+AND \(EXCLUDED\.total_calories_captured_at > daily_health_metrics\.total_calories_captured_at\) IS NOT TRUE\s+THEN daily_health_metrics\.bmr_calories\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+THEN EXCLUDED\.bmr_calories\s+ELSE COALESCE\(EXCLUDED\.bmr_calories, daily_health_metrics\.bmr_calories\)\s+END/
+      /bmr_calories = CASE\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+AND daily_health_metrics\.total_calories_captured_at IS NOT NULL\s+AND \(EXCLUDED\.total_calories_captured_at > daily_health_metrics\.total_calories_captured_at\) IS NOT TRUE\s+THEN daily_health_metrics\.bmr_calories\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+THEN EXCLUDED\.bmr_calories\s+WHEN daily_health_metrics\.total_calories IS NOT NULL\s+THEN daily_health_metrics\.bmr_calories\s+ELSE COALESCE\(EXCLUDED\.bmr_calories, daily_health_metrics\.bmr_calories\)\s+END/
     );
   });
 

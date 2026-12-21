@@ -541,19 +541,28 @@ describe('dayFraction / tdee projection', () => {
   test('macro credit on a finished day counts only the activity inside the device total', () => {
     // The device counted 300 active of its 2600, so 2300 was resting. The 200
     // kcal of logged workouts it never saw did not raise the target either.
-    const credit = computeExerciseMacroCredit(
-      inputs({
-        eatenCalories: 0,
-        adjustedGoalCalories: 2000,
-        exercise: { activeCalories: 300, otherCalories: 500, activitySteps: 0 },
-        userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
-        deviceTotalCalories: 2600,
-        deviceTotalDayFraction: 1,
-        dayFraction: 1,
-      })
-    );
+    const credit = (deviceRestingCalories: number | null) =>
+      computeExerciseMacroCredit(
+        inputs({
+          eatenCalories: 0,
+          adjustedGoalCalories: 2000,
+          exercise: {
+            activeCalories: 300,
+            otherCalories: 500,
+            activitySteps: 0,
+          },
+          userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+          deviceTotalCalories: 2600,
+          deviceRestingCalories,
+          deviceTotalDayFraction: 1,
+          dayFraction: 1,
+        })
+      );
 
-    expect(credit).toBe(300);
+    expect(credit(2300)).toBe(300);
+    // Without its own resting part, the day's Active Calories (maybe another
+    // source's) don't stand in: the total less all the activity does.
+    expect(credit(null)).toBe(500);
   });
 
   test('a day in progress counts its workout once and expects the usual activity still to come (#3933)', () => {

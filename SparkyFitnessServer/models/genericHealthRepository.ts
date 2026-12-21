@@ -755,8 +755,8 @@ export async function upsertDailyHealthMetrics(
          -- The active and resting parts belong to that snapshot (Device
          -- Projection reads them against the total's capture time): a write
          -- whose total loses keeps the stored parts, and one whose total wins
-         -- brings its own, even when it has none. Writes without a total merge
-         -- as before.
+         -- brings its own, even when it has none. A write without a total
+         -- keeps a stored snapshot's parts and only fills a row without one.
          active_calories = CASE
            WHEN EXCLUDED.total_calories IS NOT NULL
              AND daily_health_metrics.total_calories_captured_at IS NOT NULL
@@ -764,6 +764,8 @@ export async function upsertDailyHealthMetrics(
            THEN daily_health_metrics.active_calories
            WHEN EXCLUDED.total_calories IS NOT NULL
            THEN EXCLUDED.active_calories
+           WHEN daily_health_metrics.total_calories IS NOT NULL
+           THEN daily_health_metrics.active_calories
            ELSE COALESCE(EXCLUDED.active_calories, daily_health_metrics.active_calories)
          END,
          bmr_calories = CASE
@@ -773,6 +775,8 @@ export async function upsertDailyHealthMetrics(
            THEN daily_health_metrics.bmr_calories
            WHEN EXCLUDED.total_calories IS NOT NULL
            THEN EXCLUDED.bmr_calories
+           WHEN daily_health_metrics.total_calories IS NOT NULL
+           THEN daily_health_metrics.bmr_calories
            ELSE COALESCE(EXCLUDED.bmr_calories, daily_health_metrics.bmr_calories)
          END,
          total_calories = CASE

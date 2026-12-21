@@ -152,6 +152,12 @@ describe('projectDayBurn for a day in progress', () => {
 });
 
 describe('projectDayBurn for a finished day', () => {
+  it('checks the rounded total against the minimum, as before', () => {
+    expect(
+      projectDayBurn(day({ dayFraction: 1, deviceTotalCalories: 999.6 }))
+    ).toEqual({ burn: 1000, fromDevice: true });
+  });
+
   it('uses the device total', () => {
     expect(
       projectDayBurn(day({ dayFraction: 1, deviceTotalCalories: 2300 }))
