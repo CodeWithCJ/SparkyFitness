@@ -750,22 +750,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
     onServingChange?.(form.servingSize, form.servingUnit, ratio);
   }, [form.servingSize, form.servingUnit, autoScaleNutrition, onServingChange]);
 
-  // Precise fiber can change without changing its displayed text (for example
-  // 5.14 vs 5.11 both show 5.1 after a serving switch or auto-scale), so report
-  // the submission-precision pair after any commit that changed it.
-  const lastReportedFiberRef = useRef<{
-    fiber: string;
-    precise: number | null;
-  } | null>(null);
-  useLayoutEffect(() => {
-    const fiber = form.fiber ?? '';
-    const preciseFiber = preciseNumericValuesRef.current.fiber ?? null;
-    const last = lastReportedFiberRef.current;
-    if (last && last.fiber === fiber && last.precise === preciseFiber) return;
-    lastReportedFiberRef.current = { fiber, precise: preciseFiber };
-    onFiberChange?.(fiber, preciseFiber);
-  });
-
   useEffect(() => {
     const servingSize = parseDecimalInput(form.servingSize);
     if (isPositiveNumber(servingSize)) {
@@ -1517,6 +1501,24 @@ const FoodForm: React.FC<FoodFormProps> = ({
       ),
     };
   }, [nutritionLabelScan]);
+
+  // Precise fiber can change without changing its displayed text (for example
+  // 5.14 vs 5.11 both show 5.1 after a serving switch or auto-scale), so report
+  // the submission-precision pair after any commit that changed it. Keep this
+  // below every layout effect that can write precise values (selection, refresh
+  // patch, compatible draft and label scan) so it reports the final pair.
+  const lastReportedFiberRef = useRef<{
+    fiber: string;
+    precise: number | null;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const fiber = form.fiber ?? '';
+    const preciseFiber = preciseNumericValuesRef.current.fiber ?? null;
+    const last = lastReportedFiberRef.current;
+    if (last && last.fiber === fiber && last.precise === preciseFiber) return;
+    lastReportedFiberRef.current = { fiber, precise: preciseFiber };
+    onFiberChange?.(fiber, preciseFiber);
+  });
 
   const handleSubmitPress = () => {
     if (!needsManualUpdate) {
