@@ -3766,7 +3766,7 @@
       "trustResultsLabel": "Trust this server's results",
       "trustResultsHelp": "Chat can add food and water from what this server returns without asking first. Edits and deletes still ask, and so does anything after results from a server you haven't trusted.",
       "details": "Details",
-      "urlHelp": "Changing the URL clears the ticked tools.",
+      "urlHelp": "Changing the URL clears the ticked tools and turns trust off.",
       "urlCleared": "Ticked tools were cleared because the URL changed. Load tools and tick them again.",
       "limit": "You have ticked the most tools allowed ({{max}}). Untick one to add another.",
       "noneTicked": "No tools are ticked yet, so Sparky cannot use this server.",

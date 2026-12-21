@@ -230,7 +230,13 @@ export const McpServerFields = ({
               if (value.trim() !== (baseUrl ?? '').trim()) {
                 if (providerId && current.allowed_tools.length)
                   setUrlCleared(true);
-                onOptionsChange({ ...current, allowed_tools: [] });
+                // Trust was given to the old server, not whatever is at
+                // the new URL.
+                onOptionsChange({
+                  ...current,
+                  allowed_tools: [],
+                  ...(current.trust_results && { trust_results: false }),
+                });
               }
               onBaseUrlChange(value);
             }}

@@ -519,4 +519,29 @@ describe('McpServerFields trust switch', () => {
       screen.getByRole('switch', { name: "Trust this server's results" })
     ).toBeChecked();
   });
+
+  it('turns trust off when the server URL changes', () => {
+    renderWithClient(
+      <Harness
+        providerId="server-1"
+        initial={{
+          allowed_tools: [],
+          send_user_id: false,
+          trust_results: true,
+        }}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('MCP server URL'), {
+      target: { value: 'https://other.example/mcp' },
+    });
+
+    expect(
+      screen.getByRole('switch', { name: "Trust this server's results" })
+    ).not.toBeChecked();
+    expect(latest).toEqual({
+      allowed_tools: [],
+      send_user_id: false,
+      trust_results: false,
+    });
+  });
 });
