@@ -18,6 +18,12 @@
 // so none of the blockers above would ever notice it. A PR whose merge state
 // GitHub has not computed yet is left for the next sweep.
 //
+// Each open, ready PR also carries a PASS or FAIL label that follows its readiness:
+// FAIL while blockers remain, PASS once ready, none while checks are pending and on
+// drafts. PRs from bots and our own automation are always PASS, so they stay in the
+// maintainer's review filter even when their checks fail. The label is set with the
+// workflow token, so it is a bot action and never counts as author activity.
+//
 // It also keeps a "PR Readiness #<number>" commit status on each scanned PR's head commit:
 // failure while blockers remain, pending while PR Checks or CI are still missing
 // or running, and success once ready. Every sweep recomputes it, so it clears
@@ -37,6 +43,12 @@ const VALIDATION_MARKER = '<!-- pr-validation-bot -->';
 const REMINDER_MARKER = '<!-- pr-hygiene-reminder';
 const DRAFT_MARKER = '<!-- pr-hygiene-draft';
 const CONFLICT_MARKER = '<!-- pr-hygiene-conflict';
+const PASS_LABEL = 'PASS';
+const FAIL_LABEL = 'FAIL';
+const RESULT_LABELS = {
+  [PASS_LABEL]: { color: '1a7f37', description: 'Ready for maintainer review' },
+  [FAIL_LABEL]: { color: 'cf222e', description: 'Blockers open: PR Readiness is red' },
+};
 const SUCCESS_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 const READINESS_CONTEXT = 'PR Readiness';
 // The context includes the PR number so two PRs that share a head SHA do not
@@ -769,6 +781,83 @@ async function remindAboutConflict({
   }
 }
 
+/** The result label a readiness state maps to; pending has none. */
+function resultLabelFor(readinessState) {
+  if (readinessState === 'success') return PASS_LABEL;
+  if (readinessState === 'failure') return FAIL_LABEL;
+  return null;
+}
+
+/**
+ * Keep exactly the PASS or FAIL label the PR should carry (`desired` is PASS, FAIL
+ * or null for none). Written only when it differs from the labels the list returned.
+ * A failure is reported without stopping the rest of the sweep.
+ */
+async function syncResultLabel({
+  github,
+  owner,
+  repo,
+  pr,
+  desired,
+  dryRun,
+  results,
+  core,
+  ensured,
+}) {
+  const current = (pr.labels || [])
+    .map((label) => (typeof label === 'string' ? label : label?.name))
+    .filter((name) => name === PASS_LABEL || name === FAIL_LABEL);
+  const stale = current.filter((name) => name !== desired);
+  const needsAdd = Boolean(desired) && !current.includes(desired);
+  if (stale.length === 0 && !needsAdd) return;
+  if (dryRun) {
+    results.labels.push(`#${pr.number} (${desired || 'cleared'}, dry run)`);
+    core.info(`[dry run] PR #${pr.number} label would be ${desired || 'cleared'}.`);
+    return;
+  }
+  try {
+    if (needsAdd) {
+      if (!ensured.has(desired)) {
+        try {
+          await github.rest.issues.createLabel({
+            owner,
+            repo,
+            name: desired,
+            ...RESULT_LABELS[desired],
+          });
+        } catch (error) {
+          if (error?.status !== 422) throw error; // already exists
+        }
+        ensured.add(desired);
+      }
+      await github.rest.issues.addLabels({
+        owner,
+        repo,
+        issue_number: pr.number,
+        labels: [desired],
+      });
+    }
+    for (const name of stale) {
+      try {
+        await github.rest.issues.removeLabel({
+          owner,
+          repo,
+          issue_number: pr.number,
+          name,
+        });
+      } catch (error) {
+        if (error?.status !== 404) throw error;
+      }
+    }
+    results.labels.push(`#${pr.number} (${desired || 'cleared'})`);
+    core.info(`PR #${pr.number}: label is ${desired || 'cleared'}.`);
+  } catch (error) {
+    const message = error?.message || String(error);
+    results.errors.push(`#${pr.number} ${PASS_LABEL}/${FAIL_LABEL} label: ${message}`);
+    core.warning(`PR #${pr.number}: label could not be updated: ${message}`);
+  }
+}
+
 /**
  * Convert a PR to draft. Uses `draftToken` when provided (needed for fork PRs
  * where GITHUB_TOKEN gets "Resource not accessible by integration"), otherwise
@@ -875,15 +964,30 @@ async function runFollowup({
     readiness: [],
     reminders: [],
     conflicts: [],
+    labels: [],
     drafted: [],
     errors: [],
   };
+  const ensuredLabels = new Set();
+  const labelOptions = (pr, desired) => ({
+    github,
+    owner,
+    repo,
+    pr,
+    desired,
+    dryRun,
+    results,
+    core,
+    ensured: ensuredLabels,
+  });
 
   for (const pr of pulls) {
     const login = pr.user?.login || '';
     const skip = (reason) => results.skipped.push(`#${pr.number} (${reason})`);
 
     if (pr.draft) {
+      // A PR drafted since it was labeled no longer belongs in the review filter.
+      await syncResultLabel(labelOptions(pr, null));
       skip('draft');
       continue;
     }
@@ -892,6 +996,8 @@ async function runFollowup({
       continue;
     }
     if (isBotUser(pr.user) || policy.isAutomation(pr)) {
+      // Always PASS, so bot PRs stay in the maintainer's review filter whatever their checks say.
+      await syncResultLabel(labelOptions(pr, PASS_LABEL));
       skip('automation');
       continue;
     }
@@ -931,6 +1037,7 @@ async function runFollowup({
         results,
         core,
       });
+      await syncResultLabel(labelOptions(pr, resultLabelFor(readiness.state)));
 
       await remindAboutConflict({
         github,
@@ -1041,6 +1148,10 @@ async function runFollowup({
           };
 
           await convertPullRequestToDraft(github, current.node_id, draftToken);
+          // The label sync above may have just added one the fresh read does not show.
+          await syncResultLabel(
+            labelOptions({ ...current, labels: [PASS_LABEL, FAIL_LABEL] }, null),
+          );
 
           try {
             await github.rest.issues.createComment({
@@ -1103,6 +1214,7 @@ async function runFollowup({
     `- PR Readiness statuses updated: **${results.readiness.length}**${list(results.readiness)}`,
     `- Reminders posted: **${results.reminders.length}**${list(results.reminders)}`,
     `- Merge conflict notices posted: **${results.conflicts.length}**${list(results.conflicts)}`,
+    `- PASS/FAIL labels updated: **${results.labels.length}**${list(results.labels)}`,
     `- Converted to draft: **${results.drafted.length}**${list(results.drafted)}`,
     ...(results.errors.length > 0
       ? [`- Errors: **${results.errors.length}** — ${results.errors.join('; ')}`]
@@ -1135,6 +1247,7 @@ module.exports = {
   reminderMarker,
   conflictMarker,
   isConflicting,
+  resultLabelFor,
   parsePrNumber,
   parseHeadSha,
   runFollowup,
