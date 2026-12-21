@@ -211,6 +211,45 @@ describe('useLogDose', () => {
     });
   });
 
+  test('an undo whose entry was already removed elsewhere stays silent', async () => {
+    mockDeleteEntry.mockRejectedValue(
+      Object.assign(new Error('gone'), { statusCode: 404 })
+    );
+    const { result } = renderLogDose([buildEntry({ status: 'taken' })]);
+
+    await act(async () => {
+      result.current.logDose(buildDue(), 'taken');
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Another surface already removed the dose: the slot is unmarked, which
+    // is the state this tap asked for. No error toast, and the lock has
+    // released through the untouched finally.
+    expect(mockDeleteEntry).toHaveBeenCalledTimes(1);
+    expect(Toast.show).not.toHaveBeenCalled();
+  });
+
+  test('toggleTaken on an entry already removed elsewhere stays silent', async () => {
+    mockDeleteEntry.mockRejectedValue(
+      Object.assign(new Error('gone'), { statusCode: 404 })
+    );
+    const { result } = renderLogDose([buildEntry({ status: 'taken' })]);
+
+    await act(async () => {
+      result.current.toggleTaken(buildDue());
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Same silent treatment as the undo path: the dose is already gone and
+    // the slot already holds the state the tap asked for.
+    expect(mockDeleteEntry).toHaveBeenCalledTimes(1);
+    expect(Toast.show).not.toHaveBeenCalled();
+  });
+
   test('taking a skipped slot updates the entry status', async () => {
     const { result } = renderLogDose([buildEntry({ status: 'skipped' })]);
 

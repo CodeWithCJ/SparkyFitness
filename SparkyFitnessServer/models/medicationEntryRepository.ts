@@ -43,13 +43,19 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // Strictly server-derived from the looked-up medication; never read from the
     // request body. Non-supplement entries leave this NULL.
     let nutrientsSnapshot: unknown = null;
+    // The named schedule's type, resolved server-side in the lookup below.
+    // The replay gate keys on it rather than the submitted status: a caller
+    // can name a prn schedule while omitting the status, which defaults to
+    // taken, and a prn intake is never a retry of another.
+    let scheduleType: string | null = null;
 
     if (medicationId) {
       const medResult = await client.query(
         `SELECT m.name, m.display_name,
                 COALESCE(ms.dose_amount, m.dose_amount) AS dose_amount,
                 m.dose_unit, m.is_supplement, m.nutrients,
-                ms.id AS schedule_found
+                ms.id AS schedule_found,
+                ms.schedule_type_id AS schedule_type
            FROM medications m
            LEFT JOIN medication_schedules ms
              ON ms.id = $3 AND ms.medication_id = m.id AND ms.user_id = m.user_id
@@ -64,6 +70,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       if (data.schedule_id && !med.schedule_found) {
         throw new MedicationEntryReferenceError('schedule_mismatch');
       }
+      scheduleType = med.schedule_type ?? null;
       nameSnapshot ||= med.display_name || med.name;
       // For a supplement the snapshot is what the report multiplies the per-dose payload
       // by, so it MUST be the authoritative schedule/medication dose count — never a
@@ -89,6 +96,11 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // intake. Update the imported row instead of adding a second one, so a
     // supplement's nutrients are never counted twice. Imported medications
     // start without a schedule, so this is the usual way a person logs them.
+    //
+    // The window is on taken_at alone, and a batch marking a past day stamps
+    // taken_at with the current time: the entry_date guard below keeps such a
+    // mark from taking ownership of a current-day import. A mark for another
+    // day falls through to its own insert, leaving the import untouched.
     if (medicationId && data.source !== SYNCED_MEDICATION_SOURCE) {
       const takenAt = data.taken_at ? new Date(data.taken_at) : new Date();
       if (Number.isFinite(takenAt.getTime())) {
@@ -97,12 +109,14 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
              FROM medication_entries
             WHERE user_id = $1 AND medication_id = $2 AND source = $3
               AND taken_at BETWEEN $4::timestamptz - interval '10 minutes'
-                                AND $4::timestamptz + interval '10 minutes'`,
+                                AND $4::timestamptz + interval '10 minutes'
+              AND entry_date = COALESCE($5::date, CURRENT_DATE)`,
           [
             userId,
             medicationId,
             SYNCED_MEDICATION_SOURCE,
             takenAt.toISOString(),
+            data.entry_date ?? null,
           ]
         );
         const status = data.status ?? 'taken';
@@ -181,11 +195,13 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     //
     // Scope: only bare slot-decision creates replay. A submission carrying
     // notes or dose details is a distinct write and keeps the base insert
-    // behaviour. PRN is excluded in both directions: web logs a PRN intake
-    // with the medication's prn schedule id, and a second intake the same day
-    // is a distinct dose, not a retry - so prn_taken requests never replay,
-    // and stored prn_taken rows never match. Imported rows are handled by the
-    // merge above; schedule-less logs have no slot to collide on.
+    // behaviour. PRN never replays: a second intake the same day is a
+    // distinct dose, not a retry, so the gate checks the schedule's own type
+    // (resolved in the lookup above) instead of only the submitted status -
+    // a caller can name a prn schedule while omitting the status, which
+    // defaults to taken. Stored prn_taken rows never match either. Imported
+    // rows are handled by the merge above; schedule-less logs have no slot
+    // to collide on.
     const isAbsent = (value: unknown) => value === undefined || value === null;
     const bareSlotDecision =
       data.status !== 'prn_taken' &&
@@ -195,7 +211,12 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       isAbsent(data.med_name_snapshot) &&
       isAbsent(data.dose_amount_snapshot) &&
       isAbsent(data.dose_unit_snapshot);
-    if (medicationId && data.schedule_id && bareSlotDecision) {
+    if (
+      medicationId &&
+      data.schedule_id &&
+      bareSlotDecision &&
+      scheduleType !== 'prn'
+    ) {
       const existingSlot = await client.query(
         `SELECT ${ENTRY_COLS}
            FROM medication_entries

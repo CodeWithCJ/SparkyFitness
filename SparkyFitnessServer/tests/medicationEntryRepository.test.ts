@@ -229,7 +229,8 @@ describe('medicationEntryRepository — references must belong to the caller', (
         ],
       })
       .mockResolvedValueOnce({ rows: [] }) // nearby synced-dose lookup
-      .mockResolvedValueOnce({ rows: [{ id: entryId }] });
+      .mockResolvedValueOnce({ rows: [] }) // bare-slot replay: no stored row yet
+      .mockResolvedValueOnce({ rows: [{ id: entryId }] }); // INSERT
 
     const result = await medicationEntryRepository.createEntry(userId, {
       medication_id: medicationId,

@@ -363,15 +363,20 @@ export function useLogDose(
         deleteEntryMutation
           .mutateAsync(existing.id)
           .then(() => Toast.show({ type: 'info', text1: undoneMessage }))
-          .catch((error) =>
+          .catch((error) => {
+            // 404: another surface already removed this dose. The slot is
+            // already unmarked - the state this tap asked for - and
+            // reconciliation shows the stored truth.
+            const statusCode = (error as { statusCode?: unknown })?.statusCode;
+            if (statusCode === 404) return;
             showEntryError(
               t('medications.dose.failedUnmark', {
                 defaultValue: 'Failed to unmark {{name}}',
                 name: due.medication.name,
               }),
               error
-            )
-          )
+            );
+          })
           .finally(() => void reconcileAndRelease([slotKey]));
         return;
       }
@@ -478,15 +483,20 @@ export function useLogDose(
         markSlotsInFlight([slotKey]);
         deleteEntryMutation
           .mutateAsync(existing.id)
-          .catch((error) =>
+          .catch((error) => {
+            // 404: another surface already removed this dose. The slot is
+            // already unmarked - the state this tap asked for - and
+            // reconciliation shows the stored truth.
+            const statusCode = (error as { statusCode?: unknown })?.statusCode;
+            if (statusCode === 404) return;
             showEntryError(
               t('medications.dose.failedUnmark', {
                 defaultValue: 'Failed to unmark {{name}}',
                 name: due.medication.name,
               }),
               error
-            )
-          )
+            );
+          })
           .finally(() => void reconcileAndRelease([slotKey]));
         return;
       }

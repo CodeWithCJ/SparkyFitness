@@ -104,6 +104,37 @@ describe('createEntry imported-dose merge', () => {
     expect(update![1][11]).toBe('manual');
   });
 
+  it('does not merge an imported dose from a different day', async () => {
+    // A batch marking a past day stamps taken_at with the current time, so
+    // the ten-minute window alone would let it claim a current-day import.
+    // The scan must also require the imported row to sit on the day this
+    // write targets; a mismatch falls through to its own insert.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] })
+      .mockResolvedValueOnce({ rows: [] }) // nearby: the day guard excludes it
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-2', status: 'taken' }], // INSERT
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', {
+      ...manualDose,
+      entry_date: '2026-12-14',
+      taken_at: '2026-12-21T08:00:00.000Z',
+    });
+
+    expect(result).toEqual({ id: 'entry-2', status: 'taken' });
+    const nearby = findCall('taken_at BETWEEN');
+    expect(nearby).toBeDefined();
+    expect(nearby![0]).toContain(
+      'entry_date = COALESCE($5::date, CURRENT_DATE)'
+    );
+    expect(nearby![1][4]).toBe('2026-12-14');
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
   it('inserts the manual dose when the merge target disappears', async () => {
     query
       .mockResolvedValueOnce({ rows: [] }) // BEGIN

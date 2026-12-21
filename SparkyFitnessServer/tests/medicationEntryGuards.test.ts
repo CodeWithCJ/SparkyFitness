@@ -224,6 +224,43 @@ describe('createEntry repeat-safe scheduled writes', () => {
     expect(findCall('INSERT INTO medication_entries')).toBeDefined();
   });
 
+  it('never replays a prn-typed schedule submitted with a plain status', async () => {
+    // A caller can name the prn schedule while omitting the status, which
+    // defaults to taken (the AI log tool does exactly that): a second
+    // intake the same day is still a distinct dose, so the schedule's own
+    // type - resolved server-side - keeps it out of the replay.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            ...medicationRow,
+            schedule_found: 'prn-sched-1',
+            schedule_type: 'prn',
+          },
+        ],
+      }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-9', status: 'taken' }], // INSERT
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', {
+      medication_id: 'med-1',
+      schedule_id: 'prn-sched-1',
+      status: 'taken',
+      taken_at: '2026-12-21T20:00:00.000Z',
+      entry_date: '2026-12-21',
+      source: 'manual',
+    });
+
+    expect(result).toEqual({ id: 'entry-9', status: 'taken' });
+    expect(findCall('COALESCE($4::date, CURRENT_DATE)')).toBeUndefined();
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+
   it('does not replay a submission carrying notes or dose details', async () => {
     // A distinct write (e.g. an AI tool logging with a note) keeps the base
     // insert behaviour even when the slot already has a stored row.
