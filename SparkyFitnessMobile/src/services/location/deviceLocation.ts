@@ -9,7 +9,15 @@ export interface DeviceLocation {
   longitude: number;
 }
 
+/** How old a framework fix may be and still count as the current position. */
+const MAX_CURRENT_POSITION_AGE_SECONDS = 60;
+
 let frameworkLocation: boolean | null = null;
+
+/** Whether this is an Android device. */
+export function isAndroidPlatform(): boolean {
+  return Platform.OS === 'android';
+}
 
 /**
  * Whether location requests must use Android's own LocationManager because
@@ -18,8 +26,7 @@ let frameworkLocation: boolean | null = null;
  */
 export function usesFrameworkLocation(): boolean {
   if (frameworkLocation === null) {
-    frameworkLocation =
-      Platform.OS === 'android' && !isGooglePlayServicesAvailable();
+    frameworkLocation = isAndroidPlatform() && !isGooglePlayServicesAvailable();
   }
   return frameworkLocation;
 }
@@ -27,20 +34,29 @@ export function usesFrameworkLocation(): boolean {
 /**
  * The current position. Uses the legacy API when Play Services is available
  * (or on iOS), and the framework provider through `expo-location/next` when
- * it is not. Returns null when the framework path has no position to give.
+ * it is not. Returns null when the framework path has no position to give,
+ * or only a cached fix older than a minute.
  */
 export async function getCurrentPosition(): Promise<DeviceLocation | null> {
   if (usesFrameworkLocation()) {
     const position = await LocationNext.Location.getPosition({
       profile: LocationNext.LocationProfile.OTHER_NAVIGATION,
       timeout: 30,
+      maxCachedAge: MAX_CURRENT_POSITION_AGE_SECONDS,
     });
-    return position
-      ? {
-          latitude: position.coordinates.latitude,
-          longitude: position.coordinates.longitude,
-        }
-      : null;
+    // After the timeout `getPosition` falls back to the cached fix, whatever
+    // its age. Reject an old one: a route start must be a place the person is
+    // now.
+    if (
+      !position ||
+      Date.now() - position.timestamp > MAX_CURRENT_POSITION_AGE_SECONDS * 1000
+    ) {
+      return null;
+    }
+    return {
+      latitude: position.coordinates.latitude,
+      longitude: position.coordinates.longitude,
+    };
   }
   const position = await Location.getCurrentPositionAsync({});
   return {

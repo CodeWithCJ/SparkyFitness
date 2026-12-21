@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as LocationNext from 'expo-location/next';
+import { AppState } from 'react-native';
 
 jest.mock('expo-location', () => ({
   Accuracy: { BestForNavigation: 6 },
@@ -21,6 +22,7 @@ jest.mock('expo-location/next', () => ({
   },
 }));
 jest.mock('../../src/services/location/deviceLocation', () => ({
+  isAndroidPlatform: () => true,
   usesFrameworkLocation: () => true,
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
@@ -48,6 +50,7 @@ jest.mock('../../src/services/haptics', () => ({
 
 import { addLog } from '../../src/services/LogService';
 import {
+  GPS_RECORDING_TASK_NAME,
   discardRecording,
   finishRecording,
   getGpsRecordingSnapshot,
@@ -68,6 +71,20 @@ const mockedStopSession = LocationNext.Location
 const notification = { title: 'Recording', body: 'Tracking' };
 const T0 = Date.UTC(2026, 11, 21, 10, 0, 0);
 const SESSION_KEY = '@SparkyFitness/gpsRecording/session';
+// AppState listeners are registered when the service module loads, before the
+// beforeEach mock reset, so keep their handlers here.
+const appStateHandlers = (
+  (AppState.addEventListener as jest.Mock).mock.calls as [
+    string,
+    (state: string) => void,
+  ][]
+)
+  .filter(([event]) => event === 'change')
+  .map(([, handler]) => handler);
+
+function emitAppState(state: string): void {
+  for (const handler of appStateHandlers) handler(state);
+}
 
 let currentWatch: { dispose: jest.Mock; status: jest.Mock };
 
@@ -112,7 +129,7 @@ beforeEach(async () => {
   mockedLocation.requestForegroundPermissionsAsync.mockResolvedValue({
     granted: true,
   } as Location.LocationPermissionResponse);
-  mockedLocation.hasStartedLocationUpdatesAsync.mockResolvedValue(true);
+  mockedLocation.hasStartedLocationUpdatesAsync.mockResolvedValue(false);
   mockedLocation.startLocationUpdatesAsync.mockResolvedValue(undefined);
   mockedLocation.stopLocationUpdatesAsync.mockResolvedValue(undefined);
   mockedEnsureStarted.mockResolvedValue(undefined);
@@ -221,20 +238,14 @@ describe('recording without Google Play Services', () => {
     expect(mockedStopSession).toHaveBeenCalledTimes(1);
   });
 
-  it('restarts the watcher when auto-pause changes', async () => {
+  it('keeps the running watcher when auto-pause changes', async () => {
     await startRecording({ activity: 'run', notification });
-    const firstWatch = currentWatch;
-    currentWatch = {
-      dispose: jest.fn(),
-      status: jest.fn(() => ({ isStarted: true, isHandleAlive: true })),
-    };
-    mockedWatchPosition.mockImplementation(() => currentWatch);
 
     await setRecordingAutoPause(true, notification);
 
-    expect(firstWatch.dispose).toHaveBeenCalledTimes(1);
-    expect(mockedWatchPosition).toHaveBeenCalledTimes(2);
-    expect(mockedEnsureStarted).toHaveBeenCalledTimes(2);
+    expect(currentWatch.dispose).not.toHaveBeenCalled();
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+    expect(mockedEnsureStarted).toHaveBeenCalledTimes(1);
     expect(mockedStopSession).not.toHaveBeenCalled();
   });
 
@@ -246,6 +257,18 @@ describe('recording without Google Play Services', () => {
     expect(currentWatch.dispose).toHaveBeenCalledTimes(1);
     expect(mockedStopSession).toHaveBeenCalledTimes(1);
     expect(mockedLocation.stopLocationUpdatesAsync).not.toHaveBeenCalled();
+  });
+
+  it('also stops a leftover legacy task on finish', async () => {
+    mockedLocation.hasStartedLocationUpdatesAsync.mockResolvedValue(true);
+    await startRecording({ activity: 'run', notification });
+
+    await finishRecording();
+
+    expect(mockedLocation.stopLocationUpdatesAsync).toHaveBeenCalledWith(
+      GPS_RECORDING_TASK_NAME
+    );
+    expect(mockedStopSession).toHaveBeenCalledTimes(1);
   });
 
   it('releases the watcher and stops the background session on discard', async () => {
@@ -310,5 +333,24 @@ describe('restoring a recording without Google Play Services', () => {
     await hydrate();
 
     expect(mockedWatchPosition).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed watcher restart when the app returns to the foreground', async () => {
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(sessionEntry()));
+    mockedWatchPosition.mockImplementationOnce(() => {
+      throw new Error('location services off');
+    });
+
+    await hydrate();
+
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+    expect(addLog).toHaveBeenCalledWith(
+      '[GPS Recording] Could not restart location watcher: location services off',
+      'WARNING'
+    );
+
+    emitAppState('active');
+
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as LocationNext from 'expo-location/next';
@@ -31,7 +32,10 @@ import {
 import { programSpokenCues } from '../utils/programCues';
 import { isStepActivity, type FormMetrics } from '../utils/stride';
 import { captureStepCounterBaseline } from './stepCounter';
-import { usesFrameworkLocation } from './location/deviceLocation';
+import {
+  isAndroidPlatform,
+  usesFrameworkLocation,
+} from './location/deviceLocation';
 import {
   INITIAL_AUTO_PAUSE_STATE,
   stepAutoPause,
@@ -471,23 +475,7 @@ export function hydrate(): Promise<void> {
         // only the watcher, because hydrate can run in the background and a
         // started background session comes back by itself when the app is
         // next in front.
-        if (
-          usesFrameworkLocation() &&
-          stored.status !== 'finished' &&
-          !stored.indoor &&
-          frameworkWatch === null
-        ) {
-          try {
-            watchFrameworkLocation();
-          } catch (error) {
-            const message =
-              error instanceof Error ? error.message : String(error);
-            addLog(
-              `[GPS Recording] Could not restart location watcher: ${message}`,
-              'WARNING'
-            );
-          }
-        }
+        restartFrameworkWatch();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         addLog(
@@ -1241,6 +1229,40 @@ function watchFrameworkLocation(): void {
   });
 }
 
+/**
+ * Recreates the framework watcher for a live outdoor recording when it is
+ * missing: after a relaunch (hydrate), or when the app comes back to the front
+ * after the watcher could not start (for example location services were off).
+ * The native module persists the background session options and starts the
+ * service again when the app returns to the foreground.
+ */
+function restartFrameworkWatch(): void {
+  if (frameworkWatch !== null) return;
+  if (
+    !usesFrameworkLocation() ||
+    !session ||
+    session.status === 'finished' ||
+    session.indoor
+  ) {
+    return;
+  }
+  try {
+    watchFrameworkLocation();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(
+      `[GPS Recording] Could not restart location watcher: ${message}`,
+      'WARNING'
+    );
+  }
+}
+
+// A watcher restart can fail while location services are off. Try again when
+// the app comes back to the front, without waiting for a pause and resume.
+AppState.addEventListener('change', (state) => {
+  if (state === 'active') restartFrameworkWatch();
+});
+
 interface LocationTaskBody {
   locations?: Location.LocationObject[];
 }
@@ -1299,8 +1321,8 @@ async function startUpdates(
     } catch (error) {
       // The native call saves the session options before it starts the
       // service. A failed start must not leave those options behind to
-      // restart a ghost foreground service. An existing watcher (auto-pause
-      // restart) stays untouched.
+      // restart a ghost foreground service. An existing watcher stays
+      // untouched; a failed resume stops updates itself.
       if (frameworkWatch === null) await stopFrameworkSession();
       throw error;
     }
@@ -1336,10 +1358,13 @@ async function startUpdates(
 }
 
 async function stopUpdates(): Promise<void> {
-  if (usesFrameworkLocation()) {
-    disposeFrameworkWatch();
+  disposeFrameworkWatch();
+  // Stop the framework background session on every Android stop. The provider
+  // chosen after a relaunch can differ from the one that started the
+  // recording, and the native stop also clears the persisted session options.
+  // iOS has no background session to stop.
+  if (isAndroidPlatform()) {
     await stopFrameworkSession();
-    return;
   }
   try {
     if (
@@ -1573,8 +1598,10 @@ export function resumeRecording(
  *
  * The running location task is started again with the distance filter that
  * goes with the new setting: with the 2 m filter left on, a person standing
- * still gets no fixes and auto-pause would never trigger. This is only called
- * from the Record screen, so the app is in the foreground and may do that.
+ * still gets no fixes and auto-pause would never trigger. On Android phones
+ * without Google Play Services the position watcher has no distance filter to
+ * change, so it keeps running as it is. This is only called from the Record
+ * screen, so the app is in the foreground and may do that.
  */
 export async function setRecordingAutoPause(
   enabled: boolean,
@@ -1590,7 +1617,11 @@ export async function setRecordingAutoPause(
     autoPauseState = INITIAL_AUTO_PAUSE_STATE;
     await persistSession();
     publish();
-    if (!session.indoor && (await updatesRunning())) {
+    if (
+      !session.indoor &&
+      !usesFrameworkLocation() &&
+      (await updatesRunning())
+    ) {
       try {
         await startUpdates(notification, enabled);
       } catch (error) {

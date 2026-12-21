@@ -52,7 +52,7 @@ beforeEach(() => {
   });
   mockNextGetPosition.mockResolvedValue({
     coordinates: { latitude: 50.1, longitude: 13.5 },
-    timestamp: 123,
+    timestamp: Date.now(),
   });
 });
 
@@ -61,6 +61,7 @@ describe('deviceLocation', () => {
     const deviceLocation = loadDeviceLocation();
 
     expect(deviceLocation.usesFrameworkLocation()).toBe(false);
+    expect(deviceLocation.isAndroidPlatform()).toBe(true);
     await expect(deviceLocation.getCurrentPosition()).resolves.toEqual({
       latitude: 48.1,
       longitude: 11.5,
@@ -86,6 +87,7 @@ describe('deviceLocation', () => {
     expect(mockNextGetPosition).toHaveBeenLastCalledWith({
       profile: 'otherNavigation',
       timeout: 30,
+      maxCachedAge: 60,
     });
     await expect(deviceLocation.getLastKnownPosition()).resolves.toEqual({
       latitude: 50.1,
@@ -102,6 +104,7 @@ describe('deviceLocation', () => {
     const deviceLocation = loadDeviceLocation();
 
     expect(deviceLocation.usesFrameworkLocation()).toBe(false);
+    expect(deviceLocation.isAndroidPlatform()).toBe(false);
     await deviceLocation.getLastKnownPosition();
 
     expect(mockGetLastKnownPositionAsync).toHaveBeenCalled();
@@ -115,6 +118,21 @@ describe('deviceLocation', () => {
 
     await expect(deviceLocation.getCurrentPosition()).resolves.toBeNull();
     await expect(deviceLocation.getLastKnownPosition()).resolves.toBeNull();
+  });
+
+  it('rejects a cached framework fix older than a minute as the current position', async () => {
+    mockPlayServicesAvailable = false;
+    mockNextGetPosition.mockResolvedValue({
+      coordinates: { latitude: 50.1, longitude: 13.5 },
+      timestamp: Date.now() - 61_000,
+    });
+    const deviceLocation = loadDeviceLocation();
+
+    await expect(deviceLocation.getCurrentPosition()).resolves.toBeNull();
+    await expect(deviceLocation.getLastKnownPosition()).resolves.toEqual({
+      latitude: 50.1,
+      longitude: 13.5,
+    });
   });
 
   it('returns null when the legacy API has no last known position', async () => {
