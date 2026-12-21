@@ -339,6 +339,80 @@ def project_race_predictions(race_predictions_data, observed_date):
     return {"date": observed_date, **entry}
 
 
+# A nap Garmin lists outside these bounds is a bad record, not a nap.
+NAP_MIN_SECONDS = 60
+NAP_MAX_SECONDS = 6 * 3600
+
+
+def _nap_instant(value):
+    """A nap time from get_naps(): GMT text without an offset, or epoch ms."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return datetime.fromtimestamp(value / 1000, tz=timezone.utc)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    return None
+
+
+def project_naps(naps_data, current_date):
+    """Sleep records for the naps Garmin lists on `current_date`.
+
+    Each nap becomes its own session (`is_nap`), with no stages: Garmin does
+    not stage naps, so the server stores it as unstaged sleep. Naps without
+    both times, shorter than a minute or longer than six hours, and repeats of
+    the same start are left out.
+    """
+    if not isinstance(naps_data, list):
+        return []
+    records = []
+    seen_starts = set()
+    for nap in naps_data:
+        if not isinstance(nap, dict):
+            continue
+        start = _nap_instant(nap.get("napStartTimestampGMT"))
+        end = _nap_instant(nap.get("napEndTimestampGMT"))
+        if start is None or end is None:
+            continue
+        seconds = int((end - start).total_seconds())
+        if not NAP_MIN_SECONDS <= seconds <= NAP_MAX_SECONDS:
+            continue
+        if start in seen_starts:
+            continue
+        seen_starts.add(start)
+        record = {
+            "entry_date": current_date,
+            "bedtime": start.isoformat(),
+            "wake_time": end.isoformat(),
+            "duration_in_seconds": seconds,
+            "time_asleep_in_seconds": seconds,
+            "source": "garmin",
+            "sleep_score": None,
+            "deep_sleep_seconds": 0,
+            "light_sleep_seconds": 0,
+            "rem_sleep_seconds": 0,
+            "awake_sleep_seconds": 0,
+            "stage_events": [],
+            "is_nap": True,
+        }
+        offset = nap.get("napStartTimeOffset")
+        if (
+            isinstance(offset, (int, float))
+            and not isinstance(offset, bool)
+            and -840 <= offset <= 840
+        ):
+            record["record_utc_offset_minutes"] = int(offset)
+        records.append(record)
+    records.sort(key=lambda r: r["bedtime"])
+    return records
+
+
 def safe_convert(value, conversion_func):
     """Safely apply a conversion function to a value, returning None if the value is None."""
     return conversion_func(value) if value is not None else None

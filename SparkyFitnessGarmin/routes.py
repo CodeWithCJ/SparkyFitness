@@ -54,6 +54,7 @@ from service import (
     meters_to_km,
     project_body_battery_fallback,
     project_intraday_steps,
+    project_naps,
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
@@ -1016,6 +1017,26 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 logger.warning(
                                     f"Skipping sleep entry for {current_date} due to invalid duration_in_seconds or missing sleep data."
                                 )
+
+                    # Naps are their own sessions. Asked only once the day's
+                    # sleep read worked, since the server clears a returned
+                    # day's Garmin sleep before storing it: a nap alone must
+                    # not stand for a day whose night failed to load. A
+                    # summary that says there was no nap saves the call.
+                    nap_seconds = (
+                        (sleep_data_raw or {}).get("dailySleepDTO") or {}
+                    ).get("napTimeSeconds")
+                    if nap_seconds is None or nap_seconds > 0:
+                        try:
+                            health_data["sleep"].extend(
+                                project_naps(
+                                    garmin.get_naps(current_date), current_date
+                                )
+                            )
+                        except Exception as e:
+                            logger.warning(
+                                f"Could not retrieve naps for {current_date}: {e}"
+                            )
 
                 except Exception as e:
                     logger.warning(

@@ -64,6 +64,11 @@ export interface SleepEntryUpsertOptions {
   // rescores once itself afterwards (processSleepEntry, through its aggregate
   // update) turns this off to avoid scoring the same night twice.
   rescore?: boolean;
+  // When true, the write is always a new session of its night and source,
+  // never matched to a stored one. For a source that clears a night before
+  // storing it again and knows a record is separate, such as a Garmin nap,
+  // which can end less than the 4-hour match window from the night.
+  newSession?: boolean;
 }
 
 /** The totals `updateSleepEntryAggregates` stores, worked out from a night's stages. */
@@ -89,6 +94,19 @@ export interface SleepAggregatesInput {
  * overlapping writes of one session cannot both insert. Call inside a
  * transaction.
  */
+/** The transaction-scoped lock on one night and source that every session write takes. */
+async function lockSleepNight(
+  client: Awaited<ReturnType<typeof getClient>>,
+  userId: string,
+  entryDate: string,
+  source: string
+): Promise<void> {
+  await client.query(
+    "SELECT pg_advisory_xact_lock(hashtext('sleep-entry:' || $1 || ':' || $2::date::text || ':' || $3))",
+    [userId, entryDate, source]
+  );
+}
+
 async function findSameSessionEntryId(
   client: Awaited<ReturnType<typeof getClient>>,
   userId: string,
@@ -97,10 +115,7 @@ async function findSameSessionEntryId(
   bedtime: Date | string | null | undefined,
   wakeTime: Date | string | null | undefined
 ): Promise<string | undefined> {
-  await client.query(
-    "SELECT pg_advisory_xact_lock(hashtext('sleep-entry:' || $1 || ':' || $2::date::text || ':' || $3))",
-    [userId, entryDate, source]
-  );
+  await lockSleepNight(client, userId, entryDate, source);
   const result = await client.query(
     `SELECT id
      FROM sleep_entries
@@ -169,16 +184,19 @@ async function upsertSleepEntryUnscored(
       record_timezone,
       record_utc_offset_minutes,
     } = sleepEntryData;
-    let sleepEntryId =
-      id ??
-      (await findSameSessionEntryId(
+    let sleepEntryId: string | undefined = id;
+    if (!sleepEntryId && options.newSession) {
+      await lockSleepNight(client, userId, entry_date, source);
+    } else if (!sleepEntryId) {
+      sleepEntryId = await findSameSessionEntryId(
         client,
         userId,
         entry_date,
         source,
         bedtime,
         wake_time
-      ));
+      );
+    }
     const created = !sleepEntryId;
     if (sleepEntryId) {
       // Attempt to update existing entry. The recording-zone columns use

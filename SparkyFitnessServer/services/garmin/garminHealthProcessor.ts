@@ -1122,6 +1122,7 @@ export async function processGarminSleepData(
       const {
         device_details: deviceDetails,
         overnight_series: overnightSeries,
+        is_nap: isNap,
         ...entry
       } = sleepEntry;
       const result = await measurementService.processSleepEntry(
@@ -1129,7 +1130,11 @@ export async function processGarminSleepData(
         actingUserId,
         // The rest is shaped by the Garmin service's sleep mapper, which
         // isn't typed yet.
-        entry as SleepEntryInput
+        entry as SleepEntryInput,
+        undefined,
+        // The day was cleared above, so a nap is always its own session, even
+        // one that ends within the 4-hour window that would join it to the night.
+        { newSession: isNap === true }
       );
       // Score breakdown, sleep need, naps, breathing, skin temperature and
       // the overnight series; the night was just re-created, so this is
