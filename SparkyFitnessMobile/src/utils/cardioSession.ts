@@ -600,6 +600,63 @@ interface PaceSample {
   breakBefore?: boolean;
 }
 
+type PaceTrackCandidate =
+  | { t: number; dist: number; pos: TimedGpsPosition | null }
+  | { t: number; dist: null; pos: TimedGpsPosition };
+
+type GpsFixClassification =
+  | { kind: 'valid'; hopMeters: number; nextAnchor: TimedGpsPosition }
+  | { kind: 'pause'; nextAnchor: TimedGpsPosition }
+  | { kind: 'confirmed-jump'; nextAnchor: TimedGpsPosition }
+  | { kind: 'spike' };
+
+function isPlausibleGpsHop(
+  from: TimedGpsPosition,
+  to: TimedGpsPosition
+): boolean {
+  const dtSeconds = (to.t - from.t) / 1000;
+  if (!(dtSeconds > 0) || dtSeconds > PAUSE_GAP_SECONDS) return false;
+  const meters = haversineMeters(from, to);
+  return (
+    Number.isFinite(meters) &&
+    meters >= 0 &&
+    meters / dtSeconds <= MAX_GPS_HOP_SPEED_MPS
+  );
+}
+
+function classifyGpsFix(
+  lastPositioned: TimedGpsPosition,
+  pos: TimedGpsPosition,
+  nextPos: TimedGpsPosition | null
+): GpsFixClassification {
+  const dtSeconds = (pos.t - lastPositioned.t) / 1000;
+  const { hopMeters, nextAnchor, isIsolatedSpike } = evaluateGpsHop(
+    lastPositioned,
+    pos,
+    nextPos,
+    MAX_GPS_HOP_SPEED_MPS,
+    PAUSE_GAP_SECONDS
+  );
+  if (dtSeconds > PAUSE_GAP_SECONDS) {
+    return { kind: 'pause', nextAnchor };
+  }
+  const isSpeedCapViolation =
+    hopMeters === 0 &&
+    haversineMeters(lastPositioned, pos) / dtSeconds > MAX_GPS_HOP_SPEED_MPS;
+  if (!isIsolatedSpike && !isSpeedCapViolation) {
+    return { kind: 'valid', hopMeters, nextAnchor };
+  }
+  if (
+    !isIsolatedSpike &&
+    nextPos !== null &&
+    !isPlausibleGpsHop(lastPositioned, nextPos) &&
+    isPlausibleGpsHop(pos, nextPos)
+  ) {
+    return { kind: 'confirmed-jump', nextAnchor };
+  }
+  return { kind: 'spike' };
+}
+
 /**
  * Pace along a recorded or imported route: for each stretch of at least
  * `PACE_WINDOW_SECONDS` between trackpoints, the seconds per kilometer or mile
@@ -615,11 +672,7 @@ export function paceSeriesFromTrack(
 ): PacePoint[] {
   if (points.length < 2 || !(unitMeters > 0)) return [];
 
-  const candidates: {
-    t: number;
-    dist: number | null;
-    pos: TimedGpsPosition | null;
-  }[] = [];
+  const candidates: PaceTrackCandidate[] = [];
   for (const point of points) {
     const t = Date.parse(point.t);
     if (!Number.isFinite(t)) continue;
@@ -636,8 +689,11 @@ export function paceSeriesFromTrack(
     const pos: TimedGpsPosition | null = hasCoordinates(point)
       ? { t, lat: point.lat, lon: point.lon }
       : null;
-    if (pos === null && dist === null) continue;
-    candidates.push({ t, dist, pos });
+    if (dist !== null) {
+      candidates.push({ t, dist, pos });
+    } else if (pos !== null) {
+      candidates.push({ t, dist: null, pos });
+    }
   }
 
   const nextPosAfter: (TimedGpsPosition | null)[] =
@@ -653,73 +709,138 @@ export function paceSeriesFromTrack(
   let running = 0;
   let lastPositioned: TimedGpsPosition | null = null;
   let lastPositionedMeters = 0;
+  // True whenever `lastPositionedMeters` is no longer calibrated to the
+  // authoritative `dist` frame at `lastPositioned.t` (e.g. after a GPS
+  // blackout, a confirmed jump, or acquiring GPS mid-track after `dist`-only
+  // readings). Cleared only when an accepted positioned `dist` point re-anchors
+  // `lastPositioned`.
+  let gpsBaselineDetached = false;
+  // Deferred anchor for a detached GPS-only stretch during continuous `dist`
+  // readings. Flushed with `breakBefore: true` only when another GPS-only fix
+  // follows, so a lone resumed GPS fix never disturbs an active `dist` window.
+  let pendingGpsAnchor: { t: number; meters: number } | null = null;
+  let lastSampleProvenance: 'measured' | 'derived' | null = null;
 
   for (let i = 0; i < candidates.length; i++) {
-    const { t, dist, pos } = candidates[i];
+    const candidate = candidates[i];
+    const { t } = candidate;
     const hasTrackPause =
       samples.length > 0 &&
       t - samples[samples.length - 1].t > PAUSE_GAP_SECONDS * 1000;
-    let breakBefore = hasTrackPause;
+    let breakBefore =
+      hasTrackPause && !(candidate.dist !== null && candidate.dist > running);
+    let provenance: 'measured' | 'derived';
 
-    if (pos !== null) {
-      if (dist !== null) {
-        running = dist;
-        lastPositioned = pos;
-        lastPositionedMeters = running;
-      } else if (lastPositioned) {
-        const dtSeconds = (t - lastPositioned.t) / 1000;
-        const nextPos = nextPosAfter[i] ?? null;
-        const { hopMeters, nextAnchor, isIsolatedSpike } = evaluateGpsHop(
+    if (candidate.dist !== null) {
+      provenance = 'measured';
+      running = candidate.dist;
+      pendingGpsAnchor = null;
+      if (lastSampleProvenance === 'derived' && gpsBaselineDetached) {
+        breakBefore = true;
+      }
+      if (candidate.pos !== null) {
+        if (!lastPositioned) {
+          lastPositioned = candidate.pos;
+          lastPositionedMeters = running;
+          gpsBaselineDetached = false;
+        } else {
+          const fix = classifyGpsFix(
+            lastPositioned,
+            candidate.pos,
+            nextPosAfter[i] ?? null
+          );
+          if (fix.kind !== 'spike') {
+            lastPositioned = fix.nextAnchor;
+            lastPositionedMeters = running;
+            gpsBaselineDetached = false;
+          }
+        }
+      }
+    } else {
+      const { pos } = candidate;
+      provenance = 'derived';
+      if (lastPositioned) {
+        const fix = classifyGpsFix(
           lastPositioned,
           pos,
-          nextPos,
-          MAX_GPS_HOP_SPEED_MPS,
-          PAUSE_GAP_SECONDS
+          nextPosAfter[i] ?? null
         );
-        if (isIsolatedSpike) {
-          // Reject isolated GPS teleport outlier without advancing the anchor
-          // or emitting a sample, so the next fix measures from the prior good fix.
-          lastPositioned = nextAnchor;
+        if (fix.kind === 'spike') {
+          // Reject isolated, trailing, or uncorroborated GPS teleport outliers
+          // without advancing the anchor or emitting a sample.
           continue;
         }
-        const isPauseGap = dtSeconds > PAUSE_GAP_SECONDS;
-        const isSpeedCapJump =
-          !isPauseGap &&
-          hopMeters === 0 &&
-          haversineMeters(lastPositioned, pos) / dtSeconds >
-            MAX_GPS_HOP_SPEED_MPS;
-        if (isSpeedCapJump && nextPos === null) {
-          // Reject a trailing GPS teleport outlier at the end of the track.
-          continue;
-        }
-        if (isPauseGap || isSpeedCapJump) {
+        if (fix.kind === 'pause' || fix.kind === 'confirmed-jump') {
           const hasInterveningDist =
             samples.length > 0 &&
             samples[samples.length - 1].t > lastPositioned.t;
-          lastPositioned = nextAnchor;
+          lastPositioned = fix.nextAnchor;
           lastPositionedMeters = running;
-          if (!hasTrackPause && (isPauseGap || hasInterveningDist)) {
+          gpsBaselineDetached = true;
+          if (
+            !hasTrackPause &&
+            (fix.kind === 'pause' ||
+              hasInterveningDist ||
+              lastSampleProvenance === 'measured')
+          ) {
             // A GPS blackout or jump occurred while coordinate-free `dist`
-            // samples kept the track moving: reset the GPS anchor without
-            // stamping the previous `dist` onto this timestamp or breaking
-            // the active `dist` pace window.
+            // samples kept the track moving: reset the GPS anchor and defer
+            // opening a derived pace window until a follow-up GPS fix arrives.
+            pendingGpsAnchor = { t, meters: running };
             continue;
           }
+          pendingGpsAnchor = null;
           breakBefore = true;
         } else {
-          running = Math.max(running, lastPositionedMeters + hopMeters);
-          lastPositioned = nextAnchor;
-          lastPositionedMeters = running;
+          const nextMeters = Math.max(
+            running,
+            lastPositionedMeters + fix.hopMeters
+          );
+          lastPositioned = fix.nextAnchor;
+          lastPositionedMeters = nextMeters;
+          if (
+            gpsBaselineDetached &&
+            lastSampleProvenance === 'measured' &&
+            pendingGpsAnchor === null
+          ) {
+            // Returning to GPS-only fixes after intervening `dist` samples on
+            // an already-detached GPS baseline: re-anchor cleanly without
+            // mixing provenances.
+            running = nextMeters;
+            if (!hasTrackPause) {
+              pendingGpsAnchor = { t, meters: running };
+              continue;
+            }
+            breakBefore = true;
+          } else {
+            running = nextMeters;
+            if (pendingGpsAnchor !== null) {
+              samples.push({
+                t: pendingGpsAnchor.t,
+                meters: pendingGpsAnchor.meters,
+                breakBefore: true,
+              });
+              pendingGpsAnchor = null;
+              breakBefore = false;
+            }
+          }
         }
       } else {
         lastPositioned = pos;
         lastPositionedMeters = running;
+        if (samples.length > 0) {
+          gpsBaselineDetached = true;
+          if (!hasTrackPause) {
+            pendingGpsAnchor = { t, meters: running };
+            continue;
+          }
+          breakBefore = true;
+        }
       }
-    } else if (dist !== null) {
-      running = dist;
     }
 
     samples.push({ t, meters: running, breakBefore });
+    lastSampleProvenance = provenance;
   }
 
   return paceSeriesFromSamples(samples, unitMeters);

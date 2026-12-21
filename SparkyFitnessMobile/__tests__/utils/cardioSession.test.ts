@@ -964,6 +964,223 @@ describe('paceSeriesFromTrack', () => {
       expect(p.paceSeconds).toBeCloseTo(250, 0);
     }
   });
+
+  it('keeps the pace window across > 60 s gaps carrying measured dist movement while resetting stationary gaps', () => {
+    const distOnly = (seconds: number, dist: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      dist,
+    });
+
+    // Coordinate-free `dist` readings spaced 120 s apart with real movement
+    // must emit pace points instead of resetting the window on every point.
+    const sparse = paceSeriesFromTrack(
+      [distOnly(0, 0), distOnly(120, 480), distOnly(240, 960)],
+      KM
+    );
+    expect(sparse).toHaveLength(2);
+    expect(sparse[0].distance).toBeCloseTo(0.48, 2);
+    expect(sparse[0].paceSeconds).toBeCloseTo(250, 0);
+    expect(sparse[1].distance).toBeCloseTo(0.96, 2);
+    expect(sparse[1].paceSeconds).toBeCloseTo(250, 0);
+
+    // A > 60 s gap with no measured movement (`dist === running`) still resets
+    // the pace window so standing-still time is excluded from the next stretch.
+    const stationaryGap = paceSeriesFromTrack(
+      [
+        distOnly(0, 0),
+        distOnly(30, 120),
+        distOnly(150, 120),
+        distOnly(180, 240),
+      ],
+      KM
+    );
+    expect(stationaryGap).toHaveLength(2);
+    expect(stationaryGap[0].distance).toBeCloseTo(0.12, 2);
+    expect(stationaryGap[0].paceSeconds).toBeCloseTo(250, 0);
+    expect(stationaryGap[1].distance).toBeCloseTo(0.24, 2);
+    expect(stationaryGap[1].paceSeconds).toBeCloseTo(250, 0);
+  });
+
+  it('validates GPS coordinates before a dist-carrying point overwrites the GPS anchor', () => {
+    const metersEastLon = (metersEast: number) =>
+      -0.1 + metersEast / (111_194.9 * Math.cos((51.5 * Math.PI) / 180));
+
+    // Positioned point with valid `dist: 120` jumps 100 m east in 1 s (100 m/s
+    // > 45 m/s), followed 10 s later by a `dist`-free fix 10 m ahead of the
+    // prior valid fix. Rejecting the off-route coordinate keeps distance ~130 m
+    // rather than inflating it to ~220 m.
+    const offRoute100m = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        at(20, 120, { dist: 120 }),
+        { ...at(21, 120, { dist: 120 }), lon: metersEastLon(100) },
+        at(31, 130),
+      ],
+      KM
+    );
+    expect(offRoute100m).toHaveLength(1);
+    expect(offRoute100m[0].distance).toBeCloseTo(0.13, 2);
+    expect(offRoute100m[0].paceSeconds).toBeCloseTo(31 / 0.13, 0);
+
+    // An isolated 5 km teleport carrying valid `dist` preserves authoritative
+    // `dist` without corrupting the anchor for the next `dist`-free fix.
+    const isolatedSpikeWithDist = paceSeriesFromTrack(
+      [at(0, 0, { dist: 0 }), at(10, 5000, { dist: 40 }), at(40, 160)],
+      KM
+    );
+    expect(isolatedSpikeWithDist).toHaveLength(1);
+    expect(isolatedSpikeWithDist[0].distance).toBeCloseTo(0.16, 2);
+    expect(isolatedSpikeWithDist[0].paceSeconds).toBeCloseTo(250, 0);
+
+    // A confirmed cold-start GPS recovery carrying `dist` still updates the
+    // anchor cleanly for subsequent `dist`-free fixes.
+    const coldStartWithDist = paceSeriesFromTrack(
+      [
+        at(0, 5000, { dist: 0 }),
+        at(10, 0, { dist: 40 }),
+        at(20, 40),
+        at(40, 120),
+      ],
+      KM
+    );
+    expect(coldStartWithDist).toHaveLength(1);
+    expect(coldStartWithDist[0].distance).toBeCloseTo(0.16, 2);
+    expect(coldStartWithDist[0].paceSeconds).toBeCloseTo(250, 0);
+
+    // A trailing speed-cap outlier carrying valid `dist` keeps the measured
+    // distance without throwing or perturbing earlier windows.
+    const trailingWithDist = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        at(30, 120, { dist: 120 }),
+        at(31, 5000, { dist: 124 }),
+      ],
+      KM
+    );
+    expect(trailingWithDist).toHaveLength(1);
+    expect(trailingWithDist[0].distance).toBeCloseTo(0.12, 2);
+    expect(trailingWithDist[0].paceSeconds).toBeCloseTo(250, 0);
+  });
+
+  it('resets pace windows cleanly across detached GPS-derived and measured dist provenance transitions', () => {
+    const distOnly = (seconds: number, dist: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      dist,
+    });
+
+    // Exact provenance-transition case: GPS+dist at 0 s/0 m, dist-only every
+    // 10 s through 70 s/280 m, GPS-only at 80 s/320 m and 90 s/360 m, then
+    // dist-only through 120 s/480 m. Must not emit bogus 375 s/km or 187.5 s/km
+    // spikes across either provenance transition.
+    const shortDerivedStretch = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        distOnly(10, 40),
+        distOnly(20, 80),
+        distOnly(30, 120),
+        distOnly(40, 160),
+        distOnly(50, 200),
+        distOnly(60, 240),
+        distOnly(70, 280),
+        at(80, 320),
+        at(90, 360),
+        distOnly(100, 400),
+        distOnly(110, 440),
+        distOnly(120, 480),
+      ],
+      KM
+    );
+    expect(shortDerivedStretch).toHaveLength(2);
+    expect(
+      shortDerivedStretch.map((p) => Number(p.distance.toFixed(2)))
+    ).toEqual([0.12, 0.24]);
+    for (const p of shortDerivedStretch) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+
+    // Longer detached GPS-only stretch (80..110 s) followed by resumed dist-only
+    // stretch (120..150 s) emits steady 250 s/km points in both regimes without
+    // cross-provenance distortion.
+    const extendedMixed = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        distOnly(10, 40),
+        distOnly(20, 80),
+        distOnly(30, 120),
+        distOnly(40, 160),
+        distOnly(50, 200),
+        distOnly(60, 240),
+        distOnly(70, 280),
+        at(80, 320),
+        at(90, 360),
+        at(100, 400),
+        at(110, 440),
+        distOnly(120, 480),
+        distOnly(130, 520),
+        distOnly(140, 560),
+        distOnly(150, 600),
+      ],
+      KM
+    );
+    expect(extendedMixed).toHaveLength(4);
+    for (const p of extendedMixed) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+
+    // Interleaved dist-only at 90 s right after a blackout GPS anchor at 80 s
+    // still keeps the GPS baseline detached when GPS-only fixes resume at 100 s.
+    const interleavedAfterBlackout = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        distOnly(10, 40),
+        distOnly(20, 80),
+        distOnly(30, 120),
+        distOnly(40, 160),
+        distOnly(50, 200),
+        distOnly(60, 240),
+        distOnly(70, 280),
+        at(80, 320),
+        distOnly(90, 360),
+        at(100, 400),
+        at(110, 440),
+        at(120, 480),
+        at(130, 520),
+        distOnly(140, 560),
+        distOnly(150, 600),
+        distOnly(160, 640),
+        distOnly(170, 680),
+      ],
+      KM
+    );
+    expect(interleavedAfterBlackout).toHaveLength(5);
+    for (const p of interleavedAfterBlackout) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+
+    // First GPS fixes arriving mid-track after initial coordinate-free dist
+    // samples also reset cleanly at both transitions.
+    const lateFirstGps = paceSeriesFromTrack(
+      [
+        distOnly(0, 0),
+        distOnly(10, 40),
+        distOnly(20, 80),
+        distOnly(30, 120),
+        at(40, 160),
+        at(50, 200),
+        at(60, 240),
+        at(70, 280),
+        distOnly(80, 320),
+        distOnly(90, 360),
+        distOnly(100, 400),
+        distOnly(110, 440),
+      ],
+      KM
+    );
+    expect(lateFirstGps).toHaveLength(3);
+    for (const p of lateFirstGps) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+  });
 });
 
 describe('paceSeriesFromDistance', () => {
