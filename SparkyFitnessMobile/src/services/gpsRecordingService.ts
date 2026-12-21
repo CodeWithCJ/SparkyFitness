@@ -510,12 +510,7 @@ export function hydrate(): Promise<void> {
             try {
               await startFrameworkBackgroundSession(stored.notification);
             } catch (error) {
-              const message =
-                error instanceof Error ? error.message : String(error);
-              addLog(
-                `[GPS Recording] Could not start background session: ${message}`,
-                'WARNING'
-              );
+              logBackgroundSessionError(error);
             }
           }
           restartFrameworkWatch();
@@ -1325,6 +1320,14 @@ async function startFrameworkBackgroundSession(notification: {
   });
 }
 
+function logBackgroundSessionError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  addLog(
+    `[GPS Recording] Could not start background session: ${message}`,
+    'WARNING'
+  );
+}
+
 /**
  * Recreates the framework watcher for a live outdoor recording when it is
  * missing: after a relaunch (hydrate), or when the app comes back to the front
@@ -1353,10 +1356,31 @@ function restartFrameworkWatch(): void {
   }
 }
 
-// A watcher restart can fail while location services are off. Try again when
-// the app comes back to the front, without waiting for a pause and resume.
+// A watcher restart can fail while location services are off, and a
+// background-session start can fail while the app is in the background. Try
+// both again when the app comes back to the front, without waiting for a pause
+// and resume; the background start runs in the queue so it cannot race a
+// finish or discard.
 AppState.addEventListener('change', (state) => {
-  if (state === 'active') restartFrameworkWatch();
+  if (state !== 'active') return;
+  restartFrameworkWatch();
+  void enqueue(async () => {
+    if (
+      !session ||
+      session.status === 'finished' ||
+      session.indoor ||
+      !usesFrameworkUpdates() ||
+      frameworkBackgroundSessionRunning() ||
+      !session.notification
+    ) {
+      return;
+    }
+    try {
+      await startFrameworkBackgroundSession(session.notification);
+    } catch (error) {
+      logBackgroundSessionError(error);
+    }
+  });
 });
 
 interface LocationTaskBody {
@@ -1680,6 +1704,17 @@ export function resumeRecording(
       autoPaused: false,
     };
     autoPauseState = INITIAL_AUTO_PAUSE_STATE;
+    // A foreground retry after a failed resume can leave a watcher without
+    // the background session. Stop it before awaiting the native start so a
+    // fix measured during the pause cannot arrive in the resumed segment.
+    if (
+      !paused.indoor &&
+      usesFrameworkUpdates() &&
+      frameworkWatch !== null &&
+      !frameworkBackgroundSessionRunning()
+    ) {
+      disposeFrameworkWatch();
+    }
     await persistSession();
     try {
       // The task normally survived the pause. It only needs starting again

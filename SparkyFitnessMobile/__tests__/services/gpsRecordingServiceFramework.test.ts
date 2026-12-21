@@ -330,6 +330,53 @@ describe('recording without Google Play Services', () => {
     expect(mockedWatchPosition).toHaveBeenCalledTimes(2);
   });
 
+  it('stops a watcher left without the background session before a resume awaits the native start', async () => {
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(
+        sessionEntry({
+          status: 'paused',
+          pausedAt: T0 + 6000,
+          locationProvider: 'framework',
+          notification,
+        })
+      )
+    );
+    await hydrate();
+    const retryWatch = currentWatch;
+    mockedBackgroundStatus.mockReturnValue({
+      state: 'NOT_RUNNING',
+      stopOnTaskRemoved: false,
+      unthrottled: false,
+    });
+    let resolveEnsure: () => void = () => undefined;
+    mockedEnsureStarted.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveEnsure = resolve;
+        })
+    );
+    currentWatch = {
+      dispose: jest.fn(),
+      status: jest.fn(() => ({ isStarted: true, isHandleAlive: true })),
+    };
+    mockedWatchPosition.mockImplementationOnce(() => currentWatch);
+
+    const resuming = resumeRecording(notification);
+    for (let i = 0; i < 20 && mockedEnsureStarted.mock.calls.length < 2; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    expect(retryWatch.dispose).toHaveBeenCalledTimes(1);
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+
+    resolveEnsure();
+    await resuming;
+
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(2);
+    expect(getGpsRecordingSnapshot().session?.status).toBe('recording');
+  });
+
   it('does not auto-resume while the background session is down', async () => {
     await AsyncStorage.setItem(
       SESSION_KEY,
@@ -541,5 +588,31 @@ describe('restoring a recording without Google Play Services', () => {
     emitAppState('active');
 
     expect(mockedWatchPosition).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries the background session on foreground when it is not running', async () => {
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(
+        sessionEntry({ locationProvider: 'framework', notification })
+      )
+    );
+    await hydrate();
+    mockedEnsureStarted.mockClear();
+    mockedBackgroundStatus.mockReturnValue({
+      state: 'NOT_RUNNING',
+      stopOnTaskRemoved: false,
+      unthrottled: false,
+    });
+
+    emitAppState('active');
+    await ingestFixes([]);
+
+    expect(mockedEnsureStarted).toHaveBeenCalledWith({
+      notificationTitle: 'Recording',
+      notificationBody: 'Tracking',
+      stopOnTaskRemoved: false,
+    });
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
   });
 });
