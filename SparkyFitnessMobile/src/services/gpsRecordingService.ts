@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import * as LocationNext from 'expo-location/next';
 import * as TaskManager from 'expo-task-manager';
 import i18n from '../localization/i18n';
 import { addLog } from './LogService';
@@ -30,6 +31,7 @@ import {
 import { programSpokenCues } from '../utils/programCues';
 import { isStepActivity, type FormMetrics } from '../utils/stride';
 import { captureStepCounterBaseline } from './stepCounter';
+import { usesFrameworkLocation } from './location/deviceLocation';
 import {
   INITIAL_AUTO_PAUSE_STATE,
   stepAutoPause,
@@ -92,10 +94,13 @@ import {
 /**
  * Records a walk, run or ride from the phone's GPS.
  *
- * A location task (`expo-location` on `expo-task-manager`) receives the fixes,
- * so recording carries on with the screen locked: a foreground service on
- * Android, the `location` background mode on iOS. Both start while the app is
- * on screen, so only the while-using-the-app permission is needed.
+ * On iOS and Android with Google Play Services, a location task
+ * (`expo-location` on `expo-task-manager`) receives the fixes, so recording
+ * carries on with the screen locked: a foreground service on Android, the
+ * `location` background mode on iOS. Android phones without Play Services use
+ * `expo-location/next`: a position watcher with a foreground-service
+ * background session. Both paths start while the app is on screen, so only
+ * the while-using-the-app permission is needed.
  *
  * Every accepted fix is written to AsyncStorage in small chunks as it
  * arrives. A dropped connection never touches the track (nothing is sent until
@@ -301,6 +306,8 @@ let appleZonesForSession: {
   zones: AppleWorkoutZoneDuration[];
 } | null = null;
 let hydrated: Promise<void> | null = null;
+// The position watcher used on Android phones without Google Play Services.
+let frameworkWatch: LocationNext.PositionWatchHandle | null = null;
 // Detector memory for auto-pause. Not persisted: after a relaunch it just
 // starts watching again.
 let autoPauseState: AutoPauseState = INITIAL_AUTO_PAUSE_STATE;
@@ -459,6 +466,28 @@ export function hydrate(): Promise<void> {
           ? (JSON.parse(storedHeartRate) as StoredHeartRate)
           : { samples: [], batchIds: [] };
         publish();
+        // A watcher does not survive an app relaunch, unlike the OS location
+        // task on the legacy path. Pick the session back up with a fresh one;
+        // only the watcher, because hydrate can run in the background and a
+        // started background session comes back by itself when the app is
+        // next in front.
+        if (
+          usesFrameworkLocation() &&
+          stored.status !== 'finished' &&
+          !stored.indoor &&
+          frameworkWatch === null
+        ) {
+          try {
+            watchFrameworkLocation();
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            addLog(
+              `[GPS Recording] Could not restart location watcher: ${message}`,
+              'WARNING'
+            );
+          }
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         addLog(
@@ -1150,6 +1179,68 @@ function toRawFix(location: Location.LocationObject): RawFix {
   };
 }
 
+function positionToRawFix(position: LocationNext.Position): RawFix {
+  return {
+    t: position.timestamp,
+    lat: position.coordinates.latitude,
+    lon: position.coordinates.longitude,
+    alt: position.altitude,
+    hacc: position.horizontalAccuracy,
+    vacc: position.verticalAccuracy,
+    speed: position.speed,
+    course: position.heading,
+  };
+}
+
+function disposeFrameworkWatch(): void {
+  const watch = frameworkWatch;
+  frameworkWatch = null;
+  if (!watch) return;
+  try {
+    watch.dispose();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(
+      `[GPS Recording] Could not stop location watcher: ${message}`,
+      'WARNING'
+    );
+  }
+}
+
+async function stopFrameworkSession(): Promise<void> {
+  try {
+    await LocationNext.Location.stopBackgroundSession();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(
+      `[GPS Recording] Could not stop location updates: ${message}`,
+      'WARNING'
+    );
+  }
+}
+
+function watchFrameworkLocation(): void {
+  frameworkWatch = LocationNext.Location.watchPosition({
+    profile: LocationNext.LocationProfile.FITNESS,
+    onPosition: (position) => {
+      // ingestFixes is already serialized through the module's queue.
+      void ingestFixes([positionToRawFix(position)]).catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        addLog(
+          `[GPS Recording] Could not store location fix: ${message}`,
+          'ERROR'
+        );
+      });
+    },
+    onError: (error) => {
+      addLog(
+        `[GPS Recording] Location watch error: ${error.code} ${error.message}`,
+        'ERROR'
+      );
+    },
+  });
+}
+
 interface LocationTaskBody {
   locations?: Location.LocationObject[];
 }
@@ -1198,6 +1289,32 @@ async function startUpdates(
   notification: StartRecordingOptions['notification'],
   autoPause: boolean
 ): Promise<void> {
+  if (usesFrameworkLocation()) {
+    try {
+      await LocationNext.Location.ensureBackgroundSessionStarted({
+        notificationTitle: notification.title,
+        notificationBody: notification.body,
+        stopOnTaskRemoved: false,
+      });
+    } catch (error) {
+      // The native call saves the session options before it starts the
+      // service. A failed start must not leave those options behind to
+      // restart a ghost foreground service. An existing watcher (auto-pause
+      // restart) stays untouched.
+      if (frameworkWatch === null) await stopFrameworkSession();
+      throw error;
+    }
+    disposeFrameworkWatch();
+    try {
+      watchFrameworkLocation();
+    } catch (error) {
+      await stopFrameworkSession();
+      throw error;
+    }
+    // No distance filter to change on this path: acceptFix already drops
+    // standing-still jitter.
+    return;
+  }
   await Location.startLocationUpdatesAsync(GPS_RECORDING_TASK_NAME, {
     accuracy: Location.Accuracy.BestForNavigation,
     // A distance filter makes iOS stop delivering fixes once the person stands
@@ -1219,6 +1336,11 @@ async function startUpdates(
 }
 
 async function stopUpdates(): Promise<void> {
+  if (usesFrameworkLocation()) {
+    disposeFrameworkWatch();
+    await stopFrameworkSession();
+    return;
+  }
   try {
     if (
       await Location.hasStartedLocationUpdatesAsync(GPS_RECORDING_TASK_NAME)
@@ -1355,8 +1477,17 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
   });
 }
 
-/** Whether the location task is currently registered with the OS. */
+/** Whether the location task or watcher is currently running. */
 async function updatesRunning(): Promise<boolean> {
+  if (usesFrameworkLocation()) {
+    if (!frameworkWatch) return false;
+    try {
+      const status = frameworkWatch.status();
+      return status.isStarted && status.isHandleAlive;
+    } catch {
+      return false;
+    }
+  }
   try {
     return await Location.hasStartedLocationUpdatesAsync(
       GPS_RECORDING_TASK_NAME
@@ -1954,6 +2085,7 @@ export function elapsedSeconds(
 
 /** Test seam: forgets in-memory state so the next call re-reads storage. */
 export function resetRecordingStateForTests(): void {
+  disposeFrameworkWatch();
   session = null;
   points = [];
   heartRate = { samples: [], batchIds: [] };
