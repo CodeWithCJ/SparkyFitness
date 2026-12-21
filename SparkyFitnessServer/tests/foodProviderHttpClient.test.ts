@@ -106,6 +106,42 @@ describe('foodProvider httpClient (providerFetchJson)', () => {
     });
   });
 
+  it('decodes a UTF-8 BOM from a streamed success response', async () => {
+    const payload = new TextEncoder().encode(
+      JSON.stringify({ id: 7, name: 'Bom Food' })
+    );
+    const withBom = new Uint8Array(payload.byteLength + 3);
+    withBom.set([0xef, 0xbb, 0xbf]);
+    withBom.set(payload, 3);
+    const mockResponse = new Response(withBom, { status: 200 });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).resolves.toEqual({ id: 7, name: 'Bom Food' });
+  });
+
+  it('decodes a UTF-8 BOM from a response without a body stream', async () => {
+    const mockResponse = {
+      ok: true,
+      status: 200,
+      body: null,
+      headers: new Headers({ 'Content-Type': 'application/json' }),
+      text: async () => '\uFEFF{"id":8,"name":"Bom Text"}',
+    } as unknown as Response;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).resolves.toEqual({ id: 8, name: 'Bom Text' });
+  });
+
   it('rejects a success response with a declared length over the limit', async () => {
     const mockResponse = new Response(JSON.stringify({ id: 1, name: 'Test' }), {
       status: 200,

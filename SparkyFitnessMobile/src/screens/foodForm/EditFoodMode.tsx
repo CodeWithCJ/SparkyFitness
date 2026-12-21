@@ -297,12 +297,16 @@ export function EditFoodMode({
     servingSize: initialValues.servingSize ?? '',
     servingUnit: initialValues.servingUnit ?? '',
   });
+  const liveFiberRef = useRef(initialValues.fiber ?? '');
   const handleServingChange = useCallback(
     (servingSize: string, servingUnit: string) => {
       liveServingRef.current = { servingSize, servingUnit };
     },
     []
   );
+  const handleFiberChange = useCallback((fiber: string) => {
+    liveFiberRef.current = fiber;
+  }, []);
   const [refreshPatch, setRefreshPatch] = useState<{
     revision: number;
     values: Partial<FoodFormData>;
@@ -500,14 +504,19 @@ export function EditFoodMode({
             ? mergedCustom
             : baseVariant.custom_nutrients,
       };
-      const nextValues = buildFormValuesFromVariant(
-        nextVariant,
-        carbDisplayBasis
-      );
       const scaledRecord = scaled as Record<string, unknown>;
       const reportedScaled = (field: string): boolean =>
         Object.prototype.hasOwnProperty.call(scaledRecord, field) &&
         scaledRecord[field] !== undefined;
+      // When the provider omits fiber, display carbs from the fiber value
+      // currently in the draft so saving reconstructs the refreshed total.
+      const fiberForCarbDisplay = reportedScaled('dietary_fiber')
+        ? nextVariant.dietary_fiber
+        : (parseDecimalInput(liveFiberRef.current) ?? 0);
+      const nextValues = buildFormValuesFromVariant(
+        { ...nextVariant, dietary_fiber: fiberForCarbDisplay },
+        carbDisplayBasis
+      );
       // Only fields the provider actually reported update the live draft;
       // unsaved edits to omitted fields and Notes stay untouched.
       const refreshedValues: Partial<FoodFormData> = {};
@@ -1450,6 +1459,7 @@ export function EditFoodMode({
         submitRequestRef={submitRequestRef}
         initialValues={initialValues}
         onServingChange={handleServingChange}
+        onFiberChange={handleFiberChange}
         refreshPatch={refreshPatch}
         nutritionLabelScan={params.pendingNutritionLabelScan}
         submitLabel={SAVE_LABEL}

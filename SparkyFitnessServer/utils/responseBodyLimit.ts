@@ -11,11 +11,15 @@ export class ResponseBodyTooLargeError extends Error {
   }
 }
 
+type LimitedResponse = Pick<Response, 'body' | 'text'> & {
+  headers?: Pick<Headers, 'get'>;
+};
+
 export async function readResponseTextWithLimit(
-  response: Response,
+  response: LimitedResponse,
   maxBytes: number
 ): Promise<string> {
-  const declaredLengthHeader = response.headers.get('content-length');
+  const declaredLengthHeader = response.headers?.get('content-length') ?? null;
   const declaredLength =
     declaredLengthHeader === null ? NaN : Number(declaredLengthHeader);
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
@@ -23,11 +27,11 @@ export async function readResponseTextWithLimit(
     throw new ResponseBodyTooLargeError(maxBytes);
   }
   if (!response.body) {
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.byteLength > maxBytes) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
       throw new ResponseBodyTooLargeError(maxBytes);
     }
-    return buffer.toString('utf8');
+    return new TextDecoder('utf-8').decode(Buffer.from(text, 'utf8'));
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -47,7 +51,7 @@ export async function readResponseTextWithLimit(
   } finally {
     reader.releaseLock();
   }
-  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString(
-    'utf8'
+  return new TextDecoder('utf-8').decode(
+    Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))
   );
 }

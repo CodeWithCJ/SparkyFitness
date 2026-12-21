@@ -112,6 +112,7 @@ export interface FoodFormProps {
   onSubmit: (data: FoodFormData) => void;
   submitRequestRef?: React.MutableRefObject<(() => void) | null>;
   onServingChange?: (servingSize: string, servingUnit: string) => void;
+  onFiberChange?: (fiber: string) => void;
   submitLabel?: string;
   isSubmitting?: boolean;
   hideSubmitButton?: boolean;
@@ -260,6 +261,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   onSubmit,
   submitRequestRef,
   onServingChange,
+  onFiberChange,
   submitLabel,
   isSubmitting = false,
   hideSubmitButton = false,
@@ -716,6 +718,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
       onServingChange?.(form.servingSize, form.servingUnit);
     }
   }, [form.servingSize, form.servingUnit, onServingChange]);
+
+  useEffect(() => {
+    onFiberChange?.(form.fiber ?? '');
+  }, [form.fiber, onFiberChange]);
 
   useEffect(() => {
     const servingSize = parseDecimalInput(form.servingSize);

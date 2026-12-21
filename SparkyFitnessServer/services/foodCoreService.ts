@@ -1292,7 +1292,8 @@ async function updateSnapshotForVariant(
   authenticatedUserId: string,
   food: FoodInput,
   variant: FoodVariantInput,
-  syncImages: boolean
+  syncImages: boolean,
+  onCommitted: (committedEntries: number) => void
 ) {
   const newSnapshotData = {
     food_name: food.name,
@@ -1336,6 +1337,8 @@ async function updateSnapshotForVariant(
       newSnapshotData,
       syncImages
     );
+  const committedEntries = rowCount ?? 0;
+  onCommitted(committedEntries);
   // Diary-set photos the sync just overwrote are now referenced by nothing.
   // removeOrphanedImages re-checks each path against the diary before
   // unlinking, so a copy still in use elsewhere is left alone.
@@ -1358,7 +1361,6 @@ async function updateSnapshotForVariant(
     authenticatedUserId,
     String(variant.id)
   );
-  return rowCount ?? 0;
 }
 /**
  * `syncImages` distinguishes the two "update past entries" choices: `true`
@@ -1397,11 +1399,14 @@ async function updateFoodEntriesSnapshotWithCount(
       if (!variant) {
         throw new Error('Food variant not found.');
       }
-      updatedEntries += await updateSnapshotForVariant(
+      await updateSnapshotForVariant(
         authenticatedUserId,
         food,
         variant,
-        syncImages
+        syncImages,
+        (committedEntries) => {
+          updatedEntries += committedEntries;
+        }
       );
     } else {
       // All variants path
@@ -1410,11 +1415,14 @@ async function updateFoodEntriesSnapshotWithCount(
         authenticatedUserId
       );
       for (const variant of variants) {
-        updatedEntries += await updateSnapshotForVariant(
+        await updateSnapshotForVariant(
           authenticatedUserId,
           food,
           variant,
-          syncImages
+          syncImages,
+          (committedEntries) => {
+            updatedEntries += committedEntries;
+          }
         );
       }
     }

@@ -411,6 +411,39 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
     expect(foodRepository.updateFoodEntriesSnapshot).not.toHaveBeenCalled();
     expect(foodRepository.clearUserIgnoredUpdate).not.toHaveBeenCalled();
   });
+  it('keeps a committed variant count when clearing ignored updates fails', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodById.mockResolvedValue(makeFood());
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantById.mockResolvedValue(
+      makeVariant({ id: 'variant-aaa' })
+    );
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.updateFoodEntriesSnapshot.mockResolvedValue({
+      rowCount: 3,
+      replacedEntryImages: [],
+      syncedEntryIds: [],
+    });
+    // @ts-expect-error TS(2339): Property 'mockRejectedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.clearUserIgnoredUpdate.mockRejectedValue(
+      new Error('cleanup failed')
+    );
+
+    const error = await foodCoreService
+      .updateFoodEntriesSnapshotWithCount(
+        TEST_USER_ID,
+        FOOD_ID,
+        'variant-aaa',
+        false
+      )
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(FoodEntriesSnapshotUpdateError);
+    expect((error as FoodEntriesSnapshotUpdateError).message).toBe(
+      'cleanup failed'
+    );
+    expect((error as FoodEntriesSnapshotUpdateError).updatedEntries).toBe(3);
+  });
   it('keeps completed diary update counts when a later variant fails', async () => {
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.getFoodById.mockResolvedValue(makeFood());
