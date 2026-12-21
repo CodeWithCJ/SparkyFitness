@@ -2682,7 +2682,8 @@ CREATE TABLE public.daily_health_metrics (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     total_calories_captured_at timestamp with time zone,
-    total_mindful_minutes integer
+    total_mindful_minutes integer,
+    total_calories_resting numeric
 );
 
 
