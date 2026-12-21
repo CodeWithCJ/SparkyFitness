@@ -854,6 +854,54 @@ async function deleteEntry(userId: string, id: string): Promise<boolean> {
   }
 }
 
+/**
+ * The row a bare slot decision would act on: the newest non-synced,
+ * non-prn row for the slot on the given day - the exact selection the
+ * create replay uses. The supplement diary gate inspects THIS row (its
+ * status and nutrition history) instead of an arbitrary one, and it
+ * passes the handler's resolved day so both queries cast the same
+ * string. Returns null when the slot holds nothing the write could
+ * transition.
+ */
+export async function slotDecisionRowForGuard(
+  userId: string,
+  medicationId: string,
+  scheduleId: string,
+  entryDate?: string | null
+): Promise<{ status: string; is_supplement: boolean } | null> {
+  const client = await getClient(userId);
+  try {
+    const res = await client.query(
+      `SELECT me.status,
+              (m.is_supplement OR me.nutrients_snapshot IS NOT NULL)
+                AS is_supplement
+         FROM medication_entries me
+         LEFT JOIN medications m ON m.id = me.medication_id
+        WHERE me.user_id = $1 AND me.medication_id = $2
+          AND me.schedule_id = $3
+          AND me.entry_date = COALESCE($4::date, CURRENT_DATE)
+          AND me.status <> 'prn_taken'
+          AND (me.source IS NULL OR me.source <> $5)
+        ORDER BY me.created_at DESC
+        LIMIT 1`,
+      [
+        userId,
+        medicationId,
+        scheduleId,
+        entryDate ?? null,
+        SYNCED_MEDICATION_SOURCE,
+      ]
+    );
+    const row = res.rows[0] as
+      { status: string; is_supplement: boolean } | undefined;
+    return row
+      ? { status: row.status, is_supplement: Boolean(row.is_supplement) }
+      : null;
+  } finally {
+    client.release();
+  }
+}
+
 export {
   createEntry,
   listEntries,
@@ -871,4 +919,5 @@ export default {
   deleteEntry,
   upsertSyncedEntry,
   deleteSyncedEntry,
+  slotDecisionRowForGuard,
 };

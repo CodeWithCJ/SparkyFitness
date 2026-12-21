@@ -149,31 +149,31 @@ const resolveIsSupplement = async (
     slot?: { medicationId: string; scheduleId: string; entryDate?: string };
   }
 ): Promise<boolean> => {
+  if (slot) {
+    // A bare slot decision can complete the slot's snoozed row (the
+    // repository replay), and that row keeps feeding the report through
+    // its historical nutrients_snapshot even after the medication
+    // loses its supplement classification. Inspect exactly the row the
+    // write would transition - the repository helper mirrors the
+    // replay's selection (newest non-synced row for the slot and day) -
+    // and require diary access only when it is a snooze still carrying
+    // nutrition (flag OR snapshot, the entry-id test). A terminal row
+    // is returned untouched by the governing-decision check, so it
+    // cannot feed the report.
+    const guarded = await medicationEntryRepository.slotDecisionRowForGuard(
+      userId,
+      slot.medicationId,
+      slot.scheduleId,
+      slot.entryDate ?? null
+    );
+    if (guarded && guarded.status === 'snoozed' && guarded.is_supplement) {
+      return true;
+    }
+    // Nothing the write would transition feeds the report: fall through
+    // to the medication's current flag.
+  }
   const client = await getClient(userId);
   try {
-    if (slot) {
-      // A bare slot decision can complete the slot's snoozed row (the
-      // repository replay). That row keeps feeding the report through its
-      // historical nutrients_snapshot even after the medication loses its
-      // supplement classification, so the snapshot counts as much as the
-      // flag here - exactly the entry-id test, scoped to the row the write
-      // would actually transition.
-      const res = await client.query(
-        `SELECT (m.is_supplement OR me.nutrients_snapshot IS NOT NULL)
-                  AS is_supplement
-           FROM medication_entries me
-           LEFT JOIN medications m ON m.id = me.medication_id
-          WHERE me.user_id = $1 AND me.medication_id = $2
-            AND me.schedule_id = $3
-            AND me.entry_date = COALESCE($4::date, CURRENT_DATE)
-            AND me.status = 'snoozed'
-          LIMIT 1`,
-        [userId, slot.medicationId, slot.scheduleId, slot.entryDate ?? null]
-      );
-      if (res.rows[0]?.is_supplement === true) return true;
-      // No snoozed row carrying nutrition to protect: fall through to the
-      // medication's current flag.
-    }
     if (scheduleId) {
       // A schedule's dose_amount becomes the entry's dose_amount_snapshot, which the
       // report multiplies the nutrient payload by, so editing it changes future
@@ -696,6 +696,30 @@ const respondEntryReferenceError = (
   return true;
 };
 
+/**
+ * Resolve the entry's effective day BEFORE the diary gate runs, so the
+ * gate's historical-row check and the repository's slot write act on the
+ * SAME day: a missing entry_date means the owner's timezone-aware today
+ * (the handler's own default), never the database server's day. A value
+ * the client did send is left untouched - the gate passes it through
+ * the same ::date cast the repository uses, so both see the same day
+ * whatever the loose schema accepts. Resolution failure leaves the body
+ * as-is; the handler resolves (or fails) exactly as before.
+ */
+const resolveEntryDate: RequestHandler = async (req, _res, next) => {
+  try {
+    const body = req.body as Record<string, unknown> | null | undefined;
+    if (body && (body.entry_date === undefined || body.entry_date === null)) {
+      const tz = await loadUserTimezone(req.userId);
+      req.body = { ...body, entry_date: todayInZone(tz) };
+    }
+  } catch {
+    // Leave the body untouched - the handler's own resolution (or
+    // failure) still takes over, exactly as before.
+  }
+  next();
+};
+
 const createEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationEntryBodySchema.safeParse(req.body);
@@ -891,6 +915,7 @@ router.post(
 router.get('/entries', listEntries);
 router.post(
   '/entries',
+  resolveEntryDate,
   requireDiaryForSupplementDose((req) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const medicationId = asUuid(body.medication_id as string | undefined);
@@ -908,11 +933,12 @@ router.post(
       body.status === undefined ||
       body.status === 'taken' ||
       body.status === 'skipped';
+    // The day the write will use: the client's value passed through the
+    // same ::date cast the repository applies (the schema is deliberately
+    // loose - never re-interpret it here), or the owner-local today that
+    // resolveEntryDate resolved above for a missing value.
     const entryDate =
-      typeof body.entry_date === 'string' &&
-      /^\d{4}-\d{2}-\d{2}$/.test(body.entry_date)
-        ? body.entry_date
-        : undefined;
+      typeof body.entry_date === 'string' ? body.entry_date : undefined;
     return {
       medicationId,
       ...(medicationId !== undefined &&

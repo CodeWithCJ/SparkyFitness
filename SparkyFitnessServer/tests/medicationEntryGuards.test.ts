@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
   createEntry,
+  slotDecisionRowForGuard,
   updateEntry,
 } from '../models/medicationEntryRepository.js';
 import { MedicationEntryConflictError } from '../utils/medicationEntryErrors.js';
@@ -420,5 +421,47 @@ describe('createEntry repeat-safe scheduled writes', () => {
     expect(result).toEqual({ id: 'entry-9', status: 'taken' });
     expect(findCall('COALESCE($4::date, CURRENT_DATE)')).toBeUndefined();
     expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+});
+
+describe('slotDecisionRowForGuard (diary gate row mirror)', () => {
+  it('selects the newest non-synced row for the slot and day', async () => {
+    query.mockResolvedValueOnce({
+      rows: [{ status: 'snoozed', is_supplement: true }],
+    });
+
+    const row = await slotDecisionRowForGuard(
+      'user-1',
+      'med-1',
+      'sched-1',
+      '2026-12-21'
+    );
+
+    expect(row).toEqual({ status: 'snoozed', is_supplement: true });
+    const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+    // The gate must inspect the SAME row the replay transitions: newest
+    // first, synced imports excluded, prn excluded.
+    expect(sql).toContain('ORDER BY me.created_at DESC');
+    expect(sql).toContain('(me.source IS NULL OR me.source <> $5)');
+    expect(sql).toContain("me.status <> 'prn_taken'");
+    expect(params).toEqual([
+      'user-1',
+      'med-1',
+      'sched-1',
+      '2026-12-21',
+      'apple_health',
+    ]);
+  });
+
+  it('returns null when the slot holds nothing the write could transition', async () => {
+    query.mockResolvedValueOnce({ rows: [] });
+
+    const row = await slotDecisionRowForGuard('user-1', 'med-1', 'sched-1');
+
+    expect(row).toBeNull();
+    const [, params] = query.mock.calls[0] as [string, unknown[]];
+    // No day from the request: the COALESCE in the query falls back to
+    // the same expression the write uses.
+    expect(params[3]).toBeNull();
   });
 });
