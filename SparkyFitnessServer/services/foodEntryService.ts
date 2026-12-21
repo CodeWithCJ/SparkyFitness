@@ -1500,14 +1500,14 @@ async function copyFoodEntries(
       sourceMealType
     );
     if (!sourceMealTypeId) {
-      throw new Error(`Invalid source meal type: ${sourceMealType}`);
+      throw copyStatusError('Invalid source meal type.', 400);
     }
     const targetMealTypeId = await resolveMealTypeId(
       authenticatedUserId,
       targetMealType
     );
     if (!targetMealTypeId) {
-      throw new Error(`Invalid target meal type: ${targetMealType}`);
+      throw copyStatusError('Invalid target meal type.', 400);
     }
     // 2. Fetch source entries by canonical id
     const sourceEntries = await foodRepository.getFoodEntriesByDateAndMealType(
