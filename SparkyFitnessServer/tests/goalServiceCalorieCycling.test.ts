@@ -9,7 +9,7 @@ import measurementRepository from '../models/measurementRepository.js';
 import bmrService from '../services/bmrService.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
-import { getAdaptiveActivityCalories } from '../services/adaptiveActivityService.js';
+import { getDailyActivity } from '../services/adaptiveActivityService.js';
 import {
   applyCalorieCyclingMacroDelta,
   cycleWeekTargets,
@@ -113,7 +113,7 @@ describe('calorie cycling in the daily goal', () => {
       measurementRepository.getCheckInMeasurementsByDateRange
     ).mockResolvedValue([]);
     vi.mocked(bmrService.calculateBmr).mockReturnValue(1800);
-    vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(new Map());
+    vi.mocked(getDailyActivity).mockResolvedValue(new Map());
   });
 
   it('gives training days more and rest days less, keeping the week total', async () => {

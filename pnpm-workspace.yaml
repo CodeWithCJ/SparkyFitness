@@ -110,6 +110,7 @@ patchedDependencies:
   expo-widgets@58.0.29: patches/expo-widgets@58.0.29.patch
   react-native-bottom-tabs@1.5.0: patches/react-native-bottom-tabs@1.5.0.patch
   react-native-health-connect@4.1.3: patches/react-native-health-connect@4.1.3.patch
+  react-native-ui-datepicker@3.3.0: patches/react-native-ui-datepicker@3.3.0.patch
 
 supportedArchitectures:
   cpu:

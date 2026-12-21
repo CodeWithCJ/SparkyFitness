@@ -68,12 +68,13 @@ With **−10 lb** (back-off sets): 185 → 175 → 165.
 
 Progression moves the weight (or the reps) **between workouts**, once you've earned it.
 
-| Mode               | Goal                                            | What goes up            |
-| :----------------- | :---------------------------------------------- | :---------------------- |
-| **Total Rep Goal** | A total number of reps across your working sets | Weight, or reps         |
-| **Fixed Target**   | A number of reps on every working set           | Weight, or reps per set |
-| **Step-Load**      | A total number of reps                          | Reps, at the same load  |
-| **Manual**         | —                                               | Nothing (off)           |
+| Mode                   | Goal                                            | What goes up            |
+| :--------------------- | :---------------------------------------------- | :---------------------- |
+| **Total Rep Goal**     | A total number of reps across your working sets | Weight, or reps         |
+| **Fixed Target**       | A number of reps on every working set           | Weight, or reps per set |
+| **Step-Load**          | A total number of reps                          | Reps, at the same load  |
+| **Double Progression** | The top of a rep range on every working set     | Reps first, then weight |
+| **Manual**             | —                                               | Nothing (off)           |
 
 When last session met the goal, the next workout is pre-filled with the increase:
 
@@ -82,14 +83,37 @@ When last session met the goal, the next workout is pre-filled with the increase
 
 Warm-up sets are never counted. Warm-ups saved in the preset follow the first working set once progression has set it (see [Warm-Up Sets](./warm-up-sets.md#warm-ups-saved-in-a-preset)). Drop sets don't count toward the goal either, in every preset: only working sets (including AMRAP / Failure sets) do. A session that reaches the goal only with its drop set holds the weight, so a Total Rep Goal of 30 done as 3 × 8 plus an 8-rep drop set counts 24 reps and does not go up. Drop sets keep their own reps when the reps go up.
 
+### Double progression
+
+Double progression works through a rep range, for example 8 to 12 reps, before it adds weight:
+
+1. Each working set aims for last time's reps plus the **Rep step** (1 if left empty), never above the top of the range. A range left empty is 8 to 12, as the grey hints in the editor show.
+2. Once every working set reaches the top, the next workout adds the increment to the weight and every set starts again at the bottom of the range.
+
+| Workout | You lift (40 kg) | Next workout       |
+| :------ | :--------------- | :----------------- |
+| 1       | 8 / 8 / 8        | 9 / 9 / 9          |
+| 2       | 10 / 9 / 9       | 11 / 10 / 10       |
+| 5       | 12 / 12 / 12     | 42.5 kg, 8 / 8 / 8 |
+
+| Field (web editor)     | What it does                                                                                               |
+| :--------------------- | :--------------------------------------------------------------------------------------------------------- |
+| **Rep Range / Set**    | Bottom and top of the range. The top is the preset's rep goal; the bottom stays at least one rep under it. |
+| **Rep step / session** | Reps each set goes up by. Reps go up at most to the top of the range.                                      |
+| **Increment**          | The weight added once every set reaches the top.                                                           |
+
+In the mobile app, edit a preset, tap **Progression** on an exercise and choose **Double**; the same fields appear there.
+
+A session counts as a **miss** when a set falls below the bottom of the range, or when it has no more reps in total than the last session at the same weight. Misses use the deload settings below, with 5% when **Deload %** is left empty (about one weight step back); after a deload the reps keep climbing from where they were, since with less weight you manage at least as many. When adaptive coaching adds weight on its own after your feedback, the sets start at the bottom too. RPE and RIR you log are saved for your reports, but they don't change double progression suggestions: the reps you reach already show how hard the sets were. On an exercise without added weight (bodyweight or assisted), the sets stay at the top once they reach it; add weight to keep progressing.
+
 ### Missed sessions and deloads
 
-By default, a session that misses the goal holds the weight, however many times in a row it happens. Linear programs such as StrongLifts 5×5 or GreySkull LP instead reset a stalled lift and build back up. Two optional settings, next to the increment, do this for weight progression (Total Rep Goal or Fixed Target with a weight increment):
+By default, a session that misses the goal holds the weight, however many times in a row it happens. Linear programs such as StrongLifts 5×5 or GreySkull LP instead reset a stalled lift and build back up. Two optional settings, next to the increment, do this for weight progression (Total Rep Goal or Fixed Target with a weight increment, and Double Progression):
 
 | Setting                  | What it does                                                                                                                                                                                         |
 | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Misses before deload** | How many sessions in a row may miss the goal. A miss holds the weight; once more sessions in a row miss than this, the next workout is deloaded. 0 deloads after the first miss. Empty turns it off. |
-| **Deload %**             | How much the deload takes off each working set's previous weight, rounded **down** to a loadable weight (2.5 kg or 5 lb steps). Empty means 10%.                                                     |
+| **Deload %**             | How much the deload takes off each working set's previous weight, rounded **down** to a loadable weight (2.5 kg or 5 lb steps). Empty means 10% (5% for Double Progression).                         |
 
 The count is worked out from your recent sessions of the exercise (up to the last six), so editing or deleting a session corrects it. A session that meets the goal, or one at a different weight (an increase, or the deload itself), starts the count again. With **Misses before deload** set to 3, for example, three misses at 100 kg hold the weight and a fourth starts the next workout at 90 kg.
 
@@ -107,6 +131,6 @@ When you finish a workout on mobile, the app offers to update the preset if what
 
 ## AI assistant & MCP
 
-The AI assistant can create and edit presets with these settings, including `failures_allowed`, `deload_percent`, `amrap_bonus_reps` and `amrap_bonus_multiplier`. `ramp_increment` and a weight `increment_value` are in kilograms; for example "+10 lb per set" is `ramp_increment: 4.54`. When the assistant updates a preset's exercise list, any setting it leaves out keeps its current value. See the [exercise tool reference](/developer/mcp/exercise).
+The AI assistant can create and edit presets with these settings, including `failures_allowed`, `deload_percent`, `amrap_bonus_reps`, `amrap_bonus_multiplier` and, for double progression, `rep_range_min` and `rep_step`. `ramp_increment` and a weight `increment_value` are in kilograms; for example "+10 lb per set" is `ramp_increment: 4.54`. When the assistant updates a preset's exercise list, any setting it leaves out keeps its current value. See the [exercise tool reference](/developer/mcp/exercise).
 
 Next step: [Exercise Diary](/features/diary/exercise) to carry on from here.

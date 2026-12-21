@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList } from 'react-native';
+import { FlatList, ScrollView } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import TimeWheel, {
   HOUR12_MID_OFFSET,
@@ -294,6 +294,38 @@ describe('TimeWheel', () => {
       await act(async () => {
         await i18n.changeLanguage(prevLang || 'en');
       });
+    }
+  });
+});
+
+describe('WheelPicker scroll isolation', () => {
+  it('renders the wheel list outside a surrounding plain ScrollView context (no VirtualizedLists warning)', () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const { getByTestId } = render(
+        <ScrollView.Context.Provider value={{ horizontal: false }}>
+          <WheelPicker
+            value={1}
+            options={[
+              { value: 0, text: '00' },
+              { value: 1, text: '01' },
+              { value: 2, text: '02' },
+            ]}
+            onChange={jest.fn()}
+            itemHeight={40}
+            flatListProps={{ testID: 'wheel-list-in-scroll' }}
+          />
+        </ScrollView.Context.Provider>
+      );
+
+      expect(getByTestId('wheel-list-in-scroll')).toBeTruthy();
+      const nestingError = errorSpy.mock.calls.find((args) =>
+        String(args[0]).includes('VirtualizedLists should never be nested')
+      );
+      expect(nestingError).toBeUndefined();
+    } finally {
+      errorSpy.mockRestore();
     }
   });
 });

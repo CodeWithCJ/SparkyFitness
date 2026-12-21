@@ -171,7 +171,7 @@ export const coachPreviewResponseSchema = z.object({
   /** Set when the AI decides, so there is nothing to check without it. */
   note: z.enum(['ai_decides']).optional(),
   would_speak: z.boolean(),
-  part: z.enum(['morning', 'evening']),
+  part: z.enum(['morning', 'afternoon', 'evening']),
   matches: z.array(
     z.object({ rule_key: z.string(), because: z.array(coachBecauseSchema) })
   ),
@@ -209,6 +209,23 @@ export const coachUnreadMessagesResponseSchema = z.array(
 );
 export type CoachUnreadMessages = z.infer<
   typeof coachUnreadMessagesResponseSchema
+>;
+
+/** Today's coach questions not yet answered, newest first, for answering
+ * outside the chat (Siri). */
+export const coachOpenQuestionsResponseSchema = z.array(
+  z.object({
+    nudge_id: z.string(),
+    coach_id: z.string(),
+    coach_name: z.string().nullable(),
+    builtin_key: z.string().nullable(),
+    question: z.enum(COACH_QUESTIONS),
+    text: z.string(),
+    created_at: z.string(),
+  })
+);
+export type CoachOpenQuestions = z.infer<
+  typeof coachOpenQuestionsResponseSchema
 >;
 
 export const reactToNudgeBodySchema = z.object({

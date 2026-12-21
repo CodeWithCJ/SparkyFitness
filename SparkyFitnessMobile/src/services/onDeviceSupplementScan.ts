@@ -6,7 +6,7 @@ import OnDeviceNutritionModule, {
   type OnDeviceSupplementExtraction,
 } from '../../modules/on-device-nutrition';
 import { addLog } from './LogService';
-import { isOnDeviceLabelScanAvailable } from './onDeviceLabelScan';
+import { checkOnDeviceLabelScanStatus } from './onDeviceLabelScan';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 
 // Largest amount a single Supplement Facts line can plausibly print (mcg of a
@@ -73,58 +73,125 @@ function completeNumbers(
   return found;
 }
 
+function normalizeSupplementUnit(unit: string): string {
+  const lower = unit.trim().toLowerCase();
+  return lower === 'µg' || lower === 'μg' ? 'mcg' : lower;
+}
+
 /** Every amount on the slice except a %DV, whatever its unit. */
-function ingredientAmounts(text: string): { value: number; unit: string }[] {
-  const found: { value: number; unit: string }[] = [];
+function ingredientAmounts(
+  text: string
+): { value: number; unit: string; index: number; end: number }[] {
+  const found: { value: number; unit: string; index: number; end: number }[] =
+    [];
   for (const num of completeNumbers(text)) {
     const after = text.slice(num.index + num.raw.length);
     const unitMatch = /^\s*([^\s\d,.;|]+)/.exec(after);
     if (!unitMatch) continue;
     const printed = unitMatch[1].replace(/[^a-zA-Z%µμ]+$/g, '').toLowerCase();
     if (!printed || printed.startsWith('%') || printed === 'dv') continue;
-    found.push({ value: num.value, unit: printed });
+    found.push({
+      value: num.value,
+      unit: normalizeSupplementUnit(printed),
+      index: num.index,
+      end: num.index + num.raw.length + unitMatch[0].length,
+    });
   }
   return found;
 }
 
 /**
- * True only when one slice of the row (split on ";" or "|") names this
- * ingredient once and that slice has exactly one amount. A second amount,
- * even in another unit, makes the slice ambiguous, so the server scan runs.
+ * True when `segment[rangeStart..rangeEnd]` (between an ingredient name and an
+ * amount) crosses a `%` outside parentheses that is not a composition phrase
+ * ("as", "from", "of"), which indicates the amount belongs to a different column.
+ * Starts from the parenthesis depth accumulated in `segment[0..rangeStart]`.
  */
-function rowGroundsIngredient(
+function hasColumnBreakPercent(
+  segment: string,
+  rangeStart: number,
+  rangeEnd: number
+): boolean {
+  if (rangeStart >= rangeEnd) return false;
+  let parenDepth = 0;
+  for (let i = 0; i < rangeStart; i += 1) {
+    if (segment[i] === '(') parenDepth += 1;
+    else if (segment[i] === ')' && parenDepth > 0) parenDepth -= 1;
+  }
+  for (let i = rangeStart; i < rangeEnd; i += 1) {
+    const ch = segment[i];
+    if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      if (parenDepth > 0) parenDepth -= 1;
+    } else if (
+      ch === '%' &&
+      parenDepth === 0 &&
+      !/^\s*(?:as|from|of)\b/i.test(segment.slice(i + 1, rangeEnd))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns the unique segment index (split on ";" or "|") that names this
+ * ingredient once and prints that exact amount as its only amount, or null
+ * when ambiguous or unmatched.
+ */
+function findGroundingSegment(
   row: string,
   name: string,
   amount: number,
   unit: string | null
-): boolean {
-  const normalized = unit?.trim().toLowerCase();
+): number | null {
+  const normalized = unit ? normalizeSupplementUnit(unit) : '';
   const tokens = nameTokens(name);
-  if (!normalized || tokens.length === 0) return false;
+  if (!normalized || tokens.length === 0) return null;
   const namePattern = new RegExp(
     `(?:^|[^a-z0-9])${tokens.map(escapeRegExp).join('[^a-z0-9]+')}(?![a-z0-9])`,
     'gi'
   );
+  let nameMatches = 0;
   let grounded = 0;
-  for (const segment of row.split(/[;|]/)) {
-    if (segment.match(namePattern)?.length !== 1) continue;
+  let matchedSegmentIndex: number | null = null;
+  const segments = row.split(/[;|]/);
+  for (
+    let segmentIndex = 0;
+    segmentIndex < segments.length;
+    segmentIndex += 1
+  ) {
+    const segment = segments[segmentIndex];
+    const matches = [...segment.matchAll(namePattern)];
+    if (matches.length === 0) continue;
+    nameMatches += matches.length;
+    if (matches.length !== 1) continue;
     const amounts = ingredientAmounts(segment);
     if (
       amounts.length === 1 &&
       amounts[0].unit === normalized &&
       amounts[0].value === amount
     ) {
+      const nameStart = matches[0].index ?? 0;
+      const nameEnd = nameStart + matches[0][0].length;
+      const [rangeStart, rangeEnd] =
+        nameEnd <= amounts[0].index
+          ? [nameEnd, amounts[0].index]
+          : [amounts[0].end, nameStart];
+      if (hasColumnBreakPercent(segment, rangeStart, rangeEnd)) continue;
       grounded += 1;
+      matchedSegmentIndex = segmentIndex;
     }
   }
-  return grounded === 1;
+  return nameMatches === 1 && grounded === 1 ? matchedSegmentIndex : null;
 }
 
 /**
  * Keeps an ingredient only when one slice of a recognised line names it and
- * prints that amount with its unit. A %DV, a digit inside ".5", or another
- * ingredient's amount on the same slice does not count. Null when too few
- * lines check out, so the caller falls back to the server.
+ * prints that amount with its unit, consuming each printed occurrence at most
+ * once so duplicate model entries cannot double a dose. A %DV, a digit inside
+ * ".5", or another ingredient's amount on the same slice does not count. Null
+ * when too few lines check out, so the caller falls back to the server.
  */
 export function groundSupplementLabel(
   r: OnDeviceSupplementExtraction
@@ -134,16 +201,57 @@ export function groundSupplementLabel(
   const ocrRows = text.split(/\r?\n/);
 
   const lines = r.ingredients.filter((i) => i.name.trim() !== '');
-  const grounded = lines.filter((ingredient) => {
-    const { amount, unit } = ingredient;
-    if (amount === null) return true;
+  const candidatesByIndex = new Map<number, string[]>();
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const { name, amount, unit } = lines[idx];
+    if (amount === null) continue;
     if (!Number.isFinite(amount) || amount < 0 || amount > MAX_AMOUNT) {
-      return false;
+      continue;
     }
-    return ocrRows.some((row) =>
-      rowGroundsIngredient(row, ingredient.name, amount, unit)
-    );
-  });
+    const keys: string[] = [];
+    for (let rowIndex = 0; rowIndex < ocrRows.length; rowIndex += 1) {
+      const segmentIndex = findGroundingSegment(
+        ocrRows[rowIndex],
+        name,
+        amount,
+        unit
+      );
+      if (segmentIndex !== null) {
+        keys.push(`${rowIndex}:${segmentIndex}`);
+      }
+    }
+    if (keys.length > 0) {
+      candidatesByIndex.set(idx, keys);
+    }
+  }
+
+  // Maximum-cardinality one-to-one assignment of OCR evidence so greedy order
+  // (e.g. "Magnesium" before "Magnesium citrate") cannot starve a more specific line.
+  const matchedOwner = new Map<string, number>();
+  const tryAssign = (idx: number, visited: Set<string>): boolean => {
+    const keys = candidatesByIndex.get(idx);
+    if (!keys) return false;
+    for (const key of keys) {
+      if (visited.has(key)) continue;
+      visited.add(key);
+      const owner = matchedOwner.get(key);
+      if (owner === undefined || tryAssign(owner, visited)) {
+        matchedOwner.set(key, idx);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const groundedIndexes = new Set<number>();
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    if (lines[idx].amount === null) {
+      groundedIndexes.add(idx);
+    } else if (tryAssign(idx, new Set<string>())) {
+      groundedIndexes.add(idx);
+    }
+  }
+  const grounded = lines.filter((_, idx) => groundedIndexes.has(idx));
   const withAmount = grounded.filter((i) => i.amount !== null);
   if (withAmount.length === 0) return null;
   if (lines.length - grounded.length > lines.length * MAX_UNGROUNDED_SHARE) {
@@ -169,16 +277,17 @@ export function groundSupplementLabel(
 }
 
 /**
- * Reads a Supplement Facts panel with Apple's on-device model. Returns null
- * whenever the on-device path is off, unavailable, fails, or returns lines the
- * label text does not back up; the caller then uses the server scan. Shares the
- * "Scan Labels On Device" setting with the food label scan.
+ * Reads a Supplement Facts panel with the device's on-device model. Returns
+ * null whenever the on-device path is off, unavailable, fails, or returns lines
+ * the label text does not back up; the caller then uses the server scan. Shares
+ * the "Scan Labels On Device" setting with the food label scan.
  */
 export async function scanSupplementLabelOnDevice(
   base64Image: string
 ): Promise<SupplementLabelExtraction | null> {
   if (!useAppPreferencesStore.getState().onDeviceLabelScanEnabled) return null;
-  if (!OnDeviceNutritionModule || !isOnDeviceLabelScanAvailable()) return null;
+  if (!OnDeviceNutritionModule) return null;
+  if ((await checkOnDeviceLabelScanStatus()) !== 'available') return null;
   try {
     const extraction =
       await OnDeviceNutritionModule.scanSupplementLabel(base64Image);

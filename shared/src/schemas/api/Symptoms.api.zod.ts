@@ -291,6 +291,8 @@ export const symptomContextDaySchema = z.object({
   label: z.enum(['day_before', 'day_of']),
   /** Names only: what was eaten, in the order it was logged. */
   foods: z.array(z.string()),
+  /** Total alcohol grams from logged foods and drinks on this day. */
+  alcohol_g: z.number().optional(),
   water_ml: z.number().nullable(),
   steps: z.number().nullable(),
   workouts: z.array(z.string()),

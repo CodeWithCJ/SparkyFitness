@@ -313,6 +313,18 @@ BEGIN
   ) VALUES (
     p_admin_user_id, 'NIH Dietary Supplement Label Database', 'dsld', TRUE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE;
+
+  -- German Federal Food Code (Bundeslebensmittelschlüssel). A file import has nothing to search
+  -- until data goes live, so it ships disabled; the first completed import
+  -- activates the row (services/blsBulkImportService.ts). On a name conflict only an
+  -- existing BLS row is made public: an unrelated provider the administrator
+  -- keeps under the same name stays private.
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'German Federal Food Code (Bundeslebensmittelschlüssel)', 'bls', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'bls';
 END;
 $$;
 
@@ -2408,7 +2420,20 @@ CREATE TABLE public.custom_categories (
     created_by_user_id uuid,
     updated_by_user_id uuid,
     display_name character varying(100),
-    CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text])))
+    is_routine boolean DEFAULT false NOT NULL,
+    routine_group text,
+    notes text,
+    schedule_type text,
+    schedule_days_of_week smallint[],
+    schedule_interval_days integer,
+    schedule_start_date date,
+    reminder_times text[],
+    CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text]))),
+    CONSTRAINT custom_categories_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 500))),
+    CONSTRAINT custom_categories_routine_boolean_check CHECK (((NOT is_routine) OR (data_type = 'boolean'::text))),
+    CONSTRAINT custom_categories_routine_group_length_check CHECK (((routine_group IS NULL) OR (char_length(routine_group) <= 40))),
+    CONSTRAINT custom_categories_schedule_interval_days_check CHECK (((schedule_interval_days IS NULL) OR ((schedule_interval_days >= 1) AND (schedule_interval_days <= 365)))),
+    CONSTRAINT custom_categories_schedule_type_check CHECK (((schedule_type IS NULL) OR (schedule_type = ANY (ARRAY['daily'::text, 'specific_days'::text, 'every_n_days'::text]))))
 );
 
 
@@ -2657,7 +2682,8 @@ CREATE TABLE public.daily_health_metrics (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     total_calories_captured_at timestamp with time zone,
-    total_mindful_minutes integer
+    total_mindful_minutes integer,
+    total_calories_resting numeric
 );
 
 
@@ -4440,6 +4466,16 @@ CREATE TABLE public.meals (
     total_servings numeric DEFAULT 1.0 NOT NULL,
     images jsonb DEFAULT '[]'::jsonb NOT NULL,
     notes text,
+    prep_minutes integer,
+    cook_minutes integer,
+    source_url text,
+    tags text[] DEFAULT '{}'::text[] NOT NULL,
+    recipe_steps jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT chk_meals_cook_minutes CHECK (((cook_minutes IS NULL) OR ((cook_minutes >= 0) AND (cook_minutes <= 10080)))),
+    CONSTRAINT chk_meals_prep_minutes CHECK (((prep_minutes IS NULL) OR ((prep_minutes >= 0) AND (prep_minutes <= 10080)))),
+    CONSTRAINT chk_meals_recipe_steps CHECK (((jsonb_typeof(recipe_steps) = 'array'::text) AND (jsonb_array_length(recipe_steps) <= 200))),
+    CONSTRAINT chk_meals_source_url CHECK (((source_url IS NULL) OR ((length(source_url) <= 2048) AND (source_url ~* '^https?://'::text)))),
+    CONSTRAINT chk_meals_tags CHECK ((cardinality(tags) <= 30)),
     CONSTRAINT meals_images_is_array CHECK ((jsonb_typeof(images) = 'array'::text))
 );
 
@@ -5508,6 +5544,7 @@ CREATE TABLE public.shoes (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by_user_id uuid,
     updated_by_user_id uuid,
+    garmin_gear_uuid character varying(64),
     CONSTRAINT shoes_distances_check CHECK (((starting_distance_km >= (0)::numeric) AND (retirement_distance_km > (0)::numeric))),
     CONSTRAINT shoes_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'retired'::character varying])::text[])))
 );
@@ -6394,6 +6431,7 @@ CREATE TABLE public.user_preferences (
     breastfeeding_baby_birth_date date,
     breastfeeding_kcal_override smallint,
     calorie_burn_dedup_mode text DEFAULT 'off'::text NOT NULL,
+    running_critical_power_watts integer,
     garmin_push_weight boolean DEFAULT false NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
@@ -6429,6 +6467,7 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_nutrient_display_mode_check CHECK ((nutrient_display_mode = ANY (ARRAY['consumed'::text, 'remaining'::text, 'both'::text]))),
     CONSTRAINT user_preferences_openfoodfacts_product_language_check CHECK ((openfoodfacts_product_language ~ '^[a-z]{2}$'::text)),
     CONSTRAINT user_preferences_resting_heart_rate_check CHECK (((resting_heart_rate IS NULL) OR ((resting_heart_rate >= 25) AND (resting_heart_rate <= 150)))),
+    CONSTRAINT user_preferences_running_critical_power_watts_check CHECK (((running_critical_power_watts IS NULL) OR ((running_critical_power_watts >= 50) AND (running_critical_power_watts <= 600)))),
     CONSTRAINT user_preferences_standard_drink_grams_range CHECK (((standard_drink_grams > (0)::numeric) AND (standard_drink_grams <= (50)::numeric))),
     CONSTRAINT user_preferences_time_format_check CHECK ((time_format = ANY (ARRAY['HH:mm'::text, 'h:mm A'::text, 'h:mm a'::text]))),
     CONSTRAINT user_preferences_timezone_not_empty CHECK (((timezone IS NULL) OR (timezone <> ''::text))),
@@ -6689,6 +6728,13 @@ COMMENT ON COLUMN public.user_preferences.default_exercise_share_public IS 'New 
 --
 
 COMMENT ON COLUMN public.user_preferences.variation_suggestions_enabled IS 'Show the "you have done this in most recent workouts, try a variation?" suggestion during workouts.';
+
+
+--
+-- Name: COLUMN user_preferences.running_critical_power_watts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.running_critical_power_watts IS 'Runner''s own critical power in watts (50 to 600), the base of the five running power zones. NULL = estimate from the run.';
 
 
 --
@@ -7292,10 +7338,14 @@ CREATE TABLE public.workout_preset_exercises (
     amrap_bonus_reps smallint,
     amrap_bonus_multiplier numeric,
     machine_id uuid,
+    rep_range_min smallint,
+    rep_step smallint,
     CONSTRAINT workout_preset_exercises_amrap_bonus_multiplier_range CHECK (((amrap_bonus_multiplier IS NULL) OR ((amrap_bonus_multiplier > (1)::numeric) AND (amrap_bonus_multiplier <= (5)::numeric)))),
     CONSTRAINT workout_preset_exercises_amrap_bonus_reps_range CHECK (((amrap_bonus_reps IS NULL) OR ((amrap_bonus_reps >= 1) AND (amrap_bonus_reps <= 100)))),
     CONSTRAINT workout_preset_exercises_deload_percent_range CHECK (((deload_percent IS NULL) OR ((deload_percent >= (1)::numeric) AND (deload_percent <= (50)::numeric)))),
-    CONSTRAINT workout_preset_exercises_failures_allowed_range CHECK (((failures_allowed IS NULL) OR ((failures_allowed >= 0) AND (failures_allowed <= 5))))
+    CONSTRAINT workout_preset_exercises_failures_allowed_range CHECK (((failures_allowed IS NULL) OR ((failures_allowed >= 0) AND (failures_allowed <= 5)))),
+    CONSTRAINT workout_preset_exercises_rep_range_min_range CHECK (((rep_range_min IS NULL) OR ((rep_range_min >= 1) AND (rep_range_min <= 100)))),
+    CONSTRAINT workout_preset_exercises_rep_step_range CHECK (((rep_step IS NULL) OR ((rep_step >= 1) AND (rep_step <= 10))))
 );
 
 
@@ -7339,6 +7389,20 @@ COMMENT ON COLUMN public.workout_preset_exercises.amrap_bonus_reps IS 'Reps on t
 --
 
 COMMENT ON COLUMN public.workout_preset_exercises.amrap_bonus_multiplier IS 'Increment multiple for the AMRAP bonus; null = 2';
+
+
+--
+-- Name: COLUMN workout_preset_exercises.rep_range_min; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercises.rep_range_min IS 'Double progression: bottom of the rep range (rep_goal is the top, null = 12); null = 8';
+
+
+--
+-- Name: COLUMN workout_preset_exercises.rep_step; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercises.rep_step IS 'Double progression: reps each working set goes up by per session; null = 1';
 
 
 --
@@ -7407,6 +7471,40 @@ CREATE TABLE system.bulk_imports (
     user_id uuid NOT NULL,
     kind text NOT NULL,
     status jsonb NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: food_catalog_items; Type: TABLE; Schema: system; Owner: -
+--
+
+CREATE TABLE system.food_catalog_items (
+    source_key text NOT NULL,
+    external_id text NOT NULL,
+    release_version text NOT NULL,
+    names jsonb NOT NULL,
+    search_text text NOT NULL,
+    nutrients jsonb NOT NULL,
+    basis text DEFAULT '100g'::text NOT NULL,
+    household_measures jsonb DEFAULT '[]'::jsonb NOT NULL,
+    group_code text
+);
+
+
+--
+-- Name: food_catalog_sources; Type: TABLE; Schema: system; Owner: -
+--
+
+CREATE TABLE system.food_catalog_sources (
+    source_key text NOT NULL,
+    display_name text NOT NULL,
+    version text,
+    languages text[] DEFAULT '{}'::text[] NOT NULL,
+    nutrient_dictionary jsonb DEFAULT '{}'::jsonb NOT NULL,
+    column_mapping jsonb DEFAULT '{}'::jsonb NOT NULL,
+    release_meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
@@ -9390,6 +9488,22 @@ ALTER TABLE ONLY system.bulk_imports
 
 
 --
+-- Name: food_catalog_items food_catalog_items_pkey; Type: CONSTRAINT; Schema: system; Owner: -
+--
+
+ALTER TABLE ONLY system.food_catalog_items
+    ADD CONSTRAINT food_catalog_items_pkey PRIMARY KEY (source_key, external_id, release_version);
+
+
+--
+-- Name: food_catalog_sources food_catalog_sources_pkey; Type: CONSTRAINT; Schema: system; Owner: -
+--
+
+ALTER TABLE ONLY system.food_catalog_sources
+    ADD CONSTRAINT food_catalog_sources_pkey PRIMARY KEY (source_key);
+
+
+--
 -- Name: rate_limit_windows rate_limit_windows_pkey; Type: CONSTRAINT; Schema: system; Owner: -
 --
 
@@ -10187,6 +10301,13 @@ CREATE INDEX idx_meal_foods_child_meal_id ON public.meal_foods USING btree (chil
 
 
 --
+-- Name: idx_meals_tags; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meals_tags ON public.meals USING gin (tags);
+
+
+--
 -- Name: idx_medication_entries_entry_date; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10562,6 +10683,13 @@ CREATE INDEX idx_session_user_id ON public.session USING btree (user_id);
 --
 
 CREATE UNIQUE INDEX idx_shoes_user_default ON public.shoes USING btree (user_id) WHERE is_default;
+
+
+--
+-- Name: idx_shoes_user_garmin_gear; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_shoes_user_garmin_gear ON public.shoes USING btree (user_id, garmin_gear_uuid) WHERE (garmin_gear_uuid IS NOT NULL);
 
 
 --
@@ -10957,6 +11085,13 @@ CREATE UNIQUE INDEX uq_coach_nudges_entry ON public.coach_nudges USING btree (us
 
 
 --
+-- Name: uq_external_data_providers_global_bls; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'bls'::text));
+
+
+--
 -- Name: uq_fitness_tests_exercise_entry; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10989,6 +11124,20 @@ CREATE UNIQUE INDEX workout_feedback_preset_entry_unique ON public.workout_feedb
 --
 
 CREATE INDEX workout_feedback_user_created_idx ON public.workout_feedback USING btree (user_id, created_at DESC);
+
+
+--
+-- Name: idx_food_catalog_items_source_release; Type: INDEX; Schema: system; Owner: -
+--
+
+CREATE INDEX idx_food_catalog_items_source_release ON system.food_catalog_items USING btree (source_key, release_version);
+
+
+--
+-- Name: idx_food_catalog_items_source_search; Type: INDEX; Schema: system; Owner: -
+--
+
+CREATE INDEX idx_food_catalog_items_source_search ON system.food_catalog_items USING btree (source_key, search_text);
 
 
 --
@@ -14038,6 +14187,14 @@ ALTER TABLE ONLY public.workout_presets
 
 ALTER TABLE ONLY system.bulk_imports
     ADD CONSTRAINT bulk_imports_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: food_catalog_items food_catalog_items_source_key_fkey; Type: FK CONSTRAINT; Schema: system; Owner: -
+--
+
+ALTER TABLE ONLY system.food_catalog_items
+    ADD CONSTRAINT food_catalog_items_source_key_fkey FOREIGN KEY (source_key) REFERENCES system.food_catalog_sources(source_key) ON DELETE CASCADE;
 
 
 --
@@ -18494,6 +18651,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workout_presets TO sparky_app;
 --
 
 GRANT SELECT,USAGE ON SEQUENCE public.workout_presets_id_seq TO sparky_app;
+
+
+--
+-- Name: TABLE food_catalog_items; Type: ACL; Schema: system; Owner: -
+--
+
+GRANT SELECT ON TABLE system.food_catalog_items TO sparky_app;
+
+
+--
+-- Name: TABLE food_catalog_sources; Type: ACL; Schema: system; Owner: -
+--
+
+GRANT SELECT ON TABLE system.food_catalog_sources TO sparky_app;
 
 
 --

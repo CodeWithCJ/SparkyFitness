@@ -1,5 +1,8 @@
 import type { FoodProviderType } from '@workspace/shared';
-import { PARTIAL_SERVING_DATA } from '../../utils/foodRanking.js';
+import {
+  PARTIAL_SERVING_DATA,
+  RANKING_NAMES,
+} from '../../utils/foodRanking.js';
 
 export type StandardNutrientField =
   | 'calories'
@@ -83,6 +86,7 @@ export interface MappedProviderFood {
   has_core_nutrition?: boolean;
   has_calories?: boolean;
   [PARTIAL_SERVING_DATA]?: true;
+  [RANKING_NAMES]?: string[];
 }
 
 function roundOneDecimal(val: number | undefined): number | undefined {

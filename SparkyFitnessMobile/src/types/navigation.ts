@@ -6,6 +6,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type {
   ExerciseActivityQueryItem,
+  ImportedRecipe,
   TagAction,
   FitnessTestType,
   ExerciseRecentSessionSet,
@@ -129,8 +130,11 @@ export type RootStackParamList = {
   PregnancySetup: { pregnancy?: SharedPregnancy } | undefined;
   FoodsLibrary: undefined;
   MealsLibrary: undefined;
+  LibraryHub: undefined;
   RecipeImport:
     { providerId: string; recipeSlug: string; scope: string } | undefined;
+  /** Read a recipe from a web link, pasted text or a photo. */
+  RecipeSourceImport: undefined;
   MealPlans: undefined;
   WorkoutPlans: undefined;
   WorkoutPlanForm:
@@ -142,6 +146,7 @@ export type RootStackParamList = {
     | undefined;
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
+  FuelingPlan: undefined;
   WorkoutSplits: undefined;
   WorkoutFinder: undefined;
   WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
@@ -271,6 +276,8 @@ export type RootStackParamList = {
         /** Optional canonical meal type id to pre-select when logging. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
+        /** Text the search box starts with (an imported ingredient's name). */
+        initialQuery?: string;
         /**
          * Route to pop back to after a logged food/meal is saved, so the
          * entry returns to the screen it came from (e.g. a meal-type view)
@@ -459,6 +466,8 @@ export type RootStackParamList = {
         mode?: 'create';
         selectedIngredient?: MealIngredientDraft;
         ingredientIndex?: number;
+        /** A recipe read from a link, text or photo, to fill the new meal. */
+        importedRecipe?: ImportedRecipe;
       }
     | undefined;
   ExerciseSearch: {
@@ -673,6 +682,13 @@ export type RootStackScreenProps<T extends keyof RootStackParamList> =
 export type SaveMode = 'ingredients_and_meal' | 'ingredients_only' | 'one_food';
 
 export type FoodPhotoFlowParamList = {
+  Describe: {
+    date?: string;
+    mealTypeId?: string;
+    initialDescription?: string;
+    initialTotalWeight?: string;
+    initialWeightUnit?: 'g' | 'oz';
+  };
   Improve: {
     date?: string;
     photo: { uri: string; mimeType?: string };

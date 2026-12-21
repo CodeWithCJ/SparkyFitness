@@ -146,6 +146,21 @@ export function downsampleGpsPoints(
 }
 
 /**
+ * Caps a GPS track by spacing the points evenly in time instead of simplifying
+ * its shape. Geometry simplification can reduce a straight route to its two
+ * ends, which leaves nothing for per-point sensor readings (running dynamics)
+ * to attach to; this keeps a point every few seconds whatever the route does.
+ */
+export function downsampleGpsPointsByTime(
+  points: readonly WorkoutGpsPoint[],
+  max = MAX_GPS_POINTS
+): WorkoutGpsPoint[] {
+  if (points.length === 0) return [];
+  const ordered = [...points].sort((a, b) => a.t.localeCompare(b.t));
+  return stride(ordered, max);
+}
+
+/**
  * Averages a scalar series into fixed time buckets so it never exceeds `max`
  * points. Averaging rather than sampling keeps the curve's shape; picking every
  * Nth reading would alias spikes in or out depending on where they landed.
@@ -218,7 +233,12 @@ export function downsampleHrSamples(
  */
 export function mergeSeriesIntoGpsPoints(
   points: readonly WorkoutGpsPoint[],
-  series: Partial<Record<'hr' | 'speed' | 'cad' | 'power', SeriesPoint[]>>
+  series: Partial<
+    Record<
+      'hr' | 'speed' | 'cad' | 'power' | 'gct' | 'vo' | 'stride',
+      SeriesPoint[]
+    >
+  >
 ): WorkoutGpsPoint[] {
   if (points.length === 0) return [];
 
@@ -227,7 +247,7 @@ export function mergeSeriesIntoGpsPoints(
 
   for (const [key, samples] of Object.entries(series)) {
     if (!samples || samples.length === 0) continue;
-    const field = key as 'hr' | 'speed' | 'cad' | 'power';
+    const field = key as keyof typeof series;
 
     // Both sides are time-ordered, so advance a single cursor instead of
     // searching the whole track for every sample.

@@ -73,6 +73,9 @@ import SafeImage from '../components/SafeImage';
 import ImageLightbox from '../components/ImageLightbox';
 import AskUserToolCard from '../components/chat/AskUserToolCard';
 import ToolCallCard from '../components/chat/ToolCallCard';
+import MealEstimateCard, {
+  readMealEstimateToolResult,
+} from '../components/chat/MealEstimateCard';
 import TypingIndicator from '../components/chat/TypingIndicator';
 import MarkdownMessage from '../components/chat/MarkdownMessage';
 import VoiceWaveform from '../components/chat/VoiceWaveform';
@@ -405,15 +408,18 @@ function MessageBubble({
                   <MarkdownMessage text={part.text} streaming={isStreaming} />
                 )
               }
-              renderToolCall={({ part }) =>
-                part.approval ? (
-                  <ApprovalCard part={part} />
-                ) : part.toolName === ASK_USER_TOOL_NAME ? (
-                  <AskUserToolCard part={part} />
+              renderToolCall={({ part }) => {
+                if (part.approval) return <ApprovalCard part={part} />;
+                if (part.toolName === ASK_USER_TOOL_NAME) {
+                  return <AskUserToolCard part={part} />;
+                }
+                const mealEstimate = readMealEstimateToolResult(part);
+                return mealEstimate ? (
+                  <MealEstimateCard result={mealEstimate} />
                 ) : (
                   <ToolCallCard part={part} />
-                )
-              }
+                );
+              }}
             />
           )}
         </View>

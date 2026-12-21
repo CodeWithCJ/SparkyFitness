@@ -9,6 +9,9 @@
  * cover exactly `days` days ending on the caller's today, so planned
  * (future-dated) food and weight do not count.
  *
+ * The coach signals for steps, mood and symptoms read only the person's own
+ * manual entries up to today.
+ *
  * Skipped unless a test database is reachable.
  */
 
@@ -18,6 +21,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import { buildCoachTools } from '../ai/tools/coachTools.js';
 import coachRepository from '../models/coachRepository.js';
+import coachSignalRepository from '../models/coachSignalRepository.js';
+import compareRepository from '../models/compareRepository.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import reportRepository from '../models/reportRepository.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
@@ -392,5 +397,108 @@ describe.runIf(RUN)('coach trailing windows end on today', () => {
       today
     );
     expect(dates(rows)).toEqual(['2026-06-04', '2026-06-09', today]);
+  });
+});
+
+describe.runIf(RUN)('coach signals for steps, mood and symptoms', () => {
+  const db = ownerClient();
+  const userId = randomUUID();
+  const today = '2026-06-10';
+
+  const cleanUp = async () => {
+    for (const table of [
+      'symptom_entries',
+      'mood_entries',
+      'check_in_measurements',
+    ]) {
+      await db.query(`DELETE FROM public.${table} WHERE user_id = $1`, [
+        userId,
+      ]);
+    }
+    await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
+  };
+
+  beforeAll(async () => {
+    await db.connect();
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [userId, `coach-signals-${userId}@example.test`]
+    );
+    try {
+      await db.query(
+        `INSERT INTO public.check_in_measurements (user_id, entry_date, weight, steps)
+         VALUES ($1, '2026-06-08', 80, NULL), ($1, '2026-06-10', NULL, 4200)`,
+        [userId]
+      );
+      for (const [entryDate, mood, source] of [
+        ['2026-06-09', 60, 'manual'],
+        ['2026-06-09', 80, 'manual'],
+        ['2026-06-09', 10, 'garmin'],
+        ['2026-06-08', 10, 'garmin'],
+        [today, 40, 'manual'],
+        ['2026-06-11', 90, 'manual'],
+      ] as const) {
+        await db.query(
+          `INSERT INTO public.mood_entries
+             (user_id, mood_value, entry_date, entry_timestamp, source)
+           VALUES ($1, $2, $3::date, $3::date + INTERVAL '12 hours', $4)`,
+          [userId, mood, entryDate, source]
+        );
+      }
+      for (const [entryDate, source] of [
+        ['2026-06-03', 'manual'],
+        ['2026-06-04', 'manual'],
+        ['2026-06-07', 'manual'],
+        ['2026-06-07', 'manual'],
+        ['2026-06-08', 'cycle'],
+        [today, 'manual'],
+        ['2026-06-11', 'manual'],
+      ] as const) {
+        await db.query(
+          `INSERT INTO public.symptom_entries
+             (user_id, symptom_name_snapshot, entry_date, source)
+           VALUES ($1, 'headache', $2, $3)`,
+          [userId, entryDate, source]
+        );
+      }
+    } catch (error) {
+      await cleanUp();
+      throw error;
+    }
+  });
+
+  afterAll(async () => {
+    try {
+      await cleanUp();
+    } finally {
+      await db.end();
+      await endPool();
+    }
+  });
+
+  it('reads the day’s steps, and null when the day has none', async () => {
+    const steps = (day: string) =>
+      coachSignalRepository.getStepsForDay(userId, day);
+    expect(await steps(today)).toBe(4200);
+    expect(await steps('2026-06-08')).toBeNull();
+    expect(await steps('2026-06-09')).toBeNull();
+  });
+
+  it('averages a day’s manual moods and leaves out a device’s', async () => {
+    const rows = await compareRepository.getManualMoodDays(
+      userId,
+      '2026-05-27',
+      today
+    );
+    expect(rows.map((row) => [row.day, row.mood])).toEqual([
+      ['2026-06-09', 70],
+      [today, 40],
+    ]);
+  });
+
+  it('counts each symptom day once, without cycle entries and other weeks', async () => {
+    expect(
+      await coachSignalRepository.countSymptomDays(userId, '2026-06-04', today)
+    ).toBe(3);
   });
 });

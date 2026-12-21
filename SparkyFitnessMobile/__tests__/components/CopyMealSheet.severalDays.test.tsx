@@ -1,18 +1,26 @@
 import React, { createRef } from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../../src/components/CopyMealSheet';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 
-jest.mock('../../src/hooks/useMealTypes', () => ({
-  useMealTypes: () => ({
-    mealTypes: [
-      { id: 'breakfast-id', name: 'Breakfast', user_id: null },
-      { id: 'lunch-id', name: 'Lunch', user_id: null },
-    ],
-  }),
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: () => ({ visible: false, enabled: false, change: jest.fn() }),
 }));
+
+jest.mock('../../src/hooks/useMealTypes', () => {
+  const mealTypes = [
+    { id: 'breakfast-id', name: 'Breakfast', user_id: null },
+    { id: 'lunch-id', name: 'Lunch', user_id: null },
+  ];
+  const allMealTypes = [
+    ...mealTypes,
+    { id: 'hidden-id', name: ' lunch ', user_id: 'user1', is_visible: false },
+  ];
+  return { useMealTypes: () => ({ mealTypes, allMealTypes }) };
+});
 
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({
@@ -82,6 +90,24 @@ describe('CopyMealSheet several days (#2920)', () => {
         targetMealType: 'Breakfast',
       },
     ]);
+  });
+
+  it('checks hidden names before copying to any of the selected days', () => {
+    const onCopyMany = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(
+      <CopyMealSheet ref={ref} onCopy={jest.fn()} onCopyMany={onCopyMany} />
+    );
+    act(() => ref.current?.present('2026-05-15', 'breakfast-id', 'Breakfast'));
+    fireEvent(view.getByLabelText('Several days'), 'valueChange', true);
+    fireEvent.press(view.getByTestId('pick-days'));
+    fireEvent.press(view.getByLabelText('Lunch'));
+    fireEvent.press(view.getByLabelText('Copy to 3 days'));
+
+    expect(onCopyMany).not.toHaveBeenCalled();
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', text1: "Can't copy meal" })
+    );
   });
 
   it('does not offer several days for a single food', () => {

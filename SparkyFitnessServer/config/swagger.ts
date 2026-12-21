@@ -1309,7 +1309,7 @@ const options = {
                     minimum: 1,
                     maximum: 50,
                     description:
-                      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10.',
+                      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10 (5 for double progression).',
                   },
                   amrap_bonus_reps: {
                     type: 'integer',
@@ -1327,6 +1327,22 @@ const options = {
                     maximum: 5,
                     description:
                       'Multiple of the increment the AMRAP bonus adds. Null = 2.',
+                  },
+                  rep_range_min: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 100,
+                    description:
+                      'Double progression only: bottom of the rep range; rep_goal is the top (null = 12). Null = 8.',
+                  },
+                  rep_step: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 10,
+                    description:
+                      'Double progression only: reps each working set goes up by per session. Null = 1.',
                   },
                   sets: {
                     type: 'array',

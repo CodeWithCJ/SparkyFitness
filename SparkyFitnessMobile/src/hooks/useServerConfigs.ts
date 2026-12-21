@@ -47,5 +47,6 @@ export function useServerConfigs() {
     activeConfigId: data.activeConfigId,
     refetch: query.refetch,
     isLoading: query.isLoading,
+    isLoadingError: query.isLoadingError,
   };
 }

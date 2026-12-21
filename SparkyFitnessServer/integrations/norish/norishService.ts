@@ -218,6 +218,17 @@ export interface SparkyFoodMapping {
   };
 }
 
+/**
+ * The credential header for a Norish key: a key that already names its scheme
+ * (`Bearer `) goes in `Authorization`, any other is an `x-api-key`. Shared by
+ * the API calls and the recipe picture fetch.
+ */
+export function norishAuthHeaders(apiKey: string): Record<string, string> {
+  return apiKey.startsWith('Bearer ')
+    ? { Authorization: apiKey }
+    : { 'x-api-key': apiKey };
+}
+
 class NorishService {
   accessToken: string;
   baseUrl: string;
@@ -247,9 +258,7 @@ class NorishService {
   }
 
   private authHeaders(): Record<string, string> {
-    return this.accessToken.startsWith('Bearer ')
-      ? { Authorization: this.accessToken }
-      : { 'x-api-key': this.accessToken };
+    return norishAuthHeaders(this.accessToken);
   }
 
   async searchRecipesPaginated(

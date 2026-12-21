@@ -13,10 +13,13 @@ import {
 const recovery = mergeBuiltinRules('recovery', null);
 
 describe('slotPartOf', () => {
-  it('calls a check-in before noon a morning and the rest an evening', () => {
+  it('splits the day into morning, afternoon, and evening at noon and 17:00', () => {
     expect(slotPartOf('08:00')).toBe('morning');
     expect(slotPartOf('11:45')).toBe('morning');
-    expect(slotPartOf('12:00')).toBe('evening');
+    expect(slotPartOf('12:00')).toBe('afternoon');
+    expect(slotPartOf('13:00')).toBe('afternoon');
+    expect(slotPartOf('16:45')).toBe('afternoon');
+    expect(slotPartOf('17:00')).toBe('evening');
     expect(slotPartOf('19:00')).toBe('evening');
   });
 });
@@ -59,15 +62,29 @@ describe('evaluateCoachRules', () => {
     ).toEqual([]);
   });
 
-  it('applies morning rules only in the morning', () => {
+  it('applies morning rules only in the morning and evening rules only in the evening', () => {
     const consistency = mergeBuiltinRules('consistency', null);
     const signals = { days_since_last_log: 3, calories_pct_of_goal: 5 };
     expect(
       evaluateCoachRules(consistency, signals, 'morning').map((m) => m.ruleId)
     ).toEqual(['logging_gap']);
     expect(
+      evaluateCoachRules(consistency, signals, 'afternoon').map((m) => m.ruleId)
+    ).toEqual([]);
+    expect(
       evaluateCoachRules(consistency, signals, 'evening').map((m) => m.ruleId)
     ).toEqual(['nothing_logged_today']);
+  });
+
+  it('still matches "any" rules during an afternoon check-in', () => {
+    const consistency = mergeBuiltinRules('consistency', null);
+    expect(
+      evaluateCoachRules(
+        consistency,
+        { logging_streak_days: 35 },
+        'afternoon'
+      ).map((m) => m.ruleId)
+    ).toEqual(['streak_30']);
   });
 
   it('compares directions for equality only', () => {

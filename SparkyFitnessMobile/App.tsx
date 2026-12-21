@@ -50,7 +50,9 @@ import {
   SafeOnboarding,
   SafeFoodsLibrary,
   SafeMealsLibrary,
+  SafeLibraryHub,
   SafeRecipeImport,
+  SafeRecipeSourceImport,
   SafeMealPlans,
   SafeImmunizationForm,
   SafeImmunizationImport,
@@ -68,6 +70,7 @@ import {
   SafeTrainingCalendar,
   SafeWatchRunLive,
   SafeRunPrograms,
+  SafeFuelingPlan,
   SafeWorkoutSplits,
   SafeWorkoutFinder,
   SafeWorkoutSplitImport,
@@ -256,6 +259,7 @@ import MedicationReminderReconciler from './src/components/MedicationReminderRec
 import MoodCheckinReminderReconciler from './src/components/MoodCheckinReminderReconciler';
 import ImmunizationReminderReconciler from './src/components/ImmunizationReminderReconciler';
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
+import RoutineReminderReconciler from './src/components/RoutineReminderReconciler';
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
 import SymptomNudgeReconciler from './src/components/SymptomNudgeReconciler';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
@@ -467,6 +471,7 @@ function AppContent() {
     getLastActiveTab,
     handleAddFood,
     handleBarcodeScan,
+    handleDescribeMeal,
     handleStartWorkout,
     handleLogWorkout,
     handleAddActivity,
@@ -734,9 +739,19 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.meals', { defaultValue: 'Meals' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="LibraryHub"
+            component={SafeLibraryHub}
+            options={createStackScreenOptions(t('navigation.library', { defaultValue: 'Library' }), { headerBackTitle: t('recipes.tab.title', { defaultValue: 'Recipes' }) })}
+          />
+          <Stack.Screen
             name="RecipeImport"
             component={SafeRecipeImport}
             options={createStackScreenOptions(t('recipeImport.title', { defaultValue: 'Import recipe ingredients' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RecipeSourceImport"
+            component={SafeRecipeSourceImport}
+            options={createStackScreenOptions(t('recipes.import.title', { defaultValue: 'Import a recipe' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="MealPlans"
@@ -747,6 +762,11 @@ function AppContent() {
             name="RunPrograms"
             component={SafeRunPrograms}
             options={createStackScreenOptions(t('screens.runPrograms', { defaultValue: 'Training programs' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="FuelingPlan"
+            component={SafeFuelingPlan}
+            options={createStackScreenOptions(t('screens.fuelingPlan', { defaultValue: 'Fueling plan' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
             name="WorkoutSplits"
@@ -1807,6 +1827,7 @@ function AppContent() {
           onLogWorkout={handleLogWorkout}
           onSyncHealthData={handleSyncHealthData}
           onBarcodeScan={handleBarcodeScan}
+          onDescribeMeal={handleDescribeMeal}
           onAddMeasurements={handleAddMeasurements}
           onAddProgressPhotos={handleAddProgressPhotos}
           onAddSymptoms={handleAddSymptoms}
@@ -1864,6 +1885,7 @@ function AppContent() {
         <MedicationReminderReconciler />
         <MoodCheckinReminderReconciler />
         <OralCareReminderReconciler />
+        <RoutineReminderReconciler />
         <ImmunizationReminderReconciler />
         <FastingGoalReconciler />
         <SymptomNudgeReconciler />

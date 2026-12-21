@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import { scanNutritionLabel } from '../services/api/externalFoodSearchApi';
-import {
-  isOnDeviceLabelScanAvailable,
-  scanLabelOnDevice,
-} from '../services/onDeviceLabelScan';
+import { scanLabelOnDevice } from '../services/onDeviceLabelScan';
+import { useOnDeviceLabelScanStatus } from './useOnDeviceLabelScanStatus';
 import {
   clearLabelScanSession,
   getLabelScanGeneration,
@@ -38,6 +37,9 @@ export function useRetryLabelScan(
   );
   const source = params.labelScanSource;
   const [hasPhoto] = useState(() => getLabelScanPhoto() != null);
+  const { isAvailable: onDeviceAvailable } = useOnDeviceLabelScanStatus(
+    hasPhoto && source === 'server' && onDeviceEnabled
+  );
   // Free the photo when the form closes, saved or not.
   const [generation] = useState(getLabelScanGeneration);
   useEffect(() => () => clearLabelScanSession(generation), [generation]);
@@ -45,9 +47,7 @@ export function useRetryLabelScan(
   const canRetry =
     hasPhoto &&
     (source === 'device' ||
-      (source === 'server' &&
-        onDeviceEnabled &&
-        isOnDeviceLabelScanAvailable()));
+      (source === 'server' && onDeviceEnabled && onDeviceAvailable));
 
   const retry = async () => {
     const photo = getLabelScanPhoto();
@@ -66,9 +66,14 @@ export function useRetryLabelScan(
         Toast.show({
           type: 'error',
           text1: t('common.error', { defaultValue: 'Error' }),
-          text2: t('foodScan.errors.retryOnDevice', {
-            defaultValue: 'This iPhone could not read the label.',
-          }),
+          text2:
+            Platform.OS === 'ios'
+              ? t('foodScan.errors.retryOnDevice', {
+                  defaultValue: 'This iPhone could not read the label.',
+                })
+              : t('foodScan.errors.retryOnThisDevice', {
+                  defaultValue: 'This device could not read the label.',
+                }),
         });
         return;
       }

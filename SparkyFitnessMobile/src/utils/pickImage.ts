@@ -221,3 +221,40 @@ export async function pickChatImagesFromLibrary(
   }
   return picked;
 }
+
+/** A recipe photo for the server's AI reader: JPEG, base64, long edge 1600. */
+export type PickedRecipePhoto = { uri: string; base64: string };
+
+async function prepareRecipePhoto(
+  asset: ImageAsset
+): Promise<PickedRecipePhoto> {
+  const processed = await ImageManipulator.manipulateAsync(
+    asset.uri,
+    resizeActions(asset, MAX_DIMENSION),
+    {
+      compress: COMPRESS_QUALITY,
+      format: ImageManipulator.SaveFormat.JPEG,
+      base64: true,
+    }
+  );
+  if (!processed.base64) throw new Error('Failed to encode recipe photo');
+  return { uri: processed.uri, base64: processed.base64 };
+}
+
+/** Takes or picks one photo of a recipe (a cookbook page, a card). */
+export async function pickRecipePhoto(
+  source: 'camera' | 'library'
+): Promise<CameraPickResult<PickedRecipePhoto>> {
+  if (source === 'camera') {
+    const result = await capturePhoto();
+    if (result.status !== 'ok') return result;
+    return { status: 'ok', image: await prepareRecipePhoto(result.image) };
+  }
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: 'images',
+    quality: 1,
+  });
+  const asset = result.canceled ? undefined : result.assets?.[0];
+  if (!asset?.uri) return { status: 'cancelled' };
+  return { status: 'ok', image: await prepareRecipePhoto(asset) };
+}

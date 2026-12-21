@@ -11,6 +11,7 @@ import {
   View,
   Text,
   Alert,
+  Platform,
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
@@ -423,9 +424,13 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
             type: 'info',
             text1:
               reader === 'device'
-                ? t('medications.supplement.labelReadOnDevice', {
-                    defaultValue: 'Label read on this iPhone',
-                  })
+                ? Platform.OS === 'ios'
+                  ? t('medications.supplement.labelReadOnDevice', {
+                      defaultValue: 'Label read on this iPhone',
+                    })
+                  : t('medications.supplement.labelReadOnThisDevice', {
+                      defaultValue: 'Label read on this device',
+                    })
                 : t('medications.supplement.labelReadByServer', {
                     defaultValue: 'Label read by the server AI',
                   }),

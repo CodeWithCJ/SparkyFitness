@@ -7818,11 +7818,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Proveedor de IA del servidor",
       "loading": "Comprobando…",
       "error": "No se pudo comprobar el proveedor de IA.",
-      "none": "No hay ningún proveedor de IA configurado",
-      "description": "Se utiliza para escanear etiquetas, a menos que una opción en el dispositivo se encargue de ello. Los proveedores se configuran en la app web."
+      "none": "No hay ningún proveedor de IA configurado"
     },
     "onDevice": {
       "title": "En el dispositivo (Apple Intelligence)",
@@ -8782,10 +8780,7 @@
       "description": "Tu peso objetivo. Los gráficos de peso lo utilizan para mostrar tu progreso.",
       "placeholder": "Peso objetivo ({{unit}})",
       "invalid": "Introduce un peso mayor que cero.",
-      "save": "Guardar peso objetivo",
-      "clear": "Borrar",
-      "saved": "Peso objetivo guardado.",
-      "saveFailed": "No se pudo guardar el peso objetivo."
+      "clear": "Borrar"
     }
   },
   "reports": {

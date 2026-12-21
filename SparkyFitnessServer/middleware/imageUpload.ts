@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
 import { log } from '../config/logging.js';
 import { getSystemClient } from '../db/poolManager.js';
+import { lockImageSnapshotSource } from '../models/diaryImageSnapshotLock.js';
 import type { ImageDomain } from '../utils/imageDownloader.js';
 import { UPLOAD_STAGING_DIR, isSafePathSegment } from '../utils/uploadsPath.js';
 import { ValidationError } from '../utils/errors.js';
@@ -251,7 +252,8 @@ function stagedFilesFrom(req: unknown): StagedFile[] {
 function parseMultipartBody(
   req: unknown,
   jsonFields: readonly string[] = ['images'],
-  wrapperField = 'data'
+  wrapperField = 'data',
+  strictFields: readonly string[] = []
 ): Record<string, unknown> {
   const { body } = (req ?? {}) as { body?: Record<string, unknown> };
   const raw = body ?? {};
@@ -280,7 +282,9 @@ function parseMultipartBody(
     } catch {
       // A malformed JSON field is treated as absent rather than failing the
       // whole request; validation downstream decides what to do about it.
-      delete result[field];
+      // A strict field keeps its raw text, so validation rejects it instead
+      // of reading it as omitted.
+      if (!strictFields.includes(field)) delete result[field];
     }
   }
 
@@ -437,47 +441,77 @@ async function cleanupStagedImages(req: unknown): Promise<void> {
  * Deletes local upload files that are present in `previous` but not in `next`.
  * Remote URLs and paths outside the uploads root are ignored.
  */
-/**
- * True when a diary row still displays this image path.
- *
- * Diary entries snapshot their parent's photo at log time, so a path dropped
- * from a food can still be the picture a past meal shows. Deleting the file
- * would leave that history rendering a broken image, so the file outlives the
- * food's own reference to it.
- */
-async function isImageReferencedByDiary(image: string): Promise<boolean> {
-  const client = await getSystemClient();
-  try {
-    const result = await client.query(
-      `SELECT 1
-         FROM food_entries
-        WHERE images @> $1::jsonb
-        UNION ALL
-       SELECT 1
-         FROM food_entry_meals
-        WHERE images @> $1::jsonb
-        LIMIT 1`,
-      [JSON.stringify([image])]
-    );
-    return result.rows.length > 0;
-  } catch (error) {
-    // A failed check must not delete the file: losing a photo referenced by
-    // history is worse than leaving an unreferenced one on disk.
-    log(
-      'warn',
-      'Could not check diary references for image; keeping it',
-      error
-    );
-    return true;
-  } finally {
-    client.release();
-  }
-}
-
 /** The row whose own image folder (`<uploads>/<domain>/<entityId>/`) may be cleaned. */
 interface ImageOwner {
   domain: ImageDomain;
   entityId: string;
+}
+
+// A diary row that still displays the path. Diary entries snapshot their
+// parent's photo at log time, so a path dropped from a food can still be the
+// picture a past meal shows, and the file outlives the food's own reference.
+const DIARY_REFERENCE_SQL = `SELECT 1
+     FROM food_entries
+    WHERE images @> $1::jsonb
+    UNION ALL
+   SELECT 1
+     FROM food_entry_meals
+    WHERE images @> $1::jsonb`;
+
+// The owning food or saved meal itself, which may hold the file again by the
+// time the check runs (see removeImageIfUnused).
+const OWNER_REFERENCE_SQL: Partial<Record<ImageDomain, string>> = {
+  foods: 'SELECT 1 FROM foods WHERE id = $2::uuid AND images @> $1::jsonb',
+  meals: 'SELECT 1 FROM meals WHERE id = $2::uuid AND images @> $1::jsonb',
+};
+
+const OWNER_PICTURE_LOCK: Partial<Record<ImageDomain, 'food' | 'meal'>> = {
+  foods: 'food',
+  meals: 'meal',
+};
+
+/**
+ * Unlinks one dropped file unless a row still shows it. A food's or saved
+ * meal's own folder is checked and cleaned under the exclusive picture lock
+ * the background save of a provider picture writes under
+ * (models/diaryImageSnapshotLock.ts): that save can land the same bytes on
+ * this very file name and hand it to the food and its diary rows, so the check
+ * and the unlink must come wholly before or wholly after its commit, and the
+ * check asks the food or meal itself too. The save checks the file still
+ * exists under the same lock. A failed check keeps the file: losing a photo
+ * history shows is worse than leaving an unreferenced one on disk.
+ */
+async function removeImageIfUnused(
+  image: string,
+  absolute: string,
+  owner: ImageOwner
+): Promise<void> {
+  const client = await getSystemClient();
+  try {
+    await client.query('BEGIN');
+    const lockSource = OWNER_PICTURE_LOCK[owner.domain];
+    if (lockSource) {
+      await lockImageSnapshotSource(client, lockSource, owner.entityId);
+    }
+    const ownerSql = OWNER_REFERENCE_SQL[owner.domain];
+    const reference = await client.query(
+      ownerSql
+        ? `${DIARY_REFERENCE_SQL} UNION ALL ${ownerSql} LIMIT 1`
+        : `${DIARY_REFERENCE_SQL} LIMIT 1`,
+      ownerSql
+        ? [JSON.stringify([image]), owner.entityId]
+        : [JSON.stringify([image])]
+    );
+    if (reference.rows.length === 0) {
+      await fsp.unlink(absolute).catch(() => {});
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    log('warn', 'Could not check references for image; keeping it', error);
+  } finally {
+    client.release();
+  }
 }
 
 /**
@@ -487,7 +521,10 @@ interface ImageOwner {
  * anything else (another row's folder, another user's check-in photo, a nested
  * or dotted path) is never deleted from here.
  */
-function ownedImageFile(image: string, owners: ImageOwner[]): string | null {
+function ownedImageFile(
+  image: string,
+  owners: ImageOwner[]
+): { absolute: string; owner: ImageOwner } | null {
   const parts = image.split('/');
   // ['', 'uploads', domain, entityId, file]
   if (parts.length !== 5 || parts[0] !== '' || parts[1] !== 'uploads') {
@@ -497,10 +534,13 @@ function ownedImageFile(image: string, owners: ImageOwner[]): string | null {
   if (!isSafePathSegment(entityId) || !isSafePathSegment(file)) {
     return null;
   }
-  const owned = owners.some(
-    (owner) => owner.domain === domain && owner.entityId === entityId
+  const owner = owners.find(
+    (candidate) =>
+      candidate.domain === domain && candidate.entityId === entityId
   );
-  return owned ? path.join(baseUploadsDir, domain!, entityId!, file!) : null;
+  return owner
+    ? { absolute: path.join(baseUploadsDir, domain!, entityId!, file!), owner }
+    : null;
 }
 
 /**
@@ -521,14 +561,11 @@ async function removeOrphanedImages(
     if (typeof image !== 'string' || after.has(image)) {
       continue;
     }
-    const absolute = ownedImageFile(image, ownerList);
-    if (!absolute) {
+    const owned = ownedImageFile(image, ownerList);
+    if (!owned) {
       continue; // remote URL, or not this row's file: never ours to delete
     }
-    if (await isImageReferencedByDiary(image)) {
-      continue;
-    }
-    await fsp.unlink(absolute).catch(() => {});
+    await removeImageIfUnused(image, owned.absolute, owned.owner);
   }
 }
 

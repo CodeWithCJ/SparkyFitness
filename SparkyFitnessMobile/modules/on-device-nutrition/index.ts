@@ -1,7 +1,7 @@
 import { NativeModule, requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
-/** Raw extraction returned by the Swift module; every value is as printed. */
+/** Raw extraction returned by the native on-device module; every value is as printed. */
 export interface OnDeviceLabelExtraction {
   name: string;
   brand: string;
@@ -25,7 +25,7 @@ export interface OnDeviceLabelExtraction {
   ocr_text?: string;
 }
 
-/** Raw Supplement Facts reading returned by the Swift module. */
+/** Raw Supplement Facts reading returned by the native on-device module. */
 export interface OnDeviceSupplementExtraction {
   name: string;
   brand: string;
@@ -40,19 +40,36 @@ export interface OnDeviceSupplementExtraction {
   ocr_text?: string;
 }
 
-declare class OnDeviceNutritionModuleType extends NativeModule {
-  /** True on iOS 27+ with Apple Intelligence enabled and the model ready. */
+export type OnDeviceAvailabilityStatus =
+  'available' | 'downloadable' | 'downloading' | 'unavailable';
+
+export interface OnDeviceDownloadProgressEvent {
+  status: 'started' | 'progress' | 'completed' | 'failed';
+  bytesDownloaded?: number;
+  totalBytesToDownload?: number;
+}
+
+type OnDeviceNutritionModuleEvents = {
+  onDownloadProgress(event: OnDeviceDownloadProgressEvent): void;
+};
+
+declare class OnDeviceNutritionModuleType extends NativeModule<OnDeviceNutritionModuleEvents> {
+  /** True when the on-device model is ready (synchronous on iOS; cached on Android). */
   isAvailable(): boolean;
+  /** Asynchronous status check implemented on Android (AICore / Gemini Nano). */
+  getAvailabilityStatus?: () => Promise<OnDeviceAvailabilityStatus>;
+  /** Triggers on-device model download on Android and resolves to the final status. */
+  downloadModel?: () => Promise<'available' | 'unavailable'>;
   scanLabel(base64Image: string): Promise<OnDeviceLabelExtraction>;
   scanSupplementLabel(
     base64Image: string
   ): Promise<OnDeviceSupplementExtraction>;
 }
 
-// iOS only; resolves to null elsewhere and in builds made before the module
-// existed, so callers must tolerate null.
+// Resolves to null on unsupported platforms and in builds made before the
+// native module existed, so callers must tolerate null.
 const OnDeviceNutritionModule: OnDeviceNutritionModuleType | null =
-  Platform.OS === 'ios'
+  Platform.OS === 'ios' || Platform.OS === 'android'
     ? requireOptionalNativeModule<OnDeviceNutritionModuleType>(
         'OnDeviceNutrition'
       )
