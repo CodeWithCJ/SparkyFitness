@@ -2435,6 +2435,7 @@ async function saveNow(
               return 'failed';
             }
             if (recoveryOutcome.status === 'not_matched') {
+              lastFailureWasConflict = true;
               lastFailureWasServerAway = false;
               return 'failed';
             }
@@ -2446,6 +2447,7 @@ async function saveNow(
               postGetState.offlineBaseRevision
             );
             if (postGetMaxRev != null && postGetMaxRev > initialBaseRev) {
+              lastFailureWasConflict = true;
               lastFailureWasServerAway = false;
               return 'failed';
             }
@@ -3330,7 +3332,10 @@ export async function flushActiveWorkoutBeforeClear(
 export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
   flush: () => Promise<boolean>;
   wasLastFailureConflict: () => boolean;
-  resolveConflictWithLocalCopy: () => Promise<boolean>;
+  resolveConflictWithLocalCopy: (target?: {
+    sessionId: string;
+    runKey: string;
+  }) => Promise<boolean>;
 } {
   const editing = options?.editing ?? false;
   const { t } = useTranslation();
@@ -3497,40 +3502,181 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
 
   const wasLastFailureConflict = useCallback(() => lastFailureWasConflict, []);
 
-  const resolveConflictWithLocalCopy =
-    useCallback(async (): Promise<boolean> => {
-      const state = useActiveWorkoutStore.getState();
-      const sessionId = state.sessionId;
-      if (sessionId == null || state.session == null) return false;
+  const resolveConflictWithLocalCopy = useCallback(
+    async (target?: {
+      sessionId: string;
+      runKey: string;
+    }): Promise<boolean> => {
+      if (inFlightRef.current != null) {
+        await inFlightRef.current;
+      }
+      const initialState = useActiveWorkoutStore.getState();
+      const expectedSessionId = target?.sessionId ?? initialState.sessionId;
+      const expectedRunKey =
+        target?.runKey ?? activeWorkoutRunKey(initialState);
+      if (
+        expectedSessionId == null ||
+        initialState.sessionId !== expectedSessionId ||
+        activeWorkoutRunKey(initialState) !== expectedRunKey ||
+        initialState.session == null
+      ) {
+        return false;
+      }
+
       let serverCopy: PresetSessionResponse;
       try {
-        serverCopy = await getWorkout(sessionId);
+        serverCopy = await getWorkout(expectedSessionId);
       } catch (error) {
         lastFailureWasServerAway = serverMayBeDown(error);
         lastFailureWasConflict =
           error instanceof ApiError && error.statusCode === 409;
         return false;
       }
+
+      const live = useActiveWorkoutStore.getState();
+      if (
+        live.sessionId !== expectedSessionId ||
+        activeWorkoutRunKey(live) !== expectedRunKey ||
+        live.session == null
+      ) {
+        return false;
+      }
+
       const serverRev =
         serverCopy.revision != null ? Number(serverCopy.revision) : null;
       if (serverRev == null || !Number.isInteger(serverRev) || serverRev <= 0) {
         return false;
       }
+
+      // Reconcile any positive local set IDs that no longer exist on the
+      // server into fresh temporary IDs so the server recreates them instead
+      // of rejecting the update with 400.
+      const serverSetIds = new Set(
+        serverCopy.exercises.flatMap((ex) => ex.sets.map((s) => s.id))
+      );
+      let nextTempId = -1;
+      for (const ex of live.session.exercises) {
+        for (const s of ex.sets) {
+          if (s.id < 0 && s.id <= nextTempId) {
+            nextTempId = s.id - 1;
+          }
+        }
+      }
+      const recreatedIds = new Map<string, string>();
+      const reconciledSession: PresetSessionResponse = {
+        ...live.session,
+        exercises: live.session.exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.map((s) => {
+            if (s.id > 0 && !serverSetIds.has(s.id)) {
+              const tempId = nextTempId;
+              nextTempId -= 1;
+              recreatedIds.set(String(s.id), String(tempId));
+              return { ...s, id: tempId };
+            }
+            return s;
+          }),
+        })),
+      };
+      const remapSetRecord = <T>(
+        record: Record<string, T>
+      ): Record<string, T> => {
+        if (recreatedIds.size === 0) return record;
+        const next: Record<string, T> = {};
+        for (const [k, v] of Object.entries(record)) {
+          next[recreatedIds.get(k) ?? k] = v;
+        }
+        return next;
+      };
+      const reconciledCompletedSetIds = remapSetRecord(live.completedSetIds);
+      const reconciledSetStartedAt = remapSetRecord(live.setStartedAt);
+      const prePutLocalRevision = live.sessionRevision;
+
+      const updateBody = buildActiveWorkoutUpdateBody({
+        ...live,
+        session: reconciledSession,
+        completedSetIds: reconciledCompletedSetIds,
+        setStartedAt: reconciledSetStartedAt,
+      });
+
+      let saved: PresetSessionResponse;
+      try {
+        saved = await updateWorkout(expectedSessionId, {
+          ...updateBody,
+          revision: serverRev,
+        });
+      } catch (error) {
+        lastFailureWasServerAway = serverMayBeDown(error);
+        lastFailureWasConflict =
+          error instanceof ApiError && error.statusCode === 409;
+        return false;
+      }
+
+      const postSave = useActiveWorkoutStore.getState();
+      if (
+        postSave.sessionId !== expectedSessionId ||
+        activeWorkoutRunKey(postSave) !== expectedRunKey ||
+        postSave.session == null
+      ) {
+        return false;
+      }
+
       watchSaveConflict = null;
       unacknowledgedAutosaves = [];
+      lastFailureWasConflict = false;
+      lastFailureWasServerAway = false;
+
+      const savedRev =
+        saved.revision != null && Number.isInteger(Number(saved.revision))
+          ? Number(saved.revision)
+          : serverRev;
+      const editedWhileSaving =
+        postSave.sessionRevision !== prePutLocalRevision;
       useActiveWorkoutStore.setState((prev) => {
-        if (prev.sessionId !== sessionId || prev.session == null) return prev;
+        if (
+          prev.sessionId !== expectedSessionId ||
+          activeWorkoutRunKey(prev) !== expectedRunKey ||
+          prev.session == null
+        ) {
+          return prev;
+        }
         return {
-          session: { ...prev.session, revision: serverRev },
-          acknowledgedServerRevision: serverRev,
+          session: editedWhileSaving
+            ? { ...prev.session, revision: savedRev }
+            : saved,
+          completedSetIds: editedWhileSaving
+            ? remapSetRecord(prev.completedSetIds)
+            : reconciledCompletedSetIds,
+          setStartedAt: editedWhileSaving
+            ? remapSetRecord(prev.setStartedAt)
+            : reconciledSetStartedAt,
+          acknowledgedServerRevision: savedRev,
           offlineBaseRevision: null,
           watchSaveConflictBaseRevision: null,
-          hasUnsavedChanges: true,
+          hasUnsavedChanges: editedWhileSaving,
+          pendingAutosaveAttempts: Array.isArray(prev.pendingAutosaveAttempts)
+            ? prev.pendingAutosaveAttempts.filter(
+                (a) =>
+                  !(
+                    a.sessionId === expectedSessionId &&
+                    a.runKey === expectedRunKey
+                  )
+              )
+            : [],
         };
       });
-      lastFailureWasConflict = false;
-      return flush();
-    }, [flush]);
+
+      const entryDate = saved.entry_date ?? postSave.session.entry_date ?? null;
+      if (entryDate) {
+        invalidateExerciseCache(queryClient, normalizeDate(entryDate));
+      }
+      if (editedWhileSaving) {
+        return flush();
+      }
+      return true;
+    },
+    [flush, queryClient]
+  );
 
   return { flush, wasLastFailureConflict, resolveConflictWithLocalCopy };
 }

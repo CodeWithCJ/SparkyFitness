@@ -5851,14 +5851,58 @@ describe('useActiveWorkoutAutosave', () => {
       expect(mockUpdateWorkout).toHaveBeenLastCalledWith(
         'session-1',
         expect.objectContaining({
-          activity_details: expect.arrayContaining([
-            expect.objectContaining({
-              detail_data: expect.objectContaining({ base_revision: 3 }),
-            }),
-          ]),
+          revision: 3,
         })
       );
       expect(getStore().hasUnsavedChanges).toBe(false);
+      expect(getStore().session?.revision).toBe(4);
+    });
+
+    it('recreates local sets deleted on the server without stale IDs and preserves baseline on failure', async () => {
+      const serverRev1 = { ...makeSession(), revision: 1 };
+      act(() => {
+        getStore().startWorkout(serverRev1);
+        getStore().updateSetField('101', { weight: 85 });
+        useActiveWorkoutStore.setState({ offlineBaseRevision: 1 });
+      });
+
+      // Server copy at rev 3 no longer has set 101.
+      const serverRev3Without101: PresetSessionResponse = {
+        ...makeSession(),
+        revision: 3,
+        exercises: makeSession().exercises.map((ex) => ({
+          ...ex,
+          sets: ex.sets.filter((s) => s.id !== 101),
+        })),
+      };
+      mockGetWorkout.mockResolvedValue(serverRev3Without101);
+      // First explicit resolution attempt fails with 409; baseline must stay at 1.
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+
+      const { result } = renderAutosave();
+      await act(async () => {
+        await expect(
+          result.current.resolveConflictWithLocalCopy()
+        ).resolves.toBe(false);
+      });
+      expect(result.current.wasLastFailureConflict()).toBe(true);
+      expect(getStore().offlineBaseRevision).toBe(1);
+
+      // Second attempt succeeds; set 101 is sent without id so the server recreates it.
+      mockUpdateWorkout.mockResolvedValueOnce({
+        ...makeSession(),
+        revision: 4,
+      });
+      await act(async () => {
+        await expect(
+          result.current.resolveConflictWithLocalCopy()
+        ).resolves.toBe(true);
+      });
+      const lastPayload = mockUpdateWorkout.mock.calls.at(-1)?.[1];
+      expect(lastPayload?.revision).toBe(3);
+      expect(lastPayload?.exercises?.[0]?.sets?.[0]?.id).toBeUndefined();
+      expect(lastPayload?.exercises?.[0]?.sets?.[0]?.weight).toBe(85);
+      expect(getStore().offlineBaseRevision).toBeNull();
       expect(getStore().session?.revision).toBe(4);
     });
   });

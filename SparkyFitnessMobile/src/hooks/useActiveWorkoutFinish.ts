@@ -24,7 +24,10 @@ interface UseActiveWorkoutFinishArgs {
   completedSetIds: CompletedSetMap;
   flush: () => Promise<boolean>;
   wasLastFailureConflict?: () => boolean;
-  resolveConflictWithLocalCopy?: () => Promise<boolean>;
+  resolveConflictWithLocalCopy?: (target?: {
+    sessionId: string;
+    runKey: string;
+  }) => Promise<boolean>;
   durationSheetRef: React.RefObject<WorkoutDurationSheetRef | null>;
   safeGoBack: () => void;
 }
@@ -146,6 +149,14 @@ export function useActiveWorkoutFinish({
       if (!ok) {
         if (await finishOffline()) return;
         if (wasLastFailureConflict?.()) {
+          const conflictState = useActiveWorkoutStore.getState();
+          const conflictSessionId = conflictState.sessionId;
+          const conflictRunKey =
+            conflictState.startedAt != null
+              ? String(conflictState.startedAt)
+              : conflictSessionId != null
+                ? `session:${conflictSessionId}`
+                : null;
           Alert.alert(
             t('workout.saveConflictTitle', {
               defaultValue: 'Workout changed elsewhere',
@@ -155,13 +166,21 @@ export function useActiveWorkoutFinish({
                 "The server has a different copy of this workout. Save this phone's sets anyway, or keep it on this phone to compare later?",
             }),
             [
-              ...(resolveConflictWithLocalCopy
+              ...(resolveConflictWithLocalCopy &&
+              conflictSessionId != null &&
+              conflictRunKey != null
                 ? [
                     {
                       text: t('workout.savePhonesSets', {
                         defaultValue: "Save this phone's sets",
                       }),
-                      onPress: () => void attempt(resolveConflictWithLocalCopy),
+                      onPress: () =>
+                        void attempt(() =>
+                          resolveConflictWithLocalCopy({
+                            sessionId: conflictSessionId,
+                            runKey: conflictRunKey,
+                          })
+                        ),
                     },
                   ]
                 : []),
