@@ -12,7 +12,10 @@ import { getClient } from '../db/poolManager.js';
 /** Thrown when an add would take the list past SHOPPING_LIST_LIMITS.maxItems. */
 export class ShoppingListFullError extends Error {}
 
-const SELECT = `SELECT s.id, s.name, s.quantity, s.unit, s.checked, s.food_id,
+/** Thrown when merging lines would pass SHOPPING_LIST_LIMITS.maxQuantity. */
+export class ShoppingListQuantityError extends Error {}
+
+const SELECT =`SELECT s.id, s.name, s.quantity, s.unit, s.checked, s.food_id,
     s.meal_id, m.name AS meal_name, s.created_at
   FROM shopping_list_items s
   LEFT JOIN meals m ON m.id = s.meal_id`;
@@ -73,6 +76,10 @@ export async function addShoppingItems(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
+    // Row locks cannot guard an empty list, so take a per-person lock first.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `shopping_list:${userId}`,
+    ]);
     const existing = await client.query(
       `SELECT id, name, quantity, unit, checked, food_id
          FROM shopping_list_items WHERE user_id = $1
@@ -94,6 +101,12 @@ export async function addShoppingItems(
       throw new ShoppingListFullError('The shopping list is full.');
     }
     for (const update of plan.updates) {
+      if (
+        update.quantity != null &&
+        update.quantity > SHOPPING_LIST_LIMITS.maxQuantity
+      ) {
+        throw new ShoppingListQuantityError('That amount is too large.');
+      }
       await client.query(
         `UPDATE shopping_list_items SET quantity = $2, updated_at = now()
           WHERE id = $1 AND user_id = $3`,

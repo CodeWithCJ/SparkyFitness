@@ -16,8 +16,13 @@ export function useScreenWakeLock(active: boolean): void {
       wakeLock
         .request('screen')
         .then((lock) => {
-          if (cancelled) void lock.release();
-          else sentinel = lock;
+          if (cancelled) {
+            void lock.release();
+            return;
+          }
+          // A second request can finish after the first: keep only one.
+          void sentinel?.release();
+          sentinel = lock;
         })
         .catch(() => {
           // Refused (battery saver, permissions policy): the screen may dim.

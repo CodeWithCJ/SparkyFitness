@@ -1,5 +1,5 @@
 import {
-  scaleRecipeQuantity,
+  SHOPPING_LIST_LIMITS,
   type NewShoppingListItem,
   type ShoppingListItem,
 } from '@workspace/shared';
@@ -11,6 +11,9 @@ import {
 
 /** Thrown when the recipe is not one the person can see. */
 export class ShoppingListMealNotFoundError extends Error {}
+
+/** Thrown when an ingredient's food is one the person cannot read. */
+export class ShoppingListIngredientUnavailableError extends Error {}
 
 interface MealFoodRow {
   item_type?: string | null;
@@ -42,13 +45,28 @@ export function shoppingItemsForMeal(
     const name = (
       (isMeal ? food.child_meal_name || food.food_name : food.food_name) ?? ''
     ).trim();
-    if (!name) continue;
+    if (!name) {
+      // A food the person cannot read has no name: say so rather than leave
+      // the ingredient off the list.
+      if (!isMeal && food.food_id) {
+        throw new ShoppingListIngredientUnavailableError(
+          'An ingredient of this recipe is not readable.'
+        );
+      }
+      continue;
+    }
     const quantity = Number(food.quantity);
     items.push({
       name: name.slice(0, 200),
       quantity:
         Number.isFinite(quantity) && quantity > 0
-          ? scaleRecipeQuantity(quantity, yieldServings, target)
+          ? Math.min(
+              SHOPPING_LIST_LIMITS.maxQuantity,
+              Math.max(
+                0.001,
+                Math.round(((quantity * target) / yieldServings) * 1000) / 1000
+              )
+            )
           : null,
       unit: food.unit ? food.unit.slice(0, 40) : null,
       food_id: isMeal ? null : (food.food_id ?? null),

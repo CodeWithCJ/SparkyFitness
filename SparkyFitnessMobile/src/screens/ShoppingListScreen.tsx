@@ -33,7 +33,7 @@ function amountText(item: ShoppingListItem): string | null {
   const amount =
     item.quantity == null
       ? ''
-      : formatLocalizedNumber(item.quantity, { maximumFractionDigits: 2 });
+      : formatLocalizedNumber(item.quantity, { maximumFractionDigits: 3 });
   return [amount, item.unit].filter(Boolean).join(' ');
 }
 
@@ -66,7 +66,7 @@ export default function ShoppingListScreen({
 
   const addDraft = () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || addItems.isPending) return;
     const line = parseIngredientLine(text);
     addItems.mutate(
       [
@@ -79,7 +79,8 @@ export default function ShoppingListScreen({
           unit: line.unit,
         },
       ],
-      { onSuccess: () => setDraft('') }
+      // Keep anything typed while the request was out.
+      { onSuccess: () => setDraft((now) => (now.trim() === text ? '' : now)) }
     );
   };
 

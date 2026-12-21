@@ -9,7 +9,12 @@ import type { RecipeStep } from '../schemas/api/Recipe.api.zod.ts';
 export const COOK_TIMER_MAX_SECONDS = 24 * 60 * 60;
 
 const DURATION_PATTERN =
-  /(\d+(?:[.,]\d+)?)(?:\s*(?:-|–|to)\s*\d+(?:[.,]\d+)?)?\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/i;
+  /(?<![\d/.,])(\d+(?:[.,]\d+)?)(?!\s*\/)(?:\s*(?:-|–|to)\s*\d+(?:[.,]\d+)?)?\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/i;
+
+const FOLLOW_ON_PARTS: readonly (readonly [RegExp, number])[] = [
+  [/^\s*(?:,|and)?\s*(\d+)\s*(?:minutes?|mins?|m)\b/i, 60],
+  [/^\s*(?:,|and)?\s*(\d+)\s*(?:seconds?|secs?|s)\b/i, 1],
+];
 
 /**
  * The first duration written in a step ("Bake for 20-25 minutes" gives 20
@@ -22,7 +27,16 @@ export function durationInStepText(text: string): number | null {
   if (!(amount > 0)) return null;
   const unit = match[2]!.toLowerCase();
   const factor = unit.startsWith('h') ? 3600 : unit.startsWith('s') ? 1 : 60;
-  const seconds = Math.round(amount * factor);
+  let seconds = Math.round(amount * factor);
+  // "1 hour 30 minutes": add the smaller parts written straight after.
+  let rest = text.slice(match.index + match[0].length);
+  for (const [pattern, partFactor] of FOLLOW_ON_PARTS) {
+    if (factor <= partFactor) continue;
+    const part = pattern.exec(rest);
+    if (!part) continue;
+    seconds += Math.round(Number(part[1]!) * partFactor);
+    rest = rest.slice(part[0].length);
+  }
   return seconds > 0 && seconds <= COOK_TIMER_MAX_SECONDS ? seconds : null;
 }
 

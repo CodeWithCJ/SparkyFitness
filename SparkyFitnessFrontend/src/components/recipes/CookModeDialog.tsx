@@ -185,9 +185,12 @@ export const CookModeDialog: React.FC<CookModeDialogProps> = ({
                       </p>
                     ) : null}
                   </div>
-                  <div className="text-2xl leading-relaxed">
-                    <MarkdownView images={images}>{current.text}</MarkdownView>
-                  </div>
+                  <MarkdownView
+                    images={images}
+                    className="text-2xl leading-relaxed"
+                  >
+                    {current.text}
+                  </MarkdownView>
                   {timerSeconds ? (
                     <div className="flex flex-col items-center gap-2 rounded-lg border p-4">
                       <p

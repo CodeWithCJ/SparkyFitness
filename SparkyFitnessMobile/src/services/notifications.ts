@@ -504,7 +504,10 @@ export async function initNotifications(): Promise<void> {
             restPingOwnsCue ||
             brushingPingOwnsCue,
           // Muted only while the chime owns the cue, so the two never double up.
-          shouldPlaySound: !(isRestPing && willPlayRestCompleteSound()),
+          shouldPlaySound: !(
+            (isRestPing && willPlayRestCompleteSound()) ||
+            (kind === COOKING_TIMER_KIND && AppState.currentState === 'active')
+          ),
           shouldSetBadge: false,
         };
       },

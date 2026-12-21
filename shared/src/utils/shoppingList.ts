@@ -22,11 +22,11 @@ const key = (line: {
   unit?: string | null;
   food_id?: string | null;
 }) =>
-  `${line.food_id ?? `name:${line.name.trim().toLocaleLowerCase()}`}|${(
-    line.unit ?? ''
-  )
-    .trim()
-    .toLocaleLowerCase()}`;
+  JSON.stringify([
+    line.food_id ?? null,
+    line.food_id ? null : line.name.trim().toLocaleLowerCase(),
+    (line.unit ?? '').trim().toLocaleLowerCase(),
+  ]);
 
 const sum = (a: number | null | undefined, b: number | null | undefined) =>
   a == null && b == null

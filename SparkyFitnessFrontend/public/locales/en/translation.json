@@ -13653,8 +13653,11 @@
     "remove": "Remove {{name}}",
     "addRecipe": "Add ingredients to shopping list",
     "addedRecipe": "Added to your shopping list",
+    "retry": "Try again",
     "errors": {
       "full": "Your shopping list is full.",
+      "tooLarge": "That amount is too large for the list.",
+      "unavailable": "An ingredient of this recipe is not readable.",
       "generic": "The shopping list could not be changed."
     }
   },

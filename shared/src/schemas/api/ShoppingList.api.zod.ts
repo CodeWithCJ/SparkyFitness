@@ -18,8 +18,8 @@ const unit = z
   .nullable();
 const quantity = z
   .number()
-  .positive()
-  .max(SHOPPING_LIST_LIMITS.maxQuantity)
+  .transform((value) => Math.round(value * 1000) / 1000)
+  .pipe(z.number().positive().max(SHOPPING_LIST_LIMITS.maxQuantity))
   .nullable();
 
 /** A line on the shopping list as the API returns it. */
@@ -89,5 +89,7 @@ export const SHOPPING_LIST_ERROR_CODES = [
   'LIST_FULL',
   'MEAL_NOT_FOUND',
   'ITEM_NOT_FOUND',
+  'QUANTITY_TOO_LARGE',
+  'INGREDIENT_UNAVAILABLE',
 ] as const;
 export type ShoppingListErrorCode = (typeof SHOPPING_LIST_ERROR_CODES)[number];

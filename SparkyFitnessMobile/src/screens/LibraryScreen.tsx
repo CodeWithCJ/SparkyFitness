@@ -250,6 +250,9 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           onOpenMeals={() =>
             runNavigationAction(() => navigation.navigate('MealsLibrary'))
           }
+          onOpenShoppingList={() =>
+            runNavigationAction(() => navigation.navigate('ShoppingList'))
+          }
         />
       </View>
     );

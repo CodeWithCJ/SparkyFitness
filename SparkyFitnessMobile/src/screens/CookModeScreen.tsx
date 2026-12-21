@@ -72,6 +72,7 @@ export default function CookModeScreen({
   // Timers that have rung, so a tick that runs before the list re-renders
   // does not ring one again.
   const rung = useRef(new Set<string>());
+  const pingedEnd = useRef<number | null>(null);
 
   const header = useScreenHeader({
     topInset: 'android-only',
@@ -94,8 +95,16 @@ export default function CookModeScreen({
       if (done.length === 0) return;
       for (const timer of done)
         rung.current.add(`${timer.step}:${timer.endsAt}`);
-      fireSuccessHaptic();
-      playRestCompleteSound();
+      // A timer the phone already pinged for while the app was away has been
+      // heard; any other one that ended meanwhile still rings.
+      const heard = done.every(
+        (timer) =>
+          timer.endsAt === pingedEnd.current && tick - timer.endsAt > 2000
+      );
+      if (!heard) {
+        fireSuccessHaptic();
+        playRestCompleteSound();
+      }
       setTimers((current) => current.filter((timer) => timer.endsAt > tick));
       setFinished((current) => {
         const next = new Set(current);
@@ -117,6 +126,7 @@ export default function CookModeScreen({
       void cancelCookingTimerNotification();
       return;
     }
+    pingedEnd.current = nextEnd;
     void scheduleCookingTimerNotification((nextEnd - Date.now()) / 1000);
   }, [nextEnd]);
   useEffect(() => () => void cancelCookingTimerNotification(), []);

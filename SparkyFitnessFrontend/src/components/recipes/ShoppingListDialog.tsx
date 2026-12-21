@@ -63,7 +63,8 @@ export const ShoppingListDialog: React.FC<ShoppingListDialogProps> = ({
           unit: line.unit,
         },
       ],
-      { onSuccess: () => setDraft('') }
+      // Keep anything typed while the request was out.
+      { onSuccess: () => setDraft((now) => (now.trim() === text ? '' : now)) }
     );
   };
 
@@ -151,6 +152,18 @@ export const ShoppingListDialog: React.FC<ShoppingListDialogProps> = ({
         </form>
         {list.isLoading ? (
           <Loader2 className="mx-auto h-5 w-5 animate-spin" />
+        ) : list.isError && !list.data ? (
+          <div className="space-y-2 py-4 text-center text-sm">
+            <p className="text-muted-foreground">
+              {t(
+                'shoppingList.loadError',
+                'The shopping list could not be loaded.'
+              )}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => list.refetch()}>
+              {t('shoppingList.retry', 'Try again')}
+            </Button>
+          </div>
         ) : items.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted-foreground">
             {t(

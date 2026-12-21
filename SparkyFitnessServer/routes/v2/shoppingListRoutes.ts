@@ -7,6 +7,7 @@ import {
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import {
   ShoppingListFullError,
+  ShoppingListQuantityError,
   addShoppingItems,
   clearShoppingItems,
   deleteShoppingItem,
@@ -14,6 +15,7 @@ import {
   updateShoppingItem,
 } from '../../models/shoppingListRepository.js';
 import {
+  ShoppingListIngredientUnavailableError,
   ShoppingListMealNotFoundError,
   addMealToShoppingList,
 } from '../../services/shoppingListService.js';
@@ -28,6 +30,13 @@ router.use(requireSelfActor);
 
 function invalid(res: express.Response, details: unknown) {
   return res.status(400).json({ error: 'Invalid request body', details });
+}
+
+function tooLarge(res: express.Response) {
+  return res.status(409).json({
+    error: 'That amount is too large for the list.',
+    code: 'QUANTITY_TOO_LARGE',
+  });
 }
 
 function listFull(res: express.Response) {
@@ -96,6 +105,7 @@ router.post('/items', async (req, res, next) => {
     });
   } catch (error) {
     if (error instanceof ShoppingListFullError) return listFull(res);
+    if (error instanceof ShoppingListQuantityError) return tooLarge(res);
     next(error);
   }
 });
@@ -144,6 +154,13 @@ router.post('/meals', async (req, res, next) => {
     });
   } catch (error) {
     if (error instanceof ShoppingListFullError) return listFull(res);
+    if (error instanceof ShoppingListQuantityError) return tooLarge(res);
+    if (error instanceof ShoppingListIngredientUnavailableError) {
+      return res.status(422).json({
+        error: 'An ingredient of this recipe is not readable.',
+        code: 'INGREDIENT_UNAVAILABLE',
+      });
+    }
     if (error instanceof ShoppingListMealNotFoundError) {
       return res
         .status(404)
