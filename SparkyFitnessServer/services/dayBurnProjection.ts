@@ -153,9 +153,10 @@ export function projectDayBurn(inputs: DayBurnInputs): DayBurn {
     total / deviceTotalDayFraction <= MAX_HEALTH_TOTAL_CALORIES_PER_DAY
       ? Math.round(total)
       : null;
+  // Checked against the unrounded total: Polar keeps fractions.
   const deviceResting =
-    deviceSoFar !== null
-      ? deviceWholeDayResting(deviceSoFar, inputs, deviceTotalDayFraction)
+    deviceSoFar !== null && total !== null
+      ? deviceWholeDayResting(total, inputs, deviceTotalDayFraction)
       : null;
   const resting = deviceResting ?? Math.round(bmr);
   const split = splitActivity(activityCalories, workoutCalories);

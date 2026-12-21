@@ -108,6 +108,16 @@ describe('projectDayBurn for a day in progress', () => {
     expect(burn.dayInProgress?.resting).toBe(2100);
   });
 
+  it('keeps a fractional total and its resting part together', () => {
+    // Polar: 1200.4 by noon with no activity is all resting.
+    const burn = projectDayBurn(
+      day({ deviceTotalCalories: 1200.4, deviceRestingCalories: 1200.4 })
+    );
+
+    expect(burn.dayInProgress?.resting).toBe(2401);
+    expect(burn.burn).toBe(2801);
+  });
+
   it('falls back to BMR when the scaled resting burn is implausible', () => {
     const burn = projectDayBurn(
       day({
