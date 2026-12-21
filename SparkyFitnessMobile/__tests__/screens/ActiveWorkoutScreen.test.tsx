@@ -1635,6 +1635,34 @@ describe('ActiveWorkoutScreen long-workout duration adjust', () => {
       expect.anything()
     );
   });
+
+  it('offers Save this phone’s sets on a 409 conflict and finishes after resolving (#4092)', async () => {
+    const resolveConflictWithLocalCopy = jest.fn(async () => true);
+    (useActiveWorkoutAutosave as jest.Mock).mockReturnValue({
+      flush: jest.fn(async () => false),
+      wasLastFailureConflict: jest.fn(() => true),
+      resolveConflictWithLocalCopy,
+    });
+    const start = useActiveWorkoutStore.getState().startedAt!;
+    act(() => {
+      jest.setSystemTime(start + 2 * MIN);
+      useActiveWorkoutStore.getState().completeSet('102');
+    });
+
+    const { getByText } = renderScreen();
+    await endWorkout(getByText);
+
+    expect(lastAlertTitle()).toBe('Workout changed elsewhere');
+    await act(async () => {
+      lastAlertButton("Save this phone's sets").onPress?.();
+    });
+
+    expect(resolveConflictWithLocalCopy).toHaveBeenCalledTimes(1);
+    expect(navigation.replace).toHaveBeenCalledWith(
+      'WorkoutComplete',
+      expect.anything()
+    );
+  });
 });
 
 describe('ActiveWorkoutScreen stale deep link guard', () => {

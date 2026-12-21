@@ -1263,6 +1263,7 @@ function adoptHeldServerSession(): boolean {
  * not something to alarm the person about.
  */
 let lastFailureWasServerAway = false;
+let lastFailureWasConflict = false;
 
 /**
  * One-shot save of the live session's unsaved edits. Shared by the autosave
@@ -1602,6 +1603,7 @@ async function saveNow(
   let effectiveFollowUpPin: PinnedAutosaveServer | undefined =
     requiredPinnedServer;
   try {
+    lastFailureWasConflict = false;
     let result!: PresetSessionResponse;
     const pendingCommit = pendingConfirmedUnguardedCommit;
     if (
@@ -3070,6 +3072,8 @@ async function saveNow(
     // Losing the server while changing a session it already has: remember
     // the revision last seen, to be presented once it is back.
     lastFailureWasServerAway = serverMayBeDown(error);
+    lastFailureWasConflict =
+      error instanceof ApiError && error.statusCode === 409;
     if (!serverMayBeDown(error)) {
       dropPersistedPendingAttempt(
         sessionId,
@@ -3325,6 +3329,8 @@ export async function flushActiveWorkoutBeforeClear(
  */
 export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
   flush: () => Promise<boolean>;
+  wasLastFailureConflict: () => boolean;
+  resolveConflictWithLocalCopy: () => Promise<boolean>;
 } {
   const editing = options?.editing ?? false;
   const { t } = useTranslation();
@@ -3489,5 +3495,42 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
     return ok;
   }, [queryClient, runSave, t]);
 
-  return { flush };
+  const wasLastFailureConflict = useCallback(() => lastFailureWasConflict, []);
+
+  const resolveConflictWithLocalCopy =
+    useCallback(async (): Promise<boolean> => {
+      const state = useActiveWorkoutStore.getState();
+      const sessionId = state.sessionId;
+      if (sessionId == null || state.session == null) return false;
+      let serverCopy: PresetSessionResponse;
+      try {
+        serverCopy = await getWorkout(sessionId);
+      } catch (error) {
+        lastFailureWasServerAway = serverMayBeDown(error);
+        lastFailureWasConflict =
+          error instanceof ApiError && error.statusCode === 409;
+        return false;
+      }
+      const serverRev =
+        serverCopy.revision != null ? Number(serverCopy.revision) : null;
+      if (serverRev == null || !Number.isInteger(serverRev) || serverRev <= 0) {
+        return false;
+      }
+      watchSaveConflict = null;
+      unacknowledgedAutosaves = [];
+      useActiveWorkoutStore.setState((prev) => {
+        if (prev.sessionId !== sessionId || prev.session == null) return prev;
+        return {
+          session: { ...prev.session, revision: serverRev },
+          acknowledgedServerRevision: serverRev,
+          offlineBaseRevision: null,
+          watchSaveConflictBaseRevision: null,
+          hasUnsavedChanges: true,
+        };
+      });
+      lastFailureWasConflict = false;
+      return flush();
+    }, [flush]);
+
+  return { flush, wasLastFailureConflict, resolveConflictWithLocalCopy };
 }

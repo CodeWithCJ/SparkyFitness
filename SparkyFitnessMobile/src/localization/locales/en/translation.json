@@ -3003,6 +3003,9 @@
     "healthActivityTypeAll": "All activities",
     "healthActivityTypeSearch": "Search activities",
     "keepOnPhone": "Keep on this phone",
+    "saveConflictTitle": "Workout changed elsewhere",
+    "saveConflictMessage": "The server has a different copy of this workout. Save this phone's sets anyway, or keep it on this phone to compare later?",
+    "savePhonesSets": "Save this phone's sets",
     "bodyweightPercentage": {
       "label": "Bodyweight %",
       "help": "Percentage of your body weight moved (e.g. 65% for push-ups)."

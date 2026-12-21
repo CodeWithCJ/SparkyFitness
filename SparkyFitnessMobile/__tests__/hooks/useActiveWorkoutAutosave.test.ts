@@ -5813,4 +5813,53 @@ describe('useActiveWorkoutAutosave', () => {
       }
     });
   });
+
+  describe('409 conflict resolution (#4092)', () => {
+    it('tracks 409 conflicts and saves local edits with the fresh server revision on resolveConflictWithLocalCopy', async () => {
+      const serverRev1 = { ...makeSession(), revision: 1 };
+      act(() => {
+        getStore().startWorkout(serverRev1);
+        getStore().updateSetField('101', { weight: 80 });
+      });
+
+      const serverRev3WithDifferentEdit: PresetSessionResponse = {
+        ...makeSession(),
+        revision: 3,
+      };
+      mockUpdateWorkout.mockRejectedValueOnce(new ApiError('conflict', 409));
+      mockGetWorkout.mockResolvedValue(serverRev3WithDifferentEdit);
+
+      const { result } = renderAutosave();
+
+      await act(async () => {
+        await expect(result.current.flush()).resolves.toBe(false);
+      });
+      expect(result.current.wasLastFailureConflict()).toBe(true);
+
+      const savedRev4: PresetSessionResponse = {
+        ...getStore().session!,
+        revision: 4,
+      };
+      mockUpdateWorkout.mockResolvedValueOnce(savedRev4);
+
+      await act(async () => {
+        await expect(
+          result.current.resolveConflictWithLocalCopy()
+        ).resolves.toBe(true);
+      });
+      expect(result.current.wasLastFailureConflict()).toBe(false);
+      expect(mockUpdateWorkout).toHaveBeenLastCalledWith(
+        'session-1',
+        expect.objectContaining({
+          activity_details: expect.arrayContaining([
+            expect.objectContaining({
+              detail_data: expect.objectContaining({ base_revision: 3 }),
+            }),
+          ]),
+        })
+      );
+      expect(getStore().hasUnsavedChanges).toBe(false);
+      expect(getStore().session?.revision).toBe(4);
+    });
+  });
 });
