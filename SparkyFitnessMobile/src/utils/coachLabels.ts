@@ -37,6 +37,17 @@ function wordLabel(t: TFunction, word: string): string {
   return t(`coaches.directions.${word}`, { defaultValue: word });
 }
 
+/** "61%", "3 days", "2": only the percent sign sits on the number. */
+function numberWithUnit(
+  t: TFunction,
+  signal: CoachSignalKey,
+  value: number
+): string {
+  const unit = signalUnit(t, signal);
+  const space = unit && COACH_SIGNALS[signal].kind !== 'percent' ? ' ' : '';
+  return `${value}${space}${unit}`;
+}
+
 /** "Protein (% of goal): 61%": the numbers behind a message. */
 export function becauseText(
   t: TFunction,
@@ -46,7 +57,7 @@ export function becauseText(
     .map((item) => {
       const value =
         typeof item.value === 'number'
-          ? `${item.value}${signalUnit(t, item.signal)}`
+          ? numberWithUnit(t, item.signal, item.value)
           : wordLabel(t, item.value);
       return `${signalLabel(t, item.signal)}: ${value}`;
     })

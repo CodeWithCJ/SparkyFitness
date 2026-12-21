@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import os from 'node:os';
+import path from 'node:path';
+import { promises as fsp } from 'node:fs';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/imageDownloader.js', () => ({
@@ -6,9 +9,40 @@ vi.mock('../utils/imageDownloader.js', () => ({
   MAX_IMAGE_BYTES: 10 * 1024 * 1024,
 }));
 
+const m = vi.hoisted(() => ({ openProviderImage: vi.fn() }));
+vi.mock('../services/foodProviderImageService.js', () => ({
+  openProviderImage: m.openProviderImage,
+}));
+vi.mock('../db/poolManager.js', () => ({
+  signedInUserIdOr: (fallback: string) => `signed-in-for-${fallback}`,
+}));
+
+// savedCopiesPresent reads the uploads root when the module loads.
+const TMP_UPLOADS = path.join(
+  os.tmpdir(),
+  `sparky-localizer-test-${process.pid}`
+);
+const priorUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = TMP_UPLOADS;
+
 const { downloadImage } = await import('../utils/imageDownloader.js');
-const { localizeImages, toImageArray, isRemoteImage, resolveImageInput } =
-  await import('../utils/imageLocalizer.js');
+const {
+  localizeImages,
+  toImageArray,
+  isRemoteImage,
+  resolveImageInput,
+  savedCopiesPresent,
+} = await import('../utils/imageLocalizer.js');
+
+if (priorUploadsDir === undefined) {
+  delete process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+} else {
+  process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = priorUploadsDir;
+}
+
+afterAll(async () => {
+  await fsp.rm(TMP_UPLOADS, { recursive: true, force: true });
+});
 
 const mockDownloadImage = vi.mocked(downloadImage);
 
@@ -290,5 +324,120 @@ describe('localizeImages', () => {
     );
 
     expect(budget.remainingBytes).toBe(4 * 1024 * 1024);
+  });
+});
+
+describe('localizeImages - provider pictures', () => {
+  const PROVIDER = '11111111-1111-4111-8111-111111111111';
+  // The signature is checked inside openProviderImage (mocked here).
+  const SIG = 'A'.repeat(43);
+  const proxy = `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent('/media/a.webp')}&sig=${SIG}`;
+
+  it('downloads a provider picture through the provider fetch path as the signed-in person', async () => {
+    const response = new Response('x');
+    m.openProviderImage.mockResolvedValue({
+      response,
+      contentType: 'image/webp',
+      contentLength: 1,
+      sourceUrl: 'https://mealie.lan/media/a.webp',
+    });
+    mockDownloadImage.mockImplementation(async (_image, _id, _domain, opts) => {
+      const signal = new AbortController().signal;
+      const opened = await opts?.openResponse?.(signal, Date.now() + 1000);
+      expect(opened).toBe(response);
+      expect(opts?.nameUrl?.()).toBe('https://mealie.lan/media/a.webp');
+      return '/uploads/foods/food-1/a_12345678.webp';
+    });
+
+    const result = await localizeImages([proxy], 'food-1', 'foods', {
+      userId: 'owner',
+    });
+
+    expect(result).toEqual(['/uploads/foods/food-1/a_12345678.webp']);
+    expect(m.openProviderImage).toHaveBeenCalledWith(
+      'signed-in-for-owner',
+      PROVIDER,
+      '/media/a.webp',
+      SIG,
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+  });
+
+  it('keeps the route path when the download fails', async () => {
+    mockDownloadImage.mockRejectedValue(new Error('provider_not_found'));
+    const result = await localizeImages([proxy], 'food-1', 'foods', {
+      userId: 'owner',
+    });
+    expect(result).toBeNull();
+  });
+
+  it('leaves a provider picture alone without a user', async () => {
+    const result = await localizeImages([proxy], 'food-1', 'foods');
+    expect(result).toBeNull();
+    expect(mockDownloadImage).not.toHaveBeenCalled();
+  });
+
+  it('counts provider pictures in the remote download cap', async () => {
+    mockDownloadImage.mockResolvedValue('/uploads/foods/food-1/x.webp');
+    const many = Array.from(
+      { length: 12 },
+      (_v, i) =>
+        `/api/v2/food-provider-images/${PROVIDER}?src=${encodeURIComponent(`/m/${i}.webp`)}&sig=${SIG}`
+    );
+    await localizeImages(many, 'food-1', 'foods', { userId: 'owner' });
+    expect(mockDownloadImage).toHaveBeenCalledTimes(10);
+  });
+});
+
+describe('isDownloadableImage', () => {
+  it('accepts remote URLs and provider route paths only', async () => {
+    const { isDownloadableImage } = await import('../utils/imageLocalizer.js');
+    expect(isDownloadableImage('https://cdn.example.com/a.png')).toBe(true);
+    expect(
+      isDownloadableImage(
+        `/api/v2/food-provider-images/11111111-1111-4111-8111-111111111111?src=%2Fa.png&sig=${'A'.repeat(43)}`
+      )
+    ).toBe(true);
+    // Without the server's signature it is not a provider route path.
+    expect(
+      isDownloadableImage(
+        '/api/v2/food-provider-images/11111111-1111-4111-8111-111111111111?src=%2Fa.png'
+      )
+    ).toBe(false);
+    expect(isDownloadableImage('/uploads/foods/1/a.png')).toBe(false);
+  });
+});
+
+describe('savedCopiesPresent', () => {
+  const ROUTE = `/api/v2/food-provider-images/p?src=%2Fa.png&sig=${'A'.repeat(43)}`;
+
+  it('is true when every newly saved copy is on disk', async () => {
+    await fsp.mkdir(path.join(TMP_UPLOADS, 'foods', 'f1'), { recursive: true });
+    await fsp.writeFile(path.join(TMP_UPLOADS, 'foods', 'f1', 'a.png'), 'img');
+
+    await expect(
+      savedCopiesPresent(
+        [ROUTE, '/uploads/foods/f1/kept.png', 'https://cdn.example.com/b.png'],
+        [
+          '/uploads/foods/f1/a.png',
+          // Already held before the download: not this save's copy.
+          '/uploads/foods/f1/kept.png',
+          // A download that failed keeps the remote address.
+          'https://cdn.example.com/b.png',
+        ]
+      )
+    ).resolves.toBe(true);
+  });
+
+  it('is false once a saved copy was removed', async () => {
+    await expect(
+      savedCopiesPresent([ROUTE], ['/uploads/foods/f1/gone.png'])
+    ).resolves.toBe(false);
+  });
+
+  it('is false for a path that leaves the uploads folder', async () => {
+    await expect(
+      savedCopiesPresent([ROUTE], ['/uploads/../../etc/passwd'])
+    ).resolves.toBe(false);
   });
 });

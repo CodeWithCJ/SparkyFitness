@@ -1,5 +1,9 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import {
+  holdImageSnapshotSource,
+  holdImageSnapshotSourcesAcrossTransaction,
+} from './diaryImageSnapshotLock.js';
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
@@ -259,7 +263,10 @@ async function createFoodEntry(
     // For entries that are components of a logged meal (food_entry_meal_id present),
     // snapshot data should be directly provided in entryData.
     if (entryData.food_id) {
-      // This is an individual food entry
+      // This is an individual food entry. Held until COMMIT, so a picture the
+      // server is saving for this food either lands before this read or moves
+      // this entry once it commits (models/diaryImageSnapshotLock.ts).
+      await holdImageSnapshotSource(client, 'food', entryData.food_id);
       const foodSnapshotQuery = await client.query(
         `SELECT f.name, f.brand, f.images AS food_images, fv.*
          FROM foods f
@@ -1097,8 +1104,52 @@ async function copyFoodEntriesWithReview({
   const client = await getClient(targetUserId, actingUserId);
   let transactionStarted = false;
   let releaseError: Error | undefined;
+  let releaseImageSnapshots: (() => Promise<void>) | undefined;
+  const sourceFilter = selections
+    ? 'fe.id = ANY($3::uuid[])'
+    : 'fe.meal_type_id = $3';
+  const sourceParams = [
+    sourceUserId,
+    sourceDate,
+    selections ? selections.map(({ entryId }) => entryId) : sourceMealTypeId,
+  ];
 
   try {
+    // The copied meals take their template's pictures in this SERIALIZABLE
+    // snapshot, which no lock inside the transaction can make newer. Hold the
+    // templates' picture locks on the connection from before BEGIN until after
+    // COMMIT, so a recipe picture save (#4031) either finishes first or waits
+    // and then moves these rows (models/diaryImageSnapshotLock.ts).
+    const templates = (await client.query(
+      `SELECT DISTINCT fem.meal_template_id
+       FROM food_entries fe
+       JOIN food_entry_meals fem ON fem.id = fe.food_entry_meal_id
+       WHERE fe.user_id = $1
+         AND fe.entry_date = $2
+         AND ${sourceFilter}
+         AND fem.meal_template_id IS NOT NULL`,
+      sourceParams
+    )) as { rows: Array<{ meal_template_id?: unknown }> };
+    const heldTemplateIds = new Set(
+      templates.rows.flatMap(({ meal_template_id }) =>
+        typeof meal_template_id === 'string'
+          ? [meal_template_id.toLowerCase()]
+          : []
+      )
+    );
+    try {
+      releaseImageSnapshots = await holdImageSnapshotSourcesAcrossTransaction(
+        client,
+        'meal',
+        heldTemplateIds
+      );
+    } catch (lockError) {
+      // A lock taken before the one that failed may still be held when
+      // releasing it failed too: drop the connection, which ends the session
+      // and frees it, instead of pooling it with the lock.
+      releaseError = lockError as Error;
+      throw lockError;
+    }
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
     transactionStarted = true;
 
@@ -1148,15 +1199,9 @@ async function copyFoodEntriesWithReview({
        FROM food_entries fe
        WHERE fe.user_id = $1
          AND fe.entry_date = $2
-         AND ${selections ? 'fe.id = ANY($3::uuid[])' : 'fe.meal_type_id = $3'}
+         AND ${sourceFilter}
        FOR SHARE`,
-      [
-        sourceUserId,
-        sourceDate,
-        selections
-          ? selections.map(({ entryId }) => entryId)
-          : sourceMealTypeId,
-      ]
+      sourceParams
     )) as { rows: ReviewedSourceEntry[] };
     const sourceEntries = sourceResult.rows;
     if (
@@ -1239,6 +1284,15 @@ async function copyFoodEntriesWithReview({
           )) as { rows: SourceMealContainer[] };
           const sourceMeal = sourceMealResult.rows[0];
           if (!sourceMeal) throw reviewedCopyConflict();
+          // The meal was linked to another template after the lookup above, so
+          // its picture lock is not held: ask for a fresh copy rather than
+          // copy a picture a save could move without seeing this row.
+          if (
+            sourceMeal.meal_template_id &&
+            !heldTemplateIds.has(sourceMeal.meal_template_id.toLowerCase())
+          ) {
+            throw reviewedCopyConflict();
+          }
 
           const targetMealResult = (await client.query(
             `INSERT INTO food_entry_meals (
@@ -1387,6 +1441,14 @@ async function copyFoodEntriesWithReview({
     }
     throw error;
   } finally {
+    if (releaseImageSnapshots) {
+      try {
+        await releaseImageSnapshots();
+      } catch (unlockError) {
+        // Dropping the connection ends its session and so frees the locks.
+        releaseError ??= unlockError as Error;
+      }
+    }
     client.release(releaseError);
   }
 }

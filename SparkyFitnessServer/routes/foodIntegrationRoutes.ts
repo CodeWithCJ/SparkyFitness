@@ -101,6 +101,10 @@ router.use('/fatsecret', authenticate, async (req, res, next) => {
     next(error);
   }
 });
+// The provider id the /mealie middleware already looked up, for the picture route.
+function mealieProviderId(header: string | string[] | undefined) {
+  return typeof header === 'string' ? header : undefined;
+}
 router.use('/mealie', authenticate, async (req, res, next) => {
   const providerId = req.headers['x-provider-id'];
   log('debug', `foodRoutes: /mealie middleware: x-provider-id: ${providerId}`);
@@ -722,7 +726,7 @@ router.get('/mealie/search', authenticate, async (req, res, next) => {
       mealieBaseUrl,
       mealieApiKey,
       userId,
-      undefined,
+      mealieProviderId(req.headers['x-provider-id']),
       page || 1
     );
     res.json(page !== undefined ? data : data.items);
@@ -760,16 +764,16 @@ router.get('/mealie/details', authenticate, async (req, res, next) => {
   const { slug } = req.query;
   // @ts-expect-error TS(2339): Property 'mealieBaseUrl' does not exist on type 'R... Remove this comment to see the full error message
   const { mealieBaseUrl, mealieApiKey, userId } = req;
-  if (!slug) {
+  if (!slug || typeof slug !== 'string') {
     return res.status(400).json({ error: 'Missing food slug' });
   }
   try {
-    // @ts-expect-error TS(2554): Expected 5 arguments, but got 4.
     const data = await foodService.getMealieFoodDetails(
       slug,
       mealieBaseUrl,
       mealieApiKey,
-      userId
+      userId,
+      mealieProviderId(req.headers['x-provider-id'])
     );
     res.json(data);
   } catch (error) {

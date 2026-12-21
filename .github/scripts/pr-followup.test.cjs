@@ -548,6 +548,202 @@ test('a reminder for the same PR state is not posted twice', async () => {
   assert.deepEqual(result.results.errors, []);
 });
 
+const conflictingPr = (overrides = {}) =>
+  makePr({ mergeable: false, mergeable_state: 'dirty', ...overrides });
+
+test('a PR with merge conflicts gets one notice tagging the author without waiting for idle time', async () => {
+  const pr = makePr({ updated_at: ago(0.1) });
+  const result = await run(
+    { pulls: [pr], refreshed: { 42: conflictingPr({ updated_at: ago(0.1) }) } },
+    { now: NOW },
+  );
+  assert.equal(result.calls.comments.length, 1);
+  const { body, issue_number: issueNumber } = result.calls.comments[0];
+  assert.equal(issueNumber, 42);
+  assert.match(body, /@contributor this PR has merge conflicts with `main`/);
+  assert.match(body, /update your branch/);
+  assert.ok(body.includes(followup.conflictMarker('abc123')));
+  assert.deepEqual(result.results.conflicts, ['#42']);
+  assert.deepEqual(result.results.reminders, []);
+  assert.deepEqual(result.results.errors, []);
+  assert.match(result.getSummary(), /Merge conflict notices posted: \*\*1\*\* — #42/);
+});
+
+test('the merge conflict notice is not repeated for the same head commit but is for a new one', async () => {
+  const existing = {
+    id: 78,
+    user: { login: 'github-actions[bot]', type: 'Bot' },
+    body: followup.conflictMarker('abc123'),
+  };
+  const same = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr() },
+    comments: { 42: [existing] },
+  });
+  assert.equal(same.calls.comments.length, 0);
+  assert.deepEqual(same.results.conflicts, []);
+
+  const newHead = { ...makePr().head, sha: 'def456' };
+  const pushed = await run({
+    pulls: [makePr({ head: newHead })],
+    refreshed: { 42: conflictingPr({ head: newHead }) },
+    comments: { 42: [existing] },
+  });
+  assert.equal(pushed.calls.comments.length, 1);
+  assert.ok(pushed.calls.comments[0].body.includes(followup.conflictMarker('def456')));
+});
+
+test('a PR whose merge state is unknown or clean gets no conflict notice', async () => {
+  const unknown = await run({
+    pulls: [makePr()],
+    refreshed: { 42: makePr({ mergeable: null, mergeable_state: 'unknown' }) },
+  });
+  assert.equal(unknown.calls.comments.length, 0);
+  const clean = await run({
+    pulls: [makePr()],
+    refreshed: { 42: makePr({ mergeable: true, mergeable_state: 'clean' }) },
+  });
+  assert.equal(clean.calls.comments.length, 0);
+  assert.equal(followup.isConflicting({ mergeable: null }), false);
+  assert.equal(followup.isConflicting({ mergeable_state: 'dirty' }), true);
+});
+
+test('draft, owner and bot PRs get no conflict notice', async () => {
+  const result = await run({
+    pulls: [
+      makePr({ number: 50, draft: true }),
+      makePr({ number: 51, user: { login: 'owner', type: 'User' } }),
+      makePr({ number: 52, user: { login: 'dependabot[bot]', type: 'Bot' } }),
+    ],
+    refreshed: {
+      50: conflictingPr({ number: 50, draft: true }),
+      51: conflictingPr({ number: 51 }),
+      52: conflictingPr({ number: 52 }),
+    },
+  });
+  assert.equal(result.calls.comments.length, 0);
+  assert.deepEqual(result.results.conflicts, []);
+});
+
+test('a PR drafted or closed since the sweep listed it gets no conflict notice', async () => {
+  for (const change of [{ draft: true }, { state: 'closed' }]) {
+    const result = await run({
+      pulls: [makePr()],
+      refreshed: { 42: conflictingPr(change) },
+    });
+    assert.equal(result.calls.comments.length, 0);
+    assert.deepEqual(result.results.conflicts, []);
+    assert.deepEqual(result.results.errors, []);
+  }
+});
+
+test('dry run reports a merge conflict notice without posting it', async () => {
+  const result = await run(
+    { pulls: [makePr()], refreshed: { 42: conflictingPr() } },
+    { dryRun: true },
+  );
+  assert.equal(result.calls.comments.length, 0);
+  assert.deepEqual(result.results.conflicts, ['#42 (dry run)']);
+});
+
+test('merge conflicts turn PR Readiness red, alone or with other blockers', async () => {
+  assert.deepEqual(followup.readinessStatus({ conflicting: true }), {
+    state: 'failure',
+    description: 'Not ready: merge conflicts with the base branch',
+  });
+  const alone = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr() },
+    comments: { 42: [validationComment([])] },
+  });
+  const status = alone.calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.equal(status.state, 'failure');
+  assert.match(status.description, /merge conflicts/);
+
+  const withThread = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr() },
+    comments: { 42: [validationComment([])] },
+    threads: [thread()],
+  });
+  const combined = withThread.calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.match(combined.description, /^Not ready: merge conflicts with the base branch; 1 unresolved thread/);
+});
+
+test('the conflict reason survives the status description limit with many other blockers', () => {
+  const runs = ['CI Tests', 'PR Validation Tests', 'Build docs to test they work'].map(
+    (name) => ({ name }),
+  );
+  const status = followup.readinessStatus({
+    conflicting: true,
+    requiredActions: ['one action'],
+    ciFailed: runs,
+    threads: [{}],
+  });
+  assert.equal(status.state, 'failure');
+  assert.ok(status.description.length <= 140);
+  assert.match(status.description, /^Not ready: merge conflicts with the base branch; /);
+});
+
+test('a PR whose head changed since the sweep listed it is skipped until the next sweep', async () => {
+  const result = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr({ head: { ...makePr().head, sha: 'newhead' } }) },
+    comments: { 42: [validationComment([])] },
+  });
+  assert.equal(result.calls.comments.length, 0);
+  assert.equal(result.calls.statuses.length, 0);
+  assert.deepEqual(result.results.conflicts, []);
+  assert.deepEqual(result.results.errors, []);
+});
+
+test('a drafted, unknown or clean merge state does not turn PR Readiness red for conflicts', async () => {
+  for (const refreshed of [
+    conflictingPr({ draft: true }),
+    makePr({ mergeable: null, mergeable_state: 'unknown' }),
+    makePr({ mergeable: true, mergeable_state: 'clean' }),
+  ]) {
+    const result = await run({
+      pulls: [makePr()],
+      refreshed: { 42: refreshed },
+      comments: { 42: [validationComment([])] },
+    });
+    const status = result.calls.statuses.find((s) => s.context === 'PR Readiness #42');
+    assert.doesNotMatch(status.description, /merge conflicts/);
+  }
+});
+
+test('an unreadable merge state is reported without stopping PR Readiness or the notice step', async () => {
+  const { github, calls } = makeGithub({
+    pulls: [makePr()],
+    comments: { 42: [validationComment([])] },
+  });
+  github.rest.pulls.get = async () => {
+    throw new Error('rate limited');
+  };
+  const coreState = makeCore();
+  const results = await followup.runFollowup({
+    github,
+    context: { repo: { owner: 'owner', repo: 'repo' } },
+    core: coreState.core,
+    policy,
+    now: NOW,
+  });
+  assert.match(results.errors[0], /merge state: rate limited/);
+  assert.ok(calls.statuses.some((s) => s.context === 'PR Readiness #42'));
+  assert.equal(calls.comments.length, 0);
+});
+
+test('a failed merge conflict notice is reported without stopping the sweep', async () => {
+  const result = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr() },
+    commentError: new Error('comment denied'),
+  });
+  assert.equal(result.results.errors.length, 1);
+  assert.match(result.results.errors[0], /merge conflict notice: comment denied/);
+});
+
 test('an inactive PR with blockers is converted to draft after 24 hours', async () => {
   const pr = makePr({ updated_at: ago(26) });
   const validation = validationComment(
@@ -1105,11 +1301,11 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.equal(checkout.with['persist-credentials'], false);
   assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
   assert.equal(checkout.with.ref, '${{ github.sha }}');
-  assert.equal(job.environment, 'sync-app');
+  assert.equal(job.environment, 'pr-bot');
   const scriptStep = job.steps.find((step) => step.uses.startsWith('actions/github-script@'));
   assert.match(checkout.uses, /@[0-9a-f]{40}$/);
   assert.match(scriptStep.uses, /@[0-9a-f]{40}$/);
-  assert.equal(scriptStep.env.DRAFT_TOKEN, '${{ secrets.PR_DRAFT_TOKEN }}');
+  assert.equal(scriptStep.env.DRAFT_TOKEN, '${{ secrets.PR_BOT_TOKEN }}');
   assert.match(scriptStep.with.script, /pr-followup\.cjs/);
   assert.match(scriptStep.with.script, /pr-policy\.cjs/);
   assert.match(scriptStep.with.script, /dryRun/);
@@ -1241,7 +1437,7 @@ test('a single-PR run reads only that PR and sets its PR Readiness', async () =>
     { prNumber: 42 },
   );
   assert.equal(results.scanned, 1);
-  assert.deepEqual(calls.pullsGet, [42]);
+  assert.ok(calls.pullsGet.length > 0 && calls.pullsGet.every((number) => number === 42));
   assert.ok(calls.statuses.every((status) => status.context === 'PR Readiness #42'));
   assert.ok(calls.statuses.some((status) => status.state === 'failure'));
   assert.match(getSummary(), /Scope: PR #42/);

@@ -61,6 +61,11 @@ export interface DerivedLap extends LapWindow {
 // same definition rather than each choosing (and drifting from) their own.
 export const STOP_SPEED_THRESHOLD_MPS = 0.1;
 
+// Minimum gap before treating unchanged cumulative distance as a pause rather
+// than a normal tick where distance updates less often than speed (e.g. 1 Hz
+// wearable tracks stepping `dist` every 2-3 s).
+const MIN_PAUSE_GAP_SECONDS = 5;
+
 /**
  * Time actually spent moving, integrated over the real (possibly uneven)
  * gaps between samples rather than assumed to be evenly spaced. A point's
@@ -72,6 +77,7 @@ function movingTimeSeconds(
 ): number | null {
   if (points.length < 2) return null;
   let total = 0;
+  let skippedPausedGap = false;
   for (let i = 1; i < points.length; i += 1) {
     const prevMs = Date.parse(points[i - 1].t);
     const currMs = Date.parse(points[i].t);
@@ -84,10 +90,30 @@ function movingTimeSeconds(
     }
     const speed = points[i].speed;
     if (isNum(speed) && speed > thresholdMps) {
-      total += (currMs - prevMs) / 1000;
+      const gapSeconds = (currMs - prevMs) / 1000;
+      const prevDist = points[i - 1].dist;
+      const currDist = points[i].dist;
+      // Mobile recordings drop points while auto-paused and do not advance
+      // cumulative `dist` across the pause boundary, so the first point after
+      // resuming is already moving. Skip intervals longer than a normal sample
+      // tick where distance did not keep pace with even the stop threshold
+      // (ignoring sub-metre rounding noise).
+      if (
+        gapSeconds > MIN_PAUSE_GAP_SECONDS &&
+        isNum(prevDist) &&
+        isNum(currDist) &&
+        currDist >= prevDist &&
+        (currDist - prevDist) / gapSeconds <= thresholdMps &&
+        speed * gapSeconds > 1
+      ) {
+        skippedPausedGap = true;
+        continue;
+      }
+      total += gapSeconds;
     }
   }
-  return total > 0 ? Math.round(total) : null;
+  if (total > 0) return Math.round(total);
+  return skippedPausedGap ? 0 : null;
 }
 
 /** Mean speed across only the samples above the stop threshold. */

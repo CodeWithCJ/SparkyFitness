@@ -91,6 +91,11 @@ export type MealieIngredientRecipe = z.infer<
   typeof mealieIngredientRecipeSchema
 >;
 
+/** The `Authorization` value for a Mealie API key (shared with the picture fetch). */
+export function mealieAuthorizationHeader(apiKey: string): string {
+  return `Bearer ${apiKey}`;
+}
+
 class MealieService {
   accessToken?: string;
   baseUrl: string;
@@ -206,7 +211,7 @@ class MealieService {
         ...init,
         signal: AbortSignal.timeout(30000),
         headers: {
-          Authorization: 'Bearer ' + this.accessToken,
+          Authorization: mealieAuthorizationHeader(this.accessToken),
           Accept: 'application/json',
           'Content-Type': 'application/json',
           ...init.headers,

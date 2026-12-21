@@ -89,9 +89,9 @@ hasSharedChanges = files in shared/
 **What it does**:
 
 - Ignores bots and anyone who is not the repo owner, a member, or a collaborator
-- `/bot`: posts `@coderabbitai resume`, `@coderabbitai review` (incremental review of new commits), and `@strix`
+- `/bot`: posts `@coderabbitai resume` and `@strix`
 - `/bot-full`: posts `@coderabbitai full review` and `@strix`
-- Reacts 👍 to the command comment. CodeRabbit needs each command in its own comment, so the workflow posts one comment per bot command.
+- Reacts 👍 to the command comment. CodeRabbit needs each command in its own comment and ignores `[bot]` accounts, so the workflow posts one comment per bot command using `PR_BOT_TOKEN` from the `pr-bot` environment (falling back to `github.token`).
 - Command rules come from the default branch (`.github/scripts/pr-commands.cjs`), never the PR head; the job does not check out PR code.
 
 The command rules and tests live in `.github/scripts/pr-commands.cjs` and `.github/scripts/pr-commands.test.cjs`.
@@ -350,15 +350,16 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 - Scans open, non-draft PRs. Skips bots, automation branches, and PRs from the repo owner (`OWNER`).
 - Maintains a `PR Readiness #<number>` commit status on the head commit of every scanned PR. The PR number in the context keeps the status of two PRs that share a head SHA apart. Drafts are skipped on later sweeps, so a PR converted to draft keeps the status from that sweep until it is marked ready for review again. Bot, owner and exempt PRs get no status.
-  - **failure** when PR Checks has required actions, a CI run on the head ended without success, or an unresolved review thread waits for the author (the last comment is from a bot or reviewer).
+  - **failure** when PR Checks has required actions, a CI run on the head ended without success, an unresolved review thread waits for the author (the last comment is from a bot or reviewer), or GitHub reports merge conflicts with the base branch.
   - **pending** when PR Checks has not commented on this head commit, expected CI has not started, or a CI run on the head is still running or waiting for approval.
   - **success** (`Ready for review`) when none of those apply.
   - The status is written only when its state or description changes. Every run recomputes it, so a passing CI run turns it green when that run finishes, and a resolved thread after the next run. It is informational and not a required check; the `main` ruleset still blocks merge on unresolved threads.
 - Measures inactivity from the latest head commit, human issue comment, human review, human review comment, human PR edit (title or body from GraphQL content edits, labels from the timeline), PR Checks comment update, or PR workflow run update. Bot issue comments, bot reviews and bot edits do not count.
+- Tells the author about merge conflicts right away, not after the idle time: when GitHub reports a PR as unmergeable (`mergeable: false` or `mergeable_state: dirty`), it posts one comment tagging the author, asking them to update their branch with the base branch. GitHub runs no `pull_request` workflows on a conflicting PR, so no blocker above would notice it. One notice is kept per head commit, so it is not repeated while the conflict stays, and a new push that still conflicts gets a new one. A PR whose merge state GitHub has not computed yet (`mergeable: null`) is left for the next sweep, and GitHub updates other PRs' state lazily after a push to `main`, so the notice can come a few sweeps later. A conflict also turns `PR Readiness` red ("merge conflicts with the base branch"), because GitHub runs no CI on a conflicting PR and the status would otherwise stay green; it clears on the next sweep after the author resolves it. A conflict alone never converts a PR to draft.
 - After **1 hour** of inactivity: posts one reminder that tags the author and lists every blocker. One reminder is kept per head commit and PR Checks state, so later runs do not repeat it while the state is unchanged. The reminder says maintainers may wait to review the PR until the items are fixed.
 - After **24 hours** of inactivity: before converting, it re-reads the PR and all blockers and skips the run if the head changed, the PR was updated in the last hour, the PR is no longer open or ready, or all blockers cleared. Otherwise it converts the PR to **draft** (`convertPullRequestToDraft`) and tags the author. The comment lists the blockers and says to fix them, then click **Ready for review** to resubmit. PRs that still miss the mandatory Integrity & License acknowledgment are not converted to draft, so the countdown in `pr-license-enforcement.yml` keeps running.
 - Draft PRs are skipped, so each resubmission starts a fresh cycle. `ci-tests.yml` also skips drafts, so CI runs again when the author clicks **Ready for review**. Existing draft closure after 7 days without commits still applies.
-- Writes a job summary with readiness status updates, PRs reminded, drafted, and any errors.
+- Writes a job summary with readiness status updates, PRs reminded, merge conflict notices, drafted, and any errors.
 
 The rules and tests live in `.github/scripts/pr-followup.cjs` and `.github/scripts/pr-followup.test.cjs`. Manual dispatch from another branch is skipped, and the checkout uses the run's default-branch commit (`github.sha`), never the PR head.
 
