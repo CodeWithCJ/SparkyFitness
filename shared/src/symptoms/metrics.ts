@@ -101,7 +101,18 @@ export const MIN_EPISODES_FOR_PATTERNS = 7;
 const SHORT_SLEEP_MINUTES = 6 * 60;
 const LOW_WATER_ML = 1500;
 const ALCOHOL =
-  /wine|beer|lager|cider|vodka|whisk|\brum\b|\bgin\b|cocktail|liquor|alcohol/i;
+  /\b(wines?|beers?|lagers?|ciders?|vodka|whiske?y|rum|gin|cocktails?|liquor|alcohol)\b/i;
+const NON_ALCOHOLIC_FOOD =
+  /\b(?:non[- ]?alcoholic|alcohol[- ]?free|root beers?|ginger beers?|birch beers?|(?:(?:red|white|balsamic|rice|apple|sherry|champagne)\s+)*(?:wine|cider)\s+vinegar|(?:fruit|shrimp|prawn|crab|seafood|lobster|oyster)\s+cocktail|cocktail\s+(?:sauce|sausages?|weenies?|franks?|onions?|tomatoes?))\b/gi;
+
+function hasAlcoholInFoodName(name: string): boolean {
+  if (/\b(non[- ]?alcoholic|alcohol[- ]?free)\b/i.test(name)) return false;
+  let cleaned = name.replace(NON_ALCOHOLIC_FOOD, '');
+  if (!/\bhard\b/i.test(cleaned)) {
+    cleaned = cleaned.replace(/\bapple ciders?\b/gi, '');
+  }
+  return ALCOHOL.test(cleaned);
+}
 const CAFFEINE =
   /coffee|espresso|latte|cappuccino|mocha|energy drink|\bcola\b/i;
 
@@ -154,11 +165,12 @@ export function analyzeEpisodeFactors(
       bump('low_water', true, before.water_ml < LOW_WATER_ML);
     }
     const foods = ctx.days.flatMap((d) => d.foods);
-    if (ctx.days.some((d) => d.foods.length > 0)) {
+    const hasAlcoholNutrient = ctx.days.some((d) => (d.alcohol_g ?? 0) > 0);
+    if (ctx.days.some((d) => d.foods.length > 0) || hasAlcoholNutrient) {
       bump(
         'alcohol',
         true,
-        foods.some((f) => ALCOHOL.test(f))
+        hasAlcoholNutrient || foods.some(hasAlcoholInFoodName)
       );
       bump(
         'caffeine',

@@ -295,6 +295,63 @@ describe('analyzeEpisodeFactors', () => {
     expect(find(results, 'alcohol')).toBeUndefined();
   });
 
+  it('ignores substring collisions and non-alcoholic foods with alcohol words', () => {
+    const results = analyzeEpisodeFactors([{ id: 'a', triggers: [] }], {
+      a: withDays(
+        {
+          foods: [
+            'Whisked eggs',
+            'Apple cider vinegar',
+            'Apple cider',
+            'Red wine vinegar',
+          ],
+        },
+        {
+          foods: [
+            'Root beer',
+            'Ginger beer',
+            'Shrimp cocktail',
+            'Fruit cocktail',
+            'Non-alcoholic beer',
+          ],
+        }
+      ),
+    });
+    expect(find(results, 'alcohol')).toBeUndefined();
+  });
+
+  it('still detects hard cider and whiskey', () => {
+    const results = analyzeEpisodeFactors(
+      [
+        { id: 'a', triggers: [] },
+        { id: 'b', triggers: [] },
+      ],
+      {
+        a: withDays({ foods: ['Hard apple cider'] }),
+        b: withDays({ foods: ['Scotch whisky'] }),
+      }
+    );
+    expect(find(results, 'alcohol')?.count).toBe(2);
+  });
+
+  it('detects alcohol from alcohol_g even when the name has no keyword', () => {
+    const results = analyzeEpisodeFactors(
+      [
+        { id: 'a', triggers: [] },
+        { id: 'b', triggers: [] },
+      ],
+      {
+        a: withDays({ foods: ['Margarita'], alcohol_g: 14 }),
+        b: withDays({ foods: ['Sparkling water'], alcohol_g: 0 }),
+      }
+    );
+    expect(find(results, 'alcohol')).toEqual({
+      key: 'alcohol',
+      count: 1,
+      known: 2,
+    });
+  });
+
   it('does not judge food when nothing was logged either day', () => {
     const results = analyzeEpisodeFactors([{ id: 'a', triggers: [] }], {
       a: context(),
