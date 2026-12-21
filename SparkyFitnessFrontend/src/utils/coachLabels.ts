@@ -41,13 +41,24 @@ export function ruleTitle(
   return t(`coaches.rules.${coachKey ?? 'custom'}.${ruleId}`, ruleId);
 }
 
+/** "61%", "3 days", "2": only the percent sign sits on the number. */
+function numberWithUnit(
+  t: TFunction,
+  signal: CoachSignalKey,
+  value: number
+): string {
+  const unit = signalUnit(t, signal);
+  const space = unit && COACH_SIGNALS[signal].kind !== 'percent' ? ' ' : '';
+  return `${value}${space}${unit}`;
+}
+
 /** "protein % of goal 61%": one number behind a message. */
 export function becauseText(t: TFunction, items: readonly CoachBecause[]) {
   return items
     .map((item) => {
       const value =
         typeof item.value === 'number'
-          ? `${item.value}${signalUnit(t, item.signal)}`
+          ? numberWithUnit(t, item.signal, item.value)
           : t(`coaches.directions.${item.value}`, item.value);
       return `${signalLabel(t, item.signal)}: ${value}`;
     })
