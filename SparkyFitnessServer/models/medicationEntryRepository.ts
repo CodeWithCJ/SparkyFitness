@@ -788,12 +788,16 @@ async function updateEntry(
   data: UpdateMedicationEntryBody
 ) {
   const client = await getClient(userId);
-  // A status write can race another terminal decision on the same slot:
-  // the governing check and the UPDATE must be one critical section, so
-  // take the same per-medication advisory lock createEntry takes. The
-  // lock key needs the entry's medication, which is immutable, so a
-  // pre-read is safe; writes that do not set a status need no lock.
-  const guarded = data.status !== undefined;
+  // A write that sets a decision or moves the row's slot (date/schedule)
+  // can race another terminal decision on the destination slot: the
+  // governing check and the UPDATE must be one critical section, so take
+  // the same per-medication advisory lock createEntry takes. The lock key
+  // needs the entry's medication, which is immutable, so a pre-read is
+  // safe; writes that change neither the decision nor the slot need none.
+  const guarded =
+    data.status !== undefined ||
+    data.entry_date !== undefined ||
+    data.schedule_id !== undefined;
   try {
     if (guarded) {
       const medRow = await client.query(
@@ -857,13 +861,14 @@ async function updateEntry(
       }
     }
 
-    // A write that sets a status can move this row's nutrients into the
-    // owner's report, so resolve the diary boundary and the slot's
+    // A write that sets a decision or moves the row's slot can move this
+    // row's nutrients into the owner's report, or land its decision on a
+    // governed destination slot, so resolve the diary boundary and the
     // governing decision here - before the UPDATE - for every caller,
     // including the chat tools that bypass the gated REST route.
-    if (data.status !== undefined) {
+    if (guarded) {
       const guardRead = await client.query(
-        `SELECT me.medication_id, me.schedule_id, me.entry_date,
+        `SELECT me.medication_id, me.schedule_id, me.entry_date, me.status,
                 me.nutrients_snapshot, m.is_supplement
            FROM medication_entries me
            LEFT JOIN medications m ON m.id = me.medication_id
@@ -875,6 +880,7 @@ async function updateEntry(
             medication_id: string;
             schedule_id: string | null;
             entry_date: string | null;
+            status: string;
             nutrients_snapshot: unknown;
             is_supplement: boolean | null;
           }
@@ -906,9 +912,17 @@ async function updateEntry(
           data.schedule_id !== undefined
             ? data.schedule_id
             : current.schedule_id;
+        // The decision the row holds after the write: the requested
+        // status, or the stored one when the request omits it. A move
+        // (date/schedule) of an already-terminal row lands that decision
+        // on the destination slot and must not pile onto it either.
+        const effectiveStatus = data.status ?? current.status;
+        const movesSlot =
+          data.entry_date !== undefined || data.schedule_id !== undefined;
         if (
-          (data.status === 'taken' || data.status === 'skipped') &&
-          effectiveScheduleId !== null
+          (effectiveStatus === 'taken' || effectiveStatus === 'skipped') &&
+          effectiveScheduleId !== null &&
+          (data.status !== undefined || movesSlot)
         ) {
           // A PRN schedule legitimately holds several intakes in one day,
           // so a second terminal row there is not an ambiguous slot
@@ -1013,7 +1027,10 @@ async function updateEntry(
         `SELECT ${ENTRY_COLS} FROM medication_entries WHERE id = $1 AND user_id = $2${whereSql}`,
         values
       );
-      if (current.rows[0]) return commitAnd(current.rows[0]);
+      // Await before returning: a bare `return commitAnd(...)` runs the
+      // finally (client.release()) while COMMIT is still pending, and a
+      // COMMIT rejection would then bypass the rollback handler below.
+      if (current.rows[0]) return await commitAnd(current.rows[0]);
       if (whereExtra.length > 0) {
         const exists = await client.query(
           'SELECT 1 FROM medication_entries WHERE id = $1 AND user_id = $2',
@@ -1038,7 +1055,7 @@ async function updateEntry(
       values
     );
     if (result.rows[0])
-      return commitAnd(result.rows[0] as Record<string, unknown>);
+      return await commitAnd(result.rows[0] as Record<string, unknown>);
     if (whereExtra.length > 0) {
       // The precondition rejected the write. Distinguish the row having
       // vanished (plain not-found, as before) from its status having changed

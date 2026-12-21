@@ -991,4 +991,138 @@ describe('slot governing decision on the update path', () => {
     const update = findCall('UPDATE medication_entries');
     expect(update?.[1]).toContain(null);
   });
+
+  it('refuses a date-only move onto a governed destination slot', async () => {
+    // The row already holds a terminal decision; moving it (no status in
+    // the request) onto a day whose slot is governed would pile a second
+    // terminal row onto that slot.
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            medication_id: 'med-1',
+            schedule_id: 'sched-1',
+            entry_date: '2026-12-20',
+            status: 'taken',
+            nutrients_snapshot: null,
+            is_supplement: false,
+          },
+        ], // guard read: stored terminal decision
+      })
+      .mockResolvedValueOnce({ rows: [{ schedule_type_id: 'standard' }] }) // schedule type
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }) // destination governed
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(
+      updateEntry('user-1', 'entry-1', { entry_date: '2026-12-21' })
+    ).rejects.toThrow(MedicationEntryConflictError);
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+    // The check must look at the DESTINATION day, not the stored one.
+    const governed = findCall('id <> $6');
+    expect(governed?.[1]).toEqual([
+      'user-1',
+      'med-1',
+      'sched-1',
+      '2026-12-21',
+      'apple_health',
+      'entry-1',
+    ]);
+  });
+
+  it('lets a date-only move through when the destination slot is free', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            medication_id: 'med-1',
+            schedule_id: 'sched-1',
+            entry_date: '2026-12-20',
+            status: 'taken',
+            nutrients_snapshot: null,
+            is_supplement: false,
+          },
+        ], // guard read: stored terminal decision
+      })
+      .mockResolvedValueOnce({ rows: [{ schedule_type_id: 'standard' }] }) // schedule type
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // destination free
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken', entry_date: '2026-12-21' }], // UPDATE
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      entry_date: '2026-12-21',
+    });
+
+    expect(result).toMatchObject({ entry_date: '2026-12-21' });
+    // The stored decision rides along: no status was sent, so the row
+    // keeps 'taken' while the day moves.
+    expect(findCall('UPDATE medication_entries')?.[1]).toContain('2026-12-21');
+  });
+
+  it('refuses a schedule-only move onto a governed destination slot', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{}] }) // schedule owned
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            medication_id: 'med-1',
+            schedule_id: 'sched-1',
+            entry_date: '2026-12-21',
+            status: 'taken',
+            nutrients_snapshot: null,
+            is_supplement: false,
+          },
+        ], // guard read: stored terminal decision
+      })
+      .mockResolvedValueOnce({ rows: [{ schedule_type_id: 'standard' }] }) // schedule type
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }) // destination governed
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(
+      updateEntry('user-1', 'entry-1', { schedule_id: 'sched-2' })
+    ).rejects.toThrow(MedicationEntryConflictError);
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
+  it('checks the destination day when the move carries an explicit status', async () => {
+    // The requested decision takes precedence over the stored one, and
+    // the governing check still looks at the destination day.
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            medication_id: 'med-1',
+            schedule_id: 'sched-1',
+            entry_date: '2026-12-20',
+            status: 'snoozed',
+            nutrients_snapshot: null,
+            is_supplement: false,
+          },
+        ], // guard read: stored snooze
+      })
+      .mockResolvedValueOnce({ rows: [{ schedule_type_id: 'standard' }] }) // schedule type
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }) // destination governed
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(
+      updateEntry('user-1', 'entry-1', {
+        entry_date: '2026-12-21',
+        status: 'taken',
+      })
+    ).rejects.toThrow(MedicationEntryConflictError);
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
 });
