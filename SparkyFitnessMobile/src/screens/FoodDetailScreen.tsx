@@ -62,6 +62,7 @@ import {
 import type { RootStackScreenProps } from '../types/navigation';
 import { scoreFoodForServing } from '../types/foodInfo';
 import AddNfcTagRow from '../components/AddNfcTagRow';
+import OpenFoodFactsPhotoCard from '../components/OpenFoodFactsPhotoCard';
 import { formatLocalizedNumber } from '../localization';
 import { useActionTagsQuery } from '../hooks/useActionTags';
 import { useNfcSupport } from '../hooks/useNfcSupport';
@@ -147,6 +148,29 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
 
   const queryClient = useQueryClient();
   const isPublic = !!food.sharedWithPublic;
+
+  // #3287: an own food saved without a picture can take one from Open Food
+  // Facts, looked up by its barcode (or Open Food Facts id).
+  const canFindOffPhoto =
+    canManageFood &&
+    usableFoodImages(food.images).length === 0 &&
+    !!(
+      food.barcode ||
+      (food.provider_type === 'openfoodfacts' && food.provider_external_id)
+    );
+  const handleOffPhotoAdded = useCallback(
+    (images: string[]) => {
+      setFood((prev) => ({ ...prev, images }));
+      for (const queryKey of [
+        foodsQueryKey,
+        ['foodsLibrary'],
+        ['foodSearch'],
+      ]) {
+        queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+      }
+    },
+    [queryClient]
+  );
 
   const updateShareMutation = useMutation({
     mutationFn: (next: boolean) =>
@@ -832,6 +856,13 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
             </View>
           ) : null}
         </View>
+
+        {canFindOffPhoto ? (
+          <OpenFoodFactsPhotoCard
+            foodId={food.id}
+            onPhotoAdded={handleOffPhotoAdded}
+          />
+        ) : null}
 
         {canManageFood && (
           <SettingsRowGroup>

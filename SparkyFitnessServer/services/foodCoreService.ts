@@ -2,7 +2,11 @@ import foodRepository from '../models/foodRepository.js';
 import preferenceService from './preferenceService.js';
 import externalProviderService from './externalProviderService.js';
 import { log } from '../config/logging.js';
-import { FOOD_IMPORT_MAX_ROWS, isGtinBarcode } from '@workspace/shared';
+import {
+  FOOD_IMPORT_MAX_ROWS,
+  isGtinBarcode,
+  type FoodPhotoLookupResponse,
+} from '@workspace/shared';
 import { signedInUserIdOr } from '../db/poolManager.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { describeError } from '../utils/errors.js';
@@ -253,6 +257,7 @@ type OffServing = Record<string, unknown> & {
 };
 
 interface VerifiedOffFood {
+  image_url?: string | null;
   provider_nutriscore_grade?: string | null;
   fruit_veg_legume_percent?: number | null;
   nutri_score_category?: string | null;
@@ -448,6 +453,75 @@ async function withTrustedProvenance(
       ? (verified.provider_nutriscore_grade ?? null)
       : null;
   return food;
+}
+
+// Pictures offered from Open Food Facts must be on its own image hosts.
+function isOpenFoodFactsImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'openfoodfacts.org' ||
+        url.hostname.endsWith('.openfoodfacts.org'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Looks up a picture on Open Food Facts for one of the person's own foods
+ * that has none (#3287), by its Open Food Facts id or else its barcode.
+ * Nothing is saved: the app offers the picture and, when it is accepted,
+ * sets it as the food's photo through the ordinary update, which copies it
+ * into the server's storage. Asks the official Open Food Facts host, and only
+ * while the signed-in person has an Open Food Facts source switched on.
+ */
+async function findOpenFoodFactsPhoto(
+  authenticatedUserId: string,
+  foodId: string
+): Promise<FoodPhotoLookupResponse> {
+  const foodOwnerId = await foodRepository.getFoodOwnerId(
+    foodId,
+    authenticatedUserId
+  );
+  if (!foodOwnerId) {
+    throw new Error('Food not found.');
+  }
+  if (foodOwnerId !== authenticatedUserId) {
+    throw new Error(
+      'Forbidden: You do not have permission to update this food.'
+    );
+  }
+  const food = await foodRepository.getFoodById(foodId, foodOwnerId);
+  if (!food) {
+    throw new Error('Food not found.');
+  }
+  if (toImageArray(food.images).length > 0) {
+    return { status: 'has_photo', image_url: null };
+  }
+  const offId =
+    food.provider_type === 'openfoodfacts' && food.provider_external_id
+      ? String(food.provider_external_id)
+      : null;
+  const barcode = food.barcode ? String(food.barcode).trim() : '';
+  const code = offId ?? (isGtinBarcode(barcode) ? barcode : null);
+  if (!code) {
+    return { status: 'no_barcode', image_url: null };
+  }
+  const verification = await fetchVerifiedOffFood(
+    signedInUserIdOr(authenticatedUserId),
+    code
+  );
+  if (verification.status === 'unavailable') {
+    return { status: 'unavailable', image_url: null };
+  }
+  const imageUrl =
+    verification.status === 'verified' ? verification.food.image_url : null;
+  return isOpenFoodFactsImageUrl(imageUrl)
+    ? { status: 'found', image_url: imageUrl }
+    : { status: 'not_found', image_url: null };
 }
 
 // The first argument owns the new food. The Open Food Facts check uses the
@@ -1890,8 +1964,10 @@ export { lookupBarcode };
 export { mapOpenFoodFactsProduct };
 export { mapFatSecretFood };
 export { mapUsdaBarcodeProduct };
+export { findOpenFoodFactsPhoto };
 export default {
   searchFoods,
+  findOpenFoodFactsPhoto,
   addFoodFavorite,
   removeFoodFavorite,
   createFood,

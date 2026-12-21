@@ -1,0 +1,68 @@
+import React from 'react';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import OpenFoodFactsPhotoCard from '../../src/components/OpenFoodFactsPhotoCard';
+import {
+  findOpenFoodFactsPhoto,
+  updateFood,
+} from '../../src/services/api/foodsApi';
+import {
+  createQueryWrapper,
+  createTestQueryClient,
+} from '../hooks/queryTestUtils';
+
+jest.mock('../../src/services/api/foodsApi', () => ({
+  findOpenFoodFactsPhoto: jest.fn(),
+  updateFood: jest.fn(),
+}));
+
+jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
+
+const mockFind = findOpenFoodFactsPhoto as jest.MockedFunction<
+  typeof findOpenFoodFactsPhoto
+>;
+const mockUpdate = updateFood as jest.MockedFunction<typeof updateFood>;
+
+const PICTURE = 'https://images.openfoodfacts.org/images/products/1/front.jpg';
+
+const renderCard = (onPhotoAdded = jest.fn()) =>
+  render(
+    <OpenFoodFactsPhotoCard foodId="food-1" onPhotoAdded={onPhotoAdded} />,
+    {
+      wrapper: createQueryWrapper(createTestQueryClient()),
+    }
+  );
+
+describe('OpenFoodFactsPhotoCard (#3287)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('offers the picture found and saves it only when accepted', async () => {
+    mockFind.mockResolvedValue({ status: 'found', image_url: PICTURE });
+    mockUpdate.mockResolvedValue({
+      images: ['/uploads/foods/food-1/a.jpg'],
+    } as never);
+    const onPhotoAdded = jest.fn();
+    const screen = renderCard(onPhotoAdded);
+
+    fireEvent.press(screen.getByTestId('off-photo-find'));
+    const use = await screen.findByTestId('off-photo-use');
+    expect(mockFind).toHaveBeenCalledWith('food-1');
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    fireEvent.press(use);
+    await waitFor(() =>
+      expect(onPhotoAdded).toHaveBeenCalledWith(['/uploads/foods/food-1/a.jpg'])
+    );
+    expect(mockUpdate).toHaveBeenCalledWith('food-1', { images: [PICTURE] });
+  });
+
+  it('says so when Open Food Facts has no picture', async () => {
+    mockFind.mockResolvedValue({ status: 'not_found', image_url: null });
+    const screen = renderCard();
+
+    fireEvent.press(screen.getByTestId('off-photo-find'));
+    expect(
+      await screen.findByText('Open Food Facts has no photo of this product.')
+    ).toBeTruthy();
+    expect(screen.queryByTestId('off-photo-use')).toBeNull();
+  });
+});

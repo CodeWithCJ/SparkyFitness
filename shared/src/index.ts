@@ -464,6 +464,7 @@ export * from './schemas/api/DailyCompleteness.api.zod.ts';
 export * from './schemas/api/Journal.api.zod.ts';
 export * from './utils/journalText.ts';
 export * from './schemas/api/BarcodeLookup.api.zod.ts';
+export * from './schemas/api/FoodPhotoLookup.api.zod.ts';
 export * from './schemas/api/CycleImport.api.zod.ts';
 export * from './utils/barcode.ts';
 export * from './utils/barcodeNutrition.ts';
