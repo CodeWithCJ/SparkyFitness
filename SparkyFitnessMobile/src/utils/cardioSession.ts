@@ -1,19 +1,27 @@
 import type {
-  ExerciseActivityQueryItem,
+  ActivityStreamPoint,
+  ActivityStreams,
   ExerciseEntryHrZones,
   StoredZoneMethod,
   GpsTrackPoint,
   IndividualSessionResponse,
   WorkoutHeartRatePoint,
 } from '@workspace/shared';
-import { canEditGroupedWorkout, hasCoordinates } from '@workspace/shared';
 import {
+  canEditGroupedWorkout,
+  computeTimeInZones,
+  hasCoordinates,
+} from '@workspace/shared';
+import {
+  METERS_PER_KM,
+  METERS_PER_MILE,
   computeSplits,
   haversineMeters,
   withSplitHeartRate,
   type RecordedPoint,
   type RecordedSplit,
 } from './gpsRecording';
+import type { CardioSessionItem } from './cardioSessionStats';
 import { toFiniteNumber } from './numericInput';
 import { distanceFromKm } from './unitConversions';
 
@@ -243,6 +251,41 @@ export function heartRateZoneRows(
 }
 
 /**
+ * Derives a 5-zone breakdown from workout heart-rate samples when the server
+ * has no stored `exercise_entry_hr_zones` rows (for example, when heart rate
+ * came from clipped all-day samples).
+ */
+export function fallbackHeartRateZoneRows(
+  heartRate: readonly WorkoutHeartRatePoint[],
+  floors: readonly number[]
+): HeartRateZoneRow[] {
+  if (heartRate.length < 2) return [];
+  const samples = heartRate
+    .filter((point) => Number.isFinite(point.timestamp) && point.bpm > 0)
+    .map((point) => ({
+      t: new Date(point.timestamp).toISOString(),
+      bpm: point.bpm,
+    }));
+  if (samples.length < 2) return [];
+  const buckets = computeTimeInZones(samples, floors).filter(
+    (bucket) => bucket.seconds_in_zone > 0
+  );
+  const total = buckets.reduce(
+    (sum, bucket) => sum + bucket.seconds_in_zone,
+    0
+  );
+  if (total <= 0) return [];
+  return buckets.map((bucket) => ({
+    zone: bucket.zone_index,
+    lowerBpm: bucket.zone_lower_bpm,
+    upperBpm: bucket.zone_upper_bpm,
+    seconds: bucket.seconds_in_zone,
+    share: bucket.seconds_in_zone / total,
+    method: null,
+  }));
+}
+
+/**
  * Time in each zone across several exercise entries: a whole workout, where
  * the watch stored zones per exercise. Seconds add up by zone; a zone's
  * bounds come from whichever entries carry them (they are computed from the
@@ -308,6 +351,105 @@ export function combinedHeartRateZoneRows(
 }
 
 /**
+ * Elapsed-time average speed (m/s) across an activity's streams when the
+ * session summary has neither an explicit speed nor a stored distance.
+ *
+ * Uses cumulative distance over elapsed time when the track carries distance;
+ * otherwise integrates speed over elapsed time (counting 0-speed readings and
+ * pause gaps as stopped time so stopped intervals do not inflate the average).
+ */
+export function averageStreamSpeedMps(
+  streams: Pick<ActivityStreams, 'points' | 'durationSeconds'>
+): number | null {
+  const { points } = streams;
+  if (points.length < 2) return null;
+
+  let firstDistPoint: ActivityStreamPoint | null = null;
+  let lastDistPoint: ActivityStreamPoint | null = null;
+  for (const point of points) {
+    if (
+      point.distanceMeters != null &&
+      Number.isFinite(point.distanceMeters) &&
+      point.distanceMeters >= 0
+    ) {
+      if (firstDistPoint == null) firstDistPoint = point;
+      lastDistPoint = point;
+    }
+  }
+  if (firstDistPoint != null && lastDistPoint != null) {
+    const distanceDelta =
+      (lastDistPoint.distanceMeters as number) -
+      (firstDistPoint.distanceMeters as number);
+    const startSec = firstDistPoint.spanStart ?? firstDistPoint.elapsedSeconds;
+    const endSec = lastDistPoint.spanEnd ?? lastDistPoint.elapsedSeconds;
+    const elapsedSpan = endSec - startSec;
+    if (distanceDelta > 0 && elapsedSpan > 0) {
+      return distanceDelta / elapsedSpan;
+    }
+  }
+
+  let estimatedMeters = 0;
+  let firstSpeedStart: number | null = null;
+  let lastSpeedEnd: number | null = null;
+  let prev: ActivityStreamPoint | null = null;
+
+  for (const point of points) {
+    const hasSpeed =
+      point.speed != null && Number.isFinite(point.speed) && point.speed >= 0;
+    if (!hasSpeed) {
+      if (prev != null) {
+        const tailDt =
+          (prev.spanEnd ?? prev.elapsedSeconds) - prev.elapsedSeconds;
+        if (tailDt > 0) estimatedMeters += (prev.speed as number) * tailDt;
+        prev = null;
+      }
+      continue;
+    }
+    const pointStart = point.spanStart ?? point.elapsedSeconds;
+    const pointEnd = point.spanEnd ?? point.elapsedSeconds;
+    if (firstSpeedStart == null) firstSpeedStart = pointStart;
+    lastSpeedEnd = pointEnd;
+
+    if (prev == null) {
+      const headDt = point.elapsedSeconds - pointStart;
+      if (headDt > 0) estimatedMeters += (point.speed as number) * headDt;
+    } else {
+      const dt = point.elapsedSeconds - prev.elapsedSeconds;
+      if (dt > 0) estimatedMeters += (prev.speed as number) * dt;
+    }
+    prev = point;
+  }
+
+  if (prev != null) {
+    const tailDt = (prev.spanEnd ?? prev.elapsedSeconds) - prev.elapsedSeconds;
+    if (tailDt > 0) estimatedMeters += (prev.speed as number) * tailDt;
+  }
+
+  if (firstSpeedStart == null || lastSpeedEnd == null) return null;
+  const totalElapsed = lastSpeedEnd - firstSpeedStart;
+  if (!(totalElapsed > 0) || !(estimatedMeters > 0)) return null;
+  return estimatedMeters / totalElapsed;
+}
+
+/**
+ * Formats seconds per km to match the server's activity query (`m:ss /km` or `m:ss /mi`).
+ */
+function formatActivityPace(
+  secondsPerKm: number,
+  distanceUnit: 'km' | 'miles'
+): string {
+  const targetSeconds =
+    distanceUnit === 'miles'
+      ? secondsPerKm * (METERS_PER_MILE / METERS_PER_KM)
+      : secondsPerKm;
+  const mins = Math.floor(targetSeconds / 60);
+  const secs = Math.floor(targetSeconds % 60);
+  const formattedSecs = secs < 10 ? `0${secs}` : `${secs}`;
+  const suffix = distanceUnit === 'miles' ? '/mi' : '/km';
+  return `${mins}:${formattedSecs} ${suffix}`;
+}
+
+/**
  * Maps a diary workout to the shape the cardio detail screen takes, or null
  * when that screen has nothing to add. Only synced workouts qualify: in-app
  * entries (manual, sparky, workout plan, or no source) carry no route, heart
@@ -319,7 +461,7 @@ export function cardioSessionFromDiaryEntry(
   session: IndividualSessionResponse,
   distanceUnit: 'km' | 'miles',
   options: { allowInApp?: boolean } = {}
-): ExerciseActivityQueryItem | null {
+): CardioSessionItem | null {
   if (!session.entry_date) return null;
   // In-app entries are skipped unless the caller asks for them.
   if (!options.allowInApp && canEditGroupedWorkout(session.source)) return null;
@@ -328,13 +470,39 @@ export function cardioSessionFromDiaryEntry(
     return null;
   }
 
-  const distanceKm =
-    session.distance != null && session.distance > 0 ? session.distance : null;
+  const rawDistance = toFiniteNumber(session.distance);
+  const distanceKm = rawDistance > 0 ? rawDistance : null;
+  const rawDuration = toFiniteNumber(session.duration_minutes);
+  const durMins = Math.round(rawDuration * 100) / 100;
+  const rawPaceSecondsPerKm =
+    distanceKm != null && durMins > 0
+      ? Math.round((durMins * 60) / distanceKm)
+      : null;
+  const avgPaceSecondsPerKm =
+    rawPaceSecondsPerKm != null && rawPaceSecondsPerKm > 0
+      ? rawPaceSecondsPerKm
+      : null;
+  const formattedPace =
+    avgPaceSecondsPerKm != null
+      ? formatActivityPace(avgPaceSecondsPerKm, distanceUnit)
+      : null;
   // The entry row comes straight from the database, where these columns are
   // numeric and so arrive as strings. Empty and zero both mean "not measured",
   // matching the server's activity item, so a walk shows no "0 floors".
   const floors = toFiniteNumber(session.floors_climbed);
   const elevationGain = toFiniteNumber(session.elevation_gain_meters);
+  const movingSeconds = toFiniteNumber(session.moving_time_seconds);
+  const avgCadence = toFiniteNumber(session.avg_cadence);
+  const strideLengthCm = toFiniteNumber(session.stride_length_cm);
+  const avgSpeedMps = toFiniteNumber(session.avg_speed_mps);
+  const maxSpeedMps = toFiniteNumber(session.max_speed_mps);
+  const rawWorkoutEffort = toFiniteNumber(session.workout_effort);
+  const workoutEffort =
+    Number.isInteger(rawWorkoutEffort) &&
+    rawWorkoutEffort >= 1 &&
+    rawWorkoutEffort <= 10
+      ? rawWorkoutEffort
+      : null;
   // Unlike the counts above, 0 °C is a real reading; only a missing value is null.
   const rawWeatherTemp: unknown = session.weather_temp_celsius;
   const weatherTemp =
@@ -355,17 +523,23 @@ export function cardioSessionFromDiaryEntry(
     entryDate: session.entry_date,
     entryTime: session.entry_time ?? null,
     durationMinutes: session.duration_minutes,
-    movingDurationMinutes: null,
-    distanceMeters: distanceKm != null ? distanceKm * 1000 : null,
+    movingDurationMinutes:
+      movingSeconds > 0 ? Math.round((movingSeconds / 60) * 100) / 100 : null,
+    distanceMeters: distanceKm != null ? Math.round(distanceKm * 1000) : null,
     distanceFormatted:
       distanceKm != null ? distanceFromKm(distanceKm, distanceUnit) : null,
-    avgPaceSecondsPerKm: null,
-    formattedPace: null,
+    avgPaceSecondsPerKm,
+    formattedPace,
     caloriesBurned: session.calories_burned,
     avgHeartRate: session.avg_heart_rate,
     hrSource: session.hr_source ?? null,
     floorsClimbed: floors > 0 ? floors : null,
     elevationGainMeters: elevationGain > 0 ? elevationGain : null,
+    avgCadence: avgCadence > 0 ? avgCadence : null,
+    strideLengthCm: strideLengthCm > 0 ? strideLengthCm : null,
+    workoutEffort,
+    avgSpeedMps: avgSpeedMps > 0 ? avgSpeedMps : null,
+    maxSpeedMps: maxSpeedMps > 0 ? maxSpeedMps : null,
     weatherTempCelsius: weatherTemp,
     weatherCondition: session.weather_condition ?? null,
     source: session.source,

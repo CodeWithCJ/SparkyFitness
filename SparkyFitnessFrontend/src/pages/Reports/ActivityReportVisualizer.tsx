@@ -11,6 +11,7 @@ import { ActivityPaceChart } from '@/components/ExerciseCharts/ActivityPaceChart
 import { ActivityStatsGrid } from '@/components/ExerciseCharts/ActivityStatsGrid';
 import ZoomableChart from '@/components/ZoomableChart';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useResolvedHeartRateZones } from '@/hooks/Settings/useHeartRateZones';
 import { storedZoneMethodOf } from '@/utils/heartRateZoneLabels';
 import {
   useActivityDetailsQuery,
@@ -25,12 +26,15 @@ import {
 import {
   processChartData,
   processGpsPointsToChartData,
+  extractUnsampledHeartRateSummary,
   getActivityIcon,
   getEventTypeLabel,
   readActivityStats,
   readActivityStatsFromRelational,
   formatDuration,
   formatPace,
+  formatSpeed,
+  computeElapsedAverageSpeedMps,
 } from '@/utils/activityReportUtil';
 import {
   convertMlToSelectedUnit,
@@ -45,6 +49,8 @@ import WorkoutReportVisualizer from './WorkoutReportVisualizer';
 import { ChartDataPoint } from '@/types/reports';
 import {
   buildWorkoutHeartRateSeries,
+  classifyActivitySport,
+  computeTimeInZones,
   exerciseEntrySport,
   filterGpsTrackOutliers,
   pointsWithCoordinates,
@@ -146,7 +152,9 @@ const ActivityReportVisualizer = ({
     [gpsPoints, workoutHrSeries]
   );
   const { data: dbLaps } = useWorkoutLaps(exerciseEntryId);
-  const { data: dbHrZones } = useWorkoutHrZones(exerciseEntryId);
+  const { data: dbHrZones, isLoading: hrZonesLoading } =
+    useWorkoutHrZones(exerciseEntryId);
+  const resolvedZones = useResolvedHeartRateZones(timezone);
 
   // `||` (not `&&`): render the loading state until every source has settled, so we
   // never flash a chart built from partial data while a slower query is still in flight.
@@ -198,6 +206,15 @@ const ActivityReportVisualizer = ({
     }
     return [];
   }, [gpsPoints, activityData, loggingLevel, convertDistance, distanceUnit]);
+
+  const unsampledHrSummary = useMemo(() => {
+    if (gpsPoints && gpsPoints.length > 0) return null;
+    const metrics = activityData?.activity?.details?.activityDetailMetrics;
+    if (!activityData || !Array.isArray(metrics) || metrics.length === 0) {
+      return null;
+    }
+    return extractUnsampledHeartRateSummary(metrics, activityData);
+  }, [gpsPoints, activityData]);
 
   const hasDistanceData =
     allChartData.length > 0 &&
@@ -268,6 +285,22 @@ const ActivityReportVisualizer = ({
   const heartRateData = allChartData.filter(
     (data: ChartDataPoint) => data.heartRate !== null && data.heartRate > 0
   );
+  const effectiveHeartRateData =
+    heartRateData.length > 0 ? heartRateData : workoutHrSeries;
+  const hrSeriesForZones = effectiveHeartRateData.filter(
+    (point): point is ChartDataPoint & { heartRate: number } =>
+      typeof point.heartRate === 'number' &&
+      Number.isFinite(point.heartRate) &&
+      point.heartRate > 0 &&
+      Number.isFinite(point.timestamp)
+  );
+  const hrHasDistance =
+    heartRateData.length > 0 &&
+    heartRateData.some((data: ChartDataPoint) => data.distance > 0);
+  const hrXAxisMode: XAxisMode =
+    effectiveXAxisMode === 'distance' && !hrHasDistance
+      ? 'timeOfDay'
+      : effectiveXAxisMode;
   const runCadenceData = allChartData.filter(
     (data: ChartDataPoint) => data.runCadence > 0
   );
@@ -288,7 +321,9 @@ const ActivityReportVisualizer = ({
   );
 
   // Prefer the relational hr_zones table; only fall back to the raw provider blob for
-  // activities synced before this table existed / before the backfill has run.
+  // activities synced before this table existed / before the backfill has run, and
+  // finally compute a 5-zone breakdown client-side from the HR series when stored
+  // zones are absent (e.g. workouts whose HR came only from all-day samples).
   let hrInTimezonesData:
     Array<{ name: string; [key: string]: string | number }> | undefined;
   let hrZoneMethod: ReturnType<typeof storedZoneMethodOf> = null;
@@ -306,10 +341,30 @@ const ActivityReportVisualizer = ({
           secsInZone: number;
         }>
       | undefined;
-    hrInTimezonesData = rawHrZones?.map((zone) => ({
-      name: `Zone ${zone.zoneNumber} (${zone.zoneLowBoundary} bpm)`,
-      [t('reports.activityReport.timeInZoneS')]: zone.secsInZone,
-    }));
+    if (Array.isArray(rawHrZones) && rawHrZones.length > 0) {
+      hrInTimezonesData = rawHrZones.map((zone) => ({
+        name: `Zone ${zone.zoneNumber} (${zone.zoneLowBoundary} bpm)`,
+        [t('reports.activityReport.timeInZoneS')]: zone.secsInZone,
+      }));
+    } else if (
+      !hrZonesLoading &&
+      hrSeriesForZones.length > 1 &&
+      !resolvedZones.isDefault
+    ) {
+      const computedZones = computeTimeInZones(
+        hrSeriesForZones.map((point) => ({
+          t: new Date(point.timestamp).toISOString(),
+          bpm: point.heartRate,
+        })),
+        resolvedZones.resolved.floors
+      );
+      if (computedZones.length > 0) {
+        hrInTimezonesData = computedZones.map((zone) => ({
+          name: `Zone ${zone.zone_index} (${zone.zone_lower_bpm} bpm)`,
+          [t('reports.activityReport.timeInZoneS')]: zone.seconds_in_zone,
+        }));
+      }
+    }
   }
 
   // Distance: prefer chart data (most accurate after conversion), fall back to stats
@@ -331,6 +386,9 @@ const ActivityReportVisualizer = ({
     pointsWithCoordinates(gpsPoints).length === 0 &&
     stats.distance != null &&
     stats.distance > 0;
+  const trackHasAnyDeviceDistance = Boolean(
+    gpsPoints?.some((pt) => typeof pt.dist === 'number')
+  );
   if (
     allChartData.length > 0 &&
     hasDistanceData &&
@@ -345,6 +403,14 @@ const ActivityReportVisualizer = ({
       'km',
       distanceUnit
     );
+  } else if (
+    allChartData.length > 0 &&
+    hasDistanceData &&
+    !trackHasAnyDeviceDistance &&
+    !preferSavedTotal
+  ) {
+    totalActivityDistanceForDisplay =
+      allChartData[allChartData.length - 1]?.distance ?? null;
   }
 
   // Pace: prefer stored value, fall back to chart calculation
@@ -383,6 +449,44 @@ const ActivityReportVisualizer = ({
     durationSeconds != null ? formatDuration(durationSeconds, true) : null;
 
   const paceFormatted = formatPace(averagePaceForDisplay, distanceUnit);
+
+  const entrySport = exerciseEntry
+    ? exerciseEntrySport(exerciseEntry)
+    : 'other';
+  const resolvedSport =
+    entrySport !== 'other'
+      ? entrySport
+      : classifyActivitySport({
+          exerciseName: stats.activityName,
+          category: stats.activityTypeKey,
+          providerName,
+        }).sport;
+  const isCycling = resolvedSport === 'cycling';
+
+  const avgSpeedFormatted = (() => {
+    if (!isCycling) return null;
+    let speedMps: number | null = stats.avgSpeedMps;
+    if (speedMps == null) {
+      const distanceKm =
+        stats.distance != null && stats.distance > 0
+          ? stats.distance
+          : totalActivityDistanceForDisplay != null &&
+              totalActivityDistanceForDisplay > 0
+            ? convertDistance(
+                totalActivityDistanceForDisplay,
+                distanceUnit,
+                'km'
+              )
+            : null;
+      const totalSeconds = stats.elapsedTimeSeconds ?? durationSeconds;
+      speedMps = computeElapsedAverageSpeedMps(
+        allChartData,
+        distanceKm,
+        totalSeconds
+      );
+    }
+    return formatSpeed(speedMps, distanceUnit);
+  })();
 
   const ascentFormatted =
     stats.ascent != null && stats.ascent > 0
@@ -473,8 +577,8 @@ const ActivityReportVisualizer = ({
 
   const gearFormatted = stats.gearName || null;
 
-  const getXAxisDataKey = () => {
-    switch (effectiveXAxisMode) {
+  const getXAxisDataKey = (mode: XAxisMode = effectiveXAxisMode) => {
+    switch (mode) {
       case 'activityDuration':
         return 'activityDuration';
       case 'distance':
@@ -543,7 +647,7 @@ const ActivityReportVisualizer = ({
           <p className="text-sm text-muted-foreground">
             {t(
               'exerciseAnalytics.cardio.noRoute',
-              'No GPS route stored. Indoor workouts do not have one. An outdoor walk only has a route if Apple Health shared it when the workout synced.'
+              'No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.'
             )}
           </p>
         )}
@@ -562,13 +666,14 @@ const ActivityReportVisualizer = ({
             distanceUnit={distanceUnit}
           />
         ) : null}
-        {heartRateData.length > 0 || workoutHrSeries.length > 0 ? (
+        {effectiveHeartRateData.length > 0 ? (
           <ActivityHeartRateChart
-            data={heartRateData.length > 0 ? heartRateData : workoutHrSeries}
-            xAxisMode={effectiveXAxisMode}
-            getXAxisDataKey={getXAxisDataKey}
-            getXAxisLabel={getXAxisLabel}
+            data={effectiveHeartRateData}
+            xAxisMode={hrXAxisMode}
+            getXAxisDataKey={() => getXAxisDataKey(hrXAxisMode)}
+            getXAxisLabel={() => getXAxisLabel(hrXAxisMode)}
             distanceUnit={distanceUnit}
+            hrSummary={heartRateData.length > 0 ? unsampledHrSummary : null}
           />
         ) : stats.heartRate ? (
           <p className="text-sm text-muted-foreground">
@@ -682,6 +787,7 @@ const ActivityReportVisualizer = ({
           distance={distanceFormatted}
           duration={durationFormatted}
           pace={paceFormatted}
+          avgSpeed={avgSpeedFormatted}
           ascent={ascentFormatted}
           calories={caloriesFormatted}
           heartRate={heartRateFormatted}
@@ -697,7 +803,7 @@ const ActivityReportVisualizer = ({
         />
       </div>
 
-      {allChartData.length > 0 && (
+      {(allChartData.length > 0 || workoutHrSeries.length > 0) && (
         <div className="mb-4">
           <span className="mr-2">{t('reports.activityReport.xAxis')}</span>
           <button
@@ -733,13 +839,14 @@ const ActivityReportVisualizer = ({
             distanceUnit={distanceUnit}
           />
         )}
-        {heartRateData && heartRateData.length > 0 && (
+        {effectiveHeartRateData.length > 0 && (
           <ActivityHeartRateChart
-            data={heartRateData}
-            xAxisMode={effectiveXAxisMode}
-            getXAxisDataKey={getXAxisDataKey}
-            getXAxisLabel={getXAxisLabel}
+            data={effectiveHeartRateData}
+            xAxisMode={hrXAxisMode}
+            getXAxisDataKey={() => getXAxisDataKey(hrXAxisMode)}
+            getXAxisLabel={() => getXAxisLabel(hrXAxisMode)}
             distanceUnit={distanceUnit}
+            hrSummary={heartRateData.length > 0 ? unsampledHrSummary : null}
           />
         )}
         {runCadenceData && runCadenceData.length > 0 && (

@@ -430,6 +430,89 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     expect(results[0].points[0].lat).toBe(37.7749);
   });
 
+  it('bulkInsertExerciseEntryGpsPoints persists coordinate-free indoor points without undefined or NaN and reads them back cleanly', async () => {
+    mockQuery.mockImplementationOnce(async (_sql, params) => ({
+      rows: [
+        {
+          id: 'gps-indoor-1',
+          user_id: params[0],
+          exercise_entry_id: params[1],
+          entry_date: params[2],
+          points: JSON.parse(params[3]),
+        },
+      ],
+    }));
+
+    const inserted =
+      await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
+        'user-1',
+        'user-1',
+        [
+          {
+            user_id: 'user-1',
+            exercise_entry_id: 'ex-indoor-1',
+            entry_date: '2026-07-29',
+            timestamp: new Date('2026-07-29T08:01:00Z'),
+            latitude: null,
+            longitude: null,
+            heart_rate_bpm: 145,
+            power_watts: 220,
+            speed_mps: Number.NaN,
+            cadence: undefined,
+          },
+          {
+            user_id: 'user-1',
+            exercise_entry_id: 'ex-indoor-1',
+            entry_date: '2026-07-29',
+            timestamp: new Date('2026-07-29T08:01:05Z'),
+            heart_rate_bpm: 150,
+            distance_meters: 40,
+          },
+        ]
+      );
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const writtenJson = mockQuery.mock.calls[0][1][3] as string;
+    const writtenPoints = JSON.parse(writtenJson);
+    expect(writtenPoints).toEqual([
+      { t: '2026-07-29T08:01:00.000Z', hr: 145, power: 220 },
+      { t: '2026-07-29T08:01:05.000Z', hr: 150, dist: 40 },
+    ]);
+    expect(writtenJson).not.toContain('lat');
+    expect(writtenJson).not.toContain('lon');
+    expect(writtenJson).not.toContain('NaN');
+    expect(writtenJson).not.toContain('null');
+
+    // Read path preserves coordinate-free indoor points identically.
+    mockQuery.mockResolvedValueOnce({ rows: inserted });
+    const loaded = await workoutTelemetryRepo.getGpsPointsForExerciseEntry(
+      'ex-indoor-1',
+      'user-1'
+    );
+    expect(loaded?.points).toEqual(writtenPoints);
+  });
+
+  it('bulkInsertExerciseEntryGpsPoints skips inserting an entry when all points are empty', async () => {
+    const results = await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
+      'user-1',
+      'user-1',
+      [
+        {
+          user_id: 'user-1',
+          exercise_entry_id: 'ex-empty-1',
+          entry_date: '2026-07-29',
+          timestamp: new Date('2026-07-29T08:01:00Z'),
+          latitude: null,
+          longitude: null,
+          heart_rate_bpm: Number.NaN,
+        },
+      ]
+    );
+
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(results).toEqual([]);
+  });
+
   describe('merge-write concurrency primitives', () => {
     it('acquireHealthMetricSampleLockWithClient takes a transaction-scoped advisory lock keyed to the (user, metric, day, provider) tuple', async () => {
       const client = { query: vi.fn().mockResolvedValue({ rows: [] }) };

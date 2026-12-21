@@ -1,5 +1,5 @@
 import { gradeAdjustedSpeeds } from './activityEffort.ts';
-import { haversineMeters } from './routeGeometry.ts';
+import { filterGpsTrackOutliers, haversineMeters } from './routeGeometry.ts';
 
 /**
  * Per-second telemetry of one workout, lined up on a single time axis so any
@@ -111,18 +111,66 @@ export interface BuildActivityStreamsOptions {
   gradeAdjust?: boolean;
 }
 
+/** Minimal point shape accepted by `computeRouteDistanceMeters`. */
+export interface RouteDistancePoint {
+  t?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+}
+
+export interface ComputeRouteDistanceOptions {
+  /**
+   * Maximum plausible segment speed in metres per second. Hops faster than
+   * this are treated as GPS teleport spikes and excluded. Defaults to
+   * `MAX_GPS_HOP_SPEED_MPS` (45 m/s).
+   */
+  maxSpeedMps?: number;
+  /**
+   * Maximum gap between consecutive coordinate fixes in seconds before the
+   * segment is treated as a pause gap and excluded. Defaults to
+   * `PAUSE_GAP_SECONDS` (60 s).
+   */
+  pauseGapSeconds?: number;
+}
+
+export interface DeriveGpsTrackMetricsOptions {
+  /**
+   * Maximum plausible GPS-derived speed in metres per second. Defaults to
+   * `MAX_GPS_HOP_SPEED_MPS` (45 m/s).
+   */
+  maxSpeedMps?: number;
+  /**
+   * Gap in seconds treated as a pause (resets the speed smoothing window and
+   * skips GPS hop distance across the pause). Defaults to `PAUSE_GAP_SECONDS`
+   * (60 s).
+   */
+  pauseGapSeconds?: number;
+  /**
+   * Minimum window duration in seconds for GPS-derived speed smoothing.
+   * Defaults to `SPEED_WINDOW_SECONDS` (30 s).
+   */
+  speedWindowSeconds?: number;
+}
+
 /** Keeps the chart paths light on long sessions sampled every second. */
 const DEFAULT_MAX_POINTS = 600;
 /** A gap between samples longer than this is a stop, drawn as a break in the line. */
-const PAUSE_GAP_SECONDS = 60;
+export const PAUSE_GAP_SECONDS = 60;
 /** Speed is measured over at least this long when the track has none of its own. */
-const SPEED_WINDOW_SECONDS = 30;
+export const SPEED_WINDOW_SECONDS = 30;
+/**
+ * Fastest plausible GPS-derived speed in metres per second (~162 km/h).
+ * Hops or derived window speeds above this are GPS teleport glitches, not
+ * movement, so they are ignored for cumulative distance and derived speed.
+ */
+export const MAX_GPS_HOP_SPEED_MPS = 45;
 /** A track whose height varies less than this is flat; no elevation chart. */
 const MIN_ELEVATION_RANGE_M = 1;
 /** Slower than this (seconds per unit) is standing still, not a pace. */
 const MAX_PACE_SECONDS = 3600;
 
 interface ParsedSample {
+  sourceIndex: number;
   t: number;
   meters: number | null;
   speed: number | null;
@@ -133,6 +181,15 @@ interface ParsedSample {
   lat: number | null;
   lon: number | null;
 }
+
+interface TimedPosition {
+  t: number;
+  lat: number;
+  lon: number;
+}
+
+const positiveOption = (value: number | undefined, fallback: number): number =>
+  value != null && Number.isFinite(value) && value > 0 ? value : fallback;
 
 const finite = (value: number | null | undefined): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -147,48 +204,277 @@ const positive = (value: number | null | undefined): number | null => {
   return v != null && v > 0 ? v : null;
 };
 
-const hasPosition = (
-  sample: ActivityTrackSample
-): sample is ActivityTrackSample & { lat: number; lon: number } =>
-  finite(sample.lat) != null && finite(sample.lon) != null;
+const hasValidPosition = <
+  T extends { lat?: number | null; lon?: number | null },
+>(
+  sample: T
+): sample is T & { lat: number; lon: number } => {
+  const lat = finite(sample.lat);
+  const lon = finite(sample.lon);
+  return (
+    lat != null &&
+    lon != null &&
+    !(lat === 0 && lon === 0) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  );
+};
+
+/**
+ * Distance of one timed GPS hop in metres, or null if the interval is not
+ * forward, spans a pause gap, or implies an implausible teleport speed.
+ */
+function timedGpsHopMeters(
+  from: { lat: number; lon: number },
+  to: { lat: number; lon: number },
+  dtSeconds: number,
+  maxSpeedMps: number,
+  pauseGapSeconds: number
+): number | null {
+  if (!(dtSeconds > 0) || dtSeconds > pauseGapSeconds) return null;
+  const meters = haversineMeters(from, to);
+  if (!Number.isFinite(meters) || meters < 0) return null;
+  if (meters / dtSeconds > maxSpeedMps) return null;
+  return meters;
+}
+
+/**
+ * Evaluates one candidate GPS fix against the last accepted fix (`prev`),
+ * looking one positioned fix ahead (`next`) to distinguish an isolated
+ * mid-track teleport spike from a cold-start glitch or multi-point jump.
+ */
+function evaluateGpsHop(
+  prev: TimedPosition,
+  curr: TimedPosition,
+  next: TimedPosition | null,
+  maxSpeedMps: number,
+  pauseGapSeconds: number
+): { hopMeters: number; nextAnchor: TimedPosition; isIsolatedSpike: boolean } {
+  const dtSeconds = (curr.t - prev.t) / 1000;
+  const hop = timedGpsHopMeters(
+    prev,
+    curr,
+    dtSeconds,
+    maxSpeedMps,
+    pauseGapSeconds
+  );
+  if (hop != null) {
+    return { hopMeters: hop, nextAnchor: curr, isIsolatedSpike: false };
+  }
+  if (dtSeconds > pauseGapSeconds) {
+    return { hopMeters: 0, nextAnchor: curr, isIsolatedSpike: false };
+  }
+  if (
+    next &&
+    timedGpsHopMeters(
+      prev,
+      next,
+      (next.t - prev.t) / 1000,
+      maxSpeedMps,
+      pauseGapSeconds
+    ) != null &&
+    timedGpsHopMeters(
+      curr,
+      next,
+      (next.t - curr.t) / 1000,
+      maxSpeedMps,
+      pauseGapSeconds
+    ) == null
+  ) {
+    return { hopMeters: 0, nextAnchor: prev, isIsolatedSpike: true };
+  }
+  return { hopMeters: 0, nextAnchor: curr, isIsolatedSpike: false };
+}
+
+/**
+ * Outlier-filtered cumulative Haversine distance in metres over GPS points.
+ *
+ * When timestamps are present, points are sorted chronologically (dropping
+ * duplicate instants) and hops across pause gaps (`> pauseGapSeconds`) or
+ * faster than `maxSpeedMps` (GPS teleport spikes) are excluded. When points
+ * carry no usable timestamps, spatial outliers (> 500 km from median) are
+ * filtered via `filterGpsTrackOutliers` and remaining hops are summed in order.
+ *
+ * Returns `null` if fewer than 2 valid coordinate points remain or cumulative
+ * distance is `<= 0`.
+ */
+export function computeRouteDistanceMeters(
+  points: readonly RouteDistancePoint[],
+  options: ComputeRouteDistanceOptions = {}
+): number | null {
+  const maxSpeedMps = positiveOption(
+    options.maxSpeedMps,
+    MAX_GPS_HOP_SPEED_MPS
+  );
+  const pauseGapSeconds = positiveOption(
+    options.pauseGapSeconds,
+    PAUSE_GAP_SECONDS
+  );
+
+  const valid = points.filter(hasValidPosition);
+  if (valid.length < 2) return null;
+
+  const timed: TimedPosition[] = [];
+  for (const p of valid) {
+    if (typeof p.t === 'string') {
+      const ms = Date.parse(p.t);
+      if (Number.isFinite(ms)) {
+        timed.push({ t: ms, lat: p.lat, lon: p.lon });
+      }
+    }
+  }
+
+  if (timed.length >= 2) {
+    timed.sort((a, b) => a.t - b.t);
+    const deduped: TimedPosition[] = [];
+    for (const point of timed) {
+      const last = deduped[deduped.length - 1];
+      if (last && point.t <= last.t) continue;
+      deduped.push(point);
+    }
+    if (deduped.length < 2) return null;
+
+    let total = 0;
+    let anchor = deduped[0] as TimedPosition;
+    for (let i = 1; i < deduped.length; i++) {
+      const curr = deduped[i] as TimedPosition;
+      const next =
+        i + 1 < deduped.length ? (deduped[i + 1] as TimedPosition) : null;
+      const { hopMeters, nextAnchor } = evaluateGpsHop(
+        anchor,
+        curr,
+        next,
+        maxSpeedMps,
+        pauseGapSeconds
+      );
+      total += hopMeters;
+      anchor = nextAnchor;
+    }
+    return total > 0 ? total : null;
+  }
+
+  const cleaned = filterGpsTrackOutliers(valid);
+  if (cleaned.length < 2) return null;
+  let total = 0;
+  for (let i = 1; i < cleaned.length; i++) {
+    total += haversineMeters(
+      cleaned[i - 1] as { lat: number; lon: number },
+      cleaned[i] as { lat: number; lon: number }
+    );
+  }
+  return total > 0 ? total : null;
+}
 
 /** Samples in time order with cumulative distance; repeated or unreadable instants dropped. */
-function parseSamples(track: readonly ActivityTrackSample[]): ParsedSample[] {
-  const timed = track
-    .map((sample) => ({ sample, t: Date.parse(sample.t) }))
-    .filter((entry) => Number.isFinite(entry.t))
-    .sort((a, b) => a.t - b.t);
+function parseSamples(
+  track: readonly ActivityTrackSample[],
+  options: { maxSpeedMps: number; pauseGapSeconds: number } = {
+    maxSpeedMps: MAX_GPS_HOP_SPEED_MPS,
+    pauseGapSeconds: PAUSE_GAP_SECONDS,
+  }
+): ParsedSample[] {
+  const timed: Array<{
+    sample: ActivityTrackSample;
+    sourceIndex: number;
+    t: number;
+  }> = [];
+  for (let i = 0; i < track.length; i++) {
+    const sample = track[i] as ActivityTrackSample;
+    const t = Date.parse(sample.t);
+    if (Number.isFinite(t)) timed.push({ sample, sourceIndex: i, t });
+  }
+  timed.sort((a, b) => a.t - b.t);
+
+  const unique: Array<{
+    sample: ActivityTrackSample;
+    sourceIndex: number;
+    t: number;
+    pos: TimedPosition | null;
+  }> = [];
+  for (const entry of timed) {
+    const last = unique[unique.length - 1];
+    if (last && entry.t <= last.t) continue;
+    unique.push({
+      ...entry,
+      pos: hasValidPosition(entry.sample)
+        ? { t: entry.t, lat: entry.sample.lat, lon: entry.sample.lon }
+        : null,
+    });
+  }
+
+  const nextPosAfter: Array<TimedPosition | null> =
+    new Array<TimedPosition | null>(unique.length).fill(null);
+  let upcomingPos: TimedPosition | null = null;
+  for (let i = unique.length - 1; i >= 0; i--) {
+    nextPosAfter[i] = upcomingPos;
+    const pos = (unique[i] as (typeof unique)[number]).pos;
+    if (pos) upcomingPos = pos;
+  }
 
   const parsed: ParsedSample[] = [];
   let running: number | null = null;
-  let previous: ActivityTrackSample | null = null;
-  for (const { sample, t } of timed) {
-    const last = parsed[parsed.length - 1];
-    if (last && t <= last.t) continue;
+  let anchorPos: TimedPosition | null = null;
+  let anchorMeters: number | null = null;
+  for (let i = 0; i < unique.length; i++) {
+    const { sample, sourceIndex, t, pos } = unique[
+      i
+    ] as (typeof unique)[number];
     const dist = nonNegative(sample.dist);
+    // Only record cumulative distance on points carrying a real `dist` reading
+    // or an accepted GPS fix: stamping carried distance onto coordinate-free
+    // (e.g. HR-only) points would let `fillSpeed` anchor on a stale distance at
+    // a later timestamp and inflate derived speed.
+    let sampleMeters: number | null = null;
+    let isSpike = false;
     if (dist != null) {
       running = dist;
-    } else if (previous && hasPosition(previous) && hasPosition(sample)) {
-      running =
-        (running ?? 0) +
-        haversineMeters(
-          { lat: previous.lat, lon: previous.lon },
-          { lat: sample.lat, lon: sample.lon }
+      sampleMeters = running;
+      if (pos) {
+        anchorPos = pos;
+        anchorMeters = running;
+      }
+    } else if (pos) {
+      if (anchorPos) {
+        const { hopMeters, nextAnchor, isIsolatedSpike } = evaluateGpsHop(
+          anchorPos,
+          pos,
+          nextPosAfter[i] ?? null,
+          options.maxSpeedMps,
+          options.pauseGapSeconds
         );
-    } else if (running == null && hasPosition(sample)) {
-      running = 0;
+        if (isIsolatedSpike) {
+          // Leave cumulative distance unset on the corrupted spike fix so
+          // later speed windows anchor on a real fix rather than reusing the
+          // previous fix's distance at a later timestamp.
+          isSpike = true;
+          sampleMeters = null;
+        } else {
+          const baseMeters = anchorMeters ?? running ?? 0;
+          running = Math.max(running ?? 0, baseMeters + hopMeters);
+          sampleMeters = running;
+          anchorMeters = running;
+        }
+        anchorPos = nextAnchor;
+      } else {
+        running = running ?? 0;
+        sampleMeters = running;
+        anchorPos = pos;
+        anchorMeters = running;
+      }
     }
-    previous = sample;
     parsed.push({
+      sourceIndex,
       t,
-      meters: running,
+      meters: sampleMeters,
       speed: nonNegative(sample.speed),
       heartRate: positive(sample.hr),
       elevation: finite(sample.alt),
       cadence: nonNegative(sample.cad),
       power: nonNegative(sample.power),
-      lat: hasPosition(sample) ? sample.lat : null,
-      lon: hasPosition(sample) ? sample.lon : null,
+      lat: pos && !isSpike ? pos.lat : null,
+      lon: pos && !isSpike ? pos.lon : null,
     });
   }
   return parsed;
@@ -196,33 +482,155 @@ function parseSamples(track: readonly ActivityTrackSample[]): ParsedSample[] {
 
 /**
  * Fills in speed where the track has none: distance covered over the last
- * `SPEED_WINDOW_SECONDS` or more, which smooths GPS jitter the way the pace
+ * `speedWindowSeconds` or more, which smooths GPS jitter the way the pace
  * chart always has.
  */
-function fillSpeed(samples: ParsedSample[]): void {
+function fillSpeed(
+  samples: ParsedSample[],
+  options: {
+    maxSpeedMps: number;
+    pauseGapSeconds: number;
+    speedWindowSeconds: number;
+  } = {
+    maxSpeedMps: MAX_GPS_HOP_SPEED_MPS,
+    pauseGapSeconds: PAUSE_GAP_SECONDS,
+    speedWindowSeconds: SPEED_WINDOW_SECONDS,
+  }
+): void {
+  const { maxSpeedMps, pauseGapSeconds, speedWindowSeconds } = options;
+  let stretchStart = 0;
   let anchor = 0;
+  let lastMetersMs: number | null =
+    samples[0] && samples[0].meters != null ? samples[0].t : null;
   for (let i = 1; i < samples.length; i++) {
     const sample = samples[i] as ParsedSample;
-    // The window never reaches back across a stop.
+    // The window never reaches back across a stop (either between adjacent
+    // samples or between usable distance observations when HR-only points
+    // sit inside a pause).
     const gap = sample.t - (samples[i - 1] as ParsedSample).t;
-    if (gap > PAUSE_GAP_SECONDS * 1000) anchor = i;
-    if (sample.speed != null || sample.meters == null) continue;
+    if (gap > pauseGapSeconds * 1000) {
+      stretchStart = i;
+      anchor = i;
+    }
+    if (sample.meters == null) continue;
+    if (
+      lastMetersMs !== null &&
+      sample.t - lastMetersMs > pauseGapSeconds * 1000
+    ) {
+      stretchStart = i;
+      anchor = i;
+    }
+    lastMetersMs = sample.t;
+    if (sample.speed != null) continue;
     while (
       anchor + 1 < i &&
       sample.t - (samples[anchor + 1] as ParsedSample).t >=
-        SPEED_WINDOW_SECONDS * 1000
+        speedWindowSeconds * 1000
     ) {
       anchor++;
     }
-    const from = samples[anchor] as ParsedSample;
+    let fromIndex = anchor;
+    while (
+      fromIndex > stretchStart &&
+      (samples[fromIndex] as ParsedSample).meters == null
+    ) {
+      fromIndex--;
+    }
+    const from = samples[fromIndex] as ParsedSample;
     const seconds = (sample.t - from.t) / 1000;
     // Too short a window turns a GPS jitter into a sprint.
-    if (from.meters == null || seconds < SPEED_WINDOW_SECONDS) continue;
+    if (from.meters == null || seconds < speedWindowSeconds) continue;
     // Across a stop the window would average moving and standing time.
-    if (seconds > PAUSE_GAP_SECONDS + SPEED_WINDOW_SECONDS) continue;
+    if (seconds > pauseGapSeconds + speedWindowSeconds) continue;
     const meters = sample.meters - from.meters;
-    if (meters >= 0) sample.speed = meters / seconds;
+    if (meters >= 0) {
+      const speed = meters / seconds;
+      if (speed <= maxSpeedMps) sample.speed = speed;
+    }
   }
+}
+
+/**
+ * Returns a chronologically ordered copy of `track` with missing cumulative
+ * `dist` (metres) and smoothed `speed` (m/s) filled from GPS coordinates using
+ * the shared `SPEED_WINDOW_SECONDS` (30 s) window, `PAUSE_GAP_SECONDS` (60 s)
+ * pause-gap reset, and `MAX_GPS_HOP_SPEED_MPS` (45 m/s) outlier cap.
+ *
+ * Any finite non-negative device-reported `dist` or `speed` is preserved
+ * untouched, as are all other fields on each point. Points with unparseable
+ * timestamps are preserved unchanged at the end so callers never lose data.
+ */
+export function deriveGpsTrackMetrics<T extends ActivityTrackSample>(
+  track: readonly T[],
+  options: DeriveGpsTrackMetricsOptions = {}
+): T[] {
+  if (track.length === 0) return [];
+  const maxSpeedMps = positiveOption(
+    options.maxSpeedMps,
+    MAX_GPS_HOP_SPEED_MPS
+  );
+  const pauseGapSeconds = positiveOption(
+    options.pauseGapSeconds,
+    PAUSE_GAP_SECONDS
+  );
+  const speedWindowSeconds = positiveOption(
+    options.speedWindowSeconds,
+    SPEED_WINDOW_SECONDS
+  );
+
+  const parsed = parseSamples(track, { maxSpeedMps, pauseGapSeconds });
+  fillSpeed(parsed, { maxSpeedMps, pauseGapSeconds, speedWindowSeconds });
+
+  const derivedBySourceIndex = new Map<
+    number,
+    { dist: number | null; speed: number | null }
+  >();
+  for (const sample of parsed) {
+    derivedBySourceIndex.set(sample.sourceIndex, {
+      dist: sample.meters,
+      speed: sample.speed,
+    });
+  }
+
+  const timedIndices: Array<{ index: number; t: number }> = [];
+  const untimedIndices: number[] = [];
+  for (let i = 0; i < track.length; i++) {
+    const t = Date.parse((track[i] as T).t);
+    if (Number.isFinite(t)) timedIndices.push({ index: i, t });
+    else untimedIndices.push(i);
+  }
+  timedIndices.sort((a, b) => a.t - b.t);
+
+  const result: T[] = [];
+  for (const { index } of timedIndices) {
+    const orig = track[index] as T;
+    const derived = derivedBySourceIndex.get(index);
+    if (!derived) {
+      result.push({ ...orig });
+      continue;
+    }
+    const derivedDist =
+      nonNegative(orig.dist) == null && derived.dist != null
+        ? derived.dist
+        : undefined;
+    const derivedSpeed =
+      nonNegative(orig.speed) == null && derived.speed != null
+        ? derived.speed
+        : undefined;
+    if (derivedDist === undefined && derivedSpeed === undefined) {
+      result.push({ ...orig });
+      continue;
+    }
+    result.push({
+      ...orig,
+      ...(derivedDist !== undefined ? { dist: derivedDist } : {}),
+      ...(derivedSpeed !== undefined ? { speed: derivedSpeed } : {}),
+    });
+  }
+  for (const index of untimedIndices) {
+    result.push({ ...(track[index] as T) });
+  }
+  return result;
 }
 
 type NumericKey = Exclude<keyof ActivityStreamPoint, 'elapsedSeconds'>;

@@ -9,6 +9,7 @@ import {
   ExerciseEntries,
   ExerciseEntryResponse,
   GpsTrackPoint,
+  deriveGpsTrackMetrics,
   sourceDisplayName,
 } from '@workspace/shared';
 import { ChartDataPoint } from '@/types/reports';
@@ -392,6 +393,74 @@ export const processChartData = (
   }));
 };
 
+export interface HeartRateSummary {
+  min: number;
+  avg: number;
+  max: number;
+}
+
+/**
+ * Computes Min / Avg / Max heart rate from the full unsampled provider
+ * `activityDetailMetrics` before `processChartData` downsamples to 50 points,
+ * so short peaks between sampled indices are preserved in the chart summary.
+ */
+export const extractUnsampledHeartRateSummary = (
+  metrics: ActivityDetailMetric[] | undefined,
+  activityData: ActivityDetailsResponse | undefined | null
+): HeartRateSummary | null => {
+  if (!metrics || metrics.length === 0) return null;
+  const rawMetricDescriptors =
+    activityData?.activity?.details?.metricDescriptors;
+  if (!rawMetricDescriptors) return null;
+
+  const metricDescriptors = rawMetricDescriptors as MetricDescriptor[];
+  const tsPos = metricDescriptors.findIndex((d) => d.key === 'directTimestamp');
+  const hrPos = metricDescriptors.findIndex((d) => d.key === 'directHeartRate');
+  if (tsPos === -1 || hrPos === -1) return null;
+
+  const timestampIndex = metricDescriptors[tsPos]?.metricsIndex ?? tsPos;
+  const heartRateIndex = metricDescriptors[hrPos]?.metricsIndex ?? hrPos;
+  const distPos = metricDescriptors.findIndex((d) => d.key === 'sumDistance');
+  const distanceIndex =
+    distPos !== -1
+      ? (metricDescriptors[distPos]?.metricsIndex ?? distPos)
+      : undefined;
+
+  let min = Infinity;
+  let max = -Infinity;
+  let sum = 0;
+  let count = 0;
+
+  for (const metric of metrics) {
+    const ts = parseFloat(metric.metrics[timestampIndex] ?? '0');
+    if (Number.isNaN(ts)) continue;
+    if (distanceIndex !== undefined) {
+      const dist = parseFloat(metric.metrics[distanceIndex] ?? '0');
+      if (Number.isNaN(dist)) continue;
+    }
+    const rawHr = metric.metrics[heartRateIndex];
+    if (rawHr === undefined) continue;
+    const hr = Number(rawHr);
+    if (!Number.isFinite(hr) || hr <= 0) continue;
+    if (hr < min) min = hr;
+    if (hr > max) max = hr;
+    sum += hr;
+    count += 1;
+  }
+
+  if (count === 0) return null;
+  return {
+    min: Math.round(min),
+    avg: Math.round(sum / count),
+    max: Math.round(max),
+  };
+};
+
+const isFiniteNonNegative = (
+  value: number | null | undefined
+): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
 export const processGpsPointsToChartData = (
   // The workout's trackpoint array (ExerciseEntryGpsPoints.points), not the
   // wrapping row -- callers pass gpsData?.points.
@@ -404,23 +473,49 @@ export const processGpsPointsToChartData = (
   distanceUnit: DistanceUnit
 ): ChartDataPoint[] => {
   if (!points || points.length === 0) return [];
-  const firstPt = points[0];
+  const needsDerivation = points.some(
+    (pt) => !isFiniteNonNegative(pt.speed) || !isFiniteNonNegative(pt.dist)
+  );
+  const enrichedPoints = needsDerivation
+    ? deriveGpsTrackMetrics(points)
+    : points;
+  const firstPt = enrichedPoints[0];
   if (!firstPt) return [];
   const startTs = new Date(firstPt.t).getTime();
   // The first reading that has a distance is the baseline, so a track that
-  // opens without one does not count the distance from before it.
+  // opens without one does not count the distance from before it. When raw
+  // points already carry device distance, anchor on the earliest device
+  // reading so a leading point without dist does not jump from a derived 0.
+  let firstDeviceDist: number | undefined;
+  let firstDeviceDistTs = Infinity;
+  for (const pt of points) {
+    if (!isFiniteNonNegative(pt.dist)) continue;
+    const ts = Date.parse(pt.t);
+    if (Number.isFinite(ts)) {
+      if (ts < firstDeviceDistTs) {
+        firstDeviceDistTs = ts;
+        firstDeviceDist = pt.dist;
+      }
+    } else if (firstDeviceDist === undefined) {
+      firstDeviceDist = pt.dist;
+    }
+  }
   const initialDist =
-    points.find((pt) => typeof pt.dist === 'number')?.dist ?? 0;
+    firstDeviceDist ??
+    enrichedPoints.find((pt) => isFiniteNonNegative(pt.dist))?.dist ??
+    0;
   // A point with no distance reading keeps the last measured one, so a gap
   // never reads as a negative distance.
   let lastRelDistance = 0;
 
-  return points.map((pt) => {
+  return enrichedPoints.map((pt) => {
     const currentTs = new Date(pt.t).getTime();
-    const speed = pt.speed ?? 0;
+    const speed = isFiniteNonNegative(pt.speed) ? pt.speed : 0;
     const paceMinutesPerKm = speed > 0 ? 1000 / (speed * 60) : 0;
-    const relDistance =
-      typeof pt.dist === 'number' ? pt.dist - initialDist : lastRelDistance;
+    const rawRelDistance = isFiniteNonNegative(pt.dist)
+      ? pt.dist - initialDist
+      : lastRelDistance;
+    const relDistance = rawRelDistance >= 0 ? rawRelDistance : lastRelDistance;
     lastRelDistance = relDistance;
 
     return {
@@ -466,6 +561,8 @@ export interface ActivityStats {
   workTimeSeconds: number | null;
   restingCalories: number | null;
   activeCalories: number | null;
+  /** m/s */
+  avgSpeedMps: number | null;
   /** m/s */
   avgMovingSpeedMps: number | null;
   /** metres */
@@ -522,6 +619,7 @@ export function readActivityStatsFromRelational(
       workTimeSeconds: null,
       restingCalories: null,
       activeCalories: null,
+      avgSpeedMps: null,
       avgMovingSpeedMps: null,
       minElevation: null,
       maxElevation: null,
@@ -597,6 +695,7 @@ export function readActivityStatsFromRelational(
     workTimeSeconds: pos(e['work_time_seconds']),
     restingCalories: pos(e['resting_calories']),
     activeCalories: pos(e['active_calories']),
+    avgSpeedMps: avgSpeedMs,
     avgMovingSpeedMps: pos(e['avg_moving_speed_mps']),
     minElevation: num(e['min_elevation_meters']),
     maxElevation: num(e['max_elevation_meters']),
@@ -634,6 +733,7 @@ export function readActivityStats(
       workTimeSeconds: null,
       restingCalories: null,
       activeCalories: null,
+      avgSpeedMps: null,
       avgMovingSpeedMps: null,
       minElevation: null,
       maxElevation: null,
@@ -743,13 +843,15 @@ export function readActivityStats(
     waterEstimated,
     activityName,
     activityTypeKey,
-    // Only populated from the relational path (readActivityStatsFromRelational above) —
-    // no equivalent field exists in the raw provider blob parsed below.
+    // Populated from the relational path above, except Strava's raw `elapsed_time`
+    // (seconds) which is preserved here so elapsed-time Avg Speed stays accurate
+    // when `duration` came from `moving_time`.
     movingTimeSeconds: null,
-    elapsedTimeSeconds: null,
+    elapsedTimeSeconds: pos(rawElapsed),
     workTimeSeconds: null,
     restingCalories: null,
     activeCalories: null,
+    avgSpeedMps: avgSpeedMs,
     avgMovingSpeedMps: null,
     minElevation: null,
     maxElevation: null,
@@ -828,4 +930,95 @@ export function formatPace(
   }
   const unitStr = unit === 'km' ? 'min/km' : 'min/mi';
   return `${minutes}:${String(seconds).padStart(2, '0')} ${unitStr}`;
+}
+
+/**
+ * Format speed (metres per second) into km/h or mph to one decimal place.
+ * e.g. 5 m/s -> "18.0 km/h" or "11.2 mph"
+ */
+export function formatSpeed(
+  speedMps: number | null | undefined,
+  unit: DistanceUnit = 'km'
+): string | null {
+  if (speedMps == null || !Number.isFinite(speedMps) || speedMps <= 0) {
+    return null;
+  }
+  const value = unit === 'miles' ? speedMps * 2.2369362920544 : speedMps * 3.6;
+  const unitStr = unit === 'miles' ? 'mph' : 'km/h';
+  return `${value.toFixed(1)} ${unitStr}`;
+}
+
+/**
+ * Elapsed-time average speed (m/s) fallback when stored `avg_speed_mps` is
+ * absent: prefers `distance / elapsedSeconds` (using chart timestamp span when
+ * summary duration is missing), else computes a forward-interval time-weighted
+ * average across `chartData` including zero-speed stopped intervals.
+ */
+export function computeElapsedAverageSpeedMps(
+  chartData: readonly ChartDataPoint[],
+  distanceKm: number | null,
+  totalSeconds: number | null
+): number | null {
+  let minTs = Infinity;
+  let maxTs = -Infinity;
+  for (const dp of chartData) {
+    if (!Number.isFinite(dp.timestamp)) continue;
+    if (dp.timestamp < minTs) minTs = dp.timestamp;
+    if (dp.timestamp > maxTs) maxTs = dp.timestamp;
+  }
+  const chartElapsedSeconds =
+    Number.isFinite(minTs) && Number.isFinite(maxTs) && maxTs > minTs
+      ? (maxTs - minTs) / 1000
+      : null;
+
+  const effectiveSeconds =
+    totalSeconds != null && Number.isFinite(totalSeconds) && totalSeconds > 0
+      ? totalSeconds
+      : chartElapsedSeconds;
+
+  if (
+    distanceKm != null &&
+    Number.isFinite(distanceKm) &&
+    distanceKm > 0 &&
+    effectiveSeconds != null &&
+    effectiveSeconds > 0
+  ) {
+    return (distanceKm * 1000) / effectiveSeconds;
+  }
+
+  const timedSpeedPoints = chartData
+    .filter(
+      (dp) =>
+        Number.isFinite(dp.timestamp) &&
+        Number.isFinite(dp.speed) &&
+        dp.speed >= 0
+    )
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  if (timedSpeedPoints.length >= 2) {
+    let weightedSpeedSum = 0;
+    let weightedSeconds = 0;
+    for (let i = 0; i < timedSpeedPoints.length - 1; i++) {
+      const curr = timedSpeedPoints[i]!;
+      const next = timedSpeedPoints[i + 1]!;
+      const dtSeconds = (next.timestamp - curr.timestamp) / 1000;
+      if (dtSeconds > 0) {
+        weightedSpeedSum += curr.speed * dtSeconds;
+        weightedSeconds += dtSeconds;
+      }
+    }
+    if (weightedSeconds > 0) {
+      return weightedSpeedSum > 0 ? weightedSpeedSum / weightedSeconds : null;
+    }
+  }
+
+  if (timedSpeedPoints.length > 0) {
+    let totalSpeed = 0;
+    for (const dp of timedSpeedPoints) {
+      totalSpeed += dp.speed;
+    }
+    return totalSpeed > 0 ? totalSpeed / timedSpeedPoints.length : null;
+  }
+
+  return null;
 }

@@ -58,13 +58,28 @@ describe('deriveLaps', () => {
 
   it('falls back to great-circle distance when the device sends none', () => {
     // One degree of latitude is ~111km; a 0.001 degree step is ~111m.
+    // Uses lon: 1 (not 0,0) because Null Island is treated as an uninitialized fix.
     const points: TelemetryGpsPoint[] = [
-      { t: at(0), lat: 0, lon: 0 },
-      { t: at(30), lat: 0.001, lon: 0 },
+      { t: at(0), lat: 0, lon: 1 },
+      { t: at(30), lat: 0.001, lon: 1 },
     ];
     const laps = deriveLaps([LAPS[0]], points, []);
     expect(laps[0].distance_meters).toBeGreaterThan(100);
     expect(laps[0].distance_meters).toBeLessThan(120);
+  });
+
+  it('keeps lap distance spike-safe when a lap boundary point is an isolated GPS teleport', () => {
+    // 50 s lap moving steadily at ~4.45 m/s, except the last point in the lap
+    // teleports ~111 km north before returning on track in lap 2.
+    const points: TelemetryGpsPoint[] = Array.from({ length: 15 }, (_, i) => ({
+      t: at(i * 5),
+      lat: i === 11 ? 52.0 : 51.0 + i * 0.0002,
+      lon: 0.0,
+    }));
+    const laps = deriveLaps([LAPS[0]], points, []);
+    // 10 clean 5 s steps (~222 m), not ~111,000 m.
+    expect(laps[0].distance_meters).toBeGreaterThan(200);
+    expect(laps[0].distance_meters).toBeLessThan(260);
   });
 
   it('separates elevation gain from loss', () => {
@@ -348,5 +363,200 @@ describe('moving time and moving speed', () => {
       []
     );
     expect(laps[0].moving_time_seconds).toBe(0);
+  });
+});
+
+describe('GPS-only speed derivation (no device speed)', () => {
+  // 0.0002° latitude every 5 s ≈ 22.24 m / 5 s ≈ 4.448 m/s (typical cycling/run pace).
+  const STEP_DEG = 0.0002;
+  const EXPECTED_SPEED_MPS = 4.448;
+
+  it('derives avg/max speed, moving time, and moving speed when gpsPoints omit speed', () => {
+    const points: TelemetryGpsPoint[] = Array.from({ length: 25 }, (_, i) => ({
+      t: at(i * 5),
+      lat: 51.0 + i * STEP_DEG,
+      lon: 0.0,
+    }));
+
+    const telemetry = deriveWorkoutTelemetry(points, []);
+    expect(telemetry.avg_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+    expect(telemetry.max_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+    expect(telemetry.avg_moving_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+    // All 24 moving 5 s intervals (0..120 s) count, including the initial < 30 s
+    // smoothing warm-up window.
+    expect(telemetry.moving_time_seconds).toBe(120);
+  });
+
+  it('counts moving time for short GPS-only stretches under the 30 s speed window', () => {
+    const points: TelemetryGpsPoint[] = Array.from({ length: 5 }, (_, i) => ({
+      t: at(i * 5),
+      lat: 51.0 + i * STEP_DEG,
+      lon: 0.0,
+    }));
+
+    const telemetry = deriveWorkoutTelemetry(points, []);
+    expect(telemetry.moving_time_seconds).toBe(20);
+    expect(telemetry.avg_speed_mps).toBeUndefined();
+    expect(telemetry.max_speed_mps).toBeUndefined();
+
+    const laps = deriveLaps(
+      [{ lap_index: 1, start_time: at(0), end_time: at(25) }],
+      points,
+      []
+    );
+    expect(laps[0].moving_time_seconds).toBe(20);
+  });
+
+  it('evaluates consecutive GPS fixes across intervening HR-only points in movingTimeSeconds', () => {
+    // GPS fixes at 0 s and 20 s (~89 m apart -> 4.45 m/s) with 1 Hz HR-only
+    // points in between, plus another GPS fix at 40 s (~178 m total).
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 51.0, lon: 0.0 },
+      ...Array.from({ length: 19 }, (_, i) => ({
+        t: at(i + 1),
+        hr: 140 + (i % 5),
+      })),
+      { t: at(20), lat: 51.0 + 4 * STEP_DEG, lon: 0.0 },
+      ...Array.from({ length: 19 }, (_, i) => ({
+        t: at(21 + i),
+        hr: 145 + (i % 5),
+      })),
+      { t: at(40), lat: 51.0 + 8 * STEP_DEG, lon: 0.0 },
+    ];
+
+    // First 20 s segment (under 30 s speed window) counts all 20 s despite 1 Hz HR-only points.
+    const shortTelemetry = deriveWorkoutTelemetry(points.slice(0, 21), []);
+    expect(shortTelemetry.moving_time_seconds).toBe(20);
+
+    // Full 40 s segment counts all 40 s and derives accurate ~4.45 m/s speed (not doubled).
+    const fullTelemetry = deriveWorkoutTelemetry(points, []);
+    expect(fullTelemetry.moving_time_seconds).toBe(40);
+    expect(fullTelemetry.avg_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+    expect(fullTelemetry.max_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+
+    // Pause > 60 s with HR-only samples during the pause is still excluded.
+    const withPause: TelemetryGpsPoint[] = [
+      ...points.slice(0, 21), // 0..20 s moving
+      { t: at(60), hr: 95 },
+      { t: at(100), hr: 90 },
+      { t: at(140), lat: 51.0 + 4 * STEP_DEG, lon: 0.0 }, // resumed after 120 s pause
+      { t: at(150), hr: 135 },
+      { t: at(160), lat: 51.0 + 8 * STEP_DEG, lon: 0.0 }, // 140..160 s moving
+    ];
+    expect(deriveWorkoutTelemetry(withPause, []).moving_time_seconds).toBe(40);
+  });
+
+  it('does not bleed 30 s smoothed GPS speed into stationary intervals for moving_time_seconds', () => {
+    // Move steadily for 0..60 s (every 5 s), then stand still at the final
+    // coordinate for 60..120 s (every 5 s). Smoothed speed stays > 0.1 m/s for
+    // 65..85 s, so moving_time_seconds must use unsmoothed hops -> 60 s, not 85 s.
+    const stopLat = 51.0 + 12 * STEP_DEG;
+    const points: TelemetryGpsPoint[] = [];
+    for (let i = 0; i <= 12; i++) {
+      points.push({ t: at(i * 5), lat: 51.0 + i * STEP_DEG, lon: 0.0 });
+    }
+    for (let i = 13; i <= 24; i++) {
+      points.push({ t: at(i * 5), lat: stopLat, lon: 0.0 });
+    }
+
+    const telemetry = deriveWorkoutTelemetry(points, []);
+    expect(telemetry.moving_time_seconds).toBe(60);
+
+    const laps = deriveLaps(LAPS, points, []);
+    // Lap 1 [0, 60): 11 moving 5 s intervals = 55 s; Lap 2 [60, 120): completely stationary -> null.
+    expect(laps[0].moving_time_seconds).toBe(55);
+    expect(laps[1].moving_time_seconds).toBeNull();
+  });
+
+  it('does not double-count an interval already evaluated by an intervening speed sample', () => {
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), dist: 0 },
+      { t: at(10), speed: 3 },
+      { t: at(20), dist: 60 },
+    ];
+    expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(20);
+  });
+
+  it('excludes long speed-observation gaps over PAUSE_GAP_SECONDS without distance evidence', () => {
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), speed: 3 },
+      { t: at(5), speed: 3 },
+      { t: at(60), hr: 95 },
+      { t: at(180), hr: 90 },
+      { t: at(300), speed: 3 },
+    ];
+    expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(5);
+  });
+
+  it('skips pause gaps when deriving moving time from GPS-only points', () => {
+    const points: TelemetryGpsPoint[] = [];
+    // First 60 s moving (0..60 s, every 5 s).
+    for (let i = 0; i <= 12; i++) {
+      points.push({ t: at(i * 5), lat: 51.0 + i * STEP_DEG, lon: 0.0 });
+    }
+    // 5-minute pause (t=60 -> t=360) with no points, then 60 s moving (360..420 s).
+    for (let i = 0; i <= 12; i++) {
+      points.push({
+        t: at(360 + i * 5),
+        lat: 51.0 + (12 + i) * STEP_DEG,
+        lon: 0.0,
+      });
+    }
+
+    const telemetry = deriveWorkoutTelemetry(points, []);
+    // Both 60 s moving stretches count while the 300 s pause gap is excluded.
+    expect(telemetry.moving_time_seconds).toBe(120);
+    expect(telemetry.avg_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+  });
+
+  it('rejects GPS teleport spikes when deriving speed', () => {
+    const points: TelemetryGpsPoint[] = Array.from({ length: 25 }, (_, i) => ({
+      t: at(i * 5),
+      lat: i === 10 ? 52.0 : 51.0 + i * STEP_DEG, // ~111 km teleport spike at i=10
+      lon: 0.0,
+    }));
+
+    const telemetry = deriveWorkoutTelemetry(points, []);
+    expect(telemetry.max_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+    expect(telemetry.avg_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+  });
+
+  it('preserves device-reported speed over GPS-derived speed', () => {
+    const points: TelemetryGpsPoint[] = Array.from({ length: 20 }, (_, i) => ({
+      t: at(i * 5),
+      lat: 51.0 + i * STEP_DEG,
+      lon: 0.0,
+      speed: 7.5,
+    }));
+
+    const telemetry = deriveWorkoutTelemetry(points, []);
+    expect(telemetry.avg_speed_mps).toBe(7.5);
+    expect(telemetry.max_speed_mps).toBe(7.5);
+    expect(telemetry.avg_moving_speed_mps).toBe(7.5);
+    expect(telemetry.moving_time_seconds).toBe(95);
+
+    // Partial device speeds: device-reported points win, missing ones derive from GPS.
+    const mixed: TelemetryGpsPoint[] = points.map((p, i) => ({
+      ...p,
+      speed: i >= 15 ? 9.0 : null,
+    }));
+    const mixedTelemetry = deriveWorkoutTelemetry(mixed, []);
+    expect(mixedTelemetry.max_speed_mps).toBe(9.0);
+    expect(mixedTelemetry.avg_speed_mps).toBeGreaterThan(EXPECTED_SPEED_MPS);
+    expect(mixedTelemetry.avg_speed_mps).toBeLessThan(9.0);
+  });
+
+  it('derives lap speeds and moving time from GPS-only points without device speed', () => {
+    const points: TelemetryGpsPoint[] = Array.from({ length: 25 }, (_, i) => ({
+      t: at(i * 5),
+      lat: 51.0 + i * STEP_DEG,
+      lon: 0.0,
+    }));
+    const laps = deriveLaps(LAPS, points, []);
+    expect(laps[0].avg_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+    expect(laps[1].avg_speed_mps).toBeCloseTo(EXPECTED_SPEED_MPS, 1);
+    // Half-open [0, 60) and [60, 120) each contain 12 points -> 11 x 5 s = 55 s.
+    expect(laps[0].moving_time_seconds).toBe(55);
+    expect(laps[1].moving_time_seconds).toBe(55);
   });
 });

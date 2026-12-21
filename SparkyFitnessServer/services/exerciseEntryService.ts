@@ -34,7 +34,6 @@ import {
   deriveLaps,
   deriveWorkoutTelemetry,
   type LapWindow,
-  type TelemetryGpsPoint,
 } from './workoutTelemetryDerivation.js';
 import {
   computeTimeInZones,
@@ -621,7 +620,7 @@ async function attachGpsTrackToExerciseEntry(
     throw error;
   }
 
-  const points: TelemetryGpsPoint[] = [...track.points].sort(
+  const points = [...track.points].sort(
     (a, b) => Date.parse(a.t) - Date.parse(b.t)
   );
   if (points.length < 2) {

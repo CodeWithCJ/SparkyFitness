@@ -76,7 +76,10 @@ describe('HEALTH_METRICS', () => {
         { accessType: 'read', recordType: 'ExerciseSession' },
         { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
         { accessType: 'read', recordType: 'TotalCaloriesBurned' },
+        { accessType: 'read', recordType: 'BasalMetabolicRate' },
         { accessType: 'read', recordType: 'Distance' },
+        { accessType: 'read', recordType: 'ElevationGained' },
+        { accessType: 'read', recordType: 'FloorsClimbed' },
         { accessType: 'read', recordType: 'Steps' },
       ])
     );

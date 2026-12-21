@@ -1909,7 +1909,9 @@ const finiteOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 /**
- * Keeps only well-formed trackpoints; a point without a fix is unusable.
+ * Keeps only well-formed trackpoints: either a valid GPS fix (`lat`/`lon` both
+ * finite and within `[-90, 90]` / `[-180, 180]`) or a coordinate-free indoor
+ * trackpoint carrying at least one finite telemetry metric.
  *
  * Every optional sensor reading is narrowed to a finite number or null, because
  * these land in numeric columns and a JSONB round-trip: a string, NaN, or
@@ -1917,34 +1919,77 @@ const finiteOrNull = (value: unknown): number | null =>
  */
 function sanitizeGpsPoints(raw: unknown): TelemetryGpsPoint[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(
-      (p): p is TelemetryGpsPoint =>
-        !!p &&
-        typeof p === 'object' &&
-        typeof (p as TelemetryGpsPoint).t === 'string' &&
-        Number.isFinite((p as TelemetryGpsPoint).lat) &&
-        Number.isFinite((p as TelemetryGpsPoint).lon) &&
-        Number.isFinite(Date.parse((p as TelemetryGpsPoint).t))
-    )
-    .map((p) => ({
+  const points: TelemetryGpsPoint[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Record<string, unknown>;
+    if (typeof p.t !== 'string' || !Number.isFinite(Date.parse(p.t))) continue;
+
+    const hasLat = p.lat !== undefined && p.lat !== null;
+    const hasLon = p.lon !== undefined && p.lon !== null;
+    let lat: number | null = null;
+    let lon: number | null = null;
+    if (hasLat || hasLon) {
+      if (
+        typeof p.lat !== 'number' ||
+        typeof p.lon !== 'number' ||
+        !Number.isFinite(p.lat) ||
+        !Number.isFinite(p.lon) ||
+        p.lat < -90 ||
+        p.lat > 90 ||
+        p.lon < -180 ||
+        p.lon > 180
+      ) {
+        continue;
+      }
+      lat = p.lat;
+      lon = p.lon;
+    }
+
+    const alt = finiteOrNull(p.alt);
+    const speed = finiteOrNull(p.speed);
+    const hr = finiteOrNull(p.hr);
+    const cad = finiteOrNull(p.cad);
+    const power = finiteOrNull(p.power);
+    const gct = finiteOrNull(p.gct);
+    const vo = finiteOrNull(p.vo);
+    const stride = finiteOrNull(p.stride);
+    const dist = finiteOrNull(p.dist);
+
+    if (
+      lat === null &&
+      hr === null &&
+      speed === null &&
+      cad === null &&
+      power === null &&
+      dist === null &&
+      alt === null &&
+      gct === null &&
+      vo === null &&
+      stride === null
+    ) {
+      continue;
+    }
+
+    points.push({
       t: p.t,
-      lat: p.lat,
-      lon: p.lon,
-      alt: finiteOrNull(p.alt),
-      speed: finiteOrNull(p.speed),
-      hr: finiteOrNull(p.hr),
-      cad: finiteOrNull(p.cad),
-      power: finiteOrNull(p.power),
-      gct: finiteOrNull(p.gct),
-      vo: finiteOrNull(p.vo),
-      stride: finiteOrNull(p.stride),
-      dist: finiteOrNull(p.dist),
+      lat,
+      lon,
+      alt,
+      speed,
+      hr,
+      cad,
+      power,
+      gct,
+      vo,
+      stride,
+      dist,
       hacc: finiteOrNull(p.hacc),
       vacc: finiteOrNull(p.vacc),
       course: finiteOrNull(p.course),
-    }))
-    .sort((a, b) => byInstant(a.t, b.t));
+    });
+  }
+  return points.sort((a, b) => byInstant(a.t, b.t));
 }
 
 /**
@@ -2021,8 +2066,8 @@ async function persistWorkoutTelemetry(
         exercise_entry_id: exerciseEntryId,
         entry_date: entryDate,
         timestamp: new Date(p.t),
-        latitude: p.lat,
-        longitude: p.lon,
+        latitude: p.lat ?? null,
+        longitude: p.lon ?? null,
         altitude_meters: p.alt ?? null,
         speed_mps: p.speed ?? null,
         heart_rate_bpm: p.hr ?? null,
@@ -2329,7 +2374,7 @@ const workoutHandler: HealthTypeHandler = {
             ? { entry_time: entryTime, record_timezone: zone }
             : {}),
           notes: `Source: ${source}, Activity Type: ${activityType}`,
-          distance: distance,
+          ...(distance !== undefined && distance !== null ? { distance } : {}),
           sets, // Pass sets if present for mobile workout sync
           source_id: source_id || null,
           ...(typeof steps === 'number' && Number.isFinite(steps) && steps > 0

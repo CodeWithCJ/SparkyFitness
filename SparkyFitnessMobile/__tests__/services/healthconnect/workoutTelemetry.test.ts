@@ -1,6 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readRecords, requestExerciseRoute } from 'react-native-health-connect';
-import { prefetchSessionRoutes } from '../../../src/services/healthconnect/workoutTelemetry';
+import {
+  collectSessionRoute,
+  collectSessionTelemetry,
+  prefetchSessionRoutes,
+} from '../../../src/services/healthconnect/workoutTelemetry';
 import {
   _resetEnrichedSessionCacheForTests,
   markEnrichedSessions,
@@ -156,5 +160,122 @@ describe('prefetchSessionRoutes is bounded', () => {
     // Enrichment will skip this session, so warming its route is wasted
     // consent work.
     expect(mockRequestRoute).not.toHaveBeenCalled();
+  });
+});
+
+describe('prefetchSessionRoutes denial propagation (A3)', () => {
+  const consentSession = (id: string) => ({
+    startTime: '2024-01-15T10:00:00.000Z',
+    endTime: '2024-01-15T11:00:00.000Z',
+    exerciseRoute: { type: 'CONSENT_REQUIRED', route: [] },
+    metadata: {
+      id,
+      dataOrigin: 'com.gadgetbridge',
+      lastModifiedTime: '2024-01-15T11:05:00.000Z',
+    },
+  });
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    _resetEnrichedSessionCacheForTests();
+    await AsyncStorage.clear();
+    mockReadRecords.mockResolvedValue({ records: [] });
+    mockRequestRoute.mockResolvedValue([]);
+  });
+
+  test('propagates a prefetch throw to onPossiblySpuriousDenial and marks the bundle incomplete on first sync, then settles on next sync', async () => {
+    const session = consentSession('denial-1');
+    mockReadRecords.mockImplementation((recordType: string) =>
+      Promise.resolve(
+        recordType === 'ExerciseSession'
+          ? { records: [session] }
+          : recordType === 'HeartRate'
+            ? {
+                records: [
+                  {
+                    samples: [
+                      { time: '2024-01-15T10:15:00.000Z', beatsPerMinute: 120 },
+                    ],
+                  },
+                ],
+              }
+            : { records: [] }
+      )
+    );
+    mockRequestRoute.mockRejectedValueOnce(new Error('transient error'));
+
+    // Sync 1: prefetch throws -> writes 'denied' and records in-run denial.
+    await prefetchSessionRoutes(
+      new Date('2024-01-15T00:00:00.000Z'),
+      new Date('2024-01-16T00:00:00.000Z'),
+      5
+    );
+    expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+
+    // Non-interactive background read must NOT consume the in-run denial marker.
+    const bgOnDenial = jest.fn();
+    await collectSessionRoute(session, false, bgOnDenial);
+    expect(bgOnDenial).not.toHaveBeenCalled();
+
+    // Sync 1 telemetry collection consumes the marker -> incomplete: true,
+    // without re-prompting, while still keeping the HR telemetry that succeeded.
+    const firstBundle = await collectSessionTelemetry(session, {
+      interactive: true,
+    });
+    expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+    expect(firstBundle.incomplete).toBe(true);
+    expect(firstBundle.hr_samples).toHaveLength(1);
+
+    // Sync 2 within 24h: prefetch clears the marker and respects the remembered
+    // denial, so collectSessionRoute settles without flagging incomplete.
+    await prefetchSessionRoutes(
+      new Date('2024-01-15T00:00:00.000Z'),
+      new Date('2024-01-16T00:00:00.000Z'),
+      5
+    );
+    expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+
+    const secondBundle = await collectSessionTelemetry(session, {
+      interactive: true,
+    });
+    expect(secondBundle.incomplete).toBeUndefined();
+    expect(secondBundle.hr_samples).toHaveLength(1);
+  });
+
+  test('re-prompts and heals after the 24h denial window expires', async () => {
+    const session = consentSession('denial-expire-1');
+    mockReadRecords.mockResolvedValue({ records: [session] });
+    const nowSpy = jest.spyOn(Date, 'now');
+    const t0 = Date.parse('2024-01-15T12:00:00.000Z');
+    nowSpy.mockReturnValue(t0);
+    try {
+      mockRequestRoute.mockRejectedValueOnce(new Error('transient error'));
+      await prefetchSessionRoutes(
+        new Date('2024-01-15T00:00:00.000Z'),
+        new Date('2024-01-16T00:00:00.000Z'),
+        5
+      );
+      const onDenial = jest.fn();
+      expect(await collectSessionRoute(session, true, onDenial)).toEqual([]);
+      expect(onDenial).toHaveBeenCalledTimes(1);
+
+      // Advance past 24h DENIAL_EXPIRY_MS -> prefetch re-prompts and succeeds.
+      nowSpy.mockReturnValue(t0 + 25 * 60 * 60 * 1000);
+      mockRequestRoute.mockResolvedValueOnce([
+        { time: '2024-01-15T10:10:00.000Z', latitude: 51.5, longitude: -0.12 },
+      ]);
+      await prefetchSessionRoutes(
+        new Date('2024-01-15T00:00:00.000Z'),
+        new Date('2024-01-16T00:00:00.000Z'),
+        5
+      );
+      const onDenialAfter = jest.fn();
+      const points = await collectSessionRoute(session, true, onDenialAfter);
+      expect(mockRequestRoute).toHaveBeenCalledTimes(2);
+      expect(onDenialAfter).not.toHaveBeenCalled();
+      expect(points).toHaveLength(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

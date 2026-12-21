@@ -1,10 +1,13 @@
-import type {
-  ExerciseEntryHrZones,
-  GpsTrackPoint,
-  IndividualSessionResponse,
+import {
+  buildActivityStreams,
+  type ExerciseEntryHrZones,
+  type GpsTrackPoint,
+  type IndividualSessionResponse,
 } from '@workspace/shared';
 import {
+  averageStreamSpeedMps,
   cardioSessionFromDiaryEntry,
+  fallbackHeartRateZoneRows,
   gpsHeartRateSeries,
   combinedHeartRateZoneRows,
   heartRateZoneRows,
@@ -281,6 +284,59 @@ describe('combinedHeartRateZoneRows', () => {
   });
 });
 
+describe('fallbackHeartRateZoneRows', () => {
+  const floors = [95, 114, 133, 152, 171];
+  const t0 = Date.UTC(2026, 9, 1, 7, 0, 0);
+
+  it('derives time-in-zone rows from heart-rate samples using the resolved floors', () => {
+    const rows = fallbackHeartRateZoneRows(
+      [
+        { timestamp: t0, bpm: 120, elapsedMinutes: 0 },
+        { timestamp: t0 + 60_000, bpm: 140, elapsedMinutes: 1 },
+        { timestamp: t0 + 120_000, bpm: 145, elapsedMinutes: 2 },
+        { timestamp: t0 + 180_000, bpm: 155, elapsedMinutes: 3 },
+      ],
+      floors
+    );
+    expect(rows).toEqual([
+      {
+        zone: 2,
+        lowerBpm: 114,
+        upperBpm: 132,
+        seconds: 60,
+        share: 1 / 3,
+        method: null,
+      },
+      {
+        zone: 3,
+        lowerBpm: 133,
+        upperBpm: 151,
+        seconds: 120,
+        share: 2 / 3,
+        method: null,
+      },
+    ]);
+  });
+
+  it('returns empty for fewer than two valid samples or samples below zone 1', () => {
+    expect(
+      fallbackHeartRateZoneRows(
+        [{ timestamp: t0, bpm: 130, elapsedMinutes: 0 }],
+        floors
+      )
+    ).toEqual([]);
+    expect(
+      fallbackHeartRateZoneRows(
+        [
+          { timestamp: t0, bpm: 70, elapsedMinutes: 0 },
+          { timestamp: t0 + 60_000, bpm: 80, elapsedMinutes: 1 },
+        ],
+        floors
+      )
+    ).toEqual([]);
+  });
+});
+
 describe('cardioSessionFromDiaryEntry', () => {
   const entry = (
     overrides: Partial<IndividualSessionResponse> = {}
@@ -443,6 +499,139 @@ describe('cardioSessionFromDiaryEntry', () => {
       'km'
     );
     expect(item!.modality).toBe('duration');
+  });
+
+  it('computes avgPaceSecondsPerKm and formattedPace in metric and imperial', () => {
+    const metric = cardioSessionFromDiaryEntry(
+      entry({ distance: 5, duration_minutes: 25 }),
+      'km'
+    );
+    expect(metric?.avgPaceSecondsPerKm).toBe(300);
+    expect(metric?.formattedPace).toBe('5:00 /km');
+
+    const imperial = cardioSessionFromDiaryEntry(
+      entry({ distance: 5, duration_minutes: 25 }),
+      'miles'
+    );
+    expect(imperial?.avgPaceSecondsPerKm).toBe(300);
+    // 300 * 1.609344 = 482.8032 -> 8:02 /mi (matching server exerciseStatsService).
+    expect(imperial?.formattedPace).toBe('8:02 /mi');
+  });
+
+  it('leaves pace null when distance or duration is missing or zero', () => {
+    for (const overrides of [
+      { distance: null, duration_minutes: 30 },
+      { distance: 0, duration_minutes: 30 },
+      { distance: 5, duration_minutes: 0 },
+    ]) {
+      const item = cardioSessionFromDiaryEntry(entry(overrides), 'km');
+      expect(item?.avgPaceSecondsPerKm).toBeNull();
+      expect(item?.formattedPace).toBeNull();
+    }
+  });
+
+  it('forwards telemetry fields from the diary entry, including numeric strings', () => {
+    const item = cardioSessionFromDiaryEntry(
+      entry({
+        moving_time_seconds: '1080' as unknown as number,
+        avg_cadence: '172' as unknown as number,
+        stride_length_cm: '104.3' as unknown as number,
+        workout_effort: '7' as unknown as number,
+        avg_speed_mps: '4.39' as unknown as number,
+        max_speed_mps: '9.2' as unknown as number,
+      }),
+      'km'
+    );
+    expect(item).toMatchObject({
+      movingDurationMinutes: 18,
+      avgCadence: 172,
+      strideLengthCm: 104.3,
+      workoutEffort: 7,
+      avgSpeedMps: 4.39,
+      maxSpeedMps: 9.2,
+    });
+  });
+
+  it('leaves invalid or zero forwarded telemetry fields null', () => {
+    const item = cardioSessionFromDiaryEntry(
+      entry({
+        moving_time_seconds: 0,
+        avg_cadence: 0,
+        stride_length_cm: null,
+        workout_effort: 11,
+        avg_speed_mps: 0,
+        max_speed_mps: -2,
+      }),
+      'km'
+    );
+    expect(item).toMatchObject({
+      movingDurationMinutes: null,
+      avgCadence: null,
+      strideLengthCm: null,
+      workoutEffort: null,
+      avgSpeedMps: null,
+      maxSpeedMps: null,
+    });
+  });
+});
+
+describe('averageStreamSpeedMps', () => {
+  const t0 = Date.UTC(2026, 8, 26, 7, 0, 0);
+  const at = (seconds: number, extra: Partial<GpsTrackPoint>) =>
+    ({
+      t: new Date(t0 + seconds * 1000).toISOString(),
+      ...extra,
+    }) as GpsTrackPoint;
+
+  it('uses total distance over elapsed span when stream points carry distance', () => {
+    // 10 min moving (3600 m) + 20 min stopped (still 3600 m) => 2.0 m/s.
+    const track = [
+      at(0, { dist: 0, speed: 6 }),
+      at(300, { dist: 1800, speed: 6 }),
+      at(600, { dist: 3600, speed: 0 }),
+      at(1800, { dist: 3600, speed: 0 }),
+    ];
+    const streams = buildActivityStreams(track);
+    expect(averageStreamSpeedMps(streams)).toBeCloseTo(2.0, 5);
+  });
+
+  it('weights speed-only tracks by elapsed time and includes 0-speed intervals', () => {
+    // 10 min @ 6 m/s (every 10s: 0..590s) + 20 min @ 0 m/s (600..1800s) => 2.0 m/s.
+    const track = Array.from({ length: 181 }, (_, i) =>
+      at(i * 10, { speed: i < 60 ? 6 : 0 })
+    );
+    const streams = buildActivityStreams(track);
+    expect(averageStreamSpeedMps(streams)).toBeCloseTo(2.0, 5);
+  });
+
+  it('counts pause gaps between speed runs as stopped time', () => {
+    // 60 s @ 6 m/s (360 m), then 180 s pause (no samples), then 60 s @ 6 m/s (360 m) => 720 m / 300 s = 2.4 m/s.
+    const track = [
+      ...Array.from({ length: 7 }, (_, i) => at(i * 10, { speed: 6 })),
+      ...Array.from({ length: 7 }, (_, i) => at(240 + i * 10, { speed: 6 })),
+    ];
+    const streams = buildActivityStreams(track);
+    expect(averageStreamSpeedMps(streams)).toBeCloseTo(2.4, 5);
+  });
+
+  it('weights uneven sample intervals accurately and returns null for all-zero or empty streams', () => {
+    // 20 s @ 6 m/s (120 m) + 30 s @ 0 m/s (0 m) => 120 / 50 = 2.4 m/s.
+    const uneven = buildActivityStreams([
+      at(0, { speed: 6 }),
+      at(10, { speed: 6 }),
+      at(20, { speed: 0 }),
+      at(50, { speed: 0 }),
+    ]);
+    expect(averageStreamSpeedMps(uneven)).toBeCloseTo(2.4, 5);
+
+    const stopped = buildActivityStreams([
+      at(0, { speed: 0 }),
+      at(60, { speed: 0 }),
+    ]);
+    expect(averageStreamSpeedMps(stopped)).toBeNull();
+    expect(
+      averageStreamSpeedMps({ points: [], durationSeconds: 0 })
+    ).toBeNull();
   });
 });
 

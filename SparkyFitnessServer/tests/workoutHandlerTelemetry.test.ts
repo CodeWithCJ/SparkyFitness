@@ -227,6 +227,23 @@ describe('workoutHandler — backward compatibility', () => {
       .calls[0][1];
     expect(payload.steps).toBeUndefined();
   });
+
+  it('omits distance instead of coercing to 0 when the provider omits or nulls it', async () => {
+    const withoutDistance = baseEntry();
+    delete (withoutDistance as Record<string, unknown>).distance;
+    await workoutHandler.handle(withoutDistance, makeCtx());
+
+    const omittedPayload = (exerciseEntryDb.createExerciseEntry as Mock).mock
+      .calls[0][1];
+    expect(omittedPayload.distance).toBeUndefined();
+    expect('distance' in omittedPayload).toBe(false);
+
+    await workoutHandler.handle(baseEntry({ distance: null }), makeCtx());
+    const nullPayload = (exerciseEntryDb.createExerciseEntry as Mock).mock
+      .calls[1][1];
+    expect(nullPayload.distance).toBeUndefined();
+    expect('distance' in nullPayload).toBe(false);
+  });
 });
 
 describe('workoutHandler — exercise modality', () => {
@@ -516,6 +533,92 @@ describe('workoutHandler — GPS, laps and zones', () => {
       vertical_accuracy_meters: null,
       course_degrees: 271.5,
     });
+  });
+
+  it('accepts coordinate-free indoor trackpoints with telemetry and rejects half-coordinates or empty points', async () => {
+    await workoutHandler.handle(
+      baseEntry({
+        activityType: 'Indoor Cycle',
+        gps_points: [
+          // Valid coordinate-free indoor points (omitted or null lat/lon)
+          { t: at(0), hr: 132, power: 210, cad: 88, speed: 8.5, dist: 0 },
+          {
+            t: at(10),
+            lat: null,
+            lon: null,
+            hr: 140,
+            gct: 245,
+            vo: 82,
+            stride: 112,
+          },
+          // Invalid half-coordinates (must be rejected even with valid hr)
+          { t: at(20), lat: 37.7749, hr: 142 },
+          { t: at(30), lon: -122.4194, hr: 143 },
+          { t: at(40), lat: null, lon: -122.4194, hr: 144 },
+          // Out-of-range / non-finite coordinates (must be rejected)
+          { t: at(50), lat: 95, lon: 0, hr: 145 },
+          { t: at(60), lat: 37.7749, lon: 185, hr: 146 },
+          { t: at(70), lat: Number.NaN, lon: Number.NaN, hr: 147 },
+          // Empty coordinate-free points with no finite telemetry metric (dropped)
+          { t: at(80) },
+          { t: at(90), hr: Number.NaN, hacc: 4.5 },
+        ],
+      }),
+      makeCtx()
+    );
+
+    const rows = (telemetryRepo.bulkInsertExerciseEntryGpsPoints as Mock).mock
+      .calls[0][2];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      latitude: null,
+      longitude: null,
+      heart_rate_bpm: 132,
+      power_watts: 210,
+      cadence: 88,
+      speed_mps: 8.5,
+      distance_meters: 0,
+    });
+    expect(rows[1]).toMatchObject({
+      latitude: null,
+      longitude: null,
+      heart_rate_bpm: 140,
+      ground_contact_time_ms: 245,
+      vertical_oscillation_mm: 82,
+      stride_length_cm: 112,
+    });
+  });
+
+  it('derives speed telemetry from GPS-only points and lets device summary telemetry win', async () => {
+    const gpsOnly = Array.from({ length: 20 }, (_, i) => ({
+      t: at(i * 5),
+      lat: 51.0 + i * 0.0002,
+      lon: 0.0,
+    }));
+
+    // Without entry.telemetry, server derives avg/max speed from GPS hops.
+    await workoutHandler.handle(
+      baseEntry({ source: 'Health Connect', gps_points: gpsOnly }),
+      makeCtx()
+    );
+    const derivedPayload = (exerciseEntryDb.createExerciseEntry as Mock).mock
+      .calls[0][1];
+    expect(derivedPayload.avg_speed_mps).toBeCloseTo(4.45, 1);
+    expect(derivedPayload.max_speed_mps).toBeCloseTo(4.45, 1);
+
+    // When entry.telemetry provides summary speeds, device values win.
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        gps_points: gpsOnly,
+        telemetry: { avg_speed_mps: 6.1, max_speed_mps: 9.4 },
+      }),
+      makeCtx()
+    );
+    const overriddenPayload = (exerciseEntryDb.createExerciseEntry as Mock).mock
+      .calls[1][1];
+    expect(overriddenPayload.avg_speed_mps).toBe(6.1);
+    expect(overriddenPayload.max_speed_mps).toBe(9.4);
   });
 });
 

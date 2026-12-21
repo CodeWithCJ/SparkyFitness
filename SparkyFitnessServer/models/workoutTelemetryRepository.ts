@@ -32,8 +32,8 @@ export interface FlatGpsPointRow {
   exercise_entry_id: string;
   entry_date: string;
   timestamp: Date;
-  latitude: number;
-  longitude: number;
+  latitude?: number | null;
+  longitude?: number | null;
   altitude_meters?: number | null;
   speed_mps?: number | null;
   heart_rate_bpm?: number | null;
@@ -50,31 +50,44 @@ export interface FlatGpsPointRow {
   course_degrees?: number | null;
 }
 
-const has = <T>(v: T | null | undefined): v is T =>
-  v !== null && v !== undefined;
+const hasFiniteNumber = (v: number | null | undefined): v is number =>
+  typeof v === 'number' && Number.isFinite(v);
 
 function flatRowToTrackPoint(pt: FlatGpsPointRow): GpsTrackPoint {
   const point: GpsTrackPoint = {
     t: pt.timestamp.toISOString(),
-    lat: pt.latitude,
-    lon: pt.longitude,
   };
-  if (has(pt.altitude_meters)) point.alt = pt.altitude_meters;
-  if (has(pt.speed_mps)) point.speed = pt.speed_mps;
-  if (has(pt.heart_rate_bpm)) point.hr = pt.heart_rate_bpm;
-  if (has(pt.respiration_rate_brpm)) point.resp = pt.respiration_rate_brpm;
-  if (has(pt.cadence)) point.cad = pt.cadence;
-  if (has(pt.power_watts)) point.power = pt.power_watts;
-  if (has(pt.ground_contact_time_ms)) point.gct = pt.ground_contact_time_ms;
-  if (has(pt.vertical_oscillation_mm)) point.vo = pt.vertical_oscillation_mm;
-  if (has(pt.stride_length_cm)) point.stride = pt.stride_length_cm;
-  if (has(pt.temperature_celsius)) point.temp = pt.temperature_celsius;
-  if (has(pt.distance_meters)) point.dist = pt.distance_meters;
-  if (has(pt.horizontal_accuracy_meters))
+  if (
+    hasFiniteNumber(pt.latitude) &&
+    hasFiniteNumber(pt.longitude) &&
+    pt.latitude >= -90 &&
+    pt.latitude <= 90 &&
+    pt.longitude >= -180 &&
+    pt.longitude <= 180
+  ) {
+    point.lat = pt.latitude;
+    point.lon = pt.longitude;
+  }
+  if (hasFiniteNumber(pt.altitude_meters)) point.alt = pt.altitude_meters;
+  if (hasFiniteNumber(pt.speed_mps)) point.speed = pt.speed_mps;
+  if (hasFiniteNumber(pt.heart_rate_bpm)) point.hr = pt.heart_rate_bpm;
+  if (hasFiniteNumber(pt.respiration_rate_brpm))
+    point.resp = pt.respiration_rate_brpm;
+  if (hasFiniteNumber(pt.cadence)) point.cad = pt.cadence;
+  if (hasFiniteNumber(pt.power_watts)) point.power = pt.power_watts;
+  if (hasFiniteNumber(pt.ground_contact_time_ms))
+    point.gct = pt.ground_contact_time_ms;
+  if (hasFiniteNumber(pt.vertical_oscillation_mm))
+    point.vo = pt.vertical_oscillation_mm;
+  if (hasFiniteNumber(pt.stride_length_cm)) point.stride = pt.stride_length_cm;
+  if (hasFiniteNumber(pt.temperature_celsius))
+    point.temp = pt.temperature_celsius;
+  if (hasFiniteNumber(pt.distance_meters)) point.dist = pt.distance_meters;
+  if (hasFiniteNumber(pt.horizontal_accuracy_meters))
     point.hacc = pt.horizontal_accuracy_meters;
-  if (has(pt.vertical_accuracy_meters))
+  if (hasFiniteNumber(pt.vertical_accuracy_meters))
     point.vacc = pt.vertical_accuracy_meters;
-  if (has(pt.course_degrees)) point.course = pt.course_degrees;
+  if (hasFiniteNumber(pt.course_degrees)) point.course = pt.course_degrees;
   return point;
 }
 
@@ -273,6 +286,7 @@ export async function _bulkInsertExerciseEntryGpsPointsWithClient(
   {
     const rows: ExerciseEntryGpsPoints[] = [];
     for (const [exerciseEntryId, group] of byEntry) {
+      if (group.points.length === 0) continue;
       const res = (await client.query(
         `INSERT INTO exercise_entry_gps_points
           (user_id, exercise_entry_id, entry_date, points)
