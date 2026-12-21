@@ -101,6 +101,25 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       nutrientsSnapshot = med.is_supplement ? (med.nutrients ?? null) : null;
     }
 
+    // The diary boundary for supplement nutrition lives in the shared
+    // write, not only in the route middleware: the assistant's log tool,
+    // MCP and reminder callers reach createEntry directly. Any create on
+    // a supplement medication stores its nutrient snapshot (counted once
+    // the row turns terminal), so resolve the actor's diary access once
+    // here - before any statement that could store or complete it. The
+    // snooze-transition check below still applies the historical test
+    // (stored snapshot) for a reclassified medication.
+    if (medicationIsSupplement) {
+      const diaryAllowed = await canAccessUserData(
+        userId,
+        'diary',
+        signedInUserIdOr(userId)
+      );
+      if (!diaryAllowed) {
+        throw new MedicationEntryDiaryAccessError();
+      }
+    }
+
     // A bare slot decision: the create only asks for the slot's status. It
     // is computed here because every check below keys on it - the slot
     // decision is established before any import association is changed or
@@ -266,10 +285,12 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // a caller can name a prn schedule while omitting the status, which
     // defaults to taken. Stored prn_taken rows never match either. Imported
     // rows are handled by the merge above; schedule-less logs have no slot
-    // to collide on. The governing terminal check above already returned
-    // any decided slot, so the stored row read here can only be a snooze:
-    // the replay returns it, and a bare terminal request completes it
-    // under a guard.
+    // to collide on. Order terminal rows first, mirroring the governing
+    // check: a skip or taken dose committed between the two reads still
+    // governs the slot, so the replay returns it untouched instead of
+    // completing a newer coexisting snooze into a second terminal
+    // decision. With no terminal row the read is the newest snooze, which
+    // a bare terminal request completes under a guard.
     if (isScheduledBareDecision) {
       const replaySelect = `SELECT ${ENTRY_COLS}
            FROM medication_entries
@@ -277,7 +298,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
             AND entry_date = COALESCE($4::date, CURRENT_DATE)
             AND status <> 'prn_taken'
             AND (source IS NULL OR source <> $5)
-          ORDER BY created_at DESC
+          ORDER BY (status IN ('taken', 'skipped')) DESC, created_at DESC
           LIMIT 1`;
       const replayParams = [
         userId,
@@ -350,8 +371,22 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
           }
           const refreshed = await client.query(replaySelect, replayParams);
           if (refreshed.rows[0]) {
-            await client.query('COMMIT');
-            return refreshed.rows[0];
+            const fresh = refreshed.rows[0] as { status: string };
+            if (fresh.status === 'taken' || fresh.status === 'skipped') {
+              // Another writer decided the slot while this transition
+              // raced: the terminal-first read returns the governing
+              // row - a definitive result the caller can acknowledge.
+              await client.query('COMMIT');
+              return refreshed.rows[0];
+            }
+            // The slot still holds a snooze this write did not complete
+            // (the selected row moved, or another remained, under
+            // concurrent edits). Resolving with it would report a
+            // decision the day does not have - the reminder caller
+            // would retire the action while the dose stays snoozed and
+            // queue replay could never finish it. Answer the conflict
+            // so the caller keeps the action.
+            throw new MedicationEntryConflictError('status_conflict');
           }
           // The row moved to another day or slot, or was removed, under
           // the transition: the slot holds no matching dose now. Fall
@@ -787,6 +822,83 @@ async function updateEntry(
         // Unknown entry stays a plain not-found; a known one gets the bad schedule.
         if ((exists.rowCount ?? 0) === 0) return null;
         throw new MedicationEntryReferenceError('schedule_mismatch');
+      }
+    }
+
+    // A write that sets a status can move this row's nutrients into the
+    // owner's report, so resolve the diary boundary and the slot's
+    // governing decision here - before the UPDATE - for every caller,
+    // including the chat tools that bypass the gated REST route.
+    if (data.status !== undefined) {
+      const guardRead = await client.query(
+        `SELECT me.medication_id, me.schedule_id, me.entry_date,
+                me.nutrients_snapshot, m.is_supplement
+           FROM medication_entries me
+           LEFT JOIN medications m ON m.id = me.medication_id
+          WHERE me.id = $1 AND me.user_id = $2`,
+        [id, userId]
+      );
+      const current = guardRead.rows[0] as
+        | {
+            medication_id: string;
+            schedule_id: string | null;
+            entry_date: string | null;
+            nutrients_snapshot: unknown;
+            is_supplement: boolean | null;
+          }
+        | undefined;
+      if (current) {
+        const countsAsTaken =
+          data.status === 'taken' || data.status === 'prn_taken';
+        const carriesNutrition =
+          current.is_supplement === true ||
+          (current.nutrients_snapshot !== undefined &&
+            current.nutrients_snapshot !== null);
+        if (countsAsTaken && carriesNutrition) {
+          // Storing a counted supplement dose belongs to the food diary:
+          // a medications-only delegate must not move the owner's
+          // nutrition totals, whatever the current supplement flag says.
+          const diaryAllowed = await canAccessUserData(
+            userId,
+            'diary',
+            signedInUserIdOr(userId)
+          );
+          if (!diaryAllowed) {
+            throw new MedicationEntryDiaryAccessError();
+          }
+        }
+        if (
+          (data.status === 'taken' || data.status === 'skipped') &&
+          (data.schedule_id ?? current.schedule_id) !== null
+        ) {
+          // A terminal decision on a scheduled row: if another writer has
+          // since recorded a terminal decision for the same slot, the day
+          // would hold two governing entries in different creation and
+          // intake orders. Reject the ambiguity instead of writing the
+          // second one - the read model picks one, and the caller would
+          // be acknowledged with the other.
+          const governed = await client.query(
+            `SELECT 1
+               FROM medication_entries
+              WHERE user_id = $1 AND medication_id = $2 AND schedule_id = $3
+                AND entry_date = COALESCE($4::date, CURRENT_DATE)
+                AND status IN ('taken', 'skipped')
+                AND (source IS NULL OR source <> $5)
+                AND id <> $6
+              LIMIT 1`,
+            [
+              userId,
+              current.medication_id,
+              data.schedule_id ?? current.schedule_id,
+              data.entry_date ?? current.entry_date ?? null,
+              SYNCED_MEDICATION_SOURCE,
+              id,
+            ]
+          );
+          if ((governed.rowCount ?? 0) > 0) {
+            throw new MedicationEntryConflictError('status_conflict');
+          }
+        }
       }
     }
 

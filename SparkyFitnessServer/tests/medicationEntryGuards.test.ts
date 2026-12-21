@@ -53,9 +53,21 @@ const scheduledManualDose = {
   source: 'manual',
 };
 
+// The guard read a status-carrying update performs: schedule-less and
+// non-supplement, so neither the diary nor the slot-governing guard
+// fires and the write proceeds exactly as before the guards existed.
+const plainGuardRow = {
+  medication_id: 'med-1',
+  schedule_id: null,
+  entry_date: '2026-12-21',
+  nutrients_snapshot: null,
+  is_supplement: false,
+};
+
 describe('updateEntry expected_status precondition', () => {
   it('rejects the write when the stored status moved on', async () => {
     query
+      .mockResolvedValueOnce({ rows: [plainGuardRow] }) // guard read: ungated
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE: status no longer matches
       .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // row still exists
 
@@ -74,9 +86,11 @@ describe('updateEntry expected_status precondition', () => {
   });
 
   it('writes when the stored status still matches', async () => {
-    query.mockResolvedValueOnce({
-      rows: [{ id: 'entry-1', status: 'taken' }],
-    });
+    query
+      .mockResolvedValueOnce({ rows: [plainGuardRow] }) // guard read: ungated
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }],
+      });
 
     const result = await updateEntry('user-1', 'entry-1', {
       status: 'taken',
@@ -87,12 +101,14 @@ describe('updateEntry expected_status precondition', () => {
     expect(findCall('UPDATE medication_entries')?.[0]).toContain(
       'AND status = $4'
     );
-    // A successful precondition write needs no existence probe.
-    expect(query).toHaveBeenCalledTimes(1);
+    // A successful precondition write needs no existence probe (the guard
+    // read is not one: it only decides whether the write is gated).
+    expect(query).toHaveBeenCalledTimes(2);
   });
 
   it('answers not-found (not conflict) when the row vanished', async () => {
     query
+      .mockResolvedValueOnce({ rows: [] }) // guard read: row missing, guards skip
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // existence check
 
@@ -105,7 +121,9 @@ describe('updateEntry expected_status precondition', () => {
   });
 
   it('keeps the unconditional update when no precondition was sent', async () => {
-    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    query
+      .mockResolvedValueOnce({ rows: [plainGuardRow] }) // guard read: ungated
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // UPDATE: row missing
 
     const result = await updateEntry('user-1', 'entry-1', { status: 'taken' });
 
@@ -113,11 +131,12 @@ describe('updateEntry expected_status precondition', () => {
     const update = findCall('UPDATE medication_entries');
     expect(update?.[0]).not.toContain('AND status = $');
     // No existence probe: a plain missing row stays a plain not-found.
-    expect(query).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(2);
   });
 
   it('rechecks the observed day and slot, not just the status', async () => {
     query
+      .mockResolvedValueOnce({ rows: [plainGuardRow] }) // guard read: ungated
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE: day/slot moved
       .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // row still exists
 
@@ -544,11 +563,6 @@ describe('createEntry supplement diary gate', () => {
       .mockResolvedValueOnce({
         rows: [supplementMedicationRow], // medication lookup
       })
-      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
-      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
-      .mockResolvedValueOnce({
-        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
-      })
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
       .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
@@ -566,6 +580,10 @@ describe('createEntry supplement diary gate', () => {
       .mockResolvedValueOnce({
         rows: [supplementMedicationRow], // medication lookup
       })
+      .mockResolvedValueOnce({
+        rows: [{ '?column?': 1 }],
+        rowCount: 1,
+      }) // family: diary granted (top-level check)
       .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
       .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
       .mockResolvedValueOnce({
@@ -574,7 +592,7 @@ describe('createEntry supplement diary gate', () => {
       .mockResolvedValueOnce({
         rows: [{ '?column?': 1 }],
         rowCount: 1,
-      }) // family: diary granted
+      }) // family: diary granted (transition check)
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-1', status: 'taken' }], // guarded transition
       })
@@ -631,5 +649,233 @@ describe('createEntry supplement diary gate', () => {
     const result = await createEntry('user-1', scheduledManualDose);
     expect(result).toEqual({ id: 'entry-1', status: 'taken' });
     expect(findCall('family_access')).toBeUndefined();
+  });
+});
+
+describe('createEntry slot races', () => {
+  it('returns a skip committed after the governing check instead of completing a newer snooze', async () => {
+    // A named skip can be recorded while the POST is in flight. The replay
+    // reads terminal rows first, so the governing skip wins and the
+    // coexisting snooze stays untouched - no second terminal decision.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-9', status: 'skipped' }], // replay: terminal first
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+
+    expect(result).toEqual({ id: 'entry-9', status: 'skipped' });
+    expect(
+      findCall("ORDER BY (status IN ('taken', 'skipped')) DESC")
+    ).toBeDefined();
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('answers the conflict when the transition loses the race to a remaining snooze', async () => {
+    // The refreshed read used to resolve with the leftover snooze as a
+    // success, so a reminder caller retired the action while the dose
+    // stayed snoozed and queue replay could never finish it. The slot is
+    // not definitively decided: answer the conflict so the caller keeps
+    // the action.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // guarded transition lost
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-2', status: 'snoozed' }], // another snooze remains
+      })
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(createEntry('user-1', scheduledManualDose)).rejects.toThrow(
+      MedicationEntryConflictError
+    );
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('returns the governing terminal row when the transition refresh finds one', async () => {
+    // The definitive-result case: another writer decided the slot while
+    // this transition raced, and the terminal-first refresh returns that
+    // decision as the POST's result.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // guarded transition lost
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-9', status: 'skipped' }], // refresh: terminal won
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+
+    expect(result).toEqual({ id: 'entry-9', status: 'skipped' });
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+});
+
+describe('diary gate in the shared write (create + update)', () => {
+  // Same actor idiom as the transition-gate suite: default to the account
+  // acting for itself so the access check short-circuits without a family
+  // query, and let each delegate test override it.
+  beforeEach(() => {
+    vi.mocked(signedInUserIdOr).mockImplementation((userId: string) => userId);
+  });
+
+  const supplementMedicationRow = { ...medicationRow, is_supplement: true };
+  const guardRead = {
+    medication_id: 'med-1',
+    schedule_id: null,
+    entry_date: '2026-12-21',
+    nutrients_snapshot: null,
+    is_supplement: false,
+  };
+
+  it('refuses a plain supplement log without diary access before any write', async () => {
+    // The shared write's own boundary: a medications-only delegate reaches
+    // createEntry through the chat tools, with no route middleware in
+    // front. The top-level check refuses before the governing read, the
+    // merge scan, or the INSERT.
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [supplementMedicationRow], // medication lookup
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // family: no diary grant
+
+    await expect(createEntry('user-1', scheduledManualDose)).rejects.toThrow(
+      MedicationEntryDiaryAccessError
+    );
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('refuses a counted status on a supplement without diary access', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({
+        rows: [{ ...guardRead, is_supplement: true }], // guard read
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // family: no diary grant
+
+    await expect(
+      updateEntry('user-1', 'entry-1', { status: 'taken' })
+    ).rejects.toThrow(MedicationEntryDiaryAccessError);
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
+  it('refuses when only the stored snapshot carries the nutrition', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({
+        rows: [{ ...guardRead, nutrients_snapshot: { calories: 10 } }], // guard read
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // family: no diary grant
+
+    await expect(
+      updateEntry('user-1', 'entry-1', { status: 'prn_taken' })
+    ).rejects.toThrow(MedicationEntryDiaryAccessError);
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
+  it('lets the account set a counted supplement status without a family check', async () => {
+    query
+      .mockResolvedValueOnce({
+        rows: [{ ...guardRead, is_supplement: true }], // guard read
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // UPDATE
+      });
+
+    const result = await updateEntry('user-1', 'entry-1', { status: 'taken' });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    expect(findCall('family_access')).toBeUndefined();
+  });
+
+  it('leaves a delegate snoozing a supplement dose ungated', async () => {
+    // A snooze stores no counted nutrition and governs no slot: the
+    // diary boundary must not over-fire here.
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({
+        rows: [{ ...guardRead, is_supplement: true }], // guard read
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // UPDATE
+      });
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      status: 'snoozed',
+    });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'snoozed' });
+    expect(findCall('family_access')).toBeUndefined();
+  });
+});
+
+describe('slot governing decision on the update path', () => {
+  beforeEach(() => {
+    vi.mocked(signedInUserIdOr).mockImplementation((userId: string) => userId);
+  });
+
+  const scheduledGuardRead = {
+    medication_id: 'med-1',
+    schedule_id: 'sched-1',
+    entry_date: '2026-12-21',
+    nutrients_snapshot: null,
+    is_supplement: false,
+  };
+
+  it('refuses a terminal re-mark when another row governs the slot', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [scheduledGuardRead] }) // guard read
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // slot already governed
+
+    await expect(
+      updateEntry('user-1', 'entry-1', { status: 'taken' })
+    ).rejects.toThrow(MedicationEntryConflictError);
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+    const governed = findCall('id <> $6');
+    expect(governed?.[1]).toEqual([
+      'user-1',
+      'med-1',
+      'sched-1',
+      '2026-12-21',
+      'apple_health',
+      'entry-1',
+    ]);
+  });
+
+  it('writes the terminal re-mark when no other row governs the slot', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [scheduledGuardRead] }) // guard read
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // slot not governed
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // UPDATE
+      });
+
+    const result = await updateEntry('user-1', 'entry-1', { status: 'taken' });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    expect(findCall('UPDATE medication_entries')).toBeDefined();
   });
 });
