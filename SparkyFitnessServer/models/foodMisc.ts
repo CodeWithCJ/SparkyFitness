@@ -520,6 +520,8 @@ async function updateFoodEntriesSnapshot(
   // The entries whose photos were read: the only image folders the caller may
   // clean up (a stored path can name any folder).
   syncedEntryIds: string[];
+  /** True when a newer food/variant revision skipped the propagation. */
+  superseded: boolean;
 }> {
   const client = await getClient(userId); // User-specific operation
   try {
@@ -581,7 +583,12 @@ async function updateFoodEntriesSnapshot(
         foodUpdatedAt !== expectedSource.foodUpdatedAt
       ) {
         await client.query('ROLLBACK');
-        return { rowCount: 0, replacedEntryImages: [], syncedEntryIds: [] };
+        return {
+          rowCount: 0,
+          replacedEntryImages: [],
+          syncedEntryIds: [],
+          superseded: true,
+        };
       }
     }
 
@@ -781,6 +788,7 @@ async function updateFoodEntriesSnapshot(
       replacedEntryImages: replacedEntryImages.filter(
         (image) => !images.includes(image)
       ),
+      superseded: false,
     };
   } catch (error) {
     // Best-effort: the connection may already be unusable, and the original

@@ -11,6 +11,7 @@ import {
 import { log } from '../config/logging.js';
 import { isShuttingDown, trackBackgroundWork } from '../utils/shutdownHooks.js';
 import preferenceService from './preferenceService.js';
+import customNutrientService from './customNutrientService.js';
 import foodRepository from '../models/foodRepository.js';
 import foodCoreService, {
   FoodEntriesSnapshotUpdateError,
@@ -33,6 +34,10 @@ import {
 } from './foodSourceSyncPlan.js';
 import { OpenFoodFactsProductReadRateLimitError } from './openFoodFactsProductReadRateLimitService.js';
 import { ValidationError } from '../utils/errors.js';
+import {
+  revalidateCustomNutrientMatches,
+  type FoodWithProviderNutrients,
+} from '../utils/foodUtils.js';
 
 /** Items one worker tick will process before returning; the rest wait for the next tick. */
 export const FOOD_SOURCE_SYNC_TICK_ITEM_LIMIT = 60;
@@ -315,6 +320,20 @@ async function processSyncItem(
       ) {
         return { kind: 'skip' as const, reason: 'source_changed' };
       }
+      // Custom nutrients matched before this lock can be stale if the owner
+      // deleted or renamed a definition while the job waited. The transaction
+      // already holds FOR SHARE locks on these definitions, so rename/delete
+      // cleanup runs after this commit; rebuild the matches from
+      // provider_nutrients against the definitions visible here.
+      const customNutrientDefinitions =
+        await customNutrientService.getCustomNutrientDefinitions(
+          job.user_id,
+          client
+        );
+      revalidateCustomNutrientMatches(
+        [refreshed as unknown as FoodWithProviderNutrients],
+        customNutrientDefinitions
+      );
       const plan = planFoodRefresh({
         food: foodForSync,
         variants: currentVariants as unknown as ExistingVariantForSync[],
@@ -421,6 +440,7 @@ async function processSyncItem(
     );
 
   let diaryEntriesUpdated = 0;
+  let diarySyncSuperseded = false;
   if (job.options.update_diary_entries) {
     const snapshot = await foodCoreService.updateFoodEntriesSnapshotWithCount(
       job.user_id,
@@ -430,11 +450,15 @@ async function processSyncItem(
       snapshotSource
     );
     diaryEntriesUpdated = snapshot.updatedEntries ?? 0;
+    diarySyncSuperseded = snapshot.superseded;
   }
 
   const warnings = [...plan.warnings];
   if (mealSnapshots.skippedConversion > 0) {
     warnings.push('meal_serving_conversion');
+  }
+  if (diarySyncSuperseded) {
+    warnings.push('diary_sync_superseded');
   }
   const detail = warnings.length > 0 ? { warnings } : null;
   return outcome(

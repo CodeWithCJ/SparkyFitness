@@ -349,6 +349,13 @@ export function EditFoodMode({
     values: Partial<FoodFormData>;
   } | null>(null);
   const refreshRevisionRef = useRef(0);
+  const carbDisplayBasisRef = useRef(carbDisplayBasis);
+  useEffect(() => {
+    carbDisplayBasisRef.current = carbDisplayBasis;
+  }, [carbDisplayBasis]);
+  const stagedRefreshCarbBasisRef = useRef<typeof carbDisplayBasis | null>(
+    null
+  );
   const [isRefreshingFromSource, setIsRefreshingFromSource] = useState(false);
   const [variantBaselineValues, setVariantBaselineValues] = useState<
     Partial<FoodFormData>
@@ -374,11 +381,15 @@ export function EditFoodMode({
     const requestVariantId = currentVariantId;
     const requestSelectionVersion = selectionVersionRef.current;
     const servingAtStart = liveServingRef.current;
+    const carbDisplayBasisAtStart = carbDisplayBasisRef.current;
     setIsRefreshingFromSource(true);
     try {
       const { food: refreshed } = await refreshFoodFromSource(foodId);
+      const carbBasisChanged =
+        carbDisplayBasisRef.current !== carbDisplayBasisAtStart;
       if (
         selectionVersionRef.current !== requestSelectionVersion ||
+        carbBasisChanged ||
         liveServingRef.current.servingSize !== servingAtStart.servingSize ||
         liveServingRef.current.preciseServingSize !==
           servingAtStart.preciseServingSize ||
@@ -386,9 +397,15 @@ export function EditFoodMode({
       ) {
         Toast.show({
           type: 'error',
-          text1: t('foodForm.refreshStale', {
-            defaultValue: 'The serving changed while refreshing. Try again.',
-          }),
+          text1: carbBasisChanged
+            ? t('foodForm.refreshBasisStale', {
+                defaultValue:
+                  'Carbohydrate display changed while refreshing. Try again.',
+              })
+            : t('foodForm.refreshStale', {
+                defaultValue:
+                  'The serving changed while refreshing. Try again.',
+              }),
         });
         return;
       }
@@ -626,6 +643,12 @@ export function EditFoodMode({
           glycemic_index: nextVariant.glycemic_index,
         };
       });
+      if (
+        Object.prototype.hasOwnProperty.call(refreshedValues, 'carbs') ||
+        Object.prototype.hasOwnProperty.call(refreshedValues, 'fiber')
+      ) {
+        stagedRefreshCarbBasisRef.current = carbDisplayBasisAtStart;
+      }
       refreshRevisionRef.current += 1;
       setRefreshPatch({
         revision: refreshRevisionRef.current,
@@ -833,6 +856,7 @@ export function EditFoodMode({
         selection.variant.id !== currentVariantId;
       if (selectionChanged) {
         selectionVersionRef.current += 1;
+        stagedRefreshCarbBasisRef.current = null;
         setRefreshedHiddenFields(null);
       }
       if (selection.kind === 'existing') {
@@ -964,6 +988,22 @@ export function EditFoodMode({
 
   const handleSubmit = async (data: FoodFormData) => {
     if (isSubmitting || isRefreshingFromSource) {
+      return;
+    }
+    if (
+      stagedRefreshCarbBasisRef.current !== null &&
+      stagedRefreshCarbBasisRef.current !== carbDisplayBasisRef.current
+    ) {
+      Toast.show({
+        type: 'error',
+        text1: t('foodForm.refreshBasisChanged', {
+          defaultValue: 'Carbohydrate display changed since refresh.',
+        }),
+        text2: t('foodForm.refreshBasisChangedHint', {
+          defaultValue:
+            'Refresh from source again to review carbohydrates before saving.',
+        }),
+      });
       return;
     }
     if (!validateFoodForm(data)) {
@@ -1362,6 +1402,8 @@ export function EditFoodMode({
               }
             }
 
+            stagedRefreshCarbBasisRef.current = null;
+
             isSavingRef.current = true;
             navigation.dispatch({
               ...CommonActions.setParams({
@@ -1484,6 +1526,8 @@ export function EditFoodMode({
           });
         }
       }
+
+      stagedRefreshCarbBasisRef.current = null;
 
       isSavingRef.current = true;
       navigation.dispatch({

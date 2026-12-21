@@ -795,6 +795,14 @@ export async function withLockedFoodForSync<T>(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // Serialize with custom-nutrient renames/deletes: they update the
+    // definition row first, then clean food_variants. Lock the owner's
+    // definitions before the variant rows so the rename cleanup sees any
+    // matched value this sync writes, and every writer locks in one order.
+    await client.query(
+      'SELECT 1 FROM user_custom_nutrients WHERE user_id = $1 FOR SHARE',
+      [userId]
+    );
     await lockServingsThenFood(client, foodId);
     const foodResult = await client.query(
       `SELECT id, user_id, name, brand, images, provider_type,

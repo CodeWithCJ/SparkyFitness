@@ -454,6 +454,7 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
       rowCount: 3,
       replacedEntryImages: [],
       syncedEntryIds: [],
+      superseded: false,
     });
     // @ts-expect-error TS(2339): Property 'mockRejectedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.clearUserIgnoredUpdate.mockRejectedValue(
@@ -489,6 +490,7 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
         rowCount: 3,
         replacedEntryImages: [],
         syncedEntryIds: [],
+        superseded: false,
       })
       .mockRejectedValueOnce(new Error('DB write failed'));
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
@@ -510,6 +512,7 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
       rowCount: 1,
       replacedEntryImages: [],
       syncedEntryIds: [],
+      superseded: false,
     });
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
     foodRepository.clearUserIgnoredUpdate.mockResolvedValue();
@@ -543,6 +546,38 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
         variantUpdatedAt: '2026-01-01T00:00:01+00',
       }
     );
+  });
+  it('reports a superseded snapshot without clearing ignored updates', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.updateFoodEntriesSnapshot.mockResolvedValue({
+      rowCount: 0,
+      replacedEntryImages: [],
+      syncedEntryIds: [],
+      superseded: true,
+    });
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.clearUserIgnoredUpdate.mockResolvedValue();
+
+    const result = await foodCoreService.updateFoodEntriesSnapshotWithCount(
+      TEST_USER_ID,
+      FOOD_ID,
+      'variant-aaa',
+      false,
+      {
+        food: makeFood(),
+        variants: [makeVariant({ id: 'variant-aaa' })],
+        revision: {
+          foodUpdatedAt: '2026-01-01T00:00:00+00',
+          variantUpdatedAt: {
+            'variant-aaa': '2026-01-01T00:00:01+00',
+          },
+        },
+      }
+    );
+
+    expect(result.updatedEntries).toBe(0);
+    expect(result.superseded).toBe(true);
+    expect(foodRepository.clearUserIgnoredUpdate).not.toHaveBeenCalled();
   });
   it('should throw "Food not found." when food is null and variantId is not provided', async () => {
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message

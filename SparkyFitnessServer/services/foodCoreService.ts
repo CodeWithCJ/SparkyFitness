@@ -1309,7 +1309,7 @@ async function updateSnapshotForVariant(
   syncImages: boolean,
   onCommitted: (committedEntries: number) => void,
   expectedSource?: ExpectedSnapshotSourceRevision
-) {
+): Promise<{ superseded: boolean }> {
   const newSnapshotData = {
     food_name: food.name,
     brand_name: food.brand,
@@ -1344,22 +1344,26 @@ async function updateSnapshotForVariant(
     allergens: variant.allergens ?? null,
     traces: variant.traces ?? null,
   };
-  const { replacedEntryImages, syncedEntryIds, rowCount } = expectedSource
-    ? await foodRepository.updateFoodEntriesSnapshot(
-        authenticatedUserId,
-        String(food.id),
-        String(variant.id),
-        newSnapshotData,
-        syncImages,
-        expectedSource
-      )
-    : await foodRepository.updateFoodEntriesSnapshot(
-        authenticatedUserId,
-        String(food.id),
-        String(variant.id),
-        newSnapshotData,
-        syncImages
-      );
+  const { replacedEntryImages, syncedEntryIds, rowCount, superseded } =
+    expectedSource
+      ? await foodRepository.updateFoodEntriesSnapshot(
+          authenticatedUserId,
+          String(food.id),
+          String(variant.id),
+          newSnapshotData,
+          syncImages,
+          expectedSource
+        )
+      : await foodRepository.updateFoodEntriesSnapshot(
+          authenticatedUserId,
+          String(food.id),
+          String(variant.id),
+          newSnapshotData,
+          syncImages
+        );
+  // The owner saved a newer revision after bulk sync prepared this snapshot.
+  // Leave their diary entries and ignore flag alone; the job reports it.
+  if (superseded) return { superseded: true };
   const committedEntries = rowCount ?? 0;
   onCommitted(committedEntries);
   // Diary-set photos the sync just overwrote are now referenced by nothing.
@@ -1384,6 +1388,7 @@ async function updateSnapshotForVariant(
     authenticatedUserId,
     String(variant.id)
   );
+  return { superseded: false };
 }
 /**
  * `syncImages` distinguishes the two "update past entries" choices: `true`
@@ -1419,6 +1424,7 @@ async function updateFoodEntriesSnapshotWithCount(
   preloaded?: PreloadedSnapshotSource
 ) {
   let updatedEntries = 0;
+  let superseded = false;
   try {
     // Callers that just committed a refresh can pass the exact food/variant
     // revision they wrote, instead of re-reading food and variants separately
@@ -1442,7 +1448,7 @@ async function updateFoodEntriesSnapshotWithCount(
       if (!variant) {
         throw new Error('Food variant not found.');
       }
-      await updateSnapshotForVariant(
+      const variantResult = await updateSnapshotForVariant(
         authenticatedUserId,
         food,
         variant,
@@ -1458,6 +1464,7 @@ async function updateFoodEntriesSnapshotWithCount(
             }
           : undefined
       );
+      superseded = variantResult.superseded;
     } else {
       // All variants path
       const variants = preloaded
@@ -1467,7 +1474,7 @@ async function updateFoodEntriesSnapshotWithCount(
             authenticatedUserId
           );
       for (const variant of variants) {
-        await updateSnapshotForVariant(
+        const variantResult = await updateSnapshotForVariant(
           authenticatedUserId,
           food,
           variant,
@@ -1483,11 +1490,13 @@ async function updateFoodEntriesSnapshotWithCount(
               }
             : undefined
         );
+        superseded = variantResult.superseded || superseded;
       }
     }
     return {
       message: 'Food entries updated successfully.',
       updatedEntries,
+      superseded,
     };
   } catch (error) {
     log(

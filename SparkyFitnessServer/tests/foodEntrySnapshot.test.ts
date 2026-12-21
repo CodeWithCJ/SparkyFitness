@@ -652,6 +652,7 @@ describe('foodRepository snapshot functions', () => {
         rowCount: 0,
         replacedEntryImages: [],
         syncedEntryIds: [],
+        superseded: true,
       });
       const sqls: string[] = mockClient.query.mock.calls.map(
         ([sql]: [string]) => sql

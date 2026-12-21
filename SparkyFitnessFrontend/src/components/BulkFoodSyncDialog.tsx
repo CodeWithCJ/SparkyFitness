@@ -493,7 +493,10 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
 
               {finishedJob &&
                 job.options.update_diary_entries &&
-                job.status === 'done' && (
+                job.status === 'done' &&
+                !job.items.some((item) =>
+                  warningList(item.detail).includes('diary_sync_superseded')
+                ) && (
                   <p className="text-xs text-muted-foreground">
                     {job.options.sync_diary_photos
                       ? t(
