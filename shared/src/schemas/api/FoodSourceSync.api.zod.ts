@@ -42,6 +42,7 @@ export type FoodSourceSyncItem = z.infer<typeof foodSourceSyncItemSchema>;
 export const foodSourceSyncJobSchema = z.object({
   id: z.string().uuid(),
   status: z.enum(foodSourceSyncJobStatusValues),
+  cancel_requested: z.boolean(),
   options: foodSourceSyncJobOptionsSchema,
   total_items: z.number().int(),
   processed_items: z.number().int(),

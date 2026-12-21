@@ -99,8 +99,15 @@ import { useEnergyInputText } from '../hooks/useEnergyInputText';
 
 export type { FoodFormData };
 
+export interface FoodFormRefreshPatch {
+  revision: number;
+  values: Partial<FoodFormData>;
+}
+
 export interface FoodFormProps {
   initialValues?: Partial<FoodFormData>;
+  /** Merge provider-refreshed values into the live draft without remounting. */
+  refreshPatch?: FoodFormRefreshPatch | null;
   nutritionLabelScan?: NutritionLabelScan;
   onSubmit: (data: FoodFormData) => void;
   submitRequestRef?: React.MutableRefObject<(() => void) | null>;
@@ -248,6 +255,7 @@ const macroGrams = (text: string): number | null => {
 
 const FoodForm: React.FC<FoodFormProps> = ({
   initialValues,
+  refreshPatch,
   nutritionLabelScan,
   onSubmit,
   submitRequestRef,
@@ -452,6 +460,30 @@ const FoodForm: React.FC<FoodFormProps> = ({
       lastServingSizeRef.current = next.servingSize;
     }
   }, [pendingCompatibleDraft]);
+  // Provider refreshes update the live draft (fields the provider reported
+  // only) without remounting, so unrelated edits such as notes and photos stay,
+  // and the current unit selection is not re-applied over the new numbers.
+  const [syncedRefreshRevision, setSyncedRefreshRevision] = useState<
+    number | null
+  >(null);
+  if (refreshPatch && syncedRefreshRevision !== refreshPatch.revision) {
+    setSyncedRefreshRevision(refreshPatch.revision);
+    setForm((previous) => ({ ...previous, ...refreshPatch.values }));
+  }
+  const appliedRefreshRevisionRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (
+      !refreshPatch ||
+      appliedRefreshRevisionRef.current === refreshPatch.revision
+    ) {
+      return;
+    }
+    appliedRefreshRevisionRef.current = refreshPatch.revision;
+    preciseNumericValuesRef.current = {
+      ...preciseNumericValuesRef.current,
+      ...buildPreciseNumericValues(refreshPatch.values),
+    };
+  }, [refreshPatch]);
   const [hasTouchedAutoScale, setHasTouchedAutoScale] = useState(false);
 
   // Captured at the moment of an incompatible unit swap (the one that opens

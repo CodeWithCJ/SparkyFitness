@@ -18,6 +18,7 @@ export const foodSourceSyncJobsSchema = z.object({
   id: z.string().uuid(),
   user_id: z.string().uuid(),
   status: z.enum(foodSourceSyncJobStatusValues),
+  cancel_requested: z.boolean(),
   options: foodSourceSyncJobOptionsSchema,
   total_items: z.number().int(),
   processed_items: z.number().int(),

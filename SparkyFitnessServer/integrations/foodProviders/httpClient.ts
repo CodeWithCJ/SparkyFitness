@@ -7,6 +7,8 @@ import {
 import { log } from '../../config/logging.js';
 
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
+/** Request-level ceiling so a stalled provider cannot hold a caller forever. */
+export const PROVIDER_FETCH_TIMEOUT_MS = 20_000;
 
 export interface ProviderFetchJsonOptions<T> {
   providerType: FoodProviderType;
@@ -21,6 +23,10 @@ export async function providerFetchJson<T>(
 ): Promise<T> {
   const urlObj = typeof targetUrl === 'string' ? new URL(targetUrl) : targetUrl;
   const { providerType, headers = {}, signal, schema } = opts;
+  const timeoutSignal = AbortSignal.timeout(PROVIDER_FETCH_TIMEOUT_MS);
+  const effectiveSignal = signal
+    ? AbortSignal.any([signal, timeoutSignal])
+    : timeoutSignal;
 
   // Never log API keys or full query params. Log provider and pathname only.
   log(
@@ -37,11 +43,17 @@ export async function providerFetchJson<T>(
         'User-Agent': 'SparkyFitness/1.0',
         ...headers,
       },
-      signal,
+      signal: effectiveSignal,
     });
   } catch (networkError) {
     if (signal?.aborted) {
       throw networkError;
+    }
+    if (timeoutSignal.aborted) {
+      log('warn', `[providerFetchJson] ${providerType} request timed out`);
+      throw Object.assign(new Error(`${providerType} request timed out.`), {
+        status: 504,
+      });
     }
     log(
       'warn',
@@ -93,6 +105,12 @@ export async function providerFetchJson<T>(
   try {
     rawJson = await response.json();
   } catch (jsonError) {
+    if (timeoutSignal.aborted) {
+      log('warn', `[providerFetchJson] ${providerType} response timed out`);
+      throw Object.assign(new Error(`${providerType} request timed out.`), {
+        status: 504,
+      });
+    }
     log(
       'warn',
       `[providerFetchJson] ${providerType} returned invalid JSON:`,

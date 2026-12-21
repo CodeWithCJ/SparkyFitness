@@ -70,7 +70,10 @@ export const useCancelFoodSourceSyncMutation = () => {
     mutationFn: (jobId: string) => cancelFoodSourceSync(jobId),
     onSuccess: (data: FoodSourceSyncJobResponse) => {
       queryClient.setQueryData(foodSourceSyncKeys.job(data.job.id), data);
-      queryClient.setQueryData(foodSourceSyncKeys.active(), { job: null });
+      queryClient.setQueryData(
+        foodSourceSyncKeys.active(),
+        isJobActive(data.job.status) ? { job: data.job } : { job: null }
+      );
     },
   });
 };

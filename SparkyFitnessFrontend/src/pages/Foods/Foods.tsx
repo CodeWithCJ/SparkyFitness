@@ -161,6 +161,11 @@ const FoodDatabaseManager = () => {
   const { energyUnit, convertEnergy, showNetCarbs } = usePreferences();
 
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  // Keep the food records selected on earlier pages so bulk actions (which use
+  // IDs from rowSelection) still know their names and provider metadata.
+  const [selectedFoodsCache, setSelectedFoodsCache] = useState<
+    Record<string, Food>
+  >({});
 
   // Sync rowSelection with useBulkSelection
   // Since we use getRowId={(row) => row.id}, rowSelection keys are food IDs.
@@ -181,24 +186,58 @@ const FoodDatabaseManager = () => {
   useOnChange([isEditMode], () => {
     if (!isEditMode) {
       setRowSelection({});
+      setSelectedFoodsCache({});
     }
   });
 
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
   const [showBulkSyncDialog, setShowBulkSyncDialog] = useState(false);
 
+  const applyRowSelection = useCallback(
+    (
+      updater:
+        RowSelectionState | ((old: RowSelectionState) => RowSelectionState)
+    ) => {
+      const next =
+        typeof updater === 'function' ? updater(rowSelection) : updater;
+      setRowSelection(next);
+      const pageFoods = foodData?.foods ?? [];
+      setSelectedFoodsCache((previous) => {
+        const updated: Record<string, Food> = {};
+        let changed = false;
+        for (const food of pageFoods) {
+          if (next[food.id]) {
+            updated[food.id] = food;
+            if (previous[food.id] !== food) changed = true;
+          }
+        }
+        for (const [id, food] of Object.entries(previous)) {
+          if (!next[id] || id in updated) continue;
+          updated[id] = food;
+        }
+        return changed ? updated : previous;
+      });
+    },
+    [foodData?.foods, rowSelection]
+  );
+
+  const clearRowSelection = useCallback(() => {
+    setRowSelection({});
+    setSelectedFoodsCache({});
+  }, []);
+
   const selectedSyncFoods = useMemo(() => {
-    return (
-      foodData?.foods.filter(
-        (food) =>
-          selectedIds.has(food.id) &&
-          canEdit(food) &&
-          food.user_id === user?.id &&
-          Boolean(food.provider_type) &&
-          Boolean(food.provider_external_id)
-      ) ?? []
-    );
-  }, [canEdit, foodData?.foods, selectedIds, user?.id]);
+    return Array.from(selectedIds).flatMap((id) => {
+      const food = selectedFoodsCache[id];
+      return food &&
+        canEdit(food) &&
+        food.user_id === user?.id &&
+        Boolean(food.provider_type) &&
+        Boolean(food.provider_external_id)
+        ? [food]
+        : [];
+    });
+  }, [canEdit, selectedFoodsCache, selectedIds, user?.id]);
 
   const editableFoodIds = useMemo(() => {
     return foodData?.foods.filter((f) => canEdit(f)).map((f) => f.id) || [];
@@ -763,7 +802,7 @@ const FoodDatabaseManager = () => {
             }}
             manualSorting
             rowSelection={rowSelection}
-            onRowSelectionChange={setRowSelection}
+            onRowSelectionChange={applyRowSelection}
             pagination={{
               pageIndex: currentPage - 1,
               pageSize: itemsPerPage,
@@ -792,7 +831,7 @@ const FoodDatabaseManager = () => {
         allSelected={allSelected}
         onClear={() => {
           clearSelection();
-          setRowSelection({});
+          clearRowSelection();
         }}
         onDelete={() => setShowBulkDeleteDialog(true)}
         onSync={() => setShowBulkSyncDialog(true)}
@@ -805,10 +844,10 @@ const FoodDatabaseManager = () => {
             foodData?.foods.forEach((food) => {
               if (canEdit(food)) newSelection[food.id] = true;
             });
-            setRowSelection(newSelection);
+            applyRowSelection(newSelection);
           } else {
             clearSelection();
-            setRowSelection({});
+            clearRowSelection();
           }
         }}
       />
@@ -832,7 +871,7 @@ const FoodDatabaseManager = () => {
         foods={selectedSyncFoods}
         onFinished={() => {
           clearSelection();
-          setRowSelection({});
+          clearRowSelection();
         }}
       />
 

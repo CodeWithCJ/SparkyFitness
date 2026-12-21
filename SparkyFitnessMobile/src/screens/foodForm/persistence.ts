@@ -402,7 +402,10 @@ export function buildVariantFromInitialValues(
 export function buildFormValuesFromVariant(
   variant: FoodUnitVariant,
   carbDisplayBasis: CarbDisplayBasis = 'total'
-): Partial<FoodFormData> {
+): Partial<FoodFormData> & {
+  polyunsaturatedFat?: string;
+  monounsaturatedFat?: string;
+} {
   const displayCarbs = toDisplayCarbs(
     variant.carbs,
     variant.dietary_fiber ?? 0,
@@ -418,6 +421,14 @@ export function buildFormValuesFromVariant(
     fiber: variant.dietary_fiber != null ? String(variant.dietary_fiber) : '',
     saturatedFat:
       variant.saturated_fat != null ? String(variant.saturated_fat) : '',
+    polyunsaturatedFat:
+      variant.polyunsaturated_fat != null
+        ? String(variant.polyunsaturated_fat)
+        : '',
+    monounsaturatedFat:
+      variant.monounsaturated_fat != null
+        ? String(variant.monounsaturated_fat)
+        : '',
     transFat: variant.trans_fat != null ? String(variant.trans_fat) : '',
     sodium: variant.sodium != null ? String(variant.sodium) : '',
     sugars: variant.sugars != null ? String(variant.sugars) : '',

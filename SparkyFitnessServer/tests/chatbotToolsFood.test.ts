@@ -6187,7 +6187,6 @@ describe('update_food_variant', () => {
     });
     vi.mocked(foodCoreService.updateFoodEntriesSnapshot).mockResolvedValue({
       message: 'Food entries updated successfully.',
-      updatedEntries: 0,
     });
 
     await tools.sparky_manage_food.execute!(
@@ -6234,7 +6233,6 @@ describe('update_food_variant', () => {
     });
     vi.mocked(foodCoreService.updateFoodEntriesSnapshot).mockResolvedValue({
       message: 'Food entries updated successfully.',
-      updatedEntries: 0,
     });
 
     const result = await tools.sparky_manage_food.execute!(

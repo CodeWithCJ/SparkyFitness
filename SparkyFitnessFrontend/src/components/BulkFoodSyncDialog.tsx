@@ -68,11 +68,17 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
   const [syncDiaryPhotos, setSyncDiaryPhotos] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
+  const [retryTargets, setRetryTargets] = useState<Array<{
+    id: string;
+    name: string;
+  }> | null>(null);
 
-  const activeQuery = useActiveFoodSourceSyncQuery(isOpen);
+  const activeQuery = useActiveFoodSourceSyncQuery(true);
   const activeJobId = activeQuery.data?.job?.id ?? null;
+  // Keep tracking an active job even when the dialog is closed so completion
+  // still invalidates cached food/diary data and notifies the parent page.
   const jobPollId = jobId ?? activeJobId;
-  const jobQuery = useFoodSourceSyncJobQuery(isOpen ? jobPollId : null);
+  const jobQuery = useFoodSourceSyncJobQuery(jobPollId);
   const startMutation = useStartFoodSourceSyncMutation();
   const cancelMutation = useCancelFoodSourceSyncMutation();
 
@@ -80,8 +86,10 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
     jobQuery.data?.job ?? activeQuery.data?.job ?? undefined;
 
   const handleOpenChange = (open: boolean) => {
-    if (!open) {
-      setJobId(null);
+    if (open) {
+      activeQuery.refetch();
+    } else {
+      setRetryTargets(null);
       setStartError(null);
       setUpdateDiaryEntries(false);
       setSyncDiaryPhotos(false);
@@ -93,7 +101,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
     onFinished?.();
   }, [onFinished]);
 
-  useInvalidateOnSyncFinished(jobId ?? null, job?.status, handleFinished);
+  useInvalidateOnSyncFinished(jobPollId, job?.status, handleFinished);
 
   const syncableFoods = useMemo(
     () =>
@@ -104,17 +112,25 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
     [foods]
   );
 
+  const startTargets = useMemo(
+    () =>
+      retryTargets ??
+      syncableFoods.map((food) => ({ id: food.id, name: food.name })),
+    [retryTargets, syncableFoods]
+  );
+
   const handleStart = async () => {
     setStartError(null);
-    if (syncableFoods.length === 0) return;
+    if (startTargets.length === 0) return;
     try {
       const result = await startMutation.mutateAsync({
-        foodIds: syncableFoods
+        foodIds: startTargets
           .slice(0, FOOD_SOURCE_SYNC_MAX_FOODS)
-          .map((food) => food.id),
+          .map((target) => target.id),
         updateDiaryEntries,
         syncDiaryPhotos: updateDiaryEntries && syncDiaryPhotos,
       });
+      setRetryTargets(null);
       setJobId(result.job.id);
     } catch (error) {
       setStartError(
@@ -147,6 +163,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
   };
 
   const hasJob = Boolean(job);
+  const cancelRequested = Boolean(job?.cancel_requested);
   const jobActive = isActiveStatus(job?.status);
   const progressPercent =
     job && job.total_items > 0
@@ -231,17 +248,17 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
               <p className="font-medium">
                 {t('foodSourceSync.selectedFoods', {
                   defaultValue: '{{count}} selected foods will be synced',
-                  count: syncableFoods.length,
+                  count: startTargets.length,
                 })}
               </p>
-              {syncableFoods.length > 0 ? (
+              {startTargets.length > 0 ? (
                 <p className="mt-1 text-xs text-muted-foreground line-clamp-2">
-                  {syncableFoods
+                  {startTargets
                     .slice(0, 3)
-                    .map((food) => food.name)
+                    .map((target) => target.name)
                     .join(', ')}
-                  {syncableFoods.length > 3
-                    ? ` +${syncableFoods.length - 3}`
+                  {startTargets.length > 3
+                    ? ` +${startTargets.length - 3}`
                     : ''}
                 </p>
               ) : (
@@ -426,10 +443,15 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
               job.options.update_diary_entries &&
               job.status === 'done' && (
                 <p className="text-xs text-muted-foreground">
-                  {t(
-                    'foodSourceSync.finishedNote',
-                    'Diary entries and diary photos were updated for the foods you chose.'
-                  )}
+                  {job.options.sync_diary_photos
+                    ? t(
+                        'foodSourceSync.finishedNoteWithPhotos',
+                        'Diary entries and diary photos were updated for the foods you chose.'
+                      )
+                    : t(
+                        'foodSourceSync.finishedNote',
+                        'Diary entries were updated for the foods you chose.'
+                      )}
                 </p>
               )}
           </div>
@@ -446,9 +468,9 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
             <Button
               variant="outline"
               onClick={() => void handleCancel()}
-              disabled={cancelMutation.isPending}
+              disabled={cancelMutation.isPending || cancelRequested}
             >
-              {cancelMutation.isPending
+              {cancelMutation.isPending || cancelRequested
                 ? t('foodSourceSync.cancelling', 'Cancelling…')
                 : t('foodSourceSync.cancelSync', 'Cancel sync')}
             </Button>
@@ -457,6 +479,14 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
             <Button
               variant="outline"
               onClick={() => {
+                if (job) {
+                  setRetryTargets(
+                    job.items.map((item) => ({
+                      id: item.food_id,
+                      name: item.food_name,
+                    }))
+                  );
+                }
                 setJobId(null);
                 setStartError(null);
                 activeQuery.refetch();
@@ -468,7 +498,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
           {!hasJob && (
             <Button
               onClick={() => void handleStart()}
-              disabled={syncableFoods.length === 0 || startMutation.isPending}
+              disabled={startTargets.length === 0 || startMutation.isPending}
             >
               {startMutation.isPending && (
                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />

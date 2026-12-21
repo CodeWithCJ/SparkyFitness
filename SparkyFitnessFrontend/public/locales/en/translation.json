@@ -14061,10 +14061,12 @@
     "skippedCount": "{{count}} skipped",
     "failedCount": "{{count}} failed",
     "diaryEntriesUpdated": "{{count}} diary entries updated",
-    "finishedNote": "Diary entries and diary photos were updated for the foods you chose.",
+    "finishedNote": "Diary entries were updated for the foods you chose.",
+    "finishedNoteWithPhotos": "Diary entries and diary photos were updated for the foods you chose.",
     "syncAgain": "Sync again",
     "warnings": {
-      "no_unit_conversion": "Some servings could not be converted and were left unchanged."
+      "no_unit_conversion": "Some servings could not be converted and were left unchanged.",
+      "meal_serving_conversion": "Some meal ingredients could not be converted to their saved serving and were left unchanged."
     },
     "reasons": {
       "no_source": "No source linked",

@@ -1366,7 +1366,7 @@ async function updateSnapshotForVariant(
  * the user set on individual diary entries), `false` rewrites nutrition only
  * and leaves every entry's photo exactly as it is.
  */
-async function updateFoodEntriesSnapshot(
+async function updateFoodEntriesSnapshotWithCount(
   authenticatedUserId: string,
   foodId: string,
   variantId: string,
@@ -1420,6 +1420,21 @@ async function updateFoodEntriesSnapshot(
     );
     throw error;
   }
+}
+
+async function updateFoodEntriesSnapshot(
+  authenticatedUserId: string,
+  foodId: string,
+  variantId: string,
+  syncImages: boolean = true
+): Promise<{ message: string }> {
+  const { message } = await updateFoodEntriesSnapshotWithCount(
+    authenticatedUserId,
+    foodId,
+    variantId,
+    syncImages
+  );
+  return { message };
 }
 // `userId` is the active (possibly switched) data context — used to search the
 // local food library and load preferences. `credentialUserId` is the real
@@ -1890,7 +1905,7 @@ export { bulkCreateFoodVariants };
 export { getFoodDeletionImpact };
 export { importFoodsInBulk };
 export { getFoodsNeedingReview };
-export { updateFoodEntriesSnapshot };
+export { updateFoodEntriesSnapshot, updateFoodEntriesSnapshotWithCount };
 export { lookupBarcode };
 export { mapOpenFoodFactsProduct };
 export { mapFatSecretFood };
@@ -1915,6 +1930,7 @@ export default {
   importFoodsInBulk,
   getFoodsNeedingReview,
   updateFoodEntriesSnapshot,
+  updateFoodEntriesSnapshotWithCount,
   lookupBarcode,
   mapOpenFoodFactsProduct,
   mapFatSecretFood,

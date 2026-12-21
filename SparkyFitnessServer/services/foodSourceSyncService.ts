@@ -34,6 +34,10 @@ import { ValidationError } from '../utils/errors.js';
 export const FOOD_SOURCE_SYNC_TICK_ITEM_LIMIT = 60;
 /** Items processed at the same time inside one tick (OFF still paces itself). */
 export const FOOD_SOURCE_SYNC_CONCURRENCY = 3;
+/** Wall-clock budget for one tick so a stalled provider cannot hold the shared queue. */
+export const FOOD_SOURCE_SYNC_TICK_DEADLINE_MS = 10_000;
+/** Upper bound on a single provider fetch inside a tick. */
+export const FOOD_SOURCE_SYNC_ITEM_TIMEOUT_MS = 8_000;
 
 type SerializedJob = FoodSourceSyncJob;
 
@@ -44,6 +48,7 @@ function serializeJob(
   return {
     id: job.id,
     status: job.status,
+    cancel_requested: Boolean(job.cancel_requested),
     options: job.options,
     total_items: job.total_items,
     processed_items: job.processed_items,
@@ -164,7 +169,11 @@ interface DeferredOutcome {
   deferred: true;
 }
 
-type ProcessItemResult = ItemOutcome | DeferredOutcome;
+interface InterruptedOutcome {
+  interrupted: true;
+}
+
+type ProcessItemResult = ItemOutcome | DeferredOutcome | InterruptedOutcome;
 
 function outcome(
   result: 'updated' | 'unchanged' | 'skipped' | 'failed',
@@ -189,7 +198,8 @@ async function processSyncItem(
     user_id: string;
     options: { update_diary_entries: boolean; sync_diary_photos: boolean };
   },
-  item: FoodSourceSyncJobItemRow
+  item: FoodSourceSyncJobItemRow,
+  deadline: number
 ): Promise<ProcessItemResult> {
   if (!item.provider_type) {
     return outcome('skipped', 'no_source');
@@ -198,10 +208,6 @@ async function processSyncItem(
   if (!food || food.user_id !== job.user_id) {
     return outcome('skipped', 'food_not_found');
   }
-  const variants = await foodRepository.getFoodVariantsByFoodId(
-    item.food_id,
-    job.user_id
-  );
 
   const source = await resolveFoodProviderSource({
     credentialUserId: job.user_id,
@@ -217,17 +223,53 @@ async function processSyncItem(
     .catch(() => null);
   const language = prefs?.language || 'en';
 
+  const remainingMs = deadline - Date.now();
+  if (remainingMs <= 0) {
+    // Leave the claimed item for the stale-claim sweep; the tick is done.
+    return { interrupted: true };
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  let abortTimer: ReturnType<typeof setTimeout> | undefined;
+  const fetchPromise = fetchRefreshedProviderFood({
+    credentialUserId: job.user_id,
+    dataUserId: job.user_id,
+    providerType: source.providerType,
+    externalId: source.externalId,
+    providerId: source.providerId,
+    language,
+    signal: controller.signal,
+  }) as Promise<ProviderFoodForSync | null>;
+  // A provider that ignores the abort signal must not hold the tick past its
+  // budget, so the race below settles even if the underlying request does not.
+  void fetchPromise.catch(() => undefined);
   let refreshed: ProviderFoodForSync | null;
   try {
-    refreshed = (await fetchRefreshedProviderFood({
-      credentialUserId: job.user_id,
-      dataUserId: job.user_id,
-      providerType: source.providerType,
-      externalId: source.externalId,
-      providerId: source.providerId,
-      language,
-    })) as unknown as ProviderFoodForSync | null;
+    refreshed = await Promise.race([
+      fetchPromise,
+      new Promise<never>((_, reject) => {
+        abortTimer = setTimeout(
+          () => {
+            timedOut = true;
+            controller.abort();
+            reject(
+              Object.assign(new Error('Provider refresh timed out.'), {
+                name: 'TimeoutError',
+              })
+            );
+          },
+          Math.min(FOOD_SOURCE_SYNC_ITEM_TIMEOUT_MS, remainingMs)
+        );
+      }),
+    ]);
   } catch (error) {
+    if (timedOut || controller.signal.aborted) {
+      log(
+        'warn',
+        `Food source sync: provider fetch timed out for food ${item.food_id}; leaving it for the stale-claim sweep.`
+      );
+      return { interrupted: true };
+    }
     if (isRateLimitError(error)) {
       // Open Food Facts paces reads and asked us to wait; put the item back
       // for the next tick instead of counting it as a failure.
@@ -239,47 +281,79 @@ async function processSyncItem(
       error instanceof Error ? error.message : String(error)
     );
     return outcome('failed', 'provider_error');
+  } finally {
+    if (abortTimer) clearTimeout(abortTimer);
   }
   if (!refreshed) {
     return outcome('skipped', 'source_not_found');
   }
 
-  const plan = planFoodRefresh({
-    food: food as unknown as ExistingFoodForSync,
-    variants: variants as unknown as ExistingVariantForSync[],
-    providerFood: refreshed,
-    providerType: source.providerType,
-  });
-  if (plan.action === 'skip') {
-    return outcome('skipped', plan.reason ?? 'missing_core_nutrition');
+  // Plan and apply against the latest food/variant rows under row locks, so
+  // edits made while the provider request was in flight are not clobbered.
+  const locked = await foodSourceSyncRepository.withLockedFoodForSync(
+    job.user_id,
+    item.food_id,
+    async ({ client, food: currentFood, variants: currentVariants }) => {
+      const plan = planFoodRefresh({
+        food: currentFood as unknown as ExistingFoodForSync,
+        variants: currentVariants as unknown as ExistingVariantForSync[],
+        providerFood: refreshed,
+        providerType: source.providerType,
+      });
+      if (plan.action === 'skip') {
+        return {
+          kind: 'skip' as const,
+          reason: plan.reason ?? 'missing_core_nutrition',
+        };
+      }
+      const defaultVariant = currentVariants.find(
+        (variant) => variant.is_default === true
+      );
+      await foodSourceSyncRepository.applyFoodSourceSyncPlanInTransaction(
+        client,
+        {
+          foodId: item.food_id,
+          defaultVariantId:
+            typeof defaultVariant?.id === 'string' ? defaultVariant.id : '',
+          foodUpdates: plan.foodUpdates,
+          variantUpdates: plan.variantUpdates,
+          providerGrade:
+            typeof refreshed.provider_nutriscore_grade === 'string'
+              ? refreshed.provider_nutriscore_grade
+              : null,
+        }
+      );
+      return { kind: 'plan' as const, plan };
+    }
+  );
+  if (!locked.found) {
+    return outcome('skipped', 'food_not_found');
   }
-
-  if (Object.keys(plan.foodUpdates).length > 0) {
-    await foodRepository.updateFood(
+  if (locked.result.kind === 'skip') {
+    return outcome('skipped', locked.result.reason);
+  }
+  const plan = locked.result.plan;
+  if (plan.foodUpdates.images !== undefined) {
+    // Mirror provider-hosted photos locally after the row commits, matching a
+    // normal food update; it guards against overwriting a newer image value.
+    void foodRepository.localizeFoodImagesInBackground(
       item.food_id,
-      job.user_id,
-      plan.foodUpdates as unknown as Parameters<
-        typeof foodRepository.updateFood
-      >[2]
-    );
-  }
-  for (const variantUpdate of plan.variantUpdates) {
-    await foodRepository.updateFoodVariant(
-      variantUpdate.id,
-      variantUpdate.fields,
+      plan.foodUpdates.images,
       job.user_id
     );
   }
+
   // Own meal ingredient snapshots always follow the refreshed food; meal plans
   // and templates read the live food, and other people's meals are untouched.
-  await foodSourceSyncRepository.updateOwnMealFoodSnapshotsForFood(
-    job.user_id,
-    item.food_id
-  );
+  const mealSnapshots =
+    await foodSourceSyncRepository.updateOwnMealFoodSnapshotsForFood(
+      job.user_id,
+      item.food_id
+    );
 
   let diaryEntriesUpdated = 0;
   if (job.options.update_diary_entries) {
-    const snapshot = await foodCoreService.updateFoodEntriesSnapshot(
+    const snapshot = await foodCoreService.updateFoodEntriesSnapshotWithCount(
       job.user_id,
       item.food_id,
       '',
@@ -288,7 +362,11 @@ async function processSyncItem(
     diaryEntriesUpdated = snapshot.updatedEntries ?? 0;
   }
 
-  const detail = plan.warnings.length > 0 ? { warnings: plan.warnings } : null;
+  const warnings = [...plan.warnings];
+  if (mealSnapshots.skippedConversion > 0) {
+    warnings.push('meal_serving_conversion');
+  }
+  const detail = warnings.length > 0 ? { warnings } : null;
   return outcome(
     plan.hasChanges ? 'updated' : 'unchanged',
     null,
@@ -303,20 +381,42 @@ async function processJob(
     user_id: string;
     options: { update_diary_entries: boolean; sync_diary_photos: boolean };
   },
-  budget: number
-): Promise<{ processed: number; deferred: boolean }> {
+  budget: number,
+  deadline: number
+): Promise<{ processed: number; deferred: boolean; interrupted: boolean }> {
   let processed = 0;
   let stop = false;
   let deferred = false;
+  let interrupted = false;
 
   const worker = async () => {
-    while (!stop && !deferred && processed < budget && !isShuttingDown()) {
+    while (
+      !stop &&
+      !deferred &&
+      !interrupted &&
+      processed < budget &&
+      Date.now() < deadline &&
+      !isShuttingDown()
+    ) {
       const item = await foodSourceSyncRepository.claimNextFoodSourceSyncItem(
         job.id
       );
       if (!item) return;
+      if (Date.now() >= deadline) {
+        await foodSourceSyncRepository
+          .deferFoodSourceSyncItem(item.id)
+          .catch(() => undefined);
+        interrupted = true;
+        stop = true;
+        return;
+      }
       try {
-        const result = await processSyncItem(job, item);
+        const result = await processSyncItem(job, item, deadline);
+        if ('interrupted' in result) {
+          interrupted = true;
+          stop = true;
+          return;
+        }
         if (result.deferred) {
           await foodSourceSyncRepository.deferFoodSourceSyncItem(item.id);
           deferred = true;
@@ -352,7 +452,7 @@ async function processJob(
 
   const workerCount = Math.min(FOOD_SOURCE_SYNC_CONCURRENCY, budget);
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  return { processed, deferred };
+  return { processed, deferred, interrupted };
 }
 
 /**
@@ -361,9 +461,11 @@ async function processJob(
  * later tick.
  */
 export async function runFoodSourceSyncTick(
-  options: { maxItems?: number } = {}
+  options: { maxItems?: number; deadlineMs?: number } = {}
 ): Promise<{ processed: number }> {
   const maxItems = options.maxItems ?? FOOD_SOURCE_SYNC_TICK_ITEM_LIMIT;
+  const deadline =
+    Date.now() + (options.deadlineMs ?? FOOD_SOURCE_SYNC_TICK_DEADLINE_MS);
   try {
     await foodSourceSyncRepository.sweepFoodSourceSyncJobs();
   } catch (error) {
@@ -375,17 +477,21 @@ export async function runFoodSourceSyncTick(
   }
 
   let totalProcessed = 0;
-  while (totalProcessed < maxItems && !isShuttingDown()) {
+  while (
+    totalProcessed < maxItems &&
+    Date.now() < deadline &&
+    !isShuttingDown()
+  ) {
     const jobId = await foodSourceSyncRepository.claimNextFoodSourceSyncJob();
     if (!jobId) break;
     const job =
       await foodSourceSyncRepository.getFoodSourceSyncJobForWorker(jobId);
     if (!job) break;
     try {
-      const result = await processJob(job, maxItems - totalProcessed);
+      const result = await processJob(job, maxItems - totalProcessed, deadline);
       totalProcessed += result.processed;
       await foodSourceSyncRepository.refreshFoodSourceSyncJobProgress(jobId);
-      if (result.deferred) break;
+      if (result.deferred || result.interrupted) break;
     } catch (error) {
       log(
         'error',

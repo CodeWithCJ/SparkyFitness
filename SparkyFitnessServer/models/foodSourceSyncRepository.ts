@@ -1,11 +1,15 @@
 import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
-import type {
-  FoodSourceSyncItemOutcome,
-  FoodSourceSyncItemStatus,
-  FoodSourceSyncJobStatus,
-  FoodSourceSyncOptions,
+import {
+  GRADED_VARIANT_FIELDS,
+  getVariantRefreshRatio,
+  scaleVariantNutrients,
+  type FoodSourceSyncItemOutcome,
+  type FoodSourceSyncItemStatus,
+  type FoodSourceSyncJobStatus,
+  type FoodSourceSyncOptions,
 } from '@workspace/shared';
+import { lockServingsThenFood } from './providerGradeInvalidation.js';
 
 /** How long a finished job stays readable before it is swept. */
 export const FOOD_SOURCE_SYNC_RETENTION_DAYS = 7;
@@ -18,6 +22,7 @@ export interface FoodSourceSyncJobRow {
   id: string;
   user_id: string;
   status: FoodSourceSyncJobStatus;
+  cancel_requested: boolean;
   options: FoodSourceSyncOptions;
   total_items: number;
   processed_items: number;
@@ -63,7 +68,7 @@ export interface FoodSourceSyncJobWithItems {
 }
 
 const JOB_COLUMNS = `
-  id, user_id, status, options,
+  id, user_id, status, cancel_requested, options,
   total_items, processed_items, updated_items, unchanged_items,
   skipped_items, failed_items, error,
   created_at, started_at, finished_at, updated_at
@@ -85,7 +90,11 @@ function normalizeOptions(raw: unknown): FoodSourceSyncOptions {
 }
 
 function normalizeJobRow(row: FoodSourceSyncJobRow): FoodSourceSyncJobRow {
-  return { ...row, options: normalizeOptions(row.options) };
+  return {
+    ...row,
+    cancel_requested: Boolean(row.cancel_requested),
+    options: normalizeOptions(row.options),
+  };
 }
 
 /** Foods the person owns among the selected ids; anything else is ignored. */
@@ -211,7 +220,7 @@ export async function getActiveFoodSourceSyncJob(
     );
     const id = active.rows[0]?.id as string | undefined;
     if (!id) return null;
-    return loadJobWithItems(client, id);
+    return await loadJobWithItems(client, id);
   } finally {
     client.release();
   }
@@ -223,31 +232,36 @@ export async function getFoodSourceSyncJob(
 ): Promise<FoodSourceSyncJobWithItems | null> {
   const client = await getClient(userId);
   try {
-    return loadJobWithItems(client, jobId);
+    return await loadJobWithItems(client, jobId);
   } finally {
     client.release();
   }
 }
 
 /**
- * Cancels a queued or running job for its owner. A finished job is returned
- * unchanged (idempotent cancel); an unknown or someone else's job returns null.
+ * Requests cancellation of a queued or running job for its owner. Pending
+ * items stop immediately; items already processing are allowed to finish so
+ * the food updates they are writing cannot land after the job reports a
+ * terminal state. The job becomes `cancelled` once no pending or processing
+ * items remain. A finished job is returned unchanged (idempotent cancel).
  */
 export async function requestCancelFoodSourceSyncJob(
   userId: string,
   jobId: string
 ): Promise<FoodSourceSyncJobWithItems | null> {
   const client = await getClient(userId);
+  let changed: boolean;
   try {
     await client.query('BEGIN');
     const cancelled = await client.query(
       `UPDATE food_source_sync_jobs
-          SET status = 'cancelled', finished_at = now(), updated_at = now()
+          SET cancel_requested = TRUE, updated_at = now()
         WHERE id = $1 AND user_id = $2 AND status IN ('queued', 'running')
         RETURNING id`,
       [jobId, userId]
     );
-    if ((cancelled.rowCount ?? 0) > 0) {
+    changed = (cancelled.rowCount ?? 0) > 0;
+    if (changed) {
       await client.query(
         `UPDATE food_source_sync_job_items
             SET status = 'cancelled', locked_at = NULL, updated_at = now()
@@ -255,20 +269,29 @@ export async function requestCancelFoodSourceSyncJob(
         [jobId, userId]
       );
     }
-    const result = await loadJobWithItems(client, jobId);
     await client.query('COMMIT');
-    return result;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
     client.release();
   }
+  if (changed) {
+    await refreshFoodSourceSyncJobProgress(jobId);
+  }
+  const reader = await getClient(userId);
+  try {
+    return await loadJobWithItems(reader, jobId);
+  } finally {
+    reader.release();
+  }
 }
 
 /**
  * Worker sweep: returns abandoned processing claims to the queue (or fails them
- * after too many attempts) and deletes finished jobs past retention.
+ * after too many attempts), finishes jobs whose work is exhausted, and deletes
+ * finished jobs past retention. Claims belonging to a job that was asked to
+ * cancel become cancelled items instead of being retried.
  */
 export async function sweepFoodSourceSyncJobs(): Promise<{
   resetItems: number;
@@ -277,27 +300,70 @@ export async function sweepFoodSourceSyncJobs(): Promise<{
 }> {
   const client = await getSystemClient();
   try {
+    // Any pending item left on a cancel-requested job stops now.
+    await client.query(
+      `UPDATE food_source_sync_job_items i
+          SET status = 'cancelled', locked_at = NULL, updated_at = now()
+         FROM food_source_sync_jobs j
+        WHERE i.job_id = j.id
+          AND j.cancel_requested = TRUE
+          AND j.status IN ('queued', 'running')
+          AND i.status = 'pending'`
+    );
     const failed = await client.query(
-      `UPDATE food_source_sync_job_items
-          SET status = 'done', outcome = 'failed', reason = 'worker_timeout',
+      `UPDATE food_source_sync_job_items i
+          SET status = CASE WHEN j.cancel_requested THEN 'cancelled' ELSE 'done' END,
+              outcome = CASE WHEN j.cancel_requested THEN NULL ELSE 'failed' END,
+              reason = CASE WHEN j.cancel_requested THEN NULL ELSE 'worker_timeout' END,
               detail = NULL, locked_at = NULL, processed_at = now(), updated_at = now()
-        WHERE status = 'processing'
-          AND locked_at < now() - make_interval(mins => $1)
-          AND attempts >= $2`,
+         FROM food_source_sync_jobs j
+        WHERE i.job_id = j.id
+          AND i.status = 'processing'
+          AND i.locked_at < now() - make_interval(mins => $1)
+          AND i.attempts >= $2
+        RETURNING i.status`,
       [FOOD_SOURCE_SYNC_STALE_CLAIM_MINUTES, FOOD_SOURCE_SYNC_MAX_ATTEMPTS]
     );
     const reset = await client.query(
-      `UPDATE food_source_sync_job_items
-          SET status = 'pending', locked_at = NULL, updated_at = now()
-        WHERE status = 'processing'
-          AND locked_at < now() - make_interval(mins => $1)
-          AND attempts < $2`,
+      `UPDATE food_source_sync_job_items i
+          SET status = CASE WHEN j.cancel_requested THEN 'cancelled' ELSE 'pending' END,
+              locked_at = NULL,
+              processed_at = CASE WHEN j.cancel_requested THEN now() ELSE i.processed_at END,
+              updated_at = now()
+         FROM food_source_sync_jobs j
+        WHERE i.job_id = j.id
+          AND i.status = 'processing'
+          AND i.locked_at < now() - make_interval(mins => $1)
+          AND i.attempts < $2
+        RETURNING i.status`,
       [FOOD_SOURCE_SYNC_STALE_CLAIM_MINUTES, FOOD_SOURCE_SYNC_MAX_ATTEMPTS]
     );
-    // A job whose only remaining work was the failed stale claims can now finish.
+    // A job whose only remaining work was the failed/cancelled stale claims can
+    // now finish; recompute its counters from the final item states.
     await client.query(
       `UPDATE food_source_sync_jobs j
-          SET status = 'done', finished_at = COALESCE(j.finished_at, now()),
+          SET processed_items = (
+                SELECT COUNT(*)::int FROM food_source_sync_job_items i
+                 WHERE i.job_id = j.id AND i.status = 'done'
+              ),
+              updated_items = (
+                SELECT COUNT(*)::int FROM food_source_sync_job_items i
+                 WHERE i.job_id = j.id AND i.outcome = 'updated'
+              ),
+              unchanged_items = (
+                SELECT COUNT(*)::int FROM food_source_sync_job_items i
+                 WHERE i.job_id = j.id AND i.outcome = 'unchanged'
+              ),
+              skipped_items = (
+                SELECT COUNT(*)::int FROM food_source_sync_job_items i
+                 WHERE i.job_id = j.id AND i.outcome = 'skipped'
+              ),
+              failed_items = (
+                SELECT COUNT(*)::int FROM food_source_sync_job_items i
+                 WHERE i.job_id = j.id AND i.outcome = 'failed'
+              ),
+              status = CASE WHEN j.cancel_requested THEN 'cancelled' ELSE 'done' END,
+              finished_at = COALESCE(j.finished_at, now()),
               updated_at = now()
         WHERE j.status IN ('queued', 'running')
           AND NOT EXISTS (
@@ -311,9 +377,11 @@ export async function sweepFoodSourceSyncJobs(): Promise<{
           AND COALESCE(finished_at, updated_at) < now() - make_interval(days => $1)`,
       [FOOD_SOURCE_SYNC_RETENTION_DAYS]
     );
+    const failedRows = failed.rows as Array<{ status: string }>;
+    const resetRows = reset.rows as Array<{ status: string }>;
     return {
-      failedItems: failed.rowCount ?? 0,
-      resetItems: reset.rowCount ?? 0,
+      failedItems: failedRows.filter((row) => row.status === 'done').length,
+      resetItems: resetRows.filter((row) => row.status === 'pending').length,
       removedJobs: removed.rowCount ?? 0,
     };
   } finally {
@@ -334,6 +402,7 @@ export async function claimNextFoodSourceSyncJob(): Promise<string | null> {
       `SELECT j.id, j.status
          FROM food_source_sync_jobs j
         WHERE j.status IN ('queued', 'running')
+          AND j.cancel_requested = FALSE
           AND EXISTS (
             SELECT 1 FROM food_source_sync_job_items i
              WHERE i.job_id = j.id AND i.status = 'pending'
@@ -413,6 +482,10 @@ export async function claimNextFoodSourceSyncItem(
         WHERE id = (
           SELECT id FROM food_source_sync_job_items
            WHERE job_id = $1 AND status = 'pending'
+             AND NOT EXISTS (
+               SELECT 1 FROM food_source_sync_jobs j
+                WHERE j.id = $1 AND j.cancel_requested = TRUE
+             )
            ORDER BY created_at ASC, food_name ASC, id ASC
            FOR UPDATE SKIP LOCKED
            LIMIT 1
@@ -426,15 +499,28 @@ export async function claimNextFoodSourceSyncItem(
   }
 }
 
-/** Puts a claimed item back in the queue without counting the attempt. */
+/**
+ * Puts a claimed item back in the queue without counting the attempt, unless
+ * its job was cancelled or asked to cancel, in which case it becomes cancelled.
+ */
 export async function deferFoodSourceSyncItem(itemId: string): Promise<void> {
   const client = await getSystemClient();
   try {
     await client.query(
-      `UPDATE food_source_sync_job_items
-          SET status = 'pending', attempts = GREATEST(attempts - 1, 0),
-              locked_at = NULL, updated_at = now()
-        WHERE id = $1 AND status = 'processing'`,
+      `UPDATE food_source_sync_job_items i
+          SET status = CASE
+                WHEN j.cancel_requested OR j.status NOT IN ('queued', 'running')
+                THEN 'cancelled' ELSE 'pending' END,
+              attempts = CASE
+                WHEN j.cancel_requested OR j.status NOT IN ('queued', 'running')
+                THEN i.attempts ELSE GREATEST(i.attempts - 1, 0) END,
+              locked_at = NULL,
+              processed_at = CASE
+                WHEN j.cancel_requested OR j.status NOT IN ('queued', 'running')
+                THEN now() ELSE i.processed_at END,
+              updated_at = now()
+         FROM food_source_sync_jobs j
+        WHERE i.id = $1 AND i.job_id = j.id AND i.status = 'processing'`,
       [itemId]
     );
   } finally {
@@ -488,12 +574,14 @@ export async function refreshFoodSourceSyncJobProgress(
               failed_items = s.failed_count,
               status = CASE
                 WHEN j.status = 'cancelled' THEN 'cancelled'
+                WHEN j.cancel_requested AND s.pending_count = 0
+                  AND s.processing_count = 0 THEN 'cancelled'
                 WHEN s.pending_count = 0 AND s.processing_count = 0 THEN 'done'
                 ELSE j.status
               END,
               finished_at = CASE
-                WHEN j.status <> 'cancelled' AND s.pending_count = 0
-                  AND s.processing_count = 0
+                WHEN j.status = 'cancelled' THEN j.finished_at
+                WHEN s.pending_count = 0 AND s.processing_count = 0
                 THEN COALESCE(j.finished_at, now())
                 ELSE j.finished_at
               END,
@@ -577,37 +665,331 @@ const MEAL_SNAPSHOT_NUTRIENT_COLUMNS = [
   'custom_nutrients',
 ] as const;
 
+export interface FoodSourceSyncVariantUpdate {
+  id: string;
+  fields: Record<string, unknown>;
+}
+
+export interface ApplyFoodSourceSyncPlanParams {
+  foodId: string;
+  defaultVariantId: string;
+  foodUpdates: Record<string, unknown>;
+  variantUpdates: FoodSourceSyncVariantUpdate[];
+  providerGrade?: string | null;
+}
+
+const SYNC_FOOD_COLUMNS: Record<string, { column: string; json?: boolean }> = {
+  name: { column: 'name' },
+  brand: { column: 'brand' },
+  nutri_score_category: { column: 'nutri_score_category' },
+  fruit_veg_legume_percent: { column: 'fruit_veg_legume_percent' },
+  provider_nutriscore_grade: { column: 'provider_nutriscore_grade' },
+  images: { column: 'images', json: true },
+};
+
+const SYNC_VARIANT_COLUMNS = new Set<string>([
+  'calories',
+  'protein',
+  'carbs',
+  'fat',
+  'saturated_fat',
+  'polyunsaturated_fat',
+  'monounsaturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'dietary_fiber',
+  'sugars',
+  'added_sugars',
+  'vitamin_a',
+  'vitamin_c',
+  'calcium',
+  'iron',
+  'caffeine_mg',
+  'water_ml',
+  'alcohol_g',
+  'abv_percent',
+  'custom_nutrients',
+]);
+
+const GRADED_FIELD_SET = new Set<string>(GRADED_VARIANT_FIELDS);
+
+/**
+ * Runs `work` inside a transaction after locking the food's servings in id
+ * order and then the food row itself (the same order as a serving edit). The
+ * food and variants handed to `work` are reloaded under those locks, so a
+ * provider fetch that raced an edit still plans and writes against the latest
+ * serving basis and photos. Returns `{ found: false }` when the caller no
+ * longer owns the food.
+ */
+export async function withLockedFoodForSync<T>(
+  userId: string,
+  foodId: string,
+  work: (context: {
+    client: PoolClient;
+    food: Record<string, unknown>;
+    variants: Record<string, unknown>[];
+  }) => Promise<T>
+): Promise<{ found: true; result: T } | { found: false }> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    await lockServingsThenFood(client, foodId);
+    const foodResult = await client.query(
+      `SELECT id, user_id, name, brand, images, provider_type,
+              provider_external_id, fruit_veg_legume_percent,
+              nutri_score_category, provider_nutriscore_grade
+         FROM foods
+        WHERE id = $1 AND user_id = $2`,
+      [foodId, userId]
+    );
+    const food = foodResult.rows[0] as Record<string, unknown> | undefined;
+    if (!food) {
+      await client.query('ROLLBACK');
+      return { found: false };
+    }
+    const variantsResult = await client.query(
+      'SELECT * FROM food_variants WHERE food_id = $1 ORDER BY id',
+      [foodId]
+    );
+    const result = await work({
+      client,
+      food,
+      variants: variantsResult.rows as Record<string, unknown>[],
+    });
+    await client.query('COMMIT');
+    return { found: true, result };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Applies a planned refresh inside the locked transaction from
+ * `withLockedFoodForSync`. Provider-reported grades are written after the
+ * variant updates so a default-variant edit's blanking does not lose them;
+ * without a reported grade the usual clear-on-change rule still applies.
+ */
+export async function applyFoodSourceSyncPlanInTransaction(
+  client: PoolClient,
+  params: ApplyFoodSourceSyncPlanParams
+): Promise<void> {
+  const { foodId, defaultVariantId, foodUpdates, variantUpdates } = params;
+  const foodAssignments: string[] = [];
+  const foodValues: unknown[] = [foodId];
+  for (const [key, value] of Object.entries(foodUpdates)) {
+    const definition = SYNC_FOOD_COLUMNS[key];
+    if (!definition || value === undefined) continue;
+    foodValues.push(definition.json ? JSON.stringify(value) : value);
+    foodAssignments.push(
+      `${definition.column} = $${foodValues.length}${definition.json ? '::jsonb' : ''}`
+    );
+  }
+  const categoryOrFvlChanged =
+    Object.prototype.hasOwnProperty.call(foodUpdates, 'nutri_score_category') ||
+    Object.prototype.hasOwnProperty.call(
+      foodUpdates,
+      'fruit_veg_legume_percent'
+    );
+  if (foodAssignments.length > 0) {
+    await client.query(
+      `UPDATE foods
+          SET ${foodAssignments.join(', ')}, updated_at = now()
+        WHERE id = $1`,
+      foodValues
+    );
+  }
+
+  let defaultGradedChanged = false;
+  for (const update of variantUpdates) {
+    const assignments: string[] = [];
+    const values: unknown[] = [update.id, foodId];
+    for (const [field, value] of Object.entries(update.fields)) {
+      if (!SYNC_VARIANT_COLUMNS.has(field) || value === undefined) continue;
+      if (field === 'custom_nutrients') {
+        values.push(value === null ? null : JSON.stringify(value));
+        assignments.push(`custom_nutrients = $${values.length}::jsonb`);
+      } else {
+        values.push(value);
+        assignments.push(`${field} = $${values.length}`);
+      }
+    }
+    if (assignments.length === 0) continue;
+    if (
+      update.id === defaultVariantId &&
+      Object.keys(update.fields).some((field) => GRADED_FIELD_SET.has(field))
+    ) {
+      defaultGradedChanged = true;
+    }
+    await client.query(
+      `UPDATE food_variants
+          SET ${assignments.join(', ')}, updated_at = now()
+        WHERE id = $1 AND food_id = $2`,
+      values
+    );
+  }
+
+  const providerGrade =
+    typeof params.providerGrade === 'string' && params.providerGrade.trim()
+      ? params.providerGrade.trim()
+      : null;
+  if (providerGrade) {
+    await client.query(
+      `UPDATE foods
+          SET provider_nutriscore_grade = $2, updated_at = now()
+        WHERE id = $1`,
+      [foodId, providerGrade]
+    );
+  } else if (categoryOrFvlChanged || defaultGradedChanged) {
+    await client.query(
+      `UPDATE foods
+          SET provider_nutriscore_grade = NULL, updated_at = now()
+        WHERE id = $1 AND provider_nutriscore_grade IS NOT NULL`,
+      [foodId]
+    );
+  }
+}
+
+export interface MealFoodSnapshotUpdateResult {
+  updated: number;
+  skippedConversion: number;
+}
+
+interface MealFoodSnapshotSourceRow {
+  id: string;
+  saved_size: number | string | null;
+  saved_unit: string | null;
+  variant_size: number | string | null;
+  variant_unit: string | null;
+  [column: string]: unknown;
+}
+
+function positiveNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
 /**
  * Rewrites the stored nutrition snapshot of the caller's own meal ingredients
  * (meal_foods) after a food variant changed. Serving size/unit, quantity and
- * unit stay as saved. Other people's meals and all meal plans/templates (which
- * join the live food) are untouched.
+ * unit stay as saved. When an ingredient row saved a serving basis that
+ * differs from the variant's current basis, the refreshed nutrients are scaled
+ * to that saved serving; if the units cannot be converted the row is left
+ * unchanged and counted as skipped. Other people's meals and all meal
+ * plans/templates (which join the live food) are untouched.
  */
 export async function updateOwnMealFoodSnapshotsForFood(
   userId: string,
   foodId: string
-): Promise<number> {
+): Promise<MealFoodSnapshotUpdateResult> {
   const client = await getClient(userId);
   try {
-    const assignments = MEAL_SNAPSHOT_NUTRIENT_COLUMNS.map(
-      (column) => `${column} = fv.${column}`
-    ).join(',\n          ');
-    const result = await client.query(
-      `UPDATE meal_foods mf
-          SET ${assignments}
-         FROM meals m, food_variants fv
-        WHERE mf.meal_id = m.id
-          AND m.user_id = $1
+    await client.query('BEGIN');
+    const rows = await client.query(
+      `SELECT mf.id,
+              mf.serving_size AS saved_size,
+              mf.serving_unit AS saved_unit,
+              fv.serving_size AS variant_size,
+              fv.serving_unit AS variant_unit,
+              ${MEAL_SNAPSHOT_NUTRIENT_COLUMNS.map((column) => `fv.${column}`).join(', ')}
+         FROM meal_foods mf
+         JOIN meals m ON mf.meal_id = m.id
+         JOIN LATERAL (
+           SELECT candidate.*
+             FROM food_variants candidate
+            WHERE candidate.food_id = mf.food_id
+              AND (
+                candidate.id = mf.variant_id
+                OR (mf.variant_id IS NULL AND candidate.is_default = TRUE)
+              )
+            ORDER BY CASE WHEN candidate.id = mf.variant_id THEN 0 ELSE 1 END,
+                     candidate.updated_at DESC, candidate.id
+            LIMIT 1
+         ) fv ON TRUE
+        WHERE m.user_id = $1
           AND mf.food_id = $2
-          AND mf.item_type = 'food'
-          AND fv.food_id = mf.food_id
-          AND (
-            fv.id = mf.variant_id
-            OR (mf.variant_id IS NULL AND fv.is_default = TRUE)
-          )`,
+          AND mf.item_type = 'food'`,
       [userId, foodId]
     );
-    return result.rowCount ?? 0;
+    let updated = 0;
+    let skippedConversion = 0;
+    for (const row of rows.rows as MealFoodSnapshotSourceRow[]) {
+      let ratio = 1;
+      const savedSize = positiveNumber(row.saved_size);
+      const savedUnit = row.saved_unit?.trim() ?? '';
+      const variantSize = positiveNumber(row.variant_size);
+      const variantUnit = row.variant_unit?.trim() ?? '';
+      if (
+        savedSize !== null &&
+        savedUnit &&
+        variantSize !== null &&
+        variantUnit &&
+        !(savedSize === variantSize && savedUnit === variantUnit)
+      ) {
+        const converted = getVariantRefreshRatio(
+          { serving_size: variantSize, serving_unit: variantUnit },
+          { serving_size: savedSize, serving_unit: savedUnit }
+        );
+        if (!converted) {
+          skippedConversion += 1;
+          continue;
+        }
+        ratio = converted.ratio;
+      }
+      const nextValues: Record<string, unknown> = {};
+      if (ratio === 1) {
+        for (const column of MEAL_SNAPSHOT_NUTRIENT_COLUMNS) {
+          nextValues[column] = row[column] ?? null;
+        }
+      } else {
+        const scaled = scaleVariantNutrients(
+          row as Parameters<typeof scaleVariantNutrients>[0],
+          ratio
+        ) as Record<string, unknown>;
+        for (const column of MEAL_SNAPSHOT_NUTRIENT_COLUMNS) {
+          if (column === 'glycemic_index') {
+            nextValues[column] = row[column] ?? null;
+          } else if (column === 'custom_nutrients') {
+            nextValues[column] =
+              scaled.custom_nutrients ?? row.custom_nutrients ?? null;
+          } else {
+            nextValues[column] = Object.prototype.hasOwnProperty.call(
+              scaled,
+              column
+            )
+              ? scaled[column]
+              : (row[column] ?? null);
+          }
+        }
+      }
+      const values: unknown[] = [row.id];
+      const assignments = MEAL_SNAPSHOT_NUTRIENT_COLUMNS.map((column) => {
+        const value = nextValues[column];
+        if (column === 'custom_nutrients') {
+          values.push(
+            value === null || value === undefined ? null : JSON.stringify(value)
+          );
+          return `${column} = $${values.length}::jsonb`;
+        }
+        values.push(value);
+        return `${column} = $${values.length}`;
+      });
+      const result = await client.query(
+        `UPDATE meal_foods SET ${assignments.join(', ')} WHERE id = $1`,
+        values
+      );
+      updated += result.rowCount ?? 0;
+    }
+    await client.query('COMMIT');
+    return { updated, skippedConversion };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }
@@ -627,5 +1009,7 @@ export default {
   completeFoodSourceSyncItem,
   refreshFoodSourceSyncJobProgress,
   failFoodSourceSyncJob,
+  withLockedFoodForSync,
+  applyFoodSourceSyncPlanInTransaction,
   updateOwnMealFoodSnapshotsForFood,
 };

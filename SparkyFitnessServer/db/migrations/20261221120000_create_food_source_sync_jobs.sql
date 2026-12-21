@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS public.food_source_sync_jobs (
     id UUID DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
     user_id UUID NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,
     status TEXT NOT NULL DEFAULT 'queued',
+    cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
     options JSONB NOT NULL DEFAULT '{"update_diary_entries": false, "sync_diary_photos": false}'::jsonb,
     total_items INTEGER NOT NULL DEFAULT 0,
     processed_items INTEGER NOT NULL DEFAULT 0,

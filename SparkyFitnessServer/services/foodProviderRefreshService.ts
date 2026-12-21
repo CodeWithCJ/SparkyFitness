@@ -86,6 +86,7 @@ export async function fetchRefreshedProviderFood(params: {
   externalId: string;
   providerId?: string;
   language: string;
+  signal?: AbortSignal;
 }): Promise<FoodWithProviderNutrients | null> {
   const refreshed = await fetchProviderFoodDetails({
     credentialUserId: params.credentialUserId,
@@ -94,6 +95,7 @@ export async function fetchRefreshedProviderFood(params: {
     externalId: params.externalId,
     providerId: params.providerId,
     language: params.language,
+    signal: params.signal,
   });
   if (!refreshed) return null;
   const food = refreshed as FoodWithProviderNutrients;

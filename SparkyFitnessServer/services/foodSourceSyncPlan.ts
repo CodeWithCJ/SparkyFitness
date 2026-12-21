@@ -4,7 +4,6 @@
 
 import {
   REFRESH_SCALABLE_FIELDS,
-  getConversionFactor,
   getVariantRefreshRatio,
   scaleVariantNutrients,
   variantsHaveEquivalentNutrients,
@@ -52,6 +51,8 @@ export interface ExistingVariantForSync extends RefreshVariantInput {
   fat?: number | string | null;
   water_ml?: number | string | null;
   added_sugars?: number | string | null;
+  caffeine_mg?: number | string | null;
+  alcohol_g?: number | string | null;
   abv_percent?: number | string | null;
   custom_nutrients?: Record<string, string | number> | null;
   [key: string]: unknown;
@@ -73,6 +74,7 @@ export interface ProviderVariantForSync extends Record<string, unknown> {
   serving_size?: number | string | null;
   serving_unit?: string | null;
   provider_nutrients?: Record<string, number | unknown> | null;
+  provider_nutrient_standard?: Record<string, string> | null;
   custom_nutrients?: Record<string, number | string> | null;
 }
 
@@ -86,6 +88,8 @@ export interface ProviderFoodForSync {
   fruit_veg_legume_percent?: number | string | null;
   nutri_score_category?: string | null;
   provider_nutriscore_grade?: string | null;
+  has_core_nutrition?: boolean | null;
+  has_calories?: boolean | null;
   default_variant?: ProviderVariantForSync;
   variants?: ProviderVariantForSync[];
 }
@@ -124,10 +128,110 @@ function isOffProvider(providerType: string | null | undefined): boolean {
   return providerType === 'openfoodfacts';
 }
 
+const NORMALIZED_FIELD_LABELS: Record<string, string[]> = {
+  calories: [
+    'energy kcal',
+    'energy kj',
+    'energy',
+    'calories',
+    'kcal',
+    'calorie',
+  ],
+  protein: ['proteins', 'protein'],
+  carbs: [
+    'carbohydrates',
+    'carbohydrate',
+    'carbs',
+    'carb',
+    'carbohydrate by difference',
+  ],
+  fat: ['fat', 'total fat', 'total lipid (fat)', 'lipids'],
+  saturated_fat: [
+    'saturated fat',
+    'saturated fats',
+    'saturated fatty acids',
+    'saturatedfat',
+  ],
+  polyunsaturated_fat: [
+    'polyunsaturated fat',
+    'polyunsaturated fatty acids',
+    'polyunsaturatedfat',
+  ],
+  monounsaturated_fat: [
+    'monounsaturated fat',
+    'monounsaturated fatty acids',
+    'monounsaturatedfat',
+  ],
+  trans_fat: ['trans fat', 'trans fatty acids', 'transfat'],
+  cholesterol: ['cholesterol'],
+  sodium: ['sodium', 'salt'],
+  potassium: ['potassium'],
+  dietary_fiber: ['fiber', 'dietary fiber', 'fibre', 'dietary fibre'],
+  sugars: ['sugars', 'sugar', 'total sugars'],
+  added_sugars: ['added sugars', 'added sugar', 'added_sugars'],
+  vitamin_a: ['vitamin a', 'vitamin a rae'],
+  vitamin_c: ['vitamin c'],
+  calcium: ['calcium'],
+  iron: ['iron'],
+  caffeine_mg: ['caffeine', 'caffeine_mg'],
+  water_ml: ['water', 'water_ml'],
+  alcohol_g: ['alcohol', 'alcohol_g'],
+};
+
+function normalizeLabel(label: string): string {
+  return label.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Presence from provider metadata. Returns null when the provider sends no
+ * metadata, in which case callers fall back to the mapped value.
+ */
+function metadataFieldPresence(
+  field: string,
+  providerVariant: ProviderVariantForSync
+): boolean | null {
+  const raw = providerVariant.provider_nutrients;
+  const rawRecord =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+  const standard = providerVariant.provider_nutrient_standard;
+  if (
+    standard &&
+    typeof standard === 'object' &&
+    Object.keys(standard).length > 0
+  ) {
+    const labels = Object.entries(standard)
+      .filter(
+        ([, mapped]) => String(mapped).toLowerCase() === field.toLowerCase()
+      )
+      .map(([label]) => label);
+    if (labels.length === 0) return false;
+    if (!rawRecord) return true;
+    return labels.some((label) => toFiniteNumber(rawRecord[label]) !== null);
+  }
+  if (rawRecord && Object.keys(rawRecord).length > 0) {
+    const normalizedKeys = new Set(Object.keys(rawRecord).map(normalizeLabel));
+    const aliases = new Set([
+      normalizeLabel(field),
+      ...(NORMALIZED_FIELD_LABELS[field] ?? []).map(normalizeLabel),
+    ]);
+    for (const key of normalizedKeys) {
+      if (aliases.has(key)) return true;
+      // Providers often append a suffix like "Content" to their nutrition keys.
+      for (const alias of aliases) {
+        if (key === `${alias}content`) return true;
+      }
+    }
+    return false;
+  }
+  return null;
+}
+
 /**
  * Whether the provider actually reported `field`. Open Food Facts maps several
  * absent nutrients to 0, so its raw provider_nutrients labels decide presence;
- * other providers treat any finite value (including 0) as reported.
+ * providers with presence metadata (provider_nutrient_standard /
+ * provider_nutrients) use that metadata, and unmapped missing values stay
+ * omitted while explicit zeros are accepted.
  */
 function fieldWasReported(
   field: string,
@@ -146,6 +250,11 @@ function fieldWasReported(
     const keys = Object.keys(raw).map((key) => key.toLowerCase());
     return labels.some((label) => keys.includes(label));
   }
+  if (field === 'abv_percent') {
+    return toFiniteNumber(providerVariant.abv_percent) !== null;
+  }
+  const presence = metadataFieldPresence(field, providerVariant);
+  if (presence !== null) return presence;
   return toFiniteNumber(providerVariant[field]) !== null;
 }
 
@@ -158,37 +267,6 @@ function customNutrientsChanged(
   const nextKeys = Object.keys(next);
   if (beforeKeys.length !== nextKeys.length) return true;
   return nextKeys.some((key) => before[key] !== next[key]);
-}
-
-function buildNumericSource(
-  variant: ExistingVariantForSync,
-  overrides: Record<string, unknown>
-): RefreshNutrientValues & { abv_percent?: number } {
-  const source: Record<string, unknown> = {};
-  for (const field of REFRESH_SCALABLE_FIELDS) {
-    const value = toFiniteNumber(
-      Object.prototype.hasOwnProperty.call(overrides, field)
-        ? overrides[field]
-        : variant[field]
-    );
-    if (value !== null) source[field] = value;
-  }
-  const abv = toFiniteNumber(
-    Object.prototype.hasOwnProperty.call(overrides, 'abv_percent')
-      ? overrides.abv_percent
-      : variant.abv_percent
-  );
-  if (abv !== null) source.abv_percent = abv;
-  const custom = Object.prototype.hasOwnProperty.call(
-    overrides,
-    'custom_nutrients'
-  )
-    ? (overrides.custom_nutrients as Record<string, string | number> | null)
-    : variant.custom_nutrients;
-  if (custom && typeof custom === 'object') {
-    source.custom_nutrients = custom;
-  }
-  return source as RefreshNutrientValues & { abv_percent?: number };
 }
 
 /**
@@ -240,14 +318,27 @@ export function planFoodRefresh(params: {
   const providerUnit = String(providerDefault.serving_unit ?? '');
   const existingSize = toPositiveNumber(defaultVariant.serving_size);
   const existingUnit = String(defaultVariant.serving_unit ?? '');
-  const unitFactor = getConversionFactor(providerUnit, existingUnit);
   if (
     providerSize === null ||
     !providerUnit ||
     existingSize === null ||
-    !existingUnit ||
-    unitFactor === null
+    !existingUnit
   ) {
+    return { ...empty, reason: 'no_unit_conversion' };
+  }
+  if (
+    providerFood.has_core_nutrition === false ||
+    providerFood.has_calories === false
+  ) {
+    return { ...empty, reason: 'missing_core_nutrition' };
+  }
+  // Direct conversions and stored named-portion units (e.g. "bar (40 g)")
+  // share the same ratio helper used for other variants.
+  const defaultConversion = getVariantRefreshRatio(
+    { serving_size: providerSize, serving_unit: providerUnit },
+    { serving_size: existingSize, serving_unit: existingUnit }
+  );
+  if (!defaultConversion) {
     return { ...empty, reason: 'no_unit_conversion' };
   }
 
@@ -260,7 +351,7 @@ export function planFoodRefresh(params: {
     }
   }
 
-  const ratio = (existingSize * unitFactor) / providerSize;
+  const ratio = defaultConversion.ratio;
 
   // Scaled provider standard nutrient values (only fields the provider
   // reported; missing fields keep the stored value).
@@ -271,9 +362,10 @@ export function planFoodRefresh(params: {
     if (value === null) continue;
     scaledProvider[field] = roundScaled(value * ratio);
   }
+  let providerAbv: number | null = null;
   if (fieldWasReported('abv_percent', providerDefault, providerType)) {
     const abv = toFiniteNumber(providerDefault.abv_percent);
-    if (abv !== null) scaledProvider.abv_percent = abv;
+    if (abv !== null) providerAbv = abv;
   }
 
   // Matched custom nutrients are merged onto the stored map; values the
@@ -282,17 +374,30 @@ export function planFoodRefresh(params: {
   const mergedCustom: Record<string, string | number> = {
     ...(defaultVariant.custom_nutrients ?? {}),
   };
-  let customMatches = 0;
+  const matchedCustomDefaultBasis: Record<string, number> = {};
   for (const [name, raw] of Object.entries(providerCustom)) {
     const numeric = toFiniteNumber(raw);
     if (numeric === null || numeric <= 0) continue;
-    mergedCustom[name] = roundScaled(numeric * ratio);
-    customMatches += 1;
+    const scaledCustom = roundScaled(numeric * ratio);
+    mergedCustom[name] = scaledCustom;
+    matchedCustomDefaultBasis[name] = scaledCustom;
   }
-  if (customMatches > 0) scaledProvider.custom_nutrients = mergedCustom;
+  const customMatches = Object.keys(matchedCustomDefaultBasis).length;
+
+  const defaultScaled: Record<string, unknown> = { ...scaledProvider };
+  if (customMatches > 0) defaultScaled.custom_nutrients = mergedCustom;
+  if (providerAbv !== null) defaultScaled.abv_percent = providerAbv;
+  // Non-default variants only receive fields the provider actually reported;
+  // their own values for omitted fields stay untouched.
+  const variantReportedScaled: RefreshNutrientValues = {
+    ...(scaledProvider as RefreshNutrientValues),
+  };
+  if (customMatches > 0) {
+    variantReportedScaled.custom_nutrients = matchedCustomDefaultBasis;
+  }
 
   const defaultFields: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(scaledProvider)) {
+  for (const [field, value] of Object.entries(defaultScaled)) {
     if (field === 'custom_nutrients') {
       if (
         customNutrientsChanged(
@@ -310,7 +415,6 @@ export function planFoodRefresh(params: {
     }
   }
 
-  const newDefaultSource = buildNumericSource(defaultVariant, defaultFields);
   const variantUpdates: VariantUpdatePlan[] = [];
   if (Object.keys(defaultFields).length > 0) {
     variantUpdates.push({ id: defaultVariant.id, fields: defaultFields });
@@ -340,7 +444,10 @@ export function planFoodRefresh(params: {
       warnings.push('no_unit_conversion');
       continue;
     }
-    const scaled = scaleVariantNutrients(newDefaultSource, converted.ratio);
+    const scaled = scaleVariantNutrients(
+      variantReportedScaled,
+      converted.ratio
+    );
     const fields: Record<string, unknown> = {};
     for (const [field, value] of Object.entries(scaled)) {
       if (field === 'abv_percent') continue;
@@ -359,6 +466,12 @@ export function planFoodRefresh(params: {
       const existingValue = toFiniteNumber(variant[field]);
       if (existingValue === null || existingValue !== (value as number)) {
         fields[field] = value;
+      }
+    }
+    if (providerAbv !== null) {
+      const existingAbv = toFiniteNumber(variant.abv_percent);
+      if (existingAbv === null || existingAbv !== providerAbv) {
+        fields.abv_percent = providerAbv;
       }
     }
     if (Object.keys(fields).length > 0) {

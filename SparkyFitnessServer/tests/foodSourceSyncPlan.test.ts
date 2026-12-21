@@ -299,6 +299,172 @@ describe('planFoodRefresh', () => {
     expect(byId.has('v-unconvertible')).toBe(false);
     expect(plan.warnings).toEqual(['no_unit_conversion']);
   });
+
+  it('rejects a catalog food without core nutrition before mapped zeros can pass', () => {
+    const plan = planFoodRefresh({
+      food: { ...food, provider_type: 'bls' },
+      variants: [defaultVariant],
+      providerFood: {
+        ...providerFood,
+        has_core_nutrition: false,
+        default_variant: {
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 0,
+          protein: 0,
+          carbs: 0,
+          fat: 0,
+          provider_nutrients: {
+            Energy: 0,
+            Protein: 0,
+            Carbohydrate: 0,
+            Fat: 0,
+          },
+          provider_nutrient_standard: {
+            Energy: 'calories',
+            Protein: 'protein',
+            Carbohydrate: 'carbs',
+            Fat: 'fat',
+          },
+        },
+      },
+      providerType: 'bls',
+    });
+    expect(plan).toMatchObject({
+      action: 'skip',
+      reason: 'missing_core_nutrition',
+    });
+  });
+
+  it('uses provider presence metadata for non-OFF foods and keeps omitted optional nutrients', () => {
+    const plan = planFoodRefresh({
+      food: { ...food, provider_type: 'usda' },
+      variants: [{ ...defaultVariant, sodium: 40, potassium: 500 }],
+      providerFood: {
+        ...providerFood,
+        has_core_nutrition: true,
+        has_calories: true,
+        default_variant: {
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 10,
+          carbs: 20,
+          fat: 4,
+          sodium: 0,
+          potassium: 0,
+          provider_nutrients: {
+            Energy: 200,
+            Protein: 10,
+            'Carbohydrate, by difference': 20,
+            'Total lipid (fat)': 4,
+            'Sodium, Na': 0,
+          },
+          provider_nutrient_standard: {
+            Energy: 'calories',
+            Protein: 'protein',
+            'Carbohydrate, by difference': 'carbs',
+            'Total lipid (fat)': 'fat',
+            'Sodium, Na': 'sodium',
+          },
+        },
+      },
+      providerType: 'usda',
+    });
+    const fields =
+      plan.variantUpdates.find((update) => update.id === 'v-default')?.fields ??
+      {};
+    expect(fields.sodium).toBe(0);
+    expect(fields).not.toHaveProperty('potassium');
+    expect(fields).not.toHaveProperty('dietary_fiber');
+  });
+
+  it('resolves a stored named-portion default serving against the provider basis', () => {
+    const plan = planFoodRefresh({
+      food,
+      variants: [
+        {
+          ...defaultVariant,
+          serving_size: 1,
+          serving_unit: 'bar (40 g)',
+        },
+      ],
+      providerFood: {
+        ...providerFood,
+        default_variant: {
+          ...providerFood.default_variant,
+          serving_size: 100,
+          serving_unit: 'g',
+          provider_nutrients: {
+            'energy kcal': 200,
+            proteins: 10,
+            carbohydrates: 20,
+            fat: 4,
+          },
+        },
+      },
+      providerType: 'openfoodfacts',
+    });
+    const fields =
+      plan.variantUpdates.find((update) => update.id === 'v-default')?.fields ??
+      {};
+    expect(fields.calories).toBe(80);
+    expect(fields).not.toHaveProperty('serving_size');
+    expect(fields).not.toHaveProperty('serving_unit');
+  });
+
+  it('keeps non-default omitted values, merges only reported custom nutrients and copies ABV unscaled', () => {
+    const plan = planFoodRefresh({
+      food,
+      variants: [
+        {
+          ...defaultVariant,
+          abv_percent: 2,
+          custom_nutrients: { FiberPlus: 1, Mine: 4 },
+        },
+        {
+          id: 'v-oz',
+          is_default: false,
+          serving_size: 1,
+          serving_unit: 'oz',
+          calories: 90,
+          protein: 5,
+          carbs: 9,
+          fat: 3,
+          potassium: 777,
+          abv_percent: 1,
+          custom_nutrients: { Mine: 5 },
+        },
+      ],
+      providerFood: {
+        ...providerFood,
+        default_variant: {
+          ...providerFood.default_variant,
+          abv_percent: 5,
+          provider_nutrients: {
+            'energy kcal': 200,
+            proteins: 10,
+            carbohydrates: 20,
+            fat: 4,
+          },
+          custom_nutrients: { FiberPlus: 4 },
+        },
+      },
+      providerType: 'openfoodfacts',
+    });
+    const fields =
+      plan.variantUpdates.find((update) => update.id === 'v-oz')?.fields ?? {};
+    expect(fields.kcal ?? fields.calories).toBeCloseTo(56.699, 2);
+    expect(fields).not.toHaveProperty('potassium');
+    expect(fields).not.toHaveProperty('sugars');
+    expect(fields.abv_percent).toBe(5);
+    // Provider 4 g/100 g -> 2 g per stored 50 g default -> 1 oz is 56.699% of
+    // that default serving -> 1.134 g. The variant's own "Mine" entry stays.
+    expect(
+      (fields.custom_nutrients as Record<string, number>).FiberPlus
+    ).toBeCloseTo(1.134, 2);
+    expect((fields.custom_nutrients as Record<string, number>).Mine).toBe(5);
+  });
 });
 
 describe('shared variant refresh helpers', () => {

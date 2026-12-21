@@ -2607,6 +2607,7 @@ export { backfillMissingComposition };
 export { sanitizeGlycemicIndex };
 export { parseNumeric };
 export { sanitizeNumeric };
+export { localizeFoodImagesInBackground };
 export { sanitizeNutrientFields };
 export { sanitizeBoolean };
 export { searchFoods };
@@ -2635,6 +2636,7 @@ export { deleteFoodEntriesForUser };
 export default {
   createFoodWithClient,
   findFoodMatchCandidates,
+  localizeFoodImagesInBackground,
   sanitizeGlycemicIndex,
   sanitizeNumeric,
   sanitizeBoolean,

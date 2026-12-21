@@ -361,9 +361,12 @@ class NorishService {
       ...this.authHeaders(),
     };
 
+    const timeoutSignal = AbortSignal.timeout(30000);
     const response = await resolveFoodFetch(this.networkPolicy)(url, {
       method: 'GET',
-      signal: AbortSignal.timeout(30000),
+      signal: fetchOptions.signal
+        ? AbortSignal.any([fetchOptions.signal, timeoutSignal])
+        : timeoutSignal,
       headers: {
         ...authHeaders,
         ...fetchOptions.headers,
@@ -413,6 +416,7 @@ class NorishService {
   ): Promise<NorishNutrition | null> {
     const url = `${this.baseUrl}/recipes/${encodeURIComponent(id)}/nutrition`;
     try {
+      const timeoutSignal = AbortSignal.timeout(NUTRITION_TIMEOUT_MS);
       const response = await resolveFoodFetch(this.networkPolicy)(url, {
         method: 'GET',
         headers: {
@@ -420,7 +424,9 @@ class NorishService {
           ...this.authHeaders(),
           ...options.headers,
         } as HeadersInit,
-        signal: AbortSignal.timeout(NUTRITION_TIMEOUT_MS),
+        signal: options.signal
+          ? AbortSignal.any([options.signal, timeoutSignal])
+          : timeoutSignal,
       });
       if (!response.ok) {
         log(
