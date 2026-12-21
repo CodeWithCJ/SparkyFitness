@@ -156,6 +156,89 @@ describe('createEntry repeat-safe scheduled writes', () => {
     expect(replay?.[1][3]).toBe('2026-12-21');
   });
 
+  it('completes a snoozed slot with a bare decision instead of replaying the snooze', async () => {
+    // The reminder handler and a batch both POST a bare terminal decision
+    // for the slot. Replaying the stored snooze would tell the caller the
+    // dose was logged while the row keeps it deferred, so the snooze must
+    // transition to the requested status under a guard.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // guarded transition
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    const transition = findCall(
+      "WHERE id = $1 AND user_id = $4 AND status = 'snoozed'"
+    );
+    expect(transition).toBeDefined();
+    expect(transition![0]).toContain(
+      'taken_at = COALESCE($3::timestamptz, NOW())'
+    );
+    expect(transition![0]).toContain(
+      'entry_date = COALESCE($5::date, CURRENT_DATE)'
+    );
+    expect(transition![0]).toContain('schedule_id = $6');
+    expect(transition![1]).toEqual([
+      'entry-1',
+      'taken',
+      '2026-12-21T08:00:00.000Z',
+      'user-1',
+      '2026-12-21',
+      'sched-1',
+    ]);
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('returns the stored truth when a concurrent write completed the snooze first', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // read as snoozed
+      })
+      .mockResolvedValueOnce({ rows: [] }) // transition: lost the race
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'skipped' }], // refreshed read
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+
+    expect(result).toEqual({ id: 'entry-1', status: 'skipped' });
+  });
+
+  it('does not transition a snooze when the request is not terminal', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', {
+      ...scheduledManualDose,
+      status: 'snoozed',
+    });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'snoozed' });
+    expect(findCall("status = 'snoozed'")).toBeUndefined();
+  });
+
   it('inserts when the slot has no stored row yet', async () => {
     query
       .mockResolvedValueOnce({ rows: [] }) // BEGIN

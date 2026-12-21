@@ -893,6 +893,45 @@ describe('useLogDose', () => {
     });
   });
 
+  test('the slot lock is date-scoped: the same slot on another day stays actionable', async () => {
+    const gate = deferred<MedicationEntry>();
+    let creates = 0;
+    mockCreateEntry.mockImplementation(() => {
+      creates += 1;
+      return gate.promise;
+    });
+    const wrapper = createQueryWrapper(queryClient);
+    const dashboard = renderHook(
+      () => useLogDose(SELECTED_DATE, [], twoSlotMeds),
+      { wrapper }
+    );
+    const pastDay = renderHook(
+      () => useLogDose('2026-07-28', [], twoSlotMeds),
+      { wrapper }
+    );
+
+    await act(async () => {
+      dashboard.result.current.logDose(dueMorning, 'taken');
+    });
+    expect(dashboard.result.current.isSlotInFlight(dueMorning)).toBe(true);
+
+    // The Dashboard is writing today's 08:00 slot. The same medication and
+    // schedule on a different selected day is a different slot: that tap
+    // proceeds instead of being dropped as "in flight".
+    await act(async () => {
+      pastDay.result.current.logDose(dueMorning, 'taken');
+    });
+    expect(creates).toBe(2);
+    expect(pastDay.result.current.isSlotInFlight(dueMorning)).toBe(true);
+
+    gate.resolve(buildEntry());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(dashboard.result.current.isSlotInFlight(dueMorning)).toBe(false);
+    expect(pastDay.result.current.isSlotInFlight(dueMorning)).toBe(false);
+  });
+
   test('concurrent individual writes each release their own slot', async () => {
     const gates = [deferred<MedicationEntry>(), deferred<MedicationEntry>()];
     let creates = 0;

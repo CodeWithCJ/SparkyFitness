@@ -256,8 +256,12 @@ function getInFlightSlotSnapshot() {
   return inFlightSlotSnapshot;
 }
 
-const slotKeyOf = (due: DueDose) =>
-  doseSlotKey(due.medication.id, due.schedule.id);
+// Date-scoped: the same medication+schedule on two different selected days
+// are two different slots (the Dashboard shows today while the Adherence
+// screen can show a past day), and a write for one day must not inert the
+// other.
+const slotKeyOf = (selectedDate: string, due: DueDose) =>
+  `${selectedDate}|${doseSlotKey(due.medication.id, due.schedule.id)}`;
 
 /**
  * Dose-logging actions shared by every surface that acts on dose slots.
@@ -296,8 +300,8 @@ export function useLogDose(
     getInFlightSlotSnapshot
   );
   const isSlotInFlight = useCallback(
-    (due: DueDose) => inFlightSlots.has(slotKeyOf(due)),
-    [inFlightSlots]
+    (due: DueDose) => inFlightSlots.has(slotKeyOf(selectedDate, due)),
+    [inFlightSlots, selectedDate]
   );
   // Release a slot only after the entries refetch has reconciled committed
   // writes, so the next action cannot act on a stale pending snapshot.
@@ -335,7 +339,7 @@ export function useLogDose(
 
   const logDose = useCallback(
     (due: DueDose, status: 'taken' | 'skipped') => {
-      const slotKey = slotKeyOf(due);
+      const slotKey = slotKeyOf(selectedDate, due);
       // A batch (or another action, on any mounted surface) is writing this
       // slot: its decision wins, this tap is dropped instead of racing it.
       if (inFlightSlotKeys.has(slotKey)) return;
@@ -476,7 +480,7 @@ export function useLogDose(
 
   const toggleTaken = useCallback(
     (due: DueDose) => {
-      const slotKey = slotKeyOf(due);
+      const slotKey = slotKeyOf(selectedDate, due);
       if (inFlightSlotKeys.has(slotKey)) return;
       const existing = entryForDue(due);
       if (existing) {
@@ -507,6 +511,7 @@ export function useLogDose(
       reconcileAndRelease,
       deleteEntryMutation,
       logDose,
+      selectedDate,
       showEntryError,
       t,
     ]
@@ -527,10 +532,10 @@ export function useLogDose(
       // overwritten. Nothing is offered until the snapshot is known.
       if (entries === undefined) return 0;
       const actionable = dues.filter(
-        (due) => !inFlightSlotKeys.has(slotKeyOf(due))
+        (due) => !inFlightSlotKeys.has(slotKeyOf(selectedDate, due))
       );
       if (actionable.length === 0) return 0;
-      const slotKeys = actionable.map(slotKeyOf);
+      const slotKeys = actionable.map((due) => slotKeyOf(selectedDate, due));
       markSlotsInFlight(slotKeys);
       let changed = 0;
       try {

@@ -157,6 +157,10 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
                nutrients_snapshot = COALESCE(nutrients_snapshot, $11::jsonb),
                updated_at = NOW()
               WHERE id = $1 AND user_id = $3
+                AND status = $13
+                AND taken_at BETWEEN $14::timestamptz - interval '10 minutes'
+                                  AND $14::timestamptz + interval '10 minutes'
+                AND entry_date = COALESCE($15::date, CURRENT_DATE)
               RETURNING ${ENTRY_COLS}`,
             [
               duplicate.id,
@@ -173,15 +177,24 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
                 ? JSON.stringify(nutrientsSnapshot)
                 : null,
               data.source ?? null,
+              // Recheck the candidate the nearby read saw: a concurrent
+              // edit that moved the day, the time or the status wins the
+              // race, and the manual dose falls through to its own insert
+              // instead of claiming the edited row.
+              duplicate.status,
+              takenAt.toISOString(),
+              data.entry_date ?? null,
             ]
           );
           if (updated.rows[0]) {
             await client.query('COMMIT');
             return updated.rows[0];
           }
-          // Apple undo can delete the imported row between the lookup and the
-          // update. Fall through and insert the manual dose instead of losing
-          // it; the route would otherwise answer 201 with nothing stored.
+          // Apple undo can delete the imported row between the lookup and
+          // the update - or the recheck above failed because a concurrent
+          // edit moved it. Fall through and insert the manual dose instead
+          // of losing it; the route would otherwise answer 201 with nothing
+          // stored.
         }
       }
     }
@@ -217,24 +230,62 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       bareSlotDecision &&
       scheduleType !== 'prn'
     ) {
-      const existingSlot = await client.query(
-        `SELECT ${ENTRY_COLS}
+      const replaySelect = `SELECT ${ENTRY_COLS}
            FROM medication_entries
           WHERE user_id = $1 AND medication_id = $2 AND schedule_id = $3
             AND entry_date = COALESCE($4::date, CURRENT_DATE)
             AND status <> 'prn_taken'
             AND (source IS NULL OR source <> $5)
           ORDER BY created_at DESC
-          LIMIT 1`,
-        [
-          userId,
-          medicationId,
-          data.schedule_id,
-          data.entry_date ?? null,
-          SYNCED_MEDICATION_SOURCE,
-        ]
-      );
+          LIMIT 1`;
+      const replayParams = [
+        userId,
+        medicationId,
+        data.schedule_id,
+        data.entry_date ?? null,
+        SYNCED_MEDICATION_SOURCE,
+      ];
+      const existingSlot = await client.query(replaySelect, replayParams);
       if (existingSlot.rows[0]) {
+        const stored = existingSlot.rows[0] as { id: string; status: string };
+        const requestedStatus = data.status ?? 'taken';
+        if (
+          stored.status === 'snoozed' &&
+          (requestedStatus === 'taken' || requestedStatus === 'skipped')
+        ) {
+          // Guarded snooze -> terminal transition: a bare decision (a batch
+          // mark, a reminder POST, a retry) completes a deferred dose
+          // instead of replaying the snooze as the result - the caller
+          // would believe it logged the dose while the stored row keeps it
+          // snoozed. The WHERE rechecks the row the read saw, so a
+          // concurrent edit wins; the refreshed read then returns the
+          // stored truth instead of the stale snooze.
+          const completed = await client.query(
+            `UPDATE medication_entries
+                SET status = $2,
+                    taken_at = COALESCE($3::timestamptz, NOW()),
+                    updated_at = NOW()
+               WHERE id = $1 AND user_id = $4 AND status = 'snoozed'
+                 AND entry_date = COALESCE($5::date, CURRENT_DATE)
+                 AND schedule_id = $6
+               RETURNING ${ENTRY_COLS}`,
+            [
+              stored.id,
+              requestedStatus,
+              data.taken_at ?? null,
+              userId,
+              data.entry_date ?? null,
+              data.schedule_id,
+            ]
+          );
+          if (completed.rows[0]) {
+            await client.query('COMMIT');
+            return completed.rows[0];
+          }
+          const refreshed = await client.query(replaySelect, replayParams);
+          await client.query('COMMIT');
+          return refreshed.rows[0] ?? existingSlot.rows[0];
+        }
         await client.query('COMMIT');
         return existingSlot.rows[0];
       }
@@ -458,8 +509,15 @@ async function upsertSyncedEntry(
             AND (source IS NULL OR source <> $3)
             AND custom_fields->>'consumed_source_id' IS NULL
             AND taken_at BETWEEN $4::timestamptz - interval '10 minutes'
-                              AND $4::timestamptz + interval '10 minutes'`,
-        [userId, data.medication_id, data.source, data.taken_at]
+                              AND $4::timestamptz + interval '10 minutes'
+            AND entry_date = COALESCE($5::date, CURRENT_DATE)`,
+        [
+          userId,
+          data.medication_id,
+          data.source,
+          data.taken_at,
+          data.entry_date ?? null,
+        ]
       );
       const duplicate = (
         nearby.rows as (DoseForDuplicateCheck & { id: string })[]
@@ -481,9 +539,11 @@ async function upsertSyncedEntry(
         // the row the nearby SELECT saw: an unclaimed dose that still has the
         // status it had then (the shared matcher already accepted its status
         // family, so a manual `taken` matches an Apple `prn_taken`), and the
-        // same medication and time. Claimed doses are left out of the SELECT,
-        // so another unclaimed dose nearby is tried first; a dose edited
-        // during the sync falls through to the INSERT instead.
+        // same medication, time and day - a timestamp match alone must not
+        // associate an intake with a manual row kept for another date.
+        // Claimed doses are left out of the SELECT, so another unclaimed
+        // dose nearby is tried first; a dose edited during the sync falls
+        // through to the INSERT instead.
         const kept = await client.query(
           `UPDATE medication_entries
               SET custom_fields = COALESCE(custom_fields, '{}'::jsonb)
@@ -496,6 +556,7 @@ async function upsertSyncedEntry(
               AND (source IS NULL OR source <> $6)
               AND taken_at BETWEEN $7::timestamptz - interval '10 minutes'
                                 AND $7::timestamptz + interval '10 minutes'
+              AND entry_date = COALESCE($8::date, CURRENT_DATE)
             RETURNING ${ENTRY_COLS}`,
           [
             duplicate.id,
@@ -505,6 +566,7 @@ async function upsertSyncedEntry(
             data.medication_id,
             data.source,
             data.taken_at,
+            data.entry_date ?? null,
           ]
         );
         if (kept.rows.length > 0) {
