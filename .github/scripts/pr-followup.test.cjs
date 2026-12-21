@@ -1460,6 +1460,8 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
     'PR Review Activity',
   ]);
   assert.deepEqual(workflow.on.issue_comment.types, ['created']);
+  // A merge can leave other open PRs conflicting; the push starts a full sweep.
+  assert.deepEqual(workflow.on.push.branches, ['main']);
   assert.deepEqual(workflow.on.workflow_run.types, ['completed']);
   assert.equal(workflow.on.workflow_dispatch.inputs.dry_run.type, 'boolean');
   assert.equal(workflow.on.workflow_dispatch.inputs.pr_number.type, 'string');
