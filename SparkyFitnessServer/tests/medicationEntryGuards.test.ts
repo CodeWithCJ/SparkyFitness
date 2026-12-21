@@ -883,6 +883,63 @@ describe('diary gate in the shared write (create + update)', () => {
     expect(result).toEqual({ id: 'entry-1', status: 'snoozed' });
     expect(findCall('family_access')).toBeUndefined();
   });
+
+  it('refuses a date-only move of a counted supplement dose without diary access', async () => {
+    // The chat update_entry tool reaches the repository without the REST
+    // gate: moving a stored counted supplement dose to a new day carries
+    // its nutrition there, so the boundary must fire on the move too.
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            ...guardRead,
+            status: 'taken',
+            entry_date: '2026-12-20',
+            is_supplement: true,
+          },
+        ], // guard read: stored counted supplement
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(
+      updateEntry('user-1', 'entry-1', { entry_date: '2026-12-21' })
+    ).rejects.toThrow(MedicationEntryDiaryAccessError);
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
+  it('lets the account move its counted supplement dose to a new day', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            ...guardRead,
+            status: 'taken',
+            entry_date: '2026-12-20',
+            is_supplement: true,
+          },
+        ], // guard read: stored counted supplement
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // UPDATE
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      entry_date: '2026-12-21',
+    });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    // Identity actor: the diary check short-circuits, no family query.
+    expect(findCall('family_access')).toBeUndefined();
+  });
 });
 
 describe('slot governing decision on the update path', () => {

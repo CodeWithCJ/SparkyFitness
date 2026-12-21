@@ -113,7 +113,8 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       const diaryAllowed = await canAccessUserData(
         userId,
         'diary',
-        signedInUserIdOr(userId)
+        signedInUserIdOr(userId),
+        client
       );
       if (!diaryAllowed) {
         throw new MedicationEntryDiaryAccessError();
@@ -334,7 +335,8 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
             const diaryAllowed = await canAccessUserData(
               userId,
               'diary',
-              signedInUserIdOr(userId)
+              signedInUserIdOr(userId),
+              client
             );
             if (!diaryAllowed) {
               throw new MedicationEntryDiaryAccessError();
@@ -886,20 +888,36 @@ async function updateEntry(
           }
         | undefined;
       if (current) {
-        const countsAsTaken =
-          data.status === 'taken' || data.status === 'prn_taken';
+        // The decision the row holds after the write: the requested
+        // status, or the stored one when the request omits it.
+        const effectiveStatus = data.status ?? current.status;
         const carriesNutrition =
           current.is_supplement === true ||
           (current.nutrients_snapshot !== undefined &&
             current.nutrients_snapshot !== null);
-        if (countsAsTaken && carriesNutrition) {
+        const countsAfterWrite =
+          effectiveStatus === 'taken' || effectiveStatus === 'prn_taken';
+        // A stored counted dose moving slot changes which day it counts
+        // toward: the chat update_entry tool reaches this function
+        // without the REST gate, so the boundary must fire on the move.
+        const slotMoved =
+          (data.entry_date !== undefined &&
+            data.entry_date !== current.entry_date) ||
+          (data.schedule_id !== undefined &&
+            data.schedule_id !== current.schedule_id);
+        if (
+          countsAfterWrite &&
+          carriesNutrition &&
+          (data.status !== undefined || slotMoved)
+        ) {
           // Storing a counted supplement dose belongs to the food diary:
           // a medications-only delegate must not move the owner's
           // nutrition totals, whatever the current supplement flag says.
           const diaryAllowed = await canAccessUserData(
             userId,
             'diary',
-            signedInUserIdOr(userId)
+            signedInUserIdOr(userId),
+            client
           );
           if (!diaryAllowed) {
             throw new MedicationEntryDiaryAccessError();
@@ -912,11 +930,8 @@ async function updateEntry(
           data.schedule_id !== undefined
             ? data.schedule_id
             : current.schedule_id;
-        // The decision the row holds after the write: the requested
-        // status, or the stored one when the request omits it. A move
-        // (date/schedule) of an already-terminal row lands that decision
-        // on the destination slot and must not pile onto it either.
-        const effectiveStatus = data.status ?? current.status;
+        // A move (date/schedule) of an already-terminal row lands that
+        // decision on the destination slot and must not pile onto it.
         const movesSlot =
           data.entry_date !== undefined || data.schedule_id !== undefined;
         if (
