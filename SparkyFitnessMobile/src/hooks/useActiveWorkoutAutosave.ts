@@ -3526,6 +3526,11 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
       }
 
       const pinnedServer = await capturePinnedServerSnapshot();
+      if (pinnedServer.status !== 'ok') {
+        lastFailureWasServerAway = false;
+        lastFailureWasConflict = false;
+        return false;
+      }
       let serverCopy: PresetSessionResponse;
       try {
         serverCopy =
