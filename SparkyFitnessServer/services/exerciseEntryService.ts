@@ -673,13 +673,19 @@ async function attachGpsTrackToExerciseEntry(
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
-    // Route and lap writes for one entry take this row lock first, so a
-    // laps upload cannot read the old track state while a route attach is
-    // still uncommitted and then publish laps beside the new route.
-    await client.query(
-      'SELECT 1 FROM exercise_entries WHERE id = $1 FOR NO KEY UPDATE',
-      [exerciseEntryId]
-    );
+    // Route and lap writes for one entry take this row lock first, so
+    // concurrent route attaches, lap uploads, and health-data syncs
+    // (persistWorkoutTelemetry) serialize on the same parent row lock.
+    const locked = (await client.query(
+      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [exerciseEntryId, userId]
+    )) as { rows: { id: string }[] };
+    if (locked.rows.length === 0) {
+      const error = new Error('Exercise entry not found.');
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 404;
+      throw error;
+    }
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,
       userId,

@@ -361,23 +361,53 @@ export async function _bulkInsertExerciseEntryGpsPointsWithClient(
   );
 }
 
+export interface AtomicWorkoutTrackAndLapsPlan {
+  /** Flat GPS rows to upsert into `exercise_entry_gps_points`, or empty/omitted to leave the stored track untouched. */
+  gpsRows?: FlatGpsPointRow[];
+  /** Lap rows to upsert into `exercise_entry_laps`, or empty/omitted to leave stored laps untouched. */
+  laps?: ExerciseEntryLapsInitializer[];
+}
+
+export interface AtomicWorkoutTrackAndLapsResult {
+  gpsRows: ExerciseEntryGpsPoints[];
+  laps: ExerciseEntryLaps[];
+}
+
+export async function _getGpsPointsForExerciseEntryWithClient(
+  client: TelemetryDbClient,
+  exerciseEntryId: string
+): Promise<ExerciseEntryGpsPoints | null> {
+  const res = (await client.query(
+    'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
+    [exerciseEntryId]
+  )) as { rows: ExerciseEntryGpsPoints[] };
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    ...row,
+    points: keepTrackPoints(row.points || []),
+  };
+}
+
 /**
- * Atomically locks the parent `exercise_entries` row (`FOR UPDATE`), reads any
- * existing `exercise_entry_gps_points` for `exerciseEntryId`, passes them to
- * `mergeFn`, and upserts the merged points inside the same transaction.
+ * Atomically locks the parent `exercise_entries` row (`FOR UPDATE`),
+ * optionally reads any existing `exercise_entry_gps_points` on the same
+ * connection, runs `buildPlan` to compute track and/or lap writes against that
+ * locked state, and upserts both tables inside one transaction.
  *
- * Serializes concurrent partial or coordinate-free telemetry uploads against
- * the same workout so overlapping syncs cannot clobber each other's route or
- * sensor series.
+ * Keeps track merges and track-dependent lap derivation/writes under a single
+ * row lock so concurrent syncs or route attaches cannot interleave between the
+ * track write and the lap write.
  */
-export async function upsertExerciseEntryGpsPointsWithMerge(
+export async function persistWorkoutTrackAndLapsAtomically(
   userId: string,
   actingUserId: string,
   exerciseEntryId: string,
-  mergeFn: (
+  options: { readExistingTrack: boolean },
+  buildPlan: (
     existingPoints: GpsTrackPoint[]
-  ) => FlatGpsPointRow[] | Promise<FlatGpsPointRow[]>
-): Promise<ExerciseEntryGpsPoints[]> {
+  ) => AtomicWorkoutTrackAndLapsPlan | Promise<AtomicWorkoutTrackAndLapsPlan>
+): Promise<AtomicWorkoutTrackAndLapsResult> {
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
@@ -388,27 +418,37 @@ export async function upsertExerciseEntryGpsPointsWithMerge(
       )) as { rows: { id: string }[] };
       if (locked.rows.length === 0) {
         await client.query('ROLLBACK');
-        return [];
+        return { gpsRows: [], laps: [] };
       }
-      const existingRes = (await client.query(
-        'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
-        [exerciseEntryId]
-      )) as { rows: ExerciseEntryGpsPoints[] };
-      const existingRow = existingRes.rows[0];
-      const existingPoints = existingRow
-        ? keepTrackPoints(existingRow.points || [])
-        : [];
-      const mergedRows = await mergeFn(existingPoints);
-      const rows =
-        mergedRows.length > 0
+
+      const existingRow = options.readExistingTrack
+        ? await _getGpsPointsForExerciseEntryWithClient(
+            client as unknown as TelemetryDbClient,
+            exerciseEntryId
+          )
+        : null;
+      const existingPoints = existingRow ? existingRow.points : [];
+
+      const plan = await buildPlan(existingPoints);
+      const gpsRows =
+        plan.gpsRows && plan.gpsRows.length > 0
           ? await _bulkInsertExerciseEntryGpsPointsWithClient(
               client as unknown as TelemetryDbClient,
               userId,
-              mergedRows
+              plan.gpsRows
             )
           : [];
+      const laps =
+        plan.laps && plan.laps.length > 0
+          ? await _bulkInsertExerciseEntryLapsWithClient(
+              client as unknown as TelemetryDbClient,
+              userId,
+              plan.laps
+            )
+          : [];
+
       await client.query('COMMIT');
-      return rows;
+      return { gpsRows, laps };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -424,16 +464,10 @@ export async function getGpsPointsForExerciseEntry(
 ): Promise<ExerciseEntryGpsPoints | null> {
   const client = await getClient(actingUserId);
   try {
-    const res = (await client.query(
-      'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
-      [exerciseEntryId]
-    )) as { rows: ExerciseEntryGpsPoints[] };
-    const row = res.rows[0];
-    if (!row) return null;
-    return {
-      ...row,
-      points: keepTrackPoints(row.points || []),
-    };
+    return await _getGpsPointsForExerciseEntryWithClient(
+      client as unknown as TelemetryDbClient,
+      exerciseEntryId
+    );
   } finally {
     client.release();
   }

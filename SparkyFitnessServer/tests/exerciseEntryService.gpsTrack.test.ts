@@ -48,7 +48,11 @@ const client = { query: vi.fn(), release: vi.fn() };
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getClient).mockResolvedValue(client as never);
-  client.query.mockResolvedValue({ rows: [] });
+  client.query.mockImplementation(async (sql: string) =>
+    String(sql).includes('FOR UPDATE')
+      ? { rows: [{ id: entryId }] }
+      : { rows: [] }
+  );
   vi.mocked(exerciseEntryRepository.getExerciseEntryOwnerId).mockResolvedValue(
     userId
   );
@@ -59,18 +63,32 @@ beforeEach(() => {
 });
 
 describe('attachGpsTrackToExerciseEntry', () => {
-  it('stores the route, laps and derived summary in one transaction', async () => {
+  it('locks exercise_entries FOR UPDATE before modifying track, laps, and summary in one transaction', async () => {
     await attachGpsTrackToExerciseEntry(userId, 'actor-1', entryId, {
       points,
       laps: [{ lap_index: 7, start_time: points[0].t, end_time: points[5].t }],
     });
 
     expect(client.query).toHaveBeenNthCalledWith(1, 'BEGIN');
+    expect(client.query).toHaveBeenNthCalledWith(
+      2,
+      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [entryId, userId]
+    );
     expect(client.query).toHaveBeenCalledWith(
       'DELETE FROM exercise_entry_laps WHERE exercise_entry_id = $1',
       [entryId]
     );
     expect(client.query).toHaveBeenLastCalledWith('COMMIT');
+    const lockOrder = client.query.mock.invocationCallOrder[1];
+    const gpsInsertOrder = vi.mocked(
+      workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient
+    ).mock.invocationCallOrder[0];
+    const lapInsertOrder = vi.mocked(
+      workoutTelemetryRepo._bulkInsertExerciseEntryLapsWithClient
+    ).mock.invocationCallOrder[0];
+    expect(lockOrder).toBeLessThan(gpsInsertOrder);
+    expect(lockOrder).toBeLessThan(lapInsertOrder);
     expect(attachWeatherToExerciseEntry).toHaveBeenCalledWith(userId, entryId, {
       lat: points[0].lat,
       lon: points[0].lon,
@@ -94,6 +112,30 @@ describe('attachGpsTrackToExerciseEntry', () => {
       exerciseEntryRepository._updateExerciseEntryTelemetryOnlyWithClient
     ).mock.calls[0][3] as Record<string, number>;
     expect(telemetry.avg_speed_mps).toBeCloseTo(2.2, 1);
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it('rolls back with 404 without modifying track or laps when the entry is deleted before the FOR UPDATE lock', async () => {
+    client.query.mockResolvedValue({ rows: [] });
+
+    await expect(
+      attachGpsTrackToExerciseEntry(userId, 'actor-1', entryId, { points })
+    ).rejects.toMatchObject({ status: 404 });
+
+    expect(client.query).toHaveBeenNthCalledWith(1, 'BEGIN');
+    expect(client.query).toHaveBeenNthCalledWith(
+      2,
+      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [entryId, userId]
+    );
+    expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(
+      workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient
+    ).not.toHaveBeenCalled();
+    expect(
+      workoutTelemetryRepo._bulkInsertExerciseEntryLapsWithClient
+    ).not.toHaveBeenCalled();
+    expect(attachWeatherToExerciseEntry).not.toHaveBeenCalled();
     expect(client.release).toHaveBeenCalled();
   });
 

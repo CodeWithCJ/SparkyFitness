@@ -36,6 +36,7 @@ import {
   observedMaxBpm,
   FEATURE_CUSTOM_CATEGORIES,
   WORKOUT_INCOMPLETE_SERIES_KEYS,
+  type ExerciseEntryLapsInitializer,
   type GpsTrackPoint,
   type HrSample,
   type HrZoneBucket,
@@ -53,7 +54,6 @@ import {
   LapSampleWorkBudgetError,
   lapSampleWorkExceedsBudget,
   MAX_LAP_SAMPLE_WORK,
-  type DerivedLap,
   type LapWindow,
   type TelemetryGpsPoint,
 } from './workoutTelemetryDerivation.js';
@@ -2457,21 +2457,26 @@ async function persistWorkoutTelemetry(
   incompleteSeries: ReadonlySet<WorkoutIncompleteSeriesKey> = new Set()
 ): Promise<void> {
   const entryDate = ctx.parsedDate;
+  const lapWindows = sanitizeLaps(entry.laps);
+  let trackPointsForZones: MergedGpsPoint[] = [];
 
-  let effectiveGpsPoints: MergedGpsPoint[] = gpsPoints;
-  if (gpsPoints.length > 0) {
+  if (gpsPoints.length > 0 || lapWindows.length > 0) {
     const incomingHasCoords = gpsPoints.some(pointHasCoordinates);
-    const needsExistingTrack = incompleteSeries.size > 0 || !incomingHasCoords;
-    if (
-      needsExistingTrack &&
-      typeof workoutTelemetryRepo.upsertExerciseEntryGpsPointsWithMerge ===
-        'function'
-    ) {
-      await workoutTelemetryRepo.upsertExerciseEntryGpsPointsWithMerge(
-        ctx.userId,
-        ctx.actingUserId,
-        exerciseEntryId,
-        (existingPoints) => {
+    const readExistingTrack =
+      gpsPoints.length > 0
+        ? incompleteSeries.size > 0 || !incomingHasCoords
+        : true;
+
+    await workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
+      ctx.userId,
+      ctx.actingUserId,
+      exerciseEntryId,
+      { readExistingTrack },
+      (existingPoints) => {
+        let effectiveGpsPoints: MergedGpsPoint[] = gpsPoints;
+        let gpsRows: workoutTelemetryRepo.FlatGpsPointRow[] | undefined;
+
+        if (gpsPoints.length > 0) {
           if (existingPoints.length > 0) {
             if (
               !incomingHasCoords &&
@@ -2489,68 +2494,68 @@ async function persistWorkoutTelemetry(
               );
             }
           }
-          return toFlatGpsPointRows(
+          gpsRows = toFlatGpsPointRows(
             ctx.userId,
             exerciseEntryId,
             entryDate,
             effectiveGpsPoints
           );
+          trackPointsForZones = effectiveGpsPoints;
+        } else {
+          // Re-sync sent laps without GPS points (e.g. partial/background sync
+          // where route could not be read): derive laps against the locked
+          // stored track so route-derived distance/speed/elevation stay intact.
+          effectiveGpsPoints = existingPoints;
         }
-      );
-    } else {
-      await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
-        ctx.userId,
-        ctx.actingUserId,
-        toFlatGpsPointRows(
-          ctx.userId,
-          exerciseEntryId,
-          entryDate,
-          effectiveGpsPoints
-        )
-      );
-    }
-  }
 
-  let laps: DerivedLap[] = [];
-  try {
-    laps = deriveLaps(sanitizeLaps(entry.laps), effectiveGpsPoints, hrSamples);
-  } catch (lapError) {
-    if (lapError instanceof LapSampleWorkBudgetError) {
-      // Preserve any previously stored laps rather than failing or wiping
-      // them when merging onto an existing route pushes lap work over budget.
-      log(
-        'warn',
-        `[processHealthData] Skipping lap derivation for workout ${exerciseEntryId}: ${lapError.message}`
-      );
-    } else {
-      throw lapError;
-    }
-  }
-  if (laps.length > 0) {
-    await workoutTelemetryRepo.bulkInsertExerciseEntryLaps(
-      ctx.userId,
-      ctx.actingUserId,
-      laps.map((lap) => ({
-        user_id: ctx.userId,
-        exercise_entry_id: exerciseEntryId,
-        entry_date: entryDate,
-        lap_index: lap.lap_index,
-        start_time: new Date(lap.start_time),
-        end_time: new Date(lap.end_time),
-        duration_seconds: lap.duration_seconds,
-        distance_meters: lap.distance_meters,
-        calories: lap.calories,
-        avg_heart_rate: lap.avg_heart_rate,
-        max_heart_rate: lap.max_heart_rate,
-        avg_speed_mps: lap.avg_speed_mps,
-        max_speed_mps: lap.max_speed_mps,
-        avg_cadence: lap.avg_cadence,
-        avg_power_watts: lap.avg_power_watts,
-        elevation_gain_meters: lap.elevation_gain_meters,
-        elevation_loss_meters: lap.elevation_loss_meters,
-        moving_time_seconds: lap.moving_time_seconds,
-        avg_moving_speed_mps: lap.avg_moving_speed_mps,
-      }))
+        let laps: ExerciseEntryLapsInitializer[] | undefined;
+        if (lapWindows.length > 0) {
+          try {
+            const derivedLaps = deriveLaps(
+              lapWindows,
+              effectiveGpsPoints,
+              hrSamples
+            );
+            if (derivedLaps.length > 0) {
+              laps = derivedLaps.map((lap) => ({
+                user_id: ctx.userId,
+                exercise_entry_id: exerciseEntryId,
+                entry_date: entryDate,
+                lap_index: lap.lap_index,
+                start_time: new Date(lap.start_time),
+                end_time: new Date(lap.end_time),
+                duration_seconds: lap.duration_seconds,
+                distance_meters: lap.distance_meters,
+                calories: lap.calories,
+                avg_heart_rate: lap.avg_heart_rate,
+                max_heart_rate: lap.max_heart_rate,
+                avg_speed_mps: lap.avg_speed_mps,
+                max_speed_mps: lap.max_speed_mps,
+                avg_cadence: lap.avg_cadence,
+                avg_power_watts: lap.avg_power_watts,
+                elevation_gain_meters: lap.elevation_gain_meters,
+                elevation_loss_meters: lap.elevation_loss_meters,
+                moving_time_seconds: lap.moving_time_seconds,
+                avg_moving_speed_mps: lap.avg_moving_speed_mps,
+              }));
+            }
+          } catch (lapError) {
+            if (lapError instanceof LapSampleWorkBudgetError) {
+              // Preserve any previously stored laps rather than failing or
+              // wiping them when merging onto or reading a stored route pushes
+              // lap work over budget; any track write still commits cleanly.
+              log(
+                'warn',
+                `[processHealthData] Skipping lap derivation for workout ${exerciseEntryId}: ${lapError.message}`
+              );
+            } else {
+              throw lapError;
+            }
+          }
+        }
+
+        return { gpsRows, laps };
+      }
     );
   }
 
@@ -2558,7 +2563,7 @@ async function persistWorkoutTelemetry(
   // trackpoints when no dedicated series was sent.
   const zoneSamples: HrSample[] = hrSamples.length
     ? hrSamples
-    : effectiveGpsPoints
+    : trackPointsForZones
         .filter((p) => typeof p.hr === 'number' && Number.isFinite(p.hr))
         .map((p) => ({ t: p.t, bpm: p.hr as number }));
 

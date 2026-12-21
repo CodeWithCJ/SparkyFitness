@@ -37,7 +37,7 @@ vi.mock('../models/workoutTelemetryRepository.js', () => ({
   bulkInsertExerciseEntryLaps: vi.fn(),
   bulkInsertExerciseEntryHrZones: vi.fn(),
   getGpsPointsForExerciseEntry: vi.fn(),
-  upsertExerciseEntryGpsPointsWithMerge: vi.fn(),
+  persistWorkoutTrackAndLapsAtomically: vi.fn(),
 }));
 vi.mock('../services/healthMetricSampleWriter.js', () => ({
   upsertSamplesByDay: vi.fn(),
@@ -115,11 +115,38 @@ function baseEntry(extra: Record<string, unknown> = {}) {
   };
 }
 
-let lastMergedGpsRows: unknown[][] = [];
+interface CapturedAtomicPlan {
+  gpsRows?: unknown[];
+  laps?: unknown[];
+}
+
+let capturedAtomicPlans: CapturedAtomicPlan[] = [];
+
+function mockAtomicWithExisting(existingPoints: unknown[]) {
+  (
+    telemetryRepo.persistWorkoutTrackAndLapsAtomically as Mock
+  ).mockImplementationOnce(
+    async (
+      _userId: string,
+      _actingUserId: string,
+      _entryId: string,
+      options: { readExistingTrack: boolean },
+      buildPlan: (
+        existing: unknown[]
+      ) => CapturedAtomicPlan | Promise<CapturedAtomicPlan>
+    ) => {
+      const plan = await buildPlan(
+        options.readExistingTrack ? existingPoints : []
+      );
+      capturedAtomicPlans.push(plan);
+      return { gpsRows: [], laps: [] };
+    }
+  );
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  lastMergedGpsRows = [];
+  capturedAtomicPlans = [];
   (exerciseDb.getExerciseBySourceAndSourceId as Mock).mockResolvedValue(null);
   (exerciseDb.findExerciseByNameAndUserId as Mock).mockResolvedValue(null);
   (exerciseDb.createExercise as Mock).mockResolvedValue({ id: 'exercise-1' });
@@ -132,17 +159,20 @@ beforeEach(() => {
   );
   (telemetryRepo.getGpsPointsForExerciseEntry as Mock).mockResolvedValue(null);
   (
-    telemetryRepo.upsertExerciseEntryGpsPointsWithMerge as Mock
+    telemetryRepo.persistWorkoutTrackAndLapsAtomically as Mock
   ).mockImplementation(
     async (
       _userId: string,
       _actingUserId: string,
       _entryId: string,
-      mergeFn: (existing: unknown[]) => unknown[] | Promise<unknown[]>
+      _options: { readExistingTrack: boolean },
+      buildPlan: (
+        existing: unknown[]
+      ) => CapturedAtomicPlan | Promise<CapturedAtomicPlan>
     ) => {
-      const rows = await mergeFn([]);
-      lastMergedGpsRows.push(rows);
-      return [];
+      const plan = await buildPlan([]);
+      capturedAtomicPlans.push(plan);
+      return { gpsRows: [], laps: [] };
     }
   );
 });
@@ -189,6 +219,9 @@ describe('workoutHandler — backward compatibility', () => {
     const result = await workoutHandler.handle(baseEntry(), makeCtx());
 
     expect(result.status).toBe('success');
+    expect(
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
+    ).not.toHaveBeenCalled();
     expect(
       telemetryRepo.bulkInsertExerciseEntryGpsPoints
     ).not.toHaveBeenCalled();
@@ -436,17 +469,22 @@ describe('workoutHandler — GPS, laps and zones', () => {
       ],
     });
 
-  it('writes flat trackpoint rows for the repository to pack', async () => {
+  it('writes flat trackpoint rows and laps together in one atomic transaction', async () => {
     await workoutHandler.handle(gpsEntry(), makeCtx());
 
     expect(
-      telemetryRepo.bulkInsertExerciseEntryGpsPoints
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
     ).toHaveBeenCalledTimes(1);
-    const [userId, actingUserId, rows] = (
-      telemetryRepo.bulkInsertExerciseEntryGpsPoints as Mock
+    const [userId, actingUserId, entryId, options] = (
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically as Mock
     ).mock.calls[0];
     expect(userId).toBe('user-1');
     expect(actingUserId).toBe('user-1');
+    expect(entryId).toBe(ENTRY_ID);
+    expect(options).toEqual({ readExistingTrack: false });
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<
+      Record<string, unknown>
+    >;
     expect(rows).toHaveLength(5);
     expect(rows[0]).toMatchObject({
       exercise_entry_id: ENTRY_ID,
@@ -456,13 +494,16 @@ describe('workoutHandler — GPS, laps and zones', () => {
       heart_rate_bpm: 105,
     });
     expect(rows[0].timestamp).toBeInstanceOf(Date);
+    expect(
+      telemetryRepo.bulkInsertExerciseEntryGpsPoints
+    ).not.toHaveBeenCalled();
+    expect(telemetryRepo.bulkInsertExerciseEntryLaps).not.toHaveBeenCalled();
   });
 
   it('writes laps with server-derived aggregates and Date bounds', async () => {
     await workoutHandler.handle(gpsEntry(), makeCtx());
 
-    const rows = (telemetryRepo.bulkInsertExerciseEntryLaps as Mock).mock
-      .calls[0][2];
+    const rows = capturedAtomicPlans[0]?.laps as Array<Record<string, unknown>>;
     expect(rows).toHaveLength(2);
     expect(rows[0].start_time).toBeInstanceOf(Date);
     expect(rows[0].duration_seconds).toBe(30);
@@ -505,7 +546,7 @@ describe('workoutHandler — GPS, laps and zones', () => {
     );
 
     expect(
-      telemetryRepo.bulkInsertExerciseEntryGpsPoints
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
     ).not.toHaveBeenCalled();
     expect(telemetryRepo.bulkInsertExerciseEntryHrZones).toHaveBeenCalled();
   });
@@ -523,8 +564,9 @@ describe('workoutHandler — GPS, laps and zones', () => {
       makeCtx()
     );
 
-    const rows = (telemetryRepo.bulkInsertExerciseEntryGpsPoints as Mock).mock
-      .calls[0][2];
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<
+      Record<string, unknown>
+    >;
     expect(rows).toHaveLength(2);
   });
 
@@ -548,8 +590,9 @@ describe('workoutHandler — GPS, laps and zones', () => {
       makeCtx()
     );
 
-    const rows = (telemetryRepo.bulkInsertExerciseEntryGpsPoints as Mock).mock
-      .calls[0][2];
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<
+      Record<string, unknown>
+    >;
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       latitude: 37.7749,
@@ -594,7 +637,9 @@ describe('workoutHandler — GPS, laps and zones', () => {
       makeCtx()
     );
 
-    const rows = lastMergedGpsRows[0] as Array<Record<string, unknown>>;
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<
+      Record<string, unknown>
+    >;
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
       latitude: null,
@@ -708,9 +753,9 @@ describe('workoutHandler — failure isolation', () => {
   it('still reports success when telemetry persistence fails', async () => {
     // The session itself saved; losing the map should not make the client
     // re-send the whole workout.
-    (telemetryRepo.bulkInsertExerciseEntryGpsPoints as Mock).mockRejectedValue(
-      new Error('gps table unavailable')
-    );
+    (
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically as Mock
+    ).mockRejectedValueOnce(new Error('gps table unavailable'));
 
     const result = await workoutHandler.handle(
       baseEntry({
@@ -943,7 +988,7 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     expect(gpsResult.status).toBe('error');
     expect(exerciseEntryDb.createExerciseEntry).not.toHaveBeenCalled();
     expect(
-      telemetryRepo.bulkInsertExerciseEntryGpsPoints
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
     ).not.toHaveBeenCalled();
 
     const oversizedHr = Array.from(
@@ -1010,20 +1055,7 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
       { t: at(22), lat: 51.0008, lon: 0.0, hr: 888 },
       { t: at(30), lat: 51.001, lon: 0.0, power: 280, hr: 150 },
     ];
-    (
-      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge as Mock
-    ).mockImplementationOnce(
-      async (
-        _userId: string,
-        _actingUserId: string,
-        _entryId: string,
-        mergeFn: (existing: unknown[]) => unknown[] | Promise<unknown[]>
-      ) => {
-        const rows = await mergeFn(existingPoints);
-        lastMergedGpsRows.push(rows);
-        return [];
-      }
-    );
+    mockAtomicWithExisting(existingPoints);
 
     await workoutHandler.handle(
       baseEntry({
@@ -1044,13 +1076,19 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     );
 
     expect(
-      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge
-    ).toHaveBeenCalledWith('user-1', 'user-1', ENTRY_ID, expect.any(Function));
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
+    ).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      { readExistingTrack: true },
+      expect.any(Function)
+    );
     expect(
       telemetryRepo.bulkInsertExerciseEntryGpsPoints
     ).not.toHaveBeenCalled();
 
-    const rows = lastMergedGpsRows[0] as Array<{
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<{
       timestamp: Date;
       latitude: number | null;
       longitude: number | null;
@@ -1106,20 +1144,7 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
         cad: 85,
       },
     ];
-    (
-      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge as Mock
-    ).mockImplementationOnce(
-      async (
-        _userId: string,
-        _actingUserId: string,
-        _entryId: string,
-        mergeFn: (existing: unknown[]) => unknown[] | Promise<unknown[]>
-      ) => {
-        const rows = await mergeFn(existingPoints);
-        lastMergedGpsRows.push(rows);
-        return [];
-      }
-    );
+    mockAtomicWithExisting(existingPoints);
 
     await workoutHandler.handle(
       baseEntry({
@@ -1139,9 +1164,17 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     );
 
     expect(
-      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge
-    ).toHaveBeenCalledWith('user-1', 'user-1', ENTRY_ID, expect.any(Function));
-    const rows = lastMergedGpsRows[0] as Array<Record<string, unknown>>;
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
+    ).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      { readExistingTrack: true },
+      expect.any(Function)
+    );
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<
+      Record<string, unknown>
+    >;
     expect(rows).toHaveLength(3);
     // Stored GPS coordinates & elevation are preserved intact at t=0 and t=60.
     expect(rows[0]).toMatchObject({
@@ -1191,20 +1224,7 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
 
     // 1. Coordinate-free re-sync (mergeMetricsOntoStoredRoute): all 50,005 route
     //    points survive intact without truncation to 50,000.
-    (
-      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge as Mock
-    ).mockImplementationOnce(
-      async (
-        _userId: string,
-        _actingUserId: string,
-        _entryId: string,
-        mergeFn: (existing: unknown[]) => unknown[] | Promise<unknown[]>
-      ) => {
-        const rows = await mergeFn(legacyStored);
-        lastMergedGpsRows.push(rows);
-        return [];
-      }
-    );
+    mockAtomicWithExisting(legacyStored);
 
     await workoutHandler.handle(
       baseEntry({
@@ -1213,25 +1233,12 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
       }),
       makeCtx()
     );
-    expect(lastMergedGpsRows[0]).toHaveLength(legacyCount);
+    expect(capturedAtomicPlans[0]?.gpsRows).toHaveLength(legacyCount);
 
     // 2. Partial-series re-sync (mergeIncompleteSeriesIntoPoints): incoming
     //    points + unmatched stored failed-channel points use the full legacy
     //    length budget rather than truncating down to 50,000.
-    (
-      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge as Mock
-    ).mockImplementationOnce(
-      async (
-        _userId: string,
-        _actingUserId: string,
-        _entryId: string,
-        mergeFn: (existing: unknown[]) => unknown[] | Promise<unknown[]>
-      ) => {
-        const rows = await mergeFn(legacyStored);
-        lastMergedGpsRows.push(rows);
-        return [];
-      }
-    );
+    mockAtomicWithExisting(legacyStored);
 
     await workoutHandler.handle(
       baseEntry({
@@ -1241,7 +1248,7 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
       }),
       makeCtx()
     );
-    expect(lastMergedGpsRows[1]).toHaveLength(legacyCount);
+    expect(capturedAtomicPlans[1]?.gpsRows).toHaveLength(legacyCount);
   });
 
   it('retains mixed coordinate-free HR samples through the real repository round-trip', async () => {
@@ -1265,22 +1272,28 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     };
 
     (
-      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge as Mock
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically as Mock
     ).mockImplementationOnce(
       async (
         userId: string,
         _actingUserId: string,
         _entryId: string,
-        mergeFn: (existing: unknown[]) => unknown[] | Promise<unknown[]>
+        _options: { readExistingTrack: boolean },
+        buildPlan: (
+          existing: unknown[]
+        ) => CapturedAtomicPlan | Promise<CapturedAtomicPlan>
       ) => {
-        const flatRows = (await mergeFn(existingPoints)) as Parameters<
+        const plan = await buildPlan(existingPoints);
+        const flatRows = (plan.gpsRows ?? []) as Parameters<
           typeof realRepo._bulkInsertExerciseEntryGpsPointsWithClient
         >[2];
-        return realRepo._bulkInsertExerciseEntryGpsPointsWithClient(
-          mockDbClient,
-          userId,
-          flatRows
-        );
+        const gpsRows =
+          await realRepo._bulkInsertExerciseEntryGpsPointsWithClient(
+            mockDbClient,
+            userId,
+            flatRows
+          );
+        return { gpsRows, laps: [] };
       }
     );
 
@@ -1330,6 +1343,9 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     expect(result.status).toBe('error');
     expect(exerciseEntryDb.createExerciseEntry).not.toHaveBeenCalled();
     expect(
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
+    ).not.toHaveBeenCalled();
+    expect(
       telemetryRepo.bulkInsertExerciseEntryGpsPoints
     ).not.toHaveBeenCalled();
     expect(telemetryRepo.bulkInsertExerciseEntryLaps).not.toHaveBeenCalled();
@@ -1349,10 +1365,13 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     expect(invalidWorkoutReason(legitimate)).toBeNull();
     const okResult = await workoutHandler.handle(legitimate, makeCtx());
     expect(okResult.status).toBe('success');
-    expect(telemetryRepo.bulkInsertExerciseEntryLaps).toHaveBeenCalledTimes(1);
+    expect(
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
+    ).toHaveBeenCalledTimes(1);
+    expect(capturedAtomicPlans[0]?.laps).toHaveLength(500);
   });
 
-  it('skips lap writes without wiping existing laps when merging onto a stored route pushes laps over budget', async () => {
+  it('skips lap writes while still committing the merged track when merging onto a stored route pushes laps over budget', async () => {
     const storedRoute = Array.from({ length: 1_000 }, (_, i) => ({
       t: at(i),
       lat: 51.0 + i * 0.00004,
@@ -1368,20 +1387,7 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
         end_time: at(1_000),
       })
     );
-    (
-      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge as Mock
-    ).mockImplementationOnce(
-      async (
-        _userId: string,
-        _actingUserId: string,
-        _entryId: string,
-        mergeFn: (existing: unknown[]) => unknown[] | Promise<unknown[]>
-      ) => {
-        const rows = await mergeFn(storedRoute);
-        lastMergedGpsRows.push(rows);
-        return [];
-      }
-    );
+    mockAtomicWithExisting(storedRoute);
 
     // Incoming payload has only 1 coordinate-free point (251 * 1 <= 250,000),
     // so invalidWorkoutReason passes, then merging onto the 1,000-point stored
@@ -1396,10 +1402,147 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     );
 
     expect(result.status).toBe('success');
-    expect(telemetryRepo.bulkInsertExerciseEntryLaps).not.toHaveBeenCalled();
+    expect(capturedAtomicPlans[0]?.gpsRows).toHaveLength(1_000);
+    expect(capturedAtomicPlans[0]?.laps).toBeUndefined();
     // Heart rate zones still persist even when over-budget lap derivation is skipped.
     expect(telemetryRepo.bulkInsertExerciseEntryHrZones).toHaveBeenCalledTimes(
       1
     );
+  });
+
+  it('loads the stored GPS track under the lock on a GPS-less lap re-sync so route-derived lap metrics are preserved instead of overwritten with null', async () => {
+    const storedRoute = [
+      {
+        t: at(0),
+        lat: 37.7749,
+        lon: -122.4194,
+        alt: 10,
+        speed: 3.0,
+        hr: 135,
+      },
+      {
+        t: at(15),
+        lat: 37.7754,
+        lon: -122.4188,
+        alt: 18,
+        speed: 3.2,
+        hr: 142,
+      },
+      {
+        t: at(30),
+        lat: 37.776,
+        lon: -122.418,
+        alt: 24,
+        speed: 3.4,
+        hr: 150,
+      },
+      {
+        t: at(45),
+        lat: 37.7765,
+        lon: -122.4175,
+        alt: 28,
+        speed: 3.1,
+        hr: 156,
+      },
+      {
+        t: at(60),
+        lat: 37.777,
+        lon: -122.417,
+        alt: 20,
+        speed: 2.9,
+        hr: 160,
+      },
+    ];
+    mockAtomicWithExisting(storedRoute);
+
+    // Partial/background Health Connect re-sync with laps and NO gps_points.
+    const result = await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        laps: [
+          { lap_index: 1, start_time: at(0), end_time: at(30) },
+          { lap_index: 2, start_time: at(30), end_time: at(60) },
+        ],
+      }),
+      makeCtx()
+    );
+
+    expect(result.status).toBe('success');
+    expect(
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically
+    ).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      { readExistingTrack: true },
+      expect.any(Function)
+    );
+    // Stored GPS points are NOT rewritten on a GPS-less lap re-sync.
+    expect(capturedAtomicPlans[0]?.gpsRows).toBeUndefined();
+    // Route-derived lap metrics are preserved from the stored track rather than nulled.
+    const laps = capturedAtomicPlans[0]?.laps as Array<Record<string, unknown>>;
+    expect(laps).toHaveLength(2);
+    expect(laps[0].distance_meters).toBeGreaterThan(0);
+    expect(laps[0].avg_speed_mps).toBeGreaterThan(0);
+    expect(laps[0].elevation_gain_meters).toBeGreaterThan(0);
+    expect(laps[0].moving_time_seconds).toBeGreaterThan(0);
+    expect(laps[0].avg_heart_rate).toBeGreaterThan(0);
+    // Do not clobber stored HR zones (e.g. device zones) when no hr_samples or gps_points were uploaded.
+    expect(telemetryRepo.bulkInsertExerciseEntryHrZones).not.toHaveBeenCalled();
+  });
+
+  it('combines stored GPS route geometry with fresh hr_samples on a GPS-less lap re-sync and safely skips over-budget laps', async () => {
+    const storedRoute = Array.from({ length: 1_000 }, (_, i) => ({
+      t: at(i),
+      lat: 51.0 + i * 0.00004,
+      lon: -0.1,
+      alt: 10 + (i % 20),
+      speed: 3.1,
+      hr: 120,
+    }));
+
+    // 1. Fresh hr_samples update lap HR while stored track preserves route metrics.
+    mockAtomicWithExisting(storedRoute);
+    const res1 = await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        hr_samples: [
+          { t: at(0), bpm: 155 },
+          { t: at(10), bpm: 165 },
+        ],
+        laps: [{ lap_index: 1, start_time: at(0), end_time: at(30) }],
+      }),
+      makeCtx()
+    );
+    expect(res1.status).toBe('success');
+    expect(capturedAtomicPlans[0]?.gpsRows).toBeUndefined();
+    const laps = capturedAtomicPlans[0]?.laps as Array<Record<string, unknown>>;
+    expect(laps).toHaveLength(1);
+    expect(laps[0].distance_meters).toBeGreaterThan(0);
+    expect(laps[0].avg_speed_mps).toBeCloseTo(3.1, 1);
+    expect(laps[0].avg_heart_rate).toBe(160);
+    expect(laps[0].max_heart_rate).toBe(165);
+
+    // 2. Over-budget overlapping laps against stored track are skipped safely without throwing.
+    const overBudgetLapCount = Math.floor(MAX_LAP_SAMPLE_WORK / 1_000) + 1;
+    const overlappingLaps = Array.from(
+      { length: overBudgetLapCount },
+      (_, i) => ({
+        lap_index: i + 1,
+        start_time: at(0),
+        end_time: at(1_000),
+      })
+    );
+    mockAtomicWithExisting(storedRoute);
+    const res2 = await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        laps: overlappingLaps,
+      }),
+      makeCtx()
+    );
+    expect(res2.status).toBe('success');
+    expect(capturedAtomicPlans[1]?.gpsRows).toBeUndefined();
+    expect(capturedAtomicPlans[1]?.laps).toBeUndefined();
   });
 });

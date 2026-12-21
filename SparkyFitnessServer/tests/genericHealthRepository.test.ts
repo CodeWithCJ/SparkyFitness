@@ -680,8 +680,8 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     expect(loaded?.points).toEqual(writtenPoints);
   });
 
-  describe('upsertExerciseEntryGpsPointsWithMerge', () => {
-    it('locks exercise_entries FOR UPDATE, reads existing points, writes merged mixed track, and commits in one transaction', async () => {
+  describe('persistWorkoutTrackAndLapsAtomically', () => {
+    it('locks exercise_entries FOR UPDATE, reads existing track, upserts merged track and laps, and commits in one transaction', async () => {
       const statements: string[] = [];
       let persistedJson = '';
       mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
@@ -728,36 +728,66 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
             ],
           };
         }
+        if (trimmed.startsWith('INSERT INTO exercise_entry_laps')) {
+          return {
+            rows: [
+              {
+                id: 'lap-1',
+                user_id: 'user-1',
+                exercise_entry_id: 'ex-1',
+                entry_date: '2026-07-29',
+                lap_index: 1,
+                start_time: new Date('2026-07-29T08:00:00.000Z'),
+                end_time: new Date('2026-07-29T08:00:30.000Z'),
+                duration_seconds: 30,
+              },
+            ],
+          };
+        }
         return { rows: [] };
       });
 
-      const mergeFn = vi.fn((existing) => [
-        {
-          user_id: 'user-1',
-          exercise_entry_id: 'ex-1',
-          entry_date: '2026-07-29',
-          timestamp: new Date(existing[0].t),
-          latitude: existing[0].lat ?? null,
-          longitude: existing[0].lon ?? null,
-          heart_rate_bpm: existing[0].hr ?? null,
-        },
-        {
-          user_id: 'user-1',
-          exercise_entry_id: 'ex-1',
-          entry_date: '2026-07-29',
-          timestamp: new Date('2026-07-29T08:00:30.000Z'),
-          latitude: null,
-          longitude: null,
-          heart_rate_bpm: 155,
-        },
-      ]);
+      const buildPlan = vi.fn((existing) => ({
+        gpsRows: [
+          {
+            user_id: 'user-1',
+            exercise_entry_id: 'ex-1',
+            entry_date: '2026-07-29',
+            timestamp: new Date(existing[0].t),
+            latitude: existing[0].lat ?? null,
+            longitude: existing[0].lon ?? null,
+            heart_rate_bpm: existing[0].hr ?? null,
+          },
+          {
+            user_id: 'user-1',
+            exercise_entry_id: 'ex-1',
+            entry_date: '2026-07-29',
+            timestamp: new Date('2026-07-29T08:00:30.000Z'),
+            latitude: null,
+            longitude: null,
+            heart_rate_bpm: 155,
+          },
+        ],
+        laps: [
+          {
+            user_id: 'user-1',
+            exercise_entry_id: 'ex-1',
+            entry_date: '2026-07-29',
+            lap_index: 1,
+            start_time: new Date('2026-07-29T08:00:00.000Z'),
+            end_time: new Date('2026-07-29T08:00:30.000Z'),
+            duration_seconds: 30,
+          },
+        ],
+      }));
 
-      const rows =
-        await workoutTelemetryRepo.upsertExerciseEntryGpsPointsWithMerge(
+      const result =
+        await workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
           'user-1',
           'actor-1',
           'ex-1',
-          mergeFn
+          { readExistingTrack: true },
+          buildPlan
         );
 
       expect(getClient).toHaveBeenCalledWith('user-1', 'actor-1');
@@ -770,15 +800,214 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
         'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1'
       );
       expect(statements[3]).toContain('INSERT INTO exercise_entry_gps_points');
-      expect(statements[4]).toBe('COMMIT');
-      expect(mergeFn).toHaveBeenCalledWith([
+      expect(statements[4]).toContain('INSERT INTO exercise_entry_laps');
+      expect(statements[5]).toBe('COMMIT');
+      expect(buildPlan).toHaveBeenCalledWith([
         { t: '2026-07-29T08:00:00.000Z', lat: 51.0, lon: -0.1, hr: 130 },
       ]);
       expect(JSON.parse(persistedJson)).toEqual([
         { t: '2026-07-29T08:00:00.000Z', lat: 51.0, lon: -0.1, hr: 130 },
         { t: '2026-07-29T08:00:30.000Z', hr: 155 },
       ]);
-      expect(rows[0].points).toHaveLength(2);
+      expect(result.gpsRows[0].points).toHaveLength(2);
+      expect(result.laps).toHaveLength(1);
+      expect(mockClient.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips reading the existing track when readExistingTrack is false while still writing track and laps under the row lock', async () => {
+      const statements: string[] = [];
+      mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+        const trimmed = sql.trim();
+        statements.push(trimmed);
+        if (trimmed.includes('FOR UPDATE')) {
+          return { rows: [{ id: 'ex-1' }] };
+        }
+        if (trimmed.startsWith('INSERT INTO exercise_entry_gps_points')) {
+          return {
+            rows: [
+              {
+                id: 'gps-1',
+                user_id: params?.[0],
+                exercise_entry_id: params?.[1],
+                entry_date: params?.[2],
+                points: JSON.parse(String(params?.[3] ?? '[]')),
+              },
+            ],
+          };
+        }
+        if (trimmed.startsWith('INSERT INTO exercise_entry_laps')) {
+          return { rows: [{ id: 'lap-1', lap_index: 1 }] };
+        }
+        return { rows: [] };
+      });
+
+      const buildPlan = vi.fn(() => ({
+        gpsRows: [
+          {
+            user_id: 'user-1',
+            exercise_entry_id: 'ex-1',
+            entry_date: '2026-07-29',
+            timestamp: new Date('2026-07-29T08:00:00.000Z'),
+            latitude: 51.0,
+            longitude: -0.1,
+          },
+        ],
+        laps: [
+          {
+            user_id: 'user-1',
+            exercise_entry_id: 'ex-1',
+            entry_date: '2026-07-29',
+            lap_index: 1,
+            start_time: new Date('2026-07-29T08:00:00.000Z'),
+            end_time: new Date('2026-07-29T08:01:00.000Z'),
+            duration_seconds: 60,
+          },
+        ],
+      }));
+
+      const result =
+        await workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
+          'user-1',
+          'user-1',
+          'ex-1',
+          { readExistingTrack: false },
+          buildPlan
+        );
+
+      expect(buildPlan).toHaveBeenCalledWith([]);
+      expect(statements).toEqual([
+        'BEGIN',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        expect.stringContaining('INSERT INTO exercise_entry_gps_points'),
+        expect.stringContaining('INSERT INTO exercise_entry_laps'),
+        'COMMIT',
+      ]);
+      expect(result.gpsRows).toHaveLength(1);
+      expect(result.laps).toHaveLength(1);
+      expect(mockClient.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the stored track under the lock and writes only laps when gpsRows is omitted', async () => {
+      const statements: string[] = [];
+      mockQuery.mockImplementation(async (sql: string) => {
+        const trimmed = sql.trim();
+        statements.push(trimmed);
+        if (trimmed.includes('FOR UPDATE')) {
+          return { rows: [{ id: 'ex-1' }] };
+        }
+        if (trimmed.includes('SELECT * FROM exercise_entry_gps_points')) {
+          return {
+            rows: [
+              {
+                id: 'gps-1',
+                user_id: 'user-1',
+                exercise_entry_id: 'ex-1',
+                entry_date: '2026-07-29',
+                points: [
+                  { t: '2026-07-29T08:00:00.000Z', lat: 51.0, lon: -0.1 },
+                ],
+              },
+            ],
+          };
+        }
+        if (trimmed.startsWith('INSERT INTO exercise_entry_laps')) {
+          return { rows: [{ id: 'lap-1', lap_index: 1 }] };
+        }
+        return { rows: [] };
+      });
+
+      const result =
+        await workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
+          'user-1',
+          'user-1',
+          'ex-1',
+          { readExistingTrack: true },
+          (existing) => {
+            expect(existing).toEqual([
+              { t: '2026-07-29T08:00:00.000Z', lat: 51.0, lon: -0.1 },
+            ]);
+            return {
+              laps: [
+                {
+                  user_id: 'user-1',
+                  exercise_entry_id: 'ex-1',
+                  entry_date: '2026-07-29',
+                  lap_index: 1,
+                  start_time: new Date('2026-07-29T08:00:00.000Z'),
+                  end_time: new Date('2026-07-29T08:01:00.000Z'),
+                  duration_seconds: 60,
+                },
+              ],
+            };
+          }
+        );
+
+      expect(statements).toEqual([
+        'BEGIN',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
+        expect.stringContaining('INSERT INTO exercise_entry_laps'),
+        'COMMIT',
+      ]);
+      expect(result.gpsRows).toEqual([]);
+      expect(result.laps).toHaveLength(1);
+      expect(mockClient.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('commits the track write without touching laps when buildPlan omits laps', async () => {
+      const statements: string[] = [];
+      mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+        const trimmed = sql.trim();
+        statements.push(trimmed);
+        if (trimmed.includes('FOR UPDATE')) {
+          return { rows: [{ id: 'ex-1' }] };
+        }
+        if (trimmed.startsWith('INSERT INTO exercise_entry_gps_points')) {
+          return {
+            rows: [
+              {
+                id: 'gps-1',
+                user_id: params?.[0],
+                exercise_entry_id: params?.[1],
+                entry_date: params?.[2],
+                points: JSON.parse(String(params?.[3] ?? '[]')),
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      });
+
+      const result =
+        await workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
+          'user-1',
+          'user-1',
+          'ex-1',
+          { readExistingTrack: true },
+          () => ({
+            gpsRows: [
+              {
+                user_id: 'user-1',
+                exercise_entry_id: 'ex-1',
+                entry_date: '2026-07-29',
+                timestamp: new Date('2026-07-29T08:00:00.000Z'),
+                latitude: 51.0,
+                longitude: -0.1,
+              },
+            ],
+            laps: undefined,
+          })
+        );
+
+      expect(statements).toEqual([
+        'BEGIN',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
+        expect.stringContaining('INSERT INTO exercise_entry_gps_points'),
+        'COMMIT',
+      ]);
+      expect(result.gpsRows).toHaveLength(1);
+      expect(result.laps).toEqual([]);
       expect(mockClient.release).toHaveBeenCalledTimes(1);
     });
 
@@ -788,18 +1017,19 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
         statements.push(sql.trim());
         return { rows: [] };
       });
-      const mergeFn = vi.fn();
+      const buildPlan = vi.fn();
 
-      const rows =
-        await workoutTelemetryRepo.upsertExerciseEntryGpsPointsWithMerge(
+      const result =
+        await workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
           'user-1',
           'user-1',
           'missing-entry',
-          mergeFn
+          { readExistingTrack: true },
+          buildPlan
         );
 
-      expect(rows).toEqual([]);
-      expect(mergeFn).not.toHaveBeenCalled();
+      expect(result).toEqual({ gpsRows: [], laps: [] });
+      expect(buildPlan).not.toHaveBeenCalled();
       expect(statements).toEqual([
         'BEGIN',
         'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
@@ -808,7 +1038,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       expect(mockClient.release).toHaveBeenCalledTimes(1);
     });
 
-    it('rolls back and releases the client when mergeFn or insert throws', async () => {
+    it('rolls back and releases the client when buildPlan or insert throws', async () => {
       const statements: string[] = [];
       mockQuery.mockImplementation(async (sql: string) => {
         const trimmed = sql.trim();
@@ -820,10 +1050,11 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       });
 
       await expect(
-        workoutTelemetryRepo.upsertExerciseEntryGpsPointsWithMerge(
+        workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
           'user-1',
           'user-1',
           'ex-1',
+          { readExistingTrack: true },
           () => {
             throw new Error('merge failed');
           }
