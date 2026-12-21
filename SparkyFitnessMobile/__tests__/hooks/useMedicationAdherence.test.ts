@@ -162,7 +162,9 @@ describe('useMedicationAdherence', () => {
       useMedicationAdherence('2026-10-14', 'all')
     );
     expect(result.current.isLoading).toBe(true);
-    expect(result.current.dayEntries).toEqual([]);
+    // Unknown history stays undefined: logging actions must not treat a
+    // missing snapshot as an empty day.
+    expect(result.current.dayEntries).toBeUndefined();
   });
 
   it('refetches both queries together', async () => {

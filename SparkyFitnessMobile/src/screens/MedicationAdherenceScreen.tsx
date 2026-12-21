@@ -270,7 +270,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
             })}
             dueDoses={medicationDues}
             prnMedications={medicationPrns}
-            dayEntries={dayEntries}
+            dayEntries={dayEntries ?? []}
             dose={dose}
             isToday={isToday}
             onOpenMedication={openMedication}
@@ -304,7 +304,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
             })}
             dueDoses={supplementDues}
             prnMedications={supplementPrns}
-            dayEntries={dayEntries}
+            dayEntries={dayEntries ?? []}
             dose={dose}
             isToday={isToday}
             onOpenMedication={openMedication}
@@ -333,7 +333,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
         description={t('medications.today.loggedActivityDescription', {
           defaultValue: "Everything you've taken or skipped on this date.",
         })}
-        entries={dayEntries}
+        entries={dayEntries ?? []}
         isLoading={adherence.isPlaceholderData}
         onEdit={handleEdit}
         onDelete={handleDelete}

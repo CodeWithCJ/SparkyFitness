@@ -108,6 +108,29 @@ describe('updateEntry expected_status precondition', () => {
     // No existence probe: a plain missing row stays a plain not-found.
     expect(query).toHaveBeenCalledTimes(1);
   });
+
+  it('rechecks the observed day and slot, not just the status', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE: day/slot moved
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // row still exists
+
+    await expect(
+      updateEntry('user-1', 'entry-1', {
+        status: 'taken',
+        expected_status: 'snoozed',
+        expected_entry_date: '2026-12-20',
+        expected_schedule_id: null,
+      })
+    ).rejects.toThrow(MedicationEntryConflictError);
+
+    const update = findCall('UPDATE medication_entries');
+    expect(update?.[0]).toContain('AND status = $4');
+    expect(update?.[0]).toContain('entry_date IS NOT DISTINCT FROM $5');
+    expect(update?.[0]).toContain('schedule_id IS NOT DISTINCT FROM $6');
+    expect(update?.[1][3]).toBe('snoozed');
+    expect(update?.[1][4]).toBe('2026-12-20');
+    expect(update?.[1][5]).toBeNull();
+  });
 });
 
 describe('createEntry repeat-safe scheduled writes', () => {
@@ -128,6 +151,7 @@ describe('createEntry repeat-safe scheduled writes', () => {
     expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
     const replay = findCall('COALESCE($4::date, CURRENT_DATE)');
     expect(replay).toBeDefined();
+    expect(replay?.[0]).toContain("status <> 'prn_taken'");
     expect(replay?.[1][2]).toBe('sched-1');
     expect(replay?.[1][3]).toBe('2026-12-21');
   });
@@ -169,6 +193,56 @@ describe('createEntry repeat-safe scheduled writes', () => {
 
     expect(result).toEqual({ id: 'entry-9', status: 'prn_taken' });
     // No slot to collide on: the replay check must not run, the insert stands.
+    expect(findCall('COALESCE($4::date, CURRENT_DATE)')).toBeUndefined();
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+
+  it('never replays a PRN request, even with a schedule id', async () => {
+    // Web logs a PRN intake with the medication's prn schedule id; a second
+    // intake the same day is a distinct dose, not a retry of the first.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-9', status: 'prn_taken' }], // second INSERT
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', {
+      medication_id: 'med-1',
+      schedule_id: 'prn-sched-1',
+      status: 'prn_taken',
+      taken_at: '2026-12-21T20:00:00.000Z',
+      entry_date: '2026-12-21',
+      source: 'manual',
+    });
+
+    expect(result).toEqual({ id: 'entry-9', status: 'prn_taken' });
+    expect(findCall('COALESCE($4::date, CURRENT_DATE)')).toBeUndefined();
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+
+  it('does not replay a submission carrying notes or dose details', async () => {
+    // A distinct write (e.g. an AI tool logging with a note) keeps the base
+    // insert behaviour even when the slot already has a stored row.
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-9', status: 'taken' }], // INSERT
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', {
+      ...scheduledManualDose,
+      notes: 'logged from the chatbot with a note',
+    });
+
+    expect(result).toEqual({ id: 'entry-9', status: 'taken' });
     expect(findCall('COALESCE($4::date, CURRENT_DATE)')).toBeUndefined();
     expect(findCall('INSERT INTO medication_entries')).toBeDefined();
   });

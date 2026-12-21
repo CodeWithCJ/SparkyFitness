@@ -278,14 +278,18 @@ export const UpdateMedicationEntryBodySchema = z
     entry_date: optionalDateString,
     notes: optionalNullableString,
     custom_fields: customFields,
-    // The status this caller observed before writing. The repository rechecks
-    // it in the UPDATE's WHERE, so a stale read (e.g. a batch that decided a
-    // slot was pending) can no longer overwrite a decision recorded in
-    // between the read and the commit. Optional: writers that did not read
-    // the row first omit it and keep the unconditional behaviour.
+    // The status/day/slot this caller observed before writing. The
+    // repository rechecks each in the UPDATE's WHERE, so a stale read (e.g.
+    // a batch that decided a slot was pending) can neither overwrite a
+    // decision recorded between the read and the commit, nor act on a row
+    // that has since moved to another day or slot. Optional: writers that
+    // did not read the row first omit them and keep the unconditional
+    // behaviour.
     expected_status: z
       .enum(['taken', 'skipped', 'snoozed', 'prn_taken'])
       .optional(),
+    expected_entry_date: optionalDateString,
+    expected_schedule_id: z.string().uuid().nullable().optional(),
   })
   .loose();
 export type UpdateMedicationEntryBody = z.infer<

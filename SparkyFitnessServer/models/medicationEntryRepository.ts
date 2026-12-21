@@ -177,14 +177,31 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // pending and both reach the INSERT. Under the per-medication lock above,
     // replay the stored row instead of adding a second one for the same
     // (medication, schedule, day): the retry gets the entry it asked for and
-    // the day keeps a single dose. Imported rows are handled by the merge
-    // above; PRN and schedule-less logs have no slot to collide on.
-    if (medicationId && data.schedule_id) {
+    // the day keeps a single dose.
+    //
+    // Scope: only bare slot-decision creates replay. A submission carrying
+    // notes or dose details is a distinct write and keeps the base insert
+    // behaviour. PRN is excluded in both directions: web logs a PRN intake
+    // with the medication's prn schedule id, and a second intake the same day
+    // is a distinct dose, not a retry - so prn_taken requests never replay,
+    // and stored prn_taken rows never match. Imported rows are handled by the
+    // merge above; schedule-less logs have no slot to collide on.
+    const isAbsent = (value: unknown) => value === undefined || value === null;
+    const bareSlotDecision =
+      data.status !== 'prn_taken' &&
+      isAbsent(data.notes) &&
+      isAbsent(data.custom_fields) &&
+      isAbsent(data.scheduled_for) &&
+      isAbsent(data.med_name_snapshot) &&
+      isAbsent(data.dose_amount_snapshot) &&
+      isAbsent(data.dose_unit_snapshot);
+    if (medicationId && data.schedule_id && bareSlotDecision) {
       const existingSlot = await client.query(
         `SELECT ${ENTRY_COLS}
            FROM medication_entries
           WHERE user_id = $1 AND medication_id = $2 AND schedule_id = $3
             AND entry_date = COALESCE($4::date, CURRENT_DATE)
+            AND status <> 'prn_taken'
             AND (source IS NULL OR source <> $5)
           ORDER BY created_at DESC
           LIMIT 1`,
@@ -646,14 +663,25 @@ async function updateEntry(
       return current.rows[0] ?? null;
     }
 
-    // A caller that read the row before writing can state the status it saw
-    // (`expected_status`). The WHERE below rechecks it at commit time, so a
-    // group action cannot overwrite a decision another writer recorded
-    // between this read and the write.
+    // A caller that read the row before writing can state what it observed
+    // (`expected_*`). The WHERE below rechecks each at commit time, so a
+    // group action can neither overwrite a decision another writer recorded
+    // between the read and the write, nor act on a row that has since moved
+    // to another day or slot.
     const whereExtra: string[] = [];
     if (data.expected_status !== undefined) {
       values.push(data.expected_status);
       whereExtra.push(`status = $${index}`);
+      index++;
+    }
+    if (data.expected_entry_date !== undefined) {
+      values.push(data.expected_entry_date);
+      whereExtra.push(`entry_date IS NOT DISTINCT FROM $${index}`);
+      index++;
+    }
+    if (data.expected_schedule_id !== undefined) {
+      values.push(data.expected_schedule_id);
+      whereExtra.push(`schedule_id IS NOT DISTINCT FROM $${index}`);
       index++;
     }
 

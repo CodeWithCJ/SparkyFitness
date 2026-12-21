@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   keepPreviousData,
@@ -219,6 +219,46 @@ export function useDeleteMedicationEntry() {
   });
 }
 
+// Per-slot write lock shared by every mounted useLogDose instance: the
+// Dashboard card, the Adherence screen and the Detail screen each mount the
+// hook, and a slot written on one surface must stay inert to the others until
+// that write has reconciled. The Set is the synchronous truth (two taps in
+// the same tick must not both pass the check); the snapshot feeds
+// useSyncExternalStore so every instance re-renders when it changes.
+const inFlightSlotKeys = new Set<string>();
+let inFlightSlotSnapshot: ReadonlySet<string> = new Set();
+const inFlightSlotListeners = new Set<() => void>();
+
+function emitInFlightSlotChange() {
+  inFlightSlotSnapshot = new Set(inFlightSlotKeys);
+  inFlightSlotListeners.forEach((listener) => listener());
+}
+
+function markSlotsInFlight(keys: readonly string[]) {
+  if (keys.length === 0) return;
+  keys.forEach((key) => inFlightSlotKeys.add(key));
+  emitInFlightSlotChange();
+}
+
+function clearSlotsInFlight(keys: readonly string[]) {
+  keys.forEach((key) => inFlightSlotKeys.delete(key));
+  emitInFlightSlotChange();
+}
+
+function subscribeInFlightSlots(listener: () => void) {
+  inFlightSlotListeners.add(listener);
+  return () => {
+    inFlightSlotListeners.delete(listener);
+  };
+}
+
+function getInFlightSlotSnapshot() {
+  return inFlightSlotSnapshot;
+}
+
+const slotKeyOf = (due: DueDose) =>
+  doseSlotKey(due.medication.id, due.schedule.id);
+
 /**
  * Dose-logging actions shared by every surface that acts on dose slots.
  *
@@ -251,29 +291,29 @@ export function useLogDose(
   const updateEntryMutation = useUpdateMedicationEntry();
   const deleteEntryMutation = useDeleteMedicationEntry();
 
-  // Per-slot write lock shared by every action on a dose slot. The ref is
-  // the synchronous truth (two taps in the same tick must not both pass the
-  // check); the state mirrors it so disabled buttons re-render.
-  const inFlightSlotsRef = useRef<Set<string>>(new Set());
-  const [inFlightSlots, setInFlightSlots] = useState<ReadonlySet<string>>(
-    () => new Set()
-  );
-  const markSlotsInFlight = useCallback((keys: string[]) => {
-    if (keys.length === 0) return;
-    keys.forEach((key) => inFlightSlotsRef.current.add(key));
-    setInFlightSlots(new Set(inFlightSlotsRef.current));
-  }, []);
-  const clearSlotsInFlight = useCallback((keys: string[]) => {
-    keys.forEach((key) => inFlightSlotsRef.current.delete(key));
-    setInFlightSlots(new Set(inFlightSlotsRef.current));
-  }, []);
-  const slotKeyOf = useCallback(
-    (due: DueDose) => doseSlotKey(due.medication.id, due.schedule.id),
-    []
+  const inFlightSlots = useSyncExternalStore(
+    subscribeInFlightSlots,
+    getInFlightSlotSnapshot
   );
   const isSlotInFlight = useCallback(
     (due: DueDose) => inFlightSlots.has(slotKeyOf(due)),
-    [inFlightSlots, slotKeyOf]
+    [inFlightSlots]
+  );
+  // Release a slot only after the entries refetch has reconciled committed
+  // writes, so the next action cannot act on a stale pending snapshot.
+  const reconcileAndRelease = useCallback(
+    async (keys: readonly string[]) => {
+      try {
+        await queryClient.invalidateQueries({
+          queryKey: medicationEntriesRootQueryKey,
+        });
+      } catch {
+        // A failed refetch must not wedge the slot; the next focus or user
+        // action reconciles the snapshot.
+      }
+      clearSlotsInFlight(keys);
+    },
+    [queryClient]
   );
 
   // The timezone decides which slot a dose logged without one fills, so a change
@@ -296,9 +336,9 @@ export function useLogDose(
   const logDose = useCallback(
     (due: DueDose, status: 'taken' | 'skipped') => {
       const slotKey = slotKeyOf(due);
-      // A batch (or another action) is writing this slot: its decision wins,
-      // this tap is dropped instead of racing it to the same dose.
-      if (inFlightSlotsRef.current.has(slotKey)) return;
+      // A batch (or another action, on any mounted surface) is writing this
+      // slot: its decision wins, this tap is dropped instead of racing it.
+      if (inFlightSlotKeys.has(slotKey)) return;
       const isTaken = status === 'taken';
       const existing = entryForDue(due);
 
@@ -317,18 +357,22 @@ export function useLogDose(
           });
       if (existing && undone) {
         markSlotsInFlight([slotKey]);
-        deleteEntryMutation.mutate(existing.id, {
-          onSuccess: () => Toast.show({ type: 'info', text1: undoneMessage }),
-          onError: (error) =>
+        // mutateAsync settles per invocation even if the component unmounts
+        // or a second action starts on the same mutation observer, so the
+        // slot lock always releases - after reconciliation.
+        deleteEntryMutation
+          .mutateAsync(existing.id)
+          .then(() => Toast.show({ type: 'info', text1: undoneMessage }))
+          .catch((error) =>
             showEntryError(
               t('medications.dose.failedUnmark', {
                 defaultValue: 'Failed to unmark {{name}}',
                 name: due.medication.name,
               }),
               error
-            ),
-          onSettled: () => clearSlotsInFlight([slotKey]),
-        });
+            )
+          )
+          .finally(() => void reconcileAndRelease([slotKey]));
         return;
       }
 
@@ -341,68 +385,81 @@ export function useLogDose(
             defaultValue: '{{name}} skipped',
             name: due.medication.name,
           });
-      const showLoggedToast = () =>
-        Toast.show({
-          type: isTaken ? 'success' : 'info',
-          text1: loggedMessage,
-        });
 
       if (existing) {
         // Re-attributes schedule-less (web-logged) entries to the slot being
-        // acted on; taken_at records when the current status was set.
+        // acted on; taken_at records when the current status was set. The
+        // observed status/day/slot travel as preconditions: a decision stored
+        // in between (e.g. by a batch) makes this write a conflict instead of
+        // an overwrite.
         markSlotsInFlight([slotKey]);
-        updateEntryMutation.mutate(
-          {
+        updateEntryMutation
+          .mutateAsync({
             id: existing.id,
             body: {
               schedule_id: due.schedule.id,
               status,
               taken_at: new Date().toISOString(),
+              expected_status: existing.status,
+              expected_entry_date: existing.entry_date,
+              expected_schedule_id: existing.schedule_id,
             },
-          },
-          {
-            onSuccess: showLoggedToast,
-            onError: (error) =>
-              showEntryError(
-                t('medications.dose.failedUpdate', {
-                  defaultValue: 'Failed to update {{name}}',
-                  name: due.medication.name,
-                }),
-                error
-              ),
-            onSettled: () => clearSlotsInFlight([slotKey]),
-          }
-        );
+          })
+          .then(() =>
+            Toast.show({
+              type: isTaken ? 'success' : 'info',
+              text1: loggedMessage,
+            })
+          )
+          .catch((error) => {
+            // 409: another writer decided this dose first; 404: it is gone.
+            // The slot is unchanged - reconciliation shows the stored truth.
+            const statusCode = (error as { statusCode?: unknown })?.statusCode;
+            if (statusCode === 409 || statusCode === 404) return;
+            showEntryError(
+              t('medications.dose.failedUpdate', {
+                defaultValue: 'Failed to update {{name}}',
+                name: due.medication.name,
+              }),
+              error
+            );
+          })
+          .finally(() => void reconcileAndRelease([slotKey]));
       } else {
         markSlotsInFlight([slotKey]);
-        createEntryMutation.mutate(
-          {
+        createEntryMutation
+          .mutateAsync({
             medication_id: due.medication.id,
             schedule_id: due.schedule.id,
             status,
             entry_date: selectedDate,
             taken_at: isTaken ? new Date().toISOString() : undefined,
-          },
-          {
-            onSuccess: showLoggedToast,
-            onError: (error) =>
-              showEntryError(
-                t('medications.dose.failedLog', {
-                  defaultValue: 'Failed to log {{name}}',
-                  name: due.medication.name,
-                }),
-                error
-              ),
-            onSettled: () => clearSlotsInFlight([slotKey]),
-          }
-        );
+          })
+          .then((created) => {
+            // A replay returns the stored row unchanged when another writer
+            // decided this slot first (e.g. skipped it): the requested
+            // transition did not land, so do not claim success.
+            if (created && created.status !== status) return;
+            Toast.show({
+              type: isTaken ? 'success' : 'info',
+              text1: loggedMessage,
+            });
+          })
+          .catch((error) =>
+            showEntryError(
+              t('medications.dose.failedLog', {
+                defaultValue: 'Failed to log {{name}}',
+                name: due.medication.name,
+              }),
+              error
+            )
+          )
+          .finally(() => void reconcileAndRelease([slotKey]));
       }
     },
     [
       entryForDue,
-      slotKeyOf,
-      markSlotsInFlight,
-      clearSlotsInFlight,
+      reconcileAndRelease,
       createEntryMutation,
       updateEntryMutation,
       deleteEntryMutation,
@@ -415,30 +472,29 @@ export function useLogDose(
   const toggleTaken = useCallback(
     (due: DueDose) => {
       const slotKey = slotKeyOf(due);
-      if (inFlightSlotsRef.current.has(slotKey)) return;
+      if (inFlightSlotKeys.has(slotKey)) return;
       const existing = entryForDue(due);
       if (existing) {
         markSlotsInFlight([slotKey]);
-        deleteEntryMutation.mutate(existing.id, {
-          onError: (error) =>
+        deleteEntryMutation
+          .mutateAsync(existing.id)
+          .catch((error) =>
             showEntryError(
               t('medications.dose.failedUnmark', {
                 defaultValue: 'Failed to unmark {{name}}',
                 name: due.medication.name,
               }),
               error
-            ),
-          onSettled: () => clearSlotsInFlight([slotKey]),
-        });
+            )
+          )
+          .finally(() => void reconcileAndRelease([slotKey]));
         return;
       }
       logDose(due, 'taken');
     },
     [
       entryForDue,
-      slotKeyOf,
-      markSlotsInFlight,
-      clearSlotsInFlight,
+      reconcileAndRelease,
       deleteEntryMutation,
       logDose,
       showEntryError,
@@ -461,7 +517,7 @@ export function useLogDose(
       // overwritten. Nothing is offered until the snapshot is known.
       if (entries === undefined) return 0;
       const actionable = dues.filter(
-        (due) => !inFlightSlotsRef.current.has(slotKeyOf(due))
+        (due) => !inFlightSlotKeys.has(slotKeyOf(due))
       );
       if (actionable.length === 0) return 0;
       const slotKeys = actionable.map(slotKeyOf);
@@ -487,10 +543,12 @@ export function useLogDose(
             if (existing) {
               try {
                 // Re-attributes schedule-less (web-logged) entries to the
-                // slot, mirroring the single-dose path. The observed status
-                // travels as a precondition: the server rechecks it at commit
-                // time, so a decision recorded between this read and the
-                // write makes the write a conflict, never an overwrite.
+                // slot, mirroring the single-dose path. The observed
+                // status/day/slot travel as preconditions: the server
+                // rechecks them at commit time, so a decision recorded
+                // between this read and the write - or a row moved to
+                // another day or slot - makes the write a conflict, never
+                // an overwrite.
                 await updateEntryMutation.mutateAsync({
                   id: existing.id,
                   body: {
@@ -498,6 +556,8 @@ export function useLogDose(
                     status,
                     taken_at: status === 'taken' ? now : undefined,
                     expected_status: existing.status,
+                    expected_entry_date: existing.entry_date,
+                    expected_schedule_id: existing.schedule_id,
                   },
                 });
               } catch (error) {
@@ -510,13 +570,17 @@ export function useLogDose(
                 throw error;
               }
             } else {
-              await createEntryMutation.mutateAsync({
+              const created = await createEntryMutation.mutateAsync({
                 medication_id: due.medication.id,
                 schedule_id: due.schedule.id,
                 status,
                 entry_date: selectedDate,
                 taken_at: status === 'taken' ? now : undefined,
               });
+              // A replay returns the stored row unchanged when another
+              // writer decided this slot first (e.g. skipped it): the
+              // requested mark did not land, so do not count it.
+              if (created && created.status !== status) return false;
             }
             return true;
           })
@@ -566,28 +630,17 @@ export function useLogDose(
         // Reconcile before the slots become actionable again: a create that
         // committed but whose response was lost is now in the refetched
         // snapshot, so a retry cannot insert a second row for the slot.
-        try {
-          await queryClient.invalidateQueries({
-            queryKey: medicationEntriesRootQueryKey,
-          });
-        } catch {
-          // A failed refetch must not wedge the slots; the next focus or
-          // user action reconciles the snapshot.
-        }
-        clearSlotsInFlight(slotKeys);
+        await reconcileAndRelease(slotKeys);
       }
       return changed;
     },
     [
       entries,
       entryForDue,
-      slotKeyOf,
-      markSlotsInFlight,
-      clearSlotsInFlight,
+      reconcileAndRelease,
       createEntryMutation,
       updateEntryMutation,
       selectedDate,
-      queryClient,
       t,
     ]
   );

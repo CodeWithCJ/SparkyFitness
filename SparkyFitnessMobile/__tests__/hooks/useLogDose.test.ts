@@ -156,6 +156,7 @@ describe('useLogDose', () => {
   });
 
   test('skip on an empty slot creates a skipped entry without taken_at', async () => {
+    mockCreateEntry.mockResolvedValue(buildEntry({ status: 'skipped' }));
     const { result } = renderLogDose([]);
 
     act(() => {
@@ -222,6 +223,9 @@ describe('useLogDose', () => {
         schedule_id: 'sched-1',
         status: 'taken',
         taken_at: expect.any(String),
+        expected_status: 'skipped',
+        expected_entry_date: SELECTED_DATE,
+        expected_schedule_id: 'sched-1',
       });
     });
     expect(mockDeleteEntry).not.toHaveBeenCalled();
@@ -241,6 +245,9 @@ describe('useLogDose', () => {
         schedule_id: 'sched-1',
         status: 'taken',
         taken_at: expect.any(String),
+        expected_status: 'skipped',
+        expected_entry_date: SELECTED_DATE,
+        expected_schedule_id: null,
       });
     });
     expect(mockCreateEntry).not.toHaveBeenCalled();
@@ -408,12 +415,16 @@ describe('useLogDose', () => {
       status: 'taken',
       taken_at: expect.any(String),
       expected_status: 'snoozed',
+      expected_entry_date: SELECTED_DATE,
+      expected_schedule_id: null,
     });
     expect(mockUpdateEntry).toHaveBeenCalledWith('entry-2', {
       schedule_id: 'sched-2',
       status: 'taken',
       taken_at: expect.any(String),
       expected_status: 'snoozed',
+      expected_entry_date: SELECTED_DATE,
+      expected_schedule_id: 'sched-2',
     });
     expect(Toast.show).toHaveBeenCalledWith({
       type: 'success',
@@ -452,6 +463,8 @@ describe('useLogDose', () => {
       status: 'taken',
       taken_at: expect.any(String),
       expected_status: 'snoozed',
+      expected_entry_date: SELECTED_DATE,
+      expected_schedule_id: null,
     });
     expect(mockCreateEntry).toHaveBeenCalledTimes(1);
     expect(mockCreateEntry).toHaveBeenCalledWith({
@@ -810,5 +823,113 @@ describe('useLogDose', () => {
     });
     expect(settled).toBe(true);
     expect(batchCount).toBe(2);
+  });
+
+  test('the slot lock is shared across every mounted useLogDose instance', async () => {
+    const gate = deferred<MedicationEntry>();
+    mockCreateEntry.mockImplementation(() => gate.promise);
+    const wrapper = createQueryWrapper(queryClient);
+    const dashboard = renderHook(
+      () => useLogDose(SELECTED_DATE, [], twoSlotMeds),
+      { wrapper }
+    );
+    const adherence = renderHook(
+      () => useLogDose(SELECTED_DATE, [], twoSlotMeds),
+      { wrapper }
+    );
+
+    await act(async () => {
+      dashboard.result.current.logDose(dueMorning, 'taken');
+    });
+    // The Adherence screen's instance sees the Dashboard's in-flight slot:
+    // its tap on the same dose is dropped, not raced.
+    await act(async () => {
+      adherence.result.current.logDose(dueMorning, 'skipped');
+    });
+    expect(mockCreateEntry).toHaveBeenCalledTimes(1);
+
+    gate.resolve(buildEntry());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
+
+  test('concurrent individual writes each release their own slot', async () => {
+    const gates = [deferred<MedicationEntry>(), deferred<MedicationEntry>()];
+    let creates = 0;
+    mockCreateEntry.mockImplementation(
+      () => gates[creates++ % gates.length].promise
+    );
+    const { result } = renderLogDose([], twoSlotMeds);
+
+    // Two doses logged before the first request settles: both calls share
+    // one mutation observer, and neither slot may stay locked afterwards.
+    await act(async () => {
+      result.current.logDose(dueMorning, 'taken');
+      result.current.logDose(dueEvening, 'taken');
+    });
+    expect(result.current.isSlotInFlight(dueMorning)).toBe(true);
+    expect(result.current.isSlotInFlight(dueEvening)).toBe(true);
+
+    gates.forEach((gate) => gate.resolve(buildEntry()));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.isSlotInFlight(dueMorning)).toBe(false);
+    expect(result.current.isSlotInFlight(dueEvening)).toBe(false);
+  });
+
+  test('an individual update conflicting with a newer decision is dropped silently', async () => {
+    mockUpdateEntry.mockRejectedValue(
+      Object.assign(new Error('conflict'), { statusCode: 409 })
+    );
+    const { result } = renderLogDose([
+      buildEntry({ status: 'snoozed', taken_at: null }),
+    ]);
+
+    await act(async () => {
+      result.current.logDose(buildDue(), 'taken');
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Another writer decided this dose first: the stale tap must not
+    // overwrite it, and must not claim success either.
+    expect(mockUpdateEntry).toHaveBeenCalledTimes(1);
+    expect(Toast.show).not.toHaveBeenCalled();
+  });
+
+  test('logDosesBatch does not count a replay that stored a different status', async () => {
+    // Another device skipped the slot after the local read: the server's
+    // replay returns the skipped row, and the batch must not claim the mark.
+    mockCreateEntry.mockResolvedValue(buildEntry({ status: 'skipped' }));
+    const { result } = renderLogDose([], twoSlotMeds);
+
+    let batchCount = -1;
+    await act(async () => {
+      batchCount = await result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+    });
+
+    expect(batchCount).toBe(0);
+    expect(Toast.show).not.toHaveBeenCalled();
+  });
+
+  test('an individual create that replays a different status does not claim success', async () => {
+    mockCreateEntry.mockResolvedValue(buildEntry({ status: 'skipped' }));
+    const { result } = renderLogDose([]);
+
+    await act(async () => {
+      result.current.logDose(buildDue(), 'taken');
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mockCreateEntry).toHaveBeenCalledTimes(1);
+    expect(Toast.show).not.toHaveBeenCalled();
   });
 });

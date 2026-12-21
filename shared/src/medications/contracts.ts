@@ -221,6 +221,17 @@ export interface UpdateMedicationEntryInput {
    * that did not read the row first.
    */
   expected_status?: MedicationEntryStatus;
+  /**
+   * The entry_date this caller observed; rechecked at commit time so a row
+   * moved to another day cannot be written through a stale read.
+   */
+  expected_entry_date?: string | null;
+  /**
+   * The schedule_id this caller observed (null for schedule-less entries);
+   * rechecked at commit time so a re-attributed row cannot be overwritten
+   * through a stale read.
+   */
+  expected_schedule_id?: string | null;
 }
 
 export interface ListMedicationsOptions {
