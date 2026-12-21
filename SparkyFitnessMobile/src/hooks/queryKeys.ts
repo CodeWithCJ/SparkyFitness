@@ -606,6 +606,11 @@ export const medicationEntriesQueryKey = (opts?: {
   toDate?: string;
   medicationId?: string;
 }) => ['medications', 'entries', opts ?? {}] as const;
+/** Prefix matching every per-filter entries query, for wide reconciliation. */
+export const medicationEntriesRootQueryKey = [
+  'medications',
+  'entries',
+] as const;
 // GLP-1 keys live under the medications root so invalidateMedicationEntryCaches
 // (a dose or injection changes the merged entries feed) refreshes them too.
 export const glp1PensQueryKey = (medicationId: string) =>

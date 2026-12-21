@@ -1,0 +1,175 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PoolClient } from 'pg';
+import { getClient } from '../db/poolManager.js';
+import {
+  createEntry,
+  updateEntry,
+} from '../models/medicationEntryRepository.js';
+import { MedicationEntryConflictError } from '../utils/medicationEntryErrors.js';
+
+vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
+
+const query = vi.fn();
+const release = vi.fn();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(getClient).mockResolvedValue({
+    query,
+    release,
+  } as unknown as PoolClient);
+});
+
+const findCall = (fragment: string): [string, unknown[]] | undefined =>
+  query.mock.calls.find((call: unknown[]) =>
+    String(call[0]).includes(fragment)
+  ) as [string, unknown[]] | undefined;
+
+const medicationRow = {
+  name: 'Metformin',
+  display_name: 'Metformin',
+  dose_amount: 1,
+  dose_unit: 'tablet',
+  is_supplement: false,
+  nutrients: null,
+  schedule_found: 'sched-1',
+};
+
+// A manual, schedule-bound dose — the shape a mobile "log this dose" or a
+// batch "mark all as taken" sends.
+const scheduledManualDose = {
+  medication_id: 'med-1',
+  schedule_id: 'sched-1',
+  status: 'taken' as const,
+  taken_at: '2026-12-21T08:00:00.000Z',
+  entry_date: '2026-12-21',
+  source: 'manual',
+};
+
+describe('updateEntry expected_status precondition', () => {
+  it('rejects the write when the stored status moved on', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE: status no longer matches
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // row still exists
+
+    await expect(
+      updateEntry('user-1', 'entry-1', {
+        status: 'taken',
+        expected_status: 'snoozed',
+      })
+    ).rejects.toThrow(MedicationEntryConflictError);
+
+    const update = findCall('UPDATE medication_entries');
+    expect(update).toBeDefined();
+    // The precondition rides in the WHERE clause, rechecked at commit time.
+    expect(update?.[0]).toContain('AND status = $4');
+    expect(update?.[1][3]).toBe('snoozed');
+  });
+
+  it('writes when the stored status still matches', async () => {
+    query.mockResolvedValueOnce({
+      rows: [{ id: 'entry-1', status: 'taken' }],
+    });
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      status: 'taken',
+      expected_status: 'snoozed',
+    });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    expect(findCall('UPDATE medication_entries')?.[0]).toContain(
+      'AND status = $4'
+    );
+    // A successful precondition write needs no existence probe.
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers not-found (not conflict) when the row vanished', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // existence check
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      status: 'taken',
+      expected_status: 'snoozed',
+    });
+
+    expect(result).toBeNull();
+  });
+
+  it('keeps the unconditional update when no precondition was sent', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+
+    const result = await updateEntry('user-1', 'entry-1', { status: 'taken' });
+
+    expect(result).toBeNull();
+    const update = findCall('UPDATE medication_entries');
+    expect(update?.[0]).not.toContain('AND status = $');
+    // No existence probe: a plain missing row stays a plain not-found.
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createEntry repeat-safe scheduled writes', () => {
+  it('replays the stored row instead of inserting a second one', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // slot already has a row
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+    const replay = findCall('COALESCE($4::date, CURRENT_DATE)');
+    expect(replay).toBeDefined();
+    expect(replay?.[1][2]).toBe('sched-1');
+    expect(replay?.[1][3]).toBe('2026-12-21');
+  });
+
+  it('inserts when the slot has no stored row yet', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({ rows: [] }) // slot replay check: empty
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-9', status: 'taken' }] }) // INSERT
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+
+    expect(result).toEqual({ id: 'entry-9', status: 'taken' });
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+
+  it('does not replay for schedule-less or PRN logs', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // medication lookup
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-9', status: 'prn_taken' }], // INSERT
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', {
+      medication_id: 'med-1',
+      status: 'prn_taken',
+      taken_at: '2026-12-21T08:00:00.000Z',
+      entry_date: '2026-12-21',
+      source: 'manual',
+    });
+
+    expect(result).toEqual({ id: 'entry-9', status: 'prn_taken' });
+    // No slot to collide on: the replay check must not run, the insert stands.
+    expect(findCall('COALESCE($4::date, CURRENT_DATE)')).toBeUndefined();
+    expect(findCall('INSERT INTO medication_entries')).toBeDefined();
+  });
+});

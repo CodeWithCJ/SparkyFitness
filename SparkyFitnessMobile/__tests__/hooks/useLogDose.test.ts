@@ -407,11 +407,13 @@ describe('useLogDose', () => {
       schedule_id: 'sched-1',
       status: 'taken',
       taken_at: expect.any(String),
+      expected_status: 'snoozed',
     });
     expect(mockUpdateEntry).toHaveBeenCalledWith('entry-2', {
       schedule_id: 'sched-2',
       status: 'taken',
       taken_at: expect.any(String),
+      expected_status: 'snoozed',
     });
     expect(Toast.show).toHaveBeenCalledWith({
       type: 'success',
@@ -449,6 +451,7 @@ describe('useLogDose', () => {
       schedule_id: 'sched-1',
       status: 'taken',
       taken_at: expect.any(String),
+      expected_status: 'snoozed',
     });
     expect(mockCreateEntry).toHaveBeenCalledTimes(1);
     expect(mockCreateEntry).toHaveBeenCalledWith({
@@ -589,5 +592,223 @@ describe('useLogDose', () => {
         text1: 'Failed to log Lisinopril',
       });
     });
+  });
+
+  // --- Review fixes: serialization, preconditions, reconciliation ----------
+
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+
+  // One medication with two slots (08:00 and 09:00), both pending.
+  const twoSlotMeds = [
+    buildMedication({
+      schedules: [
+        { id: 'sched-1', schedule_type_id: 'daily', time_of_day: '08:00' },
+        { id: 'sched-2', schedule_type_id: 'daily', time_of_day: '09:00' },
+      ],
+    }),
+  ];
+  const dueMorning = buildDue();
+  const dueEvening = buildDue({
+    schedule: {
+      id: 'sched-2',
+      schedule_type_id: 'daily',
+      time_of_day: '09:00',
+    },
+  });
+
+  test('logDosesBatch leaves a slot alone while an individual action writes it', async () => {
+    const firstCreate = deferred<MedicationEntry>();
+    let creates = 0;
+    mockCreateEntry.mockImplementation(() => {
+      creates += 1;
+      return creates === 1
+        ? firstCreate.promise
+        : Promise.resolve(buildEntry());
+    });
+    const { result } = renderLogDose([], twoSlotMeds);
+
+    await act(async () => {
+      result.current.logDose(dueMorning, 'taken');
+    });
+    let batchCount = -1;
+    await act(async () => {
+      batchCount = await result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+    });
+
+    // The individual tap owns the morning slot: the batch writes only the
+    // evening one instead of racing it to the same dose.
+    expect(batchCount).toBe(1);
+    expect(mockCreateEntry).toHaveBeenCalledTimes(2);
+    expect(mockCreateEntry).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ schedule_id: 'sched-2' })
+    );
+    await act(async () => {
+      firstCreate.resolve(buildEntry());
+    });
+  });
+
+  test('an individual action is ignored while a batch writes the same slot', async () => {
+    const gates = [deferred<MedicationEntry>(), deferred<MedicationEntry>()];
+    let creates = 0;
+    mockCreateEntry.mockImplementation(
+      () => gates[creates++ % gates.length].promise
+    );
+    const { result } = renderLogDose([], twoSlotMeds);
+
+    let batchPromise!: Promise<number>;
+    act(() => {
+      batchPromise = result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Both slots are being written by the batch: individual taps on them are
+    // dropped instead of creating a second entry for the same dose.
+    await act(async () => {
+      result.current.logDose(dueMorning, 'taken');
+      result.current.toggleTaken(dueEvening);
+    });
+    expect(mockCreateEntry).toHaveBeenCalledTimes(2);
+
+    gates.forEach((gate) => gate.resolve(buildEntry()));
+    let batchCount = -1;
+    await act(async () => {
+      batchCount = await batchPromise;
+    });
+    expect(batchCount).toBe(2);
+  });
+
+  test('logDosesBatch states the status it observed as a write precondition', async () => {
+    const entries = [
+      buildEntry({
+        id: 'entry-1',
+        schedule_id: 'sched-1',
+        status: 'snoozed',
+        taken_at: null,
+      }),
+    ];
+    const { result } = renderLogDose(entries, twoSlotMeds);
+
+    let batchCount = -1;
+    await act(async () => {
+      batchCount = await result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+    });
+
+    expect(batchCount).toBe(2);
+    // The update carries the snoozed status it saw, so the server can reject
+    // the write instead of overwriting a decision recorded in between.
+    expect(mockUpdateEntry).toHaveBeenCalledWith(
+      'entry-1',
+      expect.objectContaining({
+        schedule_id: 'sched-1',
+        status: 'taken',
+        expected_status: 'snoozed',
+      })
+    );
+    expect(mockCreateEntry).toHaveBeenCalledTimes(1);
+  });
+
+  test('logDosesBatch counts a conflicted or vanished slot as unchanged, not failed', async () => {
+    const entries = [
+      buildEntry({
+        id: 'entry-1',
+        schedule_id: 'sched-1',
+        status: 'snoozed',
+        taken_at: null,
+      }),
+      buildEntry({
+        id: 'entry-2',
+        schedule_id: 'sched-2',
+        status: 'snoozed',
+        taken_at: null,
+      }),
+    ];
+    mockUpdateEntry.mockImplementation(async (id: string) => {
+      if (id === 'entry-1') {
+        throw Object.assign(new Error('conflict'), { statusCode: 409 });
+      }
+      throw Object.assign(new Error('gone'), { statusCode: 404 });
+    });
+    const { result } = renderLogDose(entries, twoSlotMeds);
+
+    let batchCount = -1;
+    await act(async () => {
+      batchCount = await result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+    });
+
+    // Neither stored decision was overwritten: the batch reports no change
+    // and raises no error toast — the stored state simply stands.
+    expect(batchCount).toBe(0);
+    expect(Toast.show).not.toHaveBeenCalled();
+  });
+
+  test('logDosesBatch does nothing while the entry snapshot is unknown', async () => {
+    const { result } = renderLogDose(undefined);
+
+    let batchCount = -1;
+    await act(async () => {
+      batchCount = await result.current.logDosesBatch([dueMorning], 'taken');
+    });
+
+    // Unknown history is not "pending": the batch refuses to act on a guess.
+    expect(batchCount).toBe(0);
+    expect(mockCreateEntry).not.toHaveBeenCalled();
+    expect(mockUpdateEntry).not.toHaveBeenCalled();
+  });
+
+  test('logDosesBatch reconciles the snapshot before resolving', async () => {
+    const reconcile = deferred<void>();
+    jest
+      .spyOn(queryClient, 'invalidateQueries')
+      .mockImplementation(() => reconcile.promise);
+    const { result } = renderLogDose([], twoSlotMeds);
+
+    let batchPromise!: Promise<number>;
+    let settled = false;
+    act(() => {
+      batchPromise = result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+      void batchPromise.then(() => {
+        settled = true;
+      });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The writes landed but the batch has not resolved: the refetch that
+    // reconciles committed writes must complete before the slots become
+    // actionable again, or a retry could insert a second row for the slot.
+    expect(settled).toBe(false);
+
+    reconcile.resolve();
+    let batchCount = -1;
+    await act(async () => {
+      batchCount = await batchPromise;
+    });
+    expect(settled).toBe(true);
+    expect(batchCount).toBe(2);
   });
 });

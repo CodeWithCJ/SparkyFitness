@@ -16,3 +16,16 @@ export class MedicationEntryReferenceError extends Error {
     this.name = 'MedicationEntryReferenceError';
   }
 }
+
+/**
+ * Raised when a write carried a precondition (the status the caller observed)
+ * that the stored row no longer satisfies at commit time: another writer
+ * decided this dose first. The route answers 409 so the caller can treat the
+ * slot as unchanged instead of overwriting the newer decision.
+ */
+export class MedicationEntryConflictError extends Error {
+  constructor(public readonly reason: 'status_conflict') {
+    super('Dose changed since it was read; reload before logging again');
+    this.name = 'MedicationEntryConflictError';
+  }
+}

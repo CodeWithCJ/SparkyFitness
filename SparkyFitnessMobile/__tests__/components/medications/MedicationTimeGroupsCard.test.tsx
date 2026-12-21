@@ -17,12 +17,15 @@ jest.mock('../../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { time_format: 'HH:mm' } }),
 }));
 
+const mockIsSlotInFlight = jest.fn();
+
 const dose = {
   entryForDue: jest.fn(),
   logDose: jest.fn(),
   toggleTaken: jest.fn(),
   logDosesBatch: jest.fn().mockResolvedValue(0),
   logPrn: jest.fn(),
+  isSlotInFlight: mockIsSlotInFlight,
 } as unknown as ReturnType<typeof useLogDose>;
 
 const lisinopril = buildMedication({
@@ -64,6 +67,7 @@ describe('MedicationTimeGroupsCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (dose.entryForDue as jest.Mock).mockReturnValue(undefined);
+    mockIsSlotInFlight.mockReturnValue(false);
   });
 
   it('shows a row for each time with two or more pending doses', () => {
@@ -108,6 +112,19 @@ describe('MedicationTimeGroupsCard', () => {
       ],
       'taken'
     );
+  });
+
+  it('disables the batch button while one of its doses is being written', () => {
+    mockIsSlotInFlight.mockReturnValue(true);
+    const screen = render(
+      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} />
+    );
+
+    // Another surface owns one of the group's doses: pressing the batch is
+    // inert until that write reconciles.
+    fireEvent.press(screen.getByTestId('time-group-mark-all-08:00'));
+
+    expect(dose.logDosesBatch).not.toHaveBeenCalled();
   });
 
   it('excludes already-taken doses from the batch', () => {

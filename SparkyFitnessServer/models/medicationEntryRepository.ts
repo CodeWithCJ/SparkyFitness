@@ -1,5 +1,8 @@
 import { getClient } from '../db/poolManager.js';
-import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
+import {
+  MedicationEntryConflictError,
+  MedicationEntryReferenceError,
+} from '../utils/medicationEntryErrors.js';
 import {
   isDuplicateOfSyncedDose,
   isManualDuplicateOfSyncedDose,
@@ -166,6 +169,36 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
           // update. Fall through and insert the manual dose instead of losing
           // it; the route would otherwise answer 201 with nothing stored.
         }
+      }
+    }
+
+    // Repeat-safe scheduled writes: a manual log and a batch (or a second
+    // device acting on a stale snapshot) can both decide the same slot is
+    // pending and both reach the INSERT. Under the per-medication lock above,
+    // replay the stored row instead of adding a second one for the same
+    // (medication, schedule, day): the retry gets the entry it asked for and
+    // the day keeps a single dose. Imported rows are handled by the merge
+    // above; PRN and schedule-less logs have no slot to collide on.
+    if (medicationId && data.schedule_id) {
+      const existingSlot = await client.query(
+        `SELECT ${ENTRY_COLS}
+           FROM medication_entries
+          WHERE user_id = $1 AND medication_id = $2 AND schedule_id = $3
+            AND entry_date = COALESCE($4::date, CURRENT_DATE)
+            AND (source IS NULL OR source <> $5)
+          ORDER BY created_at DESC
+          LIMIT 1`,
+        [
+          userId,
+          medicationId,
+          data.schedule_id,
+          data.entry_date ?? null,
+          SYNCED_MEDICATION_SOURCE,
+        ]
+      );
+      if (existingSlot.rows[0]) {
+        await client.query('COMMIT');
+        return existingSlot.rows[0];
       }
     }
 
@@ -613,15 +646,41 @@ async function updateEntry(
       return current.rows[0] ?? null;
     }
 
+    // A caller that read the row before writing can state the status it saw
+    // (`expected_status`). The WHERE below rechecks it at commit time, so a
+    // group action cannot overwrite a decision another writer recorded
+    // between this read and the write.
+    const whereExtra: string[] = [];
+    if (data.expected_status !== undefined) {
+      values.push(data.expected_status);
+      whereExtra.push(`status = $${index}`);
+      index++;
+    }
+
     const result = await client.query(
       `UPDATE medication_entries SET
          ${updates.join(',\n')},
          updated_at = NOW()
-       WHERE id = $1 AND user_id = $2
+       WHERE id = $1 AND user_id = $2${
+         whereExtra.length > 0 ? ` AND ${whereExtra.join(' AND ')}` : ''
+       }
        RETURNING ${ENTRY_COLS}`,
       values
     );
-    return result.rows[0] ?? null;
+    if (result.rows[0]) return result.rows[0] as Record<string, unknown>;
+    if (whereExtra.length > 0) {
+      // The precondition rejected the write. Distinguish the row having
+      // vanished (plain not-found, as before) from its status having changed
+      // under us (conflict, so the route answers 409 instead of 404).
+      const exists = await client.query(
+        'SELECT 1 FROM medication_entries WHERE id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      if ((exists.rowCount ?? 0) > 0) {
+        throw new MedicationEntryConflictError('status_conflict');
+      }
+    }
+    return null;
   } finally {
     client.release();
   }

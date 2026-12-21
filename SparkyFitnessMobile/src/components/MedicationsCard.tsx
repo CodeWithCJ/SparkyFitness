@@ -49,8 +49,14 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
     fromDate: selectedDate,
     toDate: selectedDate,
   });
-  const { entryForDue, logDose, toggleTaken, logDosesBatch, logPrn } =
-    useLogDose(selectedDate, entries, medications);
+  const {
+    entryForDue,
+    logDose,
+    toggleTaken,
+    logDosesBatch,
+    logPrn,
+    isSlotInFlight,
+  } = useLogDose(selectedDate, entries, medications);
 
   const [accentPrimary] = useCSSVariable(['--color-accent-primary']) as [
     string,
@@ -155,7 +161,9 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
                     </Text>
                   )}
                 </View>
-                {pendingCount > 0 && (
+                {/* An entry read that failed leaves the history unknown: the
+                    batch must not offer on a guess that every dose is pending. */}
+                {pendingCount > 0 && entries !== undefined && (
                   <TouchableOpacity
                     onPress={() => void markAll(group)}
                     disabled={busyTime !== null}
@@ -202,6 +210,7 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
                   onToggle={() => toggleTaken(due)}
                   onTake={() => logDose(due, 'taken')}
                   onSkip={() => logDose(due, 'skipped')}
+                  disabled={isSlotInFlight(due)}
                   title={med.name}
                   subtitle={subtitle}
                   onPress={() =>

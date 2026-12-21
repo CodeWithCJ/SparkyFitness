@@ -31,7 +31,10 @@ import injectionRepository from '../../models/injectionRepository.js';
 import titrationRepository from '../../models/titrationRepository.js';
 import glp1Service from '../../services/glp1Service.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
-import { MedicationEntryReferenceError } from '../../utils/medicationEntryErrors.js';
+import {
+  MedicationEntryConflictError,
+  MedicationEntryReferenceError,
+} from '../../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../../models/medicationDisplayPreferenceRepository.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import {
@@ -697,6 +700,14 @@ const updateEntry: RequestHandler = async (req, res, next) => {
     res.json(entry);
   } catch (error) {
     if (respondEntryReferenceError(res, error)) return;
+    if (error instanceof MedicationEntryConflictError) {
+      // The row's status changed between the caller's read and this write:
+      // the expected_status precondition rejected it. 409 lets the client
+      // treat the slot as unchanged instead of overwriting the newer
+      // decision with a stale one.
+      res.status(409).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 };

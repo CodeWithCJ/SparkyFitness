@@ -53,6 +53,7 @@ const mockLogDose = jest.fn();
 const mockToggleTaken = jest.fn();
 const mockLogDosesBatch = jest.fn();
 const mockLogPrn = jest.fn();
+const mockIsSlotInFlight = jest.fn();
 
 const mockNavigate = jest.fn();
 const mockNavigation = {
@@ -144,7 +145,9 @@ describe('MedicationsCard', () => {
       toggleTaken: mockToggleTaken,
       logDosesBatch: mockLogDosesBatch,
       logPrn: mockLogPrn,
+      isSlotInFlight: mockIsSlotInFlight,
     });
+    mockIsSlotInFlight.mockReturnValue(false);
   });
 
   it('renders a time header above the dose row, with visible Take/Skip', () => {
@@ -328,5 +331,46 @@ describe('MedicationsCard', () => {
     const screen = setupCard([buildMedication({ is_active: false })]);
 
     expect(screen.queryByText('Medications')).toBeNull();
+  });
+
+  it('does not offer the batch when the entries read failed', () => {
+    mockUseMedications.mockReturnValue({
+      data: [
+        buildMedication({
+          id: 'med-a',
+          name: 'Med A',
+          schedules: [buildSchedule({ id: 'sched-a', medication_id: 'med-a' })],
+        }),
+        buildMedication({
+          id: 'med-b',
+          name: 'Med B',
+          schedules: [buildSchedule({ id: 'sched-b', medication_id: 'med-b' })],
+        }),
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useMedications>);
+    mockUseMedicationEntries.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useMedicationEntries>);
+
+    const screen = render(<MedicationsCard navigation={mockNavigation} />);
+
+    // Unknown history is not "pending": the header and rows still render,
+    // but the batch action is not offered on a guess.
+    expect(screen.getByText('8:00 AM')).toBeTruthy();
+    expect(screen.queryByText('Mark all as taken')).toBeNull();
+  });
+
+  it('disables the row actions while its slot is being written', () => {
+    mockIsSlotInFlight.mockReturnValue(true);
+    const screen = setupCard([buildMedication()]);
+
+    fireEvent.press(screen.getByText('Log'));
+    fireEvent.press(screen.getByText('Skip'));
+
+    expect(mockLogDose).not.toHaveBeenCalled();
+    expect(mockToggleTaken).not.toHaveBeenCalled();
   });
 });

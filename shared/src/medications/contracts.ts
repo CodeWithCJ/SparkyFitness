@@ -214,6 +214,13 @@ export interface UpdateMedicationEntryInput {
   entry_date?: string | null;
   notes?: string | null;
   custom_fields?: Record<string, unknown> | null;
+  /**
+   * The status this caller observed before writing. The server rechecks it at
+   * commit time and answers 409 when the row moved on, so a batch action can
+   * never overwrite a decision recorded after the read. Omit for writers
+   * that did not read the row first.
+   */
+  expected_status?: MedicationEntryStatus;
 }
 
 export interface ListMedicationsOptions {
