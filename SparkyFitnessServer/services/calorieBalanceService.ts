@@ -708,7 +708,6 @@ export function computeCalorieBalance({
       activityLevel,
       activityCalories: exerciseCaloriesBurned,
       workoutCalories: exercise.otherCalories,
-      deviceActiveCalories: exercise.activeCalories,
       deviceTotalCalories,
       deviceRestingCalories,
       deviceTotalDayFraction: deviceTotalDayFraction ?? dayFraction,

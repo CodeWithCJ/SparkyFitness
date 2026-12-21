@@ -31,15 +31,12 @@ export interface DayBurnInputs {
   activityCalories: number;
   /** The logged workouts counted inside `activityCalories`. */
   workoutCalories: number;
-  /**
-   * The day's Active Calories summary. Infers the resting part of the total
-   * when its own source gave none (Health Connect stores active calories as
-   * entries, not on the total's row).
-   */
-  deviceActiveCalories: number;
   /** The device's total burn so far (resting plus active). */
   deviceTotalCalories?: number | null;
-  /** The resting part of that total, when the device reports it (Garmin). */
+  /**
+   * The resting part of that total, from the total's own source (see
+   * `resolveDeviceProjectionSnapshot`). Null when it gave none, so BMR is used.
+   */
   deviceRestingCalories?: number | null;
   /** Fraction of the day elapsed when the device total was captured. */
   deviceTotalDayFraction: number;
@@ -105,19 +102,17 @@ export function deviceRestingSoFar(
 /**
  * The device's resting burn so far, scaled to the whole day. Resting burn runs
  * at a steady rate, so unlike activity it can be scaled by the time elapsed.
- * Kept only when it is plausible next to the BMR.
+ * Only a resting part captured with the total counts: activity synced later
+ * or from another source would understate it. Kept only when it is plausible
+ * next to the BMR.
  */
 function deviceWholeDayResting(
   total: number,
-  { bmr, deviceRestingCalories, deviceActiveCalories }: DayBurnInputs,
+  { bmr, deviceRestingCalories }: DayBurnInputs,
   capturedFraction: number
 ): number | null {
-  const restingSoFar = deviceRestingSoFar(
-    total,
-    deviceRestingCalories,
-    deviceActiveCalories
-  );
-  if (restingSoFar === null) return null;
+  const restingSoFar = positive(deviceRestingCalories);
+  if (restingSoFar === null || restingSoFar > total) return null;
   const wholeDay = Math.round(restingSoFar / capturedFraction);
   return isUsableMeasuredBmr(wholeDay, bmr) ? wholeDay : null;
 }

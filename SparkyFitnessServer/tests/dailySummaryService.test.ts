@@ -454,15 +454,16 @@ describe('dailySummaryService', () => {
     expect(result.calorieBalance.exerciseSource).toBe('active');
   });
 
-  test('builds the Goal Mode TDEE day from the Health Connect figures', async () => {
-    // Midday: 1300 burned so far, 300 of it active, so 1000 resting by noon.
+  test("builds the Goal Mode TDEE day from the device's figures", async () => {
+    // Midday: 1300 burned so far, 1000 of it resting.
     vi.mocked(
       genericHealthRepository.getDeviceTotalCaloriesByDateRange
     ).mockResolvedValue([
       {
         entry_date: date,
-        source_provider: 'health_connect',
+        source_provider: 'garmin',
         total_calories: 1300,
+        resting_calories: 1000,
       },
     ]);
     vi.mocked(getUsualActivityCalories).mockResolvedValue(500);
@@ -513,15 +514,16 @@ describe('dailySummaryService', () => {
     });
   });
 
-  test('scales resting burn by the Health Connect capture time, not the view time', async () => {
+  test('scales resting burn by the device capture time, not the view time', async () => {
     vi.setSystemTime(new Date('2024-06-15T20:00:00Z'));
     vi.mocked(
       genericHealthRepository.getDeviceTotalCaloriesByDateRange
     ).mockResolvedValue([
       {
         entry_date: date,
-        source_provider: 'health_connect',
+        source_provider: 'garmin',
         total_calories: 1300,
+        resting_calories: 1000,
         captured_at: new Date('2024-06-15T12:00:00Z'),
       },
     ]);

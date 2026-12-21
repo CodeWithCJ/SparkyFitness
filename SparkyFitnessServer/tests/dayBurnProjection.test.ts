@@ -13,7 +13,6 @@ const day = (overrides: Partial<DayBurnInputs> = {}): DayBurnInputs => ({
   activityLevel: 'not_much',
   activityCalories: 0,
   workoutCalories: 0,
-  deviceActiveCalories: 0,
   deviceTotalDayFraction: 0.5,
   dayFraction: 0.5,
   ...overrides,
@@ -53,7 +52,6 @@ describe('projectDayBurn for a day in progress', () => {
       day({
         activityCalories: 1300,
         workoutCalories: 500,
-        deviceActiveCalories: 1300,
       })
     );
 
@@ -65,7 +63,6 @@ describe('projectDayBurn for a day in progress', () => {
     const burn = projectDayBurn(
       day({
         activityCalories: 300,
-        deviceActiveCalories: 300,
         deviceTotalCalories: 1400,
         deviceRestingCalories: 1100,
       })
@@ -79,17 +76,22 @@ describe('projectDayBurn for a day in progress', () => {
     });
   });
 
-  it('takes the resting part from the total less active calories when the device gives no resting figure', () => {
+  it('uses BMR when the total arrives without its own resting part', () => {
+    // Health Connect: active calories sync separately, so the total's resting
+    // part is unknown and the later activity must not be taken off it.
     const burn = projectDayBurn(
       day({
         activityCalories: 500,
-        deviceActiveCalories: 500,
         deviceTotalCalories: 1600,
       })
     );
 
-    expect(burn.dayInProgress?.resting).toBe(2200);
-    expect(burn.burn).toBe(2700);
+    expect(burn.dayInProgress).toMatchObject({
+      resting: 2000,
+      restingSource: 'bmr',
+    });
+    expect(burn.burn).toBe(2500);
+    expect(burn.fromDevice).toBe(false);
   });
 
   it('scales by the time the device total was captured, not the time viewed', () => {
@@ -97,7 +99,6 @@ describe('projectDayBurn for a day in progress', () => {
       day({
         deviceTotalCalories: 1100,
         deviceRestingCalories: 1050,
-        deviceActiveCalories: 50,
         activityCalories: 50,
         deviceTotalDayFraction: 0.5,
         dayFraction: 0.8,
@@ -140,7 +141,6 @@ describe('projectDayBurn for a day in progress', () => {
       day({
         deviceTotalCalories: total,
         deviceRestingCalories: total - active,
-        deviceActiveCalories: active,
         activityCalories: active,
         deviceTotalDayFraction: fraction,
       })

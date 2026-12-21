@@ -588,12 +588,13 @@ describe('dayFraction / tdee projection', () => {
   ])(
     "uses the device's whole-day burn as TDEE before applying %s (%s%%)",
     (goalMode, customPercentage, expectedTarget) => {
-      // 1600 by midday, 500 of it active: 1100 resting so far is 2200 for the
-      // day, plus the 500 active already past the usual 400.
+      // 1600 by midday, 1100 of it resting: 2200 for the day, plus the 500
+      // active already past the usual 400.
       const balance = computeCalorieBalance(
         inputs({
           adjustedGoalCalories: 1800,
           deviceTotalCalories: 1600,
+          deviceRestingCalories: 1100,
           exercise: {
             activeCalories: 500,
             otherCalories: 0,

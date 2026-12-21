@@ -1375,7 +1375,7 @@ const CalculationSettings = () => {
             <Trans
               i18nKey="settings.goalMode.deviceProjectionUsesHealthConnect"
               defaults={
-                '<span>Device Projection:</span> Uses device total calories (Health Connect, Garmin or Polar) when available. Today counts your resting burn for the whole day, your workouts so far, and your everyday activity so far or your usual amount, whichever is more. Goal Mode is applied directly to that TDEE. Your BMR stands in for resting burn when no device total is available.'
+                "<span>Device Projection:</span> Uses device total calories (Health Connect, Garmin or Polar) when available. Today counts your resting burn for the whole day, your workouts so far, and your everyday activity so far or your usual amount, whichever is more. Goal Mode is applied directly to that TDEE. Your BMR stands in for resting burn when the device doesn't report it with its total."
               }
               components={{ span: <span className="font-medium" /> }}
             />
@@ -1514,7 +1514,7 @@ const CalculationSettings = () => {
                   <p className="text-sm text-muted-foreground italic mt-[-4px]">
                     {t(
                       'settings.calorieGoalAdjustment.tdeeActivityHint',
-                      'Activity level is only used by the BMR + active calories fallback when a device total is unavailable.'
+                      "Activity level sets the everyday activity expected today until there's a week of your own, and the BMR + active calories fallback when a device total is unavailable."
                     )}
                   </p>
                   <div className="flex items-center space-x-2">
