@@ -3675,6 +3675,9 @@
       "setupHelp": "Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.",
       "logManually": "Log manually"
     },
+    "lens": {
+      "auto": "Auto"
+    },
     "barcode": {
       "typeInstead": "Type Barcode Instead",
       "scanAgain": "Scan again",
@@ -3699,6 +3702,7 @@
       "back": "Go back",
       "flashlightOn": "Turn flashlight on",
       "flashlightOff": "Turn flashlight off",
+      "switchLens": "Camera lens: {{lens}}. Tap to switch lens",
       "retakePhoto": "Retake photo",
       "takeLabelPhoto": "Take nutrition label photo",
       "takeMealPhoto": "Take meal photo"
