@@ -40,7 +40,7 @@ interface BulkFoodSyncDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   foods: Food[];
-  onFinished?: () => void;
+  onStarted?: (foodIds: string[]) => void;
 }
 
 function isActiveStatus(status: string | undefined): boolean {
@@ -61,7 +61,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
   isOpen,
   onOpenChange,
   foods,
-  onFinished,
+  onStarted,
 }) => {
   const { t } = useTranslation();
   const [updateDiaryEntries, setUpdateDiaryEntries] = useState(false);
@@ -76,7 +76,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
   const activeQuery = useActiveFoodSourceSyncQuery(true);
   const activeJobId = activeQuery.data?.job?.id ?? null;
   // Keep tracking an active job even when the dialog is closed so completion
-  // still invalidates cached food/diary data and notifies the parent page.
+  // still invalidates cached food/diary data.
   const jobPollId = jobId ?? activeJobId;
   const jobQuery = useFoodSourceSyncJobQuery(jobPollId);
   const startMutation = useStartFoodSourceSyncMutation();
@@ -116,8 +116,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
     if (!isOpen) {
       setJobId(null);
     }
-    onFinished?.();
-  }, [isOpen, onFinished]);
+  }, [isOpen]);
 
   useInvalidateOnSyncFinished(jobPollId, job?.status, handleFinished);
 
@@ -142,13 +141,19 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
     setStartError(null);
     if (startTargets.length === 0 || syncLimitExceeded) return;
     try {
+      const submittedIds = startTargets.map((target) => target.id);
       const result = await startMutation.mutateAsync({
-        foodIds: startTargets.map((target) => target.id),
+        foodIds: submittedIds,
         updateDiaryEntries,
         syncDiaryPhotos: updateDiaryEntries && syncDiaryPhotos,
       });
       setRetryTargets(null);
       setJobId(result.job.id);
+      onStarted?.(
+        result.already_active
+          ? result.job.items.map((item) => item.food_id)
+          : submittedIds
+      );
     } catch (error) {
       setStartError(
         error instanceof Error

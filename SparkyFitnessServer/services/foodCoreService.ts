@@ -1366,18 +1366,28 @@ async function updateSnapshotForVariant(
  * the user set on individual diary entries), `false` rewrites nutrition only
  * and leaves every entry's photo exactly as it is.
  */
+export class FoodEntriesSnapshotUpdateError extends Error {
+  readonly updatedEntries: number;
+
+  constructor(cause: unknown, updatedEntries: number) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'FoodEntriesSnapshotUpdateError';
+    this.updatedEntries = updatedEntries;
+  }
+}
+
 async function updateFoodEntriesSnapshotWithCount(
   authenticatedUserId: string,
   foodId: string,
   variantId: string,
   syncImages: boolean = true
 ) {
+  let updatedEntries = 0;
   try {
     const food = await foodRepository.getFoodById(foodId, authenticatedUserId);
     if (!food) {
       throw new Error('Food not found.');
     }
-    let updatedEntries = 0;
     if (variantId) {
       // Single variant path
       const variant = await foodRepository.getFoodVariantById(
@@ -1418,7 +1428,7 @@ async function updateFoodEntriesSnapshotWithCount(
       `Error updating food entries snapshot for user ${authenticatedUserId}, food ${foodId}, variant ${variantId}:`,
       error
     );
-    throw error;
+    throw new FoodEntriesSnapshotUpdateError(error, updatedEntries);
   }
 }
 

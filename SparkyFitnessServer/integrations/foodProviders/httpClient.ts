@@ -5,6 +5,11 @@ import {
   createGuardedFetch,
 } from '../../utils/outboundUrlPolicy.js';
 import { log } from '../../config/logging.js';
+import {
+  PROVIDER_JSON_MAX_RESPONSE_BYTES,
+  ResponseBodyTooLargeError,
+  readResponseTextWithLimit,
+} from '../../utils/responseBodyLimit.js';
 
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
 /** Request-level ceiling so a stalled provider cannot hold a caller forever. */
@@ -90,7 +95,10 @@ export async function providerFetchJson<T>(
   }
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => '');
+    const errorBody = await readResponseTextWithLimit(
+      response,
+      PROVIDER_JSON_MAX_RESPONSE_BYTES
+    ).catch(() => '');
     log(
       'warn',
       `[providerFetchJson] ${providerType} responded with error status ${response.status}: ${errorBody.slice(0, 500)}`
@@ -103,8 +111,24 @@ export async function providerFetchJson<T>(
 
   let rawJson: unknown;
   try {
-    rawJson = await response.json();
+    const responseText = await readResponseTextWithLimit(
+      response,
+      PROVIDER_JSON_MAX_RESPONSE_BYTES
+    );
+    rawJson = JSON.parse(responseText);
   } catch (jsonError) {
+    if (jsonError instanceof ResponseBodyTooLargeError) {
+      log(
+        'warn',
+        `[providerFetchJson] ${providerType} response exceeded the size limit`
+      );
+      throw Object.assign(new Error(`${providerType} response is too large.`), {
+        status: 502,
+      });
+    }
+    if (signal?.aborted) {
+      throw jsonError;
+    }
     if (timeoutSignal.aborted) {
       log('warn', `[providerFetchJson] ${providerType} response timed out`);
       throw Object.assign(new Error(`${providerType} request timed out.`), {

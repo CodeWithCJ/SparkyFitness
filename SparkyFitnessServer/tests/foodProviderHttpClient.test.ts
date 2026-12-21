@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { z } from 'zod';
 import { providerFetchJson } from '../integrations/foodProviders/httpClient.js';
 import * as logging from '../config/logging.js';
+import { PROVIDER_JSON_MAX_RESPONSE_BYTES } from '../utils/responseBodyLimit.js';
 
 const mockSchema = z.object({
   id: z.number(),
@@ -103,6 +104,71 @@ describe('foodProvider httpClient (providerFetchJson)', () => {
     ).rejects.toMatchObject({
       status: 502,
     });
+  });
+
+  it('rejects a success response with a declared length over the limit', async () => {
+    const mockResponse = new Response(JSON.stringify({ id: 1, name: 'Test' }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': String(PROVIDER_JSON_MAX_RESPONSE_BYTES + 1),
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).rejects.toMatchObject({
+      message: 'cooktool response is too large.',
+      status: 502,
+    });
+  });
+
+  it('counts streamed success response bytes and rejects past the limit', async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    chunk.fill(32);
+    const mockResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let index = 0; index < 6; index += 1) {
+            controller.enqueue(chunk);
+          }
+          controller.close();
+        },
+      }),
+      { status: 200 }
+    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).rejects.toMatchObject({
+      message: 'cooktool response is too large.',
+      status: 502,
+    });
+  });
+
+  it('caps oversized error response bodies and still maps the error status', async () => {
+    const mockResponse = new Response('Internal Server Error', {
+      status: 500,
+      headers: {
+        'Content-Length': String(PROVIDER_JSON_MAX_RESPONSE_BYTES + 1),
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).rejects.toMatchObject({ status: 502 });
   });
 
   it('maps schema validation failures to status 502', async () => {

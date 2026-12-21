@@ -55,6 +55,176 @@ function roundScaled(value: number, precision: number): number {
 }
 
 /**
+ * OFF provider_nutrients labels (base key, hyphens replaced by spaces).
+ * Kept beside the shared presence check so the mobile preview and the server
+ * worker treat omitted and explicitly reported zero nutrients the same way.
+ */
+const OFF_FIELD_LABELS: Record<string, string[]> = {
+  calories: ['energy kcal', 'energy kj', 'energy'],
+  protein: ['proteins'],
+  carbs: ['carbohydrates'],
+  fat: ['fat'],
+  saturated_fat: ['saturated fat'],
+  polyunsaturated_fat: ['polyunsaturated fat'],
+  monounsaturated_fat: ['monounsaturated fat'],
+  trans_fat: ['trans fat'],
+  cholesterol: ['cholesterol'],
+  sodium: ['sodium', 'salt'],
+  potassium: ['potassium'],
+  dietary_fiber: ['fiber'],
+  sugars: ['sugars'],
+  added_sugars: ['added sugars'],
+  vitamin_a: ['vitamin a'],
+  vitamin_c: ['vitamin c'],
+  calcium: ['calcium'],
+  iron: ['iron'],
+  caffeine_mg: ['caffeine'],
+  water_ml: ['water'],
+  alcohol_g: ['alcohol'],
+  abv_percent: ['alcohol'],
+};
+
+const NORMALIZED_FIELD_LABELS: Record<string, string[]> = {
+  calories: [
+    'energy kcal',
+    'energy kj',
+    'energy',
+    'calories',
+    'kcal',
+    'calorie',
+  ],
+  protein: ['proteins', 'protein'],
+  carbs: [
+    'carbohydrates',
+    'carbohydrate',
+    'carbs',
+    'carb',
+    'carbohydrate by difference',
+  ],
+  fat: ['fat', 'total fat', 'total lipid (fat)', 'lipids'],
+  saturated_fat: [
+    'saturated fat',
+    'saturated fats',
+    'saturated fatty acids',
+    'saturatedfat',
+    'fatty acids, saturated, total',
+  ],
+  polyunsaturated_fat: [
+    'polyunsaturated fat',
+    'polyunsaturated fatty acids',
+    'polyunsaturatedfat',
+  ],
+  monounsaturated_fat: [
+    'monounsaturated fat',
+    'monounsaturated fatty acids',
+    'monounsaturatedfat',
+  ],
+  trans_fat: ['trans fat', 'trans fatty acids', 'transfat'],
+  cholesterol: ['cholesterol'],
+  sodium: ['sodium', 'salt', 'sodium, na'],
+  potassium: ['potassium'],
+  dietary_fiber: ['fiber', 'dietary fiber', 'fibre', 'dietary fibre'],
+  sugars: ['sugars', 'sugar', 'total sugars'],
+  added_sugars: ['added sugars', 'added sugar', 'added_sugars'],
+  vitamin_a: ['vitamin a', 'vitamin a rae'],
+  vitamin_c: ['vitamin c'],
+  calcium: ['calcium'],
+  iron: ['iron'],
+  caffeine_mg: ['caffeine', 'caffeine_mg'],
+  water_ml: ['water', 'water_ml'],
+  alcohol_g: ['alcohol', 'alcohol_g'],
+};
+
+export interface ProviderFieldPresenceVariant {
+  provider_nutrients?: Record<string, unknown> | null;
+  provider_nutrient_standard?: Record<string, string> | null;
+  abv_percent?: number | string | null;
+}
+
+function normalizeProviderLabel(label: string): string {
+  return label.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Presence from provider metadata. Returns null when the provider sends no
+ * metadata, in which case callers fall back to the mapped value.
+ */
+function metadataFieldPresence(
+  field: string,
+  providerVariant: ProviderFieldPresenceVariant
+): boolean | null {
+  const raw = providerVariant.provider_nutrients;
+  const rawRecord =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+  const standard = providerVariant.provider_nutrient_standard;
+  if (
+    standard &&
+    typeof standard === 'object' &&
+    Object.keys(standard).length > 0
+  ) {
+    const labels = Object.entries(standard)
+      .filter(
+        ([, mapped]) => String(mapped).toLowerCase() === field.toLowerCase()
+      )
+      .map(([label]) => label);
+    if (labels.length === 0) return false;
+    if (!rawRecord) return true;
+    return labels.some((label) => toFiniteNumber(rawRecord[label]) !== null);
+  }
+  if (rawRecord && Object.keys(rawRecord).length > 0) {
+    const normalizedKeys = new Set(
+      Object.keys(rawRecord).map(normalizeProviderLabel)
+    );
+    const aliases = new Set([
+      normalizeProviderLabel(field),
+      ...(NORMALIZED_FIELD_LABELS[field] ?? []).map(normalizeProviderLabel),
+    ]);
+    for (const key of normalizedKeys) {
+      if (aliases.has(key)) return true;
+      // Providers often append a suffix like "Content" to their nutrition keys.
+      for (const alias of aliases) {
+        if (key === `${alias}content`) return true;
+      }
+    }
+    return false;
+  }
+  return null;
+}
+
+/**
+ * Whether the provider actually reported `field`. Open Food Facts maps several
+ * absent nutrients to 0, so its raw provider_nutrients labels decide presence;
+ * providers with presence metadata (provider_nutrient_standard /
+ * provider_nutrients) use that metadata, and unmapped missing values stay
+ * omitted while explicit zeros are accepted.
+ */
+export function providerFieldWasReported(
+  field: string,
+  providerVariant: ProviderFieldPresenceVariant,
+  providerType: string | null | undefined
+): boolean {
+  const record = providerVariant as Record<string, unknown>;
+  if (providerType === 'openfoodfacts') {
+    if (field === 'alcohol_g' || field === 'abv_percent') {
+      const abv = toFiniteNumber(record['abv_percent']);
+      return abv !== null && abv >= 0;
+    }
+    const labels = OFF_FIELD_LABELS[field];
+    if (!labels) return toFiniteNumber(record[field]) !== null;
+    const raw = providerVariant.provider_nutrients;
+    if (!raw || typeof raw !== 'object') return false;
+    const keys = Object.keys(raw).map((key) => key.toLowerCase());
+    return labels.some((label) => keys.includes(label));
+  }
+  if (field === 'abv_percent') {
+    return toFiniteNumber(record['abv_percent']) !== null;
+  }
+  const presence = metadataFieldPresence(field, providerVariant);
+  if (presence !== null) return presence;
+  return toFiniteNumber(record[field]) !== null;
+}
+
+/**
  * The factor that turns one nutrient amount on `refreshedDefault` into the
  * amount for one serving of `variant`, or null when the variant cannot be
  * re-derived from the default.

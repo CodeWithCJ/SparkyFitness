@@ -81,6 +81,42 @@ function errorStatus(error: unknown): number | null {
   return null;
 }
 
+/**
+ * @swagger
+ * /foods/source-sync:
+ *   post:
+ *     summary: Start a bulk food source sync job
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Queues a background job that refreshes the selected personal foods from
+ *       their external providers. Only the profile owner can start a sync job;
+ *       delegated profiles receive 403.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/FoodSourceSyncCreateRequest'
+ *     responses:
+ *       200:
+ *         description: An active sync job already exists for this owner and is returned.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/FoodSourceSyncJobResponse'
+ *       202:
+ *         description: The sync job was queued.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/FoodSourceSyncJobResponse'
+ *       400:
+ *         description: Invalid food selection or options.
+ *       403:
+ *         description: Only the profile owner can sync foods from source.
+ *       429:
+ *         description: Rate limit exceeded.
+ */
 // codeql[js/missing-rate-limiting] enforceSyncStartRateLimit (createUserRateLimiter) bounds per-user sync starts; CodeQL only recognizes express-rate-limit.
 router.post(
   '/',
@@ -114,6 +150,27 @@ router.post(
   }
 );
 
+/**
+ * @swagger
+ * /foods/source-sync/active:
+ *   get:
+ *     summary: Get the owner's active food source sync job
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Returns the queued or running sync job for the profile owner, or null
+ *       when none is active. Owner-only; delegated profiles receive 403.
+ *     responses:
+ *       200:
+ *         description: The active sync job, or null.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ActiveFoodSourceSyncResponse'
+ *       403:
+ *         description: Only the profile owner can read sync jobs.
+ *       429:
+ *         description: Rate limit exceeded.
+ */
 // codeql[js/missing-rate-limiting] enforceSyncReadRateLimit (createUserRateLimiter) bounds per-user sync status reads; CodeQL only recognizes express-rate-limit.
 router.get(
   '/active',
@@ -131,6 +188,37 @@ router.get(
   }
 );
 
+/**
+ * @swagger
+ * /foods/source-sync/{jobId}:
+ *   get:
+ *     summary: Get a food source sync job and its item results
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Returns one sync job owned by the profile owner, including per-food
+ *       outcomes. Owner-only; delegated profiles receive 403.
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: The sync job ID.
+ *     responses:
+ *       200:
+ *         description: The sync job with its items.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/FoodSourceSyncJobResponse'
+ *       403:
+ *         description: Only the profile owner can read sync jobs.
+ *       404:
+ *         description: Sync job not found.
+ *       429:
+ *         description: Rate limit exceeded.
+ */
 // codeql[js/missing-rate-limiting] enforceSyncReadRateLimit (createUserRateLimiter) bounds per-user sync status reads; CodeQL only recognizes express-rate-limit.
 router.get(
   '/:jobId',
@@ -155,6 +243,37 @@ router.get(
   }
 );
 
+/**
+ * @swagger
+ * /foods/source-sync/{jobId}/cancel:
+ *   post:
+ *     summary: Request cancellation of a food source sync job
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Marks a queued or running sync job for cancellation and stops pending
+ *       items. Owner-only; delegated profiles receive 403.
+ *     parameters:
+ *       - in: path
+ *         name: jobId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: The sync job ID.
+ *     responses:
+ *       200:
+ *         description: The sync job with cancellation requested.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/FoodSourceSyncJobResponse'
+ *       403:
+ *         description: Only the profile owner can cancel sync jobs.
+ *       404:
+ *         description: Sync job not found.
+ *       429:
+ *         description: Rate limit exceeded.
+ */
 // codeql[js/missing-rate-limiting] enforceSyncCancelRateLimit (createUserRateLimiter) bounds per-user sync cancels; CodeQL only recognizes express-rate-limit.
 router.post(
   '/:jobId/cancel',

@@ -1,6 +1,8 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import foodRepository from '../models/foodRepository.js';
-import foodCoreService from '../services/foodCoreService.js';
+import foodCoreService, {
+  FoodEntriesSnapshotUpdateError,
+} from '../services/foodCoreService.js';
 import { removeOrphanedImages } from '../middleware/imageUpload.js';
 vi.mock('../models/foodRepository');
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
@@ -408,6 +410,35 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
     expect(result).toEqual({ message: 'Food entries updated successfully.' });
     expect(foodRepository.updateFoodEntriesSnapshot).not.toHaveBeenCalled();
     expect(foodRepository.clearUserIgnoredUpdate).not.toHaveBeenCalled();
+  });
+  it('keeps completed diary update counts when a later variant fails', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodById.mockResolvedValue(makeFood());
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantsByFoodId.mockResolvedValue([
+      makeVariant({ id: 'variant-aaa' }),
+      makeVariant({ id: 'variant-bbb' }),
+    ]);
+    const snapshotMock = vi.mocked(foodRepository.updateFoodEntriesSnapshot);
+    snapshotMock
+      .mockResolvedValueOnce({
+        rowCount: 3,
+        replacedEntryImages: [],
+        syncedEntryIds: [],
+      })
+      .mockRejectedValueOnce(new Error('DB write failed'));
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.clearUserIgnoredUpdate.mockResolvedValue();
+
+    const error = await foodCoreService
+      .updateFoodEntriesSnapshotWithCount(TEST_USER_ID, FOOD_ID, '')
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(FoodEntriesSnapshotUpdateError);
+    expect((error as FoodEntriesSnapshotUpdateError).message).toBe(
+      'DB write failed'
+    );
+    expect((error as FoodEntriesSnapshotUpdateError).updatedEntries).toBe(3);
   });
   it('should throw "Food not found." when food is null and variantId is not provided', async () => {
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message

@@ -5,13 +5,16 @@ import Toast from 'react-native-toast-message';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  REFRESH_SCALABLE_FIELDS,
   getFoodPortionUnit,
   getVariantRefreshRatio,
   parseNamedFoodPortion,
+  providerFieldWasReported,
   scaleVariantNutrients,
   toStoredTotalCarbs,
   variantsHaveEquivalentNutrients,
   type FoodHealthScore,
+  type ProviderFieldPresenceVariant,
 } from '@workspace/shared';
 import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
 import {
@@ -325,8 +328,10 @@ export function EditFoodMode({
     Record<string, string | number> | null | undefined
   >(customNutrients);
 
+  const sourceProviderType = item?.provider_type ?? null;
+  const sourceProviderExternalId = item?.provider_external_id ?? null;
   const canRefreshFromSource = Boolean(
-    item?.provider_type && item?.provider_external_id
+    sourceProviderType && sourceProviderExternalId
   );
 
   const handleRefreshFromSource = useCallback(async () => {
@@ -379,15 +384,69 @@ export function EditFoodMode({
         });
         return;
       }
+      const providerType = refreshed.provider_type ?? sourceProviderType;
+      const providerVariantInput =
+        providerVariant as unknown as ProviderFieldPresenceVariant;
+      const providerVariantRecord = providerVariant as unknown as Record<
+        string,
+        unknown
+      >;
+      const coreFields = ['calories', 'protein', 'carbs', 'fat'] as const;
+      const coreNutritionMissing =
+        refreshed.has_core_nutrition === false ||
+        refreshed.has_calories === false ||
+        coreFields.some((field) => {
+          const value = providerVariantRecord[field];
+          return (
+            !providerFieldWasReported(
+              field,
+              providerVariantInput,
+              providerType
+            ) ||
+            typeof value !== 'number' ||
+            !Number.isFinite(value)
+          );
+        });
+      if (coreNutritionMissing) {
+        Toast.show({
+          type: 'error',
+          text1: t('foodForm.refreshFromSourceFailed', {
+            defaultValue: 'Could not refresh food from source.',
+          }),
+        });
+        return;
+      }
       const storedDefaultVariant =
         savedUnitVariants.find((variant) => variant.is_default) ??
         fallbackVariant;
-      const equivalentPeers = savedUnitVariants.filter(
-        (candidate) =>
-          candidate.id !== baseVariant.id &&
-          candidate.id !== storedDefaultVariant?.id &&
-          variantsHaveEquivalentNutrients(baseVariant, candidate)
+      const savedBaseSize = parseDecimalInput(
+        String(baseVariant.serving_size ?? '')
       );
+      const savedBaseUnit = String(baseVariant.serving_unit ?? '').trim();
+      const equivalentPeers =
+        savedBaseSize !== null &&
+        savedBaseSize > 0 &&
+        existingUnit === savedBaseUnit
+          ? savedUnitVariants
+              .filter(
+                (candidate) =>
+                  candidate.id !== baseVariant.id &&
+                  candidate.id !== storedDefaultVariant?.id &&
+                  variantsHaveEquivalentNutrients(baseVariant, candidate)
+              )
+              .map((candidate) => {
+                const peerSize = parseDecimalInput(
+                  String(candidate.serving_size ?? '')
+                );
+                if (peerSize === null || peerSize <= 0) return candidate;
+                return {
+                  ...candidate,
+                  serving_size: Number(
+                    ((peerSize * existingSize) / savedBaseSize).toFixed(4)
+                  ),
+                };
+              })
+          : [];
       const converted = getVariantRefreshRatio(
         {
           serving_size: providerVariant.serving_size,
@@ -406,8 +465,16 @@ export function EditFoodMode({
         });
         return;
       }
+      const reportedProviderVariant = { ...providerVariantRecord };
+      for (const field of REFRESH_SCALABLE_FIELDS) {
+        if (
+          !providerFieldWasReported(field, providerVariantInput, providerType)
+        ) {
+          delete reportedProviderVariant[field];
+        }
+      }
       const scaled = scaleVariantNutrients(
-        providerVariant as unknown as FoodUnitVariant,
+        reportedProviderVariant as unknown as FoodUnitVariant,
         converted.ratio
       );
       const existingCustom =
@@ -488,8 +555,12 @@ export function EditFoodMode({
       }
       setRefreshedHiddenFields({
         variantId: requestVariantId,
-        polyunsaturated_fat: nextVariant.polyunsaturated_fat,
-        monounsaturated_fat: nextVariant.monounsaturated_fat,
+        polyunsaturated_fat: reportedScaled('polyunsaturated_fat')
+          ? nextVariant.polyunsaturated_fat
+          : undefined,
+        monounsaturated_fat: reportedScaled('monounsaturated_fat')
+          ? nextVariant.monounsaturated_fat
+          : undefined,
         glycemic_index: nextVariant.glycemic_index,
       });
       refreshRevisionRef.current += 1;
@@ -537,6 +608,7 @@ export function EditFoodMode({
     initialValues,
     isRefreshingFromSource,
     savedUnitVariants,
+    sourceProviderType,
     t,
   ]);
 

@@ -12,7 +12,9 @@ import { log } from '../config/logging.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import preferenceService from './preferenceService.js';
 import foodRepository from '../models/foodRepository.js';
-import foodCoreService from './foodCoreService.js';
+import foodCoreService, {
+  FoodEntriesSnapshotUpdateError,
+} from './foodCoreService.js';
 import foodSourceSyncRepository, {
   type FoodSourceSyncJobItemRow,
   type FoodSourceSyncJobRow,
@@ -451,6 +453,10 @@ async function processJob(
           `Food source sync: failed to apply refresh for food ${item.food_id}:`,
           error instanceof Error ? error.message : String(error)
         );
+        const diaryEntriesUpdated =
+          error instanceof FoodEntriesSnapshotUpdateError
+            ? error.updatedEntries
+            : 0;
         await foodSourceSyncRepository
           .completeFoodSourceSyncItem(
             item.id,
@@ -458,7 +464,7 @@ async function processJob(
             'failed',
             'update_failed',
             null,
-            0
+            diaryEntriesUpdated
           )
           .catch(() => undefined);
       }

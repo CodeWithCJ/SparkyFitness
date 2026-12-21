@@ -226,6 +226,35 @@ const FoodDatabaseManager = () => {
     setSelectedFoodsCache({});
   }, []);
 
+  // Only remove the foods that entered the job when it starts, so selections
+  // made later (while the job runs) are preserved until the job finishes.
+  const handleSyncStarted = useCallback((foodIds: string[]) => {
+    if (foodIds.length === 0) return;
+    const completed = new Set(foodIds);
+    setRowSelection((previous) => {
+      const next = { ...previous };
+      let changed = false;
+      for (const id of completed) {
+        if (next[id]) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+    setSelectedFoodsCache((previous) => {
+      const next = { ...previous };
+      let changed = false;
+      for (const id of completed) {
+        if (id in next) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, []);
+
   const selectedSyncFoods = useMemo(() => {
     return Array.from(selectedIds).flatMap((id) => {
       const food = selectedFoodsCache[id];
@@ -869,10 +898,7 @@ const FoodDatabaseManager = () => {
         isOpen={showBulkSyncDialog}
         onOpenChange={setShowBulkSyncDialog}
         foods={selectedSyncFoods}
-        onFinished={() => {
-          clearSelection();
-          clearRowSelection();
-        }}
+        onStarted={handleSyncStarted}
       />
 
       {/* Meal Management Section */}

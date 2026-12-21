@@ -43,10 +43,14 @@ export const useFoodSourceSyncJobQuery = (jobId: string | null) =>
     queryFn: () => getFoodSourceSyncJob(jobId ?? ''),
     enabled: Boolean(jobId),
     staleTime: 0,
-    refetchInterval: (query) =>
-      query.state.data?.job && isJobActive(query.state.data.job.status)
-        ? FOOD_SOURCE_SYNC_POLL_MS
-        : false,
+    refetchInterval: (query) => {
+      if (!jobId) return false;
+      const job = query.state.data?.job;
+      // A known job keeps polling until a terminal response arrives, including
+      // after a failed first by-id fetch that left no data in the cache.
+      if (!job) return FOOD_SOURCE_SYNC_POLL_MS;
+      return isJobActive(job.status) ? FOOD_SOURCE_SYNC_POLL_MS : false;
+    },
   });
 
 export const useStartFoodSourceSyncMutation = () => {
