@@ -1137,11 +1137,19 @@ async function copyFoodEntriesWithReview({
           : []
       )
     );
-    releaseImageSnapshots = await holdImageSnapshotSourcesAcrossTransaction(
-      client,
-      'meal',
-      heldTemplateIds
-    );
+    try {
+      releaseImageSnapshots = await holdImageSnapshotSourcesAcrossTransaction(
+        client,
+        'meal',
+        heldTemplateIds
+      );
+    } catch (lockError) {
+      // A lock taken before the one that failed may still be held when
+      // releasing it failed too: drop the connection, which ends the session
+      // and frees it, instead of pooling it with the lock.
+      releaseError = lockError as Error;
+      throw lockError;
+    }
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
     transactionStarted = true;
 

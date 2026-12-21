@@ -443,6 +443,41 @@ describe('family copy atomic repository', () => {
     expect(release).toHaveBeenCalledWith(unlockFailure);
   });
 
+  it('drops the connection when a template picture lock cannot be taken', async () => {
+    // A later lock is refused and releasing the one already taken fails too
+    // (a fenced connection): the session still holds that lock, so it must
+    // not go back to the pool.
+    const normalQuery = query.getMockImplementation()!;
+    const fenced = new Error('query refused');
+    let locksTaken = 0;
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT DISTINCT fem.meal_template_id')) {
+        return {
+          rows: [
+            { meal_template_id: 'first-template' },
+            { meal_template_id: 'second-template' },
+          ],
+        };
+      }
+      if (sql.includes('pg_advisory_lock_shared')) {
+        locksTaken += 1;
+        if (locksTaken === 2) throw fenced;
+        return { rows: [] };
+      }
+      if (sql.includes('pg_advisory_unlock_shared')) throw fenced;
+      return normalQuery(sql);
+    });
+
+    await expect(copyReviewedFoodEntriesFromUser(wholeInput())).rejects.toBe(
+      fenced
+    );
+
+    expect(release).toHaveBeenCalledWith(fenced);
+    expect(
+      query.mock.calls.some(([sql]) => String(sql).startsWith('BEGIN'))
+    ).toBe(false);
+  });
+
   it('rechecks recipient meal ownership before making any insert', async () => {
     const normalQuery = query.getMockImplementation()!;
     query.mockImplementation(async (sql: string) =>

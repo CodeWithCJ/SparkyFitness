@@ -56,7 +56,9 @@ export async function lockImageSnapshotSource(
  * snapshot is made after any save finished, and held until the returned
  * function releases them after COMMIT or ROLLBACK, so a later save waits for
  * the copy and then moves it. The caller must call it, and drop the connection
- * if it throws, or a pooled connection keeps holding them.
+ * if it throws, or a pooled connection keeps holding them. Drop the
+ * connection too when this function itself throws: a lock it took before the
+ * one that failed stays held if releasing it failed as well.
  */
 export async function holdImageSnapshotSourcesAcrossTransaction(
   client: PoolClient,
