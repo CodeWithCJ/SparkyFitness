@@ -173,19 +173,27 @@ export function isToolCallAllowedReadOnly(
   if (!Object.hasOwn(MCP_TOOL_READ_ACCESS, toolName)) return false;
   const access = MCP_TOOL_READ_ACCESS[toolName];
   if (access === 'read') return true;
+  return callRunsOnly(args, access);
+}
+
+/** Whether a call with an `action` can only run one of `actions`. */
+export function callRunsOnly(
+  args: unknown,
+  actions: readonly string[]
+): boolean {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
   const obj = args as Record<string, unknown>;
-  if (typeof obj.action !== 'string' || !access.includes(obj.action)) {
+  if (typeof obj.action !== 'string' || !actions.includes(obj.action)) {
     return false;
   }
   // normalizeActionArgs lifts any plain-object key matching a valid action,
   // and lets a nested `action` override the outer one. Reject any nested
-  // wrapper object whose key or own `action` is not an allowed read action.
+  // wrapper object whose key or own `action` is not in `actions`.
   for (const [key, value] of Object.entries(obj)) {
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      if (!access.includes(key)) return false;
+      if (!actions.includes(key)) return false;
       const nestedAction = (value as Record<string, unknown>).action;
-      if (typeof nestedAction === 'string' && !access.includes(nestedAction)) {
+      if (typeof nestedAction === 'string' && !actions.includes(nestedAction)) {
         return false;
       }
     }

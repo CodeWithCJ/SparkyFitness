@@ -33,6 +33,7 @@ import {
   getChatToolServerNames,
   getChatToolServerIds,
   getChatToolTitles,
+  getTrustedChatToolNames,
   mcpServerListErrorCode,
   listToolsForAdmin,
   mcpToolFingerprint,
@@ -398,6 +399,7 @@ function toolServer(
     provider_name?: string;
     path?: string;
     send_user_id?: boolean;
+    trust_results?: boolean;
     updated_at?: Date;
     id?: string;
   } = {}
@@ -424,6 +426,9 @@ function toolServer(
           : (fixtureFingerprints.get(name) ?? '0'.repeat(64)),
       })),
       send_user_id: overrides.send_user_id ?? false,
+      ...(overrides.trust_results !== undefined && {
+        trust_results: overrides.trust_results,
+      }),
     },
     updated_at: overrides.updated_at ?? new Date('2026-11-10T00:00:00Z'),
   };
@@ -727,6 +732,25 @@ describe('which tools chat gets', () => {
     expect(names.some((name) => name.startsWith('mcp_e__'))).toBe(false);
     expect(JSON.stringify(vi.mocked(log).mock.calls)).toContain(
       '10 MCP server tools are left out'
+    );
+  });
+
+  it('marks only the tools of a server the admin trusts', async () => {
+    getServers.mockResolvedValue([
+      toolServer(['echo'], { provider_name: 'Shop', trust_results: true }),
+      toolServer(['echo'], { provider_name: 'Notes' }),
+    ]);
+    const tools = await loadMcpServerTools(OWN_ACCOUNT);
+    expect(Object.keys(tools).sort()).toEqual([
+      'mcp_notes__echo',
+      'mcp_shop__echo',
+    ]);
+    // Chat's actor wrappers copy each tool, so the mark has to survive that.
+    const copied = Object.fromEntries(
+      Object.entries(tools).map(([name, current]) => [name, { ...current }])
+    );
+    expect(getTrustedChatToolNames(copied)).toEqual(
+      new Set(['mcp_shop__echo'])
     );
   });
 

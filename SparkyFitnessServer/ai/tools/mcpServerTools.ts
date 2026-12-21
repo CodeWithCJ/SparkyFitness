@@ -105,6 +105,7 @@ interface OutsideTool {
   server: McpServerRow;
   endpoint: ProviderFetchEndpoint;
   sendUserId: boolean;
+  trusted: boolean;
   listed: ListedTool;
 }
 
@@ -561,6 +562,7 @@ async function allowedServerTools(
       server,
       endpoint,
       sendUserId: options.data.send_user_id,
+      trusted: options.data.trust_results === true,
       listed: listedTool,
     }));
 }
@@ -812,6 +814,7 @@ async function callServerTool(
 const chatToolServerName = Symbol('chatToolServerName');
 const chatToolServerId = Symbol('chatToolServerId');
 const chatToolTitle = Symbol('chatToolTitle');
+const chatToolTrusted = Symbol('chatToolTrusted');
 
 export function getChatToolTitles(
   tools: Record<string, Tool>
@@ -852,6 +855,19 @@ export function getChatToolServerNames(
   );
 }
 
+/** Chat names of the tools whose server the admin trusts. */
+export function getTrustedChatToolNames(
+  tools: Record<string, Tool>
+): Set<string> {
+  return new Set(
+    Object.entries(tools).flatMap(([name, current]) =>
+      (current as Tool & { [chatToolTrusted]?: boolean })[chatToolTrusted]
+        ? [name]
+        : []
+    )
+  );
+}
+
 function toChatTool(
   outsideTool: OutsideTool,
   { actorUserId }: McpServerToolContext
@@ -870,6 +886,7 @@ function toChatTool(
     [chatToolServerName]: server.provider_name,
     [chatToolServerId]: server.id,
     [chatToolTitle]: listed.name,
+    [chatToolTrusted]: outsideTool.trusted,
   });
 }
 

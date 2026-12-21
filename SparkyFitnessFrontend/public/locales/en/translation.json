@@ -3708,7 +3708,8 @@
       "syncLabel": "Sync:",
       "mcpServerToolCount_one": "Chat may use {{count}} tool",
       "mcpServerToolCount_other": "Chat may use {{count}} tools",
-      "mcpServerSendsUserId": "Tells the server who is chatting"
+      "mcpServerSendsUserId": "Tells the server who is chatting",
+      "mcpServerTrustsResults": "Adds food from its results without asking"
     },
     "zeppBridgeProvider": {
       "warningTitle": "Third-party integration: requires ZeppBridge",
@@ -3762,6 +3763,8 @@
       "toolGone": "The server no longer lists this tool.",
       "sendUserIdLabel": "Tell the server who is chatting",
       "sendUserIdHelp": "Sends the signed-in person's user ID in the {{header}} header, for a server that keeps data per person.",
+      "trustResultsLabel": "Trust this server's results",
+      "trustResultsHelp": "Chat can add food and water from what this server returns without asking first. Edits and deletes still ask, and so does anything after another server's results.",
       "details": "Details",
       "urlHelp": "Changing the URL clears the ticked tools.",
       "urlCleared": "Ticked tools were cleared because the URL changed. Load tools and tick them again.",

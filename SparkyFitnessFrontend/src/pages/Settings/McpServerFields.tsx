@@ -48,7 +48,8 @@ const EMPTY_OPTIONS: McpServerOptions = {
 /**
  * The fields of an MCP tool server, which only an admin adds: the server URL,
  * an optional bearer token, the tools chat may use (picked from the list the
- * server gives), and whether the server is told who is chatting.
+ * server gives), whether the server is told who is chatting, and whether chat
+ * may add food after its results without asking.
  */
 export const McpServerFields = ({
   idPrefix,
@@ -423,6 +424,30 @@ export const McpServerFields = ({
             'settings.mcpServer.sendUserIdHelp',
             "Sends the signed-in person's user ID in the {{header}} header, for a server that keeps data per person.",
             { header: MCP_SERVER_USER_ID_HEADER }
+          )}
+        </p>
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex items-center space-x-2">
+          <Switch
+            id={`${idPrefix}_mcp_trust_results`}
+            checked={current.trust_results ?? false}
+            onCheckedChange={(on) =>
+              onOptionsChange({ ...current, trust_results: on })
+            }
+          />
+          <Label htmlFor={`${idPrefix}_mcp_trust_results`}>
+            {t(
+              'settings.mcpServer.trustResultsLabel',
+              "Trust this server's results"
+            )}
+          </Label>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {t(
+            'settings.mcpServer.trustResultsHelp',
+            "Chat can add food and water from what this server returns without asking first. Edits and deletes still ask, and so does anything after another server's results."
           )}
         </p>
       </div>

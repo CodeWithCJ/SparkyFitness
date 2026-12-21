@@ -1019,6 +1019,9 @@ router.get('/external-data-providers/global', async (req, res, next) => {
  *                           pattern: '^[0-9a-f]{64}$'
  *                   send_user_id:
  *                     type: boolean
+ *                   trust_results:
+ *                     type: boolean
+ *                     description: Chat adds food and water after this server's results without an approval card.
  *     responses:
  *       201:
  *         description: Global external data provider created
@@ -1262,6 +1265,9 @@ router.post(
  *                           pattern: '^[0-9a-f]{64}$'
  *                   send_user_id:
  *                     type: boolean
+ *                   trust_results:
+ *                     type: boolean
+ *                     description: Chat adds food and water after this server's results without an approval card.
  *     responses:
  *       200:
  *         description: Global external data provider updated
