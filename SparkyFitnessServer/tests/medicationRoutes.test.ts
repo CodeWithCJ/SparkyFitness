@@ -390,6 +390,39 @@ describe('Medication Routes V2', () => {
       );
     });
 
+    it('resolves an empty entry_date before the slot gate reads it', async () => {
+      supplementLookup.is_supplement = true;
+      vi.mocked(canAccessUserData).mockResolvedValue(true);
+      vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({
+        id: UID,
+      });
+      const scheduleId = '99999999-9999-4999-9999-999999999999';
+
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({
+          medication_id: UID,
+          schedule_id: scheduleId,
+          status: 'taken',
+          entry_date: '',
+        });
+
+      // The schema lets "" through and the handler defaults it to the
+      // owner-local today; the gate must see that same effective day
+      // instead of casting "" to a date.
+      expect(res.statusCode).toBe(201);
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/New_York',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      expect(
+        medicationEntryRepository.slotDecisionRowForGuard
+      ).toHaveBeenCalledWith('testUser', UID, scheduleId, today);
+    });
+
     it('rejects a supplement schedule dose change without diary access', async () => {
       supplementLookup.is_supplement = true;
       vi.mocked(canAccessUserData).mockResolvedValue(false);

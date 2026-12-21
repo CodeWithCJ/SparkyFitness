@@ -700,17 +700,23 @@ const respondEntryReferenceError = (
 /**
  * Resolve the entry's effective day BEFORE the diary gate runs, so the
  * gate's historical-row check and the repository's slot write act on the
- * SAME day: a missing entry_date means the owner's timezone-aware today
- * (the handler's own default), never the database server's day. A value
- * the client did send is left untouched - the gate passes it through
- * the same ::date cast the repository uses, so both see the same day
- * whatever the loose schema accepts. Resolution failure leaves the body
- * as-is; the handler resolves (or fails) exactly as before.
+ * SAME day: a missing or empty entry_date means the owner's timezone-aware
+ * today (the handler's own default - it treats "" as falsy too), never the
+ * database server's day. A non-empty value the client did send is left
+ * untouched - the gate passes it through the same ::date cast the
+ * repository uses, so both see the same day whatever the loose schema
+ * accepts. Resolution failure leaves the body as-is; the handler resolves
+ * (or fails) exactly as before.
  */
 const resolveEntryDate: RequestHandler = async (req, _res, next) => {
   try {
     const body = req.body as Record<string, unknown> | null | undefined;
-    if (body && (body.entry_date === undefined || body.entry_date === null)) {
+    if (
+      body &&
+      (body.entry_date === undefined ||
+        body.entry_date === null ||
+        body.entry_date === '')
+    ) {
       const tz = await loadUserTimezone(req.userId);
       req.body = { ...body, entry_date: todayInZone(tz) };
     }

@@ -138,6 +138,57 @@ describe('updateEntry expected_status precondition', () => {
     expect(update?.[1][4]).toBe('2026-12-20');
     expect(update?.[1][5]).toBeNull();
   });
+
+  it('applies a stated expectation to an expected-only read (stale -> conflict)', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // SELECT with clauses
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // row still exists
+
+    await expect(
+      updateEntry('user-1', 'entry-1', { expected_status: 'snoozed' })
+    ).rejects.toThrow(MedicationEntryConflictError);
+
+    const select = query.mock.calls[0] as [string, unknown[]];
+    // The clauses ride in the read exactly as they ride in the write.
+    expect(select[0]).toContain('AND status = $3');
+    expect(select[1]).toEqual(['entry-1', 'user-1', 'snoozed']);
+  });
+
+  it('returns the row when an expected-only read still matches', async () => {
+    query.mockResolvedValueOnce({
+      rows: [{ id: 'entry-1', status: 'snoozed' }],
+    });
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      expected_status: 'snoozed',
+    });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'snoozed' });
+    // A matching expectation needs no existence probe.
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers not-found when an expected-only read finds nothing', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // SELECT with clauses
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // row vanished
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      expected_status: 'snoozed',
+    });
+
+    expect(result).toBeNull();
+  });
+
+  it('keeps the unconditional read when no expectation was sent', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: 'entry-1' }] });
+
+    const result = await updateEntry('user-1', 'entry-1', {});
+
+    expect(result).toEqual({ id: 'entry-1' });
+    const select = query.mock.calls[0] as [string, unknown[]];
+    expect(select[0]).not.toContain('AND status');
+  });
 });
 
 describe('createEntry repeat-safe scheduled writes', () => {
@@ -446,8 +497,11 @@ describe('slotDecisionRowForGuard (diary gate row mirror)', () => {
     expect(row).toEqual({ status: 'snoozed', is_supplement: true });
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
     // The gate must inspect the SAME row the replay transitions: newest
-    // first, synced imports excluded, prn excluded.
-    expect(sql).toContain('ORDER BY me.created_at DESC');
+    // first, synced imports excluded, prn excluded. A governing terminal
+    // row sorts first - when one exists the write returns it and completes
+    // no snooze, so the gate must not inspect past it.
+    expect(sql).toContain("ORDER BY (me.status IN ('taken', 'skipped')) DESC");
+    expect(sql).toContain('me.created_at DESC');
     expect(sql).toContain('(me.source IS NULL OR me.source <> $5)');
     expect(sql).toContain("me.status <> 'prn_taken'");
     expect(params).toEqual([

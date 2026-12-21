@@ -815,14 +815,6 @@ async function updateEntry(
       }
     }
 
-    if (updates.length === 0) {
-      const current = await client.query(
-        `SELECT ${ENTRY_COLS} FROM medication_entries WHERE id = $1 AND user_id = $2`,
-        [id, userId]
-      );
-      return current.rows[0] ?? null;
-    }
-
     // A caller that read the row before writing can state what it observed
     // (`expected_*`). The WHERE below rechecks each at commit time, so a
     // group action can neither overwrite a decision another writer recorded
@@ -843,6 +835,30 @@ async function updateEntry(
       values.push(data.expected_schedule_id);
       whereExtra.push(`schedule_id IS NOT DISTINCT FROM $${index}`);
       index++;
+    }
+
+    if (updates.length === 0) {
+      // Nothing to change, but a stated expectation still guards the read:
+      // the SELECT carries the same clauses the UPDATE would, so a stale
+      // expectation answers 409 here exactly as it would on the write path
+      // instead of returning the row as a success.
+      const whereSql =
+        whereExtra.length > 0 ? ` AND ${whereExtra.join(' AND ')}` : '';
+      const current = await client.query(
+        `SELECT ${ENTRY_COLS} FROM medication_entries WHERE id = $1 AND user_id = $2${whereSql}`,
+        values
+      );
+      if (current.rows[0]) return current.rows[0];
+      if (whereExtra.length > 0) {
+        const exists = await client.query(
+          'SELECT 1 FROM medication_entries WHERE id = $1 AND user_id = $2',
+          [id, userId]
+        );
+        if ((exists.rowCount ?? 0) > 0) {
+          throw new MedicationEntryConflictError('status_conflict');
+        }
+      }
+      return null;
     }
 
     const result = await client.query(
@@ -893,8 +909,11 @@ async function deleteEntry(userId: string, id: string): Promise<boolean> {
  * create replay uses. The supplement diary gate inspects THIS row (its
  * status and nutrition history) instead of an arbitrary one, and it
  * passes the handler's resolved day so both queries cast the same
- * string. Returns null when the slot holds nothing the write could
- * transition.
+ * string. Terminal precedence mirrors createEntry's governing check: a
+ * terminal row that governs the slot is returned untouched and completes
+ * no snooze, so the selection prefers it and the gate's snooze test
+ * cannot fire on a row the write would never transition. Returns null
+ * when the slot holds nothing the write could transition.
  */
 export async function slotDecisionRowForGuard(
   userId: string,
@@ -915,7 +934,8 @@ export async function slotDecisionRowForGuard(
           AND me.entry_date = COALESCE($4::date, CURRENT_DATE)
           AND me.status <> 'prn_taken'
           AND (me.source IS NULL OR me.source <> $5)
-        ORDER BY me.created_at DESC
+        ORDER BY (me.status IN ('taken', 'skipped')) DESC,
+          me.created_at DESC
         LIMIT 1`,
       [
         userId,
