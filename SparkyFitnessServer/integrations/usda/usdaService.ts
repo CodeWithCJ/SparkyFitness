@@ -275,7 +275,17 @@ async function getUsdaFoodDetails(
 ): Promise<UsdaFood> {
   try {
     signal?.throwIfAborted();
-    const detailsUrl = `${USDA_API_BASE_URL}/food/${fdcId}?api_key=${apiKey || ''}`;
+    const rawFdcId = String(fdcId).trim();
+    const numericFdcId = Number(rawFdcId);
+    if (
+      !/^[1-9]\d*$/.test(rawFdcId) ||
+      !Number.isSafeInteger(numericFdcId) ||
+      String(numericFdcId) !== rawFdcId
+    ) {
+      throw new Error(`Invalid USDA FDC ID: ${String(fdcId)}`);
+    }
+    const detailsUrl = new URL(`food/${numericFdcId}`, `${USDA_API_BASE_URL}/`);
+    if (apiKey) detailsUrl.searchParams.set('api_key', apiKey);
     const response = await fetch(detailsUrl, { method: 'GET', signal });
     signal?.throwIfAborted();
     log('debug', 'USDA API Details Response Status:', response.status);

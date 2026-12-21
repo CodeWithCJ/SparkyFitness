@@ -1,6 +1,8 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
+import { getClientIp } from '../utils/clientIp.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { createFoodSourceSyncRequestSchema } from '@workspace/shared';
 import foodSourceSyncService from '../services/foodSourceSyncService.js';
@@ -10,8 +12,16 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The sync router is mounted beside the food library router, so it does not
-// inherit that router's diary permission gate. Authenticate first, then apply
-// the same gate: writes need `diary` and GET status routes need `diary_read`.
+// inherit that router's diary permission gate. Apply a router-level request
+// limiter, then authenticate and apply the same diary gate as the diary routes.
+const syncRouterRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(syncRouterRateLimiter);
 router.use(authenticate, checkPermissionMiddleware('diary'));
 
 const syncStartRateLimiter = createUserRateLimiter(10, 60_000);
