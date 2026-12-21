@@ -4466,6 +4466,16 @@ CREATE TABLE public.meals (
     total_servings numeric DEFAULT 1.0 NOT NULL,
     images jsonb DEFAULT '[]'::jsonb NOT NULL,
     notes text,
+    prep_minutes integer,
+    cook_minutes integer,
+    source_url text,
+    tags text[] DEFAULT '{}'::text[] NOT NULL,
+    recipe_steps jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT chk_meals_cook_minutes CHECK (((cook_minutes IS NULL) OR ((cook_minutes >= 0) AND (cook_minutes <= 10080)))),
+    CONSTRAINT chk_meals_prep_minutes CHECK (((prep_minutes IS NULL) OR ((prep_minutes >= 0) AND (prep_minutes <= 10080)))),
+    CONSTRAINT chk_meals_recipe_steps CHECK (((jsonb_typeof(recipe_steps) = 'array'::text) AND (jsonb_array_length(recipe_steps) <= 200))),
+    CONSTRAINT chk_meals_source_url CHECK (((source_url IS NULL) OR ((length(source_url) <= 2048) AND (source_url ~* '^https?://'::text)))),
+    CONSTRAINT chk_meals_tags CHECK ((cardinality(tags) <= 30)),
     CONSTRAINT meals_images_is_array CHECK ((jsonb_typeof(images) = 'array'::text))
 );
 
@@ -10288,6 +10298,13 @@ CREATE INDEX idx_lab_results_user_key_date ON public.lab_results USING btree (us
 --
 
 CREATE INDEX idx_meal_foods_child_meal_id ON public.meal_foods USING btree (child_meal_id);
+
+
+--
+-- Name: idx_meals_tags; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meals_tags ON public.meals USING gin (tags);
 
 
 --
