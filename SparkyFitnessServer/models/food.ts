@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import { lockImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { log } from '../config/logging.js';
 import {
   assertCustomNutrientAmounts,
@@ -12,10 +13,11 @@ import {
 } from '../utils/dbSearchHelper.js';
 import { isValidProviderType } from '../constants/foodProviders.js';
 import {
-  isRemoteImage,
+  isDownloadableImage,
   localizeImages,
   toImageArray,
   resolveImageInput,
+  savedCopiesPresent,
 } from '../utils/imageLocalizer.js';
 import {
   FOOD_IMPORT_MAX_IMAGES,
@@ -455,6 +457,75 @@ function buildDefaultVariantEcho(
 }
 
 /**
+ * Stores a food's local copy of its pictures and moves the diary entries that
+ * still hold the pre-download value to it, in one transaction under the
+ * food's exclusive picture lock, so a diary write already reading the pictures
+ * is waited for and a later one reads the copy (models/diaryImageSnapshotLock.ts).
+ * Guarded both ways: a food edited meanwhile keeps its newer value, and only
+ * entries holding exactly the pre-download value move (a photo set on an entry
+ * stays), even when the food itself was edited. The entry update is best
+ * effort: its failure is logged and the food's own update kept, and those
+ * entries keep the route path, which still loads for anyone who can use the
+ * provider. Only entries the saving person can edit move (RLS).
+ */
+async function writeLocalizedFoodImages(
+  client: PoolClient,
+  foodId: string,
+  originalImages: unknown,
+  localizedImages: string[]
+): Promise<void> {
+  const original = JSON.stringify(toImageArray(originalImages));
+  const localized = JSON.stringify(localizedImages);
+  await client.query('BEGIN');
+  try {
+    await lockImageSnapshotSource(client, 'food', foodId);
+    // Removing a dropped picture can delete this very file (same bytes, same
+    // name) between the download and this lock; then write nothing and keep
+    // the original value, which still loads (middleware/imageUpload.ts).
+    if (!(await savedCopiesPresent(originalImages, localizedImages))) {
+      log(
+        'warn',
+        `[food] A saved picture of ${foodId} was removed before it was stored; keeping the original value`
+      );
+      await client.query('ROLLBACK');
+      return;
+    }
+    const foodWrite = await client.query(
+      'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
+      [localized, foodId, original]
+    );
+    if (foodWrite.rowCount === 0) {
+      log(
+        'debug',
+        `[food] Images for ${foodId} changed before localization finished; keeping the newer value`
+      );
+    }
+    await client.query('SAVEPOINT refresh_diary_images');
+    try {
+      const entryWrite = await client.query(
+        'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb',
+        [localized, foodId, original]
+      );
+      log(
+        'debug',
+        `[food] Refreshed images of ${entryWrite.rowCount ?? 0} diary entries for ${foodId}`
+      );
+    } catch (refreshError) {
+      await client.query('ROLLBACK TO SAVEPOINT refresh_diary_images');
+      log(
+        'warn',
+        `[food] Could not refresh diary entry images for ${foodId}:`,
+        refreshError
+      );
+    }
+    await client.query('COMMIT');
+  } catch (writeError) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw writeError;
+  }
+}
+
+/**
  * Downloads a food's provider-hosted images to local storage and writes the
  * localized paths back, after the row is already committed and the caller
  * has returned its response.
@@ -473,28 +544,15 @@ async function localizeFoodImagesInBackground(
   userId: string
 ): Promise<void> {
   try {
-    const localizedImages = await localizeImages(images, foodId, 'foods');
+    const localizedImages = await localizeImages(images, foodId, 'foods', {
+      userId,
+    });
     if (!localizedImages) {
       return;
     }
     const client = await getClient(userId);
     try {
-      // Guarded: an edit can land while these downloads run. Don't clobber a
-      // newer value with a stale localized copy of the old one.
-      const localizeWrite = await client.query(
-        'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
-        [
-          JSON.stringify(localizedImages),
-          foodId,
-          JSON.stringify(toImageArray(images)),
-        ]
-      );
-      if (localizeWrite.rowCount === 0) {
-        log(
-          'debug',
-          `[food] Images for ${foodId} changed before localization finished; keeping the newer value`
-        );
-      }
+      await writeLocalizedFoodImages(client, foodId, images, localizedImages);
     } finally {
       client.release();
     }
@@ -1720,7 +1778,7 @@ async function createFoodsInBulk(
       );
     }
     totalVariantCount += food.variants.length;
-    const imageCount = (food.images ?? []).filter(isRemoteImage).length;
+    const imageCount = (food.images ?? []).filter(isDownloadableImage).length;
     if (imageCount > FOOD_IMPORT_MAX_IMAGES_PER_FOOD) {
       throw new ValidationError(
         `Food "${food.name}" lists too many images (maximum ${FOOD_IMPORT_MAX_IMAGES_PER_FOOD}).`
@@ -2196,6 +2254,7 @@ async function createFoodsInBulk(
         batch.map(async ({ foodId, images }) => {
           try {
             const localized = await localizeImages(images, foodId, 'foods', {
+              userId,
               deadlineAt,
               budget: imageBudget,
             });
@@ -2226,20 +2285,14 @@ async function createFoodsInBulk(
         imageClient = writeClient;
         for (const { foodId, originalImages, images } of localizedUpdates) {
           try {
-            const write = await writeClient.query(
-              'UPDATE foods SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
-              [
-                JSON.stringify(images),
-                foodId,
-                JSON.stringify(toImageArray(originalImages)),
-              ]
+            // Same write as a single save: under the food's picture lock, and
+            // diary entries logged since the import move to the copy too.
+            await writeLocalizedFoodImages(
+              writeClient,
+              foodId,
+              originalImages,
+              images
             );
-            if (write.rowCount === 0) {
-              log(
-                'debug',
-                `[food] Images for ${foodId} changed before localization finished; keeping the newer value.`
-              );
-            }
           } catch (writeError) {
             const message =
               writeError instanceof Error

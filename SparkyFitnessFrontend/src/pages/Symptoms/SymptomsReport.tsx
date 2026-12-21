@@ -80,7 +80,7 @@ const FACTOR_FALLBACK: Record<
 > = {
   short_sleep: 'Slept under 6 hours the night before',
   low_water: 'Under 1.5 L of water the day before',
-  alcohol: 'Alcohol in the food names',
+  alcohol: 'Alcohol in foods or drinks',
   caffeine: 'Caffeine in the food names',
   menstrual_phase: 'During the menstrual phase',
 };

@@ -1,14 +1,31 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
+import { isFoodProviderImagePath } from '@workspace/shared';
 import {
   getActiveServerConfig,
   proxyHeadersToRecord,
+  subscribeSessionTokenSaved,
 } from '../services/storage';
 import { normalizeUrl } from '../services/api/apiClient';
+import { subscribeAccountChanged } from '../offline/events';
+import {
+  buildAuthedImageSource,
+  credentialCacheScope,
+} from '../utils/authedImageSource';
 import { addLog } from '../services/LogService';
 import type { ServerConfig } from '../services/storage';
 
-type ImageSource = { uri: string; headers: Record<string, string> };
+type ImageSource = {
+  uri: string;
+  headers: Record<string, string>;
+  cacheKey?: string;
+};
+
+type LoadedConfig = {
+  config: ServerConfig | null;
+  /** credentialCacheScope of the config, made when it was read. */
+  cacheScope: string | null;
+};
 
 export type GetFoodImageSource = (imagePath: string) => ImageSource | null;
 
@@ -21,12 +38,23 @@ export type GetFoodImageSource = (imagePath: string) => ImageSource | null;
  * server origin. Bare filenames are still handled for legacy rows, matching
  * web's `resolveFoodImageSrc`.
  *
- * No Authorization header is sent — `/uploads` is served statically and the web
- * app loads the same paths with a plain `<img>`. Proxy headers are still needed
- * so reverse-proxy-authenticated servers let the request through.
+ * No Authorization header is sent for `/uploads` — it is served statically and
+ * the web app loads the same paths with a plain `<img>`. Proxy headers are still
+ * needed so reverse-proxy-authenticated servers let the request through.
+ *
+ * The exception is a self-hosted recipe provider's picture
+ * (`/api/v2/food-provider-images/...`, #4031): the server streams it only to a
+ * signed-in caller, so it carries the session token or API key too, and gets no
+ * source at all on a plain `http://` server outside development. Its URL is the
+ * same for every account, so it is cached under a key tied to the credential
+ * (`credentialCacheScope`): another account, or a new token, asks the server
+ * again instead of reading the previous picture from expo-image's cache.
  */
 export function useFoodImageSource() {
-  const [config, setConfig] = useState<ServerConfig | null>(null);
+  const [{ config, cacheScope }, setLoaded] = useState<LoadedConfig>({
+    config: null,
+    cacheScope: null,
+  });
 
   // Deliberately not useFocusEffect (which the exercise equivalent uses): it
   // requires a navigation context, and this hook backs an app-root provider
@@ -35,13 +63,32 @@ export function useFoodImageSource() {
   // us, without coupling an image URL to the navigation tree.
   useEffect(() => {
     let cancelled = false;
+    // Only the newest read is applied: a foreground return and a token change
+    // can overlap, and an older read finishing last must not win.
+    let latestLoad = 0;
     const load = () => {
+      const thisLoad = ++latestLoad;
       // getActiveServerConfig rethrows storage failures. This hook backs an
       // app-root provider, so an uncaught rejection here has nowhere to land —
       // keep the last good config and log instead.
       getActiveServerConfig()
+        .then(async (next) => ({
+          config: next,
+          // Without a scope only provider pictures go without a source;
+          // uploads and plain URLs still resolve.
+          cacheScope: next
+            ? await credentialCacheScope(next).catch((error: unknown) => {
+                addLog(
+                  '[Food Images] Failed to scope provider pictures',
+                  'WARNING',
+                  [String(error)]
+                );
+                return null;
+              })
+            : null,
+        }))
         .then((next) => {
-          if (!cancelled) setConfig(next);
+          if (!cancelled && thisLoad === latestLoad) setLoaded(next);
         })
         .catch((error) => {
           addLog('[Food Images] Failed to read active server config', 'ERROR', [
@@ -56,9 +103,26 @@ export function useFoodImageSource() {
       if (state === 'active') load();
     });
 
+    // The provider picture route needs a valid session token, so a re-login
+    // without leaving the app must not keep the previous token, and neither
+    // must a password change, which replaces the token of the same account.
+    // A new config object also rebuilds the source cache below.
+    // On an account change the previous account's config (its token, and the
+    // cache key made from it) goes at once, not when the new read finishes or
+    // never if it fails, so nothing on screen meanwhile loads a picture as the
+    // account that just left.
+    const unsubscribeAccount = subscribeAccountChanged(() => {
+      latestLoad += 1;
+      setLoaded({ config: null, cacheScope: null });
+      load();
+    });
+    const unsubscribeToken = subscribeSessionTokenSaved(load);
+
     return () => {
       cancelled = true;
       subscription.remove();
+      unsubscribeAccount();
+      unsubscribeToken();
     };
   }, []);
 
@@ -90,13 +154,18 @@ export function useFoodImageSource() {
       const cached = sourceCache.get(imagePath);
       if (cached) return cached;
 
-      let source: ImageSource;
+      let source: ImageSource | null;
       // Absolute URLs (provider images that never localized) — use directly.
       if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
         source = { uri: imagePath, headers: {} };
       } else if (!config) {
         // Don't cache until config resolves, so the path resolves once ready.
         return null;
+      } else if (isFoodProviderImagePath(imagePath)) {
+        // The path already starts with /api/, so it is appended as-is.
+        const authed = buildAuthedImageSource(config, imagePath);
+        if (!authed || !cacheScope) return null;
+        source = { ...authed, cacheKey: `${authed.uri}#${cacheScope}` };
       } else {
         const base = normalizeUrl(config.url);
         // The server mounts uploads at both /uploads and /api/uploads; use the
@@ -113,7 +182,7 @@ export function useFoodImageSource() {
       sourceCache.set(imagePath, source);
       return source;
     },
-    [config]
+    [config, cacheScope]
   );
 
   return { getImageSource };

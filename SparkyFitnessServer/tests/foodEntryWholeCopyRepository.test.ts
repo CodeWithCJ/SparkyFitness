@@ -48,6 +48,9 @@ describe('copyReviewedFoodEntriesFromUser repository transaction', () => {
     const rollbackFailure = new Error('rollback failure');
 
     query.mockImplementation(async (sql) => {
+      // The template lookup before BEGIN finds no saved meals here.
+      if (sql.includes('SELECT DISTINCT fem.meal_template_id'))
+        return { rows: [] };
       if (sql === 'BEGIN ISOLATION LEVEL SERIALIZABLE') return { rows: [] };
       if (sql === 'ROLLBACK') throw rollbackFailure;
       throw serializationFailure;
@@ -64,6 +67,9 @@ describe('copyReviewedFoodEntriesFromUser repository transaction', () => {
     const rollbackFailure = new Error('rollback failure');
 
     query.mockImplementation(async (sql) => {
+      // The template lookup before BEGIN finds no saved meals here.
+      if (sql.includes('SELECT DISTINCT fem.meal_template_id'))
+        return { rows: [] };
       if (sql === 'BEGIN ISOLATION LEVEL SERIALIZABLE') return { rows: [] };
       if (sql === 'ROLLBACK') throw rollbackFailure;
       throw originalFailure;
@@ -88,9 +94,13 @@ describe('copyReviewedFoodEntriesFromUser repository transaction', () => {
   ])(
     'rolls back before any food-entry or meal-container insert when the source is %s after review',
     async (_change, sourceRows) => {
-      query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({
-        rows: sourceRows,
-      });
+      query
+        // The template lookup before BEGIN, then BEGIN.
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({
+          rows: sourceRows,
+        });
 
       await expect(
         copyReviewedFoodEntriesFromUser(input)
@@ -144,6 +154,8 @@ describe('copyReviewedFoodEntriesFromUser repository transaction', () => {
       };
 
       query
+        // The template lookup before BEGIN, then BEGIN.
+        .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({ rows: [firstRow, secondRow] })
         .mockResolvedValueOnce({ rows: [{ id: input.targetMealTypeId }] })
@@ -159,7 +171,7 @@ describe('copyReviewedFoodEntriesFromUser repository transaction', () => {
       const insertCalls = query.mock.calls.filter(([sql]) =>
         /^\s*INSERT INTO food_entries/i.test(String(sql))
       );
-      expect(String(query.mock.calls[1][0])).toContain('fe.meal_type_id');
+      expect(String(query.mock.calls[2][0])).toContain('fe.meal_type_id');
       expect(insertCalls).toHaveLength(2);
       expect(query).toHaveBeenLastCalledWith('COMMIT');
       expect(release).toHaveBeenCalledOnce();

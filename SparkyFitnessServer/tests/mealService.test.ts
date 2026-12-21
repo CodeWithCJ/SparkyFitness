@@ -773,4 +773,136 @@ describe('mealService validation', () => {
       expect(await resolvedAddedSugars([food(5), food(0)])).toBe(5);
     });
   });
+
+  describe('linked sub-meal recursive snapshot resolution', () => {
+    const PARENT_ID = 'parent-meal';
+    const SUB_ID = 'sub-meal';
+
+    it('uses the food serving_size for ordinary food rows measured in servings', async () => {
+      vi.mocked(mealRepository.getMealById).mockImplementation(((id: string) =>
+        Promise.resolve(
+          id === PARENT_ID
+            ? {
+                id: PARENT_ID,
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: SUB_ID,
+                    quantity: 1,
+                    unit: 'serving',
+                  },
+                ],
+              }
+            : {
+                id: SUB_ID,
+                name: 'Sub Meal',
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'food',
+                    food_id: 'eggs',
+                    child_meal_id: null,
+                    child_meal_serving_size: null,
+                    quantity: 2,
+                    unit: 'serving',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 155,
+                    protein: 13,
+                    carbs: 1,
+                    fat: 11,
+                  },
+                ],
+              }
+        )) as never);
+
+      const meal = await mealService.getMealById('user-1', PARENT_ID);
+      expect(meal.foods[0].calories).toBe(310);
+      expect(meal.foods[0].protein).toBe(26);
+      expect(meal.foods[0].carbs).toBe(2);
+      expect(meal.foods[0].fat).toBe(22);
+    });
+
+    it('keeps partial sums for other nutrients while only added_sugars goes unknown', async () => {
+      vi.mocked(mealRepository.getMealById).mockImplementation(((id: string) =>
+        Promise.resolve(
+          id === PARENT_ID
+            ? {
+                id: PARENT_ID,
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: SUB_ID,
+                    quantity: 1,
+                    unit: 'serving',
+                  },
+                ],
+              }
+            : {
+                id: SUB_ID,
+                name: 'Sub Meal',
+                serving_size: 50,
+                serving_unit: 'ml',
+                total_servings: 4,
+                foods: [
+                  {
+                    item_type: 'food',
+                    food_id: 'f1',
+                    quantity: 100,
+                    unit: 'g',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 200,
+                    protein: 20,
+                    carbs: 10,
+                    fat: 5,
+                    added_sugars: 4,
+                  },
+                  {
+                    item_type: 'food',
+                    food_id: 'f2',
+                    quantity: 100,
+                    unit: 'g',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 100,
+                    protein: null,
+                    carbs: 5,
+                    fat: 2,
+                    added_sugars: null,
+                  },
+                ],
+              }
+        )) as never);
+
+      const meal = await mealService.getMealById('user-1', PARENT_ID);
+      expect(meal.foods[0].calories).toBe(300);
+      expect(meal.foods[0].protein).toBe(20);
+      expect(meal.foods[0].carbs).toBe(15);
+      expect(meal.foods[0].fat).toBe(7);
+      expect(meal.foods[0].added_sugars).toBeNull();
+
+      const snap = await mealService.resolveChildMealSnapshot('user-1', SUB_ID);
+      expect(snap).toMatchObject({
+        name: 'Sub Meal',
+        serving_size: 200,
+        serving_unit: 'ml',
+        child_serving_size: 50,
+        total_servings: 4,
+        calories: 300,
+        protein: 20,
+        carbs: 15,
+        fat: 7,
+        added_sugars: null,
+      });
+    });
+  });
 });

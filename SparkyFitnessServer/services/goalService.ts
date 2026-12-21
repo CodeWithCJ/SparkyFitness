@@ -39,6 +39,7 @@ import {
   DEFAULT_EXERCISE_MACRO_SPLIT,
   lactationEnergy,
   isMeasuredExpenditureGoal,
+  normalizeCalorieGoalAdjustmentMode,
   resolveMacroGrams,
   type CalorieCyclingDay,
   type CalorieTargetResult,
@@ -46,12 +47,17 @@ import {
 import customNutrientService from './customNutrientService.js';
 import { DEFAULT_GOALS } from '../constants/goals.js';
 import { Goals } from '../types/goals.js';
-import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
+import {
+  getDailyActivity,
+  getUsualActivityCalories,
+  type DailyActivity,
+} from './adaptiveActivityService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import {
   attachAdaptiveTdeeForEstimate,
   attachProjectionExtraKcal,
   computeExerciseMacroCredit,
+  deviceProjectionTotalOf,
   projectionExtraKcal,
   resolveCalorieBurnDedupMode,
   resolveDeviceProjectionSnapshot,
@@ -182,8 +188,9 @@ async function getUserGoalsForRange(
 
   let waterEstimatedMap: Record<string, number> = {};
   let adaptiveTdeeMap: Record<string, AdaptiveTdeeResult> = {};
-  let activityCaloriesByDate = new Map<string, number>();
-  let deviceTotalsByDate = new Map<string, DeviceProjectionTotal>();
+  let activityByDate = new Map<string, DailyActivity>();
+  let deviceTotalsByDate = new Map<string, DeviceProjectionTotal | null>();
+  let usualActivityCalories: number | null = null;
   const actorUserId =
     activityAccess.actorUserId ??
     dbContextStorage.getStore()?.authenticatedUserId ??
@@ -212,18 +219,31 @@ async function getUserGoalsForRange(
         adjustmentMode === 'tdee' || adjustmentMode === 'smart';
     }
     if (anyExerciseMacroDay) {
-      activityCaloriesByDate = await getAdaptiveActivityCalories(
-        userId,
-        startDate,
-        endDate,
-        allMeasurements,
-        includeMacroCheckin,
-        (day) =>
-          resolveCalorieBurnDedupMode(
-            preferencesOn(day)?.calorie_burn_dedup_mode
-          ),
-        candidateDays
-      );
+      [activityByDate, usualActivityCalories] = await Promise.all([
+        getDailyActivity(
+          userId,
+          startDate,
+          endDate,
+          allMeasurements,
+          includeMacroCheckin,
+          (day) =>
+            resolveCalorieBurnDedupMode(
+              preferencesOn(day)?.calorie_burn_dedup_mode
+            ),
+          candidateDays
+        ),
+        // Today and later days share the current settings, so the range's
+        // last day decides whether Device Projection needs the history.
+        normalizeCalorieGoalAdjustmentMode(
+          preferencesOn(endDate)?.calorie_goal_adjustment_mode
+        ) === 'tdee'
+          ? getUsualActivityCalories(userId, {
+              date: endDate,
+              timezone: userPreferences.timezone || 'UTC',
+              includeCheckin: includeMacroCheckin,
+            })
+          : null,
+      ]);
       if (includeMacroCheckin && anyDeviceProjectionDay) {
         const totals =
           await genericHealthRepository.getDeviceTotalCaloriesByDateRange(
@@ -233,10 +253,7 @@ async function getUserGoalsForRange(
             endDate
           );
         deviceTotalsByDate = new Map(
-          totals.map((row) => [
-            row.entry_date,
-            { totalCalories: row.total_calories, capturedAt: row.captured_at },
-          ])
+          totals.map((row) => [row.entry_date, deviceProjectionTotalOf(row)])
         );
       }
     }
@@ -622,16 +639,17 @@ async function getUserGoalsForRange(
       if (creditApplies && dayPreferences) {
         // Use the same budget policy as the diary, including adaptive suppression
         // and Device Projection. Resting BMR is not exercise earn-back.
+        const activity = activityByDate.get(dateStr);
         exerciseCredit = computeExerciseMacroCredit({
           date: dateStr,
           eatenCalories: 0,
           adjustedGoalCalories: macroCalories,
-          exercise: {
+          exercise: activity?.exercise ?? {
             activeCalories: 0,
-            otherCalories: activityCaloriesByDate.get(dateStr) ?? 0,
+            otherCalories: 0,
             activitySteps: 0,
           },
-          backgroundStepCalories: 0,
+          backgroundStepCalories: activity?.backgroundStepCalories ?? 0,
           userProfile,
           userPreferences: {
             ...dayPreferences,
@@ -654,6 +672,7 @@ async function getUserGoalsForRange(
             timezone: userPreferences.timezone || 'UTC',
             deviceTotal: deviceTotalsByDate.get(dateStr),
           }),
+          usualActivityCalories,
         });
       }
       const rawDayWeight =
