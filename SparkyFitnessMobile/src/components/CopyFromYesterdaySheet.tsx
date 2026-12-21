@@ -252,7 +252,8 @@ const CopyFromYesterdaySheet = forwardRef<
                 <View className="mb-4">
                   {mealTypes.map((mealType) => {
                     const enabled = isMealEnabled(mealType.name);
-                    const isChecked = checkedMealIds.has(mealType.id);
+                    const isChecked =
+                      enabled && checkedMealIds.has(mealType.id);
                     return (
                       <TouchableOpacity
                         key={mealType.id}
