@@ -9,8 +9,15 @@ import {
 import { Image, type ImageContentFit } from 'expo-image';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
+type SafeImageSource = {
+  uri: string;
+  headers: Record<string, string>;
+  /** expo-image cache key; the URI when absent. */
+  cacheKey?: string;
+};
+
 interface SafeImageProps {
-  source: { uri: string; headers: Record<string, string> } | null;
+  source: SafeImageSource | null;
   style: StyleProp<ImageStyle>;
   contentFit?: ImageContentFit;
   fallback?: React.ReactNode;
@@ -25,9 +32,7 @@ interface SafeImageProps {
   onLoadSize?: (width: number, height: number) => void;
 }
 
-function getImageSourceSignature(
-  source: { uri: string; headers: Record<string, string> } | null
-): string {
+function getImageSourceSignature(source: SafeImageSource | null): string {
   if (!source) return '';
 
   const headerSignature = Object.entries(source.headers)
@@ -35,7 +40,7 @@ function getImageSourceSignature(
     .map(([key, value]) => `${key}:${value}`)
     .join('|');
 
-  return `${source.uri}|${headerSignature}`;
+  return `${source.uri}|${source.cacheKey ?? ''}|${headerSignature}`;
 }
 
 // Exercise images are downloaded on-demand by the server on first request, so

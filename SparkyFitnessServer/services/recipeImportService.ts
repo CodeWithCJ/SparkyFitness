@@ -1,3 +1,4 @@
+import { toProviderImagePath } from '../utils/foodProviderImagePath.js';
 import {
   getConversionFactor,
   RECIPE_IMPORT_MAPPING_PAGE_SIZE,
@@ -42,6 +43,7 @@ import {
 import chatRepository from '../models/chatRepository.js';
 import { dispatchAiRequest } from '../ai/providerDispatch.js';
 import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
+import { foodProviderPolicyFor } from '../utils/foodProviderPolicy.js';
 import {
   resolveFoodProviderNetworkPolicy,
   resolveAiNetworkPolicy,
@@ -122,9 +124,7 @@ async function readRecipe(
   recipe: NormalizedRecipeSource;
 }> {
   const { baseUrl, apiKey, adapter } = await ownedProvider(userId, providerId);
-  const networkPolicy = await resolveFoodProviderNetworkPolicy(
-    await resolveIsAdminByUserId(userId)
-  );
+  const networkPolicy = await foodProviderPolicyFor(userId);
   const recipe = await adapter.readRecipe(
     { baseUrl, apiKey },
     slug,
@@ -312,11 +312,11 @@ async function save(
   input: RecipeImportSaveRequest
 ): Promise<RecipeImportSaveResponse> {
   requireOwner(userId, actorId);
-  const { adapter: providerAdapter, recipe } = await readRecipe(
-    userId,
-    input.providerId,
-    input.recipeSlug
-  );
+  const {
+    adapter: providerAdapter,
+    credentials,
+    recipe,
+  } = await readRecipe(userId, input.providerId, input.recipeSlug);
   const current = await buildPreview(
     userId,
     {
@@ -436,6 +436,13 @@ async function save(
         });
     }
   }
+  // A picture on the provider's host is saved through the server route, so the
+  // meal's own copy is downloaded with the provider's credentials (#4031).
+  const recipeImage = toProviderImagePath(
+    recipe.imageUrl,
+    input.providerId,
+    credentials.baseUrl
+  );
   const nutrition = calculateRecipeNutrition(items);
   current.ingredients = includedIngredients;
   current.syncWarnings = [
@@ -448,7 +455,7 @@ async function save(
       name: input.name || current.name,
       is_public: false,
       ...serving,
-      ...(recipe.imageUrl ? { images: [recipe.imageUrl] } : {}),
+      ...(recipeImage ? { images: [recipeImage] } : {}),
       foods,
     },
     {
