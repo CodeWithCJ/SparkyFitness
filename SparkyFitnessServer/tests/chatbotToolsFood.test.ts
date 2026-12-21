@@ -60,6 +60,7 @@ vi.mock('../services/mealService', () => ({
     getMealById: vi.fn(),
     createMeal: vi.fn(),
     createMealFromDiaryEntries: vi.fn(),
+    resolveChildMealSnapshot: vi.fn(),
   },
 }));
 vi.mock('../services/preferenceService', () => ({
@@ -7367,24 +7368,18 @@ describe('create_meal', () => {
   });
 
   it('supports linking an existing sub-meal via child_meal_id and surfaces ValidationError from mealService', async () => {
-    vi.mocked(mealService.getMealById).mockResolvedValue({
-      id: CHILD_MEAL_ID,
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValue({
       name: 'House Sauce',
-      serving_size: 50,
+      serving_size: 200,
       serving_unit: 'ml',
+      child_serving_size: 50,
       total_servings: 4,
-      foods: [
-        {
-          serving_size: 100,
-          serving_unit: 'ml',
-          quantity: 200,
-          unit: 'ml',
-          calories: 200,
-          protein: 2,
-          carbs: 10,
-          fat: 16,
-        },
-      ],
+      calories: 400,
+      protein: 4,
+      carbs: 20,
+      fat: 32,
+      added_sugars: null,
+      custom_nutrients: {},
     });
     vi.mocked(mealService.createMeal).mockResolvedValue({
       id: MEAL_ID,
@@ -7406,6 +7401,11 @@ describe('create_meal', () => {
       opts
     );
 
+    expect(mealService.resolveChildMealSnapshot).toHaveBeenCalledWith(
+      'user-1',
+      CHILD_MEAL_ID,
+      expect.any(Map)
+    );
     expect(mealService.createMeal).toHaveBeenCalledWith(
       'user-1',
       expect.objectContaining({
@@ -7421,6 +7421,8 @@ describe('create_meal', () => {
             protein: 4,
             carbs: 20,
             fat: 32,
+            added_sugars: null,
+            custom_nutrients: null,
           }),
         ],
       })
@@ -7460,13 +7462,18 @@ describe('create_meal', () => {
       fat: 5,
     });
     vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
-    vi.mocked(mealService.getMealById).mockResolvedValue({
-      id: CHILD_MEAL_ID,
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValue({
       name: 'Broth',
-      serving_size: 250,
+      serving_size: 1000,
       serving_unit: 'ml',
+      child_serving_size: 250,
       total_servings: 4,
-      foods: [],
+      calories: 0,
+      protein: 0,
+      carbs: 0,
+      fat: 0,
+      added_sugars: null,
+      custom_nutrients: {},
     });
     vi.mocked(mealService.createMeal).mockResolvedValue({
       id: MEAL_ID,
@@ -7626,44 +7633,20 @@ describe('create_meal', () => {
     expect(allUnknown).not.toContain('Per serving:');
   });
 
-  it('uses the food serving_size for ordinary food rows measured in servings inside a linked child meal', async () => {
-    const GRANDCHILD_MEAL_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-    vi.mocked(mealService.getMealById).mockResolvedValue({
-      id: CHILD_MEAL_ID,
+  it('forwards resolved linked-meal snapshots (including custom nutrients) and rejects missing child meals', async () => {
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValueOnce({
       name: 'Child Meal',
       serving_size: 1,
       serving_unit: 'serving',
+      child_serving_size: 1,
       total_servings: 1,
-      foods: [
-        {
-          item_type: 'food',
-          food_id: FOOD_ID,
-          child_meal_id: null,
-          child_meal_serving_size: null,
-          quantity: 2,
-          unit: 'serving',
-          serving_size: 100,
-          serving_unit: 'g',
-          calories: 155,
-          protein: 13,
-          carbs: 1,
-          fat: 11,
-        },
-        {
-          item_type: 'meal',
-          food_id: null,
-          child_meal_id: GRANDCHILD_MEAL_ID,
-          child_meal_serving_size: 250,
-          quantity: 1,
-          unit: 'serving',
-          serving_size: 1000,
-          serving_unit: 'ml',
-          calories: 800,
-          protein: 40,
-          carbs: 80,
-          fat: 20,
-        },
-      ],
+      calories: 510,
+      protein: 36,
+      carbs: 22,
+      fat: 27,
+      sodium: 180,
+      added_sugars: null,
+      custom_nutrients: { Omega3: 1.5 },
     });
     vi.mocked(mealService.createMeal).mockResolvedValue({
       id: MEAL_ID,
@@ -7684,9 +7667,6 @@ describe('create_meal', () => {
       opts
     );
 
-    // Ordinary food row: 2 servings * 100 g / 100 g * (155, 13, 1, 11) = (310, 26, 2, 22)
-    // Linked meal row: 1 serving * 250 ml / 1000 ml * (800, 40, 80, 20) = (200, 10, 20, 5)
-    // Combined: 510 kcal | P 36g | C 22g | F 27g
     expect(result).toContain('Per serving: 510 kcal | P 36g | C 22g | F 27g.');
     expect(mealService.createMeal).toHaveBeenCalledWith(
       'user-1',
@@ -7701,10 +7681,27 @@ describe('create_meal', () => {
             protein: 36,
             carbs: 22,
             fat: 27,
+            sodium: 180,
+            added_sugars: null,
+            custom_nutrients: { Omega3: 1.5 },
           }),
         ],
       })
     );
+
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValueOnce(null);
+    const missingRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Missing Child',
+        ingredients: [
+          { child_meal_id: CHILD_MEAL_ID, quantity: 1, unit: 'serving' },
+        ],
+      },
+      opts
+    );
+    expect(missingRes).toContain('Error [VALIDATION]');
+    expect(missingRes).toContain('was not found or is not accessible');
   });
 
   it('rejects ingredients whose rounded stored quantity becomes zero', async () => {
@@ -7724,13 +7721,18 @@ describe('create_meal', () => {
       variants: [],
     });
     vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
-    vi.mocked(mealService.getMealById).mockResolvedValue({
-      id: CHILD_MEAL_ID,
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValue({
       name: 'Broth',
       serving_size: 1,
       serving_unit: 'serving',
+      child_serving_size: 1,
       total_servings: 1,
-      foods: [],
+      calories: 0,
+      protein: 0,
+      carbs: 0,
+      fat: 0,
+      added_sugars: null,
+      custom_nutrients: {},
     });
 
     const tinyFoodRes = await tools.sparky_manage_food.execute!(

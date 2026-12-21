@@ -828,7 +828,7 @@ describe('mealService validation', () => {
       expect(meal.foods[0].fat).toBe(22);
     });
 
-    it('preserves unknown macros as null through recursive resolution while summing known ones', async () => {
+    it('keeps partial sums for other nutrients while only added_sugars goes unknown', async () => {
       vi.mocked(mealRepository.getMealById).mockImplementation(((id: string) =>
         Promise.resolve(
           id === PARENT_ID
@@ -849,9 +849,9 @@ describe('mealService validation', () => {
             : {
                 id: SUB_ID,
                 name: 'Sub Meal',
-                serving_size: 1,
-                serving_unit: 'serving',
-                total_servings: 1,
+                serving_size: 50,
+                serving_unit: 'ml',
+                total_servings: 4,
                 foods: [
                   {
                     item_type: 'food',
@@ -864,6 +864,7 @@ describe('mealService validation', () => {
                     protein: 20,
                     carbs: 10,
                     fat: 5,
+                    added_sugars: 4,
                   },
                   {
                     item_type: 'food',
@@ -876,6 +877,7 @@ describe('mealService validation', () => {
                     protein: null,
                     carbs: 5,
                     fat: 2,
+                    added_sugars: null,
                   },
                 ],
               }
@@ -883,9 +885,24 @@ describe('mealService validation', () => {
 
       const meal = await mealService.getMealById('user-1', PARENT_ID);
       expect(meal.foods[0].calories).toBe(300);
-      expect(meal.foods[0].protein).toBeNull();
+      expect(meal.foods[0].protein).toBe(20);
       expect(meal.foods[0].carbs).toBe(15);
       expect(meal.foods[0].fat).toBe(7);
+      expect(meal.foods[0].added_sugars).toBeNull();
+
+      const snap = await mealService.resolveChildMealSnapshot('user-1', SUB_ID);
+      expect(snap).toMatchObject({
+        name: 'Sub Meal',
+        serving_size: 200,
+        serving_unit: 'ml',
+        child_serving_size: 50,
+        total_servings: 4,
+        calories: 300,
+        protein: 20,
+        carbs: 15,
+        fat: 7,
+        added_sugars: null,
+      });
     });
   });
 });
