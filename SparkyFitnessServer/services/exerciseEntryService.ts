@@ -35,6 +35,9 @@ import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
+  LapSampleWorkBudgetError,
+  MAX_LAP_SAMPLE_WORK,
+  type DerivedLap,
   type LapWindow,
 } from './workoutTelemetryDerivation.js';
 import {
@@ -651,7 +654,20 @@ async function attachGpsTrackToExerciseEntry(
   const lapWindows: LapWindow[] = [...(track.laps ?? [])]
     .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
     .map((lap, index) => ({ ...lap, lap_index: index + 1 }));
-  const laps = deriveLaps(lapWindows, points);
+  let laps: DerivedLap[];
+  try {
+    laps = deriveLaps(lapWindows, points);
+  } catch (err) {
+    if (err instanceof LapSampleWorkBudgetError) {
+      const error = new Error(
+        `GPS track laps exceed the maximum sample derivation budget (${MAX_LAP_SAMPLE_WORK}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    throw err;
+  }
   const derived = deriveWorkoutTelemetry(points);
 
   const client = await getClient(userId, actingUserId);

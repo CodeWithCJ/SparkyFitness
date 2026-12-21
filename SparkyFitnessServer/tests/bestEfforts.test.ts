@@ -341,6 +341,56 @@ describe('effortSamplesFromGpsTrack distance source', () => {
     // The real 300 m over 30 s (10 m/s) is kept.
     expect(filtered[3]?.meters).toBeCloseTo(300, -1);
   });
+
+  it('keeps device distance on a mixed outdoor track with interleaved coordinate-free HR samples', () => {
+    // GPS fixes every 20 s through 260 s with device dist 0..1040 m (4 m/s),
+    // while GPS coordinates move only ~260 m (< 1 km), plus a coordinate-free
+    // HR-only sample at t = 10 s carrying no dist.
+    const at = (seconds: number) =>
+      new Date(Date.UTC(2026, 6, 1, 7, 0, seconds)).toISOString();
+    const gpsPoints = Array.from({ length: 14 }, (_, i) => ({
+      t: at(i * 20),
+      lat: 50 + i * 0.00018, // ~20 m per 20 s (~260 m total geometry)
+      lon: 4,
+      dist: i * 80, // 0..1040 m device distance
+    }));
+    const mixed = [
+      gpsPoints[0]!,
+      { t: at(10), hr: 145 },
+      ...gpsPoints.slice(1),
+    ];
+
+    const samples = effortSamplesFromGpsTrack(mixed);
+    expect(samples).toHaveLength(14);
+    expect(samples[samples.length - 1]?.meters).toBe(1040);
+    const effort = fastestEffort(samples, 1000);
+    expect(effort?.seconds).toBeCloseTo(250, 6);
+  });
+
+  it('falls back to GPS geometry when any GPS fix omits device distance', () => {
+    const at = (seconds: number) =>
+      new Date(Date.UTC(2026, 6, 1, 7, 0, seconds)).toISOString();
+    // 0.01 degrees latitude is ~1112 m, while partial dist covers only 100 m.
+    const samples = effortSamplesFromGpsTrack([
+      { t: at(0), lat: 50, lon: 4 },
+      { t: at(150), lat: 50.005, lon: 4, dist: 50 },
+      { t: at(300), lat: 50.01, lon: 4, dist: 100 },
+    ]);
+    expect(samples).toHaveLength(3);
+    expect(samples[2]?.meters).toBeCloseTo(1112, -1);
+  });
+
+  it('keeps device distance on an indoor track with interleaved HR-only points', () => {
+    const at = (seconds: number) =>
+      new Date(Date.UTC(2026, 6, 1, 7, 0, seconds)).toISOString();
+    const indoor = [
+      { t: at(0), dist: 0 },
+      { t: at(10), hr: 138 },
+      { t: at(250), dist: 1000 },
+    ];
+    const samples = effortSamplesFromGpsTrack(indoor);
+    expect(samples.map((s) => s.meters)).toEqual([0, 1000]);
+  });
 });
 
 describe('fastestEffort across a long stop with fixes still arriving', () => {

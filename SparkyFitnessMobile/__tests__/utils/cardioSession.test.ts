@@ -807,6 +807,60 @@ describe('paceSeriesFromTrack', () => {
       paceSeriesFromTrack([sensorOnly(0, 140), sensorOnly(60, 150)], KM)
     ).toEqual([]);
   });
+
+  it('does not double-count distance when GPS fixes resume after a coordinate-free dist sample', () => {
+    const distOnly = (seconds: number, dist: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      dist,
+    });
+    const hrOnly = (seconds: number, hr: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      hr,
+    });
+
+    // GPS at 0 s / 0 m, distance-only at 30 s / 120 m, then GPS at 60 s ~120 m
+    // away without `dist` must retain ~0.12 km instead of double-counting to 0.24 km.
+    const reconciled = paceSeriesFromTrack(
+      [at(0, 0, { dist: 0 }), distOnly(30, 120), at(60, 120)],
+      KM
+    );
+    expect(reconciled).toHaveLength(1);
+    expect(reconciled[0].distance).toBeCloseTo(0.12, 2);
+    expect(reconciled[0].paceSeconds).toBeCloseTo(250, 0);
+
+    // Continuing GPS another 120 m at 90 s (with an interleaved HR-only sample)
+    // advances cleanly from ~0.12 km to ~0.24 km at 250 s/km.
+    const continued = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        distOnly(30, 120),
+        at(60, 120),
+        hrOnly(75, 155),
+        at(90, 240),
+      ],
+      KM
+    );
+    expect(continued).toHaveLength(2);
+    expect(continued[0].distance).toBeCloseTo(0.12, 2);
+    expect(continued[0].paceSeconds).toBeCloseTo(250, 0);
+    expect(continued[1].distance).toBeCloseTo(0.24, 2);
+    expect(continued[1].paceSeconds).toBeCloseTo(250, 0);
+
+    // Continuous 4 m/s run where GPS resumes 240 m from the 0 s anchor after a
+    // 30 s distance-only sample at 120 m reconciles against the anchor (~0.24 km,
+    // not 0.36 km).
+    const continuous = paceSeriesFromTrack(
+      [at(0, 0, { dist: 0 }), distOnly(30, 120), at(60, 240), at(90, 360)],
+      KM
+    );
+    expect(continuous).toHaveLength(3);
+    expect(continuous[0].distance).toBeCloseTo(0.12, 2);
+    expect(continuous[1].distance).toBeCloseTo(0.24, 2);
+    expect(continuous[2].distance).toBeCloseTo(0.36, 2);
+    for (const p of continuous) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+  });
 });
 
 describe('paceSeriesFromDistance', () => {

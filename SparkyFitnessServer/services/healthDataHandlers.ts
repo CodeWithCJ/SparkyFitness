@@ -50,6 +50,10 @@ import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.j
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
+  LapSampleWorkBudgetError,
+  lapSampleWorkExceedsBudget,
+  MAX_LAP_SAMPLE_WORK,
+  type DerivedLap,
   type LapWindow,
   type TelemetryGpsPoint,
 } from './workoutTelemetryDerivation.js';
@@ -2507,11 +2511,21 @@ async function persistWorkoutTelemetry(
     }
   }
 
-  const laps = deriveLaps(
-    sanitizeLaps(entry.laps),
-    effectiveGpsPoints,
-    hrSamples
-  );
+  let laps: DerivedLap[] = [];
+  try {
+    laps = deriveLaps(sanitizeLaps(entry.laps), effectiveGpsPoints, hrSamples);
+  } catch (lapError) {
+    if (lapError instanceof LapSampleWorkBudgetError) {
+      // Preserve any previously stored laps rather than failing or wiping
+      // them when merging onto an existing route pushes lap work over budget.
+      log(
+        'warn',
+        `[processHealthData] Skipping lap derivation for workout ${exerciseEntryId}: ${lapError.message}`
+      );
+    } else {
+      throw lapError;
+    }
+  }
   if (laps.length > 0) {
     await workoutTelemetryRepo.bulkInsertExerciseEntryLaps(
       ctx.userId,
@@ -2655,14 +2669,36 @@ export function invalidWorkoutReason(
     return `Invalid workout: laps cannot exceed ${MAX_WORKOUT_LAPS} entries.`;
   }
   const { sets } = entry;
-  if (sets === undefined || sets === null) return null;
-  if (!Array.isArray(sets)) return 'Invalid workout: sets must be an array.';
-  if (
-    sets.some(
-      (set) => typeof set !== 'object' || set === null || Array.isArray(set)
-    )
-  ) {
-    return 'Invalid workout: every set must be an object.';
+  if (sets !== undefined && sets !== null) {
+    if (!Array.isArray(sets)) return 'Invalid workout: sets must be an array.';
+    if (
+      sets.some(
+        (set) => typeof set !== 'object' || set === null || Array.isArray(set)
+      )
+    ) {
+      return 'Invalid workout: every set must be an object.';
+    }
+  }
+  if (Array.isArray(entry.laps) && entry.laps.length > 0) {
+    const rawGpsCount = Array.isArray(entry.gps_points)
+      ? entry.gps_points.length
+      : 0;
+    const rawHrCount = Array.isArray(entry.hr_samples)
+      ? entry.hr_samples.length
+      : 0;
+    if (entry.laps.length * (rawGpsCount + rawHrCount) > MAX_LAP_SAMPLE_WORK) {
+      const laps = sanitizeLaps(entry.laps);
+      if (
+        laps.length > 0 &&
+        lapSampleWorkExceedsBudget(
+          laps,
+          sanitizeGpsPoints(entry.gps_points),
+          sanitizeHrSamples(entry.hr_samples)
+        )
+      ) {
+        return `Invalid workout: laps exceed the maximum sample derivation budget (${MAX_LAP_SAMPLE_WORK}).`;
+      }
+    }
   }
   return null;
 }

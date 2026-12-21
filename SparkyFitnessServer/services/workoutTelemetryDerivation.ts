@@ -121,8 +121,27 @@ function locationObservationOf(
 // call. Legitimate non-overlapping 50,000-point workouts with 1,000 laps sum to
 // <= 50,000 visits and run at full speed; adversarial overlapping full-session
 // laps (e.g. 1,000 x 10,000 = 10M visits) exceed this budget in O(laps * log N)
-// and bail out immediately before per-lap aggregation (CWE-400).
+// and fail closed with `LapSampleWorkBudgetError` before per-lap aggregation
+// (CWE-400).
 export const MAX_LAP_SAMPLE_WORK = 250_000;
+
+/**
+ * Thrown by `deriveLaps` when overlapping lap windows exceed
+ * `MAX_LAP_SAMPLE_WORK` sample visits. Throwing a typed error instead of
+ * returning `[]` keeps a budget rejection distinct from "no laps", so callers
+ * that replace stored laps never wipe existing rows on an over-budget payload.
+ */
+export class LapSampleWorkBudgetError extends Error {
+  readonly maxSampleWork: number;
+
+  constructor(maxSampleWork = MAX_LAP_SAMPLE_WORK) {
+    super(
+      `Lap telemetry derivation exceeded the maximum sample work budget (${maxSampleWork}).`
+    );
+    this.name = 'LapSampleWorkBudgetError';
+    this.maxSampleWork = maxSampleWork;
+  }
+}
 
 /**
  * Smallest index `i` in `[0, sorted.length]` with `sorted[i] >= target`.
@@ -620,24 +639,30 @@ function elevationDeltasFromAltitudes(altitudes: readonly number[]): {
   return { gain, loss };
 }
 
-/**
- * Fills in each lap's aggregates from the workout's GPS and HR series.
- *
- * Laps with no samples in range still come back, carrying their duration and
- * nulls: a lap the device recorded is real even if telemetry is missing for it,
- * and dropping it would silently renumber the rest.
- *
- * Uses O(log N) binary search over pre-sorted timestamp arrays and enforces
- * `MAX_LAP_SAMPLE_WORK` across all laps so adversarial overlapping lap windows
- * cannot trigger quadratic CPU work (CWE-400).
- */
-export function deriveLaps(
-  laps: readonly LapWindow[],
-  gpsPoints: readonly TelemetryGpsPoint[] = [],
-  hrSamples: readonly HrSample[] = []
-): DerivedLap[] {
-  if (!Array.isArray(laps) || laps.length === 0) return [];
+interface PlannedLap {
+  lap: LapWindow;
+  valid: boolean;
+  durationSeconds: number;
+  gpsLo: number;
+  gpsHi: number;
+  hrLo: number;
+  hrHi: number;
+}
 
+type LapWorkPlan =
+  | { budgetExceeded: true }
+  | {
+      budgetExceeded: false;
+      sortedGps: SortedTelemetryPoints;
+      orderedHrSamples: readonly HrSample[];
+      planned: readonly PlannedLap[];
+    };
+
+function planLapWork(
+  laps: readonly LapWindow[],
+  gpsPoints: readonly TelemetryGpsPoint[],
+  hrSamples: readonly HrSample[]
+): LapWorkPlan {
   const sortedGps = sortTelemetryPoints(gpsPoints);
   const pointTimestampsMs = sortedGps.timestampsMs;
 
@@ -654,16 +679,6 @@ export function deriveLaps(
   if (!hrSorted) timedHr.sort((a, b) => a.ms - b.ms);
   const hrTimestampsMs = timedHr.map((entry) => entry.ms);
   const orderedHrSamples = timedHr.map((entry) => entry.sample);
-
-  interface PlannedLap {
-    lap: LapWindow;
-    valid: boolean;
-    durationSeconds: number;
-    gpsLo: number;
-    gpsHi: number;
-    hrLo: number;
-    hrHi: number;
-  }
 
   const planned: PlannedLap[] = [];
   let totalSampleWork = 0;
@@ -696,7 +711,7 @@ export function deriveLaps(
 
     totalSampleWork += gpsHi - gpsLo + (hrHi - hrLo);
     if (totalSampleWork > MAX_LAP_SAMPLE_WORK) {
-      return [];
+      return { budgetExceeded: true };
     }
 
     planned.push({
@@ -709,6 +724,63 @@ export function deriveLaps(
       hrHi,
     });
   }
+
+  return {
+    budgetExceeded: false,
+    sortedGps,
+    orderedHrSamples,
+    planned,
+  };
+}
+
+/**
+ * Returns true when deriving per-lap aggregates for `laps` over `gpsPoints`
+ * and `hrSamples` would exceed `MAX_LAP_SAMPLE_WORK` sample visits (CWE-400).
+ *
+ * Uses an O(1) upper-bound short-circuit for normal workouts and shares the
+ * exact pre-sorted binary-search window count with `deriveLaps`, so validation
+ * guards can reject over-budget payloads before mutating stored rows.
+ */
+export function lapSampleWorkExceedsBudget(
+  laps: readonly LapWindow[],
+  gpsPoints: readonly TelemetryGpsPoint[] = [],
+  hrSamples: readonly HrSample[] = []
+): boolean {
+  if (!Array.isArray(laps) || laps.length === 0) return false;
+  if (
+    laps.length * (gpsPoints.length + hrSamples.length) <=
+    MAX_LAP_SAMPLE_WORK
+  ) {
+    return false;
+  }
+  return planLapWork(laps, gpsPoints, hrSamples).budgetExceeded;
+}
+
+/**
+ * Fills in each lap's aggregates from the workout's GPS and HR series.
+ *
+ * Laps with no samples in range still come back, carrying their duration and
+ * nulls: a lap the device recorded is real even if telemetry is missing for it,
+ * and dropping it would silently renumber the rest.
+ *
+ * Uses O(log N) binary search over pre-sorted timestamp arrays and enforces
+ * `MAX_LAP_SAMPLE_WORK` across all laps, throwing `LapSampleWorkBudgetError`
+ * before per-lap aggregation so adversarial overlapping lap windows cannot
+ * trigger quadratic CPU work (CWE-400) or be confused with an empty lap list.
+ */
+export function deriveLaps(
+  laps: readonly LapWindow[],
+  gpsPoints: readonly TelemetryGpsPoint[] = [],
+  hrSamples: readonly HrSample[] = []
+): DerivedLap[] {
+  if (!Array.isArray(laps) || laps.length === 0) return [];
+
+  const plan = planLapWork(laps, gpsPoints, hrSamples);
+  if (plan.budgetExceeded) {
+    throw new LapSampleWorkBudgetError(MAX_LAP_SAMPLE_WORK);
+  }
+  const { sortedGps, orderedHrSamples, planned } = plan;
+  const pointTimestampsMs = sortedGps.timestampsMs;
 
   const {
     original: originalPoints,

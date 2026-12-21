@@ -5,6 +5,7 @@ import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import { getClient } from '../db/poolManager.js';
 import { attachGpsTrackToExerciseEntry } from '../services/exerciseEntryService.js';
 import { attachWeatherToExerciseEntry } from '../services/weatherService.js';
+import { MAX_LAP_SAMPLE_WORK } from '../services/workoutTelemetryDerivation.js';
 
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
 vi.mock('../db/poolManager', () => ({ getClient: vi.fn() }));
@@ -147,6 +148,41 @@ describe('attachGpsTrackToExerciseEntry', () => {
     expect(getClient).not.toHaveBeenCalled();
     expect(
       workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient
+    ).not.toHaveBeenCalled();
+  });
+
+  it('refuses overlapping laps exceeding MAX_LAP_SAMPLE_WORK with 400 before deleting existing laps', async () => {
+    const densePoints = Array.from({ length: 1_000 }, (_, i) => ({
+      t: new Date(Date.UTC(2026, 9, 6, 10, 0, i)).toISOString(),
+      lat: 51.5 + i * 0.00004,
+      lon: -0.12,
+      speed: 3,
+    }));
+    const overBudgetLapCount = Math.floor(MAX_LAP_SAMPLE_WORK / 1_000) + 1;
+    const overlappingLaps = Array.from(
+      { length: overBudgetLapCount },
+      (_, i) => ({
+        lap_index: i + 1,
+        start_time: densePoints[0].t,
+        end_time: new Date(Date.UTC(2026, 9, 6, 10, 0, 1_000)).toISOString(),
+      })
+    );
+
+    await expect(
+      attachGpsTrackToExerciseEntry(userId, 'actor-1', entryId, {
+        points: densePoints,
+        laps: overlappingLaps,
+      })
+    ).rejects.toMatchObject({ status: 400 });
+
+    // Must reject before acquiring a DB client or executing DELETE FROM exercise_entry_laps.
+    expect(getClient).not.toHaveBeenCalled();
+    expect(client.query).not.toHaveBeenCalled();
+    expect(
+      workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient
+    ).not.toHaveBeenCalled();
+    expect(
+      workoutTelemetryRepo._bulkInsertExerciseEntryLapsWithClient
     ).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { MAX_WORKOUT_TRACK_POINTS } from '@workspace/shared';
 import type { HealthEntryContext } from '../services/healthDataHandlers.js';
+import { MAX_LAP_SAMPLE_WORK } from '../services/workoutTelemetryDerivation.js';
 
 vi.mock('../models/exercise.js', () => ({
   default: {
@@ -61,7 +62,7 @@ vi.mock('../services/heartRateZoneService.js', async () => {
 });
 vi.mock('../models/waterContainerRepository.js', () => ({ default: {} }));
 
-const { HEALTH_TYPE_HANDLERS } =
+const { HEALTH_TYPE_HANDLERS, invalidWorkoutReason } =
   await import('../services/healthDataHandlers.js');
 const exerciseDb = (await import('../models/exercise.js')).default;
 const exerciseEntryDb = (await import('../models/exerciseEntry.js')).default;
@@ -1300,5 +1301,105 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
       { t: at(30), hr: 158 },
       { t: at(60), lat: 51.002, lon: -0.1, hr: 162 },
     ]);
+  });
+
+  it('rejects workouts whose overlapping laps exceed MAX_LAP_SAMPLE_WORK before entry or lap writes', async () => {
+    const gpsPoints = Array.from({ length: 1_000 }, (_, i) => ({
+      t: at(i),
+      lat: 51.0 + i * 0.00004,
+      lon: -0.1,
+      hr: 145,
+    }));
+    const overBudgetLapCount = Math.floor(MAX_LAP_SAMPLE_WORK / 1_000) + 1;
+    const overlappingLaps = Array.from(
+      { length: overBudgetLapCount },
+      (_, i) => ({
+        lap_index: i + 1,
+        start_time: at(0),
+        end_time: at(1_000),
+      })
+    );
+    const payload = baseEntry({
+      source: 'Health Connect',
+      gps_points: gpsPoints,
+      laps: overlappingLaps,
+    });
+
+    expect(invalidWorkoutReason(payload)).toMatch(/sample derivation budget/i);
+    const result = await workoutHandler.handle(payload, makeCtx());
+    expect(result.status).toBe('error');
+    expect(exerciseEntryDb.createExerciseEntry).not.toHaveBeenCalled();
+    expect(
+      telemetryRepo.bulkInsertExerciseEntryGpsPoints
+    ).not.toHaveBeenCalled();
+    expect(telemetryRepo.bulkInsertExerciseEntryLaps).not.toHaveBeenCalled();
+
+    // Legitimate non-overlapping laps whose raw laps x points product exceeds
+    // MAX_LAP_SAMPLE_WORK still pass validation and persist cleanly.
+    const nonOverlappingLaps = Array.from({ length: 500 }, (_, i) => ({
+      lap_index: i + 1,
+      start_time: at(i * 2),
+      end_time: at((i + 1) * 2),
+    }));
+    const legitimate = baseEntry({
+      source: 'Health Connect',
+      gps_points: gpsPoints,
+      laps: nonOverlappingLaps,
+    });
+    expect(invalidWorkoutReason(legitimate)).toBeNull();
+    const okResult = await workoutHandler.handle(legitimate, makeCtx());
+    expect(okResult.status).toBe('success');
+    expect(telemetryRepo.bulkInsertExerciseEntryLaps).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips lap writes without wiping existing laps when merging onto a stored route pushes laps over budget', async () => {
+    const storedRoute = Array.from({ length: 1_000 }, (_, i) => ({
+      t: at(i),
+      lat: 51.0 + i * 0.00004,
+      lon: -0.1,
+      hr: 140,
+    }));
+    const overBudgetLapCount = Math.floor(MAX_LAP_SAMPLE_WORK / 1_000) + 1;
+    const overlappingLaps = Array.from(
+      { length: overBudgetLapCount },
+      (_, i) => ({
+        lap_index: i + 1,
+        start_time: at(0),
+        end_time: at(1_000),
+      })
+    );
+    (
+      telemetryRepo.upsertExerciseEntryGpsPointsWithMerge as Mock
+    ).mockImplementationOnce(
+      async (
+        _userId: string,
+        _actingUserId: string,
+        _entryId: string,
+        mergeFn: (existing: unknown[]) => unknown[] | Promise<unknown[]>
+      ) => {
+        const rows = await mergeFn(storedRoute);
+        lastMergedGpsRows.push(rows);
+        return [];
+      }
+    );
+
+    // Incoming payload has only 1 coordinate-free point (251 * 1 <= 250,000),
+    // so invalidWorkoutReason passes, then merging onto the 1,000-point stored
+    // route pushes deriveLaps over MAX_LAP_SAMPLE_WORK.
+    const result = await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        gps_points: [{ t: at(0), hr: 150 }],
+        laps: overlappingLaps,
+      }),
+      makeCtx()
+    );
+
+    expect(result.status).toBe('success');
+    expect(telemetryRepo.bulkInsertExerciseEntryLaps).not.toHaveBeenCalled();
+    // Heart rate zones still persist even when over-budget lap derivation is skipped.
+    expect(telemetryRepo.bulkInsertExerciseEntryHrZones).toHaveBeenCalledTimes(
+      1
+    );
   });
 });

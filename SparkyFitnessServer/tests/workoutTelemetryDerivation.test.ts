@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
+  LapSampleWorkBudgetError,
+  lapSampleWorkExceedsBudget,
   MAX_LAP_SAMPLE_WORK,
   type LapWindow,
   type TelemetryGpsPoint,
@@ -135,9 +137,10 @@ describe('deriveLaps', () => {
     expect(laps.map((l) => l.lap_index)).toEqual([1, 2]);
   });
 
-  it('bails out deterministically when overlapping laps exceed MAX_LAP_SAMPLE_WORK (CWE-400)', () => {
+  it('fails closed with LapSampleWorkBudgetError when overlapping laps exceed MAX_LAP_SAMPLE_WORK (CWE-400)', () => {
     // Exact boundary check: 1,000 points x 250 laps === MAX_LAP_SAMPLE_WORK
-    // succeeds, while 251 laps (251,000 visits) bails out with [].
+    // succeeds, while 251 laps (251,000 visits) exceeds budget and throws
+    // LapSampleWorkBudgetError instead of returning [].
     const boundaryPoints: TelemetryGpsPoint[] = Array.from(
       { length: 1_000 },
       (_, i) => ({ t: at(i), hr: 140, speed: 3 })
@@ -153,26 +156,42 @@ describe('deriveLaps', () => {
         end_time: at(boundaryPoints.length),
       })
     );
+    expect(lapSampleWorkExceedsBudget(atBudget, boundaryPoints, [])).toBe(
+      false
+    );
     expect(deriveLaps(atBudget, boundaryPoints, [])).toHaveLength(
       maxBudgetLaps
     );
-    expect(
-      deriveLaps(
-        [
-          ...atBudget,
-          {
-            lap_index: maxBudgetLaps + 1,
-            start_time: at(0),
-            end_time: at(boundaryPoints.length),
-          },
-        ],
-        boundaryPoints,
-        []
-      )
-    ).toEqual([]);
+
+    const overBudget: LapWindow[] = [
+      ...atBudget,
+      {
+        lap_index: maxBudgetLaps + 1,
+        start_time: at(0),
+        end_time: at(boundaryPoints.length),
+      },
+    ];
+    expect(lapSampleWorkExceedsBudget(overBudget, boundaryPoints, [])).toBe(
+      true
+    );
+    expect(() => deriveLaps(overBudget, boundaryPoints, [])).toThrow(
+      LapSampleWorkBudgetError
+    );
+
+    // Combined GPS + HR sample visits count toward the same budget.
+    const halfHr: HrSample[] = Array.from({ length: 500 }, (_, i) => ({
+      t: at(i),
+      bpm: 140,
+    }));
+    const halfGps: TelemetryGpsPoint[] = boundaryPoints.slice(0, 500);
+    expect(lapSampleWorkExceedsBudget(atBudget, halfGps, halfHr)).toBe(false);
+    expect(lapSampleWorkExceedsBudget(overBudget, halfGps, halfHr)).toBe(true);
+    expect(() => deriveLaps(overBudget, halfGps, halfHr)).toThrow(
+      LapSampleWorkBudgetError
+    );
 
     // Adversarial 1,000 full-session overlapping laps over 10,000 GPS points
-    // bails out immediately in O(laps * log N) with a generous CI-safe ceiling.
+    // rejects immediately in O(laps * log N) with a generous CI-safe ceiling.
     const pointCount = 10_000;
     const points: TelemetryGpsPoint[] = Array.from(
       { length: pointCount },
@@ -194,10 +213,12 @@ describe('deriveLaps', () => {
     );
 
     const started = performance.now();
-    const result = deriveLaps(overlappingLaps, points, []);
+    expect(lapSampleWorkExceedsBudget(overlappingLaps, points, [])).toBe(true);
+    expect(() => deriveLaps(overlappingLaps, points, [])).toThrow(
+      LapSampleWorkBudgetError
+    );
     const elapsedMs = performance.now() - started;
 
-    expect(result).toEqual([]);
     expect(elapsedMs).toBeLessThan(2_000);
   });
 
