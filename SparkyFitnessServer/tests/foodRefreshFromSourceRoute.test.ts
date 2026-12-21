@@ -12,11 +12,16 @@ import {
 import foodCrudRoutes from '../routes/foodCrudRoutes.js';
 import { log } from '../config/logging.js';
 
+const authState = vi.hoisted(() => ({
+  userId: 'user-123',
+  authenticatedUserId: 'user-123',
+}));
+
 vi.mock('../middleware/authMiddleware.js', () => ({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticate: (req: any, _res: any, next: any) => {
-    req.userId = 'user-123';
-    req.authenticatedUserId = 'user-123';
+    req.userId = authState.userId;
+    req.authenticatedUserId = authState.authenticatedUserId;
     next();
   },
 }));
@@ -76,6 +81,8 @@ const usdaFood = {
 describe('POST /foods/:id/refresh-from-source', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.userId = 'user-123';
+    authState.authenticatedUserId = 'user-123';
     vi.mocked(foodService.getFoodById).mockResolvedValue(usdaFood);
     vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
       language: 'de',
@@ -248,5 +255,53 @@ describe('POST /foods/:id/refresh-from-source', () => {
         { id: 'prov-2', provider_name: 'USDA B' },
       ]
     );
+  });
+
+  it('resolves the provider row of the signed-in delegate for a delegated food', async () => {
+    authState.userId = 'owner-1';
+    authState.authenticatedUserId = 'delegate-1';
+    vi.mocked(foodService.getFoodById).mockResolvedValue({
+      ...usdaFood,
+      user_id: 'owner-1',
+    });
+
+    const res = await request(app).post('/foods/food-1/refresh-from-source');
+
+    expect(res.status).toBe(200);
+    expect(
+      externalProviderService.getExternalDataProvidersForUser
+    ).toHaveBeenCalledWith('delegate-1', 'delegate-1');
+    expect(fetchProviderFoodDetails).toHaveBeenCalledWith({
+      credentialUserId: 'delegate-1',
+      dataUserId: 'owner-1',
+      providerType: 'usda',
+      externalId: 'ext-1',
+      providerId: 'prov-1',
+      language: 'de',
+    });
+    expect(enrichWithCustomNutrients).toHaveBeenCalledWith('owner-1', [
+      refreshedFood,
+    ]);
+  });
+
+  it('does not read the owner provider rows when a delegate has no provider', async () => {
+    authState.userId = 'owner-1';
+    authState.authenticatedUserId = 'delegate-1';
+    vi.mocked(foodService.getFoodById).mockResolvedValue({
+      ...usdaFood,
+      user_id: 'owner-1',
+    });
+    vi.mocked(
+      externalProviderService.getExternalDataProvidersForUser
+    ).mockResolvedValue([]);
+
+    const res = await request(app).post('/foods/food-1/refresh-from-source');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('No active usda provider is configured.');
+    expect(
+      externalProviderService.getExternalDataProvidersForUser
+    ).toHaveBeenCalledWith('delegate-1', 'delegate-1');
+    expect(fetchProviderFoodDetails).not.toHaveBeenCalled();
   });
 });

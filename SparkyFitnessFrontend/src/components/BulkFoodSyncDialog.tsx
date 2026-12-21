@@ -278,7 +278,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
             <DialogDescription>
               {t(
                 'foodSourceSync.description',
-                'Refresh the selected foods from the provider they came from. Your default serving and unit stay the same; provider values are rescaled to match. Photos are only added when a food has none.'
+                'Refresh the selected foods from the provider they came from. Names, brands and nutrition are updated to match the provider. Your default serving and unit stay the same; provider values are rescaled to match. Photos are only added when a food has none.'
               )}
             </DialogDescription>
           </DialogHeader>
@@ -347,7 +347,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
                     <p className="text-xs text-muted-foreground">
                       {t(
                         'foodSourceSync.updateDiaryEntriesHint',
-                        'Rewrite logged diary entries for these foods with the refreshed nutrition. Off by default.'
+                        'Rewrite logged diary entries for these foods with the refreshed name, brand and nutrition. Off by default.'
                       )}
                     </p>
                   </div>

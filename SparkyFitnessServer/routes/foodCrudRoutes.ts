@@ -1449,7 +1449,7 @@ router.post(
       // and warns when more than one matches.
       const source = await resolveFoodProviderSource({
         credentialUserId: req.authenticatedUserId,
-        dataUserId: req.userId,
+        dataUserId: req.authenticatedUserId,
         food,
       });
       if (!source.ok) {
