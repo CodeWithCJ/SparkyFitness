@@ -472,6 +472,73 @@ describe('foodRepository snapshot functions', () => {
       expect(params[32]).toEqual(['e1']);
     });
 
+    it('syncs the logged unit to the snapshot spelling without rescaling', async () => {
+      // Logged as "grams", served as "g": the quantity stays 150 and the entry's
+      // own unit moves to the spelling the food now uses.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '150',
+              serving_size: '100',
+              serving_unit: 'grams',
+              unit: 'grams',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 250, serving_unit: 'g' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual(['e1']);
+      expect(params[31]).toEqual([150]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
+    it('leaves a logged unit that names a different unit untouched', async () => {
+      // Logged as "2 serving" on a gram snapshot: the serving is not a gram, so
+      // the entry's unit stays "serving" even though the row is still updated.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '2',
+              serving_size: '1',
+              serving_unit: 'g',
+              unit: 'serving',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 1, serving_unit: 'g' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual([]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
     it('leaves out entries whose unit changes but cannot be converted', async () => {
       mockClient.query
         .mockResolvedValueOnce({}) // BEGIN

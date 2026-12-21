@@ -533,7 +533,7 @@ async function updateFoodEntriesSnapshot(
     // The whole images column, not the unnested paths: FOR UPDATE cannot be
     // applied to a set-returning function or a DISTINCT query.
     const existing = await client.query(
-      `SELECT id, quantity, serving_size, serving_unit, images
+      `SELECT id, quantity, serving_size, serving_unit, unit, images
          FROM food_entries
         WHERE user_id = $1
           AND food_id = $2
@@ -546,6 +546,7 @@ async function updateFoodEntriesSnapshot(
       quantity: number | string | null;
       serving_size: number | string | null;
       serving_unit: string | null;
+      unit: string | null;
       images: unknown;
     }[];
 
@@ -564,7 +565,7 @@ async function updateFoodEntriesSnapshot(
     // Entries whose serving unit changes get their quantity converted (see
     // convertEntryQuantity); everything else keeps the quantity it has.
     const convertedIds: string[] = [];
-    const convertedQuantities: number[] = [];
+    const convertedQuantities: (number | null)[] = [];
     const toNumber = (value: number | string | null | undefined) =>
       value === null || value === undefined ? null : Number(value);
     const newServingSize = toNumber(newSnapshotData.serving_size);
@@ -576,12 +577,29 @@ async function updateFoodEntriesSnapshot(
     // Compared in standard spelling: "grams" and "g" are the same unit, and treating them as
     // different would drop the entry from the update instead of carrying its quantity over.
     const newUnit = normalizePortionUnit(newSnapshotData.serving_unit ?? '');
+    // An entry logged in the same unit under another spelling ("grams" against
+    // "g") keeps its quantity, but its own `unit` has to follow the food to the
+    // spelling the variant now uses: the editor and the water total compare that
+    // column against serving_unit as an exact string.
+    const newUnitSpelling = (newSnapshotData.serving_unit ?? '').trim();
+    const spellingOnly = (unit: string | null) =>
+      normalizePortionUnit(unit ?? '') === newUnit &&
+      (unit ?? '') !== newUnitSpelling;
     for (const row of rows) {
       const unitChanged =
         normalizePortionUnit(row.serving_unit ?? '') !== newUnit;
       const quantity = toNumber(row.quantity);
+      // Only the entry's own logged unit decides this: an entry logged as
+      // `2 serving` on an `ounces` snapshot is not in ounces, so its unit stays.
+      const resyncSpelling = spellingOnly(row.unit);
       if (quantity === null) {
-        if (!unitChanged) updatableIds.push(String(row.id));
+        if (!unitChanged) {
+          updatableIds.push(String(row.id));
+          if (resyncSpelling) {
+            convertedIds.push(String(row.id));
+            convertedQuantities.push(null);
+          }
+        }
         continue;
       }
       const converted = convertEntryQuantity(
@@ -592,7 +610,13 @@ async function updateFoodEntriesSnapshot(
         newSnapshotData.serving_unit ?? null
       );
       if (converted === null) {
-        if (!unitChanged) updatableIds.push(String(row.id));
+        if (!unitChanged) {
+          updatableIds.push(String(row.id));
+          if (resyncSpelling) {
+            convertedIds.push(String(row.id));
+            convertedQuantities.push(quantity);
+          }
+        }
         continue;
       }
       updatableIds.push(String(row.id));
