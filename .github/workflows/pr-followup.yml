@@ -5,7 +5,8 @@ name: PR Follow-up
 # there after 24 hours of inactivity, the PR is converted to draft with a comment
 # explaining how to resubmit. Each sweep also maintains a "PR Readiness #<number>"
 # commit status on the PR head: failure for open blockers, pending while CI is running,
-# and success when ready for review, so it clears after threads are resolved. Rules
+# and success when ready for review, so it clears after threads are resolved. A PASS or
+# FAIL label follows the same result (bot PRs are always PASS) for filtering. Rules
 # live in .github/scripts/pr-followup.cjs; manual dispatch from another branch is
 # skipped and the PR head is never checked out.
 #
