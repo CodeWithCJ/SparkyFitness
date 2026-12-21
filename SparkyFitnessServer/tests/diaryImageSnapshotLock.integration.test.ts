@@ -46,6 +46,7 @@ const realPools = await vi.importActual<typeof import('../db/poolManager.js')>(
   '../db/poolManager.js'
 );
 const { localizeMealImages } = await import('../models/mealRepository.js');
+const { updateFoodEntriesSnapshot } = await import('../models/foodMisc.js');
 const { default: foodEntryMeals } =
   await import('../models/foodEntryMealRepository.js');
 const {
@@ -292,6 +293,60 @@ describe.runIf(configured)(
       }
 
       expect((await logged!).images).toEqual(local);
+    });
+
+    it('"Update past entries" during the food save writes the saved copy, not the old path', async () => {
+      const local = ['/uploads/foods/x/pie_12345678.png'];
+      const { foodId, variantId } = await newFood();
+      const entry = (await createFoodEntry(
+        {
+          user_id: owner,
+          food_id: foodId,
+          variant_id: variantId,
+          meal_type_id: type,
+          quantity: 1,
+          unit: 'serving',
+          entry_date: '2026-12-01',
+        } as Parameters<typeof createFoodEntry>[0],
+        owner
+      )) as { id: string };
+
+      // The save holds the lock and has moved the food and the entry, but has
+      // not committed. The refresh was handed the food as read before it.
+      const saving = await pool.connect();
+      let refresh: Promise<unknown> | undefined;
+      try {
+        await saving.query('BEGIN');
+        await lockImageSnapshotSource(saving, 'food', foodId);
+        await saving.query(
+          'UPDATE foods SET images = $1::jsonb WHERE id = $2',
+          [JSON.stringify(local), foodId]
+        );
+        await saving.query(
+          'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb',
+          [JSON.stringify(local), foodId, JSON.stringify([ROUTE_PATH])]
+        );
+        refresh = updateFoodEntriesSnapshot(
+          owner,
+          foodId,
+          variantId,
+          {
+            food_name: 'Pie',
+            serving_size: 1,
+            serving_unit: 'serving',
+            calories: 0,
+            images: [ROUTE_PATH],
+          } as Parameters<typeof updateFoodEntriesSnapshot>[3],
+          true
+        );
+        await waitForBlockedAdvisoryLock();
+        await saving.query('COMMIT');
+      } finally {
+        await finish([saving], [refresh]);
+      }
+
+      await refresh;
+      expect(await imagesOf('food_entries', entry.id)).toEqual(local);
     });
 
     it('two entries logged at once do not wait for each other', async () => {

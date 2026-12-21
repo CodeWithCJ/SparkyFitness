@@ -133,7 +133,11 @@ directory rather than a flag. `finalizeUploadedImages` writes
   moment is waited for: it holds a shared advisory lock per food or meal from
   before it reads the pictures until it commits, and the save takes it
   exclusively (`models/diaryImageSnapshotLock.ts`; not `SELECT ... FOR SHARE`,
-  which RLS refuses on a food or meal the person may only read). The key is
+  which RLS refuses on a food or meal the person may only read). "Update past
+  entries" with photos (`updateFoodEntriesSnapshot`) is such a write too: it
+  holds the same lock and reads the food's pictures inside its transaction,
+  not the value the caller read before, so it never puts the route path back
+  over a copy the save just handed out. The key is
   the lowercased id, since PostgreSQL compares uuids regardless of case. The
   bulk food import saves its copies through the same write. The reviewed
   family copy reads the template in a SERIALIZABLE snapshot, which a lock

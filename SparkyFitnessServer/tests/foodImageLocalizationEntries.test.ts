@@ -110,9 +110,13 @@ describe('diary entries follow the local copy of a provider picture', () => {
     // Removing a dropped picture can delete the same-named file between the
     // download and the write-back; the food and its entries keep the route
     // path, which still loads.
+    // Recorded rather than asserted inside the mock: the background save
+    // catches whatever the check throws, so an assertion there could not fail
+    // the test.
     let lockTaken = false;
+    let lockHeldWhenChecked: boolean | undefined;
     m.savedCopiesPresent.mockImplementation(async () => {
-      expect(lockTaken).toBe(true);
+      lockHeldWhenChecked = lockTaken;
       return false;
     });
     m.query.mockImplementation(async (sql: string) => {
@@ -134,6 +138,7 @@ describe('diary entries follow the local copy of a provider picture', () => {
     } as Parameters<typeof createFood>[0]);
     await waitForBackgroundWork();
 
+    expect(lockHeldWhenChecked).toBe(true);
     expect(m.savedCopiesPresent).toHaveBeenCalledWith([ROUTE_PATH], LOCAL);
     expect(sqlOf('UPDATE foods SET images')).toHaveLength(0);
     expect(sqlOf('UPDATE food_entries SET images')).toHaveLength(0);
@@ -142,13 +147,22 @@ describe('diary entries follow the local copy of a provider picture', () => {
 
   it('returns the original meal pictures once cleanup removed the saved copy', async () => {
     m.localizeImages.mockResolvedValue(['/uploads/meals/m1/a.png']);
-    m.savedCopiesPresent.mockResolvedValue(false);
-    m.query.mockImplementation(async () => ({ rows: [], rowCount: 1 }));
+    let lockTaken = false;
+    let lockHeldWhenChecked: boolean | undefined;
+    m.savedCopiesPresent.mockImplementation(async () => {
+      lockHeldWhenChecked = lockTaken;
+      return false;
+    });
+    m.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT pg_advisory_xact_lock(')) lockTaken = true;
+      return { rows: [], rowCount: 1 };
+    });
 
     const result = await mealRepository.localizeMealImages('m1', 'u1', [
       ROUTE_PATH,
     ]);
 
+    expect(lockHeldWhenChecked).toBe(true);
     expect(result).toEqual([ROUTE_PATH]);
     expect(sqlOf('UPDATE meals SET images')).toHaveLength(0);
     expect(sqlOf('UPDATE food_entry_meals SET images')).toHaveLength(0);
