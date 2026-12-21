@@ -56,10 +56,9 @@ test('isMaintainer allows owner, member, collaborator and the repo owner only', 
   );
 });
 
-test('/bot resumes CodeRabbit, requests an incremental review, and restarts Strix', () => {
+test('/bot resumes CodeRabbit and restarts Strix', () => {
   assert.deepEqual(commands.commandComments('/bot'), [
     '@coderabbitai resume',
-    '@coderabbitai review',
     '@strix',
   ]);
 });
@@ -93,6 +92,14 @@ test('the command workflow listens to open PR comments from people only', () => 
   assert.equal(workflow.permissions.contents, 'read');
   assert.equal(workflow.permissions['pull-requests'], 'write');
   assert.equal(workflow.permissions.issues, 'write');
+  assert.equal(job.environment, 'pr-bot');
+  const scriptStep = job.steps.find((s) =>
+    s.uses?.startsWith('actions/github-script@'),
+  );
+  assert.equal(
+    scriptStep.with['github-token'],
+    '${{ secrets.PR_BOT_TOKEN || github.token }}',
+  );
 });
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -168,7 +175,7 @@ test('/bot workflow script posts all commands and adds a +1 reaction', async () 
   const result = await runCommand({ body: '/bot' });
   assert.deepEqual(
     result.comments.map((c) => c.body),
-    ['@coderabbitai resume', '@coderabbitai review', '@strix'],
+    ['@coderabbitai resume', '@strix'],
   );
   assert.ok(
     result.comments.every(
@@ -206,7 +213,7 @@ test('the workflow script ignores non-maintainers, bots, and non-commands', asyn
 
 test('the workflow script still posts commands when the reaction fails', async () => {
   const result = await runCommand({ reactionError: new Error('reaction denied') });
-  assert.equal(result.comments.length, 3);
+  assert.equal(result.comments.length, 2);
   assert.equal(result.reactions.length, 0);
   assert.equal(result.warnings.length, 1);
   assert.match(result.warnings[0], /reaction denied/);
@@ -217,11 +224,11 @@ test('the workflow script continues after one bot command fails and reports what
   const result = await runCommand({ body: '/bot', commentErrorIndex: 1 });
   assert.deepEqual(
     result.comments.map((c) => c.body),
-    ['@coderabbitai resume', '@strix'],
+    ['@coderabbitai resume'],
   );
   assert.equal(result.reactions.length, 1);
   assert.equal(result.warnings.length, 1);
-  assert.match(result.warnings[0], /Could not post "@coderabbitai review"/);
+  assert.match(result.warnings[0], /Could not post "@strix"/);
   assert.equal(result.failures.length, 1);
-  assert.match(result.failures[0], /missing: @coderabbitai review/);
+  assert.match(result.failures[0], /missing: @strix/);
 });
