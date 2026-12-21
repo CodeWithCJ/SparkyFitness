@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { MAX_WORKOUT_TRACK_POINTS } from '@workspace/shared';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import { getClient } from '../db/poolManager.js';
@@ -130,5 +131,22 @@ describe('attachGpsTrackToExerciseEntry', () => {
       attachGpsTrackToExerciseEntry(userId, 'actor-1', entryId, { points })
     ).rejects.toMatchObject({ status: 404 });
     expect(getClient).not.toHaveBeenCalled();
+  });
+
+  it('refuses tracks exceeding MAX_WORKOUT_TRACK_POINTS before derivation', async () => {
+    const oversized = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS + 1 },
+      () => points[0]
+    );
+    await expect(
+      attachGpsTrackToExerciseEntry(userId, 'actor-1', entryId, {
+        points: oversized,
+      })
+    ).rejects.toMatchObject({ status: 400 });
+
+    expect(getClient).not.toHaveBeenCalled();
+    expect(
+      workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient
+    ).not.toHaveBeenCalled();
   });
 });

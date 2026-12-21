@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { MAX_WORKOUT_TRACK_POINTS } from '@workspace/shared';
 import type { HealthEntryContext } from '../services/healthDataHandlers.js';
 
 vi.mock('../models/exercise.js', () => ({
@@ -17,6 +18,8 @@ vi.mock('../models/exerciseEntry.js', () => ({
     'max_heart_rate',
     'avg_speed_mps',
     'max_speed_mps',
+    'avg_moving_speed_mps',
+    'moving_time_seconds',
     'avg_cadence',
     'elevation_gain_meters',
     'elevation_loss_meters',
@@ -32,6 +35,7 @@ vi.mock('../models/workoutTelemetryRepository.js', () => ({
   bulkInsertExerciseEntryGpsPoints: vi.fn(),
   bulkInsertExerciseEntryLaps: vi.fn(),
   bulkInsertExerciseEntryHrZones: vi.fn(),
+  getGpsPointsForExerciseEntry: vi.fn(),
 }));
 vi.mock('../services/healthMetricSampleWriter.js', () => ({
   upsertSamplesByDay: vi.fn(),
@@ -118,6 +122,10 @@ beforeEach(() => {
   (exerciseEntryDb.createExerciseEntry as Mock).mockResolvedValue({
     id: ENTRY_ID,
   });
+  (telemetryRepo.bulkInsertExerciseEntryGpsPoints as Mock).mockResolvedValue(
+    []
+  );
+  (telemetryRepo.getGpsPointsForExerciseEntry as Mock).mockResolvedValue(null);
 });
 
 // The raw provider dump used to be stored after the entry had committed, on a
@@ -901,5 +909,205 @@ describe('workoutHandler — exercise library matching and renaming resilience',
     const entryData = (exerciseEntryDb.createExerciseEntry as Mock).mock
       .calls[0][1];
     expect(entryData.exercise_id).toBe('new-healthkit-running-id');
+  });
+});
+
+describe('workoutHandler — ingest caps and partial re-sync preservation', () => {
+  it('rejects oversized gps_points and hr_samples before derivation or writes (CWE-407)', async () => {
+    const oversizedGps = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS + 1 },
+      () => ({ t: at(0), lat: 51.0, lon: 0.0 })
+    );
+    const gpsResult = await workoutHandler.handle(
+      baseEntry({ source: 'Health Connect', gps_points: oversizedGps }),
+      makeCtx()
+    );
+    expect(gpsResult.status).toBe('error');
+    expect(exerciseEntryDb.createExerciseEntry).not.toHaveBeenCalled();
+    expect(
+      telemetryRepo.bulkInsertExerciseEntryGpsPoints
+    ).not.toHaveBeenCalled();
+
+    const oversizedHr = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS + 1 },
+      () => ({ t: at(0), bpm: 130 })
+    );
+    const hrResult = await workoutHandler.handle(
+      baseEntry({ source: 'Health Connect', hr_samples: oversizedHr }),
+      makeCtx()
+    );
+    expect(hrResult.status).toBe('error');
+    expect(exerciseEntryDb.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('asks createExerciseEntry to preserve existing DB speed summaries when speed is in incomplete_series', async () => {
+    const gpsOnly = Array.from({ length: 10 }, (_, i) => ({
+      t: at(i * 5),
+      lat: 51.0 + i * 0.0002,
+      lon: 0.0,
+    }));
+
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        gps_points: gpsOnly,
+        incomplete_series: ['speed', 'unknown_series', 42],
+      }),
+      makeCtx()
+    );
+
+    const payload = (exerciseEntryDb.createExerciseEntry as Mock).mock
+      .calls[0][1];
+    const options = (exerciseEntryDb.createExerciseEntry as Mock).mock
+      .calls[0][5];
+    // GPS fallback is still included in the payload for first inserts / null DB values...
+    expect(payload.avg_speed_mps).toBeCloseTo(4.45, 1);
+    // ...while existing stored device speed and moving-time summaries are protected on updates.
+    expect(options.preserveExistingTelemetryColumns).toEqual([
+      'avg_speed_mps',
+      'max_speed_mps',
+      'avg_moving_speed_mps',
+      'moving_time_seconds',
+    ]);
+
+    // When speed is NOT in incomplete_series, no preservation override is set.
+    await workoutHandler.handle(
+      baseEntry({ source: 'Health Connect', gps_points: gpsOnly }),
+      makeCtx()
+    );
+    const normalOptions = (exerciseEntryDb.createExerciseEntry as Mock).mock
+      .calls[1][5];
+    expect(normalOptions.preserveExistingTelemetryColumns).toBeUndefined();
+  });
+
+  it('merges existing stored power values into incoming trackpoints when power is in incomplete_series', async () => {
+    (telemetryRepo.getGpsPointsForExerciseEntry as Mock).mockResolvedValueOnce({
+      id: 'gps-row-1',
+      user_id: 'user-1',
+      exercise_entry_id: ENTRY_ID,
+      entry_date: '2026-08-04',
+      points: [
+        { t: at(0), lat: 51.0, lon: 0.0, power: 220, hr: 140 },
+        { t: at(12), lat: 51.0004, lon: 0.0, power: 255, hr: 145 },
+        { t: at(30), lat: 51.001, lon: 0.0, power: 280, hr: 150 },
+      ],
+    });
+
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        incomplete_series: ['power'],
+        gps_points: [
+          // Matches t=0 (0 s diff) -> restores power=220
+          { t: at(0), lat: 51.0, lon: 0.0, hr: 142 },
+          // Matches t=12 (2 s diff <= 5 s) -> restores power=255
+          { t: at(10), lat: 51.0004, lon: 0.0, hr: 147 },
+          // Explicit incoming power=310 must NOT be overwritten
+          { t: at(30), lat: 51.001, lon: 0.0, hr: 152, power: 310 },
+          // 15 s away from nearest stored point (> 5 s) -> stays null
+          { t: at(45), lat: 51.0015, lon: 0.0, hr: 155 },
+        ],
+      }),
+      makeCtx()
+    );
+
+    expect(telemetryRepo.getGpsPointsForExerciseEntry).toHaveBeenCalledWith(
+      ENTRY_ID,
+      'user-1'
+    );
+    const rows = (telemetryRepo.bulkInsertExerciseEntryGpsPoints as Mock).mock
+      .calls[0][2];
+    expect(rows).toHaveLength(4);
+    expect(
+      rows.map((r: { power_watts: number | null }) => r.power_watts)
+    ).toEqual([220, 255, 310, null]);
+    // Fresh HR from the re-sync is kept untouched.
+    expect(
+      rows.map((r: { heart_rate_bpm: number | null }) => r.heart_rate_bpm)
+    ).toEqual([142, 147, 152, 155]);
+  });
+
+  it('preserves existing stored GPS route geometry, lets explicit incoming values win, and retains unmatched coordinate-free samples', async () => {
+    (telemetryRepo.getGpsPointsForExerciseEntry as Mock).mockResolvedValueOnce({
+      id: 'gps-row-1',
+      user_id: 'user-1',
+      exercise_entry_id: ENTRY_ID,
+      entry_date: '2026-08-04',
+      points: [
+        {
+          t: at(0),
+          lat: 51.0,
+          lon: -0.1,
+          alt: 12,
+          hr: 130,
+          power: 210,
+          cad: 80,
+        },
+        {
+          t: at(60),
+          lat: 51.002,
+          lon: -0.1,
+          alt: 16,
+          hr: 140,
+          power: 250,
+          cad: 85,
+        },
+      ],
+    });
+
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        // Even when 'cad' is marked incomplete (e.g. StepsCadence failed while
+        // CyclingPedalingCadence succeeded), explicit finite incoming cad wins
+        // while omitted fields fall back to stored values.
+        incomplete_series: ['power', 'cad'],
+        gps_points: [
+          { t: at(0), hr: 148, cad: 92 },
+          // 30 s away (> ±5 s) from both stored GPS fixes: retained in order!
+          { t: at(30), hr: 155, cad: 95 },
+          { t: at(60), hr: 160 },
+        ],
+      }),
+      makeCtx()
+    );
+
+    const rows = (telemetryRepo.bulkInsertExerciseEntryGpsPoints as Mock).mock
+      .calls[0][2];
+    expect(rows).toHaveLength(3);
+    // Stored GPS coordinates & elevation are preserved intact at t=0 and t=60.
+    expect(rows[0]).toMatchObject({
+      timestamp: new Date(at(0)),
+      latitude: 51.0,
+      longitude: -0.1,
+      altitude_meters: 12,
+      heart_rate_bpm: 148,
+      // Explicit incoming cad wins even though 'cad' is in incomplete_series.
+      cadence: 92,
+      // Missing incoming power falls back to stored value.
+      power_watts: 210,
+    });
+    // Unmatched incoming sample at t=30 is retained chronologically between GPS points.
+    expect(rows[1]).toMatchObject({
+      timestamp: new Date(at(30)),
+      latitude: null,
+      longitude: null,
+      heart_rate_bpm: 155,
+      cadence: 95,
+    });
+    expect(rows[2]).toMatchObject({
+      timestamp: new Date(at(60)),
+      latitude: 51.002,
+      longitude: -0.1,
+      altitude_meters: 16,
+      heart_rate_bpm: 160,
+      // Missing incoming cad and power fall back to stored values.
+      cadence: 85,
+      power_watts: 250,
+    });
+    // Unmatched HR sample at t=30 also participates in HR zone derivation.
+    expect(telemetryRepo.bulkInsertExerciseEntryHrZones).toHaveBeenCalledTimes(
+      1
+    );
   });
 });

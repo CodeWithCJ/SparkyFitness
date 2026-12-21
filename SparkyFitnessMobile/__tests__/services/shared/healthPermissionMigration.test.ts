@@ -178,4 +178,47 @@ describe('writeback directions in the refresh pass', () => {
 
     expect(requestHealthPermissions).toHaveBeenCalledTimes(1);
   });
+
+  it('requests optionalPermissions and still stamps the version when only optional permissions are declined', async () => {
+    const requestHealthPermissions = jest.fn();
+    const requestGrantedHealthPermissions = jest
+      .fn()
+      .mockResolvedValue([
+        { accessType: 'read', recordType: 'ExerciseSession' },
+      ]);
+    const saveHealthPreference = jest.fn().mockResolvedValue(undefined);
+
+    const result = await migrateEnabledMetricPermissionsIfNeeded({
+      healthMetricStates: { isExerciseSessionSyncEnabled: true },
+      metrics: [
+        {
+          stateKey: 'isExerciseSessionSyncEnabled',
+          permissions: [{ accessType: 'read', recordType: 'ExerciseSession' }],
+          optionalPermissions: [
+            { accessType: 'read', recordType: 'BasalMetabolicRate' },
+            { accessType: 'read', recordType: 'ElevationGained' },
+            { accessType: 'read', recordType: 'FloorsClimbed' },
+          ],
+        },
+      ],
+      loadHealthPreference: jest.fn().mockResolvedValue(4),
+      saveHealthPreference,
+      requestHealthPermissions,
+      requestGrantedHealthPermissions,
+      logTag: '[Test]',
+    });
+
+    expect(result).toBe(true);
+    expect(requestHealthPermissions).not.toHaveBeenCalled();
+    expect(requestGrantedHealthPermissions).toHaveBeenCalledWith([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+      { accessType: 'read', recordType: 'BasalMetabolicRate' },
+      { accessType: 'read', recordType: 'ElevationGained' },
+      { accessType: 'read', recordType: 'FloorsClimbed' },
+    ]);
+    expect(saveHealthPreference).toHaveBeenCalledWith(
+      'healthPermissionsVersion',
+      5
+    );
+  });
 });

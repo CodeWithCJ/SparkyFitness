@@ -14,6 +14,8 @@ import {
   EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY,
   EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   instantToDay,
+  MAX_WORKOUT_LAPS,
+  MAX_WORKOUT_TRACK_POINTS,
   setsDurationMinutes,
   type AttachExerciseEntryGpsTrackRequest,
   type AttachExerciseEntryLapsRequest,
@@ -603,6 +605,23 @@ async function attachGpsTrackToExerciseEntry(
     const error = new Error('Exercise entry not found.');
     // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
     error.status = 404;
+    throw error;
+  }
+
+  if (track.points.length > MAX_WORKOUT_TRACK_POINTS) {
+    const error = new Error(
+      `GPS track cannot exceed ${MAX_WORKOUT_TRACK_POINTS} points.`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  if ((track.laps?.length ?? 0) > MAX_WORKOUT_LAPS) {
+    const error = new Error(
+      `GPS track cannot exceed ${MAX_WORKOUT_LAPS} laps.`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
     throw error;
   }
 

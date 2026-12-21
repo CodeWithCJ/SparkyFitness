@@ -26,6 +26,7 @@ import {
 import {
   processChartData,
   processGpsPointsToChartData,
+  extractUnsampledHeartRateSamples,
   extractUnsampledHeartRateSummary,
   getActivityIcon,
   getEventTypeLabel,
@@ -48,6 +49,7 @@ import ActivityReportMap from './ActivityReportMap';
 import WorkoutReportVisualizer from './WorkoutReportVisualizer';
 import { ChartDataPoint } from '@/types/reports';
 import {
+  HrSample,
   buildWorkoutHeartRateSeries,
   classifyActivitySport,
   computeTimeInZones,
@@ -216,6 +218,34 @@ const ActivityReportVisualizer = ({
     return extractUnsampledHeartRateSummary(metrics, activityData);
   }, [gpsPoints, activityData]);
 
+  const hasStoredHrZones = Boolean(
+    (dbHrZones && dbHrZones.length > 0) ||
+    (Array.isArray(activityData?.activity?.hr_in_timezones) &&
+      activityData.activity.hr_in_timezones.length > 0)
+  );
+
+  // Keep the full unsampled provider HR series when rendering from
+  // activityDetailMetrics without stored zones so computeTimeInZones (which
+  // caps each gap at 60 s) is not understated by processChartData's ~50-point
+  // chart downsampling.
+  const unsampledProviderHrSamples = useMemo(() => {
+    if (hasStoredHrZones || hrZonesLoading || resolvedZones.isDefault) {
+      return [];
+    }
+    if (gpsPoints && gpsPoints.length > 0) return [];
+    const metrics = activityData?.activity?.details?.activityDetailMetrics;
+    if (!activityData || !Array.isArray(metrics) || metrics.length === 0) {
+      return [];
+    }
+    return extractUnsampledHeartRateSamples(metrics, activityData);
+  }, [
+    hasStoredHrZones,
+    hrZonesLoading,
+    resolvedZones.isDefault,
+    gpsPoints,
+    activityData,
+  ]);
+
   const hasDistanceData =
     allChartData.length > 0 &&
     allChartData.some((d: ChartDataPoint) => d.distance > 0);
@@ -287,13 +317,6 @@ const ActivityReportVisualizer = ({
   );
   const effectiveHeartRateData =
     heartRateData.length > 0 ? heartRateData : workoutHrSeries;
-  const hrSeriesForZones = effectiveHeartRateData.filter(
-    (point): point is ChartDataPoint & { heartRate: number } =>
-      typeof point.heartRate === 'number' &&
-      Number.isFinite(point.heartRate) &&
-      point.heartRate > 0 &&
-      Number.isFinite(point.timestamp)
-  );
   const hrHasDistance =
     heartRateData.length > 0 &&
     heartRateData.some((data: ChartDataPoint) => data.distance > 0);
@@ -346,23 +369,43 @@ const ActivityReportVisualizer = ({
         name: `Zone ${zone.zoneNumber} (${zone.zoneLowBoundary} bpm)`,
         [t('reports.activityReport.timeInZoneS')]: zone.secsInZone,
       }));
-    } else if (
-      !hrZonesLoading &&
-      hrSeriesForZones.length > 1 &&
-      !resolvedZones.isDefault
-    ) {
-      const computedZones = computeTimeInZones(
-        hrSeriesForZones.map((point) => ({
-          t: new Date(point.timestamp).toISOString(),
-          bpm: point.heartRate,
-        })),
-        resolvedZones.resolved.floors
-      );
-      if (computedZones.length > 0) {
-        hrInTimezonesData = computedZones.map((zone) => ({
-          name: `Zone ${zone.zone_index} (${zone.zone_lower_bpm} bpm)`,
-          [t('reports.activityReport.timeInZoneS')]: zone.seconds_in_zone,
-        }));
+    } else if (!hrZonesLoading && !resolvedZones.isDefault) {
+      const toHrSamples = (points: readonly ChartDataPoint[]): HrSample[] =>
+        points.flatMap((point) => {
+          if (
+            typeof point.heartRate !== 'number' ||
+            !Number.isFinite(point.heartRate) ||
+            point.heartRate <= 0 ||
+            !Number.isFinite(point.timestamp)
+          ) {
+            return [];
+          }
+          const date = new Date(point.timestamp);
+          if (Number.isNaN(date.getTime())) return [];
+          return [{ t: date.toISOString(), bpm: point.heartRate }];
+        });
+
+      const primaryZoneSeries: HrSample[] =
+        unsampledProviderHrSamples.length > 1
+          ? unsampledProviderHrSamples
+          : toHrSamples(effectiveHeartRateData);
+      const hrSeriesForZones: HrSample[] =
+        primaryZoneSeries.length > 1
+          ? primaryZoneSeries
+          : effectiveHeartRateData === workoutHrSeries
+            ? primaryZoneSeries
+            : toHrSamples(workoutHrSeries);
+      if (hrSeriesForZones.length > 1) {
+        const computedZones = computeTimeInZones(
+          hrSeriesForZones,
+          resolvedZones.resolved.floors
+        );
+        if (computedZones.length > 0) {
+          hrInTimezonesData = computedZones.map((zone) => ({
+            name: `Zone ${zone.zone_index} (${zone.zone_lower_bpm} bpm)`,
+            [t('reports.activityReport.timeInZoneS')]: zone.seconds_in_zone,
+          }));
+        }
       }
     }
   }

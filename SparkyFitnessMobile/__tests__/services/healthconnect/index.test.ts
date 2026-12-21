@@ -3436,8 +3436,11 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     expect(aggregates.peak).toBeLessThanOrEqual(28);
   });
 
-  test('a session whose route consent threw during prefetchSessionRoutes is NOT permanently cached on first sync, then settles on the next sync (A3)', async () => {
+  test('a session whose route consent threw stays uncached across 24h cooldown without re-prompting, then re-prompts and caches after DENIAL_EXPIRY_MS', async () => {
     const mockRequestRoute = requestExerciseRoute as unknown as jest.Mock;
+    const nowSpy = jest.spyOn(Date, 'now');
+    const t0 = Date.parse('2024-01-12T12:00:00.000Z');
+    nowSpy.mockReturnValue(t0);
     const s1 = {
       ...session('prefetch-denial-s1', '2024-01-10T10:00:00.000Z'),
       exerciseRoute: { type: 'CONSENT_REQUIRED', route: [] },
@@ -3462,31 +3465,140 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
             : { records: [] }
       )
     );
-    mockRequestRoute.mockRejectedValueOnce(new Error('transient refusal'));
+    try {
+      mockRequestRoute.mockRejectedValueOnce(new Error('transient refusal'));
 
-    // Sync 1: prefetch throws -> session carries HR, yet stays uncached once
-    // because the route refusal may be transient.
-    await prefetchSessionRoutes(
-      new Date('2024-01-10T00:00:00.000Z'),
-      new Date('2024-01-11T00:00:00.000Z'),
-      5
-    );
-    const [first] = (await enrichAndUpload(
-      [s1],
-      createTelemetryRunContext()
-    )) as { hr_samples?: unknown[] }[];
-    expect(first.hr_samples).toHaveLength(1);
+      // Sync 1: prefetch throws -> session carries HR, stays uncached.
+      await prefetchSessionRoutes(
+        new Date('2024-01-10T00:00:00.000Z'),
+        new Date('2024-01-11T00:00:00.000Z'),
+        5
+      );
+      const [first] = (await enrichAndUpload(
+        [s1],
+        createTelemetryRunContext()
+      )) as { hr_samples?: unknown[] }[];
+      expect(first.hr_samples).toHaveLength(1);
+      expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+      expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+
+      // Sync 2 within 24h: denial cooldown skips re-prompting AND keeps the
+      // session uncached so DENIAL_EXPIRY_MS can actually expire.
+      nowSpy.mockReturnValue(t0 + 6 * 60 * 60 * 1000);
+      await prefetchSessionRoutes(
+        new Date('2024-01-10T00:00:00.000Z'),
+        new Date('2024-01-11T00:00:00.000Z'),
+        5
+      );
+      await enrichAndUpload([s1], createTelemetryRunContext());
+      expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+      expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+
+      // Sync 3 past DENIAL_EXPIRY_MS (24h): prompts again, succeeds with route,
+      // and caches the session on success.
+      nowSpy.mockReturnValue(t0 + 25 * 60 * 60 * 1000);
+      mockRequestRoute.mockResolvedValueOnce([
+        {
+          time: '2024-01-10T10:10:00.000Z',
+          latitude: 37.7,
+          longitude: -122.4,
+        },
+        {
+          time: '2024-01-10T10:15:00.000Z',
+          latitude: 37.705,
+          longitude: -122.4,
+        },
+      ]);
+      await prefetchSessionRoutes(
+        new Date('2024-01-10T00:00:00.000Z'),
+        new Date('2024-01-11T00:00:00.000Z'),
+        5
+      );
+      const [third] = (await enrichAndUpload(
+        [s1],
+        createTelemetryRunContext()
+      )) as { gps_points?: unknown[]; hr_samples?: unknown[] }[];
+      expect(mockRequestRoute).toHaveBeenCalledTimes(2);
+      expect(third.gps_points).toHaveLength(2);
+      expect(third.hr_samples).toHaveLength(1);
+      expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test('forwards incomplete_series on partial series failure while preserving route, heart rate, and laps on the wire payload', async () => {
+    const route = [
+      { time: '2024-01-10T10:00:00.000Z', latitude: 37.7, longitude: -122.4 },
+      { time: '2024-01-10T10:05:00.000Z', latitude: 37.705, longitude: -122.4 },
+    ];
+    const s1 = {
+      ...session('partial-series-s1', '2024-01-10T10:00:00.000Z'),
+      exerciseType: 8,
+      laps: [
+        {
+          startTime: '2024-01-10T10:00:00.000Z',
+          endTime: '2024-01-10T10:30:00.000Z',
+        },
+      ],
+      exerciseRoute: { type: 'DATA', route },
+    };
+    const metricConfig = {
+      recordType: 'ExerciseSession',
+      unit: 'min',
+      type: 'exercise_session',
+    };
+
+    mockReadRecords.mockImplementation((recordType: string) => {
+      if (recordType === 'Power') {
+        return Promise.reject(new Error('API call quota exceeded'));
+      }
+      if (recordType === 'HeartRate') {
+        return Promise.resolve({
+          records: [
+            {
+              samples: [
+                { time: '2024-01-10T10:00:00.000Z', beatsPerMinute: 140 },
+              ],
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ records: [] });
+    });
+
+    const enriched = await enrichAndUpload([s1], createTelemetryRunContext());
     expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
 
-    // Sync 2 within 24h: denial is remembered without throwing -> settles and caches.
-    await prefetchSessionRoutes(
-      new Date('2024-01-10T00:00:00.000Z'),
-      new Date('2024-01-11T00:00:00.000Z'),
-      5
+    const [transformed] = transformHealthRecords(
+      enriched,
+      metricConfig
+    ) as TransformedExerciseSession[];
+    expect(transformed.incomplete_series).toEqual(['power']);
+    expect(transformed.gps_points).toHaveLength(2);
+    expect(transformed.hr_samples).toHaveLength(1);
+    expect(transformed.laps).toHaveLength(1);
+    expect(transformed.raw_data).not.toHaveProperty('incomplete_series');
+
+    // Verify Speed failures are forwarded as ['speed'] as well.
+    mockReadRecords.mockImplementation((recordType: string) => {
+      if (recordType === 'Speed') {
+        return Promise.reject(new Error('Binder transaction failed'));
+      }
+      return Promise.resolve({ records: [] });
+    });
+
+    const speedEnriched = await enrichAndUpload(
+      [s1],
+      createTelemetryRunContext()
     );
-    await enrichAndUpload([s1], createTelemetryRunContext());
-    expect(mockRequestRoute).toHaveBeenCalledTimes(1);
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+    const [speedTransformed] = transformHealthRecords(
+      speedEnriched,
+      metricConfig
+    ) as TransformedExerciseSession[];
+    expect(speedTransformed.incomplete_series).toEqual(['speed']);
+    expect(speedTransformed.gps_points).toHaveLength(2);
+    expect(speedTransformed.laps).toHaveLength(1);
   });
 
   test('re-syncing a cached session with an embedded route preserves GPS-derived distance at zero native telemetry cost', async () => {

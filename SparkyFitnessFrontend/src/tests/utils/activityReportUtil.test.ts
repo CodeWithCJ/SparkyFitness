@@ -20,6 +20,7 @@
 import {
   processChartData,
   processGpsPointsToChartData,
+  extractUnsampledHeartRateSamples,
   extractUnsampledHeartRateSummary,
   extractElevationGain,
   getActivityIcon,
@@ -31,7 +32,11 @@ import {
   formatSpeed,
   computeElapsedAverageSpeedMps,
 } from '@/utils/activityReportUtil';
-import type { GpsTrackPoint } from '@workspace/shared';
+import {
+  computeTimeInZones,
+  defaultHeartRateZones,
+  type GpsTrackPoint,
+} from '@workspace/shared';
 import { ActivityDetailsResponse } from '@/types/exercises';
 import { ChartDataPoint } from '@/types/reports';
 
@@ -897,7 +902,7 @@ describe('computeElapsedAverageSpeedMps', () => {
   });
 });
 
-describe('extractUnsampledHeartRateSummary & legacy Strava elapsed_time', () => {
+describe('extractUnsampledHeartRateSummary, extractUnsampledHeartRateSamples & legacy Strava elapsed_time', () => {
   it('captures an index-1 peak across >100 provider samples even when processChartData downsamples it away', () => {
     const rows: string[][] = [];
     for (let i = 0; i < 120; i++) {
@@ -922,6 +927,95 @@ describe('extractUnsampledHeartRateSummary & legacy Strava elapsed_time', () => 
 
     const summary = extractUnsampledHeartRateSummary(metrics, activityData);
     expect(summary).toEqual({ min: 98, avg: 120, max: 180 });
+  });
+
+  it('extracts all 7,201 1-second samples for a 2-hour provider workout so computeTimeInZones totals 7,200 s instead of 3,000 s while chart stays ~50 points', () => {
+    const rows: string[][] = Array.from({ length: 7201 }, (_, i) => [
+      String(T0 + i * 1000),
+      '140',
+    ]);
+    const activityData = makeActivityData(
+      ['directTimestamp', 'directHeartRate'],
+      rows
+    );
+    const metrics = rows.map((r) => ({ metrics: r }));
+    const floors = defaultHeartRateZones().floors;
+
+    // Chart data remains downsampled to ~50 points (51 points = 50 intervals of 144 s,
+    // which would be capped at 60 s each -> 3,000 s if fed into computeTimeInZones).
+    const sampledChart = processChartData(
+      metrics,
+      activityData,
+      'SILENT',
+      identityConvert,
+      'km'
+    );
+    expect(sampledChart).toHaveLength(51);
+    const downsampledZones = computeTimeInZones(
+      sampledChart.map((p) => ({
+        t: new Date(p.timestamp).toISOString(),
+        bpm: p.heartRate ?? 0,
+      })),
+      floors
+    );
+    expect(
+      downsampledZones.reduce((sum, z) => sum + z.seconds_in_zone, 0)
+    ).toBe(3000);
+
+    // Unsampled provider HR samples preserve every 1-second interval -> 7,200 s.
+    const unsampledSamples = extractUnsampledHeartRateSamples(
+      metrics,
+      activityData
+    );
+    expect(unsampledSamples).toHaveLength(7201);
+    const zones = computeTimeInZones(unsampledSamples, floors);
+    expect(zones).toEqual([
+      {
+        zone_index: 3,
+        zone_lower_bpm: 133,
+        zone_upper_bpm: 151,
+        seconds_in_zone: 7200,
+      },
+    ]);
+  });
+
+  it('extractUnsampledHeartRateSamples respects metricsIndex, filters invalid rows, and sorts by timestamp', () => {
+    const descriptors = [
+      'directTimestamp',
+      'directCadence',
+      'directHeartRate',
+      'sumDistance',
+    ];
+    const rows: string[][] = [
+      [String(T2), '85', '150', '1000'],
+      [String(T0), '80', '135', '0'],
+      ['not-a-timestamp', '82', '140', '200'],
+      [String(T1), '83', '0', '500'],
+      [String(T1 + 1000), '84', '145', 'not-a-distance'],
+      [String(T1), '84', '142', '500'],
+    ];
+    const activityData = makeActivityData(descriptors, rows);
+    const metrics = rows.map((r) => ({ metrics: r }));
+
+    expect(extractUnsampledHeartRateSamples(metrics, activityData)).toEqual([
+      { t: new Date(T0).toISOString(), bpm: 135 },
+      { t: new Date(T1).toISOString(), bpm: 142 },
+      { t: new Date(T2).toISOString(), bpm: 150 },
+    ]);
+  });
+
+  it('extractUnsampledHeartRateSamples returns [] when metrics or required descriptors are missing', () => {
+    expect(extractUnsampledHeartRateSamples([], undefined)).toEqual([]);
+    const missingHr = makeActivityData(
+      ['directTimestamp', 'sumDistance'],
+      [[String(T0), '0']]
+    );
+    expect(
+      extractUnsampledHeartRateSamples(
+        missingHr.activity?.details?.activityDetailMetrics,
+        missingHr
+      )
+    ).toEqual([]);
   });
 
   it('preserves Strava elapsed_time in readActivityStats so elapsed speed uses elapsed_time over moving_time', () => {

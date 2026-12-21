@@ -90,6 +90,20 @@ export interface ActivityStreams {
    * Absent when the track has no such reading.
    */
   ranges: Partial<Record<ActivityStreamRangeKey, ActivityStreamRange>>;
+  /**
+   * First and last cumulative distance observations from the raw parsed samples
+   * prior to time-bucket downsampling, so elapsed-time average speed stays
+   * exact even on bucketed tracks. Null when fewer than two distinct timed
+   * distance observations exist or distance decreased between endpoints.
+   */
+  rawDistanceSpan: ActivityStreamDistanceSpan | null;
+}
+
+export interface ActivityStreamDistanceSpan {
+  startElapsedSeconds: number;
+  endElapsedSeconds: number;
+  startMeters: number;
+  endMeters: number;
 }
 
 export type ActivityStreamRangeKey =
@@ -173,6 +187,8 @@ interface ParsedSample {
   sourceIndex: number;
   t: number;
   meters: number | null;
+  /** True only when `meters` came from a device-reported `dist` reading. */
+  hasDeviceMeters: boolean;
   speed: number | null;
   heartRate: number | null;
   elevation: number | null;
@@ -468,6 +484,7 @@ function parseSamples(
       sourceIndex,
       t,
       meters: sampleMeters,
+      hasDeviceMeters: dist != null,
       speed: nonNegative(sample.speed),
       heartRate: positive(sample.hr),
       elevation: finite(sample.alt),
@@ -500,6 +517,7 @@ function fillSpeed(
   const { maxSpeedMps, pauseGapSeconds, speedWindowSeconds } = options;
   let stretchStart = 0;
   let anchor = 0;
+  let lastAnchorMetersIndex = samples[0] && samples[0].meters != null ? 0 : -1;
   let lastMetersMs: number | null =
     samples[0] && samples[0].meters != null ? samples[0].t : null;
   for (let i = 1; i < samples.length; i++) {
@@ -511,6 +529,7 @@ function fillSpeed(
     if (gap > pauseGapSeconds * 1000) {
       stretchStart = i;
       anchor = i;
+      lastAnchorMetersIndex = sample.meters != null ? i : -1;
     }
     if (sample.meters == null) continue;
     if (
@@ -519,6 +538,7 @@ function fillSpeed(
     ) {
       stretchStart = i;
       anchor = i;
+      lastAnchorMetersIndex = i;
     }
     lastMetersMs = sample.t;
     if (sample.speed != null) continue;
@@ -528,14 +548,14 @@ function fillSpeed(
         speedWindowSeconds * 1000
     ) {
       anchor++;
+      if ((samples[anchor] as ParsedSample).meters != null) {
+        lastAnchorMetersIndex = anchor;
+      }
     }
-    let fromIndex = anchor;
-    while (
-      fromIndex > stretchStart &&
-      (samples[fromIndex] as ParsedSample).meters == null
-    ) {
-      fromIndex--;
-    }
+    const fromIndex =
+      lastAnchorMetersIndex >= stretchStart
+        ? lastAnchorMetersIndex
+        : stretchStart;
     const from = samples[fromIndex] as ParsedSample;
     const seconds = (sample.t - from.t) / 1000;
     // Too short a window turns a GPS jitter into a sprint.
@@ -734,12 +754,14 @@ export function buildActivityStreams(
       durationSeconds: 0,
       startTime: null,
       ranges: {},
+      rawDistanceSpan: null,
     };
   }
   fillSpeed(samples);
 
   const start = first.t;
   const durationSeconds = (lastSample.t - start) / 1000;
+  const rawDistanceSpan = rawDistanceSpanOf(samples, start);
   // A run is a stretch recorded without a gap of more than a minute; a break
   // point separates one from the next.
   let runs: ParsedSample[][] = [[]];
@@ -828,6 +850,58 @@ export function buildActivityStreams(
     durationSeconds,
     startTime: start,
     ranges: sampleRanges(samples),
+    rawDistanceSpan,
+  };
+}
+
+function rawDistanceSpanOf(
+  samples: readonly ParsedSample[],
+  start: number
+): ActivityStreamDistanceSpan | null {
+  let firstDevice: ParsedSample | null = null;
+  let lastDevice: ParsedSample | null = null;
+  let firstAny: ParsedSample | null = null;
+  let lastAny: ParsedSample | null = null;
+  for (const sample of samples) {
+    if (
+      sample.meters != null &&
+      Number.isFinite(sample.meters) &&
+      sample.meters >= 0
+    ) {
+      if (firstAny === null) firstAny = sample;
+      lastAny = sample;
+      if (sample.hasDeviceMeters) {
+        if (firstDevice === null) firstDevice = sample;
+        lastDevice = sample;
+      }
+    }
+  }
+  // Keep distance endpoints within a single provenance frame: when any device
+  // `dist` reading exists, only span across device-reported `dist` endpoints
+  // so a synthetic GPS `meters = 0` is never subtracted from an offset device
+  // cumulative counter (e.g. 5000 m -> 8600 m). Pure GPS tracks have no device
+  // `dist` and span their GPS-derived endpoints cleanly.
+  const firstWithMeters = firstDevice !== null ? firstDevice : firstAny;
+  const lastWithMeters = firstDevice !== null ? lastDevice : lastAny;
+  if (
+    firstWithMeters === null ||
+    lastWithMeters === null ||
+    lastWithMeters.t <= firstWithMeters.t
+  ) {
+    return null;
+  }
+  const startElapsedSeconds = (firstWithMeters.t - start) / 1000;
+  const endElapsedSeconds = (lastWithMeters.t - start) / 1000;
+  const startMeters = firstWithMeters.meters as number;
+  const endMeters = lastWithMeters.meters as number;
+  if (endElapsedSeconds <= startElapsedSeconds || endMeters < startMeters) {
+    return null;
+  }
+  return {
+    startElapsedSeconds,
+    endElapsedSeconds,
+    startMeters,
+    endMeters,
   };
 }
 

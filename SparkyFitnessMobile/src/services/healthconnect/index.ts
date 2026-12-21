@@ -121,7 +121,10 @@ const uniquePermissionRequests = (
  * use this to keep what was granted.
  */
 export const requestGrantedHealthPermissions = async (
-  permissionsToRequest: PermissionRequest[]
+  permissionsToRequest: PermissionRequest[],
+  // iOS-only: the medication toggle must fail when its per-object grant fails.
+  // Android has no medication record type, so the flag is unused here.
+  _options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> => {
   const uniquePermissions = uniquePermissionRequests(permissionsToRequest);
   // Cast to library's Permission type - our PermissionRequest interface is compatible
@@ -2591,6 +2594,9 @@ export const enrichExerciseSessions = async (
         if (bundle.gps_points) enrichedFields.gps_points = bundle.gps_points;
         if (bundle.hr_samples) enrichedFields.hr_samples = bundle.hr_samples;
         if (bundle.laps) enrichedFields.laps = bundle.laps;
+        if (bundle.incompleteSeries && bundle.incompleteSeries.length > 0) {
+          enrichedFields.incomplete_series = bundle.incompleteSeries;
+        }
         // Fallback to outlier-filtered GPS Haversine distance ONLY when Health
         // Connect Distance is absent or rejected by plausibility checks; never
         // override a plausible Health Connect Distance aggregate.

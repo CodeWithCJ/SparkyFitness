@@ -82,6 +82,20 @@ describe('deriveLaps', () => {
     expect(laps[0].distance_meters).toBeLessThan(260);
   });
 
+  it('does not mix synthetic GPS dist=0 with a device cumulative distance counter in deriveLaps', () => {
+    // Point 0 omits device `dist`, while points at 30 s and 50 s carry device
+    // cumulative distance (5000 m and 5100 m) across ~200 m of GPS movement.
+    // Must fall back to GPS route distance (~200 m), NOT compute 5100 - 0 = 5100 m.
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 51, lon: 0 },
+      { t: at(30), lat: 51.0009, lon: 0, dist: 5000 },
+      { t: at(50), lat: 51.0018, lon: 0, dist: 5100 },
+    ];
+    const laps = deriveLaps([LAPS[0]], points, []);
+    expect(laps[0].distance_meters).toBeGreaterThan(190);
+    expect(laps[0].distance_meters).toBeLessThan(215);
+  });
+
   it('separates elevation gain from loss', () => {
     const points: TelemetryGpsPoint[] = [
       { t: at(0), lat: 0, lon: 0, alt: 100 },
@@ -544,6 +558,30 @@ describe('GPS-only speed derivation (no device speed)', () => {
     expect(mixedTelemetry.max_speed_mps).toBe(9.0);
     expect(mixedTelemetry.avg_speed_mps).toBeGreaterThan(EXPECTED_SPEED_MPS);
     expect(mixedTelemetry.avg_speed_mps).toBeLessThan(9.0);
+  });
+
+  it('does not let synthetic GPS-derived dist veto device-reported speed in movingTimeSeconds', () => {
+    // Repeated valid coords at 0/10/20 s with device speed=3 at 0 & 10 s and
+    // omitted speed & dist at 20 s: prepareTelemetryPoints backfills synthetic
+    // GPS dist=0, which must NOT trigger the device-dist pause guard on the
+    // 0->10 s interval.
+    const points: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 51.0, lon: 0.0, speed: 3 },
+      { t: at(10), lat: 51.0, lon: 0.0, speed: 3 },
+      { t: at(20), lat: 51.0, lon: 0.0 },
+    ];
+    expect(deriveWorkoutTelemetry(points, []).moving_time_seconds).toBe(10);
+
+    // By contrast, when the device itself reports unchanged cumulative `dist`,
+    // the auto-pause guard still fires and excludes the 0->10 s interval.
+    const withMeasuredDist: TelemetryGpsPoint[] = [
+      { t: at(0), lat: 51.0, lon: 0.0, speed: 3, dist: 0 },
+      { t: at(10), lat: 51.0, lon: 0.0, speed: 3, dist: 0 },
+      { t: at(20), lat: 51.0, lon: 0.0 },
+    ];
+    expect(
+      deriveWorkoutTelemetry(withMeasuredDist, []).moving_time_seconds
+    ).toBe(0);
   });
 
   it('derives lap speeds and moving time from GPS-only points without device speed', () => {

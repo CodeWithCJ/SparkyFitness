@@ -1,6 +1,10 @@
 import { readRecords, requestExerciseRoute } from 'react-native-health-connect';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { computeRouteDistanceMeters } from '@workspace/shared';
+import {
+  computeRouteDistanceMeters,
+  WORKOUT_INCOMPLETE_SERIES_KEYS,
+  type WorkoutIncompleteSeriesKey,
+} from '@workspace/shared';
 import { addLog } from '../LogService';
 import {
   downsampleGpsPoints,
@@ -224,11 +228,10 @@ const prefetchedRoutes = new Map<string, WorkoutGpsPoint[]>();
  *
  * `prefetchSessionRoutes` persists `'denied'` so a real refusal does not
  * re-prompt, but `requestExerciseRoute` throws identically for a real refusal
- * and a transient failure. Without tracking denials that happened in THIS run,
- * `collectSessionRoute` sees the just-persisted `'denied'` seconds later and
- * returns `[]` without firing `onPossiblySpuriousDenial`, letting
- * `enrichExerciseSessions` permanently cache the session on the first sync
- * instead of giving `DENIAL_EXPIRY_MS` a chance to heal a transient failure.
+ * and a transient failure (and persisting `'denied'` to AsyncStorage can
+ * itself fail best-effort). Tracking in-run denials guarantees
+ * `collectSessionRoute` skips re-prompting and flags `onPossiblySpuriousDenial`
+ * even if the storage write failed.
  */
 const prefetchedRouteDenials = new Set<string>();
 
@@ -393,9 +396,12 @@ export async function collectSessionRoute(
   session: Record<string, unknown>,
   interactive: boolean,
   /**
-   * Called when a consent request threw, which `requestExerciseRoute` does
-   * identically for a real refusal and for a transient failure. The caller uses
-   * it to leave the session out of the permanent reuse cache for one more sync.
+   * Called when a consent request threw or an unexpired `'denied'` cooldown is
+   * still active. `requestExerciseRoute` throws identically for a real refusal
+   * and a transient failure, so the caller keeps the session out of the
+   * permanent reuse cache while the 24h cooldown is active — letting
+   * `DENIAL_EXPIRY_MS` actually expire on a later sync without re-prompting
+   * inside 24h.
    */
   onPossiblySpuriousDenial?: () => void
 ): Promise<WorkoutGpsPoint[]> {
@@ -410,27 +416,28 @@ export async function collectSessionRoute(
   if (routeNeedsConsent(route) && interactive && recordId) {
     // A throw during this run's prefetch already wrote 'denied' to storage;
     // consume the marker once so the caller skips permanent caching for this
-    // sync, matching an inline requestExerciseRoute throw below. A real refusal
-    // settles on the next sync once the marker is gone.
+    // sync, matching an inline requestExerciseRoute throw below.
     if (prefetchedRouteDenials.delete(recordId)) {
       onPossiblySpuriousDenial?.();
       return [];
     }
     const remembered = await getRouteConsent(recordId);
-    if (remembered === 'denied') return [];
+    if (remembered === 'denied') {
+      // Unexpired cooldown: skip re-prompting inside DENIAL_EXPIRY_MS (24h),
+      // while keeping the session out of the permanent reuse cache so the next
+      // sync after expiry can re-prompt and heal a transient failure.
+      onPossiblySpuriousDenial?.();
+      return [];
+    }
     try {
       const result = await requestExerciseRouteSerialized(recordId);
       await setRouteConsent(recordId, 'granted');
       return toGpsPoints(locationsOf(result));
     } catch {
-      // The user declined, or the record has no route. Remember either way so
-      // the 6h overlap re-sync does not prompt for the same session again.
-      //
-      // This is also the moment a transient failure becomes a persistent
-      // 'denied', which DENIAL_EXPIRY_MS exists to heal. The permanent session
-      // cache would beat that expiry, so the caller is told to skip caching
-      // this session once. A real refusal settles on the next sync, where the
-      // remembered 'denied' short-circuits above without throwing.
+      // The user declined, or the record has no route, or a transient failure
+      // occurred. Remember 'denied' so the 6h overlap re-sync does not prompt
+      // again within 24h, and signal the caller to keep the session uncached
+      // until DENIAL_EXPIRY_MS expires and a later sync can retry.
       await setRouteConsent(recordId, 'denied');
       onPossiblySpuriousDenial?.();
       return [];
@@ -674,6 +681,13 @@ export interface SessionTelemetryBundle {
    * failure recorded there is permanent.
    */
   incomplete?: boolean;
+  /**
+   * Optional telemetry series whose native read rejected transiently in this
+   * run (`'hr' | 'speed' | 'power' | 'cad'`). Forwarded to the server as
+   * `incomplete_series` so partial syncs preserve previously stored summaries
+   * and per-point series values instead of overwriting them.
+   */
+  incompleteSeries?: WorkoutIncompleteSeriesKey[];
 }
 
 /**
@@ -734,6 +748,7 @@ export async function collectSessionTelemetry(
 
   let routeRetryable = false;
   let anySeriesFailed = false;
+  const failedSeries = new Set<WorkoutIncompleteSeriesKey>();
 
   try {
     const [
@@ -756,10 +771,12 @@ export async function collectSessionTelemetry(
 
     const unwrap = <T>(
       result: PromiseSettledResult<T[]>,
-      label: string
+      label: string,
+      seriesKey?: WorkoutIncompleteSeriesKey
     ): T[] => {
       if (result.status === 'fulfilled') return result.value;
       anySeriesFailed = true;
+      if (seriesKey) failedSeries.add(seriesKey);
       addLog(
         `[HealthConnectService] Failed to collect session ${label} telemetry: ${
           result.reason instanceof Error
@@ -772,13 +789,14 @@ export async function collectSessionTelemetry(
     };
 
     const route = unwrap(routeResult, 'ExerciseRoute');
-    const hr = unwrap(hrResult, 'HeartRate');
-    const speed = unwrap(speedResult, 'Speed');
-    const power = unwrap(powerResult, 'Power');
-    const stepsCadence = unwrap(stepsCadenceResult, 'StepsCadence');
+    const hr = unwrap(hrResult, 'HeartRate', 'hr');
+    const speed = unwrap(speedResult, 'Speed', 'speed');
+    const power = unwrap(powerResult, 'Power', 'power');
+    const stepsCadence = unwrap(stepsCadenceResult, 'StepsCadence', 'cad');
     const cyclingCadence = unwrap(
       cyclingCadenceResult,
-      'CyclingPedalingCadence'
+      'CyclingPedalingCadence',
+      'cad'
     );
 
     // Whichever cadence the activity produced; a session yields one or neither.
@@ -837,6 +855,12 @@ export async function collectSessionTelemetry(
 
     const laps = collectSessionLaps(session);
     if (laps.length > 0) bundle.laps = laps;
+
+    if (failedSeries.size > 0) {
+      bundle.incompleteSeries = WORKOUT_INCOMPLETE_SERIES_KEYS.filter((key) =>
+        failedSeries.has(key)
+      );
+    }
 
     if (routeRetryable || anySeriesFailed) bundle.incomplete = true;
 

@@ -633,6 +633,225 @@ describe('ActivityReportVisualizer', () => {
       );
     });
 
+    it('computes full 7,200 s zone time from unsampled 2-hour provider activityDetailMetrics while keeping the HR chart downsampled to ~50 points', () => {
+      const startMs = Date.UTC(2026, 9, 6, 7, 0, 0);
+      const metrics = Array.from({ length: 7201 }, (_, i) => ({
+        metrics: [String(startMs + i * 1000), '140'],
+      }));
+      (useActivityDetailsQuery as jest.Mock).mockReturnValue({
+        data: {
+          activity: {
+            activity: { activityName: 'Garmin Long Run' },
+            details: {
+              metricDescriptors: [
+                { metricsIndex: 0, key: 'directTimestamp' },
+                { metricsIndex: 1, key: 'directHeartRate' },
+              ],
+              activityDetailMetrics: metrics,
+            },
+          },
+        },
+        isLoading: false,
+      });
+      (useWorkoutHrZones as jest.Mock).mockReturnValue({
+        data: [],
+        isLoading: false,
+      });
+      mockGps(undefined);
+
+      render(
+        <ActivityReportVisualizer
+          exerciseEntryId="entry-1"
+          providerName="garmin"
+          variant="full"
+        />
+      );
+
+      // Chart stays downsampled (~50 points) so rendering remains lightweight.
+      const hrChart = screen.getByTestId('heart-rate-chart');
+      expect(hrChart).toHaveAttribute('data-points', '51');
+      expect(hrChart).toHaveAttribute(
+        'data-hr-summary',
+        JSON.stringify({ min: 140, avg: 140, max: 140 })
+      );
+
+      // Zone breakdown uses the full unsampled 7,201-sample series -> 7,200 s (not 3,000 s).
+      const zonesChart = screen.getByTestId('hr-zones-chart');
+      const parsed = JSON.parse(
+        zonesChart.getAttribute('data-zones') || '[]'
+      ) as Array<{ name: string; [key: string]: string | number }>;
+      expect(parsed).toEqual([
+        {
+          name: 'Zone 3 (133 bpm)',
+          'reports.activityReport.timeInZoneS': 7200,
+        },
+      ]);
+    });
+
+    it('falls back to workoutHrSeries for zones when provider activityDetailMetrics has no HR descriptor', () => {
+      const startMs = Date.UTC(2026, 9, 6, 7, 0, 0);
+      (useExerciseEntryById as jest.Mock).mockReturnValue({
+        data: baseEntry,
+        isLoading: false,
+      });
+      (useActivityDetailsQuery as jest.Mock).mockReturnValue({
+        data: {
+          activity: {
+            activity: { activityName: 'Garmin Run No HR' },
+            details: {
+              metricDescriptors: [
+                { metricsIndex: 0, key: 'directTimestamp' },
+                { metricsIndex: 1, key: 'sumDistance' },
+              ],
+              activityDetailMetrics: [
+                { metrics: [String(startMs), '0'] },
+                { metrics: [String(startMs + 30_000), '150'] },
+                { metrics: [String(startMs + 60_000), '300'] },
+              ],
+            },
+          },
+        },
+        isLoading: false,
+      });
+      (useWorkoutHrZones as jest.Mock).mockReturnValue({
+        data: [],
+        isLoading: false,
+      });
+      (useHealthMetricSamples as jest.Mock).mockReturnValue({
+        data: sampleHrBuckets,
+      });
+      mockGps(undefined);
+
+      render(
+        <ActivityReportVisualizer
+          exerciseEntryId="entry-1"
+          providerName="garmin"
+          variant="full"
+        />
+      );
+
+      const zonesChart = screen.getByTestId('hr-zones-chart');
+      const parsed = JSON.parse(
+        zonesChart.getAttribute('data-zones') || '[]'
+      ) as Array<{ name: string; [key: string]: string | number }>;
+      // Default 190 bpm floors [95, 114, 133, 152, 171]: 120 bpm (30s -> Z2), 145 bpm (30s -> Z3), 160 bpm (30s -> Z4)
+      expect(parsed).toEqual([
+        {
+          name: 'Zone 2 (114 bpm)',
+          'reports.activityReport.timeInZoneS': 30,
+        },
+        {
+          name: 'Zone 3 (133 bpm)',
+          'reports.activityReport.timeInZoneS': 30,
+        },
+        {
+          name: 'Zone 4 (152 bpm)',
+          'reports.activityReport.timeInZoneS': 30,
+        },
+      ]);
+    });
+
+    it('falls back to multi-sample workoutHrSeries for zones when provider activityDetailMetrics has only 1 HR sample', () => {
+      const startMs = Date.UTC(2026, 9, 6, 7, 0, 0);
+      (useExerciseEntryById as jest.Mock).mockReturnValue({
+        data: baseEntry,
+        isLoading: false,
+      });
+      (useWorkoutHrZones as jest.Mock).mockReturnValue({
+        data: [],
+        isLoading: false,
+      });
+      (useHealthMetricSamples as jest.Mock).mockReturnValue({
+        data: sampleHrBuckets,
+      });
+      mockGps(undefined);
+
+      const expectedZones = [
+        {
+          name: 'Zone 2 (114 bpm)',
+          'reports.activityReport.timeInZoneS': 30,
+        },
+        {
+          name: 'Zone 3 (133 bpm)',
+          'reports.activityReport.timeInZoneS': 30,
+        },
+        {
+          name: 'Zone 4 (152 bpm)',
+          'reports.activityReport.timeInZoneS': 30,
+        },
+      ];
+
+      // Case A: 120 provider samples with only index 1 carrying valid HR (dropped by chart downsampling)
+      const downsampledSingleHrMetrics = Array.from(
+        { length: 120 },
+        (_, i) => ({
+          metrics: [String(startMs + i * 1000), i === 1 ? '140' : '0'],
+        })
+      );
+      (useActivityDetailsQuery as jest.Mock).mockReturnValue({
+        data: {
+          activity: {
+            activity: { activityName: 'Garmin Single HR Sample' },
+            details: {
+              metricDescriptors: [
+                { metricsIndex: 0, key: 'directTimestamp' },
+                { metricsIndex: 1, key: 'directHeartRate' },
+              ],
+              activityDetailMetrics: downsampledSingleHrMetrics,
+            },
+          },
+        },
+        isLoading: false,
+      });
+
+      const { rerender } = render(
+        <ActivityReportVisualizer
+          exerciseEntryId="entry-1"
+          providerName="garmin"
+          variant="full"
+        />
+      );
+
+      expect(
+        JSON.parse(
+          screen.getByTestId('hr-zones-chart').getAttribute('data-zones') ||
+            '[]'
+        )
+      ).toEqual(expectedZones);
+
+      // Case B: single provider row with valid HR (kept in heartRateData, length === 1)
+      (useActivityDetailsQuery as jest.Mock).mockReturnValue({
+        data: {
+          activity: {
+            activity: { activityName: 'Garmin Single Row HR' },
+            details: {
+              metricDescriptors: [
+                { metricsIndex: 0, key: 'directTimestamp' },
+                { metricsIndex: 1, key: 'directHeartRate' },
+              ],
+              activityDetailMetrics: [{ metrics: [String(startMs), '140'] }],
+            },
+          },
+        },
+        isLoading: false,
+      });
+
+      rerender(
+        <ActivityReportVisualizer
+          exerciseEntryId="entry-1"
+          providerName="garmin"
+          variant="full"
+        />
+      );
+
+      expect(
+        JSON.parse(
+          screen.getByTestId('hr-zones-chart').getAttribute('data-zones') ||
+            '[]'
+        )
+      ).toEqual(expectedZones);
+    });
+
     it('uses Strava elapsed_time rather than moving_time for legacy cycling Avg Speed fallback', () => {
       (useActivityDetailsQuery as jest.Mock).mockReturnValue({
         data: {

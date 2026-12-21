@@ -354,13 +354,32 @@ export function combinedHeartRateZoneRows(
  * Elapsed-time average speed (m/s) across an activity's streams when the
  * session summary has neither an explicit speed nor a stored distance.
  *
- * Uses cumulative distance over elapsed time when the track carries distance;
- * otherwise integrates speed over elapsed time (counting 0-speed readings and
- * pause gaps as stopped time so stopped intervals do not inflate the average).
+ * Prefers the pre-downsampling cumulative distance span (`rawDistanceSpan`) so
+ * bucketed 600-point tracks stay exact, falling back to stream-point cumulative
+ * distance when `rawDistanceSpan` is unavailable; otherwise integrates speed
+ * over elapsed time (counting 0-speed readings and pause gaps as stopped time
+ * so stopped intervals do not inflate the average).
  */
 export function averageStreamSpeedMps(
-  streams: Pick<ActivityStreams, 'points' | 'durationSeconds'>
+  streams: Pick<ActivityStreams, 'points' | 'durationSeconds'> &
+    Partial<Pick<ActivityStreams, 'rawDistanceSpan'>>
 ): number | null {
+  const { rawDistanceSpan } = streams;
+  if (rawDistanceSpan != null) {
+    const distanceDelta =
+      rawDistanceSpan.endMeters - rawDistanceSpan.startMeters;
+    const elapsedSpan =
+      rawDistanceSpan.endElapsedSeconds - rawDistanceSpan.startElapsedSeconds;
+    if (
+      Number.isFinite(distanceDelta) &&
+      Number.isFinite(elapsedSpan) &&
+      distanceDelta > 0 &&
+      elapsedSpan > 0
+    ) {
+      return distanceDelta / elapsedSpan;
+    }
+  }
+
   const { points } = streams;
   if (points.length < 2) return null;
 

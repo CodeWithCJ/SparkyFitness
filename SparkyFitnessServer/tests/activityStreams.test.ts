@@ -347,4 +347,168 @@ describe('deriveGpsTrackMetrics', () => {
     const pointAt80 = streams.points.find((p) => p.elapsedSeconds === 80);
     expect(pointAt80?.speed).toBeNull();
   });
+
+  it('resets lastAnchorMetersIndex cleanly when a pause gap starts on an HR-only sample', () => {
+    const track: ActivityTrackSample[] = [
+      { t: at(0), lat: 51.0, lon: 0.0 },
+      { t: at(10), lat: 51.0004, lon: 0.0 },
+      // 90 s gap starting on an HR-only sample (no meters), followed by GPS fixes.
+      { t: at(100), hr: 110 },
+      { t: at(110), lat: 51.0004, lon: 0.0 },
+      { t: at(120), lat: 51.0008, lon: 0.0 },
+      { t: at(140), lat: 51.0016, lon: 0.0 },
+    ];
+    const enriched = deriveGpsTrackMetrics(track);
+    // Must not anchor back across the pause to t=10 for t=110 or t=120.
+    expect(enriched[3].speed).toBeUndefined();
+    expect(enriched[4].speed).toBeUndefined();
+    // 30 s after resuming GPS at t=110 -> 0.0012° lat (~133.44 m) / 30 s ≈ 4.448 m/s.
+    expect(enriched[5].speed).toBeCloseTo(4.448, 1);
+  });
+
+  it('derives speed in linear time on tracks with 20,000 HR-only samples between GPS fixes (CWE-407)', () => {
+    // 1 GPS start + 20,000 HR-only points (1 ms apart, within pause gap) + 1 GPS end at 40 s.
+    const endpointsTrack: ActivityTrackSample[] = [
+      { t: at(0), lat: 51.0, lon: 0.0 },
+      ...Array.from({ length: 20_000 }, (_, i) => ({
+        t: new Date(START + (i + 1)).toISOString(),
+        hr: 140 + (i % 10),
+      })),
+      { t: at(40), lat: 51.0016, lon: 0.0 }, // ~177.9 m over 40 s -> ~4.45 m/s
+    ];
+
+    const startEndpointsMs = performance.now();
+    const enrichedEndpoints = deriveGpsTrackMetrics(endpointsTrack);
+    const endpointsElapsedMs = performance.now() - startEndpointsMs;
+
+    expect(enrichedEndpoints[enrichedEndpoints.length - 1].speed).toBeCloseTo(
+      4.448,
+      1
+    );
+    expect(endpointsElapsedMs).toBeLessThan(100);
+
+    // Adversarial quadratic case: 1 GPS start, 10,000 HR-only points, then
+    // 10,000 GPS points whose anchor falls inside the HR-only block.
+    const adversarialTrack: ActivityTrackSample[] = [
+      { t: at(0), lat: 51.0, lon: 0.0 },
+      ...Array.from({ length: 10_000 }, (_, i) => ({
+        t: new Date(START + (i + 1)).toISOString(),
+        hr: 135,
+      })),
+      ...Array.from({ length: 10_000 }, (_, i) => ({
+        t: new Date(START + 30_000 + (i + 1)).toISOString(),
+        lat: 51.0012 + i * 0.00000004,
+        lon: 0.0,
+      })),
+    ];
+
+    const startAdvMs = performance.now();
+    const enrichedAdv = deriveGpsTrackMetrics(adversarialTrack);
+    const advElapsedMs = performance.now() - startAdvMs;
+
+    // First trailing GPS point (t=30.001 s) bridges to t=0 (~133.44 m / 30.001 s ≈ 4.448 m/s).
+    expect(enrichedAdv[10_001].speed).toBeCloseTo(4.448, 1);
+    expect(advElapsedMs).toBeLessThan(100);
+  });
+});
+
+describe('buildActivityStreams rawDistanceSpan', () => {
+  it('preserves exact pre-bucketed distance endpoints when downsampled into 600 buckets', () => {
+    // 781 1 Hz samples spanning 0..780 s and 0..3960 m (exact 3960 / 780 m/s),
+    // downsampled into buckets where bucket[0].distanceMeters is no longer 0.
+    const track: ActivityTrackSample[] = Array.from(
+      { length: 781 },
+      (_, i) => ({
+        t: at(i),
+        dist: (3960 * i) / 780,
+        hr: 145,
+      })
+    );
+
+    const streams = buildActivityStreams(track, { maxPoints: 600 });
+    expect(streams.points.length).toBeLessThanOrEqual(600);
+    // Bucket 0 covers multiple samples so its distanceMeters (> 0) differs from raw start (0).
+    expect(streams.points[0]?.distanceMeters).toBeGreaterThan(0);
+    expect(streams.rawDistanceSpan).toEqual({
+      startElapsedSeconds: 0,
+      endElapsedSeconds: 780,
+      startMeters: 0,
+      endMeters: 3960,
+    });
+  });
+
+  it('captures the first and last distance observations when surrounded by HR-only samples', () => {
+    const track: ActivityTrackSample[] = [
+      { t: at(0), hr: 110 },
+      { t: at(10), dist: 25, hr: 120 },
+      { t: at(40), dist: 145, hr: 130 },
+      { t: at(50), hr: 115 },
+    ];
+    const streams = buildActivityStreams(track);
+    expect(streams.rawDistanceSpan).toEqual({
+      startElapsedSeconds: 10,
+      endElapsedSeconds: 40,
+      startMeters: 25,
+      endMeters: 145,
+    });
+  });
+
+  it('returns null when fewer than two distance samples exist or distance decreases', () => {
+    expect(buildActivityStreams([]).rawDistanceSpan).toBeNull();
+    expect(
+      buildActivityStreams([
+        { t: at(0), hr: 120 },
+        { t: at(10), dist: 50, hr: 125 },
+        { t: at(20), hr: 130 },
+      ]).rawDistanceSpan
+    ).toBeNull();
+    expect(
+      buildActivityStreams([
+        { t: at(0), dist: 500 },
+        { t: at(30), dist: 100 },
+      ]).rawDistanceSpan
+    ).toBeNull();
+  });
+
+  it('does not mix synthetic GPS dist=0 with a later device cumulative dist counter', () => {
+    // Point 0 omits device `dist` (receiving synthetic GPS meters = 0), while
+    // later points carry an offset device counter (5000 m -> 8600 m over 750 s).
+    const track: ActivityTrackSample[] = [
+      { t: at(0), lat: 51.0, lon: 0.0 },
+      { t: at(30), lat: 51.0009, lon: 0.0, dist: 5000 },
+      { t: at(780), lat: 51.0333, lon: 0.0, dist: 8600 },
+    ];
+    expect(buildActivityStreams(track).rawDistanceSpan).toEqual({
+      startElapsedSeconds: 30,
+      endElapsedSeconds: 780,
+      startMeters: 5000,
+      endMeters: 8600,
+    });
+
+    // When only a single device `dist` reading exists alongside GPS-only points,
+    // return null rather than subtracting synthetic GPS 0 from the device counter.
+    const singleDeviceDist: ActivityTrackSample[] = [
+      { t: at(0), lat: 51.0, lon: 0.0 },
+      { t: at(30), lat: 51.0009, lon: 0.0, dist: 5000 },
+      { t: at(60), lat: 51.0018, lon: 0.0 },
+    ];
+    expect(buildActivityStreams(singleDeviceDist).rawDistanceSpan).toBeNull();
+
+    // Pure GPS-only tracks (no device `dist`) still expose their GPS span.
+    const gpsOnly: ActivityTrackSample[] = [
+      { t: at(0), lat: 51.0, lon: 0.0 },
+      { t: at(30), lat: 51.0009, lon: 0.0 },
+      { t: at(60), lat: 51.0018, lon: 0.0 },
+    ];
+    const gpsSpan = buildActivityStreams(gpsOnly).rawDistanceSpan;
+    expect(gpsSpan).not.toBeNull();
+    expect(gpsSpan?.startElapsedSeconds).toBe(0);
+    expect(gpsSpan?.endElapsedSeconds).toBe(60);
+    expect(gpsSpan?.startMeters).toBe(0);
+    expect(gpsSpan?.endMeters).toBeCloseTo(
+      haversineMeters({ lat: 51.0, lon: 0.0 }, { lat: 51.0009, lon: 0.0 }) +
+        haversineMeters({ lat: 51.0009, lon: 0.0 }, { lat: 51.0018, lon: 0.0 }),
+      2
+    );
+  });
 });

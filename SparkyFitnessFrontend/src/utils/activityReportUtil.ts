@@ -9,6 +9,7 @@ import {
   ExerciseEntries,
   ExerciseEntryResponse,
   GpsTrackPoint,
+  HrSample,
   deriveGpsTrackMetrics,
   sourceDisplayName,
 } from '@workspace/shared';
@@ -399,19 +400,23 @@ export interface HeartRateSummary {
   max: number;
 }
 
-/**
- * Computes Min / Avg / Max heart rate from the full unsampled provider
- * `activityDetailMetrics` before `processChartData` downsamples to 50 points,
- * so short peaks between sampled indices are preserved in the chart summary.
- */
-export const extractUnsampledHeartRateSummary = (
-  metrics: ActivityDetailMetric[] | undefined,
+interface HeartRateMetricIndices {
+  timestampIndex: number;
+  heartRateIndex: number;
+  distanceIndex: number | undefined;
+}
+
+interface RawHeartRateSample {
+  timestamp: number;
+  bpm: number;
+}
+
+const resolveHeartRateMetricIndices = (
   activityData: ActivityDetailsResponse | undefined | null
-): HeartRateSummary | null => {
-  if (!metrics || metrics.length === 0) return null;
+): HeartRateMetricIndices | null => {
   const rawMetricDescriptors =
     activityData?.activity?.details?.metricDescriptors;
-  if (!rawMetricDescriptors) return null;
+  if (!Array.isArray(rawMetricDescriptors)) return null;
 
   const metricDescriptors = rawMetricDescriptors as MetricDescriptor[];
   const tsPos = metricDescriptors.findIndex((d) => d.key === 'directTimestamp');
@@ -426,32 +431,88 @@ export const extractUnsampledHeartRateSummary = (
       ? (metricDescriptors[distPos]?.metricsIndex ?? distPos)
       : undefined;
 
-  let min = Infinity;
-  let max = -Infinity;
-  let sum = 0;
-  let count = 0;
+  return { timestampIndex, heartRateIndex, distanceIndex };
+};
+
+const extractRawHeartRateSamples = (
+  metrics: ActivityDetailMetric[] | undefined,
+  activityData: ActivityDetailsResponse | undefined | null
+): RawHeartRateSample[] => {
+  if (!metrics || metrics.length === 0) return [];
+  const indices = resolveHeartRateMetricIndices(activityData);
+  if (!indices) return [];
+
+  const { timestampIndex, heartRateIndex, distanceIndex } = indices;
+  const samples: RawHeartRateSample[] = [];
 
   for (const metric of metrics) {
-    const ts = parseFloat(metric.metrics[timestampIndex] ?? '0');
-    if (Number.isNaN(ts)) continue;
+    const rawTs = metric.metrics[timestampIndex];
+    if (rawTs == null) continue;
+    const ts = parseFloat(rawTs);
+    if (!Number.isFinite(ts)) continue;
     if (distanceIndex !== undefined) {
       const dist = parseFloat(metric.metrics[distanceIndex] ?? '0');
       if (Number.isNaN(dist)) continue;
     }
     const rawHr = metric.metrics[heartRateIndex];
-    if (rawHr === undefined) continue;
+    if (rawHr == null) continue;
     const hr = Number(rawHr);
     if (!Number.isFinite(hr) || hr <= 0) continue;
-    if (hr < min) min = hr;
-    if (hr > max) max = hr;
-    sum += hr;
-    count += 1;
+    samples.push({ timestamp: ts, bpm: hr });
   }
 
-  if (count === 0) return null;
+  return samples;
+};
+
+/**
+ * Extracts the full unsampled heart-rate series from provider
+ * `activityDetailMetrics` before `processChartData` downsamples to ~50 points,
+ * matching `processChartData`'s timestamp and heart-rate validity filtering so
+ * client-side time-in-zone calculations see every sample interval.
+ */
+export const extractUnsampledHeartRateSamples = (
+  metrics: ActivityDetailMetric[] | undefined,
+  activityData: ActivityDetailsResponse | undefined | null
+): HrSample[] => {
+  const rawSamples = extractRawHeartRateSamples(metrics, activityData);
+  if (rawSamples.length === 0) return [];
+
+  rawSamples.sort((a, b) => a.timestamp - b.timestamp);
+
+  const samples: HrSample[] = [];
+  for (const sample of rawSamples) {
+    const date = new Date(sample.timestamp);
+    if (Number.isNaN(date.getTime())) continue;
+    samples.push({ t: date.toISOString(), bpm: sample.bpm });
+  }
+  return samples;
+};
+
+/**
+ * Computes Min / Avg / Max heart rate from the full unsampled provider
+ * `activityDetailMetrics` before `processChartData` downsamples to 50 points,
+ * so short peaks between sampled indices are preserved in the chart summary.
+ */
+export const extractUnsampledHeartRateSummary = (
+  metrics: ActivityDetailMetric[] | undefined,
+  activityData: ActivityDetailsResponse | undefined | null
+): HeartRateSummary | null => {
+  const rawSamples = extractRawHeartRateSamples(metrics, activityData);
+  if (rawSamples.length === 0) return null;
+
+  let min = Infinity;
+  let max = -Infinity;
+  let sum = 0;
+
+  for (const { bpm } of rawSamples) {
+    if (bpm < min) min = bpm;
+    if (bpm > max) max = bpm;
+    sum += bpm;
+  }
+
   return {
     min: Math.round(min),
-    avg: Math.round(sum / count),
+    avg: Math.round(sum / rawSamples.length),
     max: Math.round(max),
   };
 };

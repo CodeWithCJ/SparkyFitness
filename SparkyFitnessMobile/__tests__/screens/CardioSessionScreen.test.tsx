@@ -1310,6 +1310,33 @@ describe('CardioSessionScreen', () => {
       expect(screen.getByText('7.2 km/h')).toBeTruthy();
     });
 
+    it('uses pre-downsampling rawDistanceSpan for 600-point bucketed tracks', () => {
+      const ride = {
+        ...SESSION,
+        id: 'ride-bucketed-1',
+        exerciseName: 'Indoor Cycling',
+        distanceMeters: null,
+        distanceFormatted: null,
+        formattedPace: null,
+        durationMinutes: 13,
+      } as ExerciseActivityQueryItem;
+      const t0 = Date.UTC(2026, 8, 26, 7, 0, 0);
+      const track = [
+        { t: new Date(t0).toISOString(), dist: 0 },
+        { t: new Date(t0 + 60 * 1000).toISOString(), dist: 360 },
+        ...Array.from({ length: 601 }, (_, i) => ({
+          t: new Date(t0 + (180 + i) * 1000).toISOString(),
+          dist: 360 + i * 6,
+        })),
+      ];
+      mockDetail.mockReturnValue(detail({ route: [], track }));
+      const screen = render(<CardioSessionScreen {...props(ride)} />);
+      expect(screen.getByText('Speed')).toBeTruthy();
+      // 3960 m / 780 s = 5.077 m/s = 18.3 km/h (not 16.6 km/h from bucket 0's end distance).
+      expect(screen.getByText('18.3 km/h')).toBeTruthy();
+      expect(screen.queryByText('16.6 km/h')).toBeNull();
+    });
+
     it('reads numeric-string diaryEntry.avg_speed_mps safely', () => {
       const ride = {
         ...SESSION,

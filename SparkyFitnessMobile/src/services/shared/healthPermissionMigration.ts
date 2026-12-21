@@ -10,6 +10,7 @@ const REQUIRED_HEALTH_PERMISSION_VERSION_KEY = 'healthPermissionsVersion';
 type PermissionedMetric = {
   stateKey: string;
   permissions: PermissionRequest[];
+  optionalPermissions?: PermissionRequest[];
 };
 
 interface MigrateEnabledMetricPermissionsParams {
@@ -20,6 +21,14 @@ interface MigrateEnabledMetricPermissionsParams {
   requestHealthPermissions: (
     permissions: PermissionRequest[]
   ) => Promise<boolean>;
+  /**
+   * When provided, used to inspect the granted subset so declining optional
+   * enrichment permissions (or optional writeback extras) still completes the
+   * migration instead of re-prompting on every visit to SyncScreen.
+   */
+  requestGrantedHealthPermissions?: (
+    permissions: PermissionRequest[]
+  ) => Promise<PermissionRequest[]>;
   logTag: string;
   /**
    * Permissions for directions that are enabled but not covered by `metrics` — in
@@ -31,6 +40,11 @@ interface MigrateEnabledMetricPermissionsParams {
    * direction can be committed back to off. Both directions go in one request.
    */
   extraPermissions?: PermissionRequest[];
+  /**
+   * Required subset of `extraPermissions` (defaults to `extraPermissions` when
+   * omitted). Only used together with `requestGrantedHealthPermissions`.
+   */
+  requiredExtraPermissions?: PermissionRequest[];
 }
 
 export const migrateEnabledMetricPermissionsIfNeeded = async ({
@@ -39,8 +53,10 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
   loadHealthPreference,
   saveHealthPreference,
   requestHealthPermissions,
+  requestGrantedHealthPermissions,
   logTag,
   extraPermissions = [],
+  requiredExtraPermissions,
 }: MigrateEnabledMetricPermissionsParams): Promise<boolean> => {
   const storedVersion = await loadHealthPreference<number>(
     REQUIRED_HEALTH_PERMISSION_VERSION_KEY
@@ -49,10 +65,14 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
     return true;
   }
 
+  const enabledMetrics = metrics.filter(
+    (metric) => healthMetricStates[metric.stateKey]
+  );
   const enabledPermissions = [
-    ...metrics
-      .filter((metric) => healthMetricStates[metric.stateKey])
-      .flatMap((m) => m.permissions),
+    ...enabledMetrics.flatMap((m) => [
+      ...m.permissions,
+      ...(m.optionalPermissions ?? []),
+    ]),
     ...extraPermissions,
   ];
 
@@ -65,7 +85,24 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
   }
 
   try {
-    const granted = await requestHealthPermissions(enabledPermissions);
+    let granted: boolean;
+    if (requestGrantedHealthPermissions) {
+      const requiredPermissions = [
+        ...enabledMetrics.flatMap((m) => m.permissions),
+        ...(requiredExtraPermissions ?? extraPermissions),
+      ];
+      const grantedPermissions =
+        await requestGrantedHealthPermissions(enabledPermissions);
+      granted = requiredPermissions.every((required) =>
+        grantedPermissions.some(
+          (g) =>
+            g.recordType === required.recordType &&
+            g.accessType === required.accessType
+        )
+      );
+    } else {
+      granted = await requestHealthPermissions(enabledPermissions);
+    }
     if (!granted) {
       addLog(
         `${logTag} Permission migration v${REQUIRED_HEALTH_PERMISSION_VERSION} not fully granted; will retry later.`,

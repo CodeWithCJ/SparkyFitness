@@ -30,10 +30,16 @@ import {
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
+  hasCoordinates,
+  MAX_WORKOUT_LAPS,
+  MAX_WORKOUT_TRACK_POINTS,
   observedMaxBpm,
   FEATURE_CUSTOM_CATEGORIES,
+  WORKOUT_INCOMPLETE_SERIES_KEYS,
+  type GpsTrackPoint,
   type HrSample,
   type HrZoneBucket,
+  type WorkoutIncompleteSeriesKey,
 } from '@workspace/shared';
 
 const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
@@ -1916,9 +1922,13 @@ const finiteOrNull = (value: unknown): number | null =>
  * Every optional sensor reading is narrowed to a finite number or null, because
  * these land in numeric columns and a JSONB round-trip: a string, NaN, or
  * Infinity from the wire would otherwise be stored verbatim.
+ *
+ * Oversized payloads (`> MAX_WORKOUT_TRACK_POINTS`) are rejected up front in
+ * `invalidWorkoutReason` and guarded here as defense in depth before sorting or
+ * telemetry derivation runs.
  */
 function sanitizeGpsPoints(raw: unknown): TelemetryGpsPoint[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_TRACK_POINTS) return [];
   const points: TelemetryGpsPoint[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
@@ -2009,7 +2019,7 @@ function appleDeviceZones(
 
 /** Keeps only well-formed bpm readings. */
 function sanitizeHrSamples(raw: unknown): HrSample[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_TRACK_POINTS) return [];
   return raw
     .filter(
       (s): s is HrSample =>
@@ -2022,9 +2032,261 @@ function sanitizeHrSamples(raw: unknown): HrSample[] {
     .sort((a, b) => byInstant(a.t, b.t));
 }
 
+const VALID_INCOMPLETE_SERIES: ReadonlySet<string> = new Set(
+  WORKOUT_INCOMPLETE_SERIES_KEYS
+);
+
+/**
+ * Narrows `entry.incomplete_series` strictly to the four mergeable per-point
+ * telemetry series keys (`hr`, `speed`, `power`, `cad`).
+ */
+function sanitizeIncompleteSeries(
+  raw: unknown
+): Set<WorkoutIncompleteSeriesKey> {
+  const out = new Set<WorkoutIncompleteSeriesKey>();
+  if (!Array.isArray(raw)) return out;
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_INCOMPLETE_SERIES.has(item)) {
+      out.add(item as WorkoutIncompleteSeriesKey);
+    }
+  }
+  return out;
+}
+
+/** Nearest-timestamp match tolerance when preserving existing track fields. */
+const TRACK_MERGE_WINDOW_MS = 5_000;
+
+/** Telemetry point with optional extra stored fields preserved during route merge. */
+interface MergedGpsPoint extends TelemetryGpsPoint {
+  resp?: number | null;
+  temp?: number | null;
+}
+
+const pointHasCoordinates = (p: {
+  lat?: number | null;
+  lon?: number | null;
+}): p is { lat: number; lon: number } =>
+  typeof p.lat === 'number' &&
+  typeof p.lon === 'number' &&
+  hasCoordinates({ lat: p.lat, lon: p.lon });
+
+const hasFiniteField = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * Linear-time (O(n + m)) nearest-timestamp lookup for monotonically advancing
+ * target instants against chronologically sorted candidates carrying a finite
+ * value.
+ */
+function createNearestValueLookup<T extends { t: string }>(
+  points: readonly T[],
+  read: (point: T) => number | null | undefined,
+  maxGapMs = TRACK_MERGE_WINDOW_MS
+): (targetMs: number) => number | null {
+  const entries: Array<{ ms: number; value: number }> = [];
+  for (const point of points) {
+    const value = read(point);
+    if (!hasFiniteField(value)) continue;
+    const ms = Date.parse(point.t);
+    if (Number.isFinite(ms)) entries.push({ ms, value });
+  }
+  if (entries.length === 0) return () => null;
+  entries.sort((a, b) => a.ms - b.ms);
+  let cursor = 0;
+  return (targetMs: number): number | null => {
+    while (
+      cursor + 1 < entries.length &&
+      Math.abs(entries[cursor + 1].ms - targetMs) <=
+        Math.abs(entries[cursor].ms - targetMs)
+    ) {
+      cursor += 1;
+    }
+    const best = entries[cursor];
+    return Math.abs(best.ms - targetMs) <= maxGapMs ? best.value : null;
+  };
+}
+
+/**
+ * Preserves previously stored per-point values for any series the client
+ * reported as failed (`incomplete_series`), matching by nearest timestamp
+ * within `TRACK_MERGE_WINDOW_MS` (±5 s) and only filling fields absent on the
+ * incoming point.
+ */
+function mergeIncompleteSeriesIntoPoints(
+  incomingPoints: readonly TelemetryGpsPoint[],
+  existingPoints: readonly GpsTrackPoint[],
+  incompleteSeries: ReadonlySet<WorkoutIncompleteSeriesKey>
+): MergedGpsPoint[] {
+  const lookupHr = incompleteSeries.has('hr')
+    ? createNearestValueLookup(existingPoints, (p) => p.hr)
+    : null;
+  const lookupSpeed = incompleteSeries.has('speed')
+    ? createNearestValueLookup(existingPoints, (p) => p.speed)
+    : null;
+  const lookupPower = incompleteSeries.has('power')
+    ? createNearestValueLookup(existingPoints, (p) => p.power)
+    : null;
+  const lookupCad = incompleteSeries.has('cad')
+    ? createNearestValueLookup(existingPoints, (p) => p.cad)
+    : null;
+
+  return incomingPoints.map((point) => {
+    const ms = Date.parse(point.t);
+    if (!Number.isFinite(ms)) return point;
+    const hr =
+      !hasFiniteField(point.hr) && lookupHr !== null ? lookupHr(ms) : point.hr;
+    const speed =
+      !hasFiniteField(point.speed) && lookupSpeed !== null
+        ? lookupSpeed(ms)
+        : point.speed;
+    const power =
+      !hasFiniteField(point.power) && lookupPower !== null
+        ? lookupPower(ms)
+        : point.power;
+    const cad =
+      !hasFiniteField(point.cad) && lookupCad !== null
+        ? lookupCad(ms)
+        : point.cad;
+    if (
+      hr === point.hr &&
+      speed === point.speed &&
+      power === point.power &&
+      cad === point.cad
+    ) {
+      return point;
+    }
+    return { ...point, hr, speed, power, cad };
+  });
+}
+
+/**
+ * When a re-sync uploads coordinate-free trackpoints (e.g. a background sync
+ * that could not read ExerciseRoute) for an entry that already has a stored
+ * GPS route, keeps the stored route geometry intact, overlays any freshly
+ * synced finite non-coordinate metrics within `TRACK_MERGE_WINDOW_MS` (±5 s)
+ * while falling back to stored values when absent, and retains unmatched
+ * incoming coordinate-free samples (> ±5 s from every stored GPS point) in
+ * chronological order (bounded by `MAX_WORKOUT_TRACK_POINTS`).
+ */
+function mergeMetricsOntoStoredRoute(
+  existingPoints: readonly GpsTrackPoint[],
+  incomingPoints: readonly TelemetryGpsPoint[]
+): MergedGpsPoint[] {
+  const sortedExisting = existingPoints
+    .map((point) => ({ point, ms: Date.parse(point.t) }))
+    .filter((entry) => Number.isFinite(entry.ms))
+    .sort((a, b) => a.ms - b.ms)
+    .slice(0, MAX_WORKOUT_TRACK_POINTS);
+
+  const lookupHr = createNearestValueLookup(incomingPoints, (p) => p.hr);
+  const lookupSpeed = createNearestValueLookup(incomingPoints, (p) => p.speed);
+  const lookupPower = createNearestValueLookup(incomingPoints, (p) => p.power);
+  const lookupCad = createNearestValueLookup(incomingPoints, (p) => p.cad);
+  const lookupAlt = createNearestValueLookup(incomingPoints, (p) => p.alt);
+  const lookupGct = createNearestValueLookup(incomingPoints, (p) => p.gct);
+  const lookupVo = createNearestValueLookup(incomingPoints, (p) => p.vo);
+  const lookupStride = createNearestValueLookup(
+    incomingPoints,
+    (p) => p.stride
+  );
+  const lookupDist = createNearestValueLookup(incomingPoints, (p) => p.dist);
+
+  const mergedRoute: Array<{ ms: number; point: MergedGpsPoint }> =
+    sortedExisting.map(({ point: ep, ms }) => {
+      const existingAlt = finiteOrNull(ep.alt);
+      return {
+        ms,
+        point: {
+          t: ep.t,
+          lat: finiteOrNull(ep.lat),
+          lon: finiteOrNull(ep.lon),
+          alt: existingAlt ?? lookupAlt(ms),
+          speed: lookupSpeed(ms) ?? finiteOrNull(ep.speed),
+          hr: lookupHr(ms) ?? finiteOrNull(ep.hr),
+          resp: finiteOrNull(ep.resp),
+          cad: lookupCad(ms) ?? finiteOrNull(ep.cad),
+          power: lookupPower(ms) ?? finiteOrNull(ep.power),
+          gct: lookupGct(ms) ?? finiteOrNull(ep.gct),
+          vo: lookupVo(ms) ?? finiteOrNull(ep.vo),
+          stride: lookupStride(ms) ?? finiteOrNull(ep.stride),
+          temp: finiteOrNull(ep.temp),
+          dist: lookupDist(ms) ?? finiteOrNull(ep.dist),
+          hacc: finiteOrNull(ep.hacc),
+          vacc: finiteOrNull(ep.vacc),
+          course: finiteOrNull(ep.course),
+        },
+      };
+    });
+
+  // Retain unmatched incoming coordinate-free points (> ±5 s from any stored
+  // GPS point) so fresh HR/power/cadence readings between sparse GPS fixes are
+  // preserved for lap derivation and HR-zone fallbacks without truncating the
+  // stored GPS route geometry.
+  const remainingBudget = Math.max(
+    0,
+    MAX_WORKOUT_TRACK_POINTS - mergedRoute.length
+  );
+  if (remainingBudget === 0) {
+    return mergedRoute.map((entry) => entry.point);
+  }
+
+  const unmatchedIncoming: Array<{ ms: number; point: MergedGpsPoint }> = [];
+  let existingCursor = 0;
+  for (const incoming of incomingPoints) {
+    const ms = Date.parse(incoming.t);
+    if (!Number.isFinite(ms)) continue;
+    while (
+      existingCursor + 1 < sortedExisting.length &&
+      Math.abs(sortedExisting[existingCursor + 1].ms - ms) <=
+        Math.abs(sortedExisting[existingCursor].ms - ms)
+    ) {
+      existingCursor += 1;
+    }
+    const nearestGapMs =
+      sortedExisting.length > 0
+        ? Math.abs(sortedExisting[existingCursor].ms - ms)
+        : Infinity;
+    if (nearestGapMs > TRACK_MERGE_WINDOW_MS) {
+      unmatchedIncoming.push({ ms, point: incoming });
+    }
+  }
+
+  if (unmatchedIncoming.length === 0) {
+    return mergedRoute.map((entry) => entry.point);
+  }
+
+  const keptUnmatched =
+    unmatchedIncoming.length > remainingBudget
+      ? unmatchedIncoming.slice(0, remainingBudget)
+      : unmatchedIncoming;
+
+  // Linear-time chronological merge of two already-sorted lists.
+  const combined: MergedGpsPoint[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < mergedRoute.length && j < keptUnmatched.length) {
+    if (mergedRoute[i].ms <= keptUnmatched[j].ms) {
+      combined.push(mergedRoute[i].point);
+      i += 1;
+    } else {
+      combined.push(keptUnmatched[j].point);
+      j += 1;
+    }
+  }
+  while (i < mergedRoute.length) {
+    combined.push(mergedRoute[i].point);
+    i += 1;
+  }
+  while (j < keptUnmatched.length) {
+    combined.push(keptUnmatched[j].point);
+    j += 1;
+  }
+  return combined;
+}
+
 /** Keeps only laps with a usable window, renumbering to a dense 1-based index. */
 function sanitizeLaps(raw: unknown): LapWindow[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_LAPS) return [];
   return raw
     .filter(
       (l): l is LapWindow =>
@@ -2053,15 +2315,47 @@ async function persistWorkoutTelemetry(
   exerciseEntryId: string,
   source: string,
   gpsPoints: TelemetryGpsPoint[],
-  hrSamples: HrSample[]
+  hrSamples: HrSample[],
+  incompleteSeries: ReadonlySet<WorkoutIncompleteSeriesKey> = new Set()
 ): Promise<void> {
   const entryDate = ctx.parsedDate;
 
+  let effectiveGpsPoints: MergedGpsPoint[] = gpsPoints;
   if (gpsPoints.length > 0) {
+    const incomingHasCoords = gpsPoints.some(pointHasCoordinates);
+    const needsExistingTrack = incompleteSeries.size > 0 || !incomingHasCoords;
+    if (
+      needsExistingTrack &&
+      typeof workoutTelemetryRepo.getGpsPointsForExerciseEntry === 'function'
+    ) {
+      const existingTrack =
+        await workoutTelemetryRepo.getGpsPointsForExerciseEntry(
+          exerciseEntryId,
+          ctx.actingUserId
+        );
+      const existingPoints = Array.isArray(existingTrack?.points)
+        ? existingTrack.points
+        : [];
+      if (existingPoints.length > 0) {
+        if (!incomingHasCoords && existingPoints.some(pointHasCoordinates)) {
+          effectiveGpsPoints = mergeMetricsOntoStoredRoute(
+            existingPoints,
+            gpsPoints
+          );
+        } else if (incompleteSeries.size > 0) {
+          effectiveGpsPoints = mergeIncompleteSeriesIntoPoints(
+            gpsPoints,
+            existingPoints,
+            incompleteSeries
+          );
+        }
+      }
+    }
+
     await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
       ctx.userId,
       ctx.actingUserId,
-      gpsPoints.map((p) => ({
+      effectiveGpsPoints.map((p) => ({
         user_id: ctx.userId,
         exercise_entry_id: exerciseEntryId,
         entry_date: entryDate,
@@ -2071,11 +2365,13 @@ async function persistWorkoutTelemetry(
         altitude_meters: p.alt ?? null,
         speed_mps: p.speed ?? null,
         heart_rate_bpm: p.hr ?? null,
+        ...(hasFiniteField(p.resp) ? { respiration_rate_brpm: p.resp } : {}),
         cadence: p.cad ?? null,
         power_watts: p.power ?? null,
         ground_contact_time_ms: p.gct ?? null,
         vertical_oscillation_mm: p.vo ?? null,
         stride_length_cm: p.stride ?? null,
+        ...(hasFiniteField(p.temp) ? { temperature_celsius: p.temp } : {}),
         distance_meters: p.dist ?? null,
         horizontal_accuracy_meters: p.hacc ?? null,
         vertical_accuracy_meters: p.vacc ?? null,
@@ -2084,7 +2380,11 @@ async function persistWorkoutTelemetry(
     );
   }
 
-  const laps = deriveLaps(sanitizeLaps(entry.laps), gpsPoints, hrSamples);
+  const laps = deriveLaps(
+    sanitizeLaps(entry.laps),
+    effectiveGpsPoints,
+    hrSamples
+  );
   if (laps.length > 0) {
     await workoutTelemetryRepo.bulkInsertExerciseEntryLaps(
       ctx.userId,
@@ -2117,7 +2417,7 @@ async function persistWorkoutTelemetry(
   // trackpoints when no dedicated series was sent.
   const zoneSamples: HrSample[] = hrSamples.length
     ? hrSamples
-    : gpsPoints
+    : effectiveGpsPoints
         .filter((p) => typeof p.hr === 'number' && Number.isFinite(p.hr))
         .map((p) => ({ t: p.t, bpm: p.hr as number }));
 
@@ -2212,6 +2512,21 @@ function localEntryTime(iso: string, tz: string): string | null {
 export function invalidWorkoutReason(
   entry: Record<string, unknown>
 ): string | null {
+  if (
+    Array.isArray(entry.gps_points) &&
+    entry.gps_points.length > MAX_WORKOUT_TRACK_POINTS
+  ) {
+    return `Invalid workout: gps_points cannot exceed ${MAX_WORKOUT_TRACK_POINTS} points.`;
+  }
+  if (
+    Array.isArray(entry.hr_samples) &&
+    entry.hr_samples.length > MAX_WORKOUT_TRACK_POINTS
+  ) {
+    return `Invalid workout: hr_samples cannot exceed ${MAX_WORKOUT_TRACK_POINTS} samples.`;
+  }
+  if (Array.isArray(entry.laps) && entry.laps.length > MAX_WORKOUT_LAPS) {
+    return `Invalid workout: laps cannot exceed ${MAX_WORKOUT_LAPS} entries.`;
+  }
   const { sets } = entry;
   if (sets === undefined || sets === null) return null;
   if (!Array.isArray(sets)) return 'Invalid workout: sets must be an array.';
@@ -2355,12 +2670,57 @@ const workoutHandler: HealthTypeHandler = {
       // that sends none of it takes exactly the pre-telemetry path.
       const gpsPoints = sanitizeGpsPoints(entry.gps_points);
       const hrSamples = sanitizeHrSamples(entry.hr_samples);
+      const incompleteSeries = sanitizeIncompleteSeries(
+        entry.incomplete_series
+      );
+      const derivedTelemetry = deriveWorkoutTelemetry(gpsPoints, hrSamples);
+      const explicitTelemetry = sanitizeTelemetry(entry.telemetry);
       const telemetry = {
         // Values the device reported win; the series only backfills what is
         // missing, so a watch's own averages are never overwritten by ours.
-        ...deriveWorkoutTelemetry(gpsPoints, hrSamples),
-        ...sanitizeTelemetry(entry.telemetry),
+        ...derivedTelemetry,
+        ...explicitTelemetry,
       };
+      // When the client reports that its speed series read failed on a re-sync,
+      // GPS-derived speed and moving-time estimates may still populate a first
+      // insert or null columns, but must not overwrite stored device summaries.
+      const preserveExistingTelemetryColumns = incompleteSeries.has('speed')
+        ? (
+            [
+              'avg_speed_mps',
+              'max_speed_mps',
+              'avg_moving_speed_mps',
+              'moving_time_seconds',
+            ] as const
+          ).filter(
+            (column) =>
+              explicitTelemetry[column] === undefined ||
+              explicitTelemetry[column] === null
+          )
+        : [];
+      const entryOptions: {
+        activityDetail?: {
+          provider_name: string;
+          detail_type: string;
+          detail_data: string;
+          created_by_user_id: string;
+          updated_by_user_id: string;
+        };
+        preserveExistingTelemetryColumns?: readonly string[];
+      } = {};
+      if (raw_data) {
+        entryOptions.activityDetail = {
+          provider_name: source,
+          detail_type: `${type}_raw_data`,
+          detail_data: JSON.stringify(raw_data),
+          created_by_user_id: ctx.actingUserId,
+          updated_by_user_id: ctx.actingUserId,
+        };
+      }
+      if (preserveExistingTelemetryColumns.length > 0) {
+        entryOptions.preserveExistingTelemetryColumns =
+          preserveExistingTelemetryColumns;
+      }
       const exerciseEntry = await exerciseEntryDb.createExerciseEntry(
         ctx.userId,
         {
@@ -2390,17 +2750,7 @@ const workoutHandler: HealthTypeHandler = {
         // rows, so a detail written against an already committed parent can hit
         // a parent that is gone, which its RLS policy reports as a row-level
         // security violation and the workout loses its raw data.
-        raw_data
-          ? {
-              activityDetail: {
-                provider_name: source,
-                detail_type: `${type}_raw_data`,
-                detail_data: JSON.stringify(raw_data),
-                created_by_user_id: ctx.actingUserId,
-                updated_by_user_id: ctx.actingUserId,
-              },
-            }
-          : {}
+        entryOptions
       );
       if (
         gpsPoints.length > 0 ||
@@ -2415,7 +2765,8 @@ const workoutHandler: HealthTypeHandler = {
             exerciseEntry.id,
             source,
             gpsPoints,
-            hrSamples
+            hrSamples,
+            incompleteSeries
           );
         } catch (telemetryError) {
           // The workout itself is saved; losing the map or the zone chart is a

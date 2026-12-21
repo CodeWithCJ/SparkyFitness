@@ -856,6 +856,7 @@ async function _updateExerciseEntryWithClient(
     markManualFields?: readonly string[];
     resolveUpdate?: ResolveExerciseEntryUpdate;
     deferCalorieLinkReapply?: boolean;
+    preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
   // A link created after an unlocked read would be ignored, and locking one
@@ -1016,13 +1017,33 @@ async function _updateExerciseEntryWithClient(
   // whatever is already on the row. Using a raw object spread for these would let an
   // `undefined` key present in updateData (e.g. a metric Garmin didn't compute for this
   // activity type) silently blank out a previously-synced value.
+  const preserveExistingColumns = new Set(
+    options.preserveExistingTelemetryColumns ?? []
+  );
+  const hasStoredTelemetryValue = (value: unknown): boolean =>
+    value !== null && value !== undefined && value !== '';
+  const hasStoredSpeedSummary =
+    hasStoredTelemetryValue(currentEntry.avg_speed_mps) ||
+    hasStoredTelemetryValue(currentEntry.max_speed_mps);
   for (const column of EXERCISE_ENTRY_TELEMETRY_COLUMNS) {
     // A live link owns calories_applied. The estimate may change; the link is
     // reapplied below from the stored resolution, not from this request.
     const linkOwnsApplied =
       column === 'calories_applied' && currentEntry.calorie_link_id;
+    const keepStoredSpeedSummary =
+      preserveExistingColumns.has(column) &&
+      (column === 'avg_speed_mps' ||
+        column === 'max_speed_mps' ||
+        column === 'avg_moving_speed_mps') &&
+      hasStoredSpeedSummary;
+    const keepStoredTelemetry =
+      keepStoredSpeedSummary ||
+      (preserveExistingColumns.has(column) &&
+        hasStoredTelemetryValue(currentEntry[column]));
     mergedData[column] =
-      !linkOwnsApplied && updateData[column] !== undefined
+      !linkOwnsApplied &&
+      !keepStoredTelemetry &&
+      updateData[column] !== undefined
         ? updateData[column]
         : currentEntry[column];
   }
@@ -1365,6 +1386,7 @@ async function _createExerciseEntryWithClient(
   options: {
     skipDuplicateCheck?: boolean;
     deferCalorieLinkReapply?: boolean;
+    preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
   try {
@@ -1460,6 +1482,8 @@ async function _createExerciseEntryWithClient(
           returnNullIfMissing: true,
           preserveManualFields: syncDuplicateCheck,
           deferCalorieLinkReapply: options.deferCalorieLinkReapply,
+          preserveExistingTelemetryColumns:
+            options.preserveExistingTelemetryColumns,
         }
       );
       if (!updatedEntry) {
@@ -1491,6 +1515,8 @@ async function _createExerciseEntryWithClient(
               returnNullIfMissing: true,
               preserveManualFields: syncDuplicateCheck,
               deferCalorieLinkReapply: options.deferCalorieLinkReapply,
+              preserveExistingTelemetryColumns:
+                options.preserveExistingTelemetryColumns,
             }
           );
         }
@@ -1657,6 +1683,7 @@ async function createExerciseEntry(
   options: {
     skipDuplicateCheck?: boolean;
     activityDetail?: ExerciseEntryActivityDetail | null;
+    preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
   const client = await getClient(userId);

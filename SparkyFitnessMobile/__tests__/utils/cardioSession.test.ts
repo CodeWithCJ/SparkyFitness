@@ -633,6 +633,65 @@ describe('averageStreamSpeedMps', () => {
       averageStreamSpeedMps({ points: [], durationSeconds: 0 })
     ).toBeNull();
   });
+
+  it('uses rawDistanceSpan so bucketed 600-point tracks preserve exact pre-downsampling average speed', () => {
+    // 2 samples in run 1 ((0s, 0m), (60s, 360m)), 120s pause, then 1 Hz from
+    // (180s, 360m) through (780s, 3960m) => 603 samples downsampled to 600 buckets.
+    // Bucket 0 stores last.meters (360 m), so falling back to bucketed points
+    // would under-report 3600 / 780 (~16.6 km/h) instead of 3960 / 780 (~18.3 km/h).
+    const track: GpsTrackPoint[] = [
+      at(0, { dist: 0 }),
+      at(60, { dist: 360 }),
+      ...Array.from({ length: 601 }, (_, i) =>
+        at(180 + i, { dist: 360 + i * 6 })
+      ),
+    ];
+    const streams = buildActivityStreams(track);
+    expect(streams.points.length).toBeLessThanOrEqual(600);
+    expect(streams.rawDistanceSpan).toEqual({
+      startElapsedSeconds: 0,
+      endElapsedSeconds: 780,
+      startMeters: 0,
+      endMeters: 3960,
+    });
+    const avgSpeedMps = averageStreamSpeedMps(streams);
+    expect(avgSpeedMps).toBeCloseTo(3960 / 780, 6);
+    expect((avgSpeedMps! * 3.6).toFixed(1)).toBe('18.3');
+  });
+
+  it('falls back to point distance span when synthetic streams omit rawDistanceSpan', () => {
+    expect(
+      averageStreamSpeedMps({
+        durationSeconds: 100,
+        points: [
+          {
+            elapsedSeconds: 0,
+            distanceMeters: 0,
+            speed: null,
+            gradeAdjustedSpeed: null,
+            heartRate: null,
+            elevation: null,
+            cadence: null,
+            power: null,
+            lat: null,
+            lon: null,
+          },
+          {
+            elapsedSeconds: 100,
+            distanceMeters: 500,
+            speed: null,
+            gradeAdjustedSpeed: null,
+            heartRate: null,
+            elevation: null,
+            cadence: null,
+            power: null,
+            lat: null,
+            lon: null,
+          },
+        ],
+      })
+    ).toBeCloseTo(5, 6);
+  });
 });
 
 describe('paceSeriesFromTrack', () => {

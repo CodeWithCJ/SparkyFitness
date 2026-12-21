@@ -183,8 +183,11 @@ describe('prefetchSessionRoutes denial propagation (A3)', () => {
     mockRequestRoute.mockResolvedValue([]);
   });
 
-  test('propagates a prefetch throw to onPossiblySpuriousDenial and marks the bundle incomplete on first sync, then settles on next sync', async () => {
+  test('keeps a route-denied session uncached while the 24h cooldown is active without re-prompting, then heals once expired', async () => {
     const session = consentSession('denial-1');
+    const nowSpy = jest.spyOn(Date, 'now');
+    const t0 = Date.parse('2024-01-15T12:00:00.000Z');
+    nowSpy.mockReturnValue(t0);
     mockReadRecords.mockImplementation((recordType: string) =>
       Promise.resolve(
         recordType === 'ExerciseSession'
@@ -202,44 +205,71 @@ describe('prefetchSessionRoutes denial propagation (A3)', () => {
             : { records: [] }
       )
     );
-    mockRequestRoute.mockRejectedValueOnce(new Error('transient error'));
+    try {
+      mockRequestRoute.mockRejectedValueOnce(new Error('transient error'));
 
-    // Sync 1: prefetch throws -> writes 'denied' and records in-run denial.
-    await prefetchSessionRoutes(
-      new Date('2024-01-15T00:00:00.000Z'),
-      new Date('2024-01-16T00:00:00.000Z'),
-      5
-    );
-    expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+      // Sync 1: prefetch throws -> writes 'denied' and records in-run denial.
+      await prefetchSessionRoutes(
+        new Date('2024-01-15T00:00:00.000Z'),
+        new Date('2024-01-16T00:00:00.000Z'),
+        5
+      );
+      expect(mockRequestRoute).toHaveBeenCalledTimes(1);
 
-    // Non-interactive background read must NOT consume the in-run denial marker.
-    const bgOnDenial = jest.fn();
-    await collectSessionRoute(session, false, bgOnDenial);
-    expect(bgOnDenial).not.toHaveBeenCalled();
+      // Non-interactive background read must NOT consume the in-run denial marker.
+      const bgOnDenial = jest.fn();
+      await collectSessionRoute(session, false, bgOnDenial);
+      expect(bgOnDenial).not.toHaveBeenCalled();
 
-    // Sync 1 telemetry collection consumes the marker -> incomplete: true,
-    // without re-prompting, while still keeping the HR telemetry that succeeded.
-    const firstBundle = await collectSessionTelemetry(session, {
-      interactive: true,
-    });
-    expect(mockRequestRoute).toHaveBeenCalledTimes(1);
-    expect(firstBundle.incomplete).toBe(true);
-    expect(firstBundle.hr_samples).toHaveLength(1);
+      // Sync 1 telemetry collection consumes the marker -> incomplete: true,
+      // without re-prompting, while still keeping the HR telemetry that succeeded.
+      const firstBundle = await collectSessionTelemetry(session, {
+        interactive: true,
+      });
+      expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+      expect(firstBundle.incomplete).toBe(true);
+      expect(firstBundle.hr_samples).toHaveLength(1);
 
-    // Sync 2 within 24h: prefetch clears the marker and respects the remembered
-    // denial, so collectSessionRoute settles without flagging incomplete.
-    await prefetchSessionRoutes(
-      new Date('2024-01-15T00:00:00.000Z'),
-      new Date('2024-01-16T00:00:00.000Z'),
-      5
-    );
-    expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+      // Sync 2 within 24h: prefetch clears the in-run marker and respects the
+      // 24h cooldown (no re-prompt), AND collectSessionRoute still flags
+      // incomplete so the session is NOT permanently cached before expiry.
+      nowSpy.mockReturnValue(t0 + 6 * 60 * 60 * 1000);
+      await prefetchSessionRoutes(
+        new Date('2024-01-15T00:00:00.000Z'),
+        new Date('2024-01-16T00:00:00.000Z'),
+        5
+      );
+      expect(mockRequestRoute).toHaveBeenCalledTimes(1);
 
-    const secondBundle = await collectSessionTelemetry(session, {
-      interactive: true,
-    });
-    expect(secondBundle.incomplete).toBeUndefined();
-    expect(secondBundle.hr_samples).toHaveLength(1);
+      const secondBundle = await collectSessionTelemetry(session, {
+        interactive: true,
+      });
+      expect(mockRequestRoute).toHaveBeenCalledTimes(1);
+      expect(secondBundle.incomplete).toBe(true);
+      expect(secondBundle.hr_samples).toHaveLength(1);
+
+      // Sync 3 after DENIAL_EXPIRY_MS (24h): prefetch prompts again, succeeds,
+      // and bundle settles cleanly with the route.
+      nowSpy.mockReturnValue(t0 + 25 * 60 * 60 * 1000);
+      mockRequestRoute.mockResolvedValueOnce([
+        { time: '2024-01-15T10:10:00.000Z', latitude: 51.5, longitude: -0.12 },
+      ]);
+      await prefetchSessionRoutes(
+        new Date('2024-01-15T00:00:00.000Z'),
+        new Date('2024-01-16T00:00:00.000Z'),
+        5
+      );
+      expect(mockRequestRoute).toHaveBeenCalledTimes(2);
+
+      const thirdBundle = await collectSessionTelemetry(session, {
+        interactive: true,
+      });
+      expect(thirdBundle.incomplete).toBeUndefined();
+      expect(thirdBundle.gps_points).toHaveLength(1);
+      expect(thirdBundle.hr_samples).toHaveLength(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   test('re-prompts and heals after the 24h denial window expires', async () => {
@@ -277,5 +307,109 @@ describe('prefetchSessionRoutes denial propagation (A3)', () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+});
+
+describe('collectSessionTelemetry incompleteSeries reporting', () => {
+  const bikingSession = {
+    startTime: '2024-01-15T10:00:00.000Z',
+    endTime: '2024-01-15T10:30:00.000Z',
+    exerciseType: 8, // Biking
+    laps: [
+      {
+        startTime: '2024-01-15T10:00:00.000Z',
+        endTime: '2024-01-15T10:30:00.000Z',
+      },
+    ],
+    exerciseRoute: {
+      type: 'DATA',
+      route: [
+        { time: '2024-01-15T10:00:00.000Z', latitude: 51.5, longitude: -0.12 },
+        {
+          time: '2024-01-15T10:01:00.000Z',
+          latitude: 51.505,
+          longitude: -0.12,
+        },
+      ],
+    },
+    metadata: {
+      id: 'incomplete-series-1',
+      dataOrigin: 'com.gadgetbridge',
+      lastModifiedTime: '2024-01-15T10:35:00.000Z',
+    },
+  };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    _resetEnrichedSessionCacheForTests();
+    await AsyncStorage.clear();
+    mockReadRecords.mockResolvedValue({ records: [] });
+    mockRequestRoute.mockResolvedValue([]);
+  });
+
+  test('records failed Power and Speed series in incompleteSeries while preserving fulfilled telemetry', async () => {
+    mockReadRecords.mockImplementation((recordType: string) => {
+      if (recordType === 'Power' || recordType === 'Speed') {
+        return Promise.reject(new Error('API call quota exceeded'));
+      }
+      if (recordType === 'HeartRate') {
+        return Promise.resolve({
+          records: [
+            {
+              samples: [
+                { time: '2024-01-15T10:00:00.000Z', beatsPerMinute: 135 },
+              ],
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ records: [] });
+    });
+
+    const bundle = await collectSessionTelemetry(bikingSession, {
+      interactive: true,
+    });
+
+    expect(bundle.incomplete).toBe(true);
+    expect(bundle.incompleteSeries).toEqual(['speed', 'power']);
+    expect(bundle.gps_points).toHaveLength(2);
+    expect(bundle.hr_samples).toHaveLength(1);
+    expect(bundle.laps).toHaveLength(1);
+  });
+
+  test('deduplicates cadence failures across both cadence record types into a single cad key', async () => {
+    const unknownTypeSession = {
+      ...bikingSession,
+      exerciseType: undefined,
+    };
+    mockReadRecords.mockImplementation((recordType: string) => {
+      if (
+        recordType === 'StepsCadence' ||
+        recordType === 'CyclingPedalingCadence'
+      ) {
+        return Promise.reject(new Error('Binder transaction failed'));
+      }
+      return Promise.resolve({ records: [] });
+    });
+
+    const bundle = await collectSessionTelemetry(unknownTypeSession, {
+      interactive: true,
+    });
+
+    expect(bundle.incomplete).toBe(true);
+    expect(bundle.incompleteSeries).toEqual(['cad']);
+  });
+
+  test('omits incompleteSeries when errors are permanent unauthorized failures', async () => {
+    mockReadRecords.mockRejectedValue(
+      new Error('SecurityException: not authorized')
+    );
+
+    const bundle = await collectSessionTelemetry(bikingSession, {
+      interactive: true,
+    });
+
+    expect(bundle.incomplete).toBeUndefined();
+    expect(bundle.incompleteSeries).toBeUndefined();
   });
 });

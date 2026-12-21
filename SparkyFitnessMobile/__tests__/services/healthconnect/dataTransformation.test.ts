@@ -1429,6 +1429,38 @@ describe('transformHealthRecords', () => {
         { set_number: 1, set_type: 'Working Set', duration_seconds: 91 },
       ]);
     });
+
+    test('forwards incomplete_series onto the exercise payload and strips it from raw_data', () => {
+      const records = [
+        {
+          startTime: '2024-01-15T08:00:00Z',
+          endTime: '2024-01-15T09:00:00Z',
+          exerciseType: 8,
+          gps_points: [{ t: '2024-01-15T08:00:00Z', lat: 37.7, lon: -122.4 }],
+          hr_samples: [{ t: '2024-01-15T08:00:00Z', bpm: 138 }],
+          laps: [
+            {
+              lap_index: 1,
+              start_time: '2024-01-15T08:00:00Z',
+              end_time: '2024-01-15T09:00:00Z',
+            },
+          ],
+          incomplete_series: ['power', 'speed'],
+        },
+      ];
+      const result = transformHealthRecords(records, {
+        recordType: 'ExerciseSession',
+        unit: '',
+        type: 'exercise',
+      }) as TransformedExerciseSession[];
+
+      expect(result).toHaveLength(1);
+      expect(result[0].incomplete_series).toEqual(['speed', 'power']);
+      expect(result[0].gps_points).toHaveLength(1);
+      expect(result[0].hr_samples).toHaveLength(1);
+      expect(result[0].laps).toHaveLength(1);
+      expect(result[0].raw_data).not.toHaveProperty('incomplete_series');
+    });
   });
 
   describe('BasalMetabolicRate records (complex extraction)', () => {

@@ -216,17 +216,20 @@ describe('collectSessionRoute', () => {
     expect(JSON.parse(stored)).toMatchObject({ value: 'denied' });
   });
 
-  it('does not re-prompt a session denied recently', async () => {
+  it('does not re-prompt a session denied recently but still notifies caller to avoid permanent caching', async () => {
     AsyncStorage.getItem.mockResolvedValue(
       JSON.stringify({ value: 'denied', storedAtMs: Date.now() })
     );
+    const onPossiblySpuriousDenial = jest.fn();
 
     const points = await collectSessionRoute(
       session({ exerciseRoute: { type: 'CONSENT_REQUIRED', route: [] } }),
-      true
+      true,
+      onPossiblySpuriousDenial
     );
 
     expect(requestExerciseRoute).not.toHaveBeenCalled();
+    expect(onPossiblySpuriousDenial).toHaveBeenCalledTimes(1);
     expect(points).toEqual([]);
   });
 
@@ -593,8 +596,9 @@ describe('collectSessionTelemetry — heart-rate correlation', () => {
       { interactive: true }
     );
 
-    // Power failed -> marked incomplete and warned, but route, HR, speed, laps survive.
+    // Power failed -> marked incomplete with incompleteSeries and warned, while route, HR, speed, laps survive.
     expect(bundle.incomplete).toBe(true);
+    expect(bundle.incompleteSeries).toEqual(['power']);
     expect(bundle.gps_points).toHaveLength(3);
     expect(bundle.hr_samples).toHaveLength(2);
     expect(bundle.laps).toHaveLength(1);

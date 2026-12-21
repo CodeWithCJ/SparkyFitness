@@ -19,6 +19,7 @@ import {
 import { SyncDuration } from './healthconnect/preferences';
 import { migrateEnabledMetricPermissionsIfNeeded } from './shared/healthPermissionMigration';
 import {
+  enabledRequiredWritebackPermissions,
   enabledWritebackPermissions,
   loadAllEnabledPermissions as loadAllEnabledPermissionsShared,
 } from './shared/healthPermissionSets';
@@ -114,10 +115,13 @@ export const refreshEnabledMetricPermissions = async (
   migrateEnabledMetricPermissionsIfNeeded({
     healthMetricStates,
     extraPermissions: enabledWritebackPermissions(writebackStates),
+    requiredExtraPermissions:
+      enabledRequiredWritebackPermissions(writebackStates),
     metrics: HEALTH_METRICS,
     loadHealthPreference,
     saveHealthPreference,
     requestHealthPermissions,
+    requestGrantedHealthPermissions,
     logTag: '[HealthConnectService]',
   });
 

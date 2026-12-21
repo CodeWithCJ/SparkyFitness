@@ -82,20 +82,38 @@ function validCoords(
   return hasCoordinates(candidate) ? candidate : null;
 }
 
+interface MovingTimePoint extends TelemetryGpsPoint {
+  /**
+   * Original device-reported cumulative distance prior to GPS-hop backfill.
+   * Kept distinct from GPS-derived `dist` so device-speed pause detection never
+   * mistakes synthetic GPS distance for a device distance counter.
+   */
+  measuredDist?: number | null;
+}
+
 interface MovingLocationObservation {
   ms: number;
+  /** Device or GPS-derived cumulative distance (used for GPS-only fallback). */
   dist: number | null;
+  /** Original device-reported cumulative distance only (used for device-speed pause guard). */
+  measuredDist: number | null;
   coords: { lat: number; lon: number } | null;
 }
 
+function measuredDistOf(p: MovingTimePoint): number | null {
+  const raw = p.measuredDist !== undefined ? p.measuredDist : p.dist;
+  return isNum(raw) && raw >= 0 ? raw : null;
+}
+
 function locationObservationOf(
-  p: TelemetryGpsPoint,
+  p: MovingTimePoint,
   ms: number
 ): MovingLocationObservation | null {
   const dist = isNum(p.dist) && p.dist >= 0 ? p.dist : null;
+  const measuredDist = measuredDistOf(p);
   const coords = validCoords(p);
-  if (dist === null && coords === null) return null;
-  return { ms, dist, coords };
+  if (dist === null && measuredDist === null && coords === null) return null;
+  return { ms, dist, measuredDist, coords };
 }
 
 /**
@@ -104,15 +122,17 @@ function locationObservationOf(
  *
  * Expects points whose `speed` carries ONLY device-reported speed (never 30 s
  * trailing smoothed GPS speed, which would bleed pre-stop motion into
- * stationary intervals). When device `speed` is present, it classifies the
- * interval since the previous speed/location observation (with the pause-gap
- * guard when cumulative `dist` does not advance). When device `speed` is
- * absent, falls back to consecutive usable distance/coordinate observations
- * within `PAUSE_GAP_SECONDS` and `MAX_GPS_HOP_SPEED_MPS`, crediting only the
- * uncredited portion after any intervening speed sample.
+ * stationary intervals) and whose `measuredDist` carries ONLY device-reported
+ * `dist`. When device `speed` is present, it classifies the interval since the
+ * previous speed/location observation (using ONLY `measuredDist` for the
+ * pause-gap guard so synthetic GPS distance never vetoes device speed). When
+ * device `speed` is absent, falls back to consecutive usable distance or
+ * coordinate observations within `PAUSE_GAP_SECONDS` and
+ * `MAX_GPS_HOP_SPEED_MPS`, crediting only the uncredited portion after any
+ * intervening speed sample.
  */
 function movingTimeSeconds(
-  points: readonly TelemetryGpsPoint[],
+  points: readonly MovingTimePoint[],
   thresholdMps: number
 ): number | null {
   if (points.length < 2) return null;
@@ -147,9 +167,9 @@ function movingTimeSeconds(
         if (speed > thresholdMps) {
           const prevDist =
             lastLoc !== null && lastLoc.ms === anchorMs
-              ? lastLoc.dist
-              : prev.dist;
-          const currDist = curr.dist;
+              ? lastLoc.measuredDist
+              : measuredDistOf(prev);
+          const currDist = measuredDistOf(curr);
           // Mobile recordings drop points while auto-paused and do not advance
           // cumulative `dist` across the pause boundary, so the first point after
           // resuming is already moving. Skip intervals longer than a normal sample
@@ -246,14 +266,31 @@ function movingSpeedMps(
 }
 
 interface PreparedTelemetryPoints {
+  /** Chronological un-enriched points preserving original device `dist` / `speed`. */
+  original: readonly TelemetryGpsPoint[];
   /** Chronological points with 30 s smoothed GPS speeds + spike-filtered dist. */
   enriched: readonly TelemetryGpsPoint[];
   /**
    * Same chronological points with spike-filtered `dist`, carrying ONLY
-   * device-reported `speed` so `movingTimeSeconds` classifies GPS-only
-   * segments from unsmoothed hops rather than trailing smoothed speeds.
+   * device-reported `speed` and original `measuredDist` so `movingTimeSeconds`
+   * never mistakes synthetic GPS distance or trailing smoothed speed for
+   * device measurements.
    */
-  forMovingTime: readonly TelemetryGpsPoint[];
+  forMovingTime: readonly MovingTimePoint[];
+}
+
+function sortByTimestamp(
+  points: readonly TelemetryGpsPoint[]
+): TelemetryGpsPoint[] {
+  const timed: Array<{ point: TelemetryGpsPoint; ms: number }> = [];
+  const untimed: TelemetryGpsPoint[] = [];
+  for (const point of points) {
+    const ms = Date.parse(point.t);
+    if (Number.isFinite(ms)) timed.push({ point, ms });
+    else untimed.push(point);
+  }
+  timed.sort((a, b) => a.ms - b.ms);
+  return [...timed.map((entry) => entry.point), ...untimed];
 }
 
 /**
@@ -261,29 +298,41 @@ interface PreparedTelemetryPoints {
  * 30 s smoothed GPS-hop helper so tracks without a SpeedRecord (e.g. Health
  * Connect ExerciseRoute) still yield avg/max speed and moving time.
  *
- * Tracks whose points already carry finite non-negative device speeds are
- * returned untouched so existing device telemetry and pause-gap rules behave
- * identically.
+ * Tracks whose points already carry finite non-negative device speeds keep
+ * their original readings untouched so existing device telemetry and pause-gap
+ * rules behave identically.
  */
 function prepareTelemetryPoints(
   points: readonly TelemetryGpsPoint[]
 ): PreparedTelemetryPoints {
-  if (points.length < 2) return { enriched: points, forMovingTime: points };
-  if (points.every((p) => isNum(p.speed) && p.speed >= 0)) {
-    return { enriched: points, forMovingTime: points };
+  if (points.length < 2) {
+    return { original: points, enriched: points, forMovingTime: points };
   }
-  const tagged = points.map((p) => ({
+  const original = sortByTimestamp(points);
+  if (original.every((p) => isNum(p.speed) && p.speed >= 0)) {
+    const forMovingTime: MovingTimePoint[] = original.map((p) => ({
+      ...p,
+      measuredDist: isNum(p.dist) && p.dist >= 0 ? p.dist : null,
+    }));
+    return { original, enriched: original, forMovingTime };
+  }
+  const tagged = original.map((p) => ({
     ...p,
     _deviceSpeed: isNum(p.speed) && p.speed >= 0 ? p.speed : null,
+    _measuredDist: isNum(p.dist) && p.dist >= 0 ? p.dist : null,
   }));
   const enrichedTagged = deriveGpsTrackMetrics(tagged);
   const enriched: TelemetryGpsPoint[] = enrichedTagged.map(
-    ({ _deviceSpeed: _, ...p }) => p
+    ({ _deviceSpeed: _, _measuredDist: __, ...p }) => p
   );
-  const forMovingTime: TelemetryGpsPoint[] = enrichedTagged.map(
-    ({ _deviceSpeed, ...p }) => ({ ...p, speed: _deviceSpeed })
+  const forMovingTime: MovingTimePoint[] = enrichedTagged.map(
+    ({ _deviceSpeed, _measuredDist, ...p }) => ({
+      ...p,
+      speed: _deviceSpeed,
+      measuredDist: _measuredDist,
+    })
   );
-  return { enriched, forMovingTime };
+  return { original, enriched, forMovingTime };
 }
 
 const isNum = (v: unknown): v is number =>
@@ -322,7 +371,12 @@ function distanceOver(points: readonly TelemetryGpsPoint[]): number | null {
 
   const first = points[0];
   const last = points[points.length - 1];
-  if (isNum(first.dist) && isNum(last.dist) && last.dist >= first.dist) {
+  if (
+    isNum(first.dist) &&
+    first.dist >= 0 &&
+    isNum(last.dist) &&
+    last.dist >= first.dist
+  ) {
     return last.dist - first.dist;
   }
 
@@ -471,8 +525,11 @@ export function deriveLaps(
 ): DerivedLap[] {
   if (!Array.isArray(laps) || laps.length === 0) return [];
 
-  const { enriched: enrichedPoints, forMovingTime: movingTimePoints } =
-    prepareTelemetryPoints(gpsPoints);
+  const {
+    original: originalPoints,
+    enriched: enrichedPoints,
+    forMovingTime: movingTimePoints,
+  } = prepareTelemetryPoints(gpsPoints);
 
   return laps
     .map((lap) => {
@@ -501,6 +558,7 @@ export function deriveLaps(
         };
       }
 
+      const lapOriginalPoints = withinWindow(originalPoints, startMs, endMs);
       const points = withinWindow(enrichedPoints, startMs, endMs);
       const lapMovingPoints = withinWindow(movingTimePoints, startMs, endMs);
       const hr = withinWindow(hrSamples, startMs, endMs);
@@ -522,7 +580,9 @@ export function deriveLaps(
       return {
         ...lap,
         duration_seconds: durationSeconds,
-        distance_meters: round(distanceOver(points)),
+        // Use un-enriched points so a synthetic GPS dist=0 on a lap boundary
+        // point is never subtracted from a device cumulative distance counter.
+        distance_meters: round(distanceOver(lapOriginalPoints)),
         calories: null,
         avg_heart_rate: avgHr === null ? null : Math.round(avgHr),
         max_heart_rate: maxHr === null ? null : Math.round(maxHr),
