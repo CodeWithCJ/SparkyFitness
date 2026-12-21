@@ -990,6 +990,8 @@ export function serverSessionStrictlyMatchesPayload(
         sameOptionalNumber(storedSet.rpe, sentSet.rpe) &&
         sameOptionalNumber(storedSet.rir, sentSet.rir) &&
         sameOptionalNumber(storedSet.rest_time, sentSet.rest_time) &&
+        (sentSet.side === undefined ||
+          (storedSet.side ?? null) === (sentSet.side ?? null)) &&
         (storedSet.notes ?? null) === (sentSet.notes ?? null) &&
         Boolean(storedSet.is_pr) === Boolean(sentSet.is_pr)
       );
@@ -3523,9 +3525,13 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
         return false;
       }
 
+      const pinnedServer = await capturePinnedServerSnapshot();
       let serverCopy: PresetSessionResponse;
       try {
-        serverCopy = await getWorkout(expectedSessionId);
+        serverCopy =
+          pinnedServer.config != null
+            ? await getWorkout(expectedSessionId, pinnedServer.config)
+            : await getWorkout(expectedSessionId);
       } catch (error) {
         lastFailureWasServerAway = serverMayBeDown(error);
         lastFailureWasConflict =
@@ -3541,6 +3547,11 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
       ) {
         return false;
       }
+      if ((await verifyPinnedServerSnapshot(pinnedServer)) !== 'ok') {
+        lastFailureWasServerAway = false;
+        lastFailureWasConflict = false;
+        return false;
+      }
 
       const serverRev =
         serverCopy.revision != null ? Number(serverCopy.revision) : null;
@@ -3549,8 +3560,10 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
       }
 
       // Reconcile any positive local set IDs that no longer exist on the
-      // server into fresh temporary IDs so the server recreates them instead
-      // of rejecting the update with 400.
+      // server into temporary IDs in our local request snapshot so the server
+      // recreates them instead of rejecting the update with 400. We never
+      // install those temporary IDs into the live store, avoiding collisions
+      // with concurrent addSetToExercise allocations.
       const serverSetIds = new Set(
         serverCopy.exercises.flatMap((ex) => ex.sets.map((s) => s.id))
       );
@@ -3562,38 +3575,53 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
           }
         }
       }
-      const recreatedIds = new Map<string, string>();
+      const recreatedPositions = new Map<
+        string,
+        { exIndex: number; setIndex: number; tempId: string }
+      >();
       const reconciledSession: PresetSessionResponse = {
         ...live.session,
-        exercises: live.session.exercises.map((ex) => ({
+        exercises: live.session.exercises.map((ex, exIndex) => ({
           ...ex,
-          sets: ex.sets.map((s) => {
+          sets: ex.sets.map((s, setIndex) => {
             if (s.id > 0 && !serverSetIds.has(s.id)) {
               const tempId = nextTempId;
               nextTempId -= 1;
-              recreatedIds.set(String(s.id), String(tempId));
+              recreatedPositions.set(String(s.id), {
+                exIndex,
+                setIndex,
+                tempId: String(tempId),
+              });
               return { ...s, id: tempId };
             }
             return s;
           }),
         })),
       };
-      const remapSetRecord = <T>(
-        record: Record<string, T>
+      const remapWith = <T>(
+        record: Record<string, T>,
+        idMap: Map<string, string>
       ): Record<string, T> => {
-        if (recreatedIds.size === 0) return record;
+        if (idMap.size === 0) return record;
         const next: Record<string, T> = {};
         for (const [k, v] of Object.entries(record)) {
-          next[recreatedIds.get(k) ?? k] = v;
+          next[idMap.get(k) ?? k] = v;
         }
         return next;
       };
-      const reconciledCompletedSetIds = remapSetRecord(live.completedSetIds);
-      const reconciledSetStartedAt = remapSetRecord(live.setStartedAt);
-      const reconciledPrSetIds = remapSetRecord(live.prSetIds);
+      const tempIdMap = new Map<string, string>();
+      for (const [oldId, pos] of recreatedPositions.entries()) {
+        tempIdMap.set(oldId, pos.tempId);
+      }
+      const reconciledCompletedSetIds = remapWith(
+        live.completedSetIds,
+        tempIdMap
+      );
+      const reconciledSetStartedAt = remapWith(live.setStartedAt, tempIdMap);
+      const reconciledPrSetIds = remapWith(live.prSetIds, tempIdMap);
       const prePutLocalRevision = live.sessionRevision;
-      const sentEntryIds = reconciledSession.exercises.map((ex) => ex.id);
-      const sentSetIds = reconciledSession.exercises.map((ex) =>
+      const sentEntryIds = live.session.exercises.map((ex) => ex.id);
+      const sentSetIds = live.session.exercises.map((ex) =>
         ex.sets.map((s) => String(s.id))
       );
       const priorMeta = {
@@ -3614,15 +3642,26 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
 
       let saved!: PresetSessionResponse;
       try {
-        saved = await updateWorkout(expectedSessionId, {
-          ...updateBody,
-          revision: serverRev,
-        });
+        const putBody = { ...updateBody, revision: serverRev };
+        saved =
+          pinnedServer.config != null
+            ? await updateWorkout(
+                expectedSessionId,
+                putBody,
+                pinnedServer.config
+              )
+            : await updateWorkout(expectedSessionId, putBody);
       } catch (error) {
         let recovered = false;
-        if (serverMayBeDown(error)) {
+        if (
+          serverMayBeDown(error) &&
+          (await verifyPinnedServerSnapshot(pinnedServer)) === 'ok'
+        ) {
           try {
-            const probe = await getWorkout(expectedSessionId);
+            const probe =
+              pinnedServer.config != null
+                ? await getWorkout(expectedSessionId, pinnedServer.config)
+                : await getWorkout(expectedSessionId);
             const probeRev =
               probe.revision != null ? Number(probe.revision) : null;
             if (
@@ -3660,7 +3699,23 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
       lastFailureWasConflict = false;
       lastFailureWasServerAway = false;
 
-      if (recreatedIds.size > 0) {
+      // Map any recreated positive IDs directly to the server's newly assigned
+      // set IDs (and update sentSetIds to match) before applyServerSession runs.
+      const recreatedToServerId = new Map<string, string>();
+      const effectiveSentSetIds = sentSetIds.map((ids) => [...ids]);
+      for (const [oldId, pos] of recreatedPositions.entries()) {
+        const newServerId =
+          saved.exercises[pos.exIndex]?.sets[pos.setIndex]?.id;
+        if (newServerId != null) {
+          recreatedToServerId.set(oldId, String(newServerId));
+          const row = effectiveSentSetIds[pos.exIndex];
+          if (row && row[pos.setIndex] === oldId) {
+            row[pos.setIndex] = String(newServerId);
+          }
+        }
+      }
+
+      if (recreatedToServerId.size > 0) {
         useActiveWorkoutStore.setState((prev) => {
           if (
             prev.sessionId !== expectedSessionId ||
@@ -3675,14 +3730,31 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
               exercises: prev.session.exercises.map((ex) => ({
                 ...ex,
                 sets: ex.sets.map((s) => {
-                  const mapped = recreatedIds.get(String(s.id));
+                  const mapped = recreatedToServerId.get(String(s.id));
                   return mapped != null ? { ...s, id: Number(mapped) } : s;
                 }),
               })),
             },
-            completedSetIds: remapSetRecord(prev.completedSetIds),
-            setStartedAt: remapSetRecord(prev.setStartedAt),
-            prSetIds: remapSetRecord(prev.prSetIds),
+            completedSetIds: remapWith(
+              prev.completedSetIds,
+              recreatedToServerId
+            ),
+            setStartedAt: remapWith(prev.setStartedAt, recreatedToServerId),
+            prSetIds: remapWith(prev.prSetIds, recreatedToServerId),
+            plannedSetValues: remapWith(
+              prev.plannedSetValues,
+              recreatedToServerId
+            ),
+            activeSetId:
+              prev.activeSetId == null
+                ? null
+                : (recreatedToServerId.get(prev.activeSetId) ??
+                  prev.activeSetId),
+            restStartedBySetId:
+              prev.restStartedBySetId == null
+                ? null
+                : (recreatedToServerId.get(prev.restStartedBySetId) ??
+                  prev.restStartedBySetId),
           };
         });
       }
@@ -3693,7 +3765,7 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
           saved,
           prePutLocalRevision,
           sentEntryIds,
-          sentSetIds
+          effectiveSentSetIds
         );
 
       const savedRev =
@@ -3709,7 +3781,7 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
         }
         return {
           acknowledgedServerRevision: savedRev,
-          offlineBaseRevision: null,
+          offlineBaseRevision: prev.hasUnsavedChanges ? savedRev : null,
           watchSaveConflictBaseRevision: null,
           pendingAutosaveAttempts: Array.isArray(prev.pendingAutosaveAttempts)
             ? prev.pendingAutosaveAttempts.filter(
