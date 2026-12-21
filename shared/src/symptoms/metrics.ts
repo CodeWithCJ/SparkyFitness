@@ -101,9 +101,9 @@ export const MIN_EPISODES_FOR_PATTERNS = 7;
 const SHORT_SLEEP_MINUTES = 6 * 60;
 const LOW_WATER_ML = 1500;
 const ALCOHOL =
-  /\b(wines?|beers?|lagers?|ciders?|vodka|whiske?y|rum|gin|cocktails?|liquor|alcohol)\b/i;
+  /\b(wines?|beers?|lagers?|ciders?|vodka|whisk(?:eys?|ies|y)|rum|gin|cocktails?|liquor|alcohol)\b/i;
 const NON_ALCOHOLIC_FOOD =
-  /\b(?:(?:non[- ]?alcoholic|alcohol[- ]?free)(?:\s+(?:red|white|ros[eé]|sparkling|dry|dark|light|pale|craft))?(?:\s+(?:wines?|beers?|lagers?|ciders?|vodka|whiske?y|rum|gin|cocktails?|liquor|spirits?|drinks?|beverages?))?|(?:(?:red|white|balsamic|rice|apple|sherry|champagne)\s+)?(?:wine|cider)\s+vinegar|(?:fruit|shrimp|prawn|crab|seafood|lobster|oyster)\s+cocktails?|cocktails?\s+(?:sauce|sausages?|weenies?|franks?|onions?|tomatoes?))\b/gi;
+  /\b(?:(?:non[- ]?alcoholic|alcohol[- ]?free)(?:\s+(?:red|white|ros[eé]|sparkling|dry|dark|light|pale|craft)){0,4}(?:\s+(?:wines?|beers?|lagers?|ciders?|vodka|whisk(?:eys?|ies|y)|rum|gin|cocktails?|liquor|spirits?|drinks?|beverages?))?|(?:(?:red|white|balsamic|rice|apple|sherry|champagne)\s+)?(?:wine|cider)\s+vinegar|(?:fruit|shrimp|prawn|crab|seafood|lobster|oyster)\s+cocktails?|cocktails?\s+(?:sauce|sausages?|weenies?|franks?|onions?|tomatoes?))\b/gi;
 const HARD_DRINK =
   /\bhard\s+(?:apple ciders?|root beers?|ginger beers?|birch beers?)\b/gi;
 const SOFT_DRINK =

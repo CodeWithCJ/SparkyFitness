@@ -316,7 +316,9 @@ describe('analyzeEpisodeFactors', () => {
             'Fruit cocktails',
             'Non-alcoholic beer',
             'Alcohol-free gin',
+            'Alcohol-free whiskeys',
             'Non-alcoholic red wine',
+            'Non-alcoholic sparkling white wine',
             'Hard candy and root beer',
           ],
         }
@@ -335,7 +337,7 @@ describe('analyzeEpisodeFactors', () => {
       ],
       {
         a: withDays({ foods: ['Hard apple cider'] }),
-        b: withDays({ foods: ['Scotch whisky'] }),
+        b: withDays({ foods: ['Scotch whisky', 'Irish whiskies'] }),
         c: withDays({ foods: ['Hard root beer'] }),
         d: withDays({
           foods: ['Non-alcoholic beer battered fish with wine sauce'],
