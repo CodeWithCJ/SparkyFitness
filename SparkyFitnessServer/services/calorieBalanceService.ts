@@ -107,8 +107,8 @@ export interface CalorieBalanceInputs {
   /** Fraction of the day elapsed when the cumulative device total was captured. */
   deviceTotalDayFraction?: number | null;
   /**
-   * The resting part of the device total, from the total's own source: its
-   * resting figure (Garmin), or its total less its active calories.
+   * The resting part of the device total, when its own source reports one
+   * with it (Garmin). Null otherwise, so BMR is used.
    */
   deviceRestingCalories?: number | null;
   /**
@@ -260,7 +260,6 @@ export function resolveDayFraction(
 export interface DeviceProjectionTotal {
   totalCalories?: number | string | null;
   restingCalories?: number | string | null;
-  activeCalories?: number | string | null;
   capturedAt?: Date | string | null;
 }
 
@@ -272,7 +271,6 @@ export function deviceProjectionTotalOf(
     ? {
         totalCalories: row.total_calories,
         restingCalories: row.resting_calories,
-        activeCalories: row.active_calories,
         capturedAt: row.captured_at,
       }
     : null;
@@ -314,21 +312,12 @@ export function resolveDeviceProjectionSnapshot({
   const totalCalories = Number(deviceTotal?.totalCalories);
   const total =
     Number.isFinite(totalCalories) && totalCalories > 0 ? totalCalories : null;
-  // A reported zero is a figure (no activity yet); a missing one is not.
-  const rawActive = deviceTotal?.activeCalories;
-  const activeCalories =
-    rawActive === null || rawActive === undefined || rawActive === ''
-      ? null
-      : Number(rawActive);
 
   return {
     deviceTotalCalories: total,
-    // Taken from the total's own row, so another source's active calories
-    // never decide its resting part.
     deviceRestingCalories: deviceRestingSoFar(
       total,
-      Number(deviceTotal?.restingCalories),
-      activeCalories
+      Number(deviceTotal?.restingCalories)
     ),
     deviceTotalDayFraction: isCompletedDay
       ? 1
@@ -892,8 +881,7 @@ export function computeExerciseMacroCredit(
   const restingSoFar = usedDevice
     ? (deviceRestingSoFar(
         inputs.deviceTotalCalories,
-        inputs.deviceRestingCalories,
-        null
+        inputs.deviceRestingCalories
       ) ?? Math.max(0, Number(inputs.deviceTotalCalories) - activity))
     : null;
   const withoutActivity = computeCalorieBalance({

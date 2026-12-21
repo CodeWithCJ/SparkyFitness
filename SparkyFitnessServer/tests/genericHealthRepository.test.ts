@@ -181,7 +181,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     expect(mockQuery.mock.calls[1]?.[1]?.[12]).toEqual(olderCapturedAt);
   });
 
-  it('keeps the resting and active parts with the total they arrived with', async () => {
+  it('keeps the resting part with the total it arrived with', async () => {
     mockQuery.mockResolvedValueOnce({ rows: [{ id: 'daily-1' }] });
 
     await genericHealthRepo.upsertDailyHealthMetrics('user-1', 'user-1', {
@@ -196,7 +196,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
 
     const sql = String(mockQuery.mock.calls[0]?.[0]);
     expect(sql).toMatch(
-      /active_calories = CASE\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+AND daily_health_metrics\.total_calories_captured_at IS NOT NULL\s+AND \(EXCLUDED\.total_calories_captured_at > daily_health_metrics\.total_calories_captured_at\) IS NOT TRUE\s+THEN daily_health_metrics\.active_calories\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+THEN EXCLUDED\.active_calories\s+WHEN daily_health_metrics\.total_calories IS NOT NULL\s+THEN daily_health_metrics\.active_calories\s+ELSE COALESCE\(EXCLUDED\.active_calories, daily_health_metrics\.active_calories\)\s+END/
+      /active_calories = COALESCE\(EXCLUDED\.active_calories, daily_health_metrics\.active_calories\),/
     );
     expect(sql).toMatch(
       /bmr_calories = CASE\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+AND daily_health_metrics\.total_calories_captured_at IS NOT NULL\s+AND \(EXCLUDED\.total_calories_captured_at > daily_health_metrics\.total_calories_captured_at\) IS NOT TRUE\s+THEN daily_health_metrics\.bmr_calories\s+WHEN EXCLUDED\.total_calories IS NOT NULL\s+THEN EXCLUDED\.bmr_calories\s+WHEN daily_health_metrics\.total_calories IS NOT NULL\s+THEN daily_health_metrics\.bmr_calories\s+ELSE COALESCE\(EXCLUDED\.bmr_calories, daily_health_metrics\.bmr_calories\)\s+END/
@@ -253,9 +253,9 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     expect(sql).toMatch(
       /COALESCE\(total_calories_captured_at, updated_at, created_at\) AS captured_at/
     );
-    // The total's own resting and active parts, for Device Projection.
+    // The total's own resting part, for Device Projection.
     expect(sql).toMatch(/bmr_calories::float8 AS resting_calories/);
-    expect(sql).toMatch(/active_calories::float8/);
+    expect(sql).not.toMatch(/active_calories/);
     expect(sql).not.toMatch(/source_provider =/);
     expect(mockQuery.mock.calls[0]?.[1]).toEqual([
       'user-1',

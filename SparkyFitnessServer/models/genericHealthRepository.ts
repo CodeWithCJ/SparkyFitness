@@ -752,22 +752,12 @@ export async function upsertDailyHealthMetrics(
          -- snapshot and its capture time together, never independently. A NULL
          -- incoming stamp only fills a NULL slot: the comparison is NULL, so a
          -- stamped total is never displaced by an unordered legacy write.
-         -- The active and resting parts belong to that snapshot (Device
-         -- Projection reads them against the total's capture time): a write
-         -- whose total loses keeps the stored parts, and one whose total wins
-         -- brings its own, even when it has none. A write without a total
-         -- keeps a stored snapshot's parts and only fills a row without one.
-         active_calories = CASE
-           WHEN EXCLUDED.total_calories IS NOT NULL
-             AND daily_health_metrics.total_calories_captured_at IS NOT NULL
-             AND (EXCLUDED.total_calories_captured_at > daily_health_metrics.total_calories_captured_at) IS NOT TRUE
-           THEN daily_health_metrics.active_calories
-           WHEN EXCLUDED.total_calories IS NOT NULL
-           THEN EXCLUDED.active_calories
-           WHEN daily_health_metrics.total_calories IS NOT NULL
-           THEN daily_health_metrics.active_calories
-           ELSE COALESCE(EXCLUDED.active_calories, daily_health_metrics.active_calories)
-         END,
+         -- The resting part belongs to that snapshot (Device Projection reads
+         -- it against the total's capture time): a write whose total loses
+         -- keeps the stored one, one whose total wins brings its own, even
+         -- when it has none, and a write without a total keeps a stored
+         -- snapshot's and only fills a row without one.
+         active_calories = COALESCE(EXCLUDED.active_calories, daily_health_metrics.active_calories),
          bmr_calories = CASE
            WHEN EXCLUDED.total_calories IS NOT NULL
              AND daily_health_metrics.total_calories_captured_at IS NOT NULL
@@ -1075,7 +1065,6 @@ export async function getDeviceTotalCaloriesByDateRange(
               source_provider,
               total_calories::float8,
               bmr_calories::float8 AS resting_calories,
-              active_calories::float8,
               COALESCE(total_calories_captured_at, updated_at, created_at) AS captured_at
        FROM daily_health_metrics
        WHERE user_id = $1

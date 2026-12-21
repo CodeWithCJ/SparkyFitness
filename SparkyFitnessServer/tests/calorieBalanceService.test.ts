@@ -492,14 +492,14 @@ describe('dayFraction / tdee projection', () => {
     expect(credit(500)).toBe(credit(0));
   });
 
-  test('macro credit keeps BMR as the resting burn when the actual day rejected the device total', () => {
-    // 1000 by noon is below the 1200 kcal of workouts, so the day uses BMR:
-    // 2000 + 1200 + the usual 400 = 3600. Without the workouts it is 2400,
-    // not the 750 kcal device resting burn scaled to 1500 + 400.
+  test("macro credit keeps the device's resting burn when the workouts pass its total", () => {
+    // 1000 by noon is below the 1200 kcal of workouts, so it isn't the floor,
+    // but its 750 resting still scales to 1500: 1500 + 1200 + the usual 400.
+    // Without the workouts it is 1500 + 400, so only they earn credit.
     const credit = computeExerciseMacroCredit(
       inputs({
         eatenCalories: 0,
-        adjustedGoalCalories: 2000,
+        adjustedGoalCalories: 1800,
         exercise: {
           activeCalories: 250,
           otherCalories: 1200,
@@ -824,34 +824,18 @@ describe('resolveDeviceProjectionSnapshot', () => {
     });
   });
 
-  test("takes the resting part from the total's own active calories", () => {
+  test('has no resting part unless the device reports one with its total', () => {
     const snapshot = resolveDeviceProjectionSnapshot({
       date: '2026-08-20',
       timezone: 'UTC',
       now: new Date('2026-08-20T12:00:00Z'),
       deviceTotal: {
         totalCalories: 1300,
-        activeCalories: '300',
         capturedAt: new Date('2026-08-20T12:00:00Z'),
       },
     });
 
-    expect(snapshot.deviceRestingCalories).toBe(1000);
-  });
-
-  test('counts the whole total as resting when the device reports no activity yet', () => {
-    const snapshot = resolveDeviceProjectionSnapshot({
-      date: '2026-08-20',
-      timezone: 'UTC',
-      now: new Date('2026-08-20T12:00:00Z'),
-      deviceTotal: {
-        totalCalories: 1200,
-        activeCalories: 0,
-        capturedAt: new Date('2026-08-20T12:00:00Z'),
-      },
-    });
-
-    expect(snapshot.deviceRestingCalories).toBe(1200);
+    expect(snapshot.deviceRestingCalories).toBeNull();
   });
 
   test('treats a completed day and its recorded total as final', () => {

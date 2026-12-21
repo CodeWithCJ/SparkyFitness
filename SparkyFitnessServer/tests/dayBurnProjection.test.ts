@@ -109,13 +109,34 @@ describe('projectDayBurn for a day in progress', () => {
   });
 
   it('keeps a fractional total and its resting part together', () => {
-    // Polar: 1200.4 by noon with no activity is all resting.
+    // 1200.4 by noon with no activity is all resting.
     const burn = projectDayBurn(
       day({ deviceTotalCalories: 1200.4, deviceRestingCalories: 1200.4 })
     );
 
     expect(burn.dayInProgress?.resting).toBe(2401);
     expect(burn.burn).toBe(2801);
+  });
+
+  it("keeps the device's resting part when logged activity passes its total", () => {
+    // A workout logged by hand that the device never counted: its total
+    // can't be the floor, but its resting burn is still right.
+    const burn = projectDayBurn(
+      day({
+        deviceTotalCalories: 1000,
+        deviceRestingCalories: 900,
+        activityCalories: 1200,
+        workoutCalories: 1200,
+      })
+    );
+
+    expect(burn.dayInProgress).toMatchObject({
+      resting: 1800,
+      restingSource: 'device',
+    });
+    expect(burn.dayInProgress?.deviceSoFar).toBeUndefined();
+    expect(burn.burn).toBe(1800 + 1200 + 400);
+    expect(burn.fromDevice).toBe(true);
   });
 
   it('falls back to BMR when the scaled resting burn is implausible', () => {
@@ -191,19 +212,16 @@ describe('splitActivity', () => {
 });
 
 describe('deviceRestingSoFar', () => {
-  it("prefers the device's own resting figure", () => {
-    expect(deviceRestingSoFar(1500, 1100, 300)).toBe(1100);
-  });
-
-  it('otherwise takes the total less active calories', () => {
-    expect(deviceRestingSoFar(1500, null, 300)).toBe(1200);
-  });
-
-  it('counts the whole total as resting when the device reports no activity', () => {
-    expect(deviceRestingSoFar(1500, null, 0)).toBe(1500);
+  it("takes the device's own resting figure", () => {
+    expect(deviceRestingSoFar(1500, 1100)).toBe(1100);
   });
 
   it('gives nothing when the device only reports a total', () => {
-    expect(deviceRestingSoFar(1500, null, null)).toBeNull();
+    expect(deviceRestingSoFar(1500, null)).toBeNull();
+    expect(deviceRestingSoFar(1500, 0)).toBeNull();
+  });
+
+  it('ignores a resting figure above its total', () => {
+    expect(deviceRestingSoFar(1500, 1600)).toBeNull();
   });
 });

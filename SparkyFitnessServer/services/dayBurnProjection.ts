@@ -82,25 +82,17 @@ const positive = (value: number | null | undefined): number | null =>
     : null;
 
 /**
- * The resting part of a device total: the device's own resting figure, or its
- * total minus its active calories. A reported zero of active calories makes
- * the whole total resting; missing ones (null) give nothing.
+ * The resting part of a device total, when the device reports one with it
+ * (Garmin). Never worked out as the total less active calories: those can
+ * sync at another time or from another source, which would skew it.
  */
 export function deviceRestingSoFar(
   total: number | null | undefined,
-  reportedResting: number | null | undefined,
-  activeCalories: number | null | undefined
+  reportedResting: number | null | undefined
 ): number | null {
   const sum = positive(total);
-  if (sum === null) return null;
   const reported = positive(reportedResting);
-  if (reported !== null && reported <= sum) return reported;
-  return typeof activeCalories === 'number' &&
-    Number.isFinite(activeCalories) &&
-    activeCalories >= 0 &&
-    activeCalories <= sum
-    ? sum - activeCalories
-    : null;
+  return sum !== null && reported !== null && reported <= sum ? reported : null;
 }
 
 /**
@@ -147,15 +139,17 @@ export function projectDayBurn(inputs: DayBurnInputs): DayBurn {
 
   // A partial total is usable once it covers enough of the day to mean
   // something, and while the pace it implies is one a day could reach.
-  const deviceSoFar =
-    coversActivity &&
+  const usablePace =
+    total !== null &&
     deviceTotalDayFraction >= MIN_DAY_FRACTION &&
-    total / deviceTotalDayFraction <= MAX_HEALTH_TOTAL_CALORIES_PER_DAY
-      ? Math.round(total)
-      : null;
-  // Checked against the unrounded total: Polar keeps fractions.
+    total / deviceTotalDayFraction <= MAX_HEALTH_TOTAL_CALORIES_PER_DAY;
+  const deviceSoFar =
+    usablePace && coversActivity && total !== null ? Math.round(total) : null;
+  // The resting part stands on its own: logged activity the device never
+  // counted can pass its total without making its resting burn wrong.
+  // Checked against the unrounded total, since some sources keep fractions.
   const deviceResting =
-    deviceSoFar !== null && total !== null
+    usablePace && total !== null
       ? deviceWholeDayResting(total, inputs, deviceTotalDayFraction)
       : null;
   const resting = deviceResting ?? Math.round(bmr);
