@@ -12,6 +12,12 @@
 // PR edit (title, body, labels) or PR Checks comment update; bot comments and
 // bot edits do not count as activity.
 //
+// A PR that GitHub reports as unmergeable because of conflicts with its base
+// branch gets one comment tagging the author (once per head commit), without
+// waiting for the idle time. GitHub runs no pull_request workflows on such a PR,
+// so none of the blockers above would ever notice it. A PR whose merge state
+// GitHub has not computed yet is left for the next sweep.
+//
 // It also keeps a "PR Readiness #<number>" commit status on each scanned PR's head commit:
 // failure while blockers remain, pending while PR Checks or CI are still missing
 // or running, and success once ready. Every sweep recomputes it, so it clears
@@ -30,6 +36,7 @@ const DRAFT_AFTER_HOURS = Math.round(DRAFT_AFTER_MS / (60 * 60 * 1000));
 const VALIDATION_MARKER = '<!-- pr-validation-bot -->';
 const REMINDER_MARKER = '<!-- pr-hygiene-reminder';
 const DRAFT_MARKER = '<!-- pr-hygiene-draft';
+const CONFLICT_MARKER = '<!-- pr-hygiene-conflict';
 const SUCCESS_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 const READINESS_CONTEXT = 'PR Readiness';
 // The context includes the PR number so two PRs that share a head SHA do not
@@ -369,6 +376,32 @@ function hasReminder(comments, key) {
   );
 }
 
+function conflictMarker(key) {
+  return `${CONFLICT_MARKER} key=${key} -->`;
+}
+
+function hasConflictNotice(comments, key) {
+  const marker = conflictMarker(key);
+  return (comments || []).some(
+    (comment) =>
+      isBotUser(comment.user) && String(comment.body || '').includes(marker),
+  );
+}
+
+/** GitHub reports the PR as unmergeable; `mergeable: null` means not computed yet. */
+function isConflicting(pull) {
+  return pull?.mergeable === false || pull?.mergeable_state === 'dirty';
+}
+
+function formatConflictNotice({ login, key, baseRef = 'main' }) {
+  return [
+    conflictMarker(key),
+    `@${login} this PR has merge conflicts with \`${escapeMarkdown(baseRef)}\`, so GitHub cannot merge it and CI does not run on it until they are resolved.`,
+    '',
+    `Please update your branch with \`${escapeMarkdown(baseRef)}\`, resolve the conflicts and push. Maintainers may wait to review this PR until then.`,
+  ].join('\n');
+}
+
 function blockerLines({ requiredActions, failedRuns, threads, validationUrl, prUrl }) {
   const lines = [];
   if (requiredActions.length > 0) {
@@ -664,6 +697,54 @@ async function updateReadinessStatus(options) {
 }
 
 /**
+ * Tag the author once per head commit when the PR cannot merge because of
+ * conflicts. A failure is reported without stopping the rest of the sweep.
+ */
+async function remindAboutConflict({
+  github,
+  owner,
+  repo,
+  pr,
+  login,
+  comments,
+  dryRun,
+  results,
+  core,
+}) {
+  try {
+    const { data: pull } = await github.rest.pulls.get({
+      owner,
+      repo,
+      pull_number: pr.number,
+    });
+    if (!isConflicting(pull)) return;
+    const key = String(pull.head?.sha || pr.head?.sha || '');
+    if (!key || hasConflictNotice(comments, key)) return;
+    if (dryRun) {
+      results.conflicts.push(`#${pr.number} (dry run)`);
+      core.info(`[dry run] Would tell @${login} about merge conflicts on PR #${pr.number}.`);
+      return;
+    }
+    await github.rest.issues.createComment({
+      owner,
+      repo,
+      issue_number: pr.number,
+      body: formatConflictNotice({
+        login,
+        key,
+        baseRef: pull.base?.ref || pr.base?.ref || 'main',
+      }),
+    });
+    results.conflicts.push(`#${pr.number}`);
+    core.info(`Told @${login} about merge conflicts on PR #${pr.number}.`);
+  } catch (error) {
+    const message = error?.message || String(error);
+    results.errors.push(`#${pr.number} merge conflict notice: ${message}`);
+    core.warning(`PR #${pr.number}: merge conflict notice failed: ${message}`);
+  }
+}
+
+/**
  * Convert a PR to draft. Uses `draftToken` when provided (needed for fork PRs
  * where GITHUB_TOKEN gets "Resource not accessible by integration"), otherwise
  * falls back to `github.graphql`.
@@ -768,6 +849,7 @@ async function runFollowup({
     skipped: [],
     readiness: [],
     reminders: [],
+    conflicts: [],
     drafted: [],
     errors: [],
   };
@@ -810,6 +892,18 @@ async function runFollowup({
         repo,
         pr,
         readiness,
+        dryRun,
+        results,
+        core,
+      });
+
+      await remindAboutConflict({
+        github,
+        owner,
+        repo,
+        pr,
+        login,
+        comments,
         dryRun,
         results,
         core,
@@ -970,6 +1064,7 @@ async function runFollowup({
     `- Skipped (draft, bot, maintainer or automation): **${results.skipped.length}**`,
     `- PR Readiness statuses updated: **${results.readiness.length}**${list(results.readiness)}`,
     `- Reminders posted: **${results.reminders.length}**${list(results.reminders)}`,
+    `- Merge conflict notices posted: **${results.conflicts.length}**${list(results.conflicts)}`,
     `- Converted to draft: **${results.drafted.length}**${list(results.drafted)}`,
     ...(results.errors.length > 0
       ? [`- Errors: **${results.errors.length}** — ${results.errors.join('; ')}`]
@@ -1000,6 +1095,8 @@ module.exports = {
   threadsNeedingAuthor,
   stateKey,
   reminderMarker,
+  conflictMarker,
+  isConflicting,
   parsePrNumber,
   parseHeadSha,
   runFollowup,
