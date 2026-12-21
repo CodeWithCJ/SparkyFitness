@@ -140,6 +140,15 @@ function continuousSegments(
     if (!lastMoved) lastMoved = sample;
     current.push(sample);
   });
+  if (lastMoved && current.length > 1) {
+    // A pause at the very end has no movement after it to close the stretch,
+    // so trim it here: the clock ran but nothing was covered.
+    const end = current[current.length - 1] as EffortSample;
+    const moved = lastMoved as EffortSample;
+    if (end.seconds - moved.seconds > options.maxGapSeconds) {
+      current = current.slice(0, current.indexOf(moved) + 1);
+    }
+  }
   if (current.length > 1) segments.push(current);
   return segments;
 }

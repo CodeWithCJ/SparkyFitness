@@ -62,7 +62,10 @@ const ActivityFitnessTestCard: React.FC<{
         exercise_entry_id: exerciseEntryId,
         test_type: candidate.test_type,
       });
-      navigation.navigate('FitnessTestResult', { id: saved.id });
+      // A late save must not pull the person off a screen opened meanwhile.
+      if (navigation.isFocused()) {
+        navigation.navigate('FitnessTestResult', { id: saved.id });
+      }
     } catch {
       Toast.show({
         type: 'error',

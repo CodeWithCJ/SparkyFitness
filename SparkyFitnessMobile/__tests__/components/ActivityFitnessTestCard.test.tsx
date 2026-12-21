@@ -13,8 +13,12 @@ import {
 } from '../../src/services/fitnessTestService';
 
 const mockNavigate = jest.fn();
+const mockIsFocused = jest.fn(() => true);
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: mockNavigate }),
+  useNavigation: () => ({
+    navigate: mockNavigate,
+    isFocused: mockIsFocused,
+  }),
 }));
 jest.mock('@tanstack/react-query', () => ({ useQuery: jest.fn() }));
 jest.mock('../../src/services/fitnessTestService', () => ({
@@ -58,7 +62,10 @@ function given(entry: unknown, answer: unknown) {
     .mockReturnValue({ data: answer } as never);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockIsFocused.mockReturnValue(true);
+});
 
 it('offers a synced run as a fitness test and saves the chosen one', async () => {
   given(run, candidates);
@@ -78,6 +85,18 @@ it('offers a synced run as a fitness test and saves the chosen one', async () =>
     exercise_entry_id: 'entry-1',
     test_type: '5k',
   });
+});
+
+it('keeps the save but stays put when the screen was left meanwhile', async () => {
+  given(run, candidates);
+  mockIsFocused.mockReturnValue(false);
+  jest
+    .mocked(saveFitnessTestFromActivity)
+    .mockResolvedValue({ id: 'test-1' } as never);
+  render(<ActivityFitnessTestCard exerciseEntryId="entry-1" unit="km" />);
+  fireEvent.press(screen.getByTestId('activity-fitness-test-save-5k'));
+  await waitFor(() => expect(mockIsFocused).toHaveBeenCalled());
+  expect(mockNavigate).not.toHaveBeenCalled();
 });
 
 it('shows nothing for a run that already counts as a test', () => {
