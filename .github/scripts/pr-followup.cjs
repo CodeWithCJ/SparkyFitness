@@ -18,6 +18,9 @@
 // so none of the blockers above would ever notice it. A PR whose merge state
 // GitHub has not computed yet is left for the next sweep.
 //
+// The owner's own PRs get the status and the label too, but no reminder, conflict
+// notice or draft conversion.
+//
 // Each open, ready PR also carries a PASS or FAIL label that follows its readiness:
 // FAIL while blockers remain, PASS once ready, none while checks are pending and on
 // drafts. PRs from bots and our own automation are always PASS, so they stay in the
@@ -1001,10 +1004,9 @@ async function runFollowup({
       skip('automation');
       continue;
     }
-    if (isOwnerPr(pr, owner) || policy.getExemption(pr).exempt) {
-      skip('owner or exempt');
-      continue;
-    }
+    // The owner's own PRs get the same PR Readiness status and PASS/FAIL label, but
+    // never a reminder, a conflict notice or a draft conversion.
+    const statusOnly = isOwnerPr(pr, owner) || policy.getExemption(pr).exempt;
 
     try {
       // Read the merge state first: a conflict makes PR Readiness red, and GitHub
@@ -1038,6 +1040,7 @@ async function runFollowup({
         core,
       });
       await syncResultLabel(labelOptions(pr, resultLabelFor(readiness.state)));
+      if (statusOnly) continue;
 
       await remindAboutConflict({
         github,

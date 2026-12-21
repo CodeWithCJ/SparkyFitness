@@ -796,7 +796,7 @@ test('labels are not rewritten when the PR already carries the right one', async
   assert.deepEqual(result.results.labels, []);
 });
 
-test('bot and automation PRs are always PASS, drafts lose their label, owner PRs are untouched', async () => {
+test('bot and automation PRs are always PASS and drafts lose their label', async () => {
   const sameRepo = { full_name: 'owner/repo' };
   const result = await run({
     pulls: [
@@ -824,6 +824,42 @@ test('bot and automation PRs are always PASS, drafts lose their label, owner PRs
     { number: 6, name: 'FAIL' },
     { number: 7, name: 'PASS' },
   ]);
+});
+
+test('the owner PR gets the status and label but no reminder, notice or draft', async () => {
+  const owned = (overrides = {}) =>
+    makePr({
+      author_association: 'OWNER',
+      user: { login: 'owner', type: 'User' },
+      updated_at: ago(30),
+      ...overrides,
+    });
+  const validation = validationComment(
+    ['**[MANDATORY]** Check the "Integrity & License" checkbox.'],
+    { updated_at: ago(29), created_at: ago(30) },
+  );
+  const red = await run({
+    pulls: [owned()],
+    refreshed: { 42: conflictingPr({ author_association: 'OWNER', user: { login: 'owner', type: 'User' } }) },
+    comments: { 42: [validation] },
+    commitDates: { abc123: ago(30) },
+    threads: [thread()],
+  });
+  const status = red.calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.equal(status.state, 'failure');
+  assert.match(status.description, /merge conflicts/);
+  assert.deepEqual(red.calls.labelsAdded, [{ number: 42, labels: ['FAIL'] }]);
+  assert.equal(red.calls.comments.length, 0);
+  assert.equal(red.calls.drafts.length, 0);
+  assert.deepEqual(red.results.reminders, []);
+  assert.deepEqual(red.results.conflicts, []);
+  assert.deepEqual(red.results.drafted, []);
+
+  const green = await run({
+    pulls: [owned()],
+    comments: { 42: [validationComment([])] },
+  });
+  assert.deepEqual(green.calls.labelsAdded, [{ number: 42, labels: ['PASS'] }]);
 });
 
 test('a dry run reports label changes without writing them', async () => {
@@ -1050,13 +1086,13 @@ test('draft, owner, bot, automation, and blocked-free PRs are skipped; member an
   const result = await run(state);
   assert.equal(result.calls.comments.length, 0);
   assert.equal(result.calls.drafts.length, 0);
-  assert.equal(result.results.skipped.length, 4);
+  assert.equal(result.results.skipped.length, 3);
   assert.deepEqual(result.results.reminders, []);
-  // PRs #3 (MEMBER), #4 (COLLABORATOR) and #7 (CONTRIBUTOR) are tracked;
-  // draft, owner, bot and automation PRs get no status.
+  // PRs #2 (OWNER, status only), #3 (MEMBER), #4 (COLLABORATOR) and #7 (CONTRIBUTOR)
+  // get a status; draft, bot and automation PRs get none.
   assert.deepEqual(
     result.calls.statuses.map((status) => status.sha),
-    ['sha3', 'sha4', 'sha7'],
+    ['sha2', 'sha3', 'sha4', 'sha7'],
   );
 });
 
