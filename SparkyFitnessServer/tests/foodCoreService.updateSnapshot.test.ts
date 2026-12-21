@@ -3,6 +3,7 @@ import foodRepository from '../models/foodRepository.js';
 import foodCoreService, {
   FoodEntriesSnapshotUpdateError,
 } from '../services/foodCoreService.js';
+import { isInternalError } from '../utils/errors.js';
 import { removeOrphanedImages } from '../middleware/imageUpload.js';
 vi.mock('../models/foodRepository');
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
@@ -410,6 +411,36 @@ describe('foodCoreService.updateFoodEntriesSnapshot', () => {
     expect(result).toEqual({ message: 'Food entries updated successfully.' });
     expect(foodRepository.updateFoodEntriesSnapshot).not.toHaveBeenCalled();
     expect(foodRepository.clearUserIgnoredUpdate).not.toHaveBeenCalled();
+  });
+  it('preserves the wrapped database error cause and classification', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodById.mockResolvedValue(makeFood());
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.getFoodVariantById.mockResolvedValue(
+      makeVariant({ id: 'variant-aaa' })
+    );
+    const dbError = Object.assign(
+      new Error('duplicate key value violates unique constraint'),
+      { code: '23505', constraint: 'food_variants_pkey', severity: 'ERROR' }
+    );
+    // @ts-expect-error TS(2339): Property 'mockRejectedValue' does not exist on typ... Remove this comment to see the full error message
+    foodRepository.updateFoodEntriesSnapshot.mockRejectedValue(dbError);
+
+    const error = await foodCoreService
+      .updateFoodEntriesSnapshotWithCount(
+        TEST_USER_ID,
+        FOOD_ID,
+        'variant-aaa',
+        false
+      )
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(FoodEntriesSnapshotUpdateError);
+    const wrapped = error as FoodEntriesSnapshotUpdateError;
+    expect(wrapped.cause).toBe(dbError);
+    expect(wrapped.code).toBe('23505');
+    expect(wrapped.constraint).toBe('food_variants_pkey');
+    expect(isInternalError(wrapped)).toBe(true);
   });
   it('keeps a committed variant count when clearing ignored updates fails', async () => {
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message

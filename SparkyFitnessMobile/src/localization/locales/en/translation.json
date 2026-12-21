@@ -3978,6 +3978,8 @@
     "refreshStale": "The serving changed while refreshing. Try again.",
     "refreshFromSourceFailed": "Could not refresh food from source.",
     "refreshUnitMismatch": "Cannot convert the source serving to this food's serving unit.",
+    "refreshCarbsFiberConflict": "Carbohydrates were not refreshed",
+    "refreshCarbsFiberConflictHint": "The refreshed carbohydrates are lower than the fiber value kept for this food, so they could not be reconciled. Carbohydrates and fiber were left unchanged.",
     "portions": {
       "title": "Named portions",
       "help": "Keep this food in grams or milliliters and add portions such as a packet or bottle.",

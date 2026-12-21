@@ -297,16 +297,21 @@ export function EditFoodMode({
     servingSize: initialValues.servingSize ?? '',
     servingUnit: initialValues.servingUnit ?? '',
   });
-  const liveFiberRef = useRef(initialValues.fiber ?? '');
+  const liveFiberRef = useRef<number | null>(
+    parseDecimalInput(initialValues.fiber ?? '')
+  );
   const handleServingChange = useCallback(
     (servingSize: string, servingUnit: string) => {
       liveServingRef.current = { servingSize, servingUnit };
     },
     []
   );
-  const handleFiberChange = useCallback((fiber: string) => {
-    liveFiberRef.current = fiber;
-  }, []);
+  const handleFiberChange = useCallback(
+    (_fiber: string, preciseFiber: number | null) => {
+      liveFiberRef.current = preciseFiber;
+    },
+    []
+  );
   const [refreshPatch, setRefreshPatch] = useState<{
     revision: number;
     values: Partial<FoodFormData>;
@@ -508,13 +513,30 @@ export function EditFoodMode({
       const reportedScaled = (field: string): boolean =>
         Object.prototype.hasOwnProperty.call(scaledRecord, field) &&
         scaledRecord[field] !== undefined;
-      // When the provider omits fiber, display carbs from the fiber value
-      // currently in the draft so saving reconstructs the refreshed total.
-      const fiberForCarbDisplay = reportedScaled('dietary_fiber')
-        ? nextVariant.dietary_fiber
-        : (parseDecimalInput(liveFiberRef.current) ?? 0);
+      const providerReportedCarbs = reportedScaled('carbs');
+      const providerReportedFiber = reportedScaled('dietary_fiber');
+      const providerCarbs =
+        typeof scaledRecord.carbs === 'number' &&
+        Number.isFinite(scaledRecord.carbs)
+          ? scaledRecord.carbs
+          : null;
+      const refreshedTotalCarbs = providerReportedCarbs
+        ? providerCarbs
+        : typeof nextVariant.carbs === 'number'
+          ? nextVariant.carbs
+          : null;
+      // Use submission-precision fiber (provider value when reported, else the
+      // live draft value) so saving reconstructs the refreshed total.
+      const effectiveCarbsFiber = providerReportedFiber
+        ? (nextVariant.dietary_fiber ?? 0)
+        : (liveFiberRef.current ?? 0);
+      const carbsFiberConflict =
+        carbDisplayBasis === 'excluding_fiber' &&
+        (providerReportedCarbs || providerReportedFiber) &&
+        refreshedTotalCarbs !== null &&
+        effectiveCarbsFiber > refreshedTotalCarbs;
       const nextValues = buildFormValuesFromVariant(
-        { ...nextVariant, dietary_fiber: fiberForCarbDisplay },
+        { ...nextVariant, dietary_fiber: effectiveCarbsFiber },
         carbDisplayBasis
       );
       // Only fields the provider actually reported update the live draft;
@@ -534,10 +556,10 @@ export function EditFoodMode({
       copyField('protein', reportedScaled('protein'));
       copyField(
         'carbs',
-        reportedScaled('carbs') || reportedScaled('dietary_fiber')
+        (providerReportedCarbs || providerReportedFiber) && !carbsFiberConflict
       );
       copyField('fat', reportedScaled('fat'));
-      copyField('fiber', reportedScaled('dietary_fiber'));
+      copyField('fiber', providerReportedFiber && !carbsFiberConflict);
       copyField('saturatedFat', reportedScaled('saturated_fat'));
       copyField('transFat', reportedScaled('trans_fat'));
       copyField('sodium', reportedScaled('sodium'));
@@ -589,15 +611,28 @@ export function EditFoodMode({
           current.length === 0 ? toSavedImages([providerImage]) : current
         );
       }
-      Toast.show({
-        type: 'success',
-        text1: t('foodForm.refreshedFromSource', {
-          defaultValue: 'Refreshed from source',
-        }),
-        text2: t('foodForm.refreshedFromSourceReview', {
-          defaultValue: 'Review the values and save to apply.',
-        }),
-      });
+      if (carbsFiberConflict) {
+        Toast.show({
+          type: 'error',
+          text1: t('foodForm.refreshCarbsFiberConflict', {
+            defaultValue: 'Carbohydrates were not refreshed',
+          }),
+          text2: t('foodForm.refreshCarbsFiberConflictHint', {
+            defaultValue:
+              'The refreshed carbohydrates are lower than the fiber value kept for this food, so they could not be reconciled. Carbohydrates and fiber were left unchanged.',
+          }),
+        });
+      } else {
+        Toast.show({
+          type: 'success',
+          text1: t('foodForm.refreshedFromSource', {
+            defaultValue: 'Refreshed from source',
+          }),
+          text2: t('foodForm.refreshedFromSourceReview', {
+            defaultValue: 'Review the values and save to apply.',
+          }),
+        });
+      }
     } catch {
       Toast.show({
         type: 'error',

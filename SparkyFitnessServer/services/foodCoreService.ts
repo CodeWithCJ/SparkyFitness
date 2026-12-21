@@ -1370,11 +1370,21 @@ async function updateSnapshotForVariant(
  */
 export class FoodEntriesSnapshotUpdateError extends Error {
   readonly updatedEntries: number;
+  readonly code?: string;
+  readonly constraint?: string;
 
   constructor(cause: unknown, updatedEntries: number) {
-    super(cause instanceof Error ? cause.message : String(cause));
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.name = 'FoodEntriesSnapshotUpdateError';
     this.updatedEntries = updatedEntries;
+    const fields =
+      typeof cause === 'object' && cause !== null
+        ? (cause as { code?: unknown; constraint?: unknown })
+        : {};
+    if (typeof fields.code === 'string') this.code = fields.code;
+    if (typeof fields.constraint === 'string') {
+      this.constraint = fields.constraint;
+    }
   }
 }
 

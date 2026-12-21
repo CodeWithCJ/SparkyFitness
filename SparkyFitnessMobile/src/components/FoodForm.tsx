@@ -112,7 +112,7 @@ export interface FoodFormProps {
   onSubmit: (data: FoodFormData) => void;
   submitRequestRef?: React.MutableRefObject<(() => void) | null>;
   onServingChange?: (servingSize: string, servingUnit: string) => void;
-  onFiberChange?: (fiber: string) => void;
+  onFiberChange?: (fiber: string, preciseFiber: number | null) => void;
   submitLabel?: string;
   isSubmitting?: boolean;
   hideSubmitButton?: boolean;
@@ -720,7 +720,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
   }, [form.servingSize, form.servingUnit, onServingChange]);
 
   useEffect(() => {
-    onFiberChange?.(form.fiber ?? '');
+    onFiberChange?.(
+      form.fiber ?? '',
+      preciseNumericValuesRef.current.fiber ?? null
+    );
   }, [form.fiber, onFiberChange]);
 
   useEffect(() => {
