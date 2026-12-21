@@ -117,9 +117,9 @@ With this on, each call carries the signed-in person's user ID in the `X-SparkyF
 
 ### Trust this server's results
 
-Off by default. With it on, chat can add food and water from what this server returns without an **Allow / Deny** card, and can call the server's tools again in the same reply, so "two Tim Tams and a coffee" after a nutrition lookup is logged straight away. It suits a read-only server the admin runs, such as a nutrition label lookup.
+Off by default. With it on, chat can add food and water from what this server returns without an **Allow / Deny** card, and can call the server's read-only tools again in the same reply, so "two Tim Tams and a coffee" after a nutrition lookup is logged straight away. It suits a read-only server the admin runs, such as a nutrition label lookup. A tool counts as read-only when its server marks it `readOnlyHint: true`.
 
-Everything else still asks: edits, deletes, other servers' tools, and any change after another server or hosted web search has answered in the same reply. A trusted server's answer could still steer chat into adding a wrong entry, so trust only servers whose answers you would act on without checking.
+Everything else still asks: edits, deletes, a trusted server's other tools, tools from servers you haven't trusted, and any change after one of those servers or hosted web search has answered in the same reply. A trusted server's answer could still steer chat into adding a wrong entry, so trust only servers whose answers you would act on without checking.
 
 ### Limits and safety
 

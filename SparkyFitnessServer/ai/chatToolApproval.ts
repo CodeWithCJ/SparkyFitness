@@ -200,17 +200,24 @@ const TRUSTED_RESULT_FOOD_ACTIONS = [
 ];
 
 /**
+ * Tools from servers the admin trusts (`provider_options.trust_results`), by
+ * chat name, and whether the server marks each one read-only.
+ */
+export type TrustedChatTools = ReadonlyMap<string, { readOnly: boolean }>;
+
+/**
  * Whether a call may skip the outside card when every outside result this
- * turn came from a server the admin trusts: adding food or water, or another
- * call to a trusted server. Edits still ask, and deletes always do.
+ * turn came from a server the admin trusts: adding food or water, or a
+ * trusted tool its server marks read-only. Edits still ask, and so do a
+ * trusted server's other tools. Deletes always do.
  */
 export function allowedAfterTrustedResults(
   name: string,
   input: unknown,
-  trustedTools: ReadonlySet<string>
+  trustedTools: TrustedChatTools
 ): boolean {
   return (
-    trustedTools.has(name) ||
+    trustedTools.get(name)?.readOnly === true ||
     (name === 'sparky_manage_food' &&
       callRunsOnly(input, TRUSTED_RESULT_FOOD_ACTIONS))
   );
@@ -279,13 +286,13 @@ function outsideResultTools(
 }
 
 /**
- * `trustedTools` are the chat names of tools from servers the admin trusts
- * (`provider_options.trust_results`). Their results alone let food and water
- * be added without a card.
+ * `trustedTools` are the tools from servers the admin trusts. When they gave
+ * every outside result this turn, adding food or water, or calling a trusted
+ * read-only tool, needs no card.
  */
 export function createChatApprovalGate(
   messages: readonly ApprovalMessage[],
-  trustedTools: ReadonlySet<string> = new Set()
+  trustedTools: TrustedChatTools = new Map()
 ) {
   let steps: readonly ResultStep[] = [];
   const toolApproval: ToolApprovalConfiguration<ToolSet, unknown> = ({

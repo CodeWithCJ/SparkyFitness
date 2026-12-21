@@ -447,7 +447,7 @@ export const McpServerFields = ({
         <p className="text-sm text-muted-foreground">
           {t(
             'settings.mcpServer.trustResultsHelp',
-            "Chat can add food and water from what this server returns without asking first. Edits and deletes still ask, and so does anything after another server's results."
+            "Chat can add food and water from what this server returns without asking first. Edits and deletes still ask, and so does anything after results from a server you haven't trusted."
           )}
         </p>
       </div>

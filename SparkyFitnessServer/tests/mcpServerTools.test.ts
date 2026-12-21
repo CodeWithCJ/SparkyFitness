@@ -33,7 +33,7 @@ import {
   getChatToolServerNames,
   getChatToolServerIds,
   getChatToolTitles,
-  getTrustedChatToolNames,
+  getTrustedChatTools,
   mcpServerListErrorCode,
   listToolsForAdmin,
   mcpToolFingerprint,
@@ -123,7 +123,11 @@ function buildMcpServer(request: IncomingMessage): McpServer {
   const mcp = new McpServer({ name: 'test tools', version: '0.0.1' });
   mcp.registerTool(
     'echo',
-    { description: 'Echo text back.', inputSchema: { text: z.string() } },
+    {
+      description: 'Echo text back.',
+      inputSchema: { text: z.string() },
+      annotations: { readOnlyHint: true },
+    },
     async ({ text: value }) => text(`echo: ${value}`)
   );
   mcp.registerTool(
@@ -737,20 +741,28 @@ describe('which tools chat gets', () => {
 
   it('marks only the tools of a server the admin trusts', async () => {
     getServers.mockResolvedValue([
-      toolServer(['echo'], { provider_name: 'Shop', trust_results: true }),
+      toolServer(['echo', 'whoami'], {
+        provider_name: 'Shop',
+        trust_results: true,
+      }),
       toolServer(['echo'], { provider_name: 'Notes' }),
     ]);
     const tools = await loadMcpServerTools(OWN_ACCOUNT);
     expect(Object.keys(tools).sort()).toEqual([
       'mcp_notes__echo',
       'mcp_shop__echo',
+      'mcp_shop__whoami',
     ]);
     // Chat's actor wrappers copy each tool, so the mark has to survive that.
     const copied = Object.fromEntries(
       Object.entries(tools).map(([name, current]) => [name, { ...current }])
     );
-    expect(getTrustedChatToolNames(copied)).toEqual(
-      new Set(['mcp_shop__echo'])
+    // Only echo is marked read-only by the server.
+    expect(getTrustedChatTools(copied)).toEqual(
+      new Map([
+        ['mcp_shop__echo', { readOnly: true }],
+        ['mcp_shop__whoami', { readOnly: false }],
+      ])
     );
   });
 

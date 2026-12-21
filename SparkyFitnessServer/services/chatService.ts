@@ -135,7 +135,7 @@ import {
   getChatToolServerNames,
   getChatToolServerIds,
   getChatToolTitles,
-  getTrustedChatToolNames,
+  getTrustedChatTools,
   isMcpServerToolName,
   loadMcpServerTools,
 } from '../ai/tools/mcpServerTools.js';
@@ -3725,7 +3725,7 @@ async function processChatMessageStream(
     });
     const approvalGate = createChatApprovalGate(
       messages,
-      getTrustedChatToolNames(tools)
+      getTrustedChatTools(tools)
     );
     if (!approvals) refuseUnrenderableApprovals(tools, messages);
 
