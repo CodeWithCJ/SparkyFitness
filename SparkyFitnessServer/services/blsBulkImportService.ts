@@ -691,6 +691,21 @@ async function ensureGlobalProvider(
     );
     if (existing.rows.length > 0) return;
   }
+  // The shared row is created with this owner, and a row belongs to its owner
+  // for as long as that account exists (deleting the account would take the
+  // instance-wide provider with it), so the owner must be an administrator,
+  // whatever the caller passed. The access rules say the same: only an admin
+  // may create a public provider row.
+  const owner = await client.query(
+    `SELECT 1 FROM public."user"
+     WHERE id = $1 AND role = 'admin'`,
+    [userId]
+  );
+  if (owner.rows.length === 0) {
+    throw new Error(
+      'The global BLS provider can only be created for an administrator account. Run the import from the administrator account itself.'
+    );
+  }
   const inserted = await client.query(
     `INSERT INTO public.external_data_providers
        (user_id, provider_name, provider_type, is_active, is_public,

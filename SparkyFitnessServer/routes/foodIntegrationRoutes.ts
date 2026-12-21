@@ -1315,7 +1315,14 @@ router.post(
   blsUpload.single('file'),
   async (req, res, next) => {
     try {
-      const userId = req.userId;
+      // The signed-in administrator, not the profile they may be acting in
+      // (`req.userId`): the import can create the instance-wide BLS provider
+      // row, and that row must belong to an admin account. isAdmin has already
+      // refused a request with no authenticated user.
+      const userId = req.authenticatedUserId;
+      if (!userId) {
+        return res.status(401).json({ error: 'Authentication required.' });
+      }
 
       // Only an absent or intentionally blank url means "the official
       // source". Anything else, a non-string included, goes to the schema

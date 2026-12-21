@@ -17,11 +17,15 @@ vi.mock('../services/blsBulkImportService.js', () => ({
     'https://blsdb.de/assets/uploads/BLS_4_0_2025_DE.zip',
 }));
 
-const authState = vi.hoisted(() => ({ isAdmin: true }));
+const authState = vi.hoisted(() => ({
+  isAdmin: true,
+  // The profile the signed-in admin is acting in, when it is not their own.
+  actingUserId: undefined as string | undefined,
+}));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (req: Request, _res: Response, next: NextFunction) => {
-    req.userId = 'test-user-id';
+    req.userId = authState.actingUserId ?? 'test-user-id';
     req.authenticatedUserId = 'test-user-id';
     next();
   },
@@ -92,6 +96,7 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authState.isAdmin = true;
+    authState.actingUserId = undefined;
   });
 
   describe('GET /api/foods/bls/status', () => {
@@ -169,6 +174,31 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       expect(startBlsImport).toHaveBeenCalledWith('test-user-id', {
         url: 'https://example.com/bls.zip',
       });
+    });
+
+    it('imports as the signed-in administrator, not as the profile they are acting in', async () => {
+      // An admin working in a family member's profile: req.userId is the member.
+      authState.actingUserId = 'family-member-id';
+      vi.mocked(startBlsImport).mockResolvedValueOnce({
+        done: Promise.resolve(COMPLETED_STATUS),
+        status: RUNNING_STATUS,
+      });
+
+      const res = await request(app)
+        .post('/api/foods/bls/bulk-import')
+        .send({});
+
+      expect(res.statusCode).toBe(202);
+      // The import can create the instance-wide provider row, which must
+      // belong to an administrator account.
+      expect(startBlsImport).toHaveBeenCalledWith(
+        'test-user-id',
+        expect.anything()
+      );
+      expect(startBlsImport).not.toHaveBeenCalledWith(
+        'family-member-id',
+        expect.anything()
+      );
     });
 
     it('answers 202 with the admitted run, without a second status read that could fail or describe another run', async () => {

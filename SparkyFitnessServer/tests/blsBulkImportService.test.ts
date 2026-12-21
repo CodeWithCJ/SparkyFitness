@@ -366,6 +366,10 @@ describe('blsBulkImportService', () => {
             : [],
         };
       }
+      if (text.includes('FROM public."user"')) {
+        // The owner of the shared provider row is an administrator, unless a test says otherwise.
+        return { rows: [{ '?column?': 1 }] };
+      }
       if (text.includes('SELECT 1 FROM public.external_data_providers')) {
         // The global BLS provider row exists, unless a test says otherwise.
         return { rows: [{ '?column?': 1 }] };
@@ -814,6 +818,10 @@ describe('blsBulkImportService', () => {
       }
       if (text.includes('COUNT(*)') && text.includes('external_id = ANY')) {
         return { rows: [{ count: 2 }] };
+      }
+      if (text.includes('SELECT 1 FROM public.external_data_providers')) {
+        // The global BLS provider row exists.
+        return { rows: [{ '?column?': 1 }] };
       }
       return { rows: [], rowCount: 1 };
     });
@@ -1528,6 +1536,45 @@ describe('blsBulkImportService', () => {
     );
     expect(allSql.indexOf(String(insert![0]))).toBeLessThan(
       allSql.lastIndexOf('COMMIT')
+    );
+  });
+
+  it('never creates the shared provider row for an owner who is not an administrator', async () => {
+    // No global BLS row exists, and the owner passed in is a regular account
+    // (for example the family member an admin was acting for).
+    existingSourceRow = null;
+    const defaultImpl = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: unknown, params?: unknown) => {
+      const text = String(sql);
+      if (text.includes('UPDATE public.external_data_providers')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (text.includes('FROM public."user"')) {
+        expect(text).toContain("role = 'admin'");
+        return { rows: [] };
+      }
+      return defaultImpl(sql, params);
+    });
+    const zip = await buildBlsZip(THREE_FOODS);
+    const started = await startBlsImport('family-member', { zip });
+
+    await expect(started!.done).rejects.toThrow(
+      /only be created for an administrator/
+    );
+    const allSql = mockQuery.mock.calls.map((call) => String(call[0]));
+    // Nothing was inserted, the release transaction was rolled back.
+    expect(
+      allSql.some((sql) =>
+        sql.includes('INSERT INTO public.external_data_providers')
+      )
+    ).toBe(false);
+    expect(allSql).toContain('ROLLBACK');
+    expect(allSql).not.toContain('COMMIT');
+    expect(bulkImport.finish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'failed',
+        error: expect.stringContaining('administrator'),
+      })
     );
   });
 
