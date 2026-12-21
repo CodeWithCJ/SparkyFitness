@@ -32,6 +32,7 @@ import { ValidationError } from '../utils/errors.js';
 import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
+  unfinishedPresetSessionSql,
 } from '../utils/plannedEntrySql.js';
 import {
   getDefaultShoeForRunWithClient,
@@ -681,7 +682,12 @@ async function applyWatchTelemetryAtomically(
    * before this lock, and a hand-entered average saved since must not be
    * overwritten.
    */
-  onlyIfSessionHasNoHeartRate = false
+  onlyIfSessionHasNoHeartRate = false,
+  /**
+   * Write nothing when the entry belongs to an unfinished workout session,
+   * checked under the row lock.
+   */
+  onlyIfSessionFinished = false
 ): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
@@ -718,6 +724,20 @@ async function applyWatchTelemetryAtomically(
              AND avg_heart_rate IS NOT NULL
            LIMIT 1`,
           [userId, id, entry.exercise_preset_entry_id ?? null]
+        );
+        if (rows.length > 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+      }
+      if (onlyIfSessionFinished && entry.exercise_preset_entry_id) {
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_preset_entries epe
+           WHERE epe.id = $1
+             AND epe.user_id = $2
+             AND ${unfinishedPresetSessionSql('epe', '$2')}
+           LIMIT 1`,
+          [entry.exercise_preset_entry_id, userId]
         );
         if (rows.length > 0) {
           await client.query('ROLLBACK');

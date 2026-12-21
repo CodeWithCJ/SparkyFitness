@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { unfinishedPresetSessionSql } from '../utils/plannedEntrySql.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
 /**
@@ -630,19 +631,26 @@ export async function getWorkoutEntriesWithoutHeartRate(
   const client = await getClient(userId);
   try {
     const res = (await client.query(
-      `SELECT id,
-              to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
-              entry_time::text AS entry_time,
-              record_timezone,
-              duration_minutes::float8 AS duration_minutes
-       FROM exercise_entries
-       WHERE user_id = $1
-         AND entry_date BETWEEN $2::date AND $3::date
-         AND entry_time IS NOT NULL
-         AND duration_minutes > 0
-         AND avg_heart_rate IS NULL
-         AND lower(coalesce(source, '')) IN ('', 'manual', 'sparky')
-       ORDER BY entry_date, entry_time`,
+      `SELECT ee.id,
+              to_char(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
+              ee.entry_time::text AS entry_time,
+              ee.record_timezone,
+              ee.duration_minutes::float8 AS duration_minutes
+       FROM exercise_entries ee
+       LEFT JOIN exercise_preset_entries epe
+         ON epe.id = ee.exercise_preset_entry_id
+        AND epe.user_id = ee.user_id
+       WHERE ee.user_id = $1
+         AND ee.entry_date BETWEEN $2::date AND $3::date
+         AND ee.entry_time IS NOT NULL
+         AND ee.duration_minutes > 0
+         AND ee.avg_heart_rate IS NULL
+         AND lower(coalesce(ee.source, '')) IN ('', 'manual', 'sparky')
+         AND (
+           epe.id IS NULL
+           OR NOT ${unfinishedPresetSessionSql('epe', 'ee.user_id')}
+         )
+       ORDER BY ee.entry_date, ee.entry_time`,
       [userId, startDate, endDate]
     )) as { rows: WorkoutEntryWithoutHeartRate[] };
     return res.rows;

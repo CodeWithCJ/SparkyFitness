@@ -378,7 +378,9 @@ async function importExerciseEntriesFromCsvUnlocked(
  * tracker's readings to a workout logged in SparkyFitness.
  *
  * `options.onlyIfSessionHasNoHeartRate` writes nothing when the workout's
- * session has heart rate by the time the entry's row is locked. Returns
+ * session has heart rate by the time the entry's row is locked.
+ * `options.onlyIfSessionFinished` writes nothing when the entry belongs to an
+ * unfinished workout session by the time the entry's row is locked. Returns
  * whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
@@ -393,7 +395,10 @@ async function attachWatchTelemetryToExerciseEntry(
   avgCadence?: number | null,
   seriesSource = 'SparkyFitness Watch',
   hrSource?: HeartRateSource,
-  options: { onlyIfSessionHasNoHeartRate?: boolean } = {}
+  options: {
+    onlyIfSessionHasNoHeartRate?: boolean;
+    onlyIfSessionFinished?: boolean;
+  } = {}
 ): Promise<boolean> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
   // entry via RLS, but this route must not 204 after an UPDATE that
@@ -486,35 +491,27 @@ async function attachWatchTelemetryToExerciseEntry(
 
   const onlyIfSessionHasNoHeartRate =
     options.onlyIfSessionHasNoHeartRate === true;
-  if (hrSamples && hrSamples.length > 0) {
-    const accepted = hrSamples;
-    return exerciseEntryRepository.applyWatchTelemetryAtomically(
-      exerciseEntryId,
-      userId,
-      actingUserId,
-      fields,
-      zones,
-      () =>
-        storeHeartRateSeries(
-          userId,
-          actingUserId,
-          exerciseEntryId,
-          accepted,
-          seriesSource
-        ),
-      sessionZones,
-      onlyIfSessionHasNoHeartRate
-    );
-  }
+  const onHrAccepted =
+    hrSamples && hrSamples.length > 0
+      ? () =>
+          storeHeartRateSeries(
+            userId,
+            actingUserId,
+            exerciseEntryId,
+            hrSamples,
+            seriesSource
+          )
+      : undefined;
   return exerciseEntryRepository.applyWatchTelemetryAtomically(
     exerciseEntryId,
     userId,
     actingUserId,
     fields,
     zones,
-    undefined,
+    onHrAccepted,
     sessionZones,
-    onlyIfSessionHasNoHeartRate
+    onlyIfSessionHasNoHeartRate,
+    ...(options.onlyIfSessionFinished === true ? ([true] as const) : [])
   );
 }
 
