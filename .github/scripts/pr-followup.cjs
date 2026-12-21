@@ -307,6 +307,7 @@ function readinessStatus({
   ciNotStarted = false,
   threads = [],
   validationPending = false,
+  conflicting = false,
 } = {}) {
   const failures = [];
   if (requiredActions.length > 0) {
@@ -321,6 +322,7 @@ function readinessStatus({
       `${threads.length} unresolved thread${threads.length === 1 ? '' : 's'}`,
     );
   }
+  if (conflicting) failures.push('merge conflicts with the base branch');
   if (failures.length > 0) {
     return {
       state: 'failure',
@@ -523,7 +525,7 @@ async function listContentEdits(github, owner, repo, number) {
   return data?.repository?.pullRequest?.userContentEdits?.nodes || [];
 }
 
-async function collectPrState(github, owner, repo, pr) {
+async function collectPrState(github, owner, repo, pr, { conflicting = false } = {}) {
   const [
     comments,
     reviews,
@@ -610,6 +612,7 @@ async function collectPrState(github, owner, repo, pr) {
     ciNotStarted,
     threads: openThreads,
     validationPending: !validationComment || validationStale,
+    conflicting,
   });
   const lastActivityMs = computeLastActivityMs({
     createdAt: pr.created_at,
@@ -697,6 +700,31 @@ async function updateReadinessStatus(options) {
 }
 
 /**
+ * True when GitHub reports the PR as open, ready and unmergeable because of
+ * conflicts. The PR may have been drafted or closed since the sweep listed it.
+ */
+function hasMergeConflicts(pull) {
+  return Boolean(pull) && !pull.draft && pull.state !== 'closed' && isConflicting(pull);
+}
+
+/** The PR as GitHub reports it now (merge state included), or null if it could not be read. */
+async function readPullState({ github, owner, repo, pr, results, core }) {
+  try {
+    const { data } = await github.rest.pulls.get({
+      owner,
+      repo,
+      pull_number: pr.number,
+    });
+    return data;
+  } catch (error) {
+    const message = error?.message || String(error);
+    results.errors.push(`#${pr.number} merge state: ${message}`);
+    core.warning(`PR #${pr.number}: merge state could not be read: ${message}`);
+    return null;
+  }
+}
+
+/**
  * Tag the author once per head commit when the PR cannot merge because of
  * conflicts. A failure is reported without stopping the rest of the sweep.
  */
@@ -705,6 +733,7 @@ async function remindAboutConflict({
   owner,
   repo,
   pr,
+  pull,
   login,
   comments,
   dryRun,
@@ -712,13 +741,7 @@ async function remindAboutConflict({
   core,
 }) {
   try {
-    const { data: pull } = await github.rest.pulls.get({
-      owner,
-      repo,
-      pull_number: pr.number,
-    });
-    // The PR may have been drafted or closed since the sweep listed it.
-    if (pull.draft || pull.state === 'closed' || !isConflicting(pull)) return;
+    if (!hasMergeConflicts(pull)) return;
     const key = String(pull.head?.sha || pr.head?.sha || '');
     if (!key || hasConflictNotice(comments, key)) return;
     if (dryRun) {
@@ -877,6 +900,9 @@ async function runFollowup({
     }
 
     try {
+      // Read the merge state first: a conflict makes PR Readiness red, and GitHub
+      // runs no CI on a conflicting PR, so nothing else would flag it.
+      const pull = await readPullState({ github, owner, repo, pr, results, core });
       const {
         comments,
         validationComment,
@@ -885,7 +911,9 @@ async function runFollowup({
         openThreads,
         lastActivityMs,
         readiness,
-      } = await collectPrState(github, owner, repo, pr);
+      } = await collectPrState(github, owner, repo, pr, {
+        conflicting: hasMergeConflicts(pull),
+      });
 
       await updateReadinessStatus({
         github,
@@ -903,6 +931,7 @@ async function runFollowup({
         owner,
         repo,
         pr,
+        pull,
         login,
         comments,
         dryRun,
@@ -955,7 +984,9 @@ async function runFollowup({
 
         // Re-read blockers right before converting: a resolved thread or a
         // successful CI re-run may have cleared them since the first read.
-        const fresh = await collectPrState(github, owner, repo, current);
+        const fresh = await collectPrState(github, owner, repo, current, {
+          conflicting: hasMergeConflicts(current),
+        });
         await updateReadinessStatus({
           github,
           owner,

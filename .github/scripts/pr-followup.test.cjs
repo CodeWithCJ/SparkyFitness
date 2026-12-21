@@ -646,6 +646,67 @@ test('dry run reports a merge conflict notice without posting it', async () => {
   assert.deepEqual(result.results.conflicts, ['#42 (dry run)']);
 });
 
+test('merge conflicts turn PR Readiness red, alone or with other blockers', async () => {
+  assert.deepEqual(followup.readinessStatus({ conflicting: true }), {
+    state: 'failure',
+    description: 'Not ready: merge conflicts with the base branch',
+  });
+  const alone = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr() },
+    comments: { 42: [validationComment([])] },
+  });
+  const status = alone.calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.equal(status.state, 'failure');
+  assert.match(status.description, /merge conflicts/);
+
+  const withThread = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr() },
+    comments: { 42: [validationComment([])] },
+    threads: [thread()],
+  });
+  const combined = withThread.calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.match(combined.description, /1 unresolved thread; merge conflicts/);
+});
+
+test('a drafted, unknown or clean merge state does not turn PR Readiness red for conflicts', async () => {
+  for (const refreshed of [
+    conflictingPr({ draft: true }),
+    makePr({ mergeable: null, mergeable_state: 'unknown' }),
+    makePr({ mergeable: true, mergeable_state: 'clean' }),
+  ]) {
+    const result = await run({
+      pulls: [makePr()],
+      refreshed: { 42: refreshed },
+      comments: { 42: [validationComment([])] },
+    });
+    const status = result.calls.statuses.find((s) => s.context === 'PR Readiness #42');
+    assert.doesNotMatch(status.description, /merge conflicts/);
+  }
+});
+
+test('an unreadable merge state is reported without stopping PR Readiness or the notice step', async () => {
+  const { github, calls } = makeGithub({
+    pulls: [makePr()],
+    comments: { 42: [validationComment([])] },
+  });
+  github.rest.pulls.get = async () => {
+    throw new Error('rate limited');
+  };
+  const coreState = makeCore();
+  const results = await followup.runFollowup({
+    github,
+    context: { repo: { owner: 'owner', repo: 'repo' } },
+    core: coreState.core,
+    policy,
+    now: NOW,
+  });
+  assert.match(results.errors[0], /merge state: rate limited/);
+  assert.ok(calls.statuses.some((s) => s.context === 'PR Readiness #42'));
+  assert.equal(calls.comments.length, 0);
+});
+
 test('a failed merge conflict notice is reported without stopping the sweep', async () => {
   const result = await run({
     pulls: [makePr()],
