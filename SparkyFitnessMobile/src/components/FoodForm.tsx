@@ -44,6 +44,7 @@ import Switch from './ui/Switch';
 import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import { usePreferences } from '../hooks/usePreferences';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import { useServerConnection } from '../hooks';
 import { useUserAiConfigAllowed } from '../hooks/useUserAiConfigAllowed';
 import { requestAiUnitConversion } from '../services/api/aiConversionApi';
@@ -393,6 +394,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     enabled: userAiConfigAllowed === true,
   });
   const { preferences: userPreferences } = usePreferences();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
   const useNetCarbs =
     userPreferences?.show_net_carbs === true ||
     userPreferences?.carb_display_basis === 'excluding_fiber';
@@ -798,7 +800,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
         );
         setPendingCompatibleDraft({ variant: selection.variant });
       } else {
-        setForm((prev) => applyVariantToFormState(prev, selection.variant));
+        setForm((prev) =>
+          applyVariantToFormState(prev, selection.variant, carbDisplayBasis)
+        );
       }
     }
   }
@@ -816,7 +820,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
     if (!current || current.kind === 'draft') return;
     const nextPrecise = {
       ...preciseNumericValuesRef.current,
-      ...buildPreciseNumericValuesFromVariant(current.variant),
+      ...buildPreciseNumericValuesFromVariant(
+        current.variant,
+        carbDisplayBasis
+      ),
     };
     // An unknown value on the new variant must not keep the previous one.
     if (
@@ -827,7 +834,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
     preciseNumericValuesRef.current = nextPrecise;
     lastServingSizeRef.current = current.variant.serving_size;
-  }, [selectionKey]);
+  }, [selectionKey, carbDisplayBasis]);
 
   const [syncedVariants, setSyncedVariants] = useState<
     FoodUnitVariant[] | null | undefined
@@ -907,7 +914,8 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
     if (nextSelection.kind === 'existing') {
       preciseNumericValuesRef.current = buildPreciseNumericValuesFromVariant(
-        nextSelection.variant
+        nextSelection.variant,
+        carbDisplayBasis
       );
       lastServingSizeRef.current = nextSelection.variant.serving_size;
     }
@@ -937,7 +945,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
 
     setForm((previous) =>
-      applyVariantToFormState(previous, nextSelection.variant)
+      applyVariantToFormState(previous, nextSelection.variant, carbDisplayBasis)
     );
   };
 

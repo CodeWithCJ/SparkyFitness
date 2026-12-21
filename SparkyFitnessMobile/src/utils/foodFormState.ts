@@ -10,6 +10,8 @@ import {
 } from './foodUnitLocalization';
 import {
   FOOD_FORM_UNIT_GROUPS,
+  toDisplayCarbs,
+  type CarbDisplayBasis,
   type NutriScoreCategory,
 } from '@workspace/shared';
 import type { TFunction } from 'i18next';
@@ -260,7 +262,8 @@ export function normalizeSelectedUnitSelection(
 
 export function applyVariantToFormState(
   previous: FoodFormData,
-  variant: FoodUnitVariant
+  variant: FoodUnitVariant,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
 ): FoodFormData {
   return {
     ...previous,
@@ -268,7 +271,14 @@ export function applyVariantToFormState(
     servingUnit: variant.serving_unit,
     calories: formatFoodFormNumber(variant.calories, 'calories'),
     protein: formatFoodFormNumber(variant.protein, 'nutrient'),
-    carbs: formatFoodFormNumber(variant.carbs, 'nutrient'),
+    carbs: formatFoodFormNumber(
+      toDisplayCarbs(
+        variant.carbs,
+        variant.dietary_fiber ?? 0,
+        carbDisplayBasis
+      ),
+      'nutrient'
+    ),
     fat: formatFoodFormNumber(variant.fat, 'nutrient'),
     fiber: formatFoodFormNumber(variant.dietary_fiber, 'nutrient'),
     saturatedFat: formatFoodFormNumber(variant.saturated_fat, 'nutrient'),
@@ -335,13 +345,20 @@ export function applyCompatibleDraftToFormState(
 }
 
 export function buildPreciseNumericValuesFromVariant(
-  variant: FoodUnitVariant
+  variant: FoodUnitVariant,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
 ): Partial<Record<NumericFoodFormField, number>> {
   return buildPreciseNumericValues({
     servingSize: toPreciseFormString(variant.serving_size),
     calories: toPreciseFormString(variant.calories),
     protein: toPreciseFormString(variant.protein),
-    carbs: toPreciseFormString(variant.carbs),
+    carbs: toPreciseFormString(
+      toDisplayCarbs(
+        variant.carbs,
+        variant.dietary_fiber ?? 0,
+        carbDisplayBasis
+      )
+    ),
     fat: toPreciseFormString(variant.fat),
     fiber: toPreciseFormString(variant.dietary_fiber),
     saturatedFat: toPreciseFormString(variant.saturated_fat),

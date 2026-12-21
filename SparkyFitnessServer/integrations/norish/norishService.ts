@@ -1,4 +1,5 @@
 import { log } from '../../config/logging.js';
+import { DetailCache } from '../foodProviders/detailCache.js';
 import {
   type AiNetworkPolicy,
   createGuardedFetch,
@@ -13,11 +14,8 @@ function resolveFoodFetch(policy?: AiNetworkPolicy): typeof fetch {
     : fetch;
 }
 
-const norishRecipeCache = new Map<
-  string,
-  { data: NorishRecipe; expiry: number }
->();
 const CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+const norishRecipeCache = new DetailCache(CACHE_DURATION_MS, 2000);
 // The nutrition is extra: a Norish slow to answer it must not hold up the recipe.
 const NUTRITION_TIMEOUT_MS = 10_000;
 
@@ -358,10 +356,10 @@ class NorishService {
     const { skipCache = false, ...fetchOptions } = options;
     const cacheKey = `${this.baseUrl}:${this.accessToken}:${id}`;
     if (!skipCache) {
-      const cached = norishRecipeCache.get(cacheKey);
-      if (cached && Date.now() < cached.expiry) {
+      const cached = norishRecipeCache.get<NorishRecipe>(cacheKey);
+      if (cached !== undefined) {
         log('debug', `Returning cached details for Norish recipe: ${id}`);
-        return cached.data;
+        return cached;
       }
     }
     const url = `${this.baseUrl}/recipes/${encodeURIComponent(id)}`;
@@ -395,10 +393,7 @@ class NorishService {
     data.nutrition = await this.getRecipeNutrition(id, fetchOptions);
     fetchOptions.signal?.throwIfAborted();
     log('debug', `Successfully retrieved details for Norish recipe: ${id}`);
-    norishRecipeCache.set(cacheKey, {
-      data,
-      expiry: Date.now() + CACHE_DURATION_MS,
-    });
+    norishRecipeCache.set(cacheKey, data, CACHE_DURATION_MS);
     return data;
   }
 

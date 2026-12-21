@@ -193,3 +193,32 @@ describe('foodFormState — abv_percent is not ratio-scaled', () => {
     expect(scaled.alcohol_g).toBeCloseTo(12 * 3.5);
   });
 });
+
+describe('foodFormState — carbohydrate display basis', () => {
+  it('applyVariantToFormState shows net carbs for excluding_fiber and keeps fiber', () => {
+    const next = applyVariantToFormState(
+      baseForm,
+      makeVariant({ carbs: 30, dietary_fiber: 5 }),
+      'excluding_fiber'
+    );
+    expect(next.carbs).toBe('25');
+    expect(next.fiber).toBe('5');
+  });
+
+  it('applyVariantToFormState keeps total carbs by default', () => {
+    const next = applyVariantToFormState(
+      baseForm,
+      makeVariant({ carbs: 30, dietary_fiber: 5 })
+    );
+    expect(next.carbs).toBe('30');
+  });
+
+  it('buildPreciseNumericValuesFromVariant uses displayed carbs for excluding_fiber', () => {
+    const precise = buildPreciseNumericValuesFromVariant(
+      makeVariant({ carbs: 30, dietary_fiber: 5 }),
+      'excluding_fiber'
+    );
+    expect(precise.carbs).toBe(25);
+    expect(precise.fiber).toBe(5);
+  });
+});

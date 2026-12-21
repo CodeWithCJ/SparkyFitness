@@ -929,6 +929,10 @@ export interface MealFoodSnapshotUpdateResult {
 
 interface MealFoodSnapshotSourceRow {
   id: string;
+  food_id: string;
+  variant_ref: string | null;
+  variant_id: string;
+  variant_updated_at: string;
   saved_size: number | string | null;
   saved_unit: string | null;
   variant_size: number | string | null;
@@ -958,8 +962,23 @@ export async function updateOwnMealFoodSnapshotsForFood(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // Share-lock the food before reading or writing its meal snapshots. Food
+    // merge takes this row FOR UPDATE before moving variants and meal items,
+    // so it cannot repoint an ingredient while this sync still writes it.
+    const foodLock = await client.query(
+      'SELECT 1 FROM foods WHERE id = $1 AND user_id = $2 FOR SHARE',
+      [foodId, userId]
+    );
+    if ((foodLock.rowCount ?? 0) === 0) {
+      await client.query('COMMIT');
+      return { updated: 0, skippedConversion: 0 };
+    }
     const rows = await client.query(
       `SELECT mf.id,
+              mf.food_id,
+              mf.variant_id AS variant_ref,
+              fv.id AS variant_id,
+              fv.updated_at::text AS variant_updated_at,
               mf.serving_size AS saved_size,
               mf.serving_unit AS saved_unit,
               fv.serving_size AS variant_size,
@@ -1035,7 +1054,13 @@ export async function updateOwnMealFoodSnapshotsForFood(
           }
         }
       }
-      const values: unknown[] = [row.id];
+      const values: unknown[] = [
+        row.id,
+        row.food_id,
+        row.variant_ref,
+        row.variant_id,
+        row.variant_updated_at,
+      ];
       const assignments = MEAL_SNAPSHOT_NUTRIENT_COLUMNS.map((column) => {
         const value = nextValues[column];
         if (column === 'custom_nutrients') {
@@ -1047,8 +1072,19 @@ export async function updateOwnMealFoodSnapshotsForFood(
         values.push(value);
         return `${column} = $${values.length}`;
       });
+      // Re-check the food link, pinned variant and variant revision in the
+      // write itself so a concurrent merge or edit cannot leave stale values
+      // on an ingredient that moved to another food.
       const result = await client.query(
-        `UPDATE meal_foods SET ${assignments.join(', ')} WHERE id = $1`,
+        `UPDATE meal_foods mf
+            SET ${assignments.join(', ')}
+           FROM food_variants fv
+          WHERE mf.id = $1
+            AND mf.food_id = $2
+            AND mf.variant_id IS NOT DISTINCT FROM $3::uuid
+            AND fv.id = $4::uuid
+            AND fv.food_id = $2
+            AND fv.updated_at::text = $5`,
         values
       );
       updated += result.rowCount ?? 0;
