@@ -89,9 +89,9 @@ hasSharedChanges = files in shared/
 **What it does**:
 
 - Ignores bots and anyone who is not the repo owner, a member, or a collaborator
-- `/bot`: posts `@coderabbitai resume`, `@coderabbitai review` (incremental review of new commits), and `@strix`
+- `/bot`: posts `@coderabbitai resume` and `@strix`
 - `/bot-full`: posts `@coderabbitai full review` and `@strix`
-- Reacts 👍 to the command comment. CodeRabbit needs each command in its own comment, so the workflow posts one comment per bot command.
+- Reacts 👍 to the command comment. CodeRabbit needs each command in its own comment and ignores `[bot]` accounts, so the workflow posts one comment per bot command using `PR_BOT_TOKEN` from the `pr-bot` environment (falling back to `github.token`).
 - Command rules come from the default branch (`.github/scripts/pr-commands.cjs`), never the PR head; the job does not check out PR code.
 
 The command rules and tests live in `.github/scripts/pr-commands.cjs` and `.github/scripts/pr-commands.test.cjs`.
