@@ -506,6 +506,39 @@ describe('foodRepository snapshot functions', () => {
       expect(params[32]).toEqual(['e1']);
     });
 
+    it('keeps a logged volume unit when the snapshot spelling is not reader-safe', async () => {
+      // The water total reads `unit` by exact string and rejects `milliliters`,
+      // so an entry logged `ml` keeps `ml` even when the food spells it out.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '250',
+              serving_size: '1',
+              serving_unit: 'milliliters',
+              unit: 'ml',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 1, serving_unit: 'milliliters' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual([]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
     it('leaves a logged unit that names a different unit untouched', async () => {
       // Logged as "2 serving" on a gram snapshot: the serving is not a gram, so
       // the entry's unit stays "serving" even though the row is still updated.

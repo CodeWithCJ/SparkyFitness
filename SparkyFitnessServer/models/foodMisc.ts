@@ -582,7 +582,13 @@ async function updateFoodEntriesSnapshot(
     // spelling the variant now uses: the editor and the water total compare that
     // column against serving_unit as an exact string.
     const newUnitSpelling = (newSnapshotData.serving_unit ?? '').trim();
+    // Only a spelling the readers already understand is written back: the water
+    // total reads `unit` by exact string and rejects aliases such as
+    // `milliliters`, so an entry logged `ml` keeps it when the food spells the
+    // same serving that way.
+    const newUnitIsReaderSafe = newUnitSpelling === newUnit;
     const spellingOnly = (unit: string | null) =>
+      newUnitIsReaderSafe &&
       normalizePortionUnit(unit ?? '') === newUnit &&
       (unit ?? '') !== newUnitSpelling;
     for (const row of rows) {
