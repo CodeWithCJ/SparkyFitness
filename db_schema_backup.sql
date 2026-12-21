@@ -313,6 +313,18 @@ BEGIN
   ) VALUES (
     p_admin_user_id, 'NIH Dietary Supplement Label Database', 'dsld', TRUE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE;
+
+  -- German Federal Food Code (Bundeslebensmittelschlüssel). A file import has nothing to search
+  -- until data goes live, so it ships disabled; the first completed import
+  -- activates the row (services/blsBulkImportService.ts). On a name conflict only an
+  -- existing BLS row is made public: an unrelated provider the administrator
+  -- keeps under the same name stays private.
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'German Federal Food Code (Bundeslebensmittelschlüssel)', 'bls', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'bls';
 END;
 $$;
 
@@ -7453,6 +7465,40 @@ CREATE TABLE system.bulk_imports (
 
 
 --
+-- Name: food_catalog_items; Type: TABLE; Schema: system; Owner: -
+--
+
+CREATE TABLE system.food_catalog_items (
+    source_key text NOT NULL,
+    external_id text NOT NULL,
+    release_version text NOT NULL,
+    names jsonb NOT NULL,
+    search_text text NOT NULL,
+    nutrients jsonb NOT NULL,
+    basis text DEFAULT '100g'::text NOT NULL,
+    household_measures jsonb DEFAULT '[]'::jsonb NOT NULL,
+    group_code text
+);
+
+
+--
+-- Name: food_catalog_sources; Type: TABLE; Schema: system; Owner: -
+--
+
+CREATE TABLE system.food_catalog_sources (
+    source_key text NOT NULL,
+    display_name text NOT NULL,
+    version text,
+    languages text[] DEFAULT '{}'::text[] NOT NULL,
+    nutrient_dictionary jsonb DEFAULT '{}'::jsonb NOT NULL,
+    column_mapping jsonb DEFAULT '{}'::jsonb NOT NULL,
+    release_meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: rate_limit_windows; Type: TABLE; Schema: system; Owner: -
 --
 
@@ -9431,6 +9477,22 @@ ALTER TABLE ONLY system.bulk_imports
 
 
 --
+-- Name: food_catalog_items food_catalog_items_pkey; Type: CONSTRAINT; Schema: system; Owner: -
+--
+
+ALTER TABLE ONLY system.food_catalog_items
+    ADD CONSTRAINT food_catalog_items_pkey PRIMARY KEY (source_key, external_id, release_version);
+
+
+--
+-- Name: food_catalog_sources food_catalog_sources_pkey; Type: CONSTRAINT; Schema: system; Owner: -
+--
+
+ALTER TABLE ONLY system.food_catalog_sources
+    ADD CONSTRAINT food_catalog_sources_pkey PRIMARY KEY (source_key);
+
+
+--
 -- Name: rate_limit_windows rate_limit_windows_pkey; Type: CONSTRAINT; Schema: system; Owner: -
 --
 
@@ -11005,6 +11067,13 @@ CREATE UNIQUE INDEX uq_coach_nudges_entry ON public.coach_nudges USING btree (us
 
 
 --
+-- Name: uq_external_data_providers_global_bls; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'bls'::text));
+
+
+--
 -- Name: uq_fitness_tests_exercise_entry; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11037,6 +11106,20 @@ CREATE UNIQUE INDEX workout_feedback_preset_entry_unique ON public.workout_feedb
 --
 
 CREATE INDEX workout_feedback_user_created_idx ON public.workout_feedback USING btree (user_id, created_at DESC);
+
+
+--
+-- Name: idx_food_catalog_items_source_release; Type: INDEX; Schema: system; Owner: -
+--
+
+CREATE INDEX idx_food_catalog_items_source_release ON system.food_catalog_items USING btree (source_key, release_version);
+
+
+--
+-- Name: idx_food_catalog_items_source_search; Type: INDEX; Schema: system; Owner: -
+--
+
+CREATE INDEX idx_food_catalog_items_source_search ON system.food_catalog_items USING btree (source_key, search_text);
 
 
 --
@@ -14086,6 +14169,14 @@ ALTER TABLE ONLY public.workout_presets
 
 ALTER TABLE ONLY system.bulk_imports
     ADD CONSTRAINT bulk_imports_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: food_catalog_items food_catalog_items_source_key_fkey; Type: FK CONSTRAINT; Schema: system; Owner: -
+--
+
+ALTER TABLE ONLY system.food_catalog_items
+    ADD CONSTRAINT food_catalog_items_source_key_fkey FOREIGN KEY (source_key) REFERENCES system.food_catalog_sources(source_key) ON DELETE CASCADE;
 
 
 --
@@ -18542,6 +18633,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workout_presets TO sparky_app;
 --
 
 GRANT SELECT,USAGE ON SEQUENCE public.workout_presets_id_seq TO sparky_app;
+
+
+--
+-- Name: TABLE food_catalog_items; Type: ACL; Schema: system; Owner: -
+--
+
+GRANT SELECT ON TABLE system.food_catalog_items TO sparky_app;
+
+
+--
+-- Name: TABLE food_catalog_sources; Type: ACL; Schema: system; Owner: -
+--
+
+GRANT SELECT ON TABLE system.food_catalog_sources TO sparky_app;
 
 
 --
