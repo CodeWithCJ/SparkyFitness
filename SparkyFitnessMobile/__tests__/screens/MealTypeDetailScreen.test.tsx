@@ -246,6 +246,10 @@ const setSummary = (
 const renderScreen = (params: ScreenProps['route']['params']) => {
   mockUseMealTypes.mockReturnValue({
     mealTypes,
+    allMealTypes: [
+      ...mealTypes,
+      { ...mealTypes[1], id: 'hidden', name: 'Brunch', is_visible: false },
+    ],
     defaultMealTypeId: 'sys-b',
   } as never);
   mockUseServerConnection.mockReturnValue({
@@ -377,6 +381,21 @@ describe('MealTypeDetailScreen', () => {
 
     expect(view.getByText('Breakfast')).toBeTruthy();
     expect(view.getAllByTestId('food-row')).toHaveLength(1);
+  });
+
+  it('includes legacy entries that uniquely match a hidden category', () => {
+    setSummary([
+      entry('1', 'hidden', 'Brunch'),
+      { id: '2', meal_type: ' brunch ' } as FoodEntry,
+      entry('3', 'gone-id', 'Brunch'),
+    ]);
+    const view = renderScreen({
+      date: '2026-01-01',
+      mealTypeId: 'hidden',
+      mealType: 'Brunch',
+    });
+
+    expect(view.getAllByTestId('food-row')).toHaveLength(2);
   });
 
   it('falls back to the literal historical name for a deleted type', () => {
