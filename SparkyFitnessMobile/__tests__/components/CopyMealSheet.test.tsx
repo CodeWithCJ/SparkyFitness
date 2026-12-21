@@ -202,13 +202,70 @@ describe('CopyMealSheet', () => {
     expect(view.queryByText('Copy meal: Breakfast')).toBeNull();
   });
 
-  it('resolves a historical (unresolved) source id to the literal snapshotted name', () => {
+  it('keeps the historical source name and requires a visible target after changing days', () => {
+    const onCopy = jest.fn();
     const ref = createRef<CopyMealSheetRef>();
-    const view = render(<CopyMealSheet ref={ref} onCopy={jest.fn()} />);
-    act(() =>
-      ref.current?.present(getTodayDate(), 'deleted-custom-id', 'my old meal')
-    );
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    const sourceDate = addDays(getTodayDate(), -1);
+    act(() => ref.current?.present(sourceDate, 'hidden-id', 'my old meal'));
+    fireEvent.press(view.getByTestId('copy-meal-quick-today'));
     expect(view.getByText('Copy meal: my old meal')).toBeTruthy();
+    expect(view.getByLabelText('Copy')).toBeDisabled();
+    expect(view.getByText('Choose a target meal')).toBeTruthy();
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy).not.toHaveBeenCalled();
+
+    fireEvent.press(view.getByLabelText('Breakfast'));
+    expect(view.getByText('Target meal')).toBeTruthy();
+    expect(view.getByLabelText('Copy')).toBeEnabled();
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy).toHaveBeenCalledWith(
+      {
+        sourceDate,
+        sourceMealType: 'my old meal',
+        targetDate: getTodayDate(),
+        targetMealType: 'Breakfast',
+      },
+      { targetMealTypeId: 'breakfast-id', quickTarget: 'today' }
+    );
+  });
+
+  it('requires a new target if the selected category disappears while open', () => {
+    const onCopy = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    act(() =>
+      ref.current?.present(getTodayDate(), 'breakfast-id', 'Breakfast')
+    );
+    fireEvent.press(view.getByLabelText('Brunch'));
+    expect(view.getByLabelText('Copy')).toBeEnabled();
+
+    useMealTypesMock.mockReturnValue({
+      mealTypes: defaultMealTypes.filter((type) => type.id !== 'brunch-id'),
+    });
+    view.rerender(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    expect(view.getByLabelText('Copy')).toBeDisabled();
+    expect(view.getByText('Choose a target meal')).toBeTruthy();
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  it('requires a visible destination when moving entries from a hidden meal', () => {
+    const move = {
+      onConfirm: jest.fn(),
+      onDismiss: jest.fn(),
+      isDestinationDisabled: () => false,
+    };
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} move={move} />);
+    act(() => ref.current?.present(getTodayDate(), 'hidden-id', 'Old meal'));
+    expect(view.getByLabelText('Move')).toBeDisabled();
+    fireEvent.press(view.getByLabelText('Move'));
+    expect(move.onConfirm).not.toHaveBeenCalled();
+
+    fireEvent.press(view.getByLabelText('Brunch'));
+    fireEvent.press(view.getByLabelText('Move'));
+    expect(move.onConfirm).toHaveBeenCalledWith(getTodayDate(), 'brunch-id');
   });
 
   it('waits for the saved choice before copying a meal', () => {

@@ -6779,6 +6779,7 @@
     },
     "targetDate": "Target date",
     "targetMeal": "Target meal",
+    "chooseTargetMeal": "Choose a target meal",
     "copy": "Copy",
     "copying": "Copying...",
     "duplicateTitle": "Can't copy meal",
