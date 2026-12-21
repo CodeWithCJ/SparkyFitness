@@ -4,6 +4,7 @@ import { encrypt, decrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import { log } from '../../config/logging.js';
 import { logRawResponse } from '../../utils/diagnosticLogger.js';
 import { withProviderTokenLock } from '../../models/externalProviderRepository.js';
+import { claimOAuthState, persistOAuthState } from '../../utils/oauthState.js';
 
 const OURA_API_BASE_URL = 'https://api.ouraring.com';
 const OURA_AUTHORIZE_URL = 'https://cloud.ouraring.com/oauth/authorize';
@@ -111,16 +112,10 @@ interface OuraPaginatedResponse<T> {
 async function getAuthorizationUrl(userId: string, redirectUri: string) {
   const client = await getSystemClient();
   try {
-    const result = await client.query(
-      `SELECT encrypted_app_id, app_id_iv, app_id_tag
-             FROM external_data_providers
-             WHERE user_id = $1 AND provider_type = 'oura'`,
-      [userId]
-    );
-    if (result.rows.length === 0) {
-      throw new Error('Oura client credentials not found for user.');
-    }
-    const { encrypted_app_id, app_id_iv, app_id_tag } = result.rows[0];
+    // One statement issues the single-use state and returns the credentials,
+    // so the client_id in this URL belongs to the row holding the state.
+    const { state, encrypted_app_id, app_id_iv, app_id_tag } =
+      await persistOAuthState(client, { userId, providerType: 'oura' });
     const clientId = await decrypt(
       encrypted_app_id,
       app_id_iv,
@@ -128,33 +123,41 @@ async function getAuthorizationUrl(userId: string, redirectUri: string) {
       ENCRYPTION_KEY
     );
     const scope = 'personal daily heartrate workout spo2 heart_health stress';
-    const state = userId;
     return `${OURA_AUTHORIZE_URL}?response_type=code&client_id=${clientId}&scope=${encodeURIComponent(scope)}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`;
   } finally {
     client.release();
   }
 }
 
-async function getClientCredentials(userId: string) {
+/**
+ * Function to exchange authorization code for access and refresh tokens.
+ *
+ * The state is claimed before Oura is called, so a callback whose state was
+ * never issued to this user, or was already used by an earlier callback,
+ * throws OAuthStateError and never reaches the token endpoint.
+ */
+async function exchangeCodeForTokens(
+  state: unknown,
+  code: string,
+  redirectUri: string,
+  actorUserId: string
+) {
   const client = await getSystemClient();
   try {
-    const providerResult = await client.query(
-      `SELECT encrypted_app_id, app_id_iv, app_id_tag, encrypted_app_key, app_key_iv, app_key_tag
-             FROM external_data_providers
-             WHERE user_id = $1 AND provider_type = 'oura'`,
-      [userId]
-    );
-    if (providerResult.rows.length === 0) {
-      throw new Error('Oura client credentials not found for user.');
-    }
     const {
+      id: providerId,
+      user_id: ownerUserId,
       encrypted_app_id,
       app_id_iv,
       app_id_tag,
       encrypted_app_key,
       app_key_iv,
       app_key_tag,
-    } = providerResult.rows[0];
+    } = await claimOAuthState(client, {
+      state,
+      providerType: 'oura',
+      actorUserId,
+    });
     const clientId = await decrypt(
       encrypted_app_id,
       app_id_iv,
@@ -167,23 +170,6 @@ async function getClientCredentials(userId: string) {
       app_key_tag,
       ENCRYPTION_KEY
     );
-    return { clientId, clientSecret };
-  } finally {
-    client.release();
-  }
-}
-
-/**
- * Function to exchange authorization code for access and refresh tokens
- */
-async function exchangeCodeForTokens(
-  userId: string,
-  code: string,
-  redirectUri: string
-) {
-  const client = await getSystemClient();
-  try {
-    const { clientId, clientSecret } = await getClientCredentials(userId);
     const authHeader = Buffer.from(`${clientId}:${clientSecret}`).toString(
       'base64'
     );
@@ -203,7 +189,7 @@ async function exchangeCodeForTokens(
         'Missing access_token or refresh_token in Oura API response.'
       );
     }
-    const personalInfo = await fetchPersonalInfo(userId, access_token);
+    const personalInfo = await fetchPersonalInfo(ownerUserId, access_token);
     const externalUserId = personalInfo?.id || null;
     const encryptedAccessToken = await encrypt(access_token, ENCRYPTION_KEY);
     const encryptedRefreshToken = await encrypt(refresh_token, ENCRYPTION_KEY);
@@ -212,8 +198,9 @@ async function exchangeCodeForTokens(
             UPDATE external_data_providers
             SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
                 encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
-                scope = $7, token_expires_at = $8, external_user_id = $9, is_active = TRUE, updated_at = NOW()
-            WHERE user_id = $10 AND provider_type = 'oura'
+                scope = $7, token_expires_at = $8, external_user_id = $9,
+                oauth_state = NULL, is_active = TRUE, updated_at = NOW()
+            WHERE id = $10
         `;
     await client.query(updateQuery, [
       encryptedAccessToken.encryptedText,
@@ -225,9 +212,9 @@ async function exchangeCodeForTokens(
       scope,
       tokenExpiresAt,
       externalUserId,
-      userId,
+      providerId,
     ]);
-    return { success: true, externalUserId };
+    return { success: true, externalUserId, ownerUserId };
   } catch (error) {
     log(
       'error',

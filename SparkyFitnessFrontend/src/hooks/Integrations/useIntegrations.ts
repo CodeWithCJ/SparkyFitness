@@ -1,3 +1,4 @@
+import { HttpApiError } from '@/api/api';
 import {
   linkFitbitAccount,
   linkOuraAccount,
@@ -83,6 +84,14 @@ export const useLinkFitbitMutation = () => {
   });
 };
 
+/**
+ * True when the Oura callback was refused because an earlier callback already
+ * claimed its state. Pages route on this instead of importing the API error
+ * class directly.
+ */
+export const isOuraLinkAlreadyClaimedError = (error: unknown): boolean =>
+  error instanceof HttpApiError && error.status === 409;
+
 export const useLinkOuraMutation = () => {
   const { t } = useTranslation();
   const invalidate = useDiaryInvalidation();
@@ -91,10 +100,9 @@ export const useLinkOuraMutation = () => {
     mutationFn: linkOuraAccount,
     onSuccess: invalidate,
     meta: {
-      errorMessage: t(
-        'integrations.ouraLinkError',
-        'Failed to link Oura account.'
-      ),
+      // OuraCallback toasts real failures itself and stays quiet on a 409,
+      // which means an earlier callback already claimed this link.
+      silentError: true,
       successMessage: t(
         'integrations.ouraLinkSuccess',
         'Oura account successfully linked!'

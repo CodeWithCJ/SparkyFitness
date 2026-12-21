@@ -12,6 +12,7 @@ import {
   startProviderSync,
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { OAuthStateError } from '../utils/oauthState.js';
 const router = express.Router();
 /**
  * Resolves and validates the canonical Oura redirect URI.
@@ -105,6 +106,36 @@ router.get(
  *   post:
  *     summary: Handle Oura OAuth callback
  *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - code
+ *               - state
+ *             properties:
+ *               code:
+ *                 type: string
+ *               state:
+ *                 type: string
+ *                 description: The single-use state issued by /integrations/oura/authorize and returned by Oura.
+ *               redirect_uri:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Oura account linked successfully.
+ *       400:
+ *         description: Authorization code not received, or the state was missing, malformed or expired.
+ *       403:
+ *         description: The state is not bound to the authenticated user.
+ *       409:
+ *         description: No pending link holds this state for the user, usually because an earlier callback already used it. Nothing is exchanged.
+ *       500:
+ *         description: Failed to connect Oura account.
  */
 router.post(
   '/callback',
@@ -122,20 +153,47 @@ router.post(
           .status(400)
           .json({ message: 'Authorization code not received.' });
       }
-      const { code, redirect_uri } = bodyResult.data;
+      const { code, state, redirect_uri } = bodyResult.data;
       const userId = req.userId;
       const redirectUri = getOuraRedirectUri(redirect_uri);
+      // The state is claimed before the code is exchanged, so only the
+      // callback that consumes the state this user was issued links anything.
       const result = await ouraIntegrationService.exchangeCodeForTokens(
-        userId,
+        state,
         code,
-        redirectUri
+        redirectUri,
+        userId
       );
+      // Belt and braces: the claim predicate already guarantees this holds.
+      if (result.ownerUserId !== userId) {
+        log(
+          'warn',
+          `Oura callback owner ${result.ownerUserId} did not match actor ${userId}.`
+        );
+        return res.status(403).json({
+          message: 'Forbidden: OAuth state is not bound to this user.',
+        });
+      }
       if (result.success) {
         res.status(200).json({ message: 'Oura account linked successfully.' });
       } else {
         res.status(500).json({ message: 'Failed to connect Oura account.' });
       }
     } catch (error) {
+      if (error instanceof OAuthStateError) {
+        log('warn', `Oura OAuth state rejected (${error.reason}).`);
+        // A well-formed state that no row holds for this user: almost always a
+        // repeated callback whose state an earlier request already claimed.
+        // Answer 409 so the page can treat it as "already being linked".
+        if (error.reason === 'unknown') {
+          return res.status(409).json({
+            message: 'This Oura authorization has already been used.',
+          });
+        }
+        return res
+          .status(400)
+          .json({ message: 'Invalid or expired authorization state.' });
+      }
       log(
         'error',
         `Error handling Oura OAuth callback: ${(error as Error).message}`

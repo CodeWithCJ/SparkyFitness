@@ -21,6 +21,8 @@ export const linkOuraAccount = async (
   return apiCall('/integrations/oura/callback', {
     method: 'POST',
     body: data,
+    // OuraCallback shows its own error, and none at all for a repeated callback.
+    suppressErrorToast: true,
   });
 };
 export const linkWithingsAccount = async (

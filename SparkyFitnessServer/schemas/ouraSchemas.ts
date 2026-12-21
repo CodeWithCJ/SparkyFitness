@@ -2,6 +2,9 @@ import { z } from 'zod/v4';
 
 export const CallbackBodySchema = z.object({
   code: z.string().min(1, 'code is required'),
+  // Validated by claimOAuthState, which answers a missing or malformed value
+  // with the same opaque rejection as a forged one.
+  state: z.string().nullish(),
   redirect_uri: z.string().url().optional(),
 });
 

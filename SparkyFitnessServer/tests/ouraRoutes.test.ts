@@ -25,9 +25,11 @@ vi.mock('../integrations/oura/ouraService.js', () => ({
     getAuthorizationUrl: vi
       .fn()
       .mockResolvedValue('https://cloud.ouraring.com/oauth/authorize?x=1'),
-    exchangeCodeForTokens: vi
-      .fn()
-      .mockResolvedValue({ success: true, externalUserId: 'oura-user-1' }),
+    exchangeCodeForTokens: vi.fn().mockResolvedValue({
+      success: true,
+      externalUserId: 'oura-user-1',
+      ownerUserId: 'user-1',
+    }),
   },
 }));
 vi.mock('../services/ouraService.js', () => ({
@@ -52,6 +54,7 @@ vi.mock('../models/globalSettingsRepository.js', () => ({
 import ouraRoutes, { getOuraRedirectUri } from '../routes/ouraRoutes.js';
 import ouraIntegrationService from '../integrations/oura/ouraService.js';
 import ouraService from '../services/ouraService.js';
+import { OAuthStateError } from '../utils/oauthState.js';
 
 vi.mock('../services/providerSyncClaim.js', async (importActual) => ({
   ...(await importActual<typeof import('../services/providerSyncClaim.js')>()),
@@ -110,29 +113,71 @@ describe('GET /oura/authorize', () => {
 });
 
 describe('POST /oura/callback', () => {
-  it('exchanges the code and reports success', async () => {
+  const STATE = `${'a'.repeat(64)}.${Date.now()}`;
+
+  it('exchanges the code with the returned state and reports success', async () => {
     const res = await request(app)
       .post('/oura/callback')
-      .send({ code: 'auth-code-1' });
+      .send({ code: 'auth-code-1', state: STATE });
     expect(res.statusCode).toBe(200);
     expect(ouraIntegrationService.exchangeCodeForTokens).toHaveBeenCalledWith(
-      'user-1',
+      STATE,
       'auth-code-1',
-      expect.stringContaining('/oura/callback')
+      expect.stringContaining('/oura/callback'),
+      'user-1'
     );
+  });
+
+  it('answers 409 when the state was already claimed', async () => {
+    vi.mocked(
+      ouraIntegrationService.exchangeCodeForTokens
+    ).mockRejectedValueOnce(new OAuthStateError('unknown', 'already used'));
+    const res = await request(app)
+      .post('/oura/callback')
+      .send({ code: 'auth-code-1', state: STATE });
+    expect(res.statusCode).toBe(409);
+    expect(JSON.stringify(res.body)).not.toContain('already used');
+  });
+
+  it('answers 400 for a missing, malformed or expired state', async () => {
+    for (const reason of ['missing', 'malformed', 'expired'] as const) {
+      vi.mocked(
+        ouraIntegrationService.exchangeCodeForTokens
+      ).mockRejectedValueOnce(new OAuthStateError(reason, reason));
+      const res = await request(app)
+        .post('/oura/callback')
+        .send({ code: 'auth-code-1' });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it('refuses with 403 when the claimed row belongs to someone else', async () => {
+    vi.mocked(
+      ouraIntegrationService.exchangeCodeForTokens
+    ).mockResolvedValueOnce({
+      success: true,
+      externalUserId: 'x',
+      ownerUserId: 'user-2',
+    });
+    const res = await request(app)
+      .post('/oura/callback')
+      .send({ code: 'auth-code-1', state: STATE });
+    expect(res.statusCode).toBe(403);
   });
 
   it('honors a client-provided redirect_uri in callback', async () => {
     process.env.SPARKY_FITNESS_EXTRA_TRUSTED_ORIGINS = 'http://localhost:8080';
     const res = await request(app).post('/oura/callback').send({
       code: 'auth-code-1',
+      state: STATE,
       redirect_uri: 'http://localhost:8080/oura/callback',
     });
     expect(res.statusCode).toBe(200);
     expect(ouraIntegrationService.exchangeCodeForTokens).toHaveBeenCalledWith(
-      'user-1',
+      STATE,
       'auth-code-1',
-      'http://localhost:8080/oura/callback'
+      'http://localhost:8080/oura/callback',
+      'user-1'
     );
   });
 
