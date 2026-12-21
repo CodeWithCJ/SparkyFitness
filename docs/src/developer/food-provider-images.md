@@ -38,7 +38,7 @@ A provider photo takes the same path regardless of provider:
 4. **Edit form** seeds the image picker. A provider result has no `images` array yet, so `useFoodForm` falls back to `image_source_url || image_url`.
 5. **Save payload** sends the ordered `images` array. Both the create and update branches of `api/Foods/enhancedCustomFoodFormService.ts` must include it.
 6. **Persistence** — `resolveImageInput` in `SparkyFitnessServer/utils/imageLocalizer.ts` normalizes `images` / `image_url` / `image_source_url` into one array.
-7. **Localization** — after commit, `localizeImages` downloads remote `http(s)` URLs into `/uploads/foods/<id>/` and rewrites the column. A provider route path (`/api/v2/food-provider-images/...`) is downloaded through `openProviderImage` as the signed-in person; every other URL goes through the public-only guard. Failures are non-fatal and leave the URL or route path in place (the route path still displays). Both `createFood` and `updateFood` in `models/food.ts` do this, and a recipe-import meal does it after its transaction commits (`mealRepository.localizeMealImages`).
+7. **Localization** — after commit, `localizeImages` downloads remote `http(s)` URLs into `/uploads/foods/<id>/` and rewrites the column. A provider route path (`/api/v2/food-provider-images/...`) is downloaded through `openProviderImage` as the signed-in person; every other URL goes through the public-only guard. Failures are non-fatal and leave the URL or route path in place (a route path then loads only while the instance answers and only for people who can use the provider, as described above). Both `createFood` and `updateFood` in `models/food.ts` do this, and a recipe-import meal does it after its transaction commits (`mealRepository.localizeMealImages`).
 
 Every hop must carry the field. A break at any one of them looks identical from the UI: no image.
 
@@ -123,8 +123,13 @@ directory rather than a flag. `finalizeUploadedImages` writes
   after the background download, the entries (and logged meals) the saving
   person can edit (their own, and those of anyone whose diary they manage)
   that still hold exactly the food's pre-download value are moved to it, even
-  when the food or meal itself was edited meanwhile. Other people's rows logged
-  from a shared food keep the route path. A diary write in flight at that
+  when the food or meal itself was edited meanwhile. Rows in a diary the saving
+  person cannot edit keep the route path: other people's rows logged from a
+  shared food or meal, and a meal someone copied into their own diary through
+  a family grant that does not also let the saving person manage theirs (a
+  one-way grant). Moving those would mean writing another person's diary
+  outside row-level security; `tests/diaryImageSnapshotLock.integration.test.ts`
+  checks both the one-way and the two-way case. A diary write in flight at that
   moment is waited for: it holds a shared advisory lock per food or meal from
   before it reads the pictures until it commits, and the save takes it
   exclusively (`models/diaryImageSnapshotLock.ts`; not `SELECT ... FOR SHARE`,

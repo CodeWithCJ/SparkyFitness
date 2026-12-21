@@ -38,7 +38,13 @@ process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = UPLOADS;
 
 const { getClient, getSystemClient } = await import('../db/poolManager.js');
 const { createFood } = await import('../models/food.js');
-const { createFoodEntry } = await import('../models/foodEntry.js');
+const { createFoodEntry, copyReviewedFoodEntriesFromUser } =
+  await import('../models/foodEntry.js');
+const { foodEntryCopyFingerprint } = await import('@workspace/shared');
+// The two-person tests run under the real row-level security, as the app role.
+const realPools = await vi.importActual<typeof import('../db/poolManager.js')>(
+  '../db/poolManager.js'
+);
 const { localizeMealImages } = await import('../models/mealRepository.js');
 const { default: foodEntryMeals } =
   await import('../models/foodEntryMealRepository.js');
@@ -595,6 +601,229 @@ describe.runIf(configured)(
           await finish([copying]);
         }
       });
+    });
+  }
+);
+
+/** True when the app role row-level security runs as can be reached. */
+async function rlsReachable(): Promise<boolean> {
+  if (
+    env.SKIP_RLS_MATRIX === '1' ||
+    !env.SPARKY_FITNESS_APP_DB_USER ||
+    !env.SPARKY_FITNESS_DB_HOST
+  ) {
+    return false;
+  }
+  const probe = new pg.Client({
+    host: env.SPARKY_FITNESS_DB_HOST,
+    port: Number(env.SPARKY_FITNESS_DB_PORT) || 5432,
+    database: env.SPARKY_FITNESS_DB_NAME,
+    user: env.SPARKY_FITNESS_APP_DB_USER,
+    password: env.SPARKY_FITNESS_APP_DB_PASSWORD,
+    connectionTimeoutMillis: 2000,
+  });
+  try {
+    await probe.connect();
+    await probe.query('SELECT 1');
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await probe.end().catch(() => {});
+  }
+}
+
+/**
+ * B copies A's logged meal into B's own diary while A's recipe picture save is
+ * still downloading, then the save stores a partly localized array. The save
+ * runs as A, so it moves only diary rows A may edit: with a one-way family
+ * grant (B manages A's diary, A has no access to B's) B's copy keeps the route
+ * path, exactly as a row logged from a shared meal does; with a grant both
+ * ways it moves too. Moving rows A cannot edit would mean writing another
+ * person's diary outside row-level security.
+ */
+describe.runIf(await rlsReachable())(
+  "a meal copied into another person's diary while its picture is saved",
+  () => {
+    const A = '00000000-0000-4000-b431-00000000000a';
+    const B = '00000000-0000-4000-b431-00000000000b';
+    const provider = randomUUID();
+    const P1 = `/api/v2/food-provider-images/${provider}?src=%2Fmedia%2Fone.png&sig=${'A'.repeat(43)}`;
+    const P2 = `/api/v2/food-provider-images/${provider}?src=%2Fmedia%2Ftwo.png&sig=${'B'.repeat(43)}`;
+    let sys: pg.PoolClient;
+    let mealTypeId: string;
+    let mealId: string;
+    let sourceMealId: string;
+    let sourceEntryId: string;
+
+    async function grant(
+      owner: string,
+      family: string,
+      permissions: Record<string, boolean>
+    ) {
+      await sys.query(
+        `INSERT INTO public.family_access
+           (owner_user_id, family_user_id, family_email, access_permissions, is_active, status)
+         VALUES ($1, $2, $3, $4::jsonb, true, 'active')`,
+        [
+          owner,
+          family,
+          `pics-${family}@example.test`,
+          JSON.stringify(permissions),
+        ]
+      );
+    }
+
+    beforeEach(async () => {
+      vi.clearAllMocks();
+      vi.mocked(getClient).mockImplementation(realPools.getClient);
+      vi.mocked(getSystemClient).mockImplementation(realPools.getSystemClient);
+      sys = await realPools.getSystemClient();
+      await sys.query('DELETE FROM public."user" WHERE id = ANY($1::uuid[])', [
+        [A, B],
+      ]);
+      for (const id of [A, B]) {
+        await sys.query(
+          'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+          [id, `pics-${id}@example.test`]
+        );
+      }
+      // B may manage A's diary and see A's food library (so the copy takes the
+      // template's pictures); A has no access to B's diary.
+      await grant(A, B, {
+        can_manage_diary: true,
+        can_view_food_library: true,
+      });
+      const type = await sys.query<{ id: string }>(
+        'SELECT id FROM public.meal_types WHERE user_id IS NULL ORDER BY sort_order LIMIT 1'
+      );
+      mealTypeId = type.rows[0]!.id;
+      mealId = (
+        await sys.query<{ id: string }>(
+          `INSERT INTO public.meals (user_id, name, images)
+           VALUES ($1, 'Curry', $2::jsonb) RETURNING id`,
+          [A, JSON.stringify([P1, P2])]
+        )
+      ).rows[0]!.id;
+      // A logged the meal; its pictures are the template's route paths.
+      sourceMealId = (
+        await sys.query<{ id: string }>(
+          `INSERT INTO public.food_entry_meals
+             (user_id, meal_template_id, meal_type_id, entry_date, name,
+              quantity, unit, created_by_user_id, updated_by_user_id, images)
+           VALUES ($1, $2, $3, '2026-12-05', 'Curry', 1, 'serving', $1, $1, $4::jsonb)
+           RETURNING id`,
+          [A, mealId, mealTypeId, JSON.stringify([P1, P2])]
+        )
+      ).rows[0]!.id;
+      sourceEntryId = (
+        await sys.query<{ id: string }>(
+          `INSERT INTO public.food_entries
+             (user_id, meal_type_id, entry_date, food_entry_meal_id, quantity,
+              unit, food_name, serving_size, serving_unit, calories,
+              created_by_user_id, updated_by_user_id)
+           VALUES ($1, $2, '2026-12-05', $3, 1, 'serving', 'Curry', 1,
+                   'serving', 450, $1, $1)
+           RETURNING id`,
+          [A, mealTypeId, sourceMealId]
+        )
+      ).rows[0]!.id;
+    });
+
+    afterEach(async () => {
+      try {
+        await sys.query(
+          'DELETE FROM public."user" WHERE id = ANY($1::uuid[])',
+          [[A, B]]
+        );
+        await fsp.rm(UPLOADS, { recursive: true, force: true });
+      } finally {
+        sys.release();
+      }
+    });
+
+    /** B copies A's reviewed meal into B's own diary, as B. */
+    async function copyAsB() {
+      const reviewed = await sys.query(
+        `SELECT id, food_id, meal_id, meal_type_id, quantity, unit, entry_time,
+                variant_id, meal_plan_template_id, food_entry_meal_id, food_name,
+                brand_name, serving_size, serving_unit, calories, protein, carbs,
+                fat, saturated_fat, polyunsaturated_fat, monounsaturated_fat,
+                trans_fat, cholesterol, sodium, potassium, dietary_fiber, sugars,
+                vitamin_a, vitamin_c, calcium, iron, glycemic_index,
+                custom_nutrients, notes, caffeine_mg, water_ml, alcohol_g,
+                added_sugars
+         FROM public.food_entries WHERE id = $1`,
+        [sourceEntryId]
+      );
+      await copyReviewedFoodEntriesFromUser({
+        targetUserId: B,
+        actingUserId: B,
+        sourceUserId: A,
+        sourceDate: '2026-12-05',
+        sourceMealTypeId: mealTypeId,
+        targetDate: '2026-12-06',
+        targetMealTypeId: mealTypeId,
+        reviewedEntries: [
+          {
+            entryId: sourceEntryId,
+            sourceFingerprint: foodEntryCopyFingerprint(reviewed.rows[0]),
+          },
+        ],
+      });
+      const copied = await sys.query<{ id: string; images: unknown }>(
+        `SELECT id, images FROM public.food_entry_meals
+         WHERE user_id = $1 AND meal_template_id = $2`,
+        [B, mealId]
+      );
+      expect(copied.rows).toHaveLength(1);
+      expect(copied.rows[0]!.images).toEqual([P1, P2]);
+      return copied.rows[0]!.id;
+    }
+
+    /** A's save finishes: one picture saved, the other download failed. */
+    async function saveAsA() {
+      const local = await savedCopy(`meals/${mealId}/one_aaaaaaaa.png`);
+      m.localizeImages.mockResolvedValueOnce([local, P2]);
+      expect(await localizeMealImages(mealId, A, [P1, P2])).toEqual([
+        local,
+        P2,
+      ]);
+      return local;
+    }
+
+    const imagesOfRow = async (table: string, id: string) =>
+      (
+        await sys.query(`SELECT images FROM public.${table} WHERE id = $1`, [
+          id,
+        ])
+      ).rows[0]?.images;
+
+    it('keeps the route path on the copy when the saver cannot edit that diary', async () => {
+      const copyId = await copyAsB();
+      const local = await saveAsA();
+
+      expect(await imagesOfRow('meals', mealId)).toEqual([local, P2]);
+      expect(await imagesOfRow('food_entry_meals', sourceMealId)).toEqual([
+        local,
+        P2,
+      ]);
+      expect(await imagesOfRow('food_entry_meals', copyId)).toEqual([P1, P2]);
+    });
+
+    it('moves the copy too when the saver may manage that diary', async () => {
+      await grant(B, A, { can_manage_diary: true });
+      const copyId = await copyAsB();
+      const local = await saveAsA();
+
+      expect(await imagesOfRow('food_entry_meals', sourceMealId)).toEqual([
+        local,
+        P2,
+      ]);
+      expect(await imagesOfRow('food_entry_meals', copyId)).toEqual([
+        local,
+        P2,
+      ]);
     });
   }
 );
