@@ -770,6 +770,33 @@ test('an unknown merge state is pending, never PASS, and clears an earlier PASS'
   assert.equal(result.calls.pullsGet.filter((n) => n === 42).length, 3);
 });
 
+test('a failed re-read keeps the unknown state, so the PR is not shown as ready', async () => {
+  let reads = 0;
+  const { github, calls } = makeGithub({
+    pulls: [makePr({ labels: [labelNamed('PASS')] })],
+    comments: { 42: [validationComment([])] },
+  });
+  github.rest.pulls.get = async () => {
+    if (++reads === 1) return { data: makePr({ mergeable: null, mergeable_state: 'unknown' }) };
+    throw new Error('rate limited');
+  };
+  const coreState = makeCore();
+  const results = await followup.runFollowup({
+    github,
+    context: { repo: { owner: 'owner', repo: 'repo' } },
+    core: coreState.core,
+    policy,
+    now: NOW,
+    sleep: async () => {},
+  });
+  assert.match(results.errors[0], /merge state: rate limited/);
+  const status = calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.equal(status.state, 'pending');
+  assert.match(status.description, /merge state not computed yet/);
+  assert.deepEqual(calls.labelsAdded, []);
+  assert.deepEqual(calls.labelsRemoved, [{ number: 42, name: 'PASS' }]);
+});
+
 test('a merge state that becomes known on a re-read is used', async () => {
   let reads = 0;
   const { github, calls } = makeGithub({

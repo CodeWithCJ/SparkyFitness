@@ -748,8 +748,8 @@ const MERGE_STATE_RETRY_MS = 2000;
  * yet, so a short wait and a re-read usually turns `mergeable: null` into an answer.
  */
 async function readPullState({ github, owner, repo, pr, results, core, sleep }) {
+  let data = null;
   try {
-    let data;
     for (let attempt = 0; attempt <= MERGE_STATE_RETRIES; attempt++) {
       ({ data } = await github.rest.pulls.get({
         owner,
@@ -764,7 +764,9 @@ async function readPullState({ github, owner, repo, pr, results, core, sleep }) 
     const message = error?.message || String(error);
     results.errors.push(`#${pr.number} merge state: ${message}`);
     core.warning(`PR #${pr.number}: merge state could not be read: ${message}`);
-    return null;
+    // A failed re-read keeps the last good read (an unknown state stays unknown, so the
+    // PR is not shown as ready); a failed first read leaves nothing to keep.
+    return data;
   }
 }
 
