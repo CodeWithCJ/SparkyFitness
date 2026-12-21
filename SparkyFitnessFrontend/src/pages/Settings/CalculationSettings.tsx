@@ -171,7 +171,7 @@ const ADJUSTMENT_MODE_CARDS: {
     titleKey: 'settings.calorieGoalAdjustment.cardDevice',
     title: 'Device projection',
     summaryKey: 'settings.calorieGoalAdjustment.cardDeviceSummary',
-    summary: "Projects your device's total burn to midnight",
+    summary: "Builds today's burn from your device's figures",
   },
 ];
 
@@ -1375,7 +1375,7 @@ const CalculationSettings = () => {
             <Trans
               i18nKey="settings.goalMode.deviceProjectionUsesHealthConnect"
               defaults={
-                '<span>Device Projection:</span> Uses device total calories (Health Connect, Garmin or Polar) when available, projects the current burn to midnight, and applies Goal Mode directly to that TDEE. Falls back to BMR plus active calories when no device total is available.'
+                '<span>Device Projection:</span> Uses device total calories (Health Connect, Garmin or Polar) when available. Today counts your resting burn for the whole day, your workouts so far, and your everyday activity so far or your usual amount, whichever is more. Goal Mode is applied directly to that TDEE. Your BMR stands in for resting burn when no device total is available.'
               }
               components={{ span: <span className="font-medium" /> }}
             />

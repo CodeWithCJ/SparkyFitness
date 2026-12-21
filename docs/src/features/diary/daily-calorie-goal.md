@@ -29,7 +29,7 @@ The blue box lists what made up the burn:
 
 ## Net energy and progress
 
-**Net Energy** is what you ate minus what you burned, with the sum under it. In Device Projection mode the box shows **Projected TDEE** and **Goal Mode Target** instead, plus the source of the projection. **Daily Progress** is the share of the goal you have eaten.
+**Net Energy** is what you ate minus what you burned, with the sum under it. In Device Projection mode the box shows **Projected TDEE** and **Goal Mode Target** instead. For today it also shows how the projection was built: resting burn for the whole day (from your device, or your BMR), workouts so far, and everyday activity (so far, or your usual amount if that's more). A line appears when your device has already counted more, since that is used instead. Earlier days show the projection's source. **Daily Progress** is the share of the goal you have eaten.
 
 ## Estimated fat change
 

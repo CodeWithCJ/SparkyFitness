@@ -40,6 +40,7 @@ import { DailyProgressSkeleton } from './DailyProgressSkeleton';
 import { getEnergyUnitString } from '@/utils/nutritionCalculations';
 import { formatWeight } from '@/utils/numberFormatting';
 import { EnergyCircle } from './EnergyProgressCircle';
+import { DayInProgressBreakdown } from './DayInProgressBreakdown';
 import {
   ACTIVITY_MULTIPLIERS,
   computeCalorieTarget,
@@ -812,6 +813,9 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                   {display.projectedBurn} {getEnergyUnitString(energyUnit)}
                 </span>
               </div>
+              {tdeeProjection.dayInProgress && (
+                <DayInProgressBreakdown burn={tdeeProjection.dayInProgress} />
+              )}
               <div className="flex justify-between text-xs">
                 <span className="text-gray-500 dark:text-slate-400">
                   {t(
@@ -823,22 +827,25 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                   {display.projectedTarget} {getEnergyUnitString(energyUnit)}
                 </span>
               </div>
-              <div className="border-t border-orange-200 dark:border-slate-600 pt-1 text-[10px] text-gray-500 dark:text-slate-400">
-                {tdeeProjection.source === 'health_connect_total'
-                  ? t(
-                      'exercise.dailyProgress.healthConnectProjectionSource',
-                      'Device total calories'
-                    )
-                  : tdeeProjection.source === 'active_plus_bmr'
+              {/* A day in progress names its sources in the breakdown. */}
+              {!tdeeProjection.dayInProgress && (
+                <div className="border-t border-orange-200 dark:border-slate-600 pt-1 text-[10px] text-gray-500 dark:text-slate-400">
+                  {tdeeProjection.source === 'health_connect_total'
                     ? t(
-                        'exercise.dailyProgress.fallbackProjectionSource',
-                        'BMR + active calories fallback'
+                        'exercise.dailyProgress.healthConnectProjectionSource',
+                        'Device total calories'
                       )
-                    : t(
-                        'exercise.dailyProgress.legacyProjectionSource',
-                        'Device projection'
-                      )}
-              </div>
+                    : tdeeProjection.source === 'active_plus_bmr'
+                      ? t(
+                          'exercise.dailyProgress.fallbackProjectionSource',
+                          'BMR + active calories fallback'
+                        )
+                      : t(
+                          'exercise.dailyProgress.legacyProjectionSource',
+                          'Device projection'
+                        )}
+                </div>
+              )}
             </div>
           ) : (
             /* Dynamic / Fixed / Percentage modes: original Net Energy box */

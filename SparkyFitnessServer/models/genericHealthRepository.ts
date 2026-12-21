@@ -1049,6 +1049,7 @@ export async function getDeviceTotalCaloriesByDateRange(
       `SELECT entry_date::text,
               source_provider,
               total_calories::float8,
+              bmr_calories::float8 AS resting_calories,
               COALESCE(total_calories_captured_at, updated_at, created_at) AS captured_at
        FROM daily_health_metrics
        WHERE user_id = $1

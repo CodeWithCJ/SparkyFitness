@@ -492,7 +492,7 @@ describe('dayFraction / tdee projection', () => {
     expect(credit(500)).toBe(credit(0));
   });
 
-  test('a half-elapsed day projects to end of day', () => {
+  test('a day in progress counts its workout once and expects the usual activity still to come (#3933)', () => {
     const balance = computeCalorieBalance(
       inputs({
         exercise: { activeCalories: 0, otherCalories: 500, activitySteps: 0 },
@@ -501,20 +501,56 @@ describe('dayFraction / tdee projection', () => {
       })
     );
 
-    expect(balance.tdeeProjection?.projectedBurn).toBe(BMR + 1000);
+    // 'not_much' expects BMR × 0.2 of everyday activity.
+    expect(balance.tdeeProjection?.projectedBurn).toBe(BMR + 500 + 400);
+    expect(balance.tdeeProjection?.dayInProgress).toEqual({
+      resting: BMR,
+      restingSource: 'bmr',
+      workouts: 500,
+      activity: 0,
+      usualActivity: 400,
+      usualActivitySource: 'activity_level',
+    });
+  });
+
+  test("a day in progress uses the person's usual activity when it's known", () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        userPreferences: tdeePrefs,
+        dayFraction: 0.5,
+        usualActivityCalories: 650,
+      })
+    );
+
+    expect(balance.tdeeProjection?.projectedBurn).toBe(BMR + 650);
+  });
+
+  test('a finished day leaves the usual activity out', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        userPreferences: tdeePrefs,
+        dayFraction: 1,
+        usualActivityCalories: 650,
+      })
+    );
+
+    expect(balance.tdeeProjection?.projectedBurn).toBe(BMR);
+    expect(balance.tdeeProjection?.dayInProgress).toBeUndefined();
   });
 
   test.each([
-    ['maintain', 0, 2400],
-    ['manual', -10, 2160],
-    ['manual', 10, 2640],
+    ['maintain', 0, 2700],
+    ['manual', -10, 2430],
+    ['manual', 10, 2970],
   ])(
-    'uses Health Connect total burn as TDEE before applying %s (%s%%)',
+    "uses the device's whole-day burn as TDEE before applying %s (%s%%)",
     (goalMode, customPercentage, expectedTarget) => {
+      // 1600 by midday, 500 of it active: 1100 resting so far is 2200 for the
+      // day, plus the 500 active already past the usual 400.
       const balance = computeCalorieBalance(
         inputs({
           adjustedGoalCalories: 1800,
-          deviceTotalCalories: 1200,
+          deviceTotalCalories: 1600,
           exercise: {
             activeCalories: 500,
             otherCalories: 0,
@@ -530,11 +566,19 @@ describe('dayFraction / tdee projection', () => {
       );
 
       expect(balance.tdeeProjection).toEqual({
-        projectedBurn: 2400,
+        projectedBurn: 2700,
         baselineBurn: 2400,
         adjustment: expectedTarget - 1800,
         targetCalories: expectedTarget,
         source: 'health_connect_total',
+        dayInProgress: {
+          resting: 2200,
+          restingSource: 'device',
+          workouts: 0,
+          activity: 500,
+          usualActivity: 400,
+          usualActivitySource: 'activity_level',
+        },
       });
       expect(balance.goal).toBe(expectedTarget);
       expect(balance.remaining).toBe(expectedTarget - 2000);
@@ -559,11 +603,13 @@ describe('dayFraction / tdee projection', () => {
     expect(balance.goal).toBe(2300);
   });
 
-  test('projects from the device sample time instead of the later view time', () => {
+  test('scales the resting burn from the device sample time instead of the later view time', () => {
     const balance = computeCalorieBalance({
       ...inputs({
         adjustedGoalCalories: 2000,
         deviceTotalCalories: 1200,
+        deviceRestingCalories: 1050,
+        exercise: { activeCalories: 150, otherCalories: 0, activitySteps: 0 },
         userPreferences: {
           ...tdeePrefs,
           goal_mode: 'maintain',
@@ -571,10 +617,24 @@ describe('dayFraction / tdee projection', () => {
         dayFraction: 0.8,
       }),
       deviceTotalDayFraction: 0.5,
-    } as CalorieBalanceInputs & { deviceTotalDayFraction: number });
+    });
 
-    expect(balance.tdeeProjection?.projectedBurn).toBe(2400);
+    expect(balance.tdeeProjection?.projectedBurn).toBe(2100 + 400);
     expect(balance.tdeeProjection?.source).toBe('health_connect_total');
+  });
+
+  test('never projects below what the device has already counted', () => {
+    const balance = computeCalorieBalance(
+      inputs({
+        deviceTotalCalories: 2600,
+        userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+        dayFraction: 0.5,
+      })
+    );
+
+    expect(balance.tdeeProjection?.projectedBurn).toBe(2600);
+    expect(balance.tdeeProjection?.source).toBe('health_connect_total');
+    expect(balance.tdeeProjection?.dayInProgress?.deviceSoFar).toBe(2600);
   });
 
   test('preserves the configured adaptive safety floor', () => {
@@ -677,12 +737,14 @@ describe('resolveDeviceProjectionSnapshot', () => {
       now: new Date('2026-08-20T18:00:00Z'),
       deviceTotal: {
         totalCalories: 1200,
+        restingCalories: '1000',
         capturedAt: new Date('2026-08-20T12:00:00Z'),
       },
     });
 
     expect(snapshot).toEqual({
       deviceTotalCalories: 1200,
+      deviceRestingCalories: 1000,
       deviceTotalDayFraction: 0.5,
       dayFraction: 0.75,
     });
@@ -701,6 +763,7 @@ describe('resolveDeviceProjectionSnapshot', () => {
 
     expect(snapshot).toEqual({
       deviceTotalCalories: 2400,
+      deviceRestingCalories: null,
       deviceTotalDayFraction: 1,
       dayFraction: 1,
     });

@@ -1515,6 +1515,15 @@
       "healthConnectProjectionSource": "Device total calories",
       "fallbackProjectionSource": "BMR + active calories fallback",
       "legacyProjectionSource": "Device projection",
+      "projectionResting": "Resting, all day",
+      "projectionRestingDevice": "From your device",
+      "projectionRestingBmr": "Your BMR",
+      "projectionWorkouts": "Workouts so far",
+      "projectionEveryday": "Everyday activity",
+      "projectionEverydaySoFar": "So far",
+      "projectionEverydayUsual": "Your usual, {{soFar}} so far",
+      "projectionEverydayLevel": "Expected for your activity level, {{soFar}} so far",
+      "projectionDeviceAhead": "Your device has already counted {{burned}}, so that is used instead.",
       "sparkyfitnessBurned": "SparkyFitness Burned",
       "summaryUnavailableDesc": "Could not load your daily energy summary. Try refreshing the page.",
       "summaryUnavailableTitle": "Daily summary unavailable",
@@ -3120,7 +3129,7 @@
       "cardPercentage": "Percentage earn-back",
       "cardPercentageSummary": "Adds back part of your exercise calories",
       "cardDevice": "Device projection",
-      "cardDeviceSummary": "Projects your device's total burn to midnight"
+      "cardDeviceSummary": "Builds today's burn from your device's figures"
     },
     "dataImport": {
       "checkin": {
@@ -3323,7 +3332,7 @@
       "dynamicGoalAdaptiveMethod": "<span>Dynamic Goal:</span> With the Adaptive calculation method, your target is learned from your food logs and weight trend, so it already includes your usual activity, and Remaining is Target minus Eaten. Turn on <span>Count activity calories separately</span> below to add each day’s steps and workouts to a baseline that leaves them out.",
       "fixedGoalYourCalorieGoal": "<span>Fixed Goal:</span> Your calorie goal will remain fixed, regardless of your daily activity. This is suitable for individuals with consistent activity levels or those who prefer a stable target.",
       "percentageEarnBackOnlyEarn": "<span>Percentage Earn-Back:</span> Only earn back a set percentage of your exercise calories. For example, 50% creates a safety buffer to avoid overeating from over-estimated burns.",
-      "deviceProjectionUsesHealthConnect": "<span>Device Projection:</span> Uses device total calories (Health Connect, Garmin or Polar) when available, projects the current burn to midnight, and applies Goal Mode directly to that TDEE. Falls back to BMR plus active calories when no device total is available.",
+      "deviceProjectionUsesHealthConnect": "<span>Device Projection:</span> Uses device total calories (Health Connect, Garmin or Polar) when available. Today counts your resting burn for the whole day, your workouts so far, and your everyday activity so far or your usual amount, whichever is more. Goal Mode is applied directly to that TDEE. Your BMR stands in for resting burn when no device total is available.",
       "adaptivePlausibilityBandHint": "💡 In Adaptive mode this sets the formula baseline and the ±{{band}} {{unit}} plausibility band for each complete estimate. The displayed estimate changes gradually and returns toward the formula baseline when evidence ages, so an understated activity level can hold it down.",
       "adaptiveFallbackActivityLevel": "Until Adaptive has {{days}} days of food logs, your baseline is BMR × this level, before Goal Mode is applied, and your workouts are not added on top. Pick a level that includes your workouts.",
       "adaptiveFallbackActivitySeparated": "Until Adaptive has {{days}} days of food logs, your baseline is BMR × this level, before Goal Mode is applied. Describe your activity outside the steps and workouts that are counted separately.",
@@ -4899,7 +4908,7 @@
       "intakeWindow": "(mean of {{logged}} logged days between {{start}} and {{end}}; days under 200 kcal are excluded, not counted as zero)",
       "adaptivePlausibilityBand": "Plausibility limits from your activity level (×{{multiplier}}): {{min}}–{{max}} {{unit}}. The estimate is inside this range, so it is used as calculated.",
       "adjustmentMode": "Daily calorie goal adjustment: {{mode}}",
-      "deviceProjectionCaveat": "In this mode your Diary target comes from your device’s total calories projected to midnight, which is not known here. The figures below are the stored-goal derivation and will differ from what the Diary shows.",
+      "deviceProjectionCaveat": "In this mode your Diary target comes from your device’s figures for today, which are not known here. The figures below are the stored-goal derivation and will differ from what the Diary shows.",
       "modeAdaptive": "Adaptive Goal",
       "modeDynamic": "Dynamic Goal",
       "modeFixed": "Fixed Goal",

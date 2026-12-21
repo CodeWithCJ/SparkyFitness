@@ -12,10 +12,12 @@ import {
 } from './calorieRuleHistoryService.js';
 import nutrientGoalPreferenceService from './nutrientGoalPreferenceService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
+import { getUsualActivityCalories } from './adaptiveActivityService.js';
 import { log } from '../config/logging.js';
 import { resolveBackgroundStepCalories } from '@workspace/shared';
 import {
   computeCalorieBalance,
+  deviceProjectionTotalOf,
   projectionExtraKcal,
   resolveDeviceProjectionSnapshot,
 } from './calorieBalanceService.js';
@@ -117,17 +119,20 @@ async function getDashboardStats(
         })
       : 0;
 
-    const dayDeviceTotal = deviceTotalRows[0];
     const timezone = userPreferences?.timezone || 'UTC';
     const deviceProjectionSnapshot = resolveDeviceProjectionSnapshot({
       date,
       timezone,
-      deviceTotal: dayDeviceTotal
-        ? {
-            totalCalories: dayDeviceTotal.total_calories,
-            capturedAt: dayDeviceTotal.captured_at,
-          }
-        : null,
+      deviceTotal: deviceProjectionTotalOf(deviceTotalRows[0]),
+    });
+    const dayPreferences =
+      userPreferences &&
+      preferencesOnDay(userPreferences, calorieRuleHistory, date);
+    const usualActivityCalories = await getUsualActivityCalories(userId, {
+      date,
+      timezone,
+      adjustmentMode: dayPreferences?.calorie_goal_adjustment_mode,
+      includeCheckin,
     });
 
     const balance = computeCalorieBalance({
@@ -141,12 +146,11 @@ async function getDashboardStats(
       adjustedGoalCalories:
         parseFloat(String((goals as { calories?: unknown })?.calories)) || 2000,
       userProfile,
-      userPreferences:
-        userPreferences &&
-        preferencesOnDay(userPreferences, calorieRuleHistory, date),
+      userPreferences: dayPreferences,
       measurements,
       extraGoalKcal: projectionExtraKcal(goals),
       ...deviceProjectionSnapshot,
+      usualActivityCalories,
     });
 
     const calorieGoalType = effectiveGoalTypes?.['calories'];

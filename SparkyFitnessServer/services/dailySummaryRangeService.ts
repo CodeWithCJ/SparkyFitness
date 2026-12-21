@@ -11,10 +11,12 @@ import {
   preferencesOnDay,
 } from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
+import { getUsualActivityCalories } from './adaptiveActivityService.js';
 import { log } from '../config/logging.js';
 import {
   computeCalorieBalance,
   adaptiveTdeeForEstimateOf,
+  deviceProjectionTotalOf,
   projectionExtraKcal,
   resolveDeviceProjectionSnapshot,
   type CalorieBalanceMeasurements,
@@ -196,13 +198,7 @@ export async function getDailySummaryRange({
     exerciseSplits.map((split) => [split.entry_date, split])
   );
   const deviceTotalByDate = new Map(
-    deviceTotalRows.map((row) => [
-      row.entry_date,
-      {
-        totalCalories: Number(row.total_calories),
-        capturedAt: row.captured_at,
-      },
-    ])
+    deviceTotalRows.map((row) => [row.entry_date, deviceProjectionTotalOf(row)])
   );
 
   // Sorted ascending once, then walked with a cursor in the day loop. Filtering and
@@ -224,6 +220,18 @@ export async function getDailySummaryRange({
 
   const tz = userPreferences?.timezone || 'UTC';
   const now = new Date();
+  // Only today and later days are still in progress, and they all share the
+  // current settings, so the range's last day decides whether it is needed.
+  const usualActivityCalories = await getUsualActivityCalories(targetUserId, {
+    date: endDate,
+    timezone: tz,
+    adjustmentMode:
+      userPreferences &&
+      preferencesOnDay(userPreferences, calorieRuleHistory, endDate)
+        ?.calorie_goal_adjustment_mode,
+    includeCheckin,
+    now,
+  });
 
   let measurementCursor = 0;
   const carried: CalorieBalanceMeasurements = {
@@ -310,6 +318,7 @@ export async function getDailySummaryRange({
         includeAdaptiveTdeeInEstimate:
           actorUserId === targetUserId || includeCheckin,
         ...deviceProjectionSnapshot,
+        usualActivityCalories,
       }),
     });
   }
