@@ -1,14 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PoolClient } from 'pg';
-import { getClient } from '../db/poolManager.js';
+import { getClient, signedInUserIdOr } from '../db/poolManager.js';
 import {
   createEntry,
   slotDecisionRowForGuard,
   updateEntry,
 } from '../models/medicationEntryRepository.js';
-import { MedicationEntryConflictError } from '../utils/medicationEntryErrors.js';
+import {
+  MedicationEntryConflictError,
+  MedicationEntryDiaryAccessError,
+} from '../utils/medicationEntryErrors.js';
 
-vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
+vi.mock('../db/poolManager.js', () => ({
+  getClient: vi.fn(),
+  signedInUserIdOr: vi.fn((userId: string) => userId),
+}));
 
 const query = vi.fn();
 const release = vi.fn();
@@ -463,5 +469,113 @@ describe('slotDecisionRowForGuard (diary gate row mirror)', () => {
     // No day from the request: the COALESCE in the query falls back to
     // the same expression the write uses.
     expect(params[3]).toBeNull();
+  });
+});
+
+describe('createEntry supplement diary gate', () => {
+  // The guard resolves its actor through the request context: default to the
+  // account acting for itself so the access check short-circuits without a
+  // family query, and let each delegate test override it.
+  beforeEach(() => {
+    vi.mocked(signedInUserIdOr).mockImplementation((userId: string) => userId);
+  });
+
+  const supplementMedicationRow = { ...medicationRow, is_supplement: true };
+
+  it('refuses to complete a snoozed supplement dose without diary access', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [supplementMedicationRow], // medication lookup
+      })
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(createEntry('user-1', scheduledManualDose)).rejects.toThrow(
+      MedicationEntryDiaryAccessError
+    );
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
+  it('completes the snoozed supplement dose when the delegate has diary access', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [supplementMedicationRow], // medication lookup
+      })
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
+      })
+      .mockResolvedValueOnce({
+        rows: [{ '?column?': 1 }],
+        rowCount: 1,
+      }) // family: diary granted
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // guarded transition
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    expect(findCall('family_access')).toBeDefined();
+  });
+
+  it('applies the historical snapshot test when the supplement flag is gone', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [medicationRow] }) // flag no longer set
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'entry-1',
+            status: 'snoozed',
+            nutrients_snapshot: { calories: 10 }, // classified earlier
+          },
+        ], // slot is deferred and carries nutrition
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(createEntry('user-1', scheduledManualDose)).rejects.toThrow(
+      MedicationEntryDiaryAccessError
+    );
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
+  it('lets the account complete its own supplement dose without a family check', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [supplementMedicationRow], // medication lookup
+      })
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
+      .mockResolvedValueOnce({ rows: [] }) // nearby synced doses
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'snoozed' }], // slot is deferred
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // guarded transition
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await createEntry('user-1', scheduledManualDose);
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    expect(findCall('family_access')).toBeUndefined();
   });
 });

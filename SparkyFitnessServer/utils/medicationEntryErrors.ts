@@ -29,3 +29,21 @@ export class MedicationEntryConflictError extends Error {
     this.name = 'MedicationEntryConflictError';
   }
 }
+
+/**
+ * Raised when a dose write would complete a deferred supplement row whose
+ * nutrients belong to a food diary the signed-in person cannot access:
+ * nothing is written. The route answers 403 with this message, and the chat
+ * tools layer maps the 42501 code to its standard not-allowed answer.
+ */
+export class MedicationEntryDiaryAccessError extends Error {
+  /** SQLSTATE-style code so isPermissionDenied maps it to not-allowed. */
+  readonly code = '42501';
+
+  constructor() {
+    super(
+      'Managing supplement doses requires food diary access for this profile.'
+    );
+    this.name = 'MedicationEntryDiaryAccessError';
+  }
+}

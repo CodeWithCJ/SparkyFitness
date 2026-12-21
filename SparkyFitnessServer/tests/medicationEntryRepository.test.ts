@@ -10,6 +10,7 @@ import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js
 
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
+  signedInUserIdOr: vi.fn((userId: string) => userId),
 }));
 
 describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
@@ -228,6 +229,7 @@ describe('medicationEntryRepository — references must belong to the caller', (
           },
         ],
       })
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
       .mockResolvedValueOnce({ rows: [] }) // nearby synced-dose lookup
       .mockResolvedValueOnce({ rows: [] }) // bare-slot replay: no stored row yet
       .mockResolvedValueOnce({ rows: [{ id: entryId }] }); // INSERT

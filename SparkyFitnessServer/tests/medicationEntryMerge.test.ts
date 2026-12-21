@@ -6,7 +6,10 @@ import {
   upsertSyncedEntry,
 } from '../models/medicationEntryRepository.js';
 
-vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
+vi.mock('../db/poolManager.js', () => ({
+  getClient: vi.fn(),
+  signedInUserIdOr: vi.fn((userId: string) => userId),
+}));
 
 const query = vi.fn();
 const release = vi.fn();

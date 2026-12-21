@@ -53,6 +53,7 @@ const supplementLookup = { is_supplement: false };
 // Records every statement the subtype resolver runs so a test can assert its shape.
 const executedSql: string[] = [];
 vi.mock('../db/poolManager.js', () => ({
+  signedInUserIdOr: vi.fn((userId: string) => userId),
   getClient: vi.fn(async () => ({
     query: vi.fn(async (sql: string) => {
       executedSql.push(String(sql));

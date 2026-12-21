@@ -1,9 +1,11 @@
-import { getClient } from '../db/poolManager.js';
+import { getClient, signedInUserIdOr } from '../db/poolManager.js';
 import {
   MedicationEntryConflictError,
+  MedicationEntryDiaryAccessError,
   MedicationEntryReferenceError,
 } from '../utils/medicationEntryErrors.js';
 import { isBareSlotDecision } from '../utils/supplementNutritionAccess.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
 import {
   isDuplicateOfSyncedDose,
   isManualDuplicateOfSyncedDose,
@@ -44,6 +46,11 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // Strictly server-derived from the looked-up medication; never read from the
     // request body. Non-supplement entries leave this NULL.
     let nutrientsSnapshot: unknown = null;
+    // The medication's current supplement flag, captured for the diary
+    // guard on the snooze transition: the historical test (current flag OR
+    // the stored row's snapshot) is the one the route's slot gate applies
+    // to the row the write completes.
+    let medicationIsSupplement = false;
     // The named schedule's type, resolved server-side in the lookup below.
     // The replay gate keys on it rather than the submitted status: a caller
     // can name a prn schedule while omitting the status, which defaults to
@@ -90,6 +97,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       // Snapshot the per-dose nutrient payload for supplements so historical daily
       // totals stay immutable even if the medication's nutrients are edited later.
       // Non-supplement entries (incl. GLP-1 injections) leave this NULL.
+      medicationIsSupplement = med.is_supplement === true;
       nutrientsSnapshot = med.is_supplement ? (med.nutrients ?? null) : null;
     }
 
@@ -280,12 +288,37 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       ];
       const existingSlot = await client.query(replaySelect, replayParams);
       if (existingSlot.rows[0]) {
-        const stored = existingSlot.rows[0] as { id: string; status: string };
+        const stored = existingSlot.rows[0] as {
+          id: string;
+          status: string;
+          nutrients_snapshot?: unknown;
+        };
         const requestedStatus = data.status ?? 'taken';
         if (
           stored.status === 'snoozed' &&
           (requestedStatus === 'taken' || requestedStatus === 'skipped')
         ) {
+          // Completing a deferred dose also moves its nutrients into the
+          // account's report, so the diary boundary must hold in the shared
+          // write, not only in the route middleware: the assistant's log
+          // tool, MCP and reminder callers reach createEntry directly. The
+          // historical test (the medication's current supplement flag OR
+          // the row's stored snapshot) is the one the route's slot gate
+          // applies to the row this write completes.
+          const storedSnapshot = stored.nutrients_snapshot;
+          if (
+            medicationIsSupplement ||
+            (storedSnapshot !== undefined && storedSnapshot !== null)
+          ) {
+            const diaryAllowed = await canAccessUserData(
+              userId,
+              'diary',
+              signedInUserIdOr(userId)
+            );
+            if (!diaryAllowed) {
+              throw new MedicationEntryDiaryAccessError();
+            }
+          }
           // Guarded snooze -> terminal transition: a bare decision (a batch
           // mark, a reminder POST, a retry) completes a deferred dose
           // instead of replaying the snooze as the result - the caller

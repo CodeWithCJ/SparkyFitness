@@ -36,6 +36,7 @@ import glp1Service from '../../services/glp1Service.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
 import {
   MedicationEntryConflictError,
+  MedicationEntryDiaryAccessError,
   MedicationEntryReferenceError,
 } from '../../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../../models/medicationDisplayPreferenceRepository.js';
@@ -739,6 +740,13 @@ const createEntry: RequestHandler = async (req, res, next) => {
     res.status(201).json(entry);
   } catch (error) {
     if (respondEntryReferenceError(res, error)) return;
+    // Backstop: the route middleware normally refuses a supplement dose
+    // without diary access before the handler runs, but the shared write's
+    // own guard can still fire on a race - answer 403 like the middleware.
+    if (error instanceof MedicationEntryDiaryAccessError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 };
