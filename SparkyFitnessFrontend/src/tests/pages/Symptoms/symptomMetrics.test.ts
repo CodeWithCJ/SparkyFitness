@@ -311,7 +311,9 @@ describe('analyzeEpisodeFactors', () => {
             'Root beer',
             'Ginger beer',
             'Shrimp cocktail',
+            'Shrimp cocktails',
             'Fruit cocktail',
+            'Fruit cocktails',
             'Non-alcoholic beer',
           ],
         }

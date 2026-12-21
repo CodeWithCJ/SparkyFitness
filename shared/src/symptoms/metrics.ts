@@ -103,13 +103,13 @@ const LOW_WATER_ML = 1500;
 const ALCOHOL =
   /\b(wines?|beers?|lagers?|ciders?|vodka|whiske?y|rum|gin|cocktails?|liquor|alcohol)\b/i;
 const NON_ALCOHOLIC_FOOD =
-  /\b(?:non[- ]?alcoholic|alcohol[- ]?free|root beers?|ginger beers?|birch beers?|(?:(?:red|white|balsamic|rice|apple|sherry|champagne)\s+)*(?:wine|cider)\s+vinegar|(?:fruit|shrimp|prawn|crab|seafood|lobster|oyster)\s+cocktail|cocktail\s+(?:sauce|sausages?|weenies?|franks?|onions?|tomatoes?))\b/gi;
+  /\b(?:non[- ]?alcoholic|alcohol[- ]?free|root beers?|ginger beers?|birch beers?|(?:(?:red|white|balsamic|rice|apple|sherry|champagne)\s+)*(?:wine|cider)\s+vinegar|(?:fruit|shrimp|prawn|crab|seafood|lobster|oyster)\s+cocktails?|cocktails?\s+(?:sauce|sausages?|weenies?|franks?|onions?|tomatoes?))\b/gi;
 
 function hasAlcoholInFoodName(name: string): boolean {
   if (/\b(non[- ]?alcoholic|alcohol[- ]?free)\b/i.test(name)) return false;
-  let cleaned = name.replace(NON_ALCOHOLIC_FOOD, '');
+  let cleaned = name.replace(NON_ALCOHOLIC_FOOD, ' ');
   if (!/\bhard\b/i.test(cleaned)) {
-    cleaned = cleaned.replace(/\bapple ciders?\b/gi, '');
+    cleaned = cleaned.replace(/\bapple ciders?\b/gi, ' ');
   }
   return ALCOHOL.test(cleaned);
 }
