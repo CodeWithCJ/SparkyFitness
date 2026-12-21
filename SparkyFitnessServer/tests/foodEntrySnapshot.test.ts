@@ -468,7 +468,44 @@ describe('foodRepository snapshot functions', () => {
       );
 
       const [, params] = sqlCalls()[1];
-      expect(params[30]).toEqual([]);
+      // The quantity is carried unchanged, and the entry's own `unit` moves to
+      // the spelling the food now uses.
+      expect(params[30]).toEqual(['e1']);
+      expect(params[31]).toEqual([150]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
+    it('moves a case-only unit spelling to the snapshot spelling', async () => {
+      // 'G' and 'g' are the same unit, but the entry's own `unit` has to carry the
+      // spelling the food now uses: the editor compares it to the variant's
+      // serving_unit exactly, and a mismatch drops the cooked-weight prefill.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '120',
+              serving_size: '100',
+              serving_unit: 'G',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 100, serving_unit: 'g' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual(['e1']);
+      expect(params[31]).toEqual([120]);
       expect(params[32]).toEqual(['e1']);
     });
 
