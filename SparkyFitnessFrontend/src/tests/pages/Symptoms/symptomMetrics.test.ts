@@ -322,18 +322,20 @@ describe('analyzeEpisodeFactors', () => {
     expect(find(results, 'alcohol')).toBeUndefined();
   });
 
-  it('still detects hard cider and whiskey', () => {
+  it('still detects hard cider, hard root beer, and whiskey', () => {
     const results = analyzeEpisodeFactors(
       [
         { id: 'a', triggers: [] },
         { id: 'b', triggers: [] },
+        { id: 'c', triggers: [] },
       ],
       {
         a: withDays({ foods: ['Hard apple cider'] }),
         b: withDays({ foods: ['Scotch whisky'] }),
+        c: withDays({ foods: ['Hard root beer'] }),
       }
     );
-    expect(find(results, 'alcohol')?.count).toBe(2);
+    expect(find(results, 'alcohol')?.count).toBe(3);
   });
 
   it('detects alcohol from alcohol_g even when the name has no keyword', () => {
