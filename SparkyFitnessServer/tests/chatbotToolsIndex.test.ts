@@ -35,6 +35,7 @@ const EXPECTED_TOOLS = [
   'sparky_compare_metrics',
   'sparky_daily_checkin_wizard',
   'sparky_detect_patterns',
+  'sparky_estimate_meal_description',
   'sparky_generate_coaching_plan',
   'sparky_get_30_day_trends',
   'sparky_get_barcode',

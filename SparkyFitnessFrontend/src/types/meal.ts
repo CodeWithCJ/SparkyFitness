@@ -1,3 +1,4 @@
+import type { RecipeStep } from '@workspace/shared';
 import type { Food } from './food';
 
 export interface Meal {
@@ -13,6 +14,12 @@ export interface Meal {
   total_servings?: number;
   /** Image paths for this meal, same convention as `Food.images`. */
   images?: string[];
+  /** Recipe detail (the recipe book); empty on a plain meal. */
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  source_url?: string | null;
+  tags?: string[];
+  recipe_steps?: RecipeStep[];
   foods?: MealFood[];
   // ISO timestamp of when the current user starred this meal. Present only on
   // items returned by the favorites endpoint; used to order the Favorites list.
@@ -73,6 +80,11 @@ export interface MealPayload {
   serving_unit?: string;
   total_servings?: number;
   images?: string[];
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  source_url?: string | null;
+  tags?: string[];
+  recipe_steps?: RecipeStep[];
   foods: MealFoodPayload[];
 }
 

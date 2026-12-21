@@ -990,6 +990,8 @@ export function serverSessionStrictlyMatchesPayload(
         sameOptionalNumber(storedSet.rpe, sentSet.rpe) &&
         sameOptionalNumber(storedSet.rir, sentSet.rir) &&
         sameOptionalNumber(storedSet.rest_time, sentSet.rest_time) &&
+        (sentSet.side === undefined ||
+          (storedSet.side ?? null) === (sentSet.side ?? null)) &&
         (storedSet.notes ?? null) === (sentSet.notes ?? null) &&
         Boolean(storedSet.is_pr) === Boolean(sentSet.is_pr)
       );
@@ -1263,6 +1265,7 @@ function adoptHeldServerSession(): boolean {
  * not something to alarm the person about.
  */
 let lastFailureWasServerAway = false;
+let lastFailureWasConflict = false;
 
 /**
  * One-shot save of the live session's unsaved edits. Shared by the autosave
@@ -1602,6 +1605,7 @@ async function saveNow(
   let effectiveFollowUpPin: PinnedAutosaveServer | undefined =
     requiredPinnedServer;
   try {
+    lastFailureWasConflict = false;
     let result!: PresetSessionResponse;
     const pendingCommit = pendingConfirmedUnguardedCommit;
     if (
@@ -2433,6 +2437,7 @@ async function saveNow(
               return 'failed';
             }
             if (recoveryOutcome.status === 'not_matched') {
+              lastFailureWasConflict = true;
               lastFailureWasServerAway = false;
               return 'failed';
             }
@@ -2444,6 +2449,7 @@ async function saveNow(
               postGetState.offlineBaseRevision
             );
             if (postGetMaxRev != null && postGetMaxRev > initialBaseRev) {
+              lastFailureWasConflict = true;
               lastFailureWasServerAway = false;
               return 'failed';
             }
@@ -3070,6 +3076,8 @@ async function saveNow(
     // Losing the server while changing a session it already has: remember
     // the revision last seen, to be presented once it is back.
     lastFailureWasServerAway = serverMayBeDown(error);
+    lastFailureWasConflict =
+      error instanceof ApiError && error.statusCode === 409;
     if (!serverMayBeDown(error)) {
       dropPersistedPendingAttempt(
         sessionId,
@@ -3325,6 +3333,11 @@ export async function flushActiveWorkoutBeforeClear(
  */
 export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
   flush: () => Promise<boolean>;
+  wasLastFailureConflict: () => boolean;
+  resolveConflictWithLocalCopy: (target?: {
+    sessionId: string;
+    runKey: ActiveWorkoutRunKey;
+  }) => Promise<boolean>;
 } {
   const editing = options?.editing ?? false;
   const { t } = useTranslation();
@@ -3489,5 +3502,330 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
     return ok;
   }, [queryClient, runSave, t]);
 
-  return { flush };
+  const wasLastFailureConflict = useCallback(() => lastFailureWasConflict, []);
+
+  const resolveConflictWithLocalCopy = useCallback(
+    async (target?: {
+      sessionId: string;
+      runKey: ActiveWorkoutRunKey;
+    }): Promise<boolean> => {
+      if (inFlightRef.current != null) {
+        await inFlightRef.current;
+      }
+      const initialState = useActiveWorkoutStore.getState();
+      const expectedSessionId = target?.sessionId ?? initialState.sessionId;
+      const expectedRunKey =
+        target?.runKey ?? activeWorkoutRunKey(initialState);
+      if (
+        expectedSessionId == null ||
+        initialState.sessionId !== expectedSessionId ||
+        activeWorkoutRunKey(initialState) !== expectedRunKey ||
+        initialState.session == null
+      ) {
+        return false;
+      }
+
+      const pinnedServer = await capturePinnedServerSnapshot();
+      if (pinnedServer.status !== 'ok') {
+        lastFailureWasServerAway = false;
+        lastFailureWasConflict = false;
+        return false;
+      }
+      let serverCopy: PresetSessionResponse;
+      try {
+        serverCopy =
+          pinnedServer.config != null
+            ? await getWorkout(expectedSessionId, pinnedServer.config)
+            : await getWorkout(expectedSessionId);
+      } catch (error) {
+        lastFailureWasServerAway = serverMayBeDown(error);
+        lastFailureWasConflict =
+          error instanceof ApiError && error.statusCode === 409;
+        return false;
+      }
+
+      let live = useActiveWorkoutStore.getState();
+      if (
+        live.sessionId !== expectedSessionId ||
+        activeWorkoutRunKey(live) !== expectedRunKey ||
+        live.session == null
+      ) {
+        return false;
+      }
+      if ((await verifyPinnedServerSnapshot(pinnedServer)) !== 'ok') {
+        lastFailureWasServerAway = false;
+        lastFailureWasConflict = false;
+        return false;
+      }
+      live = useActiveWorkoutStore.getState();
+      if (
+        live.sessionId !== expectedSessionId ||
+        activeWorkoutRunKey(live) !== expectedRunKey ||
+        live.session == null
+      ) {
+        return false;
+      }
+
+      const serverRev =
+        serverCopy.revision != null ? Number(serverCopy.revision) : null;
+      if (serverRev == null || !Number.isInteger(serverRev) || serverRev <= 0) {
+        return false;
+      }
+
+      // Reconcile any positive local set IDs that no longer exist on the
+      // server into temporary IDs in our local request snapshot so the server
+      // recreates them instead of rejecting the update with 400. We never
+      // install those temporary IDs into the live store, avoiding collisions
+      // with concurrent addSetToExercise allocations.
+      const serverSetIds = new Set(
+        serverCopy.exercises.flatMap((ex) => ex.sets.map((s) => s.id))
+      );
+      let nextTempId = -1;
+      for (const ex of live.session.exercises) {
+        for (const s of ex.sets) {
+          if (s.id < 0 && s.id <= nextTempId) {
+            nextTempId = s.id - 1;
+          }
+        }
+      }
+      const recreatedPositions = new Map<
+        string,
+        { exIndex: number; setIndex: number; tempId: string }
+      >();
+      const reconciledSession: PresetSessionResponse = {
+        ...live.session,
+        exercises: live.session.exercises.map((ex, exIndex) => ({
+          ...ex,
+          sets: ex.sets.map((s, setIndex) => {
+            if (s.id > 0 && !serverSetIds.has(s.id)) {
+              const tempId = nextTempId;
+              nextTempId -= 1;
+              recreatedPositions.set(String(s.id), {
+                exIndex,
+                setIndex,
+                tempId: String(tempId),
+              });
+              return { ...s, id: tempId };
+            }
+            return s;
+          }),
+        })),
+      };
+      const remapWith = <T>(
+        record: Record<string, T>,
+        idMap: Map<string, string>
+      ): Record<string, T> => {
+        if (idMap.size === 0) return record;
+        const next: Record<string, T> = {};
+        for (const [k, v] of Object.entries(record)) {
+          next[idMap.get(k) ?? k] = v;
+        }
+        return next;
+      };
+      const tempIdMap = new Map<string, string>();
+      for (const [oldId, pos] of recreatedPositions.entries()) {
+        tempIdMap.set(oldId, pos.tempId);
+      }
+      const reconciledCompletedSetIds = remapWith(
+        live.completedSetIds,
+        tempIdMap
+      );
+      const reconciledSetStartedAt = remapWith(live.setStartedAt, tempIdMap);
+      const reconciledPrSetIds = remapWith(live.prSetIds, tempIdMap);
+      const prePutLocalRevision = live.sessionRevision;
+      const sentEntryIds = live.session.exercises.map((ex) => ex.id);
+      const sentSetIds = live.session.exercises.map((ex) =>
+        ex.sets.map((s) => String(s.id))
+      );
+      const priorMeta = {
+        notes: live.session.notes ?? null,
+        description: live.session.description ?? null,
+        entry_date: live.session.entry_date ?? undefined,
+        finished_at: live.session.finished_at ?? null,
+        activity_details: live.session.activity_details ?? [],
+      };
+
+      const updateBody = buildActiveWorkoutUpdateBody({
+        ...live,
+        session: reconciledSession,
+        completedSetIds: reconciledCompletedSetIds,
+        setStartedAt: reconciledSetStartedAt,
+        prSetIds: reconciledPrSetIds,
+      });
+
+      let saved!: PresetSessionResponse;
+      try {
+        const putBody = { ...updateBody, revision: serverRev };
+        saved =
+          pinnedServer.config != null
+            ? await updateWorkout(
+                expectedSessionId,
+                putBody,
+                pinnedServer.config
+              )
+            : await updateWorkout(expectedSessionId, putBody);
+      } catch (error) {
+        let recovered = false;
+        if (
+          serverMayBeDown(error) &&
+          (await verifyPinnedServerSnapshot(pinnedServer)) === 'ok'
+        ) {
+          try {
+            const probe =
+              pinnedServer.config != null
+                ? await getWorkout(expectedSessionId, pinnedServer.config)
+                : await getWorkout(expectedSessionId);
+            const probeRev =
+              probe.revision != null ? Number(probe.revision) : null;
+            if (
+              probeRev != null &&
+              Number.isInteger(probeRev) &&
+              probeRev > serverRev &&
+              serverSessionStrictlyMatchesPayload(probe, updateBody, priorMeta)
+            ) {
+              saved = probe;
+              recovered = true;
+            }
+          } catch {
+            // Probe failed; fall through to normal failure handling.
+          }
+        }
+        if (!recovered) {
+          lastFailureWasServerAway = serverMayBeDown(error);
+          lastFailureWasConflict =
+            error instanceof ApiError && error.statusCode === 409;
+          return false;
+        }
+      }
+
+      const postSave = useActiveWorkoutStore.getState();
+      if (
+        postSave.sessionId !== expectedSessionId ||
+        activeWorkoutRunKey(postSave) !== expectedRunKey ||
+        postSave.session == null
+      ) {
+        return false;
+      }
+
+      watchSaveConflict = null;
+      unacknowledgedAutosaves = [];
+      lastFailureWasConflict = false;
+      lastFailureWasServerAway = false;
+
+      // Map any recreated positive IDs directly to the server's newly assigned
+      // set IDs (and update sentSetIds to match) before applyServerSession runs.
+      const recreatedToServerId = new Map<string, string>();
+      const effectiveSentSetIds = sentSetIds.map((ids) => [...ids]);
+      for (const [oldId, pos] of recreatedPositions.entries()) {
+        const newServerId =
+          saved.exercises[pos.exIndex]?.sets[pos.setIndex]?.id;
+        if (newServerId != null) {
+          recreatedToServerId.set(oldId, String(newServerId));
+          const row = effectiveSentSetIds[pos.exIndex];
+          if (row && row[pos.setIndex] === oldId) {
+            row[pos.setIndex] = String(newServerId);
+          }
+        }
+      }
+
+      if (recreatedToServerId.size > 0) {
+        useActiveWorkoutStore.setState((prev) => {
+          if (
+            prev.sessionId !== expectedSessionId ||
+            activeWorkoutRunKey(prev) !== expectedRunKey ||
+            prev.session == null
+          ) {
+            return prev;
+          }
+          return {
+            session: {
+              ...prev.session,
+              exercises: prev.session.exercises.map((ex) => ({
+                ...ex,
+                sets: ex.sets.map((s) => {
+                  const mapped = recreatedToServerId.get(String(s.id));
+                  return mapped != null ? { ...s, id: Number(mapped) } : s;
+                }),
+              })),
+            },
+            completedSetIds: remapWith(
+              prev.completedSetIds,
+              recreatedToServerId
+            ),
+            setStartedAt: remapWith(prev.setStartedAt, recreatedToServerId),
+            setTimerStartedAt: remapWith(
+              prev.setTimerStartedAt,
+              recreatedToServerId
+            ),
+            setRenderKeys: remapWith(prev.setRenderKeys, recreatedToServerId),
+            prSetIds: remapWith(prev.prSetIds, recreatedToServerId),
+            plannedSetValues: remapWith(
+              prev.plannedSetValues,
+              recreatedToServerId
+            ),
+            activeSetId:
+              prev.activeSetId == null
+                ? null
+                : (recreatedToServerId.get(prev.activeSetId) ??
+                  prev.activeSetId),
+            restStartedBySetId:
+              prev.restStartedBySetId == null
+                ? null
+                : (recreatedToServerId.get(prev.restStartedBySetId) ??
+                  prev.restStartedBySetId),
+          };
+        });
+      }
+
+      useActiveWorkoutStore
+        .getState()
+        .applyServerSession(
+          saved,
+          prePutLocalRevision,
+          sentEntryIds,
+          effectiveSentSetIds
+        );
+
+      const savedRev =
+        saved.revision != null && Number.isInteger(Number(saved.revision))
+          ? Number(saved.revision)
+          : serverRev;
+      useActiveWorkoutStore.setState((prev) => {
+        if (
+          prev.sessionId !== expectedSessionId ||
+          activeWorkoutRunKey(prev) !== expectedRunKey
+        ) {
+          return prev;
+        }
+        return {
+          acknowledgedServerRevision: savedRev,
+          offlineBaseRevision: prev.hasUnsavedChanges ? savedRev : null,
+          watchSaveConflictBaseRevision: null,
+          pendingAutosaveAttempts: Array.isArray(prev.pendingAutosaveAttempts)
+            ? prev.pendingAutosaveAttempts.filter(
+                (a) =>
+                  !(
+                    a.sessionId === expectedSessionId &&
+                    a.runKey === expectedRunKey
+                  )
+              )
+            : [],
+        };
+      });
+
+      const afterAdopt = useActiveWorkoutStore.getState();
+      const entryDate =
+        saved.entry_date ?? afterAdopt.session?.entry_date ?? null;
+      if (entryDate) {
+        invalidateExerciseCache(queryClient, normalizeDate(entryDate));
+      }
+      if (afterAdopt.hasUnsavedChanges) {
+        return flush();
+      }
+      return true;
+    },
+    [flush, queryClient]
+  );
+
+  return { flush, wasLastFailureConflict, resolveConflictWithLocalCopy };
 }

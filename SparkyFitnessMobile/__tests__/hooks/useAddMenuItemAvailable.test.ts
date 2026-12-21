@@ -10,6 +10,10 @@ jest.mock('../../src/hooks/useManualSyncProviders', () => ({
     isLoading: false,
   }),
 }));
+let mockAiSetting: { service_type: string } | null = { service_type: 'openai' };
+jest.mock('../../src/hooks/useActiveAiServiceSetting', () => ({
+  useActiveAiServiceSetting: () => ({ data: mockAiSetting }),
+}));
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: () => ({
     isEnabled: (key: string) => !mockFeaturesOff.has(key),
@@ -20,6 +24,15 @@ describe('useAddMenuItemAvailable', () => {
   beforeEach(() => {
     mockTypes = [];
     mockFeaturesOff = new Set();
+    mockAiSetting = { service_type: 'openai' };
+  });
+
+  it('offers Describe Meal only while an AI service is configured', () => {
+    const { result, rerender } = renderHook(() => useAddMenuItemAvailable());
+    expect(result.current('describeMeal')).toBe(true);
+    mockAiSetting = null;
+    rerender({});
+    expect(result.current('describeMeal')).toBe(false);
   });
 
   it('offers a sync item only while its service is connected', () => {

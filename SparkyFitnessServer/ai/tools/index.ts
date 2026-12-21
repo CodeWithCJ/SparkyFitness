@@ -93,6 +93,11 @@ export interface ToolBuildContext {
   latestImageDataUrl?: string | null;
   /** The active AI service config ID from the current chat session, if known. */
   serviceConfigId?: string | null;
+  /**
+   * The signed-in person is an admin, so their own AI service may be on a
+   * private network. The estimate tools pass it on, as the chat call does.
+   */
+  actorIsAdmin?: boolean;
   /** Provider-executed web research, offered within the food category only. */
   foodResearchTool?: Tool;
   /**

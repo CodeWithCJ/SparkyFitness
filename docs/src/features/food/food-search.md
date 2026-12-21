@@ -21,6 +21,14 @@ When the provider sends more than one unit with its search, the result lists the
 
 Pick a food, set **Quantity** and **Unit**, then press **Add to Meal**. A provider result is copied into your library at that point. The rest of the steps are on the [Adding Food](/features/diary/adding-food) page, and the providers themselves are on [Food from Online Sources](/features/food/import-from-online).
 
+## Describe a meal
+
+![The chat review card from a written meal description](/screenshots/food/describe-meal-chat.png)
+
+Instead of searching, describe the meal in words: "half a grilled chicken breast, a handful of mixed greens, a slice of cheddar". In the mobile app, open **Food Search → Describe meal** or **+ → Describe meal**, type or dictate the description, then press **Estimate**. In the web chat, ask Sparky to estimate a meal you describe. Dictation uses your phone's speech recognition, which may send the audio to the phone maker's speech service; the estimate itself receives only the text.
+
+The estimate opens the same review card as a photo: edit the grams, swap an ingredient to a food in your library, then log it to a meal. The card lets you review before anything reaches your diary.
+
 ## Barcode results
 
 A scan returns a saved local food first, then the best match from your default provider and Open Food Facts fallback. When several saved foods share the barcode, custom foods come first, then the most recently updated.

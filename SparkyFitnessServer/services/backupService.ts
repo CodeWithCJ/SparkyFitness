@@ -21,7 +21,10 @@ import {
   restoreInProgress,
   restoreLockKey,
   markRestoreRunning,
+  outsideWriteRequest,
+  restoreGenerationComment,
 } from './restoreLock.js';
+import { runOutsideAbortScope } from '../utils/abortScope.js';
 import { UPLOAD_STAGING_DIR } from '../utils/uploadsPath.js';
 import { describeError } from '../utils/errors.js';
 import { fileURLToPath } from 'url';
@@ -274,13 +277,22 @@ async function sweepStaleWorkDirs() {
  * killed outright leaves it under .tmp, where nothing reads it.
  */
 async function performBackup(isManual = false) {
+  return backUp(isManual, false);
+}
+
+/**
+ * `forOwnRestore`: the backup a restore in place takes of the live data
+ * before replacing it. That restore holds the lock and has fenced writes, so
+ * the checks for a running restore would refuse it.
+ */
+async function backUp(isManual: boolean, forOwnRestore: boolean) {
   await ensureBackupDirectory();
   const settings = await backupSettingsRepository.getBackupSettings();
   if (!isManual && !settings.backup_enabled) {
     log('info', 'Automated backup is disabled. Skipping backup.');
     return { success: true, message: 'Automated backup is disabled.' };
   }
-  if (await restoreInProgress()) {
+  if (!forOwnRestore && (await restoreInProgress())) {
     log('warn', 'A backup is being restored; this backup was skipped.');
     return {
       success: false,
@@ -321,7 +333,10 @@ async function performBackup(isManual = false) {
     await syncFile(workArchivePath);
     // A restore meanwhile would leave this archive with the old database and
     // the restored uploads.
-    if ((await restoreInProgress()) || liveDatabaseId() !== startedOn) {
+    if (
+      (!forOwnRestore && (await restoreInProgress())) ||
+      liveDatabaseId() !== startedOn
+    ) {
       throw new Error(
         'A backup was restored while this backup ran, so it was discarded.'
       );
@@ -487,13 +502,29 @@ const restoreStamp = () =>
     .replace('T', '_');
 
 /**
- * The swap ends every session on the live database, which takes the right to
- * signal each role connected there. Checked before anything is loaded, so a
- * restore that could not finish never starts.
+ * Why this restore cannot swap a restored copy in, or null when it can. The
+ * swap creates a database, which takes CREATEDB, and ends every session on
+ * the live one, which takes the right to signal each role connected there
+ * (pg_signal_backend, or membership in the role; neither reaches a
+ * superuser's sessions). Checked before anything is loaded; a restore that
+ * cannot swap restores in place instead.
  */
-async function assertCanEndSessions(client: pg.Client, dbName: string) {
-  // pg_signal_backend does not reach a superuser's sessions; only a superuser
-  // can end those.
+async function whySwapIsNotPossible(
+  client: pg.Client,
+  dbName: string
+): Promise<string | null> {
+  const owner = process.env.SPARKY_FITNESS_DB_USER;
+  const { rows: self } = await client.query<{
+    superuser: boolean;
+    createdb: boolean;
+  }>(
+    `SELECT rolsuper AS superuser, rolcreatedb AS createdb
+       FROM pg_roles WHERE rolname = current_user`
+  );
+  if (self[0]?.superuser) return null;
+  if (!self[0]?.createdb) {
+    return `the database user ${owner} has no CREATEDB`;
+  }
   const { rows } = await client.query<{ role: string; superuser: boolean }>(
     `SELECT role, r.rolsuper AS superuser FROM (
        SELECT usename::text AS role FROM pg_stat_activity
@@ -501,36 +532,133 @@ async function assertCanEndSessions(client: pg.Client, dbName: string) {
        UNION SELECT $2::text WHERE $2::text IS NOT NULL
      ) roles
      JOIN pg_roles r ON r.rolname = role
-     WHERE NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
-       AND (r.rolsuper
-            OR (NOT pg_has_role(current_user, 'pg_signal_backend', 'USAGE')
-                AND NOT pg_has_role(current_user, role, 'USAGE')))`,
+     WHERE r.rolsuper
+        OR (NOT pg_has_role(current_user, 'pg_signal_backend', 'USAGE')
+            AND NOT pg_has_role(current_user, role, 'USAGE'))`,
     [dbName, process.env.SPARKY_FITNESS_APP_DB_USER ?? null]
   );
-  const owner = process.env.SPARKY_FITNESS_DB_USER;
   const superusers = rows.filter((r) => r.superuser).map((r) => r.role);
   if (superusers.length > 0) {
-    throw new Error(
-      `Superuser ${superusers.join(', ')} has a session open on ${dbName} (for example psql or pgAdmin), which the database user ${owner} cannot end. Close it, then restore again. Nothing was changed.`
-    );
+    return `superuser ${superusers.join(', ')} has a session open on ${dbName}, which ${owner} cannot end`;
   }
   if (rows.length > 0) {
-    throw new Error(
-      `The database user ${owner} cannot end sessions of ${rows.map((r) => r.role).join(', ')}, which a restore must do to swap the restored database in. Run GRANT pg_signal_backend TO "${owner}" as a superuser, then restore again. Nothing was changed.`
-    );
+    return `${owner} cannot end sessions of ${rows.map((r) => r.role).join(', ')} (no pg_signal_backend)`;
   }
+  return null;
 }
 
 /**
- * Statements an older install's backup can hold that only a superuser may
- * run, and that a restore does without: the database it loads into already
- * has its own public schema, and pg_stat_statements only collects query
- * statistics.
+ * What keeps a restore in place from running, if anything. It starts with
+ * DROP OWNED BY the owner, which drops what the owner owns here, so anything
+ * another role owns would stay and clash with the backup's copy (objects of
+ * extensions are left out: the backup only recreates an extension that is
+ * missing). DROP OWNED also revokes what other roles granted the owner on
+ * shared objects, other databases, tablespaces and server settings included,
+ * which a restore of this database must not touch. Read through a session on
+ * the live database.
+ */
+async function inPlaceBlockers(client: pg.Client): Promise<string[]> {
+  const {
+    rows: [{ server_version_num: version }],
+  } = await client.query<{ server_version_num: string }>(
+    'SHOW server_version_num'
+  );
+  // Grants on settings (GRANT SET ON PARAMETER) came with PostgreSQL 15.
+  const parameterGrants =
+    Number(version) >= 150000
+      ? `UNION
+       SELECT 'privileges on parameter ' || p.parname
+         FROM pg_parameter_acl p, aclexplode(p.paracl) a
+        WHERE a.grantee = (SELECT oid FROM me)`
+      : '';
+  const { rows } = await client.query<{ name: string }>(
+    `WITH me AS (SELECT oid FROM pg_roles WHERE rolname = current_user),
+     user_schemas AS (
+       SELECT oid, nspname, nspowner FROM pg_namespace
+        WHERE nspname NOT IN ('pg_catalog', 'information_schema')
+          AND nspname NOT LIKE 'pg\\_toast%' AND nspname NOT LIKE 'pg\\_temp%'
+     ),
+     owned AS (
+       SELECT 'schema ' || nspname AS name, nspowner AS owner,
+              'pg_namespace'::regclass AS classid, oid AS objid
+         FROM user_schemas WHERE nspname <> 'public'
+       UNION ALL
+       SELECT 'relation ' || s.nspname || '.' || c.relname, c.relowner,
+              'pg_class'::regclass, c.oid
+         FROM pg_class c JOIN user_schemas s ON s.oid = c.relnamespace
+        WHERE c.relkind NOT IN ('i', 'I', 't')
+       UNION ALL
+       SELECT 'function ' || s.nspname || '.' || p.proname, p.proowner,
+              'pg_proc'::regclass, p.oid
+         FROM pg_proc p JOIN user_schemas s ON s.oid = p.pronamespace
+       UNION ALL
+       SELECT 'type ' || s.nspname || '.' || t.typname, t.typowner,
+              'pg_type'::regclass, t.oid
+         FROM pg_type t JOIN user_schemas s ON s.oid = t.typnamespace
+        WHERE t.typtype IN ('e', 'd', 'r')
+           OR (t.typtype = 'c'
+               AND (SELECT relkind FROM pg_class WHERE oid = t.typrelid) = 'c')
+       UNION ALL
+       SELECT 'collation ' || s.nspname || '.' || c.collname, c.collowner,
+              'pg_collation'::regclass, c.oid
+         FROM pg_collation c JOIN user_schemas s ON s.oid = c.collnamespace
+     ),
+     -- Every other kind (operators, text search objects, conversions,
+     -- foreign servers...) through the owner dependencies PostgreSQL records
+     -- for any role but the bootstrap superuser.
+     recorded AS (
+       SELECT pg_describe_object(d.classid, d.objid, d.objsubid) AS name,
+              d.refobjid AS owner, d.classid, d.objid
+         FROM pg_shdepend d
+        WHERE d.dbid = (SELECT oid FROM pg_database
+                         WHERE datname = current_database())
+          AND d.deptype = 'o' AND d.refclassid = 'pg_authid'::regclass
+          AND d.classid NOT IN ('pg_namespace'::regclass, 'pg_class'::regclass,
+                                'pg_proc'::regclass, 'pg_type'::regclass,
+                                'pg_collation'::regclass)
+     ),
+     clashing AS (
+       SELECT name || ' (owned by ' || pg_get_userbyid(owner) || ')' AS name
+         FROM (SELECT name, owner, classid, objid FROM owned
+               UNION ALL
+               SELECT name, owner, classid, objid FROM recorded) candidates
+        WHERE owner <> (SELECT oid FROM me)
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_depend d
+             WHERE d.classid = candidates.classid AND d.objid = candidates.objid
+               AND d.deptype = 'e')
+     ),
+     granted_elsewhere AS (
+       SELECT 'privileges on database ' || d.datname AS name
+         FROM pg_database d, aclexplode(d.datacl) a
+        WHERE a.grantee = (SELECT oid FROM me) AND d.datdba <> (SELECT oid FROM me)
+       UNION
+       SELECT 'privileges on tablespace ' || t.spcname
+         FROM pg_tablespace t, aclexplode(t.spcacl) a
+        WHERE a.grantee = (SELECT oid FROM me) AND t.spcowner <> (SELECT oid FROM me)
+       ${parameterGrants}
+     )
+     SELECT name FROM (
+       SELECT name FROM clashing UNION ALL SELECT name FROM granted_elsewhere
+     ) blockers
+     ORDER BY name
+     LIMIT 6`
+  );
+  return rows.map((row) => row.name);
+}
+
+/**
+ * Statements an older install's backup can hold that only a superuser (or an
+ * extension's owner) may run, and that a restore does without: the database
+ * it loads into already has its own public schema, pg_stat_statements only
+ * collects query statistics, and CREATE EXTENSION gives an extension the
+ * comment the dump repeats. A restore in place keeps extensions a superuser
+ * installed, whose comments the owner may not set.
  */
 const SUPERUSER_ONLY_STATEMENTS = [
   /^COMMENT ON SCHEMA public IS /,
   /^CREATE EXTENSION IF NOT EXISTS pg_stat_statements /,
-  /^COMMENT ON EXTENSION pg_stat_statements IS /,
+  /^COMMENT ON EXTENSION /,
 ];
 
 /** "Name" or name, as PostgreSQL resolves it. */
@@ -611,10 +739,20 @@ function skipStatementsThisInstallCannotRun(roles: InstallRoles) {
   };
 }
 
+/**
+ * A restore in place: the dump loads as one transaction between `before` and
+ * `after`, so a failure anywhere rolls it all back.
+ */
+interface InPlaceLoad {
+  before: string;
+  after: string;
+}
+
 async function loadDump(
   dumpPath: string,
   database: string,
-  roles: InstallRoles
+  roles: InstallRoles,
+  inPlace?: InPlaceLoad
 ) {
   const psql = spawn(
     'psql',
@@ -648,15 +786,25 @@ async function loadDump(
     );
     psql.on('error', reject);
   });
-  await Promise.all([
-    pipeline(
-      fs.createReadStream(dumpPath),
-      zlib.createGunzip(),
-      skipStatementsThisInstallCannotRun(roles),
-      psql.stdin
-    ),
-    exited,
-  ]);
+  // In place, the load is one transaction that commits only once the whole
+  // dump came through: a dump that is cut short or fails to decompress ends
+  // psql's input without the COMMIT, and the server rolls it back. psql's
+  // --single-transaction would commit at the end of input either way.
+  const loaded = pipeline(
+    fs.createReadStream(dumpPath),
+    zlib.createGunzip(),
+    skipStatementsThisInstallCannotRun(roles),
+    async function* (source: AsyncIterable<string>) {
+      if (inPlace) yield `BEGIN;\n${inPlace.before}`;
+      yield* source;
+      if (inPlace) yield `${inPlace.after}COMMIT;\n`;
+    },
+    psql.stdin
+  );
+  // Wait for psql in every case, so nothing goes on while it still runs.
+  const [load, exit] = await Promise.allSettled([loaded, exited]);
+  if (load.status === 'rejected') throw load.reason;
+  if (exit.status === 'rejected') throw exit.reason;
 }
 
 /**
@@ -821,6 +969,12 @@ async function swapUploads(staged: string, retired: string) {
  *   `<db>_pre_restore_<stamp>` and the current uploads as
  *   `uploads/_staging/pre-restore-<stamp>`, for an operator to roll back to or
  *   delete.
+ * A database user that cannot swap (no CREATEDB, or no right to end every
+ * session on the live database) restores in place instead: the current data
+ * is backed up as a regular backup, then the dump replaces it in one
+ * transaction (DROP OWNED BY the owner, then the load), so a failure leaves it
+ * as it was. Reads wait on the table locks while it loads, and it is upgraded
+ * after the commit, as a boot does.
  * Throws RestoreInProgressError when another restore holds the lock.
  */
 async function performRestore(backupFilePath: string) {
@@ -845,6 +999,74 @@ async function performRestore(backupFilePath: string) {
   }
 }
 
+/**
+ * How long a restore in place waits for the table locks DROP OWNED takes. A
+ * request holding one longer (a long report, a transaction left open) stops
+ * the restore, which then changes nothing.
+ */
+const IN_PLACE_LOCK_TIMEOUT = '15s';
+
+/**
+ * The statements around the dump of a restore in place. DROP OWNED clears
+ * what the owner owns, so the dump loads as into an empty database; the
+ * comment marks the database as restored in the same transaction (see
+ * restoreLock.liveDatabaseId).
+ */
+function inPlaceStatements(client: pg.Client, dbName: string): InPlaceLoad {
+  const comment = restoreGenerationComment(randomBytes(8).toString('hex'));
+  return {
+    // The owner's own sessions (and those of roles it inherits) are ended
+    // first, as a swap ends them: a client held across the restore (an import
+    // keeps one while it downloads) would otherwise write into the restored
+    // data. Never a superuser's, since that error would abort the load, nor
+    // another role's, even with pg_signal_backend; the pools refuse their
+    // held clients' queries once the restore is in (db/poolManager.ts). The
+    // session holding this restore's lock stays, for a database named
+    // postgres.
+    before: `SET lock_timeout = '${IN_PLACE_LOCK_TIMEOUT}';
+SELECT count(pg_terminate_backend(a.pid))
+  FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
+ WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
+   AND NOT r.rolsuper
+   AND pg_has_role(current_user, r.oid, 'USAGE')
+   AND NOT EXISTS (
+     SELECT 1 FROM pg_locks l
+      WHERE l.pid = a.pid AND l.locktype = 'advisory' AND l.objsubid = 1
+        AND ((l.classid::bigint << 32) | l.objid::bigint)
+            = hashtextextended(${client.escapeLiteral(restoreLockKey(dbName))}, 0));
+DROP OWNED BY CURRENT_USER;
+`,
+    after: `\nCOMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(comment)};\n`,
+  };
+}
+
+/** Refuses a restore in place that would leave or touch what it must not. */
+async function assertCanRestoreInPlace(dbName: string, why: string) {
+  const live = await openOwnerClient(dbName);
+  let blockers: string[];
+  try {
+    blockers = await inPlaceBlockers(live);
+  } finally {
+    await live.end().catch(() => {});
+  }
+  if (blockers.length > 0) {
+    throw new Error(
+      `This restore has to replace the data in place (${why}), which drops everything the database user ${process.env.SPARKY_FITNESS_DB_USER} owns and revokes what it was granted elsewhere, but it found ${blockers.join(', ')}. Grant CREATEDB to the database user to restore beside the live database instead, or move those objects or grants. Nothing was changed.`
+    );
+  }
+}
+
+async function installRoles(client: pg.Client): Promise<InstallRoles> {
+  const { rows } = await client.query<{ rolname: string; act_as: boolean }>(
+    `SELECT rolname, pg_has_role(current_user, oid, 'MEMBER') AS act_as
+       FROM pg_roles`
+  );
+  return {
+    existing: new Set(rows.map((row) => row.rolname)),
+    actAs: new Set(rows.filter((row) => row.act_as).map((row) => row.rolname)),
+  };
+}
+
 async function restoreHoldingLock(
   client: pg.Client,
   backupFilePath: string,
@@ -857,7 +1079,11 @@ async function restoreHoldingLock(
   let endRestoreMark: (() => void) | undefined;
   try {
     await fsp.access(backupFilePath, fsp.constants.R_OK);
-    await assertCanEndSessions(client, dbName);
+    // Without CREATEDB, or without the right to end every session on the live
+    // database, the backup replaces the data in place instead of loading
+    // beside it.
+    const inPlace = await whySwapIsNotPossible(client, dbName);
+    if (inPlace) await assertCanRestoreInPlace(dbName, inPlace);
     await dropStaleStagingDatabases(client, dbName);
     tempRestoreDir = path.join(BACKUP_DIR, `restore_temp_${Date.now()}`);
     await fsp.mkdir(tempRestoreDir, { recursive: true });
@@ -883,30 +1109,25 @@ async function restoreHoldingLock(
         'Combined backup archive does not contain expected database dump or uploads tar file.'
       );
     }
-    // A name no other database has: the staging database is dropped on
-    // failure, so it must be one this restore created.
-    stagingDb = databaseName(
-      dbName,
-      `restore_${randomBytes(6).toString('hex')}`
-    );
+    const dumpPath = path.join(tempRestoreDir, dbDumpFile);
+    const roles = await installRoles(client);
     const stamp = restoreStamp();
-    const retiredDb = databaseName(dbName, `pre_restore_${stamp}`);
-    await client.query(`CREATE DATABASE ${client.escapeIdentifier(stagingDb)}`);
-    log('info', `Loading the backup into ${stagingDb}...`);
-    const { rows: roleRows } = await client.query<{
-      rolname: string;
-      act_as: boolean;
-    }>(
-      `SELECT rolname, pg_has_role(current_user, oid, 'MEMBER') AS act_as
-         FROM pg_roles`
-    );
-    await loadDump(path.join(tempRestoreDir, dbDumpFile), stagingDb, {
-      existing: new Set(roleRows.map((row) => row.rolname)),
-      actAs: new Set(
-        roleRows.filter((row) => row.act_as).map((row) => row.rolname)
-      ),
-    });
-    await upgradeRestoredDatabase(stagingDb);
+    let retiredDb: string | undefined;
+    if (!inPlace) {
+      // A name no other database has: the staging database is dropped on
+      // failure, so it must be one this restore created.
+      stagingDb = databaseName(
+        dbName,
+        `restore_${randomBytes(6).toString('hex')}`
+      );
+      retiredDb = databaseName(dbName, `pre_restore_${stamp}`);
+      await client.query(
+        `CREATE DATABASE ${client.escapeIdentifier(stagingDb)}`
+      );
+      log('info', `Loading the backup into ${stagingDb}...`);
+      await loadDump(dumpPath, stagingDb, roles);
+      await upgradeRestoredDatabase(stagingDb);
+    }
     await removeStaleUploadStaging();
     uploadsStaging = path.join(
       uploadsStagingRoot(),
@@ -923,19 +1144,63 @@ async function restoreHoldingLock(
     ]);
     const unfenced = fenced - Date.now();
     if (unfenced > 0) await new Promise((r) => setTimeout(r, unfenced));
-    // Out of the restore- prefix before the database swap: if this process
-    // dies before the uploads are moved, a later restore's cleanup must not
-    // delete the uploads of a database already swapped in.
+    let safetyBackup: string | undefined;
+    if (inPlace) {
+      // In place there is no previous database to keep, so the current data
+      // is backed up first, once writes have stopped. It is a regular backup:
+      // listed, and restorable like any other.
+      // Part of the restore, not of the request that started it: the pools
+      // refuse a write request or a job a connection while the lock is held,
+      // and the backup reads its settings through them.
+      const backup = await outsideWriteRequest(() =>
+        runOutsideAbortScope(() => backUp(true, true))
+      );
+      if (!backup.success || !backup.fileName) {
+        throw new Error(
+          `Backing up the current data before restoring in place failed, so nothing was changed: ${backup.error ?? 'no backup was written'}`
+        );
+      }
+      safetyBackup = backup.fileName;
+      log('info', `Backed up the current data as ${safetyBackup}.`);
+    }
+    // Out of the restore- prefix before the database is replaced: if this
+    // process dies before the uploads are moved, a later restore's cleanup
+    // must not delete the uploads of a database already restored.
     const promoted = path.join(uploadsStagingRoot(), `restored-${stamp}`);
     await fsp.rename(uploadsStaging, promoted);
     uploadsStaging = promoted;
-    log('warn', `Swapping the restored database in as ${dbName}...`);
     endRestoreMark = markRestoreRunning();
-    await swapDatabases(client, dbName, stagingDb, retiredDb);
-    stagingDb = undefined;
-    log('info', `Database replaced; the previous one is kept as ${retiredDb}.`);
+    let upgradeError: unknown;
+    if (inPlace) {
+      log('warn', `Restoring the backup into ${dbName} in place...`);
+      // One transaction: a failure rolls back to the data as it was.
+      await loadDump(
+        dumpPath,
+        dbName,
+        roles,
+        inPlaceStatements(client, dbName)
+      );
+      log(
+        'info',
+        `Database restored in place; the data from before is in ${safetyBackup}.`
+      );
+      // The data is replaced either way; a failed upgrade is retried by the
+      // next start, so the uploads still follow the database.
+      await upgradeRestoredDatabase(dbName).catch((error: unknown) => {
+        upgradeError = error;
+        log('error', 'Upgrading the database restored in place failed:', error);
+      });
+    } else {
+      log('warn', `Swapping the restored database in as ${dbName}...`);
+      await swapDatabases(client, dbName, stagingDb!, retiredDb!);
+      stagingDb = undefined;
+      log(
+        'info',
+        `Database replaced; the previous one is kept as ${retiredDb}.`
+      );
+    }
     const staged = uploadsStaging;
-    // Past the database swap, a failure leaves the staged uploads for an
+    // Past the database change, a failure leaves the staged uploads for an
     // operator instead of removing them.
     uploadsStaging = undefined;
     const retiredUploads = path.join(
@@ -944,7 +1209,7 @@ async function restoreHoldingLock(
     );
     try {
       // Clients this instance pooled were ended with the old database's
-      // sessions.
+      // sessions, or (in place) still hold plans of the replaced tables.
       await resetPool();
     } catch (error) {
       throw new Error(
@@ -964,6 +1229,12 @@ async function restoreHoldingLock(
       'info',
       `Uploads replaced; the previous ones are kept in ${retiredUploads}.`
     );
+    if (upgradeError) {
+      return {
+        success: false,
+        error: `The backup was restored, but bringing it to this version failed: ${describeError(upgradeError)}. The server applies the missing migrations when it next starts, so restart it. The data from before the restore is in the backup ${safetyBackup}.`,
+      };
+    }
     return { success: true };
   } catch (error) {
     log('error', 'Restore failed:', error);

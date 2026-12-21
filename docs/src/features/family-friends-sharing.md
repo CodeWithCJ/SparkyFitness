@@ -16,6 +16,8 @@ The system is built with **least-privilege boundary isolation** using PostgreSQL
 
 AI service model and reasoning settings remain private to their owner. An administrator can publish a shared configuration; family diary access does not grant access to personal AI credentials or settings.
 
+A meal's recipe details (steps, prep and cook times, tags and source link) are part of the meal, so whoever can see or edit a meal through Family Access sees or edits its recipe too. No separate permission is needed.
+
 Mealie ingredient imports and nutrition sync are available only for your own account. Family delegates can use the resulting reusable meals and diary snapshots through the normal meal-library and diary permissions. Recipe-provider credentials, saved source-food mappings and integration provenance are private, even when a meal is shared. Editing or logging a meal never changes the original Mealie recipe or an earlier diary entry.
 
 Saved Mealie matches are suggestions for each new preparation and require confirmation again. The provider owner can inspect and forget saved choices in the ingredient-import browser or forget an individual suggestion while reviewing a recipe. Forgetting a choice does not change an existing meal or diary entry; delegates cannot view or remove these private choices.
@@ -92,6 +94,8 @@ SparkyFitness uses 7 granular permissions to determine exactly what a connected 
 **Blood pressure:** readings are check-in data (the `vitals_entries` table). Delegates with **Manage Check-in** or **View Reports** can see them. The web app shows a family profile's readings but only offers logging on your own account, and the mobile app has no family profile switching.
 
 **Mood check-ins:** delegates with **Manage Check-in** or **View Reports** access see each of your mood check-ins for a day, including its journal text.
+
+**Routines:** routines are yes/no custom categories with a schedule. They and their daily ticks follow the check-in permission: a delegate with **Manage Check-in** can see and tick them, one with **View Reports** can read them, and cycle categories can never be routines.
 
 **Daily completeness and journal notes:** delegates with **Manage Diary** can set or clear the daily completeness markers (Food, Drinks, Medication, Supplements). Journal notes are private to their owner and are not part of diary access: delegates cannot read or change journal notes, their pictures or custom reflection prompts, even with **Manage Diary** or **View Reports**. Journal notes have their own **Journal** tab and are never shown under Symptoms. An entry type can be one of the standard types or any custom name the writer types. Custom reflection prompts are stored in the owner's private journal settings and only the owner can read, change or reset them.
 

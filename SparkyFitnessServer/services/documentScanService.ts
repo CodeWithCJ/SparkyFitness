@@ -104,7 +104,10 @@ type ImageHeaderCheck = 'ok' | 'too_many_pixels' | 'unreadable';
  * whose header cannot be read is refused rather than passed on: nothing past
  * this point can bound it, and a photo with no readable header is not one.
  */
-async function checkImageHeader(base64: string): Promise<ImageHeaderCheck> {
+export async function checkImageHeader(
+  base64: string,
+  allowHeic = false
+): Promise<ImageHeaderCheck> {
   try {
     const { width, height, format } = await sharp(
       Buffer.from(base64, 'base64'),
@@ -113,7 +116,10 @@ async function checkImageHeader(base64: string): Promise<ImageHeaderCheck> {
     if (!width || !height) return 'unreadable';
     // The declared MIME type is the client's word; the decoded format is the
     // file's. Only what the prompt promises (JPEG, PNG, WebP) goes on.
-    if (!format || !SUPPORTED_IMAGE_FORMATS.has(format)) return 'unreadable';
+    const heic = allowHeic && format === 'heif';
+    if (!format || !(SUPPORTED_IMAGE_FORMATS.has(format) || heic)) {
+      return 'unreadable';
+    }
     return width * height > MAX_IMAGE_PIXELS ? 'too_many_pixels' : 'ok';
   } catch {
     return 'unreadable';

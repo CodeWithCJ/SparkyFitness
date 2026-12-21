@@ -176,6 +176,22 @@ export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
   }
 };
 
+const sessionTokenSavedListeners = new Set<() => void>();
+
+/**
+ * Runs `listener` after a server's session token was replaced in place (a
+ * password change revokes the old session), for anything that built requests
+ * from the previous token. Returns the unsubscribe.
+ */
+export const subscribeSessionTokenSaved = (
+  listener: () => void
+): (() => void) => {
+  sessionTokenSavedListeners.add(listener);
+  return () => {
+    sessionTokenSavedListeners.delete(listener);
+  };
+};
+
 /**
  * Replaces the stored session token of one server and changes nothing else.
  * Unlike saveServerConfig, it leaves the active server as it is, so a late
@@ -196,6 +212,17 @@ export const saveSessionToken = async (
     const message = getErrorMessage(e);
     addLog(`[Storage] Failed to save session token: ${message}`, 'ERROR');
     throw e;
+  }
+  // The token is written, so a failing listener must not fail the caller.
+  for (const listener of [...sessionTokenSavedListeners]) {
+    try {
+      listener();
+    } catch (e) {
+      addLog(
+        `[Storage] Session token listener failed: ${getErrorMessage(e)}`,
+        'WARNING'
+      );
+    }
   }
 };
 

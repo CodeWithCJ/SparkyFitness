@@ -1,9 +1,12 @@
 import { log } from '../config/logging.js';
-import { CustomCategoryExistsError } from '../utils/errors.js';
+import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
 import { getClient } from '../db/poolManager.js';
 import measurementRepository, {
   WATER_ENTRY_CLIENT_ID_INDEX,
+  type CreateCustomCategoryData,
+  type UpdateCustomCategoryData,
 } from '../models/measurementRepository.js';
+import habitRepository from '../models/habitRepository.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
@@ -19,6 +22,10 @@ import {
   isDayString,
   foodVolumeToMl,
   FEATURE_CUSTOM_CATEGORIES,
+  createCustomCategoriesRequestSchema,
+  updateCustomCategoriesRequestSchema,
+  routineScheduleIssue,
+  type DatabaseCustomCategoriesMutator,
 } from '@workspace/shared';
 import {
   recomputeSleepAggregatesFromStages,
@@ -1546,10 +1553,8 @@ async function filterEntriesForActor(
 }
 
 async function getCustomCategories(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any
+  authenticatedUserId: string,
+  targetUserId: string
 ) {
   try {
     let finalUserId = authenticatedUserId;
@@ -1575,28 +1580,50 @@ async function getCustomCategories(
   }
 }
 async function createCustomCategory(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  categoryData: any
+  authenticatedUserId: string,
+  actingUserId: string,
+  categoryData: DatabaseCustomCategoriesMutator
 ) {
   try {
+    const parsed = createCustomCategoriesRequestSchema.safeParse(categoryData);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues.map((issue) => issue.message).join(', ')
+      );
+    }
+    const data = parsed.data;
+    if (!data.name) {
+      throw new ValidationError('name is required');
+    }
+    if (data.is_routine) {
+      if (data.data_type !== 'boolean') {
+        throw new ValidationError('Only yes/no categories can be routines');
+      }
+      if (OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(data.name)) {
+        throw new ValidationError(
+          'A reproductive custom category cannot be a routine.'
+        );
+      }
+    }
     if (
       isDelegatedActor(actingUserId, authenticatedUserId) &&
-      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryData?.name)
+      data.name &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(data.name)
     ) {
       throw new Error(
         'Forbidden: You do not have permission to create this custom category.'
       );
     }
-    categoryData.user_id = authenticatedUserId; // Ensure user_id is set from authenticated user
-    categoryData.created_by_user_id = actingUserId; // Use actingUserId for audit
+    const toCreate: CreateCustomCategoryData = {
+      ...data,
+      name: data.name,
+      user_id: authenticatedUserId, // Ensure user_id is set from authenticated user
+      created_by_user_id: actingUserId, // Use actingUserId for audit
+    };
     const { id, created } =
-      await measurementRepository.createCustomCategory(categoryData);
+      await measurementRepository.createCustomCategory(toCreate);
     if (!created) {
-      throw new CustomCategoryExistsError(categoryData.name);
+      throw new CustomCategoryExistsError(toCreate.name);
     }
     return { id };
   } catch (error) {
@@ -1610,12 +1637,9 @@ async function createCustomCategory(
   }
 }
 async function updateCustomCategory(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  id: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any,
+  authenticatedUserId: string,
+  id: string,
+  updateData: UpdateCustomCategoryData,
   actingUserId?: string
 ) {
   const actorUserId = actingUserId || authenticatedUserId;
@@ -1633,24 +1657,82 @@ async function updateCustomCategory(
         'Forbidden: You do not have permission to update this custom category.'
       );
     }
-    if (updateData?.name !== undefined && typeof updateData.name === 'string') {
+    const parsed = updateCustomCategoriesRequestSchema.safeParse(updateData);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues.map((issue) => issue.message).join(', ')
+      );
+    }
+    const data = parsed.data;
+    const categories =
+      await measurementRepository.getCustomCategories(authenticatedUserId);
+    const existing = (categories ?? []).find(
+      (cat: {
+        id: string;
+        name?: string;
+        data_type?: string | null;
+        is_routine?: boolean | null;
+        schedule_type?: string | null;
+        schedule_days_of_week?: number[] | null;
+        schedule_interval_days?: number | null;
+      }) => cat.id === id
+    );
+    // Validate the state the row will have after this update. An existing
+    // routine can keep is_routine omitted while data_type moves off boolean,
+    // which the database constraint would reject as a 500.
+    const finalIsRoutine = data.is_routine ?? existing?.is_routine ?? false;
+    const finalDataType = data.data_type ?? existing?.data_type;
+    // A rename can land on a reserved name, so check the name it will have.
+    const finalName = data.name ?? existing?.name;
+    if (finalIsRoutine) {
+      if (finalDataType !== 'boolean') {
+        throw new ValidationError('Only yes/no categories can be routines');
+      }
+      if (finalName && OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(finalName)) {
+        throw new ValidationError(
+          'A reproductive custom category cannot be a routine.'
+        );
+      }
+      // Omitted schedule fields keep their saved values and null clears
+      // them, so check the schedule the row will have.
+      const scheduleIssue = routineScheduleIssue({
+        schedule_type:
+          data.schedule_type !== undefined
+            ? data.schedule_type
+            : existing?.schedule_type,
+        schedule_days_of_week:
+          data.schedule_days_of_week !== undefined
+            ? data.schedule_days_of_week
+            : existing?.schedule_days_of_week,
+        schedule_interval_days:
+          data.schedule_interval_days !== undefined
+            ? data.schedule_interval_days
+            : existing?.schedule_interval_days,
+      });
+      if (scheduleIssue === 'weekdays_required') {
+        throw new ValidationError(
+          'weekdays are required for a specific-days schedule'
+        );
+      }
+      if (scheduleIssue === 'interval_required') {
+        throw new ValidationError(
+          'interval days are required for an every-n-days schedule'
+        );
+      }
+    }
+    if (data.name !== undefined) {
       if (
         isDelegatedActor(actorUserId, authenticatedUserId) &&
-        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(updateData.name)
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(data.name)
       ) {
         throw new Error(
           'Forbidden: You do not have permission to rename a category to a reserved reproductive name.'
         );
       }
-      const categories =
-        await measurementRepository.getCustomCategories(authenticatedUserId);
-      const existing = categories.find(
-        (cat: { id: string; name?: string }) => cat.id === id
-      );
       if (
         existing?.name &&
         OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(existing.name) &&
-        updateData.name !== existing.name
+        data.name !== existing.name
       ) {
         throw new Error(
           'Forbidden: Built-in reproductive custom categories cannot be renamed; update display_name instead.'
@@ -1661,7 +1743,7 @@ async function updateCustomCategory(
       id,
       authenticatedUserId,
       actorUserId,
-      updateData
+      data
     );
     if (!updatedCategory) {
       throw new Error('Custom category not found or not authorized to update.');
@@ -1675,6 +1757,53 @@ async function updateCustomCategory(
     );
     throw error;
   }
+}
+
+async function getRoutinesForDay(
+  authenticatedUserId: string,
+  targetUserId: string,
+  date: string
+) {
+  if (!isDayString(date)) {
+    throw new ValidationError('date must be a valid YYYY-MM-DD day.');
+  }
+  const ownerId = targetUserId || authenticatedUserId;
+  const routines = await habitRepository.getRoutinesForDay(ownerId, date);
+  return { date, routines };
+}
+
+async function logRoutine(
+  authenticatedUserId: string,
+  routineId: string,
+  date: string,
+  done: boolean
+) {
+  if (!isDayString(date)) {
+    throw new ValidationError('date must be a valid YYYY-MM-DD day.');
+  }
+  const habits = (await habitRepository.listHabits(
+    authenticatedUserId
+  )) as Array<{
+    id: string;
+    is_routine?: boolean | null;
+  }>;
+  const routine = habits.find((habit) => habit.id === routineId);
+  if (!routine || !routine.is_routine) {
+    throw new Error('Routine not found.');
+  }
+  await habitRepository.upsertHabitLog(
+    authenticatedUserId,
+    routineId,
+    date,
+    done ? 'true' : 'false',
+    { requireRoutine: true }
+  );
+  const routineState = await habitRepository.getRoutineForDay(
+    authenticatedUserId,
+    routineId,
+    date
+  );
+  return { id: routineId, date, done, routine: routineState };
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteCustomCategory(
@@ -2586,6 +2715,8 @@ export default {
   createCustomCategory,
   updateCustomCategory,
   deleteCustomCategory,
+  getRoutinesForDay,
+  logRoutine,
   getCustomMeasurementEntries,
   getCustomMeasurementEntriesByDate,
   getCustomMeasurementTimelineEntries,

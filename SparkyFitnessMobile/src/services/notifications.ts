@@ -12,6 +12,7 @@ import {
 } from '../utils/checkinReminderTimes';
 import { CHALLENGE_WEEK_LEADER_KIND } from '../utils/challenges';
 import { IMMUNIZATION_REMINDER_KIND } from '../utils/immunizationReminders';
+import { ROUTINE_REMINDER_KIND } from '../utils/routineReminders';
 import i18n from '../localization/i18n';
 import { fireSuccessHaptic } from './haptics';
 import {
@@ -41,6 +42,7 @@ export const HYDRATION_CHANNEL_ID = 'hydration';
 export const MOOD_CHECKIN_CHANNEL_ID = 'mood-checkin';
 export const ORAL_CARE_CHANNEL_ID = 'oral-care';
 export const IMMUNIZATION_CHANNEL_ID = 'immunizations';
+export const ROUTINE_CHANNEL_ID = 'routines';
 const MINDFULNESS_CHANNEL_ID = 'mindfulness';
 export const MEDICATION_REMINDER_CHANNEL_ID = 'medication-reminders';
 export const CHALLENGES_CHANNEL_ID = 'challenges';
@@ -84,6 +86,8 @@ export const FASTING_GOAL_CATEGORY = 'fasting-goal';
 export const FASTING_END_ACTION = 'FASTING_END';
 export const COACH_NUDGE_CATEGORY = 'coach-nudge';
 export const COACH_OPEN_ACTION = 'COACH_OPEN';
+export const ROUTINE_REMINDER_CATEGORY = 'routine-reminder';
+export const ROUTINE_DONE_ACTION = 'ROUTINE_DONE';
 export const QUICK_SNOOZE_ACTION = 'QUICK_SNOOZE';
 export const MEDICATION_TAKEN_ACTION = 'medication-taken';
 export const MEDICATION_SKIP_ACTION = 'medication-skip';
@@ -246,90 +250,53 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
       },
     ]
   );
-  await Notifications.setNotificationCategoryAsync(
-    HYDRATION_REMINDER_CATEGORY,
-    [
+  // A reminder with its own button and Remind in N min, both handled by
+  // quickActionNotificationHandler's reminder table.
+  const reminderCategory = (
+    category: string,
+    action: { id: string; title: string; opensApp?: boolean }
+  ) =>
+    Notifications.setNotificationCategoryAsync(category, [
       {
-        identifier: HYDRATION_LOG_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.logWater',
-          'Log water'
-        ),
-        options: { opensAppToForeground: false },
+        identifier: action.id,
+        buttonTitle: action.title,
+        options: { opensAppToForeground: action.opensApp ?? false },
       },
       {
         identifier: QUICK_SNOOZE_ACTION,
         buttonTitle: remindInTitle,
         options: { opensAppToForeground: false },
       },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(
-    ORAL_CARE_REMINDER_CATEGORY,
-    [
-      {
-        identifier: ORAL_CARE_LOG_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.logBrushing',
-          'Log brushing'
-        ),
-        options: { opensAppToForeground: false },
-      },
-      {
-        identifier: QUICK_SNOOZE_ACTION,
-        buttonTitle: remindInTitle,
-        options: { opensAppToForeground: false },
-      },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(
-    MOOD_CHECKIN_REMINDER_CATEGORY,
-    [
-      {
-        identifier: MOOD_CHECKIN_OPEN_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.openCheckin',
-          'Check in'
-        ),
-        options: { opensAppToForeground: true },
-      },
-      {
-        identifier: QUICK_SNOOZE_ACTION,
-        buttonTitle: remindInTitle,
-        options: { opensAppToForeground: false },
-      },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(FASTING_GOAL_CATEGORY, [
-    {
-      identifier: FASTING_END_ACTION,
-      buttonTitle: notificationCopy(
-        'notifications.actions.endFast',
-        'End fast'
-      ),
-      options: { opensAppToForeground: false },
-    },
-    {
-      identifier: QUICK_SNOOZE_ACTION,
-      buttonTitle: remindInTitle,
-      options: { opensAppToForeground: false },
-    },
-  ]);
-  await Notifications.setNotificationCategoryAsync(COACH_NUDGE_CATEGORY, [
-    {
-      identifier: COACH_OPEN_ACTION,
-      buttonTitle: notificationCopy(
-        'notifications.actions.openCoach',
-        'Open coach'
-      ),
-      options: { opensAppToForeground: true },
-    },
-    {
-      identifier: QUICK_SNOOZE_ACTION,
-      buttonTitle: remindInTitle,
-      options: { opensAppToForeground: false },
-    },
-  ]);
+    ]);
+  await reminderCategory(HYDRATION_REMINDER_CATEGORY, {
+    id: HYDRATION_LOG_ACTION,
+    title: notificationCopy('notifications.actions.logWater', 'Log water'),
+  });
+  await reminderCategory(ORAL_CARE_REMINDER_CATEGORY, {
+    id: ORAL_CARE_LOG_ACTION,
+    title: notificationCopy(
+      'notifications.actions.logBrushing',
+      'Log brushing'
+    ),
+  });
+  await reminderCategory(MOOD_CHECKIN_REMINDER_CATEGORY, {
+    id: MOOD_CHECKIN_OPEN_ACTION,
+    title: notificationCopy('notifications.actions.openCheckin', 'Check in'),
+    opensApp: true,
+  });
+  await reminderCategory(FASTING_GOAL_CATEGORY, {
+    id: FASTING_END_ACTION,
+    title: notificationCopy('notifications.actions.endFast', 'End fast'),
+  });
+  await reminderCategory(COACH_NUDGE_CATEGORY, {
+    id: COACH_OPEN_ACTION,
+    title: notificationCopy('notifications.actions.openCoach', 'Open coach'),
+    opensApp: true,
+  });
+  await reminderCategory(ROUTINE_REMINDER_CATEGORY, {
+    id: ROUTINE_DONE_ACTION,
+    title: notificationCopy('notifications.actions.markDone', 'Done'),
+  });
 }
 
 export async function ensureMoodCheckinChannel(): Promise<void> {
@@ -350,6 +317,18 @@ export async function ensureOralCareChannel(): Promise<void> {
     name: notificationCopy(
       'notifications.channels.oralCare',
       'Brushing reminders'
+    ),
+    importance: AndroidImportance.HIGH,
+    enableVibrate: true,
+  });
+}
+
+export async function ensureRoutineChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(ROUTINE_CHANNEL_ID, {
+    name: notificationCopy(
+      'notifications.channels.routines',
+      'Routine reminders'
     ),
     importance: AndroidImportance.HIGH,
     enableVibrate: true,
@@ -484,6 +463,7 @@ export async function initNotifications(): Promise<void> {
           kind === MOOD_CHECKIN_KIND ||
           kind === ORAL_CARE_REMINDER_KIND ||
           kind === IMMUNIZATION_REMINDER_KIND ||
+          kind === ROUTINE_REMINDER_KIND ||
           kind === CHALLENGE_WEEK_LEADER_KIND ||
           kind === FUELING_REMINDER_KIND ||
           kind === FUELING_DRINK_REMINDER_KIND;

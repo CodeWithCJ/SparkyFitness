@@ -28,6 +28,7 @@ import type {
   FoodPhotoScaleContext,
 } from '@workspace/shared';
 import {
+  FOOD_ESTIMATE_TEXT_MAX_LENGTH,
   foodPhotoScaleContextSchema,
   isPublicFoodProvider,
 } from '@workspace/shared';
@@ -888,86 +889,106 @@ router.post(
       scaleContext,
     } = req.body ?? {};
 
+    // Text-only mode (#1703): no image at all, a non-empty description of at
+    // most FOOD_ESTIMATE_TEXT_MAX_LENGTH characters. Any image field keeps the
+    // photo path unchanged.
+    const hasPhotoPayload =
+      images !== undefined || image !== undefined || mime_type !== undefined;
+    const textOnlyMode = !hasPhotoPayload;
+
+    if (textOnlyMode) {
+      if (typeof description !== 'string' || description.trim().length === 0) {
+        return res.status(400).json({
+          error: 'Send an image, or a description of the meal.',
+          code: 'INVALID_REQUEST',
+        });
+      }
+      if (description.length > FOOD_ESTIMATE_TEXT_MAX_LENGTH) {
+        return res.status(400).json({
+          error: `description must be a string of at most ${FOOD_ESTIMATE_TEXT_MAX_LENGTH} characters.`,
+          code: 'INVALID_REQUEST',
+        });
+      }
+    }
+
     // Normalize to an array of { image, mime_type } entries. Accepts the
     // multi-image `images[]` shape or the legacy single `image`/`mime_type`
     // fields (kept for backward compatibility).
-    let rawImages: unknown[];
-    if (images !== undefined) {
-      if (!Array.isArray(images) || images.length === 0) {
-        return res.status(400).json({
-          error: 'images must be a non-empty array.',
-          code: 'INVALID_REQUEST',
-        });
-      }
-      rawImages = images;
-    } else if (image !== undefined || mime_type !== undefined) {
-      rawImages = [{ image, mime_type }];
-    } else {
-      return res
-        .status(400)
-        .json({ error: 'image is required.', code: 'INVALID_REQUEST' });
-    }
-
-    if (rawImages.length > MAX_PHOTO_IMAGES) {
-      return res.status(400).json({
-        error: `A maximum of ${MAX_PHOTO_IMAGES} images is allowed per estimate.`,
-        code: 'INVALID_REQUEST',
-      });
-    }
-
     const photoImages: { base64: string; mimeType: string }[] = [];
-    let totalBase64Length = 0;
-    for (const entry of rawImages) {
-      const img = (entry as { image?: unknown } | null)?.image;
-      const mt = (entry as { mime_type?: unknown } | null)?.mime_type;
-      if (typeof img !== 'string' || img.length === 0) {
-        return res
-          .status(400)
-          .json({ error: 'image is required.', code: 'INVALID_REQUEST' });
+    if (!textOnlyMode) {
+      let rawImages: unknown[];
+      if (images !== undefined) {
+        if (!Array.isArray(images) || images.length === 0) {
+          return res.status(400).json({
+            error: 'images must be a non-empty array.',
+            code: 'INVALID_REQUEST',
+          });
+        }
+        rawImages = images;
+      } else {
+        rawImages = [{ image, mime_type }];
       }
-      if (typeof mt !== 'string' || mt.length === 0) {
-        return res
-          .status(400)
-          .json({ error: 'mime_type is required.', code: 'INVALID_REQUEST' });
-      }
-      const currentMaxLen = process.env.TEST_MAX_BASE64_IMAGE_LENGTH
-        ? parseInt(process.env.TEST_MAX_BASE64_IMAGE_LENGTH, 10)
-        : MAX_BASE64_IMAGE_LENGTH;
-      if (img.length > currentMaxLen) {
-        return res.status(400).json({
-          error: 'image exceeds the maximum allowed size of 8MB (base64).',
-          code: 'IMAGE_TOO_LARGE',
-        });
-      }
-      totalBase64Length += img.length;
-      const currentMaxTotalLen = process.env.TEST_MAX_TOTAL_BASE64_LENGTH
-        ? parseInt(process.env.TEST_MAX_TOTAL_BASE64_LENGTH, 10)
-        : MAX_TOTAL_BASE64_LENGTH;
-      if (totalBase64Length > currentMaxTotalLen) {
-        return res.status(400).json({
-          error:
-            'The combined size of all images exceeds the allowed limit of 24MB (base64).',
-          code: 'IMAGE_TOO_LARGE',
-        });
-      }
-      if (!ALLOWED_PHOTO_MIME_TYPES.has(mt)) {
-        return res.status(400).json({
-          error: `Unsupported mime_type '${mt}'. Allowed: ${[...ALLOWED_PHOTO_MIME_TYPES].join(', ')}.`,
-          code: 'UNSUPPORTED_MIME_TYPE',
-        });
-      }
-      photoImages.push({ base64: img, mimeType: mt });
-    }
 
-    if (description !== undefined) {
-      if (
-        typeof description !== 'string' ||
-        description.length > MAX_DESCRIPTION_LENGTH
-      ) {
+      if (rawImages.length > MAX_PHOTO_IMAGES) {
         return res.status(400).json({
-          error: `description must be a string of at most ${MAX_DESCRIPTION_LENGTH} characters.`,
+          error: `A maximum of ${MAX_PHOTO_IMAGES} images is allowed per estimate.`,
           code: 'INVALID_REQUEST',
         });
+      }
+
+      let totalBase64Length = 0;
+      for (const entry of rawImages) {
+        const img = (entry as { image?: unknown } | null)?.image;
+        const mt = (entry as { mime_type?: unknown } | null)?.mime_type;
+        if (typeof img !== 'string' || img.length === 0) {
+          return res
+            .status(400)
+            .json({ error: 'image is required.', code: 'INVALID_REQUEST' });
+        }
+        if (typeof mt !== 'string' || mt.length === 0) {
+          return res
+            .status(400)
+            .json({ error: 'mime_type is required.', code: 'INVALID_REQUEST' });
+        }
+        const currentMaxLen = process.env.TEST_MAX_BASE64_IMAGE_LENGTH
+          ? parseInt(process.env.TEST_MAX_BASE64_IMAGE_LENGTH, 10)
+          : MAX_BASE64_IMAGE_LENGTH;
+        if (img.length > currentMaxLen) {
+          return res.status(400).json({
+            error: 'image exceeds the maximum allowed size of 8MB (base64).',
+            code: 'IMAGE_TOO_LARGE',
+          });
+        }
+        totalBase64Length += img.length;
+        const currentMaxTotalLen = process.env.TEST_MAX_TOTAL_BASE64_LENGTH
+          ? parseInt(process.env.TEST_MAX_TOTAL_BASE64_LENGTH, 10)
+          : MAX_TOTAL_BASE64_LENGTH;
+        if (totalBase64Length > currentMaxTotalLen) {
+          return res.status(400).json({
+            error:
+              'The combined size of all images exceeds the allowed limit of 24MB (base64).',
+            code: 'IMAGE_TOO_LARGE',
+          });
+        }
+        if (!ALLOWED_PHOTO_MIME_TYPES.has(mt)) {
+          return res.status(400).json({
+            error: `Unsupported mime_type '${mt}'. Allowed: ${[...ALLOWED_PHOTO_MIME_TYPES].join(', ')}.`,
+            code: 'UNSUPPORTED_MIME_TYPE',
+          });
+        }
+        photoImages.push({ base64: img, mimeType: mt });
+      }
+
+      if (description !== undefined) {
+        if (
+          typeof description !== 'string' ||
+          description.length > MAX_DESCRIPTION_LENGTH
+        ) {
+          return res.status(400).json({
+            error: `description must be a string of at most ${MAX_DESCRIPTION_LENGTH} characters.`,
+            code: 'INVALID_REQUEST',
+          });
+        }
       }
     }
 
@@ -1009,7 +1030,7 @@ router.post(
     // ARKit table-plane scale (#3131): optional, validated strictly so a
     // malformed client value is rejected instead of reaching the prompt.
     let parsedScaleContext: FoodPhotoScaleContext | undefined;
-    if (scaleContext !== undefined && scaleContext !== null) {
+    if (!textOnlyMode && scaleContext !== undefined && scaleContext !== null) {
       const scaleResult = foodPhotoScaleContextSchema.safeParse(scaleContext);
       if (!scaleResult.success) {
         return res.status(400).json({
@@ -1043,7 +1064,8 @@ router.post(
         await foodPhotoEstimationService.estimateFoodPhotoNutrition({
           images: photoImages,
           userId: req.userId,
-          description: typeof description === 'string' ? description : '',
+          description:
+            typeof description === 'string' ? description.trim() : '',
           weightSlot,
           scaleContext: parsedScaleContext,
           actorIsAdmin: isAdmin,

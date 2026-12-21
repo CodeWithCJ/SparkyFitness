@@ -27,6 +27,7 @@ export const ADD_MENU_ITEM_KEYS = [
   'exercise',
   'measurements',
   'scanFood',
+  'describeMeal',
   'checkIn',
   'progressPhotos',
   'wellness',
@@ -134,6 +135,8 @@ export const ADD_MENU_ITEM_LABELS: Record<
   measurements: (t) =>
     t('addSheet.measurements', { defaultValue: 'Measurements' }),
   scanFood: (t) => t('addSheet.scanFood', { defaultValue: 'Scan Food' }),
+  describeMeal: (t) =>
+    t('addSheet.describeMeal', { defaultValue: 'Describe Meal' }),
   checkIn: (t) => t('addSheet.checkIn', { defaultValue: 'Daily Check-In' }),
   progressPhotos: (t) =>
     t('addSheet.progressPhotos', { defaultValue: 'Progress Photos' }),
@@ -164,6 +167,8 @@ export const ADD_MENU_CARD_LABELS: Partial<
   ),
   measurements: (t) => t('addSheet.measureShort', { defaultValue: 'Measure' }),
   scanFood: (t) => t('addSheet.scanShort', { defaultValue: 'Scan' }),
+  describeMeal: (t) =>
+    t('addSheet.describeShort', { defaultValue: 'Describe' }),
 };
 
 /** Each item's icon, on a card and in a row. */
@@ -173,6 +178,7 @@ export const ADD_MENU_ITEM_ICONS: Record<AddMenuItemKey, IconName> = {
   exercise: 'exercise-weights',
   measurements: 'measurements',
   scanFood: 'scan',
+  describeMeal: 'microphone',
   checkIn: 'check-in',
   progressPhotos: 'camera',
   journal: 'journal',
@@ -196,6 +202,7 @@ export const ADD_MENU_ITEM_TINTS: Record<AddMenuItemKey, AddMenuItemTint> = {
   exercise: 'accent',
   measurements: 'accent',
   scanFood: 'accent',
+  describeMeal: 'accent',
   checkIn: 'green',
   progressPhotos: 'violet',
   journal: 'amber',
@@ -233,6 +240,7 @@ export const ADD_MENU_ITEM_ROW_STYLES: Record<AddMenuItemKey, AddMenuRowStyle> =
     exercise: 'list',
     measurements: 'list',
     scanFood: 'list',
+    describeMeal: 'list',
     checkIn: 'list',
     progressPhotos: 'list',
     journal: 'list',

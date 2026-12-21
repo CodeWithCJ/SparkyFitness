@@ -6,8 +6,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import type { PresetSessionResponse } from '@workspace/shared';
 import type { WorkoutDurationSheetRef } from '../components/WorkoutDurationSheet';
-import type { CompletedSetMap } from '../stores/activeWorkoutStore';
-import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import type {
+  ActiveWorkoutRunKey,
+  CompletedSetMap,
+} from '../stores/activeWorkoutStore';
+import {
+  activeWorkoutRunKey,
+  useActiveWorkoutStore,
+} from '../stores/activeWorkoutStore';
 import { ApiError } from '../services/api/errors';
 import { getWorkout, updateWorkout } from '../services/api/exerciseApi';
 import { checkServerConnection } from '../services/api/healthDataApi';
@@ -23,6 +29,11 @@ interface UseActiveWorkoutFinishArgs {
   session: PresetSessionResponse | null;
   completedSetIds: CompletedSetMap;
   flush: () => Promise<boolean>;
+  wasLastFailureConflict?: () => boolean;
+  resolveConflictWithLocalCopy?: (target?: {
+    sessionId: string;
+    runKey: ActiveWorkoutRunKey;
+  }) => Promise<boolean>;
   durationSheetRef: React.RefObject<WorkoutDurationSheetRef | null>;
   safeGoBack: () => void;
 }
@@ -32,6 +43,8 @@ export function useActiveWorkoutFinish({
   session,
   completedSetIds,
   flush,
+  wasLastFailureConflict,
+  resolveConflictWithLocalCopy,
   durationSheetRef,
   safeGoBack,
 }: UseActiveWorkoutFinishArgs): {
@@ -137,10 +150,67 @@ export function useActiveWorkoutFinish({
       });
     }
 
-    async function attempt(): Promise<void> {
-      const ok = await flush();
+    async function attempt(save = flush): Promise<void> {
+      const ok = await save();
       if (!ok) {
         if (await finishOffline()) return;
+        if (wasLastFailureConflict?.()) {
+          const conflictState = useActiveWorkoutStore.getState();
+          const conflictSessionId = conflictState.sessionId;
+          const conflictRunKey = activeWorkoutRunKey(conflictState);
+          Alert.alert(
+            t('workout.saveConflictTitle', {
+              defaultValue: 'Workout changed elsewhere',
+            }),
+            t('workout.saveConflictMessage', {
+              defaultValue:
+                "The server has a different copy of this workout. Save this phone's sets anyway, or keep it on this phone to compare later?",
+            }),
+            [
+              ...(resolveConflictWithLocalCopy &&
+              conflictSessionId != null &&
+              conflictRunKey != null
+                ? [
+                    {
+                      text: t('workout.savePhonesSets', {
+                        defaultValue: "Save this phone's sets",
+                      }),
+                      onPress: () =>
+                        void attempt(() =>
+                          resolveConflictWithLocalCopy({
+                            sessionId: conflictSessionId,
+                            runKey: conflictRunKey,
+                          })
+                        ),
+                    },
+                  ]
+                : []),
+              {
+                text: t('workout.keepOnPhone', {
+                  defaultValue: 'Keep on this phone',
+                }),
+                onPress: () => void keepOnPhone(),
+              },
+              {
+                text: t('common.discardChanges', {
+                  defaultValue: 'Discard changes',
+                }),
+                style: 'destructive',
+                onPress: confirmDiscardChanges,
+              },
+              ...(Platform.OS === 'ios'
+                ? [
+                    {
+                      text: t('common.cancel', { defaultValue: 'Cancel' }),
+                      style: 'cancel' as const,
+                    },
+                  ]
+                : []),
+            ],
+            { cancelable: true }
+          );
+          return;
+        }
         Alert.alert(
           t('workout.saveError', {
             defaultValue: 'Could not save your workout',
@@ -287,7 +357,15 @@ export function useActiveWorkoutFinish({
       }
     }
     await attempt();
-  }, [flush, navigation, queryClient, safeGoBack, t]);
+  }, [
+    flush,
+    navigation,
+    queryClient,
+    resolveConflictWithLocalCopy,
+    safeGoBack,
+    t,
+    wasLastFailureConflict,
+  ]);
 
   const maybeAdjustDurationThenFinish = useCallback(() => {
     const { completedSetIds: completed, startedAt } =

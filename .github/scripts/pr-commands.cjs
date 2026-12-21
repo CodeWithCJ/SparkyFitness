@@ -6,12 +6,11 @@
 
 const { MAINTAINER_ASSOCIATIONS } = require('./pr-policy.cjs');
 
-// CodeRabbit runs one command per comment and needs some commands to be the
-// whole comment, so each bot command is posted as its own PR comment.
-// `/bot` resumes automatic reviews and asks for an incremental review now:
-// `resume` alone only unpauses future reviews, it does not review the current head.
+// CodeRabbit ignores commands from [bot] accounts and needs some commands to be
+// the whole comment, so each bot command is posted as its own PR comment.
+// `/bot` resumes automatic CodeRabbit reviews and restarts Strix.
 const COMMANDS = {
-  '/bot': ['@coderabbitai resume', '@coderabbitai review', '@strix'],
+  '/bot': ['@coderabbitai resume', '@strix'],
   '/bot-full': ['@coderabbitai full review', '@strix'],
 };
 

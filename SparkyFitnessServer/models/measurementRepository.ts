@@ -1,5 +1,8 @@
 import type { PoolClient } from 'pg';
-import type { CustomMeasurementsResponse } from '@workspace/shared';
+import type {
+  CustomMeasurementsResponse,
+  DatabaseCustomCategoriesMutator,
+} from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import foodRepository from './foodMisc.js';
@@ -765,12 +768,16 @@ async function deleteCheckInMeasurements(id: any, userId: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getCustomCategories(userId: any) {
+async function getCustomCategories(userId: string) {
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      'SELECT id, name, display_name, frequency, measurement_type, data_type FROM custom_categories WHERE user_id = $1',
+      `SELECT id, name, display_name, frequency, measurement_type, data_type,
+              is_routine, routine_group, notes, schedule_type,
+              schedule_days_of_week, schedule_interval_days,
+              schedule_start_date::TEXT AS schedule_start_date,
+              reminder_times
+       FROM custom_categories WHERE user_id = $1`,
       [userId]
     );
     return result.rows;
@@ -778,7 +785,6 @@ async function getCustomCategories(userId: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 interface CustomCategoryRow {
   id: string;
   name: string;
@@ -786,18 +792,56 @@ interface CustomCategoryRow {
   frequency: string;
   measurement_type: string;
   data_type: string | null;
+  is_routine?: boolean;
+  routine_group?: string | null;
+  notes?: string | null;
+  schedule_type?: string | null;
+  schedule_days_of_week?: number[] | null;
+  schedule_interval_days?: number | null;
+  schedule_start_date?: string | null;
+  reminder_times?: string[] | null;
 }
-async function createCustomCategory(categoryData: any) {
-  const client = await getClient(categoryData.created_by_user_id); // User-specific operation, using created_by_user_id for RLS context
+
+export interface CreateCustomCategoryData extends DatabaseCustomCategoriesMutator {
+  user_id: string;
+  name: string;
+  created_by_user_id?: string;
+}
+
+export type UpdateCustomCategoryData = DatabaseCustomCategoriesMutator;
+
+const ROUTINE_COLUMNS = [
+  'is_routine',
+  'routine_group',
+  'notes',
+  'schedule_type',
+  'schedule_days_of_week',
+  'schedule_interval_days',
+  'schedule_start_date',
+  'reminder_times',
+] as const;
+
+async function createCustomCategory(categoryData: CreateCustomCategoryData) {
+  const client = await getClient(
+    categoryData.created_by_user_id ?? categoryData.user_id
+  ); // User-specific operation, using created_by_user_id for RLS context
   try {
     // One category per user and name. A concurrent create of the same name
     // waits for the first and then gets that category, with its settings, so a
     // caller never applies its own defaults to a category someone else made.
     const columns =
-      'id, name, display_name, frequency, measurement_type, data_type';
+      'id, name, display_name, frequency, measurement_type, data_type, ' +
+      'is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
+      'schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date, ' +
+      'reminder_times';
     const result = await client.query(
-      `INSERT INTO custom_categories (user_id, name, display_name, frequency, measurement_type, data_type, created_by_user_id, updated_by_user_id, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $7, now(), now())
+      `INSERT INTO custom_categories (
+         user_id, name, display_name, frequency, measurement_type, data_type,
+         is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
+         schedule_interval_days, schedule_start_date, reminder_times,
+         created_by_user_id, updated_by_user_id, created_at, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, now(), now())
        ON CONFLICT (user_id, name) DO NOTHING
        RETURNING ${columns}`,
       [
@@ -807,7 +851,15 @@ async function createCustomCategory(categoryData: any) {
         categoryData.frequency,
         categoryData.measurement_type,
         categoryData.data_type,
-        categoryData.created_by_user_id,
+        categoryData.is_routine ?? false,
+        categoryData.routine_group ?? null,
+        categoryData.notes ?? null,
+        categoryData.schedule_type ?? null,
+        categoryData.schedule_days_of_week ?? null,
+        categoryData.schedule_interval_days ?? null,
+        categoryData.schedule_start_date ?? null,
+        categoryData.reminder_times ?? null,
+        categoryData.created_by_user_id ?? categoryData.user_id,
       ]
     );
     if (result.rows.length > 0) {
@@ -826,17 +878,45 @@ async function createCustomCategory(categoryData: any) {
 }
 
 async function updateCustomCategory(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  id: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  id: string,
+  userId: string,
+  actingUserId: string,
+  updateData: UpdateCustomCategoryData
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
+    const params: unknown[] = [
+      updateData.name,
+      updateData.display_name,
+      updateData.frequency,
+      updateData.measurement_type,
+      updateData.data_type,
+      actingUserId,
+      id,
+      userId,
+    ];
+    // Routine columns are set only when the update carries a defined value: an
+    // omitted key or an explicit undefined keeps the stored value, and an
+    // explicit null clears it, which COALESCE cannot do.
+    const routineSets: string[] = [];
+    for (const column of ROUTINE_COLUMNS) {
+      if (
+        !Object.prototype.hasOwnProperty.call(updateData, column) ||
+        updateData[column] === undefined
+      ) {
+        continue;
+      }
+      const value =
+        column === 'is_routine'
+          ? (updateData.is_routine ?? false)
+          : updateData[column];
+      params.push(value);
+      routineSets.push(`${column} = $${params.length}`);
+    }
+    const routineSql =
+      routineSets.length > 0
+        ? `,\n        ${routineSets.join(',\n        ')}`
+        : '';
     const result = await client.query(
       `UPDATE custom_categories SET
         name = COALESCE($1, name),
@@ -845,19 +925,13 @@ async function updateCustomCategory(
         measurement_type = COALESCE($4, measurement_type),
         data_type = COALESCE($5, data_type),
         updated_at = now(),
-        updated_by_user_id = $6
+        updated_by_user_id = $6${routineSql}
       WHERE id = $7 AND user_id = $8
-      RETURNING *`,
-      [
-        updateData.name,
-        updateData.display_name,
-        updateData.frequency,
-        updateData.measurement_type,
-        updateData.data_type,
-        actingUserId,
-        id,
-        userId,
-      ]
+      RETURNING id, name, display_name, frequency, measurement_type, data_type,
+        is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
+        schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date,
+        reminder_times`,
+      params
     );
     return result.rows[0];
   } finally {

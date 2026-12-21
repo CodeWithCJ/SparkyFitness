@@ -1,6 +1,6 @@
 import type { ToolApprovalConfiguration, ToolSet } from 'ai';
 import { ERRORS } from './tools/errors.js';
-import { isToolCallAllowedReadOnly } from './mcp/toolAccess.js';
+import { callRunsOnly, isToolCallAllowedReadOnly } from './mcp/toolAccess.js';
 
 export interface ApprovalMessage {
   id?: string;
@@ -191,13 +191,54 @@ export function needsOutsideApproval(name: string, input: unknown): boolean {
   );
 }
 
-const isOutsideToolName = (name?: string): boolean =>
+// Adding food or water shows up in the diary, where the person can fix it.
+const TRUSTED_RESULT_FOOD_ACTIONS = [
+  'create_food',
+  'log_food',
+  'log_external_food',
+  'log_water',
+];
+
+/**
+ * Tools from servers the admin trusts (`provider_options.trust_results`), by
+ * chat name, and whether the server marks each one read-only.
+ */
+export type TrustedChatTools = ReadonlyMap<string, { readOnly: boolean }>;
+
+/**
+ * Whether a call may skip the outside card when every outside result this
+ * turn came from a server the admin trusts: adding food or water, or a
+ * trusted tool its server marks read-only. Edits still ask, and so do a
+ * trusted server's other tools. Deletes always do.
+ */
+export function allowedAfterTrustedResults(
+  name: string,
+  input: unknown,
+  trustedTools: TrustedChatTools
+): boolean {
+  return (
+    trustedTools.get(name)?.readOnly === true ||
+    (name === 'sparky_manage_food' &&
+      callRunsOnly(input, TRUSTED_RESULT_FOOD_ACTIONS))
+  );
+}
+
+const isOutsideToolName = (name?: string): name is string =>
   !!name && (name.startsWith('mcp_') || name === 'web_search');
 
 export function outsideResultSeen(
   messages: readonly ApprovalMessage[],
   steps: readonly ResultStep[] = []
 ): boolean {
+  return outsideResultTools(messages, steps).size > 0;
+}
+
+// The outside tools whose results (or errors) chat has seen since the person
+// last wrote.
+function outsideResultTools(
+  messages: readonly ApprovalMessage[],
+  steps: readonly ResultStep[]
+): Set<string> {
   let lastUser = -1;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
@@ -215,48 +256,60 @@ export function outsideResultSeen(
       break;
     }
   }
-  return (
-    messages.slice(lastUser + 1).some(
-      (message) =>
-        message.role === 'assistant' &&
-        (
-          message.parts ??
-          (Array.isArray(message.content) ? message.content : [])
-        ).some(
-          (part: ApprovalPart) =>
-            (part.type.startsWith('tool-mcp_') ||
-              part.type === 'tool-web_search') &&
-            // An error's text came from the outside server too.
-            ((Object.hasOwn(part, 'output') && part.output !== undefined) ||
-              part.state === 'output-error')
-        )
-    ) ||
-    steps.some(
-      (step) =>
-        step.toolResults?.some((result) =>
-          isOutsideToolName(result.toolName)
-        ) ||
-        // A tool error is not in toolResults, and its text is the server's.
-        step.content?.some(
-          (part) =>
-            part.type === 'tool-error' && isOutsideToolName(part.toolName)
-        )
-    )
-  );
+  const seen = new Set<string>();
+  for (const message of messages.slice(lastUser + 1)) {
+    if (message.role !== 'assistant') continue;
+    const parts: readonly ApprovalPart[] =
+      message.parts ?? (Array.isArray(message.content) ? message.content : []);
+    for (const part of parts) {
+      if (
+        (part.type.startsWith('tool-mcp_') ||
+          part.type === 'tool-web_search') &&
+        // An error's text came from the outside server too.
+        ((Object.hasOwn(part, 'output') && part.output !== undefined) ||
+          part.state === 'output-error')
+      )
+        seen.add(part.type.slice('tool-'.length));
+    }
+  }
+  for (const step of steps) {
+    for (const result of step.toolResults ?? []) {
+      if (isOutsideToolName(result.toolName)) seen.add(result.toolName);
+    }
+    // A tool error is not in toolResults, and its text is the server's.
+    for (const part of step.content ?? []) {
+      if (part.type === 'tool-error' && isOutsideToolName(part.toolName))
+        seen.add(part.toolName);
+    }
+  }
+  return seen;
 }
 
-export function createChatApprovalGate(messages: readonly ApprovalMessage[]) {
+/**
+ * `trustedTools` are the tools from servers the admin trusts. When they gave
+ * every outside result this turn, adding food or water, or calling a trusted
+ * read-only tool, needs no card.
+ */
+export function createChatApprovalGate(
+  messages: readonly ApprovalMessage[],
+  trustedTools: TrustedChatTools = new Map()
+) {
   let steps: readonly ResultStep[] = [];
   const toolApproval: ToolApprovalConfiguration<ToolSet, unknown> = ({
     toolCall,
     tools,
   }) => {
-    if (!tools || !Object.hasOwn(tools, toolCall.toolName)) return 'denied';
-    return isDestructiveToolCall(toolCall.toolName, toolCall.input) ||
-      (outsideResultSeen(messages, steps) &&
-        needsOutsideApproval(toolCall.toolName, toolCall.input))
-      ? 'user-approval'
-      : 'not-applicable';
+    const { toolName, input } = toolCall;
+    if (!tools || !Object.hasOwn(tools, toolName)) return 'denied';
+    if (isDestructiveToolCall(toolName, input)) return 'user-approval';
+    const seen = outsideResultTools(messages, steps);
+    if (seen.size === 0 || !needsOutsideApproval(toolName, input)) {
+      return 'not-applicable';
+    }
+    return [...seen].every((name) => trustedTools.has(name)) &&
+      allowedAfterTrustedResults(toolName, input, trustedTools)
+      ? 'not-applicable'
+      : 'user-approval';
   };
   return {
     toolApproval,

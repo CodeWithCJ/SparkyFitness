@@ -356,6 +356,7 @@
       "fueling": "Fueling reminders",
       "moodCheckin": "Mood check-ins",
       "oralCare": "Brushing reminders",
+      "routines": "Routine reminders",
       "mindfulness": "Meditation timer",
       "challenges": "Challenges",
       "coaches": "Coaches",
@@ -377,7 +378,8 @@
       "logBrushing": "Log brushing",
       "openCheckin": "Check in",
       "endFast": "End fast",
-      "openCoach": "Open coach"
+      "openCoach": "Open coach",
+      "markDone": "Done"
     },
     "permission": {
       "notificationsOff": "Notifications off",
@@ -420,6 +422,10 @@
     "oralCare": {
       "title": "Time to brush",
       "body": "Two minutes for your teeth, then log it."
+    },
+    "routine": {
+      "title": "Routine reminder",
+      "body": "Time for {{name}}"
     },
     "brushingTimer": {
       "title": "Brushing done",
@@ -899,6 +905,9 @@
     "exercise": "Exercise",
     "measurements": "Measurements",
     "scanFood": "Scan Food",
+    "describeMeal": "Describe Meal",
+    "describeMealHint": "Type or speak",
+    "describeShort": "Describe",
     "workout": "Workout",
     "liveSets": "Live sets & reps",
     "activity": "Activity",
@@ -1790,6 +1799,8 @@
     "labResultsSubtitle": "Show your latest lab results and which are out of range",
     "oralCare": "Oral care",
     "oralCareSubtitle": "Show brushing against your goal and your streak",
+    "routines": "Routines",
+    "routinesSubtitle": "Show today's routines to tick off, with their streaks",
     "challenges": "Challenges",
     "challengesSubtitle": "Show your place in the challenges you are in"
   },
@@ -1885,6 +1896,9 @@
     "oralCareReminderTimeAccessibility": "Brushing reminder {{number}}, {{time}}",
     "oralCareRemoveReminder": "Remove brushing reminder {{number}}",
     "oralCareAddReminder": "Add reminder",
+    "routines": "Routines",
+    "routineReminders": "Routine reminders",
+    "routineRemindersSubtitle": "A reminder at each routine's scheduled times",
     "challengeWeek": "Week leader",
     "challengeWeekSubtitle": "The last evening of each challenge week: who leads each weekly challenge you are in",
     "challenges": "Challenges",
@@ -2992,6 +3006,9 @@
     "healthActivityTypeAll": "All activities",
     "healthActivityTypeSearch": "Search activities",
     "keepOnPhone": "Keep on this phone",
+    "saveConflictTitle": "Workout changed elsewhere",
+    "saveConflictMessage": "The server has a different copy of this workout. Save this phone's sets anyway, or keep it on this phone to compare later?",
+    "savePhonesSets": "Save this phone's sets",
     "bodyweightPercentage": {
       "label": "Bodyweight %",
       "help": "Percentage of your body weight moved (e.g. 65% for push-ups)."
@@ -3274,7 +3291,22 @@
     },
     "unitPickerLabel": "Unit, {{unit}}",
     "notes": "Notes (optional)",
-    "notesPlaceholder": "e.g. the recipe, or how you prepare this"
+    "notesPlaceholder": "e.g. the recipe, or how you prepare this",
+    "nutrition": {
+      "perServing": "Per serving",
+      "wholeMeal": "Whole meal",
+      "total": "Total",
+      "protein": "Protein",
+      "carbs": "Carbs",
+      "fat": "Fat",
+      "grams": "{{value}} g",
+      "share": "({{percent}})"
+    },
+    "ingredientsTitle": "Ingredients",
+    "noIngredients": "Add the foods that go into this meal. Its nutrition is worked out from them.",
+    "importRecipe": "Import a recipe from a link, text or photo",
+    "fewerServings": "Fewer servings",
+    "moreServings": "More servings"
   },
   "nutrition": {
     "protein": "protein",
@@ -3457,6 +3489,10 @@
       "title": "Oral care",
       "description": "Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on."
     },
+    "routines": {
+      "title": "Routines",
+      "description": "Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on."
+    },
     "fasting": {
       "title": "Fasting",
       "description": "Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running."
@@ -3468,6 +3504,10 @@
     "aiCoaches": {
       "title": "Coaches",
       "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying."
+    },
+    "recipesTab": {
+      "title": "Recipes tab",
+      "description": "Show your recipes in place of the Library tab. Foods, exercises and the rest of Library stay one tap away."
     },
     "nutriScore": {
       "title": "Nutri-Score",
@@ -5184,6 +5224,20 @@
       "otherEquipmentHeading": "Other equipment"
     }
   },
+  "foodDescribe": {
+    "blockedTitle": "Could not estimate this meal",
+    "blockedMessage": "The AI provider declined this description. Reword it and try again.",
+    "title": "Describe meal",
+    "cancel": "Cancel",
+    "estimate": "Estimate",
+    "estimating": "Estimating your meal…",
+    "descriptionLabel": "What did you eat?",
+    "descriptionHint": "e.g. ½ grilled chicken breast, a handful of greens, a slice of cheddar",
+    "inputLabel": "Meal description",
+    "placeholder": "Type or dictate your meal…",
+    "dictate": "Dictate meal",
+    "descriptionTooLong": "Description too long"
+  },
   "foodSearch": {
     "foodResultCard": {
       "tapForFullNutrition": "Tap for full nutrition",
@@ -5197,6 +5251,7 @@
       "allProviders": "All Providers"
     },
     "accessibility": {
+      "describeMeal": "Describe meal",
       "moreFiltered": "More options, filtered to {{filter}}",
       "moreOptions": "More options",
       "clearSearch": "Clear search",
@@ -5985,6 +6040,15 @@
       "body": "This permanently deletes your Sparky chat history. This cannot be undone.",
       "cancel": "Cancel",
       "clear": "Clear"
+    },
+    "mealEstimate": {
+      "title": "Meal estimate",
+      "untitled": "Meal",
+      "totals": "{{energy}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g",
+      "itemAmount": "{{grams}} g · {{energy}}",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more",
+      "review": "Review & log"
     }
   },
   "foodImagePicker": {
@@ -6752,6 +6816,7 @@
     },
     "targetDate": "Target date",
     "targetMeal": "Target meal",
+    "chooseTargetMeal": "Choose a target meal",
     "copy": "Copy",
     "copying": "Copying...",
     "duplicateTitle": "Can't copy meal",
@@ -9030,7 +9095,12 @@
     "deleteTitle": "Delete category",
     "deleteMessage": "Delete {{name}}? Measurements logged under it will no longer be available.",
     "deleteSuccess": "Category deleted",
-    "deleteFailed": "Failed to delete category"
+    "deleteFailed": "Failed to delete category",
+    "routineLabel": "Routine",
+    "routineEveryDay": "Every day",
+    "routineSpecificDays": "Specific days",
+    "routineEveryNDays": "Every {{days}} days",
+    "routineReminders": "Reminder times: {{times}}"
   },
   "customCategoryEdit": {
     "createTitle": "Add category",
@@ -9048,6 +9118,33 @@
     "dataType": "Data type",
     "dataTypeNumeric": "Numeric",
     "dataTypeText": "Text",
+    "dataTypeBoolean": "Yes / No",
+    "routine": {
+      "sectionTitle": "Routine",
+      "showAsRoutine": "Show as a routine",
+      "group": "Group (optional)",
+      "groupPlaceholder": "e.g. Care",
+      "notes": "Notes (optional)",
+      "notesPlaceholder": "Anything to remember about this routine",
+      "schedule": "Schedule",
+      "scheduleDaily": "Every day",
+      "scheduleSpecificDays": "Specific days",
+      "scheduleEveryNDays": "Every N days",
+      "daysHint": "Pick the days it is due.",
+      "intervalDays": "Every how many days?",
+      "duplicateReminder": "That reminder time is already set",
+      "startDate": "Start date (YYYY-MM-DD)",
+      "reminders": "Reminder times (optional)",
+      "remindersHint": "Reminders are sent by the mobile app, up to 3 a day.",
+      "removeReminder": "Remove reminder {{number}}",
+      "addReminder": "Add reminder",
+      "errors": {
+        "title": "Check the routine",
+        "days": "Pick at least one weekday.",
+        "interval": "Enter a number of days from 1 to 365.",
+        "startDate": "Enter the start date as YYYY-MM-DD."
+      }
+    },
     "frequency": "Frequency",
     "frequencyAll": "All (unlimited entries)",
     "frequencyDaily": "Daily (one per day)",
@@ -12756,6 +12853,25 @@
     "eventsInView": "Events in view",
     "noEventsInView": "No timed events in this window."
   },
+  "routines": {
+    "title": "Routines",
+    "doneCount": "{{done}} of {{total}} done",
+    "nothingDue": "Nothing due today.",
+    "showNotDue_one": "Not due today ({{count}})",
+    "showNotDue_other": "Not due today ({{count}})",
+    "hideNotDue_one": "Hide not due today ({{count}})",
+    "hideNotDue_other": "Hide not due today ({{count}})",
+    "showNotes": "Show notes",
+    "hideNotes": "Hide notes",
+    "stateDone": "done",
+    "stateNotDone": "not done",
+    "toggleA11y": "{{name}}, {{state}}",
+    "streak_one": "🔥 {{count}} day",
+    "streak_other": "🔥 {{count}} days",
+    "errors": {
+      "save": "Could not save the routine."
+    }
+  },
   "oralCare": {
     "title": "Oral care",
     "loading": "Loading oral care...",
@@ -13586,6 +13702,131 @@
       "reasonNoCoaches": "No coach is switched on. Switch one on in the list below.",
       "reasonLimit": "Today's message limit is already reached.",
       "reasonNothing": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
+    }
+  },
+  "recipes": {
+    "title": "Recipe",
+    "prepTime": "Prep time (min)",
+    "cookTime": "Cook time (min)",
+    "tags": "Tags",
+    "sourceUrl": "Source link",
+    "steps": "Steps",
+    "stepNumber": "Step {{number}}",
+    "editor": {
+      "title": "Recipe (optional)",
+      "description": "Add steps, times and tags to keep this meal as a recipe. Nutrition still comes from the ingredients above.",
+      "tagsPlaceholder": "e.g., dinner, vegetarian, quick",
+      "noSteps": "No steps yet.",
+      "moveUp": "Move step up",
+      "moveDown": "Move step down",
+      "removeStep": "Remove step",
+      "stepPlaceholder": "What to do in this step",
+      "section": "Section",
+      "sectionShortPlaceholder": "Section (optional)",
+      "timer": "Timer (min)",
+      "addStep": "Add step"
+    },
+    "view": {
+      "prep": "Prep {{minutes}} min",
+      "cook": "Cook {{minutes}} min",
+      "total": "Total {{minutes}} min",
+      "timer": "{{minutes}} min {{seconds}} s",
+      "timerMinutes": "{{minutes}} min",
+      "openSource": "Open the original recipe"
+    },
+    "errors": {
+      "title": "Check the recipe",
+      "prepMinutes": "Prep time must be a whole number of minutes, up to a week.",
+      "cookMinutes": "Cook time must be a whole number of minutes, up to a week.",
+      "sourceUrl": "The source link must start with http:// or https://.",
+      "timer": "A step timer must be a number of minutes, up to a day.",
+      "steps": "One of the recipe steps is too long, or there are too many steps."
+    },
+    "tab": {
+      "title": "Recipes",
+      "newRecipe": "New recipe",
+      "openLibrary": "Open Library"
+    },
+    "library": {
+      "minutes": "{{minutes}} min",
+      "servings_one": "{{servings}} serv",
+      "servings_other": "{{servings}} serv",
+      "protein": "P {{grams}}g",
+      "carbs": "C {{grams}}g",
+      "fat": "F {{grams}}g",
+      "filterAll": "All",
+      "filterQuick": "Quick (20 min or less)",
+      "filterHighProtein": "High protein",
+      "importTitle": "Import a recipe",
+      "noFilterMatch": "No recipes match this filter",
+      "showAll": "Show all",
+      "importBodySources": "Paste a recipe link, text or a photo, or bring one in from your Mealie server, and match its ingredients to your foods.",
+      "importSource": "Link, text or photo",
+      "importMealie": "Import Mealie ingredients"
+    },
+    "scaler": {
+      "title": "Cook for",
+      "fewer": "Fewer servings",
+      "more": "More servings",
+      "servings_one": "{{servings}} serving",
+      "servings_other": "{{servings}} servings",
+      "note": "Amounts for cooking only. The saved recipe and its nutrition per serving do not change."
+    },
+    "import": {
+      "title": "Import a recipe",
+      "description": "Read a recipe from a web page, text or a photo. You then match each ingredient to a food before saving.",
+      "tabUrl": "Web link",
+      "tabText": "Paste text",
+      "tabPhoto": "Photo",
+      "urlLabel": "Recipe web address",
+      "urlHint": "Your server opens the page, so the recipe site sees your server rather than your browser. Pages without recipe data are read by your AI service, if one is set up.",
+      "textLabel": "Recipe text",
+      "textPlaceholder": "Paste the ingredients and steps",
+      "aiHint": "Read by your AI service.",
+      "photoLabel": "Photo of a recipe",
+      "takePhoto": "Take photo",
+      "choosePhoto": "Choose photo",
+      "cameraDenied": "Allow camera access in Settings to take a photo.",
+      "photoTooLarge": "That photo is larger than 10 MB.",
+      "photoFailed": "That photo could not be opened.",
+      "submit": "Read recipe",
+      "matchTitle_one": "Ingredients to match ({{count}})",
+      "matchTitle_other": "Ingredients to match ({{count}})",
+      "matchDescription": "Find the food for each line from the recipe. Nutrition comes from the foods you choose; lines you skip are not counted.",
+      "findFood": "Find food",
+      "findFoodFor": "Find food for {{line}}",
+      "skipLine": "Skip {{line}}",
+      "errors": {
+        "INVALID_URL": "Enter a web address starting with http:// or https://.",
+        "URL_BLOCKED": "That address is on a private network and cannot be read.",
+        "FETCH_FAILED": "The page could not be reached. Check the address and try again.",
+        "NOT_HTML": "That address is not a web page.",
+        "TOO_LARGE": "That page is too large to read.",
+        "NO_RECIPE_FOUND": "No recipe could be found there.",
+        "AI_UNAVAILABLE": "Set up an AI service in Settings to read recipes from text or photos.",
+        "AI_FAILED": "The AI service could not read the recipe. Try again.",
+        "IMAGE_UNREADABLE": "That photo could not be read. Try a smaller JPEG, PNG or WebP.",
+        "generic": "The recipe could not be read. Try again."
+      }
+    },
+    "addIngredient": {
+      "title": "Add ingredient",
+      "fromRecipe": "From the recipe: {{line}}",
+      "change": "Choose another food",
+      "portion": "Portion",
+      "amount": "Amount in {{unit}}",
+      "addToMeal": "Add to meal",
+      "searchPlaceholder": "Search your foods",
+      "search": "Search your foods",
+      "scan": "Scan a barcode",
+      "matching": "Matching foods",
+      "recent": "Recent foods",
+      "addFood": "Add {{name}}",
+      "noMatches": "None of your foods match.",
+      "moreSources": "Search online sources or create a food",
+      "protein": "P: {{value}} g",
+      "carbs": "C: {{value}} g",
+      "fat": "F: {{value}} g"
     }
   },
   "imageLightbox": {

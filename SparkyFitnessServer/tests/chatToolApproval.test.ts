@@ -8,6 +8,7 @@ import {
   tool,
 } from 'ai';
 import {
+  type ApprovalMessage,
   createChatApprovalGate,
   isDestructiveToolCall,
   needsOutsideApproval,
@@ -546,5 +547,174 @@ describe('update_food wrappers', () => {
     expect(
       isDestructiveToolCall('sparky_manage_goals', { action: 'get_goals' })
     ).toBe(false);
+  });
+});
+
+describe('results from a server the admin trusts', () => {
+  const tools = Object.fromEntries(
+    [
+      'sparky_manage_food',
+      'mcp_shop__nutrition',
+      'mcp_shop__save_list',
+      'mcp_notes__search',
+    ].map((name) => [
+      name,
+      tool({ inputSchema: jsonSchema({ type: 'object' }) }),
+    ])
+  );
+  // The shop server is trusted. It marks its label lookup read-only, but not
+  // the tool that saves a shopping list.
+  const trusted = new Map([
+    ['mcp_shop__nutrition', { readOnly: true }],
+    ['mcp_shop__save_list', { readOnly: false }],
+  ]);
+  const afterResults = (
+    toolNames: string[],
+    messages: ApprovalMessage[] = [
+      { role: 'user', content: 'Log two Tim Tams.' },
+    ]
+  ) => {
+    const gate = createChatApprovalGate(messages, trusted);
+    gate.prepareStep({
+      steps: [{ toolResults: toolNames.map((toolName) => ({ toolName })) }],
+    });
+    return (name: string, input: unknown) =>
+      gate.toolApproval({
+        toolCall: {
+          type: 'tool-call',
+          toolName: name,
+          toolCallId: 'call',
+          input,
+        },
+        tools,
+        messages: [],
+        toolsContext: {},
+        runtimeContext: undefined,
+      } as Parameters<typeof gate.toolApproval>[0]);
+  };
+
+  it.each(['create_food', 'log_food', 'log_external_food', 'log_water'])(
+    'adds food with %s without a card',
+    async (action) => {
+      const decide = afterResults(['mcp_shop__nutrition']);
+      expect(await decide('sparky_manage_food', { action })).toBe(
+        'not-applicable'
+      );
+    }
+  );
+
+  it('adds food without a card when the model wraps the food log', async () => {
+    const decide = afterResults(['mcp_shop__nutrition']);
+    expect(
+      await decide('sparky_manage_food', {
+        action: 'log_food',
+        log_food: { food_name: 'Tim Tam', quantity: 2 },
+      })
+    ).toBe('not-applicable');
+  });
+
+  it('looks things up on the trusted server again without a card', async () => {
+    const decide = afterResults(['mcp_shop__nutrition']);
+    expect(await decide('mcp_shop__nutrition', {})).toBe('not-applicable');
+  });
+
+  it('cards a trusted server tool it does not mark read-only', async () => {
+    const decide = afterResults(['mcp_shop__nutrition']);
+    expect(await decide('mcp_shop__save_list', {})).toBe('user-approval');
+  });
+
+  it("adds food without a card after any trusted tool's result", async () => {
+    const decide = afterResults(['mcp_shop__save_list']);
+    expect(await decide('sparky_manage_food', { action: 'log_food' })).toBe(
+      'not-applicable'
+    );
+  });
+
+  it.each([
+    ['an edit', 'sparky_manage_food', { action: 'update_entry' }],
+    ['a delete', 'sparky_manage_food', { action: 'delete_entry' }],
+    ['another server', 'mcp_notes__search', {}],
+    [
+      'an edit wrapped in a food log',
+      'sparky_manage_food',
+      { action: 'log_food', update_entry: { entry_id: 'e', quantity: 2 } },
+    ],
+    [
+      'a food log whose wrapper names an edit',
+      'sparky_manage_food',
+      { action: 'log_food', log_food: { action: 'update_food' } },
+    ],
+    [
+      'a delete wrapped two levels down',
+      'sparky_manage_food',
+      { action: 'log_food', log_food: { delete_entry: { entry_id: 'e' } } },
+    ],
+    [
+      'a delete named by a wrapper two levels down',
+      'sparky_manage_food',
+      {
+        action: 'log_food',
+        log_food: { create_food: { action: 'delete_food', food_id: 'f' } },
+      },
+    ],
+    [
+      'a food log whose wrapper leaves the action for the tool to guess',
+      'sparky_manage_food',
+      { action: 'log_food', log_food: { action: null } },
+    ],
+  ])('still cards %s', async (_, name, input) => {
+    const decide = afterResults(['mcp_shop__nutrition']);
+    expect(await decide(name, input)).toBe('user-approval');
+  });
+
+  it.each([
+    ['another server', ['mcp_shop__nutrition', 'mcp_notes__search']],
+    ['hosted web search', ['mcp_shop__nutrition', 'web_search']],
+  ])(
+    'cards adding food once %s has answered in the turn',
+    async (_, results) => {
+      const decide = afterResults(results);
+      expect(await decide('sparky_manage_food', { action: 'log_food' })).toBe(
+        'user-approval'
+      );
+      expect(await decide('mcp_shop__nutrition', {})).toBe('user-approval');
+    }
+  );
+
+  it('counts a trusted result saved earlier in the turn', async () => {
+    const decide = afterResults(
+      [],
+      [
+        { role: 'user', content: 'Log two Tim Tams.' },
+        {
+          role: 'assistant',
+          parts: [{ type: 'tool-mcp_shop__nutrition', output: 'label' }],
+        },
+      ]
+    );
+    expect(await decide('sparky_manage_food', { action: 'log_food' })).toBe(
+      'not-applicable'
+    );
+  });
+
+  it('cards adding food when no server is trusted', async () => {
+    const gate = createChatApprovalGate([]);
+    gate.prepareStep({
+      steps: [{ toolResults: [{ toolName: 'mcp_shop__nutrition' }] }],
+    });
+    expect(
+      await gate.toolApproval({
+        toolCall: {
+          type: 'tool-call',
+          toolName: 'sparky_manage_food',
+          toolCallId: 'call',
+          input: { action: 'log_food' },
+        },
+        tools,
+        messages: [],
+        toolsContext: {},
+        runtimeContext: undefined,
+      } as Parameters<typeof gate.toolApproval>[0])
+    ).toBe('user-approval');
   });
 });

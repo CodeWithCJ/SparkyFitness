@@ -245,6 +245,25 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
     [setOralCareRemindersEnabled]
   );
 
+  const routineRemindersEnabled = useAppPreferencesStore(
+    (s) => s.routineRemindersEnabled
+  );
+  const setRoutineRemindersEnabled = useAppPreferencesStore(
+    (s) => s.setRoutineRemindersEnabled
+  );
+  const handleRoutineRemindersToggle = useCallback(
+    async (value: boolean) => {
+      if (!value) {
+        setRoutineRemindersEnabled(false);
+        return;
+      }
+      const status = await requestNotificationPermission();
+      bannerRef.current?.refresh();
+      if (status === 'granted') setRoutineRemindersEnabled(true);
+    },
+    [setRoutineRemindersEnabled]
+  );
+
   const challengeWeekNotificationsEnabled = useAppPreferencesStore(
     (s) => s.challengeWeekNotificationsEnabled
   );
@@ -404,6 +423,7 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
   const fastingOn = isFeatureOn('fasting');
   const medicationsOn = isFeatureOn('medications');
   const oralCareOn = isFeatureOn('oralCare');
+  const routinesOn = isFeatureOn('routines');
   const { isConnected } = useServerConnection();
   const featuresOffNoticeAt = !fastingOn
     ? 'fasting'
@@ -411,7 +431,9 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
       ? 'medications'
       : !oralCareOn
         ? 'oralCare'
-        : null;
+        : !routinesOn
+          ? 'routines'
+          : null;
   const featuresOffNotice = (
     <FeaturesOffNotice
       className="mb-4"
@@ -773,6 +795,38 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               }
             />
             {oralCareRemindersEnabled && oralCareReminderRows.rows}
+          </SettingsRowGroup>
+        )}
+
+        {notificationsEnabled &&
+          featuresOffNoticeAt === 'routines' &&
+          featuresOffNotice}
+
+        {notificationsEnabled && routinesOn && (
+          <SettingsRowGroup
+            title={t('notificationSettings.routines', {
+              defaultValue: 'Routines',
+            })}
+          >
+            <SettingsRow
+              title={t('notificationSettings.routineReminders', {
+                defaultValue: 'Routine reminders',
+              })}
+              subtitle={t('notificationSettings.routineRemindersSubtitle', {
+                defaultValue: "A reminder at each routine's scheduled times",
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={t(
+                    'notificationSettings.routineReminders',
+                    { defaultValue: 'Routine reminders' }
+                  )}
+                  value={routineRemindersEnabled}
+                  onValueChange={handleRoutineRemindersToggle}
+                />
+              }
+            />
           </SettingsRowGroup>
         )}
 
