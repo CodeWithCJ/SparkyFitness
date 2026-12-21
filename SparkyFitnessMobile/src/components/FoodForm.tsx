@@ -4,6 +4,7 @@ import {
   getFoodPortionUnit,
   macroCalorieMismatch,
   parseNamedFoodPortion,
+  toDisplayCarbs,
   toStoredTotalCarbs,
 } from '@workspace/shared';
 import React, {
@@ -812,28 +813,63 @@ const FoodForm: React.FC<FoodFormProps> = ({
   // updater above: an updater runs during render, and a discarded render must
   // not leave these refs ahead of the form that Save reads.
   const latestSelectionRef = useRef(selection);
+  const appliedSelectionKeyRef = useRef<string | null | undefined>(undefined);
+  const appliedCarbDisplayBasisRef = useRef(carbDisplayBasis);
   useLayoutEffect(() => {
     latestSelectionRef.current = selection;
   });
   useLayoutEffect(() => {
-    const current = latestSelectionRef.current;
-    if (!current || current.kind === 'draft') return;
-    const nextPrecise = {
-      ...preciseNumericValuesRef.current,
-      ...buildPreciseNumericValuesFromVariant(
-        current.variant,
-        carbDisplayBasis
-      ),
-    };
-    // An unknown value on the new variant must not keep the previous one.
-    if (
-      current.variant.added_sugars === null ||
-      current.variant.added_sugars === undefined
-    ) {
-      delete nextPrecise.addedSugars;
+    const selectionChanged = appliedSelectionKeyRef.current !== selectionKey;
+    const basisChanged =
+      appliedCarbDisplayBasisRef.current !== carbDisplayBasis;
+    appliedSelectionKeyRef.current = selectionKey;
+    appliedCarbDisplayBasisRef.current = carbDisplayBasis;
+
+    if (selectionChanged) {
+      const current = latestSelectionRef.current;
+      if (!current || current.kind === 'draft') return;
+      const nextPrecise = {
+        ...preciseNumericValuesRef.current,
+        ...buildPreciseNumericValuesFromVariant(
+          current.variant,
+          carbDisplayBasis
+        ),
+      };
+      // An unknown value on the new variant must not keep the previous one.
+      if (
+        current.variant.added_sugars === null ||
+        current.variant.added_sugars === undefined
+      ) {
+        delete nextPrecise.addedSugars;
+      }
+      preciseNumericValuesRef.current = nextPrecise;
+      lastServingSizeRef.current = current.variant.serving_size;
+      return;
     }
-    preciseNumericValuesRef.current = nextPrecise;
-    lastServingSizeRef.current = current.variant.serving_size;
+
+    if (!basisChanged) return;
+    // A live basis change keeps the user's draft edits: convert only the
+    // displayed and precise carbohydrates to the new basis.
+    const draft = latestFormRef.current;
+    const carbs =
+      preciseNumericValuesRef.current.carbs ?? parseDecimalInput(draft.carbs);
+    if (!Number.isFinite(carbs)) return;
+    const fiber =
+      preciseNumericValuesRef.current.fiber ?? parseDecimalInput(draft.fiber);
+    const fiberValue = Number.isFinite(fiber) ? fiber : 0;
+    const nextCarbs =
+      carbDisplayBasis === 'excluding_fiber'
+        ? toDisplayCarbs(carbs, fiberValue, 'excluding_fiber')
+        : toStoredTotalCarbs(carbs, fiberValue, 'excluding_fiber');
+    preciseNumericValuesRef.current = {
+      ...preciseNumericValuesRef.current,
+      carbs: nextCarbs,
+    };
+    setForm((current) =>
+      current.carbs === draft.carbs
+        ? { ...current, carbs: formatFoodFormNumber(nextCarbs, 'nutrient') }
+        : current
+    );
   }, [selectionKey, carbDisplayBasis]);
 
   const [syncedVariants, setSyncedVariants] = useState<

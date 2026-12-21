@@ -2303,6 +2303,140 @@ describe('FoodForm calculate from macros (#2365)', () => {
   });
 });
 
+describe('FoodForm carbohydrate display basis', () => {
+  afterEach(() => {
+    mockUserPreferences = undefined;
+  });
+
+  it('shows a selected saved variant in the active display basis and submits it', async () => {
+    mockUserPreferences = {
+      carb_display_basis: 'excluding_fiber',
+      show_net_carbs: false,
+    };
+    const onSubmit = jest.fn();
+    const variantA: FoodUnitVariant = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 120,
+      protein: 10,
+      carbs: 30,
+      fat: 4,
+      dietary_fiber: 5,
+    };
+    const variantB: FoodUnitVariant = {
+      ...variantA,
+      id: 'variant-2',
+      calories: 200,
+      carbs: 60,
+      dietary_fiber: 10,
+    };
+    const initialValues = {
+      name: 'Greek Yogurt',
+      servingSize: '100',
+      servingUnit: 'g',
+      calories: '120',
+      protein: '10',
+      carbs: '25',
+      fat: '4',
+      fiber: '5',
+    };
+    const screen = render(
+      <FoodForm
+        initialValues={initialValues}
+        unitSelector={{
+          variants: [variantA, variantB],
+          selectedSelection: { kind: 'existing', variant: variantA },
+          onUnitSelectionChange: jest.fn(),
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByDisplayValue('25')).toBeTruthy());
+
+    screen.rerender(
+      <FoodForm
+        initialValues={initialValues}
+        unitSelector={{
+          variants: [variantA, variantB],
+          selectedSelection: { kind: 'existing', variant: variantB },
+          onUnitSelectionChange: jest.fn(),
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByDisplayValue('50')).toBeTruthy());
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ carbs: '50', fiber: '10' })
+    );
+  });
+
+  it('preserves draft edits and converts only carbs when the display basis changes', async () => {
+    mockUserPreferences = {
+      carb_display_basis: 'total',
+      show_net_carbs: false,
+    };
+    const onSubmit = jest.fn();
+    const variant: FoodUnitVariant = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 120,
+      protein: 10,
+      carbs: 30,
+      fat: 4,
+      dietary_fiber: 5,
+    };
+    const initialValues = {
+      name: 'Greek Yogurt',
+      servingSize: '100',
+      servingUnit: 'g',
+      calories: '120',
+      protein: '10',
+      carbs: '30',
+      fat: '4',
+      fiber: '5',
+    };
+    const unitSelector: NonNullable<FoodFormProps['unitSelector']> = {
+      variants: [variant],
+      selectedSelection: { kind: 'existing', variant },
+      onUnitSelectionChange: jest.fn(),
+    };
+    const screen = render(
+      <FoodForm
+        initialValues={initialValues}
+        unitSelector={unitSelector}
+        onSubmit={onSubmit}
+      />
+    );
+
+    fireEvent.changeText(screen.getByDisplayValue('120'), '200');
+    mockUserPreferences = {
+      carb_display_basis: 'excluding_fiber',
+      show_net_carbs: false,
+    };
+    screen.rerender(
+      <FoodForm
+        initialValues={initialValues}
+        unitSelector={unitSelector}
+        onSubmit={onSubmit}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByDisplayValue('25')).toBeTruthy());
+    expect(screen.getByDisplayValue('200')).toBeTruthy();
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ calories: '200', carbs: '25', fiber: '5' })
+    );
+  });
+});
+
 describe('FoodForm Nutri-Score category', () => {
   const CATEGORY_TITLE = 'Nutri-Score category';
 

@@ -962,17 +962,10 @@ export async function updateOwnMealFoodSnapshotsForFood(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
-    // Share-lock the food before reading or writing its meal snapshots. Food
-    // merge takes this row FOR UPDATE before moving variants and meal items,
-    // so it cannot repoint an ingredient while this sync still writes it.
-    const foodLock = await client.query(
-      'SELECT 1 FROM foods WHERE id = $1 AND user_id = $2 FOR SHARE',
-      [foodId, userId]
-    );
-    if ((foodLock.rowCount ?? 0) === 0) {
-      await client.query('COMMIT');
-      return { updated: 0, skippedConversion: 0 };
-    }
+    // Food merge can repoint a meal ingredient and bump its variant revision
+    // while this runs. The guarded UPDATE below re-checks both, so a stale
+    // write is skipped without locking the food row (which would deadlock
+    // with food deletion, where meal items are deleted before the food row).
     const rows = await client.query(
       `SELECT mf.id,
               mf.food_id,
@@ -1007,20 +1000,33 @@ export async function updateOwnMealFoodSnapshotsForFood(
     let skippedConversion = 0;
     for (const row of rows.rows as MealFoodSnapshotSourceRow[]) {
       let ratio = 1;
-      const savedSize = positiveNumber(row.saved_size);
-      const savedUnit = row.saved_unit?.trim() ?? '';
       const variantSize = positiveNumber(row.variant_size);
       const variantUnit = row.variant_unit?.trim() ?? '';
+      const savedSize = positiveNumber(row.saved_size);
+      const savedUnit = row.saved_unit?.trim() ?? '';
+      // The meal reader fills a missing saved field from the variant
+      // (COALESCE), so convert against that same effective basis.
+      const savedSizeIsEmpty =
+        row.saved_size === null ||
+        row.saved_size === undefined ||
+        String(row.saved_size).trim() === '';
+      const effectiveSavedSize = savedSizeIsEmpty ? variantSize : savedSize;
+      const effectiveSavedUnit = savedUnit || variantUnit;
       if (
-        savedSize !== null &&
-        savedUnit &&
-        variantSize !== null &&
-        variantUnit &&
-        !(savedSize === variantSize && savedUnit === variantUnit)
+        effectiveSavedSize === null ||
+        !effectiveSavedUnit ||
+        variantSize === null ||
+        !variantUnit
       ) {
+        skippedConversion += 1;
+        continue;
+      }
+      if (!(
+        effectiveSavedSize === variantSize && effectiveSavedUnit === variantUnit
+      )) {
         const converted = getVariantRefreshRatio(
           { serving_size: variantSize, serving_unit: variantUnit },
-          { serving_size: savedSize, serving_unit: savedUnit }
+          { serving_size: effectiveSavedSize, serving_unit: effectiveSavedUnit }
         );
         if (!converted) {
           skippedConversion += 1;

@@ -55,34 +55,26 @@ describe('withLockedFoodForSync', () => {
 });
 
 describe('updateOwnMealFoodSnapshotsForFood', () => {
-  it('guards the snapshot write with the food link and variant revision', async () => {
+  const baseRow = {
+    id: 'meal-food-1',
+    food_id: 'food-1',
+    variant_ref: 'variant-1',
+    variant_id: 'variant-1',
+    variant_updated_at: '2026-12-21 10:00:00+00',
+    saved_size: 100,
+    saved_unit: 'g',
+    variant_size: 100,
+    variant_unit: 'g',
+    calories: 120,
+    protein: 5,
+    carbs: 20,
+    fat: 3,
+  };
+
+  const mockClient = (rows: Record<string, unknown>[]) => {
     const query = vi.fn(async (sql: string, _params?: unknown[]) => {
-      if (
-        sql === 'SELECT 1 FROM foods WHERE id = $1 AND user_id = $2 FOR SHARE'
-      ) {
-        return { rows: [{ '?column?': 1 }], rowCount: 1 };
-      }
       if (sql.includes('FROM meal_foods mf')) {
-        return {
-          rows: [
-            {
-              id: 'meal-food-1',
-              food_id: 'food-1',
-              variant_ref: 'variant-1',
-              variant_id: 'variant-1',
-              variant_updated_at: '2026-12-21 10:00:00+00',
-              saved_size: 100,
-              saved_unit: 'g',
-              variant_size: 100,
-              variant_unit: 'g',
-              calories: 120,
-              protein: 5,
-              carbs: 20,
-              fat: 3,
-            },
-          ],
-          rowCount: 1,
-        };
+        return { rows, rowCount: rows.length };
       }
       if (sql.startsWith('UPDATE meal_foods mf')) {
         return { rows: [], rowCount: 1 };
@@ -91,14 +83,17 @@ describe('updateOwnMealFoodSnapshotsForFood', () => {
     });
     const release = vi.fn();
     vi.mocked(getClient).mockResolvedValue({ query, release } as never);
+    return { query, release };
+  };
+
+  it('guards the snapshot write with the food link and variant revision', async () => {
+    const { query, release } = mockClient([baseRow]);
 
     const result = await updateOwnMealFoodSnapshotsForFood('user-1', 'food-1');
 
     expect(result).toEqual({ updated: 1, skippedConversion: 0 });
-    const lockCall = query.mock.calls.find(([sql]) =>
-      sql.includes('FOR SHARE')
-    );
-    expect(lockCall?.[0]).toContain('FROM foods');
+    const sqls = query.mock.calls.map(([sql]) => sql as string);
+    expect(sqls.some((sql) => sql.includes('FOR SHARE'))).toBe(false);
     const updateCall = query.mock.calls.find(([sql]) =>
       sql.startsWith('UPDATE meal_foods mf')
     );
@@ -121,20 +116,45 @@ describe('updateOwnMealFoodSnapshotsForFood', () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
-  it('writes nothing after the food is gone', async () => {
-    const query = vi.fn(async (sql: string) => {
-      if (sql.includes('FROM foods')) return { rows: [], rowCount: 0 };
-      return { rows: [] };
-    });
-    const release = vi.fn();
-    vi.mocked(getClient).mockResolvedValue({ query, release } as never);
+  it('scales a snapshot whose saved serving unit is NULL using the variant unit', async () => {
+    const { query } = mockClient([
+      {
+        ...baseRow,
+        saved_size: 100,
+        saved_unit: null,
+        variant_size: 50,
+        variant_unit: 'g',
+        calories: 100,
+        protein: 10,
+        carbs: 20,
+        fat: 5,
+        dietary_fiber: 2,
+      },
+    ]);
 
     const result = await updateOwnMealFoodSnapshotsForFood('user-1', 'food-1');
 
-    expect(result).toEqual({ updated: 0, skippedConversion: 0 });
-    expect(query.mock.calls.some(([sql]) => sql.includes('meal_foods'))).toBe(
-      false
+    expect(result).toEqual({ updated: 1, skippedConversion: 0 });
+    const updateCall = query.mock.calls.find(([sql]) =>
+      sql.startsWith('UPDATE meal_foods mf')
     );
+    const params = updateCall?.[1] as unknown[];
+    // Values start after the five guard parameters; calories, protein,
+    // carbs and fat are the first four nutrient columns.
+    expect(params.slice(5, 9)).toEqual([200, 20, 40, 10]);
+  });
+
+  it('leaves the row unchanged when the effective serving basis cannot be resolved', async () => {
+    const { query, release } = mockClient([
+      { ...baseRow, saved_size: 100, saved_unit: null, variant_size: 0 },
+    ]);
+
+    const result = await updateOwnMealFoodSnapshotsForFood('user-1', 'food-1');
+
+    expect(result).toEqual({ updated: 0, skippedConversion: 1 });
+    expect(
+      query.mock.calls.some(([sql]) => sql.startsWith('UPDATE meal_foods mf'))
+    ).toBe(false);
     expect(query).toHaveBeenCalledWith('COMMIT');
     expect(release).toHaveBeenCalledOnce();
   });
