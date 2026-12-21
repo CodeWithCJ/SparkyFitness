@@ -633,6 +633,7 @@ test('a PR drafted or closed since the sweep listed it gets no conflict notice',
     });
     assert.equal(result.calls.comments.length, 0);
     assert.deepEqual(result.results.conflicts, []);
+    assert.deepEqual(result.results.errors, []);
   }
 });
 
