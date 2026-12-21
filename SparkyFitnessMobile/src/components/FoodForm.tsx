@@ -111,7 +111,11 @@ export interface FoodFormProps {
   nutritionLabelScan?: NutritionLabelScan;
   onSubmit: (data: FoodFormData) => void;
   submitRequestRef?: React.MutableRefObject<(() => void) | null>;
-  onServingChange?: (servingSize: string, servingUnit: string) => void;
+  onServingChange?: (
+    servingSize: string,
+    servingUnit: string,
+    nutritionScaleRatio: number | null
+  ) => void;
   onFiberChange?: (fiber: string, preciseFiber: number | null) => void;
   submitLabel?: string;
   isSubmitting?: boolean;
@@ -713,18 +717,54 @@ const FoodForm: React.FC<FoodFormProps> = ({
     caloriesInput.onChangeText(String(roundedEnergy(macroKcal, energyUnit)));
   };
 
+  const reportedServingRef = useRef<{
+    size: number | null;
+    unit: string;
+  }>({
+    size: parseDecimalInput(initialValues?.servingSize ?? ''),
+    unit: initialValues?.servingUnit ?? '',
+  });
   useEffect(() => {
-    if (form.servingSize || form.servingUnit) {
-      onServingChange?.(form.servingSize, form.servingUnit);
-    }
-  }, [form.servingSize, form.servingUnit, onServingChange]);
+    if (!(form.servingSize || form.servingUnit)) return;
+    const nextSize = parseDecimalInput(form.servingSize);
+    const nextPositive = isPositiveNumber(nextSize) ? nextSize : null;
+    const previous = reportedServingRef.current;
+    const previousPositive =
+      previous.size !== null && isPositiveNumber(previous.size)
+        ? previous.size
+        : null;
+    // Only an auto-scaled serving-size edit rescales the nutrition values;
+    // unit relabels and serving switches report null.
+    const ratio =
+      autoScaleNutrition &&
+      previous.unit === form.servingUnit &&
+      previousPositive !== null &&
+      nextPositive !== null &&
+      previousPositive !== nextPositive
+        ? nextPositive / previousPositive
+        : null;
+    reportedServingRef.current = {
+      size: nextPositive ?? previous.size,
+      unit: form.servingUnit,
+    };
+    onServingChange?.(form.servingSize, form.servingUnit, ratio);
+  }, [form.servingSize, form.servingUnit, autoScaleNutrition, onServingChange]);
 
-  useEffect(() => {
-    onFiberChange?.(
-      form.fiber ?? '',
-      preciseNumericValuesRef.current.fiber ?? null
-    );
-  }, [form.fiber, onFiberChange]);
+  // Precise fiber can change without changing its displayed text (for example
+  // 5.14 vs 5.11 both show 5.1 after a serving switch or auto-scale), so report
+  // the submission-precision pair after any commit that changed it.
+  const lastReportedFiberRef = useRef<{
+    fiber: string;
+    precise: number | null;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const fiber = form.fiber ?? '';
+    const preciseFiber = preciseNumericValuesRef.current.fiber ?? null;
+    const last = lastReportedFiberRef.current;
+    if (last && last.fiber === fiber && last.precise === preciseFiber) return;
+    lastReportedFiberRef.current = { fiber, precise: preciseFiber };
+    onFiberChange?.(fiber, preciseFiber);
+  });
 
   useEffect(() => {
     const servingSize = parseDecimalInput(form.servingSize);

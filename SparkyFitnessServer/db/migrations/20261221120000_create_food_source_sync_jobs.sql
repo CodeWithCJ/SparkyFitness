@@ -1,7 +1,8 @@
 -- Bulk "Sync from source" for personal foods. The app queues one job per
 -- person, the scheduled worker refreshes each food from its provider, and the
--- app polls job progress. Rows are owner-only (RLS policies live in
--- rls_policies.sql) and finished jobs are swept after 7 days.
+-- app polls job progress. Rows are owner-only: RLS is enabled here so an
+-- interrupted first upgrade leaves the tables closed to the app role, and the
+-- policies live in rls_policies.sql. Finished jobs are swept after 7 days.
 CREATE TABLE IF NOT EXISTS public.food_source_sync_jobs (
     id UUID DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
     user_id UUID NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,
@@ -72,3 +73,6 @@ CREATE INDEX IF NOT EXISTS idx_food_source_sync_job_items_job_status
 
 COMMENT ON TABLE public.food_source_sync_job_items IS
   'One food inside a food_source_sync_jobs row, with its processing state and outcome (updated, unchanged, skipped with reason, or failed). Owner-only; food_name is snapshotted so results survive a food being removed.';
+
+ALTER TABLE public.food_source_sync_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.food_source_sync_job_items ENABLE ROW LEVEL SECURITY;

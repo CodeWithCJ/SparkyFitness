@@ -1,6 +1,9 @@
 import { useCallback, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { FoodSourceSyncJobResponse } from '@workspace/shared';
+import type {
+  ActiveFoodSourceSyncResponse,
+  FoodSourceSyncJobResponse,
+} from '@workspace/shared';
 import { foodKeys, foodVariantKeys, mealPlanKeys } from '@/api/keys/meals';
 import {
   cancelFoodSourceSync,
@@ -105,7 +108,15 @@ export const useInvalidateOnSyncFinished = (
   const finished = Boolean(jobId) && Boolean(status) && !isJobActive(status);
   useEffect(() => {
     if (!finished || !jobId) return;
-    queryClient.setQueryData(foodSourceSyncKeys.active(), { job: null });
+    queryClient.setQueryData<ActiveFoodSourceSyncResponse>(
+      foodSourceSyncKeys.active(),
+      (current) => {
+        // Keep a different active job discovered through /active while this one
+        // was finishing, so the dialog can take it over after completion.
+        if (current?.job && current.job.id !== jobId) return current;
+        return { job: null };
+      }
+    );
     invalidate();
     onFinished();
     // Only run when a job finishes, not on every poll.

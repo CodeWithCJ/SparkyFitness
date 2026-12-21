@@ -293,6 +293,12 @@ export function EditFoodMode({
   }
   const [currentVariantId, setCurrentVariantId] = useState(variantId);
   const selectionVersionRef = useRef(0);
+  const [refreshedHiddenFields, setRefreshedHiddenFields] = useState<{
+    variantId: string | undefined;
+    polyunsaturated_fat?: number;
+    monounsaturated_fat?: number;
+    glycemic_index?: string;
+  } | null>(null);
   const liveServingRef = useRef({
     servingSize: initialValues.servingSize ?? '',
     servingUnit: initialValues.servingUnit ?? '',
@@ -301,8 +307,21 @@ export function EditFoodMode({
     parseDecimalInput(initialValues.fiber ?? '')
   );
   const handleServingChange = useCallback(
-    (servingSize: string, servingUnit: string) => {
+    (servingSize: string, servingUnit: string, scaleRatio: number | null) => {
       liveServingRef.current = { servingSize, servingUnit };
+      if (scaleRatio === null || scaleRatio === 1) return;
+      setRefreshedHiddenFields((current) => {
+        if (!current) return current;
+        const scale = (value: number | undefined): number | undefined =>
+          value === undefined
+            ? undefined
+            : Number((value * scaleRatio).toFixed(4));
+        return {
+          ...current,
+          polyunsaturated_fat: scale(current.polyunsaturated_fat),
+          monounsaturated_fat: scale(current.monounsaturated_fat),
+        };
+      });
     },
     []
   );
@@ -317,12 +336,6 @@ export function EditFoodMode({
     values: Partial<FoodFormData>;
   } | null>(null);
   const refreshRevisionRef = useRef(0);
-  const [refreshedHiddenFields, setRefreshedHiddenFields] = useState<{
-    variantId: string | undefined;
-    polyunsaturated_fat?: number;
-    monounsaturated_fat?: number;
-    glycemic_index?: string;
-  } | null>(null);
   const [isRefreshingFromSource, setIsRefreshingFromSource] = useState(false);
   const [variantBaselineValues, setVariantBaselineValues] = useState<
     Partial<FoodFormData>
@@ -606,7 +619,7 @@ export function EditFoodMode({
         // Only provider-reported keys replace the live draft; edits made to
         // other custom nutrients while the request was pending stay intact.
         setCurrentCustomNutrients((current) => ({
-          ...(current ?? {}),
+          ...(current ?? baseVariant.custom_nutrients ?? {}),
           ...providerCustom,
         }));
       }
