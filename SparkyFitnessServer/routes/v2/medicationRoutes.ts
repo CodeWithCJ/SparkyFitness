@@ -167,8 +167,18 @@ const resolveIsSupplement = async (
       slot.scheduleId,
       slot.entryDate ?? null
     );
-    if (guarded && guarded.status === 'snoozed' && guarded.is_supplement) {
-      return true;
+    if (guarded && guarded.status === 'snoozed') {
+      // A PRN schedule never replays or completes a stored row: the
+      // repository would insert a fresh entry carrying only the
+      // medication's CURRENT supplement flag, so demanding diary access
+      // on the historical test here would deny a write that touches no
+      // nutrition history. A real snooze transition keeps the historical
+      // test (flag OR stored snapshot).
+      const feedsReport =
+        guarded.schedule_type === 'prn'
+          ? guarded.is_supplement_current === true
+          : guarded.is_supplement;
+      if (feedsReport) return true;
     }
     // Nothing the write would transition feeds the report: fall through
     // to the medication's current flag.
@@ -751,6 +761,14 @@ const createEntry: RequestHandler = async (req, res, next) => {
     // own guard can still fire on a race - answer 403 like the middleware.
     if (error instanceof MedicationEntryDiaryAccessError) {
       res.status(403).json({ error: error.message });
+      return;
+    }
+    if (error instanceof MedicationEntryConflictError) {
+      // The transition race lost to another writer's decision: 409 lets
+      // the caller keep the action instead of resolving with a decision
+      // the day does not have - the same answer the PUT handler gives a
+      // stale precondition.
+      res.status(409).json({ error: error.message });
       return;
     }
     next(error);

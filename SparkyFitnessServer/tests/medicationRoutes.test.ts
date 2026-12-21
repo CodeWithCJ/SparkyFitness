@@ -7,7 +7,10 @@ import medicationPenRepository from '../models/medicationPenRepository.js';
 import injectionRepository from '../models/injectionRepository.js';
 import titrationRepository from '../models/titrationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
-import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
+import {
+  MedicationEntryConflictError,
+  MedicationEntryReferenceError,
+} from '../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../models/medicationDisplayPreferenceRepository.js';
 import glp1Service from '../services/glp1Service.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
@@ -421,6 +424,78 @@ describe('Medication Routes V2', () => {
       expect(
         medicationEntryRepository.slotDecisionRowForGuard
       ).toHaveBeenCalledWith('testUser', UID, scheduleId, today);
+    });
+
+    it('answers 409 when the shared write loses the transition race', async () => {
+      supplementLookup.is_supplement = false;
+      vi.mocked(medicationEntryRepository.createEntry).mockRejectedValue(
+        new MedicationEntryConflictError('status_conflict')
+      );
+
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({ medication_id: UID, status: 'taken' });
+
+      // The POST handler must map the conflict like PUT does - the
+      // centralized handler would otherwise default it to 500.
+      expect(res.statusCode).toBe(409);
+    });
+
+    it('lets a PRN slot write through on a historical snapshot alone', async () => {
+      // PRN schedules never replay: the repository would insert a fresh
+      // row carrying only the current flag, so a reclassified-away med's
+      // stale snapshot must not demand diary access here.
+      supplementLookup.is_supplement = false;
+      vi.mocked(
+        medicationEntryRepository.slotDecisionRowForGuard
+      ).mockResolvedValue({
+        status: 'snoozed',
+        is_supplement: true,
+        is_supplement_current: false,
+        schedule_type: 'prn',
+      });
+      vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({
+        id: UID,
+      });
+
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({
+          medication_id: UID,
+          schedule_id: '99999999-9999-4999-9999-999999999999',
+          status: 'taken',
+        });
+
+      expect(res.statusCode).toBe(201);
+      expect(canAccessUserData).not.toHaveBeenCalled();
+    });
+
+    it('still gates a scheduled slot on the historical snapshot', async () => {
+      supplementLookup.is_supplement = false;
+      vi.mocked(
+        medicationEntryRepository.slotDecisionRowForGuard
+      ).mockResolvedValue({
+        status: 'snoozed',
+        is_supplement: true,
+        is_supplement_current: false,
+        schedule_type: 'standard',
+      });
+      vi.mocked(canAccessUserData).mockResolvedValue(false);
+
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({
+          medication_id: UID,
+          schedule_id: '99999999-9999-4999-9999-999999999999',
+          status: 'taken',
+        });
+
+      // A real (non-PRN) snooze transition keeps the historical test.
+      expect(res.statusCode).toBe(403);
+      expect(medicationEntryRepository.createEntry).not.toHaveBeenCalled();
     });
 
     it('rejects a supplement schedule dose change without diary access', async () => {

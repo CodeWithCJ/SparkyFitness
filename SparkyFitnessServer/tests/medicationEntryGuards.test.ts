@@ -67,9 +67,13 @@ const plainGuardRow = {
 describe('updateEntry expected_status precondition', () => {
   it('rejects the write when the stored status moved on', async () => {
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [plainGuardRow] }) // guard read: ungated
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE: status no longer matches
-      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // row still exists
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }) // row still exists
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK (conflict)
 
     await expect(
       updateEntry('user-1', 'entry-1', {
@@ -87,10 +91,14 @@ describe('updateEntry expected_status precondition', () => {
 
   it('writes when the stored status still matches', async () => {
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [plainGuardRow] }) // guard read: ungated
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-1', status: 'taken' }],
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
     const result = await updateEntry('user-1', 'entry-1', {
       status: 'taken',
@@ -103,14 +111,17 @@ describe('updateEntry expected_status precondition', () => {
     );
     // A successful precondition write needs no existence probe (the guard
     // read is not one: it only decides whether the write is gated).
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(6);
   });
 
   it('answers not-found (not conflict) when the row vanished', async () => {
     query
+      .mockResolvedValueOnce({ rows: [] }) // lock-key pre-read: row missing, no lock
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
       .mockResolvedValueOnce({ rows: [] }) // guard read: row missing, guards skip
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // existence check
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // existence check
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
     const result = await updateEntry('user-1', 'entry-1', {
       status: 'taken',
@@ -122,8 +133,12 @@ describe('updateEntry expected_status precondition', () => {
 
   it('keeps the unconditional update when no precondition was sent', async () => {
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [plainGuardRow] }) // guard read: ungated
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // UPDATE: row missing
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE: row missing
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
     const result = await updateEntry('user-1', 'entry-1', { status: 'taken' });
 
@@ -131,14 +146,18 @@ describe('updateEntry expected_status precondition', () => {
     const update = findCall('UPDATE medication_entries');
     expect(update?.[0]).not.toContain('AND status = $');
     // No existence probe: a plain missing row stays a plain not-found.
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(6);
   });
 
   it('rechecks the observed day and slot, not just the status', async () => {
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [plainGuardRow] }) // guard read: ungated
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // UPDATE: day/slot moved
-      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // row still exists
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }) // row still exists
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK (conflict)
 
     await expect(
       updateEntry('user-1', 'entry-1', {
@@ -503,7 +522,14 @@ describe('createEntry repeat-safe scheduled writes', () => {
 describe('slotDecisionRowForGuard (diary gate row mirror)', () => {
   it('selects the newest non-synced row for the slot and day', async () => {
     query.mockResolvedValueOnce({
-      rows: [{ status: 'snoozed', is_supplement: true }],
+      rows: [
+        {
+          status: 'snoozed',
+          is_supplement: true,
+          is_supplement_current: true,
+          schedule_type: 'standard',
+        },
+      ],
     });
 
     const row = await slotDecisionRowForGuard(
@@ -513,7 +539,12 @@ describe('slotDecisionRowForGuard (diary gate row mirror)', () => {
       '2026-12-21'
     );
 
-    expect(row).toEqual({ status: 'snoozed', is_supplement: true });
+    expect(row).toEqual({
+      status: 'snoozed',
+      is_supplement: true,
+      is_supplement_current: true,
+      schedule_type: 'standard',
+    });
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
     // The gate must inspect the SAME row the replay transitions: newest
     // first, synced imports excluded, prn excluded. A governing terminal
@@ -523,6 +554,12 @@ describe('slotDecisionRowForGuard (diary gate row mirror)', () => {
     expect(sql).toContain('me.created_at DESC');
     expect(sql).toContain('(me.source IS NULL OR me.source <> $5)');
     expect(sql).toContain("me.status <> 'prn_taken'");
+    // The gate distinguishes a PRN schedule (a fresh insert carries only
+    // the current flag) from a real transition (the historical test).
+    expect(sql).toContain('ms.schedule_type_id AS schedule_type');
+    expect(sql).toContain(
+      'LEFT JOIN medication_schedules ms ON ms.id = me.schedule_id'
+    );
     expect(params).toEqual([
       'user-1',
       'med-1',
@@ -771,10 +808,14 @@ describe('diary gate in the shared write (create + update)', () => {
   it('refuses a counted status on a supplement without diary access', async () => {
     vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({
         rows: [{ ...guardRead, is_supplement: true }], // guard read
       })
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // family: no diary grant
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
     await expect(
       updateEntry('user-1', 'entry-1', { status: 'taken' })
@@ -785,10 +826,14 @@ describe('diary gate in the shared write (create + update)', () => {
   it('refuses when only the stored snapshot carries the nutrition', async () => {
     vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({
         rows: [{ ...guardRead, nutrients_snapshot: { calories: 10 } }], // guard read
       })
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // family: no diary grant
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
     await expect(
       updateEntry('user-1', 'entry-1', { status: 'prn_taken' })
@@ -798,12 +843,16 @@ describe('diary gate in the shared write (create + update)', () => {
 
   it('lets the account set a counted supplement status without a family check', async () => {
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({
         rows: [{ ...guardRead, is_supplement: true }], // guard read
       })
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-1', status: 'taken' }], // UPDATE
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
     const result = await updateEntry('user-1', 'entry-1', { status: 'taken' });
 
@@ -816,12 +865,16 @@ describe('diary gate in the shared write (create + update)', () => {
     // diary boundary must not over-fire here.
     vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({
         rows: [{ ...guardRead, is_supplement: true }], // guard read
       })
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-1', status: 'snoozed' }], // UPDATE
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
     const result = await updateEntry('user-1', 'entry-1', {
       status: 'snoozed',
@@ -847,8 +900,13 @@ describe('slot governing decision on the update path', () => {
 
   it('refuses a terminal re-mark when another row governs the slot', async () => {
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [scheduledGuardRead] }) // guard read
-      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }); // slot already governed
+      .mockResolvedValueOnce({ rows: [{ schedule_type_id: 'standard' }] }) // schedule type
+      .mockResolvedValueOnce({ rows: [{}], rowCount: 1 }) // slot already governed
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
     await expect(
       updateEntry('user-1', 'entry-1', { status: 'taken' })
@@ -867,15 +925,70 @@ describe('slot governing decision on the update path', () => {
 
   it('writes the terminal re-mark when no other row governs the slot', async () => {
     query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rows: [scheduledGuardRead] }) // guard read
+      .mockResolvedValueOnce({ rows: [{ schedule_type_id: 'standard' }] }) // schedule type
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // slot not governed
       .mockResolvedValueOnce({
         rows: [{ id: 'entry-1', status: 'taken' }], // UPDATE
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
     const result = await updateEntry('user-1', 'entry-1', { status: 'taken' });
 
     expect(result).toEqual({ id: 'entry-1', status: 'taken' });
     expect(findCall('UPDATE medication_entries')).toBeDefined();
+  });
+
+  it('lets a PRN schedule keep its second terminal intake', async () => {
+    // PRN schedules legitimately hold several intakes per day: a second
+    // terminal row there is not an ambiguous slot decision, so the guard
+    // resolves the schedule type and stands down.
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [scheduledGuardRead] }) // guard read
+      .mockResolvedValueOnce({ rows: [{ schedule_type_id: 'prn' }] }) // schedule type
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // UPDATE
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await updateEntry('user-1', 'entry-1', { status: 'taken' });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    expect(findCall('id <> $6')).toBeUndefined();
+  });
+
+  it('detaches from a schedule without guarding the slot it leaves', async () => {
+    // An explicit schedule_id: null is a detach, not an omission: the
+    // guard must not inspect the OLD slot the write is leaving.
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [{ ...scheduledGuardRead }], // still attached to sched-1
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'taken' }], // UPDATE
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      schedule_id: null,
+      status: 'taken',
+    });
+
+    expect(result).toEqual({ id: 'entry-1', status: 'taken' });
+    // Effective schedule is null (the detach target): no type read, no
+    // governed check on the old slot, and the UPDATE writes NULL.
+    expect(findCall('schedule_type_id')).toBeUndefined();
+    expect(findCall('id <> $6')).toBeUndefined();
+    const update = findCall('UPDATE medication_entries');
+    expect(update?.[1]).toContain(null);
   });
 });

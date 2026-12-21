@@ -788,7 +788,36 @@ async function updateEntry(
   data: UpdateMedicationEntryBody
 ) {
   const client = await getClient(userId);
+  // A status write can race another terminal decision on the same slot:
+  // the governing check and the UPDATE must be one critical section, so
+  // take the same per-medication advisory lock createEntry takes. The
+  // lock key needs the entry's medication, which is immutable, so a
+  // pre-read is safe; writes that do not set a status need no lock.
+  const guarded = data.status !== undefined;
   try {
+    if (guarded) {
+      const medRow = await client.query(
+        'SELECT medication_id FROM medication_entries WHERE id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      const medicationId = medRow.rows[0]?.medication_id as string | undefined;
+      await client.query('BEGIN');
+      if (medicationId) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+          `medication_entries:${userId}:${medicationId}`,
+        ]);
+      }
+    }
+    // Exit helpers: a guarded write runs in a transaction, so every
+    // return commits (success) or rolls back (early exit) explicitly;
+    // thrown errors are rolled back by the catch below.
+    const commitAnd = async <T>(value: T): Promise<T> => {
+      if (guarded) await client.query('COMMIT');
+      return value;
+    };
+    const rollback = async (): Promise<void> => {
+      if (guarded) await client.query('ROLLBACK');
+    };
     const updates: string[] = [];
     const values: unknown[] = [id, userId];
     let index = 3;
@@ -820,7 +849,10 @@ async function updateEntry(
           [id, userId]
         );
         // Unknown entry stays a plain not-found; a known one gets the bad schedule.
-        if ((exists.rowCount ?? 0) === 0) return null;
+        if ((exists.rowCount ?? 0) === 0) {
+          await rollback();
+          return null;
+        }
         throw new MedicationEntryReferenceError('schedule_mismatch');
       }
     }
@@ -867,18 +899,38 @@ async function updateEntry(
             throw new MedicationEntryDiaryAccessError();
           }
         }
+        // An explicit null detaches the entry from its schedule, so only
+        // an omitted field keeps the current one - `??` would swallow the
+        // null and guard the OLD slot the write is leaving.
+        const effectiveScheduleId =
+          data.schedule_id !== undefined
+            ? data.schedule_id
+            : current.schedule_id;
         if (
           (data.status === 'taken' || data.status === 'skipped') &&
-          (data.schedule_id ?? current.schedule_id) !== null
+          effectiveScheduleId !== null
         ) {
-          // A terminal decision on a scheduled row: if another writer has
-          // since recorded a terminal decision for the same slot, the day
-          // would hold two governing entries in different creation and
-          // intake orders. Reject the ambiguity instead of writing the
-          // second one - the read model picks one, and the caller would
-          // be acknowledged with the other.
-          const governed = await client.query(
-            `SELECT 1
+          // A PRN schedule legitimately holds several intakes in one day,
+          // so a second terminal row there is not an ambiguous slot
+          // decision: resolve the schedule's type and keep conflict
+          // protection for scheduled doses only.
+          const schedType = await client.query(
+            `SELECT schedule_type_id
+               FROM medication_schedules
+              WHERE id = $1 AND user_id = $2`,
+            [effectiveScheduleId, userId]
+          );
+          const scheduleType = schedType.rows[0]?.schedule_type_id as
+            string | undefined;
+          if (scheduleType !== 'prn') {
+            // A terminal decision on a scheduled row: if another writer has
+            // since recorded a terminal decision for the same slot, the day
+            // would hold two governing entries in different creation and
+            // intake orders. Reject the ambiguity instead of writing the
+            // second one - the read model picks one, and the caller would
+            // be acknowledged with the other.
+            const governed = await client.query(
+              `SELECT 1
                FROM medication_entries
               WHERE user_id = $1 AND medication_id = $2 AND schedule_id = $3
                 AND entry_date = COALESCE($4::date, CURRENT_DATE)
@@ -886,17 +938,18 @@ async function updateEntry(
                 AND (source IS NULL OR source <> $5)
                 AND id <> $6
               LIMIT 1`,
-            [
-              userId,
-              current.medication_id,
-              data.schedule_id ?? current.schedule_id,
-              data.entry_date ?? current.entry_date ?? null,
-              SYNCED_MEDICATION_SOURCE,
-              id,
-            ]
-          );
-          if ((governed.rowCount ?? 0) > 0) {
-            throw new MedicationEntryConflictError('status_conflict');
+              [
+                userId,
+                current.medication_id,
+                effectiveScheduleId,
+                data.entry_date ?? current.entry_date ?? null,
+                SYNCED_MEDICATION_SOURCE,
+                id,
+              ]
+            );
+            if ((governed.rowCount ?? 0) > 0) {
+              throw new MedicationEntryConflictError('status_conflict');
+            }
           }
         }
       }
@@ -960,7 +1013,7 @@ async function updateEntry(
         `SELECT ${ENTRY_COLS} FROM medication_entries WHERE id = $1 AND user_id = $2${whereSql}`,
         values
       );
-      if (current.rows[0]) return current.rows[0];
+      if (current.rows[0]) return commitAnd(current.rows[0]);
       if (whereExtra.length > 0) {
         const exists = await client.query(
           'SELECT 1 FROM medication_entries WHERE id = $1 AND user_id = $2',
@@ -970,6 +1023,7 @@ async function updateEntry(
           throw new MedicationEntryConflictError('status_conflict');
         }
       }
+      await rollback();
       return null;
     }
 
@@ -983,7 +1037,8 @@ async function updateEntry(
        RETURNING ${ENTRY_COLS}`,
       values
     );
-    if (result.rows[0]) return result.rows[0] as Record<string, unknown>;
+    if (result.rows[0])
+      return commitAnd(result.rows[0] as Record<string, unknown>);
     if (whereExtra.length > 0) {
       // The precondition rejected the write. Distinguish the row having
       // vanished (plain not-found, as before) from its status having changed
@@ -996,7 +1051,19 @@ async function updateEntry(
         throw new MedicationEntryConflictError('status_conflict');
       }
     }
+    await rollback();
     return null;
+  } catch (error) {
+    // A guarded write rolls its transaction back before the error leaves;
+    // an unguarded one never opened one.
+    if (guarded) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // The connection may already be gone; releasing it resets.
+      }
+    }
+    throw error;
   } finally {
     client.release();
   }
@@ -1032,15 +1099,23 @@ export async function slotDecisionRowForGuard(
   medicationId: string,
   scheduleId: string,
   entryDate?: string | null
-): Promise<{ status: string; is_supplement: boolean } | null> {
+): Promise<{
+  status: string;
+  is_supplement: boolean;
+  is_supplement_current: boolean | null;
+  schedule_type: string | null;
+} | null> {
   const client = await getClient(userId);
   try {
     const res = await client.query(
       `SELECT me.status,
               (m.is_supplement OR me.nutrients_snapshot IS NOT NULL)
-                AS is_supplement
+                AS is_supplement,
+              m.is_supplement AS is_supplement_current,
+              ms.schedule_type_id AS schedule_type
          FROM medication_entries me
          LEFT JOIN medications m ON m.id = me.medication_id
+         LEFT JOIN medication_schedules ms ON ms.id = me.schedule_id
         WHERE me.user_id = $1 AND me.medication_id = $2
           AND me.schedule_id = $3
           AND me.entry_date = COALESCE($4::date, CURRENT_DATE)
@@ -1058,9 +1133,20 @@ export async function slotDecisionRowForGuard(
       ]
     );
     const row = res.rows[0] as
-      { status: string; is_supplement: boolean } | undefined;
+      | {
+          status: string;
+          is_supplement: boolean | null;
+          is_supplement_current: boolean | null;
+          schedule_type: string | null;
+        }
+      | undefined;
     return row
-      ? { status: row.status, is_supplement: Boolean(row.is_supplement) }
+      ? {
+          status: row.status,
+          is_supplement: Boolean(row.is_supplement),
+          is_supplement_current: row.is_supplement_current ?? null,
+          schedule_type: row.schedule_type ?? null,
+        }
       : null;
   } finally {
     client.release();
