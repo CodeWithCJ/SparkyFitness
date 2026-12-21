@@ -24,6 +24,11 @@ import type { BarcodeScannerEngine } from '@/lib/scannerEngines/EngineInterface'
 import { ZxingEngine } from '@/lib/scannerEngines/ZxingEngine';
 import { Html5QrcodeEngine } from '@/lib/scannerEngines/Html5QrcodeEngine';
 import { QuaggaEngine } from '@/lib/scannerEngines/QuaggaEngine';
+import {
+  enableContinuousFocus,
+  resolveCameraId,
+  stopMediaStream,
+} from '@/lib/scannerEngines/cameraSelection';
 
 import i18n from 'i18next';
 interface BarcodeScannerProps {
@@ -133,9 +138,13 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
   // --- Camera Enumeration ---
   useEffect(() => {
     const getCameras = async () => {
+      // Request permission first to get labels, then always release this
+      // temporary stream so the camera is not left open.
+      let permissionStream: MediaStream | undefined;
       try {
-        // Request permission first to get labels
-        await navigator.mediaDevices.getUserMedia({ video: true });
+        permissionStream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+        });
 
         const devices = await navigator.mediaDevices.enumerateDevices();
         const videoDevices = devices.filter(
@@ -144,20 +153,31 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
         setCameras(videoDevices);
 
         if (videoDevices.length > 0) {
-          // Try to respect cameraFacing prop if no specific camera selected yet
-          if (!selectedCameraId) {
-            const preferred = videoDevices.find((d) =>
-              cameraFacing === 'front'
-                ? d.label.toLowerCase().includes('front')
-                : d.label.toLowerCase().includes('back')
-            );
-            setSelectedCameraId(
-              preferred?.deviceId || videoDevices[0]?.deviceId || '0'
-            );
+          // Keep the saved camera only if it still exists; otherwise (or if
+          // none is saved) pick the main lens for the requested facing.
+          const resolvedId = resolveCameraId(
+            videoDevices,
+            cameraFacing,
+            selectedCameraId
+          );
+          if (
+            selectedCameraId &&
+            !videoDevices.some((d) => d.deviceId === selectedCameraId)
+          ) {
+            try {
+              localStorage.removeItem('barcodeCameraId');
+            } catch {
+              // Ignore storage errors (e.g. private mode)
+            }
+          }
+          if (resolvedId && resolvedId !== selectedCameraId) {
+            setSelectedCameraId(resolvedId);
           }
         }
       } catch (err) {
         console.error('Error enumerating devices:', err);
+      } finally {
+        stopMediaStream(permissionStream);
       }
     };
 
@@ -212,6 +232,36 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
       },
     };
 
+    let cancelled = false;
+
+    // Engines attach the stream asynchronously, so poll briefly for the live
+    // track, then record it (torch) and enable continuous autofocus.
+    const attachTrack = async () => {
+      for (let attempt = 0; attempt < 20 && !cancelled; attempt++) {
+        const video = containerRef.current?.querySelector('video');
+        const stream = video?.srcObject;
+        const track =
+          engineInstance.getMediaTrack?.() ??
+          (stream instanceof MediaStream
+            ? (stream.getVideoTracks()[0] ?? null)
+            : null);
+        if (track) {
+          currentTrack.current = track;
+          const caps =
+            typeof track.getCapabilities === 'function'
+              ? track.getCapabilities()
+              : undefined;
+          setTorchSupported(Boolean(caps && 'torch' in caps));
+          await enableContinuousFocus(track);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (!cancelled) {
+        setTorchSupported(false);
+      }
+    };
+
     const start = async () => {
       try {
         // Init engine with container
@@ -241,16 +291,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
         // OR rely on constraints. Our interface update sends both.
         await engineInstance.start(constraints, selectedCameraId);
 
-        if (engineInstance.getMediaTrack) {
-          const track = engineInstance.getMediaTrack();
-          if (track) {
-            currentTrack.current = track;
-            const caps = track.getCapabilities();
-            setTorchSupported('torch' in caps);
-          } else {
-            setTorchSupported(false);
-          }
-        }
+        void attachTrack();
       } catch (e) {
         console.error('Error starting scanner engine:', e);
       }
@@ -262,8 +303,10 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
     }, 100);
 
     return () => {
+      cancelled = true;
       clearTimeout(timer);
       engineInstance.stop();
+      currentTrack.current = null;
     };
   }, [
     isActive,
