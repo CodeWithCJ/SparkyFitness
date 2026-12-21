@@ -3569,7 +3569,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
 
     sparky_get_daily_exercise_totals: tool({
       description:
-        "Returns daily exercise totals for a date or range. entry_count counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (separate rows with neither are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is excluded; a day with only that summary has entry_count 0 but still reports its calories_burned. duration_minutes, distance and steps add up every row of the day, except that a logged workout linked to a synced one counts once, with the synced side's value when it has one.",
+        "Returns daily exercise totals for a date or range. entry_count counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (strength exercises logged one by one on a day are one session; other separate rows are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is excluded; a day with only that summary has entry_count 0 but still reports its calories_burned. duration_minutes, distance and steps add up every row of the day, except that a logged workout linked to a synced one counts once, with the synced side's value when it has one.",
       inputSchema: exerciseDateRangeSchema,
       execute: async (rawArgs) => {
         const parsed = exerciseDateRangeSchema.safeParse(
