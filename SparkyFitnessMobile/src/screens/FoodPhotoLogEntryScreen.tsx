@@ -36,6 +36,7 @@ import type {
   FoodPhotoFlowScreenProps,
   RootStackParamList,
 } from '../types/navigation';
+import { closeFoodPhotoFlow } from '../utils/closeFoodPhotoFlow';
 
 function saveFoodPayloadToDisplayValues(p: SaveFoodPayload): FoodDisplayValues {
   return {
@@ -184,9 +185,9 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
           }),
         });
       }
-      navigation
-        .getParent<NativeStackNavigationProp<RootStackParamList>>()
-        ?.popToTop();
+      closeFoodPhotoFlow(
+        navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()
+      );
     },
   });
 
@@ -206,9 +207,9 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
           }),
         });
       }
-      navigation
-        .getParent<NativeStackNavigationProp<RootStackParamList>>()
-        ?.popToTop();
+      closeFoodPhotoFlow(
+        navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()
+      );
     },
   });
 

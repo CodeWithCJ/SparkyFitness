@@ -20,6 +20,7 @@ export const DASHBOARD_CARD_KEYS = [
   'healthTrends',
   'mindfulness',
   'oralCare',
+  'routines',
   'labResults',
   'challenges',
 ] as const;
@@ -38,6 +39,7 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   medications: 'medications',
   labResults: 'labResults',
   oralCare: 'oralCare',
+  routines: 'routines',
   symptoms: 'symptoms',
   fasting: 'fasting',
   mindfulness: 'mindfulness',
@@ -84,6 +86,8 @@ export const DASHBOARD_CARD_TITLES: Record<
     t('dashboardSettings.mindfulness', { defaultValue: 'Mindfulness' }),
   oralCare: (t) =>
     t('dashboardSettings.oralCare', { defaultValue: 'Oral care' }),
+  routines: (t) =>
+    t('dashboardSettings.routines', { defaultValue: 'Routines' }),
   labResults: (t) =>
     t('dashboardSettings.labResults', { defaultValue: 'Lab Results' }),
   challenges: (t) =>
@@ -166,6 +170,10 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
   oralCare: (t) =>
     t('dashboardSettings.oralCareSubtitle', {
       defaultValue: 'Show brushing against your goal and your streak',
+    }),
+  routines: (t) =>
+    t('dashboardSettings.routinesSubtitle', {
+      defaultValue: "Show today's routines to tick off, with their streaks",
     }),
   labResults: (t) =>
     t('dashboardSettings.labResultsSubtitle', {

@@ -1,12 +1,23 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
-import { localDateToDay } from '@workspace/shared';
+import { isDayString, localDateToDay } from '@workspace/shared';
 import { accountGeneration } from '../offline/accountGeneration';
 import { addLog } from './LogService';
 import { scheduleScopedCoachNotification } from './coachNotificationService';
 import { belongsToOtherServer } from './notificationServerScope';
-import { getSavedActiveServerConfigId } from './storage';
+import { getActiveServerConfig, getSavedActiveServerConfigId } from './storage';
+import { setRoutineDone } from './api/routinesApi';
+import {
+  cancelRoutineRemindersForDay,
+  scheduleRoutineSnooze,
+} from './routineReminderService';
+import { queryClient } from '../hooks/queryClient';
+import {
+  customMeasurementsRootQueryKey,
+  dailySummaryRootQueryKey,
+  routinesQueryKeyRoot,
+} from '../hooks/queryKeys';
 import {
   useAppPreferencesStore,
   whenPreferencesHydrated,
@@ -26,6 +37,9 @@ import {
   ORAL_CARE_LOG_ACTION,
   ORAL_CARE_REMINDER_CATEGORY,
   QUICK_SNOOZE_ACTION,
+  ROUTINE_CHANNEL_ID,
+  ROUTINE_DONE_ACTION,
+  ROUTINE_REMINDER_CATEGORY,
   dismissDeliveredNotification,
 } from './notifications';
 import {
@@ -35,40 +49,6 @@ import {
 } from './api/measurementsApi';
 import { createOralCareSession } from './api/oralCareApi';
 import { endFast, fetchCurrentFast } from './api/fastingApi';
-
-const HANDLED_CATEGORIES = new Set([
-  HYDRATION_REMINDER_CATEGORY,
-  ORAL_CARE_REMINDER_CATEGORY,
-  MOOD_CHECKIN_REMINDER_CATEGORY,
-  FASTING_GOAL_CATEGORY,
-  COACH_NUDGE_CATEGORY,
-]);
-
-function channelForCategory(
-  category: string | null | undefined
-): string | undefined {
-  switch (category) {
-    case HYDRATION_REMINDER_CATEGORY:
-      return HYDRATION_CHANNEL_ID;
-    case ORAL_CARE_REMINDER_CATEGORY:
-      return ORAL_CARE_CHANNEL_ID;
-    case MOOD_CHECKIN_REMINDER_CATEGORY:
-      return MOOD_CHECKIN_CHANNEL_ID;
-    case FASTING_GOAL_CATEGORY:
-      return FASTING_CHANNEL_ID;
-    case COACH_NUDGE_CATEGORY:
-      return COACHES_CHANNEL_ID;
-    default:
-      return undefined;
-  }
-}
-
-const HANDLED_ACTIONS = new Set([
-  HYDRATION_LOG_ACTION,
-  ORAL_CARE_LOG_ACTION,
-  FASTING_END_ACTION,
-  QUICK_SNOOZE_ACTION,
-]);
 
 export const QUICK_ACTION_NOTIFICATION_TASK_NAME =
   'sparkyfitness-quick-action-notifications';
@@ -127,21 +107,134 @@ async function handleFastingEnd(expectedFastId?: unknown): Promise<void> {
   });
 }
 
+/** Ticks the reminder's routine on the reminder's own day, then clears its other reminders for that day. */
+async function handleRoutineDone(
+  response: Notifications.NotificationResponse,
+  startedGeneration: number,
+  notifServerId: string | null
+): Promise<void> {
+  const data = response.notification.request.content.data;
+  const routineId = typeof data?.routineId === 'string' ? data.routineId : '';
+  const date = typeof data?.date === 'string' ? data.date : '';
+  if (!routineId || !isDayString(date)) return;
+  const serverConfig = await getActiveServerConfig();
+  if (!serverConfig) throw new Error('No server to save the routine to');
+  if (
+    belongsToOtherServer(notifServerId, serverConfig.id) ||
+    accountGeneration() !== startedGeneration
+  ) {
+    return;
+  }
+  await setRoutineDone(routineId, date, true, serverConfig);
+  await cancelRoutineRemindersForDay(routineId, date);
+  if (accountGeneration() === startedGeneration) {
+    void queryClient.invalidateQueries({ queryKey: routinesQueryKeyRoot });
+    void queryClient.invalidateQueries({
+      queryKey: customMeasurementsRootQueryKey,
+    });
+    void queryClient.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
+  }
+}
+
+type Prefs = ReturnType<typeof useAppPreferencesStore.getState>;
+
+/**
+ * A reminder whose buttons are handled here: its own action (logging,
+ * ending a fast, ticking a routine) and Remind in N min. Every reminder that
+ * offers those buttons is one entry; the server and account checks, the
+ * dismissing and the snooze are shared.
+ */
+interface QuickActionReminder {
+  channelId: string;
+  /** The reminder's own switch; a snooze is not scheduled while it is off. */
+  isEnabled?: (prefs: Prefs) => boolean;
+  /** The reminder's own button, run without opening the app. */
+  action?: {
+    id: string;
+    run: (
+      response: Notifications.NotificationResponse,
+      actionAt: Date,
+      context: { startedGeneration: number; notifServerId: string | null }
+    ) => Promise<void>;
+  };
+  /** Checked just before a snooze is scheduled. */
+  canSnooze?: (content: Notifications.NotificationContent) => Promise<boolean>;
+}
+
+const QUICK_ACTION_REMINDERS: Record<string, QuickActionReminder> = {
+  [HYDRATION_REMINDER_CATEGORY]: {
+    channelId: HYDRATION_CHANNEL_ID,
+    isEnabled: (prefs) => prefs.waterReminderEnabled,
+    action: {
+      id: HYDRATION_LOG_ACTION,
+      run: (_response, actionAt) =>
+        handleHydrationLog(localDateToDay(actionAt)),
+    },
+  },
+  [ORAL_CARE_REMINDER_CATEGORY]: {
+    channelId: ORAL_CARE_CHANNEL_ID,
+    action: {
+      id: ORAL_CARE_LOG_ACTION,
+      run: (response, actionAt) =>
+        handleOralCareLog(
+          response.notification.request.identifier,
+          response.notification.date,
+          actionAt
+        ),
+    },
+  },
+  [MOOD_CHECKIN_REMINDER_CATEGORY]: { channelId: MOOD_CHECKIN_CHANNEL_ID },
+  [FASTING_GOAL_CATEGORY]: {
+    channelId: FASTING_CHANNEL_ID,
+    isEnabled: (prefs) => prefs.fastingGoalNotificationsEnabled,
+    action: {
+      id: FASTING_END_ACTION,
+      run: (response) =>
+        handleFastingEnd(response.notification.request.content.data?.fastId),
+    },
+    canSnooze: async (content) => {
+      const expectedFastId = content.data?.fastId;
+      const active = await fetchCurrentFast();
+      return Boolean(
+        active &&
+        !active.end_time &&
+        active.status === 'ACTIVE' &&
+        !active.is_eating_window &&
+        (typeof expectedFastId !== 'string' || active.id === expectedFastId)
+      );
+    },
+  },
+  [COACH_NUDGE_CATEGORY]: {
+    channelId: COACHES_CHANNEL_ID,
+    isEnabled: (prefs) => prefs.coachNotificationsEnabled,
+  },
+  [ROUTINE_REMINDER_CATEGORY]: {
+    channelId: ROUTINE_CHANNEL_ID,
+    isEnabled: (prefs) => prefs.routineRemindersEnabled,
+    action: {
+      id: ROUTINE_DONE_ACTION,
+      run: (response, _actionAt, context) =>
+        handleRoutineDone(
+          response,
+          context.startedGeneration,
+          context.notifServerId
+        ),
+    },
+  },
+};
+
+function reminderFor(
+  category: string | null | undefined
+): QuickActionReminder | undefined {
+  return category ? QUICK_ACTION_REMINDERS[category] : undefined;
+}
+
 function isCategoryEnabledForSnooze(
   category: string | null | undefined
 ): boolean {
   const prefs = useAppPreferencesStore.getState();
   if (!prefs.notificationsEnabled) return false;
-  switch (category) {
-    case HYDRATION_REMINDER_CATEGORY:
-      return prefs.waterReminderEnabled;
-    case FASTING_GOAL_CATEGORY:
-      return prefs.fastingGoalNotificationsEnabled;
-    case COACH_NUDGE_CATEGORY:
-      return prefs.coachNotificationsEnabled;
-    default:
-      return true;
-  }
+  return reminderFor(category)?.isEnabled?.(prefs) ?? true;
 }
 
 async function dismissDeliveredCoachNotificationIfMatching(
@@ -170,24 +263,15 @@ async function handleQuickSnooze(
   await whenPreferencesHydrated();
   if (accountGeneration() !== startedGeneration) return false;
   if (!isCategoryEnabledForSnooze(content.categoryIdentifier)) return false;
-  if (content.categoryIdentifier === FASTING_GOAL_CATEGORY) {
-    const expectedFastId = content.data?.fastId;
-    const active = await fetchCurrentFast();
-    if (
-      accountGeneration() !== startedGeneration ||
-      !active ||
-      active.end_time ||
-      active.status !== 'ACTIVE' ||
-      active.is_eating_window ||
-      (typeof expectedFastId === 'string' && active.id !== expectedFastId)
-    ) {
-      return false;
-    }
+  const reminder = reminderFor(content.categoryIdentifier);
+  if (reminder?.canSnooze && !(await reminder.canSnooze(content))) {
+    return false;
   }
+  if (accountGeneration() !== startedGeneration) return false;
   const snoozeMinutes =
     useAppPreferencesStore.getState().medicationReminderSnoozeMinutes ?? 15;
   const snoozeDate = new Date(Date.now() + snoozeMinutes * 60 * 1000);
-  const channelId = channelForCategory(content.categoryIdentifier);
+  const channelId = reminder?.channelId;
   const request: Notifications.NotificationRequestInput = {
     content: {
       title: content.title ?? undefined,
@@ -213,6 +297,10 @@ async function handleQuickSnooze(
     });
   }
 
+  if (content.categoryIdentifier === ROUTINE_REMINDER_CATEGORY) {
+    return scheduleRoutineSnooze(request, startedGeneration);
+  }
+
   if (accountGeneration() !== startedGeneration) return false;
   await Notifications.scheduleNotificationAsync(request);
   return true;
@@ -224,9 +312,12 @@ async function processQuickActionResponse(
   response: Notifications.NotificationResponse
 ): Promise<boolean> {
   const category = response.notification.request.content.categoryIdentifier;
-  if (!category || !HANDLED_CATEGORIES.has(category)) return false;
+  const reminder = reminderFor(category);
+  if (!category || !reminder) return false;
   const actionId = response.actionIdentifier;
-  if (!HANDLED_ACTIONS.has(actionId)) return false;
+  if (actionId !== QUICK_SNOOZE_ACTION && actionId !== reminder.action?.id) {
+    return false;
+  }
 
   const deliveryDate =
     typeof response.notification.date === 'number' &&
@@ -304,18 +395,11 @@ async function processQuickActionResponse(
       return true;
     }
 
-    if (actionId === HYDRATION_LOG_ACTION) {
-      await handleHydrationLog(localDateToDay(actionAt));
-    } else if (actionId === ORAL_CARE_LOG_ACTION) {
-      await handleOralCareLog(
-        response.notification.request.identifier,
-        response.notification.date,
-        actionAt
-      );
-    } else if (actionId === FASTING_END_ACTION) {
-      await handleFastingEnd(
-        response.notification.request.content.data?.fastId
-      );
+    if (actionId === reminder.action?.id) {
+      await reminder.action.run(response, actionAt, {
+        startedGeneration,
+        notifServerId,
+      });
     } else if (actionId === QUICK_SNOOZE_ACTION) {
       const scheduled = await handleQuickSnooze(
         response,

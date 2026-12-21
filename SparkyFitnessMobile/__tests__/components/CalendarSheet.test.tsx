@@ -19,7 +19,7 @@ interface MockPickerProps {
 }
 
 /**
- * Picker mock that models react-native-ui-datepicker 3.1.2 behaviour:
+ * Picker mock that models react-native-ui-datepicker behaviour:
  * `initialView` is consumed ONLY on mount. Subsequent prop changes are
  * ignored by the library. A remount (via React `key` change) is the only
  * way to apply a new `initialView`.
@@ -39,18 +39,24 @@ let mockMountCount = 0;
 let mockAppLocale = 'en';
 
 jest.mock('@gorhom/bottom-sheet', () => {
-  const React = require('react');
+  const React = require('react') as typeof import('react');
   const { View } = require('react-native');
   return {
-    BottomSheetModal: React.forwardRef((props: any, ref: any) => {
-      React.useImperativeHandle(ref, () => ({
-        present: jest.fn(),
-        dismiss: jest.fn(),
-      }));
-      return <View>{props.children}</View>;
-    }),
-    BottomSheetView: ({ children }: any) => <View>{children}</View>,
-    BottomSheetScrollView: ({ children }: any) => <View>{children}</View>,
+    BottomSheetModal: React.forwardRef(
+      (props: React.PropsWithChildren, ref) => {
+        React.useImperativeHandle(ref, () => ({
+          present: jest.fn(),
+          dismiss: jest.fn(),
+        }));
+        return <View>{props.children}</View>;
+      }
+    ),
+    BottomSheetView: ({ children }: React.PropsWithChildren) => (
+      <View>{children}</View>
+    ),
+    BottomSheetScrollView: ({ children }: React.PropsWithChildren) => (
+      <View>{children}</View>
+    ),
   };
 });
 
@@ -107,9 +113,9 @@ jest.mock('uniwind', () => ({
 }));
 jest.mock('../../src/components/Icon', () => () => null);
 jest.mock('../../src/components/ui/sheetChrome', () => ({
-  sheetContainer: ({ children }: any) => children,
+  sheetContainer: ({ children }: React.PropsWithChildren) => children,
   useSheetBackdrop: () => undefined,
-  SheetScrollBody: ({ children }: any) => children,
+  SheetScrollBody: ({ children }: React.PropsWithChildren) => children,
   useSheetEdgeInsets: () => ({
     topInset: 0,
     sheetStyle: { marginLeft: 0, marginRight: 0 },
@@ -334,104 +340,33 @@ describe('CalendarSheet', () => {
     expect(pickerProps).toMatchObject({ month: 7, year: 2026 });
   });
 
-  it('resets pickerView to day after chevron navigation from month grid (no-callback scenario)', () => {
-    // Library contract: selecting the CURRENT month does NOT fire onMonthChange,
-    // but the library internally returns to day view. The parent must also
-    // reset pickerView to 'day' so chevrons step by 1 month (not 12) and
-    // accessibility labels say "Previous/Next month" (not year).
-    const { getByLabelText } = render(
-      <CalendarSheet selectedDate="2026-08-23" onSelectDate={jest.fn()} />
-    );
-    // Open month grid — remount to 'month'
-    fireEvent.press(getByLabelText('cycleCalendar.selectMonth'));
-    const countAfterOpen = mockMountCount;
-    expect(mockMountedInitialView).toBe('month');
-    // Simulate "user taps the current month (August = month 7)" — library
-    // does NOT call onMonthChange because value === currentMonth.
-    // (No onMonthChange call here — this is the bug scenario.)
-    // Press the next chevron (year-step in month grid) — it steps by 12 months
-    // AND resets pickerView to 'day'. visible.year changes from 2026 to 2027,
-    // so the key changes and a remount occurs. The NEW mount must have
-    // initialView='day' (NOT 'month'), proving pickerView was reset and the
-    // mount token was NOT bumped to re-open the grid.
-    fireEvent.press(getByLabelText('cycleCalendar.nextYear'));
-    expect(mockMountCount).toBe(countAfterOpen + 1); // key changed (year)
-    expect(mockMountedInitialView).toBe('day'); // NOT 'month' — no stale grid
-    expect(pickerProps).toMatchObject({ month: 7, year: 2027 });
-    // Now the chevron label should be 'nextMonth' (day grid), and pressing it
-    // steps by exactly 1 month, proving pickerView is 'day'.
-    fireEvent.press(getByLabelText('cycleCalendar.nextMonth'));
-    expect(pickerProps).toMatchObject({ month: 8, year: 2027 });
-  });
+  it.each(['selectMonth', 'selectYear'])(
+    'steps a year while the %s grid is open, then returns to month steps',
+    (shortcut) => {
+      const { getByLabelText, rerender } = render(
+        <CalendarSheet selectedDate="2026-08-23" onSelectDate={jest.fn()} />
+      );
+      fireEvent.press(getByLabelText(`cycleCalendar.${shortcut}`));
+      const countAfterOpen = mockMountCount;
+      fireEvent.press(getByLabelText('cycleCalendar.nextYear'));
+      expect(mockMountCount).toBe(countAfterOpen + 1);
+      expect(mockMountedInitialView).toBe('day');
+      expect(pickerProps).toMatchObject({ month: 7, year: 2027 });
 
-  it('resets pickerView to day after chevron navigation from year grid (no-callback scenario)', () => {
-    const { getByLabelText } = render(
-      <CalendarSheet selectedDate="2026-08-23" onSelectDate={jest.fn()} />
-    );
-    // Open year grid — remount to 'year'
-    fireEvent.press(getByLabelText('cycleCalendar.selectYear'));
-    const countAfterOpen = mockMountCount;
-    expect(mockMountedInitialView).toBe('year');
-    // Simulate "user taps the current year (2026)" — library does NOT call
-    // onYearChange because value === currentYear. No callback fired.
-    // Press next chevron (year-step) — steps by 12 months AND resets to 'day'.
-    // visible.year changes from 2026 to 2027, so key changes and remount occurs.
-    // NEW mount must have initialView='day' (NOT 'year').
-    fireEvent.press(getByLabelText('cycleCalendar.nextYear'));
-    expect(mockMountCount).toBe(countAfterOpen + 1);
-    expect(mockMountedInitialView).toBe('day'); // NOT 'year' — no stale grid
-    expect(pickerProps).toMatchObject({ month: 7, year: 2027 });
-    // Now in day grid — next chevron steps by 1 month.
-    fireEvent.press(getByLabelText('cycleCalendar.nextMonth'));
-    expect(pickerProps).toMatchObject({ month: 8, year: 2027 });
-  });
-
-  it('keeps month navigation stepping at 1 month after same-month selection + chevron', () => {
-    // After the no-callback scenario, subsequent chevron presses step by 1
-    // month (not 12), proving pickerView is stable at 'day'.
-    const { getByLabelText } = render(
-      <CalendarSheet selectedDate="2026-08-23" onSelectDate={jest.fn()} />
-    );
-    fireEvent.press(getByLabelText('cycleCalendar.selectMonth'));
-    // No onMonthChange call (same month scenario). Press year-step chevron
-    // which resets pickerView to 'day'.
-    fireEvent.press(getByLabelText('cycleCalendar.nextYear'));
-    expect(pickerProps).toMatchObject({ month: 7, year: 2027 });
-    // Now in day grid — two month-step presses, each +1 month.
-    fireEvent.press(getByLabelText('cycleCalendar.nextMonth'));
-    expect(pickerProps).toMatchObject({ month: 8, year: 2027 });
-    fireEvent.press(getByLabelText('cycleCalendar.nextMonth'));
-    expect(pickerProps).toMatchObject({ month: 9, year: 2027 });
-  });
-
-  it('does not re-open month grid after same-month no-callback selection + chevron', () => {
-    // The mount token must NOT be bumped when pickerView resets to 'day' via
-    // chevron, so the library does not remount with initialView='month' after
-    // the library already returned to day on its own.
-    const { getByLabelText, rerender } = render(
-      <CalendarSheet selectedDate="2026-08-23" onSelectDate={jest.fn()} />
-    );
-    fireEvent.press(getByLabelText('cycleCalendar.selectMonth'));
-    const countAfterOpen = mockMountCount;
-    expect(mockMountedInitialView).toBe('month');
-    // Same-month selection — no callback. Press chevron (resets to day).
-    // visible.year changes (2026 -> 2027), so key changes and remount occurs.
-    // The NEW mount must have initialView='day' (NOT 'month').
-    fireEvent.press(getByLabelText('cycleCalendar.nextYear'));
-    expect(mockMountCount).toBe(countAfterOpen + 1);
-    expect(mockMountedInitialView).toBe('day'); // NOT 'month' — no stale grid
-    // Rerender — picker should stay in day view, not re-open month grid.
-    act(() =>
       rerender(
         <CalendarSheet selectedDate="2026-08-23" onSelectDate={jest.fn()} />
-      )
-    );
-    expect(mockMountedInitialView).toBe('day');
-  });
+      );
+      expect(mockMountCount).toBe(countAfterOpen + 1);
+      fireEvent.press(getByLabelText('cycleCalendar.nextMonth'));
+      expect(pickerProps).toMatchObject({ month: 8, year: 2027 });
+      fireEvent.press(getByLabelText('cycleCalendar.nextMonth'));
+      expect(pickerProps).toMatchObject({ month: 9, year: 2027 });
+    }
+  );
 
   it('remounts when reopening month grid after returning to day', () => {
     // After returning to day (via onMonthChange), opening month grid again
-    // must bump the mount token and remount with initialView='month'.
+    // must remount with initialView='month'.
     const { getByLabelText } = render(
       <CalendarSheet selectedDate="2026-08-23" onSelectDate={jest.fn()} />
     );
@@ -468,18 +403,12 @@ describe('CalendarSheet', () => {
   });
 
   it('toggling month caption off remounts the picker to day view', () => {
-    // Pressing the month caption when already in month view toggles back to
-    // day. Because react-native-ui-datepicker 3.1.2 treats initialView as
-    // mount-only, the mount token MUST be bumped so the picker remounts with
-    // initialView='day'. Without the remount the picker would stay stuck in
-    // the month grid even though pickerView is 'day'.
     const { getByLabelText } = render(
       <CalendarSheet selectedDate="2026-08-23" onSelectDate={jest.fn()} />
     );
     fireEvent.press(getByLabelText('cycleCalendar.selectMonth'));
     expect(mockMountCount).toBe(2);
     expect(mockMountedInitialView).toBe('month');
-    // Toggle off — parent sets pickerView='day' AND bumps the mount token.
     fireEvent.press(getByLabelText('cycleCalendar.selectMonth'));
     expect(mockMountCount).toBe(3); // remount occurred
     expect(mockMountedInitialView).toBe('day'); // NOT stuck in month grid
@@ -494,7 +423,6 @@ describe('CalendarSheet', () => {
     fireEvent.press(getByLabelText('cycleCalendar.selectYear'));
     expect(mockMountCount).toBe(2);
     expect(mockMountedInitialView).toBe('year');
-    // Toggle off — parent sets pickerView='day' AND bumps the mount token.
     fireEvent.press(getByLabelText('cycleCalendar.selectYear'));
     expect(mockMountCount).toBe(3); // remount occurred
     expect(mockMountedInitialView).toBe('day'); // NOT stuck in year grid

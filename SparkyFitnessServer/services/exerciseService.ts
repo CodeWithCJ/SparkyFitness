@@ -1601,9 +1601,9 @@ async function addFreeExerciseDBExerciseToUserExercises(
       throw new Error('Free-Exercise-DB exercise not found.');
     }
     // Persist the path downloadImage actually wrote, not the upstream one:
-    // resolveImageFileName appends a URL hash (`0.jpg` -> `0_ab12cd34.jpg`), so
-    // storing the upstream `Name/0.jpg` pointed every thumbnail at a file that
-    // does not exist. Strip the `/uploads/exercises/` prefix to match the
+    // downloadImage appends a URL hash and a content hash (`0.jpg` ->
+    // `0_ab12cd34_0123456789ab.jpg`), so storing the upstream `Name/0.jpg`
+    // pointed every thumbnail at a file that does not exist. Strip the `/uploads/exercises/` prefix to match the
     // relative shape the wger importer stores.
     const localImagePaths = await Promise.all(
       // @ts-expect-error TS(2571): Object is of type 'unknown'.

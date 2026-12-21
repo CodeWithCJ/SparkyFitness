@@ -95,7 +95,19 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
 // Categories of features turned off on purpose (Settings → Features).
 let mockHiddenCategories: ReadonlySet<string> = new Set();
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
-  useMobileFeatures: () => ({ hiddenCustomCategories: mockHiddenCategories }),
+  useMobileFeatures: () => ({
+    hiddenCustomCategories: mockHiddenCategories,
+    isEnabled: () => true,
+  }),
+}));
+
+jest.mock('../../src/hooks/useRoutines', () => ({
+  useRoutinesForDay: jest.fn(() => ({
+    data: { date: '2026-12-20', routines: [] },
+    refetch: jest.fn().mockResolvedValue(undefined),
+  })),
+  useSetRoutineDone: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
+  routinesQueryKeyRoot: ['routines'],
 }));
 
 // Keep the sleep read independent of the UI fixture. The real

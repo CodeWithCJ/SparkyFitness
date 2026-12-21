@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { COACH_SIGNAL_KEYS } from '@workspace/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -218,7 +220,7 @@ describe('composeCoachMessage extras', () => {
       'coaches.templates.weekly_review.weekly_no_target'
     );
     expect(noTarget.templateParams).toEqual({ days_logged: 6 });
-    expect(noTarget.text).toBe('Coach note (weekly_review): days_logged 6.');
+    expect(noTarget.text).toBe('Coach note (weekly review). Days logged: 6.');
 
     const withTarget = await composeCoachMessage({
       ...weekly,
@@ -257,6 +259,90 @@ describe('composeCoachMessage extras', () => {
     });
     const prompt = mocks.dispatchAiRequest.mock.calls[0][0].prompt as string;
     expect(prompt).toMatch(/Facts:\ndays_logged: 6$/);
+  });
+});
+
+describe('fixed text', () => {
+  const custom = {
+    ...input,
+    coachKey: null,
+    coachName: 'Race prep',
+    ruleId: 'r1',
+  };
+  beforeEach(() => mocks.resolveTextAiProvider.mockResolvedValue(null));
+
+  it('names the numbers of a custom coach in words, with their units', async () => {
+    const { text } = await composeCoachMessage({
+      ...custom,
+      because: [
+        { signal: 'steps_pct_of_goal', value: 30, op: 'lt', threshold: 50 },
+        { signal: 'symptom_days_last_7', value: 3, op: 'gte', threshold: 3 },
+        {
+          signal: 'weight_trend_direction',
+          value: 'away',
+          op: 'eq',
+          threshold: 'away',
+        },
+      ],
+    });
+    expect(text).toBe(
+      'Race prep. Steps (% of goal): 30%, Symptom days (last 7 days): 3 days, Weight trend: away from your goal.'
+    );
+  });
+
+  it('says the length of a workout once', async () => {
+    const { text } = await composeCoachMessage({
+      ...custom,
+      because: [
+        { signal: 'workout_duration_min', value: 45, op: 'gte', threshold: 30 },
+      ],
+      extraFacts: { workout: 'Bench Press', workout_minutes: 45 },
+    });
+    expect(text).toBe(
+      'Race prep. Workout: Bench Press, Workout length: 45 min.'
+    );
+  });
+
+  it('is only the name when there are no numbers', async () => {
+    const { text } = await composeCoachMessage({ ...custom, because: [] });
+    expect(text).toBe('Race prep.');
+  });
+
+  it.each<Record<string, number | string>>([
+    { verdict: 'easy' },
+    { protein_goal_from: 150, protein_goal_to: 165 },
+    {
+      days_logged: 6,
+      observed_kg_per_week: -0.4,
+      expected_kg_per_week: -0.5,
+      average_intake_percent_of_target: 109,
+    },
+    { observed_lbs_per_week: -0.9, expected_lbs_per_week: -1.1 },
+    { plan_step_up: 2, plan_lighter: 1 },
+    { a_new_fact: 1 },
+  ])('shows no raw fact name for %j', async (extraFacts) => {
+    const { text } = await composeCoachMessage({
+      ...custom,
+      because: [],
+      extraFacts,
+    });
+    expect(text).not.toContain('_');
+  });
+
+  it.each([
+    '../SparkyFitnessFrontend/public/locales/en/translation.json',
+    '../SparkyFitnessMobile/src/localization/locales/en/translation.json',
+  ])('names every signal as the app does (%s)', async (path) => {
+    const { coaches } = JSON.parse(
+      readFileSync(new URL(path, new URL('../', import.meta.url)), 'utf8')
+    ) as { coaches: { signals: Record<string, string> } };
+    for (const signal of COACH_SIGNAL_KEYS) {
+      const { text } = await composeCoachMessage({
+        ...custom,
+        because: [{ signal, value: 1, op: 'eq', threshold: 1 }],
+      });
+      expect(text).toContain(`${coaches.signals[signal]}: 1`);
+    }
   });
 });
 

@@ -25,12 +25,14 @@ import {
 import { Progress } from '@/components/ui/progress';
 import { useCnfStatusQuery } from '@/hooks/Foods/useCanadianNutrientFile';
 import { useLivsmedelsverketStatusQuery } from '@/hooks/Foods/useLivsmedelsverket';
+import { useBlsStatusQuery } from '@/hooks/Foods/useBls';
 import { decodeYazioAppId } from '@/utils/settings';
 import { useExternalProviderTypesQuery } from '@/hooks/Settings/useExternalProviderSettings';
 import SyncRangeDialog from './SyncRangeDialog';
 import type { SyncMockOptions } from './SyncRangeDialog';
 import { CnfBulkImportDialog } from './CnfBulkImportDialog';
 import { LivsmedelsverketBulkImportDialog } from './LivsmedelsverketBulkImportDialog';
+import { BlsBulkImportDialog } from './BlsBulkImportDialog';
 import { Trans } from 'react-i18next';
 
 import {
@@ -162,6 +164,11 @@ export const ProviderCard = ({
   const isSlv = provider.provider_type === 'livsmedelsverket';
   const { data: slvStatus } = useLivsmedelsverketStatusQuery({
     enabled: isSlv && isAdminMode,
+  });
+  const [isBlsDialogOpen, setIsBlsDialogOpen] = useState(false);
+  const isBls = provider.provider_type === 'bls';
+  const { data: blsStatus } = useBlsStatusQuery({
+    enabled: isBls && isAdminMode,
   });
   const { data: providerTypes } = useExternalProviderTypesQuery();
   const yazioDisplay = decodeYazioAppId(provider.app_id);
@@ -688,6 +695,47 @@ export const ProviderCard = ({
             </Button>
           )}
 
+          {isAdminMode && isBls && (
+            <Button
+              variant={blsStatus?.import?.isRunning ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setIsBlsDialogOpen(true)}
+              disabled={loading}
+              title={t(
+                'settings.providerCard.bulkImportReSync',
+                'Bulk Import / Re-Sync'
+              )}
+              className="flex items-center gap-1.5"
+            >
+              {blsStatus?.import?.isRunning ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <span>
+                    {/* A streamed import learns its row count only at the
+                        end, so progress stays 0 while it runs: no "0%". */}
+                    {blsStatus.import.total > 0
+                      ? t(
+                          'settings.providerCard.importing',
+                          'Importing ({{progress}}%)...',
+                          { progress: blsStatus.import.progress }
+                        )
+                      : t('common.importing', 'Importing...')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  <span>
+                    {t(
+                      'settings.providerCard.bulkImportSync',
+                      'Bulk Import / Sync'
+                    )}
+                  </span>
+                </>
+              )}
+            </Button>
+          )}
+
           {config?.hasToken ? (
             <Button
               variant="outline"
@@ -825,6 +873,11 @@ export const ProviderCard = ({
                 ` - ${t(
                   'settings.providerCard.mcpServerSendsUserId',
                   'Tells the server who is chatting'
+                )}`}
+              {provider.provider_options?.trust_results &&
+                ` - ${t(
+                  'settings.providerCard.mcpServerTrustsResults',
+                  'Adds food from its results without asking'
                 )}`}
             </span>
           )}
@@ -975,6 +1028,83 @@ export const ProviderCard = ({
                   <span>
                     {t('settings.providerCard.updated', '{{updated}} updated', {
                       updated: slvStatus.updated,
+                    })}
+                  </span>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {isBls && (
+          <>
+            <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+              <Trans
+                i18nKey="settings.bls.providerCardLicence"
+                defaults="Contains information published by the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>"
+                components={{
+                  1: (
+                    <a
+                      href="https://creativecommons.org/licenses/by/4.0/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium"
+                    />
+                  ),
+                  3: <strong />,
+                  5: <strong />,
+                  7: (
+                    <a
+                      href="https://blsdb.de"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium ml-1"
+                    />
+                  ),
+                }}
+              />
+            </p>
+
+            {blsStatus?.import?.isRunning && (
+              <div className="mt-3 space-y-2 rounded-lg border bg-muted/40 p-3 max-w-2xl">
+                <div className="flex items-center justify-between text-xs font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                    {blsStatus.import.total > 0
+                      ? t(
+                          'settings.providerCard.importingCatalogFoods',
+                          'Importing catalog: {{processed}} / {{total}} foods',
+                          {
+                            processed: blsStatus.import.processed,
+                            total: blsStatus.import.total,
+                          }
+                        )
+                      : t(
+                          'settings.providerCard.importingCatalogFoodsUnknownTotal',
+                          'Importing catalog: {{processed}} foods processed',
+                          { processed: blsStatus.import.processed }
+                        )}
+                  </span>
+                  {blsStatus.import.total > 0 && (
+                    <span className="font-mono text-xs font-semibold">
+                      {blsStatus.import.progress}%
+                    </span>
+                  )}
+                </div>
+                {blsStatus.import.total > 0 && (
+                  <Progress value={blsStatus.import.progress} className="h-2" />
+                )}
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>
+                    {t(
+                      'settings.providerCard.imported',
+                      '{{imported}} imported',
+                      { imported: blsStatus.import.imported }
+                    )}
+                  </span>
+                  <span>
+                    {t('settings.providerCard.updated', '{{updated}} updated', {
+                      updated: blsStatus.import.updated,
                     })}
                   </span>
                 </div>
@@ -1307,6 +1437,13 @@ export const ProviderCard = ({
         <LivsmedelsverketBulkImportDialog
           open={isSlvDialogOpen}
           onOpenChange={setIsSlvDialogOpen}
+        />
+      )}
+
+      {isBls && isAdminMode && (
+        <BlsBulkImportDialog
+          open={isBlsDialogOpen}
+          onOpenChange={setIsBlsDialogOpen}
         />
       )}
     </div>

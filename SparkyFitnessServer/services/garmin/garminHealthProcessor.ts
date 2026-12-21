@@ -414,6 +414,9 @@ export async function processGarminHealthAndWellnessData(
           // Value and stamp travel as a pair: a NULL stamp marks an unordered
           // legacy snapshot, which the gate only lets fill a NULL slot.
           total_calories_captured_at: totalCaloriesCapturedAt,
+          // Garmin's resting figure, kept with this total as its resting part.
+          total_calories_resting:
+            totalCalories !== null ? (summaryItem.bmr_calories ?? null) : null,
           resting_heart_rate: summaryItem.resting_heart_rate ?? null,
           exercise_minutes: intensityItem?.total_intensity_minutes ?? null,
           body_battery_highest:

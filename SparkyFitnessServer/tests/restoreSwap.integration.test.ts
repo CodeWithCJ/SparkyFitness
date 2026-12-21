@@ -4,7 +4,9 @@
  * The backup loads beside the live database and replaces it only once it is
  * complete: a session another client holds on the live database never
  * blocks the swap, and a backup that fails to load leaves the live data and
- * uploads as they were.
+ * uploads as they were. Without CREATEDB (an external database set up with
+ * reduced privileges), or without the right to end every session, the
+ * backup replaces the data in place, in one transaction, after backing it up.
  *
  * Skipped unless the configured database user is a superuser (to create the
  * role) and psql is installed.
@@ -521,7 +523,7 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
     await admin.query(`DROP DATABASE ${retired[0]}`);
   }, 120_000);
 
-  it("refuses up front when it could not end another role's sessions", async () => {
+  it("restores in place when it could not end another role's sessions", async () => {
     await resetLive();
     const stranger = new pg.Client({
       ...target,
@@ -539,20 +541,20 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
 
       const result = await backupService.performRestore(backup);
 
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('GRANT pg_signal_backend');
-      expect(result.error).toContain(STRANGER);
+      // Restored in place instead, around the session it could not end.
+      expect(result).toEqual({ success: true });
+      await expect(stranger.query('SELECT 1')).resolves.toBeDefined();
     } finally {
       await stranger.end();
     }
-    expect(await liveRows()).toEqual(['live']);
+    expect(await liveRows()).toEqual(['blocked']);
     expect(await databases()).toEqual([DB_NAME, LOOKALIKE]);
     expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
-      'old.jpg',
+      'new.jpg',
     ]);
   }, 60_000);
 
-  it("refuses up front when a superuser's session is open and the owner is not one", async () => {
+  it("restores in place when a superuser's session is open and the owner is not one", async () => {
     await resetLive();
     await admin.query(`GRANT pg_signal_backend TO ${OWNER}`);
     const superuser = new pg.Client({ ...target, database: DB_NAME });
@@ -566,18 +568,14 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
 
       const result = await backupService.performRestore(backup);
 
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('Superuser');
-      expect(result.error).toContain('Nothing was changed');
+      expect(result).toEqual({ success: true });
+      await expect(superuser.query('SELECT 1')).resolves.toBeDefined();
     } finally {
       await superuser.end();
       await admin.query(`REVOKE pg_signal_backend FROM ${OWNER}`);
     }
-    expect(await liveRows()).toEqual(['live']);
+    expect(await liveRows()).toEqual(['blocked']);
     expect(await databases()).toEqual([DB_NAME, LOOKALIKE]);
-    expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
-      'old.jpg',
-    ]);
   }, 60_000);
 
   it('keeps the restored uploads when the pool reset after the swap fails', async () => {
@@ -711,4 +709,385 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
     expect(await liveRows()).toEqual(['live']);
     expect(await databases()).toEqual([DB_NAME, LOOKALIKE]);
   }, 60_000);
+
+  describe('without CREATEDB', () => {
+    beforeAll(async () => {
+      await admin.query(`ALTER ROLE ${OWNER} NOCREATEDB`);
+    });
+    afterAll(async () => {
+      await admin.query(`ALTER ROLE ${OWNER} CREATEDB`);
+    });
+
+    const safetyBackups = () =>
+      fs
+        .readdirSync(backups)
+        .filter((name) => name.startsWith('sparkyfitness_full_backup_'));
+
+    const ownerQuery = async (sql: string) => {
+      const db = asOwner();
+      await db.connect();
+      try {
+        return (await db.query(sql)).rows;
+      } finally {
+        await db.end();
+      }
+    };
+
+    const asStranger = () =>
+      new pg.Client({
+        ...target,
+        user: STRANGER,
+        password: OWNER_PASSWORD,
+        database: DB_NAME,
+      });
+
+    const restoredArchive = (name: string) =>
+      archive(
+        name,
+        dump("CREATE TABLE t (v text);\nINSERT INTO t VALUES ('restored');\n"),
+        { 'food_images/new.jpg': 'new' }
+      );
+
+    it('replaces the data and uploads in place, after backing them up', async () => {
+      await resetLive();
+      const before = safetyBackups();
+      // An idle session of a role the owner may not end stays open
+      // throughout.
+      const other = asStranger();
+      await other.connect();
+      other.on('error', () => {});
+
+      // As the route runs it: a POST is a write request for the fence.
+      const result = await restoreLock.runAsWriteRequest(() =>
+        backupService.performRestore(restoredArchive('in-place.tar.gz'))
+      );
+
+      expect(result).toEqual({ success: true });
+      expect(restoreMark.markRestoreRunning).toHaveBeenCalledOnce();
+      expect(restoreMark.endRestoreMark).toHaveBeenCalledOnce();
+      expect(await liveRows()).toEqual(['restored']);
+      // No database beside it, and the other session was not ended.
+      expect(await databases()).toEqual([DB_NAME, LOOKALIKE]);
+      expect((await other.query('SELECT 1 AS up')).rows).toEqual([{ up: 1 }]);
+      await other.end();
+      // Upgraded after the load, as a boot does.
+      expect(
+        await ownerQuery(
+          "SELECT to_regclass('system.rls_policy_state') IS NOT NULL AS ok"
+        )
+      ).toEqual([{ ok: true }]);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'new.jpg',
+      ]);
+      // The data from before is a regular backup, and restoring it brings
+      // the data and uploads back.
+      const added = safetyBackups().filter((name) => !before.includes(name));
+      expect(added).toHaveLength(1);
+      expect(
+        await backupService.performRestore(path.join(backups, added[0]!))
+      ).toEqual({ success: true });
+      expect(await liveRows()).toEqual(['live']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+    }, 180_000);
+
+    it('restores a backup it took of a fully migrated database', async () => {
+      await resetLive();
+      const live = asOwner();
+      await live.connect();
+      try {
+        const { applyMigrations } = await import('../utils/dbMigrations.js');
+        const { applyRlsPolicies } =
+          await import('../utils/applyRlsPolicies.js');
+        await applyMigrations(live as unknown as pg.PoolClient);
+        await applyRlsPolicies(live as unknown as pg.PoolClient);
+      } finally {
+        await live.end();
+      }
+      const backup = await backupService.performBackup(true);
+      expect(backup.success).toBe(true);
+      await ownerQuery("UPDATE t SET v = 'changed'");
+
+      // Every object of the schema is dropped and loaded in one transaction.
+      const result = await backupService.performRestore(backup.path!);
+
+      expect(result).toEqual({ success: true });
+      expect(await liveRows()).toEqual(['live']);
+      expect(await databases()).toEqual([DB_NAME, LOOKALIKE]);
+      // The app role's grants came back with the load.
+      expect(
+        await ownerQuery(
+          `SELECT has_table_privilege('${APP}', 'public.t', 'SELECT') AS reads`
+        )
+      ).toEqual([{ reads: true }]);
+    }, 300_000);
+
+    it('keeps the data as it was when a statement in the backup fails', async () => {
+      await resetLive();
+
+      const result = await backupService.performRestore(
+        archive(
+          'in-place-bad.tar.gz',
+          dump(
+            "CREATE TABLE t (v text);\nINSERT INTO t VALUES ('partial');\nINSERT INTO missing VALUES (1);\n"
+          ),
+          { 'food_images/new.jpg': 'new' }
+        )
+      );
+
+      expect(result.success).toBe(false);
+      expect(await liveRows()).toEqual(['live']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+      expect(fs.readdirSync(path.join(uploads, '_staging'))).toEqual([
+        'request-1',
+      ]);
+    }, 120_000);
+
+    it('keeps the data as it was when the dump is cut short', async () => {
+      await resetLive();
+      // Large enough that gunzip passes statements on before it reaches the
+      // end, as it does with any real backup.
+      const whole = dump(
+        'CREATE TABLE t (v text);\n' +
+          "INSERT INTO t VALUES ('truncated');\n".repeat(50_000)
+      );
+
+      // Every statement arrives, then gunzip fails on the missing trailer.
+      const result = await backupService.performRestore(
+        archive('in-place-truncated.tar.gz', whole.subarray(0, -8), {
+          'food_images/new.jpg': 'new',
+        })
+      );
+
+      expect(result.success).toBe(false);
+      expect(await liveRows()).toEqual(['live']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+    }, 120_000);
+
+    it('gives up, changing nothing, when a table stays locked', async () => {
+      await resetLive();
+      // A role the owner may not end, so its lock stays.
+      await ownerQuery(`GRANT SELECT ON t TO ${STRANGER}`);
+      const holder = asStranger();
+      await holder.connect();
+      holder.on('error', () => {});
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE t IN ACCESS SHARE MODE');
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-locked.tar.gz')
+        );
+        expect(result.success).toBe(false);
+      } finally {
+        await holder.query('ROLLBACK');
+        await holder.end();
+      }
+      expect(await liveRows()).toEqual(['live']);
+    }, 120_000);
+
+    it('refuses up front when another role owns an object in the database', async () => {
+      await resetLive();
+      const before = safetyBackups();
+      await ownerQuery(`GRANT CREATE ON SCHEMA public TO ${STRANGER}`);
+      const stranger = asStranger();
+      await stranger.connect();
+      await stranger.query('CREATE TABLE strangers (v text)');
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-foreign.tar.gz')
+        );
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('public.strangers');
+        expect(result.error).toContain('Nothing was changed');
+      } finally {
+        await stranger.query('DROP TABLE strangers');
+        await stranger.end();
+      }
+      expect(await liveRows()).toEqual(['live']);
+      expect(safetyBackups()).toEqual(before);
+    }, 60_000);
+
+    it('refuses up front on a collation or other object another role owns', async () => {
+      await resetLive();
+      await ownerQuery(`GRANT CREATE ON SCHEMA public TO ${STRANGER}`);
+      const stranger = asStranger();
+      await stranger.connect();
+      await stranger.query('CREATE COLLATION strangers_c FROM "C"');
+      await stranger.query(
+        'CREATE TEXT SEARCH CONFIGURATION strangers_ts (COPY = simple)'
+      );
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-foreign-kinds.tar.gz')
+        );
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('strangers_c');
+        expect(result.error).toContain('strangers_ts');
+      } finally {
+        await stranger.query('DROP COLLATION strangers_c');
+        await stranger.query('DROP TEXT SEARCH CONFIGURATION strangers_ts');
+        await stranger.end();
+      }
+      expect(await liveRows()).toEqual(['live']);
+    }, 60_000);
+
+    it('refuses up front when the owner holds grants on another database', async () => {
+      await resetLive();
+      const elsewhere = `${DB_NAME}_elsewhere`;
+      await admin.query(`CREATE DATABASE ${elsewhere}`);
+      await admin.query(`GRANT CONNECT ON DATABASE ${elsewhere} TO ${OWNER}`);
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-grants.tar.gz')
+        );
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain(`database ${elsewhere}`);
+      } finally {
+        await admin.query(`DROP DATABASE ${elsewhere}`);
+      }
+      expect(await liveRows()).toEqual(['live']);
+    }, 60_000);
+
+    it('refuses up front when the owner holds a grant on a server setting', async () => {
+      await resetLive();
+      await admin.query(`GRANT SET ON PARAMETER log_statement TO ${OWNER}`);
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-parameter.tar.gz')
+        );
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('parameter log_statement');
+      } finally {
+        await admin.query(
+          `REVOKE SET ON PARAMETER log_statement FROM ${OWNER}`
+        );
+      }
+      expect(await liveRows()).toEqual(['live']);
+    }, 60_000);
+
+    it("ends the owner's other sessions before replacing the data", async () => {
+      await resetLive();
+      // Held across the restore, as an import keeps its client while it
+      // downloads.
+      const held = asOwner();
+      await held.connect();
+      held.on('error', () => {});
+      await held.query('SELECT 1');
+
+      const result = await backupService.performRestore(
+        restoredArchive('in-place-held.tar.gz')
+      );
+
+      expect(result).toEqual({ success: true });
+      await expect(held.query('SELECT 1')).rejects.toThrow();
+      await held.end().catch(() => {});
+    }, 120_000);
+
+    it("leaves other roles' sessions even when the owner may signal them", async () => {
+      await resetLive();
+      await admin.query(`GRANT pg_signal_backend TO ${OWNER}`);
+      const stranger = asStranger();
+      await stranger.connect();
+      stranger.on('error', () => {});
+      try {
+        expect(
+          await backupService.performRestore(
+            restoredArchive('in-place-signal.tar.gz')
+          )
+        ).toEqual({ success: true });
+        expect((await stranger.query('SELECT 1 AS up')).rows).toEqual([
+          { up: 1 },
+        ]);
+      } finally {
+        await admin.query(`REVOKE pg_signal_backend FROM ${OWNER}`);
+        await stranger.end().catch(() => {});
+      }
+    }, 120_000);
+
+    it('stops a write request that holds a connection the restore could not end', async () => {
+      await resetLive();
+      // As in a reduced-privilege setup, the owner may not end the app
+      // role's sessions.
+      await admin.query(`REVOKE ${APP} FROM ${OWNER}`);
+      restoreLock.resetRestoreCheckForTests();
+      let resume!: () => void;
+      const waiting = new Promise<void>((resolve) => (resume = resolve));
+      let holding!: () => void;
+      const held = new Promise<void>((resolve) => (holding = resolve));
+      const straddling = restoreLock.runAsWriteRequest(async () => {
+        const client = await poolManager.getRawAppPool().connect();
+        try {
+          await client.query('SELECT 1');
+          holding();
+          await waiting;
+          return await client.query('SELECT 1');
+        } finally {
+          client.release();
+        }
+      });
+      try {
+        await held;
+        const restoring = backupService.performRestore(
+          restoredArchive('in-place-held-app.tar.gz')
+        );
+        // The held work goes on once the load has committed; the pool reset
+        // after it waits for the connection to come back.
+        // As the owner, a look can be ended by the load itself. Looking for
+        // the restore meanwhile leaves the cache holding the running restore
+        // and the identity from before the commit, as an instance's requests
+        // would.
+        while (
+          !(await liveRows().catch((): string[] => [])).includes('restored')
+        ) {
+          await restoreLock.restoreInProgress();
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        resume();
+
+        await expect(straddling).rejects.toThrow(/restored/);
+        expect(await restoring).toEqual({ success: true });
+      } finally {
+        resume();
+        await straddling.catch(() => {});
+        await admin.query(`GRANT ${APP} TO ${OWNER}`);
+      }
+    }, 120_000);
+
+    it('stops a write request that was admitted before the restore', async () => {
+      await resetLive();
+      restoreLock.resetRestoreCheckForTests();
+      await restoreLock.restoreInProgress();
+      let resume!: () => void;
+      const waiting = new Promise<void>((resolve) => (resume = resolve));
+      const straddling = restoreLock.runAsWriteRequest(async () => {
+        await waiting;
+        return poolManager.getSystemClient();
+      });
+
+      expect(
+        await backupService.performRestore(
+          restoredArchive('in-place-straddled.tar.gz')
+        )
+      ).toEqual({ success: true });
+      restoreLock.resetRestoreCheckForTests();
+      resume();
+
+      // The database keeps its oid, but not its identity.
+      await expect(straddling).rejects.toThrow(/restored while this work ran/);
+      await restoreLock.restoreInProgress();
+      const fresh = await restoreLock.runAsWriteRequest(() =>
+        poolManager.getSystemClient()
+      );
+      fresh.release();
+    }, 120_000);
+  });
 });

@@ -21,10 +21,17 @@ const TAB_ICONS: Record<string, IconName> = {
   Settings: 'settings',
 };
 
-const CustomTabBar: React.FC<BottomTabBarProps> = ({
+type CustomTabBarProps = BottomTabBarProps & {
+  /** Icons that replace the usual ones by route name (the Library route shows
+   * the Recipes tab while that feature is on). */
+  iconOverrides?: Partial<Record<string, IconName>>;
+};
+
+const CustomTabBar: React.FC<CustomTabBarProps> = ({
   state,
   descriptors,
   navigation,
+  iconOverrides,
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -116,7 +123,7 @@ const CustomTabBar: React.FC<BottomTabBarProps> = ({
           typeof options.tabBarLabel === 'string'
             ? options.tabBarLabel
             : (options.title ?? route.name);
-        const iconName = TAB_ICONS[route.name];
+        const iconName = iconOverrides?.[route.name] ?? TAB_ICONS[route.name];
         const tintColor = isFocused ? tabActive : tabInactive;
 
         return (

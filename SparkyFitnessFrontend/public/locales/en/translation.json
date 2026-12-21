@@ -1515,6 +1515,21 @@
       "healthConnectProjectionSource": "Device total calories",
       "fallbackProjectionSource": "BMR + active calories fallback",
       "legacyProjectionSource": "Device projection",
+      "projectionResting": "Resting, all day",
+      "projectionRestingDevice": "From your device",
+      "projectionRestingBmr": "Your BMR",
+      "projectionWorkouts": "Workouts so far",
+      "projectionEveryday": "Everyday activity",
+      "projectionEverydaySoFar": "So far",
+      "projectionEverydayUsual": "Your usual, {{soFar}} so far",
+      "projectionEverydayLevel": "Expected for your activity level, {{soFar}} so far",
+      "projectionDeviceAhead": "Your device has already counted {{burned}}, so that is used instead.",
+      "maintenanceLeft": "{{value}} {{energyUnit}} left to maintenance",
+      "maintenanceUnder": "{{value}} {{energyUnit}} under maintenance",
+      "maintenanceOver": "{{value}} {{energyUnit}} over maintenance",
+      "maintenanceInfoLabel": "About maintenance",
+      "maintenanceAboutDay": "Maintenance is your burn for the whole day, {{maintenance}} {{energyUnit}}: resting burn, workouts and everyday activity. Eating that much should keep your weight steady.",
+      "maintenanceAboutAdaptive": "Maintenance is your Adaptive TDEE, {{maintenance}} {{energyUnit}}, worked out from your weight trend and what you log. Eating that much should keep your weight steady.",
       "sparkyfitnessBurned": "SparkyFitness Burned",
       "summaryUnavailableDesc": "Could not load your daily energy summary. Try refreshing the page.",
       "summaryUnavailableTitle": "Daily summary unavailable",
@@ -2624,6 +2639,39 @@
       "processed2": "Processed: <processed>{{processed}}</processed> / <total>{{total}}</total>",
       "importedUpdated": "Imported: <imported>{{imported}}</imported> | Updated: <updated>{{updated}}</updated>"
     },
+    "bls": {
+      "dialogTitle": "German Federal Food Code (Bundeslebensmittelschlüssel) Bulk Import",
+      "dialogDescription": "Import or update the German Federal Food Code (Bundeslebensmittelschlüssel) food catalog on this instance so it can be searched like any other food provider.",
+      "importingProgress": "Importing catalog in progress...",
+      "processed2": "Processed: <processed>{{processed}}</processed> / <total>{{total}}</total>",
+      "processedOnly": "Processed: <processed>{{processed}}</processed>",
+      "importedUpdated": "Imported: <imported>{{imported}}</imported> | Updated: <updated>{{updated}}</updated>",
+      "lastImportSuccess": "Last import completed successfully ({{imported}} added, {{updated}} updated).",
+      "lastImportFailed": "Last import failed: {{error}}",
+      "unknownError": "Unknown error",
+      "catalogSummary": "Version {{version}} · {{foodCount}} foods",
+      "importedAt": "Imported {{date}}",
+      "noCatalog": "No BLS release has been imported on this instance yet.",
+      "sourceLabel": "Source",
+      "officialSource": "Download from official source (Default)",
+      "uploadZip": "Upload local ZIP archive",
+      "customUrl": "Download from a link",
+      "urlLabel": "Link to a BLS ZIP archive",
+      "urlHelp": "An https link to a public BLS ZIP archive. Only its host is logged and stored with the release.",
+      "urlInvalid": "Enter a full link that starts with https://.",
+      "urlNotAllowed": "The link must not contain a username, a password or a #fragment.",
+      "zipFileLabel": "BLS ZIP archive",
+      "uploadHelp": "Select a BLS ZIP archive downloaded from blsdb.de.",
+      "catalogBusy": "The catalog is finishing up. Start Import and Delete are available again in a moment.",
+      "licenceNotice": "Food data from the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS), licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>.",
+      "providerCardLicence": "Contains information published by the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>",
+      "clearCatalog": "Delete BLS Catalog",
+      "startImport": "Start Import",
+      "confirmDeleteTitle": "Delete the BLS catalog?",
+      "confirmDeleteDesc": "This removes the imported BLS release from this instance. Foods already logged in diaries are kept as snapshots.",
+      "importFailedToStart": "Import failed to start.",
+      "deleteFailed": "Failed to delete the catalog."
+    },
     "livsmedelsverket": {
       "dialogTitle": "Swedish Food Agency (Livsmedelsverket) Bulk Import",
       "dialogDescription": "Download the official Swedish Food Composition Database (~2,600 foods) into your food library for offline and instant search.",
@@ -3074,8 +3122,8 @@
       "percentageLabel": "Earn-back percentage:",
       "adaptiveEarnBack": "Adaptive targets already include activity. Remaining calories are Target minus Eaten. Exercise earn-back applies only to Manual targets.",
       "tdeeGoal": "Device Projection",
-      "tdeeActivityHint": "Activity level is only used by the BMR + active calories fallback when a device total is unavailable.",
-      "tdeeGoalDescription": "Uses device total calories (Health Connect, Garmin or Polar) when available, projects the current burn to midnight, and applies Goal Mode directly to that TDEE. Falls back to BMR plus active calories when no device total is available.",
+      "tdeeActivityHint": "Activity level sets the everyday activity expected today until there's a week of your own, and the BMR + active calories fallback when a device total is unavailable.",
+      "tdeeGoalDescription": "Uses device total calories (Health Connect, Garmin or Polar) when available. Today counts your resting burn for the whole day, your workouts so far, and your everyday activity so far or your usual amount, whichever is more, and Goal Mode is applied directly to that TDEE. Falls back to BMR plus active calories when no device total is available.",
       "title": "Daily Calorie Goal Adjustment",
       "cardAdaptive": "Adaptive",
       "cardAdaptiveSummary": "Learns from your intake and weight trend",
@@ -3087,7 +3135,7 @@
       "cardPercentage": "Percentage earn-back",
       "cardPercentageSummary": "Adds back part of your exercise calories",
       "cardDevice": "Device projection",
-      "cardDeviceSummary": "Projects your device's total burn to midnight"
+      "cardDeviceSummary": "Builds today's burn from your device's figures"
     },
     "dataImport": {
       "checkin": {
@@ -3290,7 +3338,7 @@
       "dynamicGoalAdaptiveMethod": "<span>Dynamic Goal:</span> With the Adaptive calculation method, your target is learned from your food logs and weight trend, so it already includes your usual activity, and Remaining is Target minus Eaten. Turn on <span>Count activity calories separately</span> below to add each day’s steps and workouts to a baseline that leaves them out.",
       "fixedGoalYourCalorieGoal": "<span>Fixed Goal:</span> Your calorie goal will remain fixed, regardless of your daily activity. This is suitable for individuals with consistent activity levels or those who prefer a stable target.",
       "percentageEarnBackOnlyEarn": "<span>Percentage Earn-Back:</span> Only earn back a set percentage of your exercise calories. For example, 50% creates a safety buffer to avoid overeating from over-estimated burns.",
-      "deviceProjectionUsesHealthConnect": "<span>Device Projection:</span> Uses device total calories (Health Connect, Garmin or Polar) when available, projects the current burn to midnight, and applies Goal Mode directly to that TDEE. Falls back to BMR plus active calories when no device total is available.",
+      "deviceProjectionUsesHealthConnect": "<span>Device Projection:</span> Uses device total calories (Health Connect, Garmin or Polar) when available. Today counts your resting burn for the whole day, your workouts so far, and your everyday activity so far or your usual amount, whichever is more. Goal Mode is applied directly to that TDEE. Your BMR stands in for resting burn when the device doesn't report it with its total.",
       "adaptivePlausibilityBandHint": "💡 In Adaptive mode this sets the formula baseline and the ±{{band}} {{unit}} plausibility band for each complete estimate. The displayed estimate changes gradually and returns toward the formula baseline when evidence ages, so an understated activity level can hold it down.",
       "adaptiveFallbackActivityLevel": "Until Adaptive has {{days}} days of food logs, your baseline is BMR × this level, before Goal Mode is applied, and your workouts are not added on top. Pick a level that includes your workouts.",
       "adaptiveFallbackActivitySeparated": "Until Adaptive has {{days}} days of food logs, your baseline is BMR × this level, before Goal Mode is applied. Describe your activity outside the steps and workouts that are counted separately.",
@@ -3658,6 +3706,7 @@
       "helpImproveThisIntegrationBy": "Help improve this integration by sharing anonymized mock data!",
       "supportedLanguagesEnglishEnGerman": "Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <link>Swiss Food Composition Database</link>",
       "importingCatalogFoods": "Importing catalog: {{processed}} / {{total}} foods",
+      "importingCatalogFoodsUnknownTotal": "Importing catalog: {{processed}} foods processed",
       "fetchesExerciseDataDirectlyFrom2": "Fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.",
       "theWgerProviderIsPublic2": "The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.",
       "forMoreDetailsOrTo2": "For more details or to manage your integration, visit the <link>{{label}}</link>.",
@@ -3674,7 +3723,8 @@
       "syncLabel": "Sync:",
       "mcpServerToolCount_one": "Chat may use {{count}} tool",
       "mcpServerToolCount_other": "Chat may use {{count}} tools",
-      "mcpServerSendsUserId": "Tells the server who is chatting"
+      "mcpServerSendsUserId": "Tells the server who is chatting",
+      "mcpServerTrustsResults": "Adds food from its results without asking"
     },
     "zeppBridgeProvider": {
       "warningTitle": "Third-party integration: requires ZeppBridge",
@@ -3728,8 +3778,10 @@
       "toolGone": "The server no longer lists this tool.",
       "sendUserIdLabel": "Tell the server who is chatting",
       "sendUserIdHelp": "Sends the signed-in person's user ID in the {{header}} header, for a server that keeps data per person.",
+      "trustResultsLabel": "Trust this server's results",
+      "trustResultsHelp": "Chat can add food and water from what this server returns without asking first. Edits and deletes still ask, and so does anything after results from a server you haven't trusted.",
       "details": "Details",
-      "urlHelp": "Changing the URL clears the ticked tools.",
+      "urlHelp": "Changing the URL clears the ticked tools and turns trust off.",
       "urlCleared": "Ticked tools were cleared because the URL changed. Load tools and tick them again.",
       "limit": "You have ticked the most tools allowed ({{max}}). Untick one to add another.",
       "noneTicked": "No tools are ticked yet, so Sparky cannot use this server.",
@@ -3934,6 +3986,9 @@
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
       },
+      "routines": {
+        "description": "Scheduled personal-care routines to tick off each day, with streaks and reminders in the mobile app."
+      },
       "symptoms": {
         "description": "Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports."
       },
@@ -3945,6 +4000,9 @@
       },
       "aiCoaches": {
         "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches."
+      },
+      "recipesTab": {
+        "label": "Recipes tab"
       },
       "nutriScore": {
         "title": "Nutri-Score",
@@ -4862,7 +4920,7 @@
       "intakeWindow": "(mean of {{logged}} logged days between {{start}} and {{end}}; days under 200 kcal are excluded, not counted as zero)",
       "adaptivePlausibilityBand": "Plausibility limits from your activity level (×{{multiplier}}): {{min}}–{{max}} {{unit}}. The estimate is inside this range, so it is used as calculated.",
       "adjustmentMode": "Daily calorie goal adjustment: {{mode}}",
-      "deviceProjectionCaveat": "In this mode your Diary target comes from your device’s total calories projected to midnight, which is not known here. The figures below are the stored-goal derivation and will differ from what the Diary shows.",
+      "deviceProjectionCaveat": "In this mode your Diary target comes from your device’s figures for today, which are not known here. The figures below are the stored-goal derivation and will differ from what the Diary shows.",
       "modeAdaptive": "Adaptive Goal",
       "modeDynamic": "Dynamic Goal",
       "modeFixed": "Fixed Goal",
@@ -5860,7 +5918,8 @@
     "totalAmount2": "Total Amount ({{servingUnit}})",
     "defaultServingSize2": "Default Serving Size ({{servingUnit}})",
     "totalDishAmount2": "Total Dish Amount ({{servingUnit}})",
-    "quantityConsumed": "Quantity Consumed ({{servingUnit}})"
+    "quantityConsumed": "Quantity Consumed ({{servingUnit}})",
+    "macroGrams": "{{value}} g"
   },
   "mealPlanCalendar": {
     "title": "Meal Plan",
@@ -7341,7 +7400,42 @@
     "displayNamePlaceholder": "e.g., Morning Blood Sugar Level",
     "nameHelp": "Internal identifier used for syncing",
     "unitPrecisionNote": "Using standard units (like kcal, mmHg, BPM) automatically optimizes chart precision.",
-    "usingStandardUnitsLikeKcal": "💡 Using standard units (like kcal, mmHg, BPM) automatically optimizes chart precision."
+    "usingStandardUnitsLikeKcal": "💡 Using standard units (like kcal, mmHg, BPM) automatically optimizes chart precision.",
+    "booleanDataType": "Yes / No",
+    "routine": {
+      "badge": "Routine",
+      "everyNDaysCount": "Every {{days}} days",
+      "remindersValue": "Reminder times: {{times}}",
+      "showAsRoutine": "Show as a routine",
+      "group": "Group (optional)",
+      "groupPlaceholder": "e.g. Care",
+      "notes": "Notes (optional)",
+      "schedule": "Schedule",
+      "everyDay": "Every day",
+      "specificDays": "Specific days",
+      "everyNDays": "Every N days",
+      "intervalDays": "Every N days",
+      "startDate": "Start date",
+      "reminderTimes": "Reminder times",
+      "addReminder": "Add time",
+      "reminderTimeLabel": "Reminder time {{number}}",
+      "removeReminder": "Remove reminder time",
+      "reminderHint": "Reminders are sent by the mobile app."
+    }
+  },
+  "routines": {
+    "title": "Routines",
+    "empty": "No routines yet. Mark a yes/no category as a routine in <link>Settings → Custom categories</link>.",
+    "noneDue": "No routines are due on this day.",
+    "ungrouped": "Other routines",
+    "notDueToday": "Not due today ({{count}})",
+    "streak": "🔥 {{count}}",
+    "streakAria": "Streak of {{count}} days",
+    "showNotes": "Notes",
+    "hideNotes": "Hide notes",
+    "errors": {
+      "save": "Could not save the routine."
+    }
   },
   "customFoodForm": {
     "portions": "Named portions",
@@ -9195,6 +9289,10 @@
   },
   "foodPhoto": {
     "title": "Estimate from a photo",
+    "untitledMeal": "Meal",
+    "mealEstimateTitle": "Meal Estimate",
+    "estimatingMeal": "Estimating meal...",
+    "estimatingMealHint": "Splitting ingredients, gram portions, and macros",
     "captureDescription": "Add one or more photos of the meal. A second angle helps with stacked or mixed dishes.",
     "reviewDescription": "Check each ingredient before logging. Editing the grams recalculates that row.",
     "addPhotos": "Add photos",
@@ -9246,6 +9344,7 @@
       "oneFood": "One food",
       "mealName": "Meal name",
       "hintIngredientsAndMeal": "Each ingredient becomes its own food, and the meal is saved so you can log it again without a photo.",
+      "hintIngredientsAndMealLater": "Each ingredient becomes its own food, and the meal is saved so you can log it again later.",
       "hintIngredientsOnly": "Each ingredient becomes its own food. No reusable meal is saved.",
       "hintOneFood": "Saves the whole plate as a single food, with no breakdown."
     },
@@ -10196,7 +10295,7 @@
       "factor": {
         "short_sleep": "Slept under 6 hours the night before",
         "low_water": "Under 1.5 L of water the day before",
-        "alcohol": "Alcohol in the food names",
+        "alcohol": "Alcohol in foods or drinks",
         "caffeine": "Caffeine in the food names",
         "menstrual_phase": "During the menstrual phase"
       },
@@ -10470,6 +10569,14 @@
       "importError": "Import Error",
       "canadianNutrientFileLibraryCleared": "Canadian Nutrient File Library Cleared",
       "successfullyRemovedFoodItemsFrom": "Successfully removed {{deletedCount}} food items from your library.",
+      "deletionError": "Deletion Error"
+    },
+    "useBls": {
+      "blsImport": "BLS Import",
+      "importStartedSuccessfully": "Import started successfully.",
+      "importError": "Import Error",
+      "blsCatalogDeleted": "BLS Catalog Deleted",
+      "catalogRemovedSuccessfully": "The BLS catalog was removed from this instance.",
       "deletionError": "Deletion Error"
     },
     "useCustomNutrients": {
@@ -10958,7 +11065,7 @@
       "aliasAdded": "Alias added",
       "willNowImportInto": "\"{{label}}\" will now import into {{name}}.",
       "failedToAddAliasPlease": "Failed to add alias. Please try again.",
-      "nutrientFieldsReportedBy": "Nutrient fields reported by {{providerLabel}} ( {{length}})",
+      "nutrientFieldsReportedBy": "Nutrient fields reported by {{providerLabel}} ({{length}})",
       "theseAreTheExactField": "These are the exact field names {{providerLabel}} uses. Add one as an alias so it imports into your custom nutrient. Matching ignores case and punctuation.",
       "viewThisFoodOn": "View this food on {{providerLabel}}",
       "standard": "Standard: {{standardLabel}}",
@@ -13432,6 +13539,92 @@
         "no_coaches": "No coach is switched on. Switch one on in the list below.",
         "limit_reached": "Today's message limit is already reached.",
         "nothing_to_say": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
+      }
+    }
+  },
+  "recipes": {
+    "badge": "Recipe",
+    "prepTime": "Prep time (min)",
+    "cookTime": "Cook time (min)",
+    "tags": "Tags",
+    "sourceUrl": "Source link",
+    "steps": "Steps",
+    "stepNumber": "Step {{number}}",
+    "editor": {
+      "title": "Recipe (optional)",
+      "description": "Add steps, times and tags to keep this meal as a recipe. Nutrition still comes from the ingredients above.",
+      "tagsPlaceholder": "e.g., dinner, vegetarian, quick",
+      "noSteps": "No steps yet.",
+      "moveUp": "Move step up",
+      "moveDown": "Move step down",
+      "removeStep": "Remove step",
+      "stepPlaceholder": "What to do in this step",
+      "section": "Section",
+      "sectionPlaceholder": "Section (optional), e.g., Sauce",
+      "timer": "Timer (min)",
+      "timerPlaceholder": "Timer in minutes (optional)",
+      "addStep": "Add step"
+    },
+    "view": {
+      "prep": "Prep {{minutes}} min",
+      "cook": "Cook {{minutes}} min",
+      "total": "Total {{minutes}} min",
+      "timer": "{{minutes}} min {{seconds}} s",
+      "timerMinutes": "{{minutes}} min",
+      "openSource": "Open the original recipe"
+    },
+    "errors": {
+      "prepMinutes": "Prep time must be a whole number of minutes, up to a week.",
+      "cookMinutes": "Cook time must be a whole number of minutes, up to a week.",
+      "sourceUrl": "The source link must start with http:// or https://.",
+      "timer": "A step timer must be a number of minutes, up to a day.",
+      "steps": "One of the recipe steps is too long, or there are too many steps."
+    },
+    "filterAll": "All",
+    "filterQuick": "Quick (20 min or less)",
+    "filterHighProtein": "High protein",
+    "filterLabel": "Filter recipes",
+    "scaler": {
+      "title": "Cook for",
+      "fewer": "Fewer servings",
+      "more": "More servings",
+      "servings_one": "{{servings}} serving",
+      "servings_other": "{{servings}} servings",
+      "note": "Amounts for cooking only. The saved recipe and its nutrition per serving do not change.",
+      "reset": "Reset"
+    },
+    "import": {
+      "button": "Import a recipe",
+      "title": "Import a recipe",
+      "description": "Read a recipe from a web page, text or a photo. You then match each ingredient to a food before saving.",
+      "tabUrl": "Web link",
+      "tabText": "Paste text",
+      "tabPhoto": "Photo",
+      "urlLabel": "Recipe web address",
+      "urlHint": "Your server opens the page, so the recipe site sees your server rather than your browser. Pages without recipe data are read by your AI service, if one is set up.",
+      "textLabel": "Recipe text",
+      "textPlaceholder": "Paste the ingredients and steps",
+      "aiHint": "Read by your AI service.",
+      "photoLabel": "Photo of a recipe",
+      "photoType": "Choose a JPEG, PNG, WebP or HEIC photo.",
+      "photoTooLarge": "That photo is larger than 10 MB.",
+      "photoFailed": "That photo could not be read.",
+      "submit": "Read recipe",
+      "matchTitle": "Ingredients to match ({{count}})",
+      "matchDescription": "Find the food for each line from the recipe. Nutrition comes from the foods you choose; lines you skip are not counted.",
+      "findFood": "Find food",
+      "skipLine": "Skip {{line}}",
+      "errors": {
+        "INVALID_URL": "Enter a web address starting with http:// or https://.",
+        "URL_BLOCKED": "That address is on a private network and cannot be read.",
+        "FETCH_FAILED": "The page could not be reached. Check the address and try again.",
+        "NOT_HTML": "That address is not a web page.",
+        "TOO_LARGE": "That page is too large to read.",
+        "NO_RECIPE_FOUND": "No recipe could be found there.",
+        "AI_UNAVAILABLE": "Set up an AI service in Settings to read recipes from text or photos.",
+        "AI_FAILED": "The AI service could not read the recipe. Try again.",
+        "IMAGE_UNREADABLE": "That photo could not be read. Try a smaller JPEG, PNG or WebP.",
+        "generic": "The recipe could not be read. Try again."
       }
     }
   },

@@ -777,6 +777,16 @@ describe('updateFoodVariant custom_nutrients', () => {
     const sent = vi.mocked(foodRepository.updateFoodVariant).mock.calls[0][1];
     expect(sent.custom_nutrients).toEqual({ Zinc: 3 });
   });
+
+  it('clears stored custom nutrients when the update sends null', async () => {
+    await foodCoreService.updateFoodVariant('user-1', 'variant-1', {
+      food_id: 'food-1',
+      custom_nutrients: null,
+    } as never);
+
+    const sent = vi.mocked(foodRepository.updateFoodVariant).mock.calls[0][1];
+    expect(sent.custom_nutrients).toEqual({});
+  });
 });
 
 describe('foodCoreService.createFood with a client id (offline replay)', () => {

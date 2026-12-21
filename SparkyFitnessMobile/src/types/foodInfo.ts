@@ -215,7 +215,9 @@ export interface FoodInfoItem {
   // Photos. `images` is set for already-saved foods and meals; the two URL
   // fields carry a provider result's photo before it has been imported, and
   // must survive as far as the create payload or the food is saved without
-  // one. See docs/content/8.developer/12.food-provider-images.md.
+  // one. For a self-hosted recipe provider (Mealie, Tandoor, Norish) the URL
+  // fields are server-relative /api/v2/food-provider-images/... paths. See
+  // docs/src/developer/food-provider-images.md.
   images?: string[] | null;
   image_url?: string | null;
   image_source_url?: string | null;

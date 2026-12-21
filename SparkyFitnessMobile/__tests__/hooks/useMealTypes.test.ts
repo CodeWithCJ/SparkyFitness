@@ -78,7 +78,7 @@ describe('useMealTypes', () => {
     });
   });
 
-  test('filters out non-visible meal types', async () => {
+  test('keeps hidden meal types available for name checks but out of the picker', async () => {
     const mixedMealTypes = [
       { id: 'mt-1', name: 'Breakfast', is_visible: true, sort_order: 1 },
       { id: 'mt-2', name: 'Hidden Snack', is_visible: false, sort_order: 2 },
@@ -94,6 +94,7 @@ describe('useMealTypes', () => {
       expect(result.current.isLoading).toBe(false);
     });
 
+    expect(result.current.allMealTypes).toEqual(mixedMealTypes);
     expect(result.current.mealTypes).toHaveLength(2);
     expect(result.current.mealTypes.every((mt) => mt.is_visible)).toBe(true);
     expect(
