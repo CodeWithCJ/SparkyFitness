@@ -14086,7 +14086,7 @@
     "warnings": {
       "no_unit_conversion": "Some servings could not be converted and were left unchanged.",
       "meal_serving_conversion": "Some meal ingredients could not be converted to their saved serving and were left unchanged.",
-      "diary_sync_superseded": "Diary entries were not refreshed because the food changed during the sync."
+      "diary_sync_superseded": "Some diary entries were not refreshed because the food changed during the sync."
     },
     "reasons": {
       "no_source": "No source linked",

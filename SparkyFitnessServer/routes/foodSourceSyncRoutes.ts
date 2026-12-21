@@ -89,8 +89,10 @@ function errorStatus(error: unknown): number | null {
  *     tags: [Nutrition & Meals]
  *     description: >
  *       Queues a background job that refreshes the selected personal foods from
- *       their external providers. Only the profile owner can start a sync job;
- *       delegated profiles receive 403.
+ *       their external providers. The job runs on server instances that run
+ *       scheduled jobs; if scheduled jobs are disabled on every instance, the
+ *       job stays queued until one runs them. Only the profile owner can start
+ *       a sync job; delegated profiles receive 403.
  *     requestBody:
  *       required: true
  *       content:

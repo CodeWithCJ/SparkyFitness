@@ -4727,6 +4727,39 @@ describe('FoodFormScreen', () => {
     expect(updateFoodVariant).not.toHaveBeenCalled();
   });
 
+  it('keeps the carbohydrate-basis guard after a draft unit change', async () => {
+    jest.mocked(refreshFoodFromSource).mockResolvedValue({
+      food: providerRefreshFood,
+    } as any);
+    const { screen, rerender } = renderProviderEditScreen();
+
+    fireEvent.press(screen.getByText('Refresh from source'));
+    await waitFor(() =>
+      expect(mockToast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'success',
+          text1: 'Refreshed from source',
+        })
+      )
+    );
+
+    fireEvent.press(screen.getByText('Select Converted Unit'));
+    mockCarbDisplayBasis = 'excluding_fiber';
+    rerender();
+    fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() =>
+      expect(mockToast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text1: 'Carbohydrate display changed since refresh.',
+        })
+      )
+    );
+    expect(updateFood).not.toHaveBeenCalled();
+    expect(updateFoodVariant).not.toHaveBeenCalled();
+  });
+
   it('rejects a source refresh response when the carbohydrate display basis changes while it loads', async () => {
     let resolveRefresh: ((value: any) => void) | undefined;
     jest.mocked(refreshFoodFromSource).mockImplementation(

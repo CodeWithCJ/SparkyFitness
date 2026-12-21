@@ -856,7 +856,9 @@ export function EditFoodMode({
         selection.variant.id !== currentVariantId;
       if (selectionChanged) {
         selectionVersionRef.current += 1;
-        stagedRefreshCarbBasisRef.current = null;
+        // Keep any staged refresh basis: a unit or variant change can keep or
+        // re-derive carbohydrate values from the saved food, so a later display
+        // basis change must still block Save until the form is refreshed again.
         setRefreshedHiddenFields(null);
       }
       if (selection.kind === 'existing') {

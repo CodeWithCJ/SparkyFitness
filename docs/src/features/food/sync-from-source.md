@@ -21,6 +21,8 @@ Open **Foods** in the top bar, press **Select**, tick the foods and press **Sync
 
 The food's name, brand and reported nutrition change to the provider's values; stored values the provider does not report stay as they are. Your default serving and unit stay the same; provider values are rescaled to match. Photos are only added to foods that have none. Your own meals that use these foods show the refreshed nutrition. Meal plan and template assignments stay in place, but linked food details such as the name can show the refreshed values. Other people's meals are not changed.
 
+Sync jobs run on the server's scheduled tasks. On a multi-instance setup, at least one instance must run scheduled jobs; if scheduled jobs are disabled on every instance, queued syncs wait until one runs them.
+
 ## Try it first
 
 1. Open **Foods**, press **Select**, tick a provider food and press **Sync from source**.
