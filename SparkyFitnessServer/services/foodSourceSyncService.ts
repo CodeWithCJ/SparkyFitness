@@ -347,6 +347,28 @@ async function processSyncItem(
       // The diary snapshot uses the exact revision committed in this locked
       // transaction, not a later re-read of food and variants that could mix
       // two owner edits.
+      const revisionRows = (
+        await client.query(
+          `SELECT f.updated_at::text AS food_updated_at,
+                  v.id AS variant_id,
+                  v.updated_at::text AS variant_updated_at
+             FROM foods f
+             LEFT JOIN food_variants v ON v.food_id = f.id
+            WHERE f.id = $1`,
+          [item.food_id]
+        )
+      ).rows as Array<{
+        food_updated_at?: string | null;
+        variant_id?: string | null;
+        variant_updated_at?: string | null;
+      }>;
+      const foodUpdatedAt = revisionRows[0]?.food_updated_at;
+      const variantUpdatedAt: Record<string, string> = {};
+      for (const row of revisionRows) {
+        if (row.variant_id && row.variant_updated_at) {
+          variantUpdatedAt[String(row.variant_id)] = row.variant_updated_at;
+        }
+      }
       const snapshotSource: PreloadedSnapshotSource = {
         food: {
           ...currentFood,
@@ -360,6 +382,9 @@ async function processSyncItem(
             ? { ...variant, ...update.fields }
             : variant) as unknown as PreloadedSnapshotSource['variants'][number];
         }),
+        ...(typeof foodUpdatedAt === 'string'
+          ? { revision: { foodUpdatedAt, variantUpdatedAt } }
+          : {}),
       };
       return { kind: 'plan' as const, plan, snapshotSource };
     }
@@ -433,6 +458,8 @@ async function processJob(
   let stop = false;
   let deferred = false;
   let interrupted = false;
+  let hasClaimError = false;
+  let claimError: unknown;
 
   const worker = async () => {
     while (
@@ -443,9 +470,21 @@ async function processJob(
       Date.now() < deadline &&
       !isShuttingDown()
     ) {
-      const item = await foodSourceSyncRepository.claimNextFoodSourceSyncItem(
-        job.id
-      );
+      let item: FoodSourceSyncJobItemRow | null;
+      try {
+        item = await foodSourceSyncRepository.claimNextFoodSourceSyncItem(
+          job.id
+        );
+      } catch (error) {
+        // Do not reject the group before siblings finish their post-commit
+        // writes; fail the job only after all workers settle.
+        if (!hasClaimError) {
+          hasClaimError = true;
+          claimError = error;
+        }
+        stop = true;
+        return;
+      }
       if (!item) return;
       if (Date.now() >= deadline) {
         await foodSourceSyncRepository
@@ -506,6 +545,7 @@ async function processJob(
 
   const workerCount = Math.min(FOOD_SOURCE_SYNC_CONCURRENCY, budget);
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (hasClaimError) throw claimError;
   return { processed, deferred, interrupted };
 }
 

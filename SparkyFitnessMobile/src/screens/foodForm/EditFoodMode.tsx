@@ -299,16 +299,29 @@ export function EditFoodMode({
     monounsaturated_fat?: number;
     glycemic_index?: string;
   } | null>(null);
+  const initialServingSize = parseDecimalInput(initialValues.servingSize ?? '');
   const liveServingRef = useRef({
     servingSize: initialValues.servingSize ?? '',
+    preciseServingSize: Number.isFinite(initialServingSize)
+      ? initialServingSize
+      : null,
     servingUnit: initialValues.servingUnit ?? '',
   });
   const liveFiberRef = useRef<number | null>(
     parseDecimalInput(initialValues.fiber ?? '')
   );
   const handleServingChange = useCallback(
-    (servingSize: string, servingUnit: string, scaleRatio: number | null) => {
-      liveServingRef.current = { servingSize, servingUnit };
+    (
+      servingSize: string,
+      servingUnit: string,
+      scaleRatio: number | null,
+      preciseServingSize: number | null
+    ) => {
+      liveServingRef.current = {
+        servingSize,
+        preciseServingSize,
+        servingUnit,
+      };
       if (scaleRatio === null || scaleRatio === 1) return;
       setRefreshedHiddenFields((current) => {
         if (!current) return current;
@@ -357,7 +370,7 @@ export function EditFoodMode({
   );
 
   const handleRefreshFromSource = useCallback(async () => {
-    if (!foodId || isRefreshingFromSource) return;
+    if (!foodId || isRefreshingFromSource || isSubmitting) return;
     const requestVariantId = currentVariantId;
     const requestSelectionVersion = selectionVersionRef.current;
     const servingAtStart = liveServingRef.current;
@@ -367,6 +380,8 @@ export function EditFoodMode({
       if (
         selectionVersionRef.current !== requestSelectionVersion ||
         liveServingRef.current.servingSize !== servingAtStart.servingSize ||
+        liveServingRef.current.preciseServingSize !==
+          servingAtStart.preciseServingSize ||
         liveServingRef.current.servingUnit !== servingAtStart.servingUnit
       ) {
         Toast.show({
@@ -382,7 +397,8 @@ export function EditFoodMode({
         savedUnitVariants.find((variant) => variant.id === requestVariantId) ??
         fallbackVariant;
       const existingSize =
-        parseDecimalInput(servingAtStart.servingSize) ||
+        (servingAtStart.preciseServingSize ??
+          parseDecimalInput(servingAtStart.servingSize)) ||
         parseDecimalInput(
           String(baseVariant?.serving_size ?? initialValues.servingSize ?? '')
         );
@@ -672,6 +688,7 @@ export function EditFoodMode({
     foodId,
     initialValues,
     isRefreshingFromSource,
+    isSubmitting,
     savedUnitVariants,
     sourceProviderType,
     t,
@@ -946,6 +963,9 @@ export function EditFoodMode({
   );
 
   const handleSubmit = async (data: FoodFormData) => {
+    if (isSubmitting || isRefreshingFromSource) {
+      return;
+    }
     if (!validateFoodForm(data)) {
       return;
     }
@@ -1508,7 +1528,7 @@ export function EditFoodMode({
       label: SAVE_LABEL,
       busyLabel: SAVING_LABEL,
       busy: isSubmitting,
-      disabled: isSubmitting,
+      disabled: isSubmitting || isRefreshingFromSource,
       placement: 'native-only',
       onPress: () => submitRequestRef.current?.(),
       identifier: 'food-edit-save',
@@ -1533,6 +1553,7 @@ export function EditFoodMode({
         showNotes
         noteImages={savedNoteImages}
         isSubmitting={isSubmitting}
+        submitDisabled={isRefreshingFromSource}
         hideSubmitButton={usesNativeHeader}
         headerChildren={
           <View className="mb-4">

@@ -1291,6 +1291,15 @@ async function getFoodsNeedingReview(authenticatedUserId: string) {
 export interface PreloadedSnapshotSource {
   food: FoodInput;
   variants: FoodVariantInput[];
+  revision?: {
+    foodUpdatedAt: string;
+    variantUpdatedAt: Record<string, string>;
+  };
+}
+
+interface ExpectedSnapshotSourceRevision {
+  foodUpdatedAt: string;
+  variantUpdatedAt: string;
 }
 
 async function updateSnapshotForVariant(
@@ -1298,7 +1307,8 @@ async function updateSnapshotForVariant(
   food: FoodInput,
   variant: FoodVariantInput,
   syncImages: boolean,
-  onCommitted: (committedEntries: number) => void
+  onCommitted: (committedEntries: number) => void,
+  expectedSource?: ExpectedSnapshotSourceRevision
 ) {
   const newSnapshotData = {
     food_name: food.name,
@@ -1334,14 +1344,22 @@ async function updateSnapshotForVariant(
     allergens: variant.allergens ?? null,
     traces: variant.traces ?? null,
   };
-  const { replacedEntryImages, syncedEntryIds, rowCount } =
-    await foodRepository.updateFoodEntriesSnapshot(
-      authenticatedUserId,
-      String(food.id),
-      String(variant.id),
-      newSnapshotData,
-      syncImages
-    );
+  const { replacedEntryImages, syncedEntryIds, rowCount } = expectedSource
+    ? await foodRepository.updateFoodEntriesSnapshot(
+        authenticatedUserId,
+        String(food.id),
+        String(variant.id),
+        newSnapshotData,
+        syncImages,
+        expectedSource
+      )
+    : await foodRepository.updateFoodEntriesSnapshot(
+        authenticatedUserId,
+        String(food.id),
+        String(variant.id),
+        newSnapshotData,
+        syncImages
+      );
   const committedEntries = rowCount ?? 0;
   onCommitted(committedEntries);
   // Diary-set photos the sync just overwrote are now referenced by nothing.
@@ -1431,7 +1449,14 @@ async function updateFoodEntriesSnapshotWithCount(
         syncImages,
         (committedEntries) => {
           updatedEntries += committedEntries;
-        }
+        },
+        preloaded?.revision
+          ? {
+              foodUpdatedAt: preloaded.revision.foodUpdatedAt,
+              variantUpdatedAt:
+                preloaded.revision.variantUpdatedAt[String(variant.id)] ?? '',
+            }
+          : undefined
       );
     } else {
       // All variants path
@@ -1449,7 +1474,14 @@ async function updateFoodEntriesSnapshotWithCount(
           syncImages,
           (committedEntries) => {
             updatedEntries += committedEntries;
-          }
+          },
+          preloaded?.revision
+            ? {
+                foodUpdatedAt: preloaded.revision.foodUpdatedAt,
+                variantUpdatedAt:
+                  preloaded.revision.variantUpdatedAt[String(variant.id)] ?? '',
+              }
+            : undefined
         );
       }
     }

@@ -114,11 +114,14 @@ export interface FoodFormProps {
   onServingChange?: (
     servingSize: string,
     servingUnit: string,
-    nutritionScaleRatio: number | null
+    nutritionScaleRatio: number | null,
+    preciseServingSize: number | null
   ) => void;
   onFiberChange?: (fiber: string, preciseFiber: number | null) => void;
   submitLabel?: string;
   isSubmitting?: boolean;
+  /** Extra non-busy reason to block submission (for example a pending refresh). */
+  submitDisabled?: boolean;
   hideSubmitButton?: boolean;
   /**
    * Show the food-level fields: the markdown notes and the Nutri-Score
@@ -268,6 +271,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   onFiberChange,
   submitLabel,
   isSubmitting = false,
+  submitDisabled = false,
   hideSubmitButton = false,
   showNotes = false,
   showAutoScaleNutrition = false,
@@ -716,39 +720,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
     // Typed through the calories input, so the form keeps kcal whatever the account shows.
     caloriesInput.onChangeText(String(roundedEnergy(macroKcal, energyUnit)));
   };
-
-  const reportedServingRef = useRef<{
-    size: number | null;
-    unit: string;
-  }>({
-    size: parseDecimalInput(initialValues?.servingSize ?? ''),
-    unit: initialValues?.servingUnit ?? '',
-  });
-  useEffect(() => {
-    if (!(form.servingSize || form.servingUnit)) return;
-    const nextSize = parseDecimalInput(form.servingSize);
-    const nextPositive = isPositiveNumber(nextSize) ? nextSize : null;
-    const previous = reportedServingRef.current;
-    const previousPositive =
-      previous.size !== null && isPositiveNumber(previous.size)
-        ? previous.size
-        : null;
-    // Only an auto-scaled serving-size edit rescales the nutrition values;
-    // unit relabels and serving switches report null.
-    const ratio =
-      autoScaleNutrition &&
-      previous.unit === form.servingUnit &&
-      previousPositive !== null &&
-      nextPositive !== null &&
-      previousPositive !== nextPositive
-        ? nextPositive / previousPositive
-        : null;
-    reportedServingRef.current = {
-      size: nextPositive ?? previous.size,
-      unit: form.servingUnit,
-    };
-    onServingChange?.(form.servingSize, form.servingUnit, ratio);
-  }, [form.servingSize, form.servingUnit, autoScaleNutrition, onServingChange]);
 
   useEffect(() => {
     const servingSize = parseDecimalInput(form.servingSize);
@@ -1502,6 +1473,71 @@ const FoodForm: React.FC<FoodFormProps> = ({
     };
   }, [nutritionLabelScan]);
 
+  // Report the serving pair after every commit, below every layout effect that
+  // can write precise values (selection, refresh patch, compatible draft and
+  // label scan), so a caller refreshing from source scales to the serving Save
+  // will submit rather than the rounded display text.
+  const reportedServingRef = useRef<{
+    size: number | null;
+    unit: string;
+  }>({
+    size: parseDecimalInput(initialValues?.servingSize ?? ''),
+    unit: initialValues?.servingUnit ?? '',
+  });
+  const lastReportedServingRef = useRef<{
+    servingSize: string;
+    servingUnit: string;
+    preciseServingSize: number | null;
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (!(form.servingSize || form.servingUnit)) return;
+    const nextSize = parseDecimalInput(form.servingSize);
+    const nextPositive = isPositiveNumber(nextSize) ? nextSize : null;
+    const precise = preciseNumericValuesRef.current.servingSize;
+    const preciseServingSize =
+      precise !== undefined && Number.isFinite(precise) ? precise : null;
+    const previous = reportedServingRef.current;
+    const previousPositive =
+      previous.size !== null && isPositiveNumber(previous.size)
+        ? previous.size
+        : null;
+    // Only an auto-scaled serving-size edit rescales the nutrition values;
+    // unit relabels and serving switches report null.
+    const ratio =
+      autoScaleNutrition &&
+      previous.unit === form.servingUnit &&
+      previousPositive !== null &&
+      nextPositive !== null &&
+      previousPositive !== nextPositive
+        ? nextPositive / previousPositive
+        : null;
+    reportedServingRef.current = {
+      size: nextPositive ?? previous.size,
+      unit: form.servingUnit,
+    };
+    const last = lastReportedServingRef.current;
+    if (
+      last &&
+      last.servingSize === form.servingSize &&
+      last.servingUnit === form.servingUnit &&
+      last.preciseServingSize === preciseServingSize &&
+      ratio === null
+    ) {
+      return;
+    }
+    lastReportedServingRef.current = {
+      servingSize: form.servingSize,
+      servingUnit: form.servingUnit,
+      preciseServingSize,
+    };
+    onServingChange?.(
+      form.servingSize,
+      form.servingUnit,
+      ratio,
+      preciseServingSize
+    );
+  });
+
   // Precise fiber can change without changing its displayed text (for example
   // 5.14 vs 5.11 both show 5.1 after a serving switch or auto-scale), so report
   // the submission-precision pair after any commit that changed it. Keep this
@@ -1521,6 +1557,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   });
 
   const handleSubmitPress = () => {
+    if (isSubmitting || submitDisabled) return;
     if (!needsManualUpdate) {
       submitForm();
       return;
@@ -2148,6 +2185,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
             variant="primary"
             className="mt-2"
             loading={isSubmitting}
+            disabled={isSubmitting || submitDisabled}
             onPress={handleSubmitPress}
           >
             {resolvedSubmitLabel}

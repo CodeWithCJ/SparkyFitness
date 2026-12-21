@@ -367,7 +367,8 @@ class CustomNutrientService {
                     THEN custom_nutrients - $1::text
                   ELSE (custom_nutrients - $1::text)
                     || jsonb_build_object($2::text, custom_nutrients -> $1::text)
-                END
+                END,
+                updated_at = now()
               WHERE custom_nutrients ? $1::text
                 AND food_id IN (SELECT id FROM foods WHERE user_id = $3)`,
             [previousName, name, userId]
@@ -462,8 +463,9 @@ class CustomNutrientService {
       );
       // 5. Remove from Food Database (Always - standardizes the library)
       await client.query(
-        `UPDATE food_variants SET custom_nutrients = custom_nutrients - $1
-         WHERE food_id IN (SELECT id FROM foods WHERE user_id = $2)`,
+        `UPDATE food_variants
+            SET custom_nutrients = custom_nutrients - $1, updated_at = now()
+          WHERE food_id IN (SELECT id FROM foods WHERE user_id = $2)`,
         [nutrientName, userId]
       );
       // 5b. Remove from supplement per-dose payloads (Always) - the medication-definition

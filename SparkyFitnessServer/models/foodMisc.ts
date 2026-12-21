@@ -509,7 +509,11 @@ async function updateFoodEntriesSnapshot(
   foodId: string,
   variantId: string,
   newSnapshotData: FoodEntrySnapshot,
-  syncImages: boolean = true
+  syncImages: boolean = true,
+  expectedSource?: {
+    foodUpdatedAt: string;
+    variantUpdatedAt: string;
+  }
 ): Promise<{
   rowCount: number;
   replacedEntryImages: string[];
@@ -547,6 +551,37 @@ async function updateFoodEntriesSnapshot(
                 typeof image === 'string' && image.length > 0
             )
           : [];
+      }
+    }
+
+    if (expectedSource) {
+      // Bulk sync propagates the revision it committed. Lock the variant then
+      // the food (the serving-edit lock order) and skip if the owner saved a
+      // newer edit first, so an older bulk propagation cannot overwrite a
+      // newer explicit diary refresh.
+      const variantRow = await client.query(
+        `SELECT updated_at::text AS updated_at
+           FROM food_variants
+          WHERE id = $1 AND food_id = $2
+          FOR SHARE`,
+        [variantId, foodId]
+      );
+      const foodRow = await client.query(
+        `SELECT updated_at::text AS updated_at
+           FROM foods
+          WHERE id = $1
+          FOR SHARE`,
+        [foodId]
+      );
+      const variantUpdatedAt = variantRow.rows[0]?.updated_at as
+        string | undefined;
+      const foodUpdatedAt = foodRow.rows[0]?.updated_at as string | undefined;
+      if (
+        variantUpdatedAt !== expectedSource.variantUpdatedAt ||
+        foodUpdatedAt !== expectedSource.foodUpdatedAt
+      ) {
+        await client.query('ROLLBACK');
+        return { rowCount: 0, replacedEntryImages: [], syncedEntryIds: [] };
       }
     }
 

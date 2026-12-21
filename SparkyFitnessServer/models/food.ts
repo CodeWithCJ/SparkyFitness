@@ -466,13 +466,14 @@ function buildDefaultVariantEcho(
  * stays), even when the food itself was edited. The entry update is best
  * effort: its failure is logged and the food's own update kept, and those
  * entries keep the route path, which still loads for anyone who can use the
- * provider. Only entries the saving person can edit move (RLS).
+ * provider. Only the saving person's own diary entries move.
  */
 async function writeLocalizedFoodImages(
   client: PoolClient,
   foodId: string,
   originalImages: unknown,
-  localizedImages: string[]
+  localizedImages: string[],
+  userId: string
 ): Promise<void> {
   const original = JSON.stringify(toImageArray(originalImages));
   const localized = JSON.stringify(localizedImages);
@@ -503,8 +504,8 @@ async function writeLocalizedFoodImages(
     await client.query('SAVEPOINT refresh_diary_images');
     try {
       const entryWrite = await client.query(
-        'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb',
-        [localized, foodId, original]
+        'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb AND user_id = $4',
+        [localized, foodId, original, userId]
       );
       log(
         'debug',
@@ -552,7 +553,13 @@ async function localizeFoodImagesInBackground(
     }
     const client = await getClient(userId);
     try {
-      await writeLocalizedFoodImages(client, foodId, images, localizedImages);
+      await writeLocalizedFoodImages(
+        client,
+        foodId,
+        images,
+        localizedImages,
+        userId
+      );
     } finally {
       client.release();
     }
@@ -2291,7 +2298,8 @@ async function createFoodsInBulk(
               writeClient,
               foodId,
               originalImages,
-              images
+              images,
+              userId
             );
           } catch (writeError) {
             const message =
