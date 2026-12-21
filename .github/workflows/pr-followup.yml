@@ -18,6 +18,8 @@ name: PR Follow-up
 #     no-op relay for reviews and review-thread replies, which on fork PRs only get a
 #     read-only token.
 #   - a comment is posted on the PR (issue_comment always runs from the default branch).
+#   - a push to the default branch: a merge can leave other open PRs with merge
+#     conflicts, which no run on those PRs would notice. It sweeps every open PR.
 # Resolving a review thread starts no workflow on GitHub, so that alone shows at the
 # next activity or sweep. This status never fails PR Checks, so it cannot stay stuck red.
 # Read .github/workflows/README.md, "Why review state works this way", before changing
@@ -30,6 +32,8 @@ on:
     types: [completed]
   issue_comment:
     types: [created]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
