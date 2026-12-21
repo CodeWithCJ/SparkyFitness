@@ -2,6 +2,7 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -58,6 +59,14 @@ interface CalendarContentProps extends CalendarSheetProps {
 
 type PickerView = 'day' | 'month' | 'year';
 
+// Reselecting the current month or year shows days without firing a change
+// callback. Weekdays only mount in the day grid. Sync the header before the
+// next tap so the arrows step by month as soon as the grid reappears.
+function DayGridShown({ onShow }: { onShow: () => void }) {
+  useLayoutEffect(onShow, [onShow]);
+  return null;
+}
+
 /**
  * The keyed boundary is deliberately inside BottomSheetModal. A changed
  * selectedDate starts a fresh calendar view, while the sheet itself remains
@@ -98,39 +107,15 @@ const CalendarContent = ({
     year: initialYear,
     month: initialMonth - 1,
   });
-  // react-native-ui-datepicker only honours `initialView` on mount. The parent
-  // tracks `pickerView` ('day' | 'month' | 'year') as logical UI state and a
-  // separate `pickerMountVersion` token that increments ONLY when the user
-  // explicitly opens the quick-jump grid from the header. The token drives the
-  // `key` so the picker remounts with the correct `initialView`. Selecting a
-  // month/year calls onMonthChange/onYearChange, which update the visible
-  // month/year and reset back to the day grid WITHOUT touching the token, so a
-  // stale 'month'/'year' state after a no-op same-month/year tap does NOT remount
-  // the picker back into the grid.
   const [pickerView, setPickerView] = useState<PickerView>('day');
-  const [pickerMountVersion, setPickerMountVersion] = useState(0);
-
-  const openQuickJump = useCallback((view: 'month' | 'year') => {
-    setPickerView(view);
-    setPickerMountVersion((v) => v + 1);
-  }, []);
 
   const shiftVisible = useCallback(
     (delta: number) => {
       setVisible((prev) => {
-        // In the month grid prev/next moves by year; in the day grid by month.
-        const step =
-          pickerView === 'month' || pickerView === 'year' ? 12 * delta : delta;
+        const step = pickerView === 'day' ? delta : 12 * delta;
         const date = new Date(prev.year, prev.month + step, 1);
         return { year: date.getFullYear(), month: date.getMonth() };
       });
-      // The chevron always returns to the day grid so accessibility labels and
-      // subsequent navigation reflect month (not year) stepping. This also covers
-      // the case where the library internally returned to day view after the
-      // user tapped the already-selected month/year, which does NOT fire
-      // onMonthChange/onYearChange (see react-native-ui-datepicker v3.1.2).
-      // Only logical state is reset — the mount token is NOT bumped so the picker
-      // is not forced back into the month/year grid.
       setPickerView('day');
     },
     [pickerView]
@@ -203,19 +188,9 @@ const CalendarContent = ({
         </Pressable>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Pressable
-            onPress={() => {
-              if (pickerView === 'month') {
-                // Toggling the month caption off returns to the day grid.
-                // The mount token must be bumped so the picker remounts with
-                // initialView='day' — react-native-ui-datepicker 3.1.2 treats
-                // initialView as mount-only, so without a remount the picker
-                // would stay stuck in the month grid.
-                setPickerView('day');
-                setPickerMountVersion((v) => v + 1);
-              } else {
-                openQuickJump('month');
-              }
-            }}
+            onPress={() =>
+              setPickerView(pickerView === 'month' ? 'day' : 'month')
+            }
             hitSlop={6}
             accessibilityLabel={t('cycleCalendar.selectMonth', {
               defaultValue: 'Select month',
@@ -236,17 +211,9 @@ const CalendarContent = ({
             {' '}
           </Text>
           <Pressable
-            onPress={() => {
-              if (pickerView === 'year') {
-                // Toggling the year caption off returns to the day grid.
-                // The mount token must be bumped so the picker remounts with
-                // initialView='day' — see the month toggle above for rationale.
-                setPickerView('day');
-                setPickerMountVersion((v) => v + 1);
-              } else {
-                openQuickJump('year');
-              }
-            }}
+            onPress={() =>
+              setPickerView(pickerView === 'year' ? 'day' : 'year')
+            }
             hitSlop={6}
             accessibilityLabel={t('cycleCalendar.selectYear', {
               defaultValue: 'Select year',
@@ -283,12 +250,8 @@ const CalendarContent = ({
         hideHeader
         locale={presentation.locale}
         firstDayOfWeek={presentation.firstDayOfWeek}
-        // `pickerMountVersion` drives the remount: it only changes when the user
-        // explicitly opens the quick-jump grid via openQuickJump(). When the
-        // library internally returns to day view after a same-month/year tap
-        // (no callback fired), parent pickerView resets to 'day' but the token
-        // stays the same, preventing a stale 'month'/'year' remount.
-        key={`calendar-${presentation.locale}-${presentation.firstDayOfWeek}-${visible.month}-${visible.year}-${pickerMountVersion}`}
+        // The picker reads initialView only when it mounts.
+        key={`calendar-${presentation.locale}-${presentation.firstDayOfWeek}-${visible.month}-${visible.year}-${pickerView}`}
         components={{
           Day:
             Day &&
@@ -296,6 +259,9 @@ const CalendarContent = ({
               Day({ ...day, isSelected: showSelection && day.isSelected })),
           Weekday: (weekday) => (
             <View style={{ minWidth: 30 }}>
+              {weekday.index === 0 && pickerView !== 'day' && (
+                <DayGridShown onShow={() => setPickerView('day')} />
+              )}
               <Text
                 style={{
                   color: textSecondary,

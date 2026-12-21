@@ -30,6 +30,32 @@ describe('CalendarSheet year boundaries', () => {
     }
   );
 
+  it.each([
+    ['Select month', 'January', 'Next month', '2027-02-02'],
+    ['Select year', '2027', 'Next month', '2027-02-02'],
+    ['Select month', 'January', 'Previous month', '2026-12-02'],
+    ['Select year', '2027', 'Previous month', '2026-12-02'],
+  ])(
+    'steps one month on the first %s → %s → %s',
+    (shortcut, current, arrow, expected) => {
+      const { Wrapper } = queryProviderForPreferences();
+      const onSelectDate = jest.fn();
+      const { getByLabelText, getByText } = render(
+        <CalendarSheet selectedDate="2027-01-31" onSelectDate={onSelectDate} />,
+        { wrapper: Wrapper }
+      );
+
+      fireEvent.press(getByLabelText(shortcut));
+      // Tap the grid cell, not the identically titled header.
+      fireEvent.press(getByLabelText(current));
+      expect(getByText('31')).toBeTruthy();
+      fireEvent.press(getByLabelText(arrow));
+      expect(onSelectDate).not.toHaveBeenCalled();
+      fireEvent.press(getByText('2'));
+      expect(onSelectDate).toHaveBeenCalledWith(expected);
+    }
+  );
+
   it('keeps the selected day, photo dots and date bounds while browsing', () => {
     const { Wrapper } = queryProviderForPreferences();
     const onSelectDate = jest.fn();
