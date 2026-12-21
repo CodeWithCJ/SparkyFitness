@@ -2,6 +2,11 @@ import {
   searchExternalExercises,
   importExercise,
 } from '../../../src/services/api/externalExerciseSearchApi';
+import { resolveExerciseSearchLanguageCode } from '../../../src/utils/exerciseSearchLanguage';
+import {
+  useAppPreferencesStore,
+  type ExerciseSearchLanguage,
+} from '../../../src/stores/appPreferencesStore';
 import {
   getActiveServerConfig,
   type ServerConfig,
@@ -49,6 +54,49 @@ describe('externalExerciseSearchApi', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    useAppPreferencesStore.setState({ exerciseSearchLanguage: 'app' });
+  });
+
+  describe('exercise search language (#2002)', () => {
+    it('follows the app language until another is chosen', () => {
+      expect(resolveExerciseSearchLanguageCode('app', 'en')).toBe('en');
+      expect(resolveExerciseSearchLanguageCode('it', 'en')).toBe('it');
+    });
+
+    it('falls back to the app language for a locale this build lacks', () => {
+      expect(
+        resolveExerciseSearchLanguageCode('xx' as ExerciseSearchLanguage, 'de')
+      ).toBe('de');
+    });
+
+    it('searches and imports in the chosen language, not the app one', async () => {
+      useAppPreferencesStore.setState({ exerciseSearchLanguage: 'it' });
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            items: [],
+            pagination: {
+              page: 1,
+              pageSize: 20,
+              totalCount: 0,
+              hasMore: false,
+            },
+          }),
+      });
+
+      await searchExternalExercises('panca', 'wger', 'provider-1');
+      expect(mockFetch.mock.calls[0][0] as string).toContain('language=it');
+
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ id: 'ex-1', name: 'Panca piana' }),
+      });
+      await importExercise('wger', '42').catch(() => undefined);
+      const body = JSON.parse(mockFetch.mock.calls[1][1].body as string);
+      expect(body.language).toBe('it');
+    });
   });
 
   describe('searchExternalExercises', () => {

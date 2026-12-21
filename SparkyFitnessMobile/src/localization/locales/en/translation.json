@@ -1932,7 +1932,10 @@
     "focusMedia": "Exercise photo",
     "focusMediaSubtitle": "Show the exercise photo large or as a small thumbnail. You can change it during the workout.",
     "focusMediaLarge": "Large",
-    "focusMediaSmall": "Small"
+    "focusMediaSmall": "Small",
+    "exerciseSearchLanguage": "Exercise search language",
+    "exerciseSearchLanguageSubtitle": "Search online exercise databases, and name the exercises you add from them, in this language.",
+    "exerciseSearchLanguageApp": "Same as app"
   },
   "restPeriod": {
     "title": "Rest period",

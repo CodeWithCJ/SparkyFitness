@@ -40,6 +40,10 @@ The dialog is titled **Add Exercise**, or **Replace Exercise** when you swap one
 | Equipment chips | Keep only the exercises that use the equipment you tap |
 | Body map | Keep only the exercises for the muscles you tap |
 
+## Search language in the app
+
+On the mobile app, the **Online** tab searches in the app's language. To search in another one, open **Settings → Workout Settings → Exercise search language** and pick it. **Same as app** goes back to the app's language. Exercises you add from **Online** take their names in that language.
+
 ## Before you type
 
 **Recent** lists the exercises you logged last. **Most Used** lists the ones you log most often. Both follow the ownership filter.
