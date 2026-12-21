@@ -2571,6 +2571,14 @@ async function buildLeafFoodEntries(
             )
           : null;
       entries.push({
+        user_id: ctx.targetUserId,
+        created_by_user_id: ctx.actingUserId,
+        food_id: null,
+        variant_id: null,
+        meal_type_id: ctx.mealTypeId,
+        entry_date: ctx.entryDate,
+        entry_time: ctx.entryTime ?? null,
+        food_entry_meal_id: ctx.foodEntryMealId,
         food_name: component.food_name || 'Deleted Sub-Meal',
         quantity: fallbackQuantity,
         unit: fallbackUnit,
@@ -2646,13 +2654,27 @@ async function buildLeafFoodEntries(
       continue;
     }
     const snapshot = buildFoodEntrySnapshot(food, variant);
+    const variantServingSize = Number(variant.serving_size);
+    const shouldScaleServingUnit =
+      component.unit === 'serving' &&
+      Boolean(variant.serving_unit) &&
+      variant.serving_unit !== 'serving' &&
+      Number.isFinite(variantServingSize) &&
+      variantServingSize > 0;
+    const leafQuantity =
+      (Number(component.quantity) || 0) *
+      (shouldScaleServingUnit ? variantServingSize : 1) *
+      multiplier;
+    const leafUnit = shouldScaleServingUnit
+      ? variant.serving_unit
+      : component.unit;
     entries.push({
       user_id: ctx.targetUserId,
       created_by_user_id: ctx.actingUserId,
       food_id: component.food_id,
       meal_type_id: ctx.mealTypeId,
-      quantity: (Number(component.quantity) || 0) * multiplier,
-      unit: component.unit,
+      quantity: leafQuantity,
+      unit: leafUnit,
       variant_id: variantId,
       entry_date: ctx.entryDate,
       entry_time: ctx.entryTime ?? null,

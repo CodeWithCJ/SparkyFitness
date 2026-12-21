@@ -1175,6 +1175,14 @@ describe('foodEntryMealService', () => {
       expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
         [
           expect.objectContaining({
+            user_id: 'user-1',
+            created_by_user_id: 'user-1',
+            food_id: null,
+            variant_id: null,
+            meal_type_id: 'lunch-id',
+            entry_date: '2026-06-19',
+            entry_time: null,
+            food_entry_meal_id: 'entry-parent-1',
             food_name: 'Sauce',
             quantity: 50,
             unit: 'ml',
@@ -1186,6 +1194,92 @@ describe('foodEntryMealService', () => {
             fat: 8,
             added_sugars: 2,
             custom_nutrients: { lycopene: 3, mystery: null, blank: '  ' },
+          }),
+        ],
+        'user-1',
+        { client: expect.anything() }
+      );
+    });
+
+    it('normalizes serving-unit food components to the variant base unit when flattening a linked sub-meal', async () => {
+      vi.mocked(mealRepository.getMealById).mockImplementation(async (id) => {
+        if (id === 'parent-eggs') {
+          return {
+            id: 'parent-eggs',
+            name: 'Breakfast Plate',
+            serving_size: 1,
+            serving_unit: 'serving',
+            total_servings: 1,
+            foods: [
+              {
+                item_type: 'meal',
+                child_meal_id: 'sub-eggs',
+                quantity: 1,
+                unit: 'serving',
+              },
+            ],
+          };
+        }
+        if (id === 'sub-eggs') {
+          return {
+            id: 'sub-eggs',
+            name: 'Egg Base',
+            serving_size: 1,
+            serving_unit: 'serving',
+            total_servings: 1,
+            foods: [
+              {
+                item_type: 'food',
+                food_id: 'eggs-food',
+                variant_id: 'eggs-var',
+                quantity: 2,
+                unit: 'serving',
+              },
+            ],
+          };
+        }
+        return null;
+      });
+      vi.mocked(foodRepository.getFoodById).mockResolvedValue({
+        id: 'eggs-food',
+        name: 'Boiled Eggs',
+      });
+      vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+        id: 'eggs-var',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 155,
+        protein: 13,
+        carbs: 1,
+        fat: 11,
+      });
+      vi.mocked(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).mockImplementation(async (_client, data) => ({
+        id: 'entry-parent-eggs',
+        ...data,
+      }));
+
+      await createFoodEntryMeal('user-1', 'user-1', {
+        meal_template_id: 'parent-eggs',
+        meal_type_id: 'breakfast-id',
+        entry_date: '2026-06-19',
+        quantity: 1,
+        unit: 'serving',
+        _clientMealModelVersion: 2,
+      });
+
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            user_id: 'user-1',
+            food_id: 'eggs-food',
+            variant_id: 'eggs-var',
+            quantity: 200,
+            unit: 'g',
+            serving_size: 100,
+            serving_unit: 'g',
+            calories: 155,
           }),
         ],
         'user-1',
