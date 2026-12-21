@@ -374,7 +374,7 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
           })}
           subtitle={t('workoutSettings.exerciseSearchLanguageSubtitle', {
             defaultValue:
-              'Search online exercise databases, and name the exercises you add from them, in this language.',
+              'Search online exercise databases that support languages, and name the exercises you add from them, in this language. Free Exercise DB keeps its catalog names.',
           })}
           subtitleNumberOfLines={0}
           rightAccessory={

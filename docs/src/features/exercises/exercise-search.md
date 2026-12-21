@@ -42,7 +42,7 @@ The dialog is titled **Add Exercise**, or **Replace Exercise** when you swap one
 
 ## Search language in the app
 
-On the mobile app, the **Online** tab searches in the app's language. To search in another one, open **Settings → Workout Settings → Exercise search language** and pick it. **Same as app** goes back to the app's language. Exercises you add from **Online** take their names in that language.
+On the mobile app, the **Online** tab searches in the app's language. To search in another one, open **Settings → Workout Settings → Exercise search language** and pick it. **Same as app** goes back to the app's language. Providers that support languages search and name imported exercises in it; Free Exercise DB always uses its own catalog names.
 
 ## Before you type
 

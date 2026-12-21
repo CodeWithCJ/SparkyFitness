@@ -498,7 +498,11 @@ async function findOpenFoodFactsPhoto(
   if (!food) {
     throw new Error('Food not found.');
   }
-  if (toImageArray(food.images).length > 0) {
+  const storedImages = toImageArray(food.images).filter((image) => {
+    const trimmed = image.trim();
+    return trimmed !== '' && trimmed !== '[]';
+  });
+  if (storedImages.length > 0) {
     return { status: 'has_photo', image_url: null };
   }
   const offId =

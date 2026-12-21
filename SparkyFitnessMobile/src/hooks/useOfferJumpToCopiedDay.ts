@@ -40,8 +40,10 @@ export function useOfferJumpToCopiedDay() {
           {
             text: t('foodEntryCopy.jumpGo', { defaultValue: 'Go to day' }),
             onPress: () => {
-              useDiaryDateStore.getState().setSelectedDate(target);
-              navigation.navigate('Tabs', {
+              const diary = useDiaryDateStore.getState();
+              diary.syncTodayRollover();
+              diary.setSelectedDate(target);
+              navigation.popTo('Tabs', {
                 screen: 'Diary',
                 params: { selectedDate: target },
               });

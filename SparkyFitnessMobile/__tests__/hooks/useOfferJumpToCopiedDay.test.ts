@@ -3,17 +3,17 @@ import { renderHook } from '@testing-library/react-native';
 import { useOfferJumpToCopiedDay } from '../../src/hooks/useOfferJumpToCopiedDay';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
 
-const mockNavigate = jest.fn();
+const mockPopTo = jest.fn();
 
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: mockNavigate }),
+  useNavigation: () => ({ popTo: mockPopTo }),
 }));
 
 describe('useOfferJumpToCopiedDay (#4192)', () => {
   let alertSpy: jest.SpyInstance;
 
   beforeEach(() => {
-    mockNavigate.mockClear();
+    mockPopTo.mockClear();
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     useDiaryDateStore.getState().setSelectedDate('2026-05-10');
   });
@@ -35,7 +35,7 @@ describe('useOfferJumpToCopiedDay (#4192)', () => {
     expect(buttons[0].style).toBe('cancel');
     buttons[0].onPress?.();
 
-    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPopTo).not.toHaveBeenCalled();
     expect(useDiaryDateStore.getState().selectedDate).toBe('2026-05-10');
   });
 
@@ -47,7 +47,7 @@ describe('useOfferJumpToCopiedDay (#4192)', () => {
     buttons[1].onPress?.();
 
     expect(useDiaryDateStore.getState().selectedDate).toBe('2026-05-15');
-    expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
+    expect(mockPopTo).toHaveBeenCalledWith('Tabs', {
       screen: 'Diary',
       params: { selectedDate: '2026-05-15' },
     });

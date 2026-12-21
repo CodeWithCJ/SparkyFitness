@@ -1316,7 +1316,10 @@ router.get(
       return res.status(404).json({ error: 'Food not found.' });
     }
     try {
-      const result = await findOpenFoodFactsPhoto(req.userId, id);
+      const result = await findOpenFoodFactsPhoto(
+        req.authenticatedUserId ?? req.userId,
+        id
+      );
       res.status(200).json(result);
     } catch (error) {
       const message = getErrorMessage(error);
