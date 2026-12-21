@@ -323,6 +323,7 @@ function readinessStatus({
   threads = [],
   validationPending = false,
   conflicting = false,
+  mergeUnknown = false,
 } = {}) {
   const failures = [];
   // First, so the 140-character limit can never cut it.
@@ -350,6 +351,9 @@ function readinessStatus({
   if (validationPending) waiting.push('PR Checks pending');
   if (ciPending.length > 0) waiting.push(`CI running (${runNames(ciPending)})`);
   if (ciNotStarted) waiting.push('CI has not started');
+  // Right after a push to the base branch GitHub has not recomputed other PRs yet;
+  // calling that "no conflict" would show a conflicting PR as ready.
+  if (mergeUnknown) waiting.push('merge state not computed yet');
   if (waiting.length > 0) {
     return {
       state: 'pending',
@@ -541,7 +545,13 @@ async function listContentEdits(github, owner, repo, number) {
   return data?.repository?.pullRequest?.userContentEdits?.nodes || [];
 }
 
-async function collectPrState(github, owner, repo, pr, { conflicting = false } = {}) {
+async function collectPrState(
+  github,
+  owner,
+  repo,
+  pr,
+  { conflicting = false, mergeUnknown = false } = {},
+) {
   const [
     comments,
     reviews,
@@ -629,6 +639,7 @@ async function collectPrState(github, owner, repo, pr, { conflicting = false } =
     threads: openThreads,
     validationPending: !validationComment || validationStale,
     conflicting,
+    mergeUnknown,
   });
   const lastActivityMs = computeLastActivityMs({
     createdAt: pr.created_at,
@@ -723,14 +734,31 @@ function hasMergeConflicts(pull) {
   return Boolean(pull) && !pull.draft && pull.state !== 'closed' && isConflicting(pull);
 }
 
-/** The PR as GitHub reports it now (merge state included), or null if it could not be read. */
-async function readPullState({ github, owner, repo, pr, results, core }) {
+/** GitHub has not computed the merge state yet (`mergeable: null`) on an open, ready PR. */
+function mergeStateUnknown(pull) {
+  return Boolean(pull) && !pull.draft && pull.state !== 'closed' && pull.mergeable === null;
+}
+
+const MERGE_STATE_RETRIES = 2;
+const MERGE_STATE_RETRY_MS = 2000;
+
+/**
+ * The PR as GitHub reports it now (merge state included), or null if it could not
+ * be read. Reading the PR makes GitHub compute a merge state it has not computed
+ * yet, so a short wait and a re-read usually turns `mergeable: null` into an answer.
+ */
+async function readPullState({ github, owner, repo, pr, results, core, sleep }) {
   try {
-    const { data } = await github.rest.pulls.get({
-      owner,
-      repo,
-      pull_number: pr.number,
-    });
+    let data;
+    for (let attempt = 0; attempt <= MERGE_STATE_RETRIES; attempt++) {
+      ({ data } = await github.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: pr.number,
+      }));
+      if (!mergeStateUnknown(data) || attempt === MERGE_STATE_RETRIES) break;
+      await sleep(MERGE_STATE_RETRY_MS);
+    }
     return data;
   } catch (error) {
     const message = error?.message || String(error);
@@ -958,6 +986,7 @@ async function runFollowup({
   draftToken = '',
   prNumber = null,
   headSha = null,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   const { owner, repo } = context.repo;
   const pulls = await listTargetPulls(github, owner, repo, { prNumber, headSha });
@@ -1011,7 +1040,7 @@ async function runFollowup({
     try {
       // Read the merge state first: a conflict makes PR Readiness red, and GitHub
       // runs no CI on a conflicting PR, so nothing else would flag it.
-      const pull = await readPullState({ github, owner, repo, pr, results, core });
+      const pull = await readPullState({ github, owner, repo, pr, results, core, sleep });
       if (pull && pull.head?.sha !== pr.head?.sha) {
         // A push landed after the list was read; the next sweep handles the new head.
         core.info(`PR #${pr.number} got a new head commit; skipping until the next sweep.`);
@@ -1027,6 +1056,7 @@ async function runFollowup({
         readiness,
       } = await collectPrState(github, owner, repo, pr, {
         conflicting: hasMergeConflicts(pull),
+        mergeUnknown: mergeStateUnknown(pull),
       });
 
       await updateReadinessStatus({
@@ -1102,6 +1132,7 @@ async function runFollowup({
         // successful CI re-run may have cleared them since the first read.
         const fresh = await collectPrState(github, owner, repo, current, {
           conflicting: hasMergeConflicts(current),
+          mergeUnknown: mergeStateUnknown(current),
         });
         await updateReadinessStatus({
           github,
@@ -1252,6 +1283,7 @@ module.exports = {
   reminderMarker,
   conflictMarker,
   isConflicting,
+  mergeStateUnknown,
   resultLabelFor,
   parsePrNumber,
   parseHeadSha,
