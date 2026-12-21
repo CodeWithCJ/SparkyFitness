@@ -49,12 +49,23 @@ export async function pushWater(
       change_ml: Math.round((d.water_ml - d.sent_ml) * 1000) / 1000,
     }))
   );
-  const taken = new Set(results.map((r) => r.date));
+  const byDate = new Map(results.map((r) => [r.date, r]));
   await pushRepo.upsertPushes(
     userId,
     days
-      .filter((d) => taken.has(d.entry_date))
-      .map((d) => ({ entry_date: d.entry_date, water_ml: d.water_ml }))
+      .filter((d) => byDate.has(d.entry_date))
+      .map((d) => {
+        const result = byDate.get(d.entry_date);
+        // A day Garmin took only part of records just that part, so the
+        // retry sends the rest and not the whole change again.
+        return {
+          entry_date: d.entry_date,
+          water_ml:
+            result?.status === 'partial'
+              ? d.sent_ml + result.change_ml
+              : d.water_ml,
+        };
+      })
   );
   const sent = results.filter((r) => r.status === 'sent').length;
   log(

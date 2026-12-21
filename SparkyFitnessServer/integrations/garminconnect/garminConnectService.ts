@@ -1153,7 +1153,8 @@ export interface WaterChangeToSend {
 
 export interface WaterChangeResult {
   date: string;
-  status: 'sent' | 'no_change';
+  status: 'sent' | 'no_change' | 'partial';
+  /** For 'partial', only the part Garmin took before a later part failed. */
   change_ml: number;
 }
 

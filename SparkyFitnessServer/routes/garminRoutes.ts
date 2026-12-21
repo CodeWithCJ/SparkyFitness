@@ -305,84 +305,94 @@ router.post(
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
-      const healthWellnessData =
-        await garminConnectService.syncGarminHealthAndWellness(
-          userId,
-          startDate,
-          endDate,
-          metricTypes
-        );
-      log(
-        'debug',
-        `Raw healthWellnessData from Garmin microservice for user ${userId} from ${startDate} to ${endDate}:`,
-        healthWellnessData
+      const started = await startProviderSync(
+        { userId, providerType: 'garmin' },
+        async () => {
+          const healthWellnessData =
+            await garminConnectService.syncGarminHealthAndWellness(
+              userId,
+              startDate,
+              endDate,
+              metricTypes
+            );
+          log(
+            'debug',
+            `Raw healthWellnessData from Garmin microservice for user ${userId} from ${startDate} to ${endDate}:`,
+            healthWellnessData
+          );
+          // Process the raw healthWellnessData using garminService
+          // This will handle storing raw stress data and derived mood
+          const processedGarminHealthData =
+            await garminService.processGarminHealthAndWellnessData(
+              userId,
+              userId,
+              healthWellnessData.data,
+              startDate,
+              endDate
+            );
+          // Existing processing for other metrics (if any)
+          const processedHealthData = [];
+          log(
+            'info',
+            `[GARMIN_SYNC] Processing metrics from Garmin. Available metrics: ${Object.keys(healthWellnessData.data || {}).join(', ')}`
+          );
+          // Garmin's hydration total includes the water this app sent it.
+          const measurementData = healthWellnessData.data;
+          if (measurementData && Array.isArray(measurementData.hydration)) {
+            measurementData.hydration =
+              (await garminWaterPush.subtractPushedWater(
+                userId,
+                measurementData.hydration
+              )) ?? [];
+          }
+          processedHealthData.push(
+            ...parseGarminHealthMeasurements(measurementData)
+          );
+          log(
+            'info',
+            `[GARMIN_SYNC] Total processed health data items: ${processedHealthData.length}`
+          );
+          log(
+            'debug',
+            'Processed health data for measurementService:',
+            processedHealthData
+          );
+          let measurementServiceResult = {};
+          if (processedHealthData.length > 0) {
+            measurementServiceResult = await measurementService.processHealthData(
+              processedHealthData,
+              userId,
+              userId
+            );
+          }
+          let processedSleepData = {};
+          if (
+            healthWellnessData.data &&
+            healthWellnessData.data.sleep &&
+            healthWellnessData.data.sleep.length > 0
+          ) {
+            processedSleepData = await garminService.processGarminSleepData(
+              userId,
+              userId,
+              healthWellnessData.data.sleep,
+              startDate,
+              endDate
+            );
+          }
+          return {
+            message: 'Health and wellness sync completed.',
+            garminRawData: healthWellnessData, // Keep raw data for debugging/reference
+            processedGarminHealthData: processedGarminHealthData,
+            processedMeasurements: measurementServiceResult,
+            processedSleep: processedSleepData,
+          };
+        }
       );
-      // Process the raw healthWellnessData using garminService
-      // This will handle storing raw stress data and derived mood
-      const processedGarminHealthData =
-        await garminService.processGarminHealthAndWellnessData(
-          userId,
-          userId,
-          healthWellnessData.data,
-          startDate,
-          endDate
-        );
-      // Existing processing for other metrics (if any)
-      const processedHealthData = [];
-      log(
-        'info',
-        `[GARMIN_SYNC] Processing metrics from Garmin. Available metrics: ${Object.keys(healthWellnessData.data || {}).join(', ')}`
-      );
-      // Garmin's hydration total includes the water this app sent it.
-      const measurementData = healthWellnessData.data;
-      if (measurementData && Array.isArray(measurementData.hydration)) {
-        measurementData.hydration =
-          (await garminWaterPush.subtractPushedWater(
-            userId,
-            measurementData.hydration
-          )) ?? [];
+      if (!started) {
+        res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
+        return;
       }
-      processedHealthData.push(
-        ...parseGarminHealthMeasurements(measurementData)
-      );
-      log(
-        'info',
-        `[GARMIN_SYNC] Total processed health data items: ${processedHealthData.length}`
-      );
-      log(
-        'debug',
-        'Processed health data for measurementService:',
-        processedHealthData
-      );
-      let measurementServiceResult = {};
-      if (processedHealthData.length > 0) {
-        measurementServiceResult = await measurementService.processHealthData(
-          processedHealthData,
-          userId,
-          userId
-        );
-      }
-      let processedSleepData = {};
-      if (
-        healthWellnessData.data &&
-        healthWellnessData.data.sleep &&
-        healthWellnessData.data.sleep.length > 0
-      ) {
-        processedSleepData = await garminService.processGarminSleepData(
-          userId,
-          userId,
-          healthWellnessData.data.sleep,
-          startDate,
-          endDate
-        );
-      }
-      res.status(200).json({
-        message: 'Health and wellness sync completed.',
-        garminRawData: healthWellnessData, // Keep raw data for debugging/reference
-        processedGarminHealthData: processedGarminHealthData,
-        processedMeasurements: measurementServiceResult,
-        processedSleep: processedSleepData,
-      });
+      res.status(200).json(await started.running);
     } catch (error) {
       next(error);
     }

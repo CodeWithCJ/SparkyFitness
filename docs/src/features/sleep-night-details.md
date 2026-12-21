@@ -12,7 +12,7 @@ Open a night from the Diary or the Dashboard in the mobile app to see its **Slee
 
 ## Naps
 
-Naps recorded by your Garmin watch come in with the sync as their own sleep sessions, next to the night. Garmin does not split a nap into deep, light and REM, so a nap counts as time asleep without stages. Reports and the sleep score still pick the night as the day's main sleep; a nap only adds to the day's total.
+Naps recorded by your Garmin watch come in with the sync as their own sleep sessions, next to the night. Garmin does not split a nap into deep, light and REM, so a nap counts as time asleep without stages. Reports and the sleep score use the longest session of the day as the main sleep, which is normally the night; a nap longer than the night would be picked instead. The shorter sessions still add to the day's total.
 
 ## Overnight charts
 

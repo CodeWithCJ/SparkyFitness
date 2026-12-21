@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 GARMIN_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GARMIN_DIR))
 
-from water_push import push_water_change
+from water_push import PartialWaterPush, push_water_change
 
 
 class PushWaterChangeTests(unittest.TestCase):
@@ -42,6 +42,20 @@ class PushWaterChangeTests(unittest.TestCase):
             [c.kwargs["value_in_ml"] for c in garmin.add_hydration_data.call_args_list],
             [10000.0, 2500.0],
         )
+
+
+    def test_a_later_part_failing_reports_what_garmin_took(self):
+        garmin = MagicMock()
+        garmin.add_hydration_data.side_effect = [None, RuntimeError("boom")]
+        with self.assertRaises(PartialWaterPush) as caught:
+            push_water_change(garmin, {"date": "2026-12-04", "change_ml": 12500})
+        self.assertEqual(caught.exception.accepted_ml, 10000.0)
+
+    def test_the_first_part_failing_raises_the_plain_error(self):
+        garmin = MagicMock()
+        garmin.add_hydration_data.side_effect = RuntimeError("boom")
+        with self.assertRaises(RuntimeError):
+            push_water_change(garmin, {"date": "2026-12-04", "change_ml": 500})
 
 
 if __name__ == "__main__":

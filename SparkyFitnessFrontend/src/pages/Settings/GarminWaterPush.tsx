@@ -58,17 +58,12 @@ export const GarminWaterPush = ({ providerId }: GarminWaterPushProps) => {
           >
             {t('integrations.garminWaterPushNow', 'Send water now')}
           </Button>
-          {runPush.data && (
-            <span className="text-xs text-muted-foreground">
-              {t(
-                'integrations.garminWaterPushResult',
-                '{{count}} day(s) sent',
-                {
-                  count: runPush.data.sent,
-                }
-              )}
-            </span>
-          )}
+          <span role="status" className="text-xs text-muted-foreground">
+            {runPush.data &&
+              t('integrations.garminWaterPushResult', '{{count}} day(s) sent', {
+                count: runPush.data.sent,
+              })}
+          </span>
         </div>
       )}
     </div>

@@ -17,7 +17,7 @@ from garminconnect import (
 
 # Import from your new files
 from weight_push import push_weigh_in
-from water_push import push_water_change
+from water_push import PartialWaterPush, push_water_change
 from schemas import (
     GarminLoginRequest,
     GearRequest,
@@ -361,6 +361,13 @@ async def push_water(request_data: PushWaterRequest):
     for entry in request_data.entries:
         try:
             outcome = await safe_garmin_call(push_water_change, garmin, entry.model_dump())
+        except PartialWaterPush as error:
+            # Part of a split change was taken: report that part so the
+            # server records it, then stop like any other failure.
+            logger.warning(f"Garmin took only part of the water for {entry.date}")
+            error_text = f"Garmin refused part of the water for {entry.date}: {error}"
+            results.append({"date": entry.date, "status": "partial", "change_ml": error.accepted_ml})
+            break
         except Exception as error:  # noqa: BLE001 - reported to the server, not raised
             logger.warning(f"Garmin refused the water for {entry.date}: {type(error).__name__}")
             error_text = f"Garmin refused the water for {entry.date}: {error}"
@@ -821,6 +828,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             # Sleep
             if "sleep" in metric_types_to_fetch:
                 try:
+                    sleep_rows_before = len(health_data["sleep"])
                     sleep_data_raw = garmin.get_sleep_data(current_date)
                     logger.info(
                         f"[GARMIN_SYNC] get_sleep_data({current_date}) dailySleepDTO keys: {list(sleep_data_raw.get('dailySleepDTO', {}).keys()) if sleep_data_raw else None}"
@@ -1063,14 +1071,15 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 )
 
                     # Naps are their own sessions. Asked only once the day's
-                    # sleep read worked, since the server clears a returned
+                    # night was stored, since the server clears a returned
                     # day's Garmin sleep before storing it: a nap alone must
                     # not stand for a day whose night failed to load. A
                     # summary that says there was no nap saves the call.
                     nap_seconds = (
                         (sleep_data_raw or {}).get("dailySleepDTO") or {}
                     ).get("napTimeSeconds")
-                    if nap_seconds is None or nap_seconds > 0:
+                    night_loaded = len(health_data["sleep"]) > sleep_rows_before
+                    if night_loaded and (nap_seconds is None or nap_seconds > 0):
                         try:
                             health_data["sleep"].extend(
                                 project_naps(
