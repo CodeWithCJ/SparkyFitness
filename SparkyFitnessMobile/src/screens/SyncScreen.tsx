@@ -27,6 +27,8 @@ import HealthDataSync from '../components/HealthDataSync';
 import HealthDataWriteback from '../components/HealthDataWriteback';
 import {
   WRITEBACK_METRICS,
+  missingRequiredWritebackPermissions,
+  writebackMetricPermissions,
   type WritebackMetric,
   type WritebackDateRange,
 } from '../WritebackMetrics';
@@ -94,12 +96,18 @@ import type { HealthMetric } from '../HealthMetrics';
 import type {
   HealthMetricStates,
   HealthDataDisplayState,
+  PermissionRequest,
 } from '../types/healthRecords';
 import { useSyncHealthData, usePreferences } from '../hooks';
 import type { RootStackScreenProps } from '../types/navigation';
 import { fetchHealthDisplayData } from '../services/healthDataDisplay';
+import {
+  InsecureServerUrlError,
+  serverSupportsMedicationSync,
+} from '../services/api/healthDataApi';
 import { metricsCoveredByGrant } from '../utils/healthPermissionGrants';
 import { shareHealthDiagnosticReport } from '../services/healthDiagnosticService';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 
 type SyncScreenProps = RootStackScreenProps<'Sync'>;
 
@@ -110,6 +118,7 @@ interface TimeRangeOption {
 
 const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const { preferences } = usePreferences();
   const appLocale = useAppLocale();
   const dateLocale = appLocale;
@@ -199,10 +208,25 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       });
 
   const [isSharingReport, setIsSharingReport] = useState(false);
+  // A server without the medication handlers would file the records as custom
+  // measurements, so the row is disabled with an update hint instead.
+  const [medicationSyncUnsupported, setMedicationSyncUnsupported] =
+    useState(false);
+  const [medicationSyncHint, setMedicationSyncHint] = useState<string | null>(
+    null
+  );
+  const unavailableMetricIds = useMemo(
+    () =>
+      medicationSyncUnsupported ? new Set(['medications']) : new Set<string>(),
+    [medicationSyncUnsupported]
+  );
 
   const isAllMetricsEnabled = useMemo(
-    () => HEALTH_METRICS.every((metric) => healthMetricStates[metric.stateKey]),
-    [healthMetricStates]
+    () =>
+      HEALTH_METRICS.filter(
+        (metric) => !unavailableMetricIds.has(metric.id)
+      ).every((metric) => healthMetricStates[metric.stateKey]),
+    [healthMetricStates, unavailableMetricIds]
   );
 
   const syncMutation = useSyncHealthData({
@@ -240,6 +264,34 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     setHealthMetricStates(newHealthMetricStates);
     setWritebackStates(newWritebackStates);
 
+    if (Platform.OS === 'ios') {
+      // Refresh on focus: a server updated while the app was open must clear
+      // the "Update your server" row without an app restart.
+      try {
+        setMedicationSyncUnsupported(
+          !(await serverSupportsMedicationSync(true))
+        );
+        setMedicationSyncHint(null);
+      } catch (error) {
+        if (error instanceof InsecureServerUrlError) {
+          setMedicationSyncUnsupported(true);
+          setMedicationSyncHint(
+            t('auth.errors.httpsRequiredEdit', {
+              defaultValue:
+                'HTTPS is required for server connections. Please edit this configuration to use HTTPS.',
+            })
+          );
+        } else {
+          addLog(
+            `[SyncScreen] Medication sync capability check failed: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+            'ERROR'
+          );
+        }
+      }
+    }
+
     if (initialized) {
       await refreshEnabledMetricPermissions(
         newHealthMetricStates,
@@ -256,7 +308,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     const loadedSyncTime = await loadLastSyncedTime();
     setLastSyncedTime(loadedSyncTime);
     setLastSyncedTimeLoaded(true);
-  }, []);
+  }, [t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -276,7 +328,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     // spinner before the fetch resolves and clears it below.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsLoadingHealthData(true);
-    fetchHealthDisplayData(selectedTimeRange).then((data) => {
+    fetchHealthDisplayData(selectedTimeRange, energyUnit).then((data) => {
       if (!cancelled) {
         setHealthData(data);
         setIsLoadingHealthData(false);
@@ -290,6 +342,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     selectedTimeRange,
     healthDataRefreshKey,
     appLocale,
+    energyUnit,
   ]);
 
   const handleToggleBackgroundSync = async (
@@ -390,10 +443,12 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         // Carry every already-enabled permission too (both directions, every metric),
         // so this narrow toggle can never look like it revoked something else — see
         // loadAllEnabledPermissions in healthPermissionSets.ts.
-        const granted = await requestHealthPermissions([
-          ...(await loadAllEnabledPermissions()),
-          ...metric.permissions,
-        ]);
+        const granted = await requestHealthPermissions(
+          [...(await loadAllEnabledPermissions()), ...metric.permissions],
+          {
+            requireMedicationGrant: metric.id === 'medications',
+          }
+        );
         if (!granted) {
           Alert.alert(
             t('syncScreen.permissionDenied.title', {
@@ -462,18 +517,23 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     // (both directions, every metric), so this toggle can never look like it revoked
     // something else. Revert the toggle if denied.
     try {
-      const granted = await requestHealthPermissions([
+      // Only what this metric needs decides the toggle: an optional extra the
+      // person declined (e.g. distance for exercise) leaves it on.
+      const grantedPermissions = await requestGrantedHealthPermissions([
         ...(await loadAllEnabledPermissions()),
-        metric.permission,
+        ...(writebackMetricPermissions(metric) as PermissionRequest[]),
       ]);
+      const granted =
+        missingRequiredWritebackPermissions(metric, grantedPermissions)
+          .length === 0;
       if (!granted) {
         Alert.alert(
           t('syncScreen.permissionDenied.title', {
             defaultValue: 'Permission Denied',
           }),
-          t('syncScreen.permissionDenied.write', {
+          t('syncScreen.permissionDenied.writeRequired', {
             defaultValue:
-              'Please grant {{metric}} write permission in {{settings}}.',
+              'Please grant the permissions {{metric}} needs in {{settings}}.',
             metric: getHealthMetricLabel(t, metric),
             settings: healthSettingsName,
           })
@@ -571,9 +631,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         defaultValue: 'Remove all {{store}} data',
         store: writebackStoreName,
       }),
-      t('syncScreen.removal.confirmMessage', {
+      t('syncScreen.removal.confirmMessageAll', {
         defaultValue:
-          'Delete every nutrition and hydration record SparkyFitness wrote to {{store}}, and turn writeback off? Your SparkyFitness diary and records from other apps are not affected.',
+          'Delete every record SparkyFitness wrote to {{store}} (nutrition, hydration, workouts and the rest), and turn writeback off? Your SparkyFitness diary and records from other apps are not affected.',
         store: writebackStoreName,
       }),
       [
@@ -601,7 +661,11 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
     const newHealthMetricStates: HealthMetricStates = {};
     HEALTH_METRICS.forEach((metric) => {
-      newHealthMetricStates[metric.stateKey] = newValue;
+      newHealthMetricStates[metric.stateKey] = unavailableMetricIds.has(
+        metric.id
+      )
+        ? false
+        : newValue;
     });
 
     if (newValue) {
@@ -844,10 +908,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -1015,6 +1076,8 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           handleToggleAllMetrics={handleToggleAllMetrics}
           healthData={healthData}
           isLoadingHealthData={isLoadingHealthData}
+          unavailableMetricIds={unavailableMetricIds}
+          unavailableMetricHint={medicationSyncHint ?? undefined}
         />
 
         <HealthDataWriteback

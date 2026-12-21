@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import {
+  Modal,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+} from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -83,8 +90,8 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
   const scale = useSharedValue(1);
   const opacity = useSharedValue(0.7);
 
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const elapsedTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const protocol = PROTOCOLS[protocolKey];
 
@@ -260,6 +267,7 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="slide"
       transparent
@@ -288,77 +296,86 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Protocol Selector (only when not active) */}
-        {!isActive && elapsedSeconds === 0 && (
-          <View className="flex-row justify-center gap-2 my-2">
-            {(Object.keys(PROTOCOLS) as ProtocolKey[]).map((key) => {
-              const isSelected = key === protocolKey;
-              return (
-                <TouchableOpacity
-                  key={key}
-                  onPress={() => setProtocolKey(key)}
-                  className={`px-3 py-1.5 rounded-full border ${
-                    isSelected
-                      ? 'bg-blue-500/20 border-blue-500'
-                      : 'bg-surface border-border-subtle'
-                  }`}
-                >
-                  <Text
-                    className={`text-xs font-semibold ${
+        {/* Scrolls in a short landscape window, so the actions stay reachable. */}
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="flex-grow justify-center"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Protocol Selector (only when not active) */}
+          {!isActive && elapsedSeconds === 0 && (
+            <View className="flex-row justify-center gap-2 my-2">
+              {(Object.keys(PROTOCOLS) as ProtocolKey[]).map((key) => {
+                const isSelected = key === protocolKey;
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    onPress={() => setProtocolKey(key)}
+                    className={`px-3 py-1.5 rounded-full border ${
                       isSelected
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : 'text-text-secondary'
+                        ? 'bg-blue-500/20 border-blue-500'
+                        : 'bg-surface border-border-subtle'
                     }`}
                   >
-                    {PROTOCOLS[key].name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
+                    <Text
+                      className={`text-xs font-semibold ${
+                        isSelected
+                          ? 'text-blue-600 dark:text-blue-400'
+                          : 'text-text-secondary'
+                      }`}
+                    >
+                      {PROTOCOLS[key].name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
-        {/* Central Animated Breathing Bubble */}
-        <View className="items-center justify-center my-auto">
-          <Animated.View style={[styles.breathingCircle, circleAnimatedStyle]}>
-            <View style={styles.breathingInnerCircle} />
-          </Animated.View>
+          {/* Central Animated Breathing Bubble */}
+          <View className="items-center justify-center my-auto">
+            <Animated.View
+              style={[styles.breathingCircle, circleAnimatedStyle]}
+            >
+              <View style={styles.breathingInnerCircle} />
+            </Animated.View>
 
-          <View className="absolute items-center">
-            <Text className="text-text-primary text-3xl font-extrabold tracking-wider">
-              {isActive
-                ? getPhaseText()
-                : t('mindfulness.breathwork.ready', {
-                    defaultValue: 'Ready',
-                  })}
-            </Text>
-            {isActive && (
-              <Text className="text-blue-600 dark:text-blue-400 text-4xl font-bold mt-2">
-                {phaseCountdown}
+            <View className="absolute items-center">
+              <Text className="text-text-primary text-3xl font-extrabold tracking-wider">
+                {isActive
+                  ? getPhaseText()
+                  : t('mindfulness.breathwork.ready', {
+                      defaultValue: 'Ready',
+                    })}
               </Text>
-            )}
+              {isActive && (
+                <Text className="text-blue-600 dark:text-blue-400 text-4xl font-bold mt-2">
+                  {phaseCountdown}
+                </Text>
+              )}
+            </View>
           </View>
-        </View>
 
-        {/* Stats Bar */}
-        <View className="flex-row justify-around py-3 bg-surface rounded-2xl border border-border-subtle">
-          <View className="items-center">
-            <Text className="text-text-secondary text-xs">
-              {t('mindfulness.breathwork.time', { defaultValue: 'Time' })}
-            </Text>
-            <Text className="text-text-primary text-base font-semibold mt-0.5">
-              {formatMinutesSeconds(elapsedSeconds)}
-            </Text>
+          {/* Stats Bar */}
+          <View className="flex-row justify-around py-3 bg-surface rounded-2xl border border-border-subtle">
+            <View className="items-center">
+              <Text className="text-text-secondary text-xs">
+                {t('mindfulness.breathwork.time', { defaultValue: 'Time' })}
+              </Text>
+              <Text className="text-text-primary text-base font-semibold mt-0.5">
+                {formatMinutesSeconds(elapsedSeconds)}
+              </Text>
+            </View>
+            <View className="items-center">
+              <Text className="text-text-secondary text-xs">
+                {t('mindfulness.breathwork.cycles', { defaultValue: 'Cycles' })}
+              </Text>
+              <Text className="text-text-primary text-base font-semibold mt-0.5">
+                {cyclesCompleted}
+              </Text>
+            </View>
           </View>
-          <View className="items-center">
-            <Text className="text-text-secondary text-xs">
-              {t('mindfulness.breathwork.cycles', { defaultValue: 'Cycles' })}
-            </Text>
-            <Text className="text-text-primary text-base font-semibold mt-0.5">
-              {cyclesCompleted}
-            </Text>
-          </View>
-        </View>
+        </ScrollView>
 
         {/* Actions */}
         <View className="flex-row gap-3 mt-4">

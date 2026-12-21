@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   keepPreviousData,
@@ -30,7 +30,8 @@ import {
 } from './queryKeys';
 import { invalidateMedicationEntryCaches } from './invalidateMedicationEntryCaches';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { entryMatchesDose, type DueDose } from '../utils/medications';
+import { doseEntryLookup, type DueDose } from '../utils/medications';
+import { useDeviceTimezone } from './useDeviceClock';
 import { addLog } from '../services/LogService';
 import type {
   CreateMedicationInput,
@@ -40,6 +41,7 @@ import type {
   CreateScheduleInput,
   UpdateScheduleInput,
   Medication,
+  MedicationDetail,
   MedicationEntry,
 } from '@workspace/shared';
 
@@ -223,23 +225,30 @@ export function useDeleteMedicationEntry() {
  * rather than creating a duplicate. All actions show their own success
  * and error toasts.
  *
- * `entries` must cover `selectedDate` for the medications being acted on.
+ * `entries` must cover `selectedDate` for the medications being acted on, and
+ * `medications` must hold those medications: a dose logged without a slot is
+ * matched to one slot among them (see `doseEntryLookup`).
  */
 export function useLogDose(
   selectedDate: string,
-  entries: MedicationEntry[] | undefined
+  entries: MedicationEntry[] | undefined,
+  medications: readonly MedicationDetail[] | undefined
 ) {
   const { t } = useTranslation();
   const createEntryMutation = useCreateMedicationEntry();
   const updateEntryMutation = useUpdateMedicationEntry();
   const deleteEntryMutation = useDeleteMedicationEntry();
 
+  // The timezone decides which slot a dose logged without one fills, so a change
+  // of it (travel, an automatic switch) must recompute the match.
+  const timezone = useDeviceTimezone();
+  const lookup = useMemo(
+    () => doseEntryLookup(medications, entries, selectedDate, timezone),
+    [medications, entries, selectedDate, timezone]
+  );
   const entryForDue = useCallback(
-    (due: DueDose) =>
-      entries?.find((e) =>
-        entryMatchesDose(e, due.medication.id, due.schedule.id)
-      ),
-    [entries]
+    (due: DueDose) => lookup(due.medication.id, due.schedule.id),
+    [lookup]
   );
 
   const showEntryError = useCallback((message: string, error: Error) => {
@@ -385,23 +394,13 @@ export function useLogDose(
     async (dues: DueDose[], status: 'taken' | 'skipped'): Promise<number> => {
       if (dues.length === 0) return 0;
       const now = new Date().toISOString();
-      // Assign each slot to an entry serially first, so one entry can be claimed
-      // by at most one slot. A schedule-less entry matches every schedule of its
-      // medication, so otherwise two concurrent slots could PUT the same entry id
-      // with different schedule attribution; a slot with no unclaimed match then
-      // creates a new entry instead.
-      const claimed = new Set<string>();
-      const assignments = dues.map((due) => {
-        const existing = entries?.find(
-          (e) =>
-            !claimed.has(e.id) &&
-            entryMatchesDose(e, due.medication.id, due.schedule.id)
-        );
-        if (existing) claimed.add(existing.id);
-        return { due, existing };
-      });
+      // `entryForDue` resolves each slot through the shared assignment
+      // (`assignEntriesToDues`), which matches each entry to at most one slot,
+      // so two slots in one batch can never claim the same entry; a slot with
+      // no match creates a new entry instead.
       const results = await Promise.allSettled(
-        assignments.map(async ({ due, existing }) => {
+        dues.map(async (due) => {
+          const existing = entryForDue(due);
           if (
             existing &&
             (existing.status === 'taken' ||
@@ -474,7 +473,7 @@ export function useLogDose(
       }
       return changed;
     },
-    [entries, createEntryMutation, updateEntryMutation, selectedDate, t]
+    [entryForDue, createEntryMutation, updateEntryMutation, selectedDate, t]
   );
 
   // Unlike scheduled slots, a PRN log has no toggle surface to undo a

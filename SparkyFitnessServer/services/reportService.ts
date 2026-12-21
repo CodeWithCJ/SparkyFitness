@@ -1,5 +1,6 @@
 import reportRepository from '../models/reportRepository.js';
 import measurementRepository from '../models/measurementRepository.js';
+import measurementService from './measurementService.js';
 import userRepository from '../models/userRepository.js';
 import goalService from './goalService.js';
 import preferenceRepository from '../models/preferenceRepository.js';
@@ -10,6 +11,7 @@ import sleepAnalyticsService from './sleepAnalyticsService.js';
 import customNutrientService from './customNutrientService.js';
 import medicationRepository from '../models/medicationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
+import sleepScienceRepository from '../models/sleepScienceRepository.js';
 import symptomRepository from '../models/symptomRepository.js';
 import injectionRepository from '../models/injectionRepository.js';
 import titrationRepository from '../models/titrationRepository.js';
@@ -26,19 +28,42 @@ import {
   primaryMusclesOf,
   bodyWeightOnDay,
   effectiveLoadKg,
+  volumeMultiplier,
   epleyOneRepMaxKg,
   resolveExerciseModality,
   buildTrainingConsistency,
+  filterEntriesByModality,
+  type TrainingConsistencyModality,
   computeTrainingLoad,
+  computeFitnessFatigue,
+  computeRunningEstimates,
+  classifyActivitySport,
+  VO2_WINDOW_DAYS,
+  type RunningEstimates,
+  computeReadiness,
+  RECENT_NIGHTS,
+  CURVE_DAYS,
+  WARMUP_DAYS,
+  type FitnessFatigue,
+  type Readiness,
   LOAD_WEEKS,
   type TrainingLoad,
   weekStartOf,
   TRAINING_CONSISTENCY_WEEKS,
   type TrainingConsistency,
+  buildMuscleVolume,
+  suggestDeload,
+  DELOAD_HISTORY_WEEKS,
+  WEEKLY_HARD_SETS_MIN,
+  WEEKLY_HARD_SETS_MAX,
+  type StrengthVolume,
+  isPlannedEntryRow,
+  type PlannedEntryRowInput,
 } from '@workspace/shared';
 import { ageOnDay } from '../utils/dateHelpers.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import heartRateZoneService from './heartRateZoneService.js';
+import { getDailyWalkingLoads } from './walkingLoadService.js';
 import { loadFirstDayOfWeek } from '../utils/firstDayOfWeek.js';
 import { parseJsonArrayField } from '../utils/exerciseJsonFields.js';
 
@@ -75,6 +100,7 @@ interface TabularFoodRow {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number;
   serving_size: number;
   [key: string]: unknown;
 }
@@ -108,9 +134,11 @@ interface WorkoutEntry {
   exercise_force?: string;
   exercise_mechanic?: string;
   exercise_modality?: string | null;
+  exercise_load_convention?: string | null;
   sets?: Array<{
     weight?: string | number;
     reps?: string | number;
+    side?: 'left' | 'right' | null;
   }>;
   exercises?: {
     primary_muscles?: string;
@@ -181,7 +209,7 @@ async function getReportsData(
       ),
       reportRepository.getExerciseEntries(targetUserId, startDate, endDate),
       reportRepository.getMeasurementData(targetUserId, startDate, endDate),
-      measurementRepository.getCustomCategories(targetUserId),
+      measurementService.getCustomCategories(authenticatedUserId, targetUserId),
       userRepository.getUserProfile(targetUserId),
       preferenceRepository.getUserPreferences(targetUserId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(
@@ -257,6 +285,7 @@ async function getReportsData(
           caffeine_mg: row.caffeine_mg,
           water_ml: row.water_ml,
           alcohol_g: row.alcohol_g,
+          added_sugars: row.added_sugars,
           serving_size: row.serving_size,
         },
       };
@@ -286,6 +315,7 @@ async function getReportsData(
           iron: parseFloat(String(item.iron)) || 0,
           caffeine_mg: parseFloat(String(item.caffeine_mg)) || 0,
           alcohol_g: parseFloat(String(item.alcohol_g)) || 0,
+          added_sugars: parseFloat(String(item.added_sugars)) || 0,
           water: waterByDate.get(String(item.date)) || 0,
         };
         FOOD_VARIANT_NUTRIENT_FIELDS.forEach((nutrient) => {
@@ -416,6 +446,10 @@ async function getReportsData(
           entry.exercise_modality,
           entry.exercise_category
         ),
+        load_convention: entry.exercise_load_convention ?? 'total',
+        bodyweight_percentage:
+          (entry as { exercise_bodyweight_percentage?: number | null })
+            .exercise_bodyweight_percentage ?? 100,
       },
     }));
 
@@ -500,6 +534,7 @@ async function getMiniNutritionTrends(
         iron: parseFloat(row.total_iron) || 0,
         caffeine_mg: parseFloat(row.total_caffeine_mg) || 0,
         alcohol_g: parseFloat(row.total_alcohol_g) || 0,
+        added_sugars: parseFloat(row.total_added_sugars) || 0,
       };
       // Map custom nutrients dynamically
       customNutrients.forEach((cn: CustomNutrientDefinition) => {
@@ -857,8 +892,14 @@ async function getExerciseDashboardData(
         entry.sets.forEach((set: any) => {
           const weight = setLoad(entry, set);
           const reps = parseInt(set.reps) || 0;
+          // The exercise's load convention counts per-hand weights and
+          // per-side reps in volume; 1RM and PRs below keep the logged weight.
+          const volumeFactor = volumeMultiplier(
+            entry.exercise_load_convention,
+            set.side
+          );
           // Calculate total volume and reps
-          totalVolume += weight * reps;
+          totalVolume += weight * reps * volumeFactor;
           totalReps += reps;
 
           if (isStrengthFormat) {
@@ -895,7 +936,7 @@ async function getExerciseDashboardData(
           }
           for (const muscle of primaryMuscles) {
             muscleGroupVolume[muscle] =
-              (muscleGroupVolume[muscle] || 0) + weight * reps;
+              (muscleGroupVolume[muscle] || 0) + weight * reps * volumeFactor;
           }
         });
       }
@@ -945,7 +986,8 @@ async function getExerciseDashboardData(
  */
 async function getTrainingConsistency(
   authenticatedUserId: string,
-  targetUserId: string
+  targetUserId: string,
+  modality: TrainingConsistencyModality = 'all'
 ): Promise<TrainingConsistency> {
   try {
     const timezone = await loadUserTimezone(targetUserId);
@@ -963,9 +1005,12 @@ async function getTrainingConsistency(
     // Synced calorie summaries are logged as exercise entries but are not
     // workouts, the same exclusion the exercise dashboard makes.
     return buildTrainingConsistency(
-      entries.filter(
-        (entry: { exercise_name?: string }) =>
-          entry.exercise_name !== 'Active Calories'
+      filterEntriesByModality(
+        entries.filter(
+          (entry: { exercise_name?: string }) =>
+            entry.exercise_name !== 'Active Calories'
+        ),
+        modality
       ),
       today,
       TRAINING_CONSISTENCY_WEEKS,
@@ -986,8 +1031,9 @@ export { getNutritionTrendsWithGoals };
 export { getExerciseDashboardData };
 /**
  * Acute against chronic training load over the last four weeks, from every
- * logged workout (cardio and strength). Intensity is judged against the person's
- * heart rate zones (their own settings, else their date of birth).
+ * logged workout (cardio and strength) plus walking outside workouts (the
+ * steps samples, as Strain counts them). Intensity is judged against the
+ * person's heart rate zones (their own settings, else their date of birth).
  */
 async function getTrainingLoad(
   authenticatedUserId: string,
@@ -996,15 +1042,13 @@ async function getTrainingLoad(
   try {
     const timezone = await loadUserTimezone(targetUserId);
     const today = todayInZone(timezone);
-    const [sessions, zones] = await Promise.all([
-      reportRepository.getTrainingLoadSessions(
-        targetUserId,
-        addDays(today, -(LOAD_WEEKS * 7 - 1)),
-        today
-      ),
+    const start = addDays(today, -(LOAD_WEEKS * 7 - 1));
+    const [sessions, zones, walking] = await Promise.all([
+      reportRepository.getTrainingLoadSessions(targetUserId, start, today),
       heartRateZoneService.resolveZonesForUser(targetUserId),
+      getDailyWalkingLoads(targetUserId, start, today, timezone),
     ]);
-    return computeTrainingLoad(sessions, today, zones.floors);
+    return computeTrainingLoad(sessions, today, zones.floors, walking);
   } catch (error) {
     log(
       'error',
@@ -1015,13 +1059,270 @@ async function getTrainingLoad(
   }
 }
 
+/**
+ * How far back the readiness baseline (resting heart rate, HRV, respiration,
+ * skin temperature) reaches: about two months, the window HRV-guided training
+ * builds its usual range over.
+ */
+const READINESS_BASELINE_DAYS = 60;
+/** The running estimates keep their recent resting heart rate (two weeks). */
+const RUNNING_RESTING_HR_BASELINE_DAYS = 14;
+
+/**
+ * The fitness / fatigue / form curve over the 90 days up to `day` (logged
+ * workouts plus walking outside them, as the training load) and that
+ * morning's readiness score: the last seven nights of HRV and resting heart
+ * rate against the person's usual from the 60 nights before them, recent sleep
+ * against their need, and last night's respiration and skin temperature as
+ * warnings. Form is context only. Intensity uses the person's resolved heart
+ * rate zones, the same as the training load. `sleepNeedHours` stands in for
+ * the stored daily sleep need, for a caller that has just worked it out.
+ */
+async function buildFitnessFatigue(
+  userId: string,
+  day: string,
+  sleepNeedHours?: number | null
+): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
+  const recentStart = addDays(day, -(RECENT_NIGHTS - 1));
+  const curveStart = addDays(day, -(CURVE_DAYS + WARMUP_DAYS - 1));
+  const timezone = await loadUserTimezone(userId);
+  const [sessions, zones, vitals, storedNeed, walking] = await Promise.all([
+    reportRepository.getTrainingLoadSessions(userId, curveStart, day),
+    heartRateZoneService.resolveZonesForUser(userId),
+    reportRepository.getReadinessVitals(
+      userId,
+      day,
+      recentStart,
+      addDays(recentStart, -READINESS_BASELINE_DAYS)
+    ),
+    sleepNeedHours === undefined
+      ? sleepScienceRepository.getDailyNeed(userId, day)
+      : null,
+    getDailyWalkingLoads(userId, curveStart, day, timezone),
+  ]);
+  const fitnessFatigue = computeFitnessFatigue(
+    sessions,
+    day,
+    zones.floors,
+    CURVE_DAYS,
+    walking
+  );
+  const readiness = computeReadiness({
+    fitnessFatigue,
+    ...vitals,
+    sleepNeedHours:
+      sleepNeedHours !== undefined
+        ? sleepNeedHours
+        : storedNeed?.total_need
+          ? Number(storedNeed.total_need)
+          : null,
+  });
+  return { fitnessFatigue, readiness };
+}
+
+/** Today's fitness / fatigue / form curve and readiness score. */
+async function getFitnessFatigue(
+  authenticatedUserId: string,
+  targetUserId: string
+): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
+  try {
+    const timezone = await loadUserTimezone(targetUserId);
+    return await buildFitnessFatigue(targetUserId, todayInZone(timezone));
+  } catch (error) {
+    log(
+      'error',
+      `Error building fitness and fatigue for user ${targetUserId} by ${authenticatedUserId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
+/**
+ * The readiness score (0 to 100) for the morning of `day`, for the daily sleep
+ * need's recovery figure; null when there is nothing to base it on.
+ */
+async function getRecoveryScore(
+  userId: string,
+  day: string,
+  sleepNeedHours: number
+): Promise<number | null> {
+  const { readiness } = await buildFitnessFatigue(userId, day, sleepNeedHours);
+  return readiness.score;
+}
+
+/**
+ * VO2 max and average running power estimated from recent runs: the runs are
+ * the cardio entries sport detection calls running, the resting heart rate is
+ * the person's recent average from sleep (else the one in their heart rate zone
+ * settings, else 60), the maximum is their resolved heart rate zone maximum and
+ * the weight is the latest check-in on or before today. Both figures are estimates from a model, not measurements.
+ */
+async function getRunningEstimates(
+  authenticatedUserId: string,
+  targetUserId: string
+): Promise<RunningEstimates> {
+  try {
+    const timezone = await loadUserTimezone(targetUserId);
+    const today = todayInZone(timezone);
+    const yesterday = addDays(today, -1);
+    const [candidates, zones, vitals, weights] = await Promise.all([
+      reportRepository.getRunCandidates(
+        targetUserId,
+        addDays(today, -(VO2_WINDOW_DAYS - 1)),
+        today
+      ),
+      heartRateZoneService.resolveZonesForUser(targetUserId),
+      reportRepository.getReadinessVitals(
+        targetUserId,
+        today,
+        yesterday,
+        addDays(yesterday, -RUNNING_RESTING_HR_BASELINE_DAYS)
+      ),
+      reportRepository.getBodyWeightReadings(
+        targetUserId,
+        addDays(today, -365),
+        today
+      ),
+    ]);
+    const runs = candidates.filter(
+      (candidate) =>
+        classifyActivitySport({
+          exerciseName: candidate.exerciseName,
+          category: candidate.category,
+          notes: candidate.notes,
+          providerName: candidate.providerName,
+          detailData: candidate.detailData,
+          exerciseSourceId: candidate.exerciseSourceId,
+        }).sport === 'running'
+    );
+    return computeRunningEstimates(runs, today, {
+      // A reading with no baseline nights (a new watch) has no usual yet.
+      restingHeartRate:
+        vitals.restingHeartRate && vitals.restingHeartRate.nights > 0
+          ? vitals.restingHeartRate.baseline
+          : zones.restingHr,
+      maxHeartRate: zones.maxHr,
+      // bodyWeightOnDay falls back to a later reading; power only wants one on or before today.
+      bodyWeightKg: bodyWeightOnDay(
+        weights.filter((reading) => reading.date <= today),
+        today
+      ),
+    });
+  } catch (error) {
+    log(
+      'error',
+      `Error building running estimates for user ${targetUserId} by ${authenticatedUserId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
+/** The fields of a diary row the planned-row filter reads. */
+type PlannedCheckEntry = {
+  exercise_name?: string;
+  exercise_source?: string | null;
+  edited?: boolean;
+  sets?: PlannedEntryRowInput['sets'];
+  session?: PlannedEntryRowInput['session'];
+};
+
+/**
+ * Weekly hard sets per muscle for this and last week, and whether a lighter
+ * week is worth taking. Reads a fixed window of recent weeks in the user's
+ * timezone and week start; it changes nothing.
+ */
+async function getStrengthVolume(
+  authenticatedUserId: string,
+  targetUserId: string
+): Promise<StrengthVolume> {
+  try {
+    const timezone = await loadUserTimezone(targetUserId);
+    const today = todayInZone(timezone);
+    const firstDayOfWeek = await loadFirstDayOfWeek(targetUserId);
+    const startDate = addDays(
+      weekStartOf(today, firstDayOfWeek),
+      -7 * (DELOAD_HISTORY_WEEKS - 1)
+    );
+    const [allEntries, bodyWeights, recovery] = await Promise.all([
+      reportRepository.getExerciseEntries(targetUserId, startDate, today),
+      reportRepository.getBodyWeightReadings(targetUserId, startDate, today),
+      reportRepository.getRecoveryReadings(
+        targetUserId,
+        addDays(today, -35),
+        today
+      ),
+    ]);
+    // Synced calorie summaries are logged as exercise entries but are not
+    // workouts, and a plan-prefilled workout nobody has started is planned,
+    // not done (the shared rule challenges and trend charts count by).
+    const entries = allEntries.filter(
+      (entry: PlannedCheckEntry) =>
+        entry.exercise_name !== 'Active Calories' &&
+        !isPlannedEntryRow({
+          source: entry.exercise_source ?? null,
+          edited: entry.edited ?? false,
+          sets: entry.sets ?? null,
+          session: entry.session ?? null,
+        })
+    );
+    const volume = buildMuscleVolume(entries, today, firstDayOfWeek);
+    return {
+      today,
+      firstDayOfWeek,
+      thisWeekStart: volume.thisWeekStart,
+      lastWeekStart: volume.lastWeekStart,
+      range: { min: WEEKLY_HARD_SETS_MIN, max: WEEKLY_HARD_SETS_MAX },
+      muscles: volume.rows,
+      deload: suggestDeload({
+        entries: entries.map(
+          (
+            entry: PlannedCheckEntry & {
+              bodyweight_percentage?: number | null;
+              exercise_bodyweight_percentage?: number | null;
+            }
+          ) => ({
+            ...entry,
+            bodyweight_percentage:
+              entry.bodyweight_percentage ??
+              entry.exercise_bodyweight_percentage ??
+              null,
+          })
+        ),
+        today,
+        firstDayOfWeek,
+        bodyWeights,
+        recovery,
+      }),
+    };
+  } catch (error) {
+    log(
+      'error',
+      `Error building strength volume for user ${targetUserId} by ${authenticatedUserId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
+export { getStrengthVolume };
 export { getTrainingConsistency };
 export { getTrainingLoad };
+export { getFitnessFatigue };
+export { buildFitnessFatigue };
+export { getRecoveryScore };
+export { getRunningEstimates };
 export default {
+  buildFitnessFatigue,
   getReportsData,
   getMiniNutritionTrends,
   getNutritionTrendsWithGoals,
   getExerciseDashboardData,
   getTrainingConsistency,
+  getStrengthVolume,
   getTrainingLoad,
+  getFitnessFatigue,
+  getRecoveryScore,
+  getRunningEstimates,
 };

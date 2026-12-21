@@ -4,7 +4,12 @@ import { log } from '../../config/logging.js';
 import foodPhotoEstimationService from '../../services/foodPhotoEstimationService.js';
 import labelScanService from '../../services/labelScanService.js';
 import { z } from 'zod';
-import { formatZodError } from './errors.js';
+import {
+  ERRORS,
+  formatZodError,
+  isPermissionDenied,
+  toolError,
+} from './errors.js';
 import chatRepository from '../../models/chatRepository.js';
 import foodPhotoLogService, {
   PhotoLogError,
@@ -20,7 +25,12 @@ import {
   type FoodPhotoEstimateSink,
   type FoodPhotoEstimateCapture,
 } from './foodPhotoEstimateSink.js';
-import { AnalyzeFoodImageSchema, ScanLabelSchema } from './schemas/vision.js';
+import {
+  AnalyzeFoodImageSchema,
+  EstimateMealDescriptionSchema,
+  ScanLabelSchema,
+} from './schemas/vision.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 
 const DATA_URL_PATTERN = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i;
 
@@ -147,14 +157,18 @@ const LogFoodPhotoSchema = z.object({
  * re-analysing is not an option.
  */
 async function loadLatestFoodPhotoEstimate(
-  userId: string,
+  historyUserId: string,
+  accountUserId: string,
   sink?: FoodPhotoEstimateSink
 ): Promise<FoodPhotoEstimateCapture | null> {
   const fromThisTurn = sink?.get();
   if (fromThisTurn) return fromThisTurn;
 
   try {
-    const history = await chatRepository.getChatHistoryByUserId(userId);
+    const history = await chatRepository.getChatHistoryByUserId(
+      historyUserId,
+      accountUserId
+    );
     for (let i = history.length - 1; i >= 0; i -= 1) {
       const parts = history[i]?.parts;
       if (!Array.isArray(parts)) continue;
@@ -289,6 +303,7 @@ export function buildVisionTools(
   imageSource?: {
     latestImageDataUrl?: string | null;
     serviceConfigId?: string | null;
+    actorIsAdmin?: boolean;
   }
 ) {
   return {
@@ -324,6 +339,7 @@ export function buildVisionTools(
               description: parsed.data.description,
               weightSlot: parsed.data.total_weight,
               serviceConfigId: imageSource?.serviceConfigId ?? undefined,
+              actorIsAdmin: imageSource?.actorIsAdmin,
             });
           if (!result.success) {
             if (result.code === 'NO_AI_CONFIGURED') {
@@ -348,15 +364,61 @@ export function buildVisionTools(
       },
     }),
 
+    sparky_estimate_meal_description: tool({
+      description:
+        'Use when the user describes what they ate in words and wants an estimate or to review before logging. Do not log in the same turn; the card lets the user log.',
+      inputSchema: EstimateMealDescriptionSchema,
+      execute: async (rawArgs) => {
+        const parsed = EstimateMealDescriptionSchema.safeParse(rawArgs);
+        if (!parsed.success) {
+          return formatZodError(parsed.error);
+        }
+        try {
+          const result =
+            await foodPhotoEstimationService.estimateFoodPhotoNutrition({
+              userId,
+              description: parsed.data.description,
+              images: [],
+              // The chat's own AI service, as the photo tool uses.
+              serviceConfigId: imageSource?.serviceConfigId ?? undefined,
+              actorIsAdmin: imageSource?.actorIsAdmin,
+            });
+          if (!result.success) {
+            if (result.code === 'NO_AI_CONFIGURED') {
+              return toolError(
+                'NO_AI_CONFIGURED',
+                'No AI service is configured. To enable meal estimates, configure an AI service in the chat settings.',
+                'Do NOT retry. Tell the user to set up an AI service first.'
+              );
+            }
+            return toolError(
+              'ESTIMATE_FAILED',
+              `Could not estimate the meal: ${result.error}`
+            );
+          }
+          estimateSink?.set(result.estimate);
+          return {
+            text: `🍽️ Meal Description Estimate:\n\n${renderFoodPhotoEstimate(result.estimate)}\n\n[Note: The interactive meal card is now displayed to the user. Summarize the estimated meal and finish your response. Do NOT call sparky_estimate_meal_description again in this turn.]`,
+            estimate: result.estimate,
+            meal_type: parsed.data.meal_type,
+            entry_date: parsed.data.entry_date,
+          };
+        } catch (error) {
+          log('error', '[Vision Tool] estimateMealDescription error:', error);
+          return toolError('ESTIMATE_FAILED', 'Could not estimate the meal.');
+        }
+      },
+    }),
+
     sparky_log_food_photo: tool({
-      description: `Logs the ingredients from the most recent sparky_analyze_food_image result to the diary, in one transaction.
+      description: `Logs the ingredients from the most recent sparky_analyze_food_image or sparky_estimate_meal_description result to the diary, in one transaction.
 
 Use this INSTEAD of retyping the numbers into sparky_manage_food — it keeps the per-ingredient breakdown and the database matches that the analysis already resolved.
 
 - save_mode 'ingredients_and_meal': each ingredient becomes its own reusable food AND the plate is saved as a reusable meal, so the user can log it again later without a photo.
 - save_mode 'one_food': the whole plate is logged as a single food with no breakdown.
 
-Only call this when the user explicitly asks to log the plate in a message AFTER the analysis, whatever the ingredient count. sparky_analyze_food_image renders a review card the user logs from themselves, so logging here in the same turn duplicates their entry.`,
+Only call this when the user explicitly asks to log the plate in a message AFTER the analysis, whatever the ingredient count. sparky_analyze_food_image and sparky_estimate_meal_description render a review card the user logs from themselves, so logging here in the same turn duplicates their entry.`,
       inputSchema: LogFoodPhotoSchema,
       execute: async (rawArgs) => {
         const parsed = LogFoodPhotoSchema.safeParse(rawArgs);
@@ -365,12 +427,15 @@ Only call this when the user explicitly asks to log the plate in a message AFTER
         }
         const args = parsed.data;
         try {
+          // Chat history belongs to the signed-in person, so read their
+          // conversation in this account, also in a family member's.
           const captured = await loadLatestFoodPhotoEstimate(
+            actorUserIdFor(userId),
             userId,
             estimateSink
           );
           if (!captured) {
-            return '❌ No recent food photo analysis to log. Call sparky_analyze_food_image with the photo first, then log its result.';
+            return '❌ No recent food photo analysis to log. Call sparky_analyze_food_image with the photo or sparky_estimate_meal_description with a description first, then log its result.';
           }
 
           const items = buildPhotoLogItems(captured.estimate, args.save_mode);
@@ -385,7 +450,7 @@ Only call this when the user explicitly asks to log the plate in a message AFTER
 
           const result = await foodPhotoLogService.createPhotoLoggedMeal(
             userId,
-            userId,
+            actorUserIdFor(userId),
             {
               mode: args.save_mode === 'one_food' ? 'combined' : 'grouped',
               entry_date: args.entry_date,
@@ -419,6 +484,7 @@ Only call this when the user explicitly asks to log the plate in a message AFTER
           if (error instanceof PhotoLogError) {
             return `❌ Could not log the photo estimate: ${error.message}`;
           }
+          if (isPermissionDenied(error)) return ERRORS.NOT_ALLOWED();
           log('error', '[Vision Tool] logFoodPhoto error:', error);
           return `❌ Could not log the photo estimate: ${error instanceof Error ? error.message : 'Unknown error'}`;
         }

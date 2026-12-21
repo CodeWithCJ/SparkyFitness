@@ -4,6 +4,10 @@ import {
   classifyByKeywords,
   getSystemPrompt,
   hasImageParts,
+  heldBackChatTools,
+  looksLikeMealList,
+  mealListCategories,
+  toolOutputSize,
 } from '../services/chatService.js';
 
 describe('classifyByKeywords', () => {
@@ -38,10 +42,51 @@ describe('classifyByKeywords', () => {
     );
   });
 
+  it('sends blood alcohol questions to food (sparky_get_blood_alcohol)', () => {
+    expect(classifyByKeywords('how drunk am I right now')).toContain('food');
+    expect(classifyByKeywords('what is my BAC')).toContain('food');
+    expect(classifyByKeywords('how intoxicated am I')).toContain('food');
+  });
+
   it('matches new exercise synonyms (swim/bike/yoga)', () => {
     expect(classifyByKeywords('went swimming today')).toContain('exercise');
     expect(classifyByKeywords('did a bike ride')).toContain('exercise');
     expect(classifyByKeywords('finished a yoga session')).toContain('exercise');
+  });
+
+  it('routes training-review phrasing to exercise', () => {
+    expect(classifyByKeywords('how is my training going?')).toContain(
+      'exercise'
+    );
+    expect(classifyByKeywords('my bench has plateaued')).toContain('exercise');
+    expect(classifyByKeywords('has my squat stalled?')).toContain('exercise');
+  });
+
+  it('adds the training-review guidance only when exercise is active', () => {
+    const withExercise = getSystemPrompt('UTC', '', 'full', ['exercise']);
+    expect(withExercise).toContain('training_review');
+    expect(withExercise).toContain('run_review');
+    expect(getSystemPrompt('UTC', '', 'full', ['food'])).not.toContain(
+      'training_review'
+    );
+    expect(getSystemPrompt('UTC', '', 'core', ['exercise'])).not.toContain(
+      'training_review'
+    );
+  });
+
+  it('adds the calorie-target guidance with the coaching category on the full profile', () => {
+    expect(getSystemPrompt('UTC', '', 'full', ['coaching'])).toContain(
+      '## CALORIE TARGET REVIEWS'
+    );
+    expect(getSystemPrompt('UTC', '', 'full', ['food'])).not.toContain(
+      '## CALORIE TARGET REVIEWS'
+    );
+    expect(getSystemPrompt('UTC', '', 'core', ['coaching'])).not.toContain(
+      '## CALORIE TARGET REVIEWS'
+    );
+    expect(classifyByKeywords('can you recalibrate my targets?')).toContain(
+      'coaching'
+    );
   });
 
   it('matches the new coaching keyword rule', () => {
@@ -52,6 +97,15 @@ describe('classifyByKeywords', () => {
 
   it('matches the new vision keyword rule for label/photo language', () => {
     expect(classifyByKeywords('can you scan this label')).toContain('vision');
+  });
+
+  it('routes a meal described in words to vision and food tools', () => {
+    expect(
+      classifyByKeywords(
+        'Estimate this meal for lunch: 2 eggs scrambled with butter, 1 slice of toast'
+      )
+    ).toEqual(expect.arrayContaining(['food', 'vision']));
+    expect(classifyByKeywords('describe my breakfast')).toContain('vision');
   });
 
   it('returns an empty array when nothing matches', () => {
@@ -208,6 +262,54 @@ describe('getSystemPrompt dormant-domain listing', () => {
     expect(prompt).toContain('exercise:');
     expect(prompt).not.toContain('sparky_enable_tools');
   });
+
+  it('sends a described meal to the Meal Card only on the streaming path', () => {
+    const rule = 'A described meal goes to the Meal Card';
+    const visionRule = 'sparky_estimate_meal_description';
+    expect(getSystemPrompt('UTC', 'None', 'full', ['food'])).not.toContain(
+      rule
+    );
+    expect(
+      getSystemPrompt('UTC', 'None', 'full', ['food'], true, true)
+    ).toContain(rule);
+    expect(
+      getSystemPrompt('UTC', 'None', 'core', ['food'], true, true)
+    ).not.toContain(rule);
+    // The described-meal instruction for the vision prompt is streaming-only
+    // too, and must not leak into the photo-only prompt.
+    expect(
+      getSystemPrompt('UTC', 'None', 'full', ['food', 'vision'])
+    ).not.toContain(visionRule);
+    expect(getSystemPrompt('UTC', 'None', 'full', ['vision'])).not.toContain(
+      visionRule
+    );
+    const streamingBoth = getSystemPrompt(
+      'UTC',
+      'None',
+      'full',
+      ['food', 'vision'],
+      true,
+      true
+    );
+    // With food loaded, its meal-card rule is the only owner of the threshold;
+    // the vision-only fragment must not repeat a different rule.
+    expect(streamingBoth).toContain(rule);
+    expect(streamingBoth).toContain("'sparky_analyze_food_image'");
+    expect(streamingBoth).not.toContain('DESCRIBED MEALS (NO PHOTO)');
+    const streamingVision = getSystemPrompt(
+      'UTC',
+      'None',
+      'full',
+      ['vision'],
+      true,
+      true
+    );
+    expect(streamingVision).toContain(visionRule);
+    expect(streamingVision).toContain("'sparky_analyze_food_image'");
+    expect(
+      getSystemPrompt('UTC', 'None', 'core', ['vision'], true, true)
+    ).not.toContain(visionRule);
+  });
 });
 
 describe('buildEscalationPrepareStep', () => {
@@ -286,5 +388,112 @@ describe('buildEscalationPrepareStep', () => {
     });
     // No valid slug requested -> no override.
     expect(result).toEqual({});
+  });
+});
+
+describe('heldBackChatTools', () => {
+  const user = (content: string) => ({ role: 'user', content });
+
+  it('holds back the on-demand tools for plain food logging', () => {
+    expect(
+      heldBackChatTools([
+        user('I eat 2 eggs, 1 spoon olive oil and 50gr bread.'),
+      ])
+    ).toEqual([
+      'sparky_food_assistant_state',
+      'sparky_get_caffeine_kinetics',
+      'sparky_get_blood_alcohol',
+    ]);
+  });
+
+  it('keeps a tool once any user message in the chat asks for it', () => {
+    expect(
+      heldBackChatTools([user('plan my meals for the week'), user('ok')])
+    ).not.toContain('sparky_food_assistant_state');
+    expect(
+      heldBackChatTools([user('how much caffeine is left before bedtime?')])
+    ).not.toContain('sparky_get_caffeine_kinetics');
+    expect(
+      heldBackChatTools([user('how much alcohol is in my blood right now?')])
+    ).not.toContain('sparky_get_blood_alcohol');
+    expect(
+      heldBackChatTools([user('Estimate my intoxication after drinking')])
+    ).not.toContain('sparky_get_blood_alcohol');
+  });
+
+  it('keeps the task tool for an edit across several diary entries', () => {
+    expect(
+      heldBackChatTools([
+        user("Update yesterday's breakfast and dinner entries"),
+      ])
+    ).not.toContain('sparky_food_assistant_state');
+  });
+
+  it('keeps a tool an earlier step already called', () => {
+    expect(
+      heldBackChatTools([
+        user('yes'),
+        {
+          role: 'assistant',
+          parts: [{ type: 'tool-sparky_get_caffeine_kinetics' }],
+        },
+        user('and tomorrow?'),
+      ])
+    ).toEqual(['sparky_food_assistant_state', 'sparky_get_blood_alcohol']);
+  });
+});
+
+describe('mealListCategories (#1703)', () => {
+  const issueExample =
+    'half a grilled chicken breast, a handful of mixed greens, a slice of cheddar cheese, one small Roma tomato, one jalape\u00f1o';
+
+  it('reads a list of three or more foods as a described meal', () => {
+    expect(looksLikeMealList(issueExample)).toBe(true);
+    expect(looksLikeMealList('rice, dal and curd')).toBe(true);
+    expect(looksLikeMealList('2 eggs and a banana')).toBe(false);
+    expect(looksLikeMealList('log a banana')).toBe(false);
+  });
+
+  it('loads the vision tools (meal card) for a food list', () => {
+    const matched = new Set(classifyByKeywords(issueExample));
+    expect(matched.has('food')).toBe(true);
+    expect(matched.has('vision')).toBe(false);
+    expect(mealListCategories(issueExample, matched)).toEqual([
+      'food',
+      'vision',
+    ]);
+  });
+
+  it('loads food and vision for a list no keyword recognised', () => {
+    expect(mealListCategories('rice, dal and curd', new Set())).toEqual([
+      'food',
+      'vision',
+    ]);
+  });
+
+  it('leaves an exercise list and short food messages alone', () => {
+    const exercise = 'squats, lunges and planks';
+    expect(
+      mealListCategories(exercise, new Set(classifyByKeywords(exercise)))
+    ).toEqual([]);
+    const short = '2 eggs and a banana for breakfast';
+    expect(
+      mealListCategories(short, new Set(classifyByKeywords(short)))
+    ).toEqual([]);
+  });
+});
+
+describe('toolOutputSize', () => {
+  it('measures text results by length', () => {
+    expect(toolOutputSize('Logged 2 eggs')).toBe(13);
+  });
+  it('measures object results as JSON, not "[object Object]"', () => {
+    const output = { text: 'Meal estimate', estimate: { items: [1, 2] } };
+    expect(toolOutputSize(output)).toBe(JSON.stringify(output).length);
+    expect(toolOutputSize(output)).not.toBe(15);
+  });
+  it('treats a missing result as empty', () => {
+    expect(toolOutputSize(undefined)).toBe(0);
+    expect(toolOutputSize(null)).toBe(0);
   });
 });

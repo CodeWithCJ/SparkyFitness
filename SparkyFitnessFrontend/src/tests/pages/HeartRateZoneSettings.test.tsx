@@ -22,8 +22,15 @@ jest.mock('react-i18next', () => ({
 
 const mockUseHeartRateZones = jest.fn();
 const mockMutate = jest.fn();
+const mockGarminLinked = jest.fn(() => false);
+const mockReadGarmin = jest.fn();
 jest.mock('@/hooks/Settings/useHeartRateZones', () => ({
   useHeartRateZones: () => mockUseHeartRateZones(),
+  useGarminLinkedForZones: () => mockGarminLinked(),
+  useGarminHeartRateZonesMutation: () => ({
+    mutate: mockReadGarmin,
+    isPending: false,
+  }),
   useUpdateHeartRateZonesMutation: () => ({
     mutate: mockMutate,
     isPending: false,
@@ -39,6 +46,7 @@ const response = (
     resting_heart_rate: null,
     method: 'percent_max',
     custom_floors: null,
+    display_zones: 5,
     ...settings,
   },
   resolved: {
@@ -70,6 +78,35 @@ const renderSection = () =>
 describe('HeartRateZoneSettings', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGarminLinked.mockReturnValue(false);
+  });
+
+  it('hides Import from Garmin when no Garmin account is linked', () => {
+    mockUseHeartRateZones.mockReturnValue({ data: response() });
+    renderSection();
+
+    expect(
+      screen.queryByRole('button', { name: 'Import from Garmin' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('fills the form from Garmin without saving', () => {
+    mockGarminLinked.mockReturnValue(true);
+    mockUseHeartRateZones.mockReturnValue({ data: response() });
+    mockReadGarmin.mockImplementation((_v, opts) =>
+      opts.onSuccess({
+        sport: 'RUNNING',
+        max_heart_rate: 190,
+        resting_heart_rate: 52,
+        custom_floors: [100, 120, 140, 160, 175],
+      })
+    );
+    renderSection();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import from Garmin' }));
+
+    expect(screen.getByLabelText('Max heart rate (bpm)')).toHaveValue(190);
+    expect(mockMutate).not.toHaveBeenCalled();
   });
 
   it('shows the five zones with bpm ranges and where the max came from', () => {
@@ -81,6 +118,20 @@ describe('HeartRateZoneSettings', () => {
     );
     expect(screen.getByTestId('hr-zone-1')).toHaveTextContent('94–112 bpm');
     expect(screen.getByTestId('hr-zone-5')).toHaveTextContent('169+ bpm');
+  });
+
+  it('shows four tiers when the person chose them, with zones 1 and 2 merged', () => {
+    mockUseHeartRateZones.mockReturnValue({
+      data: response({ display_zones: 4 }),
+    });
+    renderSection();
+
+    expect(screen.getByTestId('hr-zone-1')).toHaveTextContent('Light');
+    expect(screen.getByTestId('hr-zone-1')).toHaveTextContent('94–131 bpm');
+    expect(screen.getByTestId('hr-zone-2')).toHaveTextContent('Moderate');
+    expect(screen.getByTestId('hr-zone-4')).toHaveTextContent('Peak');
+    expect(screen.getByTestId('hr-zone-4')).toHaveTextContent('169+ bpm');
+    expect(screen.queryByTestId('hr-zone-5')).toBeNull();
   });
 
   it('says when the person set the max heart rate', () => {
@@ -112,6 +163,7 @@ describe('HeartRateZoneSettings', () => {
         max_heart_rate: 182,
         resting_heart_rate: null,
         method: 'percent_max',
+        display_zones: 5,
       },
       expect.any(Object)
     );

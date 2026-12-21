@@ -16,14 +16,28 @@ from garminconnect import (
 )
 
 # Import from your new files
+from weight_push import push_weigh_in
 from schemas import (
     GarminLoginRequest,
+    GearRequest,
+    PushWeightRequest,
     HealthAndWellnessRequest,
+    HeartRateZonesRequest,
     ActivitiesAndWorkoutsRequest,
     NutritionDiaryRequest,
+    PushCourseRequest,
+    PushRunWeekRequest,
+    PushRunWorkoutRequest,
+    PushStrengthPlanRequest,
+    PushStrengthWorkoutRequest,
 )
+from course_push import push_course
+from strength import build_strength_workout
+from workout_publish import publish_workout, publish_workout_on_days
+from workouts import build_running_workout
 from service import (
     ALL_HEALTH_METRICS,
+    body_composition_record,
     GARMIN_DATA_SOURCE,
     IS_CN,
     SAVE_MOCK_DATA,
@@ -31,14 +45,19 @@ from service import (
     _save_to_local_file,
     clean_garmin_data,
     convert_activities_units,
+    extract_sleep_details,
     get_dates_in_range,
     grams_to_kg,
     map_garmin_stress_to_mood,
+    project_race_predictions,
     mock_filename,
     meters_to_km,
+    project_body_battery_fallback,
+    project_intraday_steps,
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
+    totals_captured_at,
 )
 
 logging.basicConfig(level=logging.DEBUG)
@@ -49,6 +68,18 @@ router = APIRouter()
 
 MAX_CONCURRENT_GARMIN_REQUESTS = int(os.getenv("GARMIN_MAX_CONCURRENCY", "4"))
 garmin_concurrency_semaphore = asyncio.Semaphore(MAX_CONCURRENT_GARMIN_REQUESTS)
+# Shorter than the phone's 30 s request timeout, so a queued send gives up first.
+COURSE_QUEUE_WAIT_SECONDS = 20
+
+
+def _metric_counts(data) -> dict:
+    """Metric names with record counts, so logs never carry health values."""
+    if not isinstance(data, dict):
+        return {}
+    return {
+        key: len(value) if isinstance(value, (list, dict)) else 1
+        for key, value in data.items()
+    }
 
 
 async def safe_garmin_call(fn, *args, **kwargs):
@@ -142,6 +173,162 @@ async def garmin_resume_login(request: Request):
         )
 
 
+@router.post("/data/heart_rate_zones")
+async def get_heart_rate_zones(request_data: HeartRateZonesRequest):
+    """The heart rate zones configured on the person's Garmin account, per sport."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        zones = await safe_garmin_call(garmin.get_heart_rate_zones_v2)
+        return {
+            "status": "success",
+            "zones": zones or [],
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+
+
+@router.post("/data/push_course")
+async def push_course_route(request_data: PushCourseRequest):
+    """Create a course on the person's Garmin account from a Sparky route."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        route = {
+            "name": request_data.name,
+            "activity": request_data.activity,
+            "points": [point.model_dump() for point in request_data.points],
+        }
+        # Wait for a slot no longer than the caller will, and give up before
+        # starting: a send that starts after the caller has stopped waiting
+        # would create a course the person was told did not happen.
+        try:
+            await asyncio.wait_for(
+                garmin_concurrency_semaphore.acquire(), timeout=COURSE_QUEUE_WAIT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=503, detail="Garmin service is busy. Try again in a moment."
+            )
+        try:
+            course_id = await asyncio.to_thread(push_course, garmin, route)
+        finally:
+            garmin_concurrency_semaphore.release()
+        # The course exists now: never let refreshed-token handling turn the
+        # answer into an error.
+        try:
+            new_tokens = json.loads(garmin.client.dumps())
+        except Exception:
+            new_tokens = None
+        return {
+            "status": "success",
+            "course_id": course_id,
+            "new_tokens": new_tokens,
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin rejected the course: {error}")
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+
+
+GEAR_PAGE_SIZE = 100
+GEAR_MAX_PAGES = 20
+
+
+@router.post("/data/gear")
+async def get_gear(request_data: GearRequest):
+    """The gear (shoes, bikes, ...) on the person's Garmin account."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        # Read every page: an account can hold more gear than one request returns.
+        gear = []
+        for start in range(0, GEAR_MAX_PAGES * GEAR_PAGE_SIZE, GEAR_PAGE_SIZE):
+            page = await safe_garmin_call(garmin.get_gear_list, start, GEAR_PAGE_SIZE)
+            gear.extend(page or [])
+            if not page or len(page) < GEAR_PAGE_SIZE:
+                break
+        else:
+            # Every page up to the cap was full: fail only if a record exists
+            # beyond it, so an account with exactly the cap is read in full.
+            beyond = await safe_garmin_call(
+                garmin.get_gear_list, GEAR_MAX_PAGES * GEAR_PAGE_SIZE, 1
+            )
+            if beyond:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Garmin gear list exceeds {GEAR_MAX_PAGES * GEAR_PAGE_SIZE} items.",
+                )
+        return {
+            "status": "success",
+            "gear": gear,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    except HTTPException:
+        raise
+    except Exception as error:
+        # Anything else (an unexpected answer from Garmin's gear service) is
+        # logged with its trace and reported with its cause, not as a bare 500.
+        logger.exception("Reading Garmin gear failed")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Garmin gear read failed: {type(error).__name__}: {error}",
+        )
+
+
+MAX_WEIGH_INS = 14
+
+
+@router.post("/data/push_weight")
+async def push_weight(request_data: PushWeightRequest):
+    """Send weigh-ins to the person's Garmin account, skipping ones it already has."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    if len(request_data.entries) > MAX_WEIGH_INS:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_WEIGH_INS} weigh-ins per request.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        results = []
+        for entry in request_data.entries:
+            outcome = await safe_garmin_call(push_weigh_in, garmin, entry.model_dump())
+            results.append({"date": entry.date, "status": outcome})
+        return {
+            "status": "success",
+            "results": results,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin rejected the weigh-in: {error}")
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+
+
 @router.post("/data/health_and_wellness")
 async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
     """
@@ -216,27 +403,14 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
 
         if "race_predictions" in metric_types_to_fetch:
             try:
-                race_predictions_data = garmin.get_race_predictions()
-                if race_predictions_data:
-                    # Map Garmin race types to our field names
-                    race_type_map = {
-                        "FIVE_K": "race_prediction_5k",
-                        "TEN_K": "race_prediction_10k",
-                        "HALF_MARATHON": "race_prediction_half_marathon",
-                        "MARATHON": "race_prediction_marathon",
-                    }
-                    race_entry = {"date": start_date}
-                    for prediction in race_predictions_data.get(
-                        "racePredictionList", []
-                    ):
-                        race_type = prediction.get("raceType")
-                        if race_type in race_type_map:
-                            race_entry[race_type_map[race_type]] = prediction.get(
-                                "predictedTime"
-                            )
-                    # Only add if we have at least one prediction
-                    if len(race_entry) > 1:
-                        health_data["race_predictions"].append(race_entry)
+                # The no-argument call returns the latest estimate, so it is dated
+                # by when it was observed, never by the requested range.
+                race_entry = project_race_predictions(
+                    garmin.get_race_predictions(),
+                    datetime.now(timezone.utc).date().isoformat(),
+                )
+                if race_entry:
+                    health_data["race_predictions"].append(race_entry)
             except Exception as e:
                 logger.warning(f"Could not retrieve race predictions data: {e}")
 
@@ -272,8 +446,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             ):
                 steps_value = None
                 summary_data = None
-                # Stamped before the fetch so request-start order wins at the
-                # Node side's total_calories upsert gate.
+                # Fallback stamp, taken before the fetch. When Garmin says how
+                # far its totals run (the watch's last upload), that wins below.
                 summary_captured_at = datetime.now(timezone.utc)
                 try:
                     summary_data = garmin.get_user_summary(current_date)
@@ -286,6 +460,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     )
 
                 if summary_data:
+                    summary_captured_at = totals_captured_at(
+                        summary_data, summary_captured_at
+                    )
                     if "steps" in metric_types_to_fetch:
                         steps_value = summary_data.get("totalSteps")
                         if steps_value is None:
@@ -581,6 +758,21 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         f"Could not retrieve heart rate data for {current_date}: {e}"
                     )
 
+            # Intraday steps (15-minute blocks), for Strain's brisk walking credit
+            if request_data.include_intraday_steps and (
+                "steps_intraday" in metric_types_to_fetch
+            ):
+                try:
+                    steps_day = project_intraday_steps(
+                        garmin.get_steps_data(current_date), current_date
+                    )
+                    if steps_day:
+                        health_data["steps_intraday"].append(steps_day)
+                except Exception as e:
+                    logger.warning(
+                        f"Could not retrieve intraday steps for {current_date}: {e}"
+                    )
+
             # Sleep
             if "sleep" in metric_types_to_fetch:
                 try:
@@ -727,6 +919,19 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 ),
                                 "stage_events": [],  # This will be populated below
                             }
+                            # Score breakdown, sleep need, naps, breathing,
+                            # skin temperature and the overnight series.
+                            garmin_details = extract_sleep_details(sleep_data_raw)
+                            if garmin_details:
+                                sleep_entry_data["device_details"] = garmin_details[
+                                    "details"
+                                ]
+                                sleep_entry_data["overnight_series"] = garmin_details[
+                                    "series"
+                                ]
+                            logger.info(
+                                f"[GARMIN_SYNC] sleep {current_date} top-level keys: {sorted(sleep_data_raw.keys())}"
+                            )
                             if record_utc_offset_minutes is not None:
                                 sleep_entry_data["record_utc_offset_minutes"] = (
                                     record_utc_offset_minutes
@@ -1273,7 +1478,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         current_date, current_date
                     )
                     logger.debug(
-                        f"Raw blood pressure data for {current_date}: {blood_pressure_data}"
+                        f"Blood pressure data for {current_date} received: {bool(blood_pressure_data)}"
                     )
                     if blood_pressure_data and blood_pressure_data.get(
                         "measurementSummaries"
@@ -1306,11 +1511,11 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                         )
                                     else:
                                         logger.warning(
-                                            f"Incomplete blood pressure data for {current_date}: {bp_entry}"
+                                            f"Incomplete blood pressure data for {current_date}; entry skipped"
                                         )
                             else:
                                 logger.warning(
-                                    f"No measurements found in blood pressure summary for {current_date}: {summary}"
+                                    f"No measurements found in blood pressure summary for {current_date}"
                                 )
                     else:
                         logger.debug(
@@ -1336,40 +1541,13 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         logger.info(
                             f"[GARMIN_SYNC] get_body_battery({current_date}) fallback RAW RESPONSE: {body_battery_data}"
                         )
-                        if (
-                            body_battery_data
-                            and isinstance(body_battery_data, list)
-                            and len(body_battery_data) > 0
+                        for entry in project_body_battery_fallback(
+                            body_battery_data, current_date
                         ):
-                            for bb_entry in body_battery_data:
-                                # Extract from bodyBatteryValuesArray if available
-                                bb_values = bb_entry.get("bodyBatteryValuesArray", [])
-                                bb_highest = (
-                                    max([v[1] for v in bb_values], default=None)
-                                    if bb_values
-                                    else None
-                                )
-                                bb_lowest = (
-                                    min([v[1] for v in bb_values], default=None)
-                                    if bb_values
-                                    else None
-                                )
-                                bb_current = bb_values[-1][1] if bb_values else None
-
-                                logger.info(
-                                    f"[GARMIN_SYNC] Body battery fallback entry: highest={bb_highest}, lowest={bb_lowest}, charged={bb_entry.get('charged')}, drained={bb_entry.get('drained')}"
-                                )
-                                health_data["body_battery"].append(
-                                    {
-                                        "date": current_date,
-                                        "body_battery_highest": bb_highest,
-                                        "body_battery_lowest": bb_lowest,
-                                        "body_battery_at_wake": None,  # Not available in this endpoint
-                                        "body_battery_charged": bb_entry.get("charged"),
-                                        "body_battery_drained": bb_entry.get("drained"),
-                                        "body_battery_current": bb_current,
-                                    }
-                                )
+                            logger.info(
+                                f"[GARMIN_SYNC] Body battery fallback entry: highest={entry['body_battery_highest']}, lowest={entry['body_battery_lowest']}, charged={entry['body_battery_charged']}, drained={entry['body_battery_drained']}"
+                            )
+                            health_data["body_battery"].append(entry)
                     except Exception as e:
                         logger.warning(
                             f"Could not retrieve body battery data for {current_date}: {e}"
@@ -1419,27 +1597,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             logger.info(
                                 f"[GARMIN_SYNC] Body composition entry ALL KEYS: {list(entry.keys())}"
                             )
-                            logger.info(
-                                f"[GARMIN_SYNC] Body composition entry VALUES: weight={entry.get('weight')}, bodyFat={entry.get('bodyFat')}, boneMass={entry.get('boneMass')}, muscleMass={entry.get('muscleMass')}, bmi={entry.get('bmi')}, bodyWater={entry.get('bodyWater')}"
-                            )
                             health_data["body_composition"].append(
-                                {
-                                    "date": entry.get(
-                                        "date"
-                                    ),  # Use the date from the entry itself
-                                    "weight": safe_convert(
-                                        entry.get("weight"), grams_to_kg
-                                    ),
-                                    "body_fat_percentage": entry.get("bodyFat"),
-                                    "bmi": entry.get("bmi"),
-                                    "body_water_percentage": entry.get("bodyWater"),
-                                    "bone_mass": safe_convert(
-                                        entry.get("boneMass"), grams_to_kg
-                                    ),
-                                    "muscle_mass": safe_convert(
-                                        entry.get("muscleMass"), grams_to_kg
-                                    ),
-                                }
+                                body_composition_record(entry, current_date)
                             )
                 except Exception as e:
                     logger.warning(
@@ -1530,7 +1689,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         f"Could not retrieve training load/acute load data for {current_date}: {e}"
                     )
 
-        logger.debug(f"Health data before cleaning: {health_data}")
+        logger.debug(
+            f"Health data before cleaning (records per metric): {_metric_counts(health_data)}"
+        )
         # Clean and filter the data
         cleaned_health_data = clean_garmin_data(health_data)
 
@@ -1561,7 +1722,9 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                 },
             )
 
-        logger.debug(f"Final health data being returned: {final_health_data}")
+        logger.debug(
+            f"Final health data being returned (records per metric): {_metric_counts(final_health_data)}"
+        )
         logger.info(
             f"Successfully retrieved and cleaned health and wellness data for user {user_id} from {start_date} to {end_date}."
         )
@@ -1687,6 +1850,10 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                 activity_details = sub_results[0] if not isinstance(sub_results[0], Exception) else None
                 activity_splits = sub_results[1] if not isinstance(sub_results[1], Exception) else None
                 activity_weather = sub_results[2] if not isinstance(sub_results[2], Exception) else None
+                if isinstance(activity_weather, dict) and "measurementSystem" not in activity_weather:
+                    unit_system = getattr(garmin, "unit_system", None)
+                    if unit_system:
+                        activity_weather = {**activity_weather, "measurementSystem": unit_system}
                 activity_hr_in_timezones = sub_results[3] if not isinstance(sub_results[3], Exception) else None
                 activity_exercise_sets = sub_results[4] if not isinstance(sub_results[4], Exception) else None
                 activity_gear = sub_results[5] if not isinstance(sub_results[5], Exception) else None
@@ -1906,3 +2073,215 @@ async def get_nutrition_diary(request_data: NutritionDiaryRequest):
         raise HTTPException(
             status_code=500, detail=f"An unexpected error occurred: {e}"
         )
+
+
+@router.post("/workouts/push_run")
+async def push_run_workout(request_data: PushRunWorkoutRequest):
+    """Upload a running workout to Garmin Connect and schedule it on a day.
+
+    Garmin Connect then sends it to the paired watch with its next sync, and it
+    appears under Training > Workouts on the watch.
+    """
+    if not request_data.tokens or not request_data.date or not request_data.steps:
+        raise HTTPException(status_code=400, detail="Missing tokens, date or steps.")
+    try:
+        workout = build_running_workout(
+            request_data.name,
+            [step.model_dump() for step in request_data.steps],
+            request_data.activity,
+            request_data.indoor,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        published = await safe_garmin_call(
+            publish_workout, garmin, workout, request_data.date
+        )
+        return {
+            "status": "success",
+            **published,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=str(error))
+
+
+MAX_WEEK_WORKOUTS = 14
+
+
+@router.post("/workouts/push_run_week")
+async def push_run_week(request_data: PushRunWeekRequest):
+    """Upload several running workouts and schedule each on its own day.
+
+    One login covers them all. A workout already on Garmin under the same name
+    is replaced in place, and one already on that day is not scheduled twice.
+    """
+    if not request_data.tokens or not request_data.workouts:
+        raise HTTPException(status_code=400, detail="Missing tokens or workouts.")
+    if len(request_data.workouts) > MAX_WEEK_WORKOUTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_WEEK_WORKOUTS} workouts at a time.",
+        )
+    try:
+        built = [
+            (
+                item,
+                build_running_workout(
+                    item.name,
+                    [step.model_dump() for step in item.steps],
+                    item.activity,
+                    item.indoor,
+                ),
+            )
+            for item in request_data.workouts
+        ]
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        results = []
+        for item, workout in built:
+            published = await safe_garmin_call(
+                publish_workout, garmin, workout, item.date
+            )
+            results.append({"date": item.date, "name": item.name, **published})
+        return {
+            "status": "success",
+            "results": results,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=str(error))
+
+
+@router.post("/workouts/push_strength")
+async def push_strength_workout(request_data: PushStrengthWorkoutRequest):
+    """Upload a strength workout to Garmin Connect and schedule it on a day.
+
+    Exercises are matched to Garmin's exercise catalog by name; the ones with no
+    match are named in `unmatched` and go up as generic steps carrying the
+    Sparky name as a note.
+    """
+    if not request_data.tokens or not request_data.date or not request_data.exercises:
+        raise HTTPException(
+            status_code=400, detail="Missing tokens, date or exercises."
+        )
+    try:
+        # Matching exercise names is CPU work: keep it off the event loop.
+        workout, unmatched = await asyncio.to_thread(
+            build_strength_workout,
+            request_data.name,
+            [exercise.model_dump() for exercise in request_data.exercises],
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        published = await safe_garmin_call(
+            publish_workout, garmin, workout, request_data.date
+        )
+        return {
+            "status": "success",
+            **published,
+            "unmatched": unmatched,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=str(error))
+
+
+MAX_PLAN_WORKOUTS = 20
+MAX_PLAN_DATES = 120
+MAX_PLAN_SETS = 1500
+
+
+@router.post("/workouts/push_strength_plan")
+async def push_strength_plan(request_data: PushStrengthPlanRequest):
+    """Upload several strength workouts and schedule each on all of its days.
+
+    One login covers them all. A workout is uploaded once however many days it
+    is on, one already on Garmin under the same name is replaced in place, and
+    a day it is already scheduled on is not scheduled twice.
+    """
+    if not request_data.tokens or not request_data.workouts:
+        raise HTTPException(status_code=400, detail="Missing tokens or workouts.")
+    if len(request_data.workouts) > MAX_PLAN_WORKOUTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_PLAN_WORKOUTS} workouts at a time.",
+        )
+    if sum(len(item.dates) for item in request_data.workouts) > MAX_PLAN_DATES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_PLAN_DATES} scheduled days at a time.",
+        )
+    total_sets = sum(
+        len(exercise.sets) for item in request_data.workouts for exercise in item.exercises
+    )
+    if total_sets > MAX_PLAN_SETS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {MAX_PLAN_SETS} sets at a time.",
+        )
+    try:
+        built = []
+        for item in request_data.workouts:
+            if not item.dates or not item.exercises:
+                raise ValueError("Each workout needs days and exercises.")
+            workout, unmatched = await asyncio.to_thread(
+                build_strength_workout,
+                item.name,
+                [exercise.model_dump() for exercise in item.exercises],
+            )
+            built.append((item, workout, unmatched))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        results = []
+        for item, workout, unmatched in built:
+            published = await safe_garmin_call(
+                publish_workout_on_days, garmin, workout, item.dates
+            )
+            results.append({"name": item.name, **published, "unmatched": unmatched})
+        return {
+            "status": "success",
+            "results": results,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=str(error))

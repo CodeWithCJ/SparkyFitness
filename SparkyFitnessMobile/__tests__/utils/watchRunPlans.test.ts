@@ -6,7 +6,9 @@ import {
 } from '@workspace/shared';
 import {
   buildWatchRunPlans,
+  buildWatchFitnessTestPlan,
   buildWatchStartPlan,
+  fitnessTestFromPlanId,
 } from '../../src/utils/watchRunPlans';
 import { suggestedPaceRangesFromRace } from '../../src/utils/suggestedRanges';
 
@@ -220,5 +222,68 @@ describe('race pace ranges on the program workout', () => {
       ranges
     );
     expect(withRace.slice(1)).toEqual(free.slice(1));
+  });
+});
+
+test('puts the Zone 2 range on a Zone 2 workout, the step names Zone 2 and strides get none', () => {
+  const status = programStatus({ programId: 'zone2Base', next: 15 })!;
+  const band = { minBpm: 111, maxBpm: 129 };
+  const [plan] = buildWatchRunPlans(
+    t,
+    { status, enabled: true },
+    names,
+    null,
+    band
+  );
+  const zone2Steps = plan.steps.filter((s) => s.label === 'Zone 2 run');
+  expect(zone2Steps.length).toBeGreaterThan(0);
+  for (const step of zone2Steps) {
+    expect(step).toMatchObject({ hrMin: 111, hrMax: 129 });
+  }
+  expect(plan.steps.filter((s) => s.hrMin !== undefined)).toEqual(zone2Steps);
+});
+
+test('a Zone 2 workout has no heart-rate range on the watch when none is known', () => {
+  const status = programStatus({ programId: 'zone2Base', next: 0 })!;
+  const [plan] = buildWatchRunPlans(t, { status, enabled: true }, names);
+  expect(plan.steps.some((s) => s.hrMin !== undefined)).toBe(false);
+});
+
+describe('fitness test plans', () => {
+  it('carries the test type back in the plan id', () => {
+    const plan = buildWatchFitnessTestPlan(t, '5k');
+    expect(plan.id).toBe('fitness-test:5k');
+    expect(plan.steps).toEqual([
+      { label: '5K time trial', seconds: 1500, meters: 5000 },
+    ]);
+    expect(fitnessTestFromPlanId(plan.id)).toEqual({
+      type: '5k',
+      inclinePercent: null,
+    });
+  });
+
+  it('times an indoor 5K, since the watch drops a distance step on a treadmill', () => {
+    const plan = buildWatchFitnessTestPlan(t, '5k', 1, true);
+    expect(plan.id).toBe('fitness-test:5k:1');
+    expect(plan.steps).toEqual([{ label: '5K time trial', seconds: 1500 }]);
+    const noIncline = buildWatchFitnessTestPlan(t, '5k', null, true);
+    expect(noIncline.steps[0].meters).toBeUndefined();
+  });
+
+  it('carries a treadmill incline too', () => {
+    const plan = buildWatchFitnessTestPlan(t, 'cooper', 2.5);
+    expect(plan.id).toBe('fitness-test:cooper:2.5');
+    expect(plan.steps[0]).toMatchObject({ seconds: 720 });
+    expect(plan.steps[0].meters).toBeUndefined();
+    expect(fitnessTestFromPlanId(plan.id)).toEqual({
+      type: 'cooper',
+      inclinePercent: 2.5,
+    });
+  });
+
+  it('ignores any other plan', () => {
+    expect(fitnessTestFromPlanId(null)).toBeNull();
+    expect(fitnessTestFromPlanId('sixBy400m')).toBeNull();
+    expect(fitnessTestFromPlanId('fitness-test:10k')).toBeNull();
   });
 });

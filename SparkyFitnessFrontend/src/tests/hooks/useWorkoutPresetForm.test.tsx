@@ -376,3 +376,124 @@ describe('useWorkoutPresetForm workout_format and time_cap_seconds', () => {
     );
   });
 });
+
+describe('useWorkoutPresetForm exercise image', () => {
+  it('saves the first image path when the exercise carries its images as stored JSON text', () => {
+    const onSave = jest.fn();
+    const { result } = renderHook(() =>
+      useWorkoutPresetForm({ initialPreset: null, onSave })
+    );
+
+    act(() => {
+      result.current.handleAddExercise({
+        id: 'exercise-2',
+        name: 'Squat',
+        category: 'strength',
+        images: '["Barbell_Squat/0.jpg","Barbell_Squat/1.jpg"]',
+      } as unknown as Exercise);
+    });
+    act(() => {
+      result.current.setName('Legs');
+    });
+    act(() => {
+      result.current.handleSubmit();
+    });
+
+    expect(onSave.mock.calls[0][0].exercises[0].image_url).toBe(
+      'Barbell_Squat/0.jpg'
+    );
+  });
+
+  it('drops a stray "[" stored by an earlier save when the preset is saved again', () => {
+    const onSave = jest.fn();
+    const preset = {
+      ...presetWithTimedSet,
+      exercises: presetWithTimedSet.exercises.map((exercise) => ({
+        ...exercise,
+        image_url: '[',
+      })),
+    } as WorkoutPreset;
+    const { result } = renderHook(() =>
+      useWorkoutPresetForm({ initialPreset: preset, onSave })
+    );
+
+    act(() => {
+      result.current.handleSubmit();
+    });
+
+    expect(onSave.mock.calls[0][0].exercises[0].image_url).toBe('');
+  });
+});
+
+describe('useWorkoutPresetForm machine links (#3990)', () => {
+  const MACHINE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+  it('keeps a linked machine, lets it change and sends null for a new exercise', () => {
+    const onSave = jest.fn();
+    const preset = {
+      ...presetWithTimedSet,
+      exercises: [
+        { ...presetWithTimedSet.exercises[0]!, machine_id: MACHINE_ID },
+      ],
+    } as WorkoutPreset;
+    const { result } = renderHook(() =>
+      useWorkoutPresetForm({ initialPreset: preset, onSave })
+    );
+
+    act(() => {
+      result.current.handleAddExercise({
+        id: 'exercise-2',
+        name: 'Squat',
+        category: 'strength',
+        images: [],
+      } as unknown as Exercise);
+    });
+    act(() => {
+      result.current.handleSubmit();
+    });
+    let saved = onSave.mock.calls[0][0].exercises;
+    expect(saved[0].machine_id).toBe(MACHINE_ID);
+    expect(saved[1].machine_id).toBeNull();
+
+    act(() => {
+      result.current.handleExerciseFieldChange(0, 'machine_id', null);
+    });
+    act(() => {
+      result.current.handleSubmit();
+    });
+    saved = onSave.mock.calls[1][0].exercises;
+    expect(saved[0].machine_id).toBeNull();
+  });
+});
+
+describe('useWorkoutPresetForm replace clears the machine (#3990)', () => {
+  it('drops the replaced exercise machine link', () => {
+    const preset = {
+      ...presetWithTimedSet,
+      exercises: [
+        {
+          ...presetWithTimedSet.exercises[0]!,
+          machine_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        },
+      ],
+    } as WorkoutPreset;
+    const { result } = renderHook(() =>
+      useWorkoutPresetForm({ initialPreset: preset, onSave: jest.fn() })
+    );
+
+    act(() => {
+      result.current.handleOpenReplaceExercise(0);
+    });
+    act(() => {
+      result.current.handleAddExercise({
+        id: 'exercise-2',
+        name: 'Squat',
+        category: 'strength',
+        images: [],
+      } as unknown as Exercise);
+    });
+
+    expect(result.current.exercises[0]?.exercise_id).toBe('exercise-2');
+    expect(result.current.exercises[0]?.machine_id).toBeNull();
+  });
+});

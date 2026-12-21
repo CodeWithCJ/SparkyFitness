@@ -17,6 +17,8 @@ interface MacroCardProps {
   color: string;
   overfillColor: string;
   unit?: string;
+  /** A short line under the card, such as grams added by exercise. */
+  note?: string;
   /** Shrinks label/value text and the bar height for use in denser layouts (e.g. a 3-up row). */
   compact?: boolean;
   /** Overrides the default 2-column `w-[48%]` container width. */
@@ -30,6 +32,7 @@ const MacroCard: React.FC<MacroCardProps> = ({
   color,
   overfillColor,
   unit = 'g',
+  note,
   compact = false,
   widthClassName = 'w-[48%]',
 }) => {
@@ -108,6 +111,9 @@ const MacroCard: React.FC<MacroCardProps> = ({
             : `${Math.round(consumed)}${unit}`}
         </Text>
       </View>
+      {note ? (
+        <Text className="text-[10px] text-text-muted mb-1">{note}</Text>
+      ) : null}
       {hasGoal && (
         <>
           <View

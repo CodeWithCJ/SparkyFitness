@@ -3,6 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import {
   instantToDay,
+  SYMPTOM_TREATMENTS_MAX,
   todayInZone,
   validateCustomFieldValues,
 } from '@workspace/shared';
@@ -16,6 +17,7 @@ import type {
 import symptomRepository from '../models/symptomRepository.js';
 import type {
   SymptomDefinitionRow,
+  SymptomEntryRow,
   SymptomEntryWithDetails,
   SymptomEntryWrite,
   SymptomTreatmentRow,
@@ -56,6 +58,14 @@ export class SymptomConflictError extends Error {
 }
 
 const MAX_PHOTOS_PER_ENTRY = 10;
+
+function assertTreatmentBounds(treatments: unknown[] | null | undefined): void {
+  if (treatments && treatments.length > SYMPTOM_TREATMENTS_MAX) {
+    throw new ValidationError(
+      `An entry can have at most ${SYMPTOM_TREATMENTS_MAX} treatments`
+    );
+  }
+}
 const PG_FOREIGN_KEY_VIOLATION = '23503';
 const PG_CHECK_VIOLATION = '23514';
 
@@ -243,6 +253,11 @@ function reconcileLocations(
 }
 
 async function listEntries(userId: string, query: ListSymptomEntriesQuery) {
+  // An overlapping range is read in the profile timezone, like entry_date.
+  const timezone =
+    query.overlapping && (query.fromDate || query.toDate)
+      ? await loadUserTimezone(userId)
+      : undefined;
   const rows = await symptomRepository.listSymptomEntries(userId, {
     fromDate: query.fromDate ?? undefined,
     toDate: query.toDate ?? undefined,
@@ -251,6 +266,8 @@ async function listEntries(userId: string, query: ListSymptomEntriesQuery) {
     medicationId: query.medicationId,
     source: query.source,
     episodesOnly: query.episodesOnly,
+    overlapping: query.overlapping,
+    timezone,
   });
   return rows.map(toEntryResponse);
 }
@@ -268,6 +285,7 @@ async function getEntry(userId: string, id: string) {
 
 async function createEntry(userId: string, body: CreateSymptomEntryBody) {
   const { treatments, ...fields } = body;
+  assertTreatmentBounds(treatments);
   const tz = await loadUserTimezone(userId);
 
   const anchor = fields.started_at ?? fields.logged_at ?? null;
@@ -320,6 +338,7 @@ async function updateEntry(
   // The source (manual / cycle) identifies where a row came from and is not
   // something an edit may change.
   const { treatments, source: _source, ...fields } = body;
+  assertTreatmentBounds(treatments);
   const tz = await loadUserTimezone(userId);
 
   const startedAt =
@@ -352,47 +371,51 @@ async function updateEntry(
   }
 
   // A severity change on an episode is a new reading on its timeline; a quick
-  // log has no timeline, so its peak simply follows the value.
-  if (fields.severity !== undefined && fields.severity !== null) {
-    const severityChanged =
-      existing.severity === null ||
-      Number(existing.severity) !== fields.severity;
-    if (severityChanged) {
-      if (existing.started_at || startedAt) {
-        const timeline = [
-          ...existing.severity_timeline,
-          {
-            at: new Date().toISOString(),
-            severity: fields.severity,
-          },
-        ];
-        write.severity_timeline = timeline;
-        write.peak_severity = Math.max(...timeline.map((p) => p.severity));
-      } else {
-        write.peak_severity = fields.severity;
+  // log has no timeline, so its peak simply follows the value. Both are worked
+  // out from the entry as stored when the update runs, so an overlapping update
+  // cannot drop the other's reading.
+  const readings = (current: SymptomEntryRow): SymptomEntryWrite => {
+    const changes: SymptomEntryWrite = {};
+    const isEpisode = Boolean(current.started_at || startedAt);
+    if (fields.severity !== undefined && fields.severity !== null) {
+      const severityChanged =
+        current.severity === null ||
+        Number(current.severity) !== fields.severity;
+      if (severityChanged) {
+        if (isEpisode) {
+          const timeline = [
+            ...current.severity_timeline,
+            {
+              at: new Date().toISOString(),
+              severity: fields.severity,
+            },
+          ];
+          changes.severity_timeline = timeline;
+          changes.peak_severity = Math.max(...timeline.map((p) => p.severity));
+        } else {
+          changes.peak_severity = fields.severity;
+        }
       }
     }
-  }
 
-  // The same for impact: a change on an episode is appended to its timeline
-  // instead of replacing the history.
-  if (
-    fields.impact &&
-    fields.impact !== existing.impact &&
-    (existing.started_at || startedAt)
-  ) {
-    write.impact_timeline = [
-      ...(existing.impact_timeline ?? []),
-      { at: new Date().toISOString(), impact: fields.impact },
-    ];
-  }
+    // The same for impact: a change on an episode is appended to its timeline
+    // instead of replacing the history.
+    if (fields.impact && fields.impact !== current.impact && isEpisode) {
+      changes.impact_timeline = [
+        ...(current.impact_timeline ?? []),
+        { at: new Date().toISOString(), impact: fields.impact },
+      ];
+    }
+    return changes;
+  };
 
   try {
     const row = await symptomRepository.updateSymptomEntry(
       userId,
       id,
       write,
-      treatments
+      treatments,
+      readings
     );
     if (!row) throw new SymptomNotFoundError('Symptom entry not found');
     return toEntryResponse(row);
@@ -412,6 +435,7 @@ async function endEpisode(
     throw new SymptomConflictError('This episode has already ended');
   }
   assertEpisodeOrder(existing.started_at ?? existing.logged_at, body.ended_at);
+  assertTreatmentBounds(body.treatments);
   try {
     const row = await symptomRepository.endSymptomEpisode(
       userId,

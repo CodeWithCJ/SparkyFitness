@@ -2,6 +2,7 @@ import {
   createTransformHealthRecords,
   createHydrationTransformer,
   createBloodPressureTransformer,
+  createGetDateString,
   extractDirectValue,
   type TransformHealthRecordsConfig,
   type ValueTransformer,
@@ -344,10 +345,60 @@ describe('createBloodPressureTransformer', () => {
   });
 });
 
+describe('createBloodPressureTransformer timestamps', () => {
+  test('sends the reading instant so the server can pair the two values', () => {
+    const transformer = createBloodPressureTransformer(
+      'Health Connect',
+      () => '2024-01-15'
+    );
+    const output: TransformOutput[] = [];
+    const rec = {
+      time: '2024-01-15T08:30:00.000Z',
+      systolic: { inMillimetersOfMercury: 118 },
+      diastolic: { inMillimetersOfMercury: 76 },
+    };
+    transformer(
+      rec,
+      rec,
+      { recordType: 'BloodPressure', unit: 'mmHg', type: 'blood_pressure' },
+      output
+    );
+    expect(output).toHaveLength(2);
+    expect(output.map((o) => o.timestamp)).toEqual([
+      '2024-01-15T08:30:00.000Z',
+      '2024-01-15T08:30:00.000Z',
+    ]);
+  });
+});
+
 describe('extractDirectValue', () => {
   test('parses comma-decimal strings (European locales)', () => {
     expect(extractDirectValue({ rate: '49,51' }, 'rate')).toBe(49.51);
     expect(extractDirectValue({ rate: 12 }, 'rate')).toBe(12);
     expect(extractDirectValue({ rate: 'abc' }, 'rate')).toBeNull();
+  });
+});
+
+describe('createGetDateString', () => {
+  const getDateString = createGetDateString('[Test]');
+
+  beforeEach(() => mockAddLog.mockClear());
+
+  test('formats a valid timestamp as a local day', () => {
+    expect(getDateString(new Date(2026, 4, 3, 12, 0, 0))).toBe('2026-05-03');
+  });
+
+  test('returns null for empty input without logging', () => {
+    expect(getDateString(undefined)).toBeNull();
+    expect(getDateString('')).toBeNull();
+    expect(mockAddLog).not.toHaveBeenCalled();
+  });
+
+  test('returns null and warns for an unparseable date', () => {
+    expect(getDateString('not-a-date')).toBeNull();
+    expect(mockAddLog).toHaveBeenCalledWith(
+      expect.stringContaining('Could not convert date: not-a-date'),
+      'WARNING'
+    );
   });
 });

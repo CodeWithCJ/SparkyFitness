@@ -19,10 +19,24 @@ import {
   LatestCustomEntryQuerySchema,
   ImportHealthDataBodySchema,
 } from '../schemas/measurementSchemas.js';
-import { isDayString } from '@workspace/shared';
+import {
+  isDayString,
+  customMeasurementDayQuerySchema,
+  routineLogRequestSchema,
+} from '@workspace/shared';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { clearUserTdeeCache } from '../services/AdaptiveTdeeService.js';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../utils/clientIp.js';
 const router = express.Router();
+// Keep unauthenticated bursts off the routine check-in endpoints.
+const routinesRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 /**
  * @swagger
  * /measurements/health-data:
@@ -353,6 +367,10 @@ router.get(
  *                 type: string
  *                 format: uuid
  *                 description: Optional target user ID (requires checkin permission).
+ *               client_id:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Optional idempotency key. Only valid with change_drinks of 1. A repeat returns the current totals without logging another drink.
  *             required: [entry_date, change_drinks, container_id]
  *     responses:
  *       200:
@@ -373,7 +391,7 @@ router.post(
         error: bodyResult.error.issues.map((i) => i.message).join(', '),
       });
     }
-    const { entry_date, change_drinks, container_id, user_id } =
+    const { entry_date, change_drinks, container_id, user_id, client_id } =
       bodyResult.data;
 
     const targetUserId = user_id || req.userId;
@@ -395,7 +413,8 @@ router.post(
         req.originalUserId || req.userId,
         entry_date,
         change_drinks,
-        container_id ?? null
+        container_id ?? null,
+        client_id ?? null
       );
       res.status(200).json(result);
     } catch (error) {
@@ -998,8 +1017,7 @@ router.get(
   async (req, res, next) => {
     try {
       const categories = await measurementService.getCustomCategories(
-        req.userId,
-
+        req.authenticatedUserId ?? req.userId,
         req.userId
       );
       res.status(200).json(categories);
@@ -1035,7 +1053,8 @@ router.get(
  *                 nullable: true
  *               frequency:
  *                 type: string
- *                 description: Tracking frequency (e.g. daily, hourly).
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. All is shown as Unlimited in the apps.
  *               measurement_type:
  *                 type: string
  *               data_type:
@@ -1079,6 +1098,132 @@ router.post(
       if (error.message.startsWith('Forbidden')) {
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
         return res.status(403).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /measurements/routines:
+ *   get:
+ *     summary: List routine trackers with due, done and streak state for a day
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: date
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: Calendar day (YYYY-MM-DD).
+ *     responses:
+ *       200:
+ *         description: Every routine category with due, done and streak.
+ *       400:
+ *         description: The date query parameter was missing or not a valid YYYY-MM-DD day.
+ *       403:
+ *         description: Forbidden (lacks checkin permission).
+ */
+router.get(
+  '/routines',
+  routinesRateLimiter,
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    const date = req.query.date;
+    if (typeof date !== 'string' || !isDayString(date)) {
+      return res
+        .status(400)
+        .json({ error: 'date must be a valid YYYY-MM-DD day.' });
+    }
+    try {
+      const result = await measurementService.getRoutinesForDay(
+        req.authenticatedUserId || req.originalUserId || req.userId,
+        req.userId,
+        date
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Forbidden')) {
+        return res.status(403).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /measurements/routines/{id}/log:
+ *   put:
+ *     summary: Tick or untick a routine for a day
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               date:
+ *                 type: string
+ *                 format: date
+ *               done:
+ *                 type: boolean
+ *             required: [date, done]
+ *     responses:
+ *       200:
+ *         description: Routine tick stored (a repeat replaces the same day's value). Returns id, date, done and the updated routine with its due state and streak.
+ *       400:
+ *         description: Validation error.
+ *       404:
+ *         description: Routine not found.
+ *       403:
+ *         description: Forbidden (lacks checkin permission).
+ */
+router.put(
+  '/routines/:id/log',
+  routinesRateLimiter,
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    const paramResult = UuidParamSchema.safeParse(req.params);
+    if (!paramResult.success) {
+      return res.status(400).json({
+        error: paramResult.error.issues.map((i) => i.message).join(', '),
+      });
+    }
+    const bodyResult = routineLogRequestSchema.safeParse(req.body);
+    if (!bodyResult.success) {
+      return res.status(400).json({
+        error: bodyResult.error.issues.map((i) => i.message).join(', '),
+      });
+    }
+    try {
+      const result = await measurementService.logRoutine(
+        req.userId,
+        paramResult.data.id,
+        bodyResult.data.date,
+        bodyResult.data.done
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Forbidden')) {
+        return res.status(403).json({ error: error.message });
+      }
+      if (error instanceof Error && error.message === 'Routine not found.') {
+        return res.status(404).json({ error: error.message });
       }
       next(error);
     }
@@ -1194,7 +1339,8 @@ router.delete(
     try {
       const result = await measurementService.deleteCustomMeasurementEntry(
         req.userId,
-        id
+        id,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(result);
     } catch (error) {
@@ -1245,6 +1391,8 @@ router.delete(
  *                 nullable: true
  *               frequency:
  *                 type: string
+ *                 enum: [All, Daily, Hourly]
+ *                 description: Tracking frequency. An empty string leaves it unchanged.
  *               measurement_type:
  *                 type: string
  *               data_type:
@@ -1281,7 +1429,8 @@ router.put(
       const updatedCategory = await measurementService.updateCustomCategory(
         req.userId,
         id,
-        updateData
+        updateData,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(updatedCategory);
     } catch (error) {
@@ -1336,7 +1485,8 @@ router.delete(
     try {
       const result = await measurementService.deleteCustomCategory(
         req.userId,
-        id
+        id,
+        req.authenticatedUserId || req.originalUserId || req.userId
       );
       res.status(200).json(result);
     } catch (error) {
@@ -1423,11 +1573,18 @@ router.get(
  * @swagger
  * /measurements/custom-entries/{date}:
  *   get:
+ *     description: >-
+ *       Normally filters stored entry_date. With byTimestamp=true, returns
+ *       entries whose timestamp falls in the account-local day, including
+ *       imported records with a different entry_date. Retains source and category metadata.
  *     summary: Get custom measurement entries for a specific date
  *     tags: [Wellness & Metrics]
  *     security:
  *       - cookieAuth: []
  *     parameters:
+ *       - in: query
+ *         name: byTimestamp
+ *         schema: { type: string, enum: ['true', 'false'] }
  *       - in: path
  *         name: date
  *         required: true
@@ -1453,14 +1610,25 @@ router.get(
       });
     }
     const { date } = paramResult.data;
+    const queryResult = customMeasurementDayQuerySchema.safeParse(req.query);
+    if (!queryResult.success) {
+      return res
+        .status(400)
+        .json({ error: 'byTimestamp must be true or false' });
+    }
     try {
       const entries =
-        await measurementService.getCustomMeasurementEntriesByDate(
-          req.userId,
-
-          req.userId,
-          date
-        );
+        queryResult.data.byTimestamp === 'true'
+          ? await measurementService.getCustomMeasurementTimelineEntries(
+              req.authenticatedUserId ?? req.userId,
+              req.userId,
+              date
+            )
+          : await measurementService.getCustomMeasurementEntriesByDate(
+              req.authenticatedUserId ?? req.userId,
+              req.userId,
+              date
+            );
       res.status(200).json(entries);
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
@@ -1510,7 +1678,8 @@ router.get(
         limit,
         orderBy,
         // @ts-expect-error TS(2698): Spread types may only be created from object types... Remove this comment to see the full error message
-        { ...filter, category_id }
+        { ...filter, category_id },
+        req.authenticatedUserId ?? req.userId
       ); // Pass category_id in filter object
       res.status(200).json(entries);
     } catch (error) {
@@ -1519,6 +1688,41 @@ router.get(
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
         return res.status(403).json({ error: error.message });
       }
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /measurements/first-measurement-day:
+ *   get:
+ *     summary: Get the earliest day with a check-in or custom measurement
+ *     description: Lets Reports > Measurements offer an "All time" range that starts at the first record.
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: The day as YYYY-MM-DD, or null when nothing is recorded.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 day:
+ *                   type: string
+ *                   format: date
+ *                   nullable: true
+ */
+router.get(
+  '/first-measurement-day',
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    try {
+      const day = await measurementService.getFirstMeasurementDay(req.userId);
+      res.status(200).json({ day });
+    } catch (error) {
       next(error);
     }
   }
@@ -1703,8 +1907,7 @@ router.get(
     try {
       const measurements =
         await measurementService.getCustomMeasurementsByDateRange(
-          req.userId,
-
+          req.authenticatedUserId ?? req.userId,
           req.userId,
           categoryId,
           startDate,

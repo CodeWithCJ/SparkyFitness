@@ -1,0 +1,163 @@
+import {
+  extractDocumentJson,
+  type DocumentScanErrorCategory,
+} from './documentScanService.js';
+import {
+  findLabMarkerPreset,
+  labReportExtractionSchema,
+  type LabReportExtraction,
+  type LabReportScanResult,
+} from '@workspace/shared';
+
+export { MAX_IMAGE_PIXELS, MAX_PDF_PAGES } from './documentScanService.js';
+
+const LAB_REPORT_PROMPT =
+  'Read this lab report and return a JSON object with these fields: ' +
+  'lab_name (string, the lab or clinic that ran the tests), ' +
+  'collected_on (string YYYY-MM-DD, the date the sample was COLLECTED, not the date it was reported or printed; null when not shown), ' +
+  'results (array, one entry for every test line that has a NUMERIC result, in the order printed). ' +
+  'Each result has name (string, the test name as printed, without the value), ' +
+  'value (number, the result), unit (string, as printed, e.g. "mg/dL", "%", "ng/mL"), ' +
+  'ref_low (number, the lower bound of the printed reference range), ' +
+  'ref_high (number, the upper bound of the printed reference range). ' +
+  'For a range written "<200" use ref_low null and ref_high 200; for ">40" use ref_low 40 and ref_high null; ' +
+  'for "4.0 - 5.6" use ref_low 4.0 and ref_high 5.6. ' +
+  'Use the reference range printed on the report, never one from your own knowledge: use null when none is printed. ' +
+  'Leave out lines without a number (such as "Negative" or "Normal"), flags, comments and patient details. ' +
+  'Return only the JSON object, no other text.';
+
+export type LabReportScanErrorCategory = DocumentScanErrorCategory;
+
+export type ExtractLabReportResult =
+  | { success: true; report: LabReportExtraction }
+  | {
+      success: false;
+      category: LabReportScanErrorCategory;
+      error: string;
+    };
+
+const asText = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+
+/**
+ * Reads a number the model wrote as a string. A comma is a decimal separator
+ * when it is the only one, unless it is a thousands separator: three digits
+ * follow it and the whole part is one to three digits without a leading zero
+ * ("1,130" is 1130, but "5,4", "0,007" and "1234,567" are decimals). Several
+ * commas are all thousands separators ("1,234,567"). With both a comma and a dot, whichever comes last is the
+ * decimal separator ("1.234,5" is 1234.5, "1,234.5" is 1234.5).
+ */
+function parseNumberText(value: string): number | null {
+  const text = value.replace(/[\s\u00A0\u202F]/g, '');
+  // Number('') is 0, so a blank must not become a measured zero.
+  if (text === '') return null;
+  const commas = text.split(',').length - 1;
+  let normalized = text;
+  if (commas > 0 && text.includes('.')) {
+    normalized =
+      text.lastIndexOf(',') > text.lastIndexOf('.')
+        ? text.replace(/\./g, '').replace(',', '.')
+        : text.replace(/,/g, '');
+  } else if (commas === 1) {
+    const at = text.indexOf(',');
+    const whole = text.slice(0, at);
+    const digitsAfter = text.length - at - 1;
+    // Thousands groups follow a whole part of one to three digits that does
+    // not start with a zero, so "0,007" and ",007" are decimals.
+    const thousands = digitsAfter === 3 && /^[1-9]\d{0,2}$/.test(whole);
+    normalized = thousands ? text.replace(',', '') : text.replace(',', '.');
+  } else if (commas > 1) {
+    normalized = text.replace(/,/g, '');
+  }
+  const n = Number(normalized);
+  return Number.isFinite(n) ? n : null;
+}
+
+function asNumber(value: unknown): number | null {
+  const n = typeof value === 'string' ? parseNumberText(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function asDate(value: unknown): string | null {
+  const text = asText(value);
+  if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const parsed = new Date(`${text}T00:00:00Z`);
+  return Number.isNaN(parsed.getTime()) ? null : text;
+}
+
+/**
+ * Shapes a model's JSON into the extraction contract: loose values are
+ * coerced, and a result without a name or a numeric value is dropped. A range
+ * whose bounds are reversed is discarded rather than trusted. Returns null when
+ * nothing usable is left.
+ */
+export function normalizeLabReport(raw: unknown): LabReportExtraction | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const source = raw as Record<string, unknown>;
+  const results = (Array.isArray(source.results) ? source.results : []).flatMap(
+    (row: unknown) => {
+      if (typeof row !== 'object' || row === null) return [];
+      const item = row as Record<string, unknown>;
+      const name = asText(item.name);
+      const value = asNumber(item.value);
+      if (!name || value === null) return [];
+      let low = asNumber(item.ref_low);
+      let high = asNumber(item.ref_high);
+      if (low !== null && high !== null && low > high) {
+        low = null;
+        high = null;
+      }
+      return [
+        { name, value, unit: asText(item.unit), ref_low: low, ref_high: high },
+      ];
+    }
+  );
+  const parsed = labReportExtractionSchema.safeParse({
+    lab_name: asText(source.lab_name),
+    collected_on: asDate(source.collected_on),
+    results,
+  });
+  return parsed.success && parsed.data.results.length > 0 ? parsed.data : null;
+}
+
+/** Adds the known marker each result's name refers to. */
+export function matchLabReportResults(
+  report: LabReportExtraction
+): LabReportScanResult[] {
+  return report.results.map((result) => ({
+    ...result,
+    marker_key: findLabMarkerPreset(result.name)?.key ?? null,
+  }));
+}
+
+async function extractLabReport(
+  base64Document: string,
+  mimeType: string,
+  userId: string,
+  actorIsAdmin = false
+): Promise<ExtractLabReportResult> {
+  const read = await extractDocumentJson({
+    base64Document,
+    mimeType,
+    userId,
+    actorIsAdmin,
+    prompt: LAB_REPORT_PROMPT,
+    textHeading: 'Lab report text:',
+    noun: 'report',
+    items: 'results',
+    logLabel: 'Lab report scan',
+  });
+  if (!read.success) return read;
+  const report = normalizeLabReport(read.json);
+  if (!report) {
+    return {
+      success: false,
+      category: 'parse_error',
+      error: 'No lab results could be read from the report',
+    };
+  }
+  return { success: true, report };
+}
+
+export { extractLabReport };
+export default { extractLabReport };

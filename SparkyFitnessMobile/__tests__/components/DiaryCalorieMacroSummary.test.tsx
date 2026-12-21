@@ -1,5 +1,6 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import DiaryCalorieMacroSummary from '../../src/components/DiaryCalorieMacroSummary';
 import {
   useAppPreferencesStore,
@@ -90,6 +91,64 @@ describe('DiaryCalorieMacroSummary', () => {
     expect(getByText(/1,256/)).toBeTruthy();
   });
 
+  it('labels a calorie cycling high day, and nothing when cycling is off', () => {
+    useAppPreferencesStore.setState({ diarySummaryVisible: true });
+    const high = renderWidget({
+      summary: buildSummary({
+        calorieCycling: {
+          status: 'active',
+          baseTarget: 2000,
+          target: 2250,
+          delta: 250,
+          dayType: 'high',
+          floor: 1500,
+          clampedToFloor: false,
+        },
+      }),
+    });
+    expect(high.getByTestId('calorie-cycling-label')).toHaveTextContent(
+      'High day +250 kcal'
+    );
+    high.unmount();
+
+    const off = renderWidget();
+    expect(off.queryByTestId('calorie-cycling-label')).toBeNull();
+  });
+
+  it('shows the breastfeeding extra or that it is already counted (#1929)', () => {
+    useAppPreferencesStore.setState({ diarySummaryVisible: true });
+    const added = renderWidget({
+      summary: buildSummary({
+        breastfeeding: {
+          status: 'added',
+          calculatedKcal: 500,
+          addedKcal: 500,
+          source: 'calculated',
+          stage: 'months0to6',
+        },
+      }),
+    });
+    expect(added.getByTestId('breastfeeding-label')).toHaveTextContent(
+      '+500 kcal breastfeeding'
+    );
+    added.unmount();
+
+    const measured = renderWidget({
+      summary: buildSummary({
+        breastfeeding: {
+          status: 'included_in_measured',
+          calculatedKcal: 500,
+          addedKcal: 0,
+          source: 'calculated',
+          stage: 'months0to6',
+        },
+      }),
+    });
+    expect(measured.getByTestId('breastfeeding-label')).toHaveTextContent(
+      /included in measured expenditure/
+    );
+  });
+
   it('renders nothing when diarySummaryVisible is off', () => {
     useAppPreferencesStore.setState({ diarySummaryVisible: false });
     const { toJSON } = renderWidget();
@@ -170,7 +229,7 @@ describe('DiaryCalorieMacroSummary', () => {
     expect(queryByText(/1,500/)).toBeNull();
   });
 
-  it('shows the projected Health Connect TDEE and Goal Mode target', () => {
+  it('shows the projected device TDEE and Goal Mode target', () => {
     useAppPreferencesStore.setState({
       diarySummaryVisible: true,
       diarySummaryExpanded: false,
@@ -194,7 +253,7 @@ describe('DiaryCalorieMacroSummary', () => {
 
     expect(getByText('Projected TDEE: 2,400 kcal')).toBeTruthy();
     expect(getByText('Goal Mode target: 2,160 kcal')).toBeTruthy();
-    expect(getByText('Health Connect total calories')).toBeTruthy();
+    expect(getByText('Device total calories')).toBeTruthy();
   });
 
   it('supports the prior-server projection shape during rolling upgrades', () => {
@@ -293,6 +352,100 @@ describe('DiaryCalorieMacroSummary', () => {
     });
     expect(getByText('Omega-3')).toBeTruthy();
     expect(getByText('Magnesium')).toBeTruthy();
+  });
+
+  it('shows the deficit and puts the explanation behind the info button (#1992)', () => {
+    useAppPreferencesStore.setState({
+      diarySummaryVisible: true,
+      diarySummaryExpanded: false,
+    });
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const { getByTestId, getByText, queryByText } = renderWidget({
+      summary: buildSummary({
+        calorieBalance: {
+          ...buildSummary().calorieBalance,
+          fatLossEstimate: {
+            deficitKcal: 500,
+            fatChangeGrams: 83,
+            kcalPerKg: 6000,
+            isPartialDay: false,
+          },
+        },
+      }),
+    });
+    expect(getByTestId('fat-loss-estimate')).toBeTruthy();
+    expect(
+      getByText(/Estimated deficit: 500 kcal · ≈ 83 g body fat/)
+    ).toBeTruthy();
+    expect(queryByText(/Includes resting burn/)).toBeNull();
+
+    fireEvent.press(getByTestId('fat-loss-estimate-info'));
+    expect(alertSpy).toHaveBeenCalledWith(
+      'About this estimate',
+      'Includes resting burn. Rough estimate using 6,000 kcal per kg. Not medical advice.'
+    );
+    alertSpy.mockRestore();
+  });
+
+  it('explains that today is a full-day estimate via the info button', () => {
+    useAppPreferencesStore.setState({
+      diarySummaryVisible: true,
+      diarySummaryExpanded: false,
+    });
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const { getByTestId, queryByText } = renderWidget({
+      summary: buildSummary({
+        calorieBalance: {
+          ...buildSummary().calorieBalance,
+          fatLossEstimate: {
+            deficitKcal: 500,
+            fatChangeGrams: 83,
+            kcalPerKg: 6000,
+            isPartialDay: true,
+          },
+        },
+      }),
+    });
+    expect(queryByText(/Full-day estimate/)).toBeNull();
+    fireEvent.press(getByTestId('fat-loss-estimate-info'));
+    expect(alertSpy).toHaveBeenCalledWith(
+      'About this estimate',
+      expect.stringContaining(
+        'Full-day estimate if you eat nothing more today.'
+      )
+    );
+    alertSpy.mockRestore();
+  });
+
+  it('shows only the surplus on a surplus day', () => {
+    useAppPreferencesStore.setState({
+      diarySummaryVisible: true,
+      diarySummaryExpanded: false,
+    });
+    const { getByText, queryByText } = renderWidget({
+      summary: buildSummary({
+        calorieBalance: {
+          ...buildSummary().calorieBalance,
+          fatLossEstimate: {
+            deficitKcal: -300,
+            fatChangeGrams: -50,
+            kcalPerKg: 6000,
+            isPartialDay: false,
+          },
+        },
+      }),
+    });
+    expect(getByText(/Estimated surplus: 300 kcal/)).toBeTruthy();
+    expect(queryByText(/body fat/)).toBeNull();
+  });
+
+  it('hides the fat-loss estimate when the server omits it', () => {
+    useAppPreferencesStore.setState({
+      diarySummaryVisible: true,
+      diarySummaryExpanded: false,
+    });
+    const { queryByTestId } = renderWidget();
+    expect(queryByTestId('fat-loss-estimate')).toBeNull();
   });
 
   it('renders no custom nutrient pills when customNutrientKeys is empty', () => {

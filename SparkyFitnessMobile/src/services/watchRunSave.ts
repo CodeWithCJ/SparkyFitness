@@ -6,10 +6,11 @@ import {
   createExerciseEntry,
 } from './api/exerciseApi';
 import { resolveRecordingExercise } from './gpsRecordingSave';
+import { noteWatchRunEntry } from './healthkit/watchRunEntries';
 import { addLog } from './LogService';
 import { measureWatchRunForm, type WatchRunForm } from './stepDistance';
 import { buildActivitySetsPayload } from '../utils/workoutSession';
-import { toLocalDateString } from '../utils/dateUtils';
+import { getDeviceTimezone, toLocalDateString } from '../utils/dateUtils';
 import {
   computeLaps,
   computeSplits,
@@ -41,7 +42,7 @@ export interface SavedWatchRun {
 async function measureForm(
   payload: WatchRunPayload,
   durationSeconds: number,
-  distanceKm: number
+  distanceKm: number | null
 ): Promise<WatchRunForm | null> {
   try {
     return await measureWatchRunForm(
@@ -51,7 +52,7 @@ async function measureForm(
         finishedAt: payload.endedAt,
         activeSeconds: durationSeconds,
       },
-      distanceKm * METERS_PER_KM,
+      (distanceKm ?? 0) * METERS_PER_KM,
       payload.steps
     );
   } catch (error) {
@@ -76,7 +77,9 @@ export async function saveWatchRun(
   distanceUnit: 'km' | 'miles',
   existingEntryId: string | undefined,
   onEntryCreated: (entryId: string, form: WatchRunForm | null) => Promise<void>,
-  existingForm: WatchRunForm | null = null
+  existingForm: WatchRunForm | null = null,
+  /** The entry's id, made on the phone: a repeated create finds the first. */
+  clientEntryId?: string
 ): Promise<SavedWatchRun> {
   const points = watchRunPoints(payload);
   const routeMeters =
@@ -85,7 +88,11 @@ export async function saveWatchRun(
   // route's is the fallback when it recorded none.
   const distanceMeters =
     payload.distanceMeters > 0 ? payload.distanceMeters : routeMeters;
-  const distanceKm = Math.round(distanceMeters) / METERS_PER_KM;
+  // Jump rope has no distance: the entry is time and heart rate only.
+  const distanceKm =
+    payload.kind === 'jumpRope'
+      ? null
+      : Math.round(distanceMeters) / METERS_PER_KM;
   const durationSeconds = Math.max(
     1,
     Math.round(
@@ -104,11 +111,14 @@ export async function saveWatchRun(
     // wearer entered on the wrist.
     form = await measureForm(payload, durationSeconds, distanceKm);
     const created = await createExerciseEntry({
+      ...(clientEntryId ? { id: clientEntryId } : {}),
       exercise_id: exercise.id,
       exercise_name: exercise.name,
       duration_minutes: Math.round((durationSeconds / 60) * 100) / 100,
       entry_date: toLocalDateString(started),
       entry_time: `${pad(started.getHours())}:${pad(started.getMinutes())}`,
+      // The time above is read on this phone, which may not be in the profile's zone.
+      record_timezone: getDeviceTimezone(),
       distance: distanceKm,
       ...(form && {
         avg_cadence: form.avgCadence,
@@ -122,6 +132,8 @@ export async function saveWatchRun(
       }),
     });
     entryId = created.id;
+    // The watch saved this workout to Apple Health itself: write-back leaves it out.
+    await noteWatchRunEntry(entryId);
     await onEntryCreated(entryId, form);
   }
 
@@ -137,9 +149,11 @@ export async function saveWatchRun(
           : computeSplits(points, unitMeters)
       ),
     });
-  } else {
+  } else if (payload.kind !== 'jumpRope') {
     // No route (indoors): the laps the wearer marked, from the watch's own
     // figures. Best effort, like the telemetry: the run is already filed.
+    // A jump rope covers no distance, so it keeps neither laps nor a pace
+    // chart: its entry is time and heart rate only.
     const windows = indoorLapWindows(payload);
     if (windows.length > 0) {
       try {
@@ -191,7 +205,7 @@ async function attachTelemetry(
     return;
   try {
     await attachExerciseEntryWatchTelemetry(entryId, {
-      ...(hrSamples ? { hrSamples } : {}),
+      ...(hrSamples ? { hrSamples, hrSource: 'watch' as const } : {}),
       ...(activeEnergyKcal !== undefined ? { activeEnergyKcal } : {}),
       ...(payload.appleZones ? { appleZones: payload.appleZones } : {}),
     });

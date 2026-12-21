@@ -2,6 +2,7 @@ import {
   FOOD_PROVIDER_TYPES,
   getProviderDisplayName,
 } from '@/utils/foodProviderLabels';
+import { FOOD_PROVIDER_REGISTRY } from '@workspace/shared';
 
 describe('getProviderDisplayName', () => {
   it.each<[string, string]>([
@@ -15,6 +16,10 @@ describe('getProviderDisplayName', () => {
     ['swissfood', 'SwissFood'],
     ['canadian-nutrient-file', 'Canadian Nutrient File'],
     ['livsmedelsverket', 'Swedish Food Agency (Livsmedelsverket)'],
+    ['bls', 'BLS'],
+    ['cooktool', 'CookTool'],
+    ['nutrientgraph', 'NutrientGraph'],
+    ['food-info', 'Food Info'],
     ['nutritionix', 'Nutritionix'],
   ])('maps %s to %s', (providerType: string, expected: string) => {
     expect(getProviderDisplayName(providerType)).toBe(expected);
@@ -35,11 +40,24 @@ describe('getProviderDisplayName', () => {
 
 describe('FOOD_PROVIDER_TYPES', () => {
   it('covers the active backend providers without legacy nutritionix', () => {
-    expect(FOOD_PROVIDER_TYPES).toHaveLength(10);
+    expect(FOOD_PROVIDER_TYPES).toHaveLength(15);
     expect(FOOD_PROVIDER_TYPES).not.toContain('nutritionix');
     expect(FOOD_PROVIDER_TYPES).toContain('openfoodfacts');
     expect(FOOD_PROVIDER_TYPES).toContain('usda');
     expect(FOOD_PROVIDER_TYPES).toContain('canadian-nutrient-file');
     expect(FOOD_PROVIDER_TYPES).toContain('livsmedelsverket');
+    expect(FOOD_PROVIDER_TYPES).toContain('bls');
+    expect(FOOD_PROVIDER_TYPES).toContain('cooktool');
+    expect(FOOD_PROVIDER_TYPES).toContain('nutrientgraph');
+    expect(FOOD_PROVIDER_TYPES).toContain('food-info');
+    expect(FOOD_PROVIDER_TYPES).toContain('custom');
+  });
+
+  it("registers 'bls' with the shortName 'BLS'", () => {
+    expect(FOOD_PROVIDER_TYPES).toContain('bls');
+    expect(FOOD_PROVIDER_REGISTRY.bls.shortName).toBe('BLS');
+    expect(getProviderDisplayName('bls')).toBe(
+      FOOD_PROVIDER_REGISTRY.bls.shortName
+    );
   });
 });

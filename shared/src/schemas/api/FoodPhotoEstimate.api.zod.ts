@@ -1,10 +1,35 @@
 import { z } from 'zod';
 
+/**
+ * Request contract for `POST /api/foods/estimate-food-photo`.
+ *
+ * Photo mode sends one or more `images` (or the legacy `image`/`mime_type`),
+ * with an optional `description` of at most 500 characters.
+ *
+ * Text-only mode (#1703) sends no image at all and a required `description`
+ * of at most `FOOD_ESTIMATE_TEXT_MAX_LENGTH` characters: the model parses a
+ * written or dictated meal description into the same estimate response. The
+ * response schema is identical in both modes.
+ */
+export const FOOD_ESTIMATE_TEXT_MAX_LENGTH = 1000;
+
 export const foodPhotoEstimateConfidenceSchema = z.enum([
   'high',
   'medium',
   'low',
 ]);
+
+/**
+ * Real-world table-plane size measured by the iOS ARKit camera module (#3131).
+ * Sent with a food-photo estimate so the vision model can calibrate plate size.
+ */
+export const foodPhotoScaleContextSchema = z.object({
+  frameWidthCm: z.number().finite().positive(),
+  frameHeightCm: z.number().finite().positive(),
+  cameraDistanceCm: z.number().finite().positive().optional(),
+});
+
+export type FoodPhotoScaleContext = z.infer<typeof foodPhotoScaleContextSchema>;
 
 /**
  * The micronutrients the estimate carries alongside the core macros.

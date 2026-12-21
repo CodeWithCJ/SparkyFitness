@@ -2,6 +2,7 @@ import { log } from '../../config/logging.js';
 import measurementService from '../measurementService.js';
 import moodRepository from '../../models/moodRepository.js';
 import sleepRepository from '../../models/sleepRepository.js';
+import { storeSleepDeviceDetails } from '../sleepNightService.js';
 import type { SleepEntryInput } from '../../models/sleepRepository.js';
 import foodRepository from '../../models/food.js';
 import foodEntryRepository from '../../models/foodEntry.js';
@@ -10,11 +11,13 @@ import * as genericHealthRepo from '../../models/genericHealthRepository.js';
 import { getClient } from '../../db/poolManager.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { num, str, toUtcInstant } from './garminTelemetryExtractors.js';
+import { parseGarminBloodPressure } from '../../integrations/garminconnect/garminMeasurementMapping.js';
 // Shared with the generic /api/health-data workout path; Garmin keeps the
 // default 'replace' mode because it re-fetches the whole day on every sync.
 import { upsertSamplesByDay } from '../healthMetricSampleWriter.js';
 import {
-  localDateTimeToUtc,
+  MAX_STEP_INTERVAL_SECONDS,
+  workoutClockWindow,
   instantToDay,
   instantForDay,
 } from '@workspace/shared';
@@ -49,7 +52,7 @@ async function loadActivityWindows(
   const client = await getClient(userId, actingUserId);
   try {
     const exerciseRes = await client.query(
-      `SELECT id, entry_date, entry_time, duration_minutes
+      `SELECT id, entry_date, entry_time, duration_minutes, record_timezone
        FROM exercise_entries
        WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 AND entry_time IS NOT NULL`,
       [userId, startDate, endDate]
@@ -60,15 +63,25 @@ async function loadActivityWindows(
       entry_date: string;
       entry_time: string;
       duration_minutes: number | null;
+      record_timezone: string | null;
     }>) {
-      const start = localDateTimeToUtc(
-        `${row.entry_date}T${row.entry_time}`,
+      // entry_time is wall-clock time in the zone the workout was recorded in;
+      // the profile timezone is only the fallback.
+      const window = workoutClockWindow(
+        {
+          entry_date: row.entry_date,
+          entry_time: row.entry_time,
+          duration_minutes: Math.max(0, row.duration_minutes ?? 0),
+          record_timezone: row.record_timezone,
+        },
         tz
       );
-      const startMs = start.getTime();
-      if (Number.isNaN(startMs)) continue;
-      const endMs = startMs + Math.max(0, row.duration_minutes ?? 0) * 60000;
-      exercise.push({ id: row.id, startMs, endMs });
+      if (!window || Number.isNaN(window.startMs)) continue;
+      exercise.push({
+        id: row.id,
+        startMs: window.startMs,
+        endMs: window.endMs,
+      });
     }
 
     const sleepRes = await client.query(
@@ -95,6 +108,15 @@ async function loadActivityWindows(
   }
 }
 
+/** Garmin's recovery time is in minutes; daily_health_metrics keeps whole hours. */
+export function garminRecoveryMinutesToHours(
+  minutes: number | null | undefined
+): number | null {
+  if (minutes === null || minutes === undefined) return null;
+  const value = Number(minutes);
+  return Number.isFinite(value) ? Math.round(value / 60) : null;
+}
+
 /**
  * Finds which window (if any) contains a timestamp. Deliberately NOT
  * findGroupForTimestamp from garminTelemetryExtractors.ts: that function falls
@@ -104,6 +126,14 @@ async function loadActivityWindows(
  * outside every window must stay unlinked, not get force-attached to the day's
  * first workout or sleep session.
  */
+function matchActivityWindowCovering(
+  windows: ActivityWindow[],
+  startMs: number,
+  endMs: number
+): string | undefined {
+  return windows.find((w) => startMs >= w.startMs && endMs <= w.endMs)?.id;
+}
+
 function matchActivityWindow(
   windows: ActivityWindow[],
   timestampMs: number
@@ -346,14 +376,15 @@ export async function processGarminHealthAndWellnessData(
             : null;
 
         // Ordering key for the total_calories upsert gate: routes.py stamps
-        // each daily_summary entry with the get_user_summary fetch instant
-        // (captured_at), so the newest provider snapshot wins however
-        // scheduled and manual syncs interleave — the same reasoning Polar
-        // uses end_time for. Microservices predating the field omit it and an
-        // unparseable value degrades the same way: the row then keeps a NULL
-        // capture time, which the upsert gate only lets fill an equally
-        // untimestamped slot, so a delayed legacy sync can never stamp its own
-        // arrival time over a newer timestamped total.
+        // each daily_summary entry with the watch's last upload while the day
+        // is under way and with the fetch instant once it is over, so the
+        // newest provider snapshot wins however scheduled and manual syncs
+        // interleave — the same reasoning Polar uses end_time for.
+        // Microservices predating the field omit it and an unparseable value
+        // degrades the same way: the row then keeps a NULL capture time, which
+        // the upsert gate only lets fill an equally untimestamped slot, so a
+        // delayed legacy sync can never stamp its own arrival time over a newer
+        // timestamped total.
         const summaryCapturedAtMs = summaryItem.captured_at
           ? Date.parse(String(summaryItem.captured_at))
           : NaN;
@@ -424,8 +455,10 @@ export async function processGarminHealthAndWellnessData(
             trainingReadinessItem?.training_readiness_score ??
             summaryItem.training_readiness_score ??
             null,
-          recovery_time_hours:
-            recoveryTimeItem?.value ?? summaryItem.recovery_time_hours ?? null,
+          // Garmin sends recovery time in minutes; the column holds whole hours.
+          recovery_time_hours: garminRecoveryMinutesToHours(
+            recoveryTimeItem?.value
+          ),
           weekly_training_load: trainingLoadItem?.weekly_training_load ?? null,
           acute_training_load: acuteLoad,
           chronic_training_load: chronicLoad,
@@ -460,10 +493,20 @@ export async function processGarminHealthAndWellnessData(
       startDate,
       endDate
     );
-    const tagActivity = (timestamp: Date) => {
+    const tagActivity = (timestamp: Date, durationSeconds?: number) => {
       const ms = timestamp.getTime();
       return {
-        ex: matchActivityWindow(activityWindows.exercise, ms),
+        // An interval is tied to a workout only when the whole of it lies
+        // inside; one that overlaps partly stays untagged so the part outside
+        // is clipped at report time and not lost.
+        ex:
+          durationSeconds === undefined
+            ? matchActivityWindow(activityWindows.exercise, ms)
+            : matchActivityWindowCovering(
+                activityWindows.exercise,
+                ms,
+                ms + durationSeconds * 1000
+              ),
         sl: matchActivityWindow(activityWindows.sleep, ms),
       };
     };
@@ -522,6 +565,78 @@ export async function processGarminHealthAndWellnessData(
         status: 'success',
         count: hrSamples.length,
         buckets: hrBuckets,
+      });
+    }
+
+    // 2b. Intraday steps (15-minute blocks) -> health_metric_samples
+    // (metric: 'steps'), for Strain's brisk walking credit. A block that starts
+    // inside a workout is tagged with it, so Strain leaves it to the workout.
+    const rawStepsPayload = healthData.steps_intraday || [];
+    const stepSamples: Array<{
+      entry_date: string;
+      timestamp: Date;
+      ex?: string;
+      sl?: string;
+      device_name: string;
+      steps: number;
+      seconds: number;
+    }> = [];
+    if (Array.isArray(rawStepsPayload)) {
+      for (const item of rawStepsPayload) {
+        if (!item || !Array.isArray(item.Steps)) continue;
+        for (const block of item.Steps) {
+          const timestamp = new Date(block?.time);
+          const steps = Number(block?.steps);
+          const seconds = Number(block?.seconds);
+          if (
+            Number.isNaN(timestamp.getTime()) ||
+            !Number.isInteger(steps) ||
+            steps <= 0 ||
+            steps > 100_000 ||
+            !Number.isInteger(seconds) ||
+            seconds <= 0 ||
+            seconds > MAX_STEP_INTERVAL_SECONDS
+          ) {
+            continue;
+          }
+          stepSamples.push({
+            entry_date:
+              typeof item.date === 'string'
+                ? item.date
+                : String(block.time).substring(0, 10),
+            timestamp,
+            ...tagActivity(timestamp, seconds),
+            device_name: 'Garmin Device',
+            steps,
+            seconds,
+          });
+        }
+      }
+    }
+    // A failed steps write (for example before its migration is applied) is
+    // reported as its own error and must not stop the metrics after it.
+    try {
+      const stepBuckets = await upsertSamplesByDay(
+        userId,
+        actingUserId,
+        'steps',
+        'garmin',
+        stepSamples
+      );
+      if (stepBuckets > 0) {
+        processedResults.push({
+          type: 'health_metric_samples:steps',
+          status: 'success',
+          count: stepSamples.length,
+          buckets: stepBuckets,
+        });
+      }
+    } catch (err) {
+      log('error', `Error storing intraday steps for user ${userId}:`, err);
+      errors.push({
+        type: 'health_metric_samples:steps',
+        status: 'error',
+        message: err instanceof Error ? err.message : String(err),
       });
     }
 
@@ -878,12 +993,10 @@ export async function processGarminHealthAndWellnessData(
         source_provider: string;
         device_name: string;
       }> = [];
-      // routes.py formats each reading as "systolic/diastolic" or "systolic/diastolic, pulse bpm".
-      const bpPattern = /^(\d+)\/(\d+)/;
       for (const item of healthData.blood_pressure) {
-        if (!item.date || typeof item.value !== 'string') continue;
-        const match = bpPattern.exec(item.value);
-        if (!match) continue;
+        if (!item.date) continue;
+        const reading = parseGarminBloodPressure(item.value);
+        if (!reading) continue;
         // Prefer the reading's own instant (routes.py sends it as
         // `timestamp`, sourced from measurementTimestampGMT — a naive string
         // that toUtcInstant pins to UTC so a non-UTC server can't shift it);
@@ -897,8 +1010,8 @@ export async function processGarminHealthAndWellnessData(
           user_id: userId,
           entry_date: item.date,
           timestamp,
-          systolic_mmhg: Number(match[1]),
-          diastolic_mmhg: Number(match[2]),
+          systolic_mmhg: reading.systolic,
+          diastolic_mmhg: reading.diastolic,
           source_provider: 'garmin',
           device_name: 'Garmin Device',
         });
@@ -952,6 +1065,10 @@ const isSleepInstant = (value: unknown): value is string | Date =>
   (typeof value === 'string' || value instanceof Date) &&
   !Number.isNaN(new Date(value).getTime());
 
+/** An entry_date as the Garmin service sends it: a plain YYYY-MM-DD day. */
+const isCalendarDay = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
 export async function processGarminSleepData(
   userId: string,
   actingUserId: string,
@@ -962,16 +1079,30 @@ export async function processGarminSleepData(
   const processedResults: Array<Record<string, unknown>> = [];
   const errors: Array<Record<string, unknown>> = [];
 
+  // Clear only the nights Garmin returned, each on its own date. One delete
+  // over the whole requested range also removed any night the response left
+  // out (an older day that 503'd, say), and that night stayed missing until a
+  // later run happened to return it. With the scheduled look-back the window
+  // is several days, so the hourly sync would have hit the same path.
+  const returnedNights = Array.from(
+    new Set(
+      sleepDataArray
+        .map((sleepEntry) => sleepEntry.entry_date)
+        .filter(isCalendarDay)
+    )
+  );
   log(
     'info',
-    `[garminHealthProcessor] Performing comprehensive cleanup for Garmin sleep data for user ${userId} from ${startDate} to ${endDate}.`
+    `[garminHealthProcessor] Clearing ${returnedNights.length} Garmin sleep night(s) returned for user ${userId} within ${startDate} to ${endDate} before re-inserting them.`
   );
-  await sleepRepository.deleteSleepEntriesByEntrySourceAndDate(
-    userId,
-    'garmin',
-    startDate,
-    endDate
-  );
+  for (const night of returnedNights) {
+    await sleepRepository.deleteSleepEntriesByEntrySourceAndDate(
+      userId,
+      'garmin',
+      night,
+      night
+    );
+  }
 
   for (const sleepEntry of sleepDataArray) {
     try {
@@ -986,13 +1117,45 @@ export async function processGarminSleepData(
           'Garmin sleep entry is missing a valid bedtime or wake_time.'
         );
       }
+      // The device details go in their own columns after the night exists,
+      // not through the upsert.
+      const {
+        device_details: deviceDetails,
+        overnight_series: overnightSeries,
+        ...entry
+      } = sleepEntry;
       const result = await measurementService.processSleepEntry(
         userId,
         actingUserId,
         // The rest is shaped by the Garmin service's sleep mapper, which
         // isn't typed yet.
-        sleepEntry as SleepEntryInput
+        entry as SleepEntryInput
       );
+      // Score breakdown, sleep need, naps, breathing, skin temperature and
+      // the overnight series; the night was just re-created, so this is
+      // always a fresh write.
+      if (
+        (deviceDetails !== null && deviceDetails !== undefined) ||
+        (overnightSeries !== null && overnightSeries !== undefined)
+      ) {
+        // Optional enrichment: the night is saved, so a failed detail write
+        // is logged and retried by the next sync, not counted as a failure.
+        try {
+          await storeSleepDeviceDetails(
+            userId,
+            actingUserId,
+            result.id,
+            deviceDetails,
+            overnightSeries
+          );
+        } catch (detailsError: unknown) {
+          log(
+            'error',
+            `Error storing Garmin sleep device details for user ${userId}:`,
+            detailsError
+          );
+        }
+      }
       processedResults.push({ status: 'success', data: result });
     } catch (error: unknown) {
       log(
@@ -1118,6 +1281,9 @@ export async function processGarminNutritionData(
           if (!foodMeta || !nutritionContent) continue;
 
           const garminFoodId = String(foodMeta.foodId);
+          const sourceId = `${mealDate}:${mappedMealType}:${garminFoodId}:${foodIdx}`;
+          // Kept even if the write below is rejected, so the stored entry survives stale cleanup.
+          syncedSourceIds.push(sourceId);
           const mappedNutrition = mapGarminNutrition(nutritionContent);
 
           let food = await foodRepository.findFoodByProviderExternalId(
@@ -1159,7 +1325,6 @@ export async function processGarminNutritionData(
 
           const foodId = food.id;
           const variantId = food.default_variant_id || food.default_variant?.id;
-          const sourceId = `${mealDate}:${mappedMealType}:${garminFoodId}:${foodIdx}`;
 
           await foodEntryRepository.createFoodEntry(
             {
@@ -1180,7 +1345,6 @@ export async function processGarminNutritionData(
             },
             userId
           );
-          syncedSourceIds.push(sourceId);
           processedEntries++;
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);

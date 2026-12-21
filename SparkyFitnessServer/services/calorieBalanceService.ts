@@ -5,6 +5,7 @@ import type {
   ExerciseSessionResponse,
   CalorieBalance,
   CalorieGoalAdjustmentMode,
+  LactationEnergy,
 } from '@workspace/shared';
 import {
   CALORIE_CALCULATION_CONSTANTS,
@@ -21,8 +22,14 @@ import {
   MAX_HEALTH_TOTAL_CALORIES_PER_DAY,
   MIN_CALORIE_SAFETY_FLOOR,
   resolveCalorieSafetyFloor,
+  DEFAULT_CALORIE_BURN_DEDUP_MODE,
+  deduplicateExerciseCalorieBurn,
+  resolveCalorieBurnDedupMode,
+  type CalorieBurnDedupEntry,
+  type CalorieBurnDedupMode,
   isAdaptiveEarnBackSuppressed,
   isAdaptiveActivitySeparated,
+  estimateFatChangeFromDeficit,
 } from '@workspace/shared';
 
 /**
@@ -95,7 +102,7 @@ export interface CalorieBalanceInputs {
   userPreferences: CalorieBalanceUserPreferences | null;
   /** Latest measurement on or before the day. Drives the BMR formula. */
   measurements: CalorieBalanceMeasurements | null;
-  /** Health Connect total (resting + active) calories accumulated for this day. */
+  /** Device total (resting + active) calories accumulated for this day, from one source (see `pickDeviceTotalPerDay`). */
   deviceTotalCalories?: number | null;
   /** Fraction of the day elapsed when the cumulative device total was captured. */
   deviceTotalDayFraction?: number | null;
@@ -104,6 +111,82 @@ export interface CalorieBalanceInputs {
    * See `resolveDayFraction` -- pass 1 for a completed day.
    */
   dayFraction: number;
+  /**
+   * Energy the device total cannot include, such as breast milk (#1929). Added
+   * to the Device Projection target; other modes already have it in the goal.
+   */
+  extraGoalKcal?: number;
+  /** Settled Adaptive TDEE for the day, when the goal used it (#1992 estimate). */
+  adaptiveTdeeKcal?: number | null;
+  /**
+   * Whether the caller may see owner-only milk energy in the estimate. Defaults
+   * to true; family viewers must not infer it from the new balance (#1992).
+   */
+  includeExtraGoalKcalInEstimate?: boolean;
+  /**
+   * Whether the caller may use check-in-derived Adaptive TDEE in the estimate.
+   * Defaults to true; viewers without check-in access must not infer it (#1992).
+   */
+  includeAdaptiveTdeeInEstimate?: boolean;
+}
+
+const PROJECTION_EXTRA_KCAL = Symbol('projectionExtraKcal');
+const ADAPTIVE_TDEE_FOR_ESTIMATE = Symbol('adaptiveTdeeForEstimate');
+
+/**
+ * Attach `extraGoalKcal` on a goals object without exposing owner-only
+ * metadata (such as breastfeeding breakdown) in serialized responses.
+ */
+export function attachProjectionExtraKcal(
+  goals: object,
+  extraKcal: number
+): void {
+  if (extraKcal > 0) {
+    (goals as Record<symbol, number>)[PROJECTION_EXTRA_KCAL] = extraKcal;
+  }
+}
+
+/** The `extraGoalKcal` of a day, read from that day's adjusted goals. */
+/**
+ * Attach the day's settled Adaptive TDEE to its adjusted goals without putting
+ * it in the serialized response. The daily summary uses it for the fat-loss
+ * estimate so the Diary matches the Adaptive TDEE it shows beside the goal.
+ */
+export function attachAdaptiveTdeeForEstimate(
+  goals: object,
+  tdee: number
+): void {
+  if (Number.isFinite(tdee) && tdee > 0) {
+    (goals as Record<symbol, number>)[ADAPTIVE_TDEE_FOR_ESTIMATE] = tdee;
+  }
+}
+
+/** The Adaptive TDEE attached to adjusted goals, or null when none was settled. */
+export function adaptiveTdeeForEstimateOf(goals: unknown): number | null {
+  if (goals && typeof goals === 'object') {
+    const attached = (goals as Record<symbol, number | undefined>)[
+      ADAPTIVE_TDEE_FOR_ESTIMATE
+    ];
+    if (typeof attached === 'number' && Number.isFinite(attached)) {
+      return attached;
+    }
+  }
+  return null;
+}
+
+export function projectionExtraKcal(goals: unknown): number {
+  if (goals && typeof goals === 'object') {
+    const attached = (goals as Record<symbol, number | undefined>)[
+      PROJECTION_EXTRA_KCAL
+    ];
+    if (typeof attached === 'number' && Number.isFinite(attached)) {
+      return attached;
+    }
+  }
+  return (
+    (goals as { breastfeeding?: LactationEnergy } | null | undefined)
+      ?.breastfeeding?.calculatedKcal ?? 0
+  );
 }
 
 export interface BmrInputs {
@@ -226,31 +309,254 @@ export function resolveDeviceProjectionSnapshot({
  * sessions fold wholesale into `otherCalories`: a preset is a user-built workout, so its
  * children are logged exercise regardless of what any child happens to be named.
  */
-export function extractExerciseStats(
-  sessions: readonly ExerciseSessionResponse[]
-): ExerciseCalorieStats {
-  let activeCalories = 0;
-  let otherCalories = 0;
-  let activitySteps = 0;
+interface ExerciseBurnEntrySource {
+  id?: string | null;
+  entry_date?: string | null;
+  entry_time?: string | null;
+  duration_minutes?: number | null;
+  calories_burned?: number | null;
+  calories_applied?: number | null;
+  source?: string | null;
+  category?: string | null;
+  name?: string | null;
+  steps?: number | null;
+  exercise_snapshot?: {
+    name?: string | null;
+    category?: string | null;
+  } | null;
+}
 
-  for (const session of sessions) {
+export { resolveCalorieBurnDedupMode };
+
+function toCalorieBurnEntry(
+  entry: ExerciseBurnEntrySource,
+  fallbackId: string,
+  fallbackName: string | null,
+  fallbackDate: string | null
+): CalorieBurnDedupEntry {
+  const snapshot = entry.exercise_snapshot;
+  const duration = Number(entry.duration_minutes);
+  return {
+    id: entry.id ?? fallbackId,
+    entryDate: entry.entry_date ?? fallbackDate ?? null,
+    startTime: entry.entry_time ?? null,
+    durationMinutes:
+      Number.isFinite(duration) && duration > 0 ? duration : null,
+    caloriesBurned: Number(entry.calories_burned) || 0,
+    caloriesApplied:
+      entry.calories_applied === null || entry.calories_applied === undefined
+        ? null
+        : Number(entry.calories_applied),
+    source: entry.source ?? null,
+    name: entry.name ?? snapshot?.name ?? fallbackName,
+    category: entry.category ?? snapshot?.category ?? null,
+  };
+}
+
+export interface ExerciseCalorieAnnotationResult {
+  sessions: ExerciseSessionResponse[];
+  stats: ExerciseCalorieStats;
+}
+
+/**
+ * Applies the user's calorie-burn deduplication mode to a day's session tree
+ * (#2613), returning the stats for the calorie balance and copies of the
+ * sessions annotated with `calorie_counted` / `deduplicated_by`.
+ *
+ * The device's daily "Active Calories" summary is left out of the overlap
+ * check because the balance already takes max(summary, logged + steps) rather
+ * than summing them. Preset children always count as logged workouts, the
+ * same split the ranged SQL uses.
+ */
+export function applyExerciseCalorieBurnDedup(
+  sessions: readonly ExerciseSessionResponse[],
+  mode: CalorieBurnDedupMode = DEFAULT_CALORIE_BURN_DEDUP_MODE
+): ExerciseCalorieAnnotationResult {
+  let activeCalories = 0;
+  let activitySteps = 0;
+  const burnEntries: CalorieBurnDedupEntry[] = [];
+  const refs: Array<{ sessionIndex: number; exerciseIndex: number | null }> =
+    [];
+
+  sessions.forEach((session, sessionIndex) => {
     if (session.type === 'individual') {
-      const cal = entryCaloriesCounted(session);
+      const source = session as unknown as ExerciseBurnEntrySource;
+      activitySteps += Number(source.steps) || 0;
       if (session.name === ACTIVE_CALORIES_EXERCISE_NAME) {
-        activeCalories += cal;
-      } else {
-        otherCalories += cal;
+        activeCalories += entryCaloriesCounted(session);
+        return;
       }
-      activitySteps += session.steps || 0;
+      const index = burnEntries.length;
+      burnEntries.push(
+        toCalorieBurnEntry(
+          source,
+          `individual:${index}`,
+          session.name ?? null,
+          session.entry_date ?? null
+        )
+      );
+      refs.push({ sessionIndex, exerciseIndex: null });
     } else {
-      for (const exercise of session.exercises) {
-        otherCalories += entryCaloriesCounted(exercise);
-        activitySteps += exercise.steps || 0;
-      }
+      session.exercises.forEach((exercise, exerciseIndex) => {
+        const source = exercise as unknown as ExerciseBurnEntrySource;
+        activitySteps += Number(source.steps) || 0;
+        burnEntries.push(
+          toCalorieBurnEntry(
+            source,
+            `preset:${sessionIndex}:${exerciseIndex}`,
+            session.name ?? null,
+            session.entry_date ?? null
+          )
+        );
+        refs.push({ sessionIndex, exerciseIndex });
+      });
     }
+  });
+
+  const dedup = deduplicateExerciseCalorieBurn(burnEntries, { mode });
+  let otherCalories = 0;
+  const statusByRef = new Map<
+    string,
+    { calorieCounted: boolean; deduplicatedBy: string | null }
+  >();
+  dedup.entriesWithStatus.forEach((status, index) => {
+    otherCalories += status.caloriesCounted;
+    const ref = refs[index];
+    if (!ref) return;
+    statusByRef.set(`${ref.sessionIndex}:${ref.exerciseIndex ?? -1}`, {
+      calorieCounted: status.calorieCounted,
+      deduplicatedBy: status.deduplicatedBy,
+    });
+  });
+
+  const stats: ExerciseCalorieStats = {
+    activeCalories,
+    otherCalories,
+    activitySteps,
+  };
+
+  if (mode === 'off') {
+    return { sessions: [...sessions], stats };
   }
 
-  return { activeCalories, otherCalories, activitySteps };
+  const annotatedSessions = sessions.map(
+    (session, sessionIndex): ExerciseSessionResponse => {
+      if (session.type === 'individual') {
+        const status = statusByRef.get(`${sessionIndex}:-1`);
+        if (!status) return session;
+        return {
+          ...session,
+          calorie_counted: status.calorieCounted,
+          deduplicated_by: status.deduplicatedBy,
+        };
+      }
+      return {
+        ...session,
+        exercises: session.exercises.map((exercise, exerciseIndex) => {
+          const status = statusByRef.get(`${sessionIndex}:${exerciseIndex}`);
+          if (!status) return exercise;
+          return {
+            ...exercise,
+            calorie_counted: status.calorieCounted,
+            deduplicated_by: status.deduplicatedBy,
+          };
+        }),
+      };
+    }
+  );
+
+  return { sessions: annotatedSessions, stats };
+}
+
+export function extractExerciseStats(
+  sessions: readonly ExerciseSessionResponse[],
+  dedupMode: CalorieBurnDedupMode = DEFAULT_CALORIE_BURN_DEDUP_MODE
+): ExerciseCalorieStats {
+  return applyExerciseCalorieBurnDedup(sessions, dedupMode).stats;
+}
+
+export interface ExerciseCalorieEntryRow {
+  id: string;
+  entry_date: string;
+  entry_time?: string | null;
+  duration_minutes?: number | null;
+  calories_burned?: number | null;
+  calories_applied?: number | null;
+  source?: string | null;
+  exercise_name?: string | null;
+  category?: string | null;
+  exercise_preset_entry_id?: string | null;
+  steps?: number | null;
+}
+
+export interface DailyExerciseCalorieSplitRow {
+  entry_date: string;
+  active_calories: number;
+  other_calories: number;
+  activity_steps: number;
+}
+
+/**
+ * Turns ranged per-entry rows into the same per-day active/logged/step split
+ * `getDailyExerciseCalorieSplitRange` returns, with overlapping logged
+ * workouts deduplicated for the chosen mode (#2613).
+ */
+export function buildDailyExerciseCalorieSplitRows(
+  rows: readonly ExerciseCalorieEntryRow[],
+  mode:
+    | CalorieBurnDedupMode
+    | ((date: string) => CalorieBurnDedupMode) = DEFAULT_CALORIE_BURN_DEDUP_MODE
+): DailyExerciseCalorieSplitRow[] {
+  const byDate = new Map<string, ExerciseCalorieEntryRow[]>();
+  for (const row of rows) {
+    const list = byDate.get(row.entry_date);
+    if (list) list.push(row);
+    else byDate.set(row.entry_date, [row]);
+  }
+
+  return [...byDate.keys()].sort().map((date) => {
+    const dayRows = byDate.get(date) ?? [];
+    let activeCalories = 0;
+    let activitySteps = 0;
+    const burnEntries: CalorieBurnDedupEntry[] = [];
+    for (const row of dayRows) {
+      activitySteps += Number(row.steps) || 0;
+      const isActiveSummary =
+        row.exercise_name === ACTIVE_CALORIES_EXERCISE_NAME &&
+        !row.exercise_preset_entry_id;
+      if (isActiveSummary) {
+        activeCalories +=
+          Number(row.calories_applied ?? row.calories_burned) || 0;
+        continue;
+      }
+      const duration = Number(row.duration_minutes);
+      burnEntries.push({
+        id: row.id,
+        entryDate: date,
+        startTime: row.entry_time ?? null,
+        durationMinutes:
+          Number.isFinite(duration) && duration > 0 ? duration : null,
+        caloriesBurned: Number(row.calories_burned) || 0,
+        caloriesApplied:
+          row.calories_applied === null || row.calories_applied === undefined
+            ? null
+            : Number(row.calories_applied),
+        source: row.source ?? null,
+        name: row.exercise_name ?? null,
+        category: row.category ?? null,
+      });
+    }
+    const dayMode = typeof mode === 'function' ? mode(date) : mode;
+    const dedup = deduplicateExerciseCalorieBurn(burnEntries, {
+      mode: dayMode,
+    });
+    return {
+      entry_date: date,
+      active_calories: activeCalories,
+      other_calories: dedup.totalBurnedCalories,
+      activity_steps: activitySteps,
+    };
+  });
 }
 
 /**
@@ -289,6 +595,10 @@ export function computeCalorieBalance({
   deviceTotalCalories,
   deviceTotalDayFraction,
   dayFraction,
+  extraGoalKcal = 0,
+  adaptiveTdeeKcal = null,
+  includeExtraGoalKcalInEstimate = true,
+  includeAdaptiveTdeeInEstimate = true,
 }: CalorieBalanceInputs): CalorieBalance {
   // 1. BMR
   let bmr = 0;
@@ -408,6 +718,7 @@ export function computeCalorieBalance({
         projectedTarget = Math.max(projectedTarget, Math.round(safetyFloor));
       }
     }
+    projectedTarget += extraGoalKcal;
     const projectedTargetAdjustment = projectedTarget - adjustedGoalCalories;
 
     // A valid cumulative total is the direct TDEE baseline selected by Device
@@ -424,6 +735,8 @@ export function computeCalorieBalance({
       baselineBurn: sparkyfitnessBurned,
       adjustment: tdeeAdjustment,
       targetCalories: goalCalories,
+      // 'health_connect_total' means any device total now (Garmin and Polar
+      // too); the value stays because older apps check for it.
       source: validDeviceTotal ? 'health_connect_total' : 'active_plus_bmr',
     };
   }
@@ -470,6 +783,35 @@ export function computeCalorieBalance({
 
   const progress = computeCalorieProgress(eatenCalories, remaining);
 
+  // Daily fat-loss estimate (#1992): full-day expenditure minus intake. Device
+  // Projection already projects the full day and is what the goal shows in
+  // tdee/smart modes, so prefer its burn. Otherwise use the settled Adaptive
+  // TDEE when the goal used one, falling back to resting burn plus resolved
+  // activity. Device Projection and the fallback add unmeasured milk energy
+  // (#1929); Adaptive TDEE already includes it as measured expenditure. Hidden
+  // without a known BMR or any logged intake, because an empty day would read
+  // as a large deficit. The estimate must not widen what a family viewer can
+  // infer: strip milk energy for non-owners and Adaptive TDEE unless the caller
+  // may read check-in data.
+  const estimateExtraGoalKcal = includeExtraGoalKcalInEstimate
+    ? extraGoalKcal
+    : 0;
+  const estimateAdaptiveTdeeKcal = includeAdaptiveTdeeInEstimate
+    ? adaptiveTdeeKcal
+    : null;
+  const estimatedExpenditure =
+    tdeeProjection && tdeeProjection.projectedBurn > 0
+      ? tdeeProjection.projectedBurn + estimateExtraGoalKcal
+      : bmr > 0
+        ? estimateAdaptiveTdeeKcal && estimateAdaptiveTdeeKcal > 0
+          ? estimateAdaptiveTdeeKcal
+          : bmr + exerciseCaloriesBurned + estimateExtraGoalKcal
+        : 0;
+  const fatLossEstimate =
+    bmr > 0
+      ? estimateFatChangeFromDeficit(estimatedExpenditure, eatenCalories)
+      : null;
+
   return {
     eaten: Math.round(eatenCalories),
     burned: Math.round(totalBurned),
@@ -481,5 +823,48 @@ export function computeCalorieBalance({
     bmrSource,
     exerciseSource: resolved.source,
     tdeeProjection,
+    ...(fatLossEstimate
+      ? {
+          fatLossEstimate: {
+            ...fatLossEstimate,
+            isPartialDay: dayFraction < 1,
+          },
+        }
+      : {}),
   };
+}
+
+/** Positive budget earned from activity, excluding resting-only projection changes. */
+export function computeExerciseMacroCredit(
+  inputs: CalorieBalanceInputs
+): number {
+  const activity = resolveExerciseCalories(
+    inputs.exercise.otherCalories,
+    inputs.exercise.activeCalories,
+    inputs.backgroundStepCalories
+  ).calories;
+  if (activity <= 0) return 0;
+  const macroInputs: CalorieBalanceInputs = {
+    ...inputs,
+    eatenCalories: 0,
+    userPreferences: {
+      ...inputs.userPreferences,
+      include_bmr_in_net_calories: false,
+    },
+  };
+  const actual = computeCalorieBalance(macroInputs);
+  const withoutActivity = computeCalorieBalance({
+    ...macroInputs,
+    exercise: { activeCalories: 0, otherCalories: 0, activitySteps: 0 },
+    backgroundStepCalories: 0,
+    deviceTotalCalories:
+      typeof inputs.deviceTotalCalories === 'number'
+        ? Math.max(0, inputs.deviceTotalCalories - activity)
+        : inputs.deviceTotalCalories,
+  });
+  return Math.max(
+    0,
+    actual.remaining -
+      Math.max(inputs.adjustedGoalCalories, withoutActivity.remaining)
+  );
 }

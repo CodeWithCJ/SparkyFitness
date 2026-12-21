@@ -2,6 +2,7 @@ import { apiCall } from '@/api/api';
 import {
   CheckInMeasurementsResponse,
   checkInMeasurementsResponseSchema,
+  firstMeasurementDayResponseSchema,
   UpdateCheckInMeasurementsRequest,
   CustomCategoriesResponse,
   customCategoriesResponseSchema,
@@ -34,6 +35,14 @@ export const fetchRecentCustomMeasurements = async (): Promise<
     params: { limit: 20, orderBy: 'entry_timestamp.desc' },
   });
   return z.array(customMeasurementsResponseSchema).parse(response);
+};
+
+/** The earliest day with a check-in or custom measurement, or null. */
+export const fetchFirstMeasurementDay = async (): Promise<string | null> => {
+  const response = await apiCall('/measurements/first-measurement-day', {
+    method: 'GET',
+  });
+  return firstMeasurementDayResponseSchema.parse(response).day;
 };
 
 export const fetchRecentStandardMeasurements = async (
@@ -169,6 +178,37 @@ export const getMostRecentMeasurement = async (
     return null;
   }
   return recentCheckInMeasurementsSchema.parse(response);
+};
+
+/**
+ * What `/measurements/custom-measurements-range` sends per row: only the
+ * columns it selects, with the day and time as `date` / `timestamp` (newer
+ * servers add `entry_date` / `entry_timestamp` too). It is not the full custom
+ * measurement, so `customMeasurementsResponseSchema` does not apply.
+ */
+const customMeasurementRangeRowSchema = z.object({
+  category_id: z.string().optional(),
+  date: z.string().nullish(),
+  entry_date: z.string().nullish(),
+  timestamp: z.string().nullish(),
+  entry_timestamp: z.string().nullish(),
+  value: z.union([z.string(), z.number()]),
+});
+export type CustomMeasurementRangeRow = z.infer<
+  typeof customMeasurementRangeRowSchema
+>;
+
+/** One category's custom measurements between two days (inclusive). */
+export const fetchCustomMeasurementsRange = async (
+  categoryId: string,
+  startDate: string,
+  endDate: string
+): Promise<CustomMeasurementRangeRow[]> => {
+  const response = await apiCall(
+    `/measurements/custom-measurements-range/${encodeURIComponent(categoryId)}/${startDate}/${endDate}`,
+    { method: 'GET' }
+  );
+  return z.array(customMeasurementRangeRowSchema).parse(response);
 };
 
 export const fetchCustomEntries = async (

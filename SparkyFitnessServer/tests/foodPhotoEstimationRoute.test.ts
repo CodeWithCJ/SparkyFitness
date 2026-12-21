@@ -164,6 +164,17 @@ describe('POST /food-crud/estimate-food-photo', () => {
     expect(res.body.code).toBe('INVALID_REQUEST');
   });
 
+  it('returns 400 INVALID_REQUEST when a text-only description exceeds 1000 raw chars even with padding', async () => {
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({ description: `${' '.repeat(20)}${'x'.repeat(990)}` });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.code).toBe('INVALID_REQUEST');
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).not.toHaveBeenCalled();
+  });
+
   it('returns 400 INVALID_REQUEST when description exceeds 500 chars', async () => {
     const res = await request(app)
       .post('/food-crud/estimate-food-photo')
@@ -174,6 +185,84 @@ describe('POST /food-crud/estimate-food-photo', () => {
       });
     expect(res.statusCode).toBe(400);
     expect(res.body.code).toBe('INVALID_REQUEST');
+  });
+
+  it.each([
+    ['negative width', { frameWidthCm: -10, frameHeightCm: 30 }],
+    ['string width', { frameWidthCm: '42', frameHeightCm: 30 }],
+    ['missing height', { frameWidthCm: 42 }],
+    [
+      'negative distance',
+      { frameWidthCm: 42, frameHeightCm: 30, cameraDistanceCm: -5 },
+    ],
+    ['absurd width', { frameWidthCm: 20000, frameHeightCm: 30 }],
+    ['non-object', 'not-an-object'],
+  ])(
+    'returns 400 INVALID_REQUEST when scaleContext is invalid: %s',
+    async (_label, scaleContext) => {
+      const res = await request(app)
+        .post('/food-crud/estimate-food-photo')
+        .send({ image: 'aGVsbG8=', mime_type: 'image/jpeg', scaleContext });
+      expect(res.statusCode).toBe(400);
+      expect(res.body.code).toBe('INVALID_REQUEST');
+      expect(
+        foodPhotoEstimationService.estimateFoodPhotoNutrition
+      ).not.toHaveBeenCalled();
+    }
+  );
+
+  it('passes a valid AR scaleContext to the service', async () => {
+    // @ts-expect-error mocked
+    foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({
+      success: true,
+      estimate: sampleEstimate,
+    });
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({
+        image: 'aGVsbG8=',
+        mime_type: 'image/jpeg',
+        scaleContext: {
+          frameWidthCm: 42,
+          frameHeightCm: 31.5,
+          cameraDistanceCm: 60,
+        },
+      });
+    expect(res.statusCode).toBe(200);
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scaleContext: {
+          frameWidthCm: 42,
+          frameHeightCm: 31.5,
+          cameraDistanceCm: 60,
+        },
+      })
+    );
+  });
+
+  it('accepts a scaleContext without cameraDistanceCm', async () => {
+    // @ts-expect-error mocked
+    foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({
+      success: true,
+      estimate: sampleEstimate,
+    });
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({
+        image: 'aGVsbG8=',
+        mime_type: 'image/jpeg',
+        scaleContext: { frameWidthCm: 40, frameHeightCm: 30 },
+      });
+    expect(res.statusCode).toBe(200);
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scaleContext: { frameWidthCm: 40, frameHeightCm: 30 },
+      })
+    );
   });
 
   it('returns 200 with the estimate on success', async () => {
@@ -303,6 +392,80 @@ describe('POST /food-crud/estimate-food-photo', () => {
         ],
       })
     );
+  });
+
+  it('accepts text-only mode with no images and a description', async () => {
+    // @ts-expect-error mocked
+    foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({
+      success: true,
+      estimate: sampleEstimate,
+    });
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({ description: '2 eggs scrambled with butter, 1 slice of toast' });
+    expect(res.statusCode).toBe(200);
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        images: [],
+        description: '2 eggs scrambled with butter, 1 slice of toast',
+      })
+    );
+  });
+
+  it('allows a text-only description up to 1000 characters and ignores scaleContext', async () => {
+    // @ts-expect-error mocked
+    foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({
+      success: true,
+      estimate: sampleEstimate,
+    });
+    const description = 'x'.repeat(1000);
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({ description, scaleContext: 'not-an-object' });
+    expect(res.statusCode).toBe(200);
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({ description, images: [] })
+    );
+  });
+
+  it('returns 400 INVALID_REQUEST when a text-only description is empty or whitespace', async () => {
+    for (const description of ['', '   ']) {
+      const res = await request(app)
+        .post('/food-crud/estimate-food-photo')
+        .send({ description });
+      expect(res.statusCode).toBe(400);
+      expect(res.body.code).toBe('INVALID_REQUEST');
+    }
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 INVALID_REQUEST when a text-only description exceeds 1000 characters', async () => {
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({ description: 'x'.repeat(1001) });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.code).toBe('INVALID_REQUEST');
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).not.toHaveBeenCalled();
+  });
+
+  it('keeps the 500-character description limit in photo mode', async () => {
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({
+        image: 'aGVsbG8=',
+        mime_type: 'image/jpeg',
+        description: 'x'.repeat(501),
+      });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.code).toBe('INVALID_REQUEST');
   });
 
   it('returns 400 INVALID_REQUEST when images is an empty array', async () => {

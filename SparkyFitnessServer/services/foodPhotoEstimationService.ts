@@ -16,6 +16,7 @@ import {
   ESTIMATE_MACRO_KEYS,
   type FoodPhotoEstimateErrorCode,
   type FoodPhotoEstimateResponse,
+  type FoodPhotoScaleContext,
 } from '@workspace/shared';
 
 // Gemini-shaped schema for the structured estimate. The shared dispatch helper
@@ -322,14 +323,65 @@ function resolveLanguageLabel(rawLanguage?: string | null): string {
   return 'English';
 }
 
+function formatScaleReference(scaleContext: FoodPhotoScaleContext): string {
+  const cm = (value: number) => String(Math.round(value * 10) / 10);
+  let line = `Camera scale reference at table plane: the full image frame spans approximately ${cm(scaleContext.frameWidthCm)} cm × ${cm(scaleContext.frameHeightCm)} cm.`;
+  if (scaleContext.cameraDistanceCm !== undefined) {
+    line += ` The table plane is approximately ${cm(scaleContext.cameraDistanceCm)} cm from the camera.`;
+  }
+  line += ' Use this to calibrate plate diameter and portion gram weights.';
+  return line;
+}
+
 function buildPrompt(
   description: string,
   weight: string,
   imageCount: number,
-  language?: string | null
+  language?: string | null,
+  scaleContext?: FoodPhotoScaleContext
 ): string {
   const multiImage = imageCount > 1;
   const languageLabel = resolveLanguageLabel(language);
+  if (imageCount === 0) {
+    return `You are a nutrition estimation assistant. Parse the written or spoken meal description below and return structured nutrition data.
+
+The description is the only source of information; there is no photo.
+
+User description: "${description}"
+
+User-provided total weight (optional): "${weight}"
+
+Rules:
+
+  - Split the description into the individual ingredients the user listed. Break mixed dishes into component ingredients when reasonable (e.g. a burrito → tortilla, rice, beans, meat, cheese, salsa).
+  - Convert household measures ("a handful", "a slice", "1 small", "half a breast") into estimated_grams, and write the conversion you used in "assumptions".
+  - Keep the user's own words for the portion in "portion_description" (e.g. "half a large breast", "a handful").
+  - Lower "item_confidence" when the amount or the ingredient is vague.
+  - If the user provided a total weight, distribute it across items proportionally to your estimate, then recalculate nutrition.
+  - The "name" field must be ONLY the food name, as it would appear on a label
+    or in a diary entry — never a sentence or a description of the meal.
+    Include the brand only when the user named a brand. Put quantity and context
+    in "portion_description" and "assumptions" instead.
+  - Give every item a canonical_name as well as its display name: the plain
+    generic food noun, with preparation adjectives, brands, and quantities
+    removed. It is used to look the item up in a food database.
+  - Write all user-facing text fields ("meal_summary", "confidence_reason",
+    item "name", "canonical_name", "portion_description", "preparation",
+    "assumptions", "user_weight_reconciliation", and "clarifying_questions")
+    in ${languageLabel}, including foods whose common name you know in English.
+    Keep enum fields ("overall_confidence" and "item_confidence") in English ("high", "medium", "low").
+  - Populate the micronutrients (saturated/poly/mono/trans fat, cholesterol,
+    sodium, potassium, calcium, iron, vitamin A, vitamin C) from the typical
+    composition of each food. Estimate them; do not default them to 0 just
+    because they are not visible. 0 is only correct when it is actually true
+    (cholesterol in a plant food, trans fat in a whole food). Sodium in
+    particular is rarely 0 in a seasoned, restaurant or processed dish.
+  - meal_summary MUST be a concise 2-4 word dish title (e.g. 'Paneer Kadai', 'Chicken Alfredo Pasta'). Never write sentences, paragraphs, or descriptions for meal_summary.
+  - Keep confidence_reason concise (1 short sentence maximum, or empty string).
+  - Be explicit about assumptions (oil used, milk type, skin on/off).
+  - Lower your confidence when portions are ambiguous or ingredients are missing.
+  - Only ask clarifying questions that would materially change the estimate.`;
+  }
   const intro = multiImage
     ? `You are a nutrition estimation assistant. Analyze the ${imageCount} provided photos and return
 structured nutrition data. The photos all show ONE meal, not separate meals. They may include
@@ -340,7 +392,7 @@ same item twice when it appears in more than one photo.`
     : `You are a nutrition estimation assistant. Analyze the meal photo and return
 structured nutrition data.`;
   const visualSource = multiImage ? 'photos' : 'image';
-  return `${intro}
+  const basePrompt = `${intro}
 
 User description (optional): "${description}"
 
@@ -378,6 +430,8 @@ Rules:
   - Be explicit about assumptions (oil used, milk type, skin on/off).
   - Lower your confidence when portions are ambiguous or ingredients hidden.
   - Only ask clarifying questions that would materially change the estimate.`;
+  if (!scaleContext || imageCount === 0) return basePrompt;
+  return `${basePrompt}\n  - ${formatScaleReference(scaleContext)}`;
 }
 
 export interface PhotoImage {
@@ -396,6 +450,8 @@ export interface EstimateFoodPhotoNutritionInput {
   serviceConfigId?: string;
   description?: string;
   weightSlot?: string;
+  /** Real-world table-plane size from the iOS ARKit camera (#3131). */
+  scaleContext?: FoodPhotoScaleContext;
   actorIsAdmin?: boolean;
 }
 
@@ -681,11 +737,12 @@ async function estimateFoodPhotoNutrition(
 ): Promise<EstimateFoodPhotoNutritionResult> {
   const { userId, description = '', weightSlot = '' } = input;
   const images = resolveImages(input);
-  if (images.length === 0) {
+  const textOnly = images.length === 0;
+  if (textOnly && description.trim().length === 0) {
     return {
       success: false,
       code: 'INVALID_REQUEST',
-      error: 'At least one image is required.',
+      error: 'At least one image or a description is required.',
     };
   }
 
@@ -695,8 +752,15 @@ async function estimateFoodPhotoNutrition(
         userId
       )
     : await (async () => {
-        const setting =
+        // Text-only estimates keep one model for photo and text when the user
+        // has a vision setting, and fall back to the chat model otherwise.
+        const visionSetting =
           await chatRepository.getActiveVisionAiServiceSetting(userId);
+        const setting =
+          visionSetting ??
+          (textOnly
+            ? await chatRepository.getActiveAiServiceSetting(userId)
+            : null);
         return setting
           ? chatRepository.getAiServiceSettingForBackend(setting.id, userId)
           : null;
@@ -727,6 +791,7 @@ async function estimateFoodPhotoNutrition(
   // reports each as a category we map back to a food-photo error code.
   const provider: ProviderConfig = {
     service_type: aiService.service_type,
+    request_timeout_seconds: aiService.request_timeout_seconds ?? undefined,
     api_key: aiService.api_key ?? undefined,
     model_name: aiService.model_name ?? undefined,
     custom_url: aiService.custom_url ?? undefined,
@@ -738,7 +803,13 @@ async function estimateFoodPhotoNutrition(
       aiService,
       Boolean(input.actorIsAdmin)
     ),
-    prompt: buildPrompt(description, weightSlot, images.length, userLanguage),
+    prompt: buildPrompt(
+      description,
+      weightSlot,
+      images.length,
+      userLanguage,
+      input.scaleContext
+    ),
     images,
     jsonSchema: RESPONSE_SCHEMA,
     schemaName: SCHEMA_NAME,

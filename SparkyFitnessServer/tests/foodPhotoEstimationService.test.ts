@@ -29,7 +29,16 @@ vi.mock('undici', () => {
     return { destroy: vi.fn() };
   });
   const buildConnector = vi.fn(() => vi.fn());
-  return { default: { Agent, buildConnector }, Agent, buildConnector };
+  // Pass-through, so assertions on the dispatcher still see the Agent.
+  const Dispatcher1Wrapper = vi.fn(function (inner: unknown) {
+    return inner;
+  });
+  return {
+    default: { Agent, buildConnector, Dispatcher1Wrapper },
+    Agent,
+    buildConnector,
+    Dispatcher1Wrapper,
+  };
 });
 
 // The vision features resolve through the vision pointer, which falls back to
@@ -37,6 +46,7 @@ vi.mock('undici', () => {
 const mockGetVisionSetting = vi.mocked(
   chatRepository.getActiveVisionAiServiceSetting
 );
+const mockGetChatSetting = vi.mocked(chatRepository.getActiveAiServiceSetting);
 const mockGetBackendSetting = vi.mocked(
   chatRepository.getAiServiceSettingForBackend
 );
@@ -261,6 +271,98 @@ describe('estimateFoodPhotoNutrition', () => {
     );
   });
 
+  describe('text-only mode (#1703)', () => {
+    beforeEach(() => {
+      mockGetVisionSetting.mockResolvedValue(makeSetting());
+      mockGetBackendSetting.mockResolvedValue(makeServiceDetail());
+    });
+
+    it('uses the text-only prompt, no photo wording, and sends no images', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      const result = await estimateFoodPhotoNutrition({
+        images: [],
+        description:
+          'half a grilled chicken breast, a handful of mixed greens, a slice of cheddar',
+        userId: TEST_USER_ID,
+      });
+      expect(result.success).toBe(true);
+      const prompt = googlePromptText(capturedBody(m));
+      expect(prompt).toContain('Parse the written or spoken meal description');
+      expect(prompt).toContain(
+        'The description is the only source of information'
+      );
+      expect(prompt).toContain(
+        'half a grilled chicken breast, a handful of mixed greens, a slice of cheddar'
+      );
+      expect(prompt).not.toContain('Analyze the meal photo');
+      expect(prompt).not.toContain('Analyze the 1 provided photos');
+      expect(prompt).not.toContain('Camera scale reference');
+      const body = capturedBody(m);
+      const parts = (
+        body.contents as Array<{ parts: Array<Record<string, unknown>> }>
+      )[0].parts;
+      expect(
+        parts.some((part) => 'inlineData' in part || 'inline_data' in part)
+      ).toBe(false);
+    });
+
+    it('returns INVALID_REQUEST when there is neither an image nor a description', async () => {
+      const result = await estimateFoodPhotoNutrition({
+        images: [],
+        description: '   ',
+        userId: TEST_USER_ID,
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.code).toBe('INVALID_REQUEST');
+    });
+
+    it('falls back to the chat AI setting when no vision setting exists', async () => {
+      mockGetVisionSetting.mockResolvedValue(null);
+      mockGetChatSetting.mockResolvedValue(
+        makeSetting({ id: 'chat-setting', service_type: 'google' })
+      );
+      mockGetBackendSetting.mockResolvedValue(
+        makeServiceDetail({ id: 'chat-setting' })
+      );
+      mockFetch(googleBody(sampleEstimate));
+      const result = await estimateFoodPhotoNutrition({
+        images: [],
+        description: 'an apple',
+        userId: TEST_USER_ID,
+      });
+      expect(result.success).toBe(true);
+      expect(mockGetChatSetting).toHaveBeenCalledWith(TEST_USER_ID);
+      expect(mockGetBackendSetting).toHaveBeenCalledWith(
+        'chat-setting',
+        TEST_USER_ID
+      );
+    });
+
+    it('returns NO_AI_CONFIGURED when neither vision nor chat setting exists', async () => {
+      mockGetVisionSetting.mockResolvedValue(null);
+      mockGetChatSetting.mockResolvedValue(null);
+      const result = await estimateFoodPhotoNutrition({
+        images: [],
+        description: 'an apple',
+        userId: TEST_USER_ID,
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.code).toBe('NO_AI_CONFIGURED');
+    });
+
+    it('does not fall back to the chat setting for a photo estimate', async () => {
+      mockGetVisionSetting.mockResolvedValue(null);
+      const result = await estimateFoodPhotoNutrition({
+        base64Image: TEST_BASE64,
+        mimeType: TEST_MIME,
+        userId: TEST_USER_ID,
+      });
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.code).toBe('NO_AI_CONFIGURED');
+      expect(mockGetChatSetting).not.toHaveBeenCalled();
+    });
+  });
+
   describe('service plumbing', () => {
     it('returns INVALID_REQUEST when no image is supplied', async () => {
       const result = await estimateFoodPhotoNutrition({
@@ -349,6 +451,61 @@ describe('estimateFoodPhotoNutrition', () => {
       expect(googlePromptText(capturedBody(m))).toContain(
         'User-provided total weight (optional): ""'
       );
+    });
+
+    it('appends a table-plane scale reference when scaleContext is provided', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      await estimateFoodPhotoNutrition({
+        base64Image: TEST_BASE64,
+        mimeType: TEST_MIME,
+        userId: TEST_USER_ID,
+        scaleContext: {
+          frameWidthCm: 41.26,
+          frameHeightCm: 30.84,
+          cameraDistanceCm: 55.37,
+        },
+      });
+      const prompt = googlePromptText(capturedBody(m));
+      expect(prompt).toContain(
+        'Camera scale reference at table plane: the full image frame spans approximately 41.3 cm × 30.8 cm.'
+      );
+      expect(prompt).toContain(
+        'The table plane is approximately 55.4 cm from the camera.'
+      );
+      expect(prompt).toContain(
+        'Use this to calibrate plate diameter and portion gram weights.'
+      );
+    });
+
+    it('omits the camera-distance sentence when cameraDistanceCm is absent', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      await estimateFoodPhotoNutrition({
+        base64Image: TEST_BASE64,
+        mimeType: TEST_MIME,
+        userId: TEST_USER_ID,
+        scaleContext: { frameWidthCm: 40, frameHeightCm: 30 },
+      });
+      const prompt = googlePromptText(capturedBody(m));
+      expect(prompt).toContain(
+        'Camera scale reference at table plane: the full image frame spans approximately 40 cm × 30 cm.'
+      );
+      expect(prompt).not.toContain('cm from the camera.');
+    });
+
+    it('keeps the prompt unchanged when no scaleContext is provided', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      await estimateFoodPhotoNutrition({
+        base64Image: TEST_BASE64,
+        mimeType: TEST_MIME,
+        userId: TEST_USER_ID,
+      });
+      const prompt = googlePromptText(capturedBody(m));
+      expect(prompt).not.toContain('Camera scale reference');
+      expect(
+        prompt.endsWith(
+          'Only ask clarifying questions that would materially change the estimate.'
+        )
+      ).toBe(true);
     });
 
     it('keeps the singular prompt for a single image', async () => {

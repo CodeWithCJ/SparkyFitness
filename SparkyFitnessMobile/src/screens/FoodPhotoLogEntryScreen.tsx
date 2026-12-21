@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
+import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import Icon from '../components/Icon';
 import StepperInput from '../components/StepperInput';
 import BottomSheetPicker from '../components/BottomSheetPicker';
@@ -27,6 +28,7 @@ import { fireSuccessHaptic } from '../services/haptics';
 import { getMealTypeDisplayLabel } from '../utils/mealNutrition';
 import { formatDateLabel, getTodayDate } from '../utils/dateUtils';
 import type { FoodDisplayValues } from '../utils/foodDetails';
+import { splitPickerImages, toNewImage } from '../utils/pickerImages';
 import { parseDecimalInput, DECIMAL_INPUT_REGEX } from '../utils/numericInput';
 import type { SaveFoodPayload } from '../services/api/foodsApi';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -34,6 +36,7 @@ import type {
   FoodPhotoFlowScreenProps,
   RootStackParamList,
 } from '../types/navigation';
+import { closeFoodPhotoFlow } from '../utils/closeFoodPhotoFlow';
 
 function saveFoodPayloadToDisplayValues(p: SaveFoodPayload): FoodDisplayValues {
   return {
@@ -54,6 +57,7 @@ function saveFoodPayloadToDisplayValues(p: SaveFoodPayload): FoodDisplayValues {
     caffeineMg: p.caffeine_mg,
     waterMl: p.water_ml,
     alcoholG: p.alcohol_g,
+    addedSugars: p.added_sugars,
     cholesterol: p.cholesterol,
     vitaminA: p.vitamin_a,
     vitaminC: p.vitamin_c,
@@ -118,7 +122,9 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [params]);
 
   const { preferences } = usePreferences();
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const servingsNumber = useMemo(() => {
     // A grouped log has no meal-level multiplier: every ingredient already
@@ -168,17 +174,20 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
     isPending: isLoggingEstimate,
     invalidateCache: invalidatePhotoLogCache,
   } = useCreatePhotoLoggedMeal({
-    onSuccess: () => {
+    onSuccess: (_result, photoSaved) => {
       fireSuccessHaptic();
-      Toast.show({
-        type: 'success',
-        text1: t('foodPhotoLogEntry.estimateSaved', {
-          defaultValue: 'Estimate saved',
-        }),
-      });
-      navigation
-        .getParent<NativeStackNavigationProp<RootStackParamList>>()
-        ?.popToTop();
+      // The hook's own toast says the photo was not saved; keep it on screen.
+      if (photoSaved) {
+        Toast.show({
+          type: 'success',
+          text1: t('foodPhotoLogEntry.estimateSaved', {
+            defaultValue: 'Estimate saved',
+          }),
+        });
+      }
+      closeFoodPhotoFlow(
+        navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()
+      );
     },
   });
 
@@ -187,17 +196,20 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
     isPending: isAddingFood,
     invalidateCache,
   } = useAddFoodEntry({
-    onSuccess: () => {
+    onSuccess: (_entry, photoOutcome) => {
       fireSuccessHaptic();
-      Toast.show({
-        type: 'success',
-        text1: t('foodPhotoLogEntry.estimateSaved', {
-          defaultValue: 'Estimate saved',
-        }),
-      });
-      navigation
-        .getParent<NativeStackNavigationProp<RootStackParamList>>()
-        ?.popToTop();
+      // The hook's own toast says the photo was not saved; keep it on screen.
+      if (photoOutcome === 'none' || photoOutcome === 'saved') {
+        Toast.show({
+          type: 'success',
+          text1: t('foodPhotoLogEntry.estimateSaved', {
+            defaultValue: 'Estimate saved',
+          }),
+        });
+      }
+      closeFoodPhotoFlow(
+        navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()
+      );
     },
   });
 
@@ -251,24 +263,27 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
       );
       try {
         await logEstimateAsync({
-          mode: 'grouped',
-          entry_date: entryDate,
-          entry_time: null,
-          meal_type: selectedMealType?.name ?? '',
-          meal_type_id: selectedMealTypeId,
-          name: params.mealName,
-          description: params.description ?? null,
-          notes: params.notes ?? null,
-          items: params.ingredients,
-          serving_size: params.servingSize,
-          serving_unit: params.servingUnit,
-          total_servings: params.totalServings,
-          consumed_quantity: params.consumedQuantity,
-          // Only set when the user picked "Ingredients + reusable meal"; the
-          // server rejects it outside grouped mode.
-          ...(params.saveAsMeal
-            ? { save_as_meal: { name: params.mealName } }
-            : {}),
+          photoUris: params.photoUris,
+          payload: {
+            mode: 'grouped',
+            entry_date: entryDate,
+            entry_time: null,
+            meal_type: selectedMealType?.name ?? '',
+            meal_type_id: selectedMealTypeId,
+            name: params.mealName,
+            description: params.description ?? null,
+            notes: params.notes ?? null,
+            items: params.ingredients,
+            serving_size: params.servingSize,
+            serving_unit: params.servingUnit,
+            total_servings: params.totalServings,
+            consumed_quantity: params.consumedQuantity,
+            // Only set when the user picked "Ingredients + reusable meal"; the
+            // server rejects it outside grouped mode.
+            ...(params.saveAsMeal
+              ? { save_as_meal: { name: params.mealName } }
+              : {}),
+          },
         });
         invalidatePhotoLogCache(entryDate);
       } catch {
@@ -304,6 +319,9 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
           meal_type_id: selectedMealTypeId,
           entry_date: entryDate,
         },
+        entryImages: params.photoUris?.length
+          ? splitPickerImages(params.photoUris.map(toNewImage))
+          : undefined,
       });
       invalidateCache(entryDate);
     } catch {
@@ -332,6 +350,18 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
           {t('foodPhotoLogEntry.title', { defaultValue: 'Log entry' })}
         </Text>
       </View>
+
+      <LiveDailyTotalsStrip
+        date={entryDate}
+        delta={{
+          calories: displayValues.calories * servingsNumber,
+          protein: displayValues.protein * servingsNumber,
+          carbs: displayValues.carbs * servingsNumber,
+          fat: displayValues.fat * servingsNumber,
+          fiber: (displayValues.fiber ?? 0) * servingsNumber,
+        }}
+        showNetCarbs={showNetCarbs}
+      />
 
       <KeyboardAwareScrollView
         contentContainerClassName="px-4 py-4"

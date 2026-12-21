@@ -12,6 +12,9 @@ import {
   X,
   MoreHorizontal,
   Repeat,
+  Watch,
+  Share2,
+  Upload,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -23,6 +26,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  useGarminLinked,
+  usePushStrengthPlanToGarminMutation,
+} from '@/hooks/Integrations/useGarminWorkoutPush';
+import { useExportWorkoutProgramMutation } from '@/hooks/Exercises/useWorkoutPrograms';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import ImportWorkoutProgramDialog from './ImportWorkoutProgramDialog';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { error } from '@/utils/logging';
 import type { WorkoutPlanTemplate } from '@/types/workout';
@@ -48,7 +58,16 @@ import { Badge } from '@/components/ui/badge';
 
 const WorkoutPlansManager = () => {
   const { t } = useTranslation();
+  const { mutate: exportProgram, isPending: isExporting } =
+    useExportWorkoutProgramMutation();
+  // Importing adds to the person's own library, so it is off while acting
+  // on behalf of someone (the server route is owner-only).
+  const { isActingOnBehalf } = useActiveUser();
+  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const { user } = useAuth();
+  const garminLinked = useGarminLinked(!isActingOnBehalf);
+  const { mutate: pushPlanToGarmin, isPending: isPushingToGarmin } =
+    usePushStrengthPlanToGarminMutation();
   const { loggingLevel } = usePreferences();
   const isMobile = useIsMobile();
 
@@ -126,13 +145,32 @@ const WorkoutPlansManager = () => {
     }
   };
 
+  // The plan save commits even when the diary refresh after it fails;
+  // surface that state instead of showing a plain success.
+  const showRegenerationFailedToast = React.useCallback(() => {
+    toast({
+      title: t('common.error'),
+      description: t(
+        'workoutPlansManager.regenerationFailed',
+        'Saved, but refreshing the diary failed. Please try again.'
+      ),
+      variant: 'destructive',
+    });
+  }, [t]);
+
   const handleUpdatePlan = async (
     planId: string,
     updatedPlanData: Partial<WorkoutPlanTemplate>
   ) => {
     if (!user?.id) return;
     try {
-      await updateWorkoutPlanTemplate({ id: planId, data: updatedPlanData });
+      const result = await updateWorkoutPlanTemplate({
+        id: planId,
+        data: updatedPlanData,
+      });
+      if (result?.regeneration_failed) {
+        showRegenerationFailedToast();
+      }
       setIsEditDialogOpen(false);
       setSelectedPlan(null);
     } catch (err) {
@@ -168,15 +206,25 @@ const WorkoutPlansManager = () => {
           });
           return;
         }
-        await updateWorkoutPlanTemplate({
+        const result = await updateWorkoutPlanTemplate({
           id: planId,
           data: { ...planToUpdate, is_active: isActive },
         });
+        if (result?.regeneration_failed) {
+          showRegenerationFailedToast();
+        }
       } catch (err) {
         error(loggingLevel, 'Error toggling workout plan active status:', err);
       }
     },
-    [user?.id, plans, t, updateWorkoutPlanTemplate, loggingLevel]
+    [
+      user?.id,
+      plans,
+      t,
+      updateWorkoutPlanTemplate,
+      showRegenerationFailedToast,
+      loggingLevel,
+    ]
   );
 
   const columns = React.useMemo<
@@ -341,6 +389,33 @@ const WorkoutPlansManager = () => {
                     </>
                   )}
                 </DropdownMenuItem>
+                {garminLinked &&
+                  !isActingOnBehalf &&
+                  plan.schedule_type === 'weekly' && (
+                    <DropdownMenuItem
+                      disabled={isPushingToGarmin}
+                      onClick={() => pushPlanToGarmin({ planId: plan.id })}
+                    >
+                      <Watch className="mr-2 h-4 w-4" />
+                      {t(
+                        'workoutPlansManager.sendToGarmin',
+                        'Send next 4 weeks to Garmin'
+                      )}
+                    </DropdownMenuItem>
+                  )}
+                <DropdownMenuItem
+                  disabled={isExporting}
+                  onClick={() =>
+                    exportProgram({
+                      kind: 'plan',
+                      id: plan.id,
+                      name: plan.plan_name,
+                    })
+                  }
+                >
+                  <Share2 className="mr-2 h-4 w-4" />
+                  {t('workoutPrograms.export.action', 'Share as file')}
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
@@ -355,7 +430,17 @@ const WorkoutPlansManager = () => {
         },
       },
     ],
-    [t, handleTogglePlanActive, handleDeletePlan]
+    [
+      t,
+      handleTogglePlanActive,
+      handleDeletePlan,
+      exportProgram,
+      isExporting,
+      garminLinked,
+      isActingOnBehalf,
+      isPushingToGarmin,
+      pushPlanToGarmin,
+    ]
   );
 
   if (!plans) return null;
@@ -452,6 +537,22 @@ const WorkoutPlansManager = () => {
                 t('common.select', 'Select')
               )}
             </Button>
+            {!isActingOnBehalf && (
+              <Button
+                variant="outline"
+                size={isMobile ? 'icon' : 'default'}
+                onClick={() => setIsImportDialogOpen(true)}
+                className="shrink-0"
+                title={t('workoutPrograms.import.fromFile', 'Import from file')}
+              >
+                <Upload className={isMobile ? 'w-5 h-5' : 'h-4 w-4 mr-2'} />
+                {!isMobile && (
+                  <span>
+                    {t('workoutPrograms.import.fromFile', 'Import from file')}
+                  </span>
+                )}
+              </Button>
+            )}
             <Button
               onClick={() => setIsAddPlanDialogOpen(true)}
               size={isMobile ? 'icon' : 'default'}
@@ -491,6 +592,11 @@ const WorkoutPlansManager = () => {
             />
           )}
         </CardContent>
+        <ImportWorkoutProgramDialog
+          open={isImportDialogOpen}
+          onClose={() => setIsImportDialogOpen(false)}
+          onImported={() => setIsImportDialogOpen(false)}
+        />
       </Card>
 
       <BulkActionToolbar

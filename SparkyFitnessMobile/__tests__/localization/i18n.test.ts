@@ -21,6 +21,7 @@ import {
   SUPPORTED_LANGUAGES,
 } from '../../src/localization/i18n';
 import registry from '../../src/localization/localeRegistry.json';
+import { catalogText } from '../helpers/catalogText';
 
 describe('normalizeLanguage', () => {
   it('maps Polish tags to pl', () => {
@@ -147,17 +148,23 @@ describe('representative PR3 strings', () => {
       } = require('../../src/localization/i18n');
       await initializeI18n('pl');
 
-      expect(i18n.t('settings.language.title')).toBe('Język');
-      expect(i18n.t('settings.language.system')).toBe('Systemowy');
+      expect(i18n.t('settings.language.title')).toBe(
+        catalogText('pl', 'settings.language.title')
+      );
+      expect(i18n.t('settings.language.system')).toBe(
+        catalogText('pl', 'settings.language.system')
+      );
       expect(i18n.t('settings.language.english')).toBe('English');
       expect(i18n.t('settings.language.polish')).toBe('Polski');
       expect(i18n.t('settings.language.pickerHint')).toBe(
-        'Otwiera menu wyboru języka'
+        catalogText('pl', 'settings.language.pickerHint')
       );
-      expect(i18n.t('settings.app')).toBe('Ustawienia aplikacji');
-      expect(i18n.t('navigation.settings')).toBe('Ustawienia');
-      expect(i18n.t('common.save')).toBe('Zapisz');
-      expect(i18n.t('common.saving')).toBe('Zapisywanie…');
+      expect(i18n.t('settings.app')).toBe(catalogText('pl', 'settings.app'));
+      expect(i18n.t('navigation.settings')).toBe(
+        catalogText('pl', 'navigation.settings')
+      );
+      expect(i18n.t('common.save')).toBe(catalogText('pl', 'common.save'));
+      expect(i18n.t('common.saving')).toBe(catalogText('pl', 'common.saving'));
     });
   });
 
@@ -169,18 +176,24 @@ describe('representative PR3 strings', () => {
       } = require('../../src/localization/i18n');
       await initializeI18n('es');
 
-      expect(i18n.t('settings.language.title')).toBe('Idioma');
-      expect(i18n.t('settings.language.system')).toBe('Sistema');
+      expect(i18n.t('settings.language.title')).toBe(
+        catalogText('es', 'settings.language.title')
+      );
+      expect(i18n.t('settings.language.system')).toBe(
+        catalogText('es', 'settings.language.system')
+      );
       expect(i18n.t('settings.language.english')).toBe('English');
       expect(i18n.t('settings.language.polish')).toBe('Polski');
       expect(i18n.t('settings.language.spanish')).toBe('Español');
       expect(i18n.t('settings.language.pickerHint')).toBe(
-        'Abre el menú de selección de idioma'
+        catalogText('es', 'settings.language.pickerHint')
       );
-      expect(i18n.t('settings.app')).toBe('Ajustes de la app');
-      expect(i18n.t('navigation.settings')).toBe('Ajustes');
-      expect(i18n.t('common.save')).toBe('Guardar');
-      expect(i18n.t('common.saving')).toBe('Guardando…');
+      expect(i18n.t('settings.app')).toBe(catalogText('es', 'settings.app'));
+      expect(i18n.t('navigation.settings')).toBe(
+        catalogText('es', 'navigation.settings')
+      );
+      expect(i18n.t('common.save')).toBe(catalogText('es', 'common.save'));
+      expect(i18n.t('common.saving')).toBe(catalogText('es', 'common.saving'));
     });
   });
 
@@ -204,7 +217,9 @@ describe('English fallback contract', () => {
         initializeI18n,
       } = require('../../src/localization/i18n');
       await initializeI18n('pl');
-      expect(i18n.t('settings.language.title')).toBe('Język');
+      expect(i18n.t('settings.language.title')).toBe(
+        catalogText('pl', 'settings.language.title')
+      );
     });
   });
 
@@ -418,19 +433,27 @@ describe('ImportHistory pluralization', () => {
           count,
           formattedCount: String(count),
         });
-      expect(progress(0)).toBe('z 0 dni');
-      expect(progress(1)).toBe('z 1 dnia');
-      expect(progress(2)).toBe('z 2 dni');
-      expect(progress(5)).toBe('z 5 dni');
-      expect(progress(12)).toBe('z 12 dni');
-      expect(progress(22)).toBe('z 22 dni');
-      expect(progress(25)).toBe('z 25 dni');
-      expect(imported(1)).toBe('Zaimportowano 1 dzień');
-      expect(imported(2)).toBe('Zaimportowano 2 dni');
-      expect(imported(5)).toBe('Zaimportowano 5 dni');
-      expect(imported(12)).toBe('Zaimportowano 12 dni');
-      expect(imported(22)).toBe('Zaimportowano 22 dni');
-      expect(imported(25)).toBe('Zaimportowano 25 dni');
+      const forms = [
+        [0, 'many'],
+        [1, 'one'],
+        [2, 'few'],
+        [5, 'many'],
+        [12, 'many'],
+        [22, 'few'],
+        [25, 'many'],
+      ] as const;
+      for (const [count, form] of forms) {
+        expect(progress(count)).toBe(
+          catalogText('pl', `importHistory.progress.ofDays_${form}`, {
+            formattedCount: count,
+          })
+        );
+        expect(imported(count)).toBe(
+          catalogText('pl', `importHistory.done.daysImported_${form}`, {
+            formattedCount: count,
+          })
+        );
+      }
     });
   });
 
@@ -453,10 +476,26 @@ describe('ImportHistory pluralization', () => {
           count,
           formattedCount: String(count),
         });
-      expect(progress(1)).toBe('de 1 día');
-      expect(progress(2)).toBe('de 2 días');
-      expect(imported(1)).toBe('1 día importado');
-      expect(imported(12)).toBe('12 días importados');
+      expect(progress(1)).toBe(
+        catalogText('es', 'importHistory.progress.ofDays_one', {
+          formattedCount: 1,
+        })
+      );
+      expect(progress(2)).toBe(
+        catalogText('es', 'importHistory.progress.ofDays_other', {
+          formattedCount: 2,
+        })
+      );
+      expect(imported(1)).toBe(
+        catalogText('es', 'importHistory.done.daysImported_one', {
+          formattedCount: 1,
+        })
+      );
+      expect(imported(12)).toBe(
+        catalogText('es', 'importHistory.done.daysImported_other', {
+          formattedCount: 12,
+        })
+      );
     });
   });
 });
@@ -480,34 +519,14 @@ describe('controlled glycemic index translations', () => {
       for (const [key, fallback] of keys) {
         expect(i18n.t(key, { defaultValue: fallback })).toBe(fallback);
       }
-      await i18n.changeLanguage('pl');
-      const polish = [
-        'Brak',
-        'Bardzo niski',
-        'Niski',
-        'Średni',
-        'Wysoki',
-        'Bardzo wysoki',
-      ];
-      keys.forEach(([key], index) => {
-        expect(i18n.t(key, { defaultValue: keys[index][1] })).toBe(
-          polish[index]
-        );
-      });
-      await i18n.changeLanguage('es');
-      const spanish = [
-        'Ninguno',
-        'Muy bajo',
-        'Bajo',
-        'Medio',
-        'Alto',
-        'Muy alto',
-      ];
-      keys.forEach(([key], index) => {
-        expect(i18n.t(key, { defaultValue: keys[index][1] })).toBe(
-          spanish[index]
-        );
-      });
+      for (const language of ['pl', 'es'] as const) {
+        await i18n.changeLanguage(language);
+        for (const [key, fallback] of keys) {
+          expect(i18n.t(key, { defaultValue: fallback })).toBe(
+            catalogText(language, key)
+          );
+        }
+      }
     });
   });
 });
@@ -527,11 +546,13 @@ describe('ImportHistory pluralization matrix', () => {
           count,
           formattedCount: String(count),
         });
-        const expected =
-          count === 1
-            ? `Zaimportowano ${count} dzień`
-            : `Zaimportowano ${count} dni`;
-        expect(result).toBe(expected);
+        const form =
+          count === 1 ? 'one' : [2, 22].includes(count) ? 'few' : 'many';
+        expect(result).toBe(
+          catalogText('pl', `importHistory.done.daysImported_${form}`, {
+            formattedCount: count,
+          })
+        );
       });
     }
   );
@@ -595,24 +616,28 @@ describe('ImportHistory plural fallback contract', () => {
         i18n.t('importHistory.progress.ofDays', {
           defaultValue: 'of {{formattedCount}} days',
           defaultValue_one: 'of {{formattedCount}} day',
-          defaultValue_few: 'z {{formattedCount}} dni',
-          defaultValue_many: 'z {{formattedCount}} dni',
-          defaultValue_other: 'z {{formattedCount}} dnia',
+          defaultValue_other: 'of {{formattedCount}} days (default)',
           count: 1.2,
           formattedCount: '1,2',
         })
-      ).toBe('z 1,2 dni');
+      ).toBe(
+        catalogText('pl', 'importHistory.progress.ofDays_few', {
+          formattedCount: '1,2',
+        })
+      );
       expect(
         i18n.t('importHistory.done.daysImported', {
           defaultValue: '{{formattedCount}} days imported',
           defaultValue_one: '{{formattedCount}} day imported',
-          defaultValue_few: 'Zaimportowano {{formattedCount}} dni',
-          defaultValue_many: 'Zaimportowano {{formattedCount}} dni',
-          defaultValue_other: 'Zaimportowano {{formattedCount}} dnia',
+          defaultValue_other: '{{formattedCount}} days imported (default)',
           count: 1.2,
           formattedCount: '1,2',
         })
-      ).toBe('Zaimportowano 1,2 dni');
+      ).toBe(
+        catalogText('pl', 'importHistory.done.daysImported_few', {
+          formattedCount: '1,2',
+        })
+      );
     });
   });
 });
@@ -661,19 +686,19 @@ describe('FoodEntryAdd localization', () => {
           defaultValue: 'serving',
           count: 1,
         })
-      ).toBe('porcja');
+      ).toBe(catalogText('pl', 'foodEntryAdd.labels.serving_one'));
       expect(
         i18n.t('foodEntryAdd.labels.serving', {
           defaultValue: 'serving',
           count: 2,
         })
-      ).toBe('porcje');
+      ).toBe(catalogText('pl', 'foodEntryAdd.labels.serving_few'));
       expect(
         i18n.t('foodEntryAdd.labels.serving', {
           defaultValue: 'serving',
           count: 5,
         })
-      ).toBe('porcji');
+      ).toBe(catalogText('pl', 'foodEntryAdd.labels.serving_many'));
       expect(
         i18n.t('foodEntryAdd.labels.mealMakes', {
           defaultValue: 'meal makes {{formattedCount}} serving',
@@ -682,7 +707,11 @@ describe('FoodEntryAdd localization', () => {
           count: 1,
           formattedCount: '1',
         })
-      ).toBe('posiłek daje 1 porcję');
+      ).toBe(
+        catalogText('pl', 'foodEntryAdd.labels.mealMakes_one', {
+          formattedCount: '1',
+        })
+      );
       expect(
         i18n.t('foodEntryAdd.labels.mealMakes', {
           defaultValue: 'meal makes {{formattedCount}} serving',
@@ -691,7 +720,11 @@ describe('FoodEntryAdd localization', () => {
           count: 2,
           formattedCount: '2',
         })
-      ).toBe('posiłek daje 2 porcje');
+      ).toBe(
+        catalogText('pl', 'foodEntryAdd.labels.mealMakes_few', {
+          formattedCount: '2',
+        })
+      );
       expect(
         i18n.t('foodEntryAdd.labels.mealMakes', {
           defaultValue: 'meal makes {{formattedCount}} serving',
@@ -700,20 +733,24 @@ describe('FoodEntryAdd localization', () => {
           count: 5,
           formattedCount: '5',
         })
-      ).toBe('posiłek daje 5 porcji');
+      ).toBe(
+        catalogText('pl', 'foodEntryAdd.labels.mealMakes_many', {
+          formattedCount: '5',
+        })
+      );
       await i18n.changeLanguage('es');
       expect(
         i18n.t('foodEntryAdd.labels.serving', {
           defaultValue: 'serving',
           count: 1,
         })
-      ).toBe('ración');
+      ).toBe(catalogText('es', 'foodEntryAdd.labels.serving_one'));
       expect(
         i18n.t('foodEntryAdd.labels.serving', {
           defaultValue: 'serving',
           count: 2,
         })
-      ).toBe('raciones');
+      ).toBe(catalogText('es', 'foodEntryAdd.labels.serving_other'));
       expect(
         i18n.t('foodEntryAdd.labels.mealMakes', {
           defaultValue: 'meal makes {{formattedCount}} serving',
@@ -722,7 +759,11 @@ describe('FoodEntryAdd localization', () => {
           count: 1,
           formattedCount: '1',
         })
-      ).toBe('la comida rinde 1 ración');
+      ).toBe(
+        catalogText('es', 'foodEntryAdd.labels.mealMakes_one', {
+          formattedCount: '1',
+        })
+      );
       expect(
         i18n.t('foodEntryAdd.labels.mealMakes', {
           defaultValue: 'meal makes {{formattedCount}} serving',
@@ -731,7 +772,11 @@ describe('FoodEntryAdd localization', () => {
           count: 2,
           formattedCount: '2',
         })
-      ).toBe('la comida rinde 2 raciones');
+      ).toBe(
+        catalogText('es', 'foodEntryAdd.labels.mealMakes_other', {
+          formattedCount: '2',
+        })
+      );
     });
   });
 });
@@ -768,47 +813,65 @@ describe('ExerciseSearch localization', () => {
       await i18n.changeLanguage('pl');
       expect(
         i18n.t('exerciseSearch.tabs.search', { defaultValue: 'Search' })
-      ).toBe('Szukaj');
+      ).toBe(catalogText('pl', 'exerciseSearch.tabs.search'));
       expect(
         i18n.t('exerciseSearch.actions.clearSearch', {
           defaultValue: 'Clear search',
         })
-      ).toBe('Wyczyść wyszukiwanie');
+      ).toBe(catalogText('pl', 'exerciseSearch.actions.clearSearch'));
       expect(
         i18n.t('exerciseSearch.filter.emptyTitle', {
           defaultValue: 'No {{noun}} in {{filter}}',
-          noun: 'ćwiczenia',
-          filter: 'Moje',
+          noun: catalogText('pl', 'exerciseSearch.filter.noun'),
+          filter: catalogText('pl', 'ownership.mine'),
         })
-      ).toBe('Brak: ćwiczenia — Moje');
+      ).toBe(
+        catalogText('pl', 'exerciseSearch.filter.emptyTitle', {
+          noun: catalogText('pl', 'exerciseSearch.filter.noun'),
+          filter: catalogText('pl', 'ownership.mine'),
+        })
+      );
       expect(
         i18n.t('exerciseSearch.accessibility.provider', {
           defaultValue: 'Exercise provider {{provider}}',
           provider: 'Wger',
         })
-      ).toBe('Dostawca ćwiczeń: Wger');
+      ).toBe(
+        catalogText('pl', 'exerciseSearch.accessibility.provider', {
+          provider: 'Wger',
+        })
+      );
       await i18n.changeLanguage('es');
       expect(
         i18n.t('exerciseSearch.tabs.search', { defaultValue: 'Search' })
-      ).toBe('Buscar');
+      ).toBe(catalogText('es', 'exerciseSearch.tabs.search'));
       expect(
         i18n.t('exerciseSearch.actions.clearSearch', {
           defaultValue: 'Clear search',
         })
-      ).toBe('Borrar búsqueda');
+      ).toBe(catalogText('es', 'exerciseSearch.actions.clearSearch'));
       expect(
         i18n.t('exerciseSearch.filter.emptyTitle', {
           defaultValue: 'No {{noun}} in {{filter}}',
-          noun: 'ejercicios',
-          filter: 'Míos',
+          noun: catalogText('es', 'exerciseSearch.filter.noun'),
+          filter: catalogText('es', 'ownership.mine'),
         })
-      ).toBe('No hay ejercicios en Míos');
+      ).toBe(
+        catalogText('es', 'exerciseSearch.filter.emptyTitle', {
+          noun: catalogText('es', 'exerciseSearch.filter.noun'),
+          filter: catalogText('es', 'ownership.mine'),
+        })
+      );
       expect(
         i18n.t('exerciseSearch.accessibility.provider', {
           defaultValue: 'Exercise provider {{provider}}',
           provider: 'Wger',
         })
-      ).toBe('Proveedor de ejercicios Wger');
+      ).toBe(
+        catalogText('es', 'exerciseSearch.accessibility.provider', {
+          provider: 'Wger',
+        })
+      );
     });
   });
 });
@@ -838,33 +901,41 @@ describe('FoodSearch localization', () => {
       await i18n.changeLanguage('pl');
       expect(
         i18n.t('foodSearch.menu.newFood', { defaultValue: 'New Food' })
-      ).toBe('Nowy produkt');
+      ).toBe(catalogText('pl', 'foodSearch.menu.newFood'));
       expect(
         i18n.t('foodSearch.search.placeholder', {
           defaultValue: 'Search foods...',
         })
-      ).toBe('Szukaj produktów...');
+      ).toBe(catalogText('pl', 'foodSearch.search.placeholder'));
       expect(
         i18n.t('foodSearch.states.noFilteredFoods', {
           defaultValue: 'No foods in {{filter}}',
-          filter: 'Moje',
+          filter: catalogText('pl', 'ownership.mine'),
         })
-      ).toBe('Brak produktów: Moje');
+      ).toBe(
+        catalogText('pl', 'foodSearch.states.noFilteredFoods', {
+          filter: catalogText('pl', 'ownership.mine'),
+        })
+      );
       await i18n.changeLanguage('es');
       expect(
         i18n.t('foodSearch.menu.newFood', { defaultValue: 'New Food' })
-      ).toBe('Nuevo alimento');
+      ).toBe(catalogText('es', 'foodSearch.menu.newFood'));
       expect(
         i18n.t('foodSearch.search.placeholder', {
           defaultValue: 'Search foods...',
         })
-      ).toBe('Buscar alimentos...');
+      ).toBe(catalogText('es', 'foodSearch.search.placeholder'));
       expect(
         i18n.t('foodSearch.states.noFilteredFoods', {
           defaultValue: 'No foods in {{filter}}',
-          filter: 'Míos',
+          filter: catalogText('es', 'ownership.mine'),
         })
-      ).toBe('No hay alimentos en Míos');
+      ).toBe(
+        catalogText('es', 'foodSearch.states.noFilteredFoods', {
+          filter: catalogText('es', 'ownership.mine'),
+        })
+      );
     });
   });
 });
@@ -878,7 +949,7 @@ describe('EditBarcode localization', () => {
       } = require('../../src/localization/i18n');
       await initializeI18n('pl');
       expect(i18n.t('editBarcode.title', { defaultValue: 'Barcode' })).toBe(
-        'Kod kreskowy'
+        catalogText('pl', 'editBarcode.title')
       );
       expect(
         i18n.t('editBarcode.confirm.inUseMessage', {
@@ -888,7 +959,10 @@ describe('EditBarcode localization', () => {
           foodName: 'B',
         })
       ).toBe(
-        'Ten kod jest już przypisany do „A”. Czy mimo to przypisać go do „B”?'
+        catalogText('pl', 'editBarcode.confirm.inUseMessage', {
+          otherName: 'A',
+          foodName: 'B',
+        })
       );
       expect(
         i18n.t('editBarcode.errors.invalidFormat', {
@@ -897,10 +971,10 @@ describe('EditBarcode localization', () => {
       ).toContain('8');
       expect(
         i18n.t('editBarcode.actions.attach', { defaultValue: 'Attach' })
-      ).toBe('Przypisz');
+      ).toBe(catalogText('pl', 'editBarcode.actions.attach'));
       await i18n.changeLanguage('es');
       expect(i18n.t('editBarcode.title', { defaultValue: 'Barcode' })).toBe(
-        'Código de barras'
+        catalogText('es', 'editBarcode.title')
       );
       expect(
         i18n.t('editBarcode.confirm.inUseMessage', {
@@ -910,7 +984,10 @@ describe('EditBarcode localization', () => {
           foodName: 'B',
         })
       ).toBe(
-        'Este código de barras ya está asociado a «A». ¿Asociarlo a «B» de todos modos?'
+        catalogText('es', 'editBarcode.confirm.inUseMessage', {
+          otherName: 'A',
+          foodName: 'B',
+        })
       );
       expect(
         i18n.t('editBarcode.errors.invalidFormat', {
@@ -919,7 +996,7 @@ describe('EditBarcode localization', () => {
       ).toContain('8');
       expect(
         i18n.t('editBarcode.actions.attach', { defaultValue: 'Attach' })
-      ).toBe('Asociar');
+      ).toBe(catalogText('es', 'editBarcode.actions.attach'));
     });
   });
 });
@@ -936,40 +1013,40 @@ describe('WorkoutDetail localization', () => {
         i18n.t('workoutDetail.summary.exercise_one', {
           defaultValue: 'Exercise',
         })
-      ).toBe('Ćwiczenie');
+      ).toBe(catalogText('pl', 'workoutDetail.summary.exercise_one'));
       expect(
         i18n.t('workoutDetail.summary.exercise_few', {
           defaultValue: 'Exercises',
         })
-      ).toBe('Ćwiczenia');
+      ).toBe(catalogText('pl', 'workoutDetail.summary.exercise_few'));
       expect(
         i18n.t('workoutDetail.summary.exercise_many', {
           defaultValue: 'Exercises',
         })
-      ).toBe('Ćwiczeń');
+      ).toBe(catalogText('pl', 'workoutDetail.summary.exercise_many'));
       expect(
         i18n.t('workoutDetail.labels.details', { defaultValue: 'Details' })
-      ).toBe('Szczegóły');
+      ).toBe(catalogText('pl', 'workoutDetail.labels.details'));
       expect(
         i18n.t('workoutDetail.title.edit', { defaultValue: 'Edit Workout' })
-      ).toBe('Edytuj trening');
+      ).toBe(catalogText('pl', 'workoutDetail.title.edit'));
       await i18n.changeLanguage('es');
       expect(
         i18n.t('workoutDetail.summary.exercise_one', {
           defaultValue: 'Exercise',
         })
-      ).toBe('Ejercicio');
+      ).toBe(catalogText('es', 'workoutDetail.summary.exercise_one'));
       expect(
         i18n.t('workoutDetail.summary.exercise_other', {
           defaultValue: 'Exercises',
         })
-      ).toBe('Ejercicios');
+      ).toBe(catalogText('es', 'workoutDetail.summary.exercise_other'));
       expect(
         i18n.t('workoutDetail.labels.details', { defaultValue: 'Details' })
-      ).toBe('Detalles');
+      ).toBe(catalogText('es', 'workoutDetail.labels.details'));
       expect(
         i18n.t('workoutDetail.title.edit', { defaultValue: 'Edit Workout' })
-      ).toBe('Editar entrenamiento');
+      ).toBe(catalogText('es', 'workoutDetail.title.edit'));
     });
   });
 });
@@ -984,37 +1061,37 @@ describe('ActivityDetail localization', () => {
       await initializeI18n('pl');
       expect(
         i18n.t('activityDetail.stats.duration', { defaultValue: 'Duration' })
-      ).toBe('Czas trwania');
+      ).toBe(catalogText('pl', 'activityDetail.stats.duration'));
       expect(
         i18n.t('activityDetail.stats.avgHeartRate', {
           defaultValue: 'Avg Heart Rate',
         })
-      ).toBe('Średnie tętno');
+      ).toBe(catalogText('pl', 'activityDetail.stats.avgHeartRate'));
       expect(
         i18n.t('activityDetail.labels.secondsShort', { defaultValue: 'Sec' })
-      ).toBe('Sek.');
+      ).toBe(catalogText('pl', 'activityDetail.labels.secondsShort'));
       expect(
         i18n.t('activityDetail.accessibility.edit', {
           defaultValue: 'Edit activity',
         })
-      ).toBe('Edytuj aktywność');
+      ).toBe(catalogText('pl', 'activityDetail.accessibility.edit'));
       await i18n.changeLanguage('es');
       expect(
         i18n.t('activityDetail.stats.duration', { defaultValue: 'Duration' })
-      ).toBe('Duración');
+      ).toBe(catalogText('es', 'activityDetail.stats.duration'));
       expect(
         i18n.t('activityDetail.stats.avgHeartRate', {
           defaultValue: 'Avg Heart Rate',
         })
-      ).toBe('Frecuencia cardíaca media');
+      ).toBe(catalogText('es', 'activityDetail.stats.avgHeartRate'));
       expect(
         i18n.t('activityDetail.labels.secondsShort', { defaultValue: 'Sec' })
-      ).toBe('Seg');
+      ).toBe(catalogText('es', 'activityDetail.labels.secondsShort'));
       expect(
         i18n.t('activityDetail.accessibility.edit', {
           defaultValue: 'Edit activity',
         })
-      ).toBe('Editar actividad');
+      ).toBe(catalogText('es', 'activityDetail.accessibility.edit'));
     });
   });
 });
@@ -1029,37 +1106,37 @@ describe('FoodSettings localization', () => {
       await initializeI18n('pl');
       expect(
         i18n.t('foodSettings.title', { defaultValue: 'Food Settings' })
-      ).toBe('Ustawienia produktów');
+      ).toBe(catalogText('pl', 'foodSettings.title'));
       expect(
         i18n.t('foodSettings.mealTypes.title', { defaultValue: 'Meal Types' })
-      ).toBe('Typy posiłków');
+      ).toBe(catalogText('pl', 'foodSettings.mealTypes.title'));
       expect(
         i18n.t('foodSettings.netCarbs.title', {
           defaultValue: 'Show Net Carbs',
         })
-      ).toBe('Pokaż węglowodany netto');
+      ).toBe(catalogText('pl', 'foodSettings.netCarbs.title'));
       expect(
         i18n.t('foodSettings.barcode.retryTitle', {
           defaultValue: 'Retry with Open Food Facts',
         })
-      ).toBe('Spróbuj ponownie z Open Food Facts');
+      ).toBe(catalogText('pl', 'foodSettings.barcode.retryTitle'));
       await i18n.changeLanguage('es');
       expect(
         i18n.t('foodSettings.title', { defaultValue: 'Food Settings' })
-      ).toBe('Ajustes de comida');
+      ).toBe(catalogText('es', 'foodSettings.title'));
       expect(
         i18n.t('foodSettings.mealTypes.title', { defaultValue: 'Meal Types' })
-      ).toBe('Tipos de comida');
+      ).toBe(catalogText('es', 'foodSettings.mealTypes.title'));
       expect(
         i18n.t('foodSettings.netCarbs.title', {
           defaultValue: 'Show Net Carbs',
         })
-      ).toBe('Mostrar carbohidratos netos');
+      ).toBe(catalogText('es', 'foodSettings.netCarbs.title'));
       expect(
         i18n.t('foodSettings.barcode.retryTitle', {
           defaultValue: 'Retry with Open Food Facts',
         })
-      ).toBe('Reintentar con Open Food Facts');
+      ).toBe(catalogText('es', 'foodSettings.barcode.retryTitle'));
     });
   });
 });
@@ -1074,41 +1151,47 @@ describe('WorkoutComplete localization', () => {
       await initializeI18n('pl');
       expect(
         i18n.t('workoutComplete.title', { defaultValue: 'Workout Complete' })
-      ).toBe('Trening ukończony');
+      ).toBe(catalogText('pl', 'workoutComplete.title'));
       expect(i18n.t('workoutComplete.rpe.hard', { defaultValue: 'Hard' })).toBe(
-        'Trudny'
+        catalogText('pl', 'workoutComplete.rpe.hard')
       );
       expect(
         i18n.t('workoutComplete.labels.sets', {
           defaultValue: '{{count}} sets',
           count: 1,
         })
-      ).toBe('1 seria');
+      ).toBe(
+        catalogText('pl', 'workoutComplete.labels.sets_one', { count: 1 })
+      );
       expect(
         i18n.t('workoutComplete.actions.done', { defaultValue: 'Done' })
-      ).toBe('Gotowe');
+      ).toBe(catalogText('pl', 'workoutComplete.actions.done'));
       await i18n.changeLanguage('es');
       expect(
         i18n.t('workoutComplete.title', { defaultValue: 'Workout Complete' })
-      ).toBe('Entrenamiento completado');
+      ).toBe(catalogText('es', 'workoutComplete.title'));
       expect(i18n.t('workoutComplete.rpe.hard', { defaultValue: 'Hard' })).toBe(
-        'Difícil'
+        catalogText('es', 'workoutComplete.rpe.hard')
       );
       expect(
         i18n.t('workoutComplete.labels.sets', {
           defaultValue: '{{count}} sets',
           count: 1,
         })
-      ).toBe('1 serie');
+      ).toBe(
+        catalogText('es', 'workoutComplete.labels.sets_one', { count: 1 })
+      );
       expect(
         i18n.t('workoutComplete.labels.sets', {
           defaultValue: '{{count}} sets',
           count: 2,
         })
-      ).toBe('2 series');
+      ).toBe(
+        catalogText('es', 'workoutComplete.labels.sets_other', { count: 2 })
+      );
       expect(
         i18n.t('workoutComplete.actions.done', { defaultValue: 'Done' })
-      ).toBe('Listo');
+      ).toBe(catalogText('es', 'workoutComplete.actions.done'));
     });
   });
 });

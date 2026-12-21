@@ -9,12 +9,12 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import DateNavigator from '../components/DateNavigator';
 import Icon from '../components/Icon';
+import FamilyDashboardSummary from '../components/FamilyDashboardSummary';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
 import { useFamilyDailySummary } from '../hooks';
 import { familyUsersQueryKey } from '../hooks/queryKeys';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { ApiError } from '../services/api/errors';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
@@ -23,6 +23,8 @@ import {
   groupFamilyFoodEntries,
 } from '../utils/familyDiary';
 import { addDays, formatDate, getTodayDate } from '../utils/dateUtils';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 
 type FamilyDiaryScreenProps = RootStackScreenProps<'FamilyDiary'>;
 
@@ -30,14 +32,22 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
   navigation,
   route,
 }) => {
-  const { familyUser } = route.params;
+  const { familyUser, date } = route.params;
   const { t, i18n } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const calendarRef = useRef<CalendarSheetRef>(null);
-  const [selectedDate, setSelectedDate] = useState(getTodayDate);
+  const [selectedDate, setSelectedDate] = useState(
+    () => date ?? getTodayDate()
+  );
+
+  const [previousRouteParams, setPreviousRouteParams] = useState(route.params);
+  if (previousRouteParams !== route.params) {
+    setPreviousRouteParams(route.params);
+    setSelectedDate(date ?? getTodayDate());
+  }
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? 'en-US';
   const displayName = familyDiaryUserName(
     familyUser,
@@ -46,6 +56,9 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
   const { data, error, isError, isLoading, refetch } = useFamilyDailySummary({
     familyUserId: familyUser.userId,
     date: selectedDate,
+    // Cached days are re-read when selected, so data the member's sharing no
+    // longer allows (a withheld hydration breakdown) is not shown from cache.
+    refetchOnFocus: true,
   });
   const header = useScreenHeader({
     title: displayName,
@@ -56,8 +69,20 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
   useEffect(() => {
     if (isError && error instanceof ApiError && error.statusCode === 403) {
       void queryClient.invalidateQueries({ queryKey: familyUsersQueryKey });
+      // A denial holds for every day of this member, so drop the other cached
+      // days instead of letting date navigation show them.
+      // Pending reads are cancelled first so a response authorized before the
+      // revocation cannot land in the cache afterwards. The selected day keeps
+      // its error so the screen stays on the denial instead of refetching.
+      const otherDays = {
+        queryKey: ['familyDailySummary', familyUser.userId],
+        predicate: (query: { queryKey: readonly unknown[] }) =>
+          query.queryKey[2] !== selectedDate,
+      };
+      void queryClient.cancelQueries(otherDays);
+      queryClient.removeQueries(otherDays);
     }
-  }, [error, isError, queryClient]);
+  }, [error, isError, queryClient, familyUser.userId, selectedDate]);
 
   const groups = groupFamilyFoodEntries(data?.foodEntries ?? []);
 
@@ -91,14 +116,6 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
         {t('familyDiary.back', { defaultValue: 'Back' })}
       </Button>
     </View>
-  ) : groups.length === 0 ? (
-    <StatusView
-      icon="food"
-      iconTone="muted"
-      title={t('familyDiary.emptyForDate', {
-        defaultValue: 'No food entries for this date',
-      })}
-    />
   ) : (
     <ScrollView
       contentContainerStyle={{
@@ -106,12 +123,20 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
         paddingBottom: insets.bottom + activeWorkoutBarPadding + 24,
       }}
     >
+      {data ? <FamilyDashboardSummary data={data} date={selectedDate} /> : null}
       <Text className="mb-3 text-sm text-text-secondary">
         {t('familyDiary.diaryForDate', {
           date: formatDate(selectedDate, locale),
           defaultValue: 'Family diary · {{date}}',
         })}
       </Text>
+      {groups.length === 0 ? (
+        <Text className="py-6 text-center text-text-secondary">
+          {t('familyDiary.emptyForDate', {
+            defaultValue: 'No food entries for this date',
+          })}
+        </Text>
+      ) : null}
       {groups.map((group) => {
         const totals = calculateFamilyCopyTotals(
           group.entries.map((entry) => ({ entry, quantity: entry.quantity }))
@@ -142,9 +167,10 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
                   {group.mealTypeName}
                 </Text>
                 <Text className="text-sm text-text-secondary">
-                  {t('familyDiary.mealCalories', {
-                    calories: Math.round(totals.calories),
-                    defaultValue: '{{calories}} kcal',
+                  {t('familyDiary.mealCaloriesWithUnit', {
+                    calories: roundedEnergy(totals.calories, energyUnit),
+                    unit: energyUnitLabel(energyUnit, t),
+                    defaultValue: '{{calories}} {{unit}}',
                   })}
                 </Text>
               </View>
@@ -172,10 +198,7 @@ const FamilyDiaryScreen: React.FC<FamilyDiaryScreenProps> = ({
   );
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <DateNavigator
         title={t('familyDiary.diary', { defaultValue: 'Family diary' })}

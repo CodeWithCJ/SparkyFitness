@@ -14,6 +14,7 @@ import { useCSSVariable } from 'uniwind';
 import FooterActionBar from '../components/FooterActionBar';
 import Icon from '../components/Icon';
 import StatusView from '../components/StatusView';
+import ServerGate from '../components/ServerGate';
 import Button from '../components/ui/Button';
 import {
   useDeleteMealPlan,
@@ -22,7 +23,6 @@ import {
   useServerConnection,
 } from '../hooks';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import type { MealPlanAssignment, MealPlanTemplate } from '../types/mealPlans';
 import type { RootStackScreenProps } from '../types/navigation';
 import { formatDateLabel, toLocalDateString } from '../utils/dateUtils';
@@ -49,10 +49,9 @@ function assignmentLabel(
 const MealPlansScreen: React.FC<MealPlansScreenProps> = ({ navigation }) => {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
   const [refreshing, setRefreshing] = useState(false);
-  const { isConnected, isLoading: isConnectionLoading } = useServerConnection();
+  const { isConnected } = useServerConnection();
   const { mealPlans, isLoading, isError, refetch } = useMealPlans({
     enabled: isConnected,
   });
@@ -281,29 +280,7 @@ const MealPlansScreen: React.FC<MealPlansScreenProps> = ({ navigation }) => {
   );
 
   const content = () => {
-    if (!isConnectionLoading && !isConnected) {
-      return (
-        <StatusView
-          icon="cloud-offline"
-          iconTone="muted"
-          title={t('mealPlans.noServer', {
-            defaultValue: 'No server configured',
-          })}
-          subtitle={t('mealPlans.noServerSubtitle', {
-            defaultValue:
-              'Configure your server connection to manage meal plans.',
-          })}
-          action={{
-            label: t('mealPlans.goToSettings', {
-              defaultValue: 'Go to Settings',
-            }),
-            onPress: () => navigation.navigate('Tabs', { screen: 'Settings' }),
-            variant: 'primary',
-          }}
-        />
-      );
-    }
-    if (isLoading || isConnectionLoading) {
+    if (isLoading) {
       return (
         <StatusView
           loading
@@ -360,7 +337,7 @@ const MealPlansScreen: React.FC<MealPlansScreenProps> = ({ navigation }) => {
                 })}
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           <StatusView
@@ -387,12 +364,9 @@ const MealPlansScreen: React.FC<MealPlansScreenProps> = ({ navigation }) => {
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      {content()}
+      <ServerGate>{content()}</ServerGate>
       {mealPlans.length > 0 && !isLoading && !isError ? (
         <FooterActionBar>
           <Button onPress={() => navigation.navigate('MealPlanForm')}>

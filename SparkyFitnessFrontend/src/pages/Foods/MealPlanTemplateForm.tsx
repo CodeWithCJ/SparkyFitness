@@ -31,6 +31,7 @@ import { mealViewOptions } from '@/hooks/Foods/useMeals';
 import { foodViewOptions } from '@/hooks/Foods/useFoods';
 import FoodSearchDialog from '@/components/FoodSearch/FoodSearchDialog';
 import { useMealTypes } from '@/hooks/Diary/useMealTypes';
+import { toDisplayCarbs } from '@workspace/shared';
 
 // Extended assignment type with nutrition data for display
 interface ExtendedAssignment extends MealPlanTemplateAssignment {
@@ -38,6 +39,7 @@ interface ExtendedAssignment extends MealPlanTemplateAssignment {
   protein?: number;
   carbs?: number;
   fat?: number;
+  dietary_fiber?: number;
   serving_size?: number;
   serving_unit?: string;
   total_servings?: number;
@@ -55,7 +57,16 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
-  const { loggingLevel } = usePreferences(); // Get loggingLevel from preferences
+  const {
+    loggingLevel,
+    energyUnit,
+    convertEnergy,
+    getEnergyUnitString,
+    showNetCarbs,
+  } = usePreferences();
+  // Assignments carry kcal; totals are shown in the account's energy unit.
+  const energyText = (kcal: number) =>
+    `${Math.round(convertEnergy(kcal, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`;
   const [planName, setPlanName] = useState(template?.plan_name || '');
   const [description, setDescription] = useState(template?.description || '');
   const [startDate, setStartDate] = useState(
@@ -105,6 +116,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
             let totalProtein = 0;
             let totalCarbs = 0;
             let totalFat = 0;
+            let totalFiber = 0;
 
             meal.foods.forEach((mf) => {
               const scale = mf.quantity / (mf.serving_size || 1);
@@ -112,6 +124,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
               totalProtein += (mf.protein || 0) * scale;
               totalCarbs += (mf.carbs || 0) * scale;
               totalFat += (mf.fat || 0) * scale;
+              totalFiber += (mf.dietary_fiber || 0) * scale;
             });
 
             return {
@@ -120,6 +133,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
               protein: totalProtein,
               carbs: totalCarbs,
               fat: totalFat,
+              dietary_fiber: totalFiber,
               serving_size: meal.serving_size || 1,
               serving_unit: meal.serving_unit || 'serving',
               total_servings: meal.total_servings || 1,
@@ -138,6 +152,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
               protein: variant.protein,
               carbs: variant.carbs,
               fat: variant.fat,
+              dietary_fiber: variant.dietary_fiber ?? 0,
               serving_size: variant.serving_size,
               serving_unit: variant.serving_unit,
             };
@@ -275,6 +290,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
           protein: selectedVariant.protein,
           carbs: selectedVariant.carbs,
           fat: selectedVariant.fat,
+          dietary_fiber: selectedVariant.dietary_fiber ?? 0,
           serving_size: selectedVariant.serving_size,
           serving_unit: selectedVariant.serving_unit,
         };
@@ -305,6 +321,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
         protein: selectedVariant.protein,
         carbs: selectedVariant.carbs,
         fat: selectedVariant.fat,
+        dietary_fiber: selectedVariant.dietary_fiber ?? 0,
         serving_size: selectedVariant.serving_size,
         serving_unit: selectedVariant.serving_unit,
       };
@@ -361,6 +378,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
     let totalProtein = 0;
     let totalCarbs = 0;
     let totalFat = 0;
+    let totalFiber = 0;
 
     relevantAssignments.forEach((assignment) => {
       // Meal assignments use uniform math: quantity / (serving_size × total_servings).
@@ -373,9 +391,14 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
       totalProtein += (assignment.protein || 0) * scale;
       totalCarbs += (assignment.carbs || 0) * scale;
       totalFat += (assignment.fat || 0) * scale;
+      totalFiber += (assignment.dietary_fiber || 0) * scale;
     });
 
-    return { totalCalories, totalProtein, totalCarbs, totalFat };
+    const displayCarbs = showNetCarbs
+      ? toDisplayCarbs(totalCarbs, totalFiber, 'excluding_fiber')
+      : totalCarbs;
+
+    return { totalCalories, totalProtein, totalCarbs: displayCarbs, totalFat };
   };
 
   // Calculate total nutrition for an entire day
@@ -388,6 +411,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
     let totalProtein = 0;
     let totalCarbs = 0;
     let totalFat = 0;
+    let totalFiber = 0;
 
     relevantAssignments.forEach((assignment) => {
       const denominator =
@@ -397,9 +421,14 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
       totalProtein += (assignment.protein || 0) * scale;
       totalCarbs += (assignment.carbs || 0) * scale;
       totalFat += (assignment.fat || 0) * scale;
+      totalFiber += (assignment.dietary_fiber || 0) * scale;
     });
 
-    return { totalCalories, totalProtein, totalCarbs, totalFat };
+    const displayCarbs = showNetCarbs
+      ? toDisplayCarbs(totalCarbs, totalFiber, 'excluding_fiber')
+      : totalCarbs;
+
+    return { totalCalories, totalProtein, totalCarbs: displayCarbs, totalFat };
   };
 
   const handleSave = () => {
@@ -577,7 +606,15 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
                                   (assignment.calories || 0) * scale;
                                 const protein =
                                   (assignment.protein || 0) * scale;
-                                const carbs = (assignment.carbs || 0) * scale;
+                                const rawCarbs =
+                                  (assignment.carbs || 0) * scale;
+                                const carbs = showNetCarbs
+                                  ? toDisplayCarbs(
+                                      rawCarbs,
+                                      (assignment.dietary_fiber || 0) * scale,
+                                      'excluding_fiber'
+                                    )
+                                  : rawCarbs;
                                 const fat = (assignment.fat || 0) * scale;
 
                                 return (
@@ -630,7 +667,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
                                           )}
                                       </div>
                                       <div className="flex space-x-3 mt-1 sm:mt-0">
-                                        <span>{calories.toFixed(0)} kcal</span>
+                                        <span>{energyText(calories)}</span>
                                         <span className="text-blue-500">
                                           {t(
                                             'mealPlanTemplateForm.pProteing',
@@ -661,13 +698,14 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
                             {assignmentsForMealType.length > 0 && (
                               <div className="text-xs text-muted-foreground mt-2 p-2 bg-muted rounded">
                                 <Trans
-                                  i18nKey="mealPlanTemplateForm.totalKcalPGC"
+                                  i18nKey="mealPlanTemplateForm.totalEnergyPGC"
                                   defaults={
-                                    '<strong>Total:</strong> {{totalCalories}} kcal | P: {{totalProtein}}g | C: {{totalCarbs}}g | F: {{totalFat}}g'
+                                    '<strong>Total:</strong> {{totalCalories}} | P: {{totalProtein}}g | C: {{totalCarbs}}g | F: {{totalFat}}g'
                                   }
                                   values={{
-                                    totalCalories:
-                                      mealTypeTotals.totalCalories.toFixed(0),
+                                    totalCalories: energyText(
+                                      mealTypeTotals.totalCalories
+                                    ),
                                     totalProtein:
                                       mealTypeTotals.totalProtein.toFixed(1),
                                     totalCarbs:
@@ -704,7 +742,7 @@ const MealPlanTemplateForm: React.FC<MealPlanTemplateFormProps> = ({
                         </h4>
                         <div className="text-sm space-x-4">
                           <span className="font-medium">
-                            {dailyTotals.totalCalories.toFixed(0)} kcal
+                            {energyText(dailyTotals.totalCalories)}
                           </span>
                           <span className="text-blue-500">
                             {t(

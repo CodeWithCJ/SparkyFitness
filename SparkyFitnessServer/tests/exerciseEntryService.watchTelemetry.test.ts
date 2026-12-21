@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import type { PoolClient } from 'pg';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import userRepository from '../models/userRepository.js';
 import { attachWatchTelemetryToExerciseEntry } from '../services/exerciseEntryService.js';
@@ -114,6 +115,55 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
     expect(zones[0].zone_lower_bpm).toBe(133);
   });
 
+  it('stores what measured the heart rate, only with a series', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'headphones'
+    );
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      undefined,
+      120,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'headphones'
+    );
+
+    const calls = vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mock.calls;
+    expect(calls[0][3]).toMatchObject({ hr_source: 'headphones' });
+    expect(calls[1][3]).not.toHaveProperty('hr_source');
+  });
+
+  it('clears the source when a series arrives without one', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(160)
+    );
+
+    const calls = vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mock.calls;
+    expect(calls[calls.length - 1][3]).toHaveProperty('hr_source', null);
+  });
+
   it('writes measured calories with no series at all', async () => {
     await attachWatchTelemetryToExerciseEntry(
       userId,
@@ -135,6 +185,34 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
       },
       null,
       undefined,
+      false,
+      false
+    );
+  });
+
+  it('writes a cadence and stride alone, leaving heart rate and calories out', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      104.5,
+      124
+    );
+
+    expect(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).toHaveBeenCalledWith(
+      entryId,
+      userId,
+      userId,
+      { stride_length_cm: 104.5, avg_cadence: 124 },
+      null,
+      undefined,
+      false,
       false
     );
   });
@@ -152,6 +230,33 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
     expect(
       exerciseEntryRepository.applyWatchTelemetryAtomically
     ).not.toHaveBeenCalled();
+  });
+
+  it('passes the session recheck through and returns whether it wrote', async () => {
+    vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mockResolvedValueOnce(false);
+
+    const written = await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'Fitbit',
+      undefined,
+      { onlyIfSessionHasNoHeartRate: true }
+    );
+
+    expect(written).toBe(false);
+    const call = vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mock.calls[0]!;
+    expect(call[7]).toBe(true);
   });
 
   it('hands the proposed snapshot to the atomic writer', async () => {
@@ -176,6 +281,7 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
       }),
       expect.any(Array),
       expect.any(Function),
+      false,
       false
     );
   });
@@ -238,7 +344,8 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
           },
         ],
         undefined,
-        true
+        true,
+        false
       );
     });
 
@@ -262,6 +369,7 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
         expect.objectContaining({ calories_burned: 312 }),
         null,
         undefined,
+        false,
         false
       );
     });
@@ -283,6 +391,24 @@ describe('filterStaleWatchTelemetryFields', () => {
     );
     expect(skipHr).toBe(true);
     expect(fields).toEqual({});
+  });
+
+  it('does not let a snapshot that was not stored relabel the heart rate', async () => {
+    const { filterStaleWatchTelemetryFields } =
+      await import('../models/exerciseEntry.js');
+    const stale = filterStaleWatchTelemetryFields(
+      { max_heart_rate: 178 },
+      { avg_heart_rate: 150, max_heart_rate: 150, hr_source: 'headphones' }
+    );
+    expect(stale.skipHr).toBe(true);
+    expect(stale.fields).not.toHaveProperty('hr_source');
+
+    const kept = filterStaleWatchTelemetryFields(
+      { max_heart_rate: 140 },
+      { avg_heart_rate: 150, max_heart_rate: 178, hr_source: 'headphones' }
+    );
+    expect(kept.skipHr).toBe(false);
+    expect(kept.fields.hr_source).toBe('headphones');
   });
 
   it('keeps a newer max and measured calories', async () => {
@@ -415,7 +541,7 @@ describe('filterStaleWatchTelemetryFields', () => {
       }),
     };
     await _updateExerciseEntryWithClient(
-      client,
+      client as unknown as PoolClient,
       entryId,
       userId,
       { duration_minutes: 4.5 },
@@ -460,10 +586,40 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
     expect(options).toMatchObject({ mode: 'merge', ex: entryId });
   });
 
+  it('keeps the series under the watch provider by default', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150)
+    );
+    expect(vi.mocked(upsertSamplesByDay).mock.calls[0][3]).toBe(
+      'SparkyFitness Watch'
+    );
+  });
+
+  it('keeps the series under the provider the caller names', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'Google Health'
+    );
+    expect(vi.mocked(upsertSamplesByDay).mock.calls[0][3]).toBe(
+      'Google Health'
+    );
+  });
+
   it('writes no series when the snapshot was rejected', async () => {
     vi.mocked(
       exerciseEntryRepository.applyWatchTelemetryAtomically
-    ).mockResolvedValue(undefined);
+    ).mockResolvedValue(true);
     await attachWatchTelemetryToExerciseEntry(
       userId,
       userId,
@@ -486,8 +642,12 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
 
   it('does not fail the post when the series cannot be stored', async () => {
     vi.mocked(upsertSamplesByDay).mockRejectedValueOnce(new Error('db down'));
-    await expect(
-      attachWatchTelemetryToExerciseEntry(userId, userId, entryId, series(150))
-    ).resolves.toBeUndefined();
+    // Resolves: a lost series never fails the post.
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150)
+    );
   });
 });

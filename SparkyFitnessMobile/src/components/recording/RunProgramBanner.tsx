@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
 import {
@@ -8,7 +9,9 @@ import {
   programRunForDate,
   suggestFromBreak,
   suggestFromLoad,
+  suggestFromReadiness,
   type ExerciseSessionResponse,
+  type FitnessFatigueResponse,
 } from '@workspace/shared';
 import Icon from '../Icon';
 import Button from '../ui/Button';
@@ -17,15 +20,76 @@ import {
   completeProgramWorkout,
   useRunProgram,
 } from '../../services/runProgramService';
+import {
+  useGarminLinked,
+  useSendRunWeekToGarmin,
+  useSendRunWorkoutToGarmin,
+} from '../../hooks/useGarminWorkoutPush';
+import { useGarminProgramSentThrough } from '../../hooks/useGarminProgramSent';
 import { useTrainingLoad } from '../../hooks/useTrainingLoad';
+import { useFitnessFatigue } from '../../hooks/useFitnessFatigue';
 import { useRefetchOnFocus } from '../../hooks/useRefetchOnFocus';
+import { useNowMs } from '../../hooks/useDeviceClock';
 import { addLog } from '../../services/LogService';
 import { toLocalDateString } from '../../utils/dateUtils';
+import { formatSleepDuration } from '../../utils/sleepDay';
 import { findLoggedRun } from '../../utils/loggedRun';
 import { customWorkoutTitle, programTitle } from './RunProgramCard';
+import ZoneCheckNote from './ZoneCheckNote';
 
-/** The current time, read when the Diary renders. */
-const clockNow = (): number => Date.now();
+type Readiness = FitnessFatigueResponse['readiness'];
+
+/** Hours as "8h", or "7h 30m" when there are minutes. */
+const sleepHoursLabel = (hours: number, t: TFunction): string => {
+  const seconds = Math.round(hours * 60) * 60;
+  return seconds % 3600 === 0
+    ? `${seconds / 3600}${t('time.hoursShort', { defaultValue: 'h' })}`
+    : formatSleepDuration(seconds, t);
+};
+
+/** Why readiness is down, from its weakest factor, as part of a sentence. */
+function readinessReason(readiness: Readiness, t: TFunction): string {
+  const { sleep, vitals } = readiness;
+  switch (readiness.weakest) {
+    case 'sleep':
+      return sleep
+        ? t('runPrograms.banner.easeReadiness.reason.sleep', {
+            slept: sleepHoursLabel(sleep.hours, t),
+            need: sleepHoursLabel(sleep.needHours, t),
+            defaultValue:
+              'your recent sleep averaged {{slept}}, under your {{need}}',
+          })
+        : t('runPrograms.banner.easeReadiness.reason.sleepShort', {
+            defaultValue: 'your recent sleep was short',
+          });
+    case 'hrv':
+      return vitals?.hrv
+        ? t('runPrograms.banner.easeReadiness.reason.hrv', {
+            current: Math.round(vitals.hrv.current),
+            baseline: Math.round(vitals.hrv.baseline),
+            defaultValue:
+              'your HRV is {{current}} ms against your usual {{baseline}} ms',
+          })
+        : t('runPrograms.banner.easeReadiness.reason.hrvLow', {
+            defaultValue: 'your HRV is below your usual',
+          });
+    case 'restingHeartRate':
+      return vitals?.restingHeartRate
+        ? t('runPrograms.banner.easeReadiness.reason.restingHeartRate', {
+            current: Math.round(vitals.restingHeartRate.current),
+            baseline: Math.round(vitals.restingHeartRate.baseline),
+            defaultValue:
+              'your resting heart rate is {{current}} bpm against your usual {{baseline}} bpm',
+          })
+        : t('runPrograms.banner.easeReadiness.reason.restingHeartRateHigh', {
+            defaultValue: 'your resting heart rate is above your usual',
+          });
+    default:
+      return t('runPrograms.banner.easeReadiness.reason.form', {
+        defaultValue: 'your training form is low',
+      });
+  }
+}
 
 /**
  * The Diary's card for the training program's workout, in the style of a
@@ -45,6 +109,8 @@ const RunProgramBanner: React.FC<{
   const [accent] = useCSSVariable(['--color-accent-primary']) as [string];
   // Read each render: this card stays mounted on the Diary tab overnight.
   const today = toLocalDateString(new Date());
+  // The cooldowns below end while this card stays mounted on the Diary.
+  const nowMs = useNowMs();
   const [counting, setCounting] = useState(false);
   const [easing, setEasing] = useState(false);
   const [easeDismissed, setEaseDismissed] = useState(false);
@@ -58,6 +124,11 @@ const RunProgramBanner: React.FC<{
     refetch,
   } = useRunProgram();
   const { load } = useTrainingLoad();
+  const { data: fitnessFatigue } = useFitnessFatigue(loaded && enabled);
+  const garminLinked = useGarminLinked();
+  const sendToGarmin = useSendRunWorkoutToGarmin();
+  const sendWeekToGarmin = useSendRunWeekToGarmin();
+  const sentThrough = useGarminProgramSentThrough();
   // The program may have changed on another device or through Sparky.
   useRefetchOnFocus(refetch, true);
 
@@ -82,6 +153,13 @@ const RunProgramBanner: React.FC<{
 
   const minutes = planMinutes(workout.plan);
   const isToday = date === today;
+  // The whole program was already sent, so it is on Garmin's calendar.
+  const alreadySent = sentThrough !== null && today <= sentThrough;
+  // The server sends the program's next workout, so only offer it for that one.
+  const offerSend =
+    isToday && garminLinked && !alreadySent && run.index === status.done;
+  // A week needs run days; without them the server would send only today's.
+  const offerWeek = offerSend && schedule.days.length > 0;
   const logged = isToday
     ? findLoggedRun(exerciseEntries, minutes, status.program.activity)
     : null;
@@ -110,14 +188,35 @@ const RunProgramBanner: React.FC<{
           next: status.done,
           total: status.total,
           lastAdjustedAt: lastAdjustment?.at ?? null,
-          nowMs: clockNow(),
+          nowMs,
+        })
+      : null;
+  // Readiness speaks last, and only about a workout due today.
+  const readiness = fitnessFatigue?.readiness;
+  const readinessOffer =
+    !breakOffer &&
+    !loadOffer &&
+    isToday &&
+    status.program.activity !== 'walk' &&
+    !easeDismissed &&
+    readiness
+      ? suggestFromReadiness({
+          readiness,
+          workout,
+          dueToday: run.index === status.done,
+          next: status.done,
+          total: status.total,
+          lastAdjustedAt: lastAdjustment?.at ?? null,
+          nowMs,
         })
       : null;
   const ease = breakOffer
     ? { ...breakOffer, reason: 'break' as const }
     : loadOffer
       ? { ...loadOffer, reason: 'load' as const }
-      : null;
+      : readinessOffer && readiness
+        ? { ...readinessOffer, reason: 'readiness' as const, readiness }
+        : null;
 
   const easeBackIn = async (percent: number, count: number) => {
     setEasing(true);
@@ -132,6 +231,17 @@ const RunProgramBanner: React.FC<{
         }),
         text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
       });
+      // The server may have saved the edit before the reply was lost: reload
+      // the program so an applied edit is not offered, and so retried, again.
+      // The offer stays disabled (easing) until that reload has finished.
+      // If the reload fails too, the cached program may be out of date, so the
+      // offer is withdrawn until the card is shown again.
+      try {
+        const reloaded = (await refetch()) as { isError?: boolean } | undefined;
+        if (reloaded?.isError) setEaseDismissed(true);
+      } catch {
+        setEaseDismissed(true);
+      }
     } finally {
       setEasing(false);
     }
@@ -215,6 +325,56 @@ const RunProgramBanner: React.FC<{
           </Button>
         ) : null}
       </View>
+      {isToday ? (
+        <ZoneCheckNote program={status.program} workout={workout} />
+      ) : null}
+      {offerSend ? (
+        <Button
+          variant="outline"
+          className="mt-3"
+          onPress={() => sendToGarmin.mutate({ date: today })}
+          disabled={sendToGarmin.isPending}
+          testID="run-program-send-to-garmin"
+        >
+          {sendToGarmin.isPending
+            ? t('garminPush.sending', { defaultValue: 'Sending…' })
+            : t('garminPush.send', { defaultValue: 'Send to Garmin' })}
+        </Button>
+      ) : null}
+      {offerSend ? (
+        <Button
+          variant="outline"
+          className="mt-2"
+          onPress={() => sendToGarmin.mutate({ date: today, indoor: true })}
+          disabled={sendToGarmin.isPending}
+          testID="run-program-send-to-garmin-treadmill"
+        >
+          {t('garminPush.sendTreadmill', {
+            defaultValue: 'Send indoor run to Garmin',
+          })}
+        </Button>
+      ) : null}
+      {offerWeek ? (
+        <Button
+          variant="outline"
+          className="mt-2"
+          onPress={() => sendWeekToGarmin.mutate(false)}
+          disabled={sendWeekToGarmin.isPending}
+          testID="run-program-send-week-to-garmin"
+        >
+          {t('garminPush.sendWeek', { defaultValue: 'Send week to Garmin' })}
+        </Button>
+      ) : null}
+      {isToday && garminLinked && alreadySent ? (
+        <Text
+          className="text-text-muted text-xs mt-3"
+          testID="run-program-already-sent"
+        >
+          {t('garminPush.alreadySent', {
+            defaultValue: 'This program is already on your Garmin calendar.',
+          })}
+        </Text>
+      ) : null}
       {ease ? (
         <View className="mt-3 pt-3 border-t border-border-subtle">
           <Text className="text-text-secondary text-sm mb-2">
@@ -226,12 +386,28 @@ const RunProgramBanner: React.FC<{
                   defaultValue:
                     "It's been {{days}} days since your last workout. Ease the running in the next {{workouts}} workouts by {{percent}}% to build back safely?",
                 })
-              : t('runPrograms.banner.easeLoad', {
-                  workouts: ease.count,
-                  percent: Math.abs(ease.percent),
-                  defaultValue:
-                    'Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to lower the injury risk?',
-                })}
+              : ease.reason === 'load'
+                ? t('runPrograms.banner.easeLoad', {
+                    workouts: ease.count,
+                    percent: Math.abs(ease.percent),
+                    defaultValue:
+                      'Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to bring it back toward your usual?',
+                  })
+                : ease.readiness.level === 'low'
+                  ? t('runPrograms.banner.easeReadiness.low', {
+                      score: ease.readiness.score ?? 0,
+                      reason: readinessReason(ease.readiness, t),
+                      percent: Math.abs(ease.percent),
+                      defaultValue:
+                        "Readiness is low today ({{score}}): {{reason}}. Make today's run {{percent}}% shorter?",
+                    })
+                  : t('runPrograms.banner.easeReadiness.moderate', {
+                      score: ease.readiness.score ?? 0,
+                      reason: readinessReason(ease.readiness, t),
+                      percent: Math.abs(ease.percent),
+                      defaultValue:
+                        "Readiness is moderate today ({{score}}): {{reason}}. Make today's run {{percent}}% shorter?",
+                    })}
           </Text>
           <View className="flex-row gap-2">
             <Button
@@ -239,14 +415,22 @@ const RunProgramBanner: React.FC<{
               onPress={() => void easeBackIn(ease.percent, ease.count)}
               disabled={easing}
             >
-              {t('runPrograms.banner.easeBackAction', {
-                defaultValue: 'Ease back in',
-              })}
+              {ease.reason === 'readiness'
+                ? t('runPrograms.banner.easeReadiness.action', {
+                    defaultValue: 'Ease today',
+                  })
+                : t('runPrograms.banner.easeBackAction', {
+                    defaultValue: 'Ease back in',
+                  })}
             </Button>
             <Button variant="ghost" onPress={() => setEaseDismissed(true)}>
-              {t('runPrograms.banner.easeBackDismiss', {
-                defaultValue: 'Not now',
-              })}
+              {ease.reason === 'readiness'
+                ? t('runPrograms.banner.easeReadiness.dismiss', {
+                    defaultValue: 'Keep the plan',
+                  })
+                : t('runPrograms.banner.easeBackDismiss', {
+                    defaultValue: 'Not now',
+                  })}
             </Button>
           </View>
         </View>

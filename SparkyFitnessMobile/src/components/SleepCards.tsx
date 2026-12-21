@@ -15,6 +15,8 @@ import {
   resolveSleepZone,
 } from '../utils/sleepDay';
 import Icon, { type IconName } from './Icon';
+import { sleepScoreOf } from '@workspace/shared';
+import { sleepScoreCaption } from '../utils/sleepScoreCaption';
 
 export type SleepCardNavigation = CompositeNavigationProp<
   BottomTabNavigationProp<TabParamList, 'Diary'>,
@@ -136,13 +138,13 @@ const SleepSummary: React.FC<SleepSummaryProps> = ({ entry, clockValue }) => {
         </Text>
       </View>
 
-      {entry.sleep_score != null ? (
+      {sleepScoreOf(entry) != null ? (
         <View testID="sleep-score" className="items-end">
           <Text className="text-xs text-text-muted">
-            {t('sleep.score', { defaultValue: 'Score' })}
+            {sleepScoreCaption(entry, t)}
           </Text>
           <Text className="text-base font-semibold text-text-primary">
-            {Math.round(entry.sleep_score)}
+            {Math.round(sleepScoreOf(entry) ?? 0)}
           </Text>
         </View>
       ) : null}

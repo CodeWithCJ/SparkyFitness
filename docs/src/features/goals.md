@@ -1,52 +1,118 @@
 # Goals
 
-SparkyFitness allows you to set and track various fitness and nutrition goals, helping you stay motivated and monitor your progress.
+Your targets for the day, the weight you are heading for, and the sets of targets you keep for later.
 
----
+![The Goals page: goal weight and the daily nutrition goals](/screenshots/goals/goals.png)
 
-## Goal Weight
+**Goals** is in the top bar. It holds four blocks: **Goal Weight**, **Reset Onboarding**, the daily **Goals** themselves, **Goal Presets** and **Weekly Goal Plans**. The badge beside the title, **Cascading Goals**, means a saved preset can be applied to one date without changing your everyday targets.
 
-Set your goal weight under **Goals**. It was previously only asked once during onboarding. Enter it in your preferred weight unit (stones and pounds users enter pounds); it is stored in kilograms. **Clear** removes it. The mobile Weight chart uses it for the dashed goal line and the projected goal date.
+## Set your daily goals
 
-The destination weight and the desired weekly pace are separate settings. Under [Calculation Settings → Goal Mode](/features/settings/calculation-settings#_4-goal-mode-caloric-deficits), select **Weekly weight change** to choose maintenance, loss, or gain in kg or g per week. The weekly pace adjusts the calorie target; it does not change the saved destination weight.
+1. Open **Goals** in the top bar.
+2. Type the calories, and pick **g**, **%** or **g/kg** for each macro.
+3. Add the other nutrients you track, such as fibre or sodium.
+4. Set **Daily Steps Goal** if you want a step target.
+5. Press **Save Goals**.
 
-## Nutrient Goal Direction (Minimum / Maximum / Target)
+You see the new target on the Diary at once: the calorie card, the macro bars and the goal progress on every nutrient.
 
-By default, every nutrient goal in SparkyFitness is treated as a **minimum** — a target to reach, with progress filling toward 100% as you approach it. That works well for protein or fiber, but it doesn't fit every nutrient or every person: someone managing high cholesterol wants cholesterol treated as a ceiling, not something to "fill up"; someone maintaining their weight wants calories treated as a range to stay near, not a bar to max out.
+| Field | What it does |
+| --- | --- |
+| Calories | The day's energy target. It starts from your profile and your goal in [Calculation Settings](/features/settings/calculation-settings) |
+| Macros | Protein, carbs and fat. Each takes its own unit |
+| Other nutrients | Any nutrient, fixed or custom. Which ones appear is set in [Nutrient Display](/features/settings/nutrient-display-settings) |
+| Daily Steps Goal | A step target for the day. The Diary fills towards it |
+| Save Goals | Saves the values for today and for the days after it |
 
-**Settings → Nutrient Goal Direction** lets you choose, per nutrient (predefined or custom), how progress should be judged:
+### The three macro units
 
-- **Minimum** _(default for most nutrients)_ — more is better. Progress fills toward the goal; unchanged from the classic behavior.
-- **Maximum** — less is better. The nutrient is shown as a limit to stay under: green with a checkmark while you're at or under the limit, red with an "Xg over" indicator once you exceed it. Cholesterol, sodium, saturated fat, trans fat, and Total Sugar default to Maximum out of the box; you can flip any nutrient back to Minimum, or set any other nutrient to Maximum, at any time.
-- **Target range** — hit a band. You set a lower and upper bound (e.g. calories 1700–1900); the goal shows green while your total is inside the band, and amber/red outside it. Useful for calories when maintaining weight, or for precise macro tracking where being too far under is just as undesirable as being too far over.
+| Unit | What it means |
+| --- | --- |
+| g | A fixed number of grams a day |
+| % | A share of the calorie goal. Three percentages must add up to 100 |
+| g/kg | Grams per kilogram of body weight. Set the **Reference Weight** too |
 
-A nutrient with no explicit choice saved simply uses its built-in default (Minimum, unless it's one of the five listed above) — nothing changes for existing goals until you visit the settings screen and pick something different.
+With g/kg, a **Reference Weight** field appears. It starts from your latest weigh-in, and **Use latest weigh-in** brings it up to date. Turn on **Auto-update g/kg macro goals after weigh-ins** in [Calculation Settings](/features/settings/calculation-settings) and the targets follow every new weigh-in.
 
-This applies to the Diary page's Nutrition Summary card and to the Daily Energy Goal ring (for calories, when set to Target range).
+## Goal Presets
 
----
+A preset is a full set of targets with a name, kept for later. Use one for a training day, a rest day, a cut or a holiday.
 
-## Tracking Added Sugars
+1. Press **Create New Preset** in the **Goal Presets** block.
+2. Give it a **Preset Name**, such as `Training day`.
+3. Fill the calories, the macros and the other nutrients.
+4. Press **Save**.
 
-SparkyFitness's built-in "Sugars" goal reflects **total sugar** (naturally occurring plus added), because that's what most food databases report per item. If you want to track **added sugars** specifically — sugar added during processing, as distinct from sugars naturally present in fruit or milk — create a custom nutrient (Settings → Custom Nutrients) named **"Added Sugars"** (matching the wording used on nutrition labels), set its Goal Direction to **Maximum**, and log it per food the same way you would any other custom nutrient.
+Each preset then has its own row: its name, the calories and the three macros, and two buttons.
 
-### Auto-calculate a recommended limit
+| Button | What it does |
+| --- | --- |
+| Edit | Opens the preset with its values filled, so you can change one number |
+| Delete | Removes the preset. It asks you to confirm first |
 
-When editing goals for a custom nutrient that looks like an added-sugar tracker (recognized name variants: "Sugar(s)" or "Added Sugar(s)", singular or plural, case-insensitive) and is set to Maximum, an **Auto-calculate** control appears next to its goal field, offering three evidence-based options:
+With no preset saved, the block reads **No goal presets defined yet. Create one to get started!**
 
-| Option | Basis | Formula |
-| :--- | :--- | :--- |
-| **WHO Ideal** | WHO's conditional recommendation for additional health benefit | 5% of your daily calorie goal ÷ 4 kcal/g |
-| **WHO Maximum** | WHO's strong recommendation | 10% of your daily calorie goal ÷ 4 kcal/g |
-| **AHA Fixed** | American Heart Association | 36g/day (men), 25g/day (women) — a flat guideline, not scaled by calories |
+### Apply a preset to one day
 
-Picking an option fills in the computed gram value; you can still edit it manually afterward.
+Open the Diary, press **Edit Goals** on the calorie card, and pick the preset in **Apply Preset**. Then press **Save for this Date**. Only that date changes; your usual targets stay as they are. The same dialog holds **Meal Calorie Distribution**, which splits the day's calories across your meals.
 
----
+## Weekly Goal Plans
 
-## Interactions with Calculation Settings
+A weekly plan gives each weekday its own preset, so the week repeats by itself. The app marks the block **Weekly Goal Plans (WIP)**, so expect changes.
 
-The Nutrient Goal Direction feature only changes how progress is *displayed* against whatever goal number already exists — it doesn't compute goal values itself (except the Added Sugar auto-calculate above). Two things to be aware of when combining it with [Calculation Settings](/features/settings/calculation-settings):
+![The Create New Weekly Goal Plan dialog: a preset for each day](/screenshots/goals/weekly-plan.png)
 
-- **Calories in Target mode vs. Adaptive/Dynamic goals:** if your Daily Calorie Goal Adjustment is set to Adaptive, Dynamic, Percentage Earn-Back, or Device Projection, your calorie *goal value* recalculates regularly (e.g. as your Adaptive TDEE updates). A manually entered Target band for calories does **not** move with it — you'll need to revisit and adjust the band yourself if your adaptive goal shifts significantly. Target range for calories pairs best with a **Fixed** goal adjustment, where the goal value stays constant.
-- **Two separate "sugar" calculations:** Calculation Settings' **Sugar Calculation Algorithm** (WHO Guidelines/Low-Carb-Keto/Balanced) computes a recommendation for the built-in **Total Sugar** goal. The **Auto-calculate** control described above is a distinct calculation for your **Added Sugars** custom nutrient. They share "WHO guidelines" terminology but target different fields with different percentages — check which one you're adjusting.
+1. Press **Create New Plan**.
+2. Give it a **Plan Name** and a **Start Date**. An **End Date (Optional)** closes it later.
+3. Pick a preset for each day of the week.
+4. Leave **Active Plan** on **Yes** to start it, or on **No** to keep it for later.
+5. Press **Save Weekly Plan**.
+
+A stopped or finished plan keeps its row, with **Active** beside it, and **Edit** and **Delete** buttons.
+
+## Goal weight
+
+The weight you are working towards. Enter it in your unit and press **Save goal weight**; **Clear** removes it. The Diary's [Weight](/features/diary/weight) card draws it as a dashed line and uses it for the projected date. On the website the goal weight, its target date and **Clear** have their own buttons. In the mobile app they are saved with the rest of your goals when you tap **Save** at the top of Settings → Goals: **Clear** empties the field and **Remove date** drops the date, and neither takes effect until you tap **Save**. The mobile Weight chart uses it for the dashed goal line and the projected goal date. To aim for a body composition instead, see [Body Fat Goal](#body-fat-goal).
+
+The aim and the pace are separate: the weekly change is set in [Calculation Settings → Goal Mode](/features/settings/calculation-settings), and it changes the calorie target, not the saved weight.
+
+### Target date
+
+You can also pick an optional **target date**: the day you want to reach your goal weight (web Goals page, and Settings → Goals in the app). The date never changes your calories on its own. Instead, SparkyFitness shows:
+
+- **The pace the date needs**, for example "lose 0.5 kg a week (about 430 kcal a day under maintenance)", worked out from your current trend weight.
+- **What your current calorie goal gives.** This covers every goal mode (Cut, High cut, Weekly weight change, Manual and the rest), using the same maintenance estimate as the weekly calorie review, plus the day that pace would reach your goal.
+- **Ahead or behind**: how many days you are ahead of or behind a straight path from the day you set the goal to the target date.
+- **Warnings, never blocks**: the same green, yellow and red pace thresholds as Calculation Settings (for loss: above 1% and 1.5% of body weight a week; for gain: 0.25% and 0.5%). The safe minimum is your real **safety floor** from [Calculation Settings](/features/settings/calculation-settings): with **Standard**, the higher of your resting metabolic rate and the clinical minimum (1,500 kcal for men, 1,200 for women); with **Custom**, your own value; with **Disabled**, no floor. When the date would need calories under the floor, the earliest date reachable above it is shown.
+
+When your setting is too slow, too fast, or points the wrong way, you can tap **Use … a week** to switch your calorie goal to **Weekly weight change** at that pace (or **Use High cut** when its pace is close). Nothing changes until you tap. If the pace would put calories under your safety floor, the calorie engine would raise the target back to the floor, so that pace is not offered: you see the warning and the earliest reachable date, and a **Use the fastest allowed** button for the fastest pace the floor permits. With the floor **Disabled** nothing holds the target back, so the warning is shown but the button for the pace stays. Once the date passes, you are asked to pick a new one; the date is never moved for you. When your trend reaches the goal, you are offered to switch the calorie goal to Maintain.
+
+## Body Fat Goal
+
+If you are doing body recomposition (losing fat while keeping or building muscle), your weight can stay flat while your body changes, so a goal weight alone does not show progress. Set a **Body Fat Goal** under **Goals**, next to Goal Weight, on the website or in the mobile app (Settings → Goals). Enter a percentage from 3% to 60%, to one decimal place. On the website it has its own **Save** and **Clear** buttons, like Goal Weight. In the mobile app it is saved with the rest of your goals when you tap **Save** at the top of the screen; empty the field and tap **Save** to remove it.
+
+- **Charts**: the Body Fat % chart (website: Reports → Measurements; mobile: Reports → Measurements) draws the goal as a dashed line, shows your smoothed trend and weekly rate of change, and projects the date you will reach the goal at that rate. The projection uses the same smoothing and rules as the weight goal date: it needs about two weeks of readings and at least four of them, and says so when you are holding steady, moving away from the goal, or more than two years out.
+- **Implied goal weight**: next to the goal, SparkyFitness estimates the weight that goal means if your lean mass stays the same: lean mass = weight × (1 − body fat %), and goal weight = lean mass ÷ (1 − goal body fat %). For example, 80 kg at 25% is 60 kg of lean mass, so a 15% goal means about 70.6 kg. It is labelled as an estimate: lean mass changes during a cut or a bulk, so treat it as a guide, not a target.
+- **Measurement method**: body fat readings vary a lot between methods (smart scales, calipers, tape formulas, DEXA), and a bathroom scale can move several points from day to day with hydration. Compare readings from one method, taken the same way (for example, every morning before eating), and expect the trend, not any single reading, to tell you where you are.
+
+The body fat goal does not change your calorie target; the weekly weight-change setting in Calculation Settings still does that. Like the goal weight, only you can change it, but someone with access to your reports sees it on your charts.
+
+## Reset Onboarding
+
+**Reset Onboarding** runs the setup questions again: sex, age, height, activity and goal. It ends with **Save as Goal Preset**, so the plan it works out is kept as a preset you can apply again, and it becomes your plan from that day.
+
+## How a nutrient counts
+
+**Settings → Nutrient Goal Direction** decides what progress means for each nutrient:
+
+| Direction | Shown as |
+| --- | --- |
+| Minimum | More is better. The bar fills towards the goal |
+| Maximum | A ceiling. Green under it, red with the amount over it |
+| Target range | A band. Green inside, amber or red outside |
+
+## If it does not work
+
+**Save Goals** and **Save** in a preset stay grey: a field is empty, or with percentages the three shares do not add up to 100. That is the one thing to check.
+
+Next step: [Daily Calorie Goal](/features/diary/daily-calorie-goal) to see where the target shows on the Diary.

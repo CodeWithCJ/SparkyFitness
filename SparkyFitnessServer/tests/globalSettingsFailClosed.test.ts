@@ -23,6 +23,8 @@ describe('global settings policy lookups with the database unreachable', () => {
     'isPublicApiDocsAllowed',
     'isDevToolsEnabled',
     'isMockDataEnabled',
+    'isVersionCheckEnabled',
+    'isChallengesEnabled',
   ] as const;
 
   beforeEach(() => {

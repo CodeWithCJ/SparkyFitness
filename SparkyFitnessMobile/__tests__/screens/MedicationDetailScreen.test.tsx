@@ -7,6 +7,7 @@ import i18n, {
   initializeI18n,
 } from '../../src/localization/i18n';
 import MedicationDetailScreen from '../../src/screens/MedicationDetailScreen';
+import { catalogText } from '../helpers/catalogText';
 import {
   useMedicationDetail,
   useMedicationEntries,
@@ -269,7 +270,7 @@ describe('MedicationDetailScreen', () => {
 
     expect(screen.getAllByText('Lisinopril').length).toBeGreaterThan(0);
     expect(screen.getByText('Pill · Blood pressure')).toBeTruthy();
-    expect(screen.getAllByText('1 tablet').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('1 tablet (500 mg)').length).toBeGreaterThan(0);
     expect(screen.getByText('500 mg per tablet')).toBeTruthy();
   });
 
@@ -312,7 +313,9 @@ describe('MedicationDetailScreen', () => {
       buildMedication({ schedules: [buildSchedule({ dose_amount: 2 })] })
     );
 
-    expect(screen.getAllByText('2 tablet').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2 tablet (1,000 mg)').length).toBeGreaterThan(
+      0
+    );
   });
 
   it('shows a Taken state once the dose is logged', () => {
@@ -356,7 +359,7 @@ describe('MedicationDetailScreen', () => {
     );
 
     expect(screen.getByText('Daily at 8:00 AM')).toBeTruthy();
-    expect(screen.getByText('2 tablet · Before meal')).toBeTruthy();
+    expect(screen.getByText('2 tablet (1,000 mg) · Before meal')).toBeTruthy();
   });
 
   it('notes when nothing is scheduled for the selected day', () => {
@@ -449,7 +452,9 @@ describe('MedicationDetailScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(logged.getByText('Zapisano')).toBeTruthy();
+    expect(
+      logged.getByText(catalogText('pl', 'medications.detail.logged'))
+    ).toBeTruthy();
     expect(logged.queryByText('Logged')).toBeNull();
     logged.unmount();
     const timestamp = setupScreen(med, [
@@ -466,7 +471,9 @@ describe('MedicationDetailScreen', () => {
       minute: '2-digit',
     });
     expect(timestamp.getByText(expectedTimestamp)).toBeTruthy();
-    expect(timestamp.queryByText('Zapisano')).toBeNull();
+    expect(
+      timestamp.queryByText(catalogText('pl', 'medications.detail.logged'))
+    ).toBeNull();
     expect(timestamp.queryByText('Logged')).toBeNull();
   });
 });

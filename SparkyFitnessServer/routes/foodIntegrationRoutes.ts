@@ -2,10 +2,12 @@ import express from 'express';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'multer'
 import multer from 'multer';
 import { authenticate, isAdmin } from '../middleware/authMiddleware.js';
+import { makeIpRateLimit } from '../middleware/ipRateLimit.js';
 import preferenceService from '../services/preferenceService.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import foodService from '../services/foodService.js';
 import { log } from '../config/logging.js';
+import { trackBackgroundWork } from '../utils/shutdownHooks.js';
 import {
   searchOpenFoodFacts,
   searchOpenFoodFactsByBarcodeFields,
@@ -22,22 +24,40 @@ import {
   searchUsdaFoodsByBarcode,
 } from '../integrations/usda/usdaService.js';
 import {
-  importCnfFromZipBuffer,
-  importCnfFromUrl,
+  startCnfImport,
   getCnfImportStatus,
   deleteCnfLibraryFoods,
 } from '../services/cnfBulkImportService.js';
 import {
+  startOpenNutritionImport,
+  getOpenNutritionImportStatus,
+  deleteOpenNutritionLibraryFoods,
+  OFFICIAL_OPENNUTRITION_ARCHIVE_URL,
+} from '../services/openNutritionBulkImportService.js';
+import {
   cnfBulkImportRequestSchema,
   livsmedelsverketBulkImportRequestSchema,
+  blsBulkImportRequestSchema,
+  blsCatalogDeleteRequestSchema,
 } from '@workspace/shared';
 import {
   getLivsmedelsverketImportStatus,
   startLivsmedelsverketBulkImport,
   deleteLivsmedelsverketLibraryFoods,
 } from '../services/livsmedelsverketBulkImportService.js';
+import {
+  startBlsImport,
+  getBlsCatalogStatus,
+  deleteBlsCatalog,
+  OFFICIAL_BLS_ARCHIVE_URL,
+} from '../services/blsBulkImportService.js';
 
 const cnfUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+const blsUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 },
 });
@@ -555,6 +575,7 @@ router.get('/nutritionix/search', authenticate, async (req, res, next) => {
   }
   try {
     const data = await searchNutritionixFoods(
+      req.authenticatedUserId,
       String(query),
       String(providerId)
     );
@@ -598,6 +619,7 @@ router.get('/nutritionix/nutrients', authenticate, async (req, res, next) => {
   }
   try {
     const data = await getNutritionixNutrients(
+      req.authenticatedUserId,
       String(query),
       String(providerId)
     );
@@ -639,6 +661,7 @@ router.get('/nutritionix/item', authenticate, async (req, res, next) => {
   }
   try {
     const data = await getNutritionixBrandedNutrients(
+      req.authenticatedUserId,
       String(nix_item_id),
       String(providerId)
     );
@@ -690,7 +713,7 @@ router.get('/mealie/search', authenticate, async (req, res, next) => {
       ? // @ts-expect-error TS(2345): Argument of type 'string | ParsedQs | (string | Pa... Remove this comment to see the full error message
         Math.max(1, parseInt(req.query.page, 10) || 1)
       : undefined;
-  if (!query) {
+  if (typeof query !== 'string' || !query) {
     return res.status(400).json({ error: 'Missing search query' });
   }
   try {
@@ -794,7 +817,7 @@ router.get('/tandoor/search', authenticate, async (req, res, next) => {
       userId,
       providerId
     );
-    res.json(data);
+    res.json(data.items);
   } catch (error) {
     next(error);
   }
@@ -886,7 +909,7 @@ router.get('/norish/search', authenticate, async (req, res, next) => {
       userId,
       providerId
     );
-    res.json(data);
+    res.json(data.items);
   } catch (error) {
     next(error);
   }
@@ -1065,7 +1088,8 @@ router.get('/usda/details', authenticate, async (req, res, next) => {
  *     summary: Bulk import Canadian Nutrient File foods and nutrients
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     requestBody:
  *       content:
  *         multipart/form-data:
@@ -1096,6 +1120,8 @@ router.get('/usda/details', authenticate, async (req, res, next) => {
  *         description: Import completed successfully (when wait=true)
  *       202:
  *         description: Import started in background
+ *       409:
+ *         description: An import is already running for this user
  */
 const OFFICIAL_CNF_ARCHIVE_URL =
   'https://open.canada.ca/data/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109/resource/019f2a90-e3a9-489d-b6e1-f74f4ba1d006/download/cnf_fcen_all-files-data_2026.zip';
@@ -1154,58 +1180,34 @@ router.post(
       const uploadedFile = (req as unknown as { file?: { buffer: Buffer } })
         .file;
 
-      if (uploadedFile?.buffer) {
-        const importPromise = importCnfFromZipBuffer(
-          userId,
-          uploadedFile.buffer,
-          { syncPastEntries, language, maxFoods }
-        );
-
-        if (runWait) {
-          const result = await importPromise;
-          return res.json({
-            message: 'Bulk import completed successfully',
-            ...result,
-          });
-        }
-
-        importPromise.catch((err) => {
-          log('error', `Background CNF import failed for user ${userId}:`, err);
-        });
-
-        return res.status(202).json({
-          message: 'Bulk import started',
-          status: getCnfImportStatus(userId),
+      const started = await startCnfImport(
+        userId,
+        uploadedFile?.buffer
+          ? { zip: uploadedFile.buffer }
+          : { url: archiveUrl || OFFICIAL_CNF_ARCHIVE_URL },
+        { syncPastEntries, language, maxFoods }
+      );
+      if (!started) {
+        return res.status(409).json({
+          error: 'A Canadian Nutrient File import is already running.',
         });
       }
 
-      const targetUrl = archiveUrl || OFFICIAL_CNF_ARCHIVE_URL;
-
-      const importPromise = importCnfFromUrl(userId, targetUrl, {
-        syncPastEntries,
-        language,
-        maxFoods,
-      });
-
       if (runWait) {
-        const result = await importPromise;
+        const result = await started.done;
         return res.json({
           message: 'Bulk import completed successfully',
           ...result,
         });
       }
 
-      importPromise.catch((err) => {
-        log(
-          'error',
-          `Background CNF import from URL failed for user ${userId}:`,
-          err
-        );
+      trackBackgroundWork(started.done).catch((err) => {
+        log('error', `Background CNF import failed for user ${userId}:`, err);
       });
 
       return res.status(202).json({
         message: 'Bulk import started',
-        status: getCnfImportStatus(userId),
+        status: await getCnfImportStatus(userId),
       });
     } catch (error) {
       next(error);
@@ -1220,7 +1222,8 @@ router.post(
  *     summary: Get status of Canadian Nutrient File bulk import
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Current bulk import status
@@ -1229,8 +1232,8 @@ router.get(
   '/canadian-nutrient-file/status',
   authenticate,
   isAdmin,
-  (req, res) => {
-    res.json(getCnfImportStatus(req.userId));
+  async (req, res) => {
+    res.json(await getCnfImportStatus(req.userId));
   }
 );
 
@@ -1241,7 +1244,8 @@ router.get(
  *     summary: Delete Canadian Nutrient File library items
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Items deleted successfully
@@ -1265,12 +1269,207 @@ router.delete(
 
 /**
  * @swagger
+ * /foods/bls/bulk-import:
+ *   post:
+ *     summary: Bulk import a German Federal Food Code (Bundeslebensmittelschlüssel) release into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *               url:
+ *                 type: string
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               url:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A BLS import is already running (the catalog lock is shared across admins)
+ */
+router.post(
+  '/bls/bulk-import',
+  authenticate,
+  isAdmin,
+  blsUpload.single('file'),
+  async (req, res, next) => {
+    try {
+      // The signed-in administrator, not the profile they may be acting in
+      // (`req.userId`): the import can create the instance-wide BLS provider
+      // row, and that row must belong to an admin account. isAdmin has already
+      // refused a request with no authenticated user.
+      const userId = req.authenticatedUserId;
+      if (!userId) {
+        return res.status(401).json({ error: 'Authentication required.' });
+      }
+
+      // Only an absent or intentionally blank url means "the official
+      // source". Anything else, a non-string included, goes to the schema
+      // untouched so it is refused (400) rather than silently replaced.
+      const rawUrl = req.body?.url;
+      const suppliedUrl =
+        typeof rawUrl === 'string' ? rawUrl.trim() || undefined : rawUrl;
+
+      const validation = blsBulkImportRequestSchema.safeParse({
+        url: suppliedUrl,
+      });
+
+      if (!validation.success) {
+        return res.status(400).json({
+          error: 'Invalid request body',
+          details: validation.error.issues,
+        });
+      }
+      const url = validation.data.url;
+
+      const runWait = req.query.wait === 'true';
+
+      const uploadedFile = (req as unknown as { file?: { buffer: Buffer } })
+        .file;
+
+      const started = await startBlsImport(
+        userId,
+        uploadedFile?.buffer
+          ? { zip: uploadedFile.buffer }
+          : { url: url || OFFICIAL_BLS_ARCHIVE_URL }
+      );
+      if (!started) {
+        return res.status(409).json({
+          error: 'A BLS import is already running.',
+        });
+      }
+
+      if (runWait) {
+        const status = await started.done;
+        return res.json({
+          message: 'Bulk import completed successfully',
+          ...status,
+        });
+      }
+
+      trackBackgroundWork(started.done).catch((err) => {
+        log('error', `Background BLS import failed for user ${userId}:`, err);
+      });
+
+      return res.status(202).json({
+        message: 'Bulk import started',
+        // The admitted run's own status. A second read here could fail after
+        // the job is already running (an error for an import that started),
+        // or describe another administrator's later run.
+        status: started.status,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /foods/bls/status:
+ *   get:
+ *     summary: Get the BLS import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Current bulk import status and catalog summary
+ */
+router.get('/bls/status', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    res.json(await getBlsCatalogStatus(req.userId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /foods/bls:
+ *   delete:
+ *     summary: Delete the BLS catalog (source row and all its items)
+ *     description: Deletes the catalog and switches the global BLS provider off in one transaction. The releaseId of the release shown by GET /foods/bls/status must be given while a release is live, so a stale confirmation cannot delete a replacement.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed (catalog.releaseId of the status). Not needed while no release is live.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: A BLS import is currently running, or the live release is not the one named by releaseId
+ */
+router.delete('/bls', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const validation = blsCatalogDeleteRequestSchema.safeParse(req.query);
+    if (!validation.success) {
+      return res.status(400).json({
+        error: 'Invalid request',
+        details: validation.error.issues,
+      });
+    }
+    const result = await deleteBlsCatalog(
+      req.userId,
+      validation.data.releaseId
+    );
+    if ('busy' in result) {
+      return res.status(409).json({
+        error: 'A BLS import is currently running. Try again when it finishes.',
+      });
+    }
+    if ('changed' in result) {
+      return res.status(409).json({
+        error:
+          'The BLS catalog is not the release you confirmed (it was replaced, or no releaseId was given). Reload the status and confirm again.',
+      });
+    }
+    res.json({
+      message: `Deleted the BLS catalog (${result.deletedCount} foods).`,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
  * /foods/livsmedelsverket/bulk-import:
  *   post:
  *     summary: Bulk import Livsmedelsverket foods and nutrients
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     requestBody:
  *       required: false
  *       content:
@@ -1307,18 +1506,17 @@ router.post(
         });
       }
 
-      const currentStatus = getLivsmedelsverketImportStatus(req.userId);
-      if (currentStatus.isRunning) {
+      if (
+        !(await startLivsmedelsverketBulkImport(req.userId, parseResult.data))
+      ) {
         return res.status(409).json({
           error: 'A Livsmedelsverket import is already running for this user.',
         });
       }
 
-      await startLivsmedelsverketBulkImport(req.userId, parseResult.data);
-
       res.status(202).json({
         message: 'Livsmedelsverket bulk import started.',
-        status: getLivsmedelsverketImportStatus(req.userId),
+        status: await getLivsmedelsverketImportStatus(req.userId),
       });
     } catch (error) {
       next(error);
@@ -1333,14 +1531,20 @@ router.post(
  *     summary: Get status of Livsmedelsverket bulk import
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Current bulk import status
  */
-router.get('/livsmedelsverket/status', authenticate, isAdmin, (req, res) => {
-  res.json(getLivsmedelsverketImportStatus(req.userId));
-});
+router.get(
+  '/livsmedelsverket/status',
+  authenticate,
+  isAdmin,
+  async (req, res) => {
+    res.json(await getLivsmedelsverketImportStatus(req.userId));
+  }
+);
 
 /**
  * @swagger
@@ -1349,7 +1553,8 @@ router.get('/livsmedelsverket/status', authenticate, isAdmin, (req, res) => {
  *     summary: Delete Livsmedelsverket library items
  *     tags: [External Integrations]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
  *     responses:
  *       200:
  *         description: Items deleted successfully
@@ -1363,6 +1568,161 @@ router.delete(
       const result = await deleteLivsmedelsverketLibraryFoods(req.userId);
       res.json({
         message: `Deleted ${result.deletedCount} Swedish Food Agency library items.`,
+        ...result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+const openNutritionRateLimit = makeIpRateLimit('opennutrition', 60, 60_000);
+
+/**
+ * @swagger
+ * /foods/opennutrition/sync:
+ *   post:
+ *     summary: Start OpenNutrition bulk food import
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *               archiveUrl:
+ *                 type: string
+ *               maxFoods:
+ *                 type: integer
+ *     responses:
+ *       200:
+ *         description: Import completed synchronously (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: An OpenNutrition import is already running
+ */
+router.post(
+  '/opennutrition/sync',
+  openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
+  authenticate,
+  isAdmin,
+  cnfUpload.single('file'),
+  async (req, res, next) => {
+    try {
+      const userId = req.userId!;
+      const rawUrl = req.body?.archiveUrl;
+      const archiveUrl =
+        typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : undefined;
+      const maxFoods =
+        req.body?.maxFoods !== undefined
+          ? Math.max(1, Number(req.body.maxFoods) || 0) || undefined
+          : undefined;
+      const uploadedFile = (
+        req as unknown as { file?: { buffer: Buffer; originalname?: string } }
+      ).file;
+
+      const input = uploadedFile?.buffer
+        ? uploadedFile.originalname?.toLowerCase().endsWith('.tsv')
+          ? { tsv: uploadedFile.buffer }
+          : { zip: uploadedFile.buffer }
+        : { url: archiveUrl || OFFICIAL_OPENNUTRITION_ARCHIVE_URL };
+
+      const started = await startOpenNutritionImport(userId, input, {
+        maxFoods,
+      });
+      if (!started) {
+        return res
+          .status(409)
+          .json({ error: 'An OpenNutrition import is already running.' });
+      }
+      if (req.query.wait === 'true') {
+        const result = await started.done;
+        if (result.interrupted) {
+          return res.status(503).json({
+            error: 'OpenNutrition import interrupted by server shutdown.',
+          });
+        }
+        return res.json({
+          message: 'OpenNutrition import completed successfully',
+          ...result,
+        });
+      }
+      trackBackgroundWork(started.done).catch((err) => {
+        log('error', 'Background OpenNutrition import failed:', err);
+      });
+      return res.status(202).json({
+        message: 'OpenNutrition import started',
+        status: await getOpenNutritionImportStatus(userId),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /foods/opennutrition/status:
+ *   get:
+ *     summary: Get status of OpenNutrition bulk import
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Current OpenNutrition bulk import status
+ */
+router.get(
+  '/opennutrition/status',
+  openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
+  authenticate,
+  isAdmin,
+  async (req, res) => {
+    res.json(await getOpenNutritionImportStatus(req.userId!));
+  }
+);
+
+/**
+ * @swagger
+ * /foods/opennutrition:
+ *   delete:
+ *     summary: Delete OpenNutrition library items
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Items deleted successfully
+ */
+router.delete(
+  '/opennutrition',
+  openNutritionRateLimit,
+  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
+  authenticate,
+  isAdmin,
+  async (_req, res, next) => {
+    try {
+      const result = await deleteOpenNutritionLibraryFoods();
+      res.json({
+        message: `Deleted ${result.deletedCount} OpenNutrition library items.`,
         ...result,
       });
     } catch (error) {

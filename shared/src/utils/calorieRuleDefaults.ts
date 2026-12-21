@@ -1,8 +1,19 @@
-import { DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR } from '../constants/calorieConstants.ts';
+import {
+  CALORIE_CYCLING_DEFAULT_OFFSETS,
+  DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
+} from '../constants/calorieConstants.ts';
+import { DEFAULT_EXERCISE_MACRO_SPLIT } from './exerciseMacroSplit.ts';
+import { DEFAULT_CALORIE_BURN_DEDUP_MODE } from './calorieBurnDeduplication.ts';
 import type { CalorieRules } from '../schemas/database/UserCalorieRuleHistory.zod.ts';
 
+/** Settings whose "not set" is a real value (no date, no own number). */
+type NullableCalorieRuleField =
+  'breastfeeding_baby_birth_date' | 'breastfeeding_kcal_override';
+
 export type ResolvedCalorieRules = {
-  [K in keyof CalorieRules]-?: NonNullable<CalorieRules[K]>;
+  [K in keyof CalorieRules]-?: K extends NullableCalorieRuleField
+    ? Exclude<CalorieRules[K], undefined>
+    : NonNullable<CalorieRules[K]>;
 };
 
 /** What the calorie maths uses for a setting that is not set. */
@@ -21,6 +32,16 @@ export const CALORIE_RULE_DEFAULTS: ResolvedCalorieRules = {
   activity_level: 'not_much',
   use_external_bmr: false,
   include_bmr_in_net_calories: false,
+  adjust_macros_with_exercise: false,
+  auto_update_macros_with_weigh_in: false,
+  calorie_cycling_mode: 'off',
+  calorie_cycling_offsets: [...CALORIE_CYCLING_DEFAULT_OFFSETS],
+  exercise_macro_split_mode: 'goal',
+  exercise_macro_split: [...DEFAULT_EXERCISE_MACRO_SPLIT],
+  breastfeeding_mode: 'off',
+  breastfeeding_baby_birth_date: null,
+  breastfeeding_kcal_override: null,
+  calorie_burn_dedup_mode: DEFAULT_CALORIE_BURN_DEDUP_MODE,
 };
 
 /** The calorie settings of `preferences`, with the defaults for unset ones. */

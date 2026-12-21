@@ -1,4 +1,9 @@
-import { scaleMax } from '@workspace/shared';
+import {
+  instantToDay,
+  isValidTimeZone,
+  scaleMax,
+  symptomEntryDays,
+} from '@workspace/shared';
 import { useState, useMemo } from 'react';
 import {
   View,
@@ -8,8 +13,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
 import { getAppLocale } from '../localization';
@@ -20,8 +23,11 @@ import {
   useSymptomFreeDays,
   useSymptomActions,
 } from '../hooks/useSymptoms';
+import { usePreferences } from '../hooks/usePreferences';
 import SymptomCalendar from '../components/symptoms/SymptomCalendar';
-import { addDays, getTodayDate } from '../utils/dateUtils';
+import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
+import { addDays } from '../utils/dateUtils';
+import { monthGrid } from '../utils/symptomReport';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 
@@ -29,10 +35,22 @@ type Props = NativeStackScreenProps<RootStackParamList, 'SymptomHistory'>;
 
 export default function SymptomHistoryScreen({ navigation }: Props) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
-  const today = getTodayDate();
+  const today = useToday();
+  const deviceTimezone = useDeviceTimezone();
   const thirtyDaysAgo = addDays(today, -29);
+  // Episode days are read in the profile timezone, the one the server files a
+  // symptom's day in. Until one is saved (the app saves the device's at
+  // startup) or the preferences load, the device's stands in for it.
+  const { preferences } = usePreferences();
+  const timezone =
+    preferences?.timezone && isValidTimeZone(preferences.timezone)
+      ? preferences.timezone
+      : deviceTimezone;
+  // The clock is kept in state and read again on each tap of a day: the React
+  // Compiler caches what render works out, so a today read there would stay on
+  // the old day after midnight.
+  const [now, setNow] = useState(() => Date.now());
+  const zoneToday = instantToDay(now, timezone);
 
   const [selectedSymptomFilter, setSelectedSymptomFilter] = useState<
     string | null
@@ -47,17 +65,30 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
     );
     return max > 0 ? max : null;
   };
-  const [now] = useState(() => Date.now());
   const { episodes: ongoing } = useOngoingEpisodes();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const selectDate = (day: string | null) => {
+    setNow(Date.now());
+    setSelectedDate(day);
+  };
   // Insights always cover the last 30 days; the list narrows to a tapped day.
   const { entries } = useSymptomEntriesDetailed({
     fromDate: thirtyDaysAgo,
     toDate: today,
   });
+  // A tapped day lists every entry that covers it, read from the month the
+  // calendar shows (the same query), so the list and the tint always agree,
+  // even on an older server that ignores `overlapping`.
+  const selectedMonth = selectedDate
+    ? monthGrid(
+        Number(selectedDate.slice(0, 4)),
+        Number(selectedDate.slice(5, 7))
+      )
+    : null;
   const { entries: listEntries, isLoading } = useSymptomEntriesDetailed({
-    fromDate: selectedDate ?? thirtyDaysAgo,
-    toDate: selectedDate ?? today,
+    fromDate: selectedMonth?.first ?? thirtyDaysAgo,
+    toDate: selectedMonth?.last ?? today,
+    overlapping: selectedMonth != null,
   });
   const { freeDays } = useSymptomFreeDays({
     fromDate: thirtyDaysAgo,
@@ -117,11 +148,28 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
     };
   }, [entries, freeDays]);
 
+  // Narrow the month to the entries the calendar marks on the tapped day.
+  const dayEntries = useMemo(
+    () =>
+      selectedDate
+        ? listEntries.filter(
+            (e) =>
+              symptomEntryDays(e, {
+                from: selectedDate,
+                to: selectedDate,
+                today: zoneToday,
+                timezone,
+              }).length > 0
+          )
+        : listEntries,
+    [listEntries, selectedDate, zoneToday, timezone]
+  );
+
   const filteredEntries = selectedSymptomFilter
-    ? listEntries.filter(
+    ? dayEntries.filter(
         (e) => e.symptom_name_snapshot === selectedSymptomFilter
       )
-    : listEntries;
+    : dayEntries;
 
   const formatDuration = (start: string | null, end: string | null) => {
     if (!start) return '';
@@ -149,10 +197,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       {/* Filter Chips */}
@@ -248,7 +293,8 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
         <SymptomCalendar
           selectedDate={selectedDate}
           initialDate={today}
-          onSelectDate={setSelectedDate}
+          onSelectDate={selectDate}
+          timezone={timezone}
         />
 
         {/* 30-Day Insights Card */}
@@ -445,6 +491,16 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
 
               {/* Tags summary */}
               <View className="flex-row flex-wrap gap-1 pt-1">
+                {item.bristol_type != null && (
+                  <View className="bg-raised px-2 py-0.5 rounded-md">
+                    <Text className="text-[11px] text-text-muted">
+                      {t('symptoms.bristol.label', {
+                        defaultValue: 'Bristol T{{n}}',
+                        n: item.bristol_type,
+                      })}
+                    </Text>
+                  </View>
+                )}
                 {item.body_locations?.map((loc) => (
                   <View key={loc} className="bg-raised px-2 py-0.5 rounded-md">
                     <Text className="text-[11px] text-text-muted">{loc}</Text>

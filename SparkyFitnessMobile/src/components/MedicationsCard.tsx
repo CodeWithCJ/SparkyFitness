@@ -50,7 +50,7 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
     toDate: selectedDate,
   });
   const { entryForDue, logDose, toggleTaken, logDosesBatch, logPrn } =
-    useLogDose(selectedDate, entries);
+    useLogDose(selectedDate, entries, medications);
 
   const [accentPrimary] = useCSSVariable(['--color-accent-primary']) as [
     string,

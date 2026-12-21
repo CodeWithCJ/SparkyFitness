@@ -1,68 +1,124 @@
 # Medications & Supplements
 
-Track scheduled and as-needed medications and supplements, log each dose as taken or skipped, and see how consistently you take them. The same data is available in the web app (**Medications**) and the mobile app (**Library → Medications**, or the Medications card on the Dashboard).
+Scheduled and as-needed medicines, every dose logged, and how well you keep to them.
 
----
+![The Medications page: adherence, checklist and calendar](/screenshots/medications/medications.png)
 
-## 1. Logging Doses
+**Add a medication** or **Add a supplement** at the top. A supplement is a medication whose nutrients count in your daily totals.
 
-* **Scheduled doses** (daily, weekly, every N days, monthly, cyclic, taper) appear in the day's checklist. Take, skip or undo each one.
-* **As-needed (PRN) medications** have no fixed time; log one whenever you take it.
-* **Supplements** are medications flagged as supplements. Their nutrients count toward the day's nutrition totals, and a **All / Meds / Supplements** filter narrows every view.
-* **GLP-1 injections** are logged as injections so pen and vial inventory stays in sync. They appear in the dose history like any other dose.
+1. Open **Medications** from the top bar.
+2. Press **Add medication**, give it a name and a schedule, then press **Save**.
+3. In **Log**, tick the dose in today's checklist.
+4. Press **Cabinet** to see the medicine with its pens or vials, and **Symptoms** to log a side effect.
 
----
+## If it does not work
 
-## 2. Adherence Overview
+If **Save** does nothing: both are needed. If a dose will not tick, the day is already closed, so pick today.
 
-* **Doses today**: scheduled doses logged out of those due.
-* **14-day adherence**: the share of due doses taken over the last 14 days. As-needed doses count toward a day, up to the number of scheduled doses due, and a day with only as-needed doses counts as complete. Skipped and snoozed doses never count as taken.
-* **Perfect days**: days in that window where everything due was taken.
-* **Ring**: the 14-day adherence percentage (green at 90% and above, amber at 70% and above, red below).
-* **Last 14 days**: one bar per day (green all taken, amber partial, orange mostly missed, red none taken, grey nothing due) and your **current streak** of perfect days. A day still in progress does not break the streak, but any skipped dose does.
+## The three tabs
 
-The overview, the checklist and the month calendar all use one shared calculation, so web and mobile always agree.
+The page has three tabs at the top: **Log**, **Cabinet** and **Symptoms**. **Add medication** and **Add supplement** sit beside them and work from every tab. **All**, **Meds** and **Supplements** narrow the list below the tabs, and the date arrows move the whole page to another day.
 
----
+### Log
 
-## 3. Month Log Calendar
+The day as it stands. It is the tab the page opens on.
 
-A month view of your logged doses:
+![The Log tab: adherence, the checklist, the GLP-1 check-in and the calendar](/screenshots/medications/log.png)
 
-* Each day is coloured by how complete it was: **all doses taken**, **partially taken**, **mostly skipped**, **all doses skipped**, or **snoozed only**.
-* A small badge shows the number of doses taken on days with more than one.
-* A dot marks days with a **side-effect symptom** (a symptom logged against a medication) or a **general symptom**. Symptom dots only appear when you have access to symptoms, and cycle-hub symptoms are never shown here.
-* A filter narrows the month to **all medications** or a single one, and the header shows how many doses were logged that month.
-* Tap a day to select it. The checklist, the adherence window and the day log then follow that date.
+| Block | What it shows |
+| --- | --- |
+| Adherence overview | **Doses today**, **14-day adherence** and **Perfect days (14d)**, the 14-day bar row, your streak and the ring |
+| Today's Checklist | Every dose due today, with a percentage of the day done |
+| GLP-1 daily check-in | Hunger, Food noise, Fullness and Energy on four sliders, saved with **Save today's check-in** |
+| Today's medications | **Due today** and **As needed** medicines, with their times |
+| Today's supplements | The same, for supplements |
+| Month calendar | Each day coloured by how complete it was, with a filter and the count of doses logged that month |
+| Logged today | Every dose taken or skipped that day, with **Edit** and **Delete** |
 
----
+GLP-1 daily check-in appears only while a GLP-1 medicine is active. The answers are saved as a daily measurement, so they also show in Check-In and Reports.
 
-## 4. Day Log
+### Cabinet
 
-The **Logged today** card (or **Logged on {date}** for another day) lists everything taken or skipped on the selected date, with the time and a **Taken / Skipped** chip.
+The medicines themselves, not the day. Four cards count them: **Active scripts**, **GLP-1 meds**, **Scheduled today** and **Total meds**.
 
-* **Edit** changes the time, status (taken, skipped, snoozed) and notes of a logged dose. For an injection it also changes the injection site.
-* **Delete** removes the entry after a confirmation. Deleting an injection credits the dose back to the pen or vial it was deducted from.
+Below the cards the list on the left holds every medicine and supplement with its form, strength and schedule. Pick one and the panel on the right shows its schedules, its notes, its pen or vial inventory and, for a GLP-1 medicine, its coaching tools. Until you pick one the panel says **No medication selected**.
 
-Changing a logged dose refreshes the Dashboard card, the checklist, the adherence numbers and the calendar together.
+![The Cabinet tab: the four counts and the list of medicines](/screenshots/medications/cabinet.png)
 
----
+**Edit** changes a medicine, and **Delete** removes it after a confirmation.
 
-## 5. Using It on Mobile
+### Symptoms
 
-1. Open **Medications** from the Dashboard card (**View all**) or the Library.
-2. Tap **Adherence & log** at the top of the list.
-3. The screen shows, top to bottom: the adherence overview, the checklist, today's medications (and supplements), the month calendar with its filter and legend, and the day log.
-4. Pull down to refresh. Choosing a day other than today shows a **Back to today** shortcut.
+What the medicine does to you, with nothing about doses.
 
-Mobile does not yet include the web page's GLP-1 daily check-in on this screen; the GLP-1 tracker is opened from the medication itself.
+![The Symptoms tab: today's answer, the log, the GI sub-tracker and the calendar](/screenshots/medications/symptoms.png)
 
----
+- **Any symptoms on today?** answers **No symptoms**, or repeats one you logged before under **LOG AGAIN**.
+- **Log a symptom:** **Quick log** for one entry, **Episode** for something that lasts, and **New symptom** for another one. Each takes a severity (**1 mild** to **10 worst**), a start (**Now**, **−15 min**, **−1 h**, **−3 h** or **Pick…**), **Still ongoing**, and **Where** on the body.
+- **GI sub-tracker:** **Nausea / wk**, **Vomiting / wk**, **Reflux / wk** and **Avg Bristol** over the last 30 days.
+- **Symptom Activity Calendar:** the last 30 days, shaded from **Mild (1-3)** to **Severe (7-10)**.
+- **Recent symptoms:** the newest entries, and **Manage** to change them.
 
-## 6. Privacy & Family Delegation
+There is no **All**, **Meds** or **Supplements** filter on this tab, because it holds no medicines.
 
-* All data stays in your own database.
-* Managing another person's medications uses the `medications` permission. Symptom dots on the calendar need the separate `symptoms` permission or **View Reports**, and are simply left off without one of them.
-* Reproductive-health data is never delegated and never appears in medication views.
+While Symptoms is turned off on the website (**Settings → Features**), this tab leaves the page.
 
-See [Family & Friends Sharing](./family-friends-sharing.md) for how permissions are granted.
+## Doses
+
+A **scheduled** medication carries a schedule: daily, weekly, every N days, monthly, cyclic or a taper. Its dose appears in the day's checklist, where you **take**, **skip** or **undo** it.
+
+An **as-needed** medicine has no time. Log it whenever you take it.
+
+A **GLP-1 injection** is logged as an injection, so the pen inventory stays correct.
+
+A dose logged from an API key, a shortcut, the AI assistant or an MCP client can name its slot with `schedule_id`; a dose that names none fills the nearest open one. A medicine taken twice a day keeps its other slot open.
+
+An **All**, **Meds** or **Supplements** filter narrows every view.
+
+## Adherence
+
+**Doses today** counts what you took out of what was due.
+
+**14-day adherence** is the share of due doses you took. As-needed doses count up to the number of scheduled doses due, and a day with only as-needed doses counts as complete. A skipped dose never counts.
+
+**Perfect days** are the days in that window where everything due was taken. The ring turns green at 90%, amber at 70%, red below.
+
+**The bar row** gives one bar per day: green for all taken, amber for part, orange for most missed, red for none, grey when nothing was due. Your streak of perfect days sits beside it. A day still running does not break the streak; a skipped dose does.
+
+## Month calendar
+
+Each day is coloured by how complete it was: every dose taken, partly taken, mostly skipped, all skipped, or snoozed only. A badge counts the doses on a busy day.
+
+A dot marks a day with a side-effect symptom or a general symptom. Symptom dots appear only when you may see symptoms, and cycle and pregnancy symptoms never show here. While Symptoms is turned off in **Settings → Features**, the dots leave the calendar there; each platform has its own switch, and someone acting for you on the website still sees them as their permissions allow.
+
+A filter narrows the month to all medications or one of them, and the header counts the doses logged that month. Pick a day and the checklist, the adherence window and the day log follow it.
+
+## Day log
+
+**Logged today** (or **Logged on …** for another day) lists every dose taken or skipped that day, with its time and a **Taken** or **Skipped** chip.
+
+**Edit** changes the time, the status (taken, skipped, snoozed) and the notes, and for an injection the site too. **Delete** asks first, and deleting an injection credits the dose back to its pen or vial.
+
+A change refreshes the dashboard card, the checklist, the adherence numbers and the calendar together.
+
+## On the phone
+
+Open the Dashboard card (**View all**) or **Library → Medications**, then **Adherence & log**. The screen holds the overview, the checklist, today's medicines, the month calendar and the day log. Pull down to refresh, and choose **Back to today** after another day. The GLP-1 daily check-in opens from the medicine itself.
+
+## Apple Health medications
+
+On an iPhone with iOS 26 or later, turn on **Medications** in **Health Sync**. SparkyFitness copies the medicines in Apple Health, their stopped state and every logged dose. A dose taken on an as-needed medicine is logged as needed.
+
+The copy is one way. Apple Health shares no schedule times, so an imported medicine starts with **No schedule. Doses are logged as needed**; add times in SparkyFitness if you want them in the checklist. A change in SparkyFitness does not go back to Apple Health. A dose you also logged by hand within 10 minutes is not counted twice, and it stays yours if you undo it in Apple Health. Deleting an imported medicine also deletes its SparkyFitness schedules and notes; the next sync adds the medicine back without them.
+
+An imported medicine shows an **Apple Health** chip. To fill history, use **Import Full History** in Health Sync.
+
+## Privacy
+
+Medications are your own data. Acting for someone else needs the medications permission, and symptom dots need the symptom permission or **View Reports**, or they stay off. Cycle and pregnancy data never appears in a medication view. See [Family & Friends Sharing](/features/family-friends-sharing).
+
+## Turning it off
+
+**Settings → Features** hides medications, supplements and GLP-1 tracking together: the tab, the Add menu entry and the report on the website, the Library row, the dashboard card and the reminder settings in the app. Nothing is deleted, supplement nutrients still count, and the AI assistant can still read and log them. In the app, medication reminders stop while it is off. Each platform has its own switch. On the watch, the Medications page leaves and the Wear OS tile and complication say it is off; if it was the only page shown, Goals appears. A server without **Settings → Features** keeps medications on and asks you to update. See [User Settings](/features/user-settings).
+
+Next step: [Check-In](/features/check-in) to carry on from here.

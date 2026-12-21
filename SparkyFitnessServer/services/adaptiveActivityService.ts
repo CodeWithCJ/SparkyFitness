@@ -2,9 +2,13 @@ import {
   addDays,
   resolveBackgroundStepCalories,
   resolveExerciseCalories,
+  type CalorieBurnDedupMode,
 } from '@workspace/shared';
-import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
+import {
+  getDedupedDailyExerciseCalorieSplits,
+  type CalorieBurnDedupModeResolver,
+} from './exerciseCalorieSplitService.js';
 
 interface ActivityCheckIn {
   entry_date: string | Date;
@@ -18,19 +22,34 @@ export async function getAdaptiveActivityCalories(
   userId: string,
   startDate: string,
   endDate: string,
-  measurements: readonly ActivityCheckIn[]
+  measurements: readonly ActivityCheckIn[],
+  includeCheckin = true,
+  dedupMode?: CalorieBurnDedupMode | CalorieBurnDedupModeResolver,
+  dedupCandidateDays?: readonly string[]
 ): Promise<Map<string, number>> {
+  const resolveMode: CalorieBurnDedupModeResolver | undefined =
+    typeof dedupMode === 'function'
+      ? dedupMode
+      : dedupMode !== undefined
+        ? () => dedupMode
+        : undefined;
   const [splits, seed, fallback] = await Promise.all([
-    exerciseEntryRepository.getDailyExerciseCalorieSplitRange(
+    getDedupedDailyExerciseCalorieSplits(
       userId,
       startDate,
-      endDate
+      endDate,
+      resolveMode,
+      dedupCandidateDays
     ),
-    measurementRepository.getLatestCheckInMeasurementsOnOrBeforeDate(
-      userId,
-      startDate
-    ),
-    measurementRepository.getLatestWeightHeight(userId, startDate),
+    includeCheckin
+      ? measurementRepository.getLatestCheckInMeasurementsOnOrBeforeDate(
+          userId,
+          startDate
+        )
+      : null,
+    includeCheckin
+      ? measurementRepository.getLatestWeightHeight(userId, startDate)
+      : { weightKg: null, heightCm: null },
   ]);
   const splitByDate = new Map(splits.map((row) => [row.entry_date, row]));
   const rows = measurements
@@ -50,12 +69,14 @@ export async function getAdaptiveActivityCalories(
       if (Number(row.height) > 0) height = Number(row.height);
     }
     const split = splitByDate.get(day);
-    const stepCalories = resolveBackgroundStepCalories({
-      totalSteps: stepsByDate.get(day) ?? 0,
-      activitySteps: Number(split?.activity_steps) || 0,
-      weightKg: weight,
-      heightCm: height,
-    });
+    const stepCalories = includeCheckin
+      ? resolveBackgroundStepCalories({
+          totalSteps: stepsByDate.get(day) ?? 0,
+          activitySteps: Number(split?.activity_steps) || 0,
+          weightKg: weight,
+          heightCm: height,
+        })
+      : 0;
     result.set(
       day,
       resolveExerciseCalories(

@@ -5,7 +5,7 @@ import express from 'express';
 import measurementService from '../services/measurementService.js';
 import errorHandler from '../middleware/errorHandler.js';
 import measurementRoutes from '../routes/measurementRoutes.js';
-import { CustomCategoryExistsError } from '../utils/errors.js';
+import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
 
 vi.mock('../services/measurementService.js', () => ({
   default: {
@@ -15,10 +15,15 @@ vi.mock('../services/measurementService.js', () => ({
     getCheckInMeasurements: vi.fn(),
     getLatestCheckInMeasurementsOnOrBeforeDate: vi.fn(),
     getCustomMeasurementEntriesByDate: vi.fn(),
+    getCustomMeasurementTimelineEntries: vi.fn(),
     getLatestManualCustomEntriesOnOrBeforeDate: vi.fn(),
     getCheckInMeasurementsByDateRange: vi.fn(),
+    getFirstMeasurementDay: vi.fn(),
     getCustomMeasurementsByDateRange: vi.fn(),
     createCustomCategory: vi.fn(),
+    updateCustomCategory: vi.fn(),
+    getRoutinesForDay: vi.fn(),
+    logRoutine: vi.fn(),
   },
 }));
 
@@ -424,6 +429,32 @@ describe('Measurement Routes - GET /api/measurements/custom-entries/:date', () =
     expect(res.body).toEqual([]);
   });
 
+  it('opts into timestamp-day reads without changing the legacy route', async () => {
+    vi.mocked(
+      measurementService.getCustomMeasurementTimelineEntries
+    ).mockResolvedValue([]);
+    const res = await request(app).get(
+      '/api/measurements/custom-entries/2026-11-03?byTimestamp=true'
+    );
+    expect(res.statusCode).toBe(200);
+    expect(
+      measurementService.getCustomMeasurementTimelineEntries
+    ).toHaveBeenCalledWith('test-user-id', 'test-user-id', '2026-11-03');
+    expect(
+      measurementService.getCustomMeasurementEntriesByDate
+    ).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid timestamp-day modes before reaching either service', async () => {
+    const res = await request(app).get(
+      '/api/measurements/custom-entries/2026-11-03?byTimestamp=invalid'
+    );
+    expect(res.statusCode).toBe(400);
+    expect(
+      measurementService.getCustomMeasurementTimelineEntries
+    ).not.toHaveBeenCalled();
+  });
+
   it('rejects a malformed date with 400 before reaching the service', async () => {
     const res = await request(app).get(
       '/api/measurements/custom-entries/not-a-date'
@@ -433,6 +464,41 @@ describe('Measurement Routes - GET /api/measurements/custom-entries/:date', () =
     expect(
       measurementService.getCustomMeasurementEntriesByDate
     ).not.toHaveBeenCalled();
+  });
+});
+
+describe('Measurement Routes - GET /api/measurements/first-measurement-day', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns the first day for the user the request acts for', async () => {
+    vi.mocked(measurementService.getFirstMeasurementDay).mockResolvedValue(
+      '2019-04-02'
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/first-measurement-day'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ day: '2019-04-02' });
+    expect(measurementService.getFirstMeasurementDay).toHaveBeenCalledWith(
+      'test-user-id'
+    );
+  });
+
+  it('returns null when nothing is recorded', async () => {
+    vi.mocked(measurementService.getFirstMeasurementDay).mockResolvedValue(
+      null
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/first-measurement-day'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ day: null });
   });
 });
 
@@ -618,5 +684,213 @@ describe('Measurement Routes - POST /api/measurements/custom-categories', () => 
     expect(res.body).toEqual({
       error: 'A category named "Waist" already exists.',
     });
+  });
+
+  it('answers 400 with the allowed values for an unknown frequency', async () => {
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Bad', frequency: 'Unlimited', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('All, Daily, Hourly');
+    expect(measurementService.createCustomCategory).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for an unknown frequency on update', async () => {
+    const res = await request(app)
+      .put(
+        '/api/measurements/custom-categories/3fa85f64-5717-4562-b3fc-2c963f66afa6'
+      )
+      .send({ frequency: 'Weekly' });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('still accepts a frequency padded with spaces', async () => {
+    vi.mocked(measurementService.createCustomCategory).mockResolvedValue({
+      id: 'c1',
+    } as never);
+
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({ name: 'Pad', frequency: ' All ', measurement_type: 'unit' });
+
+    expect(res.statusCode).toBe(201);
+    expect(measurementService.createCustomCategory).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ frequency: 'All' })
+    );
+  });
+
+  it('answers 400 for a routine on a numeric category', async () => {
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({
+        name: 'Brush teeth',
+        frequency: 'Daily',
+        measurement_type: 'unit',
+        data_type: 'numeric',
+        is_routine: true,
+      });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('Only yes/no categories can be routines');
+    expect(measurementService.createCustomCategory).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 when an update would leave a routine on a non-boolean type', async () => {
+    vi.mocked(measurementService.updateCustomCategory).mockRejectedValue(
+      new ValidationError('Only yes/no categories can be routines')
+    );
+
+    const res = await request(app)
+      .put(
+        '/api/measurements/custom-categories/3fa85f64-5717-4562-b3fc-2c963f66afa6'
+      )
+      .send({ data_type: 'numeric' });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('Only yes/no categories can be routines');
+  });
+
+  it('answers 400 for a specific-days routine without weekdays', async () => {
+    const res = await request(app)
+      .post('/api/measurements/custom-categories')
+      .send({
+        name: 'Shave',
+        frequency: 'Daily',
+        measurement_type: 'unit',
+        data_type: 'boolean',
+        is_routine: true,
+        schedule_type: 'specific_days',
+      });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toContain('weekdays');
+    expect(measurementService.createCustomCategory).not.toHaveBeenCalled();
+  });
+});
+
+describe('Measurement Routes - routines', () => {
+  const ROUTINE_ID = '123e4567-e89b-12d3-a456-426614174000';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('lists routines for a valid date', async () => {
+    const payload = {
+      date: '2026-06-26',
+      routines: [
+        {
+          id: ROUTINE_ID,
+          name: 'brush_teeth',
+          display_name: 'Brush teeth',
+          routine_group: 'Care',
+          notes: null,
+          schedule_type: 'daily',
+          schedule_days_of_week: null,
+          schedule_interval_days: null,
+          schedule_start_date: null,
+          reminder_times: ['08:00'],
+          due: true,
+          done: true,
+          streak: 2,
+        },
+      ],
+    };
+    vi.mocked(measurementService.getRoutinesForDay).mockResolvedValue(
+      payload as never
+    );
+
+    const res = await request(app).get(
+      '/api/measurements/routines?date=2026-06-26'
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual(payload);
+    expect(measurementService.getRoutinesForDay).toHaveBeenCalledWith(
+      'test-user-id',
+      'test-user-id',
+      '2026-06-26'
+    );
+  });
+
+  it('rejects a missing or malformed date with 400', async () => {
+    const missing = await request(app).get('/api/measurements/routines');
+    expect(missing.statusCode).toBe(400);
+    const invalid = await request(app).get(
+      '/api/measurements/routines?date=2026-02-30'
+    );
+    expect(invalid.statusCode).toBe(400);
+    expect(measurementService.getRoutinesForDay).not.toHaveBeenCalled();
+  });
+
+  it('maps a Forbidden error on the day route to 403', async () => {
+    vi.mocked(measurementService.getRoutinesForDay).mockRejectedValue(
+      new Error('Forbidden: no checkin access')
+    );
+    const res = await request(app).get(
+      '/api/measurements/routines?date=2026-06-26'
+    );
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('ticks a routine for a day', async () => {
+    vi.mocked(measurementService.logRoutine).mockResolvedValue({
+      id: ROUTINE_ID,
+      date: '2026-06-26',
+      done: true,
+      routine: null,
+    });
+
+    const res = await request(app)
+      .put(`/api/measurements/routines/${ROUTINE_ID}/log`)
+      .send({ date: '2026-06-26', done: true });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({
+      id: ROUTINE_ID,
+      date: '2026-06-26',
+      done: true,
+      routine: null,
+    });
+    expect(measurementService.logRoutine).toHaveBeenCalledWith(
+      'test-user-id',
+      ROUTINE_ID,
+      '2026-06-26',
+      true
+    );
+  });
+
+  it('rejects a malformed routine id or log body with 400', async () => {
+    const badId = await request(app)
+      .put('/api/measurements/routines/not-a-uuid/log')
+      .send({ date: '2026-06-26', done: true });
+    expect(badId.statusCode).toBe(400);
+    const badBody = await request(app)
+      .put(`/api/measurements/routines/${ROUTINE_ID}/log`)
+      .send({ date: '26-06-2026', done: true });
+    expect(badBody.statusCode).toBe(400);
+    expect(measurementService.logRoutine).not.toHaveBeenCalled();
+  });
+
+  it('maps a missing routine to 404 and Forbidden to 403', async () => {
+    vi.mocked(measurementService.logRoutine).mockRejectedValueOnce(
+      new Error('Routine not found.')
+    );
+    const missing = await request(app)
+      .put(`/api/measurements/routines/${ROUTINE_ID}/log`)
+      .send({ date: '2026-06-26', done: false });
+    expect(missing.statusCode).toBe(404);
+
+    vi.mocked(measurementService.logRoutine).mockRejectedValueOnce(
+      new Error('Forbidden: no checkin access')
+    );
+    const forbidden = await request(app)
+      .put(`/api/measurements/routines/${ROUTINE_ID}/log`)
+      .send({ date: '2026-06-26', done: false });
+    expect(forbidden.statusCode).toBe(403);
   });
 });

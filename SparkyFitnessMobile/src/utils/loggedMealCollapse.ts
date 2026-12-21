@@ -30,6 +30,10 @@ export function loggedMealToFoodEntry(meal: FoodEntryMeal): FoodEntry {
     entry_date: meal.entry_date,
     entry_time: meal.entry_time,
     food_name: meal.name,
+    // The meal's photos ride along under the food-entry names, so diary rows,
+    // the lightbox and `diaryEntryImages` show them like a food's photos.
+    images: meal.images,
+    food_images: meal.meal_images,
     // serving_size === quantity so the consumed-amount scaling
     // (value * quantity / serving_size) returns the meal's own totals.
     serving_size: quantity,
@@ -54,6 +58,7 @@ export function loggedMealToFoodEntry(meal: FoodEntryMeal): FoodEntry {
     caffeine_mg: meal.caffeine_mg,
     water_ml: meal.water_ml,
     alcohol_g: meal.alcohol_g,
+    added_sugars: meal.added_sugars,
     glycemic_index: meal.glycemic_index,
     custom_nutrients: meal.custom_nutrients,
   };

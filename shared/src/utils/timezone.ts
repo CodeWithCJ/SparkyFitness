@@ -54,6 +54,21 @@ export function addDays(day: string, n: number): string {
   return formatUtcDate(d);
 }
 
+/**
+ * Add `n` calendar months to a YYYY-MM-DD string. A day the target month does
+ * not have becomes its last day (31 January + 1 month is 28 or 29 February).
+ */
+export function addMonths(day: string, n: number): string {
+  const m = DAY_RE.exec(day);
+  if (!m) throw new Error(`Invalid day string: ${day}`);
+  const year = Number(m[1]);
+  const monthIndex = Number(m[2]) - 1 + n;
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return formatUtcDate(
+    new Date(Date.UTC(year, monthIndex, Math.min(Number(m[3]), lastDay)))
+  );
+}
+
 /** Lexicographic comparison of two YYYY-MM-DD strings. Returns -1, 0, or 1. */
 export function compareDays(a: string, b: string): -1 | 0 | 1 {
   if (a < b) return -1;
@@ -502,13 +517,25 @@ export function localDateTimeToUtc(localDateTimeStr: string, tz: string): Date {
     return localAsUtcMs - utcMs;
   }
 
-  const offset1 = offsetAt(targetLocalUtcMs);
-  let resultMs = targetLocalUtcMs - offset1;
-
-  const offset2 = offsetAt(resultMs);
-  if (offset2 !== offset1) {
-    resultMs = targetLocalUtcMs - offset2;
-  }
+  // The offsets a day either side cover any clock change near the target.
+  // Each gives a candidate instant; a candidate is real when it reads back as
+  // the target wall-clock time. The same rule then holds east and west of UTC:
+  // - repeated hour (clocks go back): both are real, take the later one, the
+  //   second occurrence;
+  // - missing hour (clocks go forward): neither is, use the offset from before
+  //   the change, which lands the same distance after it (02:30 -> 03:30).
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const offsetBefore = offsetAt(targetLocalUtcMs - DAY_MS);
+  const offsetAfter = offsetAt(targetLocalUtcMs + DAY_MS);
+  const candidates = [
+    targetLocalUtcMs - offsetBefore,
+    targetLocalUtcMs - offsetAfter,
+  ];
+  const real = candidates.filter(
+    (ms) => ms + offsetAt(ms) === targetLocalUtcMs
+  );
+  const resultMs =
+    real.length > 0 ? Math.max(...real) : targetLocalUtcMs - offsetBefore;
 
   return new Date(resultMs);
 }

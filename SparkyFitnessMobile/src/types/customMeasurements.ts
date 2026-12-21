@@ -1,4 +1,18 @@
-export interface CustomCategory {
+export type RoutineScheduleType = 'daily' | 'specific_days' | 'every_n_days';
+
+/** Routine fields on a yes/no custom category (#3463). */
+export interface RoutineFields {
+  is_routine?: boolean | null;
+  routine_group?: string | null;
+  notes?: string | null;
+  schedule_type?: RoutineScheduleType | null;
+  schedule_days_of_week?: number[] | null;
+  schedule_interval_days?: number | null;
+  schedule_start_date?: string | null;
+  reminder_times?: string[] | null;
+}
+
+export interface CustomCategory extends RoutineFields {
   id: string;
   name: string;
   display_name?: string | null;
@@ -6,6 +20,18 @@ export interface CustomCategory {
   frequency: string;
   data_type?: string | null;
   updated_at?: string;
+}
+
+export type CustomCategoryFrequency = 'All' | 'Daily' | 'Hourly';
+export type CustomCategoryDataType = 'numeric' | 'text' | 'boolean';
+
+/** Body for creating or updating a category; the server owns `id` and `user_id`. */
+export interface SaveCustomCategoryPayload extends RoutineFields {
+  name: string;
+  display_name?: string | null;
+  measurement_type: string;
+  frequency: CustomCategoryFrequency;
+  data_type: CustomCategoryDataType;
 }
 
 /**
@@ -32,6 +58,21 @@ export interface CustomMeasurementEntry {
   notes?: string | null;
   source?: string;
   custom_categories?: CustomCategoryEntryInfo;
+}
+
+/**
+ * A row of `/api/measurements/custom-measurements-range`: only the columns the
+ * endpoint selects. The day and time arrive as `date` / `timestamp`; newer
+ * servers also send `entry_date` / `entry_timestamp`.
+ */
+export interface CustomMeasurementRangeRow {
+  category_id: string;
+  value: string;
+  hour?: number | null;
+  date?: string;
+  timestamp?: string;
+  entry_date?: string;
+  entry_timestamp?: string;
 }
 
 export interface SaveCustomMeasurementPayload {

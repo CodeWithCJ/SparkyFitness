@@ -1,15 +1,21 @@
 import goalService from './goalService.js';
 import reportRepository from '../models/reportRepository.js';
-import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
+import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitService.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
-import { preferencesOnDay } from './calorieRuleHistoryService.js';
+import {
+  calorieBurnDedupModeOnDay,
+  calorieRuleChangeDays,
+  preferencesOnDay,
+} from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { log } from '../config/logging.js';
 import {
   computeCalorieBalance,
+  adaptiveTdeeForEstimateOf,
+  projectionExtraKcal,
   resolveDeviceProjectionSnapshot,
   type CalorieBalanceMeasurements,
 } from './calorieBalanceService.js';
@@ -104,24 +110,21 @@ export async function getDailySummaryRange({
   const [
     nutritionRows,
     goalsByDate,
-    exerciseSplits,
     checkInRows,
     seedMeasurement,
     latestWeightHeight,
     userProfile,
     userPreferences,
     calorieRuleHistory,
-    healthConnectTotalRows,
+    deviceTotalRows,
   ] = await Promise.all([
     // Only `calories` is needed, so the custom-nutrient catalog is deliberately not
     // passed — it would inflate the dynamic SQL for columns nothing here reads.
     reportRepository.getNutritionData(targetUserId, startDate, endDate, []),
-    goalService.getUserGoalsForRange(targetUserId, startDate, endDate, true),
-    exerciseEntryRepository.getDailyExerciseCalorieSplitRange(
-      targetUserId,
-      startDate,
-      endDate
-    ),
+    goalService.getUserGoalsForRange(targetUserId, startDate, endDate, true, {
+      actorUserId,
+      includeCheckin,
+    }),
     includeCheckin
       ? measurementRepository
           .getCheckInMeasurementsByDateRange(targetUserId, startDate, endDate)
@@ -155,7 +158,7 @@ export async function getDailySummaryRange({
     ),
     includeCheckin
       ? genericHealthRepository
-          .getHealthConnectTotalCaloriesByDateRange(
+          .getDeviceTotalCaloriesByDateRange(
             targetUserId,
             actorUserId,
             startDate,
@@ -164,13 +167,22 @@ export async function getDailySummaryRange({
           .catch((error: unknown) => {
             log(
               'warn',
-              `Health Connect total-calorie range fetch failed for user ${targetUserId} (${startDate}..${endDate}):`,
+              `Device total-calorie range fetch failed for user ${targetUserId} (${startDate}..${endDate}):`,
               error
             );
             return [];
           })
       : [],
   ]);
+
+  const exerciseSplits = await getDedupedDailyExerciseCalorieSplits(
+    targetUserId,
+    startDate,
+    endDate,
+    (day) =>
+      calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day),
+    calorieRuleChangeDays(calorieRuleHistory, startDate, endDate)
+  );
 
   const eatenByDate = new Map<string, number>();
   for (const row of nutritionRows as Array<{
@@ -183,8 +195,8 @@ export async function getDailySummaryRange({
   const splitByDate = new Map(
     exerciseSplits.map((split) => [split.entry_date, split])
   );
-  const healthConnectTotalByDate = new Map(
-    healthConnectTotalRows.map((row) => [
+  const deviceTotalByDate = new Map(
+    deviceTotalRows.map((row) => [
       row.entry_date,
       {
         totalCalories: Number(row.total_calories),
@@ -270,11 +282,11 @@ export async function getDailySummaryRange({
     const dayGoals = (goalsByDate as Record<string, { calories?: unknown }>)[
       date
     ];
-    const healthConnectTotal = healthConnectTotalByDate.get(date);
+    const dayDeviceTotal = deviceTotalByDate.get(date);
     const deviceProjectionSnapshot = resolveDeviceProjectionSnapshot({
       date,
       timezone: tz,
-      deviceTotal: healthConnectTotal,
+      deviceTotal: dayDeviceTotal,
       now,
     });
 
@@ -292,6 +304,11 @@ export async function getDailySummaryRange({
           userPreferences &&
           preferencesOnDay(userPreferences, calorieRuleHistory, date),
         measurements: { ...carried, bmr: bmrByDate.get(date) ?? null },
+        extraGoalKcal: projectionExtraKcal(dayGoals),
+        adaptiveTdeeKcal: adaptiveTdeeForEstimateOf(dayGoals),
+        includeExtraGoalKcalInEstimate: actorUserId === targetUserId,
+        includeAdaptiveTdeeInEstimate:
+          actorUserId === targetUserId || includeCheckin,
         ...deviceProjectionSnapshot,
       }),
     });

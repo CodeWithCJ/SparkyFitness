@@ -244,7 +244,7 @@ describe('buildCaloriesGoalSegments', () => {
     ).toBeNull();
   });
 
-  test('holds flat across a day whose goal did not change, then steps on the day it did', () => {
+  test('steps in the gap before the day whose goal changed, not at the middle of its bar', () => {
     const segments = buildCaloriesGoalSegments(
       columns,
       [1800, 2000],
@@ -253,12 +253,12 @@ describe('buildCaloriesGoalSegments', () => {
       50
     );
 
-    // Day 1 goal 1800 -> y = 50 - (1800/2000)*50 = 5; day 2 goal 2000 -> y = 0.
+    // Day 1 goal 1800 -> y = 50 - (1800/2000)*50 = 5; day 2 goal 2000 -> y = 0. Day 1's
+    // bar ends at 45 and day 2's starts at 55, so the line rises at 50.
     expect(segments).toEqual([
-      { p1: { x: 0, y: 5 }, p2: { x: 25, y: 5 } },
-      { p1: { x: 25, y: 5 }, p2: { x: 75, y: 5 } },
-      { p1: { x: 75, y: 5 }, p2: { x: 75, y: 0 } },
-      { p1: { x: 75, y: 0 }, p2: { x: 100, y: 0 } },
+      { p1: { x: 0, y: 5 }, p2: { x: 50, y: 5 } },
+      { p1: { x: 50, y: 5 }, p2: { x: 50, y: 0 } },
+      { p1: { x: 50, y: 0 }, p2: { x: 100, y: 0 } },
     ]);
   });
 
@@ -272,9 +272,27 @@ describe('buildCaloriesGoalSegments', () => {
     );
 
     // Only day 1 resolved, so the line holds flat edge-to-edge at its value.
+    expect(segments).toEqual([{ p1: { x: 0, y: 5 }, p2: { x: 100, y: 5 } }]);
+  });
+
+  test('carries a goal across a day with none and steps at the start of the next day that has one', () => {
+    const threeDays = buildCaloriesBarLayout(
+      [...days, { day: '2026-09-21', totalCalories: 0, segments: [] }],
+      { width: 90, height: 50, innerPadding: 0, maxCalories: 2000 }
+    );
+    // Three 30-wide slots with no padding: the days start at 0, 30 and 60.
+    const segments = buildCaloriesGoalSegments(
+      threeDays,
+      [1800, null, 2000],
+      2000,
+      90,
+      50
+    );
+
     expect(segments).toEqual([
-      { p1: { x: 0, y: 5 }, p2: { x: 25, y: 5 } },
-      { p1: { x: 25, y: 5 }, p2: { x: 100, y: 5 } },
+      { p1: { x: 0, y: 5 }, p2: { x: 60, y: 5 } },
+      { p1: { x: 60, y: 5 }, p2: { x: 60, y: 0 } },
+      { p1: { x: 60, y: 0 }, p2: { x: 90, y: 0 } },
     ]);
   });
 });

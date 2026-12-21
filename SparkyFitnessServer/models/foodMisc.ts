@@ -2,7 +2,9 @@ import { getClient, getSystemClient } from '../db/poolManager.js';
 import { FOOD_VARIANT_NUTRIENT_FIELDS } from '@workspace/shared';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import type { FoodEntrySnapshot } from '../types/nutrition.js';
+import { convertEntryQuantity } from '../utils/foodEntryQuantityConversion.js';
 import {
+  doseScale,
   supplementScanWhere,
   supplementFixedAgg,
   supplementCountable,
@@ -10,6 +12,7 @@ import {
   supplementCustomUnion,
   supplementCustomTotals,
 } from './supplementSql.js';
+import { PREFERRED_DEFAULT_VARIANT_JOIN_SQL } from './providerGradeInvalidation.js';
 
 const DEFAULT_VARIANT_JSON_SQL = `
   json_build_object(
@@ -36,6 +39,7 @@ const DEFAULT_VARIANT_JSON_SQL = `
     'caffeine_mg', fv.caffeine_mg,
     'water_ml', fv.water_ml,
     'alcohol_g', fv.alcohol_g,
+    'added_sugars', fv.added_sugars,
     'abv_percent', fv.abv_percent,
     'is_default', fv.is_default,
     'glycemic_index', fv.glycemic_index,
@@ -46,18 +50,6 @@ const DEFAULT_VARIANT_JSON_SQL = `
   ) AS default_variant
 `;
 
-const PREFERRED_DEFAULT_VARIANT_JOIN_SQL = `
-  LEFT JOIN LATERAL (
-    SELECT candidate_fv.*
-    FROM food_variants candidate_fv
-    WHERE candidate_fv.food_id = f.id
-      AND candidate_fv.is_default = TRUE
-    ORDER BY
-      candidate_fv.updated_at DESC,
-      candidate_fv.id
-    LIMIT 1
-  ) fv ON TRUE
-`;
 async function getFoodDataProviderById(providerId: string) {
   const client = await getSystemClient(); // System-level operation
   try {
@@ -108,6 +100,9 @@ async function getRecentFoods(
         f.provider_type,
         f.provider_verified,
         f.images,
+        f.fruit_veg_legume_percent,
+        f.provider_nutriscore_grade,
+        f.nutri_score_category,
         rfe.last_used_date,
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM foods f
@@ -160,6 +155,9 @@ async function getTopFoods(
         f.provider_type,
         f.provider_verified,
         f.images,
+        f.fruit_veg_legume_percent,
+        f.provider_nutriscore_grade,
+        f.nutri_score_category,
         tfe.usage_count,
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM foods f
@@ -190,6 +188,9 @@ async function getFavoriteFoods(userId: string) {
         f.provider_type,
         f.provider_verified,
         f.images,
+        f.fruit_veg_legume_percent,
+        f.provider_nutriscore_grade,
+        f.nutri_score_category,
         ff.created_at AS favorited_at,
         ${DEFAULT_VARIANT_JSON_SQL}
       FROM food_favorites ff
@@ -396,7 +397,7 @@ async function getDailyNutritionSummariesByDates(
 
 // The double-counting rule (#1557/#2115): a food_entries row contributes
 // food-derived water iff no water_intake_entries row references it via
-// food_entry_id -- that link means the drink was already logged (and
+// food_entry_id (or its meal via food_entry_meal_id, #2898) -- that link means the drink was already logged (and
 // counted) as a ledger row by the container->food feature. water_ml on the
 // entry wins over the volume fallback; sf_volume_unit_to_ml returns NULL for
 // non-volume units (and for the food vocabulary's weight 'oz'), which
@@ -423,7 +424,9 @@ async function getFoodDerivedWaterMlForDate(userId: string, date: string) {
        FROM food_entries fe
        WHERE fe.user_id = $1 AND fe.entry_date = $2
          AND NOT EXISTS (
-           SELECT 1 FROM water_intake_entries wie WHERE wie.food_entry_id = fe.id
+           SELECT 1 FROM water_intake_entries wie
+           WHERE wie.food_entry_id = fe.id
+              OR wie.food_entry_meal_id = fe.food_entry_meal_id
          )`,
       [userId, date]
     );
@@ -445,7 +448,9 @@ async function getFoodDerivedWaterMlByDateRange(
        FROM food_entries fe
        WHERE fe.user_id = $1 AND fe.entry_date BETWEEN $2 AND $3
          AND NOT EXISTS (
-           SELECT 1 FROM water_intake_entries wie WHERE wie.food_entry_id = fe.id
+           SELECT 1 FROM water_intake_entries wie
+           WHERE wie.food_entry_id = fe.id
+              OR wie.food_entry_meal_id = fe.food_entry_meal_id
          )
        GROUP BY fe.entry_date`,
       [userId, startDate, endDate]
@@ -504,7 +509,13 @@ async function updateFoodEntriesSnapshot(
   variantId: string,
   newSnapshotData: FoodEntrySnapshot,
   syncImages: boolean = true
-): Promise<{ rowCount: number; replacedEntryImages: string[] }> {
+): Promise<{
+  rowCount: number;
+  replacedEntryImages: string[];
+  // The entries whose photos were read: the only image folders the caller may
+  // clean up (a stored path can name any folder).
+  syncedEntryIds: string[];
+}> {
   const client = await getClient(userId); // User-specific operation
   try {
     // The read and the overwrite share one transaction, and the read takes row
@@ -513,31 +524,76 @@ async function updateFoodEntriesSnapshot(
     // file: nothing would ever reference it again, and nothing would delete it.
     await client.query('BEGIN');
 
-    // Scoped to the same rows the UPDATE touches, and to diary-set paths only —
-    // an inherited path points at the food's own upload directory and must
-    // never be unlinked from here.
+    // Locks the rows the UPDATE touches and reads what it needs from them:
+    // each entry's current serving, so its logged quantity can be carried into
+    // the new serving unit, and (when photos are synced) its diary-set photos.
+    // Only diary-set paths are reported — an inherited path points at the
+    // food's own upload directory and must never be unlinked from here.
+    // The whole images column, not the unnested paths: FOR UPDATE cannot be
+    // applied to a set-returning function or a DISTINCT query.
+    const existing = await client.query(
+      `SELECT id, quantity, serving_size, serving_unit, images
+         FROM food_entries
+        WHERE user_id = $1
+          AND food_id = $2
+          AND variant_id = $3
+          FOR UPDATE`,
+      [userId, foodId, variantId]
+    );
+    const rows = (existing.rows ?? []) as {
+      id: string;
+      quantity: number | string | null;
+      serving_size: number | string | null;
+      serving_unit: string | null;
+      images: unknown;
+    }[];
+
     let replacedEntryImages: string[] = [];
     if (syncImages) {
-      // The whole column, not the unnested paths: FOR UPDATE cannot be applied
-      // to a set-returning function or a DISTINCT query, so the rows are locked
-      // as they are and filtered below.
-      const existing = await client.query(
-        `SELECT images
-           FROM food_entries
-          WHERE user_id = $1
-            AND food_id = $2
-            AND variant_id = $3
-            FOR UPDATE`,
-        [userId, foodId, variantId]
-      );
       const seen = new Set<string>();
-      for (const row of existing.rows as { images: unknown }[]) {
+      for (const row of rows) {
         for (const image of Array.isArray(row.images) ? row.images : []) {
           const path = String(image);
           if (path.startsWith('/uploads/food_entries/')) seen.add(path);
         }
       }
       replacedEntryImages = [...seen];
+    }
+
+    // Entries whose serving unit changes get their quantity converted (see
+    // convertEntryQuantity); everything else keeps the quantity it has.
+    const convertedIds: string[] = [];
+    const convertedQuantities: number[] = [];
+    const toNumber = (value: number | string | null | undefined) =>
+      value === null || value === undefined ? null : Number(value);
+    const newServingSize = toNumber(newSnapshotData.serving_size);
+    // Entries whose serving unit changes but whose quantity cannot be carried
+    // into it (old serving size unknown) are left out of the update entirely:
+    // taking the new serving without a converted quantity is the bug this
+    // conversion exists to prevent.
+    const updatableIds: string[] = [];
+    const newUnit = (newSnapshotData.serving_unit ?? '').trim();
+    for (const row of rows) {
+      const unitChanged = (row.serving_unit ?? '').trim() !== newUnit;
+      const quantity = toNumber(row.quantity);
+      if (quantity === null) {
+        if (!unitChanged) updatableIds.push(String(row.id));
+        continue;
+      }
+      const converted = convertEntryQuantity(
+        quantity,
+        toNumber(row.serving_size),
+        row.serving_unit,
+        newServingSize,
+        newSnapshotData.serving_unit ?? null
+      );
+      if (converted === null) {
+        if (!unitChanged) updatableIds.push(String(row.id));
+        continue;
+      }
+      updatableIds.push(String(row.id));
+      convertedIds.push(String(row.id));
+      convertedQuantities.push(converted);
     }
 
     const result = await client.query(
@@ -568,11 +624,29 @@ async function updateFoodEntriesSnapshot(
           custom_nutrients = $23,
           caffeine_mg = $24,
           water_ml = $25,
-          alcohol_g = $26
+          alcohol_g = $26,
+          added_sugars = $27,
+          allergens = $34::text[],
+          traces = $35::text[],
+          -- Right-hand sides read the row as it was, so serving_unit here is
+          -- the entry's old unit. Converted rows move to the new unit.
+          quantity = COALESCE(
+            (SELECT v.quantity
+               FROM unnest($31::text[], $32::numeric[]) AS v(id, quantity)
+              WHERE v.id = food_entries.id::text),
+            quantity
+          ),
+          unit = CASE
+            WHEN food_entries.id::text = ANY($31::text[]) THEN $4
+            ELSE unit
+          END
           -- The user picked "nutrition only", so the photo column is left out
           -- of the statement and every entry keeps the photo it shows today.
-          ${syncImages ? ', images = $30::jsonb' : ''}
-       WHERE user_id = $27 AND food_id = $28 AND variant_id = $29
+          ${syncImages ? ', images = $36::jsonb' : ''}
+       WHERE user_id = $28 AND food_id = $29 AND variant_id = $30
+         -- Only the rows locked and read above: an entry logged after that
+         -- read would otherwise get the new serving with an unconverted quantity.
+         AND food_entries.id::text = ANY($33::text[])
        RETURNING id`,
       [
         newSnapshotData.food_name,
@@ -601,20 +675,45 @@ async function updateFoodEntriesSnapshot(
         newSnapshotData.caffeine_mg,
         newSnapshotData.water_ml,
         newSnapshotData.alcohol_g,
+        newSnapshotData.added_sugars,
         userId,
         foodId,
         variantId,
+        convertedIds,
+        convertedQuantities,
+        updatableIds,
+        newSnapshotData.allergens ?? null,
+        newSnapshotData.traces ?? null,
         // Postgres rejects a bind with more parameters than the statement
-        // references, so $30 is only supplied when the SET clause uses it.
+        // references, so $36 is only supplied when the SET clause uses it.
         ...(syncImages ? [JSON.stringify(newSnapshotData.images ?? [])] : []),
       ]
     );
+    // Entries left out above keep their serving and nutrition, but allergen
+    // warnings do not depend on the serving, so they still get the new ones.
+    const skippedIds = rows
+      .map((row) => String(row.id))
+      .filter((id) => !updatableIds.includes(id));
+    if (skippedIds.length > 0) {
+      await client.query(
+        `UPDATE food_entries
+            SET allergens = $1::text[], traces = $2::text[]
+          WHERE user_id = $3 AND id::text = ANY($4::text[])`,
+        [
+          newSnapshotData.allergens ?? null,
+          newSnapshotData.traces ?? null,
+          userId,
+          skippedIds,
+        ]
+      );
+    }
     // Committed before the caller unlinks anything: a file deleted for a
     // transaction that then rolled back would be gone with its row intact.
     await client.query('COMMIT');
 
     return {
       rowCount: result.rowCount ?? 0,
+      syncedEntryIds: rows.map((row) => String(row.id)),
       // Only report photos that actually stopped being referenced.
       replacedEntryImages: replacedEntryImages.filter(
         (image) => !(newSnapshotData.images ?? []).includes(image)
@@ -641,21 +740,35 @@ async function clearUserIgnoredUpdate(userId: string, variantId: string) {
     client.release();
   }
 }
-export interface RawCaffeineDose {
+/** Nutrients read as timed doses for a kinetics curve. */
+type DoseNutrientField = Extract<
+  FoodVariantNutrientField,
+  'caffeine_mg' | 'alcohol_g'
+>;
+
+export interface RawNutrientDose {
   source: 'food' | 'supplement';
   entry_date: string;
   entry_time: string | null;
   meal_default_time: string | null;
   taken_at: Date | string | null;
-  caffeine_mg: number;
+  /** In the nutrient's own unit (mg of caffeine, g of alcohol). */
+  amount: number;
   name: string;
 }
 
-async function getCaffeineDosesForWindow(
+/**
+ * Every logged dose of one nutrient dated `startDate`..`endDate`: diary food
+ * scaled to the quantity eaten, plus supplements actually taken. `field` comes
+ * from the typed whitelist above, never from a request, so it is safe to
+ * interpolate as a column and JSON key.
+ */
+async function getNutrientDosesForWindow(
   userId: string,
   startDate: string,
-  endDate: string
-): Promise<RawCaffeineDose[]> {
+  endDate: string,
+  field: DoseNutrientField
+): Promise<RawNutrientDose[]> {
   const client = await getClient(userId);
   try {
     const foodSql = `
@@ -665,7 +778,7 @@ async function getCaffeineDosesForWindow(
         fe.entry_time::text AS entry_time,
         COALESCE(umv.default_time, mt.default_time)::text AS meal_default_time,
         NULL::timestamp AS taken_at,
-        (fe.caffeine_mg * fe.quantity / NULLIF(fe.serving_size, 0))::numeric AS caffeine_mg,
+        (fe.${field} * fe.quantity / NULLIF(fe.serving_size, 0))::numeric AS amount,
         COALESCE(fe.food_name, 'Food') AS name
       FROM food_entries fe
       LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id
@@ -679,8 +792,8 @@ async function getCaffeineDosesForWindow(
       WHERE fe.user_id = $1
         AND fe.entry_date >= $2
         AND fe.entry_date <= $3
-        AND fe.caffeine_mg IS NOT NULL
-        AND fe.caffeine_mg > 0
+        AND fe.${field} IS NOT NULL
+        AND fe.${field} > 0
         AND fe.quantity > 0
     `;
     const suppSql = `
@@ -690,15 +803,14 @@ async function getCaffeineDosesForWindow(
         NULL::text AS entry_time,
         NULL::text AS meal_default_time,
         me.taken_at,
-        (public.sf_try_numeric(me.nutrients_snapshot->>'caffeine_mg') * GREATEST(COALESCE(me.dose_amount_snapshot, 1), 0))::numeric AS caffeine_mg,
+        (public.sf_try_numeric(me.nutrients_snapshot->>'${field}') * ${doseScale('me')})::numeric AS amount,
         COALESCE(me.med_name_snapshot, 'Supplement') AS name
       FROM medication_entries me
       WHERE me.user_id = $1
         AND me.entry_date >= $2
         AND me.entry_date <= $3
-        AND me.status IN ('taken', 'prn_taken')
-        AND me.nutrients_snapshot IS NOT NULL
-        AND public.sf_try_numeric(me.nutrients_snapshot->>'caffeine_mg') > 0
+        AND ${supplementCountable('me')}
+        AND public.sf_try_numeric(me.nutrients_snapshot->>'${field}') > 0
     `;
 
     const combinedSql = `
@@ -718,7 +830,7 @@ async function getCaffeineDosesForWindow(
         entry_time: string | null;
         meal_default_time: string | null;
         taken_at: Date | string | null;
-        caffeine_mg: string | number;
+        amount: string | number;
         name: string;
       }) => ({
         source: r.source,
@@ -731,7 +843,7 @@ async function getCaffeineDosesForWindow(
           ? String(r.meal_default_time).slice(0, 5)
           : null,
         taken_at: r.taken_at,
-        caffeine_mg: Number(r.caffeine_mg) || 0,
+        amount: Number(r.amount) || 0,
         name: r.name,
       })
     );
@@ -751,7 +863,7 @@ export { updateFoodEntriesSnapshot };
 export { clearUserIgnoredUpdate };
 export { getFoodDerivedWaterMlForDate };
 export { getFoodDerivedWaterMlByDateRange };
-export { getCaffeineDosesForWindow };
+export { getNutrientDosesForWindow };
 export default {
   getFoodDataProviderById,
   getRecentFoods,
@@ -767,5 +879,5 @@ export default {
   clearUserIgnoredUpdate,
   getFoodDerivedWaterMlForDate,
   getFoodDerivedWaterMlByDateRange,
-  getCaffeineDosesForWindow,
+  getNutrientDosesForWindow,
 };

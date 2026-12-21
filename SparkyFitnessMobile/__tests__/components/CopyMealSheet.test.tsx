@@ -6,6 +6,19 @@ import CopyMealSheet, {
 } from '../../src/components/CopyMealSheet';
 import { getTodayDate, addDays } from '../../src/utils/dateUtils';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
+
+const mockDateChoice = { visible: true, enabled: false, change: jest.fn() };
+const mockShortcut = {
+  visible: true,
+  enabled: false,
+  skipPrompt: true,
+  change: jest.fn(),
+};
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: (tool: string) =>
+    tool === 'date' ? mockDateChoice : mockShortcut,
+}));
 
 jest.mock('../../src/hooks/useMealTypes', () => ({
   useMealTypes: jest.fn(),
@@ -40,6 +53,8 @@ describe('CopyMealSheet', () => {
     await initializeI18n('en');
     await i18n.changeLanguage('en');
     jest.clearAllMocks();
+    mockDateChoice.enabled = false;
+    mockDateChoice.visible = true;
     useMealTypesMock.mockReturnValue({ mealTypes: defaultMealTypes });
   });
 
@@ -65,10 +80,17 @@ describe('CopyMealSheet', () => {
       ref.current?.present(getTodayDate(), 'breakfast-id', 'Breakfast')
     );
 
-    expect(screen.getByText('Kopiuj posiłek: Śniadanie')).toBeTruthy();
-    expect(screen.getByText('Data docelowa')).toBeTruthy();
-    expect(screen.getByText('Posiłek docelowy')).toBeTruthy();
-    expect(screen.getByText('Kopiuj')).toBeTruthy();
+    const plBreakfastTitle = catalogText('pl', 'copyMeal.title', {
+      meal: catalogText('pl', 'mealTypes.breakfast'),
+    });
+    expect(screen.getByText(plBreakfastTitle)).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'copyMeal.targetDate'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'copyMeal.targetMeal'))
+    ).toBeTruthy();
+    expect(screen.getByText(catalogText('pl', 'copyMeal.copy'))).toBeTruthy();
 
     await act(async () => {
       await i18n.changeLanguage('en');
@@ -81,8 +103,8 @@ describe('CopyMealSheet', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Kopiuj posiłek: Śniadanie')).toBeTruthy();
-    expect(screen.getByText('Kopiuj')).toBeTruthy();
+    expect(screen.getByText(plBreakfastTitle)).toBeTruthy();
+    expect(screen.getByText(catalogText('pl', 'copyMeal.copy'))).toBeTruthy();
   });
 
   it('keeps custom meal types literal and preserves the copy payload and disabled same slot', () => {
@@ -98,12 +120,15 @@ describe('CopyMealSheet', () => {
     // Two chips share the name "Breakfast" (system + custom); pick the first.
     fireEvent.press(view.getAllByText('Breakfast')[0]);
     fireEvent.press(view.getByLabelText('Copy'));
-    expect(onCopy).toHaveBeenCalledWith({
-      sourceDate,
-      sourceMealType: 'Brunch',
-      targetDate: sourceDate,
-      targetMealType: 'Breakfast',
-    });
+    expect(onCopy).toHaveBeenCalledWith(
+      {
+        sourceDate,
+        sourceMealType: 'Brunch',
+        targetDate: sourceDate,
+        targetMealType: 'Breakfast',
+      },
+      expect.objectContaining({ targetMealTypeId: expect.any(String) })
+    );
   });
 
   it('renders the pending label while copying', () => {
@@ -184,5 +209,179 @@ describe('CopyMealSheet', () => {
       ref.current?.present(getTodayDate(), 'deleted-custom-id', 'my old meal')
     );
     expect(view.getByText('Copy meal: my old meal')).toBeTruthy();
+  });
+
+  it('waits for the saved choice before copying a meal', () => {
+    mockDateChoice.visible = false;
+    const onCopy = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    act(() =>
+      ref.current?.present(addDays(getTodayDate(), -1), 'brunch-id', 'Brunch')
+    );
+    fireEvent.press(view.getByTestId('copy-meal-quick-tomorrow'));
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy).not.toHaveBeenCalled();
+    mockDateChoice.visible = true;
+    mockDateChoice.enabled = true;
+    view.rerender(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy.mock.calls[0][0].useCurrentTime).toBe(true);
+  });
+
+  it('copies to tomorrow, keeping the chosen meal, from the quick targets', () => {
+    mockDateChoice.enabled = true;
+    const onCopy = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    const sourceDate = addDays(getTodayDate(), -1);
+    act(() => ref.current?.present(sourceDate, 'brunch-id', 'Brunch'));
+
+    expect(view.getByText('Copy to')).toBeTruthy();
+    fireEvent.press(view.getByText('Ask again when copying from yesterday'));
+    expect(mockShortcut.change).toHaveBeenCalledWith(false, false);
+    expect(mockDateChoice.change).not.toHaveBeenCalled();
+    fireEvent.press(view.getByTestId('copy-meal-quick-tomorrow'));
+    expect(
+      view.getByLabelText('Set eaten time to the current time of day').props
+        .value
+    ).toBe(true);
+    expect(
+      view.getByTestId('copy-meal-quick-tomorrow').props.accessibilityState
+    ).toEqual({ selected: true });
+    fireEvent.press(view.getByLabelText('Copy'));
+
+    expect(onCopy).toHaveBeenCalledWith(
+      {
+        sourceDate,
+        sourceMealType: 'Brunch',
+        targetDate: addDays(getTodayDate(), 1),
+        useCurrentTime: true,
+        targetMealType: 'Brunch',
+      },
+      expect.objectContaining({ targetMealTypeId: expect.any(String) })
+    );
+  });
+
+  it('offers Now only for a single food, not a whole meal', () => {
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={jest.fn()} />);
+    act(() =>
+      ref.current?.present(addDays(getTodayDate(), -3), 'brunch-id', 'Brunch')
+    );
+
+    expect(view.queryByTestId('copy-meal-quick-now')).toBeNull();
+    expect(view.getByTestId('copy-meal-quick-today')).toBeTruthy();
+    expect(view.getByTestId('copy-meal-quick-tomorrow')).toBeTruthy();
+  });
+
+  it('keeps the quick target when another meal is picked', () => {
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={jest.fn()} />);
+    act(() =>
+      ref.current?.present(addDays(getTodayDate(), -1), 'brunch-id', 'Brunch')
+    );
+
+    fireEvent.press(view.getByTestId('copy-meal-quick-today'));
+    fireEvent.press(view.getByText('Breakfast'));
+    expect(
+      view.getByTestId('copy-meal-quick-today').props.accessibilityState
+    ).toEqual({ selected: true });
+  });
+
+  it('copies a food to now in a meal picked after Now', () => {
+    useMealTypesMock.mockReturnValue({
+      mealTypes: defaultMealTypes,
+      defaultMealTypeId: 'breakfast-id',
+    });
+    const onCopy = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    const sourceDate = addDays(getTodayDate(), -1);
+    act(() =>
+      ref.current?.present(sourceDate, 'breakfast-id', 'Breakfast', {
+        foodName: 'Pepsi Max',
+      })
+    );
+
+    fireEvent.press(view.getByTestId('copy-meal-quick-now'));
+    fireEvent.press(view.getByText('Brunch'));
+    expect(
+      view.getByTestId('copy-meal-quick-now').props.accessibilityState
+    ).toEqual({ selected: true });
+    fireEvent.press(view.getByLabelText('Copy'));
+
+    expect(onCopy).toHaveBeenCalledWith(
+      {
+        sourceDate,
+        sourceMealType: 'Breakfast',
+        targetDate: getTodayDate(),
+        targetMealType: 'Brunch',
+      },
+      { targetMealTypeId: 'brunch-id', quickTarget: 'now' }
+    );
+  });
+
+  it('copies a single food, allowing the same day and meal', () => {
+    const onCopy = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    const sourceDate = getTodayDate();
+    act(() =>
+      ref.current?.present(sourceDate, 'brunch-id', 'Brunch', {
+        foodName: 'Flat white',
+      })
+    );
+
+    expect(view.getByText('Copy food: Flat white')).toBeTruthy();
+    fireEvent.press(view.getByLabelText('Copy'));
+
+    expect(onCopy).toHaveBeenCalledWith(
+      {
+        sourceDate,
+        sourceMealType: 'Brunch',
+        targetDate: sourceDate,
+        targetMealType: 'Brunch',
+      },
+      { targetMealTypeId: 'brunch-id', quickTarget: null }
+    );
+  });
+
+  it('copies a single food even when meal-type names are duplicated', () => {
+    useMealTypesMock.mockReturnValue({ mealTypes: ambiguousMealTypes });
+    const onCopy = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    act(() =>
+      ref.current?.present(getTodayDate(), 'breakfast-id', 'Breakfast', {
+        foodName: 'Toast',
+      })
+    );
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy).toHaveBeenCalledWith(
+      expect.objectContaining({ targetMealType: 'Breakfast' }),
+      { targetMealTypeId: 'breakfast-id', quickTarget: null }
+    );
+  });
+
+  it('tells the caller a single food was copied to now', () => {
+    useMealTypesMock.mockReturnValue({
+      mealTypes: defaultMealTypes,
+      defaultMealTypeId: 'brunch-id',
+    });
+    const onCopy = jest.fn();
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+    act(() =>
+      ref.current?.present(addDays(getTodayDate(), -1), 'brunch-id', 'Brunch', {
+        foodName: 'Pepsi Max',
+      })
+    );
+    fireEvent.press(view.getByTestId('copy-meal-quick-now'));
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(onCopy).toHaveBeenCalledWith(
+      expect.objectContaining({ targetDate: getTodayDate() }),
+      { targetMealTypeId: 'brunch-id', quickTarget: 'now' }
+    );
   });
 });

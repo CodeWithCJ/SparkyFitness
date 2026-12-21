@@ -4,6 +4,9 @@ import {
   type CompareMetricDef,
   type CompareMetricKey,
   type CompareMode,
+  type FeatureKey,
+  isCompareMetricShown,
+  offeredInMode,
 } from '@workspace/shared';
 import type { PickerSection } from '../components/BottomSheetPicker';
 import type { Translator } from './reports';
@@ -92,22 +95,26 @@ export const COMPARE_METRIC_LABELS: Record<
   weightTrend: (t) =>
     t('compareReport.metrics.weightTrend', { defaultValue: 'Weight trend' }),
   steps: (t) => t('compareReport.metrics.steps', { defaultValue: 'Steps' }),
+  vo2Max: (t) => t('compareReport.metrics.vo2Max', { defaultValue: 'VO2 max' }),
 };
 
+/** The metric picker's sections. `isShown` is the app's feature switch check:
+ * the metrics of a feature turned off (meditation while mindfulness is off)
+ * are left out. */
 export function compareMetricSections(
   t: Translator,
   mode: CompareMode,
+  isShown: (feature: FeatureKey) => boolean,
   exclude?: CompareMetricKey
 ): PickerSection<CompareMetricKey>[] {
   return GROUP_ORDER.map((group) => ({
     title: COMPARE_GROUP_LABELS[group](t),
     options: COMPARE_METRIC_KEYS.filter((key) => {
-      const def = COMPARE_METRICS[key];
       return (
-        def.group === group &&
+        COMPARE_METRICS[key].group === group &&
         key !== exclude &&
-        // Only week mode needs a weekly form; day and since read each day's value.
-        (mode !== 'week' || def.weekly !== null)
+        offeredInMode(key, mode) &&
+        isCompareMetricShown(key, isShown)
       );
     }).map((key) => ({ label: COMPARE_METRIC_LABELS[key](t), value: key })),
   })).filter((section) => section.options.length > 0);

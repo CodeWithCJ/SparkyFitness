@@ -16,6 +16,8 @@ import {
 } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { ChartErrorBoundary } from '@/pages/Errors/ChartErrorFallback';
 import { TOOLTIP_STYLE } from './compareChartTheme';
@@ -40,7 +42,7 @@ export const CompareOverTimeChart = ({
   question,
 }: CompareOverTimeChartProps) => {
   const { t } = useTranslation();
-  const { formatDateInUserTimezone, timeFormat } = usePreferences();
+  const { formatDateInUserTimezone, timeFormat, energyUnit } = usePreferences();
   const { rows, aRange, bRange } = useMemo(
     () => overTimeData(response),
     [response]
@@ -73,13 +75,24 @@ export const CompareOverTimeChart = ({
       ? t('compareReport.chart.range', {
           defaultValue: '{{metric}} {{min}}–{{max}}',
           metric: item.label,
-          min: compareValueText(item.key, item.range.min, timeFormat),
-          max: compareValueText(item.key, item.range.max, timeFormat),
+          min: compareValueText(
+            item.key,
+            item.range.min,
+            timeFormat,
+            energyUnit
+          ),
+          max: compareValueText(
+            item.key,
+            item.range.max,
+            timeFormat,
+            energyUnit
+          ),
         })
       : item.label,
   }));
 
-  const formatDay = (key: string) => formatDateInUserTimezone(key, 'MMM dd');
+  const formatDay = (key: string) =>
+    formatDateInUserTimezone(key, 'MMM dd, yyyy');
 
   const renderTooltip = ({ active, label }: TooltipProps) => {
     if (!active || typeof label !== 'string') return null;
@@ -96,7 +109,7 @@ export const CompareOverTimeChart = ({
             {line.name}:{' '}
             {line.raw === undefined
               ? '–'
-              : compareValueText(line.key, line.raw, timeFormat)}
+              : compareValueText(line.key, line.raw, timeFormat, energyUnit)}
           </p>
         ))}
       </div>
@@ -151,12 +164,18 @@ export const CompareOverTimeChart = ({
                       strokeDasharray="3 3"
                       stroke="hsl(var(--border))"
                     />
+                    <YearBoundaryLines
+                      points={dateAxisPoints(rows.map((row) => row.key))}
+                      mode="point"
+                    />
                     <XAxis
                       dataKey="key"
                       fontSize={10}
                       stroke="hsl(var(--muted-foreground))"
                       tick={{ fill: 'hsl(var(--muted-foreground))' }}
-                      tickFormatter={formatDay}
+                      tickFormatter={(day: string) =>
+                        formatDateInUserTimezone(day, 'MMM dd')
+                      }
                       minTickGap={24}
                     />
                     <YAxis

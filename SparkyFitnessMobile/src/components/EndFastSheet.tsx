@@ -1,10 +1,11 @@
 import {
   forwardRef,
-  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
+  type Dispatch,
+  type SetStateAction,
 } from 'react';
 import {
   Platform,
@@ -16,16 +17,29 @@ import {
 import { useTranslation } from 'react-i18next';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
-import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
+import DateTimePicker from 'react-native-ui-datepicker';
 import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  SheetTapGuard,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import { useEndFast } from '../hooks/useFasting';
+import {
+  emptyFastOutcomeForm,
+  fastOutcomePayload,
+  isFastOutcomeFormEmpty,
+  type FastOutcomeForm,
+} from '@workspace/shared';
+import FastOutcomeSection from './FastOutcomeSection';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatHoursMinutes, formatDateTime } from '../utils/fasting';
 import { is12HourTimeFormat } from '../utils/entryTimeDisplay';
-import { dateTypeToDate } from './TimeSheet';
+import { dateToTimeString, dateTypeToDate } from './TimeSheet';
+import TimeWheel, { applyTimeToDate, mergeCalendarDate } from './TimeWheel';
 import { addLog } from '../services/LogService';
 import type { FastingLog } from '../types/fasting';
 
@@ -44,6 +58,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(preferences?.time_format);
 
@@ -60,6 +75,8 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     const [startDate, setStartDate] = useState<Date>(() => new Date());
     const [endDate, setEndDate] = useState<Date>(() => new Date());
     const [openPicker, setOpenPicker] = useState<'start' | 'end' | null>(null);
+    const [outcomeForm, setOutcomeForm] =
+      useState<FastOutcomeForm>(emptyFastOutcomeForm);
 
     const { mutate: endFast, isPending } = useEndFast();
 
@@ -70,22 +87,13 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
         setStartDate(Number.isNaN(start.getTime()) ? new Date() : start);
         setEndDate(new Date());
         setOpenPicker(null);
+        setOutcomeForm(emptyFastOutcomeForm);
         bottomSheetRef.current?.present();
       },
       dismiss: () => bottomSheetRef.current?.dismiss(),
     }));
 
     const renderBackdrop = useSheetBackdrop();
-
-    const handleStartChange = useCallback(({ date }: { date: DateType }) => {
-      const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setStartDate(js);
-    }, []);
-
-    const handleEndChange = useCallback(({ date }: { date: DateType }) => {
-      const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setEndDate(js);
-    }, []);
 
     const isValid = startDate.getTime() < endDate.getTime();
     const durationLabel = useMemo(
@@ -140,6 +148,10 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
           id: fastId,
           startTime: startDate.toISOString(),
           endTime: endDate.toISOString(),
+          // Nothing answered sends nothing, so a plain end is unchanged.
+          outcome: isFastOutcomeFormEmpty(outcomeForm)
+            ? undefined
+            : fastOutcomePayload(outcomeForm),
         },
         {
           onSuccess: () => {
@@ -197,33 +209,31 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
 
     const renderInlinePicker = (
       value: Date,
-      onChange: (payload: { date: DateType }) => void
+      setDate: Dispatch<SetStateAction<Date>>
     ) => (
       <View className="mt-2">
-        {/* Calendar for the date. `timePicker` keeps the time-of-day when a day
-          is tapped (otherwise the library zeroes it). */}
+        {/* Calendar for the date; preserve the selected time-of-day when tapping a day. */}
         <DateTimePicker
           mode="single"
           date={value}
-          timePicker
-          onChange={onChange}
+          onChange={({ date }) => {
+            const picked = dateTypeToDate(date);
+            if (picked && !Number.isNaN(picked.getTime())) {
+              setDate((prev) => mergeCalendarDate(prev, picked));
+            }
+          }}
           components={pickerComponents}
           styles={pickerStyles}
         />
-        {/* Dedicated time wheel below the calendar, sharing the same value. */}
+        {/* Dedicated wrapping time wheel below the calendar, sharing the same value. */}
         <View className="border-t border-border-subtle mt-1 pt-2">
           <Text className="text-xs font-semibold uppercase text-text-muted tracking-wide mb-1 px-1">
             {t('fastingEdit.time', { defaultValue: 'Time' })}
           </Text>
-          <DateTimePicker
-            mode="single"
-            date={value}
-            timePicker
-            initialView="time"
-            hideHeader
+          <TimeWheel
+            value={dateToTimeString(value)}
             use12Hours={use12Hours}
-            onChange={onChange}
-            styles={pickerStyles}
+            onChange={(hhmm) => setDate((prev) => applyTimeToDate(prev, hhmm))}
           />
         </View>
       </View>
@@ -232,6 +242,7 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         // On Android the sheet's content pan gesture steals vertical drags from
         // the time picker's wheels (plain FlatLists), so content panning stays
@@ -248,54 +259,63 @@ const EndFastSheet = forwardRef<EndFastSheetRef, EndFastSheetProps>(
           on Android, gesture-handler lets taps on background-less views fall
           through to the backdrop's tap-to-close. A background makes this
           container absorb them. */}
-        <BottomSheetScrollView contentContainerClassName="bg-surface px-5 pb-safe-or-8">
-          <Text className="text-lg font-semibold text-text-primary text-center mb-1">
-            {t('fastingEdit.endTitle', { defaultValue: 'End fast' })}
-          </Text>
-          <Text className="text-center text-text-secondary mb-4">
-            {t('fastingEdit.fasted', {
-              defaultValue: '{{duration}} fasted',
-              duration: durationLabel,
-            })}
-          </Text>
+        <BottomSheetScrollView contentContainerClassName="bg-surface">
+          <SheetTapGuard>
+            <View className="px-5 pb-safe-or-8">
+              <Text className="text-lg font-semibold text-text-primary text-center mb-1">
+                {t('fastingEdit.endTitle', { defaultValue: 'End fast' })}
+              </Text>
+              <Text className="text-center text-text-secondary mb-4">
+                {t('fastingEdit.fasted', {
+                  defaultValue: '{{duration}} fasted',
+                  duration: durationLabel,
+                })}
+              </Text>
 
-          {renderRow(
-            t('fastingEdit.started', { defaultValue: 'Started' }),
-            formatDateTime(startDate, preferences?.time_format),
-            'start'
-          )}
-          {openPicker === 'start' &&
-            renderInlinePicker(startDate, handleStartChange)}
+              {renderRow(
+                t('fastingEdit.started', { defaultValue: 'Started' }),
+                formatDateTime(startDate, preferences?.time_format),
+                'start'
+              )}
+              {openPicker === 'start' &&
+                renderInlinePicker(startDate, setStartDate)}
 
-          {renderRow(
-            t('fastingEdit.ended', { defaultValue: 'Ended' }),
-            formatDateTime(endDate, preferences?.time_format),
-            'end'
-          )}
-          {openPicker === 'end' && renderInlinePicker(endDate, handleEndChange)}
+              {renderRow(
+                t('fastingEdit.ended', { defaultValue: 'Ended' }),
+                formatDateTime(endDate, preferences?.time_format),
+                'end'
+              )}
+              {openPicker === 'end' && renderInlinePicker(endDate, setEndDate)}
 
-          {!isValid && (
-            <Text className="text-text-danger-subtle text-sm mt-3 text-center">
-              {t('fastingEdit.beforeEnd', {
-                defaultValue: 'Start time must be before the end time.',
-              })}
-            </Text>
-          )}
+              <FastOutcomeSection
+                value={outcomeForm}
+                onChange={setOutcomeForm}
+              />
 
-          <Pressable
-            onPress={handleEnd}
-            disabled={isPending || !isValid}
-            className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-bg-danger ${
-              isPending || !isValid ? 'opacity-50' : ''
-            }`}
-          >
-            <Icon name="stop" size={15} color="#FFFFFF" />
-            <Text className="text-white text-base font-semibold ml-2">
-              {isPending
-                ? t('fastingEdit.ending', { defaultValue: 'Ending...' })
-                : t('fastingEdit.endAction', { defaultValue: 'End Fast' })}
-            </Text>
-          </Pressable>
+              {!isValid && (
+                <Text className="text-text-danger-subtle text-sm mt-3 text-center">
+                  {t('fastingEdit.beforeEnd', {
+                    defaultValue: 'Start time must be before the end time.',
+                  })}
+                </Text>
+              )}
+
+              <Pressable
+                onPress={handleEnd}
+                disabled={isPending || !isValid}
+                className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-bg-danger ${
+                  isPending || !isValid ? 'opacity-50' : ''
+                }`}
+              >
+                <Icon name="stop" size={15} color="#FFFFFF" />
+                <Text className="text-white text-base font-semibold ml-2">
+                  {isPending
+                    ? t('fastingEdit.ending', { defaultValue: 'Ending...' })
+                    : t('fastingEdit.endAction', { defaultValue: 'End Fast' })}
+                </Text>
+              </Pressable>
+            </View>
+          </SheetTapGuard>
         </BottomSheetScrollView>
       </BottomSheetModal>
     );

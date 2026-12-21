@@ -19,17 +19,24 @@ import {
   CALORIE_LINK_RESOLUTIONS,
   type CalorieLinkCandidate,
   type CalorieLinkResolution,
+  type EnergyUnit,
 } from '@workspace/shared';
 import Button from './ui/Button';
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
-import { formatLocalizedNumber } from '../localization';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
   useCalorieLinkSuggestions,
   useClearCalorieLink,
   useSetCalorieLink,
 } from '../hooks/useCalorieLink';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { useEnergyInputText } from '../hooks/useEnergyInputText';
+import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 
 export interface LinkSyncedWorkoutSheetRef {
   present: () => void;
@@ -51,8 +58,8 @@ interface LinkSyncedWorkoutSheetProps {
   ) => void;
 }
 
-const formatCalories = (value: number) =>
-  formatLocalizedNumber(Math.round(value));
+const formatCalories = (value: number, energyUnit: EnergyUnit) =>
+  formatEnergyNumber(value, energyUnit);
 
 /**
  * Links a workout logged in the app to the same session synced from a watch or
@@ -65,7 +72,9 @@ const LinkSyncedWorkoutSheet = forwardRef<
   LinkSyncedWorkoutSheetProps
 >(({ entryId, entryDate, onLinkChange }, ref) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [accentPrimary, surfaceBg, textMuted] = useCSSVariable([
     '--color-accent-primary',
     '--color-surface',
@@ -81,6 +90,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const [resolution, setResolution] =
     useState<CalorieLinkResolution>('sparkyfitness');
   const [customText, setCustomText] = useState('');
+  const customInput = useEnergyInputText(customText, setCustomText);
 
   useImperativeHandle(ref, () => ({
     present: () => {
@@ -97,7 +107,15 @@ const LinkSyncedWorkoutSheet = forwardRef<
     setSeededFrom(data);
     const best = data.candidates.find((c) => c.match !== null);
     setSelectedId(data.link?.synced_entry_id ?? best?.id ?? '');
-    setResolution(data.link?.resolution ?? 'sparkyfitness');
+    setResolution(
+      data.link?.resolution ??
+        (data.manual_total_calories === 0 ? 'synced' : 'sparkyfitness')
+    );
+    setCustomText(
+      data.link?.custom_calories === undefined
+        ? ''
+        : String(data.link.custom_calories)
+    );
   }
 
   const selected = data?.candidates.find((c) => c.id === selectedId);
@@ -105,14 +123,14 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const synced = selected?.calories_burned ?? 0;
   const preview = useMemo<Record<CalorieLinkResolution, string>>(
     () => ({
-      sparkyfitness: formatCalories(manual),
-      synced: formatCalories(synced),
-      higher: formatCalories(Math.max(manual, synced)),
-      lower: formatCalories(Math.min(manual, synced)),
-      average: formatCalories((manual + synced) / 2),
+      sparkyfitness: formatCalories(manual, energyUnit),
+      synced: formatCalories(synced, energyUnit),
+      higher: formatCalories(Math.max(manual, synced), energyUnit),
+      lower: formatCalories(Math.min(manual, synced), energyUnit),
+      average: formatCalories((manual + synced) / 2, energyUnit),
       custom: '',
     }),
-    [manual, synced]
+    [manual, synced, energyUnit]
   );
   const customValue = parseDecimalInput(customText);
   const canLink =
@@ -171,10 +189,15 @@ const LinkSyncedWorkoutSheet = forwardRef<
           value: preview.sparkyfitness,
         });
       case 'synced':
-        return t('calorieLink.synced', {
-          defaultValue: 'The synced workout ({{value}})',
-          value: preview.synced,
-        });
+        return data?.anchor_synced
+          ? t('calorieLink.otherWorkout', {
+              defaultValue: 'The other workout ({{value}})',
+              value: preview.synced,
+            })
+          : t('calorieLink.synced', {
+              defaultValue: 'The synced workout ({{value}})',
+              value: preview.synced,
+            });
       case 'higher':
         return t('calorieLink.higher', {
           defaultValue: 'The higher of the two ({{value}})',
@@ -204,9 +227,10 @@ const LinkSyncedWorkoutSheet = forwardRef<
         defaultValue: '{{value}} min',
         value: Math.round(candidate.duration_minutes),
       }),
-      t('calorieLink.calories', {
-        defaultValue: '{{value}} cal',
-        value: formatCalories(candidate.calories_burned),
+      t('calorieLink.caloriesWithUnit', {
+        defaultValue: '{{value}} {{unit}}',
+        value: formatCalories(candidate.calories_burned, energyUnit),
+        unit: energyUnitLabel(energyUnit, t),
       }),
     ]
       .filter(Boolean)
@@ -259,6 +283,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       snapPoints={['85%']}
       enableDynamicSizing={false}
       keyboardBehavior="interactive"
@@ -272,13 +297,22 @@ const LinkSyncedWorkoutSheet = forwardRef<
     >
       <BottomSheetScrollView contentContainerClassName="px-6 pb-safe-or-8">
         <Text className="text-lg font-semibold text-text-primary text-center mb-2">
-          {t('calorieLink.title', { defaultValue: 'Link a synced workout' })}
+          {data?.anchor_synced
+            ? t('calorieLink.titleSynced', {
+                defaultValue: 'Link the same workout from another source',
+              })
+            : t('calorieLink.title', { defaultValue: 'Link a synced workout' })}
         </Text>
         <Text className="text-sm text-text-muted text-center mb-4">
-          {t('calorieLink.description', {
-            defaultValue:
-              'If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.',
-          })}
+          {data?.anchor_synced
+            ? t('calorieLink.descriptionSynced', {
+                defaultValue:
+                  'If another app or device synced this workout too, link the two so its calories count once. Both estimates are kept.',
+              })
+            : t('calorieLink.description', {
+                defaultValue:
+                  'If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.',
+              })}
         </Text>
 
         {isLoading && (
@@ -297,9 +331,14 @@ const LinkSyncedWorkoutSheet = forwardRef<
         )}
         {data && data.candidates.length === 0 && (
           <Text className="text-sm text-text-muted text-center">
-            {t('calorieLink.none', {
-              defaultValue: 'No synced workouts found for this day.',
-            })}
+            {data.anchor_synced
+              ? t('calorieLink.noneSynced', {
+                  defaultValue:
+                    'No workouts from another source found for this day.',
+                })
+              : t('calorieLink.none', {
+                  defaultValue: 'No synced workouts found for this day.',
+                })}
           </Text>
         )}
 
@@ -337,17 +376,19 @@ const LinkSyncedWorkoutSheet = forwardRef<
             {resolution === 'custom' && (
               <View className="py-3">
                 <Text className="text-xs text-text-muted mb-1">
-                  {t('calorieLink.customLabel', {
-                    defaultValue: 'Total for the session (cal)',
+                  {t('calorieLink.customLabelWithUnit', {
+                    defaultValue: 'Total for the session ({{unit}})',
+                    unit: energyUnitLabel(energyUnit, t),
                   })}
                 </Text>
                 <BottomSheetTextInput
-                  value={customText}
-                  onChangeText={setCustomText}
+                  value={customInput.text}
+                  onChangeText={customInput.onChangeText}
                   keyboardType="decimal-pad"
                   className="border border-border-subtle rounded-lg px-3 py-2.5 text-base text-text-primary"
-                  accessibilityLabel={t('calorieLink.customLabel', {
-                    defaultValue: 'Total for the session (cal)',
+                  accessibilityLabel={t('calorieLink.customLabelWithUnit', {
+                    defaultValue: 'Total for the session ({{unit}})',
+                    unit: energyUnitLabel(energyUnit, t),
                   })}
                   testID="link-custom-calories"
                 />

@@ -2,12 +2,24 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
+import {
+  POWER_CURVE_DURATIONS,
+  activityStreamPace,
+  buildActivityStreams,
+  withHeartRateSamples,
+  classifyActivitySport,
+  type ActivitySport,
+  powerCurve,
+  trackHasPower,
+  type ExerciseEntryResponse,
+} from '@workspace/shared';
 
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCardioSessionDetail } from '../hooks/useCardioSessionDetail';
+import { useBestEfforts } from '../hooks/useBestEfforts';
 import { getAppLocale } from '../localization';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   METERS_PER_KM,
@@ -19,6 +31,8 @@ import {
   paceSeriesFromTrack,
   splitsFromTrack,
 } from '../utils/cardioSession';
+import { isRunSession, runBestEfforts } from '../utils/bestEfforts';
+import { useTemperatureUnit } from '../hooks/useTemperatureUnit';
 import { bpmText, sessionStats } from '../utils/cardioSessionStats';
 import Button from '../components/ui/Button';
 import { shareRouteAsGpx } from '../services/gpxExport';
@@ -26,14 +40,32 @@ import { saveActivityAsRoute } from '../services/routeService';
 import RouteMap from '../components/exerciseStats/RouteMap';
 import HeartRateChart from '../components/exerciseStats/HeartRateChart';
 import PaceChart from '../components/exerciseStats/PaceChart';
+import ActivityTelemetryCharts from '../components/exerciseStats/ActivityTelemetryCharts';
 import SplitsTable from '../components/recording/SplitsTable';
+import LapsTable from '../components/exerciseStats/LapsTable';
+import { lapRows } from '../utils/activityLaps';
+import RunBestEfforts from '../components/exerciseStats/RunBestEfforts';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
+import RunningPowerCard from '../components/exerciseStats/RunningPowerCard';
+import RunningDynamicsCard from '../components/exerciseStats/RunningDynamicsCard';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
+import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import ShoePickerCard from '../components/ShoePickerCard';
+import Vo2EstimateForEntry from '../components/Vo2EstimateForEntry';
+import { WorkoutNotesForEntry } from '../components/WorkoutNotesCard';
+import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
 import type { RootStackScreenProps } from '../types/navigation';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { usePowerCurve } from '../hooks/usePowerCurve';
+import RidePowerCurveCard from '../components/exerciseStats/RidePowerCurveCard';
 
 type CardioSessionScreenProps = RootStackScreenProps<'CardioSession'>;
 
+const ON_FOOT_SPORTS: ReadonlySet<ActivitySport> = new Set([
+  'running',
+  'walking',
+  'hiking',
+]);
 const Card: React.FC<{ title: string; children: React.ReactNode }> = ({
   title,
   children,
@@ -51,8 +83,9 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const { session, distanceUnit, diaryEntry } = route.params;
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const [savingNote, setSavingNote] = React.useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const usesNativeHeader = useNativeIOSHeadersActive();
 
   const header = useScreenHeader({
     title: session.exerciseName,
@@ -61,24 +94,42 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     nativeTitle: session.exerciseName,
     left: { kind: 'back' },
     // A run or walk made in the app opens here from the diary; its editor is
-    // the activity screen, which this hands over to.
-    right: diaryEntry
-      ? {
-          kind: 'text',
-          label: t('common.edit', { defaultValue: 'Edit' }),
-          role: 'secondary',
-          onPress: () =>
-            navigation.replace('ActivityDetail', { session: diaryEntry }),
-          accessibilityLabel: t('activityDetail.accessibility.edit', {
-            defaultValue: 'Edit activity',
-          }),
-          identifier: 'cardio-session-edit',
-        }
-      : null,
+    // the activity screen, which this hands over to. Hide while a note save
+    // is pending so the editor cannot open with a stale pre-save note.
+    right:
+      diaryEntry && !savingNote
+        ? {
+            kind: 'text',
+            label: t('common.edit', { defaultValue: 'Edit' }),
+            role: 'secondary',
+            onPress: () => {
+              const cached = queryClient.getQueryData<ExerciseEntryResponse>(
+                cardioSessionDetailQueryKey('entry', session.id)
+              );
+              navigation.replace('ActivityDetail', {
+                session: cached
+                  ? { ...diaryEntry, notes: cached.notes }
+                  : diaryEntry,
+              });
+            },
+            accessibilityLabel: t('activityDetail.accessibility.edit', {
+              defaultValue: 'Edit activity',
+            }),
+            identifier: 'cardio-session-edit',
+          }
+        : null,
   });
 
   const detail = useCardioSessionDetail(session.id, session.entryDate);
-  const stats = sessionStats(t, session, distanceUnit);
+  const temperatureUnit = useTemperatureUnit();
+  const energyUnit = useEnergyUnit();
+  const stats = sessionStats(
+    t,
+    session,
+    distanceUnit,
+    temperatureUnit,
+    energyUnit
+  );
   const exportGpx = async () => {
     try {
       await shareRouteAsGpx({
@@ -134,10 +185,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const unitMeters = distanceUnit === 'miles' ? METERS_PER_MILE : METERS_PER_KM;
   const paceSeries = React.useMemo(
     () =>
-      detail.route.length > 0
-        ? paceSeriesFromTrack(detail.route, unitMeters)
+      // The whole track, not only the route: an indoor run's readings carry
+      // the watch's own distance.
+      detail.track.length > 0
+        ? paceSeriesFromTrack(detail.track, unitMeters)
         : paceSeriesFromDistance(detail.distanceSeries ?? [], unitMeters),
-    [detail.route, detail.distanceSeries, unitMeters]
+    [detail.track, detail.distanceSeries, unitMeters]
   );
   const splits = React.useMemo(
     () =>
@@ -146,11 +199,79 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
         : [],
     [detail.route, detail.heartRate, unitMeters]
   );
+  const isRun = isRunSession(session);
+  const runEfforts = React.useMemo(
+    () => (isRun ? runBestEfforts(detail.route) : []),
+    [isRun, detail.route]
+  );
+  const board = useBestEfforts(isRun && runEfforts.length > 0);
+
+  // A ride with power in its track gets its power curve, set against the
+  // person's recent bests. The session item has no sport; its name and
+  // category decide, as on the other cardio screens.
+  const isRide =
+    classifyActivitySport({
+      exerciseName: session.exerciseName,
+      category: session.category,
+      notes: session.notes,
+    }).sport === 'cycling';
+  const rideCurve = React.useMemo(
+    () =>
+      isRide && trackHasPower(detail.route) ? powerCurve(detail.route) : null,
+    [isRide, detail.route]
+  );
+  const powerBests = usePowerCurve(rideCurve != null);
   const paceUnitLabel =
     distanceUnit === 'miles'
       ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
       : t('exerciseStatistics.cardio.perKm', { defaultValue: '/km' });
 
+  // The session item carries no sport; its name and category decide, as on
+  // the other cardio screens. Overlays are remembered per sport.
+  const sport = classifyActivitySport({
+    exerciseName: session.exerciseName,
+    category: session.category,
+    notes: session.notes,
+  }).sport;
+  // Grade-adjusted pace models moving on foot; a ride has none.
+  const onFoot = ON_FOOT_SPORTS.has(sport);
+  // Heart rate the watch stored apart from the track still reaches the
+  // charts and the power card; with no track at all it becomes the track.
+  const mergedTrack = React.useMemo(
+    () => withHeartRateSamples(detail.track, detail.heartRate),
+    [detail.track, detail.heartRate]
+  );
+  const streams = React.useMemo(
+    () => buildActivityStreams(mergedTrack, { gradeAdjust: onFoot }),
+    [mergedTrack, onFoot]
+  );
+  // Pace and heart rate fall back to the older charts when the track lacks
+  // them: an indoor session's distance series, or the day's stored samples.
+  // Pace counts only when a reading survives the display unit's cutoff.
+  const streamPace =
+    streams.available.includes('pace') &&
+    streams.points.some(
+      (point) => activityStreamPace(point.speed, unitMeters) != null
+    );
+  const streamMetrics = streams.available.filter(
+    (metric) => metric !== 'pace' || streamPace
+  );
+  const streamHeartRate = streams.available.includes('heartRate');
+  // "Best" on the telemetry pace chart comes from the points it plots.
+  const bestPaceSeconds = streams.points.reduce<number | null>(
+    (best, point) => {
+      const pace = activityStreamPace(point.speed, unitMeters);
+      return pace != null && (best == null || pace < best) ? pace : best;
+    },
+    null
+  );
+  const laps = React.useMemo(() => lapRows(detail.laps), [detail.laps]);
+  const [selectedLap, setSelectedLap] = React.useState<number | null>(null);
+  // The point under a finger on the charts, marked on the route.
+  const [routeHighlight, setRouteHighlight] = React.useState<{
+    lat: number;
+    lon: number;
+  } | null>(null);
   const peak = detail.heartRate.reduce((max, p) => Math.max(max, p.bpm), 0);
   const average =
     detail.heartRate.length > 0
@@ -159,10 +280,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
       : 0;
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1"
@@ -175,6 +293,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
         <Text className="text-text-secondary text-sm mb-3">{dateText}</Text>
 
         <ProgramWorkoutBadge entryId={session.id} />
+        <FitnessTestBadge entryId={session.id} unit={distanceUnit} />
 
         {stats.length > 0 ? (
           <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm flex-row flex-wrap">
@@ -204,52 +323,87 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           })}
         </Button>
         <ShoePickerCard exerciseEntryId={session.id} />
+        <Vo2EstimateForEntry exerciseEntryId={session.id} />
+        <WorkoutNotesForEntry
+          exerciseEntryId={session.id}
+          onSavingChange={setSavingNote}
+        />
 
-        <Card
-          title={t('exerciseStatistics.cardio.route', {
-            defaultValue: 'Route',
-          })}
-        >
-          {detail.isRouteLoading ? (
-            <ActivityIndicator />
-          ) : detail.route.length > 1 ? (
-            <>
-              <RouteMap
-                points={detail.route}
-                accessibilityLabel={t('exerciseStatistics.cardio.routeA11y', {
+        {/* A duration-only workout (a jump rope) has no distance, so no route. */}
+        {(session.modality ?? 'duration_distance') !== 'duration' ? (
+          <Card
+            title={t('exerciseStatistics.cardio.route', {
+              defaultValue: 'Route',
+            })}
+          >
+            {detail.isRouteLoading ? (
+              <ActivityIndicator />
+            ) : detail.route.length > 1 ? (
+              <>
+                <RouteMap
+                  points={detail.route}
+                  highlight={routeHighlight}
+                  accessibilityLabel={t('exerciseStatistics.cardio.routeA11y', {
+                    defaultValue:
+                      'Route of this workout, from the green dot to the red ring',
+                  })}
+                />
+                <Button
+                  variant="link"
+                  testID="export-gpx"
+                  onPress={() => void exportGpx()}
+                >
+                  {t('exerciseStatistics.cardio.exportGpx', {
+                    defaultValue: 'Export GPX',
+                  })}
+                </Button>
+                <Button
+                  variant="link"
+                  testID="save-as-route"
+                  loading={savingRoute}
+                  onPress={saveAsRoute}
+                >
+                  {t('routes.saveAsRoute', { defaultValue: 'Save as route' })}
+                </Button>
+              </>
+            ) : (
+              <Text className="text-text-secondary text-sm">
+                {t('exerciseStatistics.cardio.noRouteStored', {
                   defaultValue:
-                    'Route of this workout, from the green dot to the red ring',
+                    'No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.',
                 })}
-              />
-              <Button
-                variant="link"
-                testID="export-gpx"
-                onPress={() => void exportGpx()}
-              >
-                {t('exerciseStatistics.cardio.exportGpx', {
-                  defaultValue: 'Export GPX',
-                })}
-              </Button>
-              <Button
-                variant="link"
-                testID="save-as-route"
-                loading={savingRoute}
-                onPress={saveAsRoute}
-              >
-                {t('routes.saveAsRoute', { defaultValue: 'Save as route' })}
-              </Button>
-            </>
-          ) : (
-            <Text className="text-text-secondary text-sm">
-              {t('exerciseStatistics.cardio.noRoute', {
-                defaultValue:
-                  'No GPS route stored. Indoor workouts do not have one. An outdoor walk only has a route if Apple Health shared it when the workout synced.',
-              })}
-            </Text>
-          )}
-        </Card>
+              </Text>
+            )}
+          </Card>
+        ) : null}
 
-        {paceSeries.length >= 2 ? (
+        {streamMetrics.length > 0 ? (
+          <ActivityTelemetryCharts
+            streams={streams}
+            sport={sport}
+            distanceUnit={distanceUnit}
+            unitMeters={unitMeters}
+            metrics={streamMetrics.filter(
+              (metric) => metric !== 'gradeAdjustedPace'
+            )}
+            overlayMetrics={streamMetrics}
+            bestPaceSeconds={bestPaceSeconds}
+            laps={laps}
+            selectedLap={selectedLap}
+            onScrub={setRouteHighlight}
+          />
+        ) : null}
+
+        {runEfforts.length > 0 ? (
+          <RunBestEfforts
+            efforts={runEfforts}
+            distanceUnit={distanceUnit}
+            board={board.efforts}
+            activityId={session.id}
+          />
+        ) : null}
+
+        {!streamPace && paceSeries.length >= 2 ? (
           <Card
             title={t('exerciseStatistics.cardio.pace', {
               defaultValue: 'Pace',
@@ -280,6 +434,17 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
+        {rideCurve ? (
+          <Card title={t('powerCurve.title', { defaultValue: 'Power Curve' })}>
+            <RidePowerCurveCard
+              activityId={session.id}
+              durations={POWER_CURVE_DURATIONS}
+              curve={rideCurve}
+              bests={powerBests.data}
+            />
+          </Card>
+        ) : null}
+
         {splits.length > 0 ? (
           <Card
             title={t('exerciseStatistics.cardio.splits', {
@@ -294,52 +459,79 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
-        <Card
-          title={t('exerciseStatistics.cardio.heartRate', {
-            defaultValue: 'Heart Rate',
-          })}
-        >
-          {detail.isHeartRateLoading ? (
-            <ActivityIndicator />
-          ) : detail.heartRate.length > 0 ? (
-            <>
-              <View className="flex-row mb-2">
-                <Text className="text-text-secondary text-sm mr-4">
-                  {t('exerciseStatistics.cardio.average', {
-                    defaultValue: 'Avg {{value}}',
-                    value: bpmText(t, average),
+        {laps.length > 0 ? (
+          <Card
+            title={t('exerciseStatistics.cardio.laps', {
+              defaultValue: 'Laps',
+            })}
+          >
+            <LapsTable
+              laps={laps}
+              unitMeters={unitMeters}
+              distanceUnitLabel={
+                distanceUnit === 'miles'
+                  ? t('exerciseStatistics.cardio.unitMi', {
+                      defaultValue: 'mi',
+                    })
+                  : t('exerciseStatistics.cardio.unitKm', {
+                      defaultValue: 'km',
+                    })
+              }
+              paceUnitLabel={paceUnitLabel}
+              selectedLap={selectedLap}
+              onSelectLap={setSelectedLap}
+            />
+          </Card>
+        ) : null}
+
+        {!streamHeartRate ? (
+          <Card
+            title={t('exerciseStatistics.cardio.heartRate', {
+              defaultValue: 'Heart Rate',
+            })}
+          >
+            {detail.isHeartRateLoading ? (
+              <ActivityIndicator />
+            ) : detail.heartRate.length > 0 ? (
+              <>
+                <View className="flex-row mb-2">
+                  <Text className="text-text-secondary text-sm mr-4">
+                    {t('exerciseStatistics.cardio.average', {
+                      defaultValue: 'Avg {{value}}',
+                      value: bpmText(t, average),
+                    })}
+                  </Text>
+                  <Text className="text-text-secondary text-sm">
+                    {t('exerciseStatistics.cardio.peak', {
+                      defaultValue: 'Max {{value}}',
+                      value: bpmText(t, peak),
+                    })}
+                  </Text>
+                </View>
+                <HeartRateChart
+                  data={detail.heartRate}
+                  xAxisCaption={t('exerciseStatistics.cardio.minutesAxis', {
+                    defaultValue: 'Minutes from start',
                   })}
-                </Text>
-                <Text className="text-text-secondary text-sm">
-                  {t('exerciseStatistics.cardio.peak', {
-                    defaultValue: 'Max {{value}}',
-                    value: bpmText(t, peak),
-                  })}
-                </Text>
-              </View>
-              <HeartRateChart
-                data={detail.heartRate}
-                xAxisCaption={t('exerciseStatistics.cardio.minutesAxis', {
-                  defaultValue: 'Minutes from start',
+                />
+              </>
+            ) : session.avgHeartRate != null && session.avgHeartRate > 0 ? (
+              <Text className="text-text-secondary text-sm">
+                {t('exerciseStatistics.cardio.onlyAverage', {
+                  defaultValue:
+                    'Average heart rate {{value}}. Beat-by-beat samples were not stored.',
+                  value: bpmText(t, session.avgHeartRate),
                 })}
-              />
-            </>
-          ) : session.avgHeartRate != null && session.avgHeartRate > 0 ? (
-            <Text className="text-text-secondary text-sm">
-              {t('exerciseStatistics.cardio.onlyAverage', {
-                defaultValue:
-                  'Average heart rate {{value}}. Beat-by-beat samples were not stored.',
-                value: bpmText(t, session.avgHeartRate),
-              })}
-            </Text>
-          ) : (
-            <Text className="text-text-secondary text-sm">
-              {t('exerciseStatistics.cardio.noHeartRate', {
-                defaultValue: 'No heart-rate samples for this workout.',
-              })}
-            </Text>
-          )}
-        </Card>
+              </Text>
+            ) : (
+              <Text className="text-text-secondary text-sm">
+                {t('exerciseStatistics.cardio.noHeartRate', {
+                  defaultValue: 'No heart-rate samples for this workout.',
+                })}
+              </Text>
+            )}
+          </Card>
+        ) : null}
 
         {detail.zones.length > 0 ? (
           <Card
@@ -349,6 +541,14 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           >
             <HeartRateZones zones={detail.zones} />
           </Card>
+        ) : null}
+
+        {isRun ? <RunningPowerCard points={mergedTrack} /> : null}
+        {isRun ? (
+          <RunningDynamicsCard
+            points={mergedTrack}
+            distanceUnit={distanceUnit}
+          />
         ) : null}
       </ScrollView>
     </View>

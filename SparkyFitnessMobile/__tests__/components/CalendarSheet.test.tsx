@@ -50,6 +50,7 @@ jest.mock('@gorhom/bottom-sheet', () => {
       return <View>{props.children}</View>;
     }),
     BottomSheetView: ({ children }: any) => <View>{children}</View>,
+    BottomSheetScrollView: ({ children }: any) => <View>{children}</View>,
   };
 });
 
@@ -108,6 +109,11 @@ jest.mock('../../src/components/Icon', () => () => null);
 jest.mock('../../src/components/ui/sheetChrome', () => ({
   sheetContainer: ({ children }: any) => children,
   useSheetBackdrop: () => undefined,
+  SheetScrollBody: ({ children }: any) => children,
+  useSheetEdgeInsets: () => ({
+    topInset: 0,
+    sheetStyle: { marginLeft: 0, marginRight: 0 },
+  }),
 }));
 jest.mock('../../src/utils/calendarLocalization', () => ({
   useCalendarPresentation: () => ({

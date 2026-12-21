@@ -9,18 +9,25 @@ import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import { parseISO, isValid } from 'date-fns';
 import {
+  EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_IMPORT_MAX_SETS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   instantToDay,
   setsDurationMinutes,
   type AttachExerciseEntryGpsTrackRequest,
   type AttachExerciseEntryLapsRequest,
   type AttachExerciseEntryDistanceSeriesRequest,
   type HeartRateSampleRequest,
+  type HeartRateSource,
   type SetExerciseEntryDistanceRequest,
   type SetExerciseEntryEffortRequest,
+  type SetExerciseEntryVo2EstimateRequest,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { describeError } from '../utils/errors.js';
+import { attachWeatherToExerciseEntry } from './weatherService.js';
 import { upsertSamplesByDay } from './healthMetricSampleWriter.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import {
@@ -37,7 +44,19 @@ import {
   type HrSample,
 } from '@workspace/shared';
 import heartRateZoneService from './heartRateZoneService.js';
-async function importExerciseEntriesFromCsv(
+import { createImportSlotLimiter } from '../utils/importSlotLimiter.js';
+const exerciseImportSlots = createImportSlotLimiter({
+  maxGlobal: 2,
+  maxPerUser: 1,
+  busyMessage:
+    'Another exercise import is already running. Please try again shortly.',
+});
+
+function withImportSlot<T>(userId: string, run: () => Promise<T>): Promise<T> {
+  return exerciseImportSlots.run(userId, () => run());
+}
+
+async function importExerciseEntriesFromCsvUnlocked(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -45,6 +64,86 @@ async function importExerciseEntriesFromCsv(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   entries: any
 ) {
+  if (!Array.isArray(entries)) {
+    const error = new Error(
+      'Invalid data format. Expected an array of entries.'
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  if (entries.length > EXERCISE_IMPORT_MAX_ROWS) {
+    const error = new Error(
+      `Too many entries in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  let totalNestedItems = 0;
+  for (const entryGroup of entries) {
+    if (
+      !entryGroup ||
+      typeof entryGroup !== 'object' ||
+      Array.isArray(entryGroup)
+    ) {
+      const error = new Error('Invalid entry: expected an object.');
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    const label = entryGroup.exercise_name ?? 'unknown';
+    if (entryGroup.sets !== undefined && !Array.isArray(entryGroup.sets)) {
+      const error = new Error(
+        `Invalid sets for entry "${label}": expected an array.`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    if (
+      entryGroup.activity_details !== undefined &&
+      !Array.isArray(entryGroup.activity_details)
+    ) {
+      const error = new Error(
+        `Invalid activity_details for entry "${label}": expected an array.`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    const setCount = Array.isArray(entryGroup.sets)
+      ? entryGroup.sets.length
+      : 0;
+    const detailCount = Array.isArray(entryGroup.activity_details)
+      ? entryGroup.activity_details.length
+      : 0;
+    if (setCount > EXERCISE_IMPORT_MAX_SETS_PER_ENTRY) {
+      const error = new Error(
+        `Too many sets for entry "${label}" (maximum ${EXERCISE_IMPORT_MAX_SETS_PER_ENTRY}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    if (detailCount > EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY) {
+      const error = new Error(
+        `Too many activity details for entry "${label}" (maximum ${EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    totalNestedItems += setCount + detailCount;
+    if (totalNestedItems > EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS) {
+      const error = new Error(
+        `Too many sets and activity details in one request (maximum ${EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+  }
   let createdCount = 0;
   const updatedCount = 0;
   let failedCount = 0;
@@ -126,8 +225,9 @@ async function importExerciseEntriesFromCsv(
           distanceInKm = parseFloat(distanceInKm);
         }
       }
+      const rawSets = Array.isArray(entryGroup.sets) ? entryGroup.sets : [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setsWithConvertedWeight = entryGroup.sets.map((set: any) => {
+      const setsWithConvertedWeight = rawSets.map((set: any) => {
         let weightInKg = set.weight;
         if (weightInKg !== undefined && weightInKg !== null) {
           if (weightUnit === 'lbs') {
@@ -213,22 +313,23 @@ async function importExerciseEntriesFromCsv(
       ); // Add source and actingUserId
       // 6. Create Activity Details
       if (
-        entryGroup.activity_details &&
+        Array.isArray(entryGroup.activity_details) &&
         entryGroup.activity_details.length > 0
       ) {
-        for (const detail of entryGroup.activity_details) {
-          await activityDetailsRepository.createActivityDetail(
-            authenticatedUserId,
-            {
-              exercise_entry_id: newEntry.id,
-              provider_name: 'CSV_Import_Custom',
-              detail_type: detail.field_name,
-              detail_data: detail.value,
-              created_by_user_id: actingUserId,
-              updated_by_user_id: actingUserId,
-            }
-          );
-        }
+        await activityDetailsRepository.replaceActivityDetailsForEntry(
+          authenticatedUserId,
+          newEntry.id,
+          'CSV_Import_Custom',
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          entryGroup.activity_details.map((detail: any) => ({
+            exercise_entry_id: newEntry.id,
+            provider_name: 'CSV_Import_Custom',
+            detail_type: detail.field_name,
+            detail_data: detail.value,
+            created_by_user_id: actingUserId,
+            updated_by_user_id: actingUserId,
+          }))
+        );
       }
       createdCount++;
     } catch (error) {
@@ -271,6 +372,14 @@ async function importExerciseEntriesFromCsv(
  * `activeEnergyKcal` overwrites `calories_burned`, which the server otherwise
  * derives from duration and sets. A watch on the wearer's wrist measured it;
  * the derivation is a formula, so the measurement wins.
+ *
+ * `seriesSource` names the provider the stored heart rate series is kept
+ * under; the Google Health sync passes its own name when it attaches a
+ * tracker's readings to a workout logged in SparkyFitness.
+ *
+ * `options.onlyIfSessionHasNoHeartRate` writes nothing when the workout's
+ * session has heart rate by the time the entry's row is locked. Returns
+ * whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
@@ -280,8 +389,12 @@ async function attachWatchTelemetryToExerciseEntry(
   activeEnergyKcal?: number,
   durationMinutes?: number,
   appleZones?: unknown,
-  strideLengthCm?: number | null
-): Promise<void> {
+  strideLengthCm?: number | null,
+  avgCadence?: number | null,
+  seriesSource = 'SparkyFitness Watch',
+  hrSource?: HeartRateSource,
+  options: { onlyIfSessionHasNoHeartRate?: boolean } = {}
+): Promise<boolean> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
   // entry via RLS, but this route must not 204 after an UPDATE that
   // matches zero rows, or write HR zones under the caller's user_id onto
@@ -309,6 +422,9 @@ async function attachWatchTelemetryToExerciseEntry(
     fields.max_heart_rate = Math.round(
       bpmValues.reduce((max, bpm) => (bpm > max ? bpm : max), -Infinity)
     );
+    // A snapshot with no source clears the old label, which described the
+    // samples it replaces.
+    fields.hr_source = hrSource ?? null;
     const observedMs = hrSamples
       .map((sample) => Date.parse(sample.t))
       .filter((ms) => Number.isFinite(ms))
@@ -331,6 +447,9 @@ async function attachWatchTelemetryToExerciseEntry(
   }
   if (strideLengthCm !== undefined) {
     fields.stride_length_cm = strideLengthCm;
+  }
+  if (avgCadence !== undefined) {
+    fields.avg_cadence = avgCadence;
   }
 
   // Apple's finished-workout zones win over a fresh bucketing of the series.
@@ -365,29 +484,38 @@ async function attachWatchTelemetryToExerciseEntry(
     }));
   }
 
+  const onlyIfSessionHasNoHeartRate =
+    options.onlyIfSessionHasNoHeartRate === true;
   if (hrSamples && hrSamples.length > 0) {
     const accepted = hrSamples;
-    await exerciseEntryRepository.applyWatchTelemetryAtomically(
+    return exerciseEntryRepository.applyWatchTelemetryAtomically(
       exerciseEntryId,
       userId,
       actingUserId,
       fields,
       zones,
       () =>
-        storeHeartRateSeries(userId, actingUserId, exerciseEntryId, accepted),
-      sessionZones
-    );
-  } else {
-    await exerciseEntryRepository.applyWatchTelemetryAtomically(
-      exerciseEntryId,
-      userId,
-      actingUserId,
-      fields,
-      zones,
-      undefined,
-      sessionZones
+        storeHeartRateSeries(
+          userId,
+          actingUserId,
+          exerciseEntryId,
+          accepted,
+          seriesSource
+        ),
+      sessionZones,
+      onlyIfSessionHasNoHeartRate
     );
   }
+  return exerciseEntryRepository.applyWatchTelemetryAtomically(
+    exerciseEntryId,
+    userId,
+    actingUserId,
+    fields,
+    zones,
+    undefined,
+    sessionZones,
+    onlyIfSessionHasNoHeartRate
+  );
 }
 
 /**
@@ -402,7 +530,8 @@ async function storeHeartRateSeries(
   userId: string,
   actingUserId: string,
   exerciseEntryId: string,
-  hrSamples: HeartRateSampleRequest[]
+  hrSamples: HeartRateSampleRequest[],
+  source: string
 ): Promise<void> {
   try {
     const tz = await loadUserTimezone(userId);
@@ -413,7 +542,7 @@ async function storeHeartRateSeries(
       userId,
       actingUserId,
       'heart_rate',
-      'SparkyFitness Watch',
+      source,
       valid.map((s) => ({
         entry_date: instantToDay(s.t, tz),
         timestamp: new Date(s.t),
@@ -510,6 +639,13 @@ async function attachGpsTrackToExerciseEntry(
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
+    // Route and lap writes for one entry take this row lock first, so a
+    // laps upload cannot read the old track state while a route attach is
+    // still uncommitted and then publish laps beside the new route.
+    await client.query(
+      'SELECT 1 FROM exercise_entries WHERE id = $1 FOR NO KEY UPDATE',
+      [exerciseEntryId]
+    );
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,
       userId,
@@ -573,6 +709,15 @@ async function attachGpsTrackToExerciseEntry(
   } finally {
     client.release();
   }
+
+  // After the response's own work is done and without waiting on it: a slow
+  // weather service must not hold up saving a run. It never throws.
+  const first = points[0]!;
+  void attachWeatherToExerciseEntry(userId, exerciseEntryId, {
+    lat: first.lat,
+    lon: first.lon,
+    t: first.t,
+  });
 }
 
 /**
@@ -628,10 +773,21 @@ async function attachLapsToExerciseEntry(
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
+    // Route and lap writes for one entry take this row lock first, so a
+    // laps upload cannot read the old track state while a route attach is
+    // still uncommitted and then publish laps beside the new route.
+    await client.query(
+      'SELECT 1 FROM exercise_entries WHERE id = $1 FOR NO KEY UPDATE',
+      [exerciseEntryId]
+    );
     // An entry with a GPS track gets its laps from that track; mixing the two
-    // sources would leave a lap list that matches neither.
+    // sources would leave a lap list that matches neither. An indoor track
+    // (readings without lat/lon, see keepTrackPoints) is no route, so it
+    // does not count.
     const track = (await client.query(
-      'SELECT 1 FROM exercise_entry_gps_points WHERE exercise_entry_id = $1 LIMIT 1',
+      `SELECT 1 FROM exercise_entry_gps_points
+        WHERE exercise_entry_id = $1 AND (points -> 0) ? 'lat'
+        LIMIT 1`,
       [exerciseEntryId]
     )) as { rows: unknown[] };
     if (track.rows.length > 0) {
@@ -724,6 +880,8 @@ async function getExerciseEntryDistanceSeries(
   }
 }
 
+const MAX_CORRECTABLE_TRACK_POINTS = 100_000;
+
 /**
  * Sets the distance of an entry that has no GPS track (a treadmill run) to
  * what the person read off the machine. Nothing else about the entry changes,
@@ -756,10 +914,26 @@ async function setExerciseEntryDistance(
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
+    // The laps and pace chart are scaled from the distance being replaced,
+    // so read it under the row lock: another correction or edit that commits
+    // in between would otherwise be scaled from a value it already changed.
+    const locked = (await client.query(
+      'SELECT distance FROM exercise_entries WHERE id = $1 FOR NO KEY UPDATE',
+      [exerciseEntryId]
+    )) as { rows: { distance: string | null }[] };
+    if (locked.rows.length === 0) {
+      const error = new Error('Exercise entry not found.');
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 404;
+      throw error;
+    }
     // A route gives the distance; overriding it would leave the track, the
-    // splits and the entry disagreeing.
+    // splits and the entry disagreeing. An indoor track has no route, so a
+    // treadmill distance can still be corrected.
     const track = (await client.query(
-      'SELECT 1 FROM exercise_entry_gps_points WHERE exercise_entry_id = $1 LIMIT 1',
+      `SELECT 1 FROM exercise_entry_gps_points
+        WHERE exercise_entry_id = $1 AND (points -> 0) ? 'lat'
+        LIMIT 1`,
       [exerciseEntryId]
     )) as { rows: unknown[] };
     if (track.rows.length > 0) {
@@ -770,7 +944,24 @@ async function setExerciseEntryDistance(
       error.status = 409;
       throw error;
     }
-    const previousKm = Number(entry.distance) || 0;
+    // The correction rewrites every stored reading in one transaction, and a
+    // client chooses how many it stores, so a track past a day of one-second
+    // readings is refused instead of rewritten.
+    const oversized = (await client.query(
+      `SELECT 1 FROM exercise_entry_gps_points
+        WHERE exercise_entry_id = $1 AND jsonb_array_length(points) > $2
+        LIMIT 1`,
+      [exerciseEntryId, MAX_CORRECTABLE_TRACK_POINTS]
+    )) as { rows: unknown[] };
+    if (oversized.rows.length > 0) {
+      const error = new Error(
+        'This entry has too many track readings to correct its distance.'
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 413;
+      throw error;
+    }
+    const previousKm = Number(locked.rows[0]!.distance) || 0;
     await client.query(
       'UPDATE exercise_entries SET distance = $2, updated_at = NOW() WHERE id = $1',
       [exerciseEntryId, body.distance_km]
@@ -788,6 +979,20 @@ async function setExerciseEntryDistance(
          WHERE exercise_entry_id = $1 AND distance_meters IS NOT NULL`,
         [exerciseEntryId, body.distance_km / previousKm]
       );
+      // The other speeds move with the distance too, for a lap with or
+      // without a distance of its own. They are capped at the column's
+      // NUMERIC(6,2) limit so a large correction cannot fail the request.
+      // LEAST ignores NULL, so a missing speed stays NULL through the CASE.
+      await client.query(
+        `UPDATE exercise_entry_laps SET
+           max_speed_mps = CASE WHEN max_speed_mps IS NULL THEN NULL
+             ELSE LEAST(ROUND(max_speed_mps * $2::numeric, 2), 9999.99) END,
+           avg_moving_speed_mps = CASE WHEN avg_moving_speed_mps IS NULL
+             THEN NULL ELSE LEAST(
+               ROUND(avg_moving_speed_mps * $2::numeric, 2), 9999.99) END
+         WHERE exercise_entry_id = $1`,
+        [exerciseEntryId, body.distance_km / previousKm]
+      );
     }
     if (previousKm > 0) {
       // The pace chart moves with the corrected distance, as the laps do.
@@ -800,6 +1005,33 @@ async function setExerciseEntryDistance(
              FROM jsonb_array_elements(points) WITH ORDINALITY AS t(p, ord)
            ), '[]'::jsonb),
            updated_at = NOW()
+         WHERE exercise_entry_id = $1`,
+        [exerciseEntryId, body.distance_km / previousKm]
+      );
+    }
+    if (previousKm > 0) {
+      // An indoor track keeps the foot sensor's own distance, speed and
+      // stride; they move with the corrected distance too.
+      await client.query(
+        `UPDATE exercise_entry_gps_points SET
+           points = COALESCE((
+             SELECT jsonb_agg(
+               p
+               || CASE WHEN jsonb_typeof(p->'dist') = 'number'
+                    THEN jsonb_build_object('dist',
+                      ROUND(((p->>'dist')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               || CASE WHEN jsonb_typeof(p->'speed') = 'number'
+                    THEN jsonb_build_object('speed',
+                      ROUND(((p->>'speed')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               || CASE WHEN jsonb_typeof(p->'stride') = 'number'
+                    THEN jsonb_build_object('stride',
+                      ROUND(((p->>'stride')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               ORDER BY ord)
+             FROM jsonb_array_elements(points) WITH ORDINALITY AS t(p, ord)
+           ), '[]'::jsonb)
          WHERE exercise_entry_id = $1`,
         [exerciseEntryId, body.distance_km / previousKm]
       );
@@ -851,6 +1083,57 @@ async function setExerciseEntryEffort(
   }
 }
 
+/**
+ * Leaves one run out of the estimated VO2 max, or puts it back. Owner only: a
+ * delegate gets 404. Only this entry changes. The column is not a telemetry
+ * column, so a later sync or edit of the entry keeps the choice.
+ */
+async function setExerciseEntryVo2Estimate(
+  userId: string,
+  actingUserId: string,
+  exerciseEntryId: string,
+  body: SetExerciseEntryVo2EstimateRequest
+): Promise<void> {
+  const notFound = () =>
+    Object.assign(new Error('Exercise entry not found.'), { status: 404 });
+  // Owner-only: someone acting on the owner's behalf gets the same 404.
+  if (actingUserId !== userId) throw notFound();
+  const ownerId = await exerciseEntryRepository.getExerciseEntryOwnerId(
+    exerciseEntryId,
+    userId
+  );
+  if (!ownerId || ownerId !== userId) throw notFound();
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query(
+      `UPDATE exercise_entries
+          SET exclude_from_vo2_estimate = NULLIF($2::boolean, false),
+              updated_at = NOW()
+        WHERE id = $1 AND user_id = $3`,
+      [exerciseEntryId, body.excluded, userId]
+    );
+  } finally {
+    client.release();
+  }
+}
+
+async function importExerciseEntriesFromCsv(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  authenticatedUserId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  actingUserId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entries: any
+) {
+  return withImportSlot(String(actingUserId), () =>
+    importExerciseEntriesFromCsvUnlocked(
+      authenticatedUserId,
+      actingUserId,
+      entries
+    )
+  );
+}
+
 export {
   importExerciseEntriesFromCsv,
   attachWatchTelemetryToExerciseEntry,
@@ -860,6 +1143,7 @@ export {
   getExerciseEntryDistanceSeries,
   setExerciseEntryDistance,
   setExerciseEntryEffort,
+  setExerciseEntryVo2Estimate,
 };
 export default {
   importExerciseEntriesFromCsv,
@@ -870,4 +1154,5 @@ export default {
   getExerciseEntryDistanceSeries,
   setExerciseEntryDistance,
   setExerciseEntryEffort,
+  setExerciseEntryVo2Estimate,
 };

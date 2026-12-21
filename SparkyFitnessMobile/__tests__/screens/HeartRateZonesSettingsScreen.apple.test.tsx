@@ -23,9 +23,11 @@ jest.mock('../../src/services/appleHeartZones', () => ({
 
 const mockUseHeartRateZones = jest.fn();
 const mockMutate = jest.fn();
+const mockGarmin = jest.fn(() => ({ linked: false, read: jest.fn() }));
 jest.mock('../../src/hooks/useHeartRateZones', () => ({
   useHeartRateZones: () => mockUseHeartRateZones(),
   useUpdateHeartRateZones: () => ({ mutate: mockMutate, isPending: false }),
+  useGarminHeartRateZones: () => mockGarmin(),
 }));
 
 const mockNavigation = { goBack: jest.fn(), setOptions: jest.fn() } as any;
@@ -42,6 +44,7 @@ const response = (
     resting_heart_rate: null,
     method: 'percent_max',
     custom_floors: null,
+    display_zones: 5,
     ...overrides,
   },
   resolved: {

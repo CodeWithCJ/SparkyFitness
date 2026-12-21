@@ -1,5 +1,5 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 
 import MeasurementsReportScreen from '../../src/screens/MeasurementsReportScreen';
 import {
@@ -10,7 +10,27 @@ import { initializeI18n } from '../../src/localization/i18n';
 import { buildMeasurementsReport } from '../../src/utils/measurementsReport';
 import type { CheckInMeasurementRange } from '../../src/types/measurements';
 
+jest.mock('../../src/components/reports/MeasurementTimelineCard', () => {
+  const { useState } = jest.requireActual<typeof import('react')>('react');
+  const { Pressable, Text } =
+    jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    __esModule: true,
+    default: function MockMeasurementTimelineCard() {
+      const [selection, setSelection] = useState('default timeline state');
+      return (
+        <Pressable
+          testID="measurement-timeline"
+          onPress={() => setSelection('selected day, zoom and layers')}
+        >
+          <Text>{selection}</Text>
+        </Pressable>
+      );
+    },
+  };
+});
 const mockUseMeasurementsReport = jest.fn();
+let mockTargetBodyFat: string | null = null;
 jest.mock('../../src/components/DateRangeSheet', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -30,6 +50,16 @@ jest.mock('../../src/components/DateRangeSheet', () => {
     ),
   };
 });
+jest.mock('../../src/hooks/useWeightTrendOptions', () => ({
+  useWeightTrendOptions: () => ({ method: 'sma', alpha: 0.25 }),
+}));
+jest.mock('../../src/components/reports/ExpenditureReportCard', () => {
+  const { View } = require('react-native');
+  const React = require('react');
+  return function MockExpenditureReportCard() {
+    return React.createElement(View, { testID: 'expenditure-report-card' });
+  };
+});
 jest.mock('../../src/hooks/useMeasurementsReport', () => ({
   useMeasurementsReport: (args: unknown) => mockUseMeasurementsReport(args),
 }));
@@ -38,7 +68,12 @@ jest.mock('../../src/hooks', () => ({
   usePreferences: () => ({
     preferences: { default_weight_unit: 'kg', default_measurement_unit: 'cm' },
   }),
-  useProfile: () => ({ profile: { target_weight: '75' } }),
+  useProfile: () => ({
+    profile: {
+      target_weight: '75',
+      target_body_fat_percentage: mockTargetBodyFat,
+    },
+  }),
 }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
@@ -54,8 +89,24 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('../../src/components/WeightLineChart', () => {
   const { View } = require('react-native');
-  return { __esModule: true, default: () => <View testID="weight-chart" /> };
+  return {
+    __esModule: true,
+    default: ({
+      testIDPrefix = 'weight',
+      goal,
+    }: {
+      testIDPrefix?: string;
+      goal?: number | null;
+    }) => (
+      <View testID={`${testIDPrefix}-chart`} accessibilityHint={String(goal)} />
+    ),
+  };
 });
+// Has its own test; it reads preferences and weigh-ins through React Query.
+jest.mock('../../src/components/WeightPlateauCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('../../src/components/StepsBarChart', () => {
   const { View } = require('react-native');
   return { __esModule: true, default: () => <View testID="steps-chart" /> };
@@ -107,6 +158,7 @@ describe('MeasurementsReportScreen', () => {
   });
 
   beforeEach(() => {
+    mockTargetBodyFat = null;
     __resetAppPreferencesStoreForTests();
     mockUseMeasurementsReport.mockReset();
     mockUseMeasurementsReport.mockReturnValue({
@@ -115,6 +167,34 @@ describe('MeasurementsReportScreen', () => {
       isError: false,
     });
   });
+
+  it.each(['loading', 'error'] as const)(
+    'preserves timeline selections through %s, loaded and empty states',
+    (state) => {
+      mockUseMeasurementsReport.mockReturnValue({
+        report: undefined,
+        isLoading: state === 'loading',
+        isError: state === 'error',
+      });
+      const screen = renderScreen();
+      fireEvent.press(screen.getByTestId('measurement-timeline'));
+
+      for (const nextReport of [
+        report,
+        buildMeasurementsReport([], '2026-10-01', 5),
+        undefined,
+        report,
+      ]) {
+        mockUseMeasurementsReport.mockReturnValue({
+          report: nextReport,
+          isLoading: nextReport === undefined,
+          isError: false,
+        });
+        screen.rerender(<MeasurementsReportScreen />);
+        expect(screen.getByText('selected day, zoom and layers')).toBeTruthy();
+      }
+    }
+  );
 
   it('shows the key figures with changes, the charts and the summary cards', () => {
     const { getByTestId, getAllByText } = renderScreen();
@@ -128,17 +208,40 @@ describe('MeasurementsReportScreen', () => {
     expect(getByTestId('measurements-waist')).toBeTruthy();
   });
 
+  it('draws the body fat chart with no goal line when no goal is set', () => {
+    const { getByTestId, queryByTestId } = renderScreen();
+
+    expect(getByTestId('body-fat-chart').props.accessibilityHint).toBe('null');
+    expect(queryByTestId('measurements-body-fat-goal')).toBeNull();
+    expect(queryByTestId('measurements-implied-goal-weight')).toBeNull();
+  });
+
+  it('shows the body fat goal, the points to go and the implied goal weight', () => {
+    mockTargetBodyFat = '15.0';
+    const { getByTestId, getByText } = renderScreen();
+
+    expect(getByTestId('body-fat-chart').props.accessibilityHint).toBe('15');
+    expect(getByTestId('measurements-body-fat-goal')).toBeTruthy();
+    expect(getByText('5 points to go')).toBeTruthy();
+    // 80 kg at 20% = 64 kg lean; 64 / 0.85 = 75.3 kg.
+    expect(getByTestId('measurements-implied-goal-weight')).toBeTruthy();
+    expect(getByText(/≈ 75[.,]3 kg/)).toBeTruthy();
+    expect(getByText(/An estimate/)).toBeTruthy();
+  });
+
   it('leaves out the sections turned off in Customize Reports', () => {
     useAppPreferencesStore.setState({
       hiddenReportSections: [
         'measurements.weightChart',
         'measurements.stepsChart',
         'measurements.tape',
+        'measurements.timeline',
       ],
     });
 
     const { queryByTestId, getByTestId } = renderScreen();
 
+    expect(queryByTestId('measurement-timeline')).toBeNull();
     expect(queryByTestId('weight-chart')).toBeNull();
     expect(queryByTestId('steps-chart')).toBeNull();
     expect(queryByTestId('measurements-waist')).toBeNull();
@@ -152,8 +255,29 @@ describe('MeasurementsReportScreen', () => {
       isError: false,
     });
 
-    const { getByText } = renderScreen();
+    const { getByText, getByTestId } = renderScreen();
+    expect(getByTestId('measurement-timeline')).toBeTruthy();
 
-    expect(getByText('No measurements in this period')).toBeTruthy();
+    expect(getByText('No body measurements in this period')).toBeTruthy();
+    // The estimate is worked out from earlier weights and food, so it stays.
+    expect(getByTestId('expenditure-report-card')).toBeTruthy();
   });
 });
+
+it.each(['loading', 'error'] as const)(
+  'does not mount a hidden timeline in the %s branch',
+  async (state) => {
+    __resetAppPreferencesStoreForTests();
+    await initializeI18n('en');
+    useAppPreferencesStore.setState({
+      hiddenReportSections: ['measurements.timeline'],
+    });
+    mockUseMeasurementsReport.mockReturnValue({
+      report: undefined,
+      isLoading: state === 'loading',
+      isError: state === 'error',
+    });
+    const { queryByTestId } = render(<MeasurementsReportScreen />);
+    expect(queryByTestId('measurement-timeline')).toBeNull();
+  }
+);

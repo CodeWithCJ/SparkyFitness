@@ -1,6 +1,11 @@
 import { useState } from 'react';
+import {
+  MCP_SERVER_PROVIDER_TYPE,
+  getFoodProviderMetadata,
+} from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { GarminWeightPush } from './GarminWeightPush';
 import {
   Tooltip,
   TooltipContent,
@@ -19,12 +24,14 @@ import {
 import { Progress } from '@/components/ui/progress';
 import { useCnfStatusQuery } from '@/hooks/Foods/useCanadianNutrientFile';
 import { useLivsmedelsverketStatusQuery } from '@/hooks/Foods/useLivsmedelsverket';
+import { useBlsStatusQuery } from '@/hooks/Foods/useBls';
 import { decodeYazioAppId } from '@/utils/settings';
 import { useExternalProviderTypesQuery } from '@/hooks/Settings/useExternalProviderSettings';
 import SyncRangeDialog from './SyncRangeDialog';
 import type { SyncMockOptions } from './SyncRangeDialog';
 import { CnfBulkImportDialog } from './CnfBulkImportDialog';
 import { LivsmedelsverketBulkImportDialog } from './LivsmedelsverketBulkImportDialog';
+import { BlsBulkImportDialog } from './BlsBulkImportDialog';
 import { Trans } from 'react-i18next';
 
 import {
@@ -51,6 +58,13 @@ import {
   useSyncHevyMutation,
   useSyncLiftosaurMutation,
   useDisconnectLiftosaurMutation,
+  useSyncIntervalsMutation,
+  useDisconnectIntervalsMutation,
+  useSetIntervalsNutritionPushMutation,
+  useRemoveIntervalsPushedDataMutation,
+  useSyncZeppBridgeMutation,
+  useDisconnectZeppBridgeMutation,
+  useTestZeppBridgeMutation,
   useConnectCorosMutation,
   useDisconnectCorosMutation,
   useManualSyncCorosMutation,
@@ -150,6 +164,11 @@ export const ProviderCard = ({
   const { data: slvStatus } = useLivsmedelsverketStatusQuery({
     enabled: isSlv && isAdminMode,
   });
+  const [isBlsDialogOpen, setIsBlsDialogOpen] = useState(false);
+  const isBls = provider.provider_type === 'bls';
+  const { data: blsStatus } = useBlsStatusQuery({
+    enabled: isBls && isAdminMode,
+  });
   const { data: providerTypes } = useExternalProviderTypesQuery();
   const yazioDisplay = decodeYazioAppId(provider.app_id);
   const {
@@ -230,6 +249,27 @@ export const ProviderCard = ({
     mutate: handleDisconnectLiftosaur,
     isPending: isDisconnectLiftosaurPending,
   } = useDisconnectLiftosaurMutation();
+  const { mutate: syncIntervalsData, isPending: isSyncIntervalsPending } =
+    useSyncIntervalsMutation();
+  const {
+    mutate: handleDisconnectIntervals,
+    isPending: isDisconnectIntervalsPending,
+  } = useDisconnectIntervalsMutation();
+  const { mutate: setIntervalsPush, isPending: isSetIntervalsPushPending } =
+    useSetIntervalsNutritionPushMutation();
+  const {
+    mutate: removeIntervalsPushed,
+    isPending: isRemoveIntervalsPushedPending,
+  } = useRemoveIntervalsPushedDataMutation();
+
+  const { mutate: syncZeppBridgeData, isPending: isSyncZeppBridgePending } =
+    useSyncZeppBridgeMutation();
+  const {
+    mutate: handleDisconnectZeppBridge,
+    isPending: isDisconnectZeppBridgePending,
+  } = useDisconnectZeppBridgeMutation();
+  const { mutate: testZeppBridge, isPending: isTestZeppBridgePending } =
+    useTestZeppBridgeMutation();
 
   const [isSyncDialogOpen, setIsSyncDialogOpen] = useState(false);
 
@@ -302,6 +342,21 @@ export const ProviderCard = ({
           endDate,
         });
         break;
+      case 'intervals':
+        syncIntervalsData({
+          providerId: provider.id,
+          startDate,
+          endDate,
+          ...mock,
+        });
+        break;
+      case 'zeppbridge':
+        syncZeppBridgeData({
+          providerId: provider.id,
+          startDate,
+          endDate,
+        });
+        break;
     }
   };
 
@@ -336,7 +391,14 @@ export const ProviderCard = ({
     isSyncCorosPending ||
     isSyncHevyPending ||
     isSyncLiftosaurPending ||
-    isDisconnectLiftosaurPending;
+    isDisconnectLiftosaurPending ||
+    isSyncIntervalsPending ||
+    isDisconnectIntervalsPending ||
+    isSetIntervalsPushPending ||
+    isRemoveIntervalsPushedPending ||
+    isSyncZeppBridgePending ||
+    isDisconnectZeppBridgePending ||
+    isTestZeppBridgePending;
 
   const handleToggleActive = async (providerId: string, isActive: boolean) => {
     try {
@@ -413,7 +475,9 @@ export const ProviderCard = ({
       provider.garmin_connect_status === 'linked' ||
       provider.garmin_connect_status === 'connected' ||
       provider.hevy_connect_status === 'connected' ||
-      provider.liftosaur_connect_status === 'connected';
+      provider.liftosaur_connect_status === 'connected' ||
+      provider.intervals_connect_status === 'connected' ||
+      provider.zeppbridge_connect_status === 'connected';
 
     // Polar's is the only token expiry shown: the other OAuth providers refresh their
     // access tokens on their own, so their short expiry misleads users into reconnecting.
@@ -508,12 +572,34 @@ export const ProviderCard = ({
           tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
+      case 'intervals':
+        return {
+          connect: null,
+          disconnect: () => handleDisconnectIntervals(provider.id),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.intervals_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
+      case 'zeppbridge':
+        return {
+          connect: null,
+          disconnect: () => handleDisconnectZeppBridge(provider.id),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.zeppbridge_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
       default:
         return null;
     }
   };
 
   const config = getProviderConfig();
+  // The Garmin status check reports null when the account has never synced.
+  const garminNeverSynced =
+    provider.provider_type === 'garmin' &&
+    provider.garmin_last_status_check === null;
 
   return (
     <div className="space-y-3">
@@ -592,6 +678,47 @@ export const ProviderCard = ({
                       'Importing ({{progress}}%)...',
                       { progress: slvStatus.progress }
                     )}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  <span>
+                    {t(
+                      'settings.providerCard.bulkImportSync',
+                      'Bulk Import / Sync'
+                    )}
+                  </span>
+                </>
+              )}
+            </Button>
+          )}
+
+          {isAdminMode && isBls && (
+            <Button
+              variant={blsStatus?.import?.isRunning ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setIsBlsDialogOpen(true)}
+              disabled={loading}
+              title={t(
+                'settings.providerCard.bulkImportReSync',
+                'Bulk Import / Re-Sync'
+              )}
+              className="flex items-center gap-1.5"
+            >
+              {blsStatus?.import?.isRunning ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <span>
+                    {/* A streamed import learns its row count only at the
+                        end, so progress stays 0 while it runs: no "0%". */}
+                    {blsStatus.import.total > 0
+                      ? t(
+                          'settings.providerCard.importing',
+                          'Importing ({{progress}}%)...',
+                          { progress: blsStatus.import.progress }
+                        )
+                      : t('common.importing', 'Importing...')}
                   </span>
                 </>
               ) : (
@@ -703,6 +830,7 @@ export const ProviderCard = ({
               'tandoor',
               'norish',
               'valhalla',
+              'open_meteo',
               'free-exercise-db',
               'wger',
             ].includes(provider.provider_type) && (
@@ -728,6 +856,24 @@ export const ProviderCard = ({
             )}
           {provider.sync_frequency && (
             <span>{` - ${t('settings.providerCard.syncLabel', 'Sync:')} ${provider.sync_frequency}`}</span>
+          )}
+          {provider.provider_type === MCP_SERVER_PROVIDER_TYPE && (
+            <span>
+              {` - ${t(
+                'settings.providerCard.mcpServerToolCount',
+                'Chat may use {{count}} tools',
+                {
+                  count: provider.provider_options?.allowed_tools.length ?? 0,
+                  defaultValue_one: 'Chat may use {{count}} tool',
+                  defaultValue_other: 'Chat may use {{count}} tools',
+                }
+              )}`}
+              {provider.provider_options?.send_user_id &&
+                ` - ${t(
+                  'settings.providerCard.mcpServerSendsUserId',
+                  'Tells the server who is chatting'
+                )}`}
+            </span>
           )}
         </p>
 
@@ -884,6 +1030,83 @@ export const ProviderCard = ({
           </>
         )}
 
+        {isBls && (
+          <>
+            <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+              <Trans
+                i18nKey="settings.bls.providerCardLicence"
+                defaults="Contains information published by the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>"
+                components={{
+                  1: (
+                    <a
+                      href="https://creativecommons.org/licenses/by/4.0/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium"
+                    />
+                  ),
+                  3: <strong />,
+                  5: <strong />,
+                  7: (
+                    <a
+                      href="https://blsdb.de"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium ml-1"
+                    />
+                  ),
+                }}
+              />
+            </p>
+
+            {blsStatus?.import?.isRunning && (
+              <div className="mt-3 space-y-2 rounded-lg border bg-muted/40 p-3 max-w-2xl">
+                <div className="flex items-center justify-between text-xs font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                    {blsStatus.import.total > 0
+                      ? t(
+                          'settings.providerCard.importingCatalogFoods',
+                          'Importing catalog: {{processed}} / {{total}} foods',
+                          {
+                            processed: blsStatus.import.processed,
+                            total: blsStatus.import.total,
+                          }
+                        )
+                      : t(
+                          'settings.providerCard.importingCatalogFoodsUnknownTotal',
+                          'Importing catalog: {{processed}} foods processed',
+                          { processed: blsStatus.import.processed }
+                        )}
+                  </span>
+                  {blsStatus.import.total > 0 && (
+                    <span className="font-mono text-xs font-semibold">
+                      {blsStatus.import.progress}%
+                    </span>
+                  )}
+                </div>
+                {blsStatus.import.total > 0 && (
+                  <Progress value={blsStatus.import.progress} className="h-2" />
+                )}
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>
+                    {t(
+                      'settings.providerCard.imported',
+                      '{{imported}} imported',
+                      { imported: blsStatus.import.imported }
+                    )}
+                  </span>
+                  <span>
+                    {t('settings.providerCard.updated', '{{updated}} updated', {
+                      updated: blsStatus.import.updated,
+                    })}
+                  </span>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
         {provider.provider_type === 'free-exercise-db' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
@@ -928,7 +1151,10 @@ export const ProviderCard = ({
 
         {(() => {
           const portal = PROVIDER_PORTALS[provider.provider_type];
-          if (!portal) return null;
+          const meta = getFoodProviderMetadata(provider.provider_type);
+          const portalUrl = portal?.url || meta?.portalUrl;
+          const portalLabel = portal?.label || meta?.displayName;
+          if (!portalUrl) return null;
           return (
             <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
               <Trans
@@ -936,11 +1162,11 @@ export const ProviderCard = ({
                 defaults={
                   'For more details or to manage your integration, visit the <link>{{label}}</link>.'
                 }
-                values={{ label: portal.label }}
+                values={{ label: portalLabel }}
                 components={{
                   link: (
                     <a
-                      href={portal.url}
+                      href={portalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
@@ -952,24 +1178,160 @@ export const ProviderCard = ({
           );
         })()}
 
-        {config?.hasToken && (config.lastSync || config.tokenExpires) && (
-          <div className="text-sm text-muted-foreground">
-            {config.lastSync && (
-              <span>
-                {t('settings.providerCard.lastSync2', 'Last Sync: {{value}}', {
-                  value: new Date(config.lastSync).toLocaleString(),
-                })}
-              </span>
+        {config?.hasToken &&
+          (config.lastSync || config.tokenExpires || garminNeverSynced) && (
+            <div className="text-sm text-muted-foreground">
+              {config.lastSync && (
+                <span>
+                  {t(
+                    'settings.providerCard.lastSync2',
+                    'Last Sync: {{value}}',
+                    {
+                      value: new Date(config.lastSync).toLocaleString(),
+                    }
+                  )}
+                </span>
+              )}
+              {!config.lastSync && garminNeverSynced && (
+                <span>
+                  {t('settings.providerCard.neverSynced', 'Last Sync: never')}
+                </span>
+              )}
+              {config.lastSync && config.tokenExpires && <span> | </span>}
+              {config.tokenExpires && (
+                <span>
+                  {t(
+                    'settings.providerCard.tokenExpires2',
+                    'Token Expires: {{value}}',
+                    { value: new Date(config.tokenExpires).toLocaleString() }
+                  )}
+                </span>
+              )}
+            </div>
+          )}
+
+        {provider.provider_type === 'garmin' &&
+          provider.garmin_service_reachable === false && (
+            <p className="text-sm text-destructive">
+              {t(
+                'settings.providerCard.garminServiceUnreachable',
+                'Garmin service unreachable. Syncing is not possible.'
+              )}
+            </p>
+          )}
+
+        {provider.provider_type === 'garmin' && (
+          <GarminWeightPush providerId={provider.id} />
+        )}
+
+        {provider.provider_type === 'intervals' && (
+          <p className="text-xs text-muted-foreground mt-2">
+            {t(
+              'integrations.intervalsGarminNote',
+              'Activities that Intervals.icu received from Garmin Connect are skipped while Garmin is connected here, so they are not imported twice.'
             )}
-            {config.lastSync && config.tokenExpires && <span> | </span>}
-            {config.tokenExpires && (
-              <span>
+          </p>
+        )}
+
+        {provider.provider_type === 'zeppbridge' && (
+          <div className="mt-2 space-y-2">
+            <p className="text-xs text-muted-foreground">
+              <Trans
+                i18nKey="integrations.zeppbridgeThirdPartyNote"
+                defaults={
+                  'Third-party integration: it needs <repo>ZeppBridge</repo>, an independent project not supported by SparkyFitness, running on your own machine.'
+                }
+                components={{
+                  repo: (
+                    <a
+                      href="https://github.com/lingcang728/ZeppBridge"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-500 underline"
+                    />
+                  ),
+                }}
+              />
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'integrations.zeppbridgeDuplicateNote',
+                'If the Zepp app also writes to Apple Health or Health Connect and you sync that here too, the same night or workout can appear twice. Use one of the two.'
+              )}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              onClick={() => testZeppBridge(provider.id)}
+            >
+              {t('integrations.zeppbridgeTestButton', 'Test connection')}
+            </Button>
+          </div>
+        )}
+
+        {provider.provider_type === 'intervals' && (
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <Switch
+                id={`intervals-push-${provider.id}`}
+                checked={!!provider.intervals_push_nutrition}
+                disabled={loading}
+                onCheckedChange={(enabled) => setIntervalsPush(enabled)}
+              />
+              <label
+                htmlFor={`intervals-push-${provider.id}`}
+                className="text-sm"
+              >
                 {t(
-                  'settings.providerCard.tokenExpires2',
-                  'Token Expires: {{value}}',
-                  { value: new Date(config.tokenExpires).toLocaleString() }
+                  'integrations.intervalsPushLabel',
+                  'Push daily nutrition to Intervals.icu'
                 )}
-              </span>
+              </label>
+            </div>
+            {provider.intervals_push_nutrition &&
+              provider.intervals_pushed_since && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'integrations.intervalsPushingSince',
+                    'Pushing since {{date}}',
+                    {
+                      date: provider.intervals_pushed_since,
+                    }
+                  )}
+                </p>
+              )}
+            {!provider.intervals_push_nutrition &&
+              (provider.intervals_pushed_days ?? 0) > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'integrations.intervalsPushedRemain',
+                    '{{count}} days of pushed data remain',
+                    { count: provider.intervals_pushed_days }
+                  )}
+                </p>
+              )}
+            {(provider.intervals_pushed_days ?? 0) > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                onClick={() => {
+                  if (
+                    confirm(
+                      t(
+                        'integrations.intervalsRemoveConfirm',
+                        'Turn off pushing and remove the nutrition values SparkyFitness wrote to Intervals.icu? Values another app has changed since are left alone.'
+                      )
+                    )
+                  ) {
+                    removeIntervalsPushed(provider.id);
+                  }
+                }}
+              >
+                {t('integrations.intervalsRemovePushed', 'Remove pushed data')}
+              </Button>
             )}
           </div>
         )}
@@ -1065,6 +1427,13 @@ export const ProviderCard = ({
         <LivsmedelsverketBulkImportDialog
           open={isSlvDialogOpen}
           onOpenChange={setIsSlvDialogOpen}
+        />
+      )}
+
+      {isBls && isAdminMode && (
+        <BlsBulkImportDialog
+          open={isBlsDialogOpen}
+          onOpenChange={setIsBlsDialogOpen}
         />
       )}
     </div>

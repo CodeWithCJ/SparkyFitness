@@ -20,10 +20,13 @@ import {
   peekAppleWorkoutZones,
   resumeRecording,
   savedRecordingEntryId,
+  wasRecordingDiscarded,
   useGpsRecording,
   type RecordingSnapshot,
 } from '../services/gpsRecordingService';
 import { attachExerciseEntryWatchTelemetry } from '../services/api/exerciseApi';
+import { noteZonesForQueuedRun } from '../offline/runHandOver';
+import { noteWatchRunEntry } from '../services/healthkit/watchRunEntries';
 import { addLog } from '../services/LogService';
 import { useLiveHeartRateStore } from '../stores/liveHeartRateStore';
 import { notificationText } from '../utils/recordingNotification';
@@ -40,6 +43,12 @@ import {
 } from '../utils/gpsRecording';
 import { intervalPosition, appleWorkoutZonesFromWire } from '@workspace/shared';
 import { usePreferences } from './usePreferences';
+import { useWatchConnectivity } from './useWatchConnectivity';
+import {
+  finiteNumberOr,
+  finiteNumberOrUndefined,
+  isWatchPairedForSend,
+} from '../utils/watchPayload';
 
 /** How often the watch's distance and pace are refreshed while recording. */
 const LIVE_STATS_INTERVAL_MS = 3000;
@@ -55,7 +64,14 @@ type WatchStatus = WatchRecordingStatePayload['status'];
  * Mounted headlessly (see `WatchWorkoutGate`), so controls from the wrist work
  * with the recording screen closed.
  */
-export function useWatchRecordingBridge(enabled: boolean): void {
+export function useWatchRecordingBridge(
+  enabled: boolean,
+  outboundEnabled: boolean = true
+): void {
+  const { isSupported, isPaired } = useWatchConnectivity(
+    enabled && outboundEnabled
+  );
+  const outboundActive = enabled && outboundEnabled && isSupported && isPaired;
   const { t } = useTranslation();
   const { preferences } = usePreferences();
   const unit: 'km' | 'mi' =
@@ -68,8 +84,13 @@ export function useWatchRecordingBridge(enabled: boolean): void {
   // after the session is gone from the store.
   const lastSent = useRef<{ id: string; status: WatchStatus } | null>(null);
   // The newest session seen, to tell a saved recording from a discarded one
-  // once it has left the store: only a saved one has a diary entry id.
+  // once it has left the store: a saved one has a diary entry id and was not
+  // discarded (a discard that deleted its entry may leave before the cleared
+  // id is rendered, so `wasRecordingDiscarded` decides).
   const lastSession = useRef<RecordingSnapshot['session']>(null);
+  // Recordings the watch has sent readings for: it saves its own workout to
+  // Apple Health for them, once the phone says the recording was kept.
+  const watchRecorded = useRef<Set<string>>(new Set());
 
   // Declared first so the effects below read the current render's values.
   useEffect(() => {
@@ -95,27 +116,33 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       status === 'recording'
         ? currentPaceSecondsPerUnit(points, unitMeters)
         : null;
-    const distanceMeters = summarizeRecording(points).distanceMeters;
+    const distanceMeters = finiteNumberOr(
+      summarizeRecording(points).distanceMeters,
+      0
+    );
     const state: WatchRecordingStatePayload = {
       sessionId: session.id,
       activity: session.activity,
       indoor: session.indoor === true,
       status,
-      startedAt: session.startedAt,
-      pausedMs: session.pausedMs,
+      startedAt: finiteNumberOr(session.startedAt, 0),
+      pausedMs: finiteNumberOr(session.pausedMs, 0),
       distanceMeters: Math.round(distanceMeters),
       distanceUnit: unitRef.current,
       lapCount: session.laps?.length ?? 0,
       sentAt: Date.now(),
     };
-    if (session.status === 'paused' && session.pausedAt != null) {
-      state.pausedAt = session.pausedAt;
+    const pausedAt = finiteNumberOrUndefined(session.pausedAt);
+    if (session.status === 'paused' && pausedAt !== undefined) {
+      state.pausedAt = pausedAt;
     }
     if (status === 'finished') {
       // Frozen clock: the watch computes elapsed from these two.
-      state.pausedAt = session.finishedAt ?? Date.now();
+      state.pausedAt = finiteNumberOr(session.finishedAt, Date.now());
     }
-    if (pace != null) state.paceSeconds = Math.round(pace);
+    if (pace != null && Number.isFinite(pace)) {
+      state.paceSeconds = Math.round(pace);
+    }
     if (session.intervals && status !== 'finished') {
       const position = intervalPosition(
         session.intervals.plan,
@@ -124,9 +151,10 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       );
       if (position) {
         const translate = tRef.current;
-        state.intervalIndex = position.done
-          ? session.intervals.plan.steps.length
-          : position.index;
+        const intervalIndex = finiteNumberOrUndefined(
+          position.done ? session.intervals.plan.steps.length : position.index
+        );
+        if (intervalIndex !== undefined) state.intervalIndex = intervalIndex;
         const name = position.done
           ? translate('recordActivity.intervals.complete', {
               defaultValue: 'Intervals complete',
@@ -134,7 +162,8 @@ export function useWatchRecordingBridge(enabled: boolean): void {
           : intervalStepName(
               translate,
               position.step.kind,
-              session.intervals.plan.style
+              session.intervals.plan.style,
+              position.step.effort
             );
         // The watch counts time down on its own between updates; a distance
         // step has nothing to count, so its metres left ride in the label
@@ -143,12 +172,15 @@ export function useWatchRecordingBridge(enabled: boolean): void {
           position.remainingMeters !== null && !position.done
             ? `${name} · ${stepDistanceText(translate, position.remainingMeters, position.step.unit)}`
             : name;
-        state.intervalRemaining = Math.ceil(position.remaining);
+        if (Number.isFinite(position.remaining)) {
+          state.intervalRemaining = Math.ceil(position.remaining);
+        }
         if (position.next && !position.done) {
           state.intervalNext = `${intervalStepName(
             translate,
             position.next.kind,
-            session.intervals.plan.style
+            session.intervals.plan.style,
+            position.next.effort
           )} ${stepLengthText(translate, position.next)}`;
         }
       }
@@ -162,7 +194,7 @@ export function useWatchRecordingBridge(enabled: boolean): void {
   const status = snapshot.session?.status ?? null;
   const intervalStep = snapshot.session?.intervals?.cued ?? null;
   useEffect(() => {
-    if (!enabled || !WatchConnectivity) return;
+    if (!outboundActive || !WatchConnectivity) return;
     const snap = latest.current;
     if (snap.session) {
       const state = buildState(snap.session.status, snap);
@@ -175,29 +207,41 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       // Saved or discarded: the session left the store.
       const saved =
         lastSession.current?.id === lastSent.current.id &&
-        lastSession.current.savedEntryId != null;
+        lastSession.current.savedEntryId != null &&
+        !wasRecordingDiscarded(lastSent.current.id);
+      // The watch writes its workout to Apple Health after this, so the diary
+      // entry must not be written back as a second one.
+      const keptEntryId = lastSession.current?.savedEntryId;
+      if (
+        saved &&
+        keptEntryId &&
+        watchRecorded.current.has(lastSent.current.id)
+      ) {
+        void noteWatchRunEntry(keptEntryId);
+      }
+      watchRecorded.current.delete(lastSent.current.id);
       endRecording(lastSent.current.id, unitRef.current, !saved);
       lastSent.current = null;
       lastSession.current = null;
     }
-  }, [enabled, sessionId, status]);
+  }, [outboundActive, sessionId, status]);
 
   // A new interval step goes out at once so its buzz is on time. Live only: a
   // durable send also relaunches the watch app, and the 3 s refresh covers a
   // watch that is out of reach for the moment.
   useEffect(() => {
-    if (!enabled || !WatchConnectivity || status !== 'recording') return;
+    if (!outboundActive || !WatchConnectivity || status !== 'recording') return;
     if (intervalStep === null || !WatchConnectivity.isReachable()) return;
     const state = buildState('recording', latest.current);
     if (!state) return;
     void WatchConnectivity.updateRecordingState(state, false).catch(
       (error: unknown) => logError('send interval step', error)
     );
-  }, [enabled, status, intervalStep]);
+  }, [outboundActive, status, intervalStep]);
 
   // Live distance and pace, only while recording and only to a reachable watch.
   useEffect(() => {
-    if (!enabled || !WatchConnectivity || status !== 'recording') return;
+    if (!outboundActive || !WatchConnectivity || status !== 'recording') return;
     const timer = setInterval(() => {
       const snap = latest.current;
       const state = buildState('recording', snap);
@@ -208,8 +252,11 @@ export function useWatchRecordingBridge(enabled: boolean): void {
       }
     }, LIVE_STATS_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [enabled, status, sessionId]);
+  }, [outboundActive, status, sessionId]);
 
+  // Inbound listeners stay attached on `enabled` (watchSupported) so a queued
+  // cold-start `onRecordingHeartRate` batch arriving during WCSession/Wear
+  // activation is never dropped before `isPaired` flips true.
   useEffect(() => {
     if (!enabled || !WatchConnectivity) return;
     const control = WatchConnectivity.addListener(
@@ -235,6 +282,10 @@ export function useWatchRecordingBridge(enabled: boolean): void {
     const heartRate = WatchConnectivity.addListener(
       'onRecordingHeartRate',
       (payload: WatchRecordingHeartRatePayload) => {
+        watchRecorded.current.add(payload.sessionId);
+        // A recording kept before this batch arrived: its entry is known now.
+        const keptEntry = savedRecordingEntryId(payload.sessionId);
+        if (keptEntry) void noteWatchRunEntry(keptEntry);
         const readings = (payload.samples ?? []).map((sample) => ({
           t: Date.parse(sample.t),
           bpm: sample.bpm,
@@ -250,7 +301,21 @@ export function useWatchRecordingBridge(enabled: boolean): void {
         if (!zones) return;
         noteAppleWorkoutZones(payload.sessionId, zones);
         const entryId = savedRecordingEntryId(payload.sessionId);
-        if (!entryId || !peekAppleWorkoutZones(payload.sessionId)) return;
+        if (!entryId) {
+          // A run saved on the phone for a later upload keeps its zones with it,
+          // or, once it has uploaded, they go to its entry.
+          void noteZonesForQueuedRun(payload.sessionId, zones)
+            .then((kept) =>
+              kept.outcome === 'on_server'
+                ? attachExerciseEntryWatchTelemetry(kept.entryId, {
+                    appleZones: zones,
+                  })
+                : undefined
+            )
+            .catch((error: unknown) => logError('store apple zones', error));
+          return;
+        }
+        if (!peekAppleWorkoutZones(payload.sessionId)) return;
         void attachExerciseEntryWatchTelemetry(entryId, { appleZones: zones })
           .then(() => {
             clearAppleWorkoutZones(payload.sessionId);
@@ -290,7 +355,8 @@ function endRecording(
   unit: 'km' | 'mi',
   discarded: boolean
 ): void {
-  void WatchConnectivity?.updateRecordingState(
+  if (!WatchConnectivity || !isWatchPairedForSend()) return;
+  void WatchConnectivity.updateRecordingState(
     {
       sessionId,
       activity: 'walk',

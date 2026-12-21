@@ -1,13 +1,13 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import ipaddr from 'ipaddr.js';
-import undici from 'undici';
+import undici, { type Dispatcher } from 'undici';
 import {
   isPrivateNetworkAiAllowed,
   isPrivateNetworkFoodProvidersAllowed,
 } from '../models/globalSettingsRepository.js';
 
-const { Agent, buildConnector } = undici;
+const { Agent, buildConnector, Dispatcher1Wrapper } = undici;
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 
@@ -360,8 +360,21 @@ function sharedGuardedDispatcher(policy: AiNetworkPolicy) {
   return dispatcher;
 }
 
-export function createGuardedFetch(policy: AiNetworkPolicy): typeof fetch {
-  const dispatcher = sharedGuardedDispatcher(policy);
+// Node's built-in fetch runs on the undici copy bundled with Node, not on the
+// `undici` package, and the two can speak different dispatcher handler APIs
+// (Node 24 bundles undici 7, the package is undici 8). Passed as `dispatcher`
+// directly, a package Agent then fails every request with "invalid
+// onRequestStart method". Dispatcher1Wrapper is the bridge undici's own
+// setGlobalDispatcher installs for Node's fetch; it passes handlers that
+// already use the current API through unchanged.
+export function forNativeFetch(dispatcher: Dispatcher): Dispatcher {
+  return new Dispatcher1Wrapper(dispatcher);
+}
+
+function guardedFetchOver(
+  policy: AiNetworkPolicy,
+  dispatcher: Dispatcher
+): typeof fetch {
   return ((input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       input instanceof Request
@@ -379,6 +392,35 @@ export function createGuardedFetch(policy: AiNetworkPolicy): typeof fetch {
       dispatcher,
     } as RequestInit & { dispatcher: unknown });
   }) as typeof fetch;
+}
+
+export function createGuardedFetch(policy: AiNetworkPolicy): typeof fetch {
+  return guardedFetchOver(
+    policy,
+    forNativeFetch(sharedGuardedDispatcher(policy))
+  );
+}
+
+/**
+ * A guarded fetch whose response-header and body waits last `waitMs` instead
+ * of undici's 300 s default, for a request a person allowed more time. It
+ * needs its own dispatcher, so connections are not reused across requests;
+ * call `close` when the request is done.
+ */
+export function createGuardedFetchWithWait(
+  policy: AiNetworkPolicy,
+  waitMs: number
+): { fetch: typeof fetch; close: () => void } {
+  const agent = createGuardedDispatcher(policy, {
+    headersTimeout: waitMs,
+    bodyTimeout: waitMs,
+  });
+  return {
+    fetch: guardedFetchOver(policy, forNativeFetch(agent)),
+    close: () => {
+      void agent.destroy();
+    },
+  };
 }
 
 export function isOutboundUrlBlockedError(error: unknown): boolean {

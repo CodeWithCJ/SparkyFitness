@@ -4,12 +4,15 @@ export const exerciseEntryGpsPointsIdSchema = z.string();
 
 // Key names are abbreviated deliberately — these repeat thousands of times per
 // workout inside a single JSONB array, so short keys are a real size saving.
-// Only t/lat/lon are required; the migration's backfill uses jsonb_strip_nulls,
-// so an absent sensor simply omits its key rather than storing null.
+// Only t is required; the migration's backfill uses jsonb_strip_nulls, so an
+// absent sensor simply omits its key rather than storing null. lat/lon are
+// omitted only on indoor tracks (treadmill, trainer) that carry per-second
+// telemetry without any GPS fix: a track that has real coordinates never mixes
+// in coordinate-less points (see keepTrackPoints in routeGeometry.ts).
 export const gpsTrackPointSchema = z.object({
   t: z.string(), // was timestamp
-  lat: z.number(), // was latitude
-  lon: z.number(), // was longitude
+  lat: z.number().optional(), // was latitude
+  lon: z.number().optional(), // was longitude
   alt: z.number().optional(), // was altitude_meters
   speed: z.number().optional(), // was speed_mps
   hr: z.number().optional(), // was heart_rate_bpm
@@ -26,6 +29,8 @@ export const gpsTrackPointSchema = z.object({
   course: z.number().optional(), // was course_degrees
 });
 export type GpsTrackPoint = z.infer<typeof gpsTrackPointSchema>;
+/** A trackpoint with a GPS fix, as every recorded route has. */
+export type RoutedGpsTrackPoint = GpsTrackPoint & { lat: number; lon: number };
 
 export const exerciseEntryGpsPointsSchema = z.object({
   id: exerciseEntryGpsPointsIdSchema,

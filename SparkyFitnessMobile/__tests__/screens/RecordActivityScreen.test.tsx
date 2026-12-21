@@ -1,8 +1,10 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet, Text } from 'react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import type { HeatConditions } from '../../src/hooks/useHeatConditions';
 import RecordActivityScreen from '../../src/screens/RecordActivityScreen';
 import {
   RecordingPermissionError,
@@ -18,15 +20,19 @@ import {
   setPaceBandPreference,
   setRecordingPaceBand,
   setRecordingAutoPause,
+  markRecordingSaveComplete,
   useGpsRecording,
   type RecordingSession,
   type RecordingSnapshot,
 } from '../../src/services/gpsRecordingService';
 import { useWatchConnectivity } from '../../src/hooks/useWatchConnectivity';
+import { useScreenHeader } from '../../src/hooks/useScreenHeader';
 import { startRunOnWatch } from '../../src/services/watchRunControl';
 import { useRunProgram } from '../../src/services/runProgramService';
 import { programStatus } from '@workspace/shared';
 import { saveRecordedActivity } from '../../src/services/gpsRecordingSave';
+import { queueRecordedRun } from '../../src/offline/runHandOver';
+import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import { useIndoorDistanceEstimate } from '../../src/hooks/useIndoorDistanceEstimate';
 import { useLiveHeartRateStore } from '../../src/stores/liveHeartRateStore';
 import { initializeI18n } from '../../src/localization/i18n';
@@ -44,6 +50,7 @@ jest.mock('../../src/services/gpsRecordingService', () => {
   return {
     RecordingPermissionError,
     useGpsRecording: jest.fn(),
+    getGpsRecordingSnapshot: jest.fn(() => ({ session: null, points: [] })),
     useLatestGpsFix: jest.fn(() => ({ hacc: 6, t: Date.now() })),
     hydrate: jest.fn(() => Promise.resolve()),
     markLap: jest.fn(() => Promise.resolve(1)),
@@ -54,7 +61,11 @@ jest.mock('../../src/services/gpsRecordingService', () => {
     setRecordingAudioCues: jest.fn(() => Promise.resolve()),
     finishRecording: jest.fn(() => Promise.resolve()),
     discardRecording: jest.fn(() => Promise.resolve()),
+    markRecordingSaveComplete: jest.fn(() => Promise.resolve()),
+    beginRecordingSave: jest.fn(),
+    endRecordingSave: jest.fn(),
     getHeartRateSamples: jest.fn(() => Promise.resolve([])),
+    peekAppleWorkoutZones: jest.fn(() => null),
     elapsedSeconds: jest.fn(() => 754),
     getRecordingPreferences: jest.fn(() =>
       Promise.resolve({
@@ -102,6 +113,9 @@ jest.mock('../../src/services/recordingCues', () => ({
 jest.mock('../../src/services/haptics', () => ({
   fireSelectionHaptic: jest.fn(),
 }));
+jest.mock('../../src/offline/runHandOver', () => ({
+  queueRecordedRun: jest.fn(),
+}));
 jest.mock('../../src/services/gpsRecordingSave', () => ({
   saveRecordedActivity: jest.fn(),
 }));
@@ -111,9 +125,16 @@ jest.mock('../../src/hooks/useIndoorDistanceEstimate', () => ({
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { default_distance_unit: 'km' } }),
 }));
+jest.mock('../../src/hooks/useHeartRateZones', () => ({
+  useHeartRateZones: () => ({ zones: undefined }),
+}));
 const mockSuggestedRanges = jest.fn(() => ({ pace: null, heartRate: null }));
 jest.mock('../../src/hooks/useSuggestedRanges', () => ({
   useSuggestedRanges: () => mockSuggestedRanges(),
+}));
+const mockHeat = jest.fn((): HeatConditions | null => null);
+jest.mock('../../src/hooks/useHeatConditions', () => ({
+  useHeatConditions: (enabled: boolean) => (enabled ? mockHeat() : null),
 }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: jest.fn(() => null),
@@ -121,8 +142,14 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 jest.mock('../../src/utils/routeMapSupport', () => ({
   canShowRouteMap: () => false,
 }));
+const mockInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => mockInsets,
+}));
+const mockUsesNativeHeader = jest.fn(() => false);
+jest.mock('../../src/services/nativeTabBarPreference', () => ({
+  ...jest.requireActual('../../src/services/nativeTabBarPreference'),
+  useNativeIOSHeadersActive: () => mockUsesNativeHeader(),
 }));
 jest.mock('uniwind', () => ({
   useCSSVariable: (keys: string | string[]) =>
@@ -194,11 +221,52 @@ describe('RecordActivityScreen', () => {
   beforeAll(async () => {
     await initializeI18n('en');
   });
+
+  /** The top padding of the nearest element above `node` that sets one. */
+  const paddingTopAbove = (node: ReactTestInstance): unknown => {
+    for (let current = node.parent; current; current = current.parent) {
+      const style = StyleSheet.flatten(current.props.style) as
+        { paddingTop?: unknown } | undefined;
+      if (style?.paddingTop !== undefined) return style.paddingTop;
+    }
+    return undefined;
+  };
+
+  it('leaves the status bar to its header bar on the custom-header path', async () => {
+    // On Android (and iOS 26+ with Liquid Glass off) the bar the hook returns
+    // reserves the status bar itself (#3465); a padded root would add it twice.
+    state(null);
+    jest
+      .mocked(useScreenHeader)
+      .mockReturnValue(<Text testID="screen-header-bar">Record Activity</Text>);
+    try {
+      for (const top of [24, 48]) {
+        mockInsets.top = top;
+        const custom = await renderScreen();
+        expect(
+          paddingTopAbove(custom.getByTestId('screen-header-bar'))
+        ).toBeUndefined();
+        custom.unmount();
+      }
+
+      // With the native header the stack owns the top area: no extra inset.
+      mockUsesNativeHeader.mockReturnValue(true);
+      const native = await renderScreen();
+      expect(
+        paddingTopAbove(native.getByTestId('screen-header-bar'))
+      ).toBeUndefined();
+    } finally {
+      mockInsets.top = 0;
+      mockUsesNativeHeader.mockReturnValue(false);
+      jest.mocked(useScreenHeader).mockReturnValue(null);
+    }
+  });
   beforeEach(() => {
     jest.clearAllMocks();
     mockRoutes.mockReturnValue({ routes: [] });
     mockRoute.mockReturnValue({ route: undefined });
     mockSuggestedRanges.mockReturnValue({ pace: null, heartRate: null });
+    mockHeat.mockReturnValue(null);
     jest.mocked(useIndoorDistanceEstimate).mockReturnValue(null);
     useLiveHeartRateStore.setState({ reading: null });
     mockedProgram.mockReturnValue({
@@ -776,6 +844,92 @@ describe('RecordActivityScreen', () => {
     );
   });
 
+  describe('heat and humidity', () => {
+    const hot: HeatConditions = {
+      temperatureCelsius: 29,
+      dewPointCelsius: 21,
+      adjustment: { kind: 'adjust', percent: 6, sumF: 154 },
+    };
+    const tooHot: HeatConditions = {
+      temperatureCelsius: 36,
+      dewPointCelsius: 28,
+      adjustment: { kind: 'noPaceTargets', sumF: 182 },
+    };
+    const startedBand = () =>
+      jest.mocked(startRecording).mock.calls[0][0].paceBand;
+
+    it('slows the pace range by the heat line, on by default', async () => {
+      mockHeat.mockReturnValue(hot);
+      state(null);
+      const screen = await renderScreen();
+      expect(
+        screen.getByText(
+          'Hot and humid (29°C, dew point 21°C): pace ranges 6% slower'
+        )
+      ).toBeTruthy();
+      expect(screen.getByTestId('heat-pace-switch').props.value).toBe(true);
+      fireEvent(screen.getByTestId('pace-alert-switch'), 'valueChange', true);
+      fireEvent.press(screen.getByText('Start'));
+      await waitFor(() => expect(startRecording).toHaveBeenCalled());
+      // 5:00-5:30/km slowed by 6%.
+      expect(startedBand()).toEqual({
+        minSecondsPerKm: 318,
+        maxSecondsPerKm: 350,
+      });
+    });
+
+    it('keeps the range as set when switched off for the run', async () => {
+      mockHeat.mockReturnValue(hot);
+      state(null);
+      const screen = await renderScreen();
+      fireEvent(screen.getByTestId('heat-pace-switch'), 'valueChange', false);
+      expect(screen.getByText(/pace ranges as you set them/)).toBeTruthy();
+      fireEvent(screen.getByTestId('pace-alert-switch'), 'valueChange', true);
+      fireEvent.press(screen.getByText('Start'));
+      await waitFor(() => expect(startRecording).toHaveBeenCalled());
+      expect(startedBand()).toEqual({
+        minSecondsPerKm: 300,
+        maxSecondsPerKm: 330,
+      });
+    });
+
+    it('says to run by heart rate or effort when too hot, with the pace alert off', async () => {
+      mockHeat.mockReturnValue(tooHot);
+      state(null);
+      const screen = await renderScreen();
+      expect(screen.getByText(/run by heart rate or effort/)).toBeTruthy();
+      expect(screen.getByTestId('pace-alert-switch').props.value).toBe(false);
+      // Turning the alert on anyway keeps the ranges as set.
+      fireEvent(screen.getByTestId('pace-alert-switch'), 'valueChange', true);
+      expect(screen.getByTestId('heat-pace-switch').props.value).toBe(false);
+      // And turning the heat switch back on turns the alert off again.
+      fireEvent(screen.getByTestId('heat-pace-switch'), 'valueChange', true);
+      expect(screen.getByTestId('pace-alert-switch').props.value).toBe(false);
+      fireEvent.press(screen.getByText('Start'));
+      await waitFor(() => expect(startRecording).toHaveBeenCalled());
+      expect(startedBand()).toBeUndefined();
+    });
+
+    it('shows nothing without heat data, on a mild day or indoors', async () => {
+      state(null);
+      const screen = await renderScreen();
+      expect(screen.queryByTestId('heat-pace-switch')).toBeNull();
+
+      mockHeat.mockReturnValue({
+        ...hot,
+        adjustment: { kind: 'adjust', percent: 0, sumF: 95 },
+      });
+      screen.rerender(renderUi());
+      expect(screen.queryByTestId('heat-pace-switch')).toBeNull();
+
+      mockHeat.mockReturnValue(hot);
+      screen.rerender(renderUi());
+      expect(screen.getByTestId('heat-pace-switch')).toBeTruthy();
+      fireEvent.press(screen.getByText('Indoor'));
+      expect(screen.queryByTestId('heat-pace-switch')).toBeNull();
+    });
+  });
+
   it('marks a lap while recording, but not while paused', async () => {
     state(session(), track);
     const screen = await renderScreen();
@@ -983,6 +1137,119 @@ describe('RecordActivityScreen', () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
+  describe('when the server cannot be reached', () => {
+    const ENTRY_ID = '33333333-3333-4333-8333-333333333333';
+    const lostConnection = () => new TypeError('Network request failed');
+
+    it('queues the run, clears the recording and opens a summary that says it is waiting', async () => {
+      state(
+        session({
+          status: 'finished',
+          finishedAt: Date.now(),
+          entryClientId: ENTRY_ID,
+        }),
+        track
+      );
+      jest.mocked(saveRecordedActivity).mockRejectedValue(lostConnection());
+      jest
+        .mocked(queueRecordedRun)
+        .mockResolvedValue({ entryId: ENTRY_ID, entryDate: '2026-10-06' });
+      const screen = await renderScreen();
+
+      fireEvent.press(screen.getByText('Save activity'));
+
+      await waitFor(() => expect(queueRecordedRun).toHaveBeenCalledTimes(1));
+      expect(queueRecordedRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          points: track,
+          distanceUnit: 'km',
+          fitnessTest: null,
+          programTick: null,
+        })
+      );
+      await waitFor(() => expect(discardRecording).toHaveBeenCalled());
+      expect(navigation.replace).toHaveBeenCalledWith(
+        'RunSummary',
+        expect.objectContaining({ waitingToUpload: true, entryId: null })
+      );
+    });
+
+    it('queues after a timeout when the recording has an entry id of its own', async () => {
+      state(
+        session({
+          status: 'finished',
+          finishedAt: Date.now(),
+          entryClientId: ENTRY_ID,
+        }),
+        track
+      );
+      jest
+        .mocked(saveRecordedActivity)
+        .mockRejectedValue(new Error('Request timed out'));
+      jest
+        .mocked(queueRecordedRun)
+        .mockResolvedValue({ entryId: ENTRY_ID, entryDate: '2026-10-06' });
+      const screen = await renderScreen();
+
+      fireEvent.press(screen.getByText('Save activity'));
+
+      await waitFor(() => expect(queueRecordedRun).toHaveBeenCalled());
+    });
+
+    it('does not queue after a timeout for a recording with no entry id of its own', async () => {
+      state(session({ status: 'finished', finishedAt: Date.now() }), track);
+      jest
+        .mocked(saveRecordedActivity)
+        .mockRejectedValue(new Error('Request timed out'));
+      const screen = await renderScreen();
+
+      fireEvent.press(screen.getByText('Save activity'));
+
+      await waitFor(() => expect(saveRecordedActivity).toHaveBeenCalled());
+      expect(queueRecordedRun).not.toHaveBeenCalled();
+      expect(discardRecording).not.toHaveBeenCalled();
+    });
+
+    it('keeps the recording when the server refused the save', async () => {
+      state(
+        session({
+          status: 'finished',
+          finishedAt: Date.now(),
+          entryClientId: ENTRY_ID,
+        }),
+        track
+      );
+      jest.mocked(saveRecordedActivity).mockRejectedValue(new Error('nope'));
+      const screen = await renderScreen();
+
+      fireEvent.press(screen.getByText('Save activity'));
+
+      await waitFor(() => expect(saveRecordedActivity).toHaveBeenCalled());
+      expect(queueRecordedRun).not.toHaveBeenCalled();
+      expect(discardRecording).not.toHaveBeenCalled();
+    });
+
+    it('keeps the recording when the queue cannot take it', async () => {
+      state(
+        session({
+          status: 'finished',
+          finishedAt: Date.now(),
+          entryClientId: ENTRY_ID,
+        }),
+        track
+      );
+      jest.mocked(saveRecordedActivity).mockRejectedValue(lostConnection());
+      jest.mocked(queueRecordedRun).mockResolvedValue(null);
+      const screen = await renderScreen();
+
+      fireEvent.press(screen.getByText('Save activity'));
+
+      await waitFor(() => expect(queueRecordedRun).toHaveBeenCalled());
+      expect(discardRecording).not.toHaveBeenCalled();
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
+  });
+
   it('still opens the summary when clearing the saved recording fails', async () => {
     state(session({ status: 'finished', finishedAt: Date.now() }), track);
     jest
@@ -1000,6 +1267,61 @@ describe('RecordActivityScreen', () => {
         expect.anything()
       )
     );
+  });
+
+  it('marks the save complete before clearing the recording', async () => {
+    state(session({ status: 'finished', finishedAt: Date.now() }), track);
+    jest
+      .mocked(saveRecordedActivity)
+      .mockResolvedValue({ entryId: 'entry-1', entryDate: '2026-10-06' });
+    const screen = await renderScreen();
+
+    fireEvent.press(screen.getByText('Save activity'));
+
+    await waitFor(() => expect(discardRecording).toHaveBeenCalled());
+    // A session left behind after this point holds a finished save, which a
+    // Discard must not delete.
+    expect(
+      jest.mocked(saveRecordedActivity).mock.invocationCallOrder[0]
+    ).toBeLessThan(
+      jest.mocked(markRecordingSaveComplete).mock.invocationCallOrder[0]
+    );
+    expect(
+      jest.mocked(markRecordingSaveComplete).mock.invocationCallOrder[0]
+    ).toBeLessThan(jest.mocked(discardRecording).mock.invocationCallOrder[0]);
+    // Clearing after a save is not the person discarding it.
+    expect(discardRecording).toHaveBeenCalledWith();
+  });
+
+  it('still opens the summary when marking the save complete fails', async () => {
+    state(session({ status: 'finished', finishedAt: Date.now() }), track);
+    jest
+      .mocked(saveRecordedActivity)
+      .mockResolvedValue({ entryId: 'entry-1', entryDate: '2026-10-06' });
+    jest
+      .mocked(markRecordingSaveComplete)
+      .mockRejectedValueOnce(new Error('disk'));
+    const screen = await renderScreen();
+
+    fireEvent.press(screen.getByText('Save activity'));
+
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith(
+        'RunSummary',
+        expect.anything()
+      )
+    );
+  });
+
+  it('does not mark a failed save complete', async () => {
+    state(session({ status: 'finished', finishedAt: Date.now() }), track);
+    jest.mocked(saveRecordedActivity).mockRejectedValue(new Error('offline'));
+    const screen = await renderScreen();
+
+    fireEvent.press(screen.getByText('Save activity'));
+
+    await waitFor(() => expect(saveRecordedActivity).toHaveBeenCalled());
+    expect(markRecordingSaveComplete).not.toHaveBeenCalled();
   });
 
   it('shows a spinner, not Start, until the saved-session check finishes', async () => {
@@ -1241,6 +1563,133 @@ describe('RecordActivityScreen', () => {
           false
         )
       );
+    });
+
+    describe('with a treadmill correction', () => {
+      const correct = (percent: number) => {
+        useAppPreferencesStore.getState().setTreadmillCorrectionEnabled(true);
+        useAppPreferencesStore
+          .getState()
+          .setTreadmillCorrectionPercent(percent);
+      };
+      afterEach(() => {
+        act(() => {
+          useAppPreferencesStore
+            .getState()
+            .setTreadmillCorrectionEnabled(false);
+          useAppPreferencesStore.getState().setTreadmillCorrectionPercent(0);
+        });
+      });
+
+      it('corrects a figure typed from the treadmill and shows both', async () => {
+        correct(4);
+        finishedIndoor();
+        jest.mocked(useIndoorDistanceEstimate).mockReturnValue(rough);
+        jest
+          .mocked(saveRecordedActivity)
+          .mockResolvedValue({ entryId: 'entry-1', entryDate: '2026-10-08' });
+        const screen = await renderScreen();
+
+        fireEvent.changeText(screen.getByLabelText('Distance'), '5.2');
+        expect(
+          screen.getByText(
+            'Treadmill showed 5.20 km. Saved as 5.00 km with your +4% treadmill correction.'
+          )
+        ).toBeTruthy();
+        fireEvent.press(screen.getByText('Save activity'));
+
+        await waitFor(() =>
+          expect(saveRecordedActivity).toHaveBeenCalledWith(
+            expect.objectContaining({ indoor: true }),
+            [],
+            'km',
+            expect.closeTo(5, 6),
+            rough,
+            false
+          )
+        );
+      });
+
+      it('leaves an indoor ride as typed, since the setting is for a treadmill', async () => {
+        correct(4);
+        state(
+          session({
+            activity: 'ride',
+            indoor: true,
+            status: 'finished',
+            finishedAt: Date.now(),
+          })
+        );
+        jest.mocked(useIndoorDistanceEstimate).mockReturnValue(null);
+        jest
+          .mocked(saveRecordedActivity)
+          .mockResolvedValue({ entryId: 'entry-1', entryDate: '2026-10-08' });
+        const screen = await renderScreen();
+
+        fireEvent.changeText(screen.getByLabelText('Distance'), '10');
+        expect(screen.queryByText(/treadmill correction/)).toBeNull();
+        fireEvent.press(screen.getByText('Save activity'));
+
+        await waitFor(() =>
+          expect(saveRecordedActivity).toHaveBeenCalledWith(
+            expect.objectContaining({ activity: 'ride', indoor: true }),
+            [],
+            'km',
+            10,
+            null,
+            false
+          )
+        );
+      });
+
+      it('never corrects the step estimate it prefilled', async () => {
+        correct(4);
+        finishedIndoor();
+        jest.mocked(useIndoorDistanceEstimate).mockReturnValue(rough);
+        jest
+          .mocked(saveRecordedActivity)
+          .mockResolvedValue({ entryId: 'entry-1', entryDate: '2026-10-08' });
+        const screen = await renderScreen();
+
+        expect(screen.queryByText(/treadmill correction/)).toBeNull();
+        fireEvent.press(screen.getByText('Save activity'));
+
+        await waitFor(() =>
+          expect(saveRecordedActivity).toHaveBeenCalledWith(
+            expect.objectContaining({ indoor: true }),
+            [],
+            'km',
+            3.12,
+            rough,
+            true
+          )
+        );
+      });
+
+      it('saves a typed figure as it is while the correction is off', async () => {
+        useAppPreferencesStore.getState().setTreadmillCorrectionPercent(4);
+        finishedIndoor();
+        jest.mocked(useIndoorDistanceEstimate).mockReturnValue(rough);
+        jest
+          .mocked(saveRecordedActivity)
+          .mockResolvedValue({ entryId: 'entry-1', entryDate: '2026-10-08' });
+        const screen = await renderScreen();
+
+        fireEvent.changeText(screen.getByLabelText('Distance'), '5.2');
+        expect(screen.queryByText(/treadmill correction/)).toBeNull();
+        fireEvent.press(screen.getByText('Save activity'));
+
+        await waitFor(() =>
+          expect(saveRecordedActivity).toHaveBeenCalledWith(
+            expect.objectContaining({ indoor: true }),
+            [],
+            'km',
+            5.2,
+            rough,
+            false
+          )
+        );
+      });
     });
 
     it('lets them clear it to log no distance', async () => {

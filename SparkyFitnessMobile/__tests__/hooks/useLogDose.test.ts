@@ -26,6 +26,11 @@ jest.mock('../../src/services/api/medicationsApi', () => ({
   deleteEntry: jest.fn(),
 }));
 
+jest.mock('../../src/utils/dateUtils', () => ({
+  ...jest.requireActual('../../src/utils/dateUtils'),
+  getDeviceTimezone: () => 'UTC',
+}));
+
 jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
@@ -105,8 +110,14 @@ function buildEntry(overrides: Partial<MedicationEntry> = {}): MedicationEntry {
 describe('useLogDose', () => {
   let queryClient: QueryClient;
 
-  const renderLogDose = (entries: MedicationEntry[] | undefined) =>
-    renderHook(() => useLogDose(SELECTED_DATE, entries), {
+  // The medication of `buildDue()`, with that one 08:00 slot.
+  const oneSlot = [buildMedication({ schedules: [buildDue().schedule] })];
+
+  const renderLogDose = (
+    entries: MedicationEntry[] | undefined,
+    medications: MedicationDetail[] = oneSlot
+  ) =>
+    renderHook(() => useLogDose(SELECTED_DATE, entries, medications), {
       wrapper: createQueryWrapper(queryClient),
     });
 
@@ -233,6 +244,37 @@ describe('useLogDose', () => {
       });
     });
     expect(mockCreateEntry).not.toHaveBeenCalled();
+  });
+
+  test('an evening tap creates its own entry beside a schedule-less morning one (#4036)', async () => {
+    const evening = {
+      id: 'sched-2',
+      schedule_type_id: 'daily',
+      time_of_day: '20:00',
+    };
+    const twoSlots = [
+      buildMedication({ schedules: [buildDue().schedule, evening] }),
+    ];
+    const { result } = renderLogDose(
+      [buildEntry({ schedule_id: null, taken_at: '2026-07-29T08:01:00Z' })],
+      twoSlots
+    );
+
+    expect(result.current.entryForDue(buildDue())?.id).toBe('entry-1');
+    expect(
+      result.current.entryForDue(buildDue({ schedule: evening }))
+    ).toBeUndefined();
+
+    act(() => {
+      result.current.logDose(buildDue({ schedule: evening }), 'taken');
+    });
+
+    await waitFor(() => {
+      expect(mockCreateEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ schedule_id: 'sched-2', status: 'taken' })
+      );
+    });
+    expect(mockUpdateEntry).not.toHaveBeenCalled();
   });
 
   test('toggleTaken deletes an existing entry and takes an empty slot', async () => {

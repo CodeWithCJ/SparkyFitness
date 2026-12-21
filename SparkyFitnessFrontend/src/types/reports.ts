@@ -31,6 +31,7 @@ export interface NutritionData {
   caffeine_mg: number;
   water_ml: number;
   alcohol_g: number;
+  added_sugars: number;
   [key: string]: number | string; // Add index signature for custom nutrients
 }
 
@@ -63,6 +64,9 @@ export interface DailyFoodEntry {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
+  /** Known part of a meal row's added sugars, for daily totals. */
+  known_added_sugars?: number | null;
   food_name?: string;
   brand_name?: string;
   glycemic_index?: string | number;
@@ -94,6 +98,7 @@ export interface DailyExerciseEntry {
     set_type: string;
     reps: number | null;
     weight: number | null;
+    side?: 'left' | 'right' | null;
     duration?: number; // seconds
     rest_time?: number; // seconds
     notes?: string;
@@ -162,6 +167,14 @@ export interface ChartDataPoint {
   heartRate: number | null;
   runCadence: number;
   elevation: number | null;
+  /** Watts. */
+  power?: number;
+  /** Milliseconds. */
+  groundContactTime?: number;
+  /** Millimetres. */
+  verticalOscillation?: number;
+  /** Centimetres. */
+  strideLength?: number;
 }
 
 import {

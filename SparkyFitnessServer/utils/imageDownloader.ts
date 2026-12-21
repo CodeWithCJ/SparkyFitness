@@ -11,6 +11,7 @@ import {
   createGuardedFetch,
   PUBLIC_ONLY_AI_NETWORK_POLICY,
 } from './outboundUrlPolicy.js';
+import { isSafePathSegment } from './uploadsPath.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,7 +24,12 @@ const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
 // Domains that may own a downloaded-image subdirectory under the uploads root.
 // Kept as a closed union so a caller can never steer writes outside the base dir.
 type ImageDomain =
-  'exercises' | 'foods' | 'meals' | 'food_entries' | 'food_entry_meals';
+  | 'exercises'
+  | 'foods'
+  | 'meals'
+  | 'food_entries'
+  | 'food_entry_meals'
+  | 'gym_machines';
 
 function domainUploadsDir(domain: ImageDomain): string {
   return path.join(baseUploadsDir, domain);
@@ -32,8 +38,9 @@ function domainUploadsDir(domain: ImageDomain): string {
 // Image URLs are externally sourced; download through the public-host guard and
 // accept only raster image types/sizes before writing under the served uploads dir.
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_REDIRECTS = 5;
+const DEFAULT_IMAGE_DOWNLOAD_DEADLINE_MS = 30_000;
 const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>([
   ['image/png', ['.png']],
   ['image/jpeg', ['.jpg', '.jpeg']],
@@ -42,11 +49,43 @@ const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>([
 ]);
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-async function fetchImageResponse(imageUrl: string): Promise<Response> {
+async function fetchImageResponse(
+  imageUrl: string,
+  deadlineAt?: number,
+  externalSignal?: AbortSignal
+): Promise<Response> {
   let currentUrl = imageUrl;
 
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
-    const response = await guardedFetch(currentUrl);
+    const timeoutSignal = AbortSignal.timeout(
+      Math.max(
+        0,
+        (deadlineAt ?? Date.now() + DEFAULT_IMAGE_DOWNLOAD_DEADLINE_MS) -
+          Date.now()
+      )
+    );
+    const signal = externalSignal
+      ? AbortSignal.any([timeoutSignal, externalSignal])
+      : timeoutSignal;
+    if (deadlineAt !== undefined && deadlineAt - Date.now() <= 0) {
+      throw new Error('[imageDownloader] Image download deadline exceeded');
+    }
+    let response: Response;
+    try {
+      response = await guardedFetch(currentUrl, { signal });
+    } catch (error) {
+      if (externalSignal?.aborted) {
+        throw new Error('[imageDownloader] Image download aborted', {
+          cause: error,
+        });
+      }
+      if (timeoutSignal.aborted) {
+        throw new Error('[imageDownloader] Image download deadline exceeded', {
+          cause: error,
+        });
+      }
+      throw error;
+    }
     if (!REDIRECT_STATUSES.has(response.status)) {
       return response;
     }
@@ -124,15 +163,43 @@ async function ensureUploadsDir(domain: ImageDomain) {
  * @param domain - Which uploads subdirectory the image belongs to.
  * @returns The web-accessible path to the downloaded image.
  */
+interface DownloadImageOptions {
+  deadlineAt?: number;
+  maxBytes?: number;
+  onBytes?: (bytes: number) => void;
+  signal?: AbortSignal;
+}
+
 async function downloadImage(
   imageUrl: string,
   entityId: string,
-  domain: ImageDomain = 'exercises'
+  domain: ImageDomain = 'exercises',
+  options: DownloadImageOptions = {}
 ): Promise<string> {
+  const deadlineAt =
+    options.deadlineAt ?? Date.now() + DEFAULT_IMAGE_DOWNLOAD_DEADLINE_MS;
+  if (Date.now() >= deadlineAt) {
+    throw new Error('[imageDownloader] Image download deadline exceeded');
+  }
+  const maxBytes = Math.min(
+    MAX_IMAGE_BYTES,
+    options.maxBytes ?? MAX_IMAGE_BYTES
+  );
+  if (maxBytes <= 0) {
+    throw new Error('[imageDownloader] Image download byte budget exhausted');
+  }
+  // The id becomes a folder name; refuse anything that could leave the domain.
+  if (!isSafePathSegment(entityId)) {
+    throw new Error('[imageDownloader] Invalid entity id for an image folder');
+  }
   await ensureUploadsDir(domain);
 
   try {
-    const response = await fetchImageResponse(imageUrl);
+    const response = await fetchImageResponse(
+      imageUrl,
+      deadlineAt,
+      options.signal
+    );
     if (!response.ok) {
       throw new Error(
         `[imageDownloader] Upstream returned status ${response.status}`
@@ -150,9 +217,9 @@ async function downloadImage(
     await fsp.mkdir(entityUploadDir, { recursive: true });
 
     const declaredLength = Number(response.headers.get('content-length'));
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) {
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
       throw new Error(
-        `[imageDownloader] Image exceeds maximum size of ${MAX_IMAGE_BYTES} bytes`
+        `[imageDownloader] Image exceeds maximum size of ${maxBytes} bytes`
       );
     }
 
@@ -167,24 +234,57 @@ async function downloadImage(
 
     async function* enforceSizeLimit(chunks: AsyncIterable<Buffer>) {
       for await (const chunk of chunks) {
+        options.onBytes?.(chunk.length);
+        if (options.signal?.aborted) {
+          throw new Error('[imageDownloader] Image download aborted');
+        }
+        if (Date.now() >= deadlineAt) {
+          throw new Error('[imageDownloader] Image download deadline exceeded');
+        }
         downloaded += chunk.length;
-        if (downloaded > MAX_IMAGE_BYTES) {
+        if (downloaded > maxBytes) {
           throw new Error(
-            `[imageDownloader] Image exceeds maximum size of ${MAX_IMAGE_BYTES} bytes`
+            `[imageDownloader] Image exceeds maximum size of ${maxBytes} bytes`
           );
         }
         yield chunk;
       }
     }
 
+    const remainingMs = Math.max(0, deadlineAt - Date.now());
+    const pipelineTimeoutSignal = AbortSignal.timeout(remainingMs);
+    const pipelineSignal = options.signal
+      ? AbortSignal.any([pipelineTimeoutSignal, options.signal])
+      : pipelineTimeoutSignal;
     try {
       await pipeline(
         source,
         enforceSizeLimit,
-        fs.createWriteStream(localImagePath)
+        fs.createWriteStream(localImagePath),
+        { signal: pipelineSignal }
       );
+      if (options.signal?.aborted) {
+        throw new Error('[imageDownloader] Image download aborted');
+      }
+      if (Date.now() >= deadlineAt) {
+        throw new Error('[imageDownloader] Image download deadline exceeded');
+      }
     } catch (streamError) {
       await fsp.unlink(localImagePath).catch(() => {});
+      if (options.signal?.aborted) {
+        throw new Error('[imageDownloader] Image download aborted', {
+          cause: streamError,
+        });
+      }
+      if (
+        pipelineTimeoutSignal.aborted ||
+        (streamError instanceof Error &&
+          (streamError.name === 'AbortError' || Date.now() >= deadlineAt))
+      ) {
+        throw new Error('[imageDownloader] Image download deadline exceeded', {
+          cause: streamError,
+        });
+      }
       throw streamError;
     }
 

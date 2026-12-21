@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -41,8 +42,10 @@ import type { ExerciseOwnershipFilter } from '@/types/exercises';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 import WorkoutPresetsManager from './WorkoutPresetsManager';
 import EquipmentManager from '@/pages/Exercises/EquipmentManager';
+import FuelingPlanner from '@/pages/Exercises/FuelingPlanner';
 import WorkoutPlansManager from '@/pages/Exercises/WorkoutPlansManager';
 import TrainingProgramsEntry from '@/pages/Exercises/TrainingPrograms/TrainingProgramsEntry';
+import WorkoutSplitsEntry from '@/pages/Exercises/WorkoutSplits/WorkoutSplitsEntry';
 import {
   useExercises,
   useUpdateExerciseShareStatusMutation,
@@ -176,11 +179,11 @@ const ExerciseDatabaseManager = () => {
   } = useBulkSelection(selectedIdsFromTable);
 
   // Clear selection when exiting edit mode
-  useEffect(() => {
+  useOnChange([isEditMode], () => {
     if (!isEditMode) {
       setRowSelection({});
     }
-  }, [isEditMode]);
+  });
 
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
 
@@ -689,11 +692,17 @@ const ExerciseDatabaseManager = () => {
       {/* Workout Plans Section */}
       <WorkoutPlansManager />
 
+      {/* Ready-made strength splits */}
+      <WorkoutSplitsEntry />
+
       {/* Run and walk training programs */}
       <TrainingProgramsEntry />
 
       {/* Equipment Section (shoes and their mileage) */}
       <EquipmentManager />
+
+      {/* Fueling plan for long runs and races */}
+      <FuelingPlanner />
 
       <AddExerciseDialog
         open={isAddExerciseDialogOpen}

@@ -1,8 +1,9 @@
-import type { MealFood, MealIngredientDraft } from '../types/meals';
+import type { Meal, MealFood, MealIngredientDraft } from '../types/meals';
 import type { FoodEntryMealFood } from '../types/foodEntryMeals';
 import type { FoodItem } from '../types/foods';
 import type { FoodDisplayValues } from './foodDetails';
 import { toFiniteNumber } from './numericInput';
+import { buildMealDisplayValuesFromFoods } from './mealNutrition';
 
 interface BuildMealIngredientDraftInput {
   foodId: string;
@@ -54,6 +55,8 @@ function normalizeMealIngredientDraft(
       draft.water_ml == null ? undefined : toFiniteNumber(draft.water_ml),
     alcohol_g:
       draft.alcohol_g == null ? undefined : toFiniteNumber(draft.alcohol_g),
+    added_sugars:
+      draft.added_sugars == null ? null : toFiniteNumber(draft.added_sugars),
     cholesterol:
       draft.cholesterol == null ? undefined : toFiniteNumber(draft.cholesterol),
     vitamin_a:
@@ -96,6 +99,7 @@ export function buildMealIngredientDraft({
     caffeine_mg: values.caffeineMg,
     water_ml: values.waterMl,
     alcohol_g: values.alcoholG,
+    added_sugars: values.addedSugars,
     cholesterol: values.cholesterol,
     vitamin_a: values.vitaminA,
     vitamin_c: values.vitaminC,
@@ -135,6 +139,7 @@ export function buildMealIngredientDraftFromSavedFood(
     caffeine_mg: food.default_variant.caffeine_mg,
     water_ml: food.default_variant.water_ml,
     alcohol_g: food.default_variant.alcohol_g,
+    added_sugars: food.default_variant.added_sugars,
     cholesterol: food.default_variant.cholesterol,
     vitamin_a: food.default_variant.vitamin_a,
     vitamin_c: food.default_variant.vitamin_c,
@@ -193,9 +198,75 @@ export function buildMealIngredientDraftFromMealFood(
     caffeine_mg: food.caffeine_mg,
     water_ml: food.water_ml,
     alcohol_g: food.alcohol_g,
+    added_sugars: food.added_sugars,
     cholesterol: food.cholesterol,
     vitamin_a: food.vitamin_a,
     vitamin_c: food.vitamin_c,
     custom_nutrients: food.custom_nutrients,
   });
+}
+
+/**
+ * A saved meal linked into another meal, exactly as the web meal builder
+ * stores it. The quantity is in the child meal's own serving unit; the row is
+ * the whole recipe (`serving_size * total_servings`) with full-recipe totals,
+ * so the usual `value * quantity / serving_size` math gives the picked share.
+ * The server recomputes linked-row nutrition on read, so these are a preview.
+ */
+export function buildLinkedMealIngredientDraft(
+  meal: Meal,
+  quantity: number
+): MealIngredientDraft {
+  const totals = buildMealDisplayValuesFromFoods(
+    meal.foods ?? [],
+    meal,
+    'total'
+  );
+  const servingUnit = meal.serving_unit || 'serving';
+  return normalizeMealIngredientDraft({
+    item_type: 'meal',
+    child_meal_id: meal.id,
+    food_name: meal.name,
+    brand: null,
+    quantity,
+    unit: servingUnit,
+    serving_size: (meal.serving_size || 1) * (meal.total_servings || 1),
+    serving_unit: servingUnit,
+    calories: totals.calories,
+    protein: totals.protein,
+    carbs: totals.carbs,
+    fat: totals.fat,
+    dietary_fiber: totals.fiber,
+    saturated_fat: totals.saturatedFat,
+    sodium: totals.sodium,
+    sugars: totals.sugars,
+    trans_fat: totals.transFat,
+    potassium: totals.potassium,
+    calcium: totals.calcium,
+    iron: totals.iron,
+    caffeine_mg: totals.caffeineMg,
+    water_ml: totals.waterMl,
+    alcohol_g: totals.alcoholG,
+    cholesterol: totals.cholesterol,
+    vitamin_a: totals.vitaminA,
+    vitamin_c: totals.vitaminC,
+    added_sugars: totals.addedSugars,
+  });
+}
+
+/**
+ * The quantity a linked meal row starts from when edited, in the child meal's
+ * own unit. Old rows stored "servings" against a meal measured in another
+ * unit; the server flattens those the same way (quantity x serving size).
+ */
+export function linkedMealEditQuantity(
+  row: Pick<MealFood, 'quantity' | 'unit'>,
+  child: Pick<Meal, 'serving_size' | 'serving_unit'>
+): number {
+  const childUnit = child.serving_unit || 'serving';
+  const rowUnit = row.unit || 'serving';
+  if (rowUnit === 'serving' && childUnit !== 'serving') {
+    return row.quantity * (child.serving_size || 1);
+  }
+  return row.quantity;
 }

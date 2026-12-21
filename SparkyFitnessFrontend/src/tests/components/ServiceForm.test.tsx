@@ -105,6 +105,29 @@ describe('ServiceForm — model validation', () => {
     expect(mockToast).not.toHaveBeenCalled();
   });
 
+  it('uses the standard custom-model toggle for OpenCode Go', () => {
+    const onFormDataChange = jest.fn();
+    renderWithClient(
+      <ServiceForm
+        formData={makeFormData({ service_type: 'opencode_go' })}
+        onFormDataChange={onFormDataChange}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+        translationPrefix="settings.aiService.userSettings"
+      />
+    );
+
+    fireEvent.click(
+      screen.getByRole('switch', {
+        name: 'settings.aiService.userSettings.useCustomModel',
+      })
+    );
+
+    expect(onFormDataChange).toHaveBeenCalledWith({
+      showCustomModelInput: true,
+    });
+  });
+
   // Preset providers (openai, anthropic, ...) have a sensible server-side
   // default, so a blank model is allowed and must not block submission.
   it('allows a preset provider to submit without a model', () => {
@@ -172,6 +195,57 @@ describe('ServiceForm — Ollama tool profile default', () => {
   });
 });
 
+describe('ServiceForm — audio input flag on service type change', () => {
+  async function switchTypeFrom(
+    formData: AiServiceSettingsFormInput,
+    typeKey: string
+  ) {
+    const onFormDataChange = jest.fn();
+    renderWithClient(
+      <ServiceForm
+        formData={formData}
+        onFormDataChange={onFormDataChange}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+        translationPrefix="settings.aiService.userSettings"
+      />
+    );
+    fireEvent.click(document.getElementById('service_type')!);
+    fireEvent.click(
+      await screen.findByRole('option', {
+        name: `settings.aiService.serviceTypes.${typeKey}`,
+      })
+    );
+    return onFormDataChange;
+  }
+
+  it('keeps a ticked audio switch when the new type supports voice', async () => {
+    const onChange = await switchTypeFrom(
+      makeFormData({ service_type: 'openai', supports_audio_input: true }),
+      'openaiCompatible'
+    );
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        service_type: 'openai_compatible',
+        supports_audio_input: true,
+      })
+    );
+  });
+
+  it('clears the audio switch when the new type cannot route voice', async () => {
+    const onChange = await switchTypeFrom(
+      makeFormData({ service_type: 'openai', supports_audio_input: true }),
+      'anthropic'
+    );
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        service_type: 'anthropic',
+        supports_audio_input: false,
+      })
+    );
+  });
+});
+
 describe('ServiceForm — test connection button', () => {
   function renderWithTest(
     formData: AiServiceSettingsFormInput,
@@ -183,7 +257,9 @@ describe('ServiceForm — test connection button', () => {
       onTestConnection?: (model: string) => void;
       testing?: boolean;
       testStatus?:
-        { state: 'success' } | { state: 'error'; message: string } | null;
+        | { state: 'success' }
+        | { state: 'error'; message: string; detail?: string }
+        | null;
     } = {}
   ) {
     const onSubmit = jest.fn();
@@ -274,6 +350,28 @@ describe('ServiceForm — test connection button', () => {
     ).toBeTruthy();
   });
 
+  it('appends the provider detail to the failure text, without a separate line', () => {
+    const utils = renderWithTest(
+      makeFormData({
+        service_type: 'opencode_go',
+        model_name: 'iceman-contributor-free',
+      }),
+      {
+        onTestConnection: jest.fn(),
+        testStatus: {
+          state: 'error',
+          message: 'settings.aiService.test.categories.upstream_error',
+          detail: 'model requires a privacy setting change',
+        },
+      }
+    );
+    expect(
+      utils.getByText(
+        'settings.aiService.test.failureTitle: settings.aiService.test.categories.upstream_error model requires a privacy setting change'
+      )
+    ).toBeTruthy();
+  });
+
   // The result is cleared while a fresh test is in flight.
   it('hides the status text while a test is running', () => {
     const utils = renderWithTest(makeFormData(), {
@@ -284,5 +382,32 @@ describe('ServiceForm — test connection button', () => {
     expect(
       utils.queryByText('settings.aiService.test.successTitle')
     ).toBeNull();
+  });
+});
+
+describe('ServiceForm — request timeout', () => {
+  it('shows the saved timeout and reports a typed value or null', () => {
+    const onFormDataChange = jest.fn();
+    renderWithClient(
+      <ServiceForm
+        formData={makeFormData({ request_timeout_seconds: 300 })}
+        onFormDataChange={onFormDataChange}
+        onSubmit={jest.fn()}
+        onCancel={jest.fn()}
+        translationPrefix="settings.aiService.userSettings"
+      />
+    );
+    const input = screen.getByLabelText(
+      'settings.aiService.requestTimeout.label'
+    ) as HTMLInputElement;
+    expect(input.value).toBe('300');
+    fireEvent.change(input, { target: { value: '600' } });
+    expect(onFormDataChange).toHaveBeenLastCalledWith({
+      request_timeout_seconds: 600,
+    });
+    fireEvent.change(input, { target: { value: '' } });
+    expect(onFormDataChange).toHaveBeenLastCalledWith({
+      request_timeout_seconds: null,
+    });
   });
 });

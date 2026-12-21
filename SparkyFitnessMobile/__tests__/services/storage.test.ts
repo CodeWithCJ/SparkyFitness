@@ -17,6 +17,14 @@ import {
   clearServerConfigCache,
   clearSessionToken,
   takeIdentityChangeServerConfigIds,
+  setOnServerConfigsChanged,
+  getSavedServerUrls,
+  getSavedActiveServerConfigId,
+  COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY,
+  hasActiveServerConfigTransition,
+  loadHealthWaterSyncToken,
+  saveHealthWaterSyncToken,
+  clearHealthWaterSyncToken,
   ServerConfig,
 } from '../../src/services/storage';
 import { CATEGORY_ORDER } from '../../src/HealthMetrics';
@@ -850,6 +858,278 @@ describe('storage', () => {
       original.mockImplementation(originalImpl);
       const retryResult = await getActiveServerConfig();
       expect(retryResult).toEqual(configA);
+    });
+  });
+
+  describe('getSavedServerUrls', () => {
+    test('lists the URL of every saved server', async () => {
+      await saveServerConfig({
+        id: 'u1',
+        url: 'https://a.example',
+        apiKey: 'k',
+      });
+      await saveServerConfig({
+        id: 'u2',
+        url: 'https://b.example',
+        apiKey: 'k',
+      });
+
+      expect(await getSavedServerUrls()).toEqual([
+        'https://a.example',
+        'https://b.example',
+      ]);
+    });
+
+    test('is empty when nothing is saved or the data is damaged', async () => {
+      expect(await getSavedServerUrls()).toEqual([]);
+      await AsyncStorage.setItem('serverConfigs', '{not json');
+      expect(await getSavedServerUrls()).toEqual([]);
+    });
+
+    test('rejects when storage cannot be read, unlike getAllServerConfigs', async () => {
+      jest
+        .spyOn(AsyncStorage, 'getItem')
+        .mockRejectedValueOnce(new Error('storage down'));
+      await expect(getSavedServerUrls()).rejects.toThrow('storage down');
+
+      jest
+        .spyOn(AsyncStorage, 'getItem')
+        .mockRejectedValueOnce(new Error('storage down'));
+      await expect(getAllServerConfigs()).resolves.toEqual([]);
+    });
+  });
+
+  describe('getSavedActiveServerConfigId', () => {
+    test('names the active saved server, without its keychain entry', async () => {
+      await saveServerConfig({
+        id: 'u1',
+        url: 'https://a.example',
+        apiKey: 'k',
+      });
+      clearServerConfigCache();
+      const keychain = jest
+        .spyOn(SecureStore, 'getItemAsync')
+        .mockRejectedValue(new Error('keychain locked'));
+
+      try {
+        expect(await getActiveServerConfig()).toBeNull();
+        expect(await getSavedActiveServerConfigId()).toBe('u1');
+      } finally {
+        keychain.mockRestore();
+      }
+    });
+
+    test('is null when no server is active', async () => {
+      expect(await getSavedActiveServerConfigId()).toBeNull();
+    });
+
+    test('is null when the stored id names a server no longer saved', async () => {
+      await saveServerConfig({
+        id: 'gone',
+        url: 'https://a.example',
+        apiKey: 'k',
+      });
+      // A delete cut short: the list was written, the active id was not
+      // cleared.
+      await AsyncStorage.setItem('serverConfigs', '[]');
+      clearServerConfigCache();
+
+      expect(await getSavedActiveServerConfigId()).toBeNull();
+    });
+
+    test('rejects when storage cannot be read', async () => {
+      await saveServerConfig({
+        id: 'u1',
+        url: 'https://a.example',
+        apiKey: 'k',
+      });
+      clearServerConfigCache();
+      jest
+        .spyOn(AsyncStorage, 'getItem')
+        .mockRejectedValueOnce(new Error('storage down'));
+
+      await expect(getSavedActiveServerConfigId()).rejects.toThrow(
+        'storage down'
+      );
+    });
+  });
+
+  describe('the saved-servers listener when later steps fail', () => {
+    const config: ServerConfig = {
+      id: 'late-1',
+      url: 'https://fit.example.com',
+      apiKey: 'key',
+    };
+
+    afterEach(() => setOnServerConfigsChanged(null));
+
+    test('a delete still notifies when the credential clean-up fails', async () => {
+      await saveServerConfig(config);
+      const onChanged = jest.fn();
+      setOnServerConfigsChanged(onChanged);
+      jest
+        .spyOn(SecureStore, 'deleteItemAsync')
+        .mockRejectedValueOnce(new Error('keychain locked'));
+
+      await expect(deleteServerConfig(config.id)).rejects.toThrow(
+        'keychain locked'
+      );
+
+      // The server is off the saved list, so it must stop being an allowed host.
+      expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    test('a save still notifies when making it the active server fails', async () => {
+      const onChanged = jest.fn();
+      setOnServerConfigsChanged(onChanged);
+      // Save writes the cleanup marker, the server list, then the active server
+      // id: let the first two through and fail only the active-server write.
+      const realSetItem = jest
+        .mocked(AsyncStorage.setItem)
+        .getMockImplementation()!;
+      jest
+        .spyOn(AsyncStorage, 'setItem')
+        .mockImplementationOnce((key: string, value: string) =>
+          realSetItem(key, value)
+        )
+        .mockImplementationOnce((key: string, value: string) =>
+          realSetItem(key, value)
+        )
+        .mockImplementationOnce(() => Promise.reject(new Error('disk full')));
+
+      await expect(saveServerConfig(config)).rejects.toThrow('disk full');
+
+      expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    test('marks coach notification cleanup pending before persisting credentials or active server changes', async () => {
+      jest
+        .spyOn(AsyncStorage, 'setItem')
+        .mockRejectedValueOnce(new Error('disk full'));
+      await expect(saveServerConfig(config)).rejects.toThrow('disk full');
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+
+      await saveServerConfig(config);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      await AsyncStorage.removeItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY);
+      await setActiveServerConfig('other-server');
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      await saveServerConfig(config);
+      await AsyncStorage.removeItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY);
+      await deleteServerConfig(config.id);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+    });
+
+    test('reports hasActiveServerConfigTransition while saveServerConfig or setActiveServerConfig is in flight', async () => {
+      expect(hasActiveServerConfigTransition()).toBe(false);
+      let releaseCredentialWrite!: () => void;
+      jest.spyOn(SecureStore, 'setItemAsync').mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseCredentialWrite = resolve;
+          })
+      );
+
+      const savePromise = saveServerConfig(config);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(hasActiveServerConfigTransition()).toBe(true);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      releaseCredentialWrite();
+      await savePromise;
+      expect(hasActiveServerConfigTransition()).toBe(false);
+    });
+  });
+
+  describe('setOnServerConfigsChanged', () => {
+    const config: ServerConfig = {
+      id: 'changed-1',
+      url: 'https://fit.example.com',
+      apiKey: 'key',
+    };
+
+    afterEach(() => setOnServerConfigsChanged(null));
+
+    test('runs after a save and after a delete', async () => {
+      const onChanged = jest.fn();
+      setOnServerConfigsChanged(onChanged);
+
+      await saveServerConfig(config);
+      expect(onChanged).toHaveBeenCalledTimes(1);
+
+      await deleteServerConfig(config.id);
+      expect(onChanged).toHaveBeenCalledTimes(2);
+    });
+
+    test('a failing listener does not fail the save', async () => {
+      setOnServerConfigsChanged(() => {
+        throw new Error('listener');
+      });
+
+      await expect(saveServerConfig(config)).resolves.toBeUndefined();
+      expect(await getAllServerConfigs()).toHaveLength(1);
+    });
+  });
+
+  describe('healthWaterSyncToken', () => {
+    test('saves, loads, and clears token for iOS and Android independently', async () => {
+      expect(await loadHealthWaterSyncToken('ios')).toBeNull();
+      expect(await loadHealthWaterSyncToken('android')).toBeNull();
+
+      await saveHealthWaterSyncToken('ios', 'ios-anchor-123');
+      await saveHealthWaterSyncToken('android', 'android-token-456');
+
+      expect(await loadHealthWaterSyncToken('ios')).toBe('ios-anchor-123');
+      expect(await loadHealthWaterSyncToken('android')).toBe(
+        'android-token-456'
+      );
+
+      await clearHealthWaterSyncToken('ios');
+      expect(await loadHealthWaterSyncToken('ios')).toBeNull();
+      expect(await loadHealthWaterSyncToken('android')).toBe(
+        'android-token-456'
+      );
+
+      await clearHealthWaterSyncToken('android');
+      expect(await loadHealthWaterSyncToken('android')).toBeNull();
+    });
+
+    test('scopes token by server configuration ID', async () => {
+      await saveHealthWaterSyncToken('android', 'server-1-token', 'server-1');
+      await saveHealthWaterSyncToken('android', 'server-2-token', 'server-2');
+
+      expect(await loadHealthWaterSyncToken('android', 'server-1')).toBe(
+        'server-1-token'
+      );
+      expect(await loadHealthWaterSyncToken('android', 'server-2')).toBe(
+        'server-2-token'
+      );
+
+      await clearHealthWaterSyncToken('android', 'server-1');
+      expect(await loadHealthWaterSyncToken('android', 'server-1')).toBeNull();
+      expect(await loadHealthWaterSyncToken('android', 'server-2')).toBe(
+        'server-2-token'
+      );
+    });
+
+    test('propagates storage errors instead of silently returning null', async () => {
+      jest
+        .spyOn(AsyncStorage, 'getItem')
+        .mockRejectedValueOnce(new Error('Storage failure'));
+
+      await expect(loadHealthWaterSyncToken('android')).rejects.toThrow(
+        'Storage failure'
+      );
     });
   });
 });

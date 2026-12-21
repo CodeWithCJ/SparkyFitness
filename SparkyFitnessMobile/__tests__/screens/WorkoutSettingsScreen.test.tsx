@@ -7,6 +7,7 @@ import {
   useAppPreferencesStore,
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
+import { catalogText } from '../helpers/catalogText';
 
 const mockPresent = jest.fn();
 let sheetOnChange: ((seconds: number) => void) | null = null;
@@ -125,6 +126,26 @@ describe('WorkoutSettingsScreen', () => {
     );
   });
 
+  it('toggles "Focus the next set when a rest ends", on by default (#3581)', () => {
+    const { getByLabelText } = renderScreen();
+    const focusToggle = getByLabelText('Focus the next set when a rest ends');
+    expect(focusToggle.props.value).toBe(true);
+
+    fireEvent(focusToggle, 'valueChange', false);
+    expect(useAppPreferencesStore.getState().focusNextSetOnRestEnd).toBe(false);
+  });
+
+  it('toggles "Use planned values as placeholders", off by default (#3417)', () => {
+    const { getByLabelText } = renderScreen();
+    const plannedToggle = getByLabelText('Use planned values as placeholders');
+    expect(plannedToggle.props.value).toBe(false);
+
+    fireEvent(plannedToggle, 'valueChange', true);
+    expect(useAppPreferencesStore.getState().plannedValuesAsPlaceholders).toBe(
+      true
+    );
+  });
+
   it('saves the adaptive suggestions account setting from the switch', async () => {
     const {
       saveWorkoutCoachingSettings,
@@ -181,6 +202,22 @@ describe('WorkoutSettingsScreen', () => {
     );
   });
 
+  it('always shows the focus photo row and persists the choice', () => {
+    const { getByText, getByTestId, queryByTestId } = renderScreen();
+    expect(getByTestId('focus-media-picker')).toBeTruthy();
+    expect(queryByTestId('workout-view-picker')).toBeNull();
+    expect(queryByTestId('workout-now-card-switch')).toBeNull();
+
+    fireEvent.press(getByText('Small'));
+    expect(useAppPreferencesStore.getState().focusMediaDefault).toBe(
+      'minimized'
+    );
+    fireEvent.press(getByText('Large'));
+    expect(useAppPreferencesStore.getState().focusMediaDefault).toBe(
+      'expanded'
+    );
+  });
+
   it('localizes the Polish labels and rest accessibility fallback', async () => {
     const {
       default: i18n,
@@ -189,16 +226,24 @@ describe('WorkoutSettingsScreen', () => {
     await initializeI18n('pl');
     const { getByText, getAllByRole } = renderScreen();
 
-    expect(getByText('Domyślny okres odpoczynku')).toBeTruthy();
-    expect(getByText('Dźwięk timera odpoczynku')).toBeTruthy();
+    expect(
+      getByText(catalogText('pl', 'workoutSettings.defaultRest'))
+    ).toBeTruthy();
+    expect(
+      getByText(catalogText('pl', 'workoutSettings.restSound'))
+    ).toBeTruthy();
     expect(getAllByRole('switch')[0].props.accessibilityLabel).toBe(
-      'Dźwięk timera odpoczynku'
+      catalogText('pl', 'workoutSettings.restSound')
     );
     expect(
       i18n.t('workoutSettings.defaultRestAccessibility', {
         defaultValue: 'Default rest period, {{duration}}',
         duration: '1:30',
       })
-    ).toBe('Domyślny odpoczynek: 1:30');
+    ).toBe(
+      catalogText('pl', 'workoutSettings.defaultRestAccessibility', {
+        duration: '1:30',
+      })
+    );
   });
 });

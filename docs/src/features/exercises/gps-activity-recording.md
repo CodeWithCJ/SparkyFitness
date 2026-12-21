@@ -1,5 +1,7 @@
 # GPS Activity Recording
 
+![The exercise card on the Diary](/screenshots/diary/cards/exercise.png)
+
 Record a walk, run or ride with your phone's GPS in the mobile app. It works on both iOS and Android, and recording continues with the screen locked.
 
 ---
@@ -27,7 +29,7 @@ Distance, pace and splits follow your distance unit (kilometres or miles).
 
 For a treadmill or any session without GPS, choose **Indoor** under the activity before you tap **Start**. No location access is asked for and no route is recorded. You get the clock and pause and resume, and a paired Apple Watch still adds your heart rate.
 
-When you tap **Finish**, you can enter the distance your treadmill or machine shows. It's optional: leave it empty to log just the time. The distance is used as you typed it, in your distance unit.
+When you tap **Finish**, you can enter the distance your treadmill or machine shows. It's optional: leave it empty to log only the time. The distance is used as you typed it, in your distance unit.
 
 ### Estimated distance and learning your stride
 
@@ -37,9 +39,9 @@ A phone can't measure treadmill distance exactly, so treat the estimate as a sta
 
 - **At first it's rough.** Until the app has learned your stride it uses a typical one, and the screen says so.
 - **Change it to match your treadmill.** When you correct the distance, the app works out your stride from it and uses that next time. It learns walking and running separately, and the estimate gets closer over a few sessions. If you leave the estimate as it is, nothing is learned.
-- **Outdoor recordings help too.** A saved outdoor walk or run, whose GPS distance is known, also teaches the app your stride if you've already allowed Motion & Fitness access. It never asks for access just to learn.
+- **Outdoor recordings help too.** A saved outdoor walk or run, whose GPS distance is known, also teaches the app your stride if you've already allowed Motion & Fitness access. It never asks for access only to learn.
 
-Your stride is kept on your phone only. If you don't allow access, or an Android phone restarts during the session, the field starts empty and you type the distance. There's no step estimate for a ride.
+To see the stride the app has learned, set it by hand, or tell the app that your treadmill reads long or short, see [Treadmill Runs](/features/exercises/treadmill-runs). Your stride is kept on your phone only. If you don't allow access, or an Android phone restarts during the session, the field starts empty and you type the distance. There's no step estimate for a ride.
 
 The saved activity is logged as **Indoor Walking**, **Indoor Running** or **Indoor Cycling**, and has no route or splits.
 
@@ -62,6 +64,8 @@ Pick **3 s**, **5 s** or **10 s** under **Start countdown** and tapping **Start*
 While recording, tap **Lap** to mark a lap, for example at the end of a hard interval or at each lap of a track. It's available while the recording is running, not while paused, and a second tap within three seconds is ignored. With voice cues on, the phone says the lap number, distance and time.
 
 When you finish, the summary lists your laps and your splits per kilometer or mile. Each row has a bar, longer for a faster one, and the fastest is labelled, so a fading last kilometer or a strong negative split is easy to see. A short final stretch is shown but never counted as your fastest.
+
+**While you record**, the screen shows a **Calories (est.)** tile next to distance and pace. It uses the same figure the saved activity will get: the calories per hour of your Walking, Running or Cycling exercise in the library, over your active time. Change that exercise's calories per hour and both change. The tile is hidden if that exercise is not a cardio exercise, because the server then works the calories out from your weight, age and sex. A run recorded on an Apple Watch uses the watch's own measured calories instead.
 
 **After you save**, a summary screen shows what the activity came to: distance, time, average pace, elevation gain and average heart rate (when you have them), the route on a map, and each split (or your laps) with its bar. For a training-program workout it also shows how far through the program you are and when the next workout falls, with a link to the program. Tap **Done** to close it.
 
@@ -89,13 +93,13 @@ If you follow a [training program](#training-programs) and rate your workouts, t
 **Program calendar.** On the training programs screen, **Open the program calendar** shows every workout of your program on a month calendar: a green dot on the days you finished one and an accent dot on the one due and the ones coming, on the days your schedule puts them (a missed workout moves the rest along). Tap a day to see its workouts, or find any workout in the **All workouts** list, and tap one to open it. A finished workout shows the day, how hard it felt and a link to the run you did; the next and later ones show the date and their steps, and you can repeat a finished workout or make a later one the next.
 **Your own plans.** At the bottom of the training programs screen, **Your plans** lists plans you wrote yourself. Tap **Customize this program** on any built-in program copies its workouts into a new plan of your own (named "… (my copy)", each workout titled with its week and run) that you can change freely; the original stays as it was. Or tap **Create a plan**, name it, choose run or walk, then add workouts: each is a list of timed steps (warm up, run or brisk walk, easy, cool down) that you can lengthen or shorten, add to, copy, reorder or remove, and you can give a workout a name. Work and easy steps can also have a pace range (minutes and seconds per kilometre) and a heart-rate range, which the phone and watch coach you to hold like any interval target. With voice cues on, the coach says "Workout 4. 30 minutes." as it begins and "Workout 4 of 12 done. Next up, workout 5." at the end. A plan can hold up to 364 workouts and you can keep 30 plans. **Start program** follows it like any other: the calendar, Diary days, how-hard ratings and the voice coach all work the same. Editing a plan you are following changes it from where you are, and deleting it leaves the copy you are following alone.
 
-**Plan a race.** Tap **Plan a race** on the training programs screen, pick a distance (5K, 10K, half marathon or marathon), your level, the race date, and the days you can run. The app builds a week-by-week plan that ends on race day: easy runs, a tempo run and intervals, a weekly long run, a taper in the last weeks and a race-day workout at an easy pace. It is saved as one of your own plans and scheduled on your chosen days, so you can edit it like any other plan. If you already follow a program, you are asked before it is replaced. Plans use timed steps, and the length of each run is an estimate from your level. If you fall behind and the plan would no longer end by your goal date or race day, the program screen offers to skip the fewest of the next workouts (up to three) so it still does; the last workout is never skipped. For more than that, or for a fuller rebuild, use **Realign your plan** (below).
+**Plan a race.** Tap **Plan a race** on the training programs screen, pick a distance (5K, 10K, half marathon or marathon), your level, the race date, and the days you can run. With a [fitness test](/features/exercises/fitness-tests), **Plan from my latest test** takes your level and the race-day pace from it instead. The app builds a week-by-week plan that ends on race day: easy runs, a tempo run and intervals, a weekly long run, a taper in the last weeks and a race-day workout at an easy pace. It is saved as one of your own plans and scheduled on your chosen days, so you can edit it like any other plan. If you already follow a program, you are asked before it is replaced. Plans use timed steps, and the length of each run is an estimate from your level. If you fall behind and the plan would no longer end by your goal date or race day, the program screen offers to skip the fewest of the next workouts (up to three) so it still does; the last workout is never skipped. For more than that, or for a fuller rebuild, use **Realign your plan** (below).
 
 
 
-**Your race pace.** Under **Training programs → Your race pace** you can enter a recent 5K, 10K, half marathon or marathon time (kept on your device). The Record screen then works the suggested pace ranges out from it instead of from your recent runs: easy runs, intervals (about 5K pace), tempo, marathon pace and strides each get their own range, and the card says which race it used. A stride, tempo or marathon-pace stretch in a plan is held to its own range, and hill repeats get none because pace means little uphill. The ranges come from Riegel's formula with typical training ratios, so treat them as estimates: heat, hills or a tired week change them, and effort wins when the two disagree. On an iPhone with an Apple Watch, **Also use on my Apple Watch** puts the same ranges on the program workout offered in the watch's plan list, so the watch alerts you the way the phone does (runs only).
+**Your race pace.** If you have a [fitness test](/features/exercises/fitness-tests), the suggested ranges come from your latest test instead and the card says which test; the race time below is used when you have none. Under **Training programs → Your race pace** you can enter a recent 5K, 10K, half marathon or marathon time (kept on your device). The Record screen then works the suggested pace ranges out from it instead of from your recent runs: easy runs, intervals (about 5K pace), tempo, marathon pace and strides each get their own range, and the card says which race it used. A stride, tempo or marathon-pace stretch in a plan is held to its own range, and hill repeats get none because pace means little uphill. The ranges come from Riegel's formula with typical training ratios, so treat them as estimates: heat, hills or a tired week change them, and effort wins when the two disagree. On an iPhone with an Apple Watch, **Also use on my Apple Watch** puts the same ranges on the program workout offered in the watch's plan list, so the watch alerts you the way the phone does (runs only).
 
-**Coaching.** With voice cues on, the phone also coaches a plan workout: ten seconds before a step of 30 seconds or more ends it says what comes next ("Ten seconds. Next, Fast."), then counts you in with "Three. Two. One." for the last three seconds, and it calls halfway and the last minute of a workout that is long enough. Outdoors it also marks 5K, 10K, a half marathon and a marathon when you pass them, in the same breath as a split if one lands at the same moment. **Spoken updates** (off, or every 5, 10 or 15 minutes) read out your time, distance and average pace, or just the time indoors; you can change it while recording. For a training-program workout the phone also introduces it ("Week 2, run 3. 25 minutes.", with "Eased for today." when you eased it) and, once you have run every step for its full length, closes it with your progress and what is next ("Workout 4 of 27 done. Next up, Week 2, run 4."). Each split also says how much faster or slower it was than the one before. Runs recorded on the watch speak the same coaching, in English, through the watch or your headphones; the spoken-updates choice is sent to the watch when you start (or, for a run begun on the wrist, the last one you chose).
+**Coaching.** With voice cues on, the phone also coaches a plan workout: ten seconds before a step of 30 seconds or more ends it says what comes next ("Ten seconds. Next, Fast."), then counts you in with "Three. Two. One." for the last three seconds, and it calls halfway and the last minute of a workout that is long enough. Outdoors it also marks 5K, 10K, a half marathon and a marathon when you pass them, in the same breath as a split if one lands at the same moment. **Spoken updates** (off, or every 5, 10 or 15 minutes) read out your time, distance and average pace, or only the time indoors; you can change it while recording. For a training-program workout the phone also introduces it ("Week 2, run 3. 25 minutes.", with "Eased for today." when you eased it) and, once you have run every step for its full length, closes it with your progress and what is next ("Workout 4 of 27 done. Next up, Week 2, run 4."). Each split also says how much faster or slower it was than the one before. Runs recorded on the watch speak the same coaching, in English, through the watch or your headphones; the spoken-updates choice is sent to the watch when you start (or, for a run begun on the wrist, the last one you chose).
 
 **Voice.** With voice cues on, a **Voice** card lets you choose the voice and hear it with **Test voice**. The default, **Automatic**, uses the best Premium or Enhanced voice installed on your phone for the app language, and the phone's standard voice if there is none. Better voices are a free download: on an iPhone go to Settings → Accessibility → Read & Speak → Voices (Spoken Content → Voices before iOS 18) and download a Premium or Enhanced voice for your language, then reopen the card. The same choice is used for guided workouts. Siri's own voices and Apple Fitness's coaching voices aren't available to apps, so those can't be chosen.
 
@@ -135,6 +139,7 @@ Training programs are optional and off by default. Open **Library → Training p
 | **Gentle 5K** | Starting to run, slowly. Very short runs between long walks, building to 30 minutes of running. | 12 weeks, 3 runs a week |
 | **Beginner 5K** | Starting to run. Alternating running and walking, building to 30 minutes of running. | 9 weeks, 3 runs a week |
 | **5K to 10K** | You can run 30 minutes. Steady runs and a long run building to 65 minutes, with an easier week every fourth. | 8 weeks, 3 runs a week |
+| **Zone 2 base** | You can run 30 minutes and want easy aerobic volume. Easy runs held to your [Zone 2 heart rate](/features/exercises/zone-2-program) (or the talk test), a long run building to 70 minutes and a zone check every few weeks. | 10 weeks, 3 or 4 runs a week (your choice) |
 | **Faster 5K** | You already run 5K. Interval sessions, easy runs and tempo runs. | 6 weeks, 3 runs a week |
 | **Beginner 10K** | Starting from walking. Run/walk building to continuous running, then runs of up to an hour. | 12 weeks, 3 runs a week |
 | **Faster 10K** | You already run 10K. Interval sessions, easy runs and tempo runs of up to 30 minutes. | 8 weeks, 3 runs a week |
@@ -145,9 +150,11 @@ Training programs are optional and off by default. Open **Library → Training p
 | **Marathon** | You already run regularly. Long runs building to about 2¾ hours, an easier week every fourth and a taper. | 16 weeks, 3 to 4 runs a week |
 | **Advanced marathon** | You run five days a week. Speed or tempo work, middle runs and long runs building to 3 hours, with a taper. | 16 weeks, 3 to 5 runs a week |
 
-For the half marathon, 10K to half marathon, faster half marathon and beginner marathon programs you can choose **3 runs a week** or **4 runs a week** before you start. The four-run version adds a short easy run, so the long run is a smaller share of your week.
+For the Zone 2 base, half marathon, 10K to half marathon, faster half marathon and beginner marathon programs you can choose **3 runs a week** or **4 runs a week** before you start. The four-run version adds a short easy run, so the long run is a smaller share of your week.
 
 The faster 5K, faster 10K, faster half marathon and advanced marathon plans also use **strides** (six quick 20 second efforts at the end of an easy run), **tempo runs** (a steady, comfortably hard stretch of 15 to 35 minutes), **hill repeats** (hard 45 to 75 second efforts uphill with an easy walk or jog back down) and, in the advanced marathon, **marathon-pace blocks** of 40 to 50 minutes inside the long run in the later weeks.
+
+The Zone 2 base holds its runs to a heart rate range instead of a pace, shows it on the Record screen with an above or below cue, and falls back to the talk test without a heart rate reading. See [Zone 2 Base Program](/features/exercises/zone-2-program).
 
 Each workout is a timed plan (a warm-up, the run, a cool-down) that follows the same steps, cues and laps as an interval plan. Runs in the longer programs are timed by minutes, not distance, and the easy runs are meant to be at a pace you could chat at. **Change program** (on the Training programs screen) switches to another one and starts it at week 1.
 
@@ -234,7 +241,7 @@ The watch's own GPS is not used, and the activity is saved to Apple Health once,
 On the watch's **Workout** page, above your saved workouts, tap **Cardio** and choose **Run** or **Walk** under **Outdoor** or **Indoor**. The watch then records on its own, with no phone needed:
 
 - The page shows the clock, distance, pace and heart rate, with pause, resume and finish.
-- **Outdoors** the watch uses its own GPS for the distance and records the route. The first time, it asks for location access ("while using the app" is enough). If you say no, you still get the workout, just without a route.
+- **Outdoors** the watch uses its own GPS for the distance and records the route. The first time, it asks for location access ("while using the app" is enough). If you say no, you still get the workout, but without a route.
 - **Indoors** there is no GPS, so the distance is the watch's own estimate from its motion sensors. It gets better the more you use the watch outdoors, since Apple calibrates it from outdoor workouts.
 - **Auto-pause:** when you stop, the watch pauses itself ("Auto-paused", with a tap on the wrist) and resumes when you move again. Outdoors it uses GPS speed with the same thresholds as the phone. Indoors it counts your steps: no new steps for about 8 seconds (10 walking) pauses, and about five steps resume. A pause you make yourself is never undone automatically. Pausing is not backdated, so the first few seconds of standing still count. Indoor auto-pause asks for Motion & Fitness access the first time; without it, use the pause button.
 - **If the watch app closes mid-run:** open it again and the run carries on where it was. If watchOS had already ended the workout, the run is still sent to your iPhone as far as it got (provided it was at least a minute long with some distance), so the effort isn't lost. After a restart the route in Apple Health begins at that point; the activity in SparkyFitness keeps the whole route.
@@ -252,7 +259,7 @@ A watch-only recording buzzes at every completed kilometre or mile, and speaks i
 
 Exercise Statistics > Cardio shows five training paces above your session list, easy to hard: **Easy**, **Steady** (about marathon pace), **Threshold**, **Interval** and **Repetition**, in your distance unit.
 
-They are built around your threshold pace, the pace you could hold for about an hour. The best outdoor run of 3 to 25 km in the past 90 days sets it (the effort is carried to an hour with Riegel's formula, so a faster 5K gives faster zones). With no run in that range, the zones are estimated from the average of your recent runs and the card says they are less precise. Treadmill and other runs without a GPS track are not used. They are estimates, not a lab test, and they refresh as you run.
+If you have run a [fitness test](/features/exercises/fitness-tests), the zones are built from your latest test and the card says so. Otherwise they are built around your threshold pace, the pace you could hold for about an hour. The best outdoor run of 3 to 25 km in the past 90 days sets it (the effort is carried to an hour with Riegel's formula, so a faster 5K gives faster zones). With no run in that range, the zones are estimated from the average of your recent runs and the card says they are less precise. Treadmill and other runs without a GPS track are not used. They are estimates, not a lab test, and they refresh as you run.
 
 ## How the numbers are worked out
 
@@ -264,11 +271,21 @@ They are built around your threshold pace, the pace you could hold for about an 
 
 ## Maps on Android
 
-The route map uses Apple Maps on iOS. On Android it uses Google Maps when the build was made with a Google Maps API key; without one, Android shows the route as a plain line instead. See [Environment Variables](/install/environment-variables) for `GOOGLE_MAPS_ANDROID_API_KEY`.
+The route map uses Apple Maps on iOS. On Android it uses OpenStreetMap (drawn natively with MapLibre) unless the build was made with a Google Maps API key, in which case the route editors keep Google Maps. The still route preview on a finished activity or saved route always uses OpenStreetMap on Android, because Google Maps shows a blank map rather than an error when its key is refused. The OpenStreetMap path needs no key, billing account or Google Play Services; see [Environment Variables](/install/environment-variables) for `GOOGLE_MAPS_ANDROID_API_KEY`. Its tiles come from OpenFreeMap and need a network connection; when they cannot load, the route preview falls back to the plain route line.
+
+## Weather
+
+A GPS-recorded activity can carry the weather at its start: temperature, conditions, wind and humidity. The temperature and conditions show as a **Weather** tile on the activity's detail screen (in your temperature unit, set under **Settings → Preferences → Temperature Unit** on the web), and the web shows the full set in the activity report. Activities imported from Garmin already carry theirs, and it is never replaced.
+
+It is off until a weather provider is available to you. In **Settings → Developer & Integrations → Food & Exercise Data Providers** add a provider of the type **Weather (Open-Meteo compatible)**, or use one the admin made public or a family member shared with you. Nothing is pre-filled: you enter the server URL yourself. `https://api.open-meteo.com` is Open-Meteo's public server (its archive for older activities is served from `archive-api.open-meteo.com`, which the server uses on its own); a self-hosted Open-Meteo serves both under one URL. Open-Meteo's free service is for **non-commercial use only**; for commercial use enter `https://customer-api.open-meteo.com` and the API key you bought (sent as `apikey`), or run your own server.
+
+Once you have a provider, the server looks the weather up after the route is saved. It sends the time the activity started and its start place, rounded to two decimals (about 1 km), to that server. Nothing is sent from your phone, and the server needs outbound internet access. Activities from the last 7 days are looked up on the forecast service, older ones on the archive. Saving the activity never waits on the lookup, and if there is no provider, the address is not allowed, or the lookup fails, the activity has no weather. As for other providers, a non-admin cannot point it at a private or internal address unless the operator allows it. Indoor sessions have no route, so they get none.
 
 ## VO2 max trend
 
 If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 max sync and a **VO2 max** graph joins the Dashboard's Health Trends (7, 30 or 90 days, one reading per day). Garmin and other providers that store VO2 max with your daily metrics show up too. It is a good way to see whether your training is working. The graph only appears once a reading has synced; hide it or move it in Dashboard Settings → Health Trends.
+
+If you have no readings, SparkyFitness can estimate VO2 max from your runs instead (pace, heart rate and climb, from at least two runs in the last six weeks). It is a model, not a measurement. To keep one run out of it, such as a race, a trail run or a run with a bad heart rate reading, open the run and turn off **Use in VO₂ max estimate**. The run still counts as a run everywhere else.
 
 ---
 
@@ -278,12 +295,36 @@ If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 ma
 
 After a program workout is saved, the summary asks how hard it was, from 1 (very easy) to 10 (all out), and keeps your answer with the program. A rating of 8 or more offers to repeat the workout, and 3 or less offers to skip the next one. Two hard or two easy workouts in a row get a note, and Sparky can see your recent ratings when you ask how your program is going. Nothing in the program changes unless you tap the button or agree to something Sparky suggests.
 
+## Running power and running dynamics
+
+When a run carries them, the cardio session screen (mobile) and the activity report (web) add two sections. They need a watch or sensor that records them: with an Apple Watch the app reads running power, ground contact time, vertical oscillation and stride length from Apple Health when the run syncs. Nothing shows for a run without these readings, and nothing needs setting up.
+
+### Running power
+
+- **Average and max** power in watts.
+- **Normalized power** is a 30 second rolling average, each value raised to the fourth power, averaged and rooted. It weighs surges more than a plain average, so a hilly or interval run scores above its average power.
+- **Variability index** is normalized power divided by average power. 1.00 is a perfectly even effort; higher means a surgier one.
+- **Power to heart rate drift** compares watts per heartbeat in the first half of the run with the second. A positive figure means your heart worked harder for the same power. It needs heart rate and a run of at least 20 minutes.
+- **Power zones** (five, as a share of critical power: under 80%, 80-90%, 90-100%, 100-115% and over 115%). Zones use your own **critical power** when you have set it, and otherwise an estimate: 95% of the run's best 20 minutes, which only works for a run that holds a 20 minute effort. The estimate is only as good as the effort in that run: an easy run under-estimates it and its time-in-zone looks too high. Set your own value for steady zones across runs.
+
+To set it, tap **Set my critical power** under the power figures (mobile cardio session screen, or the web activity report) and enter whole watts from 50 to 600. **Use the estimate** clears it. It is one setting on your account, so a change on one device shows on the other. If you do not know your critical power, a recent hard 20 minute effort or race gives a good start: use 95% of its average power.
+
+A chart of power over the run sits under the figures.
+
+### Running dynamics
+
+- **Ground contact time** (ms), **vertical oscillation** (mm) and **stride length** (cm), averaged over the run. Readings outside a human range are ignored as sensor glitches.
+- **Vertical ratio** is vertical oscillation as a percent of stride length. Lower means less of each step goes up instead of forward; most runners sit between about 6% and 10%.
+- **Ground contact change** compares the first third of the run with the last third (runs of 10 minutes or more). A steady rise is a sign of tiring.
+
+On the web, each reading has its own chart over the run. The mobile dynamics card charts ground contact time.
+
 ## Cadence and stride length
 
 For a run, the app also works out your **cadence** (steps per minute while you were moving) and **stride length** (distance divided by steps) from your phone's step count, so you can check your form. They show on the activity in your diary and on the summary screen after you save, in steps per minute (spm) and metres, or feet with the miles setting. Treadmill runs count as well as outdoor ones.
 
 - **Phone recordings** use the steps over the recording. A paused outdoor recording shows cadence but no stride, because its GPS distance and step window do not line up.
-- **Runs recorded on the Apple Watch** use the steps the watch counted, then the steps Apple Health has for the run, then the steps your phone counted if you carried it. A run the watch had to pick back up part-way through (for example after the app was closed) does not use the watch's count, because it only covers the part after the restart. If the steps are too few, or too few for the distance covered, nothing is shown. The app never asks for Motion & Fitness access just to do this: if you have not allowed it, the run is saved without them.
+- **Runs recorded on the Apple Watch** use the steps the watch counted, then the steps Apple Health has for the run, then the steps your phone counted if you carried it. A run the watch had to pick back up part-way through (for example after the app was closed) does not use the watch's count, because it only covers the part after the restart. If the steps are too few, or too few for the distance covered, nothing is shown. The app never asks for Motion & Fitness access only to do this: if you have not allowed it, the run is saved without them.
 - **After correcting a treadmill distance** (see below), the stride length is worked out again from the corrected distance.
 
 **Library → Exercise statistics → Cardio** has a **Running form** card showing your latest cadence and stride length, the average for the range, how the latest run compares with the earlier ones, and a bar for each recent run. It follows the range chosen at the top of the screen.
@@ -294,12 +335,18 @@ For a run, the app also works out your **cadence** (steps per minute while you w
 
 A record is the time for exactly that distance. For an activity with a GPS track (or the distance series of an indoor run), SparkyFitness finds the fastest stretch of that distance inside it, so your fastest 5 km within a 10 km run counts as a 5 km record. An activity with no track only counts when its distance is within about 2% under to 5% over the standard, and its time is scaled to the exact distance by its average pace. A 5.8 km run with no track is not a 5 km record.
 
-When a run you just saved set one or more of them, the summary screen shows a **New personal record** card with the distance and time, and a link to the full list. A run recorded on the watch shows it too.
+A time faster than the sport allows never counts, because the activity's time or distance must be wrong: for example a test stopped after a few seconds but saved with its full distance, or an import with a bad value. The limit is 12 metres a second for running (so no 5 km under about 7 minutes), 7 for walking and hiking, 30 for cycling and 5 for swimming; a treadmill run counts as running and an exercise bike as cycling. Other sports, such as rowing, ellipticals, stair climbers or skiing, hold no distance records, so they have no limit. If the fastest stretch of a distance inside a GPS track or distance series is over the limit (a jump in the recorded distance), that track or series gives no time for that distance at all, not even from its slower stretches; the activity's own pace can still count when its distance nearly matches the standard. If an activity's own time or distance is wrong, correct it and it can count again. Correcting an indoor run's distance (see [Correcting a treadmill distance](#correcting-a-treadmill-distance)) also rescales its distance series, which can bring a refused stretch under the limit, although the jump itself stays; a GPS track cannot be corrected this way.
+
+When none of your activities holds a record yet, the list shows a single **Best Effort** card with your longest activity over 0.5 km instead, passing over any that is faster than its sport allows.
+
+When a run you saved a moment ago set one or more records, or became your Best Effort, the summary screen shows a **New personal record** card with the distance and time, and a link to the full list. A run recorded on the watch shows it too.
 
 ## Correcting a treadmill distance
 
-A run recorded on the watch indoors has no route, so its distance is the watch's estimate from your arm and step motion, which can be off. On the summary screen (tap the "Run from your watch saved" message) a **Treadmill distance** card lets you enter what the machine showed. The distance, pace, lap distances and stride length update, and heart rate and calories are kept. Runs with a GPS route get their distance from the route and cannot be changed this way.
+A run recorded on the watch indoors has no route, so its distance is the watch's estimate from your arm and step motion, which can be off. On the summary screen (tap the "Run from your watch saved" message) a **Treadmill distance** card lets you enter what the machine showed. The distance, pace, lap distances and stride length update, and heart rate and calories are kept. Runs with a GPS route get their distance from the route and cannot be changed this way. If your treadmill display reads long or short, set a [treadmill correction](/features/exercises/treadmill-runs) once and the figure you enter is corrected before it is saved.
 
 ## Following a watch run on the phone
 
 While you record a walk or run on the watch alone, the phone shows a bar above the tab bar (like a strength workout) with the clock, distance and pace. Tap it for a full view with heart rate, calories, laps and, if you follow a plan, the current step and what is next. It is a view only: pause and finish on the watch. It appears while the watch and phone are in range, goes away if the watch has been out of range for about 20 seconds, and the finished run is added to your diary as before.
+
+Next step: [Treadmill Runs](/features/exercises/treadmill-runs) to carry on from here.

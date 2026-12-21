@@ -130,4 +130,29 @@ describe('processGarminWorkoutDefinition set weights', () => {
       expect(capturedSetWeight()).toBe(0);
     }
   );
+
+  it('does not create a preset for a workout with no named exercises', async () => {
+    vi.mocked(workoutPresetRepository.getWorkoutPresetByName).mockResolvedValue(
+      undefined
+    );
+
+    await processGarminWorkoutDefinition(UID, {
+      workoutName: 'Sparky run W8D1',
+      workoutSegments: [
+        {
+          workoutSteps: [
+            {
+              type: 'ExecutableStepDTO',
+              stepType: { stepTypeKey: 'interval' },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(workoutPresetRepository.createWorkoutPreset).not.toHaveBeenCalled();
+    expect(
+      workoutPresetRepository.addExerciseToWorkoutPreset
+    ).not.toHaveBeenCalled();
+  });
 });

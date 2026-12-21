@@ -36,6 +36,8 @@ jest.mock('recharts', () => {
     <div>{children}</div>
   );
   return {
+    useXAxisScale: () => undefined,
+    usePlotArea: () => undefined,
     ResponsiveContainer: Passthrough,
     ScatterChart: Passthrough,
     BarChart: ({

@@ -1,5 +1,6 @@
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   CALORIE_LINK_RESOLUTIONS,
@@ -17,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
 import {
   useCalorieLinkSuggestions,
   useClearCalorieLinkMutation,
@@ -66,14 +68,19 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
 
   // Start on the synced workout already linked, else the first that looks like
   // the same session; the person can always choose another.
-  useEffect(() => {
+  useOnChange([data], () => {
     if (!data) return;
     const linked = data.link?.synced_entry_id;
     const best = data.candidates.find((c) => c.match !== null);
     setSelectedId(linked ?? best?.id ?? '');
-    setResolution(data.link?.resolution ?? 'sparkyfitness');
-  }, [data]);
+    setResolution(
+      data.link?.resolution ??
+        (data.manual_total_calories === 0 ? 'synced' : 'sparkyfitness')
+    );
+    setCustomInput(data.link?.custom_calories ?? '');
+  });
 
+  const anchorSynced = data?.anchor_synced === true;
   const unit = getEnergyUnitString(energyUnit);
   const show = (kcal: number) =>
     `${Math.round(convertEnergy(kcal, 'kcal', energyUnit))} ${unit}`;
@@ -105,11 +112,7 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
         resolution,
         ...(resolution === 'custom' && customInput !== ''
           ? {
-              custom_calories: convertEnergy(
-                Number(customInput),
-                energyUnit,
-                'kcal'
-              ),
+              custom_calories: customInput,
             }
           : {}),
       },
@@ -127,13 +130,23 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {t('exercise.calorieLink.title', 'Link a synced workout')}
+            {anchorSynced
+              ? t(
+                  'exercise.calorieLink.titleSynced',
+                  'Link the same workout from another source'
+                )
+              : t('exercise.calorieLink.title', 'Link a synced workout')}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              'exercise.calorieLink.description',
-              'If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.'
-            )}
+            {anchorSynced
+              ? t(
+                  'exercise.calorieLink.descriptionSynced',
+                  'If another app or device synced this workout too, link the two so its calories count once. Both estimates are kept.'
+                )
+              : t(
+                  'exercise.calorieLink.description',
+                  'If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.'
+                )}
           </DialogDescription>
         </DialogHeader>
 
@@ -156,10 +169,15 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
 
         {data && data.candidates.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            {t(
-              'exercise.calorieLink.none',
-              'No synced workouts found for this day.'
-            )}
+            {anchorSynced
+              ? t(
+                  'exercise.calorieLink.noneSynced',
+                  'No workouts from another source found for this day.'
+                )
+              : t(
+                  'exercise.calorieLink.none',
+                  'No synced workouts found for this day.'
+                )}
           </p>
         )}
 
@@ -238,10 +256,15 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
                       htmlFor={`link-resolution-${option}`}
                       className="cursor-pointer text-sm"
                     >
-                      {t(`exercise.calorieLink.${option}`, {
-                        value: preview[option],
-                        defaultValue: RESOLUTION_DEFAULTS[option],
-                      })}
+                      {option === 'synced' && anchorSynced
+                        ? t('exercise.calorieLink.otherWorkout', {
+                            value: preview[option],
+                            defaultValue: 'The other workout ({{value}})',
+                          })
+                        : t(`exercise.calorieLink.${option}`, {
+                            value: preview[option],
+                            defaultValue: RESOLUTION_DEFAULTS[option],
+                          })}
                     </Label>
                   </div>
                 ))}
@@ -258,10 +281,13 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
                     id="link-custom-calories"
                     type="number"
                     min={0}
-                    value={customInput}
+                    value={shownEnergyInput(customInput, energyUnit)}
                     onChange={(e) =>
                       setCustomInput(
-                        e.target.value === '' ? '' : Number(e.target.value)
+                        kcalFromEnergyInput(
+                          e.target.value === '' ? '' : Number(e.target.value),
+                          energyUnit
+                        )
                       )
                     }
                   />

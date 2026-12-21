@@ -16,11 +16,14 @@ import {
   useUpdateFastingPreferences,
 } from '../hooks/useFasting';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { addLog } from '../services/LogService';
+import { FASTING_MEAL_DURATION_OPTIONS } from '@workspace/shared';
 import { FASTING_PRESETS } from '../constants/fasting';
 import type { FastingPreferences } from '../types/fasting';
 import type { RootStackScreenProps } from '../types/navigation';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
+import EnergyFormInput from '../components/EnergyFormInput';
 
 type Props = RootStackScreenProps<'FastingSettings'>;
 
@@ -47,8 +50,14 @@ interface FormProps {
   preferences: FastingPreferences;
 }
 
+/** The server stores the threshold as whole kcal from 0 to this. */
+const MAX_CALORIE_THRESHOLD_KCAL = 500;
+
 const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
+  const energyLabel = energyUnitLabel(energyUnit, t);
+  const maxThreshold = roundedEnergy(MAX_CALORIE_THRESHOLD_KCAL, energyUnit);
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const updateMutation = useUpdateFastingPreferences();
@@ -71,6 +80,7 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
   const [eatingHours, setEatingHours] = useState(
     String(preferences.target_eating_hours ?? 8)
   );
+  // Kept in kcal, like the server; the field shows the account's unit.
   const [calorieThreshold, setCalorieThreshold] = useState(
     String(preferences.calorie_threshold ?? 50)
   );
@@ -79,6 +89,33 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
   );
   const [eatingWindowAlert, setEatingWindowAlert] = useState(
     preferences.eating_window_alert ?? true
+  );
+  // A server from before #4046 does not send the field and has no setting to
+  // change, so the row is left out there.
+  const supportsMealDuration = preferences.meal_duration_minutes !== undefined;
+  const [mealDurationMinutes, setMealDurationMinutes] = useState<number>(
+    preferences.meal_duration_minutes ?? 0
+  );
+
+  const mealDurationOptions = useMemo(
+    () =>
+      // A value saved through the API may not be a preset.
+      [
+        ...new Set<number>([
+          ...FASTING_MEAL_DURATION_OPTIONS,
+          mealDurationMinutes,
+        ]),
+      ].map((minutes) => ({
+        label:
+          minutes === 0
+            ? t('fastingSettings.mealDurationOff', { defaultValue: 'Off' })
+            : t('fastingSettings.mealDurationMinutes', {
+                defaultValue: '{{minutes}} min',
+                minutes,
+              }),
+        value: minutes,
+      })),
+    [t, mealDurationMinutes]
   );
 
   const protocolOptions = useMemo(
@@ -122,11 +159,12 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
     fasting:
       parsed.fasting == null || parsed.fasting < 0.5 || parsed.fasting > 168,
     eating: parsed.eating == null || parsed.eating < 0 || parsed.eating > 24,
+    // A kJ entry lands between whole kcal, so it is rounded rather than refused.
     calories:
       parsed.calories == null ||
-      !Number.isInteger(parsed.calories) ||
+      (energyUnit === 'kcal' && !Number.isInteger(parsed.calories)) ||
       parsed.calories < 0 ||
-      parsed.calories > 500,
+      Math.round(parsed.calories) > MAX_CALORIE_THRESHOLD_KCAL,
     preEnd:
       parsed.preEnd == null ||
       !Number.isInteger(parsed.preEnd) ||
@@ -147,10 +185,16 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
         target_fasting_hours:
           parsed.fasting ?? preferences.target_fasting_hours,
         target_eating_hours: parsed.eating ?? preferences.target_eating_hours,
-        calorie_threshold: parsed.calories ?? preferences.calorie_threshold,
+        calorie_threshold:
+          parsed.calories == null
+            ? preferences.calorie_threshold
+            : Math.round(parsed.calories),
         pre_end_alert_minutes:
           parsed.preEnd ?? preferences.pre_end_alert_minutes,
         eating_window_alert: eatingWindowAlert,
+        ...(supportsMealDuration
+          ? { meal_duration_minutes: mealDurationMinutes }
+          : {}),
       },
       {
         onSuccess: () =>
@@ -282,30 +326,55 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
 
       <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
         <FieldLabel
-          title={t('fastingSettings.calorieThreshold', {
-            defaultValue: 'Calorie threshold (kcal)',
+          title={t('fastingSettings.calorieThresholdWithUnit', {
+            defaultValue: 'Calorie threshold ({{unit}})',
+            unit: energyLabel,
           })}
           hint={t('fastingSettings.calorieThresholdHint', {
             defaultValue:
               'Snacks or drinks below this value (black coffee, water, electrolytes) will not break your fast.',
           })}
         />
-        <FormInput
-          value={calorieThreshold}
-          onChangeText={setCalorieThreshold}
+        <EnergyFormInput
+          kcalValue={calorieThreshold}
+          onChangeKcal={setCalorieThreshold}
           keyboardType="number-pad"
-          maxLength={3}
+          maxLength={String(maxThreshold).length}
           returnKeyType="done"
-          accessibilityLabel={t('fastingSettings.calorieThreshold', {
-            defaultValue: 'Calorie threshold (kcal)',
+          accessibilityLabel={t('fastingSettings.calorieThresholdWithUnit', {
+            defaultValue: 'Calorie threshold ({{unit}})',
+            unit: energyLabel,
           })}
         />
         {errors.calories &&
           errorText(
-            t('fastingSettings.calorieThresholdRange', {
-              defaultValue: 'Enter a whole number from 0 to 500.',
+            t('fastingSettings.calorieThresholdRangeWithUnit', {
+              defaultValue: 'Enter a whole number from 0 to {{max}}.',
+              max: maxThreshold,
             })
           )}
+
+        {autoCalculate && supportsMealDuration && (
+          <View className="mt-4">
+            <FieldLabel
+              title={t('fastingSettings.mealDuration', {
+                defaultValue: 'Meal duration',
+              })}
+              hint={t('fastingSettings.mealDurationHint', {
+                defaultValue:
+                  'How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.',
+              })}
+            />
+            <BottomSheetPicker
+              value={mealDurationMinutes}
+              options={mealDurationOptions}
+              onSelect={setMealDurationMinutes}
+              title={t('fastingSettings.mealDuration', {
+                defaultValue: 'Meal duration',
+              })}
+            />
+          </View>
+        )}
 
         <View className="mt-4">
           <FieldLabel
@@ -372,8 +441,6 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
 
 const FastingSettingsScreen: React.FC<Props> = () => {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const {
     data: preferences,
     isLoading,
@@ -386,10 +453,7 @@ const FastingSettingsScreen: React.FC<Props> = () => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {isError ? (
         <StatusView
