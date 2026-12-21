@@ -310,6 +310,8 @@ function readinessStatus({
   conflicting = false,
 } = {}) {
   const failures = [];
+  // First, so the 140-character limit can never cut it.
+  if (conflicting) failures.push('merge conflicts with the base branch');
   if (requiredActions.length > 0) {
     const noun = requiredActions.length === 1 ? 'action' : 'actions';
     failures.push(
@@ -322,7 +324,6 @@ function readinessStatus({
       `${threads.length} unresolved thread${threads.length === 1 ? '' : 's'}`,
     );
   }
-  if (conflicting) failures.push('merge conflicts with the base branch');
   if (failures.length > 0) {
     return {
       state: 'failure',
@@ -903,6 +904,11 @@ async function runFollowup({
       // Read the merge state first: a conflict makes PR Readiness red, and GitHub
       // runs no CI on a conflicting PR, so nothing else would flag it.
       const pull = await readPullState({ github, owner, repo, pr, results, core });
+      if (pull && pull.head?.sha !== pr.head?.sha) {
+        // A push landed after the list was read; the next sweep handles the new head.
+        core.info(`PR #${pr.number} got a new head commit; skipping until the next sweep.`);
+        continue;
+      }
       const {
         comments,
         validationComment,

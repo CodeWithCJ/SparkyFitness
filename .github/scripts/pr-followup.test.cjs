@@ -667,7 +667,34 @@ test('merge conflicts turn PR Readiness red, alone or with other blockers', asyn
     threads: [thread()],
   });
   const combined = withThread.calls.statuses.find((s) => s.context === 'PR Readiness #42');
-  assert.match(combined.description, /1 unresolved thread; merge conflicts/);
+  assert.match(combined.description, /^Not ready: merge conflicts with the base branch; 1 unresolved thread/);
+});
+
+test('the conflict reason survives the status description limit with many other blockers', () => {
+  const runs = ['CI Tests', 'PR Validation Tests', 'Build docs to test they work'].map(
+    (name) => ({ name }),
+  );
+  const status = followup.readinessStatus({
+    conflicting: true,
+    requiredActions: ['one action'],
+    ciFailed: runs,
+    threads: [{}],
+  });
+  assert.equal(status.state, 'failure');
+  assert.ok(status.description.length <= 140);
+  assert.match(status.description, /^Not ready: merge conflicts with the base branch; /);
+});
+
+test('a PR whose head changed since the sweep listed it is skipped until the next sweep', async () => {
+  const result = await run({
+    pulls: [makePr()],
+    refreshed: { 42: conflictingPr({ head: { ...makePr().head, sha: 'newhead' } }) },
+    comments: { 42: [validationComment([])] },
+  });
+  assert.equal(result.calls.comments.length, 0);
+  assert.equal(result.calls.statuses.length, 0);
+  assert.deepEqual(result.results.conflicts, []);
+  assert.deepEqual(result.results.errors, []);
 });
 
 test('a drafted, unknown or clean merge state does not turn PR Readiness red for conflicts', async () => {
