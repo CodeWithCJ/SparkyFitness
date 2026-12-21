@@ -527,3 +527,18 @@ it('names the plan and the days a better week would change', async () => {
     )
   ).toBeUndefined();
 });
+
+it('says what planning a season or starting a block changes', async () => {
+  const summary = (input: object) =>
+    getChatApprovalSummary('sparky_plan_season', input, 'owner');
+  expect(
+    await summary({ action: 'create_season_plan', race_date: '2027-05-02' })
+  ).toEqual({ text: 'Season plan to your race on May 2', kind: 'change' });
+  expect(
+    await summary({ action: 'start_season_block', block_id: 'x' })
+  ).toEqual({
+    text: 'Start the next block and replace your run program',
+    kind: 'change',
+  });
+  expect(await summary({ action: 'get_season_plan' })).toBeUndefined();
+});

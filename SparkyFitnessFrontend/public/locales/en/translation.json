@@ -379,6 +379,7 @@
       "withAction": "{{tool}} ({{action}})",
       "runProgram": "Run program",
       "trainingWeek": "Training week",
+      "season": "Season plan",
       "food": "Food",
       "exercise": "Exercise",
       "checkin": "Check-in",
@@ -12222,6 +12223,76 @@
     }
   },
   "trainingPrograms": {
+    "season": {
+      "heading": "Season plan: {{race}} on {{date}}",
+      "title": "Season plan",
+      "intro": "Training for a race? Sparky works back from race day and lines up the programs that get you there, one after the other.",
+      "plan": "Plan a season",
+      "titles": {
+        "plan": "{{label}} race plan",
+        "easy": "Easy run",
+        "long": "Long run",
+        "tempo": "Tempo run",
+        "intervals": "Intervals",
+        "shakeout": "Shake-out run",
+        "race": "Race day: {{label}}"
+      },
+      "status": {
+        "current": "Now",
+        "done": "Done",
+        "skipped": "Skipped",
+        "next": "Next"
+      },
+      "over": "Race day has passed. Plan a new season when you are ready.",
+      "lastBlock": "This is the last block. Good luck on race day!",
+      "ready": "It is time for the next block: {{name}}.",
+      "upcoming": "The next block is planned for {{date}}. You can start it sooner.",
+      "liftingFailed": "The block has started, but your lifting days could not be changed. Set them in your workout plan.",
+      "dates": "{{start}} to {{end}}",
+      "running": "Running: {{days}}",
+      "lifting": "Lifting: {{days}}",
+      "changeDaysOf": "Change the days of {{name}}",
+      "changeDays": "Change days",
+      "runDays": "Run days",
+      "liftingDays": "Lifting days",
+      "start": "Start {{name}}",
+      "skip": "Skip this block",
+      "planAgain": "Plan again",
+      "remove": "Remove",
+      "startTitle": "Start {{name}}?",
+      "startReplaces": "It starts today and takes the place of the program you are following. Your place in that one is not kept.",
+      "startMessage": "It starts today and becomes the program you follow.",
+      "startConfirm": "Start",
+      "removeTitle": "Remove your season plan?",
+      "removeMessage": "The blocks still to come are gone. The program you are following keeps running.",
+      "form": {
+        "distance": "Race",
+        "raceDay": "Race day",
+        "level": "How much you run now",
+        "runDaysHint": "The weekday of your race is always added, so your long runs land on it.",
+        "liftingDaysHint": "Set on {{plan}} when a block starts. You can pick other days for each block later.",
+        "noDay": "Pick your race day.",
+        "tooFewDays": "Pick at least two days to run.",
+        "tooShort": "There is not enough time to get ready: this race takes at least {{weeks}} weeks from where you are. The earliest race day is {{date}}.",
+        "block": "{{start}} to {{end}} · {{weeks}} weeks · {{days}}",
+        "replaces": "Saving replaces your season plan. The program you are following keeps running until you start a block.",
+        "save": "Save season plan"
+      },
+      "distance": {
+        "5k": "5K",
+        "10k": "10K",
+        "half": "Half marathon",
+        "marathon": "Marathon"
+      },
+      "level": {
+        "new": "New to running",
+        "some": "A little: 30 minutes at a time",
+        "regular": "Regularly: every week, up to 10K",
+        "experienced": "A lot: longer distances too"
+      },
+      "loadError": "Could not load your season plan.",
+      "saveError": "Could not change your season plan. Please try again."
+    },
     "banner": {
       "garminError": "Could not send the workout to Garmin Connect.",
       "garminNothing": "No workout to send",

@@ -28,6 +28,8 @@ If you already have a program, choosing a different one asks first. Switching st
 
 The programs you made in the mobile app appear under **Your plans** and start the same way. Creating and editing your own plans, and the race plan builder, are in the mobile app only for now.
 
+Training for a race further away? A [season plan](/features/exercises/season-plan) lines up several programs that lead to it.
+
 ## Following the program
 
 Once a program is running, the top of the page shows the program card:

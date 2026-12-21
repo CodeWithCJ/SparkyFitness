@@ -464,6 +464,17 @@ async function summarize(
         phrase = `Lifting days: ${describeTrainingWeekMoves(moves.data)} in ${describe(plan) || 'your plan'}`;
         break;
       }
+      case 'sparky_plan_season': {
+        if (!['create_season_plan', 'start_season_block'].includes(action)) {
+          break;
+        }
+        kind = 'change';
+        phrase =
+          action === 'start_season_block'
+            ? 'Start the next block and replace your run program'
+            : `Season plan to your race on ${shortDay(args.race_date)}`;
+        break;
+      }
       case 'sparky_manage_run_program': {
         if (
           ![

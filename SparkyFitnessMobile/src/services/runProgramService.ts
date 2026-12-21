@@ -26,6 +26,7 @@ import {
   customRunProgramsQueryKey,
   runProgramQueryKey,
   trainingCalendarRootQueryKey,
+  seasonPlanQueryKey,
 } from '../hooks/queryKeys';
 import {
   adjustRunProgramRunning,
@@ -160,11 +161,12 @@ const freshProgram = async (): Promise<RunProgramResponse | null> => {
 
 const syncedToolCalls = new Set<string>();
 
-/** The assistant may have changed the program: drop the cached copy, once per tool call. */
+/** The assistant may have changed the program or the season: drop the cached copies, once per tool call. */
 export function syncAfterAssistantChange(toolCallId: string): void {
   if (syncedToolCalls.has(toolCallId)) return;
   syncedToolCalls.add(toolCallId);
   void queryClient.invalidateQueries({ queryKey: runProgramQueryKey });
+  void queryClient.invalidateQueries({ queryKey: seasonPlanQueryKey });
 }
 
 /** The program being used, or null when none is chosen or it is switched off. */

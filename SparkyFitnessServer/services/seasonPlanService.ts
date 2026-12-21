@@ -1,0 +1,295 @@
+import {
+  buildRacePlan,
+  buildSeasonPlan,
+  levelAfterPrograms,
+  levelFromFiveK,
+  RACE_DISTANCES,
+  RACE_KM,
+  RACE_PACE,
+  racePaceFromFiveK,
+  todayInZone,
+  type CreateSeasonPlanBody,
+  type RaceDistance,
+  type Season,
+  type SeasonBlockResponse,
+  type SeasonPlan,
+  type SeasonPlanResponse,
+  type StartSeasonBlockBody,
+  type StartSeasonBlockResponse,
+  type UpdateSeasonBlockBody,
+} from '@workspace/shared';
+import { log } from '../config/logging.js';
+import { getLatestFitnessTest } from '../models/fitnessTestRepository.js';
+import { getRunGoals, upsertRunGoals } from '../models/runGoalRepository.js';
+import {
+  deleteSeason,
+  getRotatingPlans,
+  getSeason,
+  replaceSeason,
+  skipBlock,
+  startBlock,
+  updateWaitingBlock,
+  type BlockProgram,
+} from '../models/seasonPlanRepository.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import workoutPlanTemplateService from './workoutPlanTemplateService.js';
+
+/** The season cannot be planned: too little time, or too few days. */
+export class SeasonNotPossibleError extends Error {
+  constructor(readonly plan: SeasonPlan) {
+    super(
+      plan.problem === 'tooFewDays'
+        ? 'Pick at least two days to run.'
+        : `There is not enough time before the race: at least ${plan.minWeeks} weeks are needed.`
+    );
+    this.name = 'SeasonNotPossibleError';
+  }
+}
+
+/** The block is not the next one waiting, so the season changed meanwhile. */
+export class SeasonBlockChangedError extends Error {
+  constructor() {
+    super('Your season plan has changed since.');
+    this.name = 'SeasonBlockChangedError';
+  }
+}
+
+const todayFor = async (userId: string): Promise<string> =>
+  todayInZone(await loadUserTimezone(userId));
+
+const uniqueDays = (days: readonly number[]): number[] =>
+  [...new Set(days)].sort((a, b) => a - b);
+
+/** The race a distance in kilometres stands for, within a tenth. */
+const raceOfLength = (km: number | null | undefined): RaceDistance | null =>
+  km
+    ? (RACE_DISTANCES.find((d) => Math.abs(RACE_KM[d] - km) < 0.11) ?? null)
+    : null;
+
+/** A block sets lifting days only when it is clear on which plan. */
+async function liftingPlanFor(
+  userId: string,
+  today: string
+): Promise<SeasonPlanResponse['lifting_plan']> {
+  const plans = await getRotatingPlans(userId, today);
+  return plans.length === 1 ? (plans[0] ?? null) : null;
+}
+
+async function getSeasonPlan(userId: string): Promise<SeasonPlanResponse> {
+  const today = await todayFor(userId);
+  const [season, goals, test, lifting_plan] = await Promise.all([
+    getSeason(userId),
+    getRunGoals(userId),
+    getLatestFitnessTest(userId),
+    liftingPlanFor(userId, today),
+  ]);
+  const upcoming = goals?.race_date && goals.race_date > today ? goals : null;
+  return {
+    season,
+    defaults: {
+      race_date: upcoming?.race_date ?? null,
+      race_distance: raceOfLength(upcoming?.race_distance_km),
+      level: test ? levelFromFiveK(test.paces.equivalent5kSeconds) : null,
+    },
+    lifting_plan,
+  };
+}
+
+/** What a request would plan, as of the person's today. Saves nothing. */
+async function previewSeasonPlan(
+  userId: string,
+  body: CreateSeasonPlanBody
+): Promise<SeasonPlan> {
+  return buildSeasonPlan({
+    distance: body.race_distance,
+    level: body.level,
+    raceDay: body.race_date,
+    today: await todayFor(userId),
+    runDays: body.run_days,
+  });
+}
+
+/** Plans the season, in place of the one there is, and counts down to its race. */
+async function createSeasonPlan(
+  userId: string,
+  body: CreateSeasonPlanBody
+): Promise<SeasonPlanResponse> {
+  const plan = await previewSeasonPlan(userId, body);
+  if (plan.problem) throw new SeasonNotPossibleError(plan);
+  await replaceSeason(userId, {
+    distance: body.race_distance,
+    level: body.level,
+    blocks: plan.blocks,
+    liftingDays: uniqueDays(body.lifting_days ?? []),
+  });
+  const goals = await getRunGoals(userId);
+  await upsertRunGoals(userId, {
+    race_date: body.race_date,
+    race_distance_km: RACE_KM[body.race_distance],
+    // The name belongs to the race on its own day.
+    ...(goals?.race_date !== body.race_date && { race_name: null }),
+  });
+  return getSeasonPlan(userId);
+}
+
+async function updateSeasonBlock(
+  userId: string,
+  id: string,
+  body: UpdateSeasonBlockBody
+): Promise<SeasonPlanResponse> {
+  const updated = await updateWaitingBlock(userId, id, {
+    run_days: body.run_days && uniqueDays(body.run_days),
+    lifting_days: body.lifting_days && uniqueDays(body.lifting_days),
+  });
+  if (!updated) throw new SeasonBlockChangedError();
+  return getSeasonPlan(userId);
+}
+
+async function skipSeasonBlock(
+  userId: string,
+  id: string
+): Promise<SeasonPlanResponse> {
+  if (!(await skipBlock(userId, id))) throw new SeasonBlockChangedError();
+  return getSeasonPlan(userId);
+}
+
+async function deleteSeasonPlan(userId: string): Promise<SeasonPlanResponse> {
+  await deleteSeason(userId);
+  return getSeasonPlan(userId);
+}
+
+const DEFAULT_TITLES: NonNullable<StartSeasonBlockBody['titles']> = {
+  plan: 'Race plan',
+  easy: 'Easy run',
+  long: 'Long run',
+  tempo: 'Tempo run',
+  intervals: 'Intervals',
+  shakeout: 'Shake-out run',
+  race: 'Race day',
+};
+
+/** The run program a block turns into on the day it starts. */
+function programFor(
+  block: SeasonBlockResponse,
+  season: Season,
+  {
+    today,
+    titles = DEFAULT_TITLES,
+    fiveKSeconds,
+  }: {
+    today: string;
+    titles?: StartSeasonBlockBody['titles'];
+    fiveKSeconds: number | null;
+  }
+): BlockProgram {
+  const schedule = {
+    enabled: true,
+    next_index: 0,
+    start_date: null,
+    // A block started after its last day has no day left to aim for.
+    end_date: block.end_date > today ? block.end_date : null,
+    run_days: block.run_days,
+  };
+  if (block.kind === 'program') {
+    return {
+      program: { ...schedule, program_id: block.program_id ?? undefined },
+    };
+  }
+  const distance = season.race_distance;
+  // The longer runs of the blocks before it are a better start, but no reason
+  // to expect a faster race: that takes a test.
+  const level = levelAfterPrograms(
+    season.level,
+    season.blocks.flatMap((b) =>
+      b.status === 'started' && b.program_id ? [b.program_id] : []
+    )
+  );
+  const pace =
+    fiveKSeconds === null
+      ? null
+      : racePaceFromFiveK(fiveKSeconds, RACE_KM[distance]);
+  const plan = buildRacePlan({
+    distance,
+    level,
+    raceDay: season.race_date,
+    today,
+    runDays: block.run_days,
+    racePaceSecondsPerKm: pace ?? RACE_PACE[season.level],
+    titles,
+  });
+  return {
+    custom: { name: titles.plan, activity: 'run', workouts: plan.workouts },
+    program: {
+      ...schedule,
+      start_date: plan.startDay > today ? plan.startDay : null,
+      end_date: plan.endDay,
+      run_days: plan.runDays,
+    },
+  };
+}
+
+/** Puts the rotating plan on the block's lifting days. */
+async function applyLiftingDays(
+  userId: string,
+  days: readonly number[],
+  today: string
+): Promise<StartSeasonBlockResponse['lifting']> {
+  if (days.length === 0) return 'unchanged';
+  try {
+    const plan = await liftingPlanFor(userId, today);
+    if (!plan || uniqueDays(plan.training_days).join() === days.join()) {
+      return 'unchanged';
+    }
+    await workoutPlanTemplateService.updateWorkoutPlanTemplate(
+      userId,
+      plan.id,
+      { training_days: [...days] }
+    );
+    return 'changed';
+  } catch (error) {
+    // The program has started; the days can still be set by hand.
+    log('error', '[Season Plan] Could not change the lifting days:', error);
+    return 'failed';
+  }
+}
+
+/** Starts the next block, in place of the program being followed. */
+async function startSeasonBlock(
+  userId: string,
+  id: string,
+  body: StartSeasonBlockBody
+): Promise<StartSeasonBlockResponse> {
+  const today = await todayFor(userId);
+  const season = await getSeason(userId);
+  if (!season || season.race_date < today) throw new SeasonBlockChangedError();
+  const test = await getLatestFitnessTest(userId);
+  const block = await startBlock(userId, id, (waiting, stored) =>
+    programFor(waiting, stored, {
+      today,
+      titles: body.titles,
+      fiveKSeconds: test?.paces.equivalent5kSeconds ?? null,
+    })
+  );
+  if (!block) throw new SeasonBlockChangedError();
+  const lifting = await applyLiftingDays(userId, block.lifting_days, today);
+  return { ...(await getSeasonPlan(userId)), lifting };
+}
+
+export {
+  getSeasonPlan,
+  previewSeasonPlan,
+  createSeasonPlan,
+  updateSeasonBlock,
+  skipSeasonBlock,
+  deleteSeasonPlan,
+  startSeasonBlock,
+};
+export default {
+  getSeasonPlan,
+  previewSeasonPlan,
+  createSeasonPlan,
+  updateSeasonBlock,
+  skipSeasonBlock,
+  deleteSeasonPlan,
+  startSeasonBlock,
+};

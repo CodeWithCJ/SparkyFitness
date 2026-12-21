@@ -25,6 +25,7 @@ import {
   useSaveRunProgramMutation,
 } from '@/hooks/Exercises/useRunProgram';
 
+import SeasonPlanCard from './SeasonPlanCard';
 import StartProgramDialog from './StartProgramDialog';
 import TrainingProgramCalendar from './TrainingProgramCalendar';
 import TrainingProgramCard from './TrainingProgramCard';
@@ -164,6 +165,7 @@ const TrainingPrograms = () => {
                   save.mutate(setPositionBody(program, next))
                 }
               />
+              <SeasonPlanCard program={program} today={today} />
               <div className="pt-2">
                 <h2 className="text-lg font-semibold">
                   {t('trainingPrograms.page.allPrograms', 'All programs')}
@@ -176,7 +178,9 @@ const TrainingPrograms = () => {
                 </p>
               </div>
             </>
-          ) : null}
+          ) : (
+            <SeasonPlanCard program={null} today={today} />
+          )}
           <TrainingProgramPicker
             storedProgramId={program?.program_id ?? null}
             customPrograms={customPrograms}
