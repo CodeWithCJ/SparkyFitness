@@ -129,7 +129,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       null
     );
 
-    const { mealTypes, defaultMealTypeId } = useMealTypes();
+    const { mealTypes, allMealTypes, defaultMealTypeId } = useMealTypes();
     // The quick target the person tapped. It is about when to copy, so picking
     // another meal keeps it; picking a calendar day by hand clears it.
     const [quickTarget, setQuickTarget] = useState<QuickTarget | null>(null);
@@ -292,12 +292,13 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         return;
       }
 
-      // A name-only endpoint cannot tell two same-named types apart. Block the
-      // copy instead of silently copying to/from the wrong type.
+      // Whole-meal copies send names. The server resolves them against all
+      // categories, including those hidden from the destination picker.
       const nameIsAmbiguous = (name: string) => {
-        const lower = name.toLowerCase();
+        const lower = name.trim().toLowerCase();
         return (
-          mealTypes.filter((mt) => mt.name.toLowerCase() === lower).length > 1
+          allMealTypes.filter((mt) => mt.name.trim().toLowerCase() === lower)
+            .length > 1
         );
       };
       if (
@@ -345,7 +346,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       actionDisabled,
       targetDate,
       targetType,
-      mealTypes,
+      allMealTypes,
       onCopy,
       onCopyMany,
       isSeveralDays,
