@@ -3544,7 +3544,7 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
         return false;
       }
 
-      const live = useActiveWorkoutStore.getState();
+      let live = useActiveWorkoutStore.getState();
       if (
         live.sessionId !== expectedSessionId ||
         activeWorkoutRunKey(live) !== expectedRunKey ||
@@ -3555,6 +3555,14 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
       if ((await verifyPinnedServerSnapshot(pinnedServer)) !== 'ok') {
         lastFailureWasServerAway = false;
         lastFailureWasConflict = false;
+        return false;
+      }
+      live = useActiveWorkoutStore.getState();
+      if (
+        live.sessionId !== expectedSessionId ||
+        activeWorkoutRunKey(live) !== expectedRunKey ||
+        live.session == null
+      ) {
         return false;
       }
 
@@ -3745,6 +3753,11 @@ export function useActiveWorkoutAutosave(options?: { editing?: boolean }): {
               recreatedToServerId
             ),
             setStartedAt: remapWith(prev.setStartedAt, recreatedToServerId),
+            setTimerStartedAt: remapWith(
+              prev.setTimerStartedAt,
+              recreatedToServerId
+            ),
+            setRenderKeys: remapWith(prev.setRenderKeys, recreatedToServerId),
             prSetIds: remapWith(prev.prSetIds, recreatedToServerId),
             plannedSetValues: remapWith(
               prev.plannedSetValues,
