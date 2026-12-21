@@ -20,6 +20,8 @@ export interface DeviceTotalCaloriesSourceRow {
   total_calories: number;
   /** The resting part of the total, when the source reports it (Garmin). */
   resting_calories?: number | null;
+  /** The same source's active calories, when it reports them on the row. */
+  active_calories?: number | null;
   captured_at?: Date | string | null;
 }
 

@@ -31,7 +31,11 @@ export interface DayBurnInputs {
   activityCalories: number;
   /** The logged workouts counted inside `activityCalories`. */
   workoutCalories: number;
-  /** The device's own active-calorie summary, which its total includes. */
+  /**
+   * The day's Active Calories summary. Infers the resting part of the total
+   * when its own source gave none (Health Connect stores active calories as
+   * entries, not on the total's row).
+   */
   deviceActiveCalories: number;
   /** The device's total burn so far (resting plus active). */
   deviceTotalCalories?: number | null;

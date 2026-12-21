@@ -106,7 +106,10 @@ export interface CalorieBalanceInputs {
   deviceTotalCalories?: number | null;
   /** Fraction of the day elapsed when the cumulative device total was captured. */
   deviceTotalDayFraction?: number | null;
-  /** The resting part of the device total, when the device reports it (Garmin). */
+  /**
+   * The resting part of the device total, from the total's own source: its
+   * resting figure (Garmin), or its total less its active calories.
+   */
   deviceRestingCalories?: number | null;
   /**
    * The person's usual everyday activity outside workouts, for a day in progress
@@ -257,6 +260,7 @@ export function resolveDayFraction(
 export interface DeviceProjectionTotal {
   totalCalories?: number | string | null;
   restingCalories?: number | string | null;
+  activeCalories?: number | string | null;
   capturedAt?: Date | string | null;
 }
 
@@ -268,6 +272,7 @@ export function deviceProjectionTotalOf(
     ? {
         totalCalories: row.total_calories,
         restingCalories: row.resting_calories,
+        activeCalories: row.active_calories,
         capturedAt: row.captured_at,
       }
     : null;
@@ -307,17 +312,18 @@ export function resolveDeviceProjectionSnapshot({
   const hasValidCaptureTime =
     capturedAt !== null && Number.isFinite(capturedAt.getTime());
   const totalCalories = Number(deviceTotal?.totalCalories);
-  const restingCalories = Number(deviceTotal?.restingCalories);
+  const total =
+    Number.isFinite(totalCalories) && totalCalories > 0 ? totalCalories : null;
 
   return {
-    deviceTotalCalories:
-      Number.isFinite(totalCalories) && totalCalories > 0
-        ? totalCalories
-        : null,
-    deviceRestingCalories:
-      Number.isFinite(restingCalories) && restingCalories > 0
-        ? restingCalories
-        : null,
+    deviceTotalCalories: total,
+    // Taken from the total's own row, so another source's active calories
+    // never decide its resting part.
+    deviceRestingCalories: deviceRestingSoFar(
+      total,
+      Number(deviceTotal?.restingCalories),
+      Number(deviceTotal?.activeCalories) || 0
+    ),
     deviceTotalDayFraction: isCompletedDay
       ? 1
       : hasValidCaptureTime
@@ -871,23 +877,27 @@ export function computeExerciseMacroCredit(
     },
   };
   const actual = computeCalorieBalance(macroInputs);
-  // The same day without its activity: the device's resting burn stays as the
-  // actual day had it, so only activity can earn credit.
-  const restingSoFar = deviceRestingSoFar(
-    inputs.deviceTotalCalories,
-    inputs.deviceRestingCalories,
-    inputs.exercise.activeCalories
-  );
+  // The same day without its activity, on the resting burn the actual day
+  // used: the device's when its figures counted, otherwise BMR. So only
+  // activity earns credit, and device figures the actual day rejected stay
+  // rejected.
+  const projection = actual.tdeeProjection;
+  const usedDeviceResting = projection?.dayInProgress
+    ? projection.dayInProgress.restingSource === 'device'
+    : projection?.source === 'health_connect_total';
+  const restingSoFar = usedDeviceResting
+    ? (deviceRestingSoFar(
+        inputs.deviceTotalCalories,
+        inputs.deviceRestingCalories,
+        inputs.exercise.activeCalories
+      ) ?? Math.max(0, Number(inputs.deviceTotalCalories) - activity))
+    : null;
   const withoutActivity = computeCalorieBalance({
     ...macroInputs,
     exercise: { activeCalories: 0, otherCalories: 0, activitySteps: 0 },
     backgroundStepCalories: 0,
-    deviceTotalCalories:
-      restingSoFar ??
-      (typeof inputs.deviceTotalCalories === 'number'
-        ? Math.max(0, inputs.deviceTotalCalories - activity)
-        : inputs.deviceTotalCalories),
-    deviceRestingCalories: restingSoFar ?? inputs.deviceRestingCalories,
+    deviceTotalCalories: restingSoFar,
+    deviceRestingCalories: restingSoFar,
   });
   return Math.max(
     0,

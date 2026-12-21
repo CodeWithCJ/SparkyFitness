@@ -492,6 +492,49 @@ describe('dayFraction / tdee projection', () => {
     expect(credit(500)).toBe(credit(0));
   });
 
+  test('macro credit keeps BMR as the resting burn when the actual day rejected the device total', () => {
+    // 1000 by noon is below the 1200 kcal of workouts, so the day uses BMR:
+    // 2000 + 1200 + the usual 400 = 3600. Without the workouts it is 2400,
+    // not the 750 kcal device resting burn scaled to 1500 + 400.
+    const credit = computeExerciseMacroCredit(
+      inputs({
+        eatenCalories: 0,
+        adjustedGoalCalories: 2000,
+        exercise: {
+          activeCalories: 250,
+          otherCalories: 1200,
+          activitySteps: 0,
+        },
+        userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+        deviceTotalCalories: 1000,
+        deviceRestingCalories: 750,
+        deviceTotalDayFraction: 0.5,
+        dayFraction: 0.5,
+        usualActivityCalories: 400,
+      })
+    );
+
+    expect(credit).toBe(1200);
+  });
+
+  test('macro credit on a finished day counts only the activity inside the device total', () => {
+    // The device counted 300 active of its 2600, so 2300 was resting. The 200
+    // kcal of logged workouts it never saw did not raise the target either.
+    const credit = computeExerciseMacroCredit(
+      inputs({
+        eatenCalories: 0,
+        adjustedGoalCalories: 2000,
+        exercise: { activeCalories: 300, otherCalories: 500, activitySteps: 0 },
+        userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+        deviceTotalCalories: 2600,
+        deviceTotalDayFraction: 1,
+        dayFraction: 1,
+      })
+    );
+
+    expect(credit).toBe(300);
+  });
+
   test('a day in progress counts its workout once and expects the usual activity still to come (#3933)', () => {
     const balance = computeCalorieBalance(
       inputs({
@@ -748,6 +791,21 @@ describe('resolveDeviceProjectionSnapshot', () => {
       deviceTotalDayFraction: 0.5,
       dayFraction: 0.75,
     });
+  });
+
+  test("takes the resting part from the total's own active calories", () => {
+    const snapshot = resolveDeviceProjectionSnapshot({
+      date: '2026-08-20',
+      timezone: 'UTC',
+      now: new Date('2026-08-20T12:00:00Z'),
+      deviceTotal: {
+        totalCalories: 1300,
+        activeCalories: '300',
+        capturedAt: new Date('2026-08-20T12:00:00Z'),
+      },
+    });
+
+    expect(snapshot.deviceRestingCalories).toBe(1000);
   });
 
   test('treats a completed day and its recorded total as final', () => {

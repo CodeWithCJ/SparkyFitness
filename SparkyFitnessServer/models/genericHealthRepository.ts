@@ -748,12 +748,28 @@ export async function upsertDailyHealthMetrics(
          total_distance_meters = COALESCE(EXCLUDED.total_distance_meters, daily_health_metrics.total_distance_meters),
          floors_ascended = COALESCE(EXCLUDED.floors_ascended, daily_health_metrics.floors_ascended),
          floors_descended = COALESCE(EXCLUDED.floors_descended, daily_health_metrics.floors_descended),
-         active_calories = COALESCE(EXCLUDED.active_calories, daily_health_metrics.active_calories),
-         bmr_calories = COALESCE(EXCLUDED.bmr_calories, daily_health_metrics.bmr_calories),
          -- Daily aggregate syncs can finish out of order. Advance the calorie
          -- snapshot and its capture time together, never independently. A NULL
          -- incoming stamp only fills a NULL slot: the comparison is NULL, so a
          -- stamped total is never displaced by an unordered legacy write.
+         -- The active and resting parts belong to that snapshot, so a write
+         -- whose total loses keeps them too (Device Projection reads them
+         -- against the total's capture time). Writes without a total merge as
+         -- before.
+         active_calories = CASE
+           WHEN EXCLUDED.total_calories IS NOT NULL
+             AND daily_health_metrics.total_calories_captured_at IS NOT NULL
+             AND (EXCLUDED.total_calories_captured_at > daily_health_metrics.total_calories_captured_at) IS NOT TRUE
+           THEN daily_health_metrics.active_calories
+           ELSE COALESCE(EXCLUDED.active_calories, daily_health_metrics.active_calories)
+         END,
+         bmr_calories = CASE
+           WHEN EXCLUDED.total_calories IS NOT NULL
+             AND daily_health_metrics.total_calories_captured_at IS NOT NULL
+             AND (EXCLUDED.total_calories_captured_at > daily_health_metrics.total_calories_captured_at) IS NOT TRUE
+           THEN daily_health_metrics.bmr_calories
+           ELSE COALESCE(EXCLUDED.bmr_calories, daily_health_metrics.bmr_calories)
+         END,
          total_calories = CASE
            WHEN EXCLUDED.total_calories IS NOT NULL
              AND (
@@ -1050,6 +1066,7 @@ export async function getDeviceTotalCaloriesByDateRange(
               source_provider,
               total_calories::float8,
               bmr_calories::float8 AS resting_calories,
+              active_calories::float8,
               COALESCE(total_calories_captured_at, updated_at, created_at) AS captured_at
        FROM daily_health_metrics
        WHERE user_id = $1
