@@ -1,5 +1,7 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { buildMedicationTools } from '../ai/tools/medicationTools.js';
+import { manageMedicationsInput } from '../ai/tools/schemas/medications.js';
+import injectionRepository from '../models/injectionRepository.js';
 import medicationRepository from '../models/medicationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
 import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
@@ -756,5 +758,126 @@ describe('supplement nutrients in tool output', () => {
     expect(output).toContain(
       'Nutrients per serving: calcium 200 mg, protein 1 g, Vitamin D 25 µg'
     );
+  });
+});
+
+describe('date sent instead of entry_date', () => {
+  // Through the published schema, which drops fields it does not know.
+  const manage = (args: Record<string, unknown>) =>
+    tools.sparky_manage_medications.execute!(
+      manageMedicationsInput.parse(args) as never,
+      opts
+    );
+  const DAY = '2026-06-01';
+  const ENTRY_ID = '323e4567-e89b-12d3-a456-426614174000';
+
+  it('logs the dose on date', async () => {
+    vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({
+      status: 'taken',
+      med_name_snapshot: 'Metformin',
+      entry_date: DAY,
+    } as never);
+    await manage({
+      action: 'log',
+      medication_id: MED_ID,
+      status: 'taken',
+      date: DAY,
+    });
+    expect(medicationEntryRepository.createEntry).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ entry_date: DAY })
+    );
+  });
+
+  it('logs the injection on date', async () => {
+    vi.mocked(injectionRepository.createInjection).mockResolvedValue({
+      dose_mg: 5,
+      entry_date: DAY,
+    } as never);
+    await manage({
+      action: 'log_injection',
+      medication_id: MED_ID,
+      dose_mg: 5,
+      date: DAY,
+    });
+    expect(injectionRepository.createInjection).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ entry_date: DAY })
+    );
+  });
+
+  it('moves an entry to date without an action instead of deleting it', async () => {
+    vi.mocked(medicationEntryRepository.updateEntry).mockResolvedValue({
+      status: 'taken',
+      med_name_snapshot: 'Metformin',
+      entry_date: DAY,
+    } as never);
+    await manage({ entry_id: ENTRY_ID, date: DAY });
+    expect(medicationEntryRepository.deleteEntry).not.toHaveBeenCalled();
+    expect(medicationEntryRepository.updateEntry).toHaveBeenCalledWith(
+      'user-1',
+      ENTRY_ID,
+      expect.objectContaining({ entry_date: DAY })
+    );
+  });
+
+  it.each([{ date: DAY }, { entry_date: DAY }])(
+    'puts the time of a dose or injection on its day (%o)',
+    async (day) => {
+      vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({
+        entry_date: DAY,
+      } as never);
+      vi.mocked(injectionRepository.createInjection).mockResolvedValue({
+        entry_date: DAY,
+      } as never);
+      await manage({
+        action: 'log',
+        medication_id: MED_ID,
+        status: 'taken',
+        ...day,
+      });
+      await manage({
+        action: 'log_injection',
+        medication_id: MED_ID,
+        dose_mg: 5,
+        ...day,
+      });
+      const [, dose] = vi.mocked(medicationEntryRepository.createEntry).mock
+        .calls[0];
+      const [, injection] = vi.mocked(injectionRepository.createInjection).mock
+        .calls[0];
+      expect(dose.taken_at).toBe(`${DAY}T12:00:00.000Z`);
+      expect(injection.injected_at).toBe(`${DAY}T12:00:00.000Z`);
+    }
+  );
+
+  it('keeps a taken_at that is given', async () => {
+    vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({
+      entry_date: DAY,
+    } as never);
+    await manage({
+      action: 'log',
+      medication_id: MED_ID,
+      status: 'taken',
+      date: DAY,
+      taken_at: `${DAY}T07:30:00Z`,
+    });
+    expect(medicationEntryRepository.createEntry).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ taken_at: `${DAY}T07:30:00Z` })
+    );
+  });
+
+  it('still deletes an entry by id when a date comes along', async () => {
+    vi.mocked(medicationEntryRepository.deleteEntry).mockResolvedValue(
+      true as never
+    );
+    const result = await manage({
+      action: 'delete_entry',
+      entry_id: ENTRY_ID,
+      date: DAY,
+    });
+    expect(result).not.toContain('Error [');
+    expect(medicationEntryRepository.deleteEntry).toHaveBeenCalled();
   });
 });

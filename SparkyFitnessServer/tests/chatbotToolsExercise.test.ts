@@ -6471,3 +6471,114 @@ describe('get_workout_coaching (manage action)', () => {
     );
   });
 });
+
+describe('days sent under another name', () => {
+  // Through the published schema, which drops fields it does not know.
+  const manage = (args: Record<string, unknown>) =>
+    tools.sparky_manage_exercise.execute!(
+      manageExerciseInput.parse(args) as never,
+      opts
+    );
+  const DAY = '2026-06-10';
+
+  it('log_exercise takes date as entry_date', async () => {
+    vi.mocked(exerciseService.createExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    await manage({
+      action: 'log_exercise',
+      exercise_id: EXERCISE_ID,
+      duration_minutes: 30,
+      date: DAY,
+    });
+    expect(exerciseService.createExerciseEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ entry_date: DAY }),
+      expect.anything()
+    );
+  });
+
+  it.each([{ action: 'log_workout' }, {}])(
+    'logs a workout on date (%o)',
+    async (action) => {
+      vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({
+        id: EXERCISE_ID,
+        name: 'Bench Press',
+      });
+      await manage({
+        ...action,
+        exercises: [{ exercise_id: EXERCISE_ID, sets: [{ reps: 5 }] }],
+        date: DAY,
+      });
+      expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+      expect(
+        JSON.stringify(
+          vi.mocked(exerciseService.createGroupedWorkoutSession).mock.calls
+        )
+      ).toContain(`"entry_date":"${DAY}"`);
+    }
+  );
+
+  it('update_exercise_entry moves the entry to date', async () => {
+    vi.mocked(exerciseService.updateExerciseEntry).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    await manage({
+      action: 'update_exercise_entry',
+      entry_id: ENTRY_ID,
+      date: DAY,
+    });
+    expect(exerciseService.updateExerciseEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      ENTRY_ID,
+      expect.objectContaining({ entry_date: DAY })
+    );
+  });
+
+  it('refuses two different days', async () => {
+    const result = await manage({
+      action: 'log_exercise',
+      exercise_id: EXERCISE_ID,
+      duration_minutes: 30,
+      date: DAY,
+      start_date: '2026-06-12',
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(result).toContain('entry_date');
+    expect(exerciseService.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('still deletes by entry_id when a date comes along', async () => {
+    vi.mocked(exerciseService.deleteExerciseEntry).mockResolvedValue({
+      message: 'ok',
+    } as never);
+    await manage({
+      action: 'delete_exercise_entry',
+      entry_id: ENTRY_ID,
+      date: DAY,
+    });
+    expect(exerciseService.deleteExerciseEntry).toHaveBeenCalled();
+  });
+
+  it('refuses date on a preset, as it does entry_date', async () => {
+    const result = await manage({
+      name: 'Leg Day',
+      workout_format: 'amrap',
+      time_cap_seconds: 600,
+      exercises: [{ exercise_id: EXERCISE_ID }],
+      date: DAY,
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
+
+  it('still searches without an action when a date comes along', async () => {
+    const result = await manage({
+      searchTerm: 'squat',
+      date: DAY,
+    });
+    expect(result).not.toContain('do not say what to do');
+  });
+});
