@@ -225,6 +225,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     custom_reports: 'owner',
     user_webhooks: 'owner',
     lab_report_scan_jobs: 'owner',
+    food_source_sync_jobs: 'owner',
+    food_source_sync_job_items: 'owner',
     action_tags: 'owner',
     journal_entries: 'owner',
     journal_entry_photos: 'owner',

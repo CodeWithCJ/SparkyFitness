@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { z } from 'zod';
 import { providerFetchJson } from '../integrations/foodProviders/httpClient.js';
 import * as logging from '../config/logging.js';
+import { PROVIDER_JSON_MAX_RESPONSE_BYTES } from '../utils/responseBodyLimit.js';
 
 const mockSchema = z.object({
   id: z.number(),
@@ -103,6 +104,107 @@ describe('foodProvider httpClient (providerFetchJson)', () => {
     ).rejects.toMatchObject({
       status: 502,
     });
+  });
+
+  it('decodes a UTF-8 BOM from a streamed success response', async () => {
+    const payload = new TextEncoder().encode(
+      JSON.stringify({ id: 7, name: 'Bom Food' })
+    );
+    const withBom = new Uint8Array(payload.byteLength + 3);
+    withBom.set([0xef, 0xbb, 0xbf]);
+    withBom.set(payload, 3);
+    const mockResponse = new Response(withBom, { status: 200 });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).resolves.toEqual({ id: 7, name: 'Bom Food' });
+  });
+
+  it('decodes a UTF-8 BOM from a response without a body stream', async () => {
+    const mockResponse = {
+      ok: true,
+      status: 200,
+      body: null,
+      headers: new Headers({ 'Content-Type': 'application/json' }),
+      text: async () => '\uFEFF{"id":8,"name":"Bom Text"}',
+    } as unknown as Response;
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).resolves.toEqual({ id: 8, name: 'Bom Text' });
+  });
+
+  it('rejects a success response with a declared length over the limit', async () => {
+    const mockResponse = new Response(JSON.stringify({ id: 1, name: 'Test' }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': String(PROVIDER_JSON_MAX_RESPONSE_BYTES + 1),
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).rejects.toMatchObject({
+      message: 'cooktool response is too large.',
+      status: 502,
+    });
+  });
+
+  it('counts streamed success response bytes and rejects past the limit', async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    chunk.fill(32);
+    const mockResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let index = 0; index < 6; index += 1) {
+            controller.enqueue(chunk);
+          }
+          controller.close();
+        },
+      }),
+      { status: 200 }
+    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).rejects.toMatchObject({
+      message: 'cooktool response is too large.',
+      status: 502,
+    });
+  });
+
+  it('caps oversized error response bodies and still maps the error status', async () => {
+    const mockResponse = new Response('Internal Server Error', {
+      status: 500,
+      headers: {
+        'Content-Length': String(PROVIDER_JSON_MAX_RESPONSE_BYTES + 1),
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(mockResponse);
+
+    await expect(
+      providerFetchJson('https://api.example.com/item', {
+        providerType: 'cooktool' as any,
+        schema: mockSchema,
+      })
+    ).rejects.toMatchObject({ status: 502 });
   });
 
   it('maps schema validation failures to status 502', async () => {

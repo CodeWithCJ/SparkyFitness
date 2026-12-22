@@ -268,9 +268,11 @@ describe('Yazio barcode cancellation', () => {
   it('does not request details after cancellation while reading search JSON', async () => {
     const controller = new AbortController();
     const response = Response.json([]);
-    vi.spyOn(response, 'json').mockImplementation(async () => {
+    const responseBody = response.body as ReadableStream<Uint8Array>;
+    const reader = responseBody.getReader();
+    vi.spyOn(responseBody, 'getReader').mockImplementation(() => {
       controller.abort(abortReason);
-      return [{ id: 'candidate-1' }];
+      return reader;
     });
     fetchMock
       .mockResolvedValueOnce(Response.json({ access_token: 'shared-token' }))
