@@ -674,6 +674,23 @@ describe('restoring a recording without Google Play Services', () => {
     expect(JSON.parse(stored ?? '{}').locationProvider).toBe('framework');
   });
 
+  it('transfers a restored recording saved before the provider was stored', async () => {
+    mockedLocation.hasStartedLocationUpdatesAsync.mockResolvedValueOnce(true);
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(sessionEntry({ notification }))
+    );
+
+    await hydrate();
+
+    expect(mockedLocation.stopLocationUpdatesAsync).toHaveBeenCalledWith(
+      GPS_RECORDING_TASK_NAME
+    );
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+    const stored = await AsyncStorage.getItem(SESSION_KEY);
+    expect(JSON.parse(stored ?? '{}').locationProvider).toBe('framework');
+  });
+
   it('keeps capturing a transferred legacy recording when saving it fails', async () => {
     await AsyncStorage.setItem(
       SESSION_KEY,

@@ -510,10 +510,11 @@ export function hydrate(): Promise<void> {
           !stored.indoor &&
           usesFrameworkUpdates()
         ) {
-          if (stored.locationProvider === 'legacy') {
+          if (stored.locationProvider !== 'framework') {
             // Play Services is gone on this launch: transfer the recording to
             // the framework provider, retire the old task and save the new
-            // owner so later relaunches keep it.
+            // owner so later relaunches keep it. A recording saved before the
+            // provider was stored has none and is legacy-owned too.
             try {
               if (
                 await Location.hasStartedLocationUpdatesAsync(
