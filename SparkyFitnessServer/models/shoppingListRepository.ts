@@ -115,14 +115,14 @@ export async function addShoppingItems(
       visible('foods', foodIds),
       visible('meals', mealIds),
     ]);
+    const seenOnly = (id: string | null | undefined, seen: Set<string>) =>
+      seen.has(lower(id)) ? lower(id) : null;
     const plan = planShoppingListAdd(
       lines,
       items.map((item) => ({
         ...item,
-        food_id:
-          seenFoods.has(lower(item.food_id)) ? lower(item.food_id) : null,
-        meal_id:
-          seenMeals.has(lower(item.meal_id)) ? lower(item.meal_id) : null,
+        food_id: seenOnly(item.food_id, seenFoods),
+        meal_id: seenOnly(item.meal_id, seenMeals),
       }))
     );
     if (lines.length + plan.inserts.length > SHOPPING_LIST_LIMITS.maxItems) {
