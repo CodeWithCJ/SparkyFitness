@@ -12,7 +12,18 @@ export interface XmlNode {
   text: string;
 }
 
-export function parseXml(xmlString: string): XmlNode {
+/**
+ * Elements still allowed across several documents of one request, so a ZIP of
+ * many documents cannot restart the per-document allowance for each entry.
+ */
+export interface XmlElementBudget {
+  remaining: number;
+}
+
+export function parseXml(
+  xmlString: string,
+  sharedBudget?: XmlElementBudget
+): XmlNode {
   const MAX_XML_CHARS = 10 * 1024 * 1024;
   if (xmlString.length > MAX_XML_CHARS) {
     throw new Error('Failed to parse XML: document exceeds maximum size');
@@ -141,7 +152,11 @@ export function parseXml(xmlString: string): XmlNode {
 
   function countElement() {
     elementCount += 1;
-    if (elementCount > MAX_ELEMENT_COUNT) {
+    if (sharedBudget) sharedBudget.remaining -= 1;
+    if (
+      elementCount > MAX_ELEMENT_COUNT ||
+      (sharedBudget && sharedBudget.remaining < 0)
+    ) {
       throw new Error(
         'Failed to parse XML: document exceeds maximum element count'
       );

@@ -21,3 +21,19 @@ describe('parseXml element limit', () => {
     );
   });
 });
+
+describe('parseXml shared element budget', () => {
+  it('counts elements across documents and refuses once it is used up', () => {
+    const budget = { remaining: 250 };
+    parseXml(doc(100), budget); // 101 elements
+    expect(budget.remaining).toBe(149);
+    parseXml(doc(100), budget);
+    expect(() => parseXml(doc(100), budget)).toThrow(
+      /exceeds maximum element count/
+    );
+  });
+
+  it('leaves a document without a budget limited only per document', () => {
+    expect(() => parseXml(doc(1000))).not.toThrow();
+  });
+});
