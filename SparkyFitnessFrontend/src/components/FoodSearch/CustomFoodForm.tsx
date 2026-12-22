@@ -186,7 +186,10 @@ const CustomFoodForm = ({
   // Covers the server sync and the reload that follows, so the form cannot be
   // saved with the values it showed before the sync.
   const [isRefreshingFromSource, setIsRefreshingFromSource] = useState(false);
-  const formBusy = loading || isRefreshingFromSource;
+  // The sync saved but the form could not reload the saved servings: saving
+  // what the form still shows would write the old values back.
+  const [sourceReloadFailed, setSourceReloadFailed] = useState(false);
+  const formBusy = loading || isRefreshingFromSource || sourceReloadFailed;
   const [confirmSourceSync, setConfirmSourceSync] = useState(false);
   const [syncDiaryEntries, setSyncDiaryEntries] = useState(false);
 
@@ -201,7 +204,23 @@ const CustomFoodForm = ({
         foodId: food.id,
         updateDiaryEntries: syncDiaryEntries,
       });
-      await reloadFromServer();
+      // A skipped or failed sync changed nothing, so there is nothing to load.
+      if (result.outcome === 'updated' || result.outcome === 'unchanged') {
+        try {
+          await reloadFromServer();
+        } catch {
+          setSourceReloadFailed(true);
+          toast({
+            title: t('customFoodForm.sourceSyncUpdated', 'Synced from source'),
+            description: t(
+              'customFoodForm.sourceSyncReloadFailed',
+              'The food was saved, but this form could not load the new values. Close and reopen it before making changes.'
+            ),
+            variant: 'destructive',
+          });
+          return;
+        }
+      }
       toast({
         title: sourceSyncTitle(result.outcome),
         description: sourceSyncSummary(result),
@@ -503,299 +522,314 @@ const CustomFoodForm = ({
             }}
             className="space-y-6"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="name">
-                  {t('customFoodForm.foodNameLabel', 'Food Name *')}
-                </Label>
-                <Input
-                  id="name"
-                  value={formData.name}
-                  onChange={(e) => updateField('name', e.target.value)}
-                  required
-                />
-              </div>
-              <div>
-                <Label htmlFor="brand">
-                  {t('customFoodForm.brand', 'Brand')}
-                </Label>
-                <Input
-                  id="brand"
-                  value={formData.brand}
-                  onChange={(e) => updateField('brand', e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-              <div>
-                <Label htmlFor="barcode">
-                  {t('customFoodForm.barcode', 'Barcode')}
-                </Label>
-                <div className="flex gap-2 mt-1">
-                  <Input
-                    id="barcode"
-                    placeholder={t(
-                      'customFoodForm.barcodePlaceholder',
-                      'e.g. 012345678905'
-                    )}
-                    value={formData.barcode}
-                    onChange={(e) => updateField('barcode', e.target.value)}
-                    maxLength={48}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowBarcodeScanner(true)}
-                    className="flex items-center gap-1.5 shrink-0"
-                  >
-                    <Camera className="w-4 h-4" />
-                    <span>{t('customFoodForm.scan', 'Scan')}</span>
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {t(
-                    'customFoodForm.barcodeHelpLabels',
-                    'Optional. Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.'
-                  )}
-                </p>
-              </div>
-              {food?.provider_type ? (
+            {/* Nothing in the form can change while a sync runs: the reload
+                that follows replaces the servings and photos. */}
+            <fieldset
+              disabled={isRefreshingFromSource || sourceReloadFailed}
+              className="contents"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="dataSource">
-                    {t('customFoodForm.dataSource', 'Data source')}
+                  <Label htmlFor="name">
+                    {t('customFoodForm.foodNameLabel', 'Food Name *')}
                   </Label>
                   <Input
-                    id="dataSource"
-                    readOnly
-                    value={getProviderDisplayName(food.provider_type)}
-                    className="mt-1"
+                    id="name"
+                    value={formData.name}
+                    onChange={(e) => updateField('name', e.target.value)}
+                    required
                   />
-                  {food.provider_external_id && food.id ? (
+                </div>
+                <div>
+                  <Label htmlFor="brand">
+                    {t('customFoodForm.brand', 'Brand')}
+                  </Label>
+                  <Input
+                    id="brand"
+                    value={formData.brand}
+                    onChange={(e) => updateField('brand', e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <div>
+                  <Label htmlFor="barcode">
+                    {t('customFoodForm.barcode', 'Barcode')}
+                  </Label>
+                  <div className="flex gap-2 mt-1">
+                    <Input
+                      id="barcode"
+                      placeholder={t(
+                        'customFoodForm.barcodePlaceholder',
+                        'e.g. 012345678905'
+                      )}
+                      value={formData.barcode}
+                      onChange={(e) => updateField('barcode', e.target.value)}
+                      maxLength={48}
+                    />
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => setConfirmSourceSync(true)}
-                      disabled={formBusy}
-                      className="flex items-center gap-1.5 shrink-0 mt-1 w-full"
+                      onClick={() => setShowBarcodeScanner(true)}
+                      className="flex items-center gap-1.5 shrink-0"
                     >
-                      {isRefreshingFromSource ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <RefreshCw className="w-4 h-4" />
-                      )}
-                      <span>
-                        {t(
-                          'customFoodForm.refreshFromSource',
-                          'Refresh from source'
-                        )}
-                      </span>
+                      <Camera className="w-4 h-4" />
+                      <span>{t('customFoodForm.scan', 'Scan')}</span>
                     </Button>
-                  ) : null}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t(
+                      'customFoodForm.barcodeHelpLabels',
+                      'Optional. Product barcodes are 8 to 14 digits; store labels such as Amazon codes can also have letters.'
+                    )}
+                  </p>
                 </div>
-              ) : null}
-            </div>
+                {food?.provider_type ? (
+                  <div>
+                    <Label htmlFor="dataSource">
+                      {t('customFoodForm.dataSource', 'Data source')}
+                    </Label>
+                    <Input
+                      id="dataSource"
+                      readOnly
+                      value={getProviderDisplayName(food.provider_type)}
+                      className="mt-1"
+                    />
+                    {food.provider_external_id && food.id ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setConfirmSourceSync(true)}
+                        disabled={formBusy}
+                        className="flex items-center gap-1.5 shrink-0 mt-1 w-full"
+                      >
+                        {isRefreshingFromSource ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-4 h-4" />
+                        )}
+                        <span>
+                          {t(
+                            'customFoodForm.refreshFromSource',
+                            'Refresh from source'
+                          )}
+                        </span>
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
 
-            <div className="pt-2">
-              <FoodImagePicker
-                idPrefix="custom-food"
-                items={imageItems}
-                onItemsChange={setImageItems}
-              />
-            </div>
+              <div className="pt-2">
+                <FoodImagePicker
+                  idPrefix="custom-food"
+                  items={imageItems}
+                  onItemsChange={setImageItems}
+                />
+              </div>
 
-            <div className="flex items-center space-x-2 pt-2">
-              <Checkbox
-                id="is_quick_food"
-                checked={formData.is_quick_food}
-                onCheckedChange={(checked) =>
-                  updateField('is_quick_food', !!checked)
-                }
-              />
-              <Label htmlFor="is_quick_food" className="text-sm font-medium">
-                {t(
-                  'customFoodForm.quickAddLabel',
-                  "Quick Add (don't save to my food list for future use)"
-                )}
-              </Label>
-            </div>
-
-            {!formData.is_quick_food && (
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-2 pt-2">
                 <Checkbox
-                  id="shared_with_public"
-                  checked={formData.shared_with_public}
+                  id="is_quick_food"
+                  checked={formData.is_quick_food}
                   onCheckedChange={(checked) =>
-                    updateField('shared_with_public', !!checked)
+                    updateField('is_quick_food', !!checked)
                   }
                 />
-                <Label
-                  htmlFor="shared_with_public"
-                  className="text-sm font-medium"
-                >
+                <Label htmlFor="is_quick_food" className="text-sm font-medium">
                   {t(
-                    'customFoodForm.sharePublicLabel',
-                    'Share this food publicly'
+                    'customFoodForm.quickAddLabel',
+                    "Quick Add (don't save to my food list for future use)"
                   )}
                 </Label>
               </div>
-            )}
 
-            <ProviderNutrientViewer
-              food={food}
-              onApplyMatch={applyProviderNutrientMatch}
-            />
-
-            <NamedPortionEditor
-              id="named-portions-card"
-              unit={portionUnit}
-              onAdd={addNamedPortion}
-              existingUnits={foodUnits}
-            >
-              {variants.map((variant, index) =>
-                parseNamedFoodPortion(variant.serving_unit) ? (
-                  <NamedPortionSummary
-                    key={index}
-                    label={`${variant.serving_size} ${variant.serving_unit}`}
-                    nutrition={`${convertEnergy(Number(variant.calories) || 0, 'kcal', energyUnit).toFixed(0)} ${energyUnit}`}
-                    onRemove={() => removeVariant(index)}
-                  >
-                    {renderVariantCard(variant, index)}
-                  </NamedPortionSummary>
-                ) : null
-              )}
-            </NamedPortionEditor>
-
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-semibold">
-                  {t('customFoodForm.unitVariants', 'Unit Variants')}
-                </h3>
-                <Button type="button" onClick={addVariant} size="sm">
-                  <Plus className="w-4 h-4 mr-1" />
-                  {t('customFoodForm.addUnit', 'Add Unit')}
-                </Button>
-              </div>
-              <p className="text-sm text-gray-600">
-                {t(
-                  'customFoodForm.unitVariantsHelp',
-                  'Add different unit measurements for this food with specific nutrition values for each unit.'
-                )}
-              </p>
-
-              <div className="space-y-6">
-                {variants.map((variant, index) =>
-                  parseNamedFoodPortion(variant.serving_unit)
-                    ? null
-                    : renderVariantCard(variant, index)
-                )}
-              </div>
-            </div>
-
-            {isFeatureShown('nutriScore') && (
-              <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="food-nutri-score-category">
-                    {t(
-                      'customFoodForm.nutriScoreCategoryLabel',
-                      'Nutri-Score category'
-                    )}
-                  </Label>
-                  <Select
-                    value={formData.nutri_score_category ?? 'general'}
-                    onValueChange={(value) =>
-                      updateField('nutri_score_category', value)
+              {!formData.is_quick_food && (
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="shared_with_public"
+                    checked={formData.shared_with_public}
+                    onCheckedChange={(checked) =>
+                      updateField('shared_with_public', !!checked)
                     }
-                  >
-                    <SelectTrigger id="food-nutri-score-category">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {NUTRI_SCORE_CATEGORIES.map((category) => (
-                        <SelectItem key={category} value={category}>
-                          {nutriScoreCategoryLabels[category]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="food-fvl-percent">
-                    {t(
-                      'customFoodForm.fruitVegLegumePercentLabel',
-                      'Fruit, vegetables & legumes (%)'
-                    )}
-                  </Label>
-                  <NumericInput
-                    id="food-fvl-percent"
-                    min="0"
-                    max="100"
-                    step="0.01"
-                    decimals={2}
-                    value={formData.fruit_veg_legume_percent}
-                    onValueChange={(value) =>
-                      updateField('fruit_veg_legume_percent', value)
-                    }
-                    placeholder={t('customFoodForm.unknown', 'Unknown')}
                   />
+                  <Label
+                    htmlFor="shared_with_public"
+                    className="text-sm font-medium"
+                  >
+                    {t(
+                      'customFoodForm.sharePublicLabel',
+                      'Share this food publicly'
+                    )}
+                  </Label>
                 </div>
-                <p className="text-xs text-muted-foreground sm:col-span-2">
+              )}
+
+              <ProviderNutrientViewer
+                food={food}
+                onApplyMatch={applyProviderNutrientMatch}
+              />
+
+              <NamedPortionEditor
+                id="named-portions-card"
+                unit={portionUnit}
+                onAdd={addNamedPortion}
+                existingUnits={foodUnits}
+              >
+                {variants.map((variant, index) =>
+                  parseNamedFoodPortion(variant.serving_unit) ? (
+                    <NamedPortionSummary
+                      key={index}
+                      label={`${variant.serving_size} ${variant.serving_unit}`}
+                      nutrition={`${convertEnergy(Number(variant.calories) || 0, 'kcal', energyUnit).toFixed(0)} ${energyUnit}`}
+                      onRemove={() => removeVariant(index)}
+                    >
+                      {renderVariantCard(variant, index)}
+                    </NamedPortionSummary>
+                  ) : null
+                )}
+              </NamedPortionEditor>
+
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-semibold">
+                    {t('customFoodForm.unitVariants', 'Unit Variants')}
+                  </h3>
+                  <Button type="button" onClick={addVariant} size="sm">
+                    <Plus className="w-4 h-4 mr-1" />
+                    {t('customFoodForm.addUnit', 'Add Unit')}
+                  </Button>
+                </div>
+                <p className="text-sm text-gray-600">
                   {t(
-                    'customFoodForm.healthScoreHelp',
-                    'Used for the Nutri-Score and front-of-pack warnings. The category picks the scoring table: a drink in ml is only scored as a beverage when you choose Beverage. Added sugars is a nutrient of each serving size above; leave it empty if the label does not state it.'
+                    'customFoodForm.unitVariantsHelp',
+                    'Add different unit measurements for this food with specific nutrition values for each unit.'
                   )}
                 </p>
-              </div>
-            )}
 
-            {/*
+                <div className="space-y-6">
+                  {variants.map((variant, index) =>
+                    parseNamedFoodPortion(variant.serving_unit)
+                      ? null
+                      : renderVariantCard(variant, index)
+                  )}
+                </div>
+              </div>
+
+              {isFeatureShown('nutriScore') && (
+                <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="food-nutri-score-category">
+                      {t(
+                        'customFoodForm.nutriScoreCategoryLabel',
+                        'Nutri-Score category'
+                      )}
+                    </Label>
+                    <Select
+                      value={formData.nutri_score_category ?? 'general'}
+                      onValueChange={(value) =>
+                        updateField('nutri_score_category', value)
+                      }
+                    >
+                      <SelectTrigger id="food-nutri-score-category">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {NUTRI_SCORE_CATEGORIES.map((category) => (
+                          <SelectItem key={category} value={category}>
+                            {nutriScoreCategoryLabels[category]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="food-fvl-percent">
+                      {t(
+                        'customFoodForm.fruitVegLegumePercentLabel',
+                        'Fruit, vegetables & legumes (%)'
+                      )}
+                    </Label>
+                    <NumericInput
+                      id="food-fvl-percent"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      decimals={2}
+                      value={formData.fruit_veg_legume_percent}
+                      onValueChange={(value) =>
+                        updateField('fruit_veg_legume_percent', value)
+                      }
+                      placeholder={t('customFoodForm.unknown', 'Unknown')}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground sm:col-span-2">
+                    {t(
+                      'customFoodForm.healthScoreHelp',
+                      'Used for the Nutri-Score and front-of-pack warnings. The category picks the scoring table: a drink in ml is only scored as a beverage when you choose Beverage. Added sugars is a nutrient of each serving size above; leave it empty if the label does not state it.'
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {/*
               Last before the save button: the nutrition rows above are the
               point of this form, and a long recipe ahead of them would push
               them off-screen.
             */}
-            <div className="pt-2 space-y-1.5">
-              <Label htmlFor="food-notes">
-                {t('customFoodForm.notesLabel', 'Notes')}
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  'customFoodForm.notesHelp',
-                  'Details you want to remember every time you log this — how you order it, or a recipe. Supports markdown.'
-                )}
-              </p>
-              <MarkdownEditor
-                id="food-notes"
-                value={formData.notes}
-                onChange={(next) => updateField('notes', next)}
-                placeholder={t(
-                  'customFoodForm.notesPlaceholder',
-                  'e.g. White rice, double chicken, mild salsa, no beans'
-                )}
-                imageOptions={savedImageOptions}
-              />
-            </div>
+              <div className="pt-2 space-y-1.5">
+                <Label htmlFor="food-notes">
+                  {t('customFoodForm.notesLabel', 'Notes')}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'customFoodForm.notesHelp',
+                    'Details you want to remember every time you log this — how you order it, or a recipe. Supports markdown.'
+                  )}
+                </p>
+                <MarkdownEditor
+                  id="food-notes"
+                  value={formData.notes}
+                  onChange={(next) => updateField('notes', next)}
+                  placeholder={t(
+                    'customFoodForm.notesPlaceholder',
+                    'e.g. White rice, double chicken, mild salsa, no beans'
+                  )}
+                  imageOptions={savedImageOptions}
+                />
+              </div>
 
-            <Button type="submit" disabled={formBusy} className="w-full">
-              {loading
-                ? t('customFoodForm.saving', 'Saving...')
-                : food && food.id
-                  ? t('customFoodForm.updateFood', 'Update Food')
-                  : t('customFoodForm.addFood', 'Add Food')}
-            </Button>
-            {canOfferContribution && (
-              <Button
-                type="submit"
-                value="openfoodfacts-preview"
-                variant="outline"
-                disabled={formBusy}
-                className="w-full"
-              >
-                {t(
-                  'openFoodFactsContribution.saveAndPreview',
-                  'Save and preview contribution'
-                )}
+              <Button type="submit" disabled={formBusy} className="w-full">
+                {loading
+                  ? t('customFoodForm.saving', 'Saving...')
+                  : food && food.id
+                    ? t('customFoodForm.updateFood', 'Update Food')
+                    : t('customFoodForm.addFood', 'Add Food')}
               </Button>
-            )}
+              {canOfferContribution && (
+                <Button
+                  type="submit"
+                  value="openfoodfacts-preview"
+                  variant="outline"
+                  disabled={formBusy}
+                  className="w-full"
+                >
+                  {t(
+                    'openFoodFactsContribution.saveAndPreview',
+                    'Save and preview contribution'
+                  )}
+                </Button>
+              )}
+              {sourceReloadFailed && (
+                <p className="text-sm text-destructive">
+                  {t(
+                    'customFoodForm.sourceSyncReloadFailed',
+                    'The food was saved, but this form could not load the new values. Close and reopen it before making changes.'
+                  )}
+                </p>
+              )}
+            </fieldset>
           </form>
         </CardContent>
       </Card>

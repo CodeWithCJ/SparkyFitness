@@ -19,8 +19,11 @@ interface SyncFromSourceButtonProps {
   disabled: boolean;
   /** Reports the request in flight, so the screen can hold its own Save. */
   onSyncingChange?: (syncing: boolean) => void;
-  /** Called after the server saved the sync; the screen closes itself. */
-  onSynced: () => void;
+  /**
+   * Called after the server saved the sync; the screen hands back the result
+   * and closes. The button stays busy until it settles.
+   */
+  onSynced: () => Promise<void> | void;
 }
 
 /**
@@ -164,7 +167,7 @@ export function SyncFromSourceButton({
             .filter(Boolean)
             .join(' · ') || undefined,
       });
-      onSynced();
+      await onSynced();
     } catch {
       Toast.show({
         type: 'error',

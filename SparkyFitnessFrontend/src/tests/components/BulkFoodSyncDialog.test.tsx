@@ -84,7 +84,8 @@ describe('BulkFoodSyncDialog', () => {
     expect(client.getQueryData(foodSourceSyncKeys.active())).toEqual({
       job: null,
     });
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: foodKeys.all });
+    // No cache of any kind is invalidated before the job is seen finishing.
+    expect(invalidate).not.toHaveBeenCalled();
 
     await waitFor(
       () => expect(invalidate).toHaveBeenCalledWith({ queryKey: foodKeys.all }),

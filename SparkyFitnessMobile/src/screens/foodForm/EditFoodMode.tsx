@@ -1095,7 +1095,7 @@ export function EditFoodMode({
                 foodId={foodId}
                 disabled={isSubmitting}
                 onSyncingChange={setIsSourceSyncing}
-                onSynced={() => void handleSourceSynced()}
+                onSynced={handleSourceSynced}
               />
             ) : null}
             <FoodImagePicker

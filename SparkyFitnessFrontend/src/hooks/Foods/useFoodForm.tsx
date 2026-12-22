@@ -726,79 +726,86 @@ export function useCustomFoodForm({
 
   const foodId = food?.id;
   const foodDefaultVariantId = food?.default_variant?.id;
-  const loadExistingVariants = useCallback((): Promise<void> => {
-    if (!foodId || !isUUID(foodId)) return Promise.resolve();
+  // `failOnError` is for a reload of servings already saved: there a failed
+  // read must not swap in a blank serving that a later save would write over
+  // the saved ones, so the error goes to the caller and the form is kept.
+  const loadExistingVariants = useCallback(
+    (options: { failOnError?: boolean } = {}): Promise<void> => {
+      if (!foodId || !isUUID(foodId)) return Promise.resolve();
 
-    return queryClient
-      .fetchQuery(foodVariantsOptions(foodId))
-      .then((data) => {
-        let loaded: FormFoodVariant[];
+      return queryClient
+        .fetchQuery(foodVariantsOptions(foodId))
+        .then((data) => {
+          let loaded: FormFoodVariant[];
 
-        if (data && data.length > 0) {
-          let defaultVariant =
-            data.find((v) => v.is_default) ??
-            (foodDefaultVariantId
-              ? data.find((v) => v.id === foodDefaultVariantId)
-              : undefined) ??
-            data[0];
+          if (data && data.length > 0) {
+            let defaultVariant =
+              data.find((v) => v.is_default) ??
+              (foodDefaultVariantId
+                ? data.find((v) => v.id === foodDefaultVariantId)
+                : undefined) ??
+              data[0];
 
-          if (defaultVariant) {
-            defaultVariant = { ...defaultVariant, is_default: true };
+            if (defaultVariant) {
+              defaultVariant = { ...defaultVariant, is_default: true };
+              loaded = [
+                foodVariantToFormVariant({
+                  ...defaultVariant,
+                  is_locked: autoScaleOnlineImports,
+                }),
+                ...data
+                  .filter((v) => v.id !== defaultVariant?.id)
+                  .map((v) =>
+                    foodVariantToFormVariant({
+                      ...v,
+                      is_locked: autoScaleOnlineImports,
+                    })
+                  ),
+              ];
+            } else {
+              loaded = data.map((v) =>
+                foodVariantToFormVariant({
+                  ...v,
+                  is_locked: autoScaleOnlineImports,
+                })
+              );
+            }
+          } else {
             loaded = [
-              foodVariantToFormVariant({
-                ...defaultVariant,
+              createDefaultFormVariant(customNutrients, {
                 is_locked: autoScaleOnlineImports,
               }),
-              ...data
-                .filter((v) => v.id !== defaultVariant?.id)
-                .map((v) =>
-                  foodVariantToFormVariant({
-                    ...v,
-                    is_locked: autoScaleOnlineImports,
-                  })
-                ),
             ];
-          } else {
-            loaded = data.map((v) =>
-              foodVariantToFormVariant({
-                ...v,
-                is_locked: autoScaleOnlineImports,
-              })
-            );
           }
-        } else {
-          loaded = [
-            createDefaultFormVariant(customNutrients, {
-              is_locked: autoScaleOnlineImports,
-            }),
-          ];
-        }
 
-        const grouped = groupEquivalentVariants(loaded);
-        initializeVariantState(grouped, {
-          autoScaleIntent: autoScaleOnlineImports,
-          hasTrustedBase: true,
+          const grouped = groupEquivalentVariants(loaded);
+          initializeVariantState(grouped, {
+            autoScaleIntent: autoScaleOnlineImports,
+            hasTrustedBase: true,
+          });
+        })
+        .catch((err: unknown) => {
+          if (options.failOnError) throw err;
+          console.error('Error loading variants:', err);
+          const fallback = createDefaultFormVariant(customNutrients, {
+            is_locked: autoScaleOnlineImports,
+          });
+          const grouped = groupEquivalentVariants([fallback]);
+          initializeVariantState(grouped, {
+            autoScaleIntent: autoScaleOnlineImports,
+            hasTrustedBase: true,
+          });
         });
-      })
-      .catch((err: unknown) => {
-        console.error('Error loading variants:', err);
-        const fallback = createDefaultFormVariant(customNutrients, {
-          is_locked: autoScaleOnlineImports,
-        });
-        const grouped = groupEquivalentVariants([fallback]);
-        initializeVariantState(grouped, {
-          autoScaleIntent: autoScaleOnlineImports,
-          hasTrustedBase: true,
-        });
-      });
-  }, [
-    autoScaleOnlineImports,
-    customNutrients,
-    foodDefaultVariantId,
-    foodId,
-    initializeVariantState,
-    queryClient,
-  ]);
+    },
+    [
+      autoScaleOnlineImports,
+      customNutrients,
+      foodDefaultVariantId,
+      foodId,
+      initializeVariantState,
+      queryClient,
+    ]
+  );
 
   // Name, brand, barcode and notes belong to the form's identity (the food or
   // the provider result being edited), not to the nutrient list. They are
@@ -1554,7 +1561,7 @@ export function useCustomFoodForm({
       }));
       setImageItems(toSavedImages(fresh.images));
     }
-    await loadExistingVariants();
+    await loadExistingVariants({ failOnError: true });
   }, [foodId, loadExistingVariants, queryClient]);
 
   const validateBeforeSave = useCallback(() => {
