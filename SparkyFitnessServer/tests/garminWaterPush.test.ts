@@ -21,6 +21,9 @@ vi.mock('../services/providerSyncClaim.js', () => ({
   startProviderSync: vi.fn(),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../utils/shutdownHooks.js', () => ({
+  isShuttingDown: vi.fn(() => false),
+}));
 
 import * as repo from '../models/garminWaterPushRepository.js';
 import garminConnectService from '../integrations/garminconnect/garminConnectService.js';

@@ -15,6 +15,7 @@ import { addDays, todayInZone } from '@workspace/shared';
 import * as pushRepo from '../../models/garminWaterPushRepository.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { log } from '../../config/logging.js';
+import { isShuttingDown } from '../../utils/shutdownHooks.js';
 import { startProviderSync } from '../../services/providerSyncClaim.js';
 import garminConnectService from './garminConnectService.js';
 
@@ -176,6 +177,8 @@ export async function runScheduledWaterPush(): Promise<void> {
     return;
   }
   for (const { user_id, provider_id } of users) {
+    // The user being pushed finishes; no further Garmin requests start.
+    if (isShuttingDown()) break;
     try {
       // Nothing changed: no claim, so the hour's Garmin sync is never
       // turned away for a push with nothing to send.
