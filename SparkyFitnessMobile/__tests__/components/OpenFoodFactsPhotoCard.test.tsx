@@ -55,6 +55,20 @@ describe('OpenFoodFactsPhotoCard (#3287)', () => {
     expect(mockUpdate).toHaveBeenCalledWith('food-1', { images: [PICTURE] });
   });
 
+  it('does not save when the food gained a photo since the offer', async () => {
+    mockFind.mockResolvedValueOnce({ status: 'found', image_url: PICTURE });
+    mockFind.mockResolvedValueOnce({ status: 'has_photo', image_url: null });
+    const onPhotoAdded = jest.fn();
+    const screen = renderCard(onPhotoAdded);
+
+    fireEvent.press(screen.getByTestId('off-photo-find'));
+    fireEvent.press(await screen.findByTestId('off-photo-use'));
+
+    await waitFor(() => expect(mockFind).toHaveBeenCalledTimes(2));
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(onPhotoAdded).not.toHaveBeenCalled();
+  });
+
   it('says so when Open Food Facts has no picture', async () => {
     mockFind.mockResolvedValue({ status: 'not_found', image_url: null });
     const screen = renderCard();

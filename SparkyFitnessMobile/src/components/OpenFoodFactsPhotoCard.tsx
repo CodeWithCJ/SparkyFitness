@@ -44,11 +44,25 @@ const OpenFoodFactsPhotoCard: React.FC<OpenFoodFactsPhotoCardProps> = ({
     },
   });
 
+  // The offer can be old: a photo may have been added elsewhere, or the
+  // barcode changed. Ask again at the moment of saving and use that answer,
+  // so a newer photo is never replaced and the picture matches the product.
   const save = useMutation({
-    mutationFn: (imageUrl: string) =>
-      updateFood(foodId, { images: [imageUrl] }),
-    onSuccess: (updated, imageUrl) => {
+    mutationFn: async () => {
+      const fresh = await findOpenFoodFactsPhoto(foodId);
+      if (fresh.status !== 'found' || !fresh.image_url) {
+        return { stale: fresh.status };
+      }
+      const updated = await updateFood(foodId, { images: [fresh.image_url] });
+      return { updated, imageUrl: fresh.image_url };
+    },
+    onSuccess: (result) => {
       setOffered(null);
+      if (!('updated' in result)) {
+        setOutcome(result.stale);
+        return;
+      }
+      const { updated, imageUrl } = result;
       onPhotoAdded(
         Array.isArray(updated.images) && updated.images.length > 0
           ? updated.images
@@ -111,7 +125,7 @@ const OpenFoodFactsPhotoCard: React.FC<OpenFoodFactsPhotoCardProps> = ({
             <Button
               variant="primary"
               className="flex-1"
-              onPress={() => save.mutate(offered)}
+              onPress={() => save.mutate()}
               disabled={save.isPending}
               testID="off-photo-use"
             >
