@@ -15,6 +15,24 @@ const ENTRY_COLS = `id, medication_id, schedule_id, user_id, status, taken_at, s
   med_name_snapshot, dose_amount_snapshot, dose_unit_snapshot, notes, source, custom_fields, created_at, updated_at,
   nutrients_snapshot, source_id`;
 
+/**
+ * True while a dose still has the time it was given because only its day was
+ * known (`custom_fields.assumed_taken_at`). Such a time says nothing about
+ * which imported dose it is, so it is never matched to one. Setting a real
+ * time ends this.
+ */
+function hasAssumedTime(dose: {
+  taken_at?: string | Date | null;
+  custom_fields?: Record<string, unknown> | null;
+}): boolean {
+  const assumed = dose.custom_fields?.assumed_taken_at;
+  return (
+    typeof assumed === 'string' &&
+    !!dose.taken_at &&
+    new Date(assumed).getTime() === new Date(dose.taken_at).getTime()
+  );
+}
+
 async function createEntry(userId: string, data: CreateMedicationEntryBody) {
   // PostgreSQL returns lowercase UUIDs. Normalize once so the duplicate check
   // and the lock key compare the same string the stored row carries.
@@ -86,7 +104,11 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // intake. Update the imported row instead of adding a second one, so a
     // supplement's nutrients are never counted twice. Imported medications
     // start without a schedule, so this is the usual way a person logs them.
-    if (medicationId && data.source !== SYNCED_MEDICATION_SOURCE) {
+    if (
+      medicationId &&
+      data.source !== SYNCED_MEDICATION_SOURCE &&
+      !hasAssumedTime(data)
+    ) {
       const takenAt = data.taken_at ? new Date(data.taken_at) : new Date();
       if (Number.isFinite(takenAt.getTime())) {
         const nearby = await client.query(
@@ -381,7 +403,7 @@ async function upsertSyncedEntry(
       }
     } else {
       const nearby = await client.query(
-        `SELECT id, medication_id, status, taken_at, source
+        `SELECT id, medication_id, status, taken_at, source, custom_fields
            FROM medication_entries
           WHERE user_id = $1 AND medication_id = $2
             AND (source IS NULL OR source <> $3)
@@ -391,17 +413,22 @@ async function upsertSyncedEntry(
         [userId, data.medication_id, data.source, data.taken_at]
       );
       const duplicate = (
-        nearby.rows as (DoseForDuplicateCheck & { id: string })[]
-      ).find((row) =>
-        isDuplicateOfSyncedDose(
-          {
-            medication_id: data.medication_id,
-            status: data.status,
-            taken_at: data.taken_at,
-            source: data.source,
-          },
-          [row]
-        )
+        nearby.rows as (DoseForDuplicateCheck & {
+          id: string;
+          custom_fields?: Record<string, unknown> | null;
+        })[]
+      ).find(
+        (row) =>
+          !hasAssumedTime(row) &&
+          isDuplicateOfSyncedDose(
+            {
+              medication_id: data.medication_id,
+              status: data.status,
+              taken_at: data.taken_at,
+              source: data.source,
+            },
+            [row]
+          )
       );
       if (duplicate) {
         // Keep the manual row and record the Apple sample on it. The marker

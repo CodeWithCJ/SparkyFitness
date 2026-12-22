@@ -847,9 +847,21 @@ describe('date sent instead of entry_date', () => {
       const [, injection] = vi.mocked(injectionRepository.createInjection).mock
         .calls[0];
       expect(dose.taken_at).toBe(`${DAY}T12:00:00.000Z`);
+      // Noon is a guess, which Apple Health matching must not trust.
+      expect(dose.custom_fields).toEqual({ assumed_taken_at: dose.taken_at });
       expect(injection.injected_at).toBe(`${DAY}T12:00:00.000Z`);
     }
   );
+
+  it('does not mark the time of a dose logged for today as a guess', async () => {
+    vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({
+      entry_date: DAY,
+    } as never);
+    await manage({ action: 'log', medication_id: MED_ID, status: 'taken' });
+    const [, dose] = vi.mocked(medicationEntryRepository.createEntry).mock
+      .calls[0];
+    expect(dose.custom_fields).toBeUndefined();
+  });
 
   it('keeps a taken_at that is given', async () => {
     vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({

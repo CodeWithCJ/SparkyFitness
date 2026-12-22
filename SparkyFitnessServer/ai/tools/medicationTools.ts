@@ -438,6 +438,9 @@ Actions:
             }
             case 'log': {
               if (!args.entry_date) args.entry_date = todayInZone(tz);
+              // Only the day is known: noon stands in for the time.
+              const timeAssumed =
+                !args.taken_at && args.entry_date !== todayInZone(tz);
               if (!args.taken_at) {
                 args.taken_at = instantForDay(
                   args.entry_date,
@@ -457,6 +460,9 @@ Actions:
                   dose_amount_snapshot: args.dose_amount_snapshot ?? undefined,
                   dose_unit_snapshot: args.dose_unit_snapshot ?? undefined,
                   notes: args.notes ?? null,
+                  ...(timeAssumed && {
+                    custom_fields: { assumed_taken_at: args.taken_at },
+                  }),
                 });
               } catch (error) {
                 // Not the caller's medication or slot: say so, instead of a database error.
