@@ -4,6 +4,7 @@ import {
 } from '@/hooks/Diary/useDailyProgress';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useExternalProvidersQuery } from '@/hooks/Settings/useExternalProviderSettings';
+import { useFeatureChoicesQuery } from '@/hooks/Settings/useFeatureChoices';
 import { OnBoardingForm } from './OnBoardingForm';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -21,12 +22,15 @@ const OnBoarding = ({ onOnboardingComplete }: OnBoardingProps) => {
   const { data: heightData, isPending: isHeightPending } =
     useMostRecentHeightQuery();
   const { isPending: isProvidersPending } = useExternalProvidersQuery();
+  const { data: featureChoices, isPending: isFeatureChoicesPending } =
+    useFeatureChoicesQuery();
 
   if (
     isProfilePending ||
     isWeightPending ||
     isHeightPending ||
-    isProvidersPending
+    isProvidersPending ||
+    isFeatureChoicesPending
   ) {
     return null;
   }
@@ -37,6 +41,7 @@ const OnBoarding = ({ onOnboardingComplete }: OnBoardingProps) => {
       profileData={profileData ?? undefined}
       weightData={weightData ?? undefined}
       heightData={heightData ?? undefined}
+      canChooseTracking={Boolean(featureChoices)}
     />
   );
 };
