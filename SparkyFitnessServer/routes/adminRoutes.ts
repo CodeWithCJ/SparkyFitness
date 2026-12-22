@@ -1442,10 +1442,11 @@ router.delete('/external-data-providers/global/:id', async (req, res, next) => {
  *     summary: Replace a user's records with fresh sample data
  *     description: >
  *       Clears the account's records, then writes sample foods, meals, water,
- *       workouts, sleep, weight, fasting and medication records, and spreads
- *       the food and water across the past three weeks so trends and reports
- *       have history. The account, its login and its settings stay. Available
- *       only in demo mode, because it wipes the target account's records.
+ *       workouts, sleep, weight, fasting, medication, lab, immunization,
+ *       symptom, mood, oral care, cycle, journal and chat records, spanning the
+ *       past 120 days by default so trends and reports have history. The
+ *       account, its login and its settings stay. Available only in demo mode,
+ *       because it wipes the target account's records.
  *     tags: [System & Admin]
  *     security:
  *       - cookieAuth: []
@@ -1508,9 +1509,11 @@ router.post(
  *     summary: Remove a user's sample data
  *     description: >
  *       Deletes the account's food, water, workout, sleep, weight, medication,
- *       cycle, fasting and goal records. It is the undo for the seed button,
- *       but it cannot tell seeded records from the person's own, so it clears
- *       all of them. The account, its login and its settings stay.
+ *       cycle, fasting, goal, lab, immunization, symptom, mood, oral care,
+ *       journal and chat records, and clears the sampled goal weight and
+ *       weekly calorie rule. It is the undo for the seed button, but it cannot
+ *       tell seeded records from the person's own, so it clears all of them.
+ *       The account, its login and its settings stay.
  *     tags: [System & Admin]
  *     security:
  *       - cookieAuth: []

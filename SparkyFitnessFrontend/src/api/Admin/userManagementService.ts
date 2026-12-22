@@ -61,7 +61,7 @@ export const userManagementService = {
 
   // Resets the account's sample records: it clears the account's food, water,
   // workout, sleep, weight, medication, cycle and fasting records first, then
-  // writes a fresh three-week set. The account, its login and its settings
+  // writes a fresh 120-day set. The account, its login and its settings
   // stay, except cycle setup and display choices, which go back to defaults.
   seedSampleData: async (
     userId: string
