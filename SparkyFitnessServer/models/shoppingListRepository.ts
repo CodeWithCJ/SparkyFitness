@@ -128,13 +128,16 @@ export async function addShoppingItems(
     if (lines.length + plan.inserts.length > SHOPPING_LIST_LIMITS.maxItems) {
       throw new ShoppingListFullError('The shopping list is full.');
     }
+    const tooLarge = (quantity: number | null | undefined) =>
+      typeof quantity === 'number' &&
+      quantity > SHOPPING_LIST_LIMITS.maxQuantity;
+    if (
+      plan.updates.some((u) => tooLarge(u.quantity)) ||
+      plan.inserts.some((i) => tooLarge(i.quantity))
+    ) {
+      throw new ShoppingListQuantityError('That amount is too large.');
+    }
     for (const update of plan.updates) {
-      if (
-        update.quantity !== null &&
-        update.quantity > SHOPPING_LIST_LIMITS.maxQuantity
-      ) {
-        throw new ShoppingListQuantityError('That amount is too large.');
-      }
       await client.query(
         `UPDATE shopping_list_items SET quantity = $2, updated_at = now()
           WHERE id = $1 AND user_id = $3`,

@@ -104,6 +104,7 @@ export function useShoppingListMutations() {
       if (context) setListFor(context.origin, list);
     },
     onError: showError,
+    onSettled: refresh,
   });
 
   const addMeal = useMutation({
@@ -120,6 +121,7 @@ export function useShoppingListMutations() {
       });
     },
     onError: showError,
+    onSettled: refresh,
   });
 
   // Ticking is optimistic so the list answers a tap at once in the shop.
