@@ -1,9 +1,33 @@
 import userRepository from '../models/userRepository.js';
 import { getMfaState, type MfaUserFields } from '../utils/mfaRequirement.js';
 
+/**
+ * The path as Better Auth will read it: dot segments resolved, repeated
+ * slashes and a trailing slash dropped, percent escapes decoded, lower case.
+ * Matching the raw path would let `/api/auth/x/../admin/...` or
+ * `/api/auth/%61dmin/...` slip past the prefix test.
+ */
+function normalizedAuthPath(rawPath: string): string | null {
+  try {
+    const pathname = new URL(rawPath, 'http://localhost').pathname;
+    const decoded = decodeURIComponent(pathname);
+    return (
+      decoded.replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase() || '/'
+    );
+  } catch {
+    return null;
+  }
+}
+
 /** Better Auth's user-administration routes (list, ban, impersonate, ...). */
 export function isBetterAuthAdminRoute(path: string): boolean {
-  return path === '/api/auth/admin' || path.startsWith('/api/auth/admin/');
+  const normalized = normalizedAuthPath(path);
+  // A path that cannot be read is not given the benefit of the doubt.
+  if (normalized === null) return true;
+  return (
+    normalized === '/api/auth/admin' ||
+    normalized.startsWith('/api/auth/admin/')
+  );
 }
 
 interface SessionForGate {

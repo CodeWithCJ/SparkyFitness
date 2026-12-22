@@ -28,6 +28,19 @@ describe('isBetterAuthAdminRoute', () => {
     );
     expect(isBetterAuthAdminRoute('/api/auth/administrator')).toBe(false);
   });
+
+  it('sees through dot segments, repeated slashes and escapes', () => {
+    expect(isBetterAuthAdminRoute('/api/auth/x/../admin/list-users')).toBe(
+      true
+    );
+    expect(isBetterAuthAdminRoute('/api/auth//admin/list-users')).toBe(true);
+    expect(isBetterAuthAdminRoute('/api/auth/%61dmin/list-users')).toBe(true);
+    expect(isBetterAuthAdminRoute('/api/auth/%2e%2e/auth/admin/ban-user')).toBe(
+      true
+    );
+    expect(isBetterAuthAdminRoute('/api/auth/ADMIN/list-users')).toBe(true);
+    expect(isBetterAuthAdminRoute('/api/auth/%zz/admin')).toBe(true);
+  });
 });
 
 describe('adminAuthRouteNeedsMfaEnrolment', () => {

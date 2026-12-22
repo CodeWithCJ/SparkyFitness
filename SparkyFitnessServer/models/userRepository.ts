@@ -425,6 +425,23 @@ async function findUserByPasswordResetToken(token: string) {
     client.release();
   }
 }
+/**
+ * Turns the global two-factor flag on once an authenticator code has been
+ * verified. Better Auth does this itself a moment before it marks the setup
+ * verified; a change to the email-codes switch that lands in that gap could
+ * lower it again, so the verify hook sets it once more afterwards.
+ */
+async function markTwoFactorEnabled(userId: string) {
+  const client = await getSystemClient();
+  try {
+    await client.query(
+      'UPDATE "user" SET two_factor_enabled = TRUE WHERE id = $1 AND two_factor_enabled IS NOT TRUE',
+      [userId]
+    );
+  } finally {
+    client.release();
+  }
+}
 async function updateUserLastLogin(userId: string) {
   const client = await getSystemClient(); // System client for updating last login
   try {
@@ -695,6 +712,7 @@ export { updateUserStatus };
 export { updateUserFullName };
 export { updateUserOidcLink };
 export { updateUserMfaSettings };
+export { markTwoFactorEnabled };
 export { getMfaSettings };
 export { isOidcUser };
 export { ensureUserInitialization };
@@ -726,6 +744,7 @@ export default {
   updateUserFullName,
   updateUserOidcLink,
   updateUserMfaSettings,
+  markTwoFactorEnabled,
   getMfaSettings,
   isOidcUser,
   ensureUserInitialization,

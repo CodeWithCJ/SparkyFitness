@@ -508,7 +508,7 @@ app.use(async (req, res, next) => {
 
     // Better Auth's admin routes never pass through `authenticate`, so the
     // "Enforce MFA" rule is applied here for them.
-    if (isBetterAuthAdminRoute(req.path)) {
+    if (isBetterAuthAdminRoute(req.originalUrl.split('?')[0] ?? req.path)) {
       try {
         const { auth } = authModule;
         const session = await auth.api.getSession({

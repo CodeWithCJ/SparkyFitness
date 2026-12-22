@@ -1,4 +1,6 @@
 import { createAuthMiddleware } from 'better-auth/api';
+import { log } from '../config/logging.js';
+import userRepository from '../models/userRepository.js';
 
 /**
  * The first verified authenticator code turns two-step sign-in on, and Better
@@ -22,10 +24,31 @@ export function withNewSessionToken(
   return { ...body, token: newToken };
 }
 
+/**
+ * After a correct authenticator code, makes sure the global two-factor flag is
+ * on (see `markTwoFactorEnabled`). Never throws; nothing happens for an error
+ * answer or when no session was made.
+ */
+export async function confirmTwoFactorFlag(
+  userId: string | undefined,
+  returned: unknown
+): Promise<void> {
+  if (!userId || returned instanceof Error) return;
+  try {
+    await userRepository.markTwoFactorEnabled(userId);
+  } catch (error) {
+    log('error', `Could not confirm the two-factor flag for ${userId}:`, error);
+  }
+}
+
 /** `hooks.after` in the Better Auth options: see `withNewSessionToken`. */
 export const putNewSessionTokenInTotpAnswer = createAuthMiddleware(
   async (ctx) => {
     if (ctx.path !== '/two-factor/verify-totp') return;
+    await confirmTwoFactorFlag(
+      ctx.context.newSession?.user.id,
+      ctx.context.returned
+    );
     const body = withNewSessionToken(
       ctx.context.returned,
       ctx.context.newSession?.session.token
