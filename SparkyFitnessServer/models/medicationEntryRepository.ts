@@ -607,6 +607,8 @@ async function updateEntry(
       }
     }
 
+    let customFields = 'custom_fields';
+    let takenAtParam: number | null = null;
     for (const key of fields) {
       if (data[key] !== undefined) {
         if (key === 'custom_fields') {
@@ -615,21 +617,32 @@ async function updateEntry(
           );
           // The consumed-sample id is a sync association, not person data.
           // Keep it when a full custom-field replacement arrives, or the next
-          // import would add the same Apple sample a second time.
-          updates.push(
-            `custom_fields = CASE
-               WHEN custom_fields->>'consumed_source_id' IS NOT NULL
-               THEN $${index}::jsonb
-                 || jsonb_build_object('consumed_source_id', custom_fields->>'consumed_source_id')
-               ELSE $${index}::jsonb
-             END`
-          );
+          // import would add the same Apple sample a second time. The assumed
+          // time says how to read taken_at, so it stays as well.
+          customFields = `$${index}::jsonb
+            || CASE WHEN custom_fields->>'consumed_source_id' IS NOT NULL
+                 THEN jsonb_build_object('consumed_source_id', custom_fields->>'consumed_source_id')
+                 ELSE '{}'::jsonb END
+            || CASE WHEN custom_fields->>'assumed_taken_at' IS NOT NULL
+                 THEN jsonb_build_object('assumed_taken_at', custom_fields->>'assumed_taken_at')
+                 ELSE '{}'::jsonb END`;
         } else {
+          if (key === 'taken_at') takenAtParam = index;
           updates.push(`${key} = $${index}`);
           values.push(data[key]);
         }
         index++;
       }
+    }
+    // A time the person changed is no longer assumed, even if it is later set
+    // back to the same instant.
+    if (takenAtParam !== null) {
+      customFields = `CASE WHEN taken_at IS DISTINCT FROM $${takenAtParam}::timestamptz
+          THEN (${customFields}) - 'assumed_taken_at'
+          ELSE ${customFields} END`;
+    }
+    if (customFields !== 'custom_fields') {
+      updates.push(`custom_fields = ${customFields}`);
     }
 
     if (updates.length === 0) {
