@@ -37,7 +37,16 @@ import { readFileSync } from 'node:fs';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import { deleteFoodAndDependencies } from '../models/food.js';
-import { copyFoodEntries } from '../services/foodEntryService.js';
+import { getFoodEntriesByDateAndMealType } from '../models/foodEntry.js';
+import {
+  copyFoodEntries,
+  copyFoodEntriesFromUser,
+  copyFoodEntriesToUser,
+  copyReviewedFoodEntriesFromUser,
+  copyReviewedFoodEntriesToUser,
+  copySelectedFoodEntriesFromUser,
+  copySelectedFoodEntriesToUser,
+} from '../services/foodEntryService.js';
 import {
   describe,
   it,
@@ -59,6 +68,8 @@ import {
 import {
   challengeTypedCalories,
   challengeRulesSchema,
+  copyFingerprintFor,
+  type FoodEntryCopyFingerprintInput,
 } from '@workspace/shared';
 
 // Probe the app role RLS actually needs, with a short timeout, using a
@@ -456,64 +467,191 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
     );
 
-    it('copies retained diary history alongside linked foods after a library deletion', async () => {
-      const sys = await getSystemClient();
-      try {
-        const food = await sys.query(
-          "INSERT INTO foods (user_id, name) VALUES ($1, 'Retired food') RETURNING id",
-          [OWNER]
-        );
-        const foodId = food.rows[0].id;
-        await sys.query(
-          "INSERT INTO food_variants (food_id, serving_size, serving_unit, calories) VALUES ($1, 100, 'g', 120)",
-          [foodId]
-        );
-        await sys.query(
-          `INSERT INTO food_entries (user_id, meal_type_id, entry_date, quantity, unit, food_name,
+    describe('copying retained history alongside linked foods after library deletion', () => {
+      const recipient = randomUUID();
+      const sourceDate = '2026-10-20';
+      const recipientMeal = randomUUID();
+      let source: Array<FoodEntryCopyFingerprintInput & { id: string }>;
+
+      beforeAll(async () => {
+        const sys = await getSystemClient();
+        try {
+          const food = await sys.query(
+            "INSERT INTO foods (user_id, name) VALUES ($1, 'Retired food') RETURNING id",
+            [OWNER]
+          );
+          const foodId = food.rows[0].id;
+          await sys.query(
+            "INSERT INTO food_variants (food_id, serving_size, serving_unit, calories) VALUES ($1, 100, 'g', 120)",
+            [foodId]
+          );
+          await sys.query(
+            `INSERT INTO food_entries (user_id, meal_type_id, entry_date, quantity, unit, food_name,
              serving_size, serving_unit, calories, food_id, variant_id, created_by_user_id)
-           SELECT $1, $2, '2026-10-20', 150, 'g', f.name, v.serving_size, v.serving_unit,
+           SELECT $1, $2, $5, 150, 'g', f.name, v.serving_size, v.serving_unit,
                   v.calories, f.id, v.id, $1
            FROM food_variants v JOIN foods f ON f.id = v.food_id
            WHERE f.id = $3 OR v.id = $4`,
-          [OWNER, mealTypeId, foodId, variantId]
-        );
+            [OWNER, mealTypeId, foodId, variantId, sourceDate]
+          );
 
-        // Keeping history can leave a variant id on a now unlinked diary row.
-        await deleteFoodAndDependencies(foodId, OWNER, '2026-10-21');
+          // Keeping history can leave a variant id on a now unlinked diary row.
+          await deleteFoodAndDependencies(foodId, OWNER, '2026-10-21');
+
+          // Either family member can initiate the same transfer. Keep these
+          // grants separate from the matrix's single-permission delegates.
+          await sys.query(
+            'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+            [recipient, `family-copy-${recipient}@example.test`]
+          );
+          await sys.query(
+            `INSERT INTO family_access (owner_user_id, family_user_id, family_email, access_permissions, is_active, status)
+           SELECT owner_id, member.id, member.email, '{"can_manage_diary":true,"can_view_food_library":true}', true, 'active'
+           FROM (VALUES ($1::uuid, $2::uuid), ($2, $1)) AS pair(owner_id, member_id)
+           JOIN public."user" member ON member.id = member_id`,
+            [OWNER, recipient]
+          );
+          await sys.query(
+            "INSERT INTO meal_types (id, user_id, name, sort_order) VALUES ($1, $2, 'Family meal', 999)",
+            [recipientMeal, recipient]
+          );
+          // The review must still match the original, including its stale variant.
+          // Only the new entry should lose that reference.
+          source = await getFoodEntriesByDateAndMealType(
+            OWNER,
+            sourceDate,
+            mealTypeId
+          );
+        } finally {
+          sys.release();
+        }
+      });
+      afterAll(async () => {
+        const sys = await getSystemClient();
+        try {
+          await sys.query('DELETE FROM public."user" WHERE id = $1', [
+            recipient,
+          ]);
+        } finally {
+          sys.release();
+        }
+      });
+
+      async function expectCopy(
+        userId: string,
+        targetMeal: string,
+        targetDate: string,
+        quantity = 150
+      ) {
+        const client = await getClient(userId);
+        try {
+          const { rows } = await client.query(
+            `SELECT food_name, food_id, variant_id, quantity::int, calories FROM food_entries
+           WHERE user_id = $1 AND meal_type_id = $2 AND entry_date = $3
+           ORDER BY calories`,
+            [userId, targetMeal, targetDate]
+          );
+          expect(rows).toEqual([
+            {
+              food_name: 'Retired food',
+              food_id: null,
+              variant_id: null,
+              quantity,
+              calories: 120,
+            },
+            {
+              food_name: 'RLS snapshot source',
+              food_id: linkedFoodId,
+              variant_id: variantId,
+              quantity,
+              calories: 165,
+            },
+          ]);
+        } finally {
+          client.release();
+        }
+      }
+
+      it('copies within the same diary', async () => {
         await copyFoodEntries(
           OWNER,
           OWNER,
-          '2026-10-20',
+          sourceDate,
           mealTypeId,
           '2026-10-21',
           mealTypeId
         );
+        await expectCopy(OWNER, mealTypeId, '2026-10-21');
+      });
 
-        const { rows } = await sys.query(
-          `SELECT food_name, food_id, variant_id, quantity::int, calories FROM food_entries
-           WHERE user_id = $1 AND meal_type_id = $2 AND entry_date = '2026-10-21'
-           ORDER BY calories`,
-          [OWNER, mealTypeId]
-        );
-        expect(rows).toEqual([
-          {
-            food_name: 'Retired food',
-            food_id: null,
-            variant_id: null,
-            quantity: 150,
-            calories: 120,
-          },
-          {
-            food_name: 'RLS snapshot source',
-            food_id: linkedFoodId,
-            variant_id: variantId,
-            quantity: 150,
-            calories: 165,
-          },
-        ]);
-      } finally {
-        sys.release();
-      }
+      // Each action targets an empty day so an earlier copy cannot mask
+      // a missing row or trigger a duplicate check.
+      const meal = (day: string) =>
+        [sourceDate, mealTypeId, day, recipientMeal] as const;
+      const from = [recipient, recipient, OWNER] as const;
+      const to = [OWNER, recipient] as const;
+      it('copies from a family member', async () => {
+        const day = '2026-10-22';
+        await copyFoodEntriesFromUser(...from, ...meal(day));
+        await expectCopy(recipient, recipientMeal, day);
+      });
+
+      it('copies to a family member', async () => {
+        const day = '2026-10-23';
+        await copyFoodEntriesToUser(OWNER, ...to, ...meal(day));
+        await expectCopy(recipient, recipientMeal, day);
+      });
+
+      describe.each([
+        ['from', '2026-10-24', '2026-10-25'],
+        ['to', '2026-10-26', '2026-10-27'],
+      ] as const)(
+        'mobile copy %s a family member',
+        (direction, reviewedDate, selectedDate) => {
+          function review() {
+            const fingerprint = copyFingerprintFor(
+              direction === 'to' ? 'to-user' : undefined
+            );
+            return source.map((row) => ({
+              entryId: row.id,
+              sourceFingerprint: fingerprint(row),
+            }));
+          }
+
+          it('copies the reviewed meal', async () => {
+            const target = meal(reviewedDate);
+            if (direction === 'from') {
+              await copyReviewedFoodEntriesFromUser(
+                ...from,
+                ...target,
+                review()
+              );
+            } else {
+              await copyReviewedFoodEntriesToUser(...to, ...target, review());
+            }
+            await expectCopy(recipient, recipientMeal, reviewedDate);
+          });
+
+          it('copies selected entries with the requested quantity', async () => {
+            const selected = review().map((entry) => ({
+              ...entry,
+              quantity: 75,
+            }));
+            const target = [
+              sourceDate,
+              selectedDate,
+              recipientMeal,
+              selected,
+            ] as const;
+            if (direction === 'from') {
+              await copySelectedFoodEntriesFromUser(...from, ...target);
+            } else {
+              await copySelectedFoodEntriesToUser(...to, ...target);
+            }
+            await expectCopy(recipient, recipientMeal, selectedDate, 75);
+          });
+        }
+      );
     });
 
     it('rejects an independent variant pointer even for the diary owner', async () => {
