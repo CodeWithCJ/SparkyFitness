@@ -109,12 +109,15 @@ export function useCopyFoodEntries(options?: UseCopyFoodEntriesOptions) {
           }),
         });
       } else {
+        const total = copied.length + failed.length + unconfirmed.length;
         Toast.show({
           type: 'error',
           text1: t('foodEntryCopy.confirmedDays', {
-            defaultValue: 'Confirmed {{copied}} of {{total}} days',
+            defaultValue: 'Confirmed {{copied}} of {{count}} days',
+            defaultValue_one: 'Confirmed {{copied}} of {{count}} day',
+            defaultValue_other: 'Confirmed {{copied}} of {{count}} days',
             copied: copied.length,
-            total: copied.length + failed.length + unconfirmed.length,
+            count: total,
           }),
           text2: [
             failed.length > 0 &&

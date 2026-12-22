@@ -113,6 +113,29 @@ describe('useCopyFoodEntries', () => {
   describe('copyMealToDays (#2920)', () => {
     const toDay = (targetDate: string) => ({ ...payload, targetDate });
 
+    test.each([
+      [['2026-05-16'], 'Confirmed 0 of 1 day'],
+      [['2026-05-16', '2026-05-17'], 'Confirmed 1 of 2 days'],
+    ] as const)(
+      'pluralizes by the total selected dates %j',
+      async (dates, message) => {
+        mockCopyFoodEntries.mockRejectedValueOnce(new Error('Lost reply'));
+        if (dates.length === 2)
+          mockCopyFoodEntries.mockResolvedValueOnce(undefined);
+        const { result } = renderHook(() => useCopyFoodEntries(), {
+          wrapper: createQueryWrapper(queryClient),
+        });
+
+        await act(async () => {
+          await result.current.copyMealToDays(dates.map(toDay));
+        });
+
+        expect(Toast.show).toHaveBeenCalledWith(
+          expect.objectContaining({ text1: message })
+        );
+      }
+    );
+
     test('refreshes an unconfirmed day and continues without resending it', async () => {
       mockCopyFoodEntries
         .mockResolvedValueOnce(undefined)
