@@ -135,12 +135,15 @@ export const manageGoalsInput = z.object({
     .describe(
       'Action to perform; see the tool description for the fields each action needs.'
     ),
-  // No action takes these two. Unpublished, they would be dropped before the
+  // No action takes these three. Unpublished, they would be dropped before the
   // handler sees them, and goals meant for that day would be saved from today.
   target_date: dateSchema
     .optional()
     .describe(withDayNote('Not for goals to set (use start_date)')),
   date: dateSchema
+    .optional()
+    .describe(withDayNote('Not for goals to set (use start_date)')),
+  entry_date: dateSchema
     .optional()
     .describe(withDayNote('Not for goals to set (use start_date)')),
   start_date: dateSchema

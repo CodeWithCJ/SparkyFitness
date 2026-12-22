@@ -2158,6 +2158,7 @@ describe('ChatScreen photo attachments', () => {
         dataUrl: 'data:image/jpeg;base64,LIB1',
         name: 'lib-1.jpg',
         mimeType: 'image/jpeg',
+        takenAt: '2026-12-03 12:40',
       },
       {
         uri: 'file:///lib-2.jpg',
@@ -2173,7 +2174,27 @@ describe('ChatScreen photo attachments', () => {
     await act(async () => mockPhotoSheet.finishDismiss());
 
     expect(mockPickLibrary).toHaveBeenCalledWith(5);
-    expect(photoTestState.__mockComposerAddAttachment).toHaveBeenCalledTimes(2);
+    expect(
+      photoTestState.__mockComposerAddAttachment.mock.calls.map(
+        ([attachment]) => attachment.content
+      )
+    ).toEqual([
+      [
+        {
+          type: 'image',
+          image: 'data:image/jpeg;base64,LIB1',
+          filename: 'lib-1.jpg',
+          providerMetadata: { sparky: { takenAt: '2026-12-03 12:40' } },
+        },
+      ],
+      [
+        {
+          type: 'image',
+          image: 'data:image/jpeg;base64,LIB2',
+          filename: 'lib-2.jpg',
+        },
+      ],
+    ]);
   });
 
   it('can dismiss and reopen the sheet without opening a native picker', async () => {

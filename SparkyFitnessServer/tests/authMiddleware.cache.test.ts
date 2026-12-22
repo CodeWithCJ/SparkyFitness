@@ -48,6 +48,8 @@ vi.mock('@better-auth/mcp', () => ({
 
 vi.mock('../models/globalSettingsRepository.js', () => ({
   isMcpOAuthEnabled: mockIsMcpOAuthEnabled,
+  isMfaMandatory: vi.fn().mockResolvedValue(false),
+  getMfaMandatorySetting: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock('../models/oauthClientRepository.js', () => ({

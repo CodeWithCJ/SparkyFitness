@@ -542,6 +542,9 @@ export const heartRateSamplesQueryKey = (startDate: string, endDate: string) =>
 // --- Optional features (#3487) ---
 export const featureChoicesQueryKey = ['featureChoices'] as const;
 
+/** Whether the server requires two-step sign-in and this account has it. */
+export const mfaStatusQueryKey = ['mfaStatus'] as const;
+
 // --- Cycle & Pregnancy ---
 export const cycleSettingsQueryKey = ['cycleSettings'] as const;
 export const cycleLogQueryKey = (date: string) => ['cycleLog', date] as const;

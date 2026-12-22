@@ -99,7 +99,11 @@ import {
   toolDateRangeError,
   uuidSchema,
 } from './schemas/common.js';
-import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
+import {
+  moveDayToEntryDate,
+  normalizeActionArgs,
+  normalizeDayKeywords,
+} from './dates.js';
 import {
   normalizeServingUnit,
   scaleNutritionForConsumedAmount,
@@ -2001,6 +2005,7 @@ Actions:
               (args.meal_type ||
                 args.meal_type_id ||
                 args.entry_date ||
+                args.date ||
                 args.target_date ||
                 args.source_date)
             ) {
@@ -2101,21 +2106,45 @@ Actions:
           'log_water',
           'save_as_meal_template',
         ];
-        // Small-model salvage: a date supplied under the wrong key on a
-        // logging action (source_date/target_date belong to
-        // copy_from_yesterday) becomes entry_date instead of an
-        // unrecognized-key failure.
-        if (loggingActions.includes(normalized.action)) {
-          const misfiled = normalized.source_date || normalized.target_date;
-          if (misfiled && !normalized.entry_date) {
-            normalized.entry_date = misfiled;
-            log(
-              'info',
-              `[foodTools] Remapped misfiled date '${misfiled}' to entry_date for ${normalized.action}`
+        // Small-model salvage: a day under the wrong key (source_date and
+        // target_date belong to copy_from_yesterday) becomes entry_date
+        // instead of being dropped below, which would log on, or look for the
+        // named entry on, today. An entry_id needs no day.
+        if (
+          loggingActions.includes(normalized.action) ||
+          (['update_entry', 'delete_entry'].includes(normalized.action) &&
+            !normalized.entry_id)
+        ) {
+          const conflict = moveDayToEntryDate(normalized, [
+            'date',
+            'source_date',
+            'target_date',
+            'start_date',
+            'end_date',
+          ]);
+          if (conflict) return conflict;
+        }
+        // A copy has two days, so a day under another name could be either.
+        if (
+          normalized.action === 'copy_from_yesterday' &&
+          !(normalized.source_date && normalized.target_date)
+        ) {
+          // Without target_date the copy goes to today, so today is no news.
+          const known = [
+            normalized.source_date,
+            normalized.target_date || todayInZone(tz),
+          ];
+          const unclearDay = [
+            'date',
+            'entry_date',
+            'start_date',
+            'end_date',
+          ].find((key) => normalized[key] && !known.includes(normalized[key]));
+          if (unclearDay) {
+            return ERRORS.VALIDATION(
+              `copy_from_yesterday does not take ${unclearDay}. Send source_date (the day to copy from) and target_date (the day to copy to).`
             );
           }
-          delete normalized.source_date;
-          delete normalized.target_date;
         }
         // Default missing entry_date to today's date string for logging actions
         if (

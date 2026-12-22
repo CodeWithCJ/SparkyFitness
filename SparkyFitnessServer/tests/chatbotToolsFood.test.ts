@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { addDays, todayInZone } from '@workspace/shared';
 import { buildFoodTools } from '../ai/tools/foodTools.js';
 import foodCoreService from '../services/foodCoreService.js';
@@ -10275,5 +10276,236 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
 
     expect(result).toContain('new_name (or brand)');
     expect(foodCoreService.updateFood).not.toHaveBeenCalled();
+  });
+});
+
+describe('days sent under another name', () => {
+  // Through the published schema, which drops fields it does not know.
+  const manage = (args: Record<string, unknown>) =>
+    tools.sparky_manage_food.execute!(
+      (tools.sparky_manage_food.inputSchema as z.ZodType).parse(args) as never,
+      opts
+    );
+  const DAY = '2026-06-10';
+  const OTHER_DAY = '2026-06-12';
+  const names = [
+    'date',
+    'target_date',
+    'source_date',
+    'start_date',
+    'end_date',
+  ];
+  const diaryRow = {
+    id: ENTRY_ID,
+    food_name: 'Oatmeal',
+    quantity: 50,
+    unit: 'g',
+    meal_type: 'breakfast',
+    meal_type_id: 'default-id',
+  };
+
+  beforeEach(() => {
+    const spy = vi.spyOn(poolManager, 'getClient').mockResolvedValue({
+      query: vi.fn().mockResolvedValue({}),
+      release: vi.fn(),
+    } as never);
+    vi.mocked(measurementRepository.insertWaterIntakeLog).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    return () => spy.mockRestore();
+  });
+
+  it.each(names)('log_water takes %s as entry_date', async (name) => {
+    const result = await manage({
+      action: 'log_water',
+      amount_ml: 250,
+      [name]: DAY,
+    });
+    expect(result).toBe(`✅ Logged 250ml water for ${DAY}.`);
+  });
+
+  it('log_food takes date as entry_date', async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(eggsRow);
+    vi.mocked(foodEntryService.createFoodEntry).mockResolvedValue({
+      food_name: 'Eggs',
+    });
+    await manage({
+      action: 'log_food',
+      food_id: FOOD_ID,
+      quantity: 1,
+      meal_type: 'lunch',
+      date: DAY,
+    });
+    expect(foodEntryService.createFoodEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ entry_date: DAY })
+    );
+  });
+
+  it.each(names)(
+    'delete_entry by name looks on the day in %s',
+    async (name) => {
+      vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
+        diaryRow,
+      ]);
+      vi.mocked(foodEntryService.deleteFoodEntry).mockResolvedValue(true);
+      await manage({
+        action: 'delete_entry',
+        food_name: 'Oatmeal',
+        [name]: DAY,
+      });
+      expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledWith(
+        'user-1',
+        'user-1',
+        DAY
+      );
+    }
+  );
+
+  it.each(names)(
+    'update_entry by name looks on the day in %s',
+    async (name) => {
+      vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
+        diaryRow,
+      ]);
+      vi.mocked(foodEntryService.updateFoodEntry).mockResolvedValue({
+        id: ENTRY_ID,
+      });
+      await manage({
+        action: 'update_entry',
+        food_name: 'Oatmeal',
+        quantity: 60,
+        [name]: DAY,
+      });
+      expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledWith(
+        'user-1',
+        'user-1',
+        DAY
+      );
+    }
+  );
+
+  it.each([
+    { action: 'log_water', amount_ml: 250 },
+    { action: 'delete_entry', food_name: 'Oatmeal' },
+    { action: 'update_entry', food_name: 'Oatmeal', quantity: 60 },
+  ])('refuses $action with two different days', async (call) => {
+    const result = await manage({
+      ...call,
+      date: DAY,
+      target_date: OTHER_DAY,
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(result).toContain('entry_date');
+    expect(foodEntryService.getFoodEntriesByDate).not.toHaveBeenCalled();
+    expect(measurementRepository.insertWaterIntakeLog).not.toHaveBeenCalled();
+  });
+
+  it('keeps entry_date when another day is sent too', async () => {
+    const result = await manage({
+      action: 'log_water',
+      amount_ml: 250,
+      entry_date: DAY,
+      date: OTHER_DAY,
+    });
+    expect(result).toBe(`✅ Logged 250ml water for ${DAY}.`);
+  });
+
+  it('still deletes by entry_id, where the day does not matter', async () => {
+    vi.mocked(foodEntryService.deleteFoodEntry).mockResolvedValue(true);
+    const result = await manage({
+      action: 'delete_entry',
+      entry_id: ENTRY_ID,
+      date: DAY,
+      target_date: OTHER_DAY,
+    });
+    expect(result).toBe('✅ Entry deleted.');
+  });
+
+  it('logs a named meal on date without an action', async () => {
+    vi.mocked(mealService.getMealById).mockResolvedValue(null as never);
+    const result = await manage({ meal_name: 'Chili', date: DAY });
+    expect(result).toContain('meal_type');
+    expect(mealService.searchMeals).not.toHaveBeenCalled();
+  });
+
+  // Which end of the copy the day belongs to cannot be told.
+  it.each(['date', 'entry_date', 'start_date', 'end_date'])(
+    'refuses copy_from_yesterday with %s',
+    async (name) => {
+      vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
+      for (const given of [{}, { source_date: OTHER_DAY }]) {
+        const result = await manage({
+          action: 'copy_from_yesterday',
+          ...given,
+          [name]: DAY,
+        });
+        expect(result).toMatch(/^Error \[VALIDATION\]/);
+        expect(result).toContain('source_date');
+        expect(result).toContain('target_date');
+      }
+      expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    }
+  );
+
+  it('copies when both ends are named, whatever else is sent', async () => {
+    vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
+    await manage({
+      action: 'copy_from_yesterday',
+      source_date: DAY,
+      target_date: OTHER_DAY,
+      date: OTHER_DAY,
+    });
+    expect(foodEntryService.copyAllFoodEntries).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      DAY,
+      OTHER_DAY
+    );
+  });
+
+  it('takes the same day under two names', async () => {
+    const result = await manage({
+      action: 'log_water',
+      amount_ml: 250,
+      source_date: DAY,
+      target_date: DAY,
+    });
+    expect(result).toBe(`✅ Logged 250ml water for ${DAY}.`);
+  });
+
+  // Today is where a copy goes anyway.
+  it.each(['date', 'entry_date'])(
+    'copies to today when %s is today',
+    async (name) => {
+      vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
+      for (const given of [{}, { source_date: DAY }]) {
+        await manage({
+          action: 'copy_from_yesterday',
+          ...given,
+          [name]: 'today',
+        });
+      }
+      const today = todayInZone('UTC');
+      expect(
+        vi
+          .mocked(foodEntryService.copyAllFoodEntries)
+          .mock.calls.map((c) => c.slice(2, 4))
+      ).toEqual([
+        [addDays(today, -1), today],
+        [DAY, today],
+      ]);
+    }
+  );
+
+  it('refuses today for a copy to another day', async () => {
+    const result = await manage({
+      action: 'copy_from_yesterday',
+      target_date: DAY,
+      date: 'today',
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
   });
 });

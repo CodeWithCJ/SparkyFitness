@@ -227,6 +227,10 @@ describe('old tool names (#4138)', () => {
         ['sparky_manage_food', { action: 'search_food', query: 'egg' }],
         ['sparky_manage_goals', { action: 'get_goals', date: '2026-01-01' }],
         [
+          'sparky_manage_goals',
+          { action: 'get_goals', entry_date: '2026-01-01' },
+        ],
+        [
           'sparky_manage_food',
           { action: 'get_nutritional_summary', date: '2026-01-01' },
         ],
@@ -243,10 +247,24 @@ describe('old tool names (#4138)', () => {
       { date: '2026-01-01', limit: 50 },
       { query: 'egg' },
       { target_date: '2026-01-01' },
+      { target_date: '2026-01-01' },
       { date: '2026-01-01' },
       { query: 'egg', sort: 'relevance' },
       { start_date: '2026-01-01', limit: 5 },
     ]);
+  });
+
+  it.each([
+    ['sparky_manage_food', 'list_diary'],
+    ['sparky_manage_exercise', 'list_exercise_diary'],
+  ])('%s %s keeps entry_date over a different date', (name, action) => {
+    expect(
+      resolveRemovedToolCall(name, {
+        action,
+        entry_date: '2026-01-01',
+        date: '2026-01-02',
+      })?.args.date
+    ).toBe('2026-01-01');
   });
 
   it('reads fields nested under the old action name', () => {
@@ -320,6 +338,28 @@ describe('repairRemovedToolCall', () => {
       toolName: 'sparky_get_food_diary',
       input: '{"limit":50}',
     });
+  });
+
+  it('keeps whose account the call is for', async () => {
+    const input = (call: Awaited<ReturnType<typeof repair>>) =>
+      JSON.parse(call!.input);
+    expect(
+      input(await repair('sparky_get_dashboard', '{"family_member_id":"a"}'))
+    ).toEqual({ family_member_id: 'a' });
+    expect(
+      input(
+        await repair(
+          'sparky_manage_food',
+          '{"action":"list_diary","list_diary":{"entry_date":"2026-01-02","family_member_id":"a"}}'
+        )
+      )
+    ).toEqual({ date: '2026-01-02', limit: 50, family_member_id: 'a' });
+    expect(
+      await repair(
+        'sparky_manage_food',
+        '{"action":"list_diary","family_member_id":"me","list_diary":{"family_member_id":"a"}}'
+      )
+    ).toBeNull();
   });
 
   it('leaves any other broken call to the SDK', async () => {

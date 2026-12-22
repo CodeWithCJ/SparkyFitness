@@ -1,6 +1,7 @@
 import { ERRORS } from './errors.js';
 import type { ToolCallRepairFunction, ToolExecutionOptions, ToolSet } from 'ai';
 import { callRunsOnly } from '../mcp/toolAccess.js';
+import { FAMILY_MEMBER_FIELD, namedAccounts } from './familyMembers.js';
 
 /**
  * Old names of tools and `sparky_manage_*` actions that duplicated another
@@ -86,7 +87,8 @@ export const REMOVED_ACTIONS: Readonly<
     },
     list_diary: {
       tool: 'sparky_get_food_diary',
-      args: { entry_date: 'date', ...RANGE, ...PAGE },
+      // Last, so entry_date wins over a different date.
+      args: { ...RANGE, ...PAGE, entry_date: 'date' },
       implied: () => ({ limit: 50 }),
     },
     get_nutritional_summary: {
@@ -106,7 +108,8 @@ export const REMOVED_ACTIONS: Readonly<
     },
     list_exercise_diary: {
       tool: 'sparky_get_exercise_diary',
-      args: { entry_date: 'date', ...RANGE, ...PAGE },
+      // Last, so entry_date wins over a different date.
+      args: { ...RANGE, ...PAGE, entry_date: 'date' },
       implied: () => ({ include_daily_energy: true, limit: 50 }),
     },
     get_exercise_details: {
@@ -121,7 +124,11 @@ export const REMOVED_ACTIONS: Readonly<
   sparky_manage_goals: {
     get_goals: {
       tool: 'sparky_get_goal_snapshot',
-      args: { date: 'target_date', target_date: 'target_date' },
+      args: {
+        date: 'target_date',
+        entry_date: 'target_date',
+        target_date: 'target_date',
+      },
     },
   },
 };
@@ -164,7 +171,7 @@ function liftNested(
  * and its action are current. A call that also carries another action (as a
  * nested object) is left alone, so an old read name never covers for a write.
  * With `onlyKnownArgs`, so is a call with a field the old action did not take
- * (paging aside):
+ * (paging aside, and `date` on a search):
  * for a guessed action, that field means the guess is wrong.
  */
 export function resolveRemovedToolCall(
@@ -197,6 +204,8 @@ export function resolveRemovedToolCall(
   if (!callRunsOnly(given, Object.keys(actions))) return null;
   const flat = liftNested(given, Object.keys(actions));
   const alias = actions[String(flat.action)];
+  // A day changes nothing for an action that never took one.
+  const takesDay = Object.keys(alias.args).some((key) => key.endsWith('_date'));
   if (
     onlyKnownArgs &&
     Object.keys(flat).some(
@@ -204,6 +213,7 @@ export function resolveRemovedToolCall(
         key !== 'action' &&
         key !== 'limit' &&
         key !== 'offset' &&
+        (key !== 'date' || takesDay) &&
         !isBlank(flat[key]) &&
         !Object.hasOwn(alias.args, key) &&
         !Object.values(alias.args).includes(key)
@@ -257,12 +267,19 @@ export const repairRemovedToolCall: ToolCallRepairFunction<ToolSet> = async ({
   } catch {
     return null;
   }
+  // Kept because the rewrite drops fields it doesn't know, and without this one
+  // the call would read the user's own account.
+  const accounts = [...namedAccounts(args)];
+  if (accounts.length > 1) return null;
   const resolved = resolveRemovedToolCall(toolCall.toolName, args);
   return resolved
     ? {
         ...toolCall,
         toolName: resolved.name,
-        input: JSON.stringify(resolved.args),
+        input: JSON.stringify({
+          ...resolved.args,
+          ...(accounts.length === 1 && { [FAMILY_MEMBER_FIELD]: accounts[0] }),
+        }),
       }
     : null;
 };

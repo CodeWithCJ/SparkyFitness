@@ -2,8 +2,9 @@ import { tool } from 'ai';
 import { todayInZone, type TreatmentEffectiveness } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import symptomService from '../../services/symptomService.js';
-import { ERRORS, formatZodError } from './errors.js';
+import { ERRORS } from './errors.js';
 import { normalizeActionArgs, normalizeDayValue } from './dates.js';
+import { formatActionZodError, settleDate } from './crossActionKeys.js';
 import {
   dayString,
   formatConfirmation,
@@ -69,9 +70,15 @@ symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_en
             args[key] = normalizeDayValue(args[key], tz);
           }
         }
+        settleDate(normalized, manageSymptomsSchema);
         const parsed = manageSymptomsSchema.safeParse(normalized);
         if (!parsed.success) {
-          return formatZodError(parsed.error);
+          return formatActionZodError(
+            parsed.error,
+            manageSymptomsSchema,
+            (normalized as { action?: unknown } | null)?.action,
+            tz
+          );
         }
         const input: ManageSymptomsInput = parsed.data;
 

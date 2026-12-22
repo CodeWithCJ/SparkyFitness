@@ -105,7 +105,11 @@ import {
   toolDateRangeError,
 } from './schemas/common.js';
 import { truncateNote as previewText } from './truncation.js';
-import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
+import {
+  moveDayToEntryDate,
+  normalizeActionArgs,
+  normalizeDayKeywords,
+} from './dates.js';
 import {
   removedActionError,
   resolveRemovedToolCall,
@@ -123,6 +127,7 @@ import { ValidationError } from '../../utils/errors.js';
 // silently discarded (see #3341 review).
 const SAFE_DISCARD_KEYS = new Set([
   'confirmed',
+  'date',
   'start_date',
   'end_date',
   'create_if_missing',
@@ -1887,7 +1892,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
             // unless preset-only fields say otherwise.
             if (
               args.exercises &&
-              args.entry_date &&
+              (args.entry_date || args.date) &&
               !args.preset_name &&
               !args.workout_format &&
               !args.time_cap_seconds &&
@@ -1941,56 +1946,34 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           }
         }
 
-        // Default missing entry_date to today's date string for logging actions.
-        // If a date arrived as start_date or end_date (keys no action here
-        // reads), the intended meaning for a
-        // date-consuming action (logging or entry update) is unambiguous:
-        // remap a single misfiled date to entry_date (mirrors foodTools).
-        // When BOTH are present the meaning is ambiguous — do NOT default to
-        // today (that would silently file the entry on the wrong day). For
-        // log actions entry_date is then reported missing by validation; for
-        // update_exercise_entry the dates are kept OUT of the salvage so the
-        // unrecognized-key error surfaces instead of the entry silently not
-        // moving (maintainer review on #3341).
-        const dateRemapActions = [
+        // A day under a key no action here reads becomes entry_date (mirrors
+        // foodTools). Different days are refused: defaulting to today would
+        // file the entry on the wrong day, and dropping them would leave an
+        // updated entry silently unmoved (maintainer review on #3341).
+        const logActions = [
           'log_exercise',
           'log_workout_preset',
           'log_workout',
-          'update_exercise_entry',
         ];
-        let ambiguousMisfiledDates = false;
-        if (
-          normalized.entry_date === undefined &&
-          typeof normalized.action === 'string' &&
-          dateRemapActions.includes(normalized.action)
-        ) {
-          const misfiledDates = [normalized.start_date, normalized.end_date];
-          const supplied = misfiledDates.filter(
-            (d) => typeof d === 'string' && d.length > 0
-          );
-          if (supplied.length === 1) {
-            normalized.entry_date = supplied[0];
-            delete normalized.start_date;
-            delete normalized.end_date;
-            log(
-              'info',
-              `[exerciseTools] Remapped misfiled date '${supplied[0]}' to entry_date for ${normalized.action}`
-            );
-          } else if (supplied.length === 2) {
-            ambiguousMisfiledDates = true;
-          } else if (
-            normalized.action === 'log_exercise' ||
-            normalized.action === 'log_workout_preset' ||
-            normalized.action === 'log_workout'
-          ) {
-            normalized.entry_date = todayInZone(tz);
-          }
+        const isLogAction = logActions.includes(String(normalized.action));
+        if (isLogAction || normalized.action === 'update_exercise_entry') {
+          const conflict = moveDayToEntryDate(normalized, [
+            'date',
+            'start_date',
+            'end_date',
+          ]);
+          if (conflict) return conflict;
+        }
+        if (isLogAction && normalized.entry_date === undefined) {
+          normalized.entry_date = todayInZone(tz);
         }
 
         if (
           normalized.action === 'create_workout_preset' ||
           normalized.action === 'update_workout_preset'
         ) {
+          // Refused below like entry_date: the call may mean a session.
+          moveDayToEntryDate(normalized, ['date']);
           const raw = normalized.exercises;
           // A JSON string is left as is: parsePresetExercises decodes it and
           // drops the log-only keys. Re-encoding it here would turn a decoded
@@ -2017,11 +2000,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           );
           const droppableKeys = badRootKeys.filter(
             (key) =>
-              (SAFE_DISCARD_KEYS.has(key) &&
-                !(
-                  ambiguousMisfiledDates &&
-                  (key === 'start_date' || key === 'end_date')
-                )) ||
+              SAFE_DISCARD_KEYS.has(key) ||
               PER_ACTION_DISCARD_KEYS[normalized.action as string]?.has(key)
           );
           if (droppableKeys.length > 0) {

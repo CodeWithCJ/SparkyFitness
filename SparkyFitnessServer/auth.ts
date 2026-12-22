@@ -7,9 +7,13 @@ import { retryPoolConnects } from './db/connectRetry.js';
 import { applicationName } from './db/applicationName.js';
 import { isPoolBusy, trackPoolProgress } from './db/poolBusy.js';
 import bcrypt from 'bcryptjs';
-import { syncUserGroups } from './utils/oidcGroupSync.js';
+import {
+  syncUserGroups,
+  type ProviderAdminCheck,
+} from './utils/oidcGroupSync.js';
 import userRepository from './models/userRepository.js';
 import { resolveTwoFactorDisableUserUpdate } from './utils/twoFactorState.js';
+import { putNewSessionTokenInTotpAnswer } from './utils/totpSetupSessionToken.js';
 import {
   isSmtpConfigured,
   sendPasswordResetEmail,
@@ -472,6 +476,9 @@ const auth = betterAuth({
       verify: ({ password, hash }) => bcrypt.compare(password, hash),
     },
   },
+  hooks: {
+    after: putNewSessionTokenInTotpAnswer,
+  },
   // Session configuration
   session: {
     expiresIn: 60 * 60 * 24 * 30, // 30 days
@@ -908,23 +915,38 @@ const auth = betterAuth({
               }
               query += ')';
               const { rows: accounts } = await client.query(query, queryParams);
+              // Each provider's admin group is checked against that provider's
+              // own linked account (its provider_id as stored on the account,
+              // which may differ from the provider row's by the oidc- prefix).
+              const checks: ProviderAdminCheck[] = [];
               for (const acc of accounts) {
-                const providerId = acc.provider_id;
+                const accountProviderId = acc.provider_id;
                 const provider =
-                  await oidcProviderRepository.getOidcProviderById(providerId);
-                if (provider && provider.admin_group) {
+                  await oidcProviderRepository.getOidcProviderById(
+                    accountProviderId
+                  );
+                // A switched-off provider grants nothing, even if its account
+                // still holds an old group claim.
+                if (
+                  provider &&
+                  provider.is_active !== false &&
+                  provider.admin_group
+                ) {
                   log(
                     'info',
-                    `[AUTH] Syncing groups for user ${session.userId} using provider ${providerId} (Admin Group: ${provider.admin_group})`
+                    `[AUTH] Syncing groups for user ${session.userId} using provider ${accountProviderId} (Admin Group: ${provider.admin_group})`
                   );
-                  await syncUserGroups(
-                    { pool: authPool, userRepository, oidcProviderRepository },
-                    session.userId,
-                    provider.admin_group,
-                    provider.provider_id
-                  );
+                  checks.push({
+                    accountProviderId,
+                    adminGroup: provider.admin_group,
+                  });
                 }
               }
+              await syncUserGroups(
+                { pool: authPool, userRepository, oidcProviderRepository },
+                session.userId,
+                checks
+              );
             } finally {
               client.release();
             }

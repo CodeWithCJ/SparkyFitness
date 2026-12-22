@@ -106,57 +106,68 @@ const imageUpload = multer({
   limits: { fileSize: MAX_IMAGE_BYTES, files: MAX_IMAGE_COUNT },
 });
 
+/**
+ * Checks one uploaded file in `dir` by its first bytes and renames it to the
+ * extension those bytes prove (JPEG, PNG, GIF, WebP), updating `file` in
+ * place. Throws a ValidationError for anything that is not one of them, or a
+ * file that is not directly inside `dir`.
+ */
+async function verifyUploadedImageFile(
+  dir: string,
+  file: StagedFile
+): Promise<void> {
+  const baseDir = path.resolve(dir);
+  const safeFilename = path.basename(file.filename);
+  const resolvedPath = path.resolve(baseDir, safeFilename);
+  if (
+    !resolvedPath.startsWith(baseDir + path.sep) ||
+    !isSafePathSegment(safeFilename)
+  ) {
+    throw new ValidationError('Invalid uploaded file path.');
+  }
+  let handle;
+  const header = Buffer.alloc(16);
+  let bytesRead: number;
+  try {
+    handle = await fsp.open(resolvedPath, 'r');
+    const res = await handle.read(header, 0, 16, 0);
+    bytesRead = res.bytesRead;
+  } catch {
+    throw new ValidationError('Could not read uploaded image file.');
+  } finally {
+    await handle?.close();
+  }
+  const detectedExt = getImageExtension(header.subarray(0, bytesRead));
+  if (!detectedExt) {
+    throw new ValidationError(
+      'Invalid image content: file signature does not match an allowed format (JPEG, PNG, GIF, WebP).'
+    );
+  }
+  // Normalize file extension to canonical format from verified magic bytes
+  const currentExt = path.extname(safeFilename).slice(1).toLowerCase();
+  if (
+    currentExt !== detectedExt &&
+    !(detectedExt === 'jpg' && currentExt === 'jpeg')
+  ) {
+    const base = path.basename(safeFilename, path.extname(safeFilename));
+    const newFilename = `${base}.${detectedExt}`;
+    if (!isSafePathSegment(newFilename)) {
+      throw new ValidationError('Invalid destination file name.');
+    }
+    const newPath = path.resolve(baseDir, newFilename);
+    if (!newPath.startsWith(baseDir + path.sep)) {
+      throw new ValidationError('Invalid destination path.');
+    }
+    await fsp.rename(resolvedPath, newPath);
+    file.filename = newFilename;
+    file.path = newPath;
+  }
+}
+
 async function validateAndSanitizeStagedFiles(req: unknown): Promise<void> {
-  const staged = stagedFilesFrom(req);
-  const stagingDir = path.resolve(
-    stagingDirFor((req as UploadRequest)?.imageUploadId || '')
-  );
-  for (const file of staged) {
-    const safeFilename = path.basename(file.filename);
-    const resolvedPath = path.resolve(stagingDir, safeFilename);
-    if (
-      !resolvedPath.startsWith(stagingDir + path.sep) ||
-      !isSafePathSegment(safeFilename)
-    ) {
-      throw new ValidationError('Invalid uploaded file path.');
-    }
-    let handle;
-    const header = Buffer.alloc(16);
-    let bytesRead: number;
-    try {
-      handle = await fsp.open(resolvedPath, 'r');
-      const res = await handle.read(header, 0, 16, 0);
-      bytesRead = res.bytesRead;
-    } catch {
-      throw new ValidationError('Could not read uploaded image file.');
-    } finally {
-      await handle?.close();
-    }
-    const detectedExt = getImageExtension(header.subarray(0, bytesRead));
-    if (!detectedExt) {
-      throw new ValidationError(
-        'Invalid image content: file signature does not match an allowed format (JPEG, PNG, GIF, WebP).'
-      );
-    }
-    // Normalize file extension to canonical format from verified magic bytes
-    const currentExt = path.extname(safeFilename).slice(1).toLowerCase();
-    if (
-      currentExt !== detectedExt &&
-      !(detectedExt === 'jpg' && currentExt === 'jpeg')
-    ) {
-      const base = path.basename(safeFilename, path.extname(safeFilename));
-      const newFilename = `${base}.${detectedExt}`;
-      if (!isSafePathSegment(newFilename)) {
-        throw new ValidationError('Invalid destination file name.');
-      }
-      const newPath = path.resolve(stagingDir, newFilename);
-      if (!newPath.startsWith(stagingDir + path.sep)) {
-        throw new ValidationError('Invalid destination path.');
-      }
-      await fsp.rename(resolvedPath, newPath);
-      file.filename = newFilename;
-      file.path = newPath;
-    }
+  const stagingDir = stagingDirFor((req as UploadRequest)?.imageUploadId || '');
+  for (const file of stagedFilesFrom(req)) {
+    await verifyUploadedImageFile(stagingDir, file);
   }
 }
 
@@ -209,7 +220,7 @@ const uploadImages = withStagingCleanup(
 const uploadSingleImage = withStagingCleanup(imageUpload.single('image'));
 
 /** A multer disk-storage file, narrowed to the fields this module uses. */
-interface StagedFile {
+export interface StagedFile {
   originalname: string;
   filename: string;
   path: string;
@@ -599,6 +610,8 @@ export {
   removeOrphanedImages,
   removeEntityImageDir,
   validateAndSanitizeStagedFiles,
+  verifyUploadedImageFile,
+  imageFileFilter,
   MAX_IMAGE_BYTES,
   MAX_IMAGE_COUNT,
 };

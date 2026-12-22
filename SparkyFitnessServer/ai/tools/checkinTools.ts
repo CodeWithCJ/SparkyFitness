@@ -40,8 +40,9 @@ import {
   latestImmunizationDays,
   listImmunizations,
 } from '../../models/immunizationRepository.js';
-import { ERRORS, formatZodError } from './errors.js';
+import { ERRORS } from './errors.js';
 import { normalizeActionArgs } from './dates.js';
+import { formatActionZodError, settleDate } from './crossActionKeys.js';
 import {
   formatConfirmation,
   formatJsonResult,
@@ -458,7 +459,9 @@ Actions:
               args.start_date ||
               args.end_date ||
               given(args.metrics) ||
-              (!args.entry_date && (given(args.limit) || given(args.offset)))
+              (!args.entry_date &&
+                !args.date &&
+                (given(args.limit) || given(args.offset)))
             ) {
               return 'get_biometrics_history';
             }
@@ -469,6 +472,7 @@ Actions:
           }
         ) as Record<string, unknown>;
 
+        settleDate(normalized, manageCheckinSchema);
         // Default missing entry_date to today's date string for logging actions
         const loggingActions = [
           'log_biometrics',
@@ -485,7 +489,12 @@ Actions:
 
         const parsed = manageCheckinSchema.safeParse(normalized);
         if (!parsed.success) {
-          return formatZodError(parsed.error);
+          return formatActionZodError(
+            parsed.error,
+            manageCheckinSchema,
+            normalized.action,
+            tz
+          );
         }
         const args: ManageCheckinInput = parsed.data;
         try {
