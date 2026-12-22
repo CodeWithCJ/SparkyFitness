@@ -32,7 +32,10 @@ import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import { getClient } from '../db/poolManager.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
-import { buildFoodEntrySnapshot } from '../utils/foodEntrySnapshot.js';
+import {
+  buildFoodEntrySnapshot,
+  copiedVariantId,
+} from '../utils/foodEntrySnapshot.js';
 import Papa from 'papaparse';
 import {
   type CopyReviewedFoodEntriesFromUserBody,
@@ -1676,7 +1679,7 @@ async function copyFoodEntries(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: copyTime ?? entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
@@ -1856,7 +1859,7 @@ async function copyFoodEntriesFromUser(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
@@ -2232,7 +2235,7 @@ async function copyFoodEntriesToUser(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
