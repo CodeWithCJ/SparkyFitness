@@ -1198,7 +1198,9 @@ async function copyFoodEntriesWithReview({
         fe.alcohol_g,
         fe.added_sugars,
         fe.glycemic_index,
-        fe.custom_nutrients
+        fe.custom_nutrients,
+        fe.allergens,
+        fe.traces
        FROM food_entries fe
        WHERE fe.user_id = $1
          AND fe.entry_date = $2
@@ -1371,12 +1373,12 @@ async function copyFoodEntriesWithReview({
           cholesterol, sodium, potassium, dietary_fiber, sugars, vitamin_a,
           vitamin_c, calcium, iron, caffeine_mg, water_ml, alcohol_g,
           glycemic_index, custom_nutrients, notes, meal_id, added_sugars,
-          cooked_quantity
+          cooked_quantity, allergens, traces
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
           $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26,
           $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
-          $41, $42
+          $41, $42, $43, $44
         ) RETURNING *`,
         [
           targetUserId,
@@ -1424,6 +1426,8 @@ async function copyFoodEntriesWithReview({
           // The cooked weight belongs to the copied quantity. A quantity
           // picked in the review no longer matches it, so it is dropped.
           copiedCookedQuantity(entry, quantityByEntryId.get(entry.id)),
+          entry.allergens ?? null,
+          entry.traces ?? null,
         ]
       );
       copiedEntries.push(...inserted.rows);
