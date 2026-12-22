@@ -1121,6 +1121,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                           const displayLabel =
                             nutrientKey === 'carbs' && showNetCarbs
                               ? t('nutrients.netCarbs', {
+                                  context: 'short',
                                   defaultValue: 'Net Carbs',
                                 })
                               : label;

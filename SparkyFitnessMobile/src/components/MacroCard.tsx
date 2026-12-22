@@ -8,7 +8,10 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import { useIsFocused } from '@react-navigation/native';
+import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
+import { formatLocalizedNumber } from '../localization';
+import { formatNutrientGoalProgress } from '../utils/nutrientLocalization';
 
 interface MacroCardProps {
   label: string;
@@ -36,6 +39,7 @@ const MacroCard: React.FC<MacroCardProps> = ({
   compact = false,
   widthClassName = 'w-[48%]',
 }) => {
+  const { t } = useTranslation();
   const [barWidth, setBarWidth] = useState(0);
   const hasGoal = goal != null && goal > 0;
   const progress = hasGoal ? consumed / goal : 0;
@@ -89,97 +93,80 @@ const MacroCard: React.FC<MacroCardProps> = ({
 
   return (
     <View className={`${widthClassName} p-1`}>
-      {/* The parent stretches each row. Let the header absorb spare height
-          so wrapped labels, amounts and exercise notes keep both tracks level. */}
-      <View className="grow">
-        <View className="flex-row flex-wrap justify-between items-baseline gap-x-2 gap-y-0.5 mb-2">
+      <Text
+        className={`mb-1 font-medium text-text-primary ${
+          compact ? 'text-xs' : 'text-sm'
+        }`}
+      >
+        {label}
+      </Text>
+      <View className="flex-row flex-wrap items-baseline gap-x-1 gap-y-0.5 mb-1">
+        <Text
+          className={`max-w-full text-text-secondary ${
+            compact ? 'text-[11px]' : 'text-xs'
+          }`}
+        >
+          {formatLocalizedNumber(Math.round(consumed))}
+          {unit}
+          {hasGoal && ` / ${formatLocalizedNumber(Math.round(goal))}${unit}`}
+        </Text>
+        {hasGoal && (
           <Text
-            className={
-              compact
-                ? 'max-w-full text-xs font-medium text-text-primary'
-                : 'max-w-full text-sm font-medium text-text-primary'
-            }
-          >
-            {label}
-          </Text>
-          <Text
-            className={
-              compact
-                ? 'max-w-full text-right text-[11px] text-text-secondary'
-                : 'max-w-full text-right text-xs text-text-secondary'
-            }
+            className="max-w-full text-right text-[10px] text-text-muted"
             style={{ marginStart: 'auto' }}
           >
-            {hasGoal
-              ? `${Math.round(consumed)}${unit} / ${Math.round(goal)}${unit}`
-              : `${Math.round(consumed)}${unit}`}
+            {formatNutrientGoalProgress(t, consumed, goal, unit)}
           </Text>
-        </View>
-        {note ? (
-          <Text className="text-[10px] text-text-muted mb-1">{note}</Text>
-        ) : null}
+        )}
       </View>
+      {note ? (
+        <Text className="text-[10px] text-text-muted mb-1">{note}</Text>
+      ) : null}
       {hasGoal && (
-        <>
-          <View
-            className="h-2"
-            onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
-          >
-            {barWidth > 0 && (
-              <View
-                style={{
-                  width: barWidth,
-                  height: barHeight,
-                  borderRadius,
-                  overflow: 'hidden',
-                  backgroundColor: trackColor,
-                }}
-              >
-                <Animated.View
-                  style={[
-                    {
-                      position: 'absolute',
-                      left: 0,
-                      top: 0,
-                      height: barHeight,
-                      backgroundColor: color,
-                    },
-                    fillStyle,
-                  ]}
-                />
-                <Animated.View
-                  style={[
-                    {
-                      position: 'absolute',
-                      top: 0,
-                      height: barHeight,
-                      backgroundColor: color,
-                      opacity: 0.65,
-                    },
-                    overflowStyle,
-                  ]}
-                />
-              </View>
-            )}
-          </View>
+        // Stretching grid siblings share a bottom edge even when text wraps.
+        <View
+          className="h-2"
+          style={{ marginTop: 'auto' }}
+          testID="macro-progress-track"
+          onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
+        >
           {barWidth > 0 && (
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              className="text-[10px] text-text-muted mt-1"
+            <View
+              style={{
+                width: barWidth,
+                height: barHeight,
+                borderRadius,
+                overflow: 'hidden',
+                backgroundColor: trackColor,
+              }}
             >
-              {Math.round(progress * 100)}% ·{' '}
-              {(() => {
-                const diff = goal - consumed;
-                return diff > 0
-                  ? `${Math.round(diff)}${unit} left`
-                  : diff < 0
-                    ? `${Math.round(Math.abs(diff))}${unit} over`
-                    : 'met';
-              })()}
-            </Text>
+              <Animated.View
+                style={[
+                  {
+                    position: 'absolute',
+                    left: 0,
+                    top: 0,
+                    height: barHeight,
+                    backgroundColor: color,
+                  },
+                  fillStyle,
+                ]}
+              />
+              <Animated.View
+                style={[
+                  {
+                    position: 'absolute',
+                    top: 0,
+                    height: barHeight,
+                    backgroundColor: color,
+                    opacity: 0.65,
+                  },
+                  overflowStyle,
+                ]}
+              />
+            </View>
           )}
-        </>
+        </View>
       )}
     </View>
   );
