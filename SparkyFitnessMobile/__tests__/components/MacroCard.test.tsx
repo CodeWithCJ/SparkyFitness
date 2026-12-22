@@ -3,7 +3,8 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import MacroCard from '../../src/components/MacroCard';
-import de from '../../src/localization/locales/de/translation.json';
+import { RESOURCE_MAP } from '../../src/localization/generatedLocaleResources';
+import { catalogText } from '../helpers/catalogText';
 
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
@@ -80,31 +81,53 @@ describe('MacroCard', () => {
   });
 
   it.each([
-    [129, '60% · 86g übrig'],
-    [215, '100% · erreicht'],
-    [258, '120% · 43g zu viel'],
-  ])('localizes goal progress for %ig consumed', async (consumed, expected) => {
-    const i18n = createInstance();
-    await i18n.init({ lng: 'de', resources: { de: { translation: de } } });
-    const { getByTestId, getByText } = render(
-      <I18nextProvider i18n={i18n}>
-        <MacroCard
-          {...baseProps}
-          label={de.nutrients.netCarbs}
-          consumed={consumed}
-          goal={215}
-        />
-      </I18nextProvider>
-    );
+    [
+      129,
+      60,
+      catalogText('de', 'dailyNutritionDetails.left', { value: 86, unit: 'g' }),
+    ],
+    [215, 100, catalogText('de', 'dailyNutritionDetails.met')],
+    [
+      258,
+      120,
+      catalogText('de', 'dailyNutritionDetails.over', { value: 43, unit: 'g' }),
+    ],
+  ])(
+    'localizes goal progress for %ig consumed',
+    async (consumed, percent, remaining) => {
+      const expected = catalogText(
+        'de',
+        'dailyNutritionDetails.percentRemaining',
+        { percent, remaining }
+      );
+      const label = catalogText('de', 'nutrients.netCarbs');
+      const i18n = createInstance();
+      await i18n.init({
+        lng: 'de',
+        resources: RESOURCE_MAP,
+        fallbackLng: 'en',
+        returnEmptyString: false,
+      });
+      const { getByTestId, getByText } = render(
+        <I18nextProvider i18n={i18n}>
+          <MacroCard
+            {...baseProps}
+            label={label}
+            consumed={consumed}
+            goal={215}
+          />
+        </I18nextProvider>
+      );
 
-    fireEvent(getByTestId('macro-progress-track'), 'layout', {
-      nativeEvent: { layout: { width: 168 } },
-    });
+      fireEvent(getByTestId('macro-progress-track'), 'layout', {
+        nativeEvent: { layout: { width: 168 } },
+      });
 
-    expect(getByText(de.nutrients.netCarbs)).toBeTruthy();
-    expect(getByText(`${consumed}g / 215g`)).toBeTruthy();
-    expect(getByText(expected)).toBeTruthy();
-  });
+      expect(getByText(label)).toBeTruthy();
+      expect(getByText(`${consumed}g / 215g`)).toBeTruthy();
+      expect(getByText(expected)).toBeTruthy();
+    }
+  );
 
   it('defaults to the 2-column width class when widthClassName is not provided', () => {
     const { toJSON } = render(<MacroCard {...baseProps} />);

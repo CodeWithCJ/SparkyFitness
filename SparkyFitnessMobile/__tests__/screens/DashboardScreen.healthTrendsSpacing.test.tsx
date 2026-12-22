@@ -12,6 +12,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import appI18n, { RESOURCE_MAP } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import {
   useDailySummary,
   useNutrientDisplayPreferences,
@@ -344,8 +345,8 @@ describe('DashboardScreen cards', () => {
   });
 
   it.each([
-    ['de', 'Netto-Kohlenh.'],
-    ['fr', 'Glucides nets'],
+    ['de', 'Short test label'],
+    ['fr', catalogText('fr', 'nutrients.netCarbs')],
   ])(
     'uses the short label or the local full name in %s',
     async (lng, label) => {
@@ -358,13 +359,17 @@ describe('DashboardScreen cards', () => {
           de: {
             translation: {
               nutrients: {
-                netCarbs: 'Netto-Kohlenhydrate',
-                netCarbs_short: 'Netto-Kohlenh.',
+                netCarbs: catalogText('de', 'nutrients.netCarbs'),
+                netCarbs_short: 'Short test label',
               },
             },
           },
           // A locale that has not translated the short variant yet.
-          fr: { translation: { nutrients: { netCarbs: 'Glucides nets' } } },
+          fr: {
+            translation: {
+              nutrients: { netCarbs: catalogText('fr', 'nutrients.netCarbs') },
+            },
+          },
         },
       });
       useAppPreferencesStore.getState().setMacrosCardVisible(true);
