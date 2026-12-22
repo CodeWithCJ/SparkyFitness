@@ -1578,6 +1578,69 @@ describe('FoodFormScreen', () => {
     }
   );
 
+  it('saves the edited fat breakdown on the serving and its equivalent units', async () => {
+    const grams = {
+      id: 'grams',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 200,
+      protein: 10,
+      carbs: 20,
+      fat: 5,
+      polyunsaturated_fat: 1,
+      monounsaturated_fat: 2,
+    };
+    const slice = {
+      ...grams,
+      id: 'slice',
+      serving_size: 1,
+      serving_unit: 'slice',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [grams, slice],
+      isLoading: false,
+      isError: false,
+    });
+    const initialValues = {
+      ...mockSubmittedFoodFormData,
+      polyunsaturatedFat: '1',
+      monounsaturatedFat: '2',
+    };
+    mockSubmittedFoodFormData = {
+      ...initialValues,
+      polyunsaturatedFat: '0.5',
+      monounsaturatedFat: '1',
+    };
+    const screen = renderScreen({
+      mode: 'adjust-entry-nutrition',
+      foodId: 'food-1',
+      variantId: 'grams',
+      returnTo: 'FoodEntryAdd',
+      returnKey: 'FoodEntryAdd-key',
+      initialValues,
+      customNutrients: null,
+      availableUnitVariants: [grams, slice],
+      selectedUnitSelection: { kind: 'existing', variant: grams },
+    });
+    fireEvent(
+      screen.getByLabelText('Save nutrition for future use'),
+      'valueChange',
+      true
+    );
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    for (const id of ['grams', 'slice']) {
+      expect(updateFoodVariant).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({
+          polyunsaturated_fat: 0.5,
+          monounsaturated_fat: 1,
+        })
+      );
+    }
+  });
+
   it('updates equivalent units with the saved custom nutrients when overwriting in adjust mode', async () => {
     const grams: FoodVariantDetail = {
       id: 'grams',

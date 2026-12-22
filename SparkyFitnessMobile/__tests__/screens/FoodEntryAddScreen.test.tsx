@@ -1984,6 +1984,86 @@ describe('FoodEntryAddScreen', () => {
     }
   );
 
+  const savedYogurt = {
+    ...loggedYogurt,
+    variant_id: 'variant-1',
+    polyunsaturated_fat: 0.5,
+    monounsaturated_fat: 1,
+    custom_nutrients: { iodine: 3 },
+  };
+
+  it.each([
+    { protein: 9 },
+    { custom_nutrients: { iodine: 6 } },
+    { custom_nutrients: { iodine: 3, zinc: 0 } },
+    { polyunsaturated_fat: 0.25, monounsaturated_fat: 1.5 },
+    { sodium: 0 },
+    { water_ml: 60 },
+  ])(
+    'offers the current serving when only nutrition changes (%j)',
+    (change) => {
+      const current = { ...savedYogurt, id: 'variant-1', ...change };
+      mockUseFoodVariants.mockReturnValue({
+        variants: [current],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(savedYogurt),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getByText('100 g (85 cal) — Logged')).toBeTruthy();
+      fireEvent.press(screen.getByText('100 g (85 cal) — Current'));
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: expect.objectContaining({
+          variant_id: 'variant-1',
+          protein: current.protein,
+          polyunsaturated_fat: current.polyunsaturated_fat,
+          monounsaturated_fat: current.monounsaturated_fat,
+          custom_nutrients: current.custom_nutrients,
+          ...change,
+        }),
+        ingredientIndex: 0,
+      });
+    }
+  );
+
+  it.each([6, 9])(
+    'keeps the logged serving by default with %i g of protein in the library',
+    (protein) => {
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          { ...savedYogurt, id: 'variant-1', protein },
+          {
+            ...savedYogurt,
+            id: 'cup',
+            serving_unit: 'cup',
+            serving_size: 1,
+            calories: 95,
+          },
+        ],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(savedYogurt),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getAllByText(/100 g \(85 cal\)/)).toHaveLength(
+        protein === 6 ? 1 : 2
+      );
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: { ...savedYogurt, quantity: 150 },
+        ingredientIndex: 0,
+      });
+    }
+  );
+
   it('uses the adjusted logged serving and fat breakdown on re-entry and save', () => {
     const ingredient = {
       ...loggedYogurt,

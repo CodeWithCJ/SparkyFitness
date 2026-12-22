@@ -1105,8 +1105,8 @@ export interface DiffSiblingRowsResult {
 }
 
 function rowsEqual(
-  current: FoodVariantDetail,
-  desired: DesiredSiblingRow
+  current: Partial<FoodUnitVariant>,
+  desired: Partial<FoodUnitVariant>
 ): boolean {
   if (coerceNumber(current.serving_size) !== coerceNumber(desired.serving_size))
     return false;
@@ -1120,6 +1120,24 @@ function rowsEqual(
     (field) => (current[field] == null) !== (desired[field] == null)
   );
   return !knownChanged && nutritionMatches(current, desired);
+}
+
+/** Only collapse the diary and library choices if they carry the same data.
+ * Grouping equivalent units treats a missing custom nutrient as zero, and
+ * water is outside the fields used to group units.
+ */
+export function sameServingAndNutrition(
+  current: FoodUnitVariant,
+  logged: FoodUnitVariant
+): boolean {
+  if (!rowsEqual(current, logged)) return false;
+  if ((current.water_ml ?? null) !== (logged.water_ml ?? null)) return false;
+  const currentKeys = Object.keys(current.custom_nutrients ?? {});
+  const loggedValues = logged.custom_nutrients ?? {};
+  return (
+    currentKeys.length === Object.keys(loggedValues).length &&
+    currentKeys.every((key) => Object.hasOwn(loggedValues, key))
+  );
 }
 
 export function diffSiblingRows(

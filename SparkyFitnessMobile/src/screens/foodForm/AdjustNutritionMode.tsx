@@ -48,6 +48,7 @@ import {
   FOOD_VARIANT_FIELDS,
   buildFormValuesFromVariant,
   buildVariantFromFormData,
+  unsaturatedFatsFromForm,
   confirmDiscardEquivalents,
   confirmVariantOverwrite,
   equivalentsDiffer,
@@ -211,8 +212,7 @@ export function AdjustNutritionMode({
         water_ml: parseOptional(data.waterMl),
         alcohol_g: parseOptional(data.alcoholG),
         added_sugars: parseOptional(data.addedSugars) ?? null,
-        polyunsaturated_fat: snapshot?.polyunsaturated_fat,
-        monounsaturated_fat: snapshot?.monounsaturated_fat,
+        ...unsaturatedFatsFromForm(data, snapshot),
         glycemic_index: snapshot?.glycemic_index,
         custom_nutrients:
           currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
