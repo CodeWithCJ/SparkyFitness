@@ -56,10 +56,12 @@ async function finishAuthentication<P extends ParamsDictionary>(
     log('warn', `Authentication: Refused deactivated account ${user.id}`);
     return res.status(403).json({ error: 'Account is deactivated.' });
   }
+  let impersonator: Awaited<
+    ReturnType<typeof userRepository.findAuthIdentityById>
+  > = null;
   if (impersonatedBy) {
     try {
-      const impersonator =
-        await userRepository.findAuthIdentityById(impersonatedBy);
+      impersonator = await userRepository.findAuthIdentityById(impersonatedBy);
       if (!impersonator) {
         log(
           'warn',
@@ -90,7 +92,7 @@ async function finishAuthentication<P extends ParamsDictionary>(
     return res.status(403).json({ error: 'This API key is read-only.' });
   }
   try {
-    const mfaState = await getMfaState(user, impersonatedBy);
+    const mfaState = await getMfaState(user, impersonator);
     req.mfaState = mfaState;
     if (mustEnrollMfaFirst(mfaState, req.method, req.originalUrl ?? req.path)) {
       return res.status(403).json({

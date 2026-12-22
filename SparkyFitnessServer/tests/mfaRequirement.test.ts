@@ -85,8 +85,23 @@ describe('Enforce MFA requirement', () => {
     expect(mockPasswordHash).toHaveBeenCalledTimes(1);
   });
 
-  it('exempts impersonation sessions and the demo account', async () => {
-    expect((await getMfaState(withPassword, 'admin-id')).required).toBe(false);
+  it('lets an impersonation session through only for an admin with a second factor', async () => {
+    const admin = { id: 'admin-id', twoFactorEnabled: true };
+    expect(await getMfaState(withPassword, admin)).toEqual({
+      required: true,
+      enrolled: true,
+    });
+    // A password-only admin is held to the requirement, whoever they view.
+    const passwordOnlyAdmin = { id: 'admin-2', twoFactorEnabled: false };
+    expect(
+      await getMfaState(
+        { ...withPassword, twoFactorEnabled: true },
+        passwordOnlyAdmin
+      )
+    ).toEqual({ required: true, enrolled: false });
+  });
+
+  it('exempts the demo account', async () => {
     vi.stubEnv('SPARKY_FITNESS_DEMO_MODE', 'true');
     expect(
       (await getMfaState({ id: 'demo', email: 'demo@sparkyfitness.com' }))

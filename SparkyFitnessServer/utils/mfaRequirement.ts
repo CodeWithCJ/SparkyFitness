@@ -95,21 +95,27 @@ export interface MfaState {
 
 /**
  * The "Enforce MFA" state of a signed-in session. Never required while the
- * switch is off, for an admin's impersonation session (the admin who turned
- * the switch on has MFA), or for the demo account (it cannot set one up).
+ * switch is off, or for the demo account (it cannot set one up). An admin's
+ * impersonation session counts the admin, not the account being viewed: it is
+ * allowed only while the admin who started it has a second factor of their
+ * own. Better Auth starts impersonation before `authenticate` runs, so
+ * nothing else would stop a password-only admin from using it.
  * `enrolled` is only looked up when it matters.
  */
 export async function getMfaState(
   user: MfaUserFields,
-  impersonatedBy?: string | null
+  impersonator?: MfaUserFields | null
 ): Promise<MfaState> {
-  const exempt =
-    !!impersonatedBy ||
-    (typeof user.email === 'string' && isDemoEmail(user.email));
-  if (exempt || !(await isMfaMandatory())) {
+  if (typeof user.email === 'string' && isDemoEmail(user.email)) {
     return { required: false, enrolled: true };
   }
-  return { required: true, enrolled: await hasEnrolledMfa(user) };
+  if (!(await isMfaMandatory())) {
+    return { required: false, enrolled: true };
+  }
+  return {
+    required: true,
+    enrolled: await hasEnrolledMfa(impersonator ?? user),
+  };
 }
 
 /** Whether a request must be refused until the person sets up MFA. */
