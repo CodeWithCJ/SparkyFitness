@@ -5687,7 +5687,7 @@
       "failed": "Could not look up a photo",
       "saveFailed": "Could not save the photo",
       "notFound": "Open Food Facts has no photo of this product.",
-      "hasPhoto": "This food already has a photo. Pull to refresh to see it.",
+      "hasPhoto": "This food already has a photo. Reopen it to see the photo.",
       "unavailable": "Open Food Facts could not be asked. Check that it is switched on in your food providers."
     },
     "warning": {

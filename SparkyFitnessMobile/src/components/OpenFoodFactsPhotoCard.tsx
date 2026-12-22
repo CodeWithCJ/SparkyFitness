@@ -107,7 +107,7 @@ const OpenFoodFactsPhotoCard: React.FC<OpenFoodFactsPhotoCardProps> = ({
       : outcome === 'has_photo'
         ? t('foodDetail.offPhoto.hasPhoto', {
             defaultValue:
-              'This food already has a photo. Pull to refresh to see it.',
+              'This food already has a photo. Reopen it to see the photo.',
           })
         : outcome === 'unavailable'
           ? t('foodDetail.offPhoto.unavailable', {
