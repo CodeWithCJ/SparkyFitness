@@ -70,7 +70,7 @@ export function unfinishedPresetSessionSql(
       JOIN exercise_entries pe_e ON pe_e.id = pe_s.exercise_entry_id
       WHERE pe_e.exercise_preset_entry_id = ${presetAlias}.id
         AND pe_e.user_id = ${userExpr}
-        AND (pe_s.completed_at IS NOT NULL OR pe_s.started_at IS NOT NULL)
+        AND pe_s.completed_at IS NOT NULL
     )
   ))`;
 }

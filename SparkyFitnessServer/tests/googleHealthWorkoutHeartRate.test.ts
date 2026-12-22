@@ -376,9 +376,8 @@ describe('getWorkoutEntriesWithoutHeartRate', () => {
     expect(sql).toContain('OR NOT (epe.finished_at IS NULL AND (');
     expect(sql).toContain("IN ('sparky', 'workout plan')");
     expect(sql).toContain('pe_e.workout_plan_assignment_id IS NOT NULL');
-    expect(sql).toContain(
-      'pe_s.completed_at IS NOT NULL OR pe_s.started_at IS NOT NULL'
-    );
+    expect(sql).toContain('AND pe_s.completed_at IS NOT NULL');
+    expect(sql).not.toContain('started_at');
     expect(params).toEqual([userId, '2026-11-01', '2026-11-02']);
     expect(client.release).toHaveBeenCalledTimes(1);
   });
