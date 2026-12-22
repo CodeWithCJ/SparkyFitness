@@ -674,7 +674,8 @@ describe('scoring jobs', () => {
     expect(repo.takeQueuedDays).toHaveBeenCalledWith(
       500,
       service.SCORE_QUIET_SECONDS,
-      service.SCORE_LEASE_SECONDS
+      service.SCORE_LEASE_SECONDS,
+      undefined
     );
     // The failed member's days stay queued; the one who left is cleared.
     expect(repo.ackQueuedDays.mock.calls.map((c) => c[0].user_id)).toEqual([

@@ -1130,18 +1130,12 @@ export async function processScoreQueue(
   challengeIds?: readonly string[]
 ): Promise<number> {
   if (!(await challengesEnabled())) return 0;
-  const batches = challengeIds
-    ? await challengeRepository.takeQueuedDays(
-        SCORE_BATCH,
-        SCORE_QUIET_SECONDS,
-        SCORE_LEASE_SECONDS,
-        challengeIds
-      )
-    : await challengeRepository.takeQueuedDays(
-        SCORE_BATCH,
-        SCORE_QUIET_SECONDS,
-        SCORE_LEASE_SECONDS
-      );
+  const batches = await challengeRepository.takeQueuedDays(
+    SCORE_BATCH,
+    SCORE_QUIET_SECONDS,
+    SCORE_LEASE_SECONDS,
+    challengeIds
+  );
   let done = 0;
   const challenges = new Map<string, ChallengeRow | null>();
   for (const [i, batch] of batches.entries()) {

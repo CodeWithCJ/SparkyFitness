@@ -60,9 +60,10 @@ export const userManagementService = {
   },
 
   // Resets the account's sample records: it clears the account's food, water,
-  // workout, sleep, weight, medication, cycle and fasting records first, then
-  // writes a fresh 120-day set. The account and its login stay; cycle setup,
-  // goal settings and display choices go back to their defaults.
+  // workout, sleep, weight, medication, cycle, fasting, lab, immunization,
+  // symptom, mood, oral care, journal and chat records first, then writes a
+  // fresh 120-day set. The account and its login stay; cycle setup, goal
+  // settings and display choices go back to their defaults.
   seedSampleData: async (
     userId: string
   ): Promise<{ days: number; foodEntries: number }> => {
