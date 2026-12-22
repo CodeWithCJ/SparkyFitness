@@ -15,7 +15,7 @@ export class ShoppingListFullError extends Error {}
 /** Thrown when merging lines would pass SHOPPING_LIST_LIMITS.maxQuantity. */
 export class ShoppingListQuantityError extends Error {}
 
-const SELECT =`SELECT s.id, s.name, s.quantity, s.unit, s.checked, s.food_id,
+const SELECT = `SELECT s.id, s.name, s.quantity, s.unit, s.checked, s.food_id,
     s.meal_id, m.name AS meal_name, s.created_at
   FROM shopping_list_items s
   LEFT JOIN meals m ON m.id = s.meal_id`;
