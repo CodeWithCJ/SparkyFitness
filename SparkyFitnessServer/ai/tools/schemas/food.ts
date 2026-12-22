@@ -14,7 +14,6 @@ import {
   optionalEntryTimeSchema,
   uuidSchema,
   mealTypeEnum,
-  searchTypeEnum,
   foodProviderTypeEnum,
   entryTypeEnum,
   giIndexEnum,
@@ -50,7 +49,9 @@ export const mealIngredientItemSchema = z
     food_id: z
       .string()
       .optional()
-      .describe('Internal food UUID from search_food (not an External ID)'),
+      .describe(
+        'Internal food UUID from sparky_search_foods (not an External ID)'
+      ),
     food_name: z
       .string()
       .trim()
@@ -122,21 +123,6 @@ export const foodSearchSortSchema = z
 export const usedOnlySchema = flagSchema.describe(
   `true returns only foods the user logged in the last ${FOOD_USAGE_WINDOW_DAYS} days.`
 );
-
-const searchFoodSchema = z
-  .object({
-    action: z.literal('search_food'),
-    food_name: z
-      .string()
-      .min(1)
-      .max(200)
-      .describe('Name or part of food name to search'),
-    search_type: searchTypeEnum.describe('Type of search: exact or broad'),
-    sort: foodSearchSortSchema,
-    used_only: usedOnlySchema,
-    ...paginationSchema.shape,
-  })
-  .strict();
 
 const usageDaysSchema = z.coerce
   .number()
@@ -544,13 +530,6 @@ const logMealSchema = z
   })
   .strict();
 
-const listDiarySchema = z
-  .object({
-    action: z.literal('list_diary'),
-    entry_date: optionalDateSchema,
-  })
-  .strict();
-
 const deleteEntrySchema = z
   .object({
     action: z.literal('delete_entry'),
@@ -691,7 +670,7 @@ const updateFoodVariantSchema = z
     food_id: uuidSchema
       .optional()
       .describe(
-        'Food UUID from search_food. Required unless variant_id is provided. Do not call update_food_variant with only nutrient fields.'
+        'Food UUID from sparky_search_foods. Required unless variant_id is provided. Do not call update_food_variant with only nutrient fields.'
       ),
     variant_id: uuidSchema
       .optional()
@@ -965,24 +944,6 @@ const logWaterSchema = z
   })
   .strict();
 
-const getNutritionalSummarySchema = z
-  .object({
-    action: z.literal('get_nutritional_summary'),
-    start_date: dateSchema.describe(
-      withDayNote('Start date for the summary range')
-    ),
-    end_date: dateSchema.describe(
-      withDayNote('End date for the summary range')
-    ),
-  })
-  .strict()
-  .superRefine((value, ctx) => {
-    const error = toolDateRangeError(value.start_date, value.end_date);
-    if (error) {
-      ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
-    }
-  });
-
 const getWaterHistorySchema = z
   .object({
     action: z.literal('get_water_history'),
@@ -1003,7 +964,6 @@ const getWaterHistorySchema = z
   });
 
 export const manageFoodSchema = z.discriminatedUnion('action', [
-  searchFoodSchema,
   lookupFoodNutritionSchema,
   listMealTypesSchema,
   logFoodSchema,
@@ -1012,7 +972,6 @@ export const manageFoodSchema = z.discriminatedUnion('action', [
   searchMealSchema,
   logMealSchema,
   createMealSchema,
-  listDiarySchema,
   deleteEntrySchema,
   setFoodNotesSchema,
   deleteFoodSchema,
@@ -1023,7 +982,6 @@ export const manageFoodSchema = z.discriminatedUnion('action', [
   copyFromYesterdaySchema,
   saveAsMealTemplateSchema,
   logWaterSchema,
-  getNutritionalSummarySchema,
   getWaterHistorySchema,
   listFrequentFoodsSchema,
   findDuplicateFoodsSchema,
@@ -1039,7 +997,6 @@ export type ManageFoodInput = z.infer<typeof manageFoodSchema>;
 export const manageFoodInput = z.object({
   action: z
     .enum([
-      'search_food',
       'lookup_food_nutrition',
       'list_meal_types',
       'log_food',
@@ -1048,7 +1005,6 @@ export const manageFoodInput = z.object({
       'search_meal',
       'log_meal',
       'create_meal',
-      'list_diary',
       'delete_entry',
       'delete_food',
       'update_entry',
@@ -1059,7 +1015,6 @@ export const manageFoodInput = z.object({
       'copy_from_yesterday',
       'save_as_meal_template',
       'log_water',
-      'get_nutritional_summary',
       'get_water_history',
       'list_frequent_foods',
       'find_duplicate_foods',
@@ -1076,7 +1031,7 @@ export const manageFoodInput = z.object({
     .max(200)
     .optional()
     .describe(
-      'Food name — required for search_food/log_food/log_external_food/create_food/delete_food (alternative to food_id)'
+      'Food name — required for log_food/log_external_food/create_food/delete_food (alternative to food_id)'
     ),
   // Published as plain strings (advisory; the per-action union enforces UUID)
   // so a model passing a lookup result's External ID reaches the handler and
@@ -1085,7 +1040,7 @@ export const manageFoodInput = z.object({
     .string()
     .optional()
     .describe(
-      'Internal food UUID — alternative to food_name. NOT the External ID from lookup_food_nutrition results. For update_food_variant, required: run search_food first and pass this id (no food_name fallback).'
+      'Internal food UUID — alternative to food_name. NOT the External ID from lookup_food_nutrition results. For update_food_variant, required: run sparky_search_foods first and pass this id (no food_name fallback).'
     ),
   variant_id: z
     .string()
@@ -1182,12 +1137,6 @@ export const manageFoodInput = z.object({
     .describe(
       'For create_meal/save_as_meal_template: how many servings the recipe yields (defaults to 1)'
     ),
-  // search
-  search_type: searchTypeEnum
-    .optional()
-    .describe('exact | broad — for search_food'),
-  sort: foodSearchSortSchema,
-  used_only: usedOnlySchema,
   days: usageDaysSchema,
   keep_food_id: z
     .string()

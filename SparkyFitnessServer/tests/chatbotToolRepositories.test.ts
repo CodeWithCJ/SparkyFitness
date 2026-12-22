@@ -529,13 +529,6 @@ describe('exerciseEntry range/usage queries', () => {
     expect(sql).toContain('::float8 AS steps');
   });
 
-  it('getRecentExerciseEntries joins the exercise catalog', async () => {
-    await exerciseEntryRepository.getRecentExerciseEntries('user-1', 50);
-    const [sql, params] = mockClient.query.mock.calls[0];
-    expect(sql).toContain('LEFT JOIN exercises e ON e.id = ee.exercise_id');
-    expect(params).toEqual(['user-1', 50]);
-  });
-
   it('getExerciseUsage returns rows with the total count', async () => {
     mockClient.query
       .mockResolvedValueOnce({ rows: [{ count: 9 }] })
@@ -597,7 +590,8 @@ describe('exerciseEntry range/usage queries', () => {
       .mockResolvedValueOnce({ rows: [{ id: 'ee-3' }] })
       .mockResolvedValueOnce({
         rows: [{ id: 's-1', exercise_entry_id: 'ee-3' }],
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // scores
 
     const result = await exerciseEntryRepository.getExerciseDiaryPage(
       'user-1',
@@ -609,6 +603,8 @@ describe('exerciseEntry range/usage queries', () => {
     expect(result).toEqual({
       entries: [{ id: 'ee-3' }],
       sets: [{ id: 's-1', exercise_entry_id: 'ee-3' }],
+      sessions: [],
+      scores: [],
       totalCount: 7,
     });
     const calls = mockClient.query.mock.calls;
@@ -627,7 +623,7 @@ describe('exerciseEntry range/usage queries', () => {
       "ee.exercise_name IS DISTINCT FROM 'Active Calories'"
     );
     expect(entriesSql).toContain(
-      'ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC'
+      'ORDER BY ee.entry_date ASC NULLS LAST, ee.created_at ASC NULLS LAST, ee.sort_order ASC, ee.id ASC'
     );
     expect(entriesSql).toContain('LIMIT $4 OFFSET $5');
     expect(entriesParams).toEqual(['user-1', '2026-06-01', '2026-06-11', 2, 2]);
@@ -647,7 +643,13 @@ describe('exerciseEntry range/usage queries', () => {
       { limit: 20, offset: 0, includeDailyEnergy: true }
     );
 
-    expect(result).toEqual({ entries: [], sets: [], totalCount: 0 });
+    expect(result).toEqual({
+      entries: [],
+      sets: [],
+      sessions: [],
+      scores: [],
+      totalCount: 0,
+    });
     // BEGIN, count, entries, COMMIT: no sets query for an empty page.
     expect(mockClient.query).toHaveBeenCalledTimes(4);
     for (const [sql] of mockClient.query.mock.calls) {
@@ -670,6 +672,27 @@ describe('exerciseEntry range/usage queries', () => {
     ).rejects.toThrow('boom');
     expect(mockClient.query).toHaveBeenLastCalledWith('ROLLBACK');
     expect(mockClient.release).toHaveBeenCalledWith(undefined);
+  });
+
+  it('getLatestFoodDiaryPage rolls back, or discards the connection', async () => {
+    const read = () =>
+      foodEntryRepository.getLatestFoodDiaryPage('user-1', {
+        limit: 20,
+        offset: 0,
+      });
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockRejectedValueOnce(new Error('boom'));
+    await expect(read()).rejects.toThrow('boom');
+    expect(mockClient.query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(mockClient.release).toHaveBeenLastCalledWith(undefined);
+
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new Error('connection lost'));
+    await expect(read()).rejects.toThrow('boom');
+    expect(mockClient.release).toHaveBeenLastCalledWith(true);
   });
 
   it('getExerciseDiaryPage discards a connection that cannot roll back', async () => {
@@ -768,14 +791,6 @@ describe('exerciseEntry range/usage queries', () => {
 });
 
 describe('foodEntry recent/usage queries', () => {
-  it('getRecentFoodEntries joins meal types and the food catalog', async () => {
-    await foodEntryRepository.getRecentFoodEntries('user-1', 25);
-    const [sql, params] = mockClient.query.mock.calls[0];
-    expect(sql).toContain('LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id');
-    expect(sql).toContain('LEFT JOIN foods f ON f.id = fe.food_id');
-    expect(params).toEqual(['user-1', 25]);
-  });
-
   it('getFoodUsage returns rows with the total count and defaults count to 0', async () => {
     mockClient.query
       .mockResolvedValueOnce({ rows: [] })

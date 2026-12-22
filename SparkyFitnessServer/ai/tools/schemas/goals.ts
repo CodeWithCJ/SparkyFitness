@@ -3,7 +3,6 @@ import {
   blankAsUndefined,
   dateSchema,
   goalNumber,
-  optionalDateSchema,
   withDayNote,
 } from './common.js';
 
@@ -69,15 +68,6 @@ export type GoalDirectionInput = z.infer<typeof goalDirection>;
 const weightUnit = () =>
   z.preprocess(blankAsUndefined, z.enum(['kg', 'lbs']).optional());
 
-const getGoalsSchema = z
-  .object({
-    action: z.literal('get_goals'),
-    target_date: optionalDateSchema.describe(
-      withDayNote('Date to fetch goals for (defaults to today)')
-    ),
-  })
-  .strict();
-
 const setGoalsSchema = z
   .object({
     action: z.literal('set_goals'),
@@ -130,7 +120,6 @@ const listGoalTimelineSchema = z
   .strict();
 
 export const manageGoalsSchema = z.discriminatedUnion('action', [
-  getGoalsSchema,
   setGoalsSchema,
   listGoalTimelineSchema,
 ]);
@@ -141,14 +130,19 @@ export type ManageGoalsInput = z.infer<typeof manageGoalsSchema>;
 // validation still runs in the tool handler via `manageGoalsSchema.safeParse`.
 export const manageGoalsInput = z.object({
   action: z
-    .enum(['get_goals', 'set_goals', 'list_goal_timeline'])
+    .enum(['set_goals', 'list_goal_timeline'])
     .optional()
     .describe(
       'Action to perform; see the tool description for the fields each action needs.'
     ),
-  target_date: optionalDateSchema.describe(
-    withDayNote('get_goals: date to fetch goals for (defaults to today)')
-  ),
+  // No action takes these two. Unpublished, they would be dropped before the
+  // handler sees them, and goals meant for that day would be saved from today.
+  target_date: dateSchema
+    .optional()
+    .describe(withDayNote('Not for goals to set (use start_date)')),
+  date: dateSchema
+    .optional()
+    .describe(withDayNote('Not for goals to set (use start_date)')),
   start_date: dateSchema
     .optional()
     .describe(withDayNote('set_goals: date when these goals take effect')),

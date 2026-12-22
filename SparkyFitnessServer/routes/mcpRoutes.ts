@@ -12,6 +12,7 @@ import {
   registerRegistryTools,
   registerDevTools,
 } from '../ai/mcp/mcpAdapter.js';
+import { resolveRemovedToolCall } from '../ai/tools/toolAliases.js';
 import onBehalfOfMiddleware from '../middleware/onBehalfOfMiddleware.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import versionService from '../services/versionService.js';
@@ -185,21 +186,37 @@ router.post('/', async (req, res) => {
       }
     );
 
-    // Normalize null arguments to undefined (omitted) for tools/call requests.
-    // This prevents validation errors (MCP -32602) on optional schema fields.
+    // A read-only API key only gets read tools; mixed tools refuse their
+    // write actions at call time (ai/mcp/toolAccess.ts, issue #2678).
+    const readOnly = req.apiKeyReadOnly === true;
+
     if (req.body) {
       const requests = Array.isArray(req.body) ? req.body : [req.body];
       for (const r of requests) {
         if (
-          r &&
-          r.method === 'tools/call' &&
-          r.params &&
-          typeof r.params === 'object' &&
-          'arguments' in r.params &&
-          r.params.arguments &&
-          typeof r.params.arguments === 'object'
+          !r ||
+          r.method !== 'tools/call' ||
+          !r.params ||
+          typeof r.params !== 'object'
         ) {
+          continue;
+        }
+        // Normalize null arguments to undefined (omitted). This prevents
+        // validation errors (MCP -32602) on optional schema fields.
+        if (r.params.arguments && typeof r.params.arguments === 'object') {
           r.params.arguments = stripNulls(r.params.arguments);
+        }
+        // Old tool and action names (#4138) are rewritten here because the SDK
+        // refuses unknown names and enum values before a tool runs. A
+        // read-only key always had to name the action.
+        const current = resolveRemovedToolCall(
+          String(r.params.name),
+          r.params.arguments,
+          { inferAction: !readOnly }
+        );
+        if (current) {
+          r.params.name = current.name;
+          r.params.arguments = current.args;
         }
       }
     }
@@ -210,9 +227,6 @@ router.post('/', async (req, res) => {
     });
     // McpServer wraps the low-level Server as `.server`.
     mcpServer.server.onerror = (e) => log('error', '[MCP] server error', e);
-    // A read-only API key only gets read tools; mixed tools refuse their
-    // write actions at call time (ai/mcp/toolAccess.ts, issue #2678).
-    const readOnly = req.apiKeyReadOnly === true;
     registerRegistryTools(mcpServer, userId, tz, profile, {
       readOnly,
       ...(forFamilyMember && { actorUserId }),

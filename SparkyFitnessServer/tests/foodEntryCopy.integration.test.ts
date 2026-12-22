@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import meals from '../models/foodEntryMealRepository.js';
+import { getFoodEntriesByDate } from '../models/foodEntry.js';
 import { getClient } from '../db/poolManager.js';
 import { copyFoodEntries } from '../services/foodEntryService.js';
 
@@ -172,6 +173,50 @@ describe.runIf(configured)('same-account meal copies', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('copies stored allergens and traces, preserving empty lists and the legacy null fallback', async () => {
+    // The library label changed after logging. Only a NULL snapshot should
+    // pick up its current value when the diary is read.
+    await pool.query(`
+      CREATE TABLE food_variants (LIKE public.food_variants INCLUDING DEFAULTS);
+      INSERT INTO food_variants (id, food_id, serving_size, serving_unit, calories, allergens, traces)
+        SELECT variant_id, food_id, 1, 'cup', 100, ARRAY['egg'], ARRAY['wheat'] FROM food_entries;
+      UPDATE food_entries SET allergens = ARRAY['milk', 'soy'], traces = ARRAY[]::text[] WHERE quantity = 1;
+      UPDATE food_entries SET allergens = NULL, traces = ARRAY['sesame'] WHERE quantity = 2;
+    `);
+    const labels = ['nuts, mixed', 'baker\'s "blend"'];
+    await pool.query(
+      `INSERT INTO food_entries (user_id, meal_type_id, entry_date, unit, quantity, allergens, traces)
+       VALUES ($1, $2, '2026-10-01', 'cup', 3, $3, NULL)`,
+      [owner, type, labels]
+    );
+
+    await copy();
+    const { rows } = await pool.query(`
+      SELECT allergens, traces FROM food_entries
+      WHERE entry_date = '2026-10-02' ORDER BY quantity
+    `);
+    expect(rows).toEqual([
+      { allergens: ['milk', 'soy'], traces: [] },
+      { allergens: null, traces: ['sesame'] },
+      { allergens: labels, traces: null },
+    ]);
+    const diary = await getFoodEntriesByDate(owner, '2026-10-02');
+    expect(diary).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          food_id: foods[0],
+          allergens: ['milk', 'soy'],
+          traces: [],
+        }),
+        expect.objectContaining({
+          food_id: foods[1],
+          allergens: ['egg'],
+          traces: ['sesame'],
+        }),
+      ])
+    );
   });
 
   it('rolls back groups when the food insert fails', async () => {

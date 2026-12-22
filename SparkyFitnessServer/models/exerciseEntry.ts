@@ -3014,27 +3014,50 @@ async function getExerciseDiaryRange(
   }
 }
 
+export interface ExerciseDiarySession {
+  id: string;
+  name: string | null;
+  notes: string | null;
+  location: string | null;
+}
+
+export interface ExerciseDiaryScore {
+  exercise_entry_id: string | null;
+  exercise_preset_entry_id: string | null;
+  detail_type: string;
+  detail_data: unknown;
+}
+
 // One page of a date range's exercise entries, with catalog name/category,
-// the sets of those entries and the range's total entry count. A device's
+// the sets of those entries, the sessions they belong to, their WOD scores and
+// the range's total entry count. A null date leaves that side open; `latest`
+// puts the newest first. A device's
 // daily "Active Calories" row is left out unless includeDailyEnergy is set;
 // a logged workout's exercise with that name (a preset child) stays, as in
-// getDailyExerciseCalorieSplitRange. Within one call the three reads share a
+// getDailyExerciseCalorieSplitRange. Within one call the reads share a
 // snapshot, so total_count matches the page.
 // Backs the chatbot sparky_get_exercise_diary tool.
 async function getExerciseDiaryPage(
   userId: string,
-  startDate: string,
-  endDate: string,
+  startDate: string | null,
+  endDate: string | null,
   {
     limit,
     offset,
     includeDailyEnergy = false,
-  }: { limit: number; offset: number; includeDailyEnergy?: boolean }
+    latest = false,
+  }: {
+    limit: number;
+    offset: number;
+    includeDailyEnergy?: boolean;
+    latest?: boolean;
+  }
 ) {
   const client = await getClient(userId);
   let rollbackFailed = false;
   try {
-    const where = `ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3${
+    const direction = latest ? 'DESC' : 'ASC';
+    const where = `ee.user_id = $1 AND ($2::date IS NULL OR ee.entry_date >= $2::date) AND ($3::date IS NULL OR ee.entry_date <= $3::date)${
       includeDailyEnergy
         ? ''
         : ` AND (${workoutEntryPredicateSql('ee')} OR ee.exercise_preset_entry_id IS NOT NULL)`
@@ -3049,12 +3072,22 @@ async function getExerciseDiaryPage(
        FROM exercise_entries ee
        LEFT JOIN exercises e ON e.id = ee.exercise_id
        WHERE ${where}
-       ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC
+       ORDER BY ee.entry_date ${direction} NULLS LAST, ee.created_at ${direction} NULLS LAST, ee.sort_order ASC, ee.id ASC
        LIMIT $4 OFFSET $5`,
       [userId, startDate, endDate, limit, offset]
     );
     const entryIds = entriesResult.rows.map((row: { id: string }) => row.id);
+    const sessionIds = [
+      ...new Set(
+        entriesResult.rows.flatMap(
+          (row: { exercise_preset_entry_id: string | null }) =>
+            row.exercise_preset_entry_id ? [row.exercise_preset_entry_id] : []
+        )
+      ),
+    ];
     let sets: Record<string, unknown>[] = [];
+    let sessions: ExerciseDiarySession[] = [];
+    let scores: ExerciseDiaryScore[] = [];
     if (entryIds.length > 0) {
       const setsResult = await client.query(
         `SELECT * FROM exercise_entry_sets
@@ -3063,11 +3096,29 @@ async function getExerciseDiaryPage(
         [entryIds]
       );
       sets = setsResult.rows;
+      const scoresResult = await client.query(
+        `SELECT exercise_entry_id, exercise_preset_entry_id, detail_type, detail_data
+         FROM exercise_entry_activity_details
+         WHERE detail_type = 'wod_score'
+           AND (exercise_entry_id = ANY($1::uuid[]) OR exercise_preset_entry_id = ANY($2::uuid[]))`,
+        [entryIds, sessionIds]
+      );
+      scores = scoresResult.rows;
+    }
+    if (sessionIds.length > 0) {
+      const sessionsResult = await client.query(
+        `SELECT id, name, notes, location
+         FROM exercise_preset_entries WHERE id = ANY($1::uuid[])`,
+        [sessionIds]
+      );
+      sessions = sessionsResult.rows;
     }
     await client.query('COMMIT');
     return {
       entries: entriesResult.rows,
       sets,
+      sessions,
+      scores,
       totalCount: countResult.rows[0].total as number,
     };
   } catch (error) {
@@ -3079,26 +3130,6 @@ async function getExerciseDiaryPage(
     throw error;
   } finally {
     client.release(rollbackFailed || undefined);
-  }
-}
-
-// Most recent exercise entries with catalog name/category. Backs the chatbot
-// sparky_get_recent_exercise_entries tool.
-async function getRecentExerciseEntries(userId: string, limit: number) {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `SELECT ee.*, e.name AS exercise_name_from_catalog, e.category AS exercise_category_from_catalog
-       FROM exercise_entries ee
-       LEFT JOIN exercises e ON e.id = ee.exercise_id
-       WHERE ee.user_id = $1
-       ORDER BY ee.entry_date DESC, ee.created_at DESC
-       LIMIT $2`,
-      [userId, limit]
-    );
-    return result.rows;
-  } finally {
-    client.release();
   }
 }
 
@@ -3233,7 +3264,6 @@ export { getDailyExerciseCalorieSplitRange };
 export { getExerciseCalorieEntryRowsRange };
 export { getExerciseDiaryRange };
 export { getExerciseDiaryPage };
-export { getRecentExerciseEntries };
 export { getExerciseUsage };
 export { getWaterEstimatedSumForDate };
 export { getWaterEstimatedSumForDateRange };
@@ -3271,7 +3301,6 @@ export default {
   getWorkoutDayCounts,
   getExerciseDiaryRange,
   getExerciseDiaryPage,
-  getRecentExerciseEntries,
   getExerciseUsage,
   getWaterEstimatedSumForDate,
   getWaterEstimatedSumForDateRange,

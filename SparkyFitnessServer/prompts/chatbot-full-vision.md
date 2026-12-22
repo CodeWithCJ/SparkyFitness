@@ -25,6 +25,6 @@ When that explicit request does come:
   - Pass `save_mode: 'ingredients_and_meal'` if they selected ingredients + meal.
   - Pass `save_mode: 'one_food'` if they selected one food.
   - Pass `meal_type` ('breakfast' | 'lunch' | 'dinner' | 'snacks', or a custom meal type name) and `entry_date` (YYYY-MM-DD).
-- **CRITICAL**: NEVER call 'sparky_manage_food' (such as `log_food`, `lookup_food_nutrition`, `search_food`, or `create_food`) for an analyzed photo!
+- **CRITICAL**: NEVER call 'sparky_manage_food' (such as `log_food`, `lookup_food_nutrition`, or `create_food`) for an analyzed photo!
   - 'sparky_log_food_photo' handles creating all foods, saving the meal template, and creating the collapsible grouped diary entry in one step.
 - Always report the logging confirmation returned by 'sparky_log_food_photo'.

@@ -218,7 +218,7 @@ async function resolvePlanAssignments(
       );
       if (!exercise) {
         throw new Error(
-          `Exercise with name "${item.exercise_name}" not found. Use sparky_manage_exercise search_exercises to find the exact name or ID.`
+          `Exercise with name "${item.exercise_name}" not found. Use sparky_search_exercises to find the exact name or ID.`
         );
       }
       exerciseId = String(exercise.id);
