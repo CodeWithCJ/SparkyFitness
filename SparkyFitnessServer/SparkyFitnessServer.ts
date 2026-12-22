@@ -25,6 +25,7 @@ import {
   isBetterAuthAdminRoute,
 } from './middleware/adminAuthMfaGate.js';
 import { MFA_ENROLLMENT_REQUIRED_CODE } from '@workspace/shared';
+import { canonicalAuthPath } from './utils/canonicalAuthPath.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { applySignOutCookieCleanup } from './middleware/signOutCookieCleanup.js';
 import {
@@ -393,6 +394,11 @@ app.use(
 app.use(async (req, res, next) => {
   if (req.originalUrl.startsWith('/api/auth') && betterAuthHandlerInstance) {
     const normalizedAuthPath = req.path.replace(/\/+$/, '');
+    // Route decisions below use the path as Better Auth will resolve it, not
+    // the raw one a dot-segment URL could dodge.
+    const canonicalPath = canonicalAuthPath(
+      req.originalUrl.split('?')[0] ?? req.path
+    );
 
     // 1. Skip interceptor for discovery routes - let them fall through to authRoutes.js
     const isDiscovery =
@@ -408,15 +414,16 @@ app.use(async (req, res, next) => {
     if (isDemoMode()) {
       // Prefix matches throughout: exact equality misses trailing-slash and
       // sub-path variants that Better Auth still routes.
-      const isRestrictedAuthPath = isDemoRestrictedAuthPath(req.path);
+      const isRestrictedAuthPath =
+        canonicalPath === null || isDemoRestrictedAuthPath(canonicalPath);
 
       // API keys are read-only for the sandbox rather than invisible: minting
       // one would outlive the daily reset, but listing the account's own keys
       // gives away nothing (Better Auth returns the key itself only at
       // creation) and blocking the read just makes the settings screen throw.
       const isApiKeyPath =
-        req.path === '/api/auth/api-key' ||
-        req.path.startsWith('/api/auth/api-key/');
+        canonicalPath === '/api/auth/api-key' ||
+        !!canonicalPath?.startsWith('/api/auth/api-key/');
       const isRestrictedApiKeyPath =
         isApiKeyPath && req.method.toUpperCase() !== 'GET';
 
@@ -434,7 +441,8 @@ app.use(async (req, res, next) => {
         '/api/auth/reset-password',
       ];
       const isRecoveryPath = recoveryPrefixes.some(
-        (prefix) => req.path === prefix || req.path.startsWith(prefix + '/')
+        (prefix) =>
+          canonicalPath === prefix || !!canonicalPath?.startsWith(prefix + '/')
       );
       if (
         isRecoveryPath &&
