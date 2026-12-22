@@ -497,6 +497,22 @@ AS $function$
   );
 $function$;
 
+-- Meal share links: the one live link whose code hashes to p_code_hash, for
+-- the person opening it. SECURITY DEFINER because the row belongs to the
+-- link's owner (owner-only policy); it answers only for an exact sha256 of a
+-- 128-bit code, only while the link is live, and never returns the stored
+-- (encrypted) code.
+CREATE OR REPLACE FUNCTION public.meal_share_link_by_hash(p_code_hash text)
+RETURNS TABLE (meal_id uuid, user_id uuid, snapshot jsonb, expires_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT l.meal_id, l.user_id, l.snapshot, l.expires_at
+    FROM public.meal_share_links l
+   WHERE l.code_hash = p_code_hash
+     AND l.expires_at > NOW();
+$function$;
+
 -- Foods: which of these foods, all owned by the current profile, does another
 -- account still use (a family member logged, planned or saved one in their
 -- own account, or put it on an action tag)? merge_foods refuses to merge such

@@ -1,10 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link2, XCircle } from 'lucide-react';
-import {
-  MEAL_SHARE_DEFAULT_DAYS,
-  type MealShareLinkResponse,
-} from '@workspace/shared';
+import { MEAL_SHARE_DEFAULT_DAYS } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -44,19 +41,18 @@ const ShareMealCopyDialog = ({
   const status = useMealShareStatus(meal?.id ?? null);
   const create = useCreateMealShare();
   const revoke = useRevokeMealShare();
-  const [made, setMade] = useState<MealShareLinkResponse | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const busy = create.isPending || revoke.isPending;
-  const active = !!made || (status.data?.active ?? false);
-  const code = made?.code ?? (status.data?.active ? status.data.code : null);
-  const expiresAt = made?.expires_at ?? status.data?.expires_at ?? null;
+  // The status query is the only source of the live link: a new link is
+  // written into it, so a later refresh can replace or clear what is shown.
+  const known = status.isSuccess;
+  const active = known && status.data.active;
+  const code = active ? status.data.code : null;
+  const expiresAt = active ? status.data.expires_at : null;
   const link = code ? sharedMealLink(window.location.origin, code) : null;
 
   const close = (open: boolean) => {
-    if (!open) {
-      setMade(null);
-      setFailure(null);
-    }
+    if (!open) setFailure(null);
     onOpenChange(open);
   };
 
@@ -64,7 +60,6 @@ const ShareMealCopyDialog = ({
     if (!meal) return;
     setFailure(null);
     create.mutate(meal.id, {
-      onSuccess: (result) => setMade(result),
       onError: (error) => setFailure(mealShareErrorText(t, error)),
     });
   };
@@ -73,7 +68,6 @@ const ShareMealCopyDialog = ({
     if (!meal) return;
     setFailure(null);
     revoke.mutate(meal.id, {
-      onSuccess: () => setMade(null),
       onError: (error) => setFailure(mealShareErrorText(t, error)),
     });
   };
@@ -108,14 +102,41 @@ const ShareMealCopyDialog = ({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3" data-testid="meal-share-panel">
-          <p className="text-sm text-muted-foreground">
-            {active && expiresAt
-              ? t('mealShare.active', 'A link works until {{when}}.', {
-                  when: formatDate(expiresAt),
-                })
-              : t('mealShare.none', 'No link is active.')}
-          </p>
-          {active && !link && !status.isLoading && (
+          {status.isPending && (
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid="meal-share-loading"
+            >
+              {t('mealShare.loadingStatus', 'Checking for a live link…')}
+            </p>
+          )}
+          {status.isError && (
+            <div className="flex items-center gap-2" role="alert">
+              <p className="text-sm text-destructive">
+                {t(
+                  'mealShare.statusFailed',
+                  'Could not check whether this meal has a live link.'
+                )}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void status.refetch()}
+              >
+                {t('mealShare.retry', 'Try again')}
+              </Button>
+            </div>
+          )}
+          {known && (
+            <p className="text-sm text-muted-foreground">
+              {active && expiresAt
+                ? t('mealShare.active', 'A link works until {{when}}.', {
+                    when: formatDate(expiresAt),
+                  })
+                : t('mealShare.none', 'No link is active.')}
+            </p>
+          )}
+          {active && !link && (
             <p className="text-sm" data-testid="meal-share-hidden">
               {t(
                 'mealShare.notShown',
@@ -163,7 +184,7 @@ const ShareMealCopyDialog = ({
               {t('mealShare.stop', 'Stop the link')}
             </Button>
           )}
-          <Button onClick={makeLink} disabled={busy || !meal}>
+          <Button onClick={makeLink} disabled={busy || !meal || !known}>
             {active
               ? t('mealShare.newLink', 'Make a new link')
               : t('mealShare.create', 'Make a link ({{days}} days)', {

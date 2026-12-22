@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import {
+  mealRecipeFieldsSchema,
   mealShareCodeSchema,
   mealShareSnapshotSchema,
   type MealShareLinkResponse,
@@ -269,6 +271,7 @@ export async function buildSnapshot(
       serving_size: num(meal.serving_size) ?? 1,
       serving_unit: text(meal.serving_unit) ?? 'serving',
       total_servings: num(meal.total_servings) ?? 1,
+      ...recipeFieldsOf(meal),
       images: shareableMealImages(meal.images, meal.id),
       items,
     });
@@ -404,6 +407,25 @@ async function readStoredCode(
   }
 }
 
+/**
+ * The meal's recipe details for a snapshot, each checked with the same rules a
+ * meal save uses; a value that no longer passes is left out, not the link.
+ */
+function recipeFieldsOf(meal: Record<string, unknown>) {
+  const shape = mealRecipeFieldsSchema.shape;
+  const field = <T>(schema: z.ZodType<T | undefined>, value: unknown) => {
+    const parsed = schema.safeParse(value ?? undefined);
+    return parsed.success ? parsed.data : undefined;
+  };
+  return {
+    prep_minutes: field(shape.prep_minutes, meal.prep_minutes) ?? null,
+    cook_minutes: field(shape.cook_minutes, meal.cook_minutes) ?? null,
+    source_url: field(shape.source_url, meal.source_url) ?? null,
+    tags: field(shape.tags, meal.tags) ?? [],
+    recipe_steps: field(shape.recipe_steps, meal.recipe_steps) ?? [],
+  };
+}
+
 async function requireOwnMeal(userId: string, mealId: string): Promise<void> {
   const owner = await mealRepository.getMealOwnerId(mealId, userId);
   if (owner !== userId) throw mealNotFound();
@@ -442,6 +464,7 @@ async function openLink(
     OPEN_WINDOW_MS
   );
   const link = await mealShareRepository.findLiveLinkByHash(
+    userId,
     hashShareCode(code.trim())
   );
   if (!link) throw linkInvalid();
@@ -520,7 +543,9 @@ export async function preview(
     // Only this server's own uploads: never a URL the sender chose.
     image: root.images.find(isSharedMealUpload) ?? null,
     items,
-    foods_to_copy: snapshot.foods.filter((f) => !f.public_food_id).length,
+    // The same check redeem makes: a public food made private, or a serving
+    // since removed, is copied instead of linked.
+    foods_to_copy: await mealShareRepository.countFoodsToCopy(userId, snapshot),
     linked_meals: snapshot.meals.length - 1,
     expires_at: expiresAt.toISOString(),
   };

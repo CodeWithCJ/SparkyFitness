@@ -21,13 +21,15 @@ export const PENDING_SHARE_MAX_AGE_MS = 30 * 60 * 1000;
  * sign-in. Session storage stays in this tab and the code never goes into a
  * query parameter; it is stamped, and sign-out clears it.
  */
-export function rememberPendingShare(hash: string, now = Date.now()): void {
+export function rememberPendingShare(hash: string, now = Date.now()): boolean {
   const code = parseMealShareCode(hash);
-  if (!code) return;
+  if (!code) return false;
   try {
     sessionStorage.setItem(PENDING_KEY, JSON.stringify({ code, savedAt: now }));
+    return true;
   } catch {
     // Storage blocked: the person opens the link again after signing in.
+    return false;
   }
 }
 

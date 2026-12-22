@@ -14340,6 +14340,9 @@
     "none": "No link is active.",
     "notShown": "This link was made before links could be shown again. Make a new link to get one you can copy.",
     "replaces": "Making a new link stops this one, so anyone who has not used it yet needs the new link.",
+    "loadingStatus": "Checking for a live link…",
+    "statusFailed": "Could not check whether this meal has a live link.",
+    "retry": "Try again",
     "link": "Share link",
     "copyLink": "Copy link",
     "copied": "Link copied",
@@ -14364,7 +14367,7 @@
       "loading": "Opening the meal…",
       "servings": "Makes {{count}} servings",
       "mealItem": "meal",
-      "kcal": "{{value}} kcal",
+      "energy": "{{value}} {{unit}}",
       "copies": "Adds {{foods}} foods and {{meals}} meals used as ingredients to your library.",
       "add": "Add to my meals",
       "added": "{{name}} added to your meals"

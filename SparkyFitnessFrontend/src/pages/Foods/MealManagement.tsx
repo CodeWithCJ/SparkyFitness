@@ -135,9 +135,12 @@ const MealManagement: React.FC = () => {
   const sharedMealCode = (location.state as { sharedMealCode?: string } | null)
     ?.sharedMealCode;
   const [openSharedMeal, setOpenSharedMeal] = useState(false);
+  // The account the meal belongs to is kept with it, so the dialog never
+  // shows one account's meal or link after another signs in.
   const [sharingMeal, setSharingMeal] = useState<{
     id: string;
     name: string;
+    ownerId: string;
   } | null>(null);
   const closeSharedMeal = () => {
     setOpenSharedMeal(false);
@@ -736,7 +739,11 @@ const MealManagement: React.FC = () => {
                   meal.user_id === activeUserId && (
                     <DropdownMenuItem
                       onClick={() =>
-                        setSharingMeal({ id: meal.id!, name: meal.name })
+                        setSharingMeal({
+                          id: meal.id!,
+                          name: meal.name,
+                          ownerId: activeUserId,
+                        })
                       }
                     >
                       <Send className="mr-2 h-4 w-4" />
@@ -959,8 +966,9 @@ const MealManagement: React.FC = () => {
 
       {!isActingOnBehalf && activeUserId && (
         <React.Suspense fallback={null}>
-          {sharingMeal && (
+          {sharingMeal && sharingMeal.ownerId === activeUserId && (
             <ShareMealCopyDialog
+              key={activeUserId}
               meal={sharingMeal}
               onOpenChange={(open) => {
                 if (!open) setSharingMeal(null);
