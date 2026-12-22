@@ -281,6 +281,14 @@ export async function createOrReplayMealCopy(
   actor: string,
   request: MealCopyRequest
 ): Promise<MealCopyResponse> {
+  // Switching profiles in another tab can change the active diary between
+  // attempts. Only the authenticated context can choose the destination.
+  if (request.expectedOwnerId !== owner.toLowerCase()) {
+    throw Object.assign(
+      new Error('The active diary changed. Switch back before retrying.'),
+      { statusCode: 409, code: 'DIARY_OWNER_CHANGED' }
+    );
+  }
   const hash = fingerprint(request);
   const copyTime =
     request.kind === 'meal'

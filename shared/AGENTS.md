@@ -12,7 +12,7 @@ _Last updated: 2026-12-21_
 
 ## Meal copies
 
-`schemas/api/MealCopy.api.zod.ts` defines the meal and day selections for the atomic copy API and counts populated and skipped destination meals. `schemas/database/MealCopyOperations.zod.ts` describes the receipt for replay.
+`schemas/api/MealCopy.api.zod.ts` defines the meal and day selections for the atomic copy API and counts populated and skipped destination meals. Keep `expectedOwnerId` bound to the diary shown when the user started the copy, even on retries. `schemas/database/MealCopyOperations.zod.ts` describes the receipt for replay.
 
 ## AI Coaches
 

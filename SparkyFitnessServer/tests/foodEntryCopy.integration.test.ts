@@ -526,6 +526,7 @@ describe.runIf(configured)('same-account meal copies', () => {
       kind: 'meal' as const,
       sourceDate: '2026-10-01',
       client_id: randomUUID(),
+      expectedOwnerId: owner,
       sourceMealTypeId: type,
       targetMealTypeId: type,
       targetDates,
@@ -536,6 +537,7 @@ describe.runIf(configured)('same-account meal copies', () => {
       sourceDate: '2026-10-01',
       targetDate: '2026-10-02',
       client_id: randomUUID(),
+      expectedOwnerId: owner,
       mealTypeIds,
     });
     const batch = (selection: MealCopyRequest) =>
@@ -556,6 +558,68 @@ describe.runIf(configured)('same-account meal copies', () => {
       );
       return id;
     }
+
+    it('rejects a changed diary even before the first meal copy reaches the server', async () => {
+      await expect(
+        batch({ ...meal(), expectedOwnerId: randomUUID() })
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'DIARY_OWNER_CHANGED',
+      });
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+    });
+
+    it('preserves linked and retired food snapshots across three days and a replay', async () => {
+      // A retained diary entry can have a stale variant after its food is
+      // deleted. Both entries still carry the labels recorded at log time.
+      const variant = randomUUID();
+      await pool.query(`UPDATE food_entries SET food_id = NULL, calories = 120,
+        allergens = ARRAY['milk'], traces = ARRAY[]::text[] WHERE quantity = 1`);
+      await pool.query(
+        `UPDATE food_entries SET variant_id = $1, calories = 200,
+          allergens = ARRAY['soy', 'wheat'], traces = ARRAY['sesame'] WHERE quantity = 2`,
+        [variant]
+      );
+
+      const dates = ['2026-10-02', '2026-10-03', '2026-10-04'];
+      const selection = meal(dates);
+      const expected = dates.flatMap((day) => [
+        {
+          day,
+          food_id: null,
+          variant_id: null,
+          calories: 120,
+          allergens: ['milk'],
+          traces: [],
+        },
+        {
+          day,
+          food_id: foods[1],
+          variant_id: variant,
+          calories: 200,
+          allergens: ['soy', 'wheat'],
+          traces: ['sesame'],
+        },
+      ]);
+      for (const replayed of [false, true]) {
+        expect(await batch(selection)).toEqual({
+          copied: 3,
+          skippedEmpty: 0,
+          replayed,
+        });
+        const { rows } = await pool.query(`
+          SELECT entry_date::text AS day, food_id, variant_id, calories::int, allergens, traces
+          FROM food_entries WHERE entry_date <> '2026-10-01'
+          ORDER BY entry_date, quantity
+        `);
+        expect(rows).toEqual(expected);
+        expect(await destination()).toEqual({
+          foods: 6,
+          groups: 6,
+          receipts: 1,
+        });
+      }
+    });
 
     it('rolls back the last of 31 days including all groups and the receipt, then retries', async () => {
       const selection = meal(

@@ -34,9 +34,13 @@ router.get('/capabilities', (_req, res) => {
  *         application/json:
  *           schema:
  *             type: object
- *             required: [client_id, kind, sourceDate]
+ *             required: [client_id, expectedOwnerId, kind, sourceDate]
  *             properties:
  *               client_id: { type: string, format: uuid }
+ *               expectedOwnerId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Diary owner shown when the copy was started. Keep this ID on retries.
  *               kind: { type: string, enum: [meal, day] }
  *               sourceDate: { type: string, format: date }
  *             oneOf:
@@ -61,7 +65,7 @@ router.get('/capabilities', (_req, res) => {
  *       403:
  *         description: Diary access denied
  *       409:
- *         description: The UUID was already used for another request
+ *         description: The active diary changed (DIARY_OWNER_CHANGED) or the UUID was used for another request.
  */
 router.post('/', async (req, res) => {
   const parsed = mealCopyRequestSchema.safeParse(req.body);

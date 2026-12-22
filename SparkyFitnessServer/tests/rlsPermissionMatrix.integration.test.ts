@@ -443,6 +443,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       const request = {
         client_id: randomUUID(),
         kind: 'day' as const,
+        expectedOwnerId: OWNER,
         sourceDate: '2026-10-16',
         targetDate: '2026-10-17',
       };
@@ -460,11 +461,31 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         expect(
           await createOrReplayMealCopy(OWNER, D.diary, request)
         ).toMatchObject({ copied: 1, replayed: false });
+        // A delegate can switch back to their own diary while the original
+        // response is in flight. A retry must never claim the key there.
+        await expect(
+          createOrReplayMealCopy(D.diary, D.diary, request)
+        ).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'DIARY_OWNER_CHANGED',
+        });
+        const receipts = await sys.query(
+          'SELECT user_id FROM meal_copy_operations WHERE client_id = $1',
+          [request.client_id]
+        );
+        expect(receipts.rows).toEqual([{ user_id: OWNER }]);
+        expect(
+          await createOrReplayMealCopy(OWNER, D.diary, request)
+        ).toMatchObject({ copied: 1, replayed: true });
         expect(
           await createOrReplayMealCopy(OWNER, OWNER, request)
         ).toMatchObject({ copied: 1, replayed: true });
+        // A separate request explicitly scoped to the other diary is valid.
         expect(
-          await createOrReplayMealCopy(D.diary, D.diary, request)
+          await createOrReplayMealCopy(D.diary, D.diary, {
+            ...request,
+            expectedOwnerId: D.diary,
+          })
         ).toMatchObject({ copied: 0, replayed: false });
         const result = await sys.query(
           'SELECT created_by_user_id FROM food_entries WHERE user_id=$1 AND entry_date=$2 AND meal_type_id=$3',

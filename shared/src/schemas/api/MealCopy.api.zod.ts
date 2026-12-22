@@ -7,6 +7,8 @@ const date = z.string().refine(isDayString, 'Expected YYYY-MM-DD');
 const mealType = z.string().uuid().toLowerCase();
 const base = {
   client_id: clientRequestIdSchema.toLowerCase(),
+  // Capture the diary shown when the user started the copy, including on retries.
+  expectedOwnerId: z.string().uuid().toLowerCase(),
   sourceDate: date,
 };
 

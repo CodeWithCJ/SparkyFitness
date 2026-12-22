@@ -33,6 +33,7 @@ const id = randomUUID();
 const meal = {
   kind: 'meal',
   client_id: randomUUID(),
+  expectedOwnerId: owner,
   sourceDate: '2026-10-01',
   sourceMealTypeId: id,
   targetMealTypeId: id,
@@ -41,6 +42,7 @@ const meal = {
 const day = {
   kind: 'day',
   client_id: randomUUID(),
+  expectedOwnerId: owner,
   sourceDate: meal.sourceDate,
   targetDate: '2026-10-02',
 };
@@ -65,7 +67,7 @@ describe('v2 meal copies', () => {
     expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
   it('keeps the active diary and actor separate and invalidates only the affected owner', async () => {
-    await post(meal).expect(201, {
+    await post({ ...meal, expectedOwnerId: owner.toUpperCase() }).expect(201, {
       copied: 1,
       skippedEmpty: 0,
       replayed: false,
@@ -92,6 +94,13 @@ describe('v2 meal copies', () => {
     await post(day).expect(403);
     expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
+  it('rechecks diary permission before replaying a committed request', async () => {
+    await post(day).expect(201);
+    vi.mocked(canAccessUserData).mockResolvedValue(false);
+    await post(day).expect(403);
+    expect(createOrReplayMealCopy).toHaveBeenCalledTimes(1);
+    expect(clearUserTdeeCache).toHaveBeenCalledTimes(1);
+  });
   it.each([400, 409])(
     'passes through service rejection %i without invalidation',
     async (statusCode) => {
@@ -103,6 +112,9 @@ describe('v2 meal copies', () => {
     }
   );
   it.each([
+    { ...meal, expectedOwnerId: undefined },
+    { ...day, expectedOwnerId: undefined },
+    { ...meal, expectedOwnerId: 'bad' },
     { ...meal, client_id: undefined },
     { ...meal, client_id: 'bad' },
     { ...meal, sourceDate: '2026-02-29' },
