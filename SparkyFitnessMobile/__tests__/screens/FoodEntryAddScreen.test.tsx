@@ -2135,6 +2135,59 @@ describe('FoodEntryAddScreen', () => {
     }
   );
 
+  it.each(['high', undefined])(
+    'uses the converted Current draft glycemic index (%s) even when the logged serving had a value',
+    (glycemic_index) => {
+      const logged = { ...savedYogurt, glycemic_index: 'low' };
+      const current = {
+        ...savedYogurt,
+        id: 'variant-1',
+        protein: 9,
+        glycemic_index,
+      };
+      mockUseFoodVariants.mockReturnValue({
+        variants: [current],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(logged),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+        adjustedUnitSelection: {
+          kind: 'draft',
+          variant: {
+            serving_size: 1,
+            serving_unit: 'oz',
+            calories: 24,
+            protein: 2.55,
+            carbs: 1.13,
+            fat: 0.57,
+            glycemic_index,
+          },
+        },
+        adjustedValues: {
+          name: 'Yogurt',
+          servingSize: '1',
+          servingUnit: 'oz',
+          calories: '24',
+          protein: '2.55',
+          carbs: '1.13',
+          fat: '0.57',
+        },
+      });
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredientIndex: 0,
+        ingredient: expect.objectContaining({
+          unit: 'oz',
+          protein: 2.55,
+          glycemic_index,
+        }),
+      });
+    }
+  );
+
   it.each([6, 9])(
     'keeps the logged serving by default with %i g of protein in the library',
     (protein) => {

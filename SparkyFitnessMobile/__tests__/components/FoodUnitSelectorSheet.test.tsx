@@ -6,6 +6,7 @@ import {
   within,
 } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
+import type { FoodUnitSelectionResult } from '../../src/types/foodUnitVariants';
 import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
 import FoodUnitSelectorSheet from '../../src/components/FoodUnitSelectorSheet';
 
@@ -197,6 +198,75 @@ describe('FoodUnitSelectorSheet', () => {
           kind: 'existing',
           variant: logged,
         })
+      );
+    }
+  );
+
+  it('keeps Current nutrition through two conversions without a saved draft ID', async () => {
+    const current = { ...variants[0], protein: 9, glycemic_index: 'high' };
+    const logged = {
+      ...current,
+      protein: 6,
+      glycemic_index: 'low',
+      isLoggedSnapshot: true as const,
+    };
+    const onSelect = jest.fn<void, [FoodUnitSelectionResult]>();
+    const sheet = (selection: FoodUnitSelectionResult) => (
+      <FoodUnitSelectorSheet
+        variants={[logged, current]}
+        selectedVariantId={
+          selection.kind === 'existing' ? selection.variant.id : undefined
+        }
+        selectedSelection={selection}
+        onSelect={onSelect}
+        renderTrigger={() => <></>}
+      />
+    );
+    const screen = render(sheet({ kind: 'existing', variant: current }));
+    fireEvent.press(screen.getByTestId('food-unit-option-oz'));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(1));
+    const ounces = onSelect.mock.calls[0][0];
+    expect(ounces.kind).toBe('draft');
+    expect(ounces.variant.protein).toBeCloseTo(2.55);
+
+    screen.rerender(sheet(ounces));
+    fireEvent.press(screen.getByTestId('food-unit-option-lb'));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(2));
+    const pounds = onSelect.mock.calls[1][0].variant;
+    expect(pounds.protein).toBeCloseTo(40.82, 1);
+    expect(pounds.glycemic_index).toBe('high');
+  });
+
+  it.each(['incomplete', 'AI-estimated'])(
+    'does not use an %s cup draft to calculate milliliters',
+    async (kind) => {
+      const onSelect = jest.fn();
+      const screen = render(
+        <FoodUnitSelectorSheet
+          variants={variants}
+          selectedSelection={{
+            kind: 'draft',
+            requiresNutritionUpdate: kind === 'incomplete',
+            variant: {
+              ...variants[0],
+              id: undefined,
+              serving_unit: 'cup',
+              serving_size: 1,
+              source: kind === 'AI-estimated' ? 'ai_estimate' : 'manual',
+            },
+          }}
+          onSelect={onSelect}
+          renderTrigger={() => <></>}
+        />
+      );
+      fireEvent.press(screen.getByTestId('food-unit-option-ml'));
+      await waitFor(() =>
+        expect(onSelect).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: 'draft',
+            requiresNutritionUpdate: true,
+          })
+        )
       );
     }
   );

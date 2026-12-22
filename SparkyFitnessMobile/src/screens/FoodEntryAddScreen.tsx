@@ -1138,6 +1138,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     activeItem.mealTotalServings,
   ]);
 
+  // A draft keeps the logged row ID. Choose the source before reading its
+  // fields so an unknown value cannot inherit the old serving's metadata.
+  const servingMetadata =
+    selectedVariantOverride ??
+    loggedIngredient ??
+    selectedUnitSelection?.variant;
   const displayVariantNutrition = useMemo<FoodUnitVariant>(
     () => ({
       serving_size: displayValues.servingSize,
@@ -1147,13 +1153,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       carbs: displayValues.carbs,
       fat: displayValues.fat,
       saturated_fat: displayValues.saturatedFat,
-      ...unsaturatedFatsFromForm(
-        adjustedValues,
-        loggedIngredient ?? selectedUnitSelection?.variant
-      ),
-      glycemic_index:
-        loggedIngredient?.glycemic_index ??
-        selectedUnitSelection?.variant.glycemic_index,
+      ...unsaturatedFatsFromForm(adjustedValues, servingMetadata),
+      glycemic_index: servingMetadata?.glycemic_index,
       trans_fat: displayValues.transFat,
       cholesterol: displayValues.cholesterol,
       sodium: displayValues.sodium,
@@ -1170,13 +1171,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       added_sugars: displayValues.addedSugars,
       custom_nutrients: selectedCustomNutrients,
     }),
-    [
-      displayValues,
-      selectedCustomNutrients,
-      loggedIngredient,
-      adjustedValues,
-      selectedUnitSelection,
-    ]
+    [displayValues, selectedCustomNutrients, adjustedValues, servingMetadata]
   );
 
   // A library edit can keep the UUID, size and calories. Both pickers must

@@ -159,8 +159,17 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
         (variant) => variant.id === logged.id && !variant.isLoggedSnapshot
       )
     : undefined;
-  const selectedVariant = useMemo(
-    () =>
+  const selectedVariant = useMemo(() => {
+    // A converted draft has no saved ID. Keep the chosen nutrition through
+    // successive conversions without treating estimates or placeholders as measured.
+    if (
+      selectedSelection?.kind === 'draft' &&
+      !selectedSelection.requiresNutritionUpdate &&
+      selectedSelection.variant.source !== 'ai_estimate'
+    ) {
+      return selectedSelection.variant;
+    }
+    return (
       variants.find(
         (variant) =>
           variant.id === selectedVariantId &&
@@ -168,9 +177,9 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
             selectedSelection?.variant.isLoggedSnapshot
       ) ??
       variants[0] ??
-      null,
-    [selectedVariantId, selectedSelection, variants]
-  );
+      null
+    );
+  }, [selectedVariantId, selectedSelection, variants]);
 
   const { convertibleUnits, buildConvertedVariant, buildManualVariant } =
     useUnitConversion({
