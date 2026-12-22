@@ -726,7 +726,7 @@ describe('foodEntryMealService', () => {
         expect(transactionClient.release).toHaveBeenCalledTimes(1);
         expect(
           vi.mocked(foodEntryMealRepository.updateFoodEntryMeal).mock
-            .calls[0][3]
+            .calls[0][4]
         ).toBe(transactionClient);
         if (failure === 'replacement') {
           expect(

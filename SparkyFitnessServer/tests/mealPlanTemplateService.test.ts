@@ -17,7 +17,6 @@ vi.mock('../models/mealPlanTemplateRepository.js', () => ({
 vi.mock('../models/foodRepository.js', () => ({
   default: {
     createFoodEntriesFromTemplate: vi.fn().mockResolvedValue(true),
-    deleteFoodEntriesByTemplateId: vi.fn().mockResolvedValue(true),
   },
 }));
 
@@ -84,9 +83,11 @@ describe('mealPlanTemplateService', () => {
     expect(
       mealPlanTemplateRepository.deactivateAllMealPlanTemplates
     ).not.toHaveBeenCalled();
-    expect(foodRepository.deleteFoodEntriesByTemplateId).toHaveBeenCalledWith(
+    expect(
+      mealPlanTemplateRepository.updateMealPlanTemplate
+    ).toHaveBeenCalledWith(
       'plan-2',
-      userId,
+      expect.objectContaining({ user_id: userId }),
       '2026-07-25'
     );
     expect(foodRepository.createFoodEntriesFromTemplate).toHaveBeenCalledWith(
@@ -94,6 +95,29 @@ describe('mealPlanTemplateService', () => {
       userId,
       '2026-07-25'
     );
+  });
+
+  it('passes on a refused change as it is, so the API can answer 403', async () => {
+    const refused = Object.assign(new Error('refused'), {
+      code: '42501',
+      statusCode: 403,
+    });
+    vi.mocked(
+      mealPlanTemplateRepository.updateMealPlanTemplate
+    ).mockRejectedValue(refused);
+    vi.mocked(
+      mealPlanTemplateRepository.deleteMealPlanTemplate
+    ).mockRejectedValue(refused);
+
+    await expect(
+      mealPlanTemplateService.updateMealPlanTemplate('plan-2', userId, {
+        plan_name: 'Cutting Plan',
+      })
+    ).rejects.toBe(refused);
+    await expect(
+      mealPlanTemplateService.deleteMealPlanTemplate('plan-2', userId)
+    ).rejects.toBe(refused);
+    expect(foodRepository.createFoodEntriesFromTemplate).not.toHaveBeenCalled();
   });
 
   it('duplicateMealPlanTemplate should clone original plan with (Copy) name and inactive state', async () => {

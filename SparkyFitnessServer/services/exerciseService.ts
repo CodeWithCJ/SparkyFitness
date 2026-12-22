@@ -921,14 +921,15 @@ async function updateExerciseEntry(
     throw error;
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteExerciseEntry(authenticatedUserId: any, id: any) {
+async function deleteExerciseEntry(authenticatedUserId: string, id: string) {
   try {
     const entryOwnerId = await exerciseEntryDb.getExerciseEntryOwnerId(
       id,
       authenticatedUserId
     );
-    if (!entryOwnerId) {
+    // RLS also shows entries of anyone who gave the actor access, so the entry
+    // must belong to the account being worked in.
+    if (entryOwnerId !== authenticatedUserId) {
       throw new Error('Exercise entry not found.');
     }
     const entry = await exerciseEntryDb.getExerciseEntryById(id, entryOwnerId);

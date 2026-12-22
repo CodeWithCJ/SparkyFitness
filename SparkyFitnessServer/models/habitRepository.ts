@@ -1,4 +1,4 @@
-import { getClient } from '../db/poolManager.js';
+import { getClient, signedInUserIdOr } from '../db/poolManager.js';
 import { lockCustomMeasurementDaysWithClient } from './measurementRepository.js';
 import {
   FEATURE_CUSTOM_CATEGORIES,
@@ -41,6 +41,7 @@ async function upsertHabitLog(
   value: string,
   options: { requireRoutine?: boolean } = {}
 ) {
+  const actingUserId = signedInUserIdOr(userId);
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
@@ -82,16 +83,16 @@ async function upsertHabitLog(
     // than one row for the date; the day's answer applies to all of them, or
     // a leftover 'true' row would keep an unticked routine ticked.
     const updated = await client.query(
-      `UPDATE custom_measurements SET value = $1, updated_at = NOW()
+      `UPDATE custom_measurements SET value = $1, updated_at = NOW(), updated_by_user_id = $5
        WHERE user_id = $2 AND category_id = $3 AND entry_date = $4`,
-      [value, userId, habitId, entryDate]
+      [value, userId, habitId, entryDate, actingUserId]
     );
 
     if ((updated.rowCount ?? 0) === 0) {
       await client.query(
-        `INSERT INTO custom_measurements (user_id, category_id, value, entry_date, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, NOW(), NOW())`,
-        [userId, habitId, value, entryDate]
+        `INSERT INTO custom_measurements (user_id, category_id, value, entry_date, created_at, updated_at, created_by_user_id, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, NOW(), NOW(), $5, $5)`,
+        [userId, habitId, value, entryDate, actingUserId]
       );
     }
     await client.query('COMMIT');

@@ -10,6 +10,11 @@ import { ASK_USER_TOOL_NAME } from '@workspace/shared';
 import { withFixedActor } from '../../db/poolManager.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './ownAccountOnlyTools.js';
 import { ERRORS, isPermissionDenied } from './errors.js';
+import {
+  checkNamedAccount,
+  offerFamilyMembers,
+  type FamilyMember,
+} from './familyMembers.js';
 import { buildAllergenTools } from './allergenTools.js';
 import { buildAskTools } from './askTools.js';
 import { buildCheckinTools } from './checkinTools.js';
@@ -105,6 +110,8 @@ export interface ToolBuildContext {
    * no category, so a hand-picked selection leaves them out.
    */
   outsideTools?: ToolMap;
+  /** Who else the signed-in person may work for, from their own account. */
+  familyMembers?: readonly FamilyMember[];
 }
 
 const CATEGORY_BUILDERS: Record<
@@ -293,11 +300,33 @@ function fixChatToolActor(
   }
 }
 
+// Only from the signed-in person's own account: after a Profile Switcher switch
+// the whole chat already works in the other one.
+function addFamilyMembers(
+  tools: ToolMap,
+  userId: string,
+  ctx?: ToolBuildContext
+): Set<string> {
+  if (!ctx || ctx.actorUserId !== userId) return new Set();
+  return offerFamilyMembers(
+    tools,
+    ctx.actorUserId,
+    ctx.familyMembers,
+    (accountUserId, tz) =>
+      buildChatbotTools(accountUserId, tz, 'full', true, undefined, false, {
+        actorUserId: ctx.actorUserId,
+      })
+  );
+}
+
 // Applies chat-provider tuning that only matters when the tools are sent to an
 // LLM provider through the AI SDK. The MCP surface skips this — MCP publishes
 // the schemas over JSON-RPC where strict-mode flags and Anthropic cache
 // markers are meaningless.
-function applyChatProviderTuning(tools: ToolMap): void {
+function applyChatProviderTuning(
+  tools: ToolMap,
+  forFamily: ReadonlySet<string>
+): void {
   // Null-tolerant input: wrap each published schema so null-valued optional
   // fields are stripped before validation. z.preprocess preserves the emitted
   // JSON schema (object type, properties, enums) the model sees — only the
@@ -306,7 +335,8 @@ function applyChatProviderTuning(tools: ToolMap): void {
     const t = tools[name] as Tool & { inputSchema?: unknown };
     if (t.inputSchema instanceof z.ZodType) {
       t.inputSchema = z.preprocess(
-        stripNullValues,
+        (input, ctx) =>
+          checkNamedAccount(stripNullValues(input), ctx, forFamily.has(name)),
         t.inputSchema as z.ZodType
       ) as unknown as typeof t.inputSchema;
     }
@@ -410,7 +440,7 @@ export function buildChatbotTools(
     Object.assign(tools, buildAskTools());
   }
   if (providerTuning) {
-    applyChatProviderTuning(tools);
+    applyChatProviderTuning(tools, addFamilyMembers(tools, userId, ctx));
     fixChatToolActor(tools, ctx?.actorUserId ?? userId, userId);
   }
 
@@ -477,7 +507,7 @@ export function buildChatToolSurface(
   // Anthropic cache breakpoint lands on it — it is always present and always
   // active, so the marker is always sent regardless of per-request narrowing.
   Object.assign(tools, buildMetaTools());
-  applyChatProviderTuning(tools);
+  applyChatProviderTuning(tools, addFamilyMembers(tools, userId, ctx));
   fixChatToolActor(tools, ctx?.actorUserId ?? userId, userId);
 
   const surface: ChatToolSurface = { tools, toolNamesByCategory };

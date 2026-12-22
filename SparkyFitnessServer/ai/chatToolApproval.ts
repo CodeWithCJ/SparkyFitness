@@ -1,6 +1,11 @@
 import type { ToolApprovalConfiguration, ToolSet } from 'ai';
 import { ERRORS } from './tools/errors.js';
 import { callRunsOnly, isToolCallAllowedReadOnly } from './mcp/toolAccess.js';
+import {
+  familyMemberIdOf,
+  isNamedIn,
+  type FamilyMember,
+} from './tools/familyMembers.js';
 
 export interface ApprovalMessage {
   id?: string;
@@ -22,6 +27,7 @@ export interface ApprovalPart {
 type ResultStep = {
   toolResults?: ReadonlyArray<{ toolName: string }>;
   content?: ReadonlyArray<{ type: string; toolName?: string }>;
+  toolCalls?: ReadonlyArray<{ toolName: string; input?: unknown }>;
 };
 
 export const CHAT_APPROVAL_EXEMPT_TOOLS = new Set([
@@ -209,7 +215,8 @@ export type TrustedChatTools = ReadonlyMap<string, { readOnly: boolean }>;
  * Whether a call may skip the outside card when every outside result this
  * turn came from a server the admin trusts: adding food or water, or a
  * trusted tool its server marks read-only. Edits still ask, and so do a
- * trusted server's other tools. Deletes always do.
+ * trusted server's other tools and anything in a family member's account.
+ * Deletes always do.
  */
 export function allowedAfterTrustedResults(
   name: string,
@@ -219,6 +226,7 @@ export function allowedAfterTrustedResults(
   return (
     trustedTools.get(name)?.readOnly === true ||
     (name === 'sparky_manage_food' &&
+      familyMemberIdOf(input) === undefined &&
       callRunsOnly(input, TRUSTED_RESULT_FOOD_ACTIONS))
   );
 }
@@ -285,14 +293,72 @@ function outsideResultTools(
   return seen;
 }
 
+function latestUserText(messages: readonly ApprovalMessage[]): string {
+  const message = messages.filter((m) => m.role === 'user').at(-1);
+  if (!message) return '';
+  if (typeof message.content === 'string' && !message.parts)
+    return message.content;
+  const parts =
+    message.parts ?? (Array.isArray(message.content) ? message.content : []);
+  return parts
+    .map((part: ApprovalPart) => (part.type === 'text' ? part.text : ''))
+    .join(' ');
+}
+
+// A change in the account of someone the user's latest message doesn't name.
+function isUnnamedFamilyWrite(
+  name: string,
+  input: unknown,
+  messages: readonly ApprovalMessage[],
+  members: readonly FamilyMember[]
+): boolean {
+  const id = familyMemberIdOf(input);
+  return (
+    id !== undefined &&
+    name.startsWith('sparky_') &&
+    needsOutsideApproval(name, input) &&
+    !isNamedIn(latestUserText(messages), id, members)
+  );
+}
+
+// Whether the loaded messages include work in a family member's account. Its
+// data may then be in the model's context, on later turns too.
+function familyAccountUsed(
+  messages: readonly ApprovalMessage[],
+  steps: readonly ResultStep[]
+): boolean {
+  return (
+    messages.some((message) =>
+      (
+        message.parts ?? (Array.isArray(message.content) ? message.content : [])
+      ).some(
+        (part: ApprovalPart) =>
+          part.type.startsWith('tool-sparky_') &&
+          familyMemberIdOf(part.input) !== undefined
+      )
+    ) ||
+    steps.some((step) =>
+      step.toolCalls?.some(
+        (call) =>
+          call.toolName.startsWith('sparky_') &&
+          familyMemberIdOf(call.input) !== undefined
+      )
+    )
+  );
+}
+
 /**
+ * Outside servers are the user's own choice, so a family member's data must not
+ * reach one: after a call in their account, those tools are off.
+ *
  * `trustedTools` are the tools from servers the admin trusts. When they gave
  * every outside result this turn, adding food or water, or calling a trusted
  * read-only tool, needs no card.
  */
 export function createChatApprovalGate(
   messages: readonly ApprovalMessage[],
-  trustedTools: TrustedChatTools = new Map()
+  trustedTools: TrustedChatTools = new Map(),
+  familyMembers: readonly FamilyMember[] = []
 ) {
   let steps: readonly ResultStep[] = [];
   const toolApproval: ToolApprovalConfiguration<ToolSet, unknown> = ({
@@ -301,7 +367,14 @@ export function createChatApprovalGate(
   }) => {
     const { toolName, input } = toolCall;
     if (!tools || !Object.hasOwn(tools, toolName)) return 'denied';
-    if (isDestructiveToolCall(toolName, input)) return 'user-approval';
+    if (toolName.startsWith('mcp_') && familyAccountUsed(messages, steps)) {
+      return 'denied';
+    }
+    if (
+      isDestructiveToolCall(toolName, input) ||
+      isUnnamedFamilyWrite(toolName, input, messages, familyMembers)
+    )
+      return 'user-approval';
     const seen = outsideResultTools(messages, steps);
     if (seen.size === 0 || !needsOutsideApproval(toolName, input)) {
       return 'not-applicable';
@@ -316,10 +389,15 @@ export function createChatApprovalGate(
     prepareStep: (options: { steps: readonly ResultStep[] }) => {
       steps = options.steps;
     },
-    restrictActiveTools: (names: readonly string[]) =>
-      outsideResultSeen(messages, steps)
-        ? names.filter((name) => name !== 'web_search')
-        : [...names],
+    restrictActiveTools: (names: readonly string[]) => {
+      const outsideSeen = outsideResultSeen(messages, steps);
+      const familyUsed = familyAccountUsed(messages, steps);
+      return names.filter(
+        (name) =>
+          !(outsideSeen && name === 'web_search') &&
+          !(familyUsed && name.startsWith('mcp_'))
+      );
+    },
   };
 }
 

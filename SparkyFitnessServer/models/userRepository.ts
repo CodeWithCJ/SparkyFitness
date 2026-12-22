@@ -132,12 +132,14 @@ async function getAccessibleUsers(userId: string) {
        WHERE fa.family_user_id = $1
          AND fa.is_active = TRUE
          AND (fa.access_end_date IS NULL OR fa.access_end_date > NOW())
-         AND (
-           (fa.access_permissions->>'can_manage_diary')::boolean = TRUE OR
-           (fa.access_permissions->>'can_manage_checkin')::boolean = TRUE OR
-           (fa.access_permissions->>'can_view_reports')::boolean = TRUE OR
-           (fa.access_permissions->>'can_manage_medications')::boolean = TRUE OR
-           (fa.access_permissions->>'can_manage_symptoms')::boolean = TRUE
+         -- Compared as text: each owner writes their own row, and a cast would
+         -- let one bad value fail the whole list.
+         AND 'true' IN (
+           fa.access_permissions->>'can_manage_diary',
+           fa.access_permissions->>'can_manage_checkin',
+           fa.access_permissions->>'can_view_reports',
+           fa.access_permissions->>'can_manage_medications',
+           fa.access_permissions->>'can_manage_symptoms'
          )`,
       [userId]
     );
