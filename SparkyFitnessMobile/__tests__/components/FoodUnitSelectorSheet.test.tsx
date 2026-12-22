@@ -133,6 +133,49 @@ describe('FoodUnitSelectorSheet', () => {
     expect(screen.queryByText('Use Unit')).toBeNull();
   });
 
+  it.each(['g', 'scoop'])(
+    'lets the user switch between logged and current %s with the same ID',
+    async (unit) => {
+      const current = { ...variants[0], serving_unit: unit };
+      const logged = {
+        ...current,
+        protein: 6,
+        isLoggedSnapshot: true as const,
+      };
+      const onSelect = jest.fn();
+      const renderSheet = (variant: typeof current | typeof logged) => (
+        <FoodUnitSelectorSheet
+          variants={[logged, current]}
+          selectedVariantId={variant.id}
+          selectedSelection={{ kind: 'existing', variant }}
+          onSelect={onSelect}
+          renderTrigger={() => <></>}
+        />
+      );
+      const screen = render(renderSheet(logged));
+      expect(screen.getByText(/— Logged$/)).toBeTruthy();
+      fireEvent.press(screen.getByText(/— Current$/));
+      await waitFor(() =>
+        expect(onSelect).toHaveBeenCalledWith({
+          kind: 'existing',
+          variant: current,
+        })
+      );
+      screen.rerender(renderSheet(current));
+      expect(
+        screen.getByTestId('food-unit-custom-variant-variant-g').props
+          .accessibilityState.selected
+      ).toBe(true);
+      fireEvent.press(screen.getByText(/— Logged$/));
+      await waitFor(() =>
+        expect(onSelect).toHaveBeenLastCalledWith({
+          kind: 'existing',
+          variant: logged,
+        })
+      );
+    }
+  );
+
   it('highlights the selected grouped row and uses stronger green checkmarks for compatible units', () => {
     const screen = render(
       <FoodUnitSelectorSheet

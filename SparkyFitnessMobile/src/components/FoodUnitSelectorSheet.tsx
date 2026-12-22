@@ -34,6 +34,11 @@ import {
   canAutoConvertToUnit,
   useUnitConversion,
 } from '../hooks/useUnitConversion';
+import {
+  formatServingChoiceLabel,
+  formatVariantLabel,
+  unitVariantToDisplayValues,
+} from '../utils/foodDetails';
 import { localizeAiConfidenceLevel } from '../utils/foodPhotoEstimate';
 import {
   localizeFoodUnit,
@@ -146,12 +151,23 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
     [dangerIcon, successIcon, warningIcon]
   );
 
+  const logged = variants.find((variant) => variant.isLoggedSnapshot);
+  const current = logged?.id
+    ? variants.find(
+        (variant) => variant.id === logged.id && !variant.isLoggedSnapshot
+      )
+    : undefined;
   const selectedVariant = useMemo(
     () =>
-      variants.find((variant) => variant.id === selectedVariantId) ??
+      variants.find(
+        (variant) =>
+          variant.id === selectedVariantId &&
+          variant.isLoggedSnapshot ===
+            selectedSelection?.variant.isLoggedSnapshot
+      ) ??
       variants[0] ??
       null,
-    [selectedVariantId, variants]
+    [selectedVariantId, selectedSelection, variants]
   );
 
   const { convertibleUnits, buildConvertedVariant, buildManualVariant } =
@@ -384,8 +400,18 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
     [borderStrong, borderSubtle, isDarkMode, raisedBg]
   );
 
-  const renderCustomVariantRow = (variant: FoodUnitVariant) => {
-    const isSelected = variant.id != null && variant.id === selectedVariantId;
+  const renderSavedVariantRow = (variant: FoodUnitVariant) => {
+    const isSelected =
+      variant.id === selectedVariantId && variant === selectedVariant;
+    const key = variant.isLoggedSnapshot ? 'logged' : variant.id;
+    const label =
+      current && variant.id === current.id
+        ? formatServingChoiceLabel(
+            formatVariantLabel(unitVariantToDisplayValues(variant)),
+            variant.isLoggedSnapshot ? 'logged' : 'current',
+            t
+          )
+        : localizeFoodUnit(variant.serving_unit, t);
     // Only mark the row as AI-sourced once it's persisted (food_id present).
     // Fresh in-form AI estimates wait until the food is saved/updated before
     // the dropdown surfaces the indicator.
@@ -405,8 +431,9 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
 
     return (
       <TouchableOpacity
-        key={variant.id}
-        testID={`food-unit-custom-variant-${variant.id}`}
+        key={key}
+        testID={`food-unit-custom-variant-${key}`}
+        accessibilityState={{ selected: isSelected }}
         className="flex-row items-center justify-between"
         style={buildSelectedRowStyle(isSelected)}
         onPress={() => {
@@ -419,7 +446,7 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
           <Text
             className={`text-base text-text-primary ${isSelected ? 'font-semibold' : ''}`}
           >
-            {localizeFoodUnit(variant.serving_unit, t)}
+            {label}
           </Text>
           {isAiSourced && aiConfidence ? (
             <View accessible accessibilityLabel={aiAccessibilityLabel}>
@@ -437,6 +464,15 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
   };
 
   const renderUnitRow = (unit: string) => {
+    // Standard units normally have one row per unit. Each version of a
+    // logged serving needs its own action even when both use the same unit.
+    if (logged && current) {
+      const matches = [logged, current].filter(
+        (variant) =>
+          normalizeUnitKey(variant.serving_unit) === normalizeUnitKey(unit)
+      );
+      if (matches.length) return matches.map(renderSavedVariantRow);
+    }
     const matchedSavedVariant =
       variants.find(
         (variant) =>
@@ -577,7 +613,7 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
                     })}
                   </Text>
                 </View>
-                {shownCustomVariants.map(renderCustomVariantRow)}
+                {shownCustomVariants.map(renderSavedVariantRow)}
               </>
             ) : null}
 

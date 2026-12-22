@@ -2030,6 +2030,85 @@ describe('FoodEntryAddScreen', () => {
     }
   );
 
+  it.each([
+    ['trace', 0, 2],
+    ['trace', 'unknown', 2],
+    ['trace', 'trace', 1],
+    ['3', 3, 1],
+  ] as const)(
+    'compares logged %s and current %s custom amounts',
+    (logged, current, count) => {
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          {
+            ...savedYogurt,
+            id: 'variant-1',
+            custom_nutrients: { selenium: current },
+          },
+        ],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo({
+          ...savedYogurt,
+          custom_nutrients: { selenium: logged },
+        }),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getAllByText(/100 g \(85 cal\)/)).toHaveLength(count);
+    }
+  );
+
+  it.each([false, true])(
+    'keeps the chosen serving after Adjust nutrition (picked current: %s)',
+    (pickedCurrent) => {
+      const logged = { ...savedYogurt, glycemic_index: 'low' };
+      const current = {
+        ...savedYogurt,
+        id: 'variant-1',
+        protein: 9,
+        glycemic_index: 'high',
+      };
+      mockUseFoodVariants.mockReturnValue({
+        variants: [current],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(logged),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+        adjustedUnitSelection: {
+          kind: 'existing',
+          variant: pickedCurrent
+            ? current
+            : { ...logged, id: current.id, isLoggedSnapshot: true },
+        },
+        adjustedValues: {
+          name: 'Yogurt',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '85',
+          protein: pickedCurrent ? '9' : '6',
+          carbs: '4',
+          fat: '2',
+        },
+      });
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredientIndex: 0,
+        ingredient: expect.objectContaining({
+          variant_id: current.id,
+          protein: pickedCurrent ? 9 : 6,
+          glycemic_index: pickedCurrent ? 'high' : 'low',
+          ...(pickedCurrent ? {} : { food_entry_id: logged.food_entry_id }),
+        }),
+      });
+    }
+  );
+
   it.each([6, 9])(
     'keeps the logged serving by default with %i g of protein in the library',
     (protein) => {
@@ -2054,6 +2133,27 @@ describe('FoodEntryAddScreen', () => {
       });
       expect(screen.getAllByText(/100 g \(85 cal\)/)).toHaveLength(
         protein === 6 ? 1 : 2
+      );
+      pressActionByAccessibilityLabel(screen, navigation, 'Adjust nutrition');
+      const logged = expect.objectContaining({
+        id: 'variant-1',
+        isLoggedSnapshot: true,
+        protein: 6,
+      });
+      const cup = expect.objectContaining({ id: 'cup' });
+      expect(navigation.navigate).toHaveBeenCalledWith(
+        'FoodForm',
+        expect.objectContaining({
+          selectedUnitSelection: { kind: 'existing', variant: logged },
+          availableUnitVariants:
+            protein === 6
+              ? [logged, cup]
+              : [
+                  logged,
+                  expect.objectContaining({ id: 'variant-1', protein: 9 }),
+                  cup,
+                ],
+        })
       );
       fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
       fireEvent.press(screen.getByText('Add Food'));

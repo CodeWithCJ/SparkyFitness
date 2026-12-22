@@ -243,7 +243,11 @@ export function AdjustNutritionMode({
         // Switching to another saved variant loads its custom nutrients, so the
         // overwrite check and save compare against that variant, not the
         // previous one.
-        if (nextId !== currentVariantId) {
+        if (
+          nextId !== currentVariantId ||
+          selection.variant.isLoggedSnapshot !==
+            pendingUnitSelection?.variant.isLoggedSnapshot
+        ) {
           setCurrentCustomNutrients(selection.variant.custom_nutrients ?? null);
         }
         setCurrentVariantId(nextId);

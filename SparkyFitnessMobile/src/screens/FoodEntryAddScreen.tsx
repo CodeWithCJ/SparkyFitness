@@ -178,6 +178,7 @@ import {
   formatConvertedQuantity,
   formatServingSizeDisplay,
   formatVariantLabel,
+  formatServingChoiceLabel,
   nutritionMatches,
   formatVariantServingLabel,
   resolveFoodDisplayValues,
@@ -857,6 +858,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const activeItemVariant = useMemo(
     () => ({
       ...foodInfoToUnitVariant(activeItem),
+      ...(loggedIngredient && {
+        isLoggedSnapshot: true as const,
+        glycemic_index: loggedIngredient.glycemic_index,
+      }),
       polyunsaturated_fat: loggedIngredient?.polyunsaturated_fat,
       monounsaturated_fat: loggedIngredient?.monounsaturated_fat,
     }),
@@ -864,14 +869,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   );
 
   const selectorVariants = useMemo(() => {
-    if (loggedIngredient) {
-      return [
-        activeItemVariant,
-        ...localUnitVariants.filter(
-          (variant) => variant.id !== activeItemVariant.id
-        ),
-      ];
-    }
+    if (loggedIngredient) return [activeItemVariant, ...localUnitVariants];
     if (isLocalFood) {
       const currentVariant =
         selectedVariantId &&
@@ -1179,28 +1177,35 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     ]
   );
 
+  // A library edit can keep the UUID, size and calories. Both pickers must
+  // compare the full serving before collapsing the two choices.
+  const identicalLibraryServing = useMemo(() => {
+    if (!loggedIngredient) return undefined;
+    return localUnitVariants.find(
+      (variant) =>
+        variant.id === selectedVariantId &&
+        sameServingAndNutrition(variant, displayVariantNutrition)
+    );
+  }, [
+    loggedIngredient,
+    localUnitVariants,
+    selectedVariantId,
+    displayVariantNutrition,
+  ]);
+
   const variantPickerOptions = useMemo(() => {
     if (!loggedIngredient) return libraryPickerOptions;
-    // An edit in the library can keep the same UUID, size and calories while
-    // changing other nutrients. Compare the servings before hiding a choice.
-    const live = localUnitVariants.find(
-      (variant) => variant.id === selectedVariantId
-    );
-    const options =
-      live && sameServingAndNutrition(live, displayVariantNutrition)
-        ? libraryPickerOptions.filter((option) => option.id !== live.id)
-        : libraryPickerOptions;
+    const options = identicalLibraryServing
+      ? libraryPickerOptions.filter(
+          (option) => option.id !== identicalLibraryServing.id
+        )
+      : libraryPickerOptions;
     const label = formatVariantLabel(displayValues);
     const sameLabel = options.some((option) => option.label === label);
     return [
       {
         id: LOGGED_SERVING,
-        label: sameLabel
-          ? t('foodEntryAdd.pickers.loggedServing', {
-              defaultValue: '{{serving}} — Logged',
-              serving: label,
-            })
-          : label,
+        label: sameLabel ? formatServingChoiceLabel(label, 'logged', t) : label,
         quantityUnitLabel: formatQuantityUnitLabel(displayValues),
         perServingLabel: formatVariantServingLabel(displayValues),
       },
@@ -1208,21 +1213,16 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         option.label === label
           ? {
               ...option,
-              label: t('foodEntryAdd.pickers.currentServing', {
-                defaultValue: '{{serving}} — Current',
-                serving: label,
-              }),
+              label: formatServingChoiceLabel(label, 'current', t),
             }
           : option
       ),
     ];
   }, [
     displayValues,
-    displayVariantNutrition,
+    identicalLibraryServing,
     libraryPickerOptions,
-    localUnitVariants,
     loggedIngredient,
-    selectedVariantId,
     t,
   ]);
   const labelLookupId = loggedIngredient
@@ -1477,6 +1477,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           adjustedUnitSelectionFromNav.variant.id &&
           !(isLocalFood && isDraftSentinel)
         ) {
+          if (
+            loggedIngredient &&
+            !adjustedUnitSelectionFromNav.variant.isLoggedSnapshot
+          ) {
+            setPickedLibraryServing(true);
+          }
           setSelectedVariantId(adjustedUnitSelectionFromNav.variant.id);
         }
       }
@@ -2735,7 +2741,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       customNutrients: isLocalFood
         ? (selectedCustomNutrients ?? null)
         : selectedCustomNutrients,
-      availableUnitVariants: selectorVariants,
+      availableUnitVariants: displayVariant.isLoggedSnapshot
+        ? [
+            displayVariant,
+            ...localUnitVariants.filter(
+              (variant) => variant.id !== identicalLibraryServing?.id
+            ),
+          ]
+        : selectorVariants,
       selectedUnitSelection: displayUnitSelection,
       ...(!isLocalFood && pendingEquivalentsRef.current?.length
         ? {
@@ -2788,6 +2801,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     selectedVariantId,
     selectedCustomNutrients,
     selectorVariants,
+    localUnitVariants,
+    identicalLibraryServing,
     selectedUnitSelection,
     adjustedValues,
     displayValues,

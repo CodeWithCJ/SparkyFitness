@@ -3,6 +3,7 @@ import {
   FOOD_VARIANT_NUTRIENT_FIELDS,
   parseNamedFoodPortion,
 } from '@workspace/shared';
+import type { TFunction } from 'i18next';
 import type { ExternalFoodVariant } from '../types/externalFoods';
 import type { FoodInfoItem } from '../types/foodInfo';
 import type { FoodVariantDetail } from '../types/foods';
@@ -590,6 +591,22 @@ export function formatVariantLabel(
   return `${servingLabel} (${formatCaloriesForDisplay(values.calories)} cal)`;
 }
 
+export function formatServingChoiceLabel(
+  serving: string,
+  choice: 'logged' | 'current',
+  t: TFunction
+): string {
+  return choice === 'logged'
+    ? t('foodEntryAdd.pickers.loggedServing', {
+        defaultValue: '{{serving}} — Logged',
+        serving,
+      })
+    : t('foodEntryAdd.pickers.currentServing', {
+        defaultValue: '{{serving}} — Current',
+        serving,
+      });
+}
+
 function getSelectableVariantGroups<T extends FoodVariantDetail>(
   variants: T[] = [],
   { expandEquivalents = false }: { expandEquivalents?: boolean } = {}
@@ -1122,6 +1139,14 @@ function rowsEqual(
   return !knownChanged && nutritionMatches(current, desired);
 }
 
+// The unit grouping rules treat text as zero. For diary choices, "trace"
+// must match literally, while "3" and 3 describe the same amount.
+function comparableAmount(value: string | number) {
+  if (typeof value !== 'string' || !value.trim()) return value;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : value;
+}
+
 /** Only collapse the diary and library choices if they carry the same data.
  * Grouping equivalent units treats a missing custom nutrient as zero, and
  * water is outside the fields used to group units.
@@ -1132,11 +1157,17 @@ export function sameServingAndNutrition(
 ): boolean {
   if (!rowsEqual(current, logged)) return false;
   if ((current.water_ml ?? null) !== (logged.water_ml ?? null)) return false;
-  const currentKeys = Object.keys(current.custom_nutrients ?? {});
+  const currentValues = current.custom_nutrients ?? {};
   const loggedValues = logged.custom_nutrients ?? {};
+  const keys = Object.keys(currentValues);
   return (
-    currentKeys.length === Object.keys(loggedValues).length &&
-    currentKeys.every((key) => Object.hasOwn(loggedValues, key))
+    keys.length === Object.keys(loggedValues).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(loggedValues, key) &&
+        comparableAmount(currentValues[key]) ===
+          comparableAmount(loggedValues[key])
+    )
   );
 }
 

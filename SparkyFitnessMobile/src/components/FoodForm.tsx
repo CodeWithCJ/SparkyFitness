@@ -737,7 +737,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     selection?.kind === 'draft' ? selection.requiresNutritionUpdate : false;
 
   const selectionKey = selection
-    ? `${selection.kind}|${selection.variant?.id}|${selection.variant?.serving_unit}|${selectionRequiresNutritionUpdate}`
+    ? `${selection.kind}|${selection.variant?.id}|${selection.variant?.isLoggedSnapshot}|${selection.variant?.serving_unit}|${selectionRequiresNutritionUpdate}`
     : null;
   const [syncedSelectionKey, setSyncedSelectionKey] = useState<string | null>(
     null

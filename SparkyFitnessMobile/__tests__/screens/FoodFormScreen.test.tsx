@@ -1514,6 +1514,45 @@ describe('FoodFormScreen', () => {
     }
   );
 
+  it('switches custom nutrients when a logged serving and its library version share an ID', async () => {
+    const current = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 120,
+      protein: 10,
+      carbs: 8,
+      fat: 4,
+      custom_nutrients: { Zinc: 0 },
+    };
+    const logged = {
+      ...current,
+      isLoggedSnapshot: true as const,
+      custom_nutrients: { Zinc: 'trace' },
+    };
+    const screen = renderScreen({
+      mode: 'adjust-entry-nutrition',
+      returnTo: 'FoodEntryAdd',
+      returnKey: 'FoodEntryAdd-key',
+      foodId: current.food_id,
+      variantId: current.id,
+      initialValues: { ...mockSubmittedFoodFormData },
+      customNutrients: logged.custom_nutrients,
+      availableUnitVariants: [logged, current],
+      selectedUnitSelection: { kind: 'existing', variant: logged },
+    });
+    for (const variant of [current, logged]) {
+      mockUnitSelectionResult = { kind: 'existing', variant };
+      await act(async () => {
+        fireEvent.press(screen.getByText('Select Converted Unit'));
+      });
+      expect(mockFoodForm).toHaveBeenLastCalledWith(
+        expect.objectContaining({ customNutrients: variant.custom_nutrients })
+      );
+    }
+  });
+
   it.each(['edit-food', 'adjust-entry-nutrition'] as const)(
     'clears custom nutrients when a converted unit comes from a variant without them (%s)',
     async (mode) => {
